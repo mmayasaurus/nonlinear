@@ -16,6 +16,9 @@ use crate::show::Show;
 pub(crate) const NOT_RUNNING: &str =
     "Nonlinear isn't running. Carry on with your work and try again later.";
 
+pub(crate) const NO_ANSWER: &str =
+    "Nonlinear doesn't answer. Carry on with your work and try again later.";
+
 pub(crate) const WHO: &str = "I don't know which agent you are.";
 
 pub(crate) fn nobody() -> Failed {

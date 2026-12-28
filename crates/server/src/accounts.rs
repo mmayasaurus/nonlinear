@@ -159,7 +159,16 @@ pub(crate) fn runs_on(
     crew: Option<i64>,
 ) -> Result<RunsOn, Refusal> {
     let (label, account) = match crew {
-        Some(crew) => store.account_of(crew)?,
+        Some(crew) => match store.account_of(crew) {
+            // The owner can retire this member after the key was accepted.
+            Err(CoreError::NotFound(message)) => {
+                return Err(Refusal {
+                    detail: serde_json::json!({"crew_gone":true}),
+                    ..CoreError::NotFound(message).into()
+                });
+            }
+            other => other?,
+        },
         None => (None, None),
     };
     let folder = match &account {
@@ -193,4 +202,19 @@ fn own_folder(places: Option<&Places>, account: &Account) -> Result<Option<PathB
             ))
         }),
     }
+}
+
+#[test]
+fn retired_between_the_key_and_the_account_stops_the_run() {
+    use nonlinear_core::TrashKind;
+    use nonlinear_core::testing::{Bench, owner_ctx};
+
+    let b = Bench::quick();
+    let id = b.agent("agent-a", "one").id;
+    b.store
+        .trash(&owner_ctx(), TrashKind::Crew, &id.to_string())
+        .unwrap();
+    let refused = runs_on(&b.store, None, Some(id)).unwrap_err();
+    assert_eq!(refused.detail["crew_gone"], true);
+    assert!(refused.message.contains("retired"));
 }

@@ -27,7 +27,9 @@ use crate::hook::{longest, within};
 use crate::identity::{self, Named};
 use crate::output::{To, What, print};
 use crate::place::{self, CLAUDE_RUN, CODEX_RUN, CODEX_THREAD, PROGRAM, RUN};
-use crate::words::{NOT_RUNNING, SPELLING, WHO, before_the_start, failed, hint, nobody, unknown};
+use crate::words::{
+    NO_ANSWER, NOT_RUNNING, SPELLING, WHO, before_the_start, failed, hint, nobody, unknown,
+};
 
 /// What a shell says of a program that isn't there, and of one that can't be started.
 const NOT_THERE: u8 = 127;
@@ -211,6 +213,9 @@ impl Run<'_> {
         };
         let most = longest(LONGEST, "NON_TEST_LONGEST");
         let client = Client::hurried(home.clone(), most);
+        if let Err(why) = client.check_number() {
+            return Err(format!("{why}\nNothing was started.").into());
+        }
         let mut crew = None;
         let mut runs_on = None;
         let signed_on = match sign_on(client, &named, &place, most, &mut crew, &mut runs_on) {
@@ -218,10 +223,12 @@ impl Run<'_> {
             Err(Trouble::Stop(stopped)) => return Err(stopped),
             Err(Trouble::Later(why)) => {
                 let why = why.lines().next().unwrap_or_default();
-                let how = if runs_on.is_some() {
-                    "It starts on its own account."
-                } else {
-                    "The program starts on its usual sign-in. If this agent has a separate account, this run isn't on it."
+                let how = match &runs_on {
+                    Some(account) if account.folder.is_some() => "It starts on its own account.",
+                    Some(_) => "The program starts on its usual sign-in.",
+                    None => {
+                        "The program starts on its usual sign-in. If this agent has a separate account, this run isn't on it."
+                    }
                 };
                 self.say(&format!("{why} {how}"));
                 false
@@ -343,7 +350,7 @@ fn sign_on(
     let until = Instant::now() + longest(BEFORE, "NON_TEST_BEFORE");
     let name = named.name.clone();
     let started = Instant::now();
-    let late = || Trouble::Later("Nonlinear didn't answer in time.".into());
+    let late = || Trouble::Later(NO_ANSWER.into());
     let mut client = within(most, move || {
         client.for_run(&name);
         client
@@ -422,7 +429,7 @@ fn trouble(error: ClientError) -> Trouble {
         ClientError::Words(why) | ClientError::Unclear(why) => return Trouble::Later(why),
         ClientError::NotRunning => return Trouble::Later(NOT_RUNNING.into()),
         ClientError::Later(why) => return trouble(*why),
-        _ => return Trouble::Later("Nonlinear didn't answer in time.".into()),
+        _ => return Trouble::Later(NO_ANSWER.into()),
     };
     let nameless = refused.detail["same_place"] == true && refused.detail["no_run"] == true;
     let on = args::Command::SignOn { take_over: false };

@@ -133,7 +133,7 @@ fn address(port: u16, path: &str) -> String {
 /// can mean somebody else in a second data folder.
 pub(crate) type RunCrew = (FolderId, i64, String);
 
-pub(crate) const LOST_NUMBER: &str = "This run's crew number is missing. Ask the owner to check the crew before starting another run.";
+pub(crate) const LOST_NUMBER: &str = "The crew member that this run began as isn't there any more. It may have been retired. Ask the owner, and carry on with your work until then.";
 
 pub(crate) struct Client {
     home: PathBuf,
@@ -148,6 +148,7 @@ pub(crate) struct Client {
     current: Option<String>,
     /// Only the original name and data folder may use the number of this run.
     pub(crate) crew: Option<RunCrew>,
+    bad_number: bool,
     open: Option<Open>,
 }
 
@@ -201,6 +202,10 @@ impl Client {
             .http_status_as_error(false)
             .build()
             .into();
+        let binding = env::var_os(crate::place::RUN_CREW);
+        let crew = binding
+            .as_ref()
+            .and_then(|value| serde_json::from_slice(value.as_encoded_bytes()).ok());
         Client {
             home,
             agent,
@@ -209,9 +214,8 @@ impl Client {
             until: None,
             name: None,
             current: None,
-            crew: env::var(crate::place::RUN_CREW)
-                .ok()
-                .and_then(|binding| serde_json::from_str(&binding).ok()),
+            bad_number: binding.is_some() && crew.is_none(),
+            crew,
             open: None,
         }
     }
@@ -245,6 +249,16 @@ impl Client {
         self.until.map_or(until, |all| all.min(until))
     }
 
+    // A name on its own may belong to somebody else by now.
+    pub(crate) fn check_number(&self) -> Result<(), &'static str> {
+        if self.bad_number {
+            return Err(
+                "Nonlinear can't read this run's crew number. Ask the owner to start a new run.",
+            );
+        }
+        Ok(())
+    }
+
     /// Remember the number even when the server is closed or slow to answer.
     pub(crate) fn for_run(&mut self, name: &str) {
         self.name = Some(name_key(name));
@@ -258,6 +272,8 @@ impl Client {
         name: Option<&str>,
         wait: Duration,
     ) -> Result<SignedIn, ClientError> {
+        self.check_number()
+            .map_err(|why| ClientError::Words(why.into()))?;
         self.name = name.map(name_key);
         self.open = None;
         self.again(wait, |_, open, _| Ok(Some(open.signed_in)))
@@ -298,12 +314,11 @@ impl Client {
                     .is_ok_and(|response| response.status() == 401);
                 reply(answer, patience)
             });
-            if !can_retry || !rejected {
+            if !rejected || (!can_retry && self.crew.is_none()) {
                 return result;
             }
-            // The owner could have retired this member or given it a new key
-            // between our look at the file and the call. Try only a different key.
-            can_retry = false;
+            // The owner could have retired this member between our look at
+            // the file and the call. Even a command we never repeat should say so.
             let (key, who) = self.key()?;
             if who != SignedIn::Crew {
                 if let Err(ClientError::Refused(mut body)) = result {
@@ -313,9 +328,10 @@ impl Client {
                 }
                 return result;
             }
-            if self.open.as_ref().is_some_and(|open| open.key == key) {
+            if !can_retry || self.open.as_ref().is_some_and(|open| open.key == key) {
                 return result;
             }
+            can_retry = false;
             self.open = None;
         }
     }
@@ -481,21 +497,28 @@ impl Client {
         &mut self,
         health: impl FnOnce(u16, &str) -> Result<Response<Body>, Error>,
     ) -> Result<Option<&Open>, ClientError> {
-        let mut blocked = false;
-        let ask = |port, challenge: &str| {
-            health(port, challenge)
-                .inspect_err(|error| blocked = denied(error))
-                .ok()?
-                .body_mut()
-                .read_to_string()
-                .ok()
+        let mut why = None;
+        let ask = |port, challenge: &str| match health(port, challenge)
+            .and_then(|mut answer| answer.body_mut().read_to_string())
+        {
+            Ok(text) => Some(text),
+            Err(error) => {
+                why = match error {
+                    Error::Timeout(_) => Some(crate::words::NO_ANSWER),
+                    _ if denied(&error) => Some(SANDBOX),
+                    _ => None,
+                };
+                None
+            }
         };
         let there = match ServerFile::find(&self.home, ask) {
             Ok(there) => there,
-            Err(NoServer::NotRunning) if blocked => {
-                return Err(ClientError::Words(SANDBOX.into()));
+            Err(NoServer::NotRunning) => {
+                return match why {
+                    Some(why) => Err(ClientError::Words(why.into())),
+                    None => Ok(None),
+                };
             }
-            Err(NoServer::NotRunning) => return Ok(None),
             Err(NoServer::Unclear(why)) => return Err(ClientError::Words(why)),
         };
         // Only now, and each time: another server may have made new ones.

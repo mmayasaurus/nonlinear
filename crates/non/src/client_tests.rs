@@ -341,14 +341,21 @@ fn an_answer_that_never_comes_is_waited_for_once() {
 #[test]
 fn without_a_server_it_gives_up_in_time() {
     let home = home();
-    let gives_up = |what: &str| {
+    let gives_up = |what: &str, silent: bool| {
         let since = Instant::now();
         let mut client = Client::new(home.path().into());
         let none = client.sign_in(Some("agent-a"), SHORT);
-        assert!(
-            matches!(none, Err(ClientError::NotRunning)),
-            "{what}: {none:?}"
-        );
+        if silent {
+            assert!(
+                matches!(&none, Err(ClientError::Words(why)) if why.starts_with("Nonlinear doesn't answer.")),
+                "{none:?}"
+            );
+        } else {
+            assert!(
+                matches!(none, Err(ClientError::NotRunning)),
+                "{what}: {none:?}"
+            );
+        }
         let took = since.elapsed();
         assert!(
             took >= SHORT - Duration::from_millis(250),
@@ -357,13 +364,13 @@ fn without_a_server_it_gives_up_in_time() {
         // Far less than the 5 seconds that it waits otherwise.
         assert!(took < Duration::from_secs(4), "{what}: {took:?}");
     };
-    gives_up("no server.json");
+    gives_up("no server.json", false);
     let _silent = Fake::without_proof(home.path(), |_| Answer::Silence);
-    gives_up("somebody who says nothing");
+    gives_up("somebody who says nothing", true);
     let mut gone = _silent.file.clone();
     gone.port = 1;
     fake::write_server_file(home.path(), &gone);
-    gives_up("nobody at that port");
+    gives_up("nobody at that port", false);
 }
 
 #[test]

@@ -356,7 +356,7 @@ impl Hooks<'_> {
                 None,
             ),
             Err(Odd(why)) => {
-                reason = why;
+                reason = format!("Nonlinear can't use the settings as they are now. {why}");
                 (reason.as_str(), None)
             }
         };

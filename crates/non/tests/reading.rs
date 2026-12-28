@@ -136,6 +136,11 @@ fn what_nonlinear_tells_the_owner_comes_after_the_questions() {
     assert_eq!(first, "No question waits for the owner.");
     assert!(rest.contains("> The disk is full.\n"), "{rest}");
     a.does(&["ask", &id, "Which?"]);
+    let other = team.agent("agent-b").does(&["ask", "list"]);
+    assert!(
+        other.contains(&nonlinear_wire::by_an_agent("agent-a")),
+        "{other}"
+    );
     store.system_notice("Still full.").unwrap();
     let (first, rest) = list();
     let end = ":\n> Which?\n\nIf the owner answered one in chat, pass that on: non ask answered \
@@ -259,7 +264,14 @@ fn a_question_in_search_isnt_the_owners_answer() {
         b.ok(&["search", "woodchuck"])[0]["authors"],
         json!(["owner"])
     );
-    change(&corrected, &corrected.replace("quokka?", "quokka!"));
+    let repeated = format!("{corrected}\n\nThe question was:\n> {question}");
+    change(&corrected, &repeated);
+    assert_eq!(
+        b.ok(&["search", "quokka"])[0]["authors"],
+        json!(["agent-a"])
+    );
+    let edited = corrected.replace("quokka?", "quokka!");
+    change(&repeated, &edited);
     assert_eq!(
         b.ok(&["search", "quokka"])[0]["authors"],
         json!(["owner", "agent-a"])
@@ -267,6 +279,12 @@ fn a_question_in_search_isnt_the_owners_answer() {
     assert!(
         b.does(&["search", "quokka"])
             .contains(&nonlinear_wire::by_an_agent("agent-a"))
+    );
+    // Once the quotation is gone, search still names both to be safe.
+    change(&edited, "A quokka.");
+    assert_eq!(
+        b.ok(&["search", "quokka"])[0]["authors"],
+        json!(["owner", "agent-a"])
     );
 }
 

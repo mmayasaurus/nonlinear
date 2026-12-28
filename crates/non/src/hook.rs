@@ -212,7 +212,16 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
                 return None;
             }
             let text = match report {
-                Report::Started(_) => Some(started(&client.current_name(name), &issues)),
+                Report::Started(_) => {
+                    // The key file knows a new name only in capitals.
+                    let name = if client.current_name(name.clone()) != name {
+                        let reply = client.call(&place, Op::Whoami, Duration::ZERO).ok()?;
+                        shaped::<nonlinear_wire::Me>(&reply.ok)?.name?
+                    } else {
+                        name
+                    };
+                    Some(started(&name, &issues))
+                }
                 Report::Stopping if !issues.is_empty() => Some(asked_for_a_handoff(&issues)),
                 // A notice by itself is no reason to go on, which uses some of the
                 // owner's plan. It comes with the next thing that is said.
