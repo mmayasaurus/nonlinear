@@ -761,6 +761,21 @@ fn an_agent_hears_that_the_owner_canceled_the_issue_that_it_works_on() {
     assert_eq!(due(&b, &a), None);
 }
 
+#[test]
+fn an_agent_hears_that_the_owner_closed_the_issue_that_it_works_on_as_a_duplicate() {
+    let (b, a, _) = two();
+    claims(&b, &a, "TST-1");
+    b.store
+        .set_status(&owner_ctx(), "TST-1", "duplicate")
+        .unwrap();
+    assert_eq!(
+        hears(&b, &a).unwrap(),
+        "Your claim on TST-1 ended less than a minute ago: the issue was closed as a duplicate. \
+         Stop working on it."
+    );
+    assert_eq!(due(&b, &a), None);
+}
+
 /// Only what happened: the owner's words are on the issue, and never in a notice.
 #[test]
 fn a_checker_hears_that_the_owner_sent_the_work_back() {

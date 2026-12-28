@@ -413,7 +413,8 @@ fn asked(
         // Without that, an agent takes its own issue for somebody else's.
         text.insert_str(0, &format!("{TO_NOBODY}\n\n"));
     }
-    if let Some(notice) = &notice {
+    // One without words is only marked as read: the answer has said it already.
+    if let Some(notice) = notice.as_ref().filter(|notice| !notice.line.is_empty()) {
         text.push_str(&format!("\n\n{}", notice.line));
     }
     let told = notice.map(|notice| Told { ready, notice });

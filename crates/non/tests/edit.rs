@@ -949,11 +949,14 @@ fn the_projects_of_ones_teams_are_listed_with_their_numbers() {
         add("TST", "Beta", "started"),
         add("TST", "alpha", "planned"),
     );
-    // One is done, and doesn't count.
+    // One is done, and doesn't count. The agent doesn't have that one: if the owner finished
+    // an issue that it has, its next answer would say so.
     let number = beta.to_string();
     for title in ["One", "Two", "Done"] {
         let id = a.ok(&["create", title, "--project", &number]);
-        a.does(&["claim", id.as_str().unwrap()]);
+        if title != "Done" {
+            a.does(&["claim", id.as_str().unwrap()]);
+        }
     }
     let owner = json!({ "mark_done": { "id": "TST-3", "text": "Seen" } });
     team.owner(json!({ "owner": owner }));

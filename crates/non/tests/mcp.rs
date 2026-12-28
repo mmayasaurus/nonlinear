@@ -579,6 +579,24 @@ fn what_is_new_is_told_once() {
     until_read(|| mcp.does("mine", json!({})).contains(line));
 }
 
+/// The owner ended its claim, and nothing told it. A refusal that says so is the telling:
+/// nothing is put after it, and once that was read, an answer says nothing more of it.
+#[test]
+fn a_refusal_that_tells_of_a_lost_claim_says_it_once() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    team.owner(json!({ "owner": { "end_claim": { "id": id, "move_to": null } } }));
+    let mut mcp = Mcp::start(&a);
+    let given = json!({ "id": id, "text": "It works", "folder": here(&a) });
+    let refused = mcp.fails("done", given);
+    let told = "Your claim on TST-1 ended";
+    assert_eq!(refused.matches(told).count(), 1, "{refused}");
+    assert_eq!(refused, refused.trim_end(), "nothing stands after it");
+    until_read(|| mcp.does("mine", json!({})).contains(told));
+}
+
 /// Whoever asked is gone before the whole answer went out, so nobody has read it.
 #[test]
 fn what_is_new_isnt_marked_as_read_before_the_answer_went_out() {
