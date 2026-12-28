@@ -3,8 +3,9 @@ import { Words } from '../../parts/long-words.tsx'
 import './refused.css'
 
 interface RefusedProps {
-  /** What it means for what was asked, in our words: "It didn’t work, and nothing was changed." */
-  what: string
+  /** What it means for what was asked, in our words: "It didn’t work, and nothing was changed."
+      Without it only the server's words stand there. */
+  what?: string
   /** Why, and what to do, in the server's words. */
   children: string
 }
@@ -15,7 +16,8 @@ export function Refused({ what, children }: RefusedProps) {
     <p className="refused" role="alert">
       <StatusMark kind="stuck" silent />
       <span>
-        <strong>{what}</strong> <Words>{children}</Words>
+        {what !== undefined && <strong>{what} </strong>}
+        <Words>{children}</Words>
       </span>
     </p>
   )

@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { CheckboxButton, CheckboxField } from 'react-aria-components/Checkbox'
 import { faceName, Portrait, type FaceName } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Choices, Swatches } from '../../parts/choices.tsx'
 import { Field } from '../../parts/field.tsx'
 import { Words } from '../../parts/long-words.tsx'
+import { useOff } from '../../parts/off.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { TickBox } from '../../parts/tick.tsx'
 import type { AiProgram } from '../../wire/AiProgram.ts'
@@ -54,6 +56,7 @@ export function StartTeam({ onGo, ...rest }: StartTeamProps) {
   const [name, setName] = useState('')
   // Until the owner writes one, it goes by the name.
   const [own, setOwn] = useState<string | null>(null)
+  const begins = useRef<HTMLInputElement>(null)
   const prefix = own ?? prefixFrom(name)
   const isOdd = prefix !== '' && !isPrefix(prefix)
   // A name without Latin letters gives nothing to begin with, and "Continue" would be off
@@ -80,8 +83,16 @@ export function StartTeam({ onGo, ...rest }: StartTeamProps) {
           label="What do its issues begin with?"
           width={300}
           value={prefix}
+          inputRef={begins}
           onChange={(typed) => {
-            setOwn(typed.trim().toUpperCase())
+            const large = (text: string) => text.trimStart().toUpperCase()
+            const cursor = large(typed.slice(0, begins.current?.selectionStart ?? typed.length)).length
+            const to = large(typed).trimEnd()
+            flushSync(() => {
+              setOwn(to)
+            })
+            // Another text than the one that was typed puts the cursor at its end.
+            if (to !== typed) begins.current?.setSelectionRange(cursor, cursor)
           }}
           autoComplete="off"
           spellCheck="false"
@@ -113,7 +124,10 @@ export interface StartBackupProps extends StepProps {
 
 export function StartBackup({ cloud, folder, onChooseFolder, onGo, ...rest }: StartBackupProps) {
   const [place, setPlace] = useState<'cloud' | 'folder'>(cloud === 'on' ? 'cloud' : 'folder')
-  // iCloud Drive can be turned off while this step is open. Then it isn't what is picked.
+  // iCloud Drive can be turned off while this step is open. Then it isn't what is picked. When
+  // it is on again it may be, but never over a folder that somebody has chosen: Enter would put
+  // copies on the internet that nobody wanted there.
+  if (place === 'cloud' && cloud === 'off' && folder !== null) setPlace('folder')
   const isCloud = place === 'cloud' && cloud !== 'off'
   return (
     <Step
@@ -125,7 +139,10 @@ export function StartBackup({ cloud, folder, onChooseFolder, onGo, ...rest }: St
       onGo={() => {
         if (isCloud) onGo({ cloud: true })
         else if (folder) onGo({ folder: folder.path })
-        else onChooseFolder()
+        else {
+          setPlace('folder')
+          onChooseFolder()
+        }
       }}
     >
       <Choices
@@ -160,7 +177,7 @@ export function StartBackup({ cloud, folder, onChooseFolder, onGo, ...rest }: St
         that folder can read them.
       </p>
       {!isCloud && folder && (
-        <Button look="text" onPress={onChooseFolder}>
+        <Button look="text" onPress={onChooseFolder} off={rest.isGoing ? SAVING : undefined}>
           Choose another folder…
         </Button>
       )}
@@ -264,23 +281,43 @@ export function StartAgent({ programs, nonAt, onGo, ...rest }: StartAgentProps) 
           />
         </div>
       </div>
-      {nonAt !== null && (
-        <CheckboxField isSelected={linksNon} onChange={setLinksNon} className="start-offer-field">
-          <CheckboxButton className="start-offer">
-            {({ isSelected }) => (
-              <>
-                <TickBox on={isSelected} />
-                <span>
-                  <strong>Let your agents find Nonlinear</strong>
-                  <span>
-                    This puts a link to the command <b>non</b> at <code>{nonAt}</code>, and changes nothing else.
-                  </span>
-                </span>
-              </>
-            )}
-          </CheckboxButton>
-        </CheckboxField>
-      )}
+      {nonAt !== null && <LinkNon at={nonAt} isOn={linksNon} onChange={setLinksNon} off={saving} />}
     </Step>
+  )
+}
+
+interface LinkNonProps {
+  at: string
+  isOn: boolean
+  onChange: (isOn: boolean) => void
+  off: string | undefined
+}
+
+/** The offer of the link for the command, as one large thing to tick. */
+function LinkNon({ at, isOn, onChange, off }: LinkNonProps) {
+  const { isOff, whileOff, describedBy, why } = useOff(off)
+  return (
+    <CheckboxField
+      {...whileOff}
+      {...(isOff && { isReadOnly: true, 'aria-describedby': describedBy })}
+      isSelected={isOn}
+      onChange={onChange}
+      className="start-offer-field"
+    >
+      <CheckboxButton className="start-offer">
+        {({ isSelected }) => (
+          <>
+            <TickBox on={isSelected} />
+            <span>
+              <strong>Let your agents find Nonlinear</strong>
+              <span>
+                This puts a link to the command <b>non</b> at <code>{at}</code>, and changes nothing else.
+              </span>
+            </span>
+          </>
+        )}
+      </CheckboxButton>
+      {why}
+    </CheckboxField>
   )
 }

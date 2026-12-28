@@ -490,10 +490,13 @@ function useSaid(name: string, then: () => void) {
 
 function Second({ cloud: first }: { cloud: 'on' | 'unknown' }) {
   const [folder, setFolder] = useState<ChosenFolder | null>(null)
-  // Somebody turns iCloud Drive off while the step is open.
+  // Somebody turns iCloud Drive off while the step is open, and on again.
   const [cloud, setCloud] = useState<'on' | 'off' | 'unknown'>(first)
   useSaid('cloud-off', () => {
     setCloud('off')
+  })
+  useSaid('cloud-on', () => {
+    setCloud('on')
   })
   return (
     <StartBackup
@@ -518,24 +521,28 @@ function Late() {
   return <StartAgent {...quiet} programs={found} nonAt={null} onGo={goesOn} onLater={leaves} />
 }
 
-/** All four steps, one after the other, as the window shows them. */
+/** All four steps, one after the other, as the window shows them. `&step=2` begins with the
+    third one, and `&non` offers the link for the command too. */
 function Start() {
-  const [step, setStep] = useState(0)
+  const [step, setStep] = useState(Number(asked.get('step') ?? '0'))
+  const [error, setError] = useState<string | null>(null)
   const [isGoing, setIsGoing] = useState(false)
   const [folder, setFolder] = useState<ChosenFolder | null>(null)
   const go = (what: string) => (more?: unknown) => {
     note(what, more)
     setIsGoing(true)
+    setError(null)
     server(() => {
       setIsGoing(false)
-      setStep((at) => at + 1)
+      if (asked.has('refuses')) setError(noRoom)
+      else setStep((at) => at + 1)
     })
   }
   // A button hands over its press, which is nothing to write down.
   const later = (what: string) => () => {
     go(what)()
   }
-  const all = { isGoing, error: null }
+  const all = { isGoing, error }
   if (step === 0) return <StartYou {...all} onGo={go('you')} />
   if (step === 1) return <StartTeam {...all} onGo={go('team')} onLater={later('no team')} />
   if (step === 2) {
@@ -545,6 +552,7 @@ function Start() {
         cloud="on"
         folder={folder}
         onChooseFolder={() => {
+          note('choose folder')
           setFolder({ path: '/Volumes/Copies/Nonlinear', isSameDisk: false })
         }}
         onGo={go('backup')}
@@ -552,7 +560,8 @@ function Start() {
       />
     )
   }
-  if (step === 3) return <StartAgent {...all} programs={programs} nonAt={null} onGo={go('agent')} onLater={later('no agent')} />
+  const nonAt = asked.has('non') ? '~/.local/bin/non' : null
+  if (step === 3) return <StartAgent {...all} programs={programs} nonAt={nonAt} onGo={go('agent')} onLater={later('no agent')} />
   return <Around />
 }
 

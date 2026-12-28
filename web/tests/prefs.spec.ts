@@ -194,7 +194,6 @@ test('a name is a draft until the server has it: a no, an empty name and a serve
   await expect(no).toBeVisible()
   await expect(saved).toHaveText('Your name wasn’t saved')
   // That was said of this name, and not of the next one that somebody types.
-  await name.press('End')
   await page.keyboard.type('b')
   await expect(saved).toHaveText('Your name isn’t saved yet')
   await expect(no).toHaveCount(0)
@@ -848,6 +847,34 @@ test('the first start goes on by Enter once, loses no letter, and only the first
   await page.clock.runFor(210)
   await expect(heading(page, 'A second backup folder')).toBeVisible()
   await expect(page.getByRole('main')).toBeFocused()
+
+  // "Do this later" keeps the focus while it is saved, and after a no.
+  await openStill(page, 'Start', { step: '2', wait: '200', refuses: '' })
+  const later = button(page, 'Do this later')
+  await later.focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await expect(later).toBeFocused()
+  await page.clock.runFor(210)
+  await expect(page.getByRole('alert')).toHaveText(/^There is no room on the disk/)
+  await expect(later).toBeFocused()
+  expect(await asked(page)).toEqual(['no backup'])
+
+  // While a step is saved, nothing in it answers: not the button for another folder, and not
+  // the tick for the link. What is sent is what it said at the press.
+  await page.getByRole('radio', { name: /^Another folder/ }).press('Space')
+  await button(page, 'Choose a folder…').press('Enter')
+  await button(page, 'Use this folder').press('Enter')
+  await button(page, 'Choose another folder…').press('Enter')
+  await expect(page.getByRole('tooltip')).toHaveText('Not while this is being saved')
+  expect((await asked(page)).slice(1)).toEqual(['choose folder', 'backup {"folder":"/Volumes/Copies/Nonlinear"}'])
+  await openStill(page, 'Start', { step: '3', non: '', wait: '200' })
+  await page.keyboard.type('agent-a')
+  await page.keyboard.press('Enter')
+  const link = page.getByRole('checkbox', { name: /^Let your agents find Nonlinear/ })
+  await link.press('Space')
+  await expect(page.getByRole('tooltip')).toHaveText('Not while this is being saved')
+  await expect(link).toBeChecked()
 })
 
 test('what the issues of a team begin with goes by its name, a no is said, and a name without Latin letters says what is missing', async ({ page }) => {
@@ -864,6 +891,13 @@ test('what the issues of a team begin with goes by its name, a no is said, and a
   await expect(begins).toHaveValue('TST')
   await page.keyboard.press('Enter')
   expect(await asked(page)).toEqual(['go {"name":"Another name","prefix":"TST"}'])
+  // Small letters in the middle become large ones, and the cursor stays behind them.
+  await begins.evaluate((field: HTMLInputElement) => {
+    field.focus()
+    field.setSelectionRange(1, 1)
+  })
+  await page.keyboard.type('ab')
+  await expect(begins).toHaveValue('TABST')
 
   // What a team is stands behind the little "i", and not in the open.
   await expectNotSaid(page, /A team holds projects/)
@@ -911,8 +945,21 @@ test('a second folder is what was picked: chosen before it is used, warned about
   await expect(cloud).toBeDisabled()
   await expect(other).toBeChecked()
   await expect(page.getByRole('button', { name: 'Use iCloud Drive' })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Choose a folder…', exact: true }).click()
+  await button(page, 'Choose a folder…').press('Enter')
   expect(await asked(page)).toEqual([])
+  // It is on again. The folder that was chosen stays chosen, and Enter sends that one.
+  await page.evaluate(() => window.dispatchEvent(new Event('cloud-on')))
+  await expect(cloud).toBeEnabled()
+  await expect(other).toBeChecked()
+  // Also if somebody had gone back to iCloud Drive before it was turned off once more.
+  await cloud.press('Space')
+  await expect(cloud).toBeChecked()
+  await page.evaluate(() => window.dispatchEvent(new Event('cloud-off')))
+  await expect(other).toBeChecked()
+  await page.evaluate(() => window.dispatchEvent(new Event('cloud-on')))
+  await expect(cloud).toBeEnabled()
+  await button(page, 'Use this folder').press('Enter')
+  expect(await asked(page)).toEqual(['go {"folder":"/Volumes/Copies/Nonlinear"}'])
 })
 
 test('the first agent is the one that was put together: its name, its face, its AI, and the link for non only if wanted', async ({ page }) => {

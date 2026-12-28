@@ -108,17 +108,8 @@
     color: var(--prog);
     font-weight: 600;
   }
-  .start-error {
-    display: flex;
-    gap: 9px;
+  .start-step > .refused {
     margin-top: 18px;
-    padding: 10px 12px;
-    border: 1px solid var(--stuck);
-    border-radius: 9px;
-
-    > .mark {
-      flex: none;
-    }
   }
   .start-go {
     display: flex;

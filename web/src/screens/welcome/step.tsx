@@ -1,8 +1,8 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { Logo, StatusMark } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
-import { Words } from '../../parts/long-words.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
+import { Refused } from '../said/refused.tsx'
 import './welcome.css'
 
 const steps = ['You', 'Your first team', 'A second backup folder', 'Your first agent'] as const
@@ -80,18 +80,13 @@ export function Step({ at, title: head, text, about, children, go, isWaiting = f
               {about}
             </p>
             {children}
-            {error !== null && (
-              <p className="start-error" role="alert">
-                <StatusMark kind="stuck" silent />
-                <Words>{error}</Words>
-              </p>
-            )}
+            {error !== null && <Refused>{error}</Refused>}
             <div className="start-go">
               <Button type="submit" look="primary" size="large" isDisabled={isWaiting} isPending={isGoing}>
                 {go}
               </Button>
               {onLater && (
-                <Button look="quiet" onPress={onLater} isDisabled={isGoing}>
+                <Button look="quiet" onPress={onLater} off={isGoing ? SAVING : undefined}>
                   Do this later
                 </Button>
               )}
