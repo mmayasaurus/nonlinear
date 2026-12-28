@@ -159,6 +159,7 @@ CREATE TRIGGER events_no_replace BEFORE INSERT ON events WHEN EXISTS(SELECT 1 FR
 -- Look up the newest local edit without reading unrelated events on every import.
 CREATE INDEX edits_of_team ON events(after ->> 'team') WHERE kind='team.name';
 CREATE INDEX edits_of_status ON events(after ->> 'status') WHERE kind GLOB 'status.*';
+CREATE INDEX label_choices ON events(id) WHERE kind='label.pick_one';
 CREATE INDEX edits_of_label ON events(after ->> 'label') WHERE kind GLOB 'label.*';
 CREATE INDEX edits_of_project ON events(after ->> 'project') WHERE kind GLOB 'project.*';
 CREATE INDEX events_by_time ON events(at DESC,id DESC);

@@ -380,6 +380,28 @@ impl Copying<'_> {
         }
     }
 
+    // Check the source before looking at references that may since have
+    // gone into the trash. Save still compares what we actually applied.
+    fn unchanged(
+        &self,
+        kind: &str,
+        theirs: &str,
+        item: &impl Serialize,
+    ) -> Result<bool, CoreError> {
+        let previous: Option<Vec<u8>> = self
+            .tx
+            .conn
+            .prepare_cached(
+                "SELECT hash FROM imported_ids WHERE source=?1 AND kind=?2 AND theirs=?3",
+            )?
+            .query_row((self.source, kind, theirs), |r| r.get(0))
+            .optional()?;
+        Ok(match previous {
+            Some(previous) => previous == hash(item)?,
+            None => false,
+        })
+    }
+
     // Only labels and statuses can have the same source ID in more than one team.
     fn save(
         &self,
@@ -389,13 +411,6 @@ impl Copying<'_> {
         item: &impl Serialize,
         save: impl FnOnce(Option<i64>) -> Result<i64, CoreError>,
     ) -> Result<Option<i64>, CoreError> {
-        if matches!(kind, "status" | "label")
-            && let Some(team) = team
-            && self.removed("team", team)?
-        {
-            self.stays_away(kind, theirs);
-            return Ok(None);
-        }
         let digest = hash(item)?;
         let scoped = matches!(kind, "label" | "status");
         let found: Option<(i64, i64, Vec<u8>, i64)> = self.tx.conn
@@ -404,13 +419,23 @@ impl Copying<'_> {
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
             })
             .optional()?;
-        if let Some((_, id, known, since)) = &found {
+        if found
+            .as_ref()
+            .is_some_and(|(_, _, known, _)| *known == digest)
+        {
+            return Ok(None);
+        }
+        if matches!(kind, "status" | "label")
+            && let Some(team) = team
+            && self.removed("team", team)?
+        {
+            self.stays_away(kind, theirs);
+            return Ok(None);
+        }
+        if let Some((_, id, _, since)) = &found {
             // What was removed for good doesn't come back.
             if self.removed(kind, *id)? {
                 self.stays_away(kind, theirs);
-                return Ok(None);
-            }
-            if *known == digest {
                 return Ok(None);
             }
             if kind == "issue" && crate::claims::holder(self.tx.conn, *id)?.is_some() {
@@ -523,8 +548,14 @@ impl Copying<'_> {
                 AND kind GLOB 'project.*' AND kind IN ('project.name','project.goal','project.color','project.lead',
                     'project.starts_on','project.due_on','project.state','project.priority','project.labels')",
             "status" => "SELECT coalesce(max(id),0)>?2 FROM events WHERE after ->> 'status'=?1 AND kind GLOB 'status.*'",
-            "label" => "SELECT coalesce(max(id),0)>?2 FROM events WHERE after ->> 'label'=?1
-                AND kind GLOB 'label.*' AND kind IN ('label.name','label.color','label.group','label.pick_one')",
+            // A group change names just one label, but lists the ones
+            // that had the setting before and after it.
+            "label" => "SELECT coalesce(max(id),0)>?2 OR EXISTS(
+                SELECT 1 FROM events WHERE kind='label.pick_one' AND id>?2
+                AND (?1 IN (SELECT value FROM json_each(before,'$.itself')))
+                 <> (?1 IN (SELECT value FROM json_each(after,'$.itself'))))
+                FROM events WHERE after ->> 'label'=?1 AND kind GLOB 'label.*'
+                AND kind IN ('label.name','label.color','label.group','label.pick_one')",
             _ => return Ok(false),
         };
         Ok(self
@@ -797,7 +828,13 @@ impl Copying<'_> {
             .is_some())
     }
 
-    fn labels(&self, team: i64, labels: &mut Vec<String>) -> Result<Vec<i64>, CoreError> {
+    fn labels(
+        &self,
+        team: i64,
+        kind: &str,
+        theirs: &str,
+        labels: &mut Vec<String>,
+    ) -> Result<Vec<i64>, CoreError> {
         let mut ids = vec![];
         let mut groups = BTreeSet::new();
         for label in std::mem::take(labels) {
@@ -814,8 +851,24 @@ impl Copying<'_> {
                 continue;
             }
             if trashed {
+                // Putting the label back must reveal the same memberships.
+                let sql = format!(
+                    "SELECT EXISTS(SELECT 1 FROM imported_ids m
+                    JOIN {kind}_labels worn ON worn.{kind}_id=m.ours
+                    WHERE m.source=?1 AND m.kind=?2 AND m.theirs=?3 AND worn.label_id=?4)"
+                );
+                if self
+                    .tx
+                    .conn
+                    .prepare_cached(&sql)?
+                    .query_row((self.source, kind, theirs, id), |r| r.get::<_, bool>(0))?
+                {
+                    ids.push(id);
+                    labels.push(label);
+                    continue;
+                }
                 self.stays.borrow_mut().push(format!(
-                    "Label number {id} is in the trash. Try again after it comes back."
+                    "The label number {id} is in the trash. Try again after it comes back."
                 ));
                 continue;
             }
@@ -830,6 +883,13 @@ impl Copying<'_> {
 
     // Even a record without a local row can be named by later pages.
     fn remember_removal(&self, kind: &str, theirs: &str) -> Result<(), CoreError> {
+        if crate::emptying::has_copy(self.tx.conn, Some(self.source), kind, theirs)? {
+            let id = crate::given_back(&search::one_line(theirs));
+            self.stays.borrow_mut().push(format!(
+                "The {kind} {id:?} stays here. Its new team was removed for good."
+            ));
+            return Ok(());
+        }
         crate::emptying::forget_raw(
             self.tx.conn,
             &mut crate::emptying::Removed::new(),
@@ -841,6 +901,9 @@ impl Copying<'_> {
     }
 
     fn project(&self, mut p: ProjectIn) -> Result<bool, CoreError> {
+        if self.unchanged("project", &p.theirs, &p)? {
+            return Ok(false);
+        }
         if self.was_removed("project", &p.theirs)? {
             self.stays_away("project", &p.theirs);
             return Ok(false);
@@ -859,7 +922,7 @@ impl Copying<'_> {
         let (&lead, others) = teams
             .split_first()
             .ok_or_else(|| invalid("Choose a team for the project."))?;
-        let labels = self.labels(lead, &mut p.labels)?;
+        let labels = self.labels(lead, "project", &p.theirs, &mut p.labels)?;
         let saved = self.save("project", &p.theirs, Some(lead), &p, |old| {
             let state = p.state.as_deref().unwrap_or("planned");
             fits(Field::State, &json!(state), Side::To)?;
@@ -910,6 +973,9 @@ impl Copying<'_> {
     }
 
     fn issue(&self, mut i: IssueIn) -> Result<Option<i64>, CoreError> {
+        if self.unchanged("issue", &i.theirs, &i)? {
+            return Ok(None);
+        }
         if self.was_removed("issue", &i.theirs)? {
             self.stays_away("issue", &i.theirs);
             return Ok(None);
@@ -921,7 +987,7 @@ impl Copying<'_> {
         }
         // Hash only what we can apply. After a put-back the same source
         // record then differs and the missing references are retried.
-        let labels = self.labels(team, &mut i.labels)?;
+        let labels = self.labels(team, "issue", &i.theirs, &mut i.labels)?;
         let mut project = None;
         if let Some(theirs) = i.project.take() {
             if self.was_removed("project", &theirs)? {
@@ -1087,6 +1153,9 @@ impl Copying<'_> {
     }
 
     fn parent(&self, pair: &ParentIn) -> Result<bool, CoreError> {
+        if self.unchanged("parent", &pair.child, pair)? {
+            return Ok(false);
+        }
         let Some((id, team)) = self.issue_ref(&pair.child)? else {
             self.stays_away("parent", &pair.child);
             return Ok(false);
@@ -1127,6 +1196,9 @@ impl Copying<'_> {
     }
 
     fn relation(&self, t: &RelationIn) -> Result<bool, CoreError> {
+        if self.unchanged("relation", &t.theirs, t)? {
+            return Ok(false);
+        }
         let (Some((from, team)), Some((to, _))) =
             (self.issue_ref(&t.from)?, self.issue_ref(&t.to)?)
         else {
@@ -1162,6 +1234,9 @@ impl Copying<'_> {
     }
 
     fn comment(&self, c: &CommentIn) -> Result<bool, CoreError> {
+        if self.unchanged("comment", &c.theirs, c)? {
+            return Ok(false);
+        }
         let Some((issue, team)) = self.issue_ref(&c.issue)? else {
             self.stays_away("comment", &c.theirs);
             return Ok(false);
@@ -1187,6 +1262,9 @@ impl Copying<'_> {
     }
 
     fn link(&self, l: &LinkIn) -> Result<bool, CoreError> {
+        if self.unchanged("link", &l.theirs, l)? {
+            return Ok(false);
+        }
         let Some((issue, team)) = self.issue_ref(&l.issue)? else {
             self.stays_away("link", &l.theirs);
             return Ok(false);
@@ -1219,10 +1297,6 @@ impl Copying<'_> {
     }
 
     fn past(&self, h: &PastIn) -> Result<usize, CoreError> {
-        let Some((issue, _)) = self.issue_ref(&h.issue)? else {
-            self.stays_away("history", &h.theirs);
-            return Ok(0);
-        };
         one_line(&h.what, "A history entry")?;
         let mut shortened = false;
         let mut cut = |text: &str| {
@@ -1235,6 +1309,16 @@ impl Copying<'_> {
             text.to_owned()
         };
         let what = cut(&h.what);
+        // One source event can supply several lines. Keep no words from
+        // the heading in the key that survives emptying.
+        let key = nonlinear_wire::hex(&hash(&(&h.issue, &h.theirs, &what))?);
+        if self.unchanged("history", &key, h)? {
+            return Ok(0);
+        }
+        let Some((issue, team)) = self.issue_ref(&h.issue)? else {
+            self.stays_away("history", &h.theirs);
+            return Ok(0);
+        };
         let before = h.before.as_deref().map(&mut cut);
         let after = h.after.as_deref().map(&mut cut);
         if shortened {
@@ -1243,21 +1327,16 @@ impl Copying<'_> {
                 "History entry {id:?} was shortened. See the original for the rest."
             ));
         }
-        Ok(self.tx.conn.prepare_cached("INSERT INTO imported_history(issue_id,at,who,what,before,after,outside,theirs)
-            SELECT ?1,?2,?3,?4,?5,?6,?7,?8 WHERE NOT EXISTS (
-                SELECT 1 FROM imported_history WHERE issue_id=?1 AND theirs=?8 AND what=?4
-                AND (at,who,before,after,outside) IS (?2,?3,?5,?6,?7))
-            ON CONFLICT(issue_id,theirs,what) DO UPDATE SET at=excluded.at,who=excluded.who,before=excluded.before,
-                after=excluded.after,outside=excluded.outside")?.execute(params![
-            issue,
-            h.at,
-            self.author(&h.by)?,
-            what,
-            before,
-            after,
-            h.by.outside(h.outside),
-            h.theirs
-        ])?)
+        let saved = self.save("history", &key, Some(team), h, |_| {
+            Ok(self.tx.conn.prepare_cached(
+                "INSERT INTO imported_history(issue_id,at,who,what,before,after,outside,theirs)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8)
+                 ON CONFLICT(issue_id,theirs,what) DO UPDATE SET at=excluded.at,who=excluded.who,
+                    before=excluded.before,after=excluded.after,outside=excluded.outside RETURNING id"
+            )?.query_row(params![issue, h.at, self.author(&h.by)?, what, before, after,
+                h.by.outside(h.outside), h.theirs], |r|r.get(0))?)
+        })?;
+        Ok(usize::from(saved.is_some()))
     }
 
     fn file(
@@ -1266,6 +1345,9 @@ impl Copying<'_> {
         f: &FileIn,
         checked: Option<u64>,
     ) -> Result<bool, CoreError> {
+        if self.unchanged("file", &f.theirs, f)? {
+            return Ok(false);
+        }
         let Some((issue, team)) = self.issue_ref(&f.issue)? else {
             self.stays_away("file", &f.theirs);
             return Ok(false);

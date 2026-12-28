@@ -509,6 +509,16 @@ impl Going {
 
 /// Takes everything out of the database that says something about these.
 fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
+    // A team still in the trash can come back with its shared projects.
+    let teams: Vec<_> = chosen
+        .iter()
+        .filter(|one| one.kind == TrashKind::Team)
+        .map(|one| one.id)
+        .collect();
+    let leaving = json!(teams).to_string();
+    for team in teams {
+        crate::trash::pass_projects(tx.conn, team, crate::trash::Lead::Empty(&leaving))?;
+    }
     let going = Going::from(tx.conn, chosen)?;
     going.all_chosen(tx.conn, chosen)?;
     let mut todo = Unfinished::of(tx.conn)?.unwrap_or_default();
@@ -1077,12 +1087,37 @@ fn imported_words(conn: &Connection, going: &Going) -> Result<(), CoreError> {
     forget_raw(conn, &mut Removed::new(), pending)
 }
 
-// A document's comments name its content, which has its own ID.
+// The source may have moved a record to a team we emptied. Only
+// emptying the local record itself can remove its ID for good.
+pub(crate) fn has_copy(
+    conn: &Connection,
+    source: Option<&str>,
+    kind: &str,
+    id: &str,
+) -> Result<bool, CoreError> {
+    let table = match kind {
+        "issue" => "issues",
+        "project" => "projects",
+        _ => return Ok(false),
+    };
+    let sql = format!(
+        "SELECT EXISTS(SELECT 1 FROM imported_ids m JOIN {table} it ON it.id=m.ours
+        WHERE m.kind=?1 AND m.theirs=?2 AND (?3 IS NULL OR m.source=?3) AND it.emptied_at IS NULL)"
+    );
+    Ok(conn
+        .prepare_cached(&sql)?
+        .query_row((kind, id, source), |r| r.get(0))?)
+}
+
+// Comments can name the content, which has its own ID.
 fn dropped(kind: &str, id: &str, value: &Value) -> Vec<(String, String)> {
     let mut ids = vec![(kind.trim_end_matches('s').to_owned(), id.to_owned())];
-    if kind == "documents"
-        && let Some(content) = value["documentContentId"].as_str()
-    {
+    let content = match kind {
+        "documents" => value["documentContentId"].as_str(),
+        "issues" | "projects" => value["documentContent"]["id"].as_str(),
+        _ => None,
+    };
+    if let Some(content) = content {
         ids.push(("document content".into(), content.into()));
     }
     ids
@@ -1118,7 +1153,12 @@ pub(crate) fn forget_raw(
         for ((kind, id), text) in changed {
             let mut value = serde_json::from_str(&text)?;
             if !keep_record(conn, &kind, &id, &mut value, gone, None)? {
-                pending.extend(dropped(&kind, &id, &value));
+                let of = kind.trim_end_matches('s');
+                if gone.get(of).is_some_and(|ids| ids.contains(&id))
+                    || !has_copy(conn, None, of, &id)?
+                {
+                    pending.extend(dropped(&kind, &id, &value));
+                }
                 conn.execute("DELETE FROM linear_raw WHERE kind=?1 AND id=?2", (kind, id))?;
             }
         }
@@ -1137,7 +1177,9 @@ pub(crate) fn keep_fetched(
     if keep_record(conn, kind, id, &mut value.clone(), gone, Some(at))? {
         return Ok(true);
     }
-    forget_raw(conn, gone, dropped(kind, id, value))?;
+    if !has_copy(conn, None, kind.trim_end_matches('s'), id)? {
+        forget_raw(conn, gone, dropped(kind, id, value))?;
+    }
     Ok(false)
 }
 

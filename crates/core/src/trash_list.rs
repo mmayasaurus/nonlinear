@@ -15,7 +15,7 @@ use crate::label_names::in_group;
 use crate::search::{cut, one_line};
 use crate::store::how_many_aside;
 use crate::teams::open_condition;
-use crate::trash::{Binned, in_events, table};
+use crate::trash::{Binned, Lead, in_events, table};
 use crate::views::shown;
 use crate::{BeforeTrash, CoreError, DecisionStays, Holds, Ms, Store, Trash, TrashItem, TrashKind};
 
@@ -359,14 +359,28 @@ fn holds(
         (holds.open_issues, holds.finished_issues) = (0, 0);
     }
     if kind == TrashKind::Team {
-        holds.project_leads = crate::trash::next_leads(conn, id, in_the_trash)?
-            .into_iter()
-            .map(|(project, _, prefix)| (project, prefix))
-            .collect();
-        if !in_the_trash {
-            holds.projects = holds
-                .projects
-                .saturating_sub(holds.project_leads.len() as u32);
+        // A project already handed on isn't in this team's counts. One
+        // that will pass on at emptying is, along with its shared facts.
+        let change = if in_the_trash {
+            Lead::Empty("[]")
+        } else {
+            Lead::Trash
+        };
+        for (project, _, prefix) in crate::trash::next_leads(conn, id, change)? {
+            let (projects, facts): (u32, u32) = conn
+                .prepare_cached(
+                    "SELECT trashed_at IS NULL, (SELECT count(*) FROM brain WHERE project_id=?1
+                    AND team_id IS NULL AND trashed_at IS NULL) FROM projects WHERE id=?1",
+                )?
+                .query_row([project], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            holds.projects -= projects;
+            holds.facts -= facts;
+            holds.project_leads.push((project, prefix));
+        }
+        if in_the_trash {
+            for (project, _, prefix) in crate::trash::next_leads(conn, id, Lead::PutBack)? {
+                holds.project_leads.push((project, prefix));
+            }
         }
     }
     Ok(holds)
