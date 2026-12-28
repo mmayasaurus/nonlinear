@@ -189,6 +189,19 @@ impl Store {
         })
     }
 
+    /// Only the window may fetch a file kept just for a chat, or put it on an issue.
+    /// Even somebody who knows the hash learns nothing about whether it is here.
+    pub fn outside_chats(&self, sha: &str) -> Result<(), CoreError> {
+        self.read(|conn| {
+            let sql = "SELECT EXISTS(SELECT 1 FROM chat_files WHERE sha = ?1)
+                       AND NOT EXISTS(SELECT 1 FROM attachment_versions WHERE sha = ?1)";
+            if conn.query_row(sql, [sha.to_ascii_lowercase()], |r| r.get::<_, bool>(0))? {
+                return Err(missing_file());
+            }
+            Ok(())
+        })
+    }
+
     /// Where the saved file with this hash is.
     pub fn blob_path(&self, sha: &str) -> Result<PathBuf, CoreError> {
         Ok(saved(self.dir(), sha)?.path)
@@ -263,6 +276,14 @@ fn place(dir: &Path, sha: &str) -> (PathBuf, PathBuf) {
     (folder, path)
 }
 
+fn missing_file() -> CoreError {
+    CoreError::NotFound(
+        "There is no saved file with that hash. Save the file first, then use the hash \
+         that gives back."
+            .into(),
+    )
+}
+
 fn saved(dir: &Path, sha: &str) -> Result<Saved, CoreError> {
     // Checked before it becomes part of a path.
     if sha.len() != 64 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -274,17 +295,10 @@ fn saved(dir: &Path, sha: &str) -> Result<Saved, CoreError> {
     }
     let sha = sha.to_ascii_lowercase();
     let (folder, path) = place(dir, &sha);
-    let missing = || {
-        CoreError::NotFound(
-            "There is no saved file with that hash. Save the file first, then use the hash \
-             that gives back."
-                .into(),
-        )
-    };
     // No link is followed, in the file's place or on the way to it: it could
     // lead anywhere.
     for folder in [dir.join("files"), folder] {
-        let found = look(dir, &folder)?.ok_or_else(missing)?;
+        let found = look(dir, &folder)?.ok_or_else(missing_file)?;
         real_folder(dir, &folder, &found)?;
     }
     match look(dir, &path)? {
@@ -293,7 +307,7 @@ fn saved(dir: &Path, sha: &str) -> Result<Saved, CoreError> {
             size: found.len(),
             path,
         }),
-        _ => Err(missing()),
+        _ => Err(missing_file()),
     }
 }
 

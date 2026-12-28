@@ -33,8 +33,9 @@ pub use call::{
     PLACE_HEADER, Place, Reply, Saved, SettingsOf, names_its_run,
 };
 pub use chats::{
-    BY_ITSELF, ChatFile, ChatFind, ChatList, ChatPage, ChatPlace, ChatRow, ChatSaid, ChatState,
-    ChatWait, NewChat, NewChatFile, SaidBy, SaidState, Tuning,
+    BY_ITSELF, ChatFile, ChatFind, ChatList, ChatNews, ChatOp, ChatPage, ChatPlace, ChatRow,
+    ChatSaid, ChatSetting, ChatState, ChatStep, ChatWait, ModelView, NewChat, NewChatFile, SaidBy,
+    SaidState, Tuning,
 };
 pub use crew::{
     AccountMove, AccountRemoved, AccountView, Accounts, AgentWork, AtWorkOn, Became, CrewMember,

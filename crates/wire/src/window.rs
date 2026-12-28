@@ -18,6 +18,8 @@ use crate::{AccountMove, HookDoes, NewAccount, Rows, TrashId, WhichAccount};
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum WindowOp {
+    /// Only a window can see a chat or send a message.
+    Chats(crate::ChatOp),
     /// Answers a `RowsPage`.
     Rows(Rows),
     /// Answers `Basics`.

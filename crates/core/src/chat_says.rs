@@ -478,6 +478,32 @@ impl Store {
         })
     }
 
+    /// A window fell behind while another answer began. Read one finished
+    /// answer at a time so no window has to keep a queue of them in memory.
+    pub fn chat_words_before(
+        &self,
+        chat: i64,
+        said: i64,
+        bytes: usize,
+        before: i64,
+    ) -> Result<Option<(i64, String)>, CoreError> {
+        self.read(|conn| {
+            there(conn, chat)?;
+            let sql = "SELECT id, words FROM chat_said
+                       WHERE chat_id = ?1 AND id >= ?2 AND id < ?4
+                         AND said_by = 'model' AND state <> 'coming' AND words <> ''
+                         AND (id > ?2 OR length(CAST(words AS BLOB)) > ?3)
+                       ORDER BY id LIMIT 1";
+            Ok(conn
+                .query_row(
+                    sql,
+                    params![chat, said, i64::try_from(bytes).unwrap_or(i64::MAX), before],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?)
+        })
+    }
+
     /// A file that went along with a message, and the hash that it is kept under.
     pub fn chat_file(&self, id: i64) -> Result<(ChatFile, String), CoreError> {
         self.read(|conn| {

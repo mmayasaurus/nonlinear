@@ -163,6 +163,9 @@ pub(crate) async fn fetch(
     let find = move || {
         // It may have waited since its key was looked at.
         store.still_here(caller.actor())?;
+        if caller != Caller::Window {
+            store.outside_chats(&sha)?;
+        }
         open(&store.blob_path(&sha)?)
     };
     let (file, size) = blocking(find).await??;

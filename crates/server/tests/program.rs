@@ -902,3 +902,83 @@ fn a_page_for_tests_needs_a_test_copy() {
         "Run `nonlinear-server`",
     );
 }
+
+#[test]
+fn a_hard_stop_leaves_no_program_behind_and_the_last_save_stays() {
+    let place = Place::new();
+    let home = place.user.path().join("pretends");
+    let bin = home.join(".local/bin");
+    fs::create_dir_all(&bin).unwrap();
+    let script = bin.join("chat-stand-in");
+    stand_in(
+        &script,
+        r#"
+    IFS= read -r message || exit 1
+    env | cut -d= -f1 > "$HOME/names"
+    sleep 60 & child=$!
+    echo "$$ $child" > "$HOME/pids"
+    echo 'words one'
+    echo 'words two'
+    while IFS= read -r line; do :; done
+    kill "$child"
+    wait "$child"
+    "#,
+    );
+    let mut given: Vec<_> = nonlinear_wire::paid()
+        .chain(["FLEET_AGENT", "NONLINEAR_OTHER"])
+        .map(|name| (name, Path::new("unused")))
+        .collect();
+    given.push(("NONLINEAR_PRETENDS", &home));
+    let (mut server, printed) = with_a_page_and(&place, &given);
+    let page = Page::at(&printed);
+    let model = page.does(&json!({"window":{"chats":"models"}}))[0]["id"].clone();
+    assert!(model.is_number(), "a stand-in for the test window");
+    let chat = page.does(&json!({"window":{"chats":{"new":{"model":model}}}}));
+    page.does(&json!({"window":{"chats":{"say":{"chat":chat,"words":"keep","files":[]}}}}));
+    let db = Connection::open_with_flags(
+        place.data.join("nonlinear.db"),
+        OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let since = Instant::now();
+    loop {
+        let saved: i64 = db
+            .query_row(
+                "SELECT count(*) FROM chat_said WHERE state='coming' AND words='onetwo'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        if saved == 1 {
+            break;
+        }
+        assert!(since.elapsed() < LONG);
+        thread::sleep(Duration::from_millis(5));
+    }
+    drop(db);
+    let names = fs::read_to_string(home.join("names")).unwrap();
+    assert!(
+        !names.lines().any(|name| name.starts_with("NONLINEAR_")
+            || given.iter().any(|(removed, _)| name == *removed))
+    );
+    let pids = fs::read_to_string(home.join("pids")).unwrap();
+    server.child.kill().unwrap();
+    server.child.wait().unwrap();
+    for number in pids.split_whitespace() {
+        let pid = rustix::process::Pid::from_raw(number.parse().unwrap()).unwrap();
+        let since = Instant::now();
+        while rustix::process::test_kill_process(pid) != Err(rustix::io::Errno::SRCH) {
+            assert!(
+                since.elapsed() < Duration::from_secs(5),
+                "still there or the Mac won't say"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+    let (_server, printed) = with_a_page(&place, place.user.path());
+    let again = Page::at(&printed);
+    let open = again.does(&json!({"window":{"chats":{"open":{"chat":chat,"before":null}}}}));
+    assert_eq!(open["said"][0]["words"], "keep");
+    assert_eq!(open["said"][1]["words"], "onetwo");
+    assert_eq!(open["said"][1]["state"], "stopped");
+}

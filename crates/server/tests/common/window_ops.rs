@@ -5,7 +5,8 @@ use std::path::Path;
 
 use nonlinear_server::Places;
 use nonlinear_wire::{
-    AiProgram, HookDoes, NewAccount, Rows, SignInTo, TrashId, TrashKind, WhichAccount, WindowOp,
+    AiProgram, ChatFind, ChatOp, HookDoes, NewAccount, Rows, SignInTo, TrashId, TrashKind, Tuning,
+    WhichAccount, WindowOp,
 };
 use serde_json::json;
 
@@ -117,6 +118,39 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             account: SECOND,
             moves: Vec::new(),
         },
+        WindowOp::Chats(ChatOp::Models),
+        WindowOp::Chats(ChatOp::List(ChatFind {
+            words: word.into(),
+            limit: 10,
+        })),
+        WindowOp::Chats(ChatOp::Open {
+            chat: 1,
+            before: None,
+        }),
+        WindowOp::Chats(ChatOp::New { model: 1 }),
+        WindowOp::Chats(ChatOp::Say {
+            chat: 1,
+            words: word.into(),
+            files: Vec::new(),
+        }),
+        WindowOp::Chats(ChatOp::GoOn { chat: 1 }),
+        WindowOp::Chats(ChatOp::AskAgain { chat: 1 }),
+        WindowOp::Chats(ChatOp::Stop { chat: 1 }),
+        WindowOp::Chats(ChatOp::Tune {
+            chat: 1,
+            tuning: Tuning::default(),
+            instructions: word.into(),
+        }),
+        WindowOp::Chats(ChatOp::Model { chat: 1, model: 1 }),
+        WindowOp::Chats(ChatOp::Rename {
+            chat: 1,
+            name: word.into(),
+        }),
+        WindowOp::Chats(ChatOp::Usual {
+            model: 1,
+            tuning: Tuning::default(),
+        }),
+        WindowOp::Chats(ChatOp::WhoWorks),
     ]
 }
 
@@ -164,6 +198,21 @@ pub fn window_place(op: &WindowOp) -> usize {
         WindowOp::RenameAccount { .. } => 33,
         WindowOp::MoveCrew { .. } => 34,
         WindowOp::RemoveAccount { .. } => 35,
+        WindowOp::Chats(op) => match op {
+            ChatOp::Models => 36,
+            ChatOp::List(_) => 37,
+            ChatOp::Open { .. } => 38,
+            ChatOp::New { .. } => 39,
+            ChatOp::Say { .. } => 40,
+            ChatOp::GoOn { .. } => 41,
+            ChatOp::AskAgain { .. } => 42,
+            ChatOp::Stop { .. } => 43,
+            ChatOp::Tune { .. } => 44,
+            ChatOp::Model { .. } => 45,
+            ChatOp::Rename { .. } => 46,
+            ChatOp::Usual { .. } => 47,
+            ChatOp::WhoWorks => 48,
+        },
     }
 }
 

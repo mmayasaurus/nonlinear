@@ -238,7 +238,7 @@ fn there_is_room_for_forty_pages_and_the_next_one_hears_why() {
     let s = open();
     let mut pages: Vec<_> = (0..40).map(|_| s.follow(0)).collect();
     let why = s.try_to_follow(0).head.refused(503);
-    assert!(why.contains("40 windows are open"), "{why}");
+    assert!(why.contains("40 connections"), "{why}");
     // Nobody else notices.
     s.asks(&json!("basics")).ok();
     s.call(&s.crew_key(), &json!("whoami")).ok();

@@ -188,3 +188,133 @@ pub struct ChatPage {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(transparent)]
 pub struct Tuning(pub BTreeMap<String, Value>);
+
+/// The window chooses a model by its number in the server's list. Only the server
+/// makes a `NewChat` with a name and a place.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum ChatOp {
+    /// Answers a list of `ModelView`.
+    Models,
+    List(ChatFind),
+    Open {
+        chat: i64,
+        before: Option<i64>,
+    },
+    /// Answers the number of the chat.
+    New {
+        model: u32,
+    },
+    /// Answers the number of the owner's message, even if it has to wait.
+    Say {
+        chat: i64,
+        words: String,
+        files: Vec<NewChatFile>,
+    },
+    /// Like AskAgain, answers the number of the answer, or null if none began.
+    GoOn {
+        chat: i64,
+    },
+    AskAgain {
+        chat: i64,
+    },
+    Stop {
+        chat: i64,
+    },
+    Tune {
+        chat: i64,
+        tuning: Tuning,
+        instructions: String,
+    },
+    Model {
+        chat: i64,
+        model: u32,
+    },
+    Rename {
+        chat: i64,
+        name: String,
+    },
+    Usual {
+        model: u32,
+        tuning: Tuning,
+    },
+    /// The numbers of the chats with a program, even a quiet one.
+    WhoWorks,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ModelView {
+    pub id: u32,
+    pub name: String,
+    pub place: ChatPlace,
+    pub can: Vec<ChatSetting>,
+    pub usual: Tuning,
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ChatStep {
+    pub value: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum ChatSetting {
+    Steps {
+        name: String,
+        label: String,
+        steps: Vec<ChatStep>,
+        usual: String,
+    },
+    Switch {
+        name: String,
+        label: String,
+        says: String,
+        on: bool,
+    },
+    Pick {
+        name: String,
+        label: String,
+        says: String,
+        choices: Vec<ChatStep>,
+        usual: String,
+    },
+    Number {
+        name: String,
+        label: String,
+        says: String,
+        from: f64,
+        to: f64,
+        usual: f64,
+    },
+    Words {
+        name: String,
+        label: String,
+        says: String,
+        usual: String,
+    },
+}
+
+/// What one window follows for all of its chats. A whole piece replaces what was
+/// there for this answer. Every other piece goes behind the previous one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(untagged)]
+pub enum ChatNews {
+    Words {
+        chat: i64,
+        said: i64,
+        piece: u32,
+        words: String,
+        whole: bool,
+    },
+    State {
+        chat: i64,
+        state: ChatState,
+    },
+}
