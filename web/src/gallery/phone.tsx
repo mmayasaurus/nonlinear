@@ -22,7 +22,7 @@ import { Settings, type PhonePrefs } from '../phone/screens/settings/settings.ts
 import { emptyDraft } from '../screens/new/draft.ts'
 import { usualView } from '../screens/issues/view.ts'
 import { hasWords } from '../parts/plain.ts'
-import { sortWaiting, type WaitingThing } from '../screens/waiting/sort.ts'
+import { finished, sortWaiting, type WaitingThing } from '../screens/waiting/sort.ts'
 import { PriorityMark } from '../icons/marks.tsx'
 import type { AskView } from '../wire/AskView.ts'
 import type { IssueView } from '../wire/IssueView.ts'
@@ -230,8 +230,10 @@ function MadeUpPhone({ show }: { show: Show }) {
         })
       }}
       onClose={(id) => { ask(`close ${String(id)}`, () => { setAsks(asks.filter((ask) => ask.id !== id)); goTo('waiting') }) }}
-      onCheck={({ issue, pass, text }, then) => {
-        ask(`check ${issue} ${String(pass)} ${text}`, () => {
+      onCheck={({ issue, finishedAt, pass, text }, then) => {
+        // A yes or no is to one piece of work, and the Mac has to hear to which.
+        const seen = finishedAt === finished(check.issue).finishedAt ? 'as seen' : 'something else'
+        ask(`check ${issue} ${seen} ${String(pass)} ${text}`, () => {
           if (query.has('late') && !late) { setLate({ saw: check.issue.comments[0]?.body ?? '' }); return }
           then()
           setChecks([])

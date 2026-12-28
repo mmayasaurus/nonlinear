@@ -111,7 +111,7 @@ test('“Go through all” goes from one to the next, and ends in words', async 
   await expect(page.getByText('2 things wait until later. They stay where they are.')).toBeVisible()
   await tap(page, page.getByRole('link', { name: 'Back to them' }))
   await expect(page.getByRole('link', { name: 'Go through all 2' })).toBeVisible()
-  expect(await asked(page)).toEqual(['answer 15 Keep them for a day', 'check TST-6 true Accepted.'])
+  expect(await asked(page)).toEqual(['answer 15 Keep them for a day', 'check TST-6 as seen true Accepted.'])
 })
 
 test('an answer can be taken back from the next question, and not once its seconds are over', async ({ page }) => {
@@ -139,7 +139,7 @@ test('a check shows its proof, and Accept accepts it', async ({ page }) => {
   await expect(page.getByRole('img', { name: 'both-values.png' })).toBeVisible()
   await expectForFingers(page)
   await tap(page, button(page, 'Accept'))
-  expect(await asked(page)).toEqual(['fetch undo-on-the-board.mov', 'fetch both-values.png', 'check TST-6 true Accepted.'])
+  expect(await asked(page)).toEqual(['fetch undo-on-the-board.mov', 'fetch both-values.png', 'check TST-6 as seen true Accepted.'])
 })
 
 test('while the Mac sleeps a proof says when it comes, and all else can be done', async ({ page }) => {
@@ -147,7 +147,7 @@ test('while the Mac sleeps a proof says when it comes, and all else can be done'
   await expect(page.getByText('Comes when your Mac is back')).toHaveCount(2)
   await expect(button(page, /^Play undo-on-the-board.mov/)).toHaveCount(0)
   await tap(page, button(page, 'Accept'))
-  expect(await asked(page)).toEqual(['check TST-6 true Accepted.'])
+  expect(await asked(page)).toEqual(['check TST-6 as seen true Accepted.'])
 })
 
 test('sending back needs words, and “Cancel” keeps them', async ({ page }) => {
@@ -163,7 +163,7 @@ test('sending back needs words, and “Cancel” keeps them', async ({ page }) =
   await expect(sheet.getByRole('textbox')).toHaveValue('The card still shows the label.')
   await tap(page, sheet.getByRole('button', { name: 'Send it back' }))
   await expect(sheet).toHaveCount(0)
-  expect(await asked(page)).toEqual(['check TST-6 false The card still shows the label.'])
+  expect(await asked(page)).toEqual(['check TST-6 as seen false The card still shows the label.'])
 })
 
 for (const size of ['usual', 'least'] as const) {
