@@ -327,31 +327,35 @@ What `themes.test.ts` asks for today, moved and not changed: 42 rules at 4.5, 24
 | `sel` | `side`, `ink` | 10% of the text over the sidebar |
 | `mut` | `ink`, `panel` | 26% of the page over the text |
 | `soft` | `panel`, `acc` | 13% of the accent over the page |
-| `onacc` | `acc` | `#000000` or `#ffffff`, whichever reads better. The drawing's `#14181c` leaves an accent such as `#7a7a7a` with no readable text |
+| `onacc` | `acc` | `#000000` or `#ffffff`, whichever reads better (`wordsOn` in `derive.ts`). The drawing's `#14181c` leaves an accent such as `#7a7a7a` with no readable text |
 | `ask` | `acc` | the same |
 
-`fix` may also have to move one that is worked out (`mut`, `card`, `well`). Then it stands in `own` beside the nine and wins over the table. As soon as somebody changes a color that it hangs on, it goes away again, or old cards would stay behind on a new page.
+`fix` may also have to move one that is worked out (`mut`, `card`, `well`). Then it stands in `own` beside the nine and wins over the table. As soon as somebody changes a color that it hangs on, it goes away again, or old cards would stay behind on a new page. `changed` does that, so the page sets a color with it and never by hand.
 
-Light or dark goes by the page's own lightness, not by the name of the side: `color-scheme` follows it, or a white page on the "dark" side gets dark scroll bars.
+Light or dark goes by the page's own lightness, not by the name of the side: `color-scheme` follows it, or a white page on the "dark" side gets dark scroll bars. `isDark` says it: dark is a page on which white reads better than black, so a luminance below 0.179. (The drawing has 0.2.)
 
 **How `fix` works,** because it isn't obvious:
-1. List the rules that aren't kept, measured on the rounded `#rrggbb`.
-2. For each *text* or *mark* in the list, and no other: keep its hue, and take the lightness nearest to the present one, up or down in steps of 0.005 in OKLCH, at which all its rules are kept. Lower its strength (chroma) only as far as the screen's colors need.
-3. If one finds none, the surfaces lie too far apart, or the page is too near the middle between black and white. Mix every other surface, also the derived ones, a tenth of the way toward `--panel` (and all the way when rounding would stop it), and go back to 2. From the sixth round on, `--panel` itself also moves by 0.01 in lightness, away from a luminance of 0.18.
+1. Work out all 17 colors, and list the rules that aren't kept, measured on the rounded `#rrggbb`. If there are none, nothing changes.
+2. For each *text* or *mark* in the list, and no other: keep its hue, and take the lightness nearest to the present one, up or down in steps of 0.005 in OKLCH, at which all its rules are kept. Lower its strength (chroma) only as far as the screen's colors need. What hangs on such a color stays as it is: a darker accent doesn't move the quiet ground behind it. Two things go along: `ask` with `acc`, if they were one color, and the words on a button, which turn black or white if they have to.
+3. If one finds none, the surfaces lie too far apart, or the page is too near the middle between black and white. Move every other surface, also the derived ones, one tenth of the way toward `--panel`, and do 2 again **from the colors of the beginning**, then two tenths, and so on up to nine. Not ten: with the same color everywhere nobody sees where a card ends.
+4. If nine tenths aren't enough, `--panel` itself moves by 0.01 in lightness, away from the middle, and 3 begins again, with the fewest steps of both kinds together.
+5. Say in `own` only what is different from what `derive` gives by itself.
 
-*What is known about it:* a throwaway script tried it on 2026-12-26 with 3,000 random sets and all 256 grays as page, light and dark, and every set came out readable. (A simpler rule, which moved only lightness and never the page, failed for 23 of 400 sets.) **But that was with the 38 pairs of then.** The list has grown since, and one rule is stricter than it looks: a gray bar in a chart is 70% of `mut` over the page, and a `mut` that just reaches 4.5 on white gives a bar of about 2.6, where 3 is needed. So the first step is to try it again with the list of 7a. An answer exists for every page: once all surfaces are the page's color, black or white reaches 4.5 on any gray.
+*What is known about it (2026-12-28, with the 91 rules of 7a):* the way of this plan's first version was tried first, word for word: mend, then all backgrounds a tenth, then mend again from where it stands, and from the sixth round on the page too. It still works: all of 2,000 random sets and all 256 grays as page, light and dark, came out readable. But it took up to 21 rounds, and half a second to more than a second for one set in twenty. And it never goes back: what an early round has moved stays moved, and from the sixth round on the page moves whether that helps or not. In 400 sets it moved the page 127 times, the way above 62 times. So the way was changed. With it 20,000 random sets came out readable, and fixing them twice changed nothing. In WebKit one fix takes 1 millisecond mostly and 5 at most.
+
+*Three things to know.* A gray page between about `#606060` and `#888888` can't stay as it is: quiet bars in charts and words on a bar find no color there. It moves by at most 0.1. A white page beside a black sidebar gets a gray sidebar (`#808080`), because `ink` is the text on both. And 12 of 12,316 colors that were chosen by hand and could be read moved all the same, each time `ink` and hardly to be seen: a mark had to become so strong that the words on its bar could just not be read any more.
 - [ ] **Step 1: Write the failing tests:**
 ```ts
 "the built-in palettes keep every rule, and fix changes nothing in them"
-"any colors at all come out readable"                      // 2,000 random sets for the 9 colors: under(...) is empty; one fix takes under 50 ms
+"any colors at all come out readable"                      // 2,000 random sets: all 9 colors, some of them, all 17. under(...) is empty; one fix takes under 50 ms of work for the processor
 "a readable color that was chosen by hand stays exactly as it was"
-"a fixed color keeps its hue"                              // within 3 degrees, if enough color is left to have one
+"a fixed color keeps its hue"                              // within 3 degrees, if enough color is left to have one: 32 of 255 between its strongest and its weakest part
 "a white page beside a black sidebar"  "every gray as page"  "text in the color of the page"   // `surfaces` says whether a background moved
 "4.499 is not enough"                                      // never rounded
 "fixing twice is fixing once"
 "light and dark never touch each other"
 "a changed accent moves only what hangs on it"
-"the other side has the same colors, and is readable"      // 500 random light sides: each hue within 3 degrees, under(...) empty
+"the other side has the same colors, and is readable"      // 500 random light sides and 500 dark ones: each hue within 3 degrees, under(...) empty
 ```
 - [ ] **Step 2: Implement, run, commit.** `git commit -m "web: check that own colors can be read, and mend them"`
 
