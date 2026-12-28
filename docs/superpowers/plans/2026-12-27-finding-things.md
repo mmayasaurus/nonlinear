@@ -213,7 +213,7 @@ B   9 the map of the code ─ 10 non, MCP, ⌘K ─ 11 code by meaning ─ 12 pr
 ```rust
 pub enum Kind { Issue, Comment, Decision, File, Page, Note, Code }
 pub struct Ref { pub kind: Kind, pub id: i64, pub version: i64, pub from: u32, pub to: u32 }   // the exact place, in that version. Two equal paragraphs are two
-pub struct Passage { pub at: Ref, pub heading: Vec<String>, pub text: String, pub print: [u8; 32] }   // `print` only says "the same text", never which one
+pub struct Passage { pub at: Ref, pub heading: Vec<String>, pub text: String, pub print: [u8; 32] }   // of exactly what the model gets: `for_numbers`, so with the name and the headings. It only says "the same", never which one
 pub fn passages(kind: Kind, id: i64, version: i64, name: &str, text: &str) -> Vec<Passage>;
 pub fn for_numbers(name: &str, passage: &Passage) -> String;
 pub fn by_words(asked: &[String], seen: &[Counted]) -> Vec<Ref>;         // Counted { at, length, times: Vec<u32> }: only what the asker may see
@@ -226,17 +226,18 @@ a_passage_ends_at_a_heading()                    // and never inside a table's r
 a_paragraph_stays_whole_up_to_300_words()        // a longer one is cut between sentences; one sentence of 1,000 words between words
 all_passages_together_are_the_text()             // 1,000 random texts, and stage 7's 60 notes
 one_changed_word_changes_one_passage()           // by `print`; the others keep theirs
+another_name_or_heading_changes_what_stands_below_it()   // by `print`: the same words mean something else under another heading
 two_equal_paragraphs_are_two_places()   a_place_of_an_old_version_says_so()
 the_order_by_words_knows_only_what_was_given()   // rows that turn FTS5's own order around are put in and left out: the same answer
 exact_ones_stand_first_whatever_meaning_says()
 places_are_joined_as_the_formula_says()          // first in one list (1/61) stands above 63rd in both (2/123), and below 2nd in both (2/62)
 below_the_bar_is_no_hit()    two_equal_ones_keep_their_order()    // the same question, the same answer
 ```
-- [ ] **Step 2: Run them (they fail), implement, run, commit.** Expected: 11 passed. `git commit -m "core: cut texts into passages and join two lists of hits"`
+- [ ] **Step 2: Run them (they fail), implement, run, commit.** Expected: 12 passed. `git commit -m "core: cut texts into passages and join two lists of hits"`
 
 ### Task 4: `finder`, and when it works
 
-**`finding.db` knows nothing about who may see what.** That is asked anew for each question, so a page that becomes private is gone from the next answer, though its numbers are still there. Its places are swapped as a whole with each new version of a text, in one change, and numbers that no place names any more go in the same change. **Two texts with the same paragraph share its numbers, and nobody can tell:** a new passage is found by meaning only after its turn, also when its numbers are there already. Else an agent could write a guess on a page of its own, and see by the time it takes whether a hidden page says the same.
+**`finding.db` knows nothing about who may see what.** That is asked anew for each question, so a page that becomes private is gone from the next answer, though its numbers are still there. Its places are swapped as a whole with each new version of a text, in one change, and numbers that no place names any more go in the same change. **Two passages share their numbers only if name, headings and words are the same, and nobody can tell:** a new passage is found by meaning only after its turn, also when its numbers are there already. Else an agent could write a guess on a page of its own, and see by the time it takes whether a hidden page says the same.
 
 **Files:** Create: `crates/finder/`, `crates/server/src/find/{work,finder,engine}.rs`, `crates/core/src/find/meaning.rs`. Modify: `emptying.rs`, `remains.rs`, `AGENTS.md`, `scripts/` for the release, the list of licenses. Test: `crates/server/tests/{finder,left}.rs`, `crates/core/tests/meaning.rs`, `crates/finder/tests/rules.rs`
 
@@ -254,7 +255,7 @@ OwnerOp::{GetReady, MakeAnew};                    // the settings go through sta
 - [ ] **Step 1: Write the failing tests,** with a small false model that gives fixed numbers:
 ```rust
 a_new_text_is_found_by_words_at_once_and_by_meaning_within_a_minute()   // on a Mac with nothing else to do
-only_changed_passages_are_worked_on()            // one word in a page of 200 passages: one
+only_changed_passages_are_worked_on()            // one word in a page of 200 passages: one; another name of the page: all 200, found by words until then and never by the old numbers
 nobody_waits_for_it()                            // 5,000 pages to do: claims and saves take at most a tenth longer than without, measured in turns
 it_rests_while_the_mac_is_busy()   and_on_battery_if_so_set()
 a_question_goes_by_words_when_its_time_is_up()   // 0.3 seconds at first, and the answer says "By words only"
@@ -263,7 +264,7 @@ finder_reaches_nothing()                         // no address, no file, no key 
 if_it_cant_be_shut_in_it_stays_off()             // and words go on, with the reason
 another_model_makes_everything_anew()            // and never compares numbers of two models
 emptied_is_gone_here_too()                       // a marker's numbers and place: not in the file, its log or its free pages. A hard stop at each step, two emptyings at once, and an answer of `finder` that comes after it
-the_same_text_somewhere_else_keeps_its_numbers() // two pages with one paragraph, one is emptied
+the_same_text_somewhere_else_keeps_its_numbers() // two pages of one name with one paragraph, one is emptied
 a_passage_taken_out_in_a_new_version_is_no_hit() // and its numbers go, if nobody else has them. One that only moved is there once
 shared_numbers_dont_show_by_the_time_they_take() // a guess on a page of one's own, with and without a hidden page that says it
 finding_db_can_be_thrown_away()                  // while it runs, too
