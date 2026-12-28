@@ -410,6 +410,13 @@ test.describe('the page of an issue', () => {
     await button(page, 'End the claim').click()
     await has(nonlinear, id).toBe({ status: 'To do', claim: null })
     await expect(part(page, 'Nobody has it')).toBeVisible()
+    // Only somebody who is on shift can be given an issue.
+    await (await nonlinear.asAgent('agent-b')).call({ sign_on: { hooked: false, wrapped: false, take_over: false } })
+    await button(page, 'Give it to…').click()
+    await page.mouse.move(3, 3)
+    await page.getByRole('menuitem', { name: /agent-b/ }).click()
+    await expect.poll(async () => (await there(nonlinear, id)).claim?.crew).toBe('agent-b')
+    await expect(part(page, 'agent-b has this')).toBeVisible()
   })
 
   test('comments: written, changed, put in the trash and brought back; older changes come when they are asked for', async ({ nonlinear, openWindow }) => {
