@@ -27,6 +27,34 @@ const texts = new Set(
     'java kt swift c h cpp hpp cs php sh zsh bash sql diff patch lock plist gradle vue svelte tex srt vtt').split(' '),
 )
 
+/** Names without an ending that are known to be text. Agents attach these often. A name such
+    as "LICENSE-MIT" counts too. */
+const textNames = new Set(
+  ('readme license licence copying notice authors contributors changelog changes history news todo install makefile gnumakefile ' +
+    'dockerfile containerfile gemfile rakefile procfile justfile brewfile vagrantfile caddyfile jenkinsfile codeowners').split(' '),
+)
+/** Settings of tools, whose whole name comes after a dot. */
+const dotTexts = new Set(
+  ('env gitignore gitattributes gitmodules gitconfig dockerignore npmignore npmrc nvmrc node-version editorconfig prettierrc ' +
+    'prettierignore eslintrc eslintignore babelrc zshrc bashrc profile bash_profile vimrc tool-versions').split(' '),
+)
+
+function isKnownText(name: string): boolean {
+  const lower = name.toLowerCase()
+  if (lower.startsWith('.')) return dotTexts.has(lower.slice(1)) || lower.startsWith('.env.')
+  return !lower.includes('.') && textNames.has(lower.split(/[-_]/, 1)[0] ?? '')
+}
+
+/** Marks that turn the letters after them around. With one of them "invoice.txt.exe" can be
+    drawn as if it ended in ".txt". The core refuses such a name, but a file that is still on its
+    way hasn't met the core yet. */
+const turning = /[\u202a-\u202e\u2066-\u2069\u200e\u200f\u061c]/g
+
+/** A name as it is shown: its letters in the order in which they are written. */
+export function plainName(name: string): string {
+  return name.replace(turning, '')
+}
+
 export function endingOf(name: string): string {
   const at = name.lastIndexOf('.')
   // A name that only begins with a dot has no ending.
@@ -36,7 +64,7 @@ export function endingOf(name: string): string {
 export function fileKind(name: string): FileKind {
   const ending = endingOf(name)
   if (pages.has(ending)) return 'page'
-  if (texts.has(ending)) return 'text'
+  if (texts.has(ending) || isKnownText(name)) return 'text'
   const type = Object.hasOwn(types, ending) ? types[ending] : undefined
   if (type === undefined) return 'other'
   if (type.startsWith('image/')) return 'picture'
@@ -157,9 +185,27 @@ export function pieces(lines: readonly string[]): string[] {
   return piece === undefined ? all : [...all, piece]
 }
 
+const letters = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+/** A letter that is made of several, such as a family of four, has fewer parts than this. */
+const WIDEST = 40
+
+/** Where a long line ends: at `LONGEST_LINE` or a little before, never in the middle of a
+    letter. Half an emoji is drawn as a box with a question mark. */
+function cutAt(line: string): number {
+  const from = LONGEST_LINE - WIDEST
+  let end = from
+  for (const { index, segment } of letters.segment(line.slice(from, LONGEST_LINE + WIDEST))) {
+    if (from + index + segment.length > LONGEST_LINE) break
+    end = from + index + segment.length
+  }
+  return end
+}
+
 /** A text in parts, so that only those in sight are drawn. */
 export function textParts(text: string): { parts: TextPart[]; isCut: boolean } {
-  const lines = text.replace(/^\ufeff/, '').split(/\r\n|\n|\r/)
+  // The web view begins a new line at U+2028 and U+2029 too, so they count, or every number
+  // after one of them would stand a line too high.
+  const lines = text.replace(/^\ufeff/, '').split(/\r\n|[\n\r\u2028\u2029]/)
   // What ends with a new line has no empty line after it.
   if (lines.length > 1 && lines.at(-1) === '') lines.pop()
   let isCut = false
@@ -170,7 +216,7 @@ export function textParts(text: string): { parts: TextPart[]; isCut: boolean } {
       lines: lines.slice(from, from + PART).map((line) => {
         if (line.length <= LONGEST_LINE) return line
         isCut = true
-        return `${line.slice(0, LONGEST_LINE)}…`
+        return `${line.slice(0, cutAt(line))}…`
       }),
     })
   }

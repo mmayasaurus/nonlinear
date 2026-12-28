@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
-import { fileKind, LONGEST_LINE, MOST, opensOnMac, pastedName, pasteNamer, pieces, plainSize, playsFor, sentOf, textParts, tooBig, typed } from './kinds.ts'
+import { fileKind, LONGEST_LINE, MOST, opensOnMac, pastedName, pasteNamer, pieces, plainName, plainSize, playsFor, sentOf, textParts, tooBig, typed } from './kinds.ts'
 
 const MB = 1024 * 1024
 
@@ -81,4 +81,39 @@ test('pieces of a text are short, and none of it is lost', () => {
     expect(Math.max(...made.map((piece) => piece.length))).toBeLessThanOrEqual(LONGEST_LINE)
   }
   expect(pieces(Array.from({ length: 50 }, () => 'a'))).toHaveLength(1)
+})
+
+test('names without an ending that are known to be text are shown as text', () => {
+  const texts = ['README', 'readme', 'LICENSE', 'LICENSE-MIT', 'COPYING', 'Makefile', 'Dockerfile', 'CHANGELOG', '.env', '.env.local', '.gitignore', '.editorconfig', '.npmrc']
+  expect(texts.filter((name) => fileKind(name) !== 'text')).toEqual([])
+  // What only looks like one of them stays what it is.
+  const others = ['READMEX', 'data', '.png', '.envelope', 'env', 'license.zip', 'Makefile.exe']
+  expect(others.filter((name) => fileKind(name) !== 'other')).toEqual([])
+})
+
+test('a name can’t turn its letters around to look like another kind', () => {
+  // With the mark in it, this is drawn as "invoiceexe.txt".
+  expect(plainName('invoice\u202etxt.exe')).toBe('invoicetxt.exe')
+  expect(plainName('a\u2066b\u2069\u200f\u061c.png')).toBe('ab.png')
+  expect(plainName('שלום.txt')).toBe('שלום.txt')
+})
+
+test('every line that the web view begins has its number', () => {
+  // WebKit begins a new line at each of these two as well.
+  const { parts } = textParts('one\u2028two\u2029three\nfour')
+  expect(parts[0]?.lines).toEqual(['one', 'two', 'three', 'four'])
+})
+
+test('a line is never cut in the middle of a letter', () => {
+  const family = '👨‍👩‍👧‍👦'
+  const flag = '🇦🇹'
+  for (const [last, before] of [[family, 3], [flag, 1], ['é', 1], ['𝒳', 1], [family, family.length]] as const) {
+    // The letter lies across the place where the line would be cut.
+    const line = 'a'.repeat(LONGEST_LINE - before) + last + 'b'.repeat(50)
+    const [cut = ''] = textParts(line).parts[0]?.lines ?? []
+    const kept = cut.slice(0, -1)
+    expect(cut.endsWith('…'), last).toBe(true)
+    expect(kept === 'a'.repeat(LONGEST_LINE - before) || kept === 'a'.repeat(LONGEST_LINE - before) + last, `${last} after ${String(before)}`).toBe(true)
+    expect(kept.length).toBeLessThanOrEqual(LONGEST_LINE)
+  }
 })

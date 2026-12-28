@@ -10,7 +10,7 @@ import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import type { FileView } from '../../wire/FileView.ts'
 import type { Going } from '../usage-and-files.ts'
-import { plainSize, sentOf, tooBig } from './kinds.ts'
+import { plainName, plainSize, sentOf, tooBig } from './kinds.ts'
 import { fileIcon, Since, whoIs } from './said.tsx'
 import './files.css'
 
@@ -113,7 +113,9 @@ interface OnItsWayProps extends Pick<FilesProps, 'onStop' | 'onAgain' | 'onTakeA
 }
 
 function OnItsWay({ file, onStop, onAgain, onTakeAway, off }: OnItsWayProps) {
-  const { key, name, size, state } = file
+  const { key, size, state } = file
+  // It hasn't met the core yet, which refuses a name that turns its letters around.
+  const name = plainName(file.name)
   const line = useRef<HTMLLIElement>(null)
   const isLeft = notAttached.has(state)
   return (
