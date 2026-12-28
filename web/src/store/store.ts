@@ -1,4 +1,5 @@
 import { onClock } from '../parts/clock.ts'
+import { restAfter } from '../parts/drafts.ts'
 import type { Basics } from '../wire/Basics.ts'
 import type { Change } from '../wire/Change.ts'
 import type { Changes } from '../wire/Changes.ts'
@@ -796,10 +797,6 @@ export class Store {
         goesBy(one, (id) => issues.some((issue) => this.#calledNow(issue) === this.#calledNow(id)), issues.length > 0, parts))
     })
     if (drafts || keys.length > 0) this.#takeAlong()
-    // Where this window writes nothing of its own any more, what the server says counts again.
-    for (const key of [...this.#over.keys()]) {
-      if (!this.#typing.has(key) && this.#line.newestOf(key) === undefined) this.#over.delete(key)
-    }
     this.#draw()
     return true
   }
@@ -1056,13 +1053,23 @@ export class Store {
     if (now) this.#saveDraft(key)
   }
 
+  /** The edit names only the field. A line of the shared brain keeps its project in the
+      draft's name too, so its words can be found after the line goes. */
+  #fieldKey(what: What, field: Field) {
+    const about = this.#calledNow(draftAbout(what))
+    const key = `${DRAFT}${about}.${field}`
+    if (!('fact' in what) || field !== 'text' || this.#draftNow(key)) return key
+    const name = Object.keys(this.drafts(about).drafts).find((one) => /^text\.\d+$/.test(one))
+    return name ? `${DRAFT}${about}.${name}` : key
+  }
+
   /** Somebody answered the question about two texts of a field. The text that was asked about
       is decided: if they keep what is there, it is put away, and the field shows what is there.
       What they have written into the field since was never asked about, so it stays. It counts
       as written over what the question showed. */
   readonly #isAnswered = (what: What, field: Field, { asked, shown }: { asked: string; shown: string }, kept: boolean) => {
     const about = draftAbout(what)
-    const key = `${DRAFT}${this.#calledNow(about)}.${field}`
+    const key = this.#fieldKey(what, field)
     // Whatever is in the field was typed before this answer.
     this.#typedHere.delete(key)
     const there = this.#draftNow(key)
@@ -1084,14 +1091,14 @@ export class Store {
     if (old !== key && this.#draftNow(old)?.text === asked) this.#putAway(old)
     // Still in the field, as a part of what was written since.
     if (hasNewer && isKeptIn(this.#draftNow(key)?.text ?? '', asked)) return
-    this.#putAside(what, field, asked, shown)
+    this.#putAside(what, field, asked, shown, draftPlace(key).name)
   }
 
-  readonly #putAside = (what: What, field: Field, asked: string, shown: string) => {
+  readonly #putAside = (what: What, field: Field, asked: string, shown: string, name: string = field) => {
     const undo = () => {
       this.#thereNow(what, field, shown).then(
         (now) => {
-          this.#keepDraft(draftAbout(what), field, { from: now, text: asked })
+          this.#keepDraft(draftAbout(what), name, { from: now, text: asked })
         },
         () => undefined,
       )
@@ -1139,7 +1146,7 @@ export class Store {
   readonly #fieldSaved = (what: What, { field, from, to }: Change) => {
     if (typeof to !== 'string') return
     // Under the ID that the issue has now: that is where `write` keeps it.
-    const key = `${DRAFT}${this.#calledNow(draftAbout(what))}.${field}`
+    const key = this.#fieldKey(what, field)
     const draft = this.#draftNow(key)
     if (draft?.text === to) this.#putAway(key)
     else if (draft && draft.from === from) {
@@ -1350,10 +1357,19 @@ export class Store {
   }
 
   /** Puts a draft away once the text that it had was sent and saved. If it says something else
-      by now, somebody has gone on writing, and it stays. */
+      by now, somebody has gone on writing. In a comment the sent words are a thing of their
+      own now, so only what follows them stays. */
   readonly putAway = (about: string, name: string, sent: string) => {
     const key = `${DRAFT}${this.#calledNow(about)}.${name}`
-    if (this.#draftNow(key)?.text === sent) this.#putAway(key)
+    const now = this.#draftNow(key)
+    if (now?.text === sent) this.#putAway(key)
+    else if (name === 'comment' && now) {
+      const rest = restAfter(now, sent)
+      if (rest !== now) {
+        this.#setDraft(key, rest)
+        this.#saveDraft(key)
+      }
+    }
   }
 
   /** Nobody is writing it any more, so there is no pause to wait for. */
@@ -1370,7 +1386,7 @@ export class Store {
       older text of the field that was refused goes: the field says something newer. The draft
       goes when the server has the text. */
   readonly saveField = (what: What, field: Field, which: 'typed' | 'shown'): Promise<number[]> | undefined => {
-    const key = `${DRAFT}${this.#calledNow(draftAbout(what))}.${field}`
+    const key = this.#fieldKey(what, field)
     const draft = this.#draftNow(key)
     const mine = this.#typedHere.delete(key)
     if (which === 'typed' && !mine) return undefined
@@ -1604,6 +1620,10 @@ export class Store {
 
   /** Works out what the screens see, and tells them. */
   #draw() {
+    // Where this window writes nothing of its own any more, what the server says counts again.
+    for (const key of [...this.#over.keys()]) {
+      if (!this.#typing.has(key) && this.#line.newestOf(key) === undefined) this.#over.delete(key)
+    }
     const there = {
       rows: this.#rows,
       basics: this.#basics,

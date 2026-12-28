@@ -124,6 +124,28 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             at: 2,
             what: word.into(),
         }),
+        // ---- The backups ----
+        WindowOp::LookInside {
+            backup: format!("/{word}").into(),
+        },
+        WindowOp::KeptInCopies,
+        WindowOp::CloseCopy,
+        WindowOp::AskToGoBack,
+        WindowOp::Backups,
+        WindowOp::LookAtFolder {
+            folder: format!("/{word}").into(),
+        },
+        WindowOp::ShowBackups,
+        WindowOp::ShowFromBefore {
+            name: word.to_owned(),
+        },
+        WindowOp::TakeAwayLeftover,
+        WindowOp::BeforeGoingBack {
+            backup: format!("/{word}").into(),
+        },
+        WindowOp::GoBack {
+            backup: format!("/{word}").into(),
+        },
         WindowOp::RenameAccount {
             account: SECOND,
             label: format!("Another {word}"),
@@ -181,14 +203,25 @@ pub fn window_place(op: &WindowOp) -> usize {
         WindowOp::DraftsNamed { .. } => 30,
         WindowOp::SetDraft { .. } => 31,
         WindowOp::BeforeJoin { .. } => 32,
-        WindowOp::Alike { .. } => 33,
-        WindowOp::TimeSpent { .. } => 34,
-        WindowOp::AsText { .. } => 35,
-        WindowOp::Brain { .. } => 36,
-        WindowOp::HasEvent(_) => 37,
-        WindowOp::RenameAccount { .. } => 38,
-        WindowOp::MoveCrew { .. } => 39,
-        WindowOp::RemoveAccount { .. } => 40,
+        WindowOp::LookInside { .. } => 33,
+        WindowOp::KeptInCopies => 34,
+        WindowOp::CloseCopy => 35,
+        WindowOp::AskToGoBack => 36,
+        WindowOp::Backups => 37,
+        WindowOp::LookAtFolder { .. } => 38,
+        WindowOp::ShowBackups => 39,
+        WindowOp::ShowFromBefore { .. } => 40,
+        WindowOp::TakeAwayLeftover => 41,
+        WindowOp::BeforeGoingBack { .. } => 42,
+        WindowOp::GoBack { .. } => 43,
+        WindowOp::RenameAccount { .. } => 44,
+        WindowOp::MoveCrew { .. } => 45,
+        WindowOp::RemoveAccount { .. } => 46,
+        WindowOp::Alike { .. } => 47,
+        WindowOp::TimeSpent { .. } => 48,
+        WindowOp::AsText { .. } => 49,
+        WindowOp::Brain { .. } => 50,
+        WindowOp::HasEvent(_) => 51,
     }
 }
 

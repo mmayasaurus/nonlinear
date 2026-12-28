@@ -3,6 +3,8 @@
 
 mod common;
 
+use std::path::PathBuf;
+
 use common::asked::{lines_after, undo, undo_anyway};
 use common::bin::{not_found, put_back, trash};
 use common::edits::{events_after, invalid, kinds, nothing_changes};
@@ -12,7 +14,7 @@ use nonlinear_core::{
     AccountMove, AiProgram, Change, CoreError, Edit, Field, LeftFolder, NewAccount, NewCrew, Part,
     RemovedAccount, Report, SignOn, Spot, TrashKind, What, WhichAccount,
 };
-use nonlinear_wire::SettingsOf;
+use nonlinear_wire::{ACCOUNTS_FOLDER, SettingsOf};
 use serde_json::{Value, json};
 
 const CLAUDE: WhichAccount = usual(AiProgram::Claude);
@@ -544,15 +546,36 @@ fn launch(
     Ok((run, spot))
 }
 
+fn accounts_folder(b: &Bench) -> PathBuf {
+    b.dir.path().join(PathBuf::from_iter(ACCOUNTS_FOLDER))
+}
+
+fn with_folder(b: &Bench, label: &str) -> (WhichAccount, PathBuf) {
+    let name = format!("claude-{}", uuid::Uuid::new_v4().simple());
+    let new = new(label, AiProgram::Claude, false);
+    let id = b.store.add_account(&owner_ctx(), &new, &name).unwrap();
+    let folder = accounts_folder(b).join(name);
+    (WhichAccount { id, ..CLAUDE }, folder)
+}
+
+#[test]
+fn a_run_cannot_take_an_accounts_name_from_another_folder() {
+    let b = Bench::quick();
+    let [one, ..] = agents(&b);
+    b.store.sign_off(&one.ctx()).unwrap();
+    let (_, folder) = with_folder(&b, "Second");
+    let outside = b.dir.path().join(folder.file_name().unwrap());
+    let start = launch(&b, &one, "run-1", Some(SettingsOf::Folder(outside)));
+    assert!(invalid(start.map(drop)).contains("Try again"));
+}
+
 #[test]
 fn a_run_holds_the_folder_it_was_given_or_doesnt_start() {
     let b = Bench::quick();
     let [one, ..] = agents(&b);
     b.store.sign_off(&one.ctx()).unwrap();
-    let second = add(&b, "Second");
+    let (second, folder) = with_folder(&b, "Second");
     move_to(&b, &[&one], second).unwrap();
-    let (_, selected) = b.store.account_of(one.id).unwrap();
-    let folder = b.dir.path().join(selected.unwrap().folder.unwrap());
     let start = |name| launch(&b, &one, name, Some(SettingsOf::Folder(folder.clone())));
     move_to(&b, &[&one], CLAUDE).unwrap();
     let (_, spot) = start("run-1").unwrap();
@@ -744,6 +767,67 @@ fn a_hook_can_name_the_usual_sign_in_for_someone_without_an_account() {
 }
 
 #[test]
+fn a_hook_finds_a_listed_account_even_with_another_kind_of_folder_name() {
+    let b = Bench::quick();
+    let [one, ..] = agents(&b);
+    b.store.sign_off(&one.ctx()).unwrap();
+    let second = add(&b, "Second");
+    let folder = accounts_folder(&b).join("Second");
+    hook_on(&b, &one, "run-1", SettingsOf::Folder(folder));
+    assert_eq!(open_on(&b), [(second, true)]);
+}
+
+#[test]
+fn a_hook_in_an_unknown_account_folder_holds_neither_sign_in() {
+    let b = Bench::quick();
+    let [one, ..] = agents(&b);
+    b.store.sign_off(&one.ctx()).unwrap();
+    let second = add(&b, "Second");
+    move_to(&b, &[&one], second).unwrap();
+    let folder = accounts_folder(&b).join(format!("claude-{}", uuid::Uuid::new_v4().simple()));
+    hook_on(&b, &one, "run-1", SettingsOf::Folder(folder));
+    assert!(open_on(&b).is_empty(), "{:?}", open_on(&b));
+}
+
+#[test]
+fn a_hook_in_a_personal_folder_with_an_accounts_name_holds_the_usual_sign_in() {
+    let b = Bench::quick();
+    let [one, ..] = agents(&b);
+    b.store.sign_off(&one.ctx()).unwrap();
+    let (_, folder) = with_folder(&b, "Second");
+    let outside = b.dir.path().join(folder.file_name().unwrap());
+    hook_on(&b, &one, "run-1", SettingsOf::Folder(outside));
+    assert_eq!(open_on(&b), [(CLAUDE, true)]);
+}
+
+#[test]
+fn a_hook_in_a_nested_folder_with_an_unlisted_name_uses_the_usual_sign_in() {
+    let b = Bench::quick();
+    let [one, ..] = agents(&b);
+    b.store.sign_off(&one.ctx()).unwrap();
+    let folder = accounts_folder(&b)
+        .join("mine")
+        .join(format!("claude-{}", uuid::Uuid::new_v4().simple()));
+    hook_on(&b, &one, "run-1", SettingsOf::Folder(folder));
+    assert_eq!(open_on(&b), [(CLAUDE, true)]);
+}
+
+#[test]
+fn a_program_without_its_own_folders_has_no_account_folder_names() {
+    let b = Bench::quick();
+    let [one, ..] = agents(&b);
+    b.store.sign_off(&one.ctx()).unwrap();
+    let name = format!(
+        "{}-{}",
+        GEMINI.program.word(),
+        uuid::Uuid::new_v4().simple()
+    );
+    let folder = accounts_folder(&b).join(name);
+    hook_on(&b, &one, "run-1", SettingsOf::Folder(folder));
+    assert_eq!(open_on(&b), [(CLAUDE, true)]);
+}
+
+#[test]
 fn a_hook_on_the_usual_sign_in_holds_it_even_with_another_account_assigned() {
     let b = Bench::quick();
     let [one, ..] = agents(&b);
@@ -762,24 +846,17 @@ fn a_hook_on_the_usual_sign_in_holds_it_even_with_another_account_assigned() {
 fn a_hook_in_an_accounts_folder_holds_that_account_and_not_the_agents_own() {
     let b = Bench::quick();
     let [one, two, ..] = agents(&b);
-    let (second, third) = (add(&b, "Second"), add(&b, "Third"));
-    let folder_of = |account| {
-        move_to(&b, &[&two], account).unwrap();
-        let (_, selected) = b.store.account_of(two.id).unwrap();
-        let folder = b.dir.path().join(selected.unwrap().folder.unwrap());
-        move_to(&b, &[&two], CLAUDE).unwrap();
-        SettingsOf::Folder(folder)
-    };
-    let (in_second, in_third) = (folder_of(second), folder_of(third));
+    let (second, in_second) = with_folder(&b, "Second");
+    let (third, in_third) = with_folder(&b, "Third");
     for agent in [&one, &two] {
         b.store.sign_off(&agent.ctx()).unwrap();
     }
     move_to(&b, &[&one], second).unwrap();
-    hook_on(&b, &one, "run-1", in_third);
+    hook_on(&b, &one, "run-1", SettingsOf::Folder(in_third));
     assert_eq!(open_on(&b), [(third, true)]);
     assert!(invalid(remove(&b, third, &[])).contains("still at work"));
     // The same run stays on it, whatever a later hook says.
-    hook_on(&b, &one, "run-1", in_second);
+    hook_on(&b, &one, "run-1", SettingsOf::Folder(in_second));
     assert_eq!(open_on(&b), [(third, true)]);
     let at_home = SettingsOf::Folder(b.dir.path().join("settings of my own"));
     hook_on(&b, &two, "run-2", at_home);

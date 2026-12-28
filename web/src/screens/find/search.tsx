@@ -41,7 +41,7 @@ export function Search({ words, onWords, found, crew, onOpen, onNewIssue, onLeav
   const typed = words.trim()
   const { hits, isSearching, isNothing, isMore } = whatShows(found, words)
   const groups = inGroups(hits, choice)
-  const lines = useVirtualLines(`${choice}\n${words}`, (key) => groups.some((group) => group.hits.some((one) => one.key === key)))
+  const lines = useVirtualLines(`${choice}\n${words}`, groups.flatMap((group) => group.hits.map(({ key }) => key)), !isSearching)
   return (
     <div className="search" {...lines}>
       <h1 className="unseen">Search</h1>

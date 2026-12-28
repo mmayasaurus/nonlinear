@@ -201,6 +201,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ),
     ("set_second_backup_folder", Err(SETTING)),
     // ---- What agents and Nonlinear do for themselves ----
+    ("after_going_back", Err(OWN)),
     ("ask_for_handoffs", Err(OWN)),
     ("asked_from", Err(OWN)),
     ("backup.failed", Err(OWN)),
@@ -209,6 +210,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("cut_off", Err(OWN)),
     ("finish_emptying", Err(OWN)),
     ("forget_old_replies", Err(OWN)),
+    ("go_back", Err(OWN)),
     ("note_hooks", Err(HOOKS)),
     ("note_watched", Err(OWN)),
     ("replace_keys", Err(OWN)),
@@ -221,6 +223,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("sign_off", Err(OWN)),
     ("sign_on", Err(OWN)),
     ("system_notice", Err(OWN)),
+    ("take_away_leftover", Err(OWN)),
     ("told", Err(OWN)),
     ("trouble", Err(OWN)),
 ];

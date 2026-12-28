@@ -182,8 +182,8 @@ const bookkeeping = [
   'session.run', 'session.run_end', 'session.take_over', 'session.watch', 'trash.finished',
 ]
 /** Between quotes in the core and two words with a dot, but no kind of event: as in the core's
-    own test, `crates/core/tests/changes.rs`. */
-const noKinds = ['a.b', 's.kind', 'cs.kind']
+    own test, `crates/core/tests/changes.rs`. The last one is the name of a value that is kept. */
+const noKinds = ['a.b', 's.kind', 'cs.kind', 'backup.second_copied']
 
 /** Every kind of event that the core writes, by its sources, found as the core's own test finds
     them: everything between quotes that is two words with a dot between them. */
