@@ -175,7 +175,8 @@ web/tests/phone/                Playwright: phone, online copy and Mac together
 3 trials ───────┘             ├─ 8 post ───┤           ▼
 4 follow, quiet, away ─ 7 copy and mail ───┴─ 9 base ─ 10 screens ─┬─ 13 prove ─ 14 attack ─ 15 the yes
           └─ 11 on the Mac (after 8, 10b)     8 ─ 12 notices ──────┤
-10b the part for a walk ─ 10c phone, Cloudflare (after 8, 10, 12, and `put_up.rs`) ─┘
+10b the part for a walk ─ 10d AI accounts, GitHub
+          └─ 10c phone, Cloudflare (after 8, 10, 11, 12, and `put_up.rs`) ─┘
 ```
 
 At once from the start: 2, 3 and what is left of 1. Task 4 begins when Task 12 of 1b (the table `inbox`) is in main, 9 when its Task 8 (the store) is, 7 when its Tasks 5 and 12 are. 10b can begin as soon as 1b's screens and Task 1 of stage 13 are in, long before the rest. Its "Ask an agent" needs 12a. After 5: 6 and 7 at once; 8 begins beside them with made-up bundles and ends after both. Only one open task at a time may change `phone.sql`: 4, then 7.
@@ -199,7 +200,7 @@ At once from the start: 2, 3 and what is left of 1. Task 4 begins when Task 12 o
 **Files:** Create: `docs/notes/phone-trial.md`. Trial code goes in the scratch folder and isn't committed
 
 - [ ] **Step 1: On this Mac,** without internet: the first four questions. Write down what happened for each.
-- [ ] **Step 2 (owner): yes or no to the empty page,** and to test notices from the Mac to Apple. It is static: no program, no database, made-up words only. The owner puts it up as in Task 15, Step 4, "In Terminal", because the other way isn't built by then.
+- [ ] **Step 2 (owner): yes or no to the empty page,** and to test notices from the Mac to Apple. It is static: no program, no database, made-up words only. The owner puts it up in Terminal, because the guided way isn't built by then, and an agent reads along: the lines of Task 15, Step 4 from `unset` to `npx wrangler whoami`, with the same two looks at how the sign-in is kept; then `npx wrangler deploy` in the folder of this page, whose own settings file names nothing but the page; then `npx wrangler logout`. It needs no value from Nonlinear and nothing of Task 6 or 8. After the trial the page is taken down on Cloudflare's own page.
 - [ ] **Step 3: On the owner's iPhone,** from the Home Screen: the rest, which Apple and WebKit don't document, or where reports contradict them.
 
 | Question | If it doesn't work |
@@ -341,8 +342,8 @@ undo_from_the_phone_never_touches_crew_or_teams()          what_changes_without_
 // A walk is data: one JSON file for each, built into the app. Putting a step right changes no code
 pub struct Walk { pub id: String, pub title: String, pub chapter: Chapter,          // the chapter of the setup that it stands in. Without one the file isn't read
   pub company: Option<String>, pub gets: String, pub costs: String, pub have_ready: Vec<String>, pub minutes: Option<u32>,      // minutes: measured, else not there
-  pub first: Vec<Vec<String>>,                                    // what has to work before, by walk: one out of each list. The phone: [["cloudflare"]]
-  pub steps: Vec<Step>, pub beside: Vec<String>, pub away: Away, pub went_through: Date }       // beside: other walks to the same end, such as "cloudflare-terminal"
+  pub first: Vec<Vec<String>>,                                    // what has to work before, by walk: one out of each list. The phone: [["cloudflare", "cloudflare-terminal"]]. What counts is that the last look of one of them works, whichever way it was put up
+  pub steps: Vec<Step>, pub beside: Vec<String>, pub away: Away, pub went_through: Option<Date> }       // beside: other walks to the same end, such as "cloudflare-terminal"
 pub struct Step { pub id: String, pub does: String, pub see: String, pub go: Option<Go>, pub picture: Option<String>,
   pub asks: Vec<Ask>, pub check: StepCheck, pub can_do: Option<String>, pub fails: Vec<Fail> }
 pub enum Go { Page(String), Mac(MacPane), Here(String) }         // https only; the Mac's own settings; a screen of ours
@@ -355,32 +356,33 @@ pub enum CheckSaid { Works { found: String }, NotYet, Failed { kind: String, the
 pub trait WalkWork: Send + Sync {                                 // one for each walk, in crates/server/src/walks/
   fn check(&self, name: &str, with: &Asked) -> CheckSaid;         // changes nothing, uses no plan and costs nothing
   fn would(&self, name: &str) -> Vec<String>;                     // what "Do it for me" would do, one line each
-  fn act(&self, name: &str, with: &mut Asked) -> CheckSaid;
-  fn take_away(&self) -> CheckSaid; }
-pub enum Connection { AiAccount(AiProgram), GitHub, Phone, OnlineCopy }           // everything that can be connected. Whoever makes a new one adds it here
+  fn act(&self, name: &str, with: &mut Asked) -> CheckSaid;       // looks first at what is there already, so a second time does nothing twice
+  fn take_away(&self, which: Option<i64>) -> CheckSaid; }
+// `Connection` is there since stage 13's Task 1: AiAccount(AiProgram), GitHub, Phone, OnlineCopy. It says what kind of thing is connected. Whoever makes a new kind adds it there
+pub struct Connected { pub of: Connection, pub which: Option<i64> }               // one of them: the number of the account, the phone or the place. None where there can only be one
 pub fn walk_of(c: &Connection) -> WalkOf;                         // a match without "else". enum WalkOf { Is(&'static str), Owed(&'static str) }
-WindowOp::{Walks, WalkLook { walk, step }, WalkWould { walk, step }, WalkDo { walk, step }, WalkAskAgent { walk, step, to: ChatPlace }, WalkAway { walk }}
+WindowOp::{Walks, WalkLook { walk, step }, WalkWould { walk, step }, WalkDo { walk, step }, WalkAskAgent { walk, step, to: ChatPlace }, WalkAway { walk, which: Option<i64> }}
 ```
 ```ts
 <Walk id="phone" onDone={…} />       <ConnectHere id="phone" />        // the second: one line where something is missing. It opens the walk right there
 ```
 
-**What is kept when somebody stops in the middle.** One entry in `prefs`, of the family `walk.`: which walk, the step, for each step done when it was seen to work, and whether it is on one page. Two that can be half done at once (two invitations) have a number behind the name. It is kept until it is done or taken away, however long that is. Never kept: what was typed into a field, the company's words, and anything of a key. When somebody comes back, every step that has a check is looked at again, because the world went on meanwhile. A key that was typed before is gone, and the step says so: "Paste a key again. Nonlinear didn't keep the last one."
+**What is kept when somebody stops in the middle.** One entry in `prefs`, of the family `walk.`: which walk, the step, for each step done when it was seen to work, and whether it is on one page. Two that can be half done at once (two invitations) have a number behind the name. It is kept until it is done or taken away, however long that is. What was picked from a list, and a folder, are kept with it. Never kept: what was typed into a field, the company's words, and anything of a key. If a later step needs something that was typed, the walk begins again at the step that asks for it, and says why. When somebody comes back, every step that has a check is looked at again, because the world went on meanwhile. A key that was typed before is gone, and the step says so: "Paste a key again. Nonlinear didn't keep the last one."
 
-**What the chat of "Ask an agent" gets,** as its first message, which the person sees in full before it goes: the walk and the step in our own words, "You should see this now", the name of the check, which kind of failure it was, what the company said (marked as outside text), and the versions of macOS and Nonlinear. **What it never gets:** a key or a piece of one, what was typed into any field, a name, a mail address, the number of an account, the address of an online copy. It is a chat without tools, so it can explain and press nothing. The person picks which account or model answers, and one sentence says to which company the text goes. Without one the button says what is missing, and "Copy this for somebody" is beside it, with the same text.
+**What the chat of "Ask an agent" gets,** as its first message, which the person sees in full before it goes: the walk and the step in our own words, "You should see this now", the name of the check, which kind of failure it was, what the company said (marked as outside text, and cleaned first, see below), and the versions of macOS and Nonlinear. **What it never gets:** a key or a piece of one, what was typed into any field, a name, a mail address, the number of an account, the address of an online copy. A company can send any of these back in its answer. So our code takes out of its words whatever was typed or pasted in this walk, whatever Nonlinear knows of the account, every mail address, and every long run of letters and digits that could be a key or a number, and writes "(taken out)" there. On the owner's own page the words stand whole, but for the key. It is a chat without tools, so it can explain and press nothing. The person picks which account or model answers, and one sentence says to which company the text goes. Without one the button says what is missing, and "Copy this for somebody" is beside it, with the same text.
 
 - [ ] **Step 1: Write the failing tests for the data:**
 ```rust
 every_walk_can_be_read_and_every_step_has_all_it_needs()      // a sentence, "You should see this now", a check, at least one Fail and "other" as the last
-every_button_has_an_address_and_every_check_and_act_is_there()   // https only; each name is known to the WalkWork of that walk, and none there is without a step
-every_connection_is_sorted()                                  // a match without "else" over every way in which something gets connected: SignInTo, the names in the Keychain, the devices. A new one doesn't compile until it has its Connection
+every_button_has_an_address_and_every_check_and_act_is_there()   // https only, and only to a host in the list of that company's own ones, which stands in the code and not in the file; each name is known to the WalkWork of that walk, and none there is without a step
+every_connection_is_sorted()                                  // a match without "else" over every way in which something gets connected: SignInTo, the names in the Keychain, the devices, and from 9e on each kind of service in its table `connections`. A new one doesn't compile until it has its Connection
 every_connection_has_a_walk_or_says_who_owes_it()             // and every walk is one of a connection, or says what else it is for
 what_has_to_come_first_goes_in_no_circle()
 a_secret_is_only_ever_asked_for_by_the_app()                  // no Ask of the form Secret reaches the page as a field
 nothing_is_guessed()                                          // a walk nobody went through says "Not tried yet", and no minutes without a measure
 no_word_that_talks_down()                                     // "simply", "just", "easy", "beginner", "don't worry"; and "Something went wrong" by itself
 ```
-- [ ] **Step 2: Run them** (they don't compile), **implement, run again.** `cargo test -p nonlinear-wire --test walks`. Expected: 8 passed. An AI account and GitHub are `Owed("1b")` until they have theirs.
+- [ ] **Step 2: Run them** (they don't compile), **implement, run again.** `cargo test -p nonlinear-wire --test walks`. Expected: 8 passed. An AI account and GitHub are `Owed("Task 10d")` until then.
 - [ ] **Step 3: Write the failing tests for the server,** with a made-up walk whose work can be told to fail:
 ```rust
 a_green_tick_only_after_a_look_that_worked()                  // YouSay is never green; CantTell says why
@@ -390,25 +392,28 @@ stopped_at_any_moment_it_goes_on_and_nothing_half_done_is_used()   // 100 hard s
 what_worked_before_is_looked_at_again()
 a_marker_word_as_key_is_nowhere()                             // in prefs, history, log, error, answer, backup, what is copied, or the chat; also when the company sends it back in its answer
 a_marker_word_of_the_person_is_not_in_the_chat()              // name, mail address, number of the account, address of the online copy, each field
+done_there_and_the_answer_lost_it_isnt_done_twice()           // each act is cut off right after the company did it, then the step is gone through again
+two_windows_never_take_a_step_back()                          // steps that are done are only ever added to what is kept, whichever window says so later
 the_company_says_something_new()                              // an answer nobody planned for: "other", with their words whole
 the_companys_words_give_no_orders()                           // they stay outside text, for the agent in the chat as well
+what_a_company_sends_back_is_cleaned_first()                  // its answer with the key, half of it, the mail address and the number of an account in it: gone from the chat and from what is copied, and the owner sees the text before it goes
 a_wait_has_no_end_of_ours()                                   // a check that isn't done yet goes on looking while the page is open, and "Look again" is there
 ```
-- [ ] **Step 4: Run, implement, run.** Expected: 10 passed.
+- [ ] **Step 4: Run, implement, run.** Expected: 13 passed.
 - [ ] **Step 5: Write the failing browser tests:** "one thing on each page, and it goes on by itself once it worked"; "before the first step it says what one needs, what it costs and what one gets"; "a failed step says what came back, what it probably is, what to try first, and the company's words to copy"; "It looks different here shows the words without the picture, and the day"; "I know how this works has every field on one page, looks at all of them at once, and names the one that didn't work"; "stopped and opened again, also in another window, it is at the same step"; "Later is on every page"; "⌘K finds every walk as Set up…"; "a page that misses something has one line that opens the walk right there, and it is gone once it works"; "Ask an agent shows its whole first message before it goes"; "Take this connection away says what ends and what stays, before the press"; "the whole way with the keyboard alone and by VoiceOver's tree, and a new step is read out". Words that somebody may want explained have the little "i" of stage 13, and nothing is explained unasked.
 - [ ] **Step 6: Run, implement as drawn, run.** `scripts/walks.sh` opens each address once and lists the walks by the day on which somebody last went through them. It is run by hand, because GitHub's checks don't go to other companies' pages. `AGENTS.md`: how to write a walk. **Commit:** `git commit -m "wire, server, web: one guided way for whatever gets connected"`
 
 ### Task 10c: The first two walks: the phone, and Cloudflare
-**Waits for:** 10b, 8, 10, 12, and `crates/server/src/put_up.rs`, which is Task 4 of the plan "Where it runs". **That task comes before this one,** and this one builds nothing of it a second time: it puts the online copy up by Cloudflare's own calls, with `OnceKey`, a type that can't be printed or saved, typed in the pane that the app draws. **Files:** Create: `crates/wire/walks/{phone,cloudflare,cloudflare-terminal}.json`, `crates/server/src/walks/{phone,cloudflare}.rs`. Test: `crates/server/tests/first_walks.rs` (with the stand-ins of Task 8 and of `put_up.rs`), `web/tests/first-walks.spec.ts`
+**Waits for:** 10b, 8, 10, 11, 12, and `crates/server/src/put_up.rs`, which is Task 4 of the plan "Where it runs". **That task comes before this one,** and this one builds nothing of it a second time: it puts the online copy up by Cloudflare's own calls, with `OnceKey`, a type that can't be printed or saved, typed in the pane that the app draws. **Files:** Create: `crates/wire/walks/{phone,cloudflare,cloudflare-terminal}.json`, `crates/server/src/walks/{phone,cloudflare}.rs`. Test: `crates/server/tests/first_walks.rs` (with the stand-ins of Task 8 and of `put_up.rs`), `web/tests/first-walks.spec.ts`
 
 | Cloudflare: what one does | How it is looked at |
 |---|---|
 | 1. Sign in at Cloudflare, or make an account. "Best one with nothing else in it, and without a card" | You say so. A new account can't be told from an old one without a key |
 | 2. "Make a key." The button opens Cloudflare's page with the form filled in: the name, and the one right it needs (`workers_scripts`, edit). There: the shortest end, "Create token", copy | You say so |
-| 3. Paste it into the field | Cloudflare is asked whether the key works, and which accounts it opens. If there are several, one is picked. Programs that are there already are named |
+| 3. Paste it into the field | Cloudflare is asked whether the key works, and which accounts it opens. If there are several, one is picked. The page shows the one that is meant, by its name at Cloudflare, with the programs that are in it already, and asks "Is this the one?" when there are any. After the paste the clipboard is emptied, if nothing else was copied since (its counter says so; what is in it isn't read), and the page says that |
 | 4. "Put it up": this Mac does it, after one press. Under it what it does, line by line, and that no other program is touched | The calls themselves. If an account has no address of its own there yet, one is made first, and it says so |
 | 5. Nothing to do: Nonlinear looks from outside | What Task 15, Step 5 lists, by a program: no answer without a key, the headers, the files byte for byte, a piece there and back |
-| 6. "Delete the key now", with the button to the page | You say so, because Nonlinear has forgotten it by then. If somebody doesn't, it ends by the day that was chosen in step 2 |
+| 6. "Delete the key now", with the button to the page | You say so, because Nonlinear has forgotten it by then. If somebody doesn't, it ends by the day that was chosen in step 2. **Whoever stops after step 2** is told that the key still works at Cloudflare, with the same button, and the walk stays "half done" with that sentence until one says "It's deleted" or "It has ended" |
 
 | The phone: what one does | How it is looked at |
 |---|---|
@@ -418,14 +423,21 @@ a_wait_has_no_end_of_ours()                                   // a check that is
 | 3. The same six digits on both? "Yes, that's my phone" | The press, and then the phone says that it has everything |
 | 4. Allow notices on the phone, and get the first one | Apple has taken it. Whether it was seen, you say |
 
-- [ ] **Step 1: Write the failing tests:** `the_form_at_cloudflare_asks_for_one_right_only` (Cloudflare drops a word it doesn't know without a notice, so the test holds the whole address against the list of its page); `the_key_is_gone_after_the_last_call` (after step 5, also when step 4 fails twice, and when the walk is left); `each_answer_of_cloudflare_has_its_words` (a wrong key, one that has ended, one without the right, several accounts, no address yet, the limit for calls, no internet, a page in place of an answer); `a_half_put_up_copy_is_used_by_nothing`; `another_program_there_is_named_and_left_alone`; `what_the_owners_yes_is_missing_for_says_so` (before Task 15 both walks show everything and connect nothing); `the_phones_walk_begins_with_what_is_missing`; `a_picture_that_ended_is_made_anew_and_the_step_stays`; `each_answer_of_a_phone_has_its_words` (too old, a camera that was refused, opened in Safari, other digits, scanned by a second phone); `taking_it_away_says_what_stays` (the online copy: the account and its programs stay at Cloudflare; taking down needs a new key, or one does it on Cloudflare's page; the phone: "Cancel this phone…" of Task 11, and no second one). Expected: 10 passed.
-- [ ] **Step 2: Run, implement, run.** The page Phones of Task 11 opens these walks and has no steps of its own. "Do it in Terminal instead" is the third file, with the commands of Task 15, Step 4, to copy one by one.
+- [ ] **Step 1: Write the failing tests:** `the_form_at_cloudflare_asks_for_one_right_only` (Cloudflare drops a word it doesn't know without a notice, so the test holds the whole address against the list of its page); `the_key_is_gone_after_the_last_call` (after step 5, also when step 4 fails twice, and when the walk is left; and from the clipboard, but never something that was copied after it); `whoever_stops_with_a_key_there_is_told`; `each_answer_of_cloudflare_has_its_words` (a wrong key, one that has ended, one without the right, several accounts, no address yet, the limit for calls, no internet, a page in place of an answer); `a_half_put_up_copy_is_used_by_nothing`; `another_program_there_is_named_and_left_alone`; `what_the_owners_yes_is_missing_for_says_so` (before Task 15 both walks show everything and connect nothing); `the_phones_walk_begins_with_what_is_missing`; `a_picture_that_ended_is_made_anew_and_the_step_stays`; `each_answer_of_a_phone_has_its_words` (too old, a camera that was refused, opened in Safari, other digits, scanned by a second phone); `taking_it_away_says_what_stays` (the online copy: the account and its programs stay at Cloudflare; taking down needs a new key, or one does it on Cloudflare's page; the phone: "Cancel this phone…" of Task 11, and no second one). Expected: 11 passed.
+- [ ] **Step 2: Run, implement, run.** The page Phones of Task 11 opens the phone's walk, and one test goes through all of it from there. The page has no steps of its own. "Do it in Terminal instead" is the third file, with the commands of Task 15, Step 4, to copy one by one.
 - [ ] **Step 3: Somebody who has never done it goes through both,** against the stand-ins: an agent that sees the pages only. Each stop is mended. The first time for real is Task 15. Then the day and the minutes come into the files. **Commit:** `git commit -m "server, web: guide the way to a phone and to Cloudflare"`
+
+### Task 10d: The walks for what 1b connects: AI accounts, and GitHub
+
+**Waits for:** 10b, and 1b's Tasks 16 and 18, whose pages open them. It hangs on nothing of the phone. **Files:** Create: `crates/wire/walks/{claude,codex,gemini,github}.json`, `crates/server/src/walks/{ai_account,github}.rs`. Modify: the pages AI accounts and GitHub, `walk_of`. Test: `crates/server/tests/first_walks.rs`, `web/tests/first-walks.spec.ts`
+
+- [ ] **Step 1: Write the failing tests:** each of the four goes from "not on this Mac yet" to "Works": install the program by its company's own way, "Sign in…" as 1b has it, in Terminal and by the company itself, then the same look as on the page AI accounts, or for GitHub one small question; stopped and gone on with at each step; a second account of the same company, with its own name; each answer that 1b knows ("a paid key", "can't tell", signed out, too old a version) has its words, and nothing else counts as a tick; `nothing_of_stage_2_is_owed_any_more`. With made-up programs, as in 1b: no test starts a real one or signs in.
+- [ ] **Step 2: Run, implement, run.** The two pages keep their lists and lose their own steps. **Commit:** `git commit -m "server, web: guide the way to an AI account and to GitHub"`
 
 ### Task 11: On the Mac: phones, the inbox in two parts with its summary, following, quiet hours
 **Files:** Create: `web/src/screens/preferences/phones/`, `web/src/screens/inbox/away.tsx`, `web/src/screens/inbox/group-away.ts`. Modify: `web/src/screens/{inbox,issue,project,preferences,mine}/`. Test: `web/tests/{phones,inbox,follow}.spec.ts`
 
-- [ ] **Step 1: Write the failing tests:** Phones, the fourth page of Preferences, shows each phone, when it was last here, how much of the day's allowance is used, how much text goes along, "Cancel this phone…", and "Switch it all off…"; "Add a phone…" opens the walk of Task 10c right there, and the page has no steps of its own; the second picture hides itself after 5 minutes or when the window loses the front; the inbox has "What matters" and "The rest", and each kind can be moved; the bell on an issue and a project has three levels, and says what each one does; `Shift` `S` follows and unfollows; My issues shows what is followed; quiet hours with their zone; "While you were away", at the top of the Inbox, groups the same lines the same way as the phone (`groupAway`, one pure function for both).
+- [ ] **Step 1: Write the failing tests:** Phones, the fourth page of Preferences, shows each phone, when it was last here, how much of the day's allowance is used, how much text goes along, "Cancel this phone…", and "Switch it all off…"; "Add a phone…" opens the part of Task 10b right there with the walk that is called `phone`, and the page has no steps of its own (a made-up walk stands in for it here; the real one comes with Task 10c, which tries it from this page); the second picture hides itself after 5 minutes or when the window loses the front; the inbox has "What matters" and "The rest", and each kind can be moved; the bell on an issue and a project has three levels, and says what each one does; `Shift` `S` follows and unfollows; My issues shows what is followed; quiet hours with their zone; "While you were away", at the top of the Inbox, groups the same lines the same way as the phone (`groupAway`, one pure function for both).
 - [ ] **Step 2: Run, implement as drawn, run.** The rows marked 2 in `docs/linear-parity.md` are set to done with their pull request: inbox, priority inbox, notification settings and subscriptions; Pulse; project notifications; and with Tasks 9 and 10 the mobile app and working without internet. Daily check-ins: "While you were away" here, the daily report in 9b. **Commit:** `git commit -m "web: add phones, following and while you were away"`
 
 ### Task 12: Notices on the phone
