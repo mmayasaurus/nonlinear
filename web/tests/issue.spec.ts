@@ -455,6 +455,27 @@ test.describe('at the right', () => {
     await expect(button(page, 'Database and 1 more Labels')).toBeVisible()
   })
 
+  test('the files that it changes are saved with what was seen, and Cancel keeps what was typed', async ({ page }) => {
+    await open(page)
+    const [first, second] = ['crates/core/src/claims.rs', 'crates/core/src/store.rs']
+    const value = button(page, /^It changes: /)
+    await value.click()
+    await field(page, 'One path on each line').fill(`${first}\n${second}\nweb/new.ts`)
+    await button(page, 'Cancel').click()
+    // Nothing is thrown away by Cancel. The words are a draft, and the way back says so.
+    const fact = page.locator('[data-place=touches]')
+    await expect(fact.getByRole('status')).toContainText('Not saved yet')
+    await expectCalls(page)
+    // An agent adds a path meanwhile. The change still says what the owner saw.
+    await page.evaluate(() => {
+      window.madeUp.change(({ touches }) => ({ touches: [...touches, 'agent/added.rs'] }))
+    })
+    await fact.getByRole('button', { name: 'Go on writing' }).click()
+    await expect(field(page, 'One path on each line')).toHaveValue(`${first}\n${second}\nweb/new.ts`)
+    await button(page, 'Save').click()
+    await expectCalls(page, ['edit', { field: 'touches', from: [first, second], to: [first, second, 'web/new.ts'] }])
+  })
+
   test('a day is picked, or taken away', async ({ page }) => {
     await open(page)
     await button(page, /^Due: /).click()

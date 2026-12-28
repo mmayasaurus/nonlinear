@@ -27,10 +27,12 @@ interface NoteProps {
   onSave?: (() => void) | undefined
   /** "Try again" does this, where the words can have changed since. Else the same is sent. */
   onAgain?: (() => void) | undefined
+  /** Opens the field again, where it isn't on the page: "Go on writing". */
+  onGoOn?: (() => void) | undefined
 }
 
 /** Says how far a change has come, right below it. Nothing that isn't saved is ever quiet. */
-export function SavingNote({ place, writing, isWriting = false, onSave, onAgain }: NoteProps) {
+export function SavingNote({ place, writing, isWriting = false, onSave, onAgain, onGoOn }: NoteProps) {
   const off = use(AllOff)
   const now = isWriting ? writing.saving[place] : savingOf(writing, place)
   const isMine = writing.drafts[place] !== undefined
@@ -52,6 +54,11 @@ export function SavingNote({ place, writing, isWriting = false, onSave, onAgain 
           </span>
           {isMine && !isWriting && (
             <>
+              {onGoOn && (
+                <Button look="text" onPress={onGoOn}>
+                  Go on writing
+                </Button>
+              )}
               {onSave && off === undefined && (
                 <Button look="text" onPress={onSave}>
                   Save it

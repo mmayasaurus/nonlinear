@@ -54,6 +54,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
   /** Before a status ends the claim of whoever has it, that is asked: as the list does it. */
   const ask = useAsked()
   const statusAt = useRef<HTMLDivElement>(null)
+  const [isTouching, setTouching] = useState(false)
   const edit = (field: Field, from: Change['from'], now: Change['to']) => {
     if (from !== now) onEdit({ field, from, to: now }, nothing)
   }
@@ -194,12 +195,23 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
           }}
         />
       </Fact>
-      <Fact name="It changes" place="touches" writing={writing} outside={issue.outside && issue.touches.length > 0}>
+      <Fact
+        name="It changes"
+        place="touches"
+        writing={writing}
+        outside={issue.outside && issue.touches.length > 0}
+        isWriting={isTouching}
+        onGoOn={() => {
+          setTouching(true)
+        }}
+      >
         <Touches
           touches={issue.touches}
           writing={writing}
-          onChange={(now, then) => {
-            onEdit({ field: 'touches', from: issue.touches, to: now }, then)
+          isOpen={isTouching}
+          onOpenChange={setTouching}
+          onChange={(from, now, then) => {
+            onEdit({ field: 'touches', from, to: now }, then)
           }}
         />
       </Fact>
@@ -223,17 +235,21 @@ interface FactProps {
   outside?: boolean
   /** For what hangs on this line. */
   at?: RefObject<HTMLDivElement | null>
+  /** Its field is open now. */
+  isWriting?: boolean
+  /** Opens its field again, if it has one that isn't on the page. */
+  onGoOn?: () => void
   children: ReactNode
 }
 
-function Fact({ name, place, writing, outside = false, at, children }: FactProps) {
+function Fact({ name, place, writing, outside = false, at, isWriting = false, onGoOn, children }: FactProps) {
   return (
     <div ref={at} className="issue-fact" data-place={place}>
       <dt>{name}</dt>
       <dd>
         {children}
         {outside && <Icon name="cloud" size={15} color="mut" label="From outside" />}
-        <SavingNote place={place} writing={writing} />
+        <SavingNote place={place} writing={writing} isWriting={isWriting} onGoOn={onGoOn} />
       </dd>
     </div>
   )
@@ -258,12 +274,24 @@ function Due({ issue: { due_on: on, finished_at: finished }, onChange }: { issue
   )
 }
 
+interface TouchesProps {
+  touches: readonly string[]
+  writing: Writing
+  isOpen: boolean
+  onOpenChange: (isOpen: boolean) => void
+  /** `from`: what stood there when the writing began, which an agent may have changed since. */
+  onChange: (from: string[], now: string[], then: () => void) => void
+}
+
+const paths = (text: string) => text.split('\n').map((path) => path.trim()).filter((path) => path !== '')
+
 /** Its files, one on each line. It is saved with the button, because a small window closes
-    more easily than a page. */
-function Touches({ touches, writing, onChange }: { touches: readonly string[]; writing: Writing; onChange: (now: string[], then: () => void) => void }) {
-  const [isOpen, setOpen] = useState(false)
-  const from = touches.join('\n')
-  const text = writing.drafts.touches?.text ?? from
+    more easily than a page. "Cancel" only closes it: what was typed stays a draft. */
+function Touches({ touches, writing, isOpen, onOpenChange, onChange }: TouchesProps) {
+  const shown = touches.join('\n')
+  const draft = writing.drafts['touches']
+  const text = draft?.text ?? shown
+  const from = draft?.from ?? shown
   return (
     <span className={touches.length === 0 ? 'issue-value issue-value-none' : 'issue-value'}>
       <Popup
@@ -271,7 +299,7 @@ function Touches({ touches, writing, onChange }: { touches: readonly string[]; w
         side="left top"
         width={360}
         isOpen={isOpen}
-        onOpenChange={setOpen}
+        onOpenChange={onOpenChange}
         button={
           <Button look="plain" size="small">
             <span className="unseen">It changes: </span>
@@ -295,7 +323,7 @@ function Touches({ touches, writing, onChange }: { touches: readonly string[]; w
                 hint="Agents see it when two issues change the same files."
                 onChange={(now) => {
                   if (now === from) writing.throwAway('touches')
-                  else writing.writeOver('touches', now, from)
+                  else writing.writeOver('touches', now, shown)
                 }}
               />
             </div>
@@ -304,7 +332,7 @@ function Touches({ touches, writing, onChange }: { touches: readonly string[]; w
                 look="primary"
                 isDisabled={text === from}
                 onPress={() => {
-                  onChange(text.split('\n').map((path) => path.trim()).filter((path) => path !== ''), () => {
+                  onChange(paths(from), paths(text), () => {
                     writing.putAway('touches', text)
                   })
                   close()
@@ -312,13 +340,7 @@ function Touches({ touches, writing, onChange }: { touches: readonly string[]; w
               >
                 Save
               </Button>
-              <Button
-                look="quiet"
-                onPress={() => {
-                  writing.throwAway('touches')
-                  close()
-                }}
-              >
+              <Button look="quiet" onPress={close}>
                 Cancel
               </Button>
             </div>
