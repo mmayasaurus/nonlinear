@@ -83,6 +83,8 @@ what you lost, leave everything as it is.
    If you find neither, restart the Mac. Look for both again a few minutes
    later: if Nonlinear has come back by itself, quit it as above before you go
    on.
+   If the last words of a chat couldn't be saved, these copies won't have them
+   either.
 2. If you need a folder from here, copy all of before-start to another place and
    take it from there. In here, each start can take the oldest one away.
 3. Make a new folder outside the data folder. Move nonlinear.db,

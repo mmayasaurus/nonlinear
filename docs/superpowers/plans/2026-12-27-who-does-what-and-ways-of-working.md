@@ -130,7 +130,7 @@ For each job you also say how firmly. **"Always"**: if nobody on your list is fr
 |---|---|
 | Not signed in, or not on a plan | As in stage 6. Whether an agent may sign in for you is set at the account. Until somebody has, it is out |
 | Not ticked; not ticked for private projects; not ticked for this job | A project is private unless all its repositories are public on GitHub. A chat without a project counts as private |
-| You said "Only what I start and follow" at this account, or not "Also at night" | So it is at first for Google's and Kimi's plans, because of what these companies say. One press at the account changes it. What you start yourself goes there in any case |
+| You said "Only what I start and follow" at this account, or you turned on "Quiet hours" for it | "Only what I start and follow" is how Google's and Kimi's plans begin, because of what these companies say, and one press at the account changes it. "Quiet hours" is off at first; when it is on, waiting work says "Goes on at 7 AM", with "Go on now". What you start yourself goes there in any case |
 | Work doesn't move between your accounts of this company | You haven't turned that on. See below |
 | No room | From your share of a plan's window on (80 % at first), or a limit in dollars; also if a reading that should be there isn't, unless you set "Go on without a reading". **A company that never tells how much is left** is no reason: such an account stays on the list, after those that are known, until its program says that it is used up |
 | Working on something else; no place free | As many places as you set, four at first. Only for work, not for an answer in a chat |
@@ -408,7 +408,7 @@ pub enum Went { Well, Mixed, Badly }           pub enum Ticked { No, NotForPriva
 pub struct Could { pub candidate: Candidate, pub family: String, pub signed_in: SignedIn, pub ticked: Ticked, pub room: Room, pub full_again: Option<Ms>, pub busy_with: Option<String>,
                    pub had_a_part: bool, pub reviewed_at: Option<Ms>, pub own_model: Option<OwnModelMay>, pub by_itself: ByItself, pub first_of_company: bool, pub moves_by_itself: bool,
                    pub made_for: MadeFor, pub went: Went, pub finished: u32, pub knows_files: bool, pub runs_now: u32, pub key: Option<KeyFacts> }
-pub enum ByItself { Yes, No, NotBefore(Ms) }                                                  // NotBefore: it is night, and "Also at night" is off at this account
+pub enum ByItself { Yes, No, NotBefore(Ms) }                                                  // NotBefore: "Quiet hours" is on for this account right now
 pub struct OwnModelMay { pub looked_after: bool, pub works_alone: bool, pub leads: bool, pub judges: bool }                     // for one of the owner's own models: what is set there
 pub struct KeyFacts { pub private_too: bool, pub credit_ends: Option<Ms>, pub per_finished: Micros, pub estimated: bool }
 pub struct Wanted { pub job: WorkJob, pub routing: Routing, pub wants: Wants, pub judges: bool, pub builders: Vec<String>, pub family: FamilyWanted, pub new_each: bool,
@@ -425,7 +425,7 @@ pub fn rank(wanted: &Wanted, all: &[Could], now: Ms) -> Ranked;
 pub struct CountsAs { pub enough: u32, pub well: u8, pub well_tries: f32, pub badly: u8, pub badly_tries: f32 }     // 10, 80, 1.5, 50, 2 at first
 pub fn went(passed_first: u32, finished: u32, tries: u32, counts: &CountsAs) -> Went;         // under `enough` finished: Mixed. Well: 80 % and at most 1.5 tries each. Badly: under 50 % or over 2 tries each. For a reviewer: findings that were right, important ones, and no tries
 ```
-A choice with several names keeps their order. `Because` is the line in which the first one differs from the second. `LooksForTheFirstTime` stands right after the owner's choice for reviews with `new_each`: who never reviewed this piece, then who did so longest ago. `tenth` is a fact that the caller counts, so nothing here is left to chance. `by_itself` and `moves_by_itself` are the owner's choices at the account (`WorksByItself` with "Also at night", and `MovesByItself`), `private_too` the one at the key (`PrivateProjects`). `Room` gets `NotTold`, for a program whose company tells nobody how much is left; `NotKnown` stays for a reading that failed. Somebody who is out only for `OnlyWhatYouStart` or `StaysOnItsAccount` can be taken by a press of the owner's.
+A choice with several names keeps their order. `Because` is the line in which the first one differs from the second. `LooksForTheFirstTime` stands right after the owner's choice for reviews with `new_each`: who never reviewed this piece, then who did so longest ago. `tenth` is a fact that the caller counts, so nothing here is left to chance. `by_itself` and `moves_by_itself` come from the owner's choices (`WorksByItself` with "Quiet hours", and `MovesByItself`), `private_too` from the key (`PrivateProjects`). `Room` gets `NotTold`, for a program whose company tells nobody how much is left; `NotKnown` stays for a reading that failed. Somebody who is out only for `OnlyWhatYouStart` (either "Only what I start and follow", or `until: Some(ms)` during quiet hours) or `StaysOnItsAccount` can be taken by a press of the owner's.
 
 - [ ] **Step 1: Write the failing test** `the_table()`. Each row begins with three candidates that differ in nothing: `agent-a`, `agent-b`, `agent-c`, on `account-a`, `-b`, `-c`, of three families, ticked for all, 20 % used, full again in 5 days, a usual model, nothing finished, nothing to do. The work: Build, needs usual, `MineFirst`, open, private, plan only.
 
@@ -439,8 +439,8 @@ A choice with several names keeps their order. `Because` is the line in which th
 | the same, and "Go on without a reading" is on | a, c, b | as with a company that never tells |
 | b's company never tells how much is left | a, c, b | b stays, and comes last by line 5 |
 | b's account: "Only what I start and follow" | a, c | b: `OnlyWhatYouStart` |
-| the same, and the owner turned "also by itself" on | a, b, c | whatever the company says |
-| the same at 11 PM, without "Also at night" | a, c | b: `OnlyWhatYouStart`, until 7 AM |
+| the same, and the owner turned "also by itself" on | a, b, c | whatever the company says, also at 11 PM while "Quiet hours" is off |
+| the same at 11 PM, with "Quiet hours" on for b (11 PM to 7 AM) | a, c | b: `OnlyWhatYouStart`, until 7 AM |
 | a isn't ticked for private projects | b, c | a: `NotForPrivate` |
 | the same, and the project is public | a, b, c | |
 | a review; a built it; c is of a's family | b | a: `HadAPart`, c: `OtherFamilyCan` |

@@ -37,7 +37,8 @@ use crate::trash::{Binned, in_events, may_use_it, table, word};
 use crate::undo_rules::GONE;
 use crate::views::branch_name;
 use crate::{
-    CoreError, Ctx, Emptied, Field, FilesThatStay, Ms, ShownInTrash, Store, TrashKind, Tx, search,
+    CoreError, Ctx, Emptied, Field, FilesThatStay, Ms, ShownInTrash, Store, TrashKind, Tx,
+    chat_search, search,
 };
 
 /// Where the note is that something has to be finished.
@@ -545,6 +546,10 @@ fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
     // The words of rows that are gone stay in the index until it is built anew.
     tx.conn
         .execute("INSERT INTO search(search) VALUES('rebuild')", [])?;
+    // Chats are found in a table of their own, and its index keeps words in the same way.
+    if going.of(TrashKind::Chat).next().is_some() {
+        chat_search::take_out(tx.conn, &going.list(TrashKind::Chat))?;
+    }
     blank_the_history(tx, &going)?;
     blank_the_replies(tx.conn)?;
     todo.save(tx)?;
@@ -687,6 +692,28 @@ const BLANK: &[(TrashKind, &str)] = &[
         TrashKind::Team,
         "UPDATE statuses SET name = ' ' || id
          WHERE team_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        // Where its model was stays: that is no word of it. The name of the model can be one.
+        TrashKind::Chat,
+        "UPDATE chats SET name = '', named = 0, model = '', tuning = '{}', instructions = '',
+             their_id = NULL, copies = '[]', emptied_at = :now, trashed_at = coalesce(trashed_at, :now)
+         WHERE id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Chat,
+        "DELETE FROM chat_files WHERE said_id IN (SELECT id FROM chat_said
+             WHERE chat_id IN (SELECT value FROM json_each(:these)))",
+    ),
+    (
+        TrashKind::Chat,
+        "DELETE FROM chat_said WHERE chat_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        // What the owner had begun to write there, which the window keeps under this name.
+        TrashKind::Chat,
+        "DELETE FROM prefs WHERE key IN
+             (SELECT 'draft.chat.' || value FROM json_each(:these))",
     ),
     (
         TrashKind::Team,
@@ -1030,11 +1057,14 @@ fn its_files(
     going: &Going,
 ) -> Result<BTreeMap<String, i64>, CoreError> {
     let mut statement = conn.prepare(
-        "SELECT DISTINCT sha FROM attachment_versions
-         WHERE attachment_id IN (SELECT value FROM json_each(?1))",
+        "SELECT sha FROM attachment_versions
+         WHERE attachment_id IN (SELECT value FROM json_each(?1))
+         UNION SELECT sha FROM chat_files WHERE said_id IN (SELECT id FROM chat_said
+             WHERE chat_id IN (SELECT value FROM json_each(?2)))",
     )?;
+    let lists = [going.list(TrashKind::File), going.list(TrashKind::Chat)];
     let hashes = statement
-        .query_map([going.list(TrashKind::File)], |r| r.get(0))?
+        .query_map(lists, |r| r.get(0))?
         .collect::<Result<Vec<String>, _>>()?;
     let found = hashes.into_iter().filter_map(|sha| {
         let written = written_at(dir, &sha)?;
@@ -1111,6 +1141,9 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
         TrashKind::Label,
         TrashKind::Fact,
         TrashKind::Team,
+        // Those of a chat have its number and no word. They go like the others, so that
+        // every line about something that is gone says the same.
+        TrashKind::Chat,
     ] {
         if going.of(kind).next().is_none() {
             continue;
