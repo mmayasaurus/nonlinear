@@ -130,7 +130,7 @@ Looked at on 2026-12-26: npm registry, the projects' own pages and sources. The 
 
 ### What it won't do
 - It is no spreadsheet: a grid holds texts and never works anything out. Excel, Word and PDF are looked at, not edited.
-- It doesn't show two cursors. You see who is reading or writing, and what they changed. Several people at the same moment, with their cursors, come with stage 9g (its Task 3).
+- It doesn't show two cursors. You see who is reading or writing, and what they changed. Several people at the same moment, with their cursors, come with stage 9g (its Tasks 3 and 5).
 - It doesn't run Obsidian's add-ons, and shows their blocks as text. The folder `.obsidian` and everything with a dot in front is never shown and never written.
 - It doesn't rename links in your other notes when you rename a note. It says how many point there.
 - It can't keep an agent that runs outside a sandbox away from your folder. The switch for agents says what *Nonlinear* gives them.

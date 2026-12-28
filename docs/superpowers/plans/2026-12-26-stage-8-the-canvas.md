@@ -222,7 +222,7 @@ pub struct ScreenPart { pub name: Option<String>, pub id: Option<String>, pub ro
 pub fn find_again(part: &ScreenPart, new: &[ScreenPart]) -> (Option<usize>, Found);                  // pure
 impl Store {
     pub fn add_note(&self, ctx: &Ctx, new: NewNote) -> Result<i64, CoreError>;                       // NewNote { pin: PinnedTo, body, for_who, picture }
-    pub fn notes(&self, of: NotesOf) -> Result<Vec<NoteView>, CoreError>;                            // of a pin, an issue, or for a crew member
+    pub fn notes(&self, of: NotesOf) -> Result<Vec<NoteView>, CoreError>;                            // of a pin, an issue, or for somebody: a crew member or a person
     pub fn answer_note(&self, ctx: &Ctx, note: i64, text: &str, did: bool, change_ref: Option<&str>) -> Result<i64, CoreError>;
     pub fn settle_note(&self, ctx: &Ctx, note: i64, settled: bool) -> Result<(), CoreError>;         // the owner only
     pub fn put_screen(&self, ctx: &Ctx, new: NewScreen) -> Result<ScreenSaved, CoreError>;           // a new one, or a new version of `of`
