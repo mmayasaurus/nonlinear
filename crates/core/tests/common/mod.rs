@@ -497,7 +497,7 @@ impl World {
 }
 
 /// How many different edits there are below.
-pub const EDITS: usize = 15;
+pub const EDITS: usize = 16;
 
 /// An edit that the owner could make: of an issue, or of what issues go by. It finds what
 /// is there. Nothing if the issue is in the trash.
@@ -573,6 +573,12 @@ pub fn an_edit(b: &Bench, id: &str, which: usize, to: usize, other: &str) -> Opt
             let team_is = What::Team(team.prefix.clone());
             (team_is, Field::ProofRules, json!(team.proof_rules), rules)
         }
+        14 => (
+            What::Team(team.prefix.clone()),
+            Field::OwnChecks,
+            json!(team.own_checks),
+            json!(!team.own_checks),
+        ),
         _ => {
             let (label, is) = (What::Label(group?.id), group?.pick_one);
             (label, Field::PickOne, json!(is), json!(!is))

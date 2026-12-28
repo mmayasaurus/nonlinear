@@ -1650,3 +1650,28 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn own_checks_is_a_team_rule_and_a_change_for_waiting_issues() {
+    let b = Bench::quick();
+    let id = b.issue("Waiting");
+    b.store
+        .set_status(&owner_ctx(), &id, "needs_check")
+        .unwrap();
+    assert_eq!(json!(basics(&b).teams[0])["own_checks"], false);
+    let field = serde_json::from_value(json!("own_checks")).unwrap();
+    let at = newest_event(&b);
+    common::edits::change_it(
+        &b,
+        nonlinear_core::What::Team("TST".into()),
+        field,
+        json!(false),
+        json!(true),
+    )
+    .unwrap();
+    assert_eq!(json!(basics(&b).teams[0])["own_checks"], true);
+    let since = b.store.changes_since(at).unwrap();
+    assert_eq!(since.parts, [Part::Teams]);
+    assert_eq!(since.issues, [id]);
+    assert!(!since.too_many);
+}

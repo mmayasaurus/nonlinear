@@ -2192,3 +2192,266 @@ fn a_claim_that_somebody_else_finished_or_checked_was_lost() {
     b.store.tick().unwrap();
     assert_eq!(ended_by(&b).as_deref(), Some("system"));
 }
+
+// ---- Where a check came from ----
+
+fn sign_in(b: &Bench, a: &Agent, folder: &std::path::Path, run: Option<&str>) -> Agent {
+    let on = SignOn {
+        program: "test".into(),
+        folder: folder.into(),
+        worktree: None,
+        external_id: run.map(Into::into),
+        hooked: false,
+        wrapped: false,
+        take_over: true,
+    };
+    let session = b
+        .store
+        .sign_on(
+            &Ctx {
+                session: None,
+                ..a.ctx()
+            },
+            on,
+        )
+        .unwrap();
+    Agent {
+        session,
+        ..a.clone()
+    }
+}
+
+fn mark(v: &IssueView) -> Option<&str> {
+    v.comments.last().unwrap().check_mark.as_deref()
+}
+
+fn same_run(b: &Bench, id: &str, a: &Agent, z: &Agent) -> Agent {
+    let a = sign_in(b, a, b.dir.path(), Some("one"));
+    work(b, id, &a);
+    let z = sign_in(b, z, b.dir.path(), Some("one"));
+    b.store.claim(&z.ctx(), id, false, &[]).unwrap();
+    z
+}
+
+#[test]
+fn a_check_from_the_same_run_waits_for_the_owner() {
+    let (b, _, a, z) = two();
+    let id = issue_of(&b, "feature", &["Look here"]);
+    let z = same_run(&b, &id, &a, &z);
+    let at = one(&b, "SELECT max(id) FROM events");
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, true, "Looks good.").unwrap(),
+        needs_check("owner")
+    );
+    let v = view(&b, &id);
+    assert_eq!(v.status_kind, "needs_check");
+    assert_eq!(v.proof_level, "owner");
+    assert!(v.owner_accepts && v.claim.is_none());
+    assert_eq!(last_reason(&b).as_deref(), Some("checked"));
+    assert!(v.done_means[0].met_at.is_none());
+    assert_eq!(v.comments.last().unwrap().body, "Looks good.");
+    assert_eq!(mark(&v), Some("from the same run as the work"));
+    assert_eq!(
+        b.store.changes_since(at).unwrap().issues,
+        std::slice::from_ref(&id)
+    );
+    let lines = b.store.history(Some(&id), None, 10).unwrap();
+    let line = lines.iter().find(|l| l.what == "check.pass").unwrap();
+    assert!(
+        line.after
+            .as_deref()
+            .unwrap()
+            .contains("from the same run as the work")
+    );
+    assert_eq!(
+        b.store.check(&owner_ctx(), &id, true, "Seen.").unwrap(),
+        Outcome::Done
+    );
+    assert!(mark(&view(&b, &id)).is_none());
+}
+
+#[test]
+fn a_check_from_the_same_run_can_send_work_back() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, false, "Try again.").unwrap(),
+        Outcome::SentBack
+    );
+    let v = view(&b, &id);
+    assert_eq!(v.status_kind, "todo");
+    assert!(v.claim.is_none());
+    assert_eq!(mark(&v), Some("from the same run as the work"));
+}
+
+#[test]
+fn a_check_from_the_same_run_remembers_earlier_claims_and_sessions() {
+    let (b, id, a, z) = two();
+    let mut a = sign_in(&b, &a, b.dir.path(), Some("first"));
+    for run in ["second", "third"] {
+        b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+        b.store.unclaim(&a.ctx(), &id, None).unwrap();
+        b.store.sign_off(&a.ctx()).unwrap();
+        a = sign_in(&b, &a, b.dir.path(), Some(run));
+    }
+    work(&b, &id, &a);
+    let z = sign_in(&b, &z, &b.dir.path().join("crew-2"), Some("first"));
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap(),
+        needs_check("owner")
+    );
+    assert_eq!(mark(&view(&b, &id)), Some("from the same run as the work"));
+}
+
+#[test]
+fn a_check_from_the_same_folder_counts_through_a_link_too() {
+    let (b, id, a, z) = two();
+    let link = b.dir.path().join("link");
+    std::os::unix::fs::symlink(b.dir.path(), &link).unwrap();
+    let a = sign_in(&b, &a, &link, Some("one"));
+    work(&b, &id, &a);
+    let z = sign_in(&b, &z, b.dir.path(), Some("two"));
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap(),
+        Outcome::Done
+    );
+    assert_eq!(
+        mark(&view(&b, &id)),
+        Some("from the same folder as the work")
+    );
+}
+
+#[test]
+fn a_check_from_an_unknown_run_and_folder_has_no_mark() {
+    let (b, id, a, z) = two();
+    seed(&b, "UPDATE sessions SET folder = ''");
+    work(&b, &id, &a);
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap(),
+        Outcome::Done
+    );
+    let v = view(&b, &id);
+    assert_eq!(mark(&v), None);
+}
+
+#[test]
+fn a_check_from_the_same_run_can_count_when_the_owner_allows_it() {
+    let (b, id, a, _) = two();
+    let a = sign_in(&b, &a, b.dir.path(), Some("one"));
+    work(&b, &id, &a);
+    let edit: nonlinear_core::Edit = serde_json::from_value(serde_json::json!({
+        "what": {"team": "TST"}, "changes": [{"field": "own_checks", "from": false, "to": true}]
+    }))
+    .unwrap();
+    assert!(matches!(
+        b.store.edit(&a.ctx(), std::slice::from_ref(&edit)),
+        Err(CoreError::Forbidden(_))
+    ));
+    b.store.edit(&owner_ctx(), &[edit]).unwrap();
+    assert!(!b.store.next(&a.ctx(), None, 0).unwrap().is_empty());
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    assert_eq!(
+        b.store.check(&a.ctx(), &id, true, "Seen.").unwrap(),
+        Outcome::Done
+    );
+    assert_eq!(mark(&view(&b, &id)), Some("from the same run as the work"));
+    let id = b.issue("Another");
+    work(&b, &id, &a);
+    seed(&b, "UPDATE teams SET agents_check = 0");
+    invalid(b.store.claim(&a.ctx(), &id, false, &[]));
+    seed(
+        &b,
+        "UPDATE teams SET agents_check = 1; UPDATE issues SET proof_level = 'owner'",
+    );
+    forbidden(b.store.claim(&a.ctx(), &id, false, &[]));
+}
+
+#[test]
+fn taking_back_a_check_from_the_same_run_restores_the_level_and_hides_the_mark() {
+    for level in [None, Some("agent"), Some("checks")] {
+        let (b, id, a, z) = two();
+        let z = same_run(&b, &id, &a, &z);
+        if let Some(level) = level {
+            seed(&b, &format!("UPDATE issues SET proof_level = '{level}'"));
+        }
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+        let pass = one(&b, "SELECT id FROM events WHERE kind = 'check.pass'");
+        let undone = b.store.undo(&owner_ctx(), pass, None).unwrap();
+        let v = view(&b, &id);
+        assert_eq!(v.own_proof_level.as_deref(), level);
+        assert_eq!(v.status_kind, "needs_check");
+        assert!(v.claim.is_none());
+        assert_eq!(v.comments.len(), 1);
+        assert!(mark(&v).is_none());
+        b.store.undo(&owner_ctx(), undone.events[0], None).unwrap();
+        let v = view(&b, &id);
+        assert_eq!(v.proof_level, "owner");
+        assert_eq!(mark(&v), Some("from the same run as the work"));
+    }
+}
+
+#[test]
+fn a_check_from_a_run_that_ended_and_started_elsewhere_still_waits() {
+    let (b, id, a, z) = two();
+    let a = sign_in(&b, &a, b.dir.path(), Some("one"));
+    work(&b, &id, &a);
+    let place = Spot::look_up(&Place {
+        program: "test".into(),
+        folder: b.dir.path().into(),
+        worktree: None,
+        session: Some("one".into()),
+        program_run: None,
+        settings: None,
+    })
+    .unwrap();
+    let ctx = Ctx {
+        session: None,
+        ..a.ctx()
+    };
+    assert!(
+        b.store
+            .report(&ctx, "test", &place, Report::Ended)
+            .unwrap()
+            .known
+    );
+    let left: i64 = one(
+        &b,
+        "SELECT count(*) FROM sessions WHERE external_id = 'one'",
+    );
+    assert_eq!(left, 0);
+    let z = sign_in(&b, &z, &b.dir.path().join("crew-2"), Some("one"));
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap(),
+        needs_check("owner")
+    );
+}
+
+#[test]
+fn a_check_from_a_run_first_named_during_the_work_still_waits() {
+    let (b, id, a, z) = two();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    let place = Spot::look_up(&Place {
+        program: "test".into(),
+        folder: b.dir.path().join("crew-1"),
+        worktree: None,
+        session: Some("one".into()),
+        program_run: None,
+        settings: None,
+    })
+    .unwrap();
+    assert_eq!(
+        b.store.session_for(a.id, &place).unwrap(),
+        Some(a.session.clone())
+    );
+    b.store.done(&a.ctx(), &id, "Built.").unwrap();
+    let z = sign_in(&b, &z, &b.dir.path().join("crew-2"), Some("one"));
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap(),
+        needs_check("owner")
+    );
+}

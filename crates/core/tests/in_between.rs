@@ -1450,6 +1450,15 @@ fn rulings(b: &Bench) -> Vec<Ruled> {
                 "Agents check each other's work",
             ],
         ),
+        (
+            What::Team("TST".into()),
+            Field::OwnChecks,
+            [json!(false), json!(true), json!(false)],
+            [
+                "An agent may check its own work",
+                "Another agent must check the work",
+            ],
+        ),
         // How much proof is needed: "owner" keeps every agent from taking a check.
         (
             What::Team("OTH".into()),

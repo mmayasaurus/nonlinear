@@ -174,6 +174,20 @@ impl Walk {
     fn new() -> Walk {
         let world = World::new();
         let b = &world.b;
+        // Two agents of different families share a run. Start with a check that
+        // can meet a change of the rule before its verdict.
+        common::seed(
+            b,
+            "seed",
+            "UPDATE sessions SET external_id = 'one' WHERE crew_id IN (1, 3)",
+        );
+        let worker = world.agents[0].ctx();
+        let id = &world.issues[0];
+        b.store.claim(&worker, id, false, &[]).unwrap();
+        b.store.done(&world.agents[0].ctx(), id, "Built.").unwrap();
+        b.store
+            .claim(&world.agents[2].ctx(), id, false, &[])
+            .unwrap();
         let second = b
             .store
             .add_project(&owner_ctx(), new_project("Second"))
@@ -1274,14 +1288,18 @@ fn a_question_comes_if_and_only_if_other_decisions_hold_by_now() {
                 let check = vec![json!(true), json!(false)];
                 [
                     of(Field::AgentsCheck, check, true),
-                    of(Field::Name, names.into(), false),
+                    if about == 2 {
+                        of(Field::Name, names.into(), false)
+                    } else {
+                        of(Field::OwnChecks, vec![json!(false), json!(true)], true)
+                    },
                 ]
             }
         };
         questions_about(&b, &settings, &steps)
     };
     let mut runner = TestRunner::new(worlds(100));
-    let found = runner.run(&(0..3_usize, steps), walk);
+    let found = runner.run(&(0..4_usize, steps), walk);
     found.unwrap_or_else(|found| panic!("{found}"));
 }
 

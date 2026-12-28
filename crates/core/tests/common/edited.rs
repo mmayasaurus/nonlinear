@@ -328,6 +328,8 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
             "everything else: owner", ""),
         (Field::AgentsCheck, yes(), no(), "team.agents_check", agents,
             "The owner does the checks"),
+        (Field::OwnChecks, no(), yes(), "team.own_checks", "Another agent must check the work",
+            "An agent may check its own work"),
         (Field::Repos, json!([]), json!(["a/b", "c/d"]), "team.repos", "", "a/b, c/d"),
     ];
     change_each(b, &What::Team("TST".into()), team, says);

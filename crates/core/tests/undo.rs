@@ -122,7 +122,7 @@ const GO_BACK: &str = "brain.check_again_on brain.checked_by brain.text comment.
     project.agreement project.color project.due_on project.goal project.health project.labels
     project.lead project.name project.orchestrator project.priority project.shown_name
     project.starts_on project.state status.hidden status.position status.rename
-    team.agents_check team.name team.proof_rules team.repos";
+    team.agents_check team.name team.own_checks team.proof_rules team.repos";
 
 /// Those of the trash go back too. `trash.rs` holds how.
 const OF_THE_TRASH: &str = "attachment.put_back attachment.trash brain.put_back brain.trash

@@ -124,6 +124,7 @@ fn one_of_each() -> (Bench, Agent, Vec<Case>) {
         (team(), Field::Name, json!("Test"), json!("Tests")),
         (team(), Field::ProofRules, rules, json!({ "*": "owner" })),
         (team(), Field::AgentsCheck, json!(true), json!(false)),
+        (team(), Field::OwnChecks, json!(false), json!(true)),
         (
             team(),
             Field::Repos,
@@ -222,6 +223,7 @@ fn each_field_has_one_event_with_both_values() {
         if ![
             Field::Labels,
             Field::AgentsCheck,
+            Field::OwnChecks,
             Field::Hidden,
             Field::PickOne,
         ]
