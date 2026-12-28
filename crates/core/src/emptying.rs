@@ -833,10 +833,16 @@ fn folders_named_after_it(tx: &Tx, going: &Going) -> Result<Vec<String>, CoreErr
          WHERE events.kind IN ('session.start', 'session.continue') AND ended_at IS NOT NULL",
         &branches,
     )?;
+    // And a file of another issue can have been taken out of such a folder.
+    let files: Vec<i64> = named_so(
+        tx.conn,
+        "SELECT id, after ->> 'from', NULL FROM events WHERE kind = 'attachment.add'",
+        &branches,
+    )?;
     blank(
         tx.conn,
         "id IN (SELECT value FROM json_each(?2))",
-        json!(events).to_string(),
+        json!([events, files].concat()).to_string(),
     )?;
     named_so(
         tx.conn,

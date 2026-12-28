@@ -298,7 +298,10 @@ fn an_agent_that_lost_its_issue_to_a_helpers_end_reads_so() {
         format!("{on_it}\n{why}.\n")
     );
     let refused = a.fails(2, &["done", &id, "It works"]);
-    let then = format!("{why} first.\nTo claim it: non claim {id}\nWhat else there is: non next\n");
+    let then = format!(
+        "{why} first.\nYour report wasn't saved. To put it on the issue as a comment: non comment \
+         {id} TEXT\nTo claim it: non claim {id}\nWhat else there is: non next\n"
+    );
     assert_eq!(refused, then);
     // What it is told to type. After that a comment says nothing more again.
     a.does(&["claim", &id]);

@@ -17,7 +17,8 @@ use tokio::runtime::Runtime;
 use crate::desk::{Answers, StandIn};
 use crate::github::Asking;
 use crate::log::{Log, quiet_crashes};
-use crate::{Settings, Window, asked_to_stop, listen, owner, serve, serve_until};
+use crate::programs::{home_by_account, is_same};
+use crate::{Places, Settings, Window, asked_to_stop, listen, owner, serve, serve_until};
 
 const PORT: u16 = 47321;
 
@@ -29,6 +30,9 @@ const USAGE: &str = "Run `nonlinear-server` alone to start it, or \
 /// Starts the server with a window that a browser shows. There is no app then, so a
 /// stand-in answers for the Mac.
 const FOR_TESTS: &str = "--window-for-tests";
+
+/// Names the folder that stands for the owner's home then.
+const PRETENDS: &str = "NONLINEAR_PRETENDS";
 
 /// How long the log is waited for at the end.
 const MOMENT: Duration = Duration::from_secs(1);
@@ -128,6 +132,8 @@ async fn serve_a_browser(store: Arc<Store>, port: u16) -> Result<(), CoreError> 
         ..Answers::default()
     });
     let window = Window::new(Arc::new(desk), CopyKind::Test)?;
+    let homes = [env::var_os("HOME").map(PathBuf::from), home_by_account()];
+    let places = pretended(env::var_os(PRETENDS), &homes)?;
     let stop = asked_to_stop()?;
     let listener = listen(port).await?;
     let failed = |error: io::Error| {
@@ -147,9 +153,38 @@ async fn serve_a_browser(store: Arc<Store>, port: u16) -> Result<(), CoreError> 
             gh: gh.map(PathBuf::from).into_iter().collect(),
             ..Asking::default()
         },
+        places,
         ..Settings::default()
     };
     serve_until(store, listener, settings, stop).await
+}
+
+/// A folder that stands for the owner's home: AI programs are looked for in `.local/bin` in
+/// it, with the `non` for the hooks, and their settings are in there too. Without one, no
+/// program is asked and no settings are opened. Never the real home: a test would start the
+/// owner's programs and write into their settings. `homes` has that by `HOME` and by the Mac.
+fn pretended(
+    folder: Option<OsString>,
+    homes: &[Option<PathBuf>],
+) -> Result<Option<Places>, CoreError> {
+    let Some(folder) = folder.filter(|folder| !folder.is_empty()) else {
+        return Ok(None);
+    };
+    let refused = |why: &str| {
+        CoreError::Invalid(format!(
+            "{PRETENDS} {why} Set it to a folder for tests, or leave it out."
+        ))
+    };
+    let folder = Path::new(&folder).canonicalize();
+    let folder = folder.map_err(|_| refused("has to be a folder that is there."))?;
+    if homes.iter().flatten().any(|home| is_same(home, &folder)) {
+        return Err(refused(
+            "is your real home folder, and tests don't touch that.",
+        ));
+    }
+    let mut places = Places::under(&folder);
+    places.non = Some(folder.join(".local/bin/non"));
+    Ok(Some(places))
 }
 
 /// Prints one line at once.
@@ -188,3 +223,7 @@ fn whole_number<T: FromStr>(given: &str) -> Option<T> {
     let digits = !given.is_empty() && given.bytes().all(|b| b.is_ascii_digit());
     given.parse().ok().filter(|_| digits)
 }
+
+#[cfg(test)]
+#[path = "program_tests.rs"]
+mod program_tests;
