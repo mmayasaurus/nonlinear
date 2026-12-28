@@ -62,6 +62,7 @@ pub(crate) async fn answer(
     op: WindowOp,
     ctx: Ctx,
     link: Option<&Link>,
+    newest: &mut Option<nonlinear_wire::Newest>,
 ) -> Result<Value, Refusal> {
     let app = Arc::clone(app);
     match op {
@@ -75,10 +76,12 @@ pub(crate) async fn answer(
             before,
             limit,
         } => {
-            at_the_store(app, move |app| {
-                value(app.store.history(issue.as_deref(), before, limit))
+            let (lines, at) = at_the_store(app, move |app| {
+                Ok(app.store.history_at(issue.as_deref(), before, limit)?)
             })
-            .await
+            .await?;
+            *newest = Some(at);
+            value(Ok(lines))
         }
         WindowOp::ChangesSince { at } => {
             at_the_store(app, move |app| value(app.live.since(&app.store, at))).await
@@ -284,10 +287,10 @@ fn data(app: &App) -> Result<Option<String>, Refusal> {
 }
 
 /// Does something with the store, as one of the calls that are worked on.
-async fn at_the_store(
+async fn at_the_store<T: Send + 'static>(
     app: Arc<App>,
-    work: impl FnOnce(&App) -> Result<Value, Refusal> + Send + 'static,
-) -> Result<Value, Refusal> {
+    work: impl FnOnce(&App) -> Result<T, Refusal> + Send + 'static,
+) -> Result<T, Refusal> {
     let place = Arc::clone(&app.at_once).acquire_owned().await.ok();
     blocking(move || {
         app.in_place()?;

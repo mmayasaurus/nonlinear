@@ -7,7 +7,9 @@ use std::time::Duration;
 
 use axum::http::StatusCode;
 use nonlinear_core::{CoreError, Ctx, ListFilter, Sign, SignOn, Spot, Store};
-use nonlinear_wire::{BackedUp, Call, Op, OwnerOp, Place, SettingsOf, WindowOp, is_readable_line};
+use nonlinear_wire::{
+    BackedUp, Call, Newest, Op, OwnerOp, Place, SettingsOf, WindowOp, is_readable_line,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::time::timeout;
@@ -213,7 +215,7 @@ impl Arrived {
 }
 
 /// What a call gives back, and what else whoever asked has to hear with it.
-pub(crate) type Answered = (Value, Option<String>);
+pub(crate) type Answered = (Value, Option<String>, Option<Newest>);
 
 /// Answers a call.
 pub(crate) async fn answer(
@@ -238,8 +240,9 @@ pub(crate) async fn answer(
                 session: None,
                 request_id: Some(request_id),
             };
-            let answer = window::answer(app, window, op, ctx, link).await;
-            return answer.map(|ok| (ok, None));
+            let mut newest = None;
+            let answer = window::answer(app, window, op, ctx, link, &mut newest).await?;
+            return Ok((answer, None, newest));
         }
         (_, _, call) => call,
     };
@@ -318,9 +321,10 @@ fn work_on(
             Op::Comment { id, .. } => Some(id.clone()),
             _ => None,
         };
-        let ok = asked.carry_out(op)?;
+        let mut newest = None;
+        let ok = asked.carry_out(op, &mut newest)?;
         let lost = said_on.and_then(|id| app.store.lost_claim(&asked.ctx, &id).ok()?);
-        Ok((ok, lost))
+        Ok((ok, lost, newest))
     };
     answer().map_err(|refusal| {
         let broke = refusal.status == StatusCode::INTERNAL_SERVER_ERROR;
@@ -532,7 +536,7 @@ impl Asked<'_> {
         }
     }
 
-    fn carry_out(&self, op: Op) -> Result<Value, Refusal> {
+    fn carry_out(&self, op: Op, newest: &mut Option<Newest>) -> Result<Value, Refusal> {
         let (store, ctx) = (&self.app.store, &self.ctx);
         match op {
             Op::Whoami => value(store.whoami(ctx)),
@@ -564,7 +568,11 @@ impl Asked<'_> {
                 };
                 value(store.list_issues(ctx, mine))
             }
-            Op::View { id } => value(store.view_issue(&id)),
+            Op::View { id } => {
+                let (view, at) = store.view_issue_at(&id)?;
+                *newest = Some(at);
+                value(Ok(view))
+            }
             Op::Comments { id } => value(store.view_issue(&id).map(|issue| issue.comments)),
             Op::File { id, version } => value(store.attached_file(id, version)),
             Op::Search { words, limit } => value(store.search(&words, limit)),

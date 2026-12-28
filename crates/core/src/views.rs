@@ -28,9 +28,15 @@ pub(crate) const BY_URGENCY: &str =
 
 impl Store {
     pub fn view_issue(&self, id: &str) -> Result<IssueView, CoreError> {
+        self.view_issue_at(id).map(|(view, _)| view)
+    }
+
+    /// The window puts a name from the history beside this answer only at the same event.
+    pub fn view_issue_at(&self, id: &str) -> Result<(IssueView, crate::Newest), CoreError> {
         self.read(|conn| {
             let quiet_before = quiet_before(conn, self.now(), self.limits())?;
-            issue_view(conn, find_issue(conn, id)?.id, quiet_before)
+            let view = issue_view(conn, find_issue(conn, id)?.id, quiet_before)?;
+            Ok((view, crate::changes::newest(conn)?))
         })
     }
 
