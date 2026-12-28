@@ -190,25 +190,29 @@ CREATE TRIGGER runs_of_known AFTER UPDATE OF external_id, program_run ON session
   INSERT OR IGNORE INTO session_runs SELECT NEW.external_id, NEW.id WHERE NEW.external_id IS NOT NULL;
   INSERT OR IGNORE INTO session_runs SELECT NEW.program_run, NEW.id WHERE NEW.program_run IS NOT NULL;
 END;
--- The folders in which an AI program keeps its session files. key: a hash of the path.
-CREATE TABLE token_folders(id INTEGER PRIMARY KEY, program TEXT NOT NULL, key TEXT NOT NULL UNIQUE,
+-- The folders in which an AI program keeps its session files. account: as in limit_readings. key: a hash of the path.
+CREATE TABLE token_folders(id INTEGER PRIMARY KEY, program TEXT NOT NULL, account TEXT NOT NULL, key TEXT NOT NULL UNIQUE,
   read_at INTEGER,                                            -- when all of it was read the last time. None: not once yet
   sure_from TEXT,                                             -- from this day on a day without a number had nothing
   settled INTEGER,                                            -- every answer from before then is counted already
-  is_away INTEGER NOT NULL DEFAULT 0) STRICT;                 -- it wasn't there the last time, or a part of it, and may come back
--- How far each file was read, and what the lines after that go by. file: a hash of its place in there.
+  is_away INTEGER NOT NULL DEFAULT 0,                         -- it wasn't there the last time, or a part of it, and may come back
+  left_at INTEGER) STRICT;                                    -- since when no account has it any more, so nobody looks into it
+-- How far each file was read, and what the lines after that go by. file: which of the program's folders it is in, and a hash
+-- of its place in there.
 CREATE TABLE token_files(folder_id INTEGER NOT NULL REFERENCES token_folders, file TEXT NOT NULL,
   read_to INTEGER NOT NULL, tail INTEGER NOT NULL,            -- tail: a hash of the last bytes before that
   changed_at INTEGER NOT NULL, state TEXT NOT NULL, not_read INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(folder_id, file)) STRICT, WITHOUT ROWID;
 -- Lines that nobody understood. id: a hash of the line. So one counts once, whatever file it is found in.
 CREATE TABLE token_odd(id INTEGER PRIMARY KEY, folder_id INTEGER NOT NULL REFERENCES token_folders) STRICT;
--- What a run read and wrote on a day, by the owner's calendar. model: empty if it isn't known. crew_id and issue_id: who
--- it was and what they had claimed then, or 0.
+-- What a run read and wrote on a day, by the owner's calendar. account: as in limit_readings, also once it was removed.
+-- folder_id: where it was read. model: empty if it isn't known. crew_id and issue_id: who it was and what they had claimed
+-- then, or 0.
 CREATE TABLE token_days(id INTEGER PRIMARY KEY, program TEXT NOT NULL, run TEXT NOT NULL, day TEXT NOT NULL,
-  model TEXT NOT NULL, crew_id INTEGER NOT NULL, issue_id INTEGER NOT NULL, input INTEGER NOT NULL, output INTEGER NOT NULL,
-  cache_read INTEGER NOT NULL, cache_write INTEGER NOT NULL,
-  UNIQUE(program, run, day, model, crew_id, issue_id)) STRICT;
+  account TEXT NOT NULL, folder_id INTEGER NOT NULL REFERENCES token_folders, model TEXT NOT NULL,
+  crew_id INTEGER NOT NULL, issue_id INTEGER NOT NULL,
+  input INTEGER NOT NULL, output INTEGER NOT NULL, cache_read INTEGER NOT NULL, cache_write INTEGER NOT NULL,
+  UNIQUE(program, run, day, account, folder_id, model, crew_id, issue_id)) STRICT;
 CREATE INDEX token_days_by_day ON token_days(day);
 -- Days with an answer that came so late that nobody can tell whether it was counted before. So their sums aren't known.
 CREATE TABLE token_gaps(day TEXT PRIMARY KEY) STRICT, WITHOUT ROWID;

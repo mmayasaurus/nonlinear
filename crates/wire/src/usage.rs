@@ -108,6 +108,24 @@ pub struct ProgramTokens {
     /// So many of its files and folders couldn't be read, and aren't counted either. A folder on
     /// a disk that isn't connected is one of them.
     pub not_read: i64,
+    /// The same by account. Together they read and wrote as much as `counts` says. First every
+    /// account of this program that there is now, in the order in which accounts are listed, also
+    /// if nothing was read on it. Behind them those that were removed, if there is something of
+    /// theirs.
+    pub accounts: Vec<AccountTokens>,
+}
+
+/// What was read and written on an account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct AccountTokens {
+    /// As in `AccountView.id`: `null` is the program's usual sign-in.
+    pub account: Option<i64>,
+    /// What it is called now. `null`: the owner has removed it, and what was counted stays.
+    pub name: Option<String>,
+    /// A session that went on in the folder of another account counts for both. So the sessions
+    /// of all accounts together can be more than those of the program.
+    pub counts: Counts,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

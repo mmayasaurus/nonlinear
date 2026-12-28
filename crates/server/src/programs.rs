@@ -149,7 +149,7 @@ impl Places {
     }
 
     /// The settings folder of a program's usual sign-in, if it isn't the one in the home folder.
-    fn usual_folder(&self, program: AiProgram) -> Option<&Path> {
+    pub(crate) fn usual_folder(&self, program: AiProgram) -> Option<&Path> {
         match program {
             AiProgram::Claude => self.claude.as_deref(),
             AiProgram::Codex => self.codex.as_deref(),

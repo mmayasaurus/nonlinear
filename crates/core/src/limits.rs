@@ -159,12 +159,17 @@ impl Store {
     }
 }
 
-/// How an account is called in the table: `claude`, or `claude/7`.
-fn key(program: AiProgram, account: Option<i64>) -> String {
+/// How an account is called in the tables of readings: `claude`, or `claude/7`.
+pub(crate) fn key(program: AiProgram, account: Option<i64>) -> String {
     match account {
         None => program.word().into(),
         Some(account) => format!("{}/{account}", program.word()),
     }
+}
+
+/// The number of an account that is called like that. None for a program's usual sign-in.
+pub(crate) fn number_in(key: &str) -> Option<i64> {
+    key.split_once('/')?.1.parse().ok()
 }
 
 /// Refuses what is no limit. It doesn't say what it got: that came from a program, and could

@@ -12,6 +12,11 @@
 //! a copy, if its run was counted on that day. If not, a file came back that was away, and
 //! nobody can tell any more whether what stands in it was counted. Then it isn't, and the day
 //! is one whose sum isn't known.
+//!
+//! Each account can have a folder of its own, and a conversation can be copied from one into
+//! another. An answer is for the account in whose folder it was read first. In a folder that is
+//! read for the first time everything counts, however old it is, but not what another folder has
+//! of the same run and day already.
 
 use std::collections::{HashMap, HashSet};
 
@@ -21,7 +26,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::json;
 
 use crate::days::day_of;
-use crate::{Actor, AiProgram, CoreError, Ctx, Ms, Store, Tx};
+use crate::{Actor, AiProgram, CoreError, Ctx, Ms, Store, Tx, limits};
 
 /// The setting that says whether tokens are counted. Off until the owner turns it on.
 const COUNTING: &str = "count_tokens";
@@ -80,10 +85,21 @@ pub struct Mark {
     pub not_read: bool,
 }
 
+/// A folder in which an AI program keeps its session files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TokenFolder {
+    pub program: AiProgram,
+    /// The number of the account whose folder it is, or nothing for the program's usual sign-in.
+    pub account: Option<i64>,
+    /// Stands for the folder: a hash of its path.
+    pub key: String,
+}
+
 /// What was read in one file, all of it or a part.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FilePart {
-    /// What stands for the file: a hash of its place in the folder.
+    /// What stands for the file: which of the program's folders it is in, and a hash of its place
+    /// there.
     pub file: String,
     /// How far that goes.
     pub mark: Mark,
@@ -182,8 +198,7 @@ impl Store {
     /// `zone` says which day each answer is on.
     pub fn save_tokens(
         &self,
-        program: AiProgram,
-        folder: &str,
+        folder: &TokenFolder,
         parts: &[FilePart],
         zone: &TimeZone,
     ) -> Result<HashSet<i64>, CoreError> {
@@ -193,11 +208,11 @@ impl Store {
         // Readings, so they have no event.
         self.without_history(|tx| {
             wanted(tx.conn)?;
-            let (folder, settled) = folder_of(tx, program, folder)?;
+            let folder = KnownFolder::of(tx, folder)?;
             let mut too_old = HashSet::new();
             for answer in parts.iter().flat_map(|part| &part.answers) {
                 if let Some(day) = day_of(answer.at, zone)
-                    && !add(tx.conn, program, folder, settled, answer, day)?
+                    && !add(tx.conn, &folder, answer, day)?
                 {
                     too_old.insert(answer.id);
                 }
@@ -206,7 +221,7 @@ impl Store {
                 "INSERT INTO token_odd(id, folder_id) VALUES(?1, ?2) ON CONFLICT DO NOTHING",
             )?;
             for line in parts.iter().flat_map(|part| &part.odd) {
-                odd.execute([*line, folder])?;
+                odd.execute([*line, folder.id])?;
             }
             let mut save = tx.conn.prepare(
                 "INSERT INTO token_files(folder_id, file, read_to, tail, changed_at, state,
@@ -218,7 +233,7 @@ impl Store {
             )?;
             for FilePart { file, mark, .. } in parts {
                 save.execute(params![
-                    folder,
+                    folder.id,
                     file,
                     mark.read_to,
                     mark.tail,
@@ -238,8 +253,7 @@ impl Store {
     /// missing one may have old answers in it that nobody has seen.
     pub fn tokens_are_read(
         &self,
-        program: AiProgram,
-        folder: &str,
+        folder: &TokenFolder,
         files: &[String],
         began: Ms,
         settles: bool,
@@ -248,7 +262,11 @@ impl Store {
         let files = serde_json::to_string(files)?;
         self.without_history(|tx| {
             wanted(tx.conn)?;
-            let (folder, settled) = folder_of(tx, program, folder)?;
+            let KnownFolder {
+                id: folder,
+                settled,
+                ..
+            } = KnownFolder::of(tx, folder)?;
             tx.conn.execute(
                 "DELETE FROM token_files
                  WHERE folder_id = ?1 AND file NOT IN (SELECT value FROM json_each(?2))",
@@ -286,12 +304,28 @@ impl Store {
     /// Notes that a folder isn't there, or a part of it, and may come back: it is on a disk that
     /// isn't connected. Nobody knows of any day since it was read the last time. What was counted
     /// stays, and how far its files were read.
-    pub fn tokens_are_away(&self, program: AiProgram, folder: &str) -> Result<(), CoreError> {
+    pub fn tokens_are_away(&self, folder: &TokenFolder) -> Result<(), CoreError> {
         self.without_history(|tx| {
             wanted(tx.conn)?;
-            let (folder, _) = folder_of(tx, program, folder)?;
+            let folder = KnownFolder::of(tx, folder)?;
             let sql = "UPDATE token_folders SET is_away = 1 WHERE id = ?1";
-            tx.conn.execute(sql, [folder])?;
+            tx.conn.execute(sql, [folder.id])?;
+            Ok(())
+        })
+    }
+
+    /// Notes that these are the folders of all accounts. Whichever else is known was that of an
+    /// account that has been removed, or that has another folder now. Nobody looks into it any
+    /// more, so the days from now on don't wait for it. What was counted stays. If somebody reads
+    /// it again later, it is one of them again.
+    pub fn tokens_are_only_in(&self, folders: &[&TokenFolder]) -> Result<(), CoreError> {
+        let keys: Vec<&str> = folders.iter().map(|folder| &*folder.key).collect();
+        let keys = serde_json::to_string(&keys)?;
+        self.without_history(|tx| {
+            wanted(tx.conn)?;
+            let sql = "UPDATE token_folders SET left_at = ?1
+                       WHERE left_at IS NULL AND key NOT IN (SELECT value FROM json_each(?2))";
+            tx.conn.execute(sql, params![tx.now, keys])?;
             Ok(())
         })
     }
@@ -354,27 +388,84 @@ pub fn is_a_models_name(name: &str) -> bool {
             .any(|part| long_number(part) || part == "Users")
 }
 
-/// The number of a folder, which gets one if it has none yet, and up to when everything in it
-/// is settled. That is never less than a week ago, or a clock that once ran ahead would keep
-/// everything out from then on.
-fn folder_of(tx: &Tx, program: AiProgram, key: &str) -> Result<(i64, Option<Ms>), CoreError> {
-    tx.conn.execute(
-        "INSERT INTO token_folders(program, key) VALUES(?1, ?2) ON CONFLICT DO NOTHING",
-        [program.word(), key],
-    )?;
-    let sql = "SELECT id, settled FROM token_folders WHERE key = ?1";
-    let known = |r: &Row| Ok((r.get(0)?, r.get::<_, Option<Ms>>(1)?));
-    let (folder, settled) = tx.conn.query_row(sql, [key], known)?;
-    Ok((folder, settled.map(|at| at.min(tx.now - SETTLES))))
+/// A folder as it is known, for what is counted in it.
+struct KnownFolder {
+    id: i64,
+    program: AiProgram,
+    /// As it is written in the tables.
+    account: String,
+    /// Up to when everything in it is settled.
+    settled: Option<Ms>,
+    /// The same of whichever other folder of the program is the furthest.
+    others_settled: Option<Ms>,
+}
+
+impl KnownFolder {
+    /// The folder gets a number if it has none yet. Nothing is settled that is less than a week
+    /// old, or a clock that once ran ahead would keep everything out from then on.
+    fn of(tx: &Tx, folder: &TokenFolder) -> Result<KnownFolder, CoreError> {
+        let TokenFolder {
+            program,
+            account,
+            key,
+        } = folder;
+        let (program, account) = (*program, limits::key(*program, *account));
+        tx.conn.execute(
+            "INSERT INTO token_folders(program, account, key) VALUES(?1, ?2, ?3)
+             ON CONFLICT(key) DO UPDATE SET account = excluded.account, left_at = NULL",
+            [program.word(), &account, key],
+        )?;
+        let sql = "SELECT id, settled, (SELECT max(settled) FROM token_folders
+                       WHERE program = one.program AND id <> one.id)
+                   FROM token_folders one WHERE key = ?1";
+        let a_week_ago = tx.now - SETTLES;
+        let known = |r: &Row| {
+            let at = |at: Option<Ms>| at.map(|at| at.min(a_week_ago));
+            Ok(KnownFolder {
+                id: r.get(0)?,
+                program,
+                account: account.clone(),
+                settled: at(r.get(1)?),
+                others_settled: at(r.get(2)?),
+            })
+        };
+        Ok(tx.conn.query_row(sql, [key], known)?)
+    }
+
+    /// Whether an answer that isn't known is left out, because the names of its time are gone and
+    /// it can be counted already.
+    ///
+    /// If something of its run was counted on that day, it is taken for a copy. If not, and this
+    /// folder was read through before, nobody can tell, and it is noted that the sum of the day
+    /// isn't known. If this folder is new, only another one can have it.
+    fn leaves_out(&self, conn: &Connection, answer: &Answer, day: Date) -> Result<bool, CoreError> {
+        let day = day.to_string();
+        let was_counted = |not_in: i64| {
+            let sql = "SELECT EXISTS(SELECT 1 FROM token_days
+                       WHERE program = ?1 AND run = ?2 AND day = ?3 AND folder_id <> ?4)";
+            let of = params![self.program.word(), answer.run, day, not_in];
+            let mut counted = conn.prepare_cached(sql)?;
+            Ok::<bool, CoreError>(counted.query_row(of, |r| r.get(0))?)
+        };
+        let is_before = |settled: Option<Ms>| settled.is_some_and(|at| answer.at < at);
+        if is_before(self.settled) {
+            if !was_counted(0)? {
+                conn.prepare_cached(
+                    "INSERT INTO token_gaps(day) VALUES(?1) ON CONFLICT DO NOTHING",
+                )?
+                .execute([&day])?;
+            }
+            return Ok(true);
+        }
+        Ok(is_before(self.others_settled) && was_counted(self.id)?)
+    }
 }
 
 /// Counts an answer, or what came to it since it was counted. Gives back whether it is counted
 /// now for sure.
 fn add(
     conn: &Connection,
-    program: AiProgram,
-    folder: i64,
-    settled: Option<Ms>,
+    folder: &KnownFolder,
     answer: &Answer,
     day: Date,
 ) -> Result<bool, CoreError> {
@@ -395,11 +486,8 @@ fn add(
         .optional()?;
     let (counted_in, had) = match known {
         Some(known) => known,
-        None if settled.is_some_and(|settled| answer.at < settled) => {
-            too_late(conn, program, &answer.run, day)?;
-            return Ok(false);
-        }
-        None => (row_for(conn, program, answer, day)?, Used::default()),
+        None if folder.leaves_out(conn, answer, day)? => return Ok(false),
+        None => (row_for(conn, folder, answer, day)?, Used::default()),
     };
     let used = had.most(answer.used);
     if known.is_some() && used == had {
@@ -415,7 +503,7 @@ fn add(
     )?
     .execute(params![
         answer.id,
-        folder,
+        folder.id,
         answer.at,
         counted_in,
         input,
@@ -433,47 +521,34 @@ fn add(
     Ok(true)
 }
 
-/// An answer that is so old that the names of its time are gone. If something of its run was
-/// counted on that day, it is taken for a copy. If not, nobody can tell, and it is noted that the
-/// sum of the day isn't known.
-fn too_late(conn: &Connection, program: AiProgram, run: &str, day: Date) -> Result<(), CoreError> {
-    let day = day.to_string();
-    let sql =
-        "SELECT EXISTS(SELECT 1 FROM token_days WHERE program = ?1 AND run = ?2 AND day = ?3)";
-    let mut counted = conn.prepare_cached(sql)?;
-    if counted.query_row(params![program.word(), run, day], |r| r.get(0))? {
-        return Ok(());
-    }
-    conn.prepare_cached("INSERT INTO token_gaps(day) VALUES(?1) ON CONFLICT DO NOTHING")?
-        .execute([day])?;
-    Ok(())
-}
-
-/// The row that an answer counts in: that of its run, its day, its model, and whoever had
-/// which issue at that moment.
+/// The row that an answer counts in: that of its run, its day, its account and folder, its
+/// model, and whoever had which issue at that moment.
 fn row_for(
     conn: &Connection,
-    program: AiProgram,
+    folder: &KnownFolder,
     answer: &Answer,
     day: Date,
 ) -> Result<i64, CoreError> {
     let (crew, issue) = whose(conn, &answer.run, answer.at)?;
     let row = params![
-        program.word(),
+        folder.program.word(),
         answer.run,
         day.to_string(),
+        folder.account,
+        folder.id,
         answer.model.as_deref().unwrap_or_default(),
         crew,
         issue
     ];
     conn.prepare_cached(
-        "INSERT INTO token_days(program, run, day, model, crew_id, issue_id, input, output,
-             cache_read, cache_write)
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6, 0, 0, 0, 0) ON CONFLICT DO NOTHING",
+        "INSERT INTO token_days(program, run, day, account, folder_id, model, crew_id, issue_id,
+             input, output, cache_read, cache_write)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, 0, 0, 0) ON CONFLICT DO NOTHING",
     )?
     .execute(row)?;
     let sql = "SELECT id FROM token_days WHERE program = ?1 AND run = ?2 AND day = ?3
-                   AND model = ?4 AND crew_id = ?5 AND issue_id = ?6";
+                   AND account = ?4 AND folder_id = ?5 AND model = ?6 AND crew_id = ?7
+                   AND issue_id = ?8";
     Ok(conn.prepare_cached(sql)?.query_row(row, |r| r.get(0))?)
 }
 

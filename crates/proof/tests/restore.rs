@@ -81,6 +81,7 @@ fn what_nobody_asks_for_yet(place: &Place) {
     let programs = place.top.join("sessions of the programs");
     let sources = [Source {
         program: AiProgram::Claude,
+        account: None,
         home: programs.clone(),
     }];
     let counts = || read_session_files(&store, &sources, &TimeZone::UTC, &|| false).unwrap();

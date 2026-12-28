@@ -14,8 +14,8 @@ use std::time::{Duration, Instant, SystemTime};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use nonlinear_core::testing::{Bench, owner_ctx};
-use nonlinear_core::{AiProgram, Clock, CoreError, Counts, Ms, Tokens};
-use nonlinear_server::{Counted, Source, read_session_files};
+use nonlinear_core::{AiProgram, Clock, CoreError, Counts, Ms, NewAccount, Tokens};
+use nonlinear_server::{Counted, Places, Source, read_session_files};
 use serde_json::{Value, json};
 
 /// Stands in every made-up conversation, in names of folders and of files. It must never get
@@ -39,7 +39,28 @@ impl World {
     }
 
     fn sources(&self) -> Vec<Source> {
-        Source::usual(self.home.path())
+        let accounts = self.b.store.accounts().unwrap();
+        Source::all(&Places::under(self.home.path()), &accounts)
+    }
+
+    /// Adds an account with a folder of its own, and gives back its number and that folder.
+    fn account(&self, program: AiProgram, label: &str) -> (i64, PathBuf) {
+        let new = NewAccount {
+            label: label.into(),
+            program,
+            own_key: false,
+        };
+        let added = self.b.store.add_account(&owner_ctx(), &new, label);
+        let folder = Places::under(self.home.path()).accounts.join(label);
+        fs::create_dir_all(&folder).unwrap();
+        (added.unwrap(), folder)
+    }
+
+    /// What was read on each account of a program, in the order of the list.
+    fn by_account(&self, program: usize) -> Vec<(Option<i64>, i64)> {
+        let program = &self.tokens().programs[program];
+        let accounts = program.accounts.iter();
+        accounts.map(|one| (one.account, one.counts.read)).collect()
     }
 
     fn look(&self) -> Counted {
@@ -225,23 +246,210 @@ fn turned_off_in_the_middle_it_ends_and_counts_nothing_more() {
 
 #[test]
 fn it_says_which_folders_are_read() {
+    let w = World::new();
     let home = Path::new("/somewhere");
-    let folders: Vec<PathBuf> = Source::usual(home)
-        .iter()
-        .flat_map(Source::folders)
-        .collect();
-    let named = [
-        ".claude/projects",
-        ".codex/sessions",
-        ".codex/archived_sessions",
+    let folders = |places: &Places| -> Vec<(Option<i64>, PathBuf)> {
+        let sources = Source::all(places, &w.b.store.accounts().unwrap());
+        let folders = sources.iter().flat_map(|source| {
+            source
+                .folders()
+                .into_iter()
+                .map(|one| (source.account, one))
+        });
+        folders.collect()
+    };
+    let named = |all: &[(Option<i64>, &str)]| -> Vec<(Option<i64>, PathBuf)> {
+        all.iter()
+            .map(|(id, name)| (*id, home.join(name)))
+            .collect()
+    };
+    let usual = [
+        (None, ".claude/projects"),
+        (None, ".codex/sessions"),
+        (None, ".codex/archived_sessions"),
     ];
-    assert_eq!(folders, named.map(|name| home.join(name)));
+    let mut places = Places::under(home);
+    assert_eq!(folders(&places), named(&usual));
+
+    // Every account that was added has a folder of its own.
+    let (claude, _) = w.account(AiProgram::Claude, "second");
+    let (codex, _) = w.account(AiProgram::Codex, "third");
+    places.accounts = home.join("accounts");
+    let own = [
+        (Some(claude), "accounts/second/projects"),
+        (Some(codex), "accounts/third/sessions"),
+        (Some(codex), "accounts/third/archived_sessions"),
+    ];
+    assert_eq!(folders(&places), named(&[&usual[..], &own].concat()));
+
+    // The usual ones can be elsewhere. The app of Codex stays where it was.
+    places.claude = Some(home.join("claude"));
+    places.codex = Some(home.join("codex"));
+    let elsewhere = [
+        (None, "claude/projects"),
+        (None, "codex/sessions"),
+        (None, "codex/archived_sessions"),
+        (None, ".codex/sessions"),
+        (None, ".codex/archived_sessions"),
+    ];
+    assert_eq!(folders(&places), named(&[&elsewhere[..], &own].concat()));
+    // The same folder once more isn't another one.
+    places.codex = Some(home.join(".codex"));
+    assert_eq!(folders(&places).len(), 1 + 2 + own.len());
+
     // Without any of them there is nothing to count, and that is known then.
     let w = World::new();
     assert!(w.look().is_done);
     let tokens = w.tokens();
     assert!(!tokens.is_reading);
     assert_eq!(tokens.days[0].tokens, Some(0));
+}
+
+// ---- The folders of several accounts ----
+
+#[test]
+fn what_stands_in_the_folder_of_an_account_is_for_that_one() {
+    let w = World::new();
+    let (second, own) = w.account(AiProgram::Claude, "second");
+    let (third, codex) = w.account(AiProgram::Codex, "third");
+    let line = |id: &str, read| [w.answer(RUN, id, [read, 0, 0, 0])];
+    write(&w.claude("one.jsonl"), &line("msg_1", 1));
+    let theirs = own.join("projects/one/one.jsonl");
+    write(&theirs, &line("msg_2", 20));
+    let lines = [meta(T1), turn(None), w.count([300, 0, 0], [300, 0, 0])];
+    write(&codex.join("sessions/2023/11/14/one.jsonl"), &lines);
+    assert!(w.look().is_done);
+    assert_eq!(w.by_account(0), [(None, 1), (Some(second), 20)]);
+    assert_eq!(w.by_account(1), [(None, 0), (Some(third), 300)]);
+    assert_eq!(w.look().bytes, 0);
+
+    // The account goes, and its folder with it. What was counted there stays, and the days that
+    // come don't wait for it.
+    let without = || -> Vec<Source> {
+        let sources = w.sources().into_iter();
+        sources.filter(|one| one.account != Some(second)).collect()
+    };
+    fs::rename(&own, w.home.path().join("trash")).unwrap();
+    let look = || {
+        let look = read_session_files(&w.b.store, &without(), &TimeZone::UTC, &|| false);
+        assert!(look.unwrap().is_done);
+    };
+    look();
+    w.b.clock.advance(2 * DAY);
+    look();
+    assert_eq!((on(&w, 0), on(&w, 1)), (Some(0), Some(0)));
+    assert_eq!(w.by_account(0), [(None, 1), (Some(second), 20)]);
+    assert_eq!(w.tokens().programs[0].not_read, 0);
+}
+
+#[test]
+fn a_conversation_that_was_copied_to_another_account_counts_once_for_the_first() {
+    let w = World::new();
+    let (second, own) = w.account(AiProgram::Claude, "second");
+    let old = |id: &str, back: i64| {
+        let mut line = w.answer(RUN, id, [10, 0, 0, 0]);
+        line["timestamp"] = json!(time(w.b.clock.now() - back * DAY));
+        line
+    };
+    // Long ago it was copied, and then it went on there on the same day.
+    let copy = own.join("projects/one/one.jsonl");
+    write(
+        &copy,
+        &[old("msg_1", 20), old("msg_2", 20), old("msg_3", 1)],
+    );
+    // Read first is the first account in the list, also if its file is the newer one.
+    write(&w.claude("one.jsonl"), &[old("msg_1", 20)]);
+    assert_eq!(w.look().too_old, 0);
+    assert_eq!(w.by_account(0), [(None, 10), (Some(second), 20)]);
+    assert_eq!((on(&w, 20), on(&w, 1)), (Some(20), Some(10)));
+
+    // One that is copied later, into the folder of an account that is new by then.
+    w.b.clock.advance(20 * DAY);
+    w.look();
+    let (third, own) = w.account(AiProgram::Claude, "third");
+    write(&own.join("projects/one/one.jsonl"), &[]);
+    fs::copy(&copy, own.join("projects/one/one.jsonl")).unwrap();
+    write(
+        &own.join("projects/one/one.jsonl"),
+        &[w.answer(RUN, "msg_4", [500, 0, 0, 0])],
+    );
+    assert_eq!(w.look().too_old, 3);
+    let all = [(None, 10), (Some(second), 20), (Some(third), 500)];
+    assert_eq!(w.by_account(0), all);
+    assert_eq!((on(&w, 40), on(&w, 21)), (Some(20), Some(10)));
+    w.look();
+    assert_eq!(w.by_account(0), all);
+}
+
+#[test]
+fn a_folder_that_two_accounts_share_counts_once() {
+    let w = World::new();
+    let (second, own) = w.account(AiProgram::Claude, "second");
+    let (third, other) = w.account(AiProgram::Claude, "third");
+    let line = |id: &str, read| [w.answer(RUN, id, [read, 0, 0, 0])];
+    let usual = w.claude("one.jsonl");
+    write(&usual, &line("msg_1", 1));
+    fs::write(w.claude("two.jsonl.zst"), "packed").unwrap();
+    // All of it, and one project of it.
+    let project = usual.parent().unwrap();
+    symlink(project.parent().unwrap(), own.join("projects")).unwrap();
+    write(&other.join("projects/one/one.jsonl"), &line("msg_2", 20));
+    symlink(project, other.join("projects/shared")).unwrap();
+    let not_read = || w.tokens().programs[0].not_read;
+    assert!(w.look().is_done);
+    let read = |second_read| [(None, 1), (Some(second), second_read), (Some(third), 20)];
+    assert_eq!((w.by_account(0), not_read()), (read(0).into(), 1));
+    // What comes while it is looked at is for the same account.
+    let come = Cell::new(false);
+    let meanwhile = || {
+        if !come.replace(true) {
+            write(&usual, &line("msg_3", 0));
+        }
+        false
+    };
+    write(&usual, &line("msg_4", 0));
+    write(&other.join("projects/one/one.jsonl"), &line("msg_5", 0));
+    let look = read_session_files(&w.b.store, &w.sources(), &TimeZone::UTC, &meanwhile);
+    assert!(look.unwrap().is_done);
+    assert_eq!(w.tokens().programs[0].accounts[1].counts, Counts::default());
+    w.look();
+    assert_eq!(w.tokens().programs[0].accounts[1].counts, Counts::default());
+
+    // It gets one of its own, with a copy of all of that in it.
+    fs::remove_file(own.join("projects")).unwrap();
+    write(&own.join("projects/one/one.jsonl"), &line("msg_1", 1));
+    write(&own.join("projects/one/one.jsonl"), &line("msg_6", 300));
+    w.b.clock.advance(DAY);
+    w.look();
+    assert_eq!((w.by_account(0), not_read()), (read(300).into(), 1));
+    assert_eq!(on(&w, 0), Some(0));
+}
+
+#[test]
+fn the_folder_of_an_account_can_be_that_of_the_usual_sign_in_too() {
+    let w = World::new();
+    let (second, own) = w.account(AiProgram::Claude, "second");
+    write(
+        &own.join("projects/one/one.jsonl"),
+        &[w.answer(RUN, "msg_1", [5, 0, 0, 0])],
+    );
+    // By the same path, and by a link.
+    let link = w.home.path().join("link");
+    symlink(&own, &link).unwrap();
+    for claude in [own, link] {
+        let mut places = Places::under(w.home.path());
+        places.claude = Some(claude);
+        let sources = Source::all(&places, &w.b.store.accounts().unwrap());
+        let look = || {
+            let look = read_session_files(&w.b.store, &sources, &TimeZone::UTC, &|| false);
+            assert!(look.as_ref().unwrap().is_done);
+            look.unwrap().bytes
+        };
+        look();
+        assert_eq!(look(), 0, "nothing is read twice");
+        assert_eq!(w.by_account(0), [(None, 5), (Some(second), 0)]);
+        assert_eq!(on(&w, 0), Some(5));
+    }
 }
 
 // ---- Claude Code ----
@@ -1632,6 +1840,58 @@ fn a_folder_that_is_a_link_to_nothing_isnt_read() {
     w.b.clock.advance(DAY);
     w.look();
     assert_eq!(on(&w, 0), None);
+}
+
+#[test]
+fn one_of_the_two_folders_of_codex_can_be_away_by_itself() {
+    let w = World::new();
+    let lines = |w: &World, thread, read| {
+        [
+            meta(thread),
+            turn(None),
+            w.count([read, 0, 0], [read, 0, 0]),
+        ]
+    };
+    write(&w.codex("one.jsonl"), &lines(&w, T1, 10));
+    let codex = w.home.path().join(".codex");
+    let put_away = codex.join("archived_sessions");
+    write(&put_away.join("two.jsonl"), &lines(&w, T2, 100));
+    w.look();
+    let state = || {
+        let tokens = w.tokens();
+        (
+            on(&w, 0),
+            tokens.programs[1].not_read,
+            tokens.programs[1].counts.read,
+        )
+    };
+    assert_eq!(state(), (Some(110), 0, 110));
+    let gone = w.home.path().join("gone");
+    fs::rename(codex.join("sessions"), &gone).unwrap();
+    // Work goes on in both for longer than a week, and nobody sees the one.
+    w.b.clock.advance(DAY);
+    write(&gone.join("2023/11/14/three.jsonl"), &lines(&w, T3, 1000));
+    write(&put_away.join("four.jsonl"), &lines(&w, T4, 5));
+    w.look();
+    assert_eq!(state(), (Some(5), 1, 115));
+    w.b.clock.advance(10 * DAY);
+    w.look();
+    assert_eq!(state(), (None, 1, 115));
+    // It is back, and everything counts.
+    fs::rename(&gone, codex.join("sessions")).unwrap();
+    assert_eq!(w.look().too_old, 0);
+    assert_eq!(state(), (Some(0), 0, 1115));
+    assert_eq!(on(&w, 10), Some(1005));
+
+    // One that never had anything in it can go.
+    let w = World::new();
+    write(&w.codex("one.jsonl"), &lines(&w, T1, 10));
+    let put_away = w.home.path().join(".codex/archived_sessions");
+    fs::create_dir_all(&put_away).unwrap();
+    w.look();
+    fs::remove_dir(&put_away).unwrap();
+    w.look();
+    assert_eq!((on(&w, 0), w.tokens().programs[1].not_read), (Some(10), 0));
 }
 
 #[test]

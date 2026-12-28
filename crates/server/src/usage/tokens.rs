@@ -6,17 +6,22 @@
 //! Each time only what is new is read. How far that went is saved together with what was
 //! counted, so it doesn't matter when it is cut off.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs::{self, File, Metadata};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
-use std::os::unix::fs::FileExt;
+use std::os::unix::fs::{FileExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use jiff::tz::TimeZone;
-use nonlinear_core::{AiProgram, Answer, CoreError, FilePart, Mark, Ms, Store};
+use nonlinear_core::{
+    Account, AiProgram, Answer, CoreError, FilePart, Mark, Ms, Store, TokenFolder,
+};
 use sha2::{Digest, Sha256};
+
+use crate::programs::{Places, is_same};
 
 use super::claude::Claude;
 use super::codex::Codex;
@@ -51,22 +56,43 @@ const DEEP: usize = 8;
 /// Where a program keeps its settings and its session files.
 pub struct Source {
     pub program: AiProgram,
+    /// The number of the account whose folder it is, or nothing for the program's usual sign-in.
+    pub account: Option<i64>,
     /// Its own folder, such as `.claude` or `.codex` in the owner's home, or what
     /// `CLAUDE_CONFIG_DIR` or `CODEX_HOME` says for another account.
     pub home: PathBuf,
 }
 
 impl Source {
-    /// Those of the usual sign-ins, for this home of the owner's.
-    pub fn usual(home: &Path) -> Vec<Source> {
-        let source = |program, folder| Source {
-            program,
-            home: home.join(folder),
+    /// Those of all accounts that Nonlinear knows, also of those that work with a key of their own.
+    /// Codex can have two for its usual sign-in, because its app always takes the one in the home
+    /// folder.
+    pub fn all(places: &Places, accounts: &[Account]) -> Vec<Source> {
+        let homes = |account: &Account| -> Vec<PathBuf> {
+            if let Some(own) = places.folder_of(account) {
+                return vec![own];
+            }
+            let elsewhere = places.usual_folder(account.program).map(Path::to_owned);
+            let usual = |name| places.home.join(name);
+            match account.program {
+                AiProgram::Claude => vec![elsewhere.unwrap_or_else(|| usual(".claude"))],
+                AiProgram::Codex => {
+                    let usual = usual(".codex");
+                    let elsewhere = elsewhere.filter(|folder| !is_same(folder, &usual));
+                    elsewhere.into_iter().chain([usual]).collect()
+                }
+                AiProgram::Antigravity => Vec::new(),
+            }
         };
-        vec![
-            source(AiProgram::Claude, ".claude"),
-            source(AiProgram::Codex, ".codex"),
-        ]
+        let of = |account: &Account| {
+            let (program, account_id) = (account.program, account.id);
+            homes(account).into_iter().map(move |home| Source {
+                program,
+                account: account_id,
+                home,
+            })
+        };
+        accounts.iter().flat_map(of).collect()
     }
 
     /// The folders that are read, for telling the owner before they turn counting on. None if
@@ -96,8 +122,12 @@ pub struct Counted {
     pub is_done: bool,
 }
 
-/// Counts what is new in these folders. It takes as long as it takes, so it belongs in a thread
-/// of its own. `stop` is asked all the time, and once it says yes, this ends soon.
+/// Counts what is new in these folders, which are all that there are: one that was read before and
+/// isn't among them is taken for one that no account has any more. What is in a folder that two
+/// accounts share is for the one that comes first.
+///
+/// It takes as long as it takes, so it belongs in a thread of its own. `stop` is asked all the
+/// time, and once it says yes, this ends soon.
 ///
 /// Refused if the owner doesn't want tokens counted. Then no folder is even looked for.
 pub fn read_session_files(
@@ -112,25 +142,72 @@ pub fn read_session_files(
         ));
     }
     let mut counted = Counted::default();
+    // The usual sign-in can have the same folder as an account that was added.
+    let is_first = |(nth, source): &(usize, &Source)| {
+        let mut before = sources[..*nth].iter();
+        !before.any(|one| one.program == source.program && is_same(&one.home, &source.home))
+    };
+    let sources: Vec<&Source> = (sources.iter().enumerate())
+        .filter(is_first)
+        .map(|(_, source)| source)
+        .filter(|source| !source.folders().is_empty())
+        .collect();
+    let folders = sources.iter().flat_map(|source| source.folders());
+    let mut shared = Shared {
+        all: folders.filter_map(|one| one.canonicalize().ok()).collect(),
+        seen: HashSet::new(),
+    };
+    let mut looks = Vec::new();
     for source in sources {
-        if source.folders().is_empty() {
-            continue;
-        }
         let mut look = Look::new(store, source, zone, stop, &mut counted)?;
-        if !look.at_all()? {
+        let Some(files) = look.at_all(&mut shared)? else {
             return Ok(counted);
+        };
+        looks.push((look.folder, look.now, look.settles, files));
+    }
+    // Not before all of them were looked at. Once a folder is read through, the names of its old
+    // answers go, and what was copied from one account to another is known only by those.
+    for (folder, began, settles, files) in &looks {
+        match files {
+            Files::Away => store.tokens_are_away(folder)?,
+            Files::Read(keys) => store.tokens_are_read(folder, keys, *began, *settles, zone)?,
         }
     }
+    let folders: Vec<&TokenFolder> = looks.iter().map(|(folder, ..)| folder).collect();
+    store.tokens_are_only_in(&folders)?;
     counted.is_done = true;
     Ok(counted)
 }
 
 /// A file that may have something new in it.
 struct Found {
-    /// What stands for it: a hash of its place, which has names in it.
+    /// What stands for it, see `key_of`.
     key: String,
     path: PathBuf,
     about: Metadata,
+}
+
+/// The folders of all accounts. Some can be the same, or lead to each other.
+struct Shared {
+    /// Where each of them really is.
+    all: Vec<PathBuf>,
+    /// Those that were looked into already: the disk, and the number on it.
+    seen: HashSet<(u64, u64)>,
+}
+
+impl Shared {
+    /// Whether nobody has looked into this folder yet. One that isn't there is new too.
+    fn is_new(&mut self, folder: &Path) -> bool {
+        fs::metadata(folder).map_or(true, |about| self.seen.insert((about.dev(), about.ino())))
+    }
+}
+
+/// What a look has found in a program's folder.
+enum Files {
+    /// It isn't there, or a part of it.
+    Away,
+    /// Everything was read that can be. These are all files that there are.
+    Read(Vec<String>),
 }
 
 /// One look at a program's folder.
@@ -140,8 +217,7 @@ struct Look<'a> {
     zone: &'a TimeZone,
     stop: &'a dyn Fn() -> bool,
     counted: &'a mut Counted,
-    /// Stands for the folder.
-    folder: String,
+    folder: TokenFolder,
     /// When it began.
     now: Ms,
     known: HashMap<String, Mark>,
@@ -164,9 +240,13 @@ impl<'a> Look<'a> {
         stop: &'a dyn Fn() -> bool,
         counted: &'a mut Counted,
     ) -> Result<Look<'a>, CoreError> {
-        let folder = hash(source.program.word(), &source.home);
+        let folder = TokenFolder {
+            program: source.program,
+            account: source.account,
+            key: hash(source.program.word(), &source.home),
+        };
         Ok(Look {
-            known: store.token_marks(&folder)?,
+            known: store.token_marks(&folder.key)?,
             too_old: HashSet::new(),
             too_old_before: counted.too_old,
             store,
@@ -183,19 +263,26 @@ impl<'a> Look<'a> {
         })
     }
 
-    /// Whether it got to the end.
-    fn at_all(&mut self) -> Result<bool, CoreError> {
+    /// Gives back what it has found, or nothing if it was told to stop before the end.
+    fn at_all(&mut self, shared: &mut Shared) -> Result<Option<Files>, CoreError> {
         let mut there = There::default();
         let folders = self.source.folders();
         self.settles = folders.iter().any(|folder| folder.is_dir());
         // A link that leads nowhere, or nothing where something was before: that can be on a disk
         // that isn't connected.
         let leads_nowhere = |path: &PathBuf| path.is_symlink() && !path.exists();
+        let had_files = |folder: &PathBuf| {
+            let within = format!("{}/", part_of(self.source, folder));
+            self.known.keys().any(|key| key.starts_with(&within))
+        };
         let is_away = leads_nowhere(&self.source.home)
             || folders.iter().any(leads_nowhere)
-            || (!self.settles && !self.known.is_empty());
+            || (folders.iter()).any(|folder| !folder.is_dir() && had_files(folder));
         for folder in folders {
-            there.look_into(self.source, &folder, 0);
+            // What two accounts share was read for the first one.
+            if shared.is_new(&folder) {
+                there.look_into(self.source, &shared.all, &folder, 0);
+            }
         }
         // The first one first: what was copied from another session is in a newer file, so the
         // answers in it are found where they were given.
@@ -205,11 +292,11 @@ impl<'a> Look<'a> {
         let mut keys: Vec<String> = there.files.iter().map(|file| file.key.clone()).collect();
         for file in &there.files {
             if !self.read(file)? {
-                return Ok(false);
+                return Ok(None);
             }
             // Only once a file is read to its end. So a cut in between never leaves one out.
             if self.parts.len() >= FILES && !self.save()? {
-                return Ok(false);
+                return Ok(None);
             }
         }
         for key in there.closed {
@@ -231,20 +318,11 @@ impl<'a> Look<'a> {
         // Whoever wants it to stop waits for this much. Otherwise a look that is always stopped
         // here would never get to the next program.
         self.save()?;
-        if is_away {
-            // What is known of its files stays, for when it comes back.
-            (self.store).tokens_are_away(self.source.program, &self.folder)?;
-            return Ok(true);
-        }
-        self.store.tokens_are_read(
-            self.source.program,
-            &self.folder,
-            &keys,
-            self.now,
-            self.settles,
-            self.zone,
-        )?;
-        Ok(true)
+        // What is known of the files of one that is away stays, for when it comes back.
+        Ok(Some(match is_away {
+            true => Files::Away,
+            false => Files::Read(keys),
+        }))
     }
 
     fn cant_read(&mut self, key: &str, keys: &mut Vec<String>) {
@@ -272,9 +350,7 @@ impl<'a> Look<'a> {
     /// Saves what was read. Gives back whether to go on.
     fn save(&mut self) -> Result<bool, CoreError> {
         if !self.parts.is_empty() {
-            let program = self.source.program;
-            let too_old =
-                (self.store).save_tokens(program, &self.folder, &self.parts, self.zone)?;
+            let too_old = (self.store).save_tokens(&self.folder, &self.parts, self.zone)?;
             self.too_old.extend(too_old);
             self.counted.too_old = self.too_old_before + self.too_old.len();
             self.parts.clear();
@@ -534,8 +610,8 @@ impl There {
     /// Looks for session files in a folder and those below. If that folder itself is a link, it
     /// is followed: somebody keeps all of it on another disk. Links in it aren't, because they
     /// can go in a circle, or anywhere. A folder that isn't there has nothing in it.
-    fn look_into(&mut self, source: &Source, folder: &Path, deep: usize) {
-        let key = |path: &Path| hash("file", path.strip_prefix(&source.home).unwrap_or(path));
+    fn look_into(&mut self, source: &Source, all: &[PathBuf], folder: &Path, deep: usize) {
+        let key = |path: &Path| key_of(source, path);
         let entries = match fs::read_dir(folder) {
             Ok(entries) => entries,
             Err(why) if why.kind() == io::ErrorKind::NotFound => return,
@@ -554,7 +630,7 @@ impl There {
                 continue;
             };
             if kind.is_symlink() {
-                if leads_to_sessions(source, deep, name, &path) {
+                if leads_to_sessions(source, all, deep, name, &path) {
                     self.passed_by.push(key(&path));
                 }
             } else if kind.is_dir() {
@@ -562,7 +638,7 @@ impl There {
                     continue;
                 }
                 if deep < DEEP && is_text {
-                    self.look_into(source, &path, deep + 1);
+                    self.look_into(source, all, &path, deep + 1);
                 } else {
                     self.passed_by.push(key(&path));
                 }
@@ -618,8 +694,15 @@ fn may_have_sessions(program: AiProgram, deep: usize, name: &str, path: &Path) -
     }
 }
 
-/// Whether there can be sessions behind a link that aren't read without it.
-fn leads_to_sessions(source: &Source, deep: usize, name: &str, link: &Path) -> bool {
+/// Whether there can be sessions behind a link that aren't read without it. `all`: the folders of
+/// every account, because those can lead to each other.
+fn leads_to_sessions(
+    source: &Source,
+    all: &[PathBuf],
+    deep: usize,
+    name: &str,
+    link: &Path,
+) -> bool {
     let Ok(about) = fs::metadata(link) else {
         // Nothing is there.
         return false;
@@ -628,12 +711,24 @@ fn leads_to_sessions(source: &Source, deep: usize, name: &str, link: &Path) -> b
         true => deep < DEEP && may_have_sessions(source.program, deep, name, link),
         false => about.is_file() && is_a_session(name),
     };
-    let read = source
-        .folders()
-        .into_iter()
-        .filter_map(|folder| folder.canonicalize().ok());
-    let is_read = |to: PathBuf| read.into_iter().any(|folder| to.starts_with(folder));
+    let is_read = |to: PathBuf| all.iter().any(|folder| to.starts_with(folder));
     may_have && !link.canonicalize().is_ok_and(is_read)
+}
+
+/// The name of the program's folder that this is, or that it is in, such as `sessions`.
+fn part_of<'a>(source: &Source, path: &'a Path) -> Cow<'a, str> {
+    let place = path.strip_prefix(&source.home).unwrap_or(path);
+    let first = place.components().next();
+    first.map_or(Cow::Borrowed(""), |first| {
+        first.as_os_str().to_string_lossy()
+    })
+}
+
+/// What stands for a file or a folder: that name, and a hash of its place. So it can be told
+/// which files were in a folder that is gone.
+fn key_of(source: &Source, path: &Path) -> String {
+    let place = path.strip_prefix(&source.home).unwrap_or(path);
+    format!("{}/{}", part_of(source, path), hash("file", place))
 }
 
 /// Stands for a path in the database, so that no name in it gets there.

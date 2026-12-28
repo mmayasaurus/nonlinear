@@ -231,6 +231,10 @@ way. Don't add Node's types to `web/tsconfig.page.json`.
   file of the data folder.
 - An answer counts once, by the name that the program gave it. So whoever finds a new kind of
   line asks first by which name its answers go, and whether the same ones stand elsewhere too.
+- Whoever has them read gives `read_session_files` all of `Source::all` each time. A folder that
+  isn't among them is taken for one that no account has any more, and later days don't wait for it.
+- What was counted goes by the number of an account and not by its name. So a number is never
+  given a second time, also not after an account was removed.
 - `Jumps` in `crates/core/src/stats_times.rs` is the one way to leave sleep out of the time that
   somebody had an issue. It goes by the order of the history, because a clock can be wrong.
 - A session forgets the name of its run once that has ended. `session_runs` keeps it, and two

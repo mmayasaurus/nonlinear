@@ -11,13 +11,26 @@ use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    Actor, AiProgram, Answer, Clock, CoreError, Counts, Ctx, FilePart, Mark, Ms, SignOn, Tokens,
-    TrashKind, Used, is_a_models_name, is_a_runs_name,
+    Actor, AiProgram, Answer, Clock, CoreError, Counts, Ctx, FilePart, Mark, Ms, NewAccount,
+    SignOn, TokenFolder, Tokens, TrashKind, Used, is_a_models_name, is_a_runs_name,
 };
 
 const HOUR: Ms = 60 * MINUTE;
 const CLAUDE: AiProgram = AiProgram::Claude;
 const FOLDER: &str = "folder-1";
+
+/// That of Claude's usual sign-in.
+fn folder() -> TokenFolder {
+    folder_of(CLAUDE, None, FOLDER)
+}
+
+fn folder_of(program: AiProgram, account: Option<i64>, key: &str) -> TokenFolder {
+    TokenFolder {
+        program,
+        account,
+        key: key.into(),
+    }
+}
 
 fn zone() -> TimeZone {
     TimeZone::get("America/New_York").unwrap()
@@ -71,7 +84,7 @@ fn keep(b: &Bench, file: &str, mark: &Mark, answers: &[Answer]) -> Result<usize,
         answers: answers.to_vec(),
         odd: Vec::new(),
     };
-    let too_old = b.store.save_tokens(CLAUDE, FOLDER, &[part], &zone())?;
+    let too_old = b.store.save_tokens(&folder(), &[part], &zone())?;
     Ok(too_old.len())
 }
 
@@ -89,7 +102,7 @@ fn looked(b: &Bench, files: &[&str], settles: bool) {
     let now = b.clock.now();
     let noted = b
         .store
-        .tokens_are_read(CLAUDE, FOLDER, &files, now, settles, &zone());
+        .tokens_are_read(&folder(), &files, now, settles, &zone());
     noted.unwrap();
 }
 
@@ -165,9 +178,7 @@ fn nothing_is_counted_until_the_owner_turns_it_on() {
         keep(&b, "f", &Mark::default(), &answers)
     };
     assert!(matches!(save(), Err(CoreError::Forbidden(_))));
-    let read = b
-        .store
-        .tokens_are_read(CLAUDE, FOLDER, &[], now, true, &zone());
+    let read = b.store.tokens_are_read(&folder(), &[], now, true, &zone());
     assert!(matches!(read, Err(CoreError::Forbidden(_))));
     assert_eq!(b.store.token_marks(FOLDER).unwrap().len(), 0);
     let off = tokens(&b);
@@ -487,6 +498,28 @@ fn adds_up(all: &Tokens) {
     let others = all.other_issues.map_or(0, |one| one.tokens);
     let issues = issues + others + all.no_issue.as_ref().map_or(0, much);
     assert_eq!([programs, models, agents, issues], [sum; 4]);
+    for one in &all.programs {
+        let mut accounts = Counts::default();
+        for Counts {
+            read,
+            written,
+            read_again,
+            ..
+        } in one.accounts.iter().map(|account| account.counts)
+        {
+            accounts.read += read;
+            accounts.written += written;
+            accounts.read_again += read_again;
+        }
+        let sessions = one.counts.sessions;
+        assert_eq!(
+            Counts {
+                sessions,
+                ..accounts
+            },
+            one.counts
+        );
+    }
 }
 
 #[test]
@@ -634,6 +667,258 @@ fn agents_stand_in_the_crews_order_and_issues_by_how_much() {
     adds_up(&after);
 }
 
+// ---- On which account ----
+
+/// Adds an account, and gives back its number.
+fn account(b: &Bench, program: AiProgram, label: &str) -> i64 {
+    let new = NewAccount {
+        label: label.into(),
+        program,
+        own_key: false,
+    };
+    b.store.add_account(&owner_ctx(), &new, label).unwrap()
+}
+
+/// Saves what stands in a file of this folder. Gives back how many came too late.
+fn keep_in(b: &Bench, folder: &TokenFolder, answers: &[Answer]) -> usize {
+    let part = FilePart {
+        file: "f".into(),
+        answers: answers.to_vec(),
+        ..FilePart::default()
+    };
+    let too_old = b.store.save_tokens(folder, &[part], &zone());
+    too_old.unwrap().len()
+}
+
+fn read_through(b: &Bench, folder: &TokenFolder) {
+    let (files, now) = (["f".into()], b.clock.now());
+    let read = b.store.tokens_are_read(folder, &files, now, true, &zone());
+    read.unwrap();
+}
+
+/// The accounts of a program: the number, the name, and what was read there.
+fn accounts(b: &Bench, program: usize) -> Vec<(Option<i64>, Option<String>, i64)> {
+    let program = &tokens(b).programs[program];
+    let accounts = program.accounts.iter();
+    accounts
+        .map(|one| (one.account, one.name.clone(), one.counts.read))
+        .collect()
+}
+
+#[test]
+fn what_was_read_is_told_apart_by_account_and_comes_to_the_same() {
+    let b = counting();
+    let now = b.clock.now();
+    let second = account(&b, CLAUDE, "Second");
+    let third = account(&b, AiProgram::Codex, "Third");
+    let fourth = account(&b, CLAUDE, "Fourth");
+    // The same run on the same day with the same model, and still two rows.
+    keep_in(&b, &folder(), &[answer(1, "run", now)]);
+    let more = [answer(2, "run", now), answer(3, "other", now)];
+    keep_in(&b, &folder_of(CLAUDE, Some(second), "folder-2"), &more);
+    let codex = folder_of(AiProgram::Codex, Some(third), "folder-3");
+    keep_in(&b, &codex, &[answer(4, "run", now)]);
+    let named = |id, name: &str, read| (id, Some(name.to_owned()), read);
+    assert_eq!(
+        accounts(&b, 0),
+        [
+            named(None, "Claude", 10),
+            named(Some(second), "Second", 20),
+            named(Some(fourth), "Fourth", 0)
+        ]
+    );
+    assert_eq!(
+        accounts(&b, 1),
+        [named(None, "Codex", 0), named(Some(third), "Third", 10)]
+    );
+    let all = tokens(&b);
+    assert_eq!(all.programs[0].counts, counts(30, 3, 0, 2));
+    assert_eq!(all.programs[0].accounts[1].counts, counts(20, 2, 0, 2));
+    adds_up(&all);
+}
+
+#[test]
+fn an_account_that_is_gone_keeps_its_numbers_without_a_name() {
+    let b = counting();
+    let now = b.clock.now();
+    let second = account(&b, CLAUDE, "Second");
+    // Numbers that no account has any more, one of them with two digits.
+    for (at, gone) in [(1, 12), (2, 7)] {
+        let folder = folder_of(CLAUDE, Some(gone), &format!("gone-{gone}"));
+        keep_in(&b, &folder, &[answer(at, "run", now)]);
+    }
+    let named = |id, name: &str| (id, Some(name.to_owned()), 0);
+    assert_eq!(
+        accounts(&b, 0),
+        [
+            named(None, "Claude"),
+            named(Some(second), "Second"),
+            (Some(7), None, 10),
+            (Some(12), None, 10)
+        ]
+    );
+    adds_up(&tokens(&b));
+    // In a span without any of that there is no line for them.
+    b.clock.advance(3 * DAY);
+    let later = tokens_from(&b, b.clock.now() - DAY);
+    assert_eq!(later.programs[0].accounts.len(), 2);
+}
+
+#[test]
+fn an_answer_in_the_folders_of_two_accounts_is_for_the_first() {
+    let b = counting();
+    let now = b.clock.now();
+    let second = account(&b, CLAUDE, "Second");
+    let other = folder_of(CLAUDE, Some(second), "folder-2");
+    keep_in(&b, &folder(), &[answer(1, "run", now)]);
+    // There it goes on, and an answer that grew meanwhile grows where it was counted.
+    let mut grown = answer(1, "run", now);
+    grown.used = used(15, 1);
+    keep_in(&b, &other, &[grown, answer(2, "run", now)]);
+    let read = |b: &Bench| -> Vec<i64> { accounts(b, 0).iter().map(|one| one.2).collect() };
+    assert_eq!(read(&b), [15, 10]);
+    let all = tokens(&b);
+    assert_eq!(all.programs[0].counts, counts(25, 2, 0, 1));
+    let sessions = all.programs[0]
+        .accounts
+        .iter()
+        .map(|one| one.counts.sessions);
+    assert_eq!(sessions.collect::<Vec<_>>(), [1, 1], "it went on in both");
+    adds_up(&all);
+}
+
+#[test]
+fn an_old_copy_in_the_folder_of_a_new_account_counts_once() {
+    let b = counting();
+    let now = b.clock.now();
+    let old = [
+        answer(1, "run", now - 20 * DAY),
+        answer(2, "run", now - 20 * DAY),
+        answer(3, "run", now - 9 * DAY),
+    ];
+    keep_in(&b, &folder(), &old);
+    // Their names are gone by now.
+    read_through(&b, &folder());
+    let second = account(&b, CLAUDE, "Second");
+    let other = folder_of(CLAUDE, Some(second), "folder-2");
+    // The conversation was copied and goes on. Beside it is old work of that account's own, two
+    // answers of the same run and day among it.
+    let mut there = old.to_vec();
+    there.extend([
+        answer(4, "run", now),
+        answer(5, "own", now - 20 * DAY),
+        answer(6, "own", now - 20 * DAY),
+        answer(7, "run", now - 15 * DAY),
+    ]);
+    assert_eq!(keep_in(&b, &other, &there), 3, "it is said");
+    read_through(&b, &other);
+    let read = |b: &Bench| -> Vec<i64> { accounts(b, 0).iter().map(|one| one.2).collect() };
+    assert_eq!(read(&b), [30, 40]);
+    // The days of the copies are as sure as before.
+    let all = tokens(&b);
+    let on = |back: usize| all.days[all.days.len() - 1 - back].tokens;
+    assert_eq!((on(20), on(9)), (Some(44), Some(11)));
+    adds_up(&all);
+}
+
+#[test]
+fn an_old_copy_in_another_folder_of_the_same_account_counts_once() {
+    let b = counting();
+    let now = b.clock.now();
+    let old = [
+        answer(1, "run", now - 20 * DAY),
+        answer(2, "run", now - 20 * DAY),
+    ];
+    keep_in(&b, &folder(), &old);
+    read_through(&b, &folder());
+    // Somebody keeps everything of that program elsewhere from now on.
+    let moved = folder_of(CLAUDE, None, "folder-2");
+    let mut there = old.to_vec();
+    there.extend([
+        answer(3, "own", now - 20 * DAY),
+        answer(4, "own", now - 20 * DAY),
+    ]);
+    assert_eq!(keep_in(&b, &moved, &there), 2);
+    assert_eq!(all(&b), 44);
+}
+
+#[test]
+fn a_folder_that_nobody_looks_into_any_more_leaves_the_later_days_alone() {
+    let b = counting();
+    let second = account(&b, CLAUDE, "Second");
+    let other = folder_of(CLAUDE, Some(second), "folder-2");
+    let only_in = |folders: &[&TokenFolder]| b.store.tokens_are_only_in(folders).unwrap();
+    let last = |b: &Bench, back: usize| {
+        let days = tokens(b).days;
+        days[days.len() - 1 - back].tokens
+    };
+    keep_in(&b, &folder(), &[answer(1, "run", b.clock.now())]);
+    b.clock.advance(DAY);
+    keep_in(&b, &other, &[answer(2, "other", b.clock.now())]);
+    b.clock.advance(DAY);
+    for one in [&folder(), &other] {
+        read_through(&b, one);
+    }
+    only_in(&[&folder(), &other]);
+    assert_eq!(
+        (last(&b, 0), last(&b, 1), last(&b, 2)),
+        (Some(0), Some(11), Some(11))
+    );
+
+    // The account is removed, and that is noticed two days later.
+    b.clock.advance(2 * DAY);
+    read_through(&b, &folder());
+    assert_eq!(last(&b, 0), None);
+    only_in(&[&folder()]);
+    b.clock.advance(DAY);
+    read_through(&b, &folder());
+    only_in(&[&folder()]);
+    // Until it was noticed, something can have been read there that nobody saw.
+    let days: Vec<_> = (0..6).rev().map(|back| last(&b, back)).collect();
+    let (nothing, some) = (Some(0), Some(11));
+    assert_eq!(days, [some, some, None, None, None, nothing]);
+    let all = tokens(&b);
+    assert!(!all.is_reading);
+    assert_eq!(all.programs[0].counts.read, 20, "what was counted stays");
+
+    // It wasn't there when it was given up. That is no news any more.
+    b.store.tokens_are_away(&other).unwrap();
+    assert_eq!(tokens(&b).programs[0].not_read, 1);
+    only_in(&[&folder()]);
+    assert_eq!(tokens(&b).programs[0].not_read, 0);
+
+    // It comes back, and with it everything that was done there.
+    keep_in(&b, &other, &[]);
+    assert_eq!(last(&b, 0), None);
+    read_through(&b, &other);
+    only_in(&[&folder(), &other]);
+    let days: Vec<_> = (0..4).map(|back| last(&b, back)).collect();
+    assert_eq!(days, [nothing; 4]);
+}
+
+#[test]
+fn a_folder_that_was_never_read_through_and_is_given_up_isnt_waited_for() {
+    let b = counting();
+    let other = folder_of(CLAUDE, Some(7), "folder-2");
+    keep_in(&b, &other, &[]);
+    read_through(&b, &folder());
+    assert!(tokens(&b).is_reading);
+    b.store.tokens_are_only_in(&[&folder()]).unwrap();
+    assert!(!tokens(&b).is_reading);
+    b.clock.advance(DAY);
+    read_through(&b, &folder());
+    let days: Vec<_> = tokens_from(&b, b.clock.now() - DAY)
+        .days
+        .iter()
+        .map(|day| day.tokens)
+        .collect();
+    assert_eq!(days, [None, Some(0)]);
+    // Without any folder that is read, nobody knows anything.
+    b.store.tokens_are_only_in(&[]).unwrap();
+    b.clock.advance(DAY);
+    assert_eq!(tokens(&b).days.last().unwrap().tokens, None);
+}
+
 // ---- What is kept ----
 
 #[test]
@@ -684,9 +969,7 @@ fn a_mark_comes_back_as_it_was_and_goes_with_its_file() {
             answers: vec![answer(1, "run", b.clock.now())],
             odd: odd.to_vec(),
         };
-        (b.store)
-            .save_tokens(CLAUDE, FOLDER, &[part], &zone())
-            .unwrap();
+        (b.store).save_tokens(&folder(), &[part], &zone()).unwrap();
     };
     save("one", &mark(2), &[21, 22]);
     save("one", &mark(3), &[23]);

@@ -10,12 +10,14 @@ use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::accounts::{self, Account};
 use crate::days::beginning_of;
+use crate::limits::number_in;
 use crate::stats::{Span, everybody};
 use crate::tokens::is_counting;
 use crate::{
-    Agent, AgentTokens, AiProgram, CoreError, Counts, IssueTokens, ModelTokens, Ms, OtherTokens,
-    ProgramTokens, Store, TokenDay, Tokens,
+    AccountTokens, Agent, AgentTokens, AiProgram, CoreError, Counts, IssueTokens, ModelTokens, Ms,
+    OtherTokens, ProgramTokens, Store, TokenDay, Tokens,
 };
 
 /// The programs whose session files are read, and how people call them.
@@ -66,6 +68,8 @@ struct Row {
     program: String,
     run: String,
     day: String,
+    /// The number of the account, or none for the program's usual sign-in.
+    account: Option<i64>,
     model: String,
     crew: i64,
     issue: i64,
@@ -84,7 +88,7 @@ impl Row {
 /// signs on by hand has read something before that.
 fn rows(conn: &Connection, days: &[String]) -> Result<Vec<Row>, CoreError> {
     let mut statement = conn.prepare(
-        "SELECT program, run, day, model,
+        "SELECT program, run, day, account, model,
              iif(crew_id <> 0, crew_id, coalesce((
                  SELECT sessions.crew_id FROM session_runs
                  JOIN sessions ON sessions.id = session_id
@@ -98,12 +102,13 @@ fn rows(conn: &Connection, days: &[String]) -> Result<Vec<Row>, CoreError> {
                 program: r.get(0)?,
                 run: r.get(1)?,
                 day: r.get(2)?,
-                model: r.get(3)?,
-                crew: r.get(4)?,
-                issue: r.get(5)?,
-                read: r.get(6)?,
-                written: r.get(7)?,
-                read_again: r.get(8)?,
+                account: number_in(&r.get::<_, String>(3)?),
+                model: r.get(4)?,
+                crew: r.get(5)?,
+                issue: r.get(6)?,
+                read: r.get(7)?,
+                written: r.get(8)?,
+                read_again: r.get(9)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -138,9 +143,52 @@ fn first_day(conn: &Connection, program: Option<AiProgram>) -> Result<Option<Dat
     Ok(day.and_then(|day| day.parse().ok()))
 }
 
-/// The sum of each day. One that something was left out of isn't known.
-/// A day without a number had nothing only if every folder was looked through since then, and
-/// files from that day couldn't have been taken away before.
+/// What a folder says about the days that have no number.
+struct Folder {
+    sure_from: Option<String>,
+    /// The day on which it was read through the last time.
+    read_on: Option<String>,
+    is_away: bool,
+    /// The day since when no account has it any more.
+    left_on: Option<String>,
+}
+
+impl Folder {
+    fn all(conn: &Connection, span: &Span) -> Result<Vec<Folder>, CoreError> {
+        let on = |at: Option<Ms>| Some(span.day_of(at?)?.to_string());
+        let sql = "SELECT sure_from, read_at, is_away, left_at FROM token_folders";
+        let folders = conn
+            .prepare(sql)?
+            .query_map([], |r| {
+                Ok(Folder {
+                    sure_from: r.get(0)?,
+                    read_on: on(r.get(1)?),
+                    is_away: r.get(2)?,
+                    left_on: on(r.get(3)?),
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(folders)
+    }
+
+    /// Whether everything is known that was in it on this day: it was looked through since then,
+    /// and files from that day couldn't have been taken away before.
+    fn knows(&self, day: &str, today: Option<&str>) -> bool {
+        if self.left_on.as_deref().is_some_and(|left_on| day > left_on) {
+            return true;
+        }
+        let (Some(sure_from), Some(read_on)) = (&self.sure_from, &self.read_on) else {
+            return false;
+        };
+        // On the day of the last look something can have come after it.
+        let is_today = Some(day) == today && Some(&**read_on) == today;
+        let is_looked_at = self.left_on.is_none() && !self.is_away;
+        day >= &**sure_from && (day < &**read_on || (is_today && is_looked_at))
+    }
+}
+
+/// The sum of each day. One that something was left out of isn't known. One without a number had
+/// nothing only if every folder says so.
 fn by_day(
     conn: &Connection,
     span: &Span,
@@ -151,21 +199,11 @@ fn by_day(
     for row in rows {
         *sums.entry(&row.day).or_default() += row.tokens();
     }
-    let sure = "SELECT max(sure_from), min(read_at), max(is_away) FROM token_folders
-                HAVING count(*) > 0 AND count(sure_from) = count(*)";
-    let sure: Option<(String, Ms, bool)> = conn
-        .query_row(sure, [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-        .optional()?;
+    let folders = Folder::all(conn, span)?;
+    let is_looked_at = folders.iter().any(|folder| folder.left_on.is_none());
     let today = span.day_of(span.now).map(|day| day.to_string());
     let known = |day: &String| {
-        let Some((from, read_at, is_away)) = &sure else {
-            return false;
-        };
-        let read_on = span.day_of(*read_at).map(|day| day.to_string());
-        // On the day of the last look something can have come after it.
-        let before = read_on.as_ref().is_some_and(|read_on| day < read_on);
-        let is_today = read_on == today && Some(day) == today.as_ref();
-        day >= from && (before || (is_today && !is_away))
+        is_looked_at && (folders.iter()).all(|folder| folder.knows(day, today.as_deref()))
     };
     let gaps: HashSet<String> = conn
         .prepare("SELECT day FROM token_gaps")?
@@ -209,13 +247,14 @@ fn by_agent(conn: &Connection, span: &Span, rows: &[Row]) -> Result<Vec<AgentTok
 }
 
 fn by_program(conn: &Connection, rows: &[Row]) -> Result<Vec<ProgramTokens>, CoreError> {
+    let accounts = accounts::all(conn)?;
     let one = |(program, _): (AiProgram, &str)| {
         let sql = "SELECT
                  (SELECT count(*) FROM token_odd JOIN token_folders ON token_folders.id = folder_id
                   WHERE program = ?1),
                  (SELECT coalesce(sum(not_read), 0) FROM token_files
                   JOIN token_folders ON token_folders.id = folder_id WHERE program = ?1)
-                 + (SELECT count(*) FROM token_folders WHERE program = ?1 AND is_away)";
+                 + (SELECT count(*) FROM token_folders WHERE program = ?1 AND is_away AND left_at IS NULL)";
         let missing = |r: &rusqlite::Row| Ok((r.get(0)?, r.get(1)?));
         let (not_understood, not_read) = conn.query_row(sql, [program.word()], missing)?;
         Ok(ProgramTokens {
@@ -224,9 +263,32 @@ fn by_program(conn: &Connection, rows: &[Row]) -> Result<Vec<ProgramTokens>, Cor
             since: first_day(conn, Some(program))?.map(|day| day.to_string()),
             not_understood,
             not_read,
+            accounts: by_account(program, &accounts, rows),
         })
     };
     COUNTED.into_iter().map(one).collect()
+}
+
+/// The accounts of a program that there are, and behind them those that were removed.
+fn by_account(program: AiProgram, accounts: &[Account], rows: &[Row]) -> Vec<AccountTokens> {
+    let mut its: BTreeMap<Option<i64>, Vec<&Row>> = BTreeMap::new();
+    for row in rows.iter().filter(|row| row.program == program.word()) {
+        its.entry(row.account).or_default().push(row);
+    }
+    let one = |account, name, rows: Vec<&Row>| AccountTokens {
+        account,
+        name,
+        counts: sum(rows.into_iter()),
+    };
+    let there = accounts.iter().filter(|account| account.program == program);
+    let mut all: Vec<AccountTokens> = there
+        .map(|there| {
+            let rows = its.remove(&there.id).unwrap_or_default();
+            one(there.id, Some(there.label.clone()), rows)
+        })
+        .collect();
+    all.extend(its.into_iter().map(|(gone, rows)| one(gone, None, rows)));
+    all
 }
 
 /// The one that read and wrote the most comes first.
@@ -300,6 +362,7 @@ fn by_issue(
 /// Whether some folder hasn't been read through yet, not even once. One that isn't there isn't
 /// being read.
 fn is_reading(conn: &Connection) -> Result<bool, CoreError> {
-    let sql = "SELECT count(*) = 0 OR sum(read_at IS NULL AND NOT is_away) > 0 FROM token_folders";
+    let sql = "SELECT count(*) = 0 OR sum(read_at IS NULL AND NOT is_away) > 0 FROM token_folders
+               WHERE left_at IS NULL";
     Ok(is_counting(conn)? && conn.query_row(sql, [], |r| r.get::<_, bool>(0))?)
 }
