@@ -25,7 +25,8 @@ test('two long texts that are hard to compare don\'t hold up the window', () => 
   // takes about six seconds.
   const mixed = (step: number) =>
     Array.from({ length: 20_000 }, (_, i) => `Say ${String((i * i * step + i) % 97)}.`).join(' ')
-  const began = performance.now()
+  const began = process.cpuUsage()
   expect(differing(mixed(3), mixed(5))).toBeUndefined()
-  expect(performance.now() - began).toBeLessThan(3_000)
+  const { user, system } = process.cpuUsage(began)
+  expect((user + system) / 1_000).toBeLessThan(3_000)
 })
