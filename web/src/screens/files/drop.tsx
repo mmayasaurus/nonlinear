@@ -24,12 +24,16 @@ export function isTextPaste(at: EventTarget | null, data: DataTransfer) {
 }
 
 /** The files in what was dropped or pasted, and how many folders were among them. */
-function taken(data: DataTransfer): { files: File[]; folders: number } {
+export function taken(data: DataTransfer): { files: File[]; folders: number } {
   const items = [...data.items].filter(({ kind }) => kind === 'file')
   const isFolder = (item: DataTransferItem) => item.webkitGetAsEntry()?.isDirectory === true
   const folders = items.filter(isFolder).length
   const files = folders === 0 ? [...data.files] : items.filter((item) => !isFolder(item)).flatMap((item) => item.getAsFile() ?? [])
   return { files, folders }
+}
+
+export function sayNoFolder() {
+  toast({ text: 'A folder can’t be attached', note: 'Attach the files in it, or a .zip of it.', wrong: true })
 }
 
 /** One for the whole window: two pastes in the same second can be on two pages. */
@@ -54,7 +58,7 @@ export function DropFiles({ issue, children, onAttach, off }: DropFilesProps) {
       toast({ text: 'Nothing was attached', note: off, wrong: true })
       return
     }
-    if (folders > 0) toast({ text: 'A folder can’t be attached', note: 'Attach the files in it, or a .zip of it.', wrong: true })
+    if (folders > 0) sayNoFolder()
     if (files.length > 0) onAttach(pasted ? pastedFiles(files) : files)
   }
 
