@@ -254,22 +254,26 @@ impl Usage {
             input: self.input_tokens,
             output: self.output_tokens,
             cache_read: self.cache_read_input_tokens.unwrap_or(0),
-            cache_write: self.kept(),
+            cache_write: self.kept()?,
         };
         let all = [used.input, used.output, used.cache_read, used.cache_write];
         let counts = all.iter().all(|one| (0..=MOST_IN_ONE).contains(one));
         counts.then_some(used)
     }
 
-    fn kept(&self) -> i64 {
-        let parts = || {
-            let parts = self.cache_creation.as_ref()?;
-            let (short, long) = (
-                parts.ephemeral_5m_input_tokens.unwrap_or(0),
-                parts.ephemeral_1h_input_tokens.unwrap_or(0),
-            );
-            short.checked_add(long)
+    /// What is kept for later. Nothing if it is said only in two parts that can't be numbers.
+    fn kept(&self) -> Option<i64> {
+        let parts = match (self.cache_creation_input_tokens, &self.cache_creation) {
+            (None, Some(parts)) => parts,
+            (all, _) => return Some(all.unwrap_or(0)),
         };
-        self.cache_creation_input_tokens.or_else(parts).unwrap_or(0)
+        let (short, long) = (
+            parts.ephemeral_5m_input_tokens.unwrap_or(0),
+            parts.ephemeral_1h_input_tokens.unwrap_or(0),
+        );
+        if short < 0 || long < 0 {
+            return None;
+        }
+        short.checked_add(long)
     }
 }

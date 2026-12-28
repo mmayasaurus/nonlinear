@@ -853,6 +853,14 @@ fn a_name_that_isnt_from_the_models_maker_goes_with_that_of_the_request() {
     assert_eq!(w.not_understood(0), 2);
 }
 
+/// What is kept for later is said only in two parts.
+fn parted(line: &mut Value, [short, long]: [i64; 2]) {
+    let usage = &mut line["message"]["usage"];
+    usage["cache_creation_input_tokens"].take();
+    usage["cache_creation"] =
+        json!({ "ephemeral_5m_input_tokens": short, "ephemeral_1h_input_tokens": long });
+}
+
 #[test]
 fn a_line_in_another_form_is_never_a_number() {
     let w = World::new();
@@ -869,6 +877,9 @@ fn a_line_in_another_form_is_never_a_number() {
         with(&|line| line["message"]["usage"]["output_tokens"] = json!(2_000_000_000)),
         with(&|line| line["message"]["usage"] = json!({ "tokens_in": 5, "output_tokens": 5 })),
         with(&|line| line["message"]["usage"] = json!(null)),
+        // Two parts that are no numbers, or none together.
+        with(&|line| parted(line, [i64::MAX, 1])),
+        with(&|line| parted(line, [-5, 55])),
         with(&|line| line["message"]["id"] = json!(null)),
         with(&|line| line["message"] = json!(SECRET)),
         with(&|line| line["sessionId"] = json!(format!("the {SECRET} session"))),
