@@ -7,6 +7,8 @@
 //! The crew points to an account by its name. So whatever changes a name, or takes one away,
 //! changes the crew in the same step, those who are retired too.
 
+use std::iter;
+
 use nonlinear_wire::name_key;
 use rusqlite::{Connection, OptionalExtension, named_params, params};
 use serde::{Deserialize, Serialize};
@@ -14,7 +16,7 @@ use serde_json::{Value, json};
 
 use crate::at_work::not_there;
 use crate::claims::{ON_SHIFT, awake_until};
-use crate::crew::readable_name;
+use crate::crew::{NAME_LIMIT, readable_name};
 use crate::sizes::changed_at_once;
 use crate::store::newest_event;
 use crate::things::{Thing, same};
@@ -22,8 +24,8 @@ use crate::undo::Event;
 use crate::undo_rules::events_of_step;
 use crate::views::shown;
 use crate::{
-    AccountMove, Actor, AiProgram, ChangedSince, CoreError, CrewName, Ctx, Field, NewAccount,
-    Store, Tx, What, WhichAccount,
+    AccountMove, Actor, AiProgram, AtWorkOn, ChangedSince, CoreError, CrewName, Ctx, Field, Limits,
+    Ms, NewAccount, Store, Tx, UsualSignIn, What, WhichAccount,
 };
 
 const SETTING: &str = "accounts";
@@ -48,8 +50,13 @@ pub struct Account {
 pub struct RemovedAccount {
     pub id: i64,
     pub program: AiProgram,
-    /// Its folder, for as long as that isn't in the Mac's Trash.
+    /// Its program hasn't said that it is signed out. Nobody signs in to one with a key.
+    pub signed_in: bool,
+    /// Its folder, for as long as nothing has become of that.
     pub left: Option<LeftFolder>,
+    /// That is in the Mac's Trash. If nothing is left and it isn't there either, it had gone
+    /// before.
+    pub in_the_trash: bool,
 }
 
 /// The folder of an account that was removed.
@@ -57,8 +64,6 @@ pub struct RemovedAccount {
 pub struct LeftFolder {
     /// As in `Account`.
     pub folder: String,
-    /// Its program hasn't said that it is signed out there.
-    pub signed_in: bool,
     /// Signing out and the Trash were tried once, and one of them didn't work.
     pub tried: bool,
 }
@@ -67,8 +72,9 @@ pub struct LeftFolder {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Usual {
     program: AiProgram,
-    /// None if it isn't in the list.
-    label: Option<String>,
+    /// If it isn't in the list, the name that it had there.
+    label: String,
+    is_listed: bool,
 }
 
 /// The setting. Whoever changes a part of it writes all of it back.
@@ -143,7 +149,10 @@ impl Kept {
             let usual = Account::usual(program);
             match self.usual.iter().find(|one| one.program == program) {
                 None => Some(usual),
-                Some(Usual { label, .. }) => label.clone().map(|label| Account { label, ..usual }),
+                Some(one) => one.is_listed.then(|| Account {
+                    label: one.label.clone(),
+                    ..usual
+                }),
             }
         });
         usual.chain(self.accounts.iter().cloned()).collect()
@@ -158,13 +167,48 @@ impl Kept {
                     account.label = label.into();
                 }
             }
-            None => self.set_usual(which.program, Some(label.into())),
+            None => self.set_usual(which.program, label, true),
         }
     }
 
-    fn set_usual(&mut self, program: AiProgram, label: Option<String>) {
+    fn set_usual(&mut self, program: AiProgram, label: &str, is_listed: bool) {
         self.usual.retain(|one| one.program != program);
-        self.usual.push(Usual { program, label });
+        self.usual.push(Usual {
+            program,
+            label: label.into(),
+            is_listed,
+        });
+    }
+
+    /// Whether the usual sign-in of a program is in the list, and what it is called there. If
+    /// it isn't, that is the name under which it would come back: its own, or that with a number
+    /// if another account is called so by now.
+    fn usual_of(&self, program: AiProgram) -> UsualSignIn {
+        let kept = self.usual.iter().find(|one| one.program == program);
+        let is_listed = kept.is_none_or(|one| one.is_listed);
+        let own = kept.map_or_else(|| Account::usual(program).label, |one| one.label.clone());
+        let there = self.list();
+        let is_free = |label: &String| {
+            let key = name_key(label);
+            !there.iter().any(|it| name_key(&it.label) == key)
+        };
+        let numbered = (2..).map(|number| {
+            let suffix = format!(" {number}");
+            let start: String = own.chars().take(NAME_LIMIT - suffix.len()).collect();
+            format!("{start}{suffix}")
+        });
+        let label = match is_listed {
+            true => own.clone(),
+            false => iter::once(own.clone())
+                .chain(numbered)
+                .find(is_free)
+                .unwrap_or(own),
+        };
+        UsualSignIn {
+            program,
+            is_listed,
+            label,
+        }
     }
 
     /// The number of the next one. None ever comes a second time.
@@ -186,13 +230,22 @@ impl Store {
         self.read(|conn| Ok(Kept::read(conn)?.removed))
     }
 
-    /// Notes what is left of the folder of an account that was removed. Nobody decides that, so
-    /// the history has no line about it.
-    pub fn note_what_is_left(&self, id: i64, left: Option<LeftFolder>) -> Result<(), CoreError> {
+    /// The usual sign-in of each program: whether it is in the list, and under which name it is
+    /// there or would come back.
+    pub fn usual_sign_ins(&self) -> Result<Vec<UsualSignIn>, CoreError> {
+        self.read(|conn| {
+            let kept = Kept::read(conn)?;
+            Ok(AiProgram::ALL.map(|program| kept.usual_of(program)).into())
+        })
+    }
+
+    /// Notes what has become of an account that was removed. Nobody decides that, so the
+    /// history has no line about it.
+    pub fn note_what_became(&self, it: &RemovedAccount) -> Result<(), CoreError> {
         self.without_history(|tx| {
             let mut kept = Kept::read(tx.conn)?;
-            for one in kept.removed.iter_mut().filter(|one| one.id == id) {
-                one.left = left.clone();
+            for one in kept.removed.iter_mut().filter(|one| one.id == it.id) {
+                *one = it.clone();
             }
             kept.save(tx.conn)
         })
@@ -200,14 +253,16 @@ impl Store {
 
     /// Whose program runs on which account right now, by name. It is the account that they had
     /// when the run began, and not one that they were given since.
-    pub fn at_work_on(&self) -> Result<Vec<(WhichAccount, CrewName)>, CoreError> {
+    pub fn at_work_on(&self) -> Result<Vec<(WhichAccount, AtWorkOn)>, CoreError> {
         self.read(|conn| {
             let now = awake_until(conn, self.now(), self.limits())?;
             let accounts = all(conn)?;
-            let runs = runs(conn, now)?.into_iter().filter_map(|(on, who)| {
-                let account = accounts.iter().find(|one| key(one.which()) == on)?;
-                Some((account.which(), who))
-            });
+            let runs = runs(conn, now, self.limits())?
+                .into_iter()
+                .filter_map(|(on, who)| {
+                    let account = accounts.iter().find(|one| key(one.which()) == on)?;
+                    Some((account.which(), who))
+                });
             Ok(runs.collect())
         })
     }
@@ -238,8 +293,8 @@ impl Store {
     /// Adds an account and gives back its number. `folder` is the name of its own folder,
     /// which is there already. Owner only.
     ///
-    /// If the list has none for that program, its usual sign-in comes back under this name. That
-    /// has no number, and nobody uses the folder then.
+    /// The usual sign-in of a program comes back if that is what is asked for, or if the list has
+    /// nothing else for that program. It has no number, and nobody uses the folder then.
     pub fn add_account(
         &self,
         ctx: &Ctx,
@@ -249,15 +304,25 @@ impl Store {
         owner(ctx, "add an AI account")?;
         // Not the folder: each try makes another one, and it is still the same request.
         self.write(ctx, "add_account", new, |tx| {
-            let label = readable_name(&new.label)?;
             let mut kept = Kept::read(tx.conn)?;
             let there = kept.list();
+            let usual = kept.usual_of(new.program);
+            if new.usual {
+                can_come_back(new, &usual)?;
+            }
             // One with a key of its own needs a folder in any case.
-            let comes_back = !new.own_key && there.iter().all(|one| one.program != new.program);
+            let is_alone = there.iter().all(|one| one.program != new.program);
+            let comes_back = new.usual || (!new.own_key && is_alone);
             if !comes_back {
                 fits(new)?;
             }
+            // Whoever wants the usual one back may leave the name to it.
+            let label = match new.usual && new.label.trim().is_empty() {
+                true => usual.label,
+                false => readable_name(&new.label)?,
+            };
             is_free(there, &label, None)?;
+            clear_old_name(tx, &label)?;
             let id = (!comes_back).then(|| kept.next());
             match id {
                 Some(_) => kept.accounts.push(Account {
@@ -267,7 +332,7 @@ impl Store {
                     folder: Some(folder.into()),
                     own_key: new.own_key,
                 }),
-                None => kept.set_usual(new.program, Some(label.clone())),
+                None => kept.set_usual(new.program, &label, true),
             }
             kept.save(tx.conn)?;
             let which = WhichAccount {
@@ -337,7 +402,7 @@ impl Store {
             changed_at_once(moves.len())?;
             let account = find(tx.conn, which)?;
             nobody_is_at_work(tx, &account)?;
-            let there = who_runs_on(tx.conn, &account)?;
+            let there = who_runs_on(tx.conn, &account.label)?;
             for (who, new) in who_goes_where(tx.conn, &account, &there, moves)? {
                 give(tx, &who, &new)?;
             }
@@ -351,15 +416,15 @@ impl Store {
                     kept.removed.push(RemovedAccount {
                         id,
                         program: which.program,
+                        signed_in: !account.own_key,
                         left: folder.clone().map(|folder| LeftFolder {
                             folder,
-                            // Whoever works with a key never signed in.
-                            signed_in: !account.own_key,
                             tried: false,
                         }),
+                        in_the_trash: false,
                     });
                 }
-                (None, _) => kept.set_usual(which.program, None),
+                (None, _) => kept.set_usual(which.program, &account.label, false),
             }
             kept.save(tx.conn)?;
             let was = said(which, &account.label);
@@ -401,17 +466,27 @@ pub(crate) fn key_of(conn: &Connection, crew: i64) -> Result<Option<String>, Cor
     Ok(account.map(|account| key(account.which())))
 }
 
-/// Each run that goes on right now, with its account and who is at work in it.
-fn runs(conn: &Connection, now: i64) -> Result<Vec<(String, CrewName)>, CoreError> {
+/// Each run that goes on right now, with its account and whose it is: somebody who is on shift
+/// in it, or whose program is still open as the companion of `non run` says. That one goes on
+/// saying so after somebody has signed off, or has been retired.
+fn runs(conn: &Connection, now: Ms, limits: Limits) -> Result<Vec<(String, AtWorkOn)>, CoreError> {
     let mut statement = conn.prepare(&format!(
-        "SELECT DISTINCT account, crew.id, crew.name
-         FROM sessions JOIN crew ON crew.id = sessions.crew_id
-         WHERE account IS NOT NULL AND {ON_SHIFT} ORDER BY crew.name_key"
+        "SELECT account, crew.id, crew.name, max(is_on_shift) FROM (
+             SELECT account, crew_id, {ON_SHIFT} AS is_on_shift,
+                 companion_heard IS NOT NULL
+                     AND companion_heard + :quiet >= :now AS is_open
+             FROM sessions WHERE account IS NOT NULL) run
+         JOIN crew ON crew.id = run.crew_id
+         WHERE is_on_shift OR is_open GROUP BY account, crew.id ORDER BY crew.name_key"
     ))?;
-    let runs = statement.query_map(named_params! { ":now": now }, |r| {
-        let who = CrewName {
+    let values = named_params! {
+        ":now": now, ":quiet": limits.quiet
+    };
+    let runs = statement.query_map(values, |r| {
+        let who = AtWorkOn {
             id: r.get(1)?,
             name: r.get(2)?,
+            on_shift: r.get(3)?,
         };
         Ok((r.get(0)?, who))
     })?;
@@ -420,19 +495,82 @@ fn runs(conn: &Connection, now: i64) -> Result<Vec<(String, CrewName)>, CoreErro
 
 fn nobody_is_at_work(tx: &Tx, account: &Account) -> Result<(), CoreError> {
     let on = key(account.which());
-    let runs = runs(tx.conn, tx.now)?.into_iter();
-    let names: Vec<String> = runs
-        .filter_map(|(it, who)| (it == on).then_some(who.name))
+    let runs = runs(tx.conn, tx.now, tx.limits)?.into_iter();
+    let its: Vec<AtWorkOn> = runs
+        .filter(|(it, _)| *it == on)
+        .map(|(_, who)| who)
         .collect();
-    let are = match names.len() {
-        0 => return Ok(()),
-        1 => "is",
-        _ => "are",
+    held_words(&its).map_or(Ok(()), |why| Err(CoreError::Invalid(why)))
+}
+
+/// Why an account can't be removed right now, by those who are on it. Nothing if nobody is.
+pub fn held_words(its: &[AtWorkOn]) -> Option<String> {
+    let names = |on_shift: bool| -> Vec<String> {
+        let these = its.iter().filter(|who| who.on_shift == on_shift);
+        these.map(|who| who.name.clone()).collect()
     };
-    Err(CoreError::Invalid(format!(
-        "{} {are} still at work on it. You can remove it when they have finished.",
-        listed(&names)
-    )))
+    let (on, off) = (names(true), names(false));
+    let mut said = Vec::new();
+    if !on.is_empty() {
+        let are = if on.len() == 1 { "is" } else { "are" };
+        said.push(format!(
+            "{} {are} still at work on it. You can remove it when they have finished.",
+            listed(&on)
+        ));
+    }
+    match off.as_slice() {
+        [] => {}
+        [one] => said.push(format!(
+            "{one} isn't at work any more, but the program is still open on it. Close that, and \
+             you can remove it."
+        )),
+        several => said.push(format!(
+            "{} aren't at work any more, but their programs are still open on it. Close those, and \
+             you can remove it.",
+            listed(several)
+        )),
+    }
+    (!said.is_empty()).then(|| said.join(" "))
+}
+
+/// Refuses the name of an account that isn't there. The page that somebody chose it on can be
+/// older than the list, and whoever is on such a name runs on the usual sign-in, or on another
+/// account that gets the name later.
+pub(crate) fn is_known(conn: &Connection, label: Option<&str>) -> Result<(), CoreError> {
+    let Some(label) = label else {
+        return Ok(());
+    };
+    match with_label(all(conn)?, label) {
+        Some(_) => Ok(()),
+        None => Err(CoreError::Invalid(format!(
+            "There is no account called \"{label}\" any more, so nothing was saved. Look at the \
+             list again, and choose one."
+        ))),
+    }
+}
+
+pub(crate) fn without_account(conn: &Connection, crew: &[i64]) -> Result<Vec<CrewName>, CoreError> {
+    if crew.is_empty() {
+        return Ok(Vec::new());
+    }
+    let accounts = all(conn)?;
+    let mut statement = conn.prepare(
+        "SELECT id, name, account_label FROM crew
+         WHERE trashed_at IS NULL AND id IN (SELECT value FROM json_each(?1)) ORDER BY name_key",
+    )?;
+    let mut rows = statement.query([json!(crew).to_string()])?;
+    let mut without = Vec::new();
+    while let Some(row) = rows.next()? {
+        let label: Option<String> = row.get(2)?;
+        let has_one = label.is_some_and(|label| with_label(accounts.clone(), &label).is_some());
+        if !has_one {
+            without.push(CrewName {
+                id: row.get(0)?,
+                name: row.get(1)?,
+            });
+        }
+    }
+    Ok(without)
 }
 
 fn listed(names: &[String]) -> String {
@@ -459,8 +597,8 @@ impl Runner {
 
 /// Everybody whose account has this name, by name, those who are retired too. The names are
 /// compared as everywhere, which SQLite can't do.
-fn who_runs_on(conn: &Connection, account: &Account) -> Result<Vec<Runner>, CoreError> {
-    let is_it = name_key(&account.label);
+fn who_runs_on(conn: &Connection, label: &str) -> Result<Vec<Runner>, CoreError> {
+    let is_it = name_key(label);
     let mut statement = conn.prepare(
         "SELECT id, name, trashed_at IS NOT NULL, account_label FROM crew
          WHERE account_label IS NOT NULL ORDER BY name_key",
@@ -552,6 +690,7 @@ pub(crate) fn set(
     if same(&before, label) {
         return Ok(());
     }
+    is_known(tx.conn, label.as_str())?;
     let accounts = all(tx.conn)?;
     let which = |label: &Value| {
         let account = label
@@ -575,11 +714,22 @@ pub(crate) fn set(
     said.save(tx, "crew.account")
 }
 
+/// A free name can still stand in an old crew list. It never meant this account.
+fn clear_old_name(tx: &Tx, label: &str) -> Result<(), CoreError> {
+    for one in who_runs_on(tx.conn, label)? {
+        one.thing().store(tx, "account_label", &Value::Null)?;
+    }
+    Ok(())
+}
+
 fn rename(tx: &Tx, account: &Account, label: &str) -> Result<(), CoreError> {
     if account.label == label {
         return Ok(());
     }
-    for one in who_runs_on(tx.conn, account)? {
+    if name_key(&account.label) != name_key(label) {
+        clear_old_name(tx, label)?;
+    }
+    for one in who_runs_on(tx.conn, &account.label)? {
         one.thing().store(tx, "account_label", &json!(label))?;
     }
     let mut kept = Kept::read(tx.conn)?;
@@ -671,7 +821,13 @@ pub(crate) fn todays_names(
                  one that is there instead."
             )));
         }
-        // There was none, or a name that Nonlinear never knew.
+        // A name that Nonlinear never knew isn't that of whoever is called so by now.
+        None if !to.is_null() => {
+            return Err(CoreError::Invalid(format!(
+                "This can't be taken back, because Nonlinear never had an account {to}. Choose one \
+                 that is there instead."
+            )));
+        }
         None => {}
     }
     if let Some(Some(label)) = today(&event.after)? {
@@ -680,7 +836,60 @@ pub(crate) fn todays_names(
     Ok(())
 }
 
+/// Why the end of an account stays, by what has become of it. The first is about a program's
+/// usual sign-in, which has no number.
+pub(crate) fn why_it_stays(conn: &Connection, id: Option<i64>) -> Result<&'static str, CoreError> {
+    let Some(id) = id else {
+        return Ok(
+            "The end of an account can't be taken back. This one was only taken out of the list, \
+             and nothing else was touched. Add the program's usual sign-in again.",
+        );
+    };
+    let gone = Kept::read(conn)?.removed;
+    let gone = gone.into_iter().find(|one| one.id == id);
+    Ok(match gone {
+        Some(it) if it.left.is_some() && it.signed_in => {
+            "The end of an account can't be taken back. Its program still has to sign out and its \
+             folder has to go to the Mac's Trash. Nonlinear will try again the next time it starts."
+        }
+        Some(it) if it.left.is_some() => {
+            "The end of an account can't be taken back. Its folder still has to go to the Mac's \
+             Trash. Nonlinear will try again the next time it starts."
+        }
+        Some(it) if it.in_the_trash && it.signed_in => {
+            "The end of an account can't be taken back. Its folder is in the Mac's Trash, and its \
+             sign-in may still be in the Mac's Keychain, because its program couldn't sign out. Add \
+             the account again, and sign in."
+        }
+        Some(it) if it.in_the_trash => {
+            "The end of an account can't be taken back, because nobody is signed in to it any more, \
+             and its folder is in the Mac's Trash. Add the account again, and sign in."
+        }
+        _ => {
+            "The end of an account can't be taken back, because its folder isn't there any more. Add \
+             the account again, and sign in."
+        }
+    })
+}
+
 // ---- Finding one ----
+
+/// Refuses what isn't a usual sign-in that is out of the list.
+fn can_come_back(new: &NewAccount, usual: &UsualSignIn) -> Result<(), CoreError> {
+    let why = match (new.own_key, usual.is_listed) {
+        (true, _) => {
+            "An account with a key of its own has a folder of its own, so it can't be the usual \
+             sign-in."
+                .into()
+        }
+        (_, true) => format!(
+            "The usual sign-in is in the list already. It is called \"{}\".",
+            usual.label
+        ),
+        _ => return Ok(()),
+    };
+    Err(CoreError::Invalid(why))
+}
 
 fn fits(new: &NewAccount) -> Result<(), CoreError> {
     let why = match (new.program, new.own_key) {

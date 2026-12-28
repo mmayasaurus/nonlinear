@@ -224,7 +224,7 @@ impl KeyRing {
         store: &Store,
         ctx: &Ctx,
         these: &[TrashId],
-    ) -> Result<Vec<i64>, CoreError> {
+    ) -> Result<nonlinear_wire::CameBack, CoreError> {
         const DONE: &str = "The agent is back in the crew, but its new key couldn't be saved in \
                             keys.json.";
         let kinds = these.iter().map(|one| one.kind);

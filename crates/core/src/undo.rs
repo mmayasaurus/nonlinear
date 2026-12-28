@@ -13,7 +13,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::accounts::{name_back, todays_names};
+use crate::accounts::{name_back, todays_names, without_account};
 use crate::board::place_in_words;
 use crate::claims::holder;
 use crate::crew_settings::teams_in_words;
@@ -104,7 +104,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     let marks = Marks::of(tx.conn, &step)?;
     let since = RefCell::default();
     let mut said = Told::default();
-    let mut went_too = Vec::new();
+    let (mut went_too, mut came_back) = (Vec::new(), Vec::new());
     for (id, way) in &verdict.ways {
         if *way == Way::Trash {
             let_go_first(tx, &Event::read(tx.conn, *id)?)?;
@@ -136,6 +136,9 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
             Way::Team => said.moving(move_back(tx, &event)?),
             Way::PutBack | Way::Trash => {
                 let back = *way == Way::PutBack;
+                if back && event.kind == "crew.retire" {
+                    came_back.extend(event.before["crew"].as_i64());
+                }
                 let (so, more) = turn_around(tx, &event, &step, back)?;
                 let issue = event.issue.filter(|_| event.kind.starts_with("issue."));
                 let issue = issue.map(|issue| issue_name(tx.conn, issue)).transpose()?;
@@ -184,6 +187,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     };
     Ok(Undone {
         events,
+        needs_account: without_account(tx.conn, &came_back)?,
         message,
         over,
         had,

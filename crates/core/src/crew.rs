@@ -31,7 +31,7 @@ use crate::{
 };
 
 const KEY_PREFIX: &str = "nlc_";
-const NAME_LIMIT: usize = 100;
+pub(crate) const NAME_LIMIT: usize = 100;
 
 /// What an agent says about itself when it starts.
 #[derive(Debug, Clone, Serialize)]
@@ -441,7 +441,7 @@ impl Store {
                 return another_run(tx.conn, crew, tx.now, tx.limits, session, from);
             }
             if session.run_ended_at.is_some() {
-                is_on_its_account(tx, crew, session)?;
+                is_on_its_account(tx, crew, session, run)?;
             }
             take_run(tx, session, run)?;
             Ok(Some(session.id.clone()))
@@ -733,6 +733,7 @@ fn insert_crew(
     hash: &[u8],
 ) -> Result<i64, CoreError> {
     let name_key = free_name_key(tx.conn, name, None)?;
+    accounts::is_known(tx.conn, new.account_label.as_deref())?;
     tx.conn.execute(
         "INSERT INTO crew(name, name_key, family, portrait, strengths, account_label)
          VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
@@ -913,7 +914,7 @@ pub(crate) fn come_on_shift(
         let same_run = session.external_id.is_some();
         // One that `non run` starts is always another run, unless the session has its name.
         if session.run_ended_at.is_some() || (on.wrapped && !same_run) {
-            is_on_its_account(tx, crew, session)?;
+            is_on_its_account(tx, crew, session, at.run.as_deref())?;
         }
         if by_itself {
             take_run(tx, session, at.run.as_deref())?;
@@ -934,22 +935,50 @@ pub(crate) fn come_on_shift(
 
 /// Notes that another run goes on in a session. It is on the account that the agent has by now,
 /// which can be another one than that of the run before.
-fn is_on_its_account(tx: &Tx, crew: i64, session: &Session) -> Result<(), CoreError> {
+fn is_on_its_account(
+    tx: &Tx,
+    crew: i64,
+    session: &Session,
+    run: Option<&str>,
+) -> Result<(), CoreError> {
+    let account = account_of_run(tx.conn, crew, run)?;
     tx.conn.execute(
         "UPDATE sessions SET account = ?1 WHERE id = ?2",
-        params![accounts::key_of(tx.conn, crew)?, session.id],
+        params![account, session.id],
     )?;
     Ok(())
 }
 
+/// Coming back to the same program keeps its account. The companion still reports on
+/// the original session, even after sign-off. Copying its time would leave a second hold
+/// if a hook ends the new session before the companion does.
+fn account_of_run(
+    conn: &Connection,
+    crew: i64,
+    run: Option<&str>,
+) -> Result<Option<String>, CoreError> {
+    let sql = "SELECT account FROM sessions
+               WHERE external_id = ?1 AND crew_id = ?2 ORDER BY rowid DESC LIMIT 1";
+    if let Some(run) = run
+        && let Some(account) = conn
+            .query_row(sql, params![run, crew], |r| r.get(0))
+            .optional()?
+    {
+        return Ok(account);
+    }
+    accounts::key_of(conn, crew)
+}
+
 fn start(tx: &Tx, crew: i64, on: &SignOn, at: &Spot, by_itself: bool) -> Result<String, CoreError> {
+    let account = account_of_run(tx.conn, crew, on.external_id.as_deref())?;
     let (folder, worktree) = (&at.folder, &at.worktree);
     let id = Uuid::new_v4().to_string();
     tx.conn.execute(
         "INSERT INTO sessions(id, crew_id, program, folder, worktree, external_id, hooked,
              wrapped, started_at, last_heard, last_moved, expires_at, by_itself, took_over,
-             account)
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?9, ?9, ?10, ?11, ?12)",
+             account, companion_heard)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?9, ?9, ?10, ?11, ?12,
+             iif(?8, ?9, NULL))",
         params![
             id,
             crew,
@@ -962,7 +991,7 @@ fn start(tx: &Tx, crew: i64, on: &SignOn, at: &Spot, by_itself: bool) -> Result<
             tx.now,
             by_itself,
             on.take_over && at.run.is_none(),
-            accounts::key_of(tx.conn, crew)?
+            account
         ],
     )?;
     // Gives it its limit.
@@ -1016,7 +1045,8 @@ pub(crate) fn resume(
              folder = ?5, worktree = ?6, by_itself = 0, cleared_at = NULL, cleared_in = NULL,
              run_ended_at = NULL, program_run = iif(?8, program_run, NULL),
              program_heard = iif(?8, program_heard, NULL),
-             took_over = took_over AND ?2 IS NULL
+             took_over = took_over AND ?2 IS NULL,
+             companion_heard = iif(?4, ?10, companion_heard)
          WHERE id = ?7",
         params![
             on.program,
@@ -1027,7 +1057,8 @@ pub(crate) fn resume(
             worktree,
             id,
             same_run,
-            by_hand
+            by_hand,
+            tx.now
         ],
     )?;
     refresh(tx, id, Sign::Command)?;

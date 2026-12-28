@@ -532,6 +532,7 @@ fn new(label: &str, program: AiProgram, own_key: bool) -> NewAccount {
         label: label.into(),
         program,
         own_key,
+        usual: false,
     }
 }
 

@@ -443,8 +443,8 @@ fn folders(
     changes
 }
 
-/// What there is to know if the agent's account is for another program than this one. Of a
-/// program that nobody knows, such as a script that starts one, nothing can be said.
+/// What there is to know if the agent has no account, or if that is for another program than this
+/// one. Of a program that nobody knows, such as a script that starts one, nothing can be said.
 fn not_for(runs_on: &RunsOn, program: &str) -> Option<String> {
     let started = match program {
         "claude" => AiProgram::Claude,
@@ -452,13 +452,19 @@ fn not_for(runs_on: &RunsOn, program: &str) -> Option<String> {
         "agy" => AiProgram::Antigravity,
         _ => return None,
     };
-    let of = runs_on.program.filter(|of| *of != started)?;
-    let of = match of {
+    let named = |program| match program {
         AiProgram::Claude => "Claude",
         AiProgram::Codex => "Codex",
         AiProgram::Antigravity => "Antigravity",
     };
-    let label = runs_on.label.as_deref()?;
+    let Some(label) = runs_on.label.as_deref() else {
+        return Some(format!(
+            "This agent has no AI account, so {program} starts on the usual sign-in of {}. The owner \
+             can choose an account for it on the page of the crew.",
+            named(started)
+        ));
+    };
+    let of = named(runs_on.program.filter(|of| *of != started)?);
     Some(format!(
         "The account of this agent, \"{label}\", is one for {of}. So {program} starts on its usual \
          sign-in."

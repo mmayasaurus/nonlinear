@@ -514,6 +514,13 @@ pub(crate) fn catch_up(tx: &Tx) -> Result<(), CoreError> {
             )?;
         }
     }
+    // A companion can outlast its session. Give it the same fresh limit, but only
+    // if it hadn't run out before the computer slept or its clock went back.
+    tx.conn.execute(
+        "UPDATE sessions SET companion_heard = iif(companion_heard >= ?1, ?2, NULL)
+         WHERE companion_heard IS NOT NULL",
+        [last - tx.limits.quiet, tx.now],
+    )?;
     // Nor was that time in which a program in a wrapper was silent.
     tx.conn.execute(
         "UPDATE sessions SET program_heard = min(program_heard + ?1, ?2) WHERE ended_at IS NULL",

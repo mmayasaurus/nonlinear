@@ -42,6 +42,11 @@ pub(crate) fn retire(tx: &Tx, crew: i64) -> Result<(), CoreError> {
 pub(crate) fn bring_back(tx: &Tx, crew: i64) -> Result<(), CoreError> {
     tx.conn
         .execute("UPDATE crew SET trashed_at = NULL WHERE id = ?1", [crew])?;
+    // An old list may name an account that never existed. Leave the choice to the owner.
+    if !crate::accounts::without_account(tx.conn, &[crew])?.is_empty() {
+        tx.conn
+            .execute("UPDATE crew SET account_label = NULL WHERE id = ?1", [crew])?;
+    }
     Said::of("crew", crew).save(tx, "crew.bring_back")
 }
 

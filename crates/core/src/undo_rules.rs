@@ -9,6 +9,7 @@ use std::collections::HashSet;
 use rusqlite::{Connection, OptionalExtension};
 
 use crate::CoreError;
+use crate::accounts::why_it_stays;
 use crate::edit_rules::{Kind, changed_by};
 
 /// The way back from an event.
@@ -148,13 +149,8 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         "empty_trash",
         Err("What was removed for good can't be taken back."),
     ),
-    (
-        "remove_account",
-        Err(
-            "The end of an account can't be taken back, because it is signed out, and its folder \
-             is in the Mac's Trash. Add the account again, and sign in.",
-        ),
-    ),
+    // What is said of it goes by what has become of it since.
+    ("remove_account", Err(GONE_ACCOUNT)),
     // ---- Settings ----
     ("set_pref", Err(SETTING)),
     ("set_second_backup_folder", Err(SETTING)),
@@ -185,6 +181,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
 const NEW: &str = "Something new can't be taken back. Put it in the trash instead.";
 const ACCOUNT: &str =
     "A new account can't be taken back. Remove it on the page \"AI accounts\" instead.";
+const GONE_ACCOUNT: &str = "The end of an account can't be taken back.";
 const HOOKS: &str = "This can't be taken back here, because it is in the settings of another program. Add or take \
      away the hooks on the page about the crew instead.";
 const SETTING: &str = "A setting can't be taken back. Set it to what it was instead.";
@@ -261,7 +258,8 @@ impl Verdict {
         // They were all made in one change, so they stand one after the other.
         let mut statement = conn.prepare(
             "SELECT id, kind, op, step IS ?1, before = ?2,
-                 iif(json_valid(before), before -> 'with' IS NOT NULL, 0), issue_id
+                 iif(json_valid(before), before -> 'with' IS NOT NULL, 0), issue_id,
+                 iif(json_valid(before), before ->> 'account', NULL)
              FROM events WHERE id >= ?1 ORDER BY id",
         )?;
         let mut rows = statement.query((step, GONE))?;
@@ -292,6 +290,9 @@ impl Verdict {
             let (id, issue): (i64, Option<i64>) = (row.get(0)?, row.get(6)?);
             match kind.as_str() {
                 "issue.status" => moved.push((id, issue)),
+                "account.remove" if refused == Some(GONE_ACCOUNT) => {
+                    refused = Some(why_it_stays(conn, row.get(7)?)?);
+                }
                 "issue.trash" | "issue.put_back" if !along => {
                     binned.insert(issue);
                 }

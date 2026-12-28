@@ -1171,7 +1171,7 @@ async fn who_works_here() {
         family: "one".into(),
         portrait: Some("a cat".into()),
         strengths: "Seeing in the dark".into(),
-        account_label: Some("first".into()),
+        account_label: Some("Claude".into()),
         teams: vec!["OTH".into()],
     };
     let number: i64 = owner(&s, OwnerOp::AddCrew(new)).await;
@@ -1180,7 +1180,7 @@ async fn who_works_here() {
     assert_eq!(text("family"), "one");
     assert_eq!(text("portrait"), "a cat");
     assert_eq!(text("strengths"), "Seeing in the dark");
-    assert_eq!(text("account_label"), "first");
+    assert_eq!(text("account_label"), "Claude");
     let agent = |key: String| Agent { key, ..s.owner() };
     let me: Me = ask(&s, &agent(s.key_of("agent-a")), Op::Whoami).await;
     assert_eq!(me.family.as_deref(), Some("one"));
@@ -1316,8 +1316,10 @@ async fn what_goes_away() {
     };
     let next = s.call(&a, serde_json::to_value(next).unwrap()).await;
     assert_eq!((next.status, next.stand_down()), (409, Some("claim_ended")));
-    let events: Vec<i64> = ask(&s, &window, Op::Owner(OwnerOp::PutBack(these(&[one])))).await;
-    assert_eq!(events.len(), 1);
+    let back: nonlinear_wire::CameBack =
+        ask(&s, &window, Op::Owner(OwnerOp::PutBack(these(&[one])))).await;
+    assert_eq!(back.events.len(), 1);
+    assert!(back.needs_account.is_empty());
     assert_eq!(there().await, [two]);
     // Exactly as the list has it.
     let trash: Trash = ask(&s, &window, Op::Window(WindowOp::Trash)).await;
@@ -1559,6 +1561,7 @@ async fn which_account_and_which_hooks() {
         label: "Second".into(),
         program: AiProgram::Claude,
         own_key: true,
+        usual: false,
     };
     let id: i64 = ask(&s, &window, Op::Window(WindowOp::AddAccount(new))).await;
     let accounts: Accounts = ask(&s, &window, Op::Window(WindowOp::Accounts)).await;

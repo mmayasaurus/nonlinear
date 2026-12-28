@@ -120,6 +120,28 @@ pub struct CrewName {
     pub name: String,
 }
 
+/// Somebody whose program runs on an account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct AtWorkOn {
+    pub id: i64,
+    pub name: String,
+    /// Not if they have signed off or were retired, and the program is still open.
+    pub on_shift: bool,
+}
+
+/// The usual sign-in of a program.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct UsualSignIn {
+    pub program: AiProgram,
+    /// It is in the list of accounts. If not, `NewAccount::usual` brings it back.
+    pub is_listed: bool,
+    /// What it is called there, or what it will be called if it comes back without a name of
+    /// somebody's choice.
+    pub label: String,
+}
+
 /// An account that agents run on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
@@ -147,7 +169,10 @@ pub struct AccountView {
     /// Whose program runs on it right now, by name, as far as Nonlinear knows. While there is
     /// somebody it can't be removed. They can have been given another account since, and are here
     /// until their program ends. Like `on_shift`, this changes without an event.
-    pub at_work: Vec<CrewName>,
+    pub at_work: Vec<AtWorkOn>,
+    /// The same in words, as removing it would refuse: who is still at work, and who has
+    /// finished and left the program open. `null` if it can be removed.
+    pub held: Option<String>,
 }
 
 /// What `WindowOp::Accounts` answers.
@@ -157,10 +182,15 @@ pub struct Accounts {
     pub accounts: Vec<AccountView>,
     /// When the programs were asked.
     pub asked_at: Ms,
+    /// For each program, so that a usual sign-in that is out of the list can be offered.
+    pub usual: Vec<UsualSignIn>,
+    /// While this account goes, this is the last answer, or the list with sign-ins unknown
+    /// if nobody has asked yet. Ask again in a moment. No event says when it has gone.
+    pub going: Option<WhichAccount>,
 }
 
-/// An account to add. It gets a folder of its own. Only if the list has none for its program, it
-/// is the program's usual sign-in that comes back, under this name.
+/// An account to add. It gets a folder of its own, unless the program's usual sign-in comes back:
+/// if `usual` asks for that, or if the list has nothing else for the program.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
@@ -169,6 +199,11 @@ pub struct NewAccount {
     pub program: AiProgram,
     /// The plan works with a key that the owner puts into the program's own settings.
     pub own_key: bool,
+    /// The program's usual sign-in is meant, which was taken out of the list. Nothing about its
+    /// files changes. With an empty `label` it gets the name that it had, or that with a number
+    /// if another account is called so by now: see `UsualSignIn::label`.
+    #[serde(default)]
+    pub usual: bool,
 }
 
 /// The account that the agent who asks runs on, for `non run`.

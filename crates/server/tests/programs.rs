@@ -425,6 +425,9 @@ fn the_own_sign_in_opens_for_the_folder_of_the_account() {
         "{gone:?}"
     );
     assert!(!folder.exists());
+    std::os::unix::fs::symlink(folder.with_extension("away"), folder).unwrap();
+    sign_in("claude", json!(id)).refused(400);
+    assert!(matches!(signed_in(&s, "$(id)"), SignedIn::Unknown(_)));
 }
 
 #[test]
@@ -470,6 +473,8 @@ fn an_agent_hears_which_account_it_runs_on_and_nothing_of_others() {
     fs::rename(&folder, folder.with_extension("away")).unwrap();
     let why = runs_on(json!("Second")).refused(400);
     assert!(why.contains("\"Second\" isn't there"), "{why}");
+    std::os::unix::fs::symlink(folder.with_extension("away"), &folder).unwrap();
+    runs_on(json!("Second")).refused(400);
     let sessions: i64 = common::one(store, "SELECT count(*) FROM sessions");
     assert_eq!(sessions, 0);
 }

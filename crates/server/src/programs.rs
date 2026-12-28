@@ -318,7 +318,7 @@ fn signed_in(places: &Places, account: &Account, path: &Path, stop: &AtomicBool)
     let name = name_of(account.program);
     let folder = places.folder_of(account);
     let unknown = |why: String| SignedIn::Unknown(why);
-    if folder.as_ref().is_some_and(|folder| !folder.is_dir()) {
+    if folder.as_ref().is_some_and(|folder| !is_own_folder(folder)) {
         // The program would make a new one, without the sign-in.
         return unknown(GONE.into());
     }
@@ -374,8 +374,8 @@ pub(crate) fn sign_out(
             return Err(format!("{name} has one sign-in for the whole Mac."));
         }
     };
-    if !folder.is_dir() {
-        return Err("The folder isn't there.".into());
+    if !is_own_folder(folder) {
+        return Err("The account's folder isn't there.".into());
     }
     let path = places.find(command_of(program).0);
     let path = path.ok_or_else(|| format!("Nonlinear didn't find {name} on this Mac."))?;
@@ -394,6 +394,10 @@ pub(crate) fn sign_out(
         NoAnswer::Silent => format!("{name} didn't answer in time."),
     };
     ask(start(words), places.patience * SIGNING_OUT, stop).map_err(silent)?;
+    // Signing out may have moved or replaced the folder.
+    if !is_own_folder(folder) {
+        return Err("The account's folder changed while signing out.".into());
+    }
     let said = ask(start(command_of(program).1), places.patience, stop).map_err(silent)?;
     match understood(program, &said) {
         Some(SignedIn::No) => Ok(()),
@@ -693,6 +697,12 @@ impl<R: Read + AsFd> Heard<R> {
 pub(crate) fn home_by_account() -> Option<PathBuf> {
     let account = User::from_uid(Uid::current()).ok().flatten();
     account.map(|account| account.dir)
+}
+
+/// Whether the folder of an account is there itself. A link leads to a folder that somebody else
+/// has, such as that of the usual sign-in, and what is changed there isn't this account's.
+pub(crate) fn is_own_folder(path: &Path) -> bool {
+    path.symlink_metadata().is_ok_and(|it| it.is_dir())
 }
 
 /// Whether two paths lead to the same place.

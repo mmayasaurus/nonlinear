@@ -9,8 +9,8 @@ use common::edits::{events_after, invalid, kinds, nothing_changes};
 use common::{MINUTE, newest_event, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    AccountMove, AiProgram, Change, CoreError, Edit, Field, LeftFolder, NewAccount, Part, Report,
-    SignOn, Spot, TrashKind, What, WhichAccount,
+    AccountMove, AiProgram, Change, CoreError, Edit, Field, LeftFolder, NewAccount, NewCrew, Part,
+    RemovedAccount, Report, SignOn, Spot, TrashKind, What, WhichAccount,
 };
 use serde_json::{Value, json};
 
@@ -27,6 +27,7 @@ fn new(label: &str, program: AiProgram, own_key: bool) -> NewAccount {
         label: label.into(),
         program,
         own_key,
+        usual: false,
     }
 }
 
@@ -150,8 +151,22 @@ fn a_usual_sign_in_gets_another_name_too() {
     is_on(&b, &one, "Ours");
     let there = [(None, "Ours"), (None, "Codex"), (None, "Antigravity")];
     assert_eq!(labels(&b), there.map(|(id, label)| (id, label.to_owned())));
+    // Whoever takes the first one back hears who gave it the other one.
+    let first = rename(&b, CODEX, "One").unwrap()[0];
+    rename(&b, CODEX, "Two").unwrap();
+    let when = b.store.now();
+    b.pass(MINUTE);
+    let other = new("Other", AiProgram::Codex, false);
+    let id = b.store.add_account(&owner_ctx(), &other, "other").unwrap();
+    rename(&b, WhichAccount { id, ..CODEX }, "Another").unwrap();
+    let Err(CoreError::ChangedSince { changed, .. }) = undo(&b, first) else {
+        panic!("not asked");
+    };
+    assert_eq!(changed[0].by.as_deref(), Some("owner"));
+    assert_eq!(changed[0].at, Some(when));
+    rename(&b, CODEX, "Codex").unwrap();
     // Its old name is free.
-    assert_eq!(add(&b, "Claude").id, Some(1));
+    assert_eq!(add(&b, "Claude").id, Some(2));
     assert!(invalid(rename(&b, CLAUDE, "claude")).contains("\"Claude\" already"));
 }
 
@@ -345,7 +360,7 @@ fn an_account_that_goes_leaves_nobody_behind() {
     assert_eq!((end.before.as_deref(), &end.after), (Some("Second"), &None));
     for line in lines.iter().filter(|line| line.what != "crew.bring_back") {
         assert!(!line.can_undo, "{line:?}");
-        assert!(invalid(undo(&b, line.event)).contains("Mac's Trash"));
+        assert!(invalid(undo(&b, line.event)).contains("The end of an account can't"));
     }
 
     // Its folder is noted in the same step, for whoever takes it away.
@@ -355,13 +370,19 @@ fn an_account_that_goes_leaves_nobody_behind() {
     };
     let left = LeftFolder {
         folder: "Second".into(),
-        signed_in: true,
         tried: false,
     };
     assert_eq!((gone.id, gone.program), (1, AiProgram::Claude));
+    assert!(gone.signed_in && !gone.in_the_trash);
     assert_eq!(gone.left.as_ref(), Some(&left));
     let at = newest_event(&b);
-    b.store.note_what_is_left(1, None).unwrap();
+    let gone = RemovedAccount {
+        left: None,
+        in_the_trash: true,
+        signed_in: false,
+        ..gone.clone()
+    };
+    b.store.note_what_became(&gone).unwrap();
     assert_eq!(newest_event(&b), at);
 
     // Its name is free and its number never comes again.
@@ -456,8 +477,7 @@ fn the_usual_sign_in_goes_out_of_the_list_and_comes_back() {
         &[],
     )
     .unwrap();
-    let left = b.store.removed_accounts().unwrap().remove(0).left.unwrap();
-    assert!(!left.signed_in);
+    assert!(!b.store.removed_accounts().unwrap()[0].signed_in);
 }
 
 // ---- Whoever is at work on it ----
@@ -546,6 +566,221 @@ fn an_account_stays_for_as_long_as_a_program_runs_on_it() {
     );
 }
 
+fn says(b: &Bench, agent: &Agent, spot: &Spot, what: Report) {
+    let ctx = nonlinear_core::Ctx {
+        session: None,
+        ..agent.ctx()
+    };
+    b.store.report(&ctx, "claude", spot, what).unwrap();
+}
+
+/// How it is with whoever is on an account: on shift, or only with a program that is open.
+fn open_on(b: &Bench) -> Vec<(WhichAccount, bool)> {
+    let all = b.store.at_work_on().unwrap().into_iter();
+    all.map(|(on, who)| (on, who.on_shift)).collect()
+}
+
+/// That is how an agent finishes: its window is still there. The work goes to others at once, and
+/// the account stays until the companion says that the program has ended.
+#[test]
+fn a_program_that_is_still_open_holds_its_account_after_signing_off() {
+    let b = Bench::quick();
+    let [one, two, _] = agents(&b);
+    let second = add(&b, "Second");
+    all_sign_off(&b, &[&one, &two]);
+    move_to(&b, &[&one, &two], second).unwrap();
+    let (run_of_one, spot) = run(&b, &one, "run-1");
+    let id = b.issue("One");
+    b.store.claim(&run_of_one.ctx(), &id, false, &[]).unwrap();
+    b.store.sign_off(&run_of_one.ctx()).unwrap();
+    assert_eq!(open_on(&b), [(second, false)]);
+    assert!(!b.store.member_at_work(one.id).unwrap().on_shift);
+    let (run_of_two, spot_of_two) = run(&b, &two, "run-2");
+    b.store.claim(&run_of_two.ctx(), &id, false, &[]).unwrap();
+    let why = || invalid(remove(&b, second, &[(&one, CLAUDE), (&two, CLAUDE)]));
+    assert_eq!(
+        why(),
+        "agent-b is still at work on it. You can remove it when they have finished. agent-a isn't \
+         at work any more, but the program is still open on it. Close that, and you can remove it."
+    );
+    b.store.sign_off(&run_of_two.ctx()).unwrap();
+    assert_eq!(
+        why(),
+        "agent-a and agent-b aren't at work any more, but their programs are still open on it. \
+         Close those, and you can remove it."
+    );
+    says(&b, &two, &spot_of_two, Report::Ended);
+
+    // The companion goes on, for longer than anybody may be silent, and through a night.
+    for _ in 0..90 {
+        b.pass(MINUTE);
+        says(&b, &one, &spot, Report::Running);
+    }
+    assert_eq!(open_on(&b), [(second, false)]);
+    b.sleep(10 * 60 * MINUTE);
+    assert_eq!(open_on(&b), [(second, false)]);
+    b.store.tick().unwrap();
+    assert_eq!(open_on(&b), [(second, false)]);
+    // Nor does it bring the agent back, or its issue.
+    assert!(!b.store.member_at_work(one.id).unwrap().on_shift);
+    says(&b, &one, &spot, Report::Ended);
+    assert_eq!(open_on(&b), []);
+    remove(&b, second, &[(&one, CLAUDE), (&two, CLAUDE)]).unwrap();
+}
+
+/// A companion that was ended itself can't say so.
+#[test]
+fn a_companion_that_is_silent_for_too_long_holds_nothing() {
+    let b = Bench::quick();
+    let [one, ..] = agents(&b);
+    let second = add(&b, "Second");
+    b.store.sign_off(&one.ctx()).unwrap();
+    move_to(&b, &[&one], second).unwrap();
+    let (first, _) = run(&b, &one, "run-1");
+    b.store.sign_off(&first.ctx()).unwrap();
+    b.pass(nonlinear_core::QUIET - MINUTE);
+    assert_eq!(open_on(&b), [(second, false)]);
+    b.pass(2 * MINUTE);
+    assert_eq!(open_on(&b), []);
+    // A night doesn't bring an expired companion back.
+    b.sleep(10 * 60 * MINUTE);
+    b.store.tick().unwrap();
+    assert_eq!(open_on(&b), []);
+    // Somebody who is retired doesn't close the program with that either.
+    run(&b, &one, "run-2");
+    trash(&b, TrashKind::Crew, one.id);
+    assert_eq!(open_on(&b), [(second, false)]);
+    assert!(invalid(remove(&b, second, &[])).starts_with("agent-a isn't at work any more"));
+}
+
+/// Its variables were set when it was started, whatever its agent has been given since.
+#[test]
+fn whoever_signs_on_again_in_the_same_program_is_on_the_account_of_that() {
+    let b = Bench::quick();
+    let [one, ..] = agents(&b);
+    let second = add(&b, "Second");
+    b.store.sign_off(&one.ctx()).unwrap();
+    move_to(&b, &[&one], second).unwrap();
+    let (first, spot) = run(&b, &one, "run-1");
+    move_to(&b, &[&one], CODEX).unwrap();
+    b.store.sign_off(&first.ctx()).unwrap();
+    // By hand now, as an agent does it.
+    let on = SignOn {
+        program: "claude".into(),
+        folder: b.dir.path().join(format!("crew-{}", one.id)),
+        worktree: None,
+        external_id: Some("run-1".into()),
+        hooked: false,
+        wrapped: false,
+        take_over: false,
+    };
+    let ctx = nonlinear_core::Ctx {
+        session: None,
+        ..one.ctx()
+    };
+    let session = b.store.sign_on(&ctx, on).unwrap();
+    assert_ne!(session, first.session);
+    assert_eq!(open_on(&b), [(second, true)]);
+    remove(&b, GEMINI, &[]).unwrap();
+    assert!(remove(&b, second, &[]).is_err());
+    // It is open for as long as the companion says so, and then both of its sessions are over.
+    says(&b, &one, &spot, Report::Ended);
+    assert_eq!(open_on(&b), []);
+    // The next one is on what the agent has by then.
+    run(&b, &one, "run-2");
+    assert_eq!(open_on(&b), [(CODEX, true)]);
+}
+
+/// A hook can say that the inner program ended before the companion says so.
+#[test]
+fn the_end_of_a_program_after_signing_on_again_leaves_no_hold() {
+    let b = Bench::quick();
+    let [one, ..] = agents(&b);
+    b.store.sign_off(&one.ctx()).unwrap();
+    move_to(&b, &[&one], CODEX).unwrap();
+    let (first, spot) = run(&b, &one, "run-1");
+    b.store.sign_off(&first.ctx()).unwrap();
+    let inner = Spot::look_up(&nonlinear_wire::Place {
+        program: "claude".into(),
+        folder: b.dir.path().join(format!("crew-{}", one.id)),
+        worktree: None,
+        session: Some("run-1".into()),
+        program_run: Some("inner".into()),
+        settings: None,
+    })
+    .unwrap();
+    says(
+        &b,
+        &one,
+        &inner,
+        Report::Started(nonlinear_wire::Start::New),
+    );
+    assert_eq!(open_on(&b), [(CODEX, true)]);
+    says(&b, &one, &inner, Report::Ended);
+    assert_eq!(open_on(&b), [(CODEX, false)]);
+    says(&b, &one, &spot, Report::Ended);
+    assert_eq!(open_on(&b), []);
+}
+
+/// Somebody signed on by hand and was given another account. What `non run` starts there then is
+/// a new program, and goes on in the same session.
+#[test]
+fn a_new_run_in_a_session_without_a_name_is_on_the_account_of_now() {
+    let b = Bench::quick();
+    let [one, ..] = agents(&b);
+    let second = add(&b, "Second");
+    b.store.sign_off(&one.ctx()).unwrap();
+    move_to(&b, &[&one], second).unwrap();
+    let on = SignOn {
+        program: "claude".into(),
+        folder: b.dir.path().join(format!("crew-{}", one.id)),
+        worktree: None,
+        external_id: None,
+        hooked: false,
+        wrapped: false,
+        take_over: false,
+    };
+    let ctx = nonlinear_core::Ctx {
+        session: None,
+        ..one.ctx()
+    };
+    let session = b.store.sign_on(&ctx, on).unwrap();
+    assert_eq!(open_on(&b), [(second, true)]);
+    move_to(&b, &[&one], CODEX).unwrap();
+    assert_eq!(open_on(&b), [(second, true)]);
+    let (again, _) = run(&b, &one, "run-1");
+    assert_eq!(again.session, session);
+    assert_eq!(open_on(&b), [(CODEX, true)]);
+}
+
+/// A run has ended and left an issue. A command of the next program goes on with that session
+/// before anybody signs on.
+#[test]
+fn a_command_that_goes_on_where_a_run_has_ended_is_on_the_account_of_now() {
+    let b = Bench::quick();
+    let [one, ..] = agents(&b);
+    let second = add(&b, "Second");
+    b.store.sign_off(&one.ctx()).unwrap();
+    move_to(&b, &[&one], second).unwrap();
+    let (first, spot) = run(&b, &one, "run-1");
+    let id = b.issue("One");
+    b.store.claim(&first.ctx(), &id, false, &[]).unwrap();
+    says(&b, &one, &spot, Report::Ended);
+    move_to(&b, &[&one], CODEX).unwrap();
+    let place = nonlinear_wire::Place {
+        program: "claude".into(),
+        folder: b.dir.path().join(format!("crew-{}", one.id)),
+        worktree: None,
+        session: Some("run-2".into()),
+        program_run: None,
+        settings: None,
+    };
+    let next = Spot::look_up(&place).unwrap();
+    let session = b.store.session_for(one.id, &next).unwrap();
+    assert_eq!(session, Some(first.session));
+    assert_eq!(open_on(&b), [(CODEX, true)]);
+}
+
 /// A program that was closed without a word doesn't hold it for ever.
 #[test]
 fn a_program_that_was_silent_for_too_long_holds_nothing() {
@@ -559,6 +794,195 @@ fn a_program_that_was_silent_for_too_long_holds_nothing() {
     b.pass(3 * 60 * MINUTE);
     assert_eq!(at_work_on(&b), []);
     remove(&b, second, &[(&one, CLAUDE)]).unwrap();
+}
+
+// ---- A page that is older than the list ----
+
+/// Two windows: in one an account got another name or went, and the other still offers it.
+#[test]
+fn nobody_gets_an_account_that_isnt_there_any_more() {
+    let b = Bench::quick();
+    let [one, ..] = agents(&b);
+    let second = add(&b, "Second");
+    b.store.sign_off(&one.ctx()).unwrap();
+    move_to(&b, &[&one], second).unwrap();
+    let edit = |from: Value, to: &str| {
+        let changes = vec![Change {
+            field: Field::Account,
+            from,
+            to: json!(to),
+        }];
+        let what = What::Crew(one.id);
+        b.store.edit(&owner_ctx(), &[Edit { what, changes }])
+    };
+    let new_crew = |name: &str, label: &str| {
+        let new = NewCrew {
+            name: name.into(),
+            family: "one".into(),
+            portrait: None,
+            strengths: String::new(),
+            account_label: Some(label.into()),
+            teams: Vec::new(),
+        };
+        b.store.add_crew(&owner_ctx(), new).map(|(id, _)| id)
+    };
+    // The names are compared as everywhere, also what somebody has seen.
+    edit(json!("SECOND"), "codex").unwrap();
+    is_on(&b, &one, "codex");
+    let words = "There is no account called \"Second\" any more, so nothing was saved. Look at the \
+                 list again, and choose one.";
+    rename(&b, second, "Third").unwrap();
+    assert_eq!(invalid(edit(json!("codex"), "Second")), words);
+    assert_eq!(invalid(new_crew("agent-x", "Second")), words);
+    new_crew("agent-x", "third").unwrap();
+    is_on(&b, &one, "codex");
+
+    // One from an old list, that nobody has, is no way back either. Not even if there is an
+    // account by that name now: that is another one.
+    by_hand(&b, &one, "Made up");
+    let event = edit(json!("Made up"), "Codex").unwrap()[0];
+    let never = "Nonlinear never had an account \"Made up\"";
+    assert!(invalid(undo(&b, event)).contains(never));
+    add(&b, "Made up");
+    assert!(invalid(undo(&b, event)).contains(never));
+    is_on(&b, &one, "Codex");
+}
+
+/// Whoever comes back is asked about, if the account that they had has gone meanwhile.
+#[test]
+fn whoever_comes_back_without_an_account_is_named() {
+    let b = Bench::quick();
+    let [one, two, three] = agents(&b);
+    let second = add(&b, "Second");
+    move_to(&b, &[&one, &two], second).unwrap();
+    move_to(&b, &[&three], CODEX).unwrap();
+    let at = newest_event(&b);
+    trash(&b, TrashKind::Crew, one.id);
+    trash(&b, TrashKind::Crew, two.id);
+    trash(&b, TrashKind::Crew, three.id);
+    let retired = lines_after(&b, at);
+    let retired = retired.iter().filter(|line| line.what == "crew.retire");
+    let retired: Vec<i64> = retired.map(|line| line.event).collect();
+    remove(&b, second, &[]).unwrap();
+    let names = |undone: nonlinear_core::Undone| -> Vec<String> {
+        let needs = undone.needs_account.into_iter();
+        needs.map(|who| who.name).collect()
+    };
+    assert_eq!(names(undo(&b, retired[0]).unwrap()), ["agent-a"]);
+    assert_eq!(names(undo(&b, retired[2]).unwrap()), [""; 0]);
+    let back = nonlinear_core::TrashId {
+        kind: TrashKind::Crew,
+        id: two.id.to_string(),
+    };
+    let reply = b.store.put_all_back(&owner_ctx(), &[back]).unwrap();
+    assert_eq!(reply.needs_account.len(), 1);
+    assert_eq!(reply.needs_account[0].id, two.id);
+}
+
+/// Beside another account of the same program, only whoever says so gets the usual one back.
+#[test]
+fn the_usual_sign_in_comes_back_if_that_is_what_is_asked_for() {
+    let b = Bench::quick();
+    let second = add(&b, "Second");
+    rename(&b, CLAUDE, "Mine").unwrap();
+    let ask = |label: &str, program, own_key| {
+        let new = NewAccount {
+            usual: true,
+            ..new(label, program, own_key)
+        };
+        b.store.add_account(&owner_ctx(), &new, "")
+    };
+    let usual = || b.store.usual_sign_ins().unwrap().remove(0);
+    assert!(usual().is_listed);
+    let why = invalid(ask("", AiProgram::Claude, false));
+    assert!(
+        why.contains("in the list already. It is called \"Mine\""),
+        "{why}"
+    );
+    remove(&b, CLAUDE, &[]).unwrap();
+    assert_eq!((usual().is_listed, usual().label.as_str()), (false, "Mine"));
+    assert!(invalid(ask("", AiProgram::Claude, true)).contains("can't be the usual sign-in"));
+
+    // With its name, with that and a number if somebody has it by now, or with a new one.
+    assert_eq!(ask(" ", AiProgram::Claude, false).unwrap(), None);
+    assert_eq!(labels(&b)[0], (None, "Mine".into()));
+    remove(&b, CLAUDE, &[]).unwrap();
+    rename(&b, second, "MINE").unwrap();
+    add(&b, "Mine 2");
+    assert_eq!(usual().label, "Mine 3");
+    ask("", AiProgram::Claude, false).unwrap();
+    assert_eq!(labels(&b)[0], (None, "Mine 3".into()));
+    remove(&b, CLAUDE, &[]).unwrap();
+    assert!(invalid(ask("mine", AiProgram::Claude, false)).contains("\"MINE\" already"));
+    ask("Another", AiProgram::Claude, false).unwrap();
+    assert_eq!(labels(&b)[0], (None, "Another".into()));
+    remove(&b, GEMINI, &[]).unwrap();
+    ask("", AiProgram::Antigravity, false).unwrap();
+    assert!(labels(&b).contains(&(None, "Antigravity".into())));
+}
+
+/// Each case has a sentence of its own, and none says more than what is so.
+#[test]
+fn the_history_says_what_became_of_an_account_that_went() {
+    let b = Bench::quick();
+    let second = add(&b, "Second");
+    let gone = |which| {
+        let at = newest_event(&b);
+        remove(&b, which, &[]).unwrap();
+        lines_after(&b, at)[0].event
+    };
+    let usual = gone(CLAUDE);
+    let event = gone(second);
+    let why = |event| invalid(undo(&b, event));
+    assert!(why(usual).contains("only taken out of the list, and nothing else was touched"));
+    assert!(!why(usual).contains("Trash"));
+    assert!(why(event).contains("still has to sign out"));
+    let it = b.store.removed_accounts().unwrap().remove(0);
+    b.store
+        .note_what_became(&RemovedAccount {
+            signed_in: false,
+            ..it.clone()
+        })
+        .unwrap();
+    let pending = why(event);
+    assert!(
+        pending.contains("Trash") && !pending.contains("still has to sign out"),
+        "{pending}"
+    );
+    let became = |signed_in, in_the_trash| {
+        let it = RemovedAccount {
+            left: None,
+            signed_in,
+            in_the_trash,
+            ..it.clone()
+        };
+        b.store.note_what_became(&it).unwrap();
+        why(event)
+    };
+    let done = "nobody is signed in to it any more, and its folder is in the Mac's Trash";
+    assert!(became(false, true).contains(done));
+    assert!(became(true, true).contains("may still be in the Mac's Keychain"));
+    assert!(became(true, false).contains("its folder isn't there any more"));
+}
+
+/// As for every change of many things at once.
+#[test]
+fn too_many_at_once_are_refused() {
+    let b = Bench::quick();
+    let second = add(&b, "Second");
+    let many = vec![1; 1001];
+    let moves: Vec<AccountMove> = many
+        .iter()
+        .map(|crew| AccountMove {
+            crew: *crew,
+            account: CLAUDE,
+        })
+        .collect();
+    let most = "At most 1,000 things can be changed at once";
+    let moved = b.store.move_crew(&owner_ctx(), &many, second);
+    assert!(invalid(moved).starts_with(most));
+    let removed = b.store.remove_account(&owner_ctx(), second, &moves);
+    assert!(invalid(removed).starts_with(most));
 }
 
 // ---- Who may, and how often ----
@@ -607,4 +1031,35 @@ fn the_same_request_does_it_once() {
     }];
     twice(&|ctx| json!(b.store.remove_account(ctx, second, &moves).unwrap()));
     assert_eq!(b.store.removed_accounts().unwrap().len(), 1);
+}
+
+/// An old list could have names that never belonged to any account.
+#[test]
+fn old_names_cant_put_somebody_on_a_different_account() {
+    let b = Bench::quick();
+    let [one, two, three] = agents(&b);
+    by_hand(&b, &one, "Missing");
+    by_hand(&b, &two, "Other");
+    by_hand(&b, &three, "Old");
+    trash(&b, TrashKind::Crew, one.id);
+    put_back(&b, TrashKind::Crew, one.id);
+    assert_eq!(has(&b, &one).0, None);
+    trash(&b, TrashKind::Crew, two.id);
+    let second = add(&b, "OTHER");
+    assert_eq!(has(&b, &two).0, None);
+    rename(&b, second, "old").unwrap();
+    assert_eq!(has(&b, &three).0, None);
+}
+
+#[test]
+fn the_free_name_of_a_usual_sign_in_still_fits() {
+    let b = Bench::quick();
+    let full = "x".repeat(100);
+    rename(&b, CLAUDE, &full).unwrap();
+    remove(&b, CLAUDE, &[]).unwrap();
+    rename(&b, CODEX, &full).unwrap();
+    let label = b.store.usual_sign_ins().unwrap().remove(0).label;
+    let mut back = new(&label, AiProgram::Claude, false);
+    back.usual = true;
+    assert_eq!(b.store.add_account(&owner_ctx(), &back, "").unwrap(), None);
 }

@@ -166,6 +166,15 @@ impl Store {
                 )?;
                 refresh(tx, &session.id, sign)?;
             }
+            let live = session.as_ref().map(|session| &session.id);
+            // Also for a session that has ended: its agent signed off, and the program is still
+            // open. That holds its account, and nothing else.
+            tx.conn.execute(
+                "UPDATE sessions SET companion_heard = ?1
+                 WHERE external_id = ?2 AND crew_id = ?3
+                     AND (companion_heard IS NOT NULL OR id = ?4)",
+                params![tx.now, at.run, crew, live],
+            )?;
             Ok(session.is_some())
         })?;
         Ok(Reported {
@@ -227,6 +236,9 @@ impl Store {
     /// as it would have, so that the next run here can go on with it. Without a
     /// claim nothing is left to go on with, and the agent isn't on shift any more.
     fn ended(&self, ctx: &Ctx, crew: i64, at: &Spot) -> Result<Reported, CoreError> {
+        if at.program_run.is_none() {
+            self.program_is_closed(crew, at)?;
+        }
         self.on_known(ctx, "run_ended", crew, at, |tx, session| {
             // If only a program in it ended, `non run` says when all of it has. Until
             // then the next one can start in it. Without a companion nobody would say so.
@@ -256,6 +268,21 @@ impl Store {
                 return Ok(());
             }
             end_with_last_claim(tx, &session.id)
+        })
+    }
+
+    /// What `non run` started is over, so it holds no account any more. Also where its agent had
+    /// signed off before, and nobody knows the run.
+    fn program_is_closed(&self, crew: i64, at: &Spot) -> Result<(), CoreError> {
+        let its = "external_id = ?1 AND crew_id = ?2 AND companion_heard IS NOT NULL";
+        let sql = format!("SELECT EXISTS(SELECT 1 FROM sessions WHERE {its})");
+        if !self.read(|conn| Ok(conn.query_row(&sql, params![at.run, crew], |r| r.get(0))?))? {
+            return Ok(());
+        }
+        self.without_history(|tx| {
+            let sql = format!("UPDATE sessions SET companion_heard = NULL WHERE {its}");
+            tx.conn.execute(&sql, params![at.run, crew])?;
+            Ok(())
         })
     }
 

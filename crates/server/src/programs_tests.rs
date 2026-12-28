@@ -362,3 +362,14 @@ fn only_a_folder_that_nonlinear_has_named_can_go() {
         assert_eq!(places.own_folder(odd), None, "{odd}");
     }
 }
+
+#[test]
+fn nobody_signs_out_without_the_account_folder() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let places = Places::under(dir.path());
+    let folder = dir.path().join("missing");
+    let stop = AtomicBool::new(false);
+    let why = super::sign_out(&places, AiProgram::Claude, &folder, &stop).unwrap_err();
+    assert!(why.contains("folder isn't there"), "{why}");
+    assert!(!folder.exists());
+}

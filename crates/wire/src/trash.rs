@@ -4,7 +4,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{HeldIssue, Ms};
+use crate::{CrewName, HeldIssue, Ms};
 
 /// What can go into the trash.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -245,6 +245,17 @@ pub struct RetiredView {
     pub since: Ms,
     /// How many issues it finished in the last 30 days.
     pub finished: u32,
+}
+
+/// What `OwnerOp::PutBack` answers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct CameBack {
+    /// The numbers of the events that can be taken back.
+    pub events: Vec<i64>,
+    /// Those who are back in the crew and have no AI account. The owner has to choose one: until
+    /// then their programs start on the usual sign-in.
+    pub needs_account: Vec<CrewName>,
 }
 
 /// A file that a proof or a comment came with and that isn't there to look at.

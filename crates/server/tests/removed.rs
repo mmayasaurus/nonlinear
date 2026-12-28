@@ -258,6 +258,10 @@ fn what_cant_be_signed_out_stays_until_the_next_start() {
         };
         let left = ask(&s);
         assert!(left.contains(why), "{left}");
+        assert!(
+            left.contains("sign-in may stay in the Mac's Keychain"),
+            "{left}"
+        );
         // It says where that is, and nothing that the program said.
         let name = folder.file_name().unwrap().to_str().unwrap();
         let place = format!("/Nonlinear Accounts/{name}. ");
@@ -307,6 +311,8 @@ fn a_folder_that_cant_go_to_the_trash_is_never_deleted() {
     assert!(left.starts_with(begins), "{left}");
     assert!(left.contains("This Mac has no Trash."), "{left}");
     assert!(folder.join("projects/one.jsonl").exists());
+    let it = s.store.removed_accounts().unwrap().remove(0);
+    assert!(it.left.unwrap().tried && !it.signed_in);
     // Each start tries once more, and doesn't sign out again.
     let s = again(s, false);
     until("it to be tried", || asked_the_mac(&s) == 1);
@@ -324,17 +330,118 @@ fn a_folder_that_cant_go_to_the_trash_is_never_deleted() {
 /// A link of the owner's leads to another place. Neither of the two is Nonlinear's to move.
 #[test]
 fn a_link_in_the_place_of_the_folder_stays() {
+    for program_name in [AiProgram::Claude, AiProgram::Codex] {
+        let s = with_trash();
+        signs_out(&s, WORKS);
+        program(
+            &s,
+            "codex",
+            r#"
+if [ "$1" = logout ]; then mv "$CODEX_HOME/signed-in" "$CODEX_HOME/signed-out"; fi"#,
+        );
+        let id = add(&s, "Second", program_name.word(), false);
+        let account = WhichAccount {
+            program: program_name,
+            id: Some(id),
+        };
+        let name = s.store.accounts().unwrap().pop().unwrap().folder.unwrap();
+        let folder = places(s.dir.path()).accounts.join(name);
+        let elsewhere = s.dir.path().join("elsewhere");
+        fs::rename(&folder, &elsewhere).unwrap();
+        fs::write(elsewhere.join("signed-in"), "still here").unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &folder).unwrap();
+        let left = left_of(&s, account).unwrap();
+        assert_eq!(
+            fs::read_to_string(elsewhere.join("signed-in")).unwrap(),
+            "still here"
+        );
+        assert!(
+            left.contains("nobody was signed out, and nothing was moved"),
+            "{left}"
+        );
+        assert_eq!(asked_the_mac(&s), 0);
+        assert!(folder.is_symlink());
+        assert!(
+            s.store.removed_accounts().unwrap()[0]
+                .left
+                .as_ref()
+                .unwrap()
+                .tried
+        );
+    }
+}
+
+/// The program can leave something else behind before the status check or the Trash.
+#[test]
+fn a_link_left_by_signing_out_is_never_asked_or_moved() {
+    let s = with_trash();
+    let (second, folder) = add_used(&s, "Second");
+    let elsewhere = s.dir.path().join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    let script = format!(
+        r#"case "$*" in
+"auth logout") mv "$CLAUDE_CONFIG_DIR" "$CLAUDE_CONFIG_DIR.away"
+               ln -s '{}' "$CLAUDE_CONFIG_DIR";;
+"auth status") echo asked > "$CLAUDE_CONFIG_DIR/asked"; exit 1;;
+esac"#,
+        elsewhere.display()
+    );
+    program(&s, "claude", &script);
+    let left = left_of(&s, second);
+    assert!(!elsewhere.join("asked").exists());
+    assert!(folder.is_symlink());
+    assert_eq!(asked_the_mac(&s), 0);
+    assert!(left.unwrap().contains("nothing was moved"));
+}
+
+#[test]
+fn an_absent_disk_is_tried_again_at_the_next_start() {
     let s = with_trash();
     signs_out(&s, WORKS);
     let (second, folder) = add_used(&s, "Second");
-    let elsewhere = s.dir.path().join("elsewhere");
-    fs::rename(&folder, &elsewhere).unwrap();
-    std::os::unix::fs::symlink(&elsewhere, &folder).unwrap();
+    let accounts = places(s.dir.path()).accounts;
+    let away = s.dir.path().join("away");
+    fs::rename(&accounts, &away).unwrap();
     let left = left_of(&s, second).unwrap();
-    assert!(left.contains("something else in its place"), "{left}");
-    assert_eq!(asked_the_mac(&s), 0);
-    assert!(elsewhere.join("projects/one.jsonl").exists());
-    assert!(folder.is_symlink());
+    assert!(
+        left.contains("disk") && left.contains("tries again"),
+        "{left}"
+    );
+    assert!(
+        s.store.removed_accounts().unwrap()[0]
+            .left
+            .as_ref()
+            .unwrap()
+            .tried
+    );
+    assert!(logouts(&s).is_empty());
+    fs::rename(away, accounts).unwrap();
+    let s = again(s, true);
+    until("the disk to be back", || nothing_is_left(&s));
+    assert_eq!(logouts(&s).len(), 1);
+    assert!(is_in_the_trash(&s, &folder));
+}
+
+#[test]
+fn a_usual_sign_in_can_come_back_beside_another_without_touching_either_folder() {
+    let s = with_trash();
+    let (_, other) = add_used(&s, "Second");
+    let usual = s.dir.path().join("home/.claude");
+    fs::create_dir_all(&usual).unwrap();
+    fs::write(usual.join("signed-in"), "here").unwrap();
+    assert_eq!(left_of(&s, CLAUDE), None);
+    let answer = accounts(&s);
+    assert_eq!(answer.usual.len(), AiProgram::ALL.len());
+    assert!(!answer.usual[0].is_listed);
+    let new = json!({"program":"claude", "label":"", "own_key":false, "usual":true});
+    assert_eq!(s.asks(&json!({"add_account":new})).ok(), Value::Null);
+    assert!(accounts(&s).usual[0].is_listed);
+    assert_eq!(fs::read_to_string(usual.join("signed-in")).unwrap(), "here");
+    assert!(other.join("signed-in").exists());
+    assert_eq!(
+        fs::read_dir(places(s.dir.path()).accounts).unwrap().count(),
+        1
+    );
 }
 
 // ---- It ends in the middle ----
@@ -381,6 +488,7 @@ fn a_server_that_stops_meanwhile_leaves_it_to_the_next_start() {
     );
     signs_out(&s, &hangs);
     let (second, folder) = add_used(&s, "Second");
+    let before = accounts(&s);
     let body = s.call_as_json(&json!({ "window": remove(second, &[]) }));
     let (key, here) = (format!("Bearer {}", s.key), s.here());
     let length = body.len().to_string();
@@ -394,10 +502,14 @@ fn a_server_that_stops_meanwhile_leaves_it_to_the_next_start() {
     let mut asks = s.connect();
     asks.write_all(&[head.as_bytes(), &body].concat()).unwrap();
     until("it runs", || pid.exists());
+    let during = accounts(&s);
+    assert_eq!(during.going, Some(second));
+    assert_eq!(during.asked_at, before.asked_at);
+    assert_eq!(during.accounts[0].signed_in, before.accounts[0].signed_in);
     s.stop();
     is_gone(fs::read_to_string(&pid).unwrap().trim().parse().unwrap());
-    let left = s.store.removed_accounts().unwrap().remove(0).left.unwrap();
-    assert!(left.signed_in && !left.tried);
+    let it = s.store.removed_accounts().unwrap().remove(0);
+    assert!(it.signed_in && !it.left.unwrap().tried);
     assert!(folder.join("signed-in").exists());
     signs_out(&s, WORKS);
     let s = again(s, true);
@@ -454,7 +566,10 @@ fn the_page_hears_who_is_at_work_on_an_account() {
     assert_eq!(known, (&json!("Long jobs"), &json!(true)));
     assert_eq!(Path::new(runs_on["folder"].as_str().unwrap()), folder);
     s.call(&s.crew_key(), &json!("sign_off")).ok();
-    assert_eq!(at_work(&s), []);
+    assert_eq!(at_work(&s), [("Long jobs".into(), vec!["agent-a".into()])]);
+    let held = accounts(&s).accounts.pop().unwrap();
+    assert!(!held.at_work[0].on_shift);
+    assert!(held.held.unwrap().contains("program is still open"));
 }
 
 /// Not with any other key, and so with no command and no tool either.
@@ -487,6 +602,7 @@ fn without_places_only_the_list_can_change() {
         label: "Second".into(),
         program: AiProgram::Claude,
         own_key: false,
+        usual: false,
     };
     s.store.add_account(&owner_ctx(), &new, "x").unwrap();
     let why = s.asks(&remove(claude(1), &[])).refused(400);
@@ -506,6 +622,7 @@ fn a_folder_with_another_name_is_left_alone() {
         label: "Second".into(),
         program: AiProgram::Claude,
         own_key: false,
+        usual: false,
     };
     let name = "../../../precious";
     s.store.add_account(&owner_ctx(), &new, name).unwrap();

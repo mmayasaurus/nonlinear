@@ -375,7 +375,7 @@ pub enum OwnerOp {
     /// of the events that can be taken back.
     Trash(Vec<ToTrash>),
     /// Puts all of these back where they were, or none. A crew member that comes back gets a
-    /// new key. Answers what `Trash` does.
+    /// new key. Answers `CameBack`.
     PutBack(Vec<TrashId>),
     /// Removes exactly these from the trash for good, or none if one of them went there again
     /// since it was shown. Answers `Emptied`.

@@ -1046,6 +1046,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         label: "Second".into(),
         program: AiProgram::Claude,
         own_key: false,
+        usual: false,
     };
     says(
         &|| done(b.store.add_account(&owner(), &account, "x").unwrap()),

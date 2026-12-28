@@ -59,6 +59,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             label: word.into(),
             program: AiProgram::Claude,
             own_key: false,
+            usual: false,
         }),
         WindowOp::Hooks,
         WindowOp::HookChange {

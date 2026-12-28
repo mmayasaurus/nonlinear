@@ -711,6 +711,7 @@ fn on_account(agent: &Agent, label: &str, program: AiProgram) -> PathBuf {
         label: label.into(),
         program,
         own_key: false,
+        usual: false,
     };
     server.store.add_account(&owner_ctx(), &new, &name).unwrap();
     let owner = server.owners_home();
@@ -808,7 +809,7 @@ fn a_token_of_the_shell_doesnt_go_before_the_account() {
 fn another_program_than_that_of_the_account_is_said() {
     let team = Team::new();
     let a = agent(&team, "agent-a");
-    on_account(&a, "Codex for claude", AiProgram::Codex);
+
     // Our own small programs, by the names that the real ones have.
     let folder = team.server.folder("programs of our own");
     let starts = |name: &str| {
@@ -826,6 +827,19 @@ fn another_program_than_that_of_the_account_is_said() {
     };
     let expected = "The account of this agent, \"Codex for claude\", is one for Codex. So claude \
                     starts on its usual sign-in.\n";
+    for (name, display) in [
+        ("claude", "Claude"),
+        ("codex", "Codex"),
+        ("agy", "Antigravity"),
+    ] {
+        let said = starts(name);
+        assert_eq!(said.lines().count(), 1);
+        assert!(
+            said.contains(&format!("usual sign-in of {display}")),
+            "{said}"
+        );
+    }
+    on_account(&a, "Codex for claude", AiProgram::Codex);
     assert_eq!(starts("claude"), expected);
     assert_eq!(starts("codex"), "");
     // What a script of the owner's starts isn't known.
@@ -1439,4 +1453,41 @@ fn a_look_that_prints_something_unread_keeps_nobody_from_starting_either() {
     all_over(&a);
     assert_eq!(sessions(&a, "run_ended_at IS NULL").len(), 1);
     assert_eq!(who_has(&a, &id)["crew"], "agent-a");
+}
+
+/// Signing off lets the crew go on, while the program itself may still write in the folder.
+#[test]
+fn a_run_holds_the_account_until_the_program_itself_closes() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let folder = on_account(&a, "Still open", AiProgram::Claude);
+    let non = env!("CARGO_BIN_EXE_non");
+    let text = format!(r#"'{non}' sign-off && echo done > signed-off && read -r finish"#);
+    let mut child = Running(
+        script(&a, &["--stdin"], &text)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    assert_eq!(written(&a.folder.join("signed-off")), "done\n");
+    let store = &team.server.store;
+    let account = store
+        .accounts()
+        .unwrap()
+        .into_iter()
+        .find(|one| one.label == "Still open")
+        .unwrap()
+        .which();
+    let held = || {
+        store
+            .at_work_on()
+            .unwrap()
+            .into_iter()
+            .any(|(on, who)| on == account && !who.on_shift)
+    };
+    assert!(held());
+    assert!(folder.is_dir());
+    writeln!(child.0.stdin.take().unwrap(), "done").unwrap();
+    assert!(child.0.wait().unwrap().success());
+    until("the companion to let go", || !held());
 }

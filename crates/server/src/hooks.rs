@@ -16,7 +16,7 @@ use nonlinear_wire::{
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::programs::{GONE, Places, is_same, name_of, stays};
+use crate::programs::{GONE, Places, is_own_folder, is_same, name_of, stays};
 use crate::refusal::Refusal;
 use crate::settings_file::{self, Kept, NotWritten, Seen, Unread};
 use crate::splice::{self, Changed, Odd};
@@ -489,6 +489,15 @@ fn mark(text: Option<&str>) -> String {
 }
 
 fn read(place: &Place) -> Result<Seen, Odd> {
+    // Behind a link are the settings of somebody else, and the owner sees only this path.
+    let folder = place.file.parent().filter(|_| place.of_an_account);
+    if folder.is_some_and(|folder| folder.is_dir() && !is_own_folder(folder)) {
+        return Err(Odd(
+            "There is a link in the place of this account's folder, so the settings are those of \
+             the place where it leads."
+                .into(),
+        ));
+    }
     settings_file::read(&place.file).map_err(|why| {
         Odd(match why {
             Unread::NoFolder if place.of_an_account => GONE.into(),

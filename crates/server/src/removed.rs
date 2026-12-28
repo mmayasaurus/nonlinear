@@ -14,14 +14,14 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nonlinear_core::{Ctx, LeftFolder, RemovedAccount};
+use nonlinear_core::{Ctx, RemovedAccount};
 use nonlinear_wire::{AccountMove, AccountRemoved, WhichAccount};
 
 use crate::accounts::NOT_HERE;
 use crate::desk::Desk;
 use crate::door::App;
 use crate::hooks::as_read;
-use crate::programs::{Places, name_of, sign_out};
+use crate::programs::{Places, is_own_folder, name_of, sign_out};
 use crate::refusal::Refusal;
 
 /// How long the Mac may take to put a folder into its Trash.
@@ -46,7 +46,7 @@ pub(crate) fn from_the_list(
 /// Signs it out and has its folder go to the Trash, if there is one. Tried once: a repeated
 /// request only hears what is left.
 pub(crate) fn clear_away(app: &App, which: WhichAccount) -> AccountRemoved {
-    let left = which.id.and_then(|id| Leaving::of(app)?.go(id, false));
+    let left = which.id.and_then(|_| Leaving::of(app)?.go(which, false));
     AccountRemoved { left }
 }
 
@@ -64,7 +64,11 @@ pub(crate) fn once_more(app: &App) {
             return;
         }
         // Nobody asked just now, so nobody hears it. The owner was told the first time.
-        leaving.go(one.id, true);
+        let account = WhichAccount {
+            program: one.program,
+            id: Some(one.id),
+        };
+        leaving.go(account, true);
     }
 }
 
@@ -85,10 +89,11 @@ impl<'a> Leaving<'a> {
     }
 
     /// Gives back what is left and where, in words. `at_start` is the second time.
-    fn go(&self, id: i64, at_start: bool) -> Option<String> {
+    fn go(&self, which: WhichAccount, at_start: bool) -> Option<String> {
+        let id = which.id?;
         // Nobody else is asked anything meanwhile. A program that is still at it could write
         // into the folder that has just gone, and make a new one.
-        let _alone = self.app.asked.alone();
+        let _alone = self.app.asked.alone(which);
         let all = match self.app.store.removed_accounts() {
             Ok(all) => all,
             Err(error) => {
@@ -99,10 +104,9 @@ impl<'a> Leaving<'a> {
                 ));
             }
         };
-        let one = all.into_iter().find(|one| one.id == id)?;
-        let RemovedAccount { program, left, .. } = one;
-        let mut left = left?;
-        let name = name_of(program);
+        let mut it = all.into_iter().find(|one| one.id == id)?;
+        let left = it.left.clone()?;
+        let name = name_of(it.program);
         let Some(path) = self.places.own_folder(&left.folder) else {
             let why = "The folder of this account has a name that Nonlinear never gives, so it was \
                        left alone.";
@@ -110,31 +114,53 @@ impl<'a> Leaving<'a> {
             return Some(why.into());
         };
         let place = as_read(self.places, &path);
-        if left.tried && !at_start {
-            return Some(match left.signed_in {
-                true => still_signed_in(name, None, &place),
-                false => not_in_the_trash(None, &place),
-            });
+        // A disk that is away for a moment has taken nothing away for good.
+        if !self.places.accounts.is_dir() {
+            self.tried(&mut it);
+            return Some(away(&place));
         }
         if is_gone(&path) {
-            self.note(id, None);
-            return left.signed_in.then(|| {
+            it.left = None;
+            self.note(&it);
+            return it.signed_in.then(|| {
                 format!(
                     "The folder of this account wasn't there any more, so {name} couldn't be \
                      signed out in it. Its sign-in may still be in the Mac's Keychain."
                 )
             });
         }
-        if left.signed_in {
-            let signed_out = sign_out(self.places, program, &path, &self.app.asked.stop);
+        // Behind a link is another folder, such as that of the usual sign-in. Its program would
+        // sign out there.
+        if !is_own_folder(&path) {
+            self.log(
+                "there is something else in the place of the folder of an account that was removed",
+            );
+            self.tried(&mut it);
+            return Some(something_else(&place));
+        }
+        if left.tried && !at_start {
+            return Some(match it.signed_in {
+                true => still_signed_in(name, None, &place),
+                false => not_in_the_trash(None, &place),
+            });
+        }
+        if it.signed_in {
+            let signed_out = sign_out(self.places, it.program, &path, &self.app.asked.stop);
             if self.app.asked.is_over() {
                 // The next start does it, as if nothing had been tried.
                 return Some(still_signed_in(name, None, &place));
             }
+            if !is_own_folder(&path) {
+                self.tried(&mut it);
+                return Some(format!(
+                    "The folder changed while {name} was signing out, so nothing was moved. Check \
+                     the folder at {place}. Nonlinear tries again the next time it starts."
+                ));
+            }
             match signed_out {
                 Ok(()) => {
-                    left.signed_in = false;
-                    self.note(id, Some(&left));
+                    it.signed_in = false;
+                    self.note(&it);
                 }
                 Err(why) => {
                     self.log(&format!(
@@ -143,8 +169,7 @@ impl<'a> Leaving<'a> {
                     // Its program finds the sign-in only by the place of the folder. So that
                     // stays for one more try, and after that it goes in any case.
                     if !left.tried {
-                        left.tried = true;
-                        self.note(id, Some(&left));
+                        self.tried(&mut it);
                         return Some(still_signed_in(name, Some(&why), &place));
                     }
                 }
@@ -152,7 +177,9 @@ impl<'a> Leaving<'a> {
         }
         match self.to_the_trash(&path) {
             Ok(()) => {
-                self.note(id, None);
+                it.left = None;
+                it.in_the_trash = true;
+                self.note(&it);
                 None
             }
             Err(_) if self.app.asked.is_over() => Some(not_in_the_trash(None, &place)),
@@ -161,52 +188,28 @@ impl<'a> Leaving<'a> {
                 self.log(
                     "the folder of an account that was removed couldn't go to the Mac's Trash",
                 );
-                left.tried = true;
-                self.note(id, Some(&left));
+                self.tried(&mut it);
                 Some(not_in_the_trash(Some(&why), &place))
             }
         }
     }
 
-    /// Has the Mac do it, and looks whether it did. A Mac that never answers holds nobody up.
-    fn to_the_trash(&self, path: &Path) -> Result<(), String> {
-        let is_a_folder = fs::symlink_metadata(path).is_ok_and(|it| it.is_dir());
-        if !is_a_folder {
-            return Err("There is something else in its place, such as a link.".into());
+    /// Notes that it was tried once, and didn't work.
+    fn tried(&self, it: &mut RemovedAccount) {
+        if let Some(left) = &mut it.left {
+            left.tried = true;
         }
-        let (done, heard) = mpsc::channel();
-        let (desk, folder) = (Arc::clone(self.desk), path.to_owned());
-        let ask = move || {
-            // Nobody may be waiting for it any more.
-            let _ = done.send(desk.to_the_trash(&folder));
-        };
-        let failed = |error: std::io::Error| format!("The Mac couldn't be asked. Details: {error}");
-        thread::Builder::new().spawn(ask).map_err(failed)?;
-        let until = Instant::now() + TRASH;
-        let answer = loop {
-            match heard.recv_timeout(PAUSE) {
-                Ok(answer) => break answer,
-                Err(RecvTimeoutError::Disconnected) => {
-                    break Err("Asking the Mac crashed because of a mistake in Nonlinear.".into());
-                }
-                Err(RecvTimeoutError::Timeout) => {}
-            }
-            if self.app.asked.is_over() || Instant::now() >= until {
-                break Err("The Mac didn't answer in time.".into());
-            }
-        };
-        match answer {
-            Ok(()) if !is_gone(path) => {
-                Err("The Mac says that it did, and it is still there.".into())
-            }
-            // Whatever the Mac says about it.
-            Err(_) if is_gone(path) => Ok(()),
-            answer => answer,
-        }
+        self.note(it);
     }
 
-    fn note(&self, id: i64, left: Option<&LeftFolder>) {
-        if self.app.store.note_what_is_left(id, left.cloned()).is_err() {
+    fn to_the_trash(&self, path: &Path) -> Result<(), String> {
+        let (desk, folder) = (Arc::clone(self.desk), path.to_owned());
+        let ask = move || desk.to_the_trash(&folder);
+        has_gone(path, ask, TRASH, || self.app.asked.is_over())
+    }
+
+    fn note(&self, it: &RemovedAccount) {
+        if self.app.store.note_what_became(it).is_err() {
             // The next start finds the folder gone, or tries again.
             self.log("what is left of an account that was removed couldn't be noted");
         }
@@ -214,6 +217,42 @@ impl<'a> Leaving<'a> {
 
     fn log(&self, line: &str) {
         self.app.settings.log.line(line);
+    }
+}
+
+/// Asks the Mac for it, and looks whether that is so. A Mac that doesn't answer within `most`
+/// holds nobody up, and neither does a server that ends.
+fn has_gone(
+    path: &Path,
+    ask: impl FnOnce() -> Result<(), String> + Send + 'static,
+    most: Duration,
+    is_over: impl Fn() -> bool,
+) -> Result<(), String> {
+    let (done, heard) = mpsc::channel();
+    let ask = move || {
+        // Nobody may be waiting for it any more.
+        let _ = done.send(ask());
+    };
+    let failed = |error: std::io::Error| format!("The Mac couldn't be asked. Details: {error}");
+    thread::Builder::new().spawn(ask).map_err(failed)?;
+    let until = Instant::now() + most;
+    let answer = loop {
+        match heard.recv_timeout(PAUSE) {
+            Ok(answer) => break answer,
+            Err(RecvTimeoutError::Disconnected) => {
+                break Err("Asking the Mac crashed because of a mistake in Nonlinear.".into());
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        if is_over() || Instant::now() >= until {
+            break Err("The Mac didn't answer in time.".into());
+        }
+    };
+    match answer {
+        Ok(()) if !is_gone(path) => Err("The Mac says that it did, and it is still there.".into()),
+        // Whatever the Mac says about it.
+        Err(_) if is_gone(path) => Ok(()),
+        answer => answer,
     }
 }
 
@@ -226,7 +265,23 @@ fn still_signed_in(name: &str, why: Option<&str>, place: &str) -> String {
     format!(
         "{name} couldn't be signed out.{why} So this account's folder is still there, with its old \
          conversations: {place}. Nonlinear tries once more when it starts the next time, and then \
-         the folder goes to the Mac's Trash in any case."
+         the folder goes to the Mac's Trash in any case. If signing out doesn't work then either, \
+         the sign-in may stay in the Mac's Keychain."
+    )
+}
+
+fn away(place: &str) -> String {
+    format!(
+        "The accounts folder isn't available right now. Its disk may not be \
+         connected. So nobody was signed out, and nothing was moved. This account's folder was \
+         here: {place}. Nonlinear tries again when it starts the next time."
+    )
+}
+
+fn something_else(place: &str) -> String {
+    format!(
+        "There is something else, such as a link, where the folder of this account was: {place}. \
+         So nobody was signed out, and nothing was moved. Put the folder back and restart Nonlinear."
     )
 }
 
@@ -238,3 +293,7 @@ fn not_in_the_trash(why: Option<&str>, place: &str) -> String {
          starts the next time. You can also put it into the Trash yourself."
     )
 }
+
+#[cfg(test)]
+#[path = "removed_tests.rs"]
+mod removed_tests;

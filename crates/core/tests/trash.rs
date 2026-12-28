@@ -1081,7 +1081,10 @@ fn nothing_at_all_is_no_mistake() {
     let b = Bench::quick();
     let at = newest_event(&b);
     assert_eq!(b.store.trash_all(&owner_ctx(), &[]).unwrap(), [0; 0]);
-    assert_eq!(b.store.put_all_back(&owner_ctx(), &[]).unwrap(), [0; 0]);
+    assert_eq!(
+        b.store.put_all_back(&owner_ctx(), &[]).unwrap().events,
+        [0; 0]
+    );
     let emptied = b.store.empty_trash(&owner_ctx(), &[]).unwrap();
     assert_eq!((emptied.removed, emptied.finished), (0, true));
     assert_eq!(newest_event(&b), at);

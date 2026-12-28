@@ -83,9 +83,12 @@ impl Store {
         self.put_all_back(ctx, &[one]).map(drop)
     }
 
-    /// The same for several things, all of them or none, as one step. Gives back the numbers
-    /// of the events that can be taken back.
-    pub fn put_all_back(&self, ctx: &Ctx, these: &[TrashId]) -> Result<Vec<i64>, CoreError> {
+    /// The same for several things, with the events to undo and who needs an account.
+    pub fn put_all_back(
+        &self,
+        ctx: &Ctx,
+        these: &[TrashId],
+    ) -> Result<nonlinear_wire::CameBack, CoreError> {
         may_use_it(ctx)?;
         changed_at_once(these.len())?;
         self.write(ctx, "put_back", &these, |tx| {
@@ -100,10 +103,17 @@ impl Store {
                 .collect();
             // An issue that went along with its project comes back with that.
             found.retain(|one| !one.with.is_some_and(|with| projects.contains(&with)));
+            let mut crew = Vec::new();
             for one in found {
+                if one.kind == TrashKind::Crew {
+                    crew.push(one.id);
+                }
                 take_out(tx, &one.inside()?)?;
             }
-            events_of_step(tx.conn, since)
+            Ok(nonlinear_wire::CameBack {
+                events: events_of_step(tx.conn, since)?,
+                needs_account: crate::accounts::without_account(tx.conn, &crew)?,
+            })
         })
     }
 }
