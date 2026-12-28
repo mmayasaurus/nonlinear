@@ -235,7 +235,7 @@ export function SettingsSide({
         <div className="set-side-scroll">
           {isSearching && (
             <>
-              <section className="set-side-hits" aria-label="Search results">
+              <div className="set-side-hits" role="group" aria-label="Search results">
                 <p className="set-side-hits-count" role="status">
                   {hits.length === 0 ? 'Nothing found' : `${String(hits.length)} found`}
                 </p>
@@ -274,7 +274,7 @@ export function SettingsSide({
                     })}
                   </ul>
                 )}
-              </section>
+              </div>
               <hr className="set-side-rule" />
             </>
           )}
@@ -291,7 +291,7 @@ export function SettingsSide({
             {groups.map((group, groupIndex) => {
               const headingId = `${idPrefix}-group-${String(groupIndex)}`
               return (
-                <section key={group.title} className="set-side-group" aria-labelledby={headingId}>
+                <div key={group.title} className="set-side-group" role="group" aria-labelledby={headingId}>
                   <h2 id={headingId} className="set-side-label">
                     <Words>{group.title}</Words>
                   </h2>
@@ -320,7 +320,7 @@ export function SettingsSide({
                       )
                     })}
                   </ul>
-                </section>
+                </div>
               )
             })}
             {other && (
@@ -350,7 +350,7 @@ export function SettingsSide({
         </div>
 
         {hasFoot && (
-          <section className="set-side-foot" aria-label="Waiting on you and agents on shift">
+          <div className="set-side-foot" role="group" aria-label="Waiting on you and agents on shift">
             {waiting && (
               <Link href={waiting.href} className="set-side-waiting">
                 <Icon name="waiting" size={16} />
@@ -386,7 +386,7 @@ export function SettingsSide({
                 ))}
               </ul>
             )}
-          </section>
+          </div>
         )}
       </div>
       {width !== undefined && isUsual !== undefined && onWidth !== undefined && (

@@ -64,8 +64,8 @@ test('SettingsToday shows two groups, no top tabs, "Everything is saved", and th
   await expect(page.getByRole('main').getByRole('navigation')).toHaveCount(0)
 
   // Foot strip shows Waiting on you with its number and the agents on shift.
-  const foot = side.getByRole('region', { name: 'Waiting on you and agents on shift' })
-  await expect(foot.getByRole('link', { name: /Waiting on you\s*4/ })).toBeVisible()
+  const foot = side.getByRole('group', { name: 'Waiting on you and agents on shift' })
+  await expect(foot.getByRole('link', { name: 'Waiting on you 4', exact: true })).toBeVisible()
   await expect(foot.getByRole('link', { name: /agent-a.*Working/ })).toBeVisible()
   await expect(foot.getByRole('link', { name: /agent-d.*Waiting on you/ })).toBeVisible()
   await expect(foot.getByRole('link', { name: /agent-b.*Stuck/ })).toBeVisible()
@@ -102,7 +102,7 @@ test('Find a setting searches pages and settings, focuses the chosen setting, sa
   // Search by setting name across pages: Enter opens Appearance and focuses the Font picker.
   await search.click()
   await search.fill('font')
-  const results = page.getByRole('region', { name: 'Search results' })
+  const results = page.getByRole('group', { name: 'Search results' })
   await expect(results).toContainText('1 found')
   await expect(results.getByRole('link', { name: /Font/ })).toBeVisible()
   await expect(page.locator('.set-side-groups')).toHaveAttribute('data-dimmed', 'true')
@@ -156,7 +156,7 @@ test('SettingsFind in split mode finds settings across areas and ArrowDown picks
   const search = findBox(page)
   await search.click()
   await search.fill('night')
-  const results = page.getByRole('region', { name: 'Search results' })
+  const results = page.getByRole('group', { name: 'Search results' })
   await expect(results).toContainText('3 found')
   const links = results.getByRole('link')
   await expect(links).toHaveCount(3)
@@ -232,7 +232,7 @@ test('in the smallest window (960 by 640) the list scrolls by itself and the foo
   const footAfter = await page.locator('.set-side-foot').evaluate((el) => el.getBoundingClientRect().top)
   expect(footAfter).toBe(footBefore)
   await expect(page.getByRole('link', { name: 'Crew and accounts', exact: true })).toBeInViewport({ ratio: 1 })
-  await expect(page.getByRole('link', { name: /Waiting on you/ })).toBeInViewport({ ratio: 1 })
+  await expect(page.getByRole('link', { name: 'Waiting on you 4', exact: true })).toBeInViewport({ ratio: 1 })
   expect(said).toEqual([])
 })
 
@@ -246,7 +246,7 @@ test('keyboard arrows walk the list, Tab leaves the list to the page, focus is n
     - navigation "Settings":
       - button "Back to app"
       - searchbox "Find a setting"
-      - region "Preferences":
+      - group "Preferences":
         - heading "Preferences" [level=2]
         - list:
           - listitem:
@@ -255,7 +255,7 @@ test('keyboard arrows walk the list, Tab leaves the list to the page, focus is n
             - link "Appearance"
           - listitem:
             - link "Backups"
-      - region "Crew and accounts":
+      - group "Crew and accounts":
         - heading "Crew and accounts" [level=2]
         - list:
           - listitem:

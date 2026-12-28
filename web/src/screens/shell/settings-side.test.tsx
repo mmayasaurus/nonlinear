@@ -180,6 +180,9 @@ test('SettingsSide renders SettingsToday with Settings landmark, current page, r
     />,
   )
   expect(html).toContain('aria-label="Settings"')
+  expect(html).not.toContain('<section')
+  expect(html).not.toContain('role="region"')
+  expect(html).toContain('role="group"')
   expect(html).toContain('Back to app')
   expect(html).toContain('Find a setting')
   expect(html).toContain('Preferences')
@@ -225,6 +228,7 @@ test('SettingsSide renders split areas with a heading, three groups, cross-area 
     />,
   )
   expect(found).toContain('3 found')
+  expect(found).not.toContain('<section')
   expect(found).toContain('Notices at ')
   expect(found).toContain('Quiet hours')
   expect(found).toContain('data-dimmed="true"')
