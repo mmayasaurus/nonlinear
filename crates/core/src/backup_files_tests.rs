@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{HOUR, is_due};
+use super::{HOUR, is_due, text, without_name};
 
 /// How many days it takes until every file had its turn, on a Mac that is on in
 /// these hours of each day. Nothing if some never have.
@@ -43,5 +43,36 @@ fn a_mac_that_is_always_on_reads_every_file_in_twelve_days() {
     for first_day in [0, 19_999, 20_000, 20_123] {
         let days = days_until_all_are_read(first_day, &on);
         assert!(days.is_some_and(|days| days <= 12), "{days:?}");
+    }
+}
+
+/// A name can be a part of another name, or of what Nonlinear says.
+#[test]
+fn only_whole_names_are_taken_out_of_a_notice() {
+    let names = ["a", "a (b).txt", "two\nlines", "a", "hidden\u{200b}.md"];
+    let named = |name: &str, issue: u32| (format!("{name} (TST-{issue})"), issue == 2);
+    let all: Vec<(String, bool)> = (1..).zip(names).map(|(n, name)| named(name, n)).collect();
+    let notice = text(&all);
+    let without = |name: &str| without_name(&notice, name, "gone");
+    let expected = |goes: &[usize]| {
+        let left = all.iter().zip(1..).map(|((name, outside), n)| {
+            let gone = format!("gone (TST-{n})");
+            (
+                if goes.contains(&n) {
+                    gone
+                } else {
+                    name.clone()
+                },
+                *outside,
+            )
+        });
+        text(&left.collect::<Vec<_>>())
+    };
+    assert_eq!(without("a"), expected(&[1, 4]));
+    assert_eq!(without("a (b).txt"), expected(&[2]));
+    assert_eq!(without("two\nlines"), expected(&[3]));
+    assert_eq!(without("hidden\u{200b}.md"), expected(&[5]));
+    for stays in ["b", "a (b)", "txt", "e"] {
+        assert_eq!(without(stays), notice, "{stays}");
     }
 }

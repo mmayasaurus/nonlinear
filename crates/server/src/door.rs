@@ -16,7 +16,7 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::Response;
 use futures_util::FutureExt;
 use http_body_util::{BodyExt, LengthLimitError, Limited};
-use nonlinear_core::{CoreError, Spot, Store, random_bytes, without_path};
+use nonlinear_core::{Actor, CoreError, Spot, Store, random_bytes, without_path};
 use nonlinear_wire::{
     CHALLENGE_HEADER, CopyKind, ErrorBody, FolderId, Health, MAX_CALL, MAX_FILE, Newest, Notice,
     Place, Reply, ServerFile, hex,
@@ -380,16 +380,18 @@ impl App {
         }
     }
 
-    /// What an agent hasn't heard yet. Trouble with that never spoils an answer.
+    /// What an agent hasn't heard yet. Trouble with that never spoils an answer. Whoever isn't
+    /// in the crew any more hears nothing, as with a key that isn't known.
     async fn notice(self: &Arc<Self>, caller: Option<Caller>) -> Option<Notice> {
         let Some(Caller::Crew(crew)) = caller else {
             return None;
         };
         let app = Arc::clone(self);
-        blocking(move || app.store.notice_for(crew))
-            .await
-            .ok()?
-            .ok()?
+        let look = move || {
+            app.store.still_here(Actor::Crew(crew))?;
+            app.store.notice_for(crew)
+        };
+        blocking(look).await.ok()?.ok()?
     }
 }
 
@@ -404,6 +406,7 @@ async fn door(State(app): State<Arc<App>>, request: Request) -> Response {
     let link = request.extensions().get::<ConnectInfo<Link>>();
     let link = link.map(|ConnectInfo(link)| link.clone());
     let answering = link.as_ref().map(Link::answering);
+    let working = link.as_ref().map(Link::working);
     let at_work = Arc::clone(&app.at_work).read_owned().await;
     let work = task::spawn(async move {
         let response = respond(&app, request, link.as_ref()).await;
@@ -414,6 +417,7 @@ async fn door(State(app): State<Arc<App>>, request: Request) -> Response {
         Ok(response) => response,
         Err(_) => refused(Refusal::crashed(), None, None),
     };
+    drop(working);
     // It is being answered until the last piece of a file is on its way.
     response.map(|body| {
         Body::new(body.map_err(move |error| {

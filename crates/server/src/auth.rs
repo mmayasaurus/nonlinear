@@ -6,7 +6,7 @@ use std::fmt;
 use axum::http::header::{AUTHORIZATION, HOST, ORIGIN, REFERER};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderName, Method, StatusCode};
-use nonlinear_core::Actor;
+use nonlinear_core::{Actor, UNKNOWN_KEY};
 
 use crate::call::Needs;
 use crate::pages;
@@ -284,10 +284,7 @@ pub(crate) fn unknown_key(from: Source) -> Refusal {
                  saved from it any more. Copy what isn’t saved, then close the window and open a \
                  new one."
             }
-            Source::Program | Source::Typed | Source::Elsewhere => {
-                "That key doesn't work any more, or never did. The ones that do are in the files \
-                 keys.json and read.key in Nonlinear's data folder."
-            }
+            Source::Program | Source::Typed | Source::Elsewhere => UNKNOWN_KEY,
         },
     )
 }

@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{ClaimView, Ms};
+use crate::{ClaimView, Ms, RetiredView};
 
 /// As much of an issue as a list or a card shows.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -131,10 +131,12 @@ pub enum Part {
     /// Without the drafts, which change with each pause while somebody types.
     Prefs,
     Drafts,
+    /// What is in it. On how many issues a label in it is can change without this.
+    Trash,
 }
 
 impl Part {
-    pub const ALL: [Part; 10] = [
+    pub const ALL: [Part; 11] = [
         Part::Teams,
         Part::Projects,
         Part::Labels,
@@ -145,6 +147,7 @@ impl Part {
         Part::Backups,
         Part::Prefs,
         Part::Drafts,
+        Part::Trash,
     ];
 }
 
@@ -180,6 +183,8 @@ pub struct Basics {
     pub labels: Vec<LabelView>,
     /// By name.
     pub crew: Vec<CrewView>,
+    /// Those who aren't in the crew any more, whoever retired last first.
+    pub retired: Vec<RetiredView>,
     /// Without the drafts: see `WindowOp::Drafts`.
     pub prefs: BTreeMap<String, Value>,
     /// The names of what the owner chose and can't be read any more: Nonlinear only
@@ -302,8 +307,11 @@ pub struct CrewView {
     pub portrait: Option<String>,
     pub strengths: String,
     pub account: Option<String>,
-    /// The prefixes of the teams it works in. None at all means every team.
+    /// The prefixes of the teams it works in. None at all means every team, unless there
+    /// are some in the trash.
     pub teams: Vec<String>,
+    /// Those of its teams that are in the trash. If it has no others, it can work nowhere.
+    pub teams_in_trash: Vec<String>,
 }
 
 /// One event, as a person reads it.
@@ -312,6 +320,9 @@ pub struct CrewView {
 pub struct HistoryLine {
     /// The event's number.
     pub event: i64,
+    /// The number of the first event of the same call. All that one call did has the same, and
+    /// goes back as a whole. `null` if nobody asked for it.
+    pub step: Option<i64>,
     pub at: Ms,
     /// `owner`, `system` or a crew member's name of today.
     pub by: String,
@@ -326,6 +337,8 @@ pub struct HistoryLine {
     /// What is there since.
     pub after: Option<String>,
     pub can_undo: bool,
+    /// It was taken back, and that still holds.
+    pub undone: bool,
     /// Some of what is in `before` or `after` may be from somebody outside.
     pub outside: bool,
 }

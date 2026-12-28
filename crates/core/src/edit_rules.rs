@@ -46,6 +46,20 @@ impl Kind {
         }
     }
 
+    /// What the history calls its number, and the table with its row.
+    pub(crate) fn in_events(self) -> (&'static str, &'static str) {
+        match self {
+            Kind::Issue => ("issue", "issues"),
+            Kind::Project => ("project", "projects"),
+            Kind::Team => ("team", "teams"),
+            Kind::Status => ("status", "statuses"),
+            Kind::Label => ("label", "labels"),
+            Kind::Crew => ("crew", "crew"),
+            Kind::Fact => ("brain", "brain"),
+            Kind::Comment => ("comment", "comments"),
+        }
+    }
+
     /// As a sentence begins.
     pub(crate) fn called(self) -> String {
         let article = if self == Kind::Issue { "An" } else { "A" };
@@ -126,15 +140,7 @@ const RULES: &[Rule] = &[
     rule(Kind::Issue, Field::Priority, "issue.priority", May::Agents),
     rule(Kind::Issue, Field::Estimate, "issue.estimate", May::Agents),
     rule(Kind::Issue, Field::DueOn, "issue.due_on", May::Agents),
-    rule(
-        Kind::Issue,
-        Field::Project,
-        "issue.project",
-        May::Owner(
-            "Only the owner puts an issue into another project. Leave a comment if it belongs \
-             there.",
-        ),
-    ),
+    rule(Kind::Issue, Field::Project, "issue.project", May::Agents),
     rule(Kind::Issue, Field::Parent, "issue.parent", May::Agents),
     rule(
         Kind::Issue,
@@ -254,6 +260,25 @@ const RULES: &[Rule] = &[
     rule(Kind::Comment, Field::Body, "comment.body", COMMENTS),
 ];
 
+/// What an event of this kind changed: a field of a kind of thing. Nothing if it changed
+/// none.
+pub(crate) fn changed_by(event: &str) -> Option<(Kind, Field)> {
+    let rule = RULES.iter().find(|rule| rule.event == event)?;
+    Some((rule.kind, rule.field))
+}
+
+/// Whether a field is read to allow something to an agent or to refuse it: where it may work,
+/// and whether agents check each other's work. Whoever takes back an older change to one of
+/// these is asked first if the owner has changed it again since. See `edit::ruled_since`.
+///
+/// A field that begins to decide what an agent may do belongs here.
+pub(crate) fn says_what_agents_may_do(kind: Kind, field: Field) -> bool {
+    matches!(
+        (kind, field),
+        (Kind::Crew, Field::Teams) | (Kind::Team, Field::AgentsCheck)
+    )
+}
+
 /// The rule for a field of a kind of thing. Nothing if it has no such field.
 pub(crate) fn rule_for(kind: Kind, field: Field) -> Option<&'static Rule> {
     RULES
@@ -267,6 +292,5 @@ pub(crate) fn field_of(event: &str) -> Option<Field> {
     if ["issue.status", "issue.proof_level"].contains(&event) {
         return None;
     }
-    let rule = RULES.iter().find(|rule| rule.event == event)?;
-    Some(rule.field)
+    changed_by(event).map(|(_, field)| field)
 }

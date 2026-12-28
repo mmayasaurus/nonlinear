@@ -23,6 +23,8 @@ pub enum Trouble {
     AgentKeys,
     /// `worktrees_to_watch`, `note_watched` or `note_change_in`
     Watching,
+    /// `finish_emptying`
+    Emptying,
 }
 
 const LATE: About = About {
@@ -70,6 +72,17 @@ const WATCHING: About = About {
     quiet: Some(DAY),
 };
 
+const EMPTYING: About = About {
+    what: "What you removed from the trash is gone for everybody, but Nonlinear couldn't clear \
+           away all traces of it on the disk yet.",
+    advice: "Check that you're allowed to change the folder \"files\" in Nonlinear's data folder \
+             and what is in it, that no file in there is locked, and that the disk works.",
+    quiet: Some(DAY),
+};
+
+/// Whatever is wrong with it.
+const EMPTYING_AGAIN: &str = "It is tried again by itself, at least once an hour.";
+
 impl Trouble {
     fn about(self) -> &'static About {
         match self {
@@ -79,6 +92,7 @@ impl Trouble {
             Trouble::OldReplies => &REPLIES,
             Trouble::AgentKeys => &KEYS,
             Trouble::Watching => &WATCHING,
+            Trouble::Emptying => &EMPTYING,
         }
     }
 }
@@ -92,6 +106,15 @@ impl Store {
         // Before anything else, because it looks at the disk.
         let text = match trouble {
             Trouble::Backup => about.with_earlier(self.has_a_backup()),
+            Trouble::Emptying => {
+                let disk = if there {
+                    self.no_room_to_finish()?
+                } else {
+                    None
+                };
+                let advice = disk.map_or(about.advice.into(), |disk| disk.advice());
+                format!("{} {advice} {EMPTYING_AGAIN}", about.what)
+            }
             _ => about.text(),
         };
         let (state, words) = if there {

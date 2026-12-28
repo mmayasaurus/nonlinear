@@ -142,7 +142,7 @@ test('an issue goes to another team: a screen with its old ID keeps its draft, a
   })
   await expect.poll(keys).toEqual(['draft.TST-2.comment: Half a comment'])
   // The owner moves it from there. That page still says TST-2.
-  const [moved] = await page.evaluate(() => (window as unknown as { store: Store }).store.call({ owner: { move_to_team: { ids: ['TST-2'], team: 'NEW' } } }))
+  const { issues: [moved] } = await page.evaluate(() => (window as unknown as { store: Store }).store.call({ owner: { move_to_team: { ids: ['TST-2'], team: 'NEW' } } }))
   const now = moved?.to ?? ''
   expect(now).toMatch(/^NEW-/)
   await expect.poll(keys).toEqual([`draft.${now}.comment: Half a comment`])

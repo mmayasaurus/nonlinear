@@ -8,7 +8,7 @@ import type { Field } from '../wire/Field.ts'
 import type { HistoryLine } from '../wire/HistoryLine.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
-import type { Moved } from '../wire/Moved.ts'
+import type { MovedToTeam } from '../wire/MovedToTeam.ts'
 import type { Newest } from '../wire/Newest.ts'
 import type { Op } from '../wire/Op.ts'
 import type { Part } from '../wire/Part.ts'
@@ -971,8 +971,8 @@ export class Store {
   #namesNow(op: Op, ok: JsonValue) {
     if (typeof op !== 'object') return
     if ('view' in op && typeof ok === 'object' && ok !== null && 'id' in ok && typeof ok.id === 'string') this.#isCalled(op.view.id, ok.id)
-    if ('owner' in op && typeof op.owner === 'object' && 'move_to_team' in op.owner && Array.isArray(ok)) {
-      for (const moved of ok as unknown as Moved[]) this.#isCalled(moved.from, moved.to)
+    if ('owner' in op && typeof op.owner === 'object' && 'move_to_team' in op.owner && typeof ok === 'object' && ok !== null) {
+      for (const moved of (ok as unknown as Partial<MovedToTeam>).issues ?? []) this.#isCalled(moved.from, moved.to)
     }
   }
 

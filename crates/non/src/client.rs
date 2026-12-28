@@ -62,7 +62,7 @@ pub(crate) enum ClientError {
         running: bool,
     },
     /// It was sent, and there is no answer in all this time.
-    Late,
+    Late(Duration),
     /// What else can go wrong before anything is sent, in words.
     Words(String),
     /// It was sent, and what came back doesn't say what was done. In words too.
@@ -74,12 +74,21 @@ pub(crate) enum ClientError {
 }
 
 impl ClientError {
+    /// What the server said if it said no, also at a later try.
+    pub(crate) fn refusal(self) -> Option<ClientError> {
+        match self {
+            ClientError::Refused(_) => Some(self),
+            ClientError::Later(why) => why.refusal(),
+            _ => None,
+        }
+    }
+
     /// Whether what was asked for may have been done.
     pub(crate) fn is_unsure(&self) -> bool {
         matches!(
             self,
             ClientError::Lost { .. }
-                | ClientError::Late
+                | ClientError::Late(_)
                 | ClientError::Unclear(_)
                 | ClientError::Later(_)
         )
@@ -125,6 +134,8 @@ pub(crate) struct Client {
     patience: Duration,
     /// How long the last look for a server may take, or the only one.
     last_look: Duration,
+    /// When all of it has to be over, if somebody waits no longer than that.
+    until: Option<Instant>,
     /// The name in the form that names are compared in.
     name: Option<String>,
     open: Option<Open>,
@@ -142,6 +153,11 @@ pub(crate) fn home() -> Result<PathBuf, String> {
         Some(home) => Ok(home),
         None => usual_home(),
     }
+}
+
+/// Whether `non` needs `NONLINEAR_HOME` to find the data folder.
+pub(crate) fn needs_a_named_home() -> bool {
+    usual_home().is_err()
 }
 
 /// The copy that comes with the app talks to the app.
@@ -180,6 +196,7 @@ impl Client {
             agent,
             patience: PATIENCE,
             last_look: PAUSE,
+            until: None,
             name: None,
             open: None,
         }
@@ -193,6 +210,25 @@ impl Client {
             last_look: HURRIED.min(patience),
             ..Client::new(home)
         }
+    }
+
+    /// The same one, for somebody who waits until then for all that it does together.
+    pub(crate) fn until(self, until: Instant) -> Client {
+        Client {
+            until: Some(until),
+            ..self
+        }
+    }
+
+    /// Whether whoever waits has no time left for anything new.
+    pub(crate) fn is_out_of_time(&self) -> bool {
+        self.until.is_some_and(|until| until <= Instant::now())
+    }
+
+    /// When a server that isn't there has been waited for long enough.
+    fn after(&self, wait: Duration) -> Instant {
+        let until = Instant::now() + wait;
+        self.until.map_or(until, |all| all.min(until))
     }
 
     /// Finds the server and the key of whoever this is. `wait` is how long to wait
@@ -225,7 +261,7 @@ impl Client {
                 .header("Authorization", open.bearer())
                 .header("Content-Type", "application/json")
                 .send(&call[..]);
-            reply(answer)
+            reply(answer, patience)
         })
     }
 
@@ -276,7 +312,7 @@ impl Client {
                 .send(SendBody::from_reader(&mut file));
             match file.trouble {
                 Some(why) => Err(about(path, why)),
-                None => reply(answer),
+                None => reply(answer, patience),
             }
         });
         // However often it was sent, it isn't on any issue yet.
@@ -312,7 +348,7 @@ impl Client {
                     keep(&mut answer.into_body().into_reader()).map_err(ClientError::Words)
                 }
                 // It says why in the same way as to a call.
-                other => match reply(other)? {
+                other => match reply(other, patience)? {
                     None => Ok(None),
                     Some(_) => Err(unreadable()),
                 },
@@ -329,15 +365,16 @@ impl Client {
         mut go: impl FnMut(&Agent, &Open, Duration) -> Result<Option<T>, ClientError>,
     ) -> Result<T, ClientError> {
         // A clone is the same agent, with the same connections.
-        let (agent, patience) = (self.agent.clone(), self.patience);
-        let mut until = Instant::now() + wait;
+        let agent = self.agent.clone();
+        let (patience, all) = (self.patience, self.until);
+        let mut until = self.after(wait);
         let mut sent = false;
         let told = |error: ClientError, sent| if sent { error.after_a_loss() } else { error };
         loop {
             let running = match self.open(until).map_err(|error| told(error, sent))? {
                 None => false,
                 Some(open) => {
-                    let done = go(&agent, open, patience);
+                    let done = go(&agent, open, shortened(patience, all));
                     if let Some(done) = done.map_err(|error| told(error, sent))? {
                         return Ok(done);
                     }
@@ -345,7 +382,7 @@ impl Client {
                     // The first try may have taken long, and a server that was there
                     // gets the whole time to come back. But only once.
                     if !sent {
-                        until = Instant::now() + wait;
+                        until = self.after(wait);
                     }
                     sent = true;
                     true
@@ -426,6 +463,13 @@ impl Client {
     }
 }
 
+/// How long an answer may take if all has to be over by then. It is never so short that a
+/// server which is there couldn't give one.
+fn shortened(patience: Duration, until: Option<Instant>) -> Duration {
+    let left = |until: Instant| until.saturating_duration_since(Instant::now());
+    until.map_or(patience, |until| left(until).max(BRIEFLY).min(patience))
+}
+
 /// A new request as it goes out, however often that is.
 fn written(place: &Place, op: Op) -> Result<Vec<u8>, ClientError> {
     let call = Call {
@@ -449,14 +493,17 @@ fn header(place: &Place) -> Result<String, ClientError> {
 }
 
 /// Reads an answer to its end. Nothing if the connection broke before that.
-fn reply(answer: Result<Response<Body>, Error>) -> Result<Option<Reply>, ClientError> {
+fn reply(
+    answer: Result<Response<Body>, Error>,
+    patience: Duration,
+) -> Result<Option<Reply>, ClientError> {
     let read = answer.and_then(|mut answer| {
         let text = answer.body_mut().with_config().limit(LONGEST).read_to_vec();
         Ok((answer.status(), text?))
     });
     let (status, text) = match read {
         Ok(read) => read,
-        Err(Error::Timeout(_)) => return Err(ClientError::Late),
+        Err(Error::Timeout(_)) => return Err(ClientError::Late(patience)),
         Err(Error::BodyExceedsLimit(_)) => {
             return Err(ClientError::Unclear(
                 "The answer is longer than 1 GB, and that is more than `non` reads. Ask for \

@@ -6,7 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
-# As in the workspace, except for the first one: two files here talk to the Mac's own
+# As in the workspace, except for the first one: three files here talk to the Mac's own
 # interface, and that can't be done without `unsafe`. Each of them allows it for itself.
 [lints.rust]
 unsafe_code = "deny"
@@ -31,7 +31,6 @@ trial = [
     "objc2-foundation/NSAppleEventDescriptor",
     "objc2-foundation/NSData",
     "objc2-foundation/NSDate",
-    "objc2-foundation/NSDictionary",
     "objc2-foundation/NSNotification",
     "objc2-foundation/NSPathUtilities",
     "objc2-foundation/objc2-core-services",
@@ -61,6 +60,7 @@ rfd = { workspace = true }
 rustix = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 tauri = { workspace = true }
 tauri-plugin-autostart = { workspace = true }
 tauri-plugin-opener = { workspace = true }
@@ -70,7 +70,7 @@ tempfile = { workspace = true }
 tokio = { workspace = true, features = ["io-util", "net", "rt-multi-thread", "signal", "sync", "time"] }
 uuid = { workspace = true, features = ["v4"] }
 block2 = { workspace = true }
-objc2 = { workspace = true }
+objc2 = { workspace = true, features = ["exception"] }
 objc2-app-kit = { workspace = true, features = [
     "NSAlert",
     "NSApplication",
@@ -81,10 +81,16 @@ objc2-app-kit = { workspace = true, features = [
     "NSWindow",
 ] }
 objc2-core-foundation = { workspace = true, features = ["CFDate", "CFRunLoop", "CFString", "block2"] }
+objc2-core-graphics = { workspace = true, features = [
+    "CGEventSource",
+    "CGEventTypes",
+] }
 objc2-foundation = { workspace = true, features = [
     "NSArray",
+    "NSBundle",
     "NSDate",
     "NSDateFormatter",
+    "NSDictionary",
     "NSEnumerator",
     "NSFormatter",
     "NSError",
@@ -93,6 +99,17 @@ objc2-foundation = { workspace = true, features = [
     "NSOperation",
     "NSString",
     "NSURL",
+] }
+objc2-user-notifications = { workspace = true, features = [
+    "UNNotification",
+    "UNNotificationContent",
+    "UNNotificationRequest",
+    "UNNotificationResponse",
+    "UNNotificationSettings",
+    "UNNotificationTrigger",
+    "UNUserNotificationCenter",
+    "bitflags",
+    "block2",
 ] }
 objc2-web-kit = { workspace = true, features = [
     "WKContentRuleList",

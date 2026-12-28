@@ -18,6 +18,22 @@ fn issue(id: &str) -> What {
     What::Issue(id.into())
 }
 
+fn new_label(b: &Bench, team: Option<&str>, group: Option<&str>, name: &str) -> i64 {
+    let label = NewLabel {
+        team: team.map(Into::into),
+        group: group.map(Into::into),
+        name: name.into(),
+        color: None,
+    };
+    b.store.add_label_to_team(&owner_ctx(), label).unwrap()
+}
+
+/// Lets the group of a label allow one of its labels at most, or several.
+fn allows_one(b: &Bench, label: i64, from: bool, to: bool) {
+    let (from, to) = (json!(from), json!(to));
+    change_it(b, What::Label(label), Field::PickOne, from, to).unwrap();
+}
+
 /// Does something, takes it back, and does it again by taking that back. Each time all is
 /// as it was.
 fn there_and_back(b: &Bench, change: impl FnOnce()) -> Vec<Event> {
@@ -242,21 +258,11 @@ fn the_last_label_of_a_group_brings_the_groups_setting_back() {
 #[test]
 fn a_teams_own_setting_comes_back_beside_the_one_for_every_team() {
     let b = Bench::quick();
-    let new = |team: Option<&str>, group: &str, name: &str| {
-        let label = NewLabel {
-            team: team.map(Into::into),
-            group: Some(group.into()),
-            name: name.into(),
-            color: None,
-        };
-        b.store.add_label_to_team(&owner_ctx(), label).unwrap()
-    };
+    let new = |team, group, name| new_label(&b, team, Some(group), name);
     let set = |label, field, from, to| {
         change_it(&b, What::Label(label), field, from, to).unwrap();
     };
-    let allows_one = |label, from: bool, to: bool| {
-        set(label, Field::PickOne, json!(from), json!(to));
-    };
+    let allows_one = |label, from, to| allows_one(&b, label, from, to);
     let all = new(None, "Kind", "For all");
     let ours = new(Some("TST"), "Kind", "Ours");
     new(Some("TST"), "Size", "Big");
@@ -300,6 +306,94 @@ fn a_teams_own_setting_comes_back_beside_the_one_for_every_team() {
         let is = |id| labels.iter().find(|label| label.id == id).unwrap();
         assert_eq!(is(ours).group.as_deref(), Some("Kind"));
         assert_eq!((is(ours).pick_one, is(stayed).pick_one), (since, since));
+    }
+}
+
+/// Who only writes a group in other capitals says nothing about how many it allows, whoever
+/// else is in it. And the way back writes it as it was, not as the others write it.
+#[test]
+fn a_group_in_other_capitals_goes_back_as_it_was() {
+    for (first, ours_allows_one, all_allows_one) in [
+        ("kind", true, false),
+        ("Kind", true, false),
+        ("Kind", false, true),
+    ] {
+        let b = Bench::quick();
+        b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+        new_label(&b, Some("OTH"), Some("Kind"), "Theirs");
+        let ours = new_label(&b, Some("TST"), Some(first), "Ours");
+        let all = new_label(&b, None, Some("Kind"), "All");
+        allows_one(&b, all, true, false);
+        if !ours_allows_one {
+            allows_one(&b, ours, true, false);
+        }
+        if all_allows_one {
+            allows_one(&b, all, false, true);
+        }
+        let own = |b: &Bench| {
+            let labels = all_there_is(b)["labels"].clone();
+            let mut labels = labels.as_array().unwrap().iter();
+            labels.find(|label| label["id"] == json!(ours)).unwrap()["pick_one"].clone()
+        };
+        let before = own(&b);
+        assert_eq!(before, json!(i64::from(ours_allows_one)));
+        let in_capitals = || {
+            let to = json!("KIND");
+            change_it(&b, What::Label(ours), Field::Group, json!(first), to).unwrap();
+            assert_eq!(own(&b), before, "{first}");
+        };
+        if first == "kind" {
+            there_and_back(&b, in_capitals);
+        } else {
+            // It is written as the others write it already.
+            let there = all_there_is(&b);
+            in_capitals();
+            assert_eq!(difference(&there, &all_there_is(&b)), [""; 0]);
+        }
+    }
+}
+
+/// The labels of a group can differ in it: one that came into the group later took it from a
+/// label for every team. So the event of the setting says which of them had it.
+#[test]
+fn the_setting_of_a_group_goes_back_to_the_labels_that_had_it() {
+    for wears_two in [false, true] {
+        let b = Bench::quick();
+        let ours = ["A", "C"].map(|name| new_label(&b, Some("TST"), Some("Kind"), name));
+        allows_one(&b, ours[0], true, false);
+        let id = b.issue("An issue");
+        let all = new_label(&b, None, Some("Kind"), "All");
+        allows_one(&b, all, true, false);
+        let later = new_label(&b, Some("TST"), None, "Later");
+        if wears_two {
+            let both = add(json!(ours));
+            change_it(&b, issue(&id), Field::Labels, json!(null), both).unwrap();
+        }
+        let start = all_there_is(&b);
+        let set = |label, field, from, to| change_it(&b, What::Label(label), field, from, to);
+        let seen = json!({ "pick_one": false, "issues": 1, "projects": 0 });
+        let steps: [&dyn Fn() -> Result<Vec<i64>, CoreError>; 4] = [
+            &|| set(all, Field::PickOne, seen.clone(), json!(true)),
+            &|| set(later, Field::Group, json!(null), json!("Kind")),
+            &|| set(all, Field::PickOne, json!(true), json!(false)),
+            // The team is left with one at most because of the one that came later. The owner
+            // lets it have several again, in one press.
+            &|| set(ours[0], Field::PickOne, json!(true), json!(false)),
+        ];
+        let mut did: Vec<_> = steps
+            .iter()
+            .map(|step| (all_there_is(&b), left(&b, || step().unwrap()).1))
+            .collect();
+        while let Some((before, events)) = did.pop() {
+            let after = all_there_is(&b);
+            let ((), back) = left(&b, || take_back(&b, &events).unwrap());
+            assert_eq!(difference(&before, &all_there_is(&b)), [""; 0]);
+            // There again and back.
+            let ((), again) = left(&b, || take_back(&b, &back).unwrap());
+            assert_eq!(difference(&after, &all_there_is(&b)), [""; 0]);
+            take_back(&b, &again).unwrap();
+        }
+        assert_eq!(difference(&start, &all_there_is(&b)), [""; 0]);
     }
 }
 

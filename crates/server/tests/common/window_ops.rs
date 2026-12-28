@@ -1,10 +1,11 @@
 //! One of each call that only the window makes.
 
-use nonlinear_wire::{AiProgram, Rows, SignInTo, WindowOp};
+use nonlinear_wire::{AiProgram, Rows, SignInTo, TrashId, TrashKind, WindowOp};
 use serde_json::json;
 
 /// `word` is in every text that a call can carry, so that a test can see where it goes.
-/// Everything about a file is about the attachment with the number 1.
+/// Everything about a file is about the attachment with the number 1, and what could go to the
+/// trash is `TST-1`.
 pub fn window_ops(word: &str) -> Vec<WindowOp> {
     vec![
         WindowOp::Rows(Rows::These(vec![word.into()])),
@@ -49,6 +50,14 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::SignIn {
             to: SignInTo::GitHub,
         },
+        WindowOp::Trash,
+        WindowOp::BeforeTrash(TrashId {
+            kind: TrashKind::Issue,
+            id: "TST-1".into(),
+        }),
+        WindowOp::MacShows,
+        WindowOp::AskForNotices,
+        WindowOp::OpenNoticeSettings,
         WindowOp::Drafts,
         WindowOp::DraftsNamed {
             keys: vec!["draft.TST-1.comment".into()],
@@ -84,8 +93,13 @@ pub fn window_place(op: &WindowOp) -> usize {
         WindowOp::SignIn {
             to: SignInTo::GitHub,
         } => 14,
-        WindowOp::Drafts => 15,
-        WindowOp::DraftsNamed { .. } => 16,
-        WindowOp::SetDraft { .. } => 17,
+        WindowOp::Trash => 15,
+        WindowOp::BeforeTrash(_) => 16,
+        WindowOp::MacShows => 17,
+        WindowOp::AskForNotices => 18,
+        WindowOp::OpenNoticeSettings => 19,
+        WindowOp::Drafts => 20,
+        WindowOp::DraftsNamed { .. } => 21,
+        WindowOp::SetDraft { .. } => 22,
     }
 }

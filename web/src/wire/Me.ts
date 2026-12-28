@@ -12,9 +12,13 @@ export type Me = { role: Role,
 crew: number | null, name: string | null, family: string | null, 
 /**
  * The prefixes of the teams a crew member works in. None at all means every
- * team.
+ * team, unless there are some in the trash.
  */
 teams: Array<string>, 
+/**
+ * Those of its teams that are in the trash. If it has no others, it can work nowhere.
+ */
+teams_in_trash: Array<string>, 
 /**
  * The session that the request comes from.
  */

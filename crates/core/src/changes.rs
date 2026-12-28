@@ -98,7 +98,8 @@ enum Others {
     /// files of.
     AtWork,
     /// All that have its ID in them: what is below it, those that it blocks, and those that
-    /// somebody works on, where it may stand among the ones with the same files.
+    /// somebody works on, where it may stand among the ones with the same files. And its
+    /// parent, because a move that is taken back can finish it or open it.
     Naming,
     /// Those with the name of a crew member in them, by the crew member's number.
     Named,
@@ -106,6 +107,15 @@ enum Others {
     ToCheck,
     /// Those in the column of a status, by the status's number.
     Column,
+    /// Those that show something of this one: its parent, those below it and those that it
+    /// blocks.
+    Around,
+    /// Those that have a label, by the label's number.
+    Wearing,
+    /// All of a team and those that show something of one of them, by the team's number.
+    OfTeam,
+    /// Nobody can tell any more, because what they went by is gone.
+    Unknown,
 }
 
 /// What an event of this kind changes for whoever shows it. Its own issue, if it has
@@ -124,7 +134,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "issue.touches" => (&[], Others::AtWork),
         "board.renumber" => (&[], Others::Column),
         // A question says which issue it is about.
-        "issue.team" => (&[Part::Asks], Others::Naming),
+        "issue.team" => (&[Part::Asks, Part::Trash], Others::Naming),
         "status.add" | "status.hidden" | "status.position" | "status.rename" | "team.add"
         | "team.name" | "team.repos" => (&[Part::Teams], Others::None),
         // Whether the owner has to accept what is done goes by these.
@@ -152,14 +162,19 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         | "session.take_over" => (&[Part::Crew], Others::None),
         // The name is also on what they lead, wrote and asked.
         "crew.rename" => (
-            &[Part::Projects, Part::Crew, Part::Brain, Part::Asks],
+            &[
+                Part::Projects,
+                Part::Crew,
+                Part::Brain,
+                Part::Asks,
+                Part::Trash,
+            ],
             Others::Named,
         ),
-        "brain.add"
-        | "brain.check_again_on"
-        | "brain.checked_by"
-        | "brain.text"
-        | "brain.trash" => (&[Part::Brain], Others::None),
+        "brain.add" | "brain.check_again_on" | "brain.checked_by" | "brain.text" => {
+            (&[Part::Brain], Others::None)
+        }
+        "brain.put_back" | "brain.trash" => (&[Part::Brain, Part::Trash], Others::None),
         "ask.answer" | "ask.new" | "ask.over" | "ask.reopen" | "ask.report" | "ask.told" => {
             (&[Part::Asks], Others::None)
         }
@@ -170,6 +185,24 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "claim.ask_handoff" | "claim.told" | "clock.gap" | "requests.forget" | "session.watch" => {
             (&[], Others::None)
         }
+        // The questions on it don't show without it either.
+        "issue.put_back" | "issue.trash" => (&[Part::Trash, Part::Asks], Others::Around),
+        "attachment.put_back"
+        | "attachment.trash"
+        | "comment.put_back"
+        | "comment.trash"
+        | "trash.finished" => (&[Part::Trash], Others::None),
+        "trash.empty" => (&Part::ALL, Others::Unknown),
+        "label.put_back" | "label.trash" => (
+            &[Part::Trash, Part::Labels, Part::Projects],
+            Others::Wearing,
+        ),
+        "project.put_back" | "project.trash" => {
+            (&[Part::Trash, Part::Projects, Part::Brain], Others::None)
+        }
+        // Whoever is limited to it can work nowhere.
+        "team.put_back" | "team.trash" => (&Part::ALL, Others::OfTeam),
+        "crew.bring_back" | "crew.retire" => (&[Part::Crew], Others::None),
         _ => return None,
     })
 }
@@ -184,6 +217,10 @@ const SINCE: &str = "
             WHEN 'issue.parent' THEN after ->> 'parent'
             WHEN 'team.agents_check' THEN after ->> 'team'
             WHEN 'team.proof_rules' THEN after ->> 'team'
+            WHEN 'team.trash' THEN after ->> 'team'
+            WHEN 'team.put_back' THEN after ->> 'team'
+            WHEN 'label.trash' THEN after ->> 'label'
+            WHEN 'label.put_back' THEN after ->> 'label'
             ELSE issue_id
         END,
         iif(kind = 'issue.parent', before ->> 'parent', NULL),
@@ -243,8 +280,9 @@ impl Store {
             let mut rows = statement.query([at])?;
             while let Some(row) = rows.next()? {
                 let (kind, issue): (String, Option<i64>) = (row.get(0)?, row.get(1)?);
-                let Some((changed, which)) = changed_by(&kind) else {
-                    return Ok(everything);
+                let (changed, which) = match changed_by(&kind) {
+                    None | Some((_, Others::Unknown)) => return Ok(everything),
+                    Some(known) => known,
                 };
                 parts.extend(changed);
                 issues.extend(issue);
@@ -258,6 +296,9 @@ impl Store {
             // More than are worth naming: `parts` says that they changed, and that is all.
             if drafts.len() > NAMED {
                 drafts.clear();
+            }
+            if finished_by_the_retired(conn, &issues)? {
+                parts.insert(Part::Crew);
             }
             // Before anything more is looked up for them.
             if issues.len() <= NAMED {
@@ -288,7 +329,7 @@ impl Others {
     /// The issues that go by these numbers.
     fn go_by(self, conn: &Connection, by: Vec<i64>) -> Result<Vec<i64>, CoreError> {
         let sql = match self {
-            Others::None => return Ok(Vec::new()),
+            Others::None | Others::Unknown => return Ok(Vec::new()),
             Others::Parents => return Ok(by),
             Others::SameFiles => return with_the_same_files(conn, &by),
             Others::Tied => {
@@ -300,7 +341,10 @@ impl Others {
                      ON relations.from_id = these.value AND relations.kind = 'blocks'"
             }
             Others::Naming => {
-                "SELECT issues.id FROM json_each(?1) these
+                "SELECT issues.parent_id FROM json_each(?1) these
+                 CROSS JOIN issues ON issues.id = these.value WHERE issues.parent_id IS NOT NULL
+                 UNION
+                 SELECT issues.id FROM json_each(?1) these
                  CROSS JOIN issues ON issues.parent_id = these.value
                  UNION
                  SELECT relations.to_id FROM json_each(?1) these
@@ -329,6 +373,35 @@ impl Others {
                      ON statuses.team_id = these.value AND statuses.kind = 'needs_check'
                  CROSS JOIN issues ON issues.status_id = statuses.id"
             }
+            Others::Around => {
+                "SELECT issues.parent_id FROM json_each(?1) these
+                 CROSS JOIN issues ON issues.id = these.value WHERE issues.parent_id IS NOT NULL
+                 UNION
+                 SELECT issues.id FROM json_each(?1) these
+                 CROSS JOIN issues ON issues.parent_id = these.value
+                 UNION
+                 SELECT relations.to_id FROM json_each(?1) these
+                 CROSS JOIN relations
+                     ON relations.from_id = these.value AND relations.kind = 'blocks'"
+            }
+            Others::Wearing => {
+                "SELECT issue_id FROM issue_labels
+                 WHERE label_id IN (SELECT value FROM json_each(?1))"
+            }
+            Others::OfTeam => {
+                "WITH its(id, parent) AS MATERIALIZED (
+                     SELECT id, parent_id FROM issues
+                     WHERE team_id IN (SELECT value FROM json_each(?1)))
+                 SELECT id FROM its
+                 UNION
+                 SELECT parent FROM its WHERE parent IS NOT NULL
+                 UNION
+                 SELECT issues.id FROM its CROSS JOIN issues ON issues.parent_id = its.id
+                 UNION
+                 SELECT relations.to_id FROM its
+                 CROSS JOIN relations
+                     ON relations.from_id = its.id AND relations.kind = 'blocks'"
+            }
             Others::Column => {
                 "SELECT issues.id FROM json_each(?1) these
                  CROSS JOIN issues ON issues.status_id = these.value"
@@ -339,6 +412,18 @@ impl Others {
         }
         numbers(conn, sql, &by)
     }
+}
+
+/// Whether somebody who is retired finished one of these. Next to their names stands how many
+/// that are.
+fn finished_by_the_retired(conn: &Connection, issues: &BTreeSet<i64>) -> Result<bool, CoreError> {
+    let sql = "SELECT 1 FROM json_each(?1) these
+               CROSS JOIN claims ON claims.issue_id = these.value
+                   AND claims.kind = 'work' AND claims.end_reason = 'finished'
+               JOIN crew ON crew.id = claims.crew_id AND crew.trashed_at IS NOT NULL";
+    Ok(conn
+        .prepare(sql)?
+        .exists([serde_json::to_string(issues)?])?)
 }
 
 /// The numbers that a query gives for a list of numbers.

@@ -154,7 +154,7 @@ function doneMeans(lines: readonly DoneMeans[], to: JsonValue, now: number): Don
   return to.map((given, i): DoneMeans => {
     const line = (given ?? {}) as { id?: number; text?: string; met?: { proof?: string } | null; still_met?: boolean }
     const old = lines.find(({ id }) => id === line.id)
-    const so: DoneMeans = old ?? { id: -1 - i, text: '', met_at: null, proof: null, by: null, attachment: null }
+    const so: DoneMeans = old ?? { id: -1 - i, text: '', met_at: null, proof: null, by: null, attachment: null, gone_file: null }
     const text = line.text ?? so.text
     if (line.still_met === false) return { ...so, text, met_at: null, proof: null, by: null, attachment: null }
     if (line.met && so.met_at === null) {

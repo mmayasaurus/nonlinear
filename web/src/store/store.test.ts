@@ -1169,7 +1169,7 @@ test('while the window asks what an issue is called now, it takes no draft along
 test('the draft of a field is put away also when the news of the save comes before its answer', async () => {
   const server = new Listed([row('TST-1', { title: 'As it was' })])
   const store = await open(server)
-  server.answers['move_to_team'] = () => [{ from: 'TST-1', to: 'OTH-1', left_project: null, left_labels: [], hidden_status: null }]
+  server.answers['move_to_team'] = () => ({ events: [9], issues: [{ from: 'TST-1', to: 'OTH-1', left_project: null, left_labels: [], hidden_status: null }] })
   server.answers['view'] = () => ({ id: 'OTH-1', title: server.rows.get('TST-1')?.title ?? '', comments: [] })
   await store.call({ owner: { move_to_team: { ids: ['TST-1'], team: 'OTH' } } })
   store.write('TST-1', 'title', 'Mine', 'As it was')
@@ -1196,7 +1196,7 @@ test('the draft of a field is put away also when the news of the save comes befo
 test('a field that is saved from a screen with the old ID lets go of its draft', async () => {
   const server = new Listed([row('TST-1', { title: 'As it was' })])
   const store = await open(server)
-  server.answers['move_to_team'] = () => [{ from: 'TST-1', to: 'OTH-1', left_project: null, left_labels: [], hidden_status: null }]
+  server.answers['move_to_team'] = () => ({ events: [9], issues: [{ from: 'TST-1', to: 'OTH-1', left_project: null, left_labels: [], hidden_status: null }] })
   server.answers['view'] = () => ({ id: 'OTH-1', title: server.rows.get('TST-1')?.title ?? '', comments: [] })
   await store.call({ owner: { move_to_team: { ids: ['TST-1'], team: 'OTH' } } })
   // The page of the issue still says TST-1, and the owner changes the title there.
@@ -1217,7 +1217,7 @@ test('a field that is saved from a screen with the old ID lets go of its draft',
 test('the window that moves an issue knows its new ID from the answer', async () => {
   const server = one()
   const store = await open(server)
-  server.answers['move_to_team'] = () => [{ from: 'TST-1', to: 'OTH-1', left_project: null, left_labels: [], hidden_status: null }]
+  server.answers['move_to_team'] = () => ({ events: [9], issues: [{ from: 'TST-1', to: 'OTH-1', left_project: null, left_labels: [], hidden_status: null }] })
   await store.call({ owner: { move_to_team: { ids: ['TST-1'], team: 'OTH' } } })
   store.write('TST-1', 'comment', 'Hello')
   await until('the draft to be saved', () => server.drafts.has('draft.OTH-1.comment'))

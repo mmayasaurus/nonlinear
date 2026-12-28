@@ -15,7 +15,9 @@ use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::rc::Rc;
-use std::time::Duration;
+use std::sync::{Mutex, PoisonError, mpsc};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use nonlinear_core::Ms;
@@ -28,6 +30,7 @@ use objc2_app_kit::{
     NSWindowDidExitFullScreenNotification,
 };
 use objc2_core_foundation::{CFRunLoop, CFString, kCFRunLoopCommonModes};
+use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGEventType};
 use objc2_foundation::{
     NSArray, NSDate, NSDateFormatter, NSDateFormatterStyle, NSError, NSLocale,
     NSNotificationCenter, NSObject, NSString, NSURL,
@@ -220,6 +223,60 @@ pub fn show_on_the_icon(waiting: u32) {
         let icon = NSApplication::sharedApplication(main).dockTile();
         icon.setBadgeLabel(label.as_deref());
     }
+}
+
+/// How long ago somebody used a key, the mouse or a tablet, as the Mac itself counts it. This
+/// says when, and never what. Apple names no permission for it, and nobody is asked.
+///
+/// Only what comes from a real keyboard or mouse counts, and nothing that a program types. If the
+/// Mac doesn't say, it was longer ago than anything: then the Mac shows a notice, which does less
+/// harm than one that nobody sees.
+#[cfg_attr(feature = "trial", allow(dead_code, reason = "a try says this itself"))]
+pub fn last_input(log: &Log) -> Duration {
+    static SILENT: Mutex<Option<Instant>> = Mutex::new(None);
+    let answer = if_it_answers(&SILENT, Instant::now(), log, ask_for_the_last_input);
+    answer.unwrap_or(Duration::MAX)
+}
+
+/// How long the Mac isn't asked any more after it didn't answer.
+const LEFT_ALONE: Duration = Duration::from_secs(5 * 60);
+
+/// Where a program has no way to the screen, such as in a command sandbox, the Mac was seen to never
+/// come back from this one. And one that just woke up may be slow once. So nobody waits longer than
+/// a second, and then not again for five minutes. If it never comes back, a thread hangs each time,
+/// and nothing else. `silent` says since when it is like that.
+fn if_it_answers<T: Send + 'static>(
+    silent: &Mutex<Option<Instant>>,
+    now: Instant,
+    log: &Log,
+    ask: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let mut silent = silent.lock().unwrap_or_else(PoisonError::into_inner);
+    if silent.is_some_and(|since| now.saturating_duration_since(since) < LEFT_ALONE) {
+        return None;
+    }
+    let (say, said) = mpsc::channel();
+    thread::spawn(move || say.send(ask()));
+    let answer = said.recv_timeout(Duration::from_secs(1)).ok();
+    if answer.is_none() && silent.is_none() {
+        log.line(
+            "the Mac doesn't say when somebody was there last, so it shows each notice itself, \
+             also while Nonlinear is in front. It is asked again every five minutes",
+        );
+    }
+    *silent = answer.is_none().then_some(now);
+    answer
+}
+
+fn ask_for_the_last_input() -> Duration {
+    // `kCGAnyInputEventType` in Apple's `CGEventTypes.h`. It has no name in the package.
+    const ANY: CGEventType = CGEventType(!0);
+    let real = CGEventSourceStateID::HIDSystemState;
+    ago(CGEventSource::seconds_since_last_event_type(real, ANY))
+}
+
+fn ago(seconds: f64) -> Duration {
+    Duration::try_from_secs_f64(seconds).unwrap_or(Duration::MAX)
 }
 
 /// The region that is set on this Mac, also if somebody chose one that doesn't go with the

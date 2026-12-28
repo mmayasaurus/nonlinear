@@ -4,6 +4,9 @@
 
 mod common;
 
+#[cfg(feature = "pages")]
+use std::collections::BTreeSet;
+
 use common::open::{Got, Open, holds, open};
 use nonlinear_core::testing::owner_ctx;
 use serde_json::json;
@@ -278,4 +281,43 @@ fn the_page_wears_what_the_owner_chose() {
         }
         assert_eq!(worn(), usual, "{odd}");
     }
+}
+
+/// What it takes before it shows its key: itself, what it names, and what its styles name. A
+/// browser takes a font only once a word needs it, so it may be fewer. Whatever the script asks
+/// for by itself isn't counted.
+///
+/// This can't see an address that a browser asks for by itself either, such as `/favicon.ico`.
+/// Chromium asked for one that isn't there. With it the 11 of now are 12, and that just fits.
+#[cfg(feature = "pages")]
+#[test]
+fn the_page_starts_with_no_more_files_than_a_connection_gets_without_a_key() {
+    let s = open();
+    let page = get(&s, "/");
+    let mut files: BTreeSet<String> = assets(&page).into_iter().collect();
+    let is_style = |name: &&String| name.ends_with(".css");
+    let styles: Vec<String> = files.iter().filter(is_style).cloned().collect();
+    assert!(!styles.is_empty(), "{files:?}");
+    for style in styles {
+        let style = String::from_utf8(get(&s, &style).body).unwrap();
+        for rest in style.split("url(").skip(1) {
+            let name = rest.split(')').next().unwrap().trim_matches(['"', '\'']);
+            if !name.starts_with("data:") {
+                files.insert(name.to_owned());
+            }
+        }
+    }
+    let count = 1 + files.len();
+    assert!(
+        count <= usize::try_from(nonlinear_server::STRANGE).unwrap(),
+        "The page takes {count} files at its start, itself included, and a connection is sure of \
+         only {} answers without a key in its first second. So some of them can get lost while \
+         many agents crowd in. \
+         Let the page take fewer at its start, for example by putting files together. Or raise \
+         STRANGE in crates/server/src/listen.rs, and measure again how long an agent waits \
+         during a flood without a key. With 12 it was at most 0.93 seconds in the floods of 130 \
+         connections that were tried. It was 1.0 to 2.7 seconds with 200 to 400 connections that \
+         asked for the largest file many times and read steadily. The files: {files:?}",
+        nonlinear_server::STRANGE
+    );
 }

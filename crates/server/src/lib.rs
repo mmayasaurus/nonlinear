@@ -41,11 +41,11 @@ use tokio::sync::oneshot;
 use tokio::task;
 use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
 
-pub use desk::{Answers, AskedOfMac, Desk, MacNotice, StandIn};
+pub use desk::{Answers, AskedOfMac, Desk, MacNotice, NoticeKind, StandIn, Told};
 pub use door::{App, Settings};
 pub use downloaded::mark_as_downloaded;
 pub use jobs::{Folder, Jobs};
-pub use listen::listen;
+pub use listen::{STRANGE, listen};
 pub use log::{Log, quiet_crashes};
 pub use program::run;
 pub use watch::{Watches, Watching};

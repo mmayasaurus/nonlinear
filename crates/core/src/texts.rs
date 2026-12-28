@@ -4,7 +4,7 @@ use nonlinear_wire::name_key;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
-use crate::edit::nobody_knows;
+use crate::edit::{Purpose, nobody_knows};
 use crate::edit_rules::Rule;
 use crate::issues::touch;
 use crate::people::{Person, person, person_or_nobody};
@@ -52,6 +52,7 @@ pub(crate) fn set_fact(
     fact: &Thing,
     rule: &Rule,
     change: &Change,
+    purpose: Purpose,
 ) -> Result<(), CoreError> {
     let Change { field, to, .. } = change;
     match field {
@@ -67,7 +68,7 @@ pub(crate) fn set_fact(
             if before == after {
                 return Ok(());
             }
-            let after = after.map(Person::can_be_chosen).transpose()?;
+            let after = after.map(|person| person.chosen_for(purpose)).transpose()?;
             let author = |person: &Person| person.crew.map_or(Actor::Owner, Actor::Crew).author();
             let stored = after.as_ref().map(author).transpose()?;
             fact.store(tx, "checked_by", &json!(stored))?;

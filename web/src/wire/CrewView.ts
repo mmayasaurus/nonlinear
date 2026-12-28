@@ -2,6 +2,11 @@
 
 export type CrewView = { id: number, name: string, family: string, portrait: string | null, strengths: string, account: string | null, 
 /**
- * The prefixes of the teams it works in. None at all means every team.
+ * The prefixes of the teams it works in. None at all means every team, unless there
+ * are some in the trash.
  */
-teams: Array<string>, };
+teams: Array<string>, 
+/**
+ * Those of its teams that are in the trash. If it has no others, it can work nowhere.
+ */
+teams_in_trash: Array<string>, };

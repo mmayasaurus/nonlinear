@@ -13,9 +13,10 @@ Read these before you change anything. The project owner is "the owner".
   with exactly this message:
   `Nonlinear isn't running. Carry on with your work and try again later.`
 - **Never lose work.** Nothing is deleted. `trashed_at` hides it. Only the
-  owner empties the trash (that arrives in stage 1b). The program takes away
-  only copies that it made itself: old backups, and those in `before-start/`
-  beyond the newest 20.
+  owner empties the trash. By itself the program takes away only copies that it
+  made (old backups, copies of attached files that nobody changed, and those in
+  `before-start/` beyond the newest 20), and files that somebody sent and nobody
+  attached for a day.
 - **Never refuse a folder that nobody changed,** whatever moment the last run
   was stopped at. `crates/core/src/before_start.rs` decides that.
 - **Keep the text for people true.** `crates/core/src/before_start_read_me.txt`
@@ -27,10 +28,12 @@ Read these before you change anything. The project owner is "the owner".
   `backup_notices.rs`, and the text.
 - **Exit codes:** 0 worked, 1 error, 2 stand down.
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
-  an `events` row. Two exceptions, because they would bury the real history:
-  "last heard from" times, and readings of usage (how much of an AI plan is
-  used, and tokens by day). They are saved in such a transaction too. Nobody
-  decides them, so there is nothing to undo.
+  an `events` row. Three exceptions, because they would bury the real history:
+  "last heard from" times, readings of usage (how much of an AI plan is used,
+  and tokens by day), and what the program notes for itself: which files were
+  sent, how far the emptying of the trash has come, and that the name of a folder
+  goes with that once its agent has left. They are saved in such a transaction
+  too. Nobody decides them, so there is nothing to undo.
 - **No secrets** in the repository, logs or database. Keys are stored only as
   SHA-256 hashes.
 - **Test copies only.** The stage 1a server refuses to run on the real data
@@ -66,6 +69,22 @@ many times, at other moments than usual:
 
 ```sh
 HARD_STOPS=500 CHANCE=2 cargo test -p nonlinear-server --test cut_off every_start
+```
+
+After a change to claims, to how something is saved, or to how `non` and the server talk, also
+run the long proofs with the real programs. They take a few minutes:
+
+```sh
+cargo test --release -p nonlinear-proof --locked -- --ignored
+```
+
+After a change to undo, the trash, labels or moves, also let the random walk go
+through more worlds than usual. That takes about two minutes, and seven or more on a busy
+Mac. Nearly all of it is waiting for the disk, so if another disk is quieter, give the
+tests a folder there with `TMPDIR`:
+
+```sh
+PROPTEST_CASES=500 cargo test --release -p nonlinear-core --test undo_walk
 ```
 
 If you changed something under `web/`, also run these there. `npm ci` comes first.
@@ -151,7 +170,14 @@ their names: if you add or rename one of them, do the same in the job `page` in
   holds that too, as WebKit's source says. No try can see a name being looked up.
 - The icons are made by `scripts/make-icons.py` from the drawing in `docs/mockups/icon.py`.
   Change the drawing, not the files.
-- `unsafe` is only in `src/mac.rs`, and in `src/trial.rs`, which is in no finished app.
+- `unsafe` is only in `src/mac.rs`, in `src/notice_center.rs`, and in `src/trial.rs`, which is in
+  no finished app.
+- Notices on the Mac: `src/notices.rs` decides whether one comes, `src/words.rs` what it says. It
+  stands on a locked screen, so it never says more than what happened and which agent did it, the
+  issue and its title.
+  Never call `src/notice_center.rs` from a test (what in it only counts or reads may be tested by
+  itself), and never start an app of your own to see a real
+  notice: the Mac would ask its owner, and a wrong answer stays. The tries have a made-up Mac.
 - A new package needs the text of its license. `scripts/build-app.sh` stops if one is missing,
   and says what to do. `crates/app/licenses` keeps the few that come without one.
 

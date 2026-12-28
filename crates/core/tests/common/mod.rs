@@ -3,16 +3,17 @@
 //! what the store asks.
 #![allow(clippy::unwrap_used, clippy::expect_used, dead_code)]
 
+pub mod asked;
+pub mod bin;
 pub mod edited;
 pub mod edits;
+pub mod kinds;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
-use nonlinear_core::{
-    CopyKind, CoreError, Ctx, Edit, Field, Flag, GAP, NewAsk, NewIssue, Part, What,
-};
+use nonlinear_core::{CopyKind, Ctx, Edit, Field, Flag, GAP, NewAsk, NewIssue, Part, What};
 use proptest::prelude::*;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use rusqlite::types::Value;
@@ -36,7 +37,11 @@ pub fn seed(b: &Bench, kind: &str, sql: &str) {
 
 /// Keeps a choice, or a draft over whatever is there by then: for tests that aren't about
 /// two windows with the same draft.
-pub fn keep(b: &Bench, key: &str, value: serde_json::Value) -> Result<(), CoreError> {
+pub fn keep(
+    b: &Bench,
+    key: &str,
+    value: serde_json::Value,
+) -> Result<(), nonlinear_core::CoreError> {
     if !key.starts_with("draft.") {
         return b.store.set_pref(&owner_ctx(), key, value);
     }
@@ -92,6 +97,14 @@ pub fn row_id(b: &Bench, id: &str) -> i64 {
         .unwrap()
 }
 
+/// The number that an issue has in the database, also if it is in the trash.
+pub fn row_number(b: &Bench, id: &str) -> i64 {
+    let sql = "SELECT issues.id FROM issues JOIN teams ON teams.id = team_id
+               WHERE prefix || '-' || number = ?1";
+    let read = b.store.read(|c| Ok(c.query_row(sql, [id], |r| r.get(0))?));
+    read.unwrap()
+}
+
 /// The number of the newest event.
 pub fn newest_event(b: &Bench) -> i64 {
     b.store
@@ -121,7 +134,7 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
             Part::Teams => format!("{:?}", basics.teams),
             Part::Projects => format!("{:?}", basics.projects),
             Part::Labels => format!("{:?}", basics.labels),
-            Part::Crew => format!("{:?}", basics.crew),
+            Part::Crew => format!("{:?} {:?}", basics.crew, basics.retired),
             Part::Prefs => format!("{:?}", basics.prefs),
             Part::Drafts => format!("{:?}", b.store.drafts().unwrap()),
             Part::Asks => format!("{:?}", b.store.open_asks().unwrap()),
@@ -138,6 +151,11 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
             }
             // Nothing is ever in it yet.
             Part::Inbox => String::new(),
+            // Until when backups have it goes by files too.
+            Part::Trash => {
+                let trash = b.store.trashed().unwrap();
+                format!("{:?} {}", trash.items, trash.unfinished)
+            }
         }
     };
     Part::ALL.map(|part| (part, shown(part))).into()
@@ -443,13 +461,7 @@ impl World {
             Step::Edit(at, what, to) => {
                 let id = self.issue(*at);
                 if let Some(edit) = an_edit(&self.b, &id, *what, *to, &self.issue(*to)) {
-                    let first = store.edit(&owner, std::slice::from_ref(&edit));
-                    // Whoever hears how many would lose a label says yes to that.
-                    if let Err(CoreError::Changed { now, .. }) = first {
-                        let mut again = edit;
-                        again.changes[0].from = now;
-                        let _ = store.edit(&owner, &[again]);
-                    }
+                    edits::edit_and_say_yes(&self.b, edit);
                 }
             }
             Step::Place(at, status, after) => {
@@ -468,7 +480,7 @@ impl World {
                 for moved in store
                     .move_to_team(&owner, &[self.issue(*at)], team)
                     .into_iter()
-                    .flatten()
+                    .flat_map(|moved| moved.issues)
                 {
                     // Half of them go on under the ID that they had. That can be one from
                     // before the last move, so this goes by the place in the list.
@@ -481,9 +493,7 @@ impl World {
             Step::Rename(who) => {
                 self.renamed += 1;
                 let name = format!("agent-{}", self.renamed);
-                store
-                    .rename_crew(&owner, self.agents[*who].id, &name)
-                    .unwrap();
+                let _ = store.rename_crew(&owner, self.agents[*who].id, &name);
             }
             Step::Pass(times) => {
                 for _ in 0..*times {
