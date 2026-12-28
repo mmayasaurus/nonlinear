@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::{built, owner_ctx};
-use nonlinear_core::{Home, Store, SystemClock};
+use nonlinear_core::{CoreError, Home, Store, SystemClock};
 use nonlinear_server::{Log, Places, Settings, Window, listen, serve_until};
 use nonlinear_wire::{SERVER_FILE, ServerFile, name_key};
 use serde_json::{Value, json};
@@ -38,6 +38,22 @@ pub struct Server {
     dir: TempDir,
 }
 
+fn is_a_backup(window: &Window) -> bool {
+    matches!(window.copy, nonlinear_wire::CopyKind::Backup { .. })
+}
+
+/// Whether a server answers at this port.
+fn answers(port: u16) -> bool {
+    use std::io::{Read, Write};
+    let Ok(mut to) = std::net::TcpStream::connect(("127.0.0.1", port)) else {
+        return false;
+    };
+    let _ = to.set_read_timeout(Some(Duration::from_secs(2)));
+    let ask =
+        format!("GET /v1/health HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: close\r\n\r\n");
+    to.write_all(ask.as_bytes()).is_ok() && to.read(&mut [0; 1]).is_ok_and(|read| read == 1)
+}
+
 impl Server {
     pub fn start() -> Server {
         Server::on(TempDir::new().unwrap())
@@ -58,6 +74,9 @@ impl Server {
         let runtime = Runtime::new().unwrap();
         let (stop, stopped) = oneshot::channel();
         let (served, listener) = (Arc::clone(&store), runtime.block_on(listen(0)).unwrap());
+        let port = listener.local_addr().unwrap().port();
+        // A backup that is looked into says in no file where it listens.
+        let is_hidden = matches!(&window, Some(window) if is_a_backup(window));
         let settings = Settings {
             log: Log::new(|_| ()),
             window,
@@ -73,8 +92,13 @@ impl Server {
                 .await
                 .unwrap();
         });
-        while !home.join(SERVER_FILE).exists() {
+        let since = Instant::now();
+        while !(home.join(SERVER_FILE).exists() || is_hidden && answers(port)) {
             assert!(!serving.is_finished(), "it doesn't start");
+            assert!(
+                since.elapsed() < Duration::from_secs(60),
+                "it doesn't come up"
+            );
             std::thread::sleep(Duration::from_millis(2));
         }
         Server {
@@ -310,6 +334,21 @@ pub struct Said {
     pub code: Option<i32>,
     pub out: String,
     pub err: String,
+}
+
+/// Does something that a backup of the server's own can be in the way of, until none is.
+/// The server makes one soon after its start.
+pub fn when_no_backup_runs<T>(mut work: impl FnMut() -> Result<T, CoreError>) -> T {
+    let since = Instant::now();
+    loop {
+        match work() {
+            Err(why) if why.to_string().contains("A backup is already running") => {
+                assert!(since.elapsed() < Duration::from_secs(60), "{why}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            other => return other.unwrap(),
+        }
+    }
 }
 
 /// Where `non` is. Every test that starts it asks here, see [`built`].

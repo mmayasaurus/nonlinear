@@ -65,6 +65,41 @@ fn only_a_second_quit_right_after_goes_through_and_only_once() {
 }
 
 #[test]
+fn going_back_waits_for_a_page_that_has_no_store_yet() {
+    assert_eq!(super::from_store("\"none\""), None);
+    assert_eq!(super::from_store("\"done\""), Some(Said::Done));
+}
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn a_silent_page_only_holds_up_the_first_try_at_going_back() {
+    let now = Instant::now();
+    let mut silent = Default::default();
+    let mut ask = |answer, allowed: &[String], at| {
+        let said = [
+            ("page-1".into(), Some(Said::Done)),
+            ("more-0".into(), answer),
+        ]
+        .into();
+        super::before_going_back(&said, &mut silent, allowed, at)
+    };
+    assert!(ask(None, &[], now).is_err());
+    let later = now + RIGHT_AFTER + Duration::from_secs(1);
+    assert!(ask(None, &[], later).is_err());
+    let allowed = ask(None, &[], later).unwrap();
+    assert_eq!(allowed, ["more-0"]);
+    // Preparing the backup can take longer than a minute.
+    assert!(ask(None, &allowed, later + RIGHT_AFTER).is_ok());
+    for answer in [Said::NeedsYou, Said::Saving] {
+        assert!(ask(Some(answer), &allowed, later).is_err());
+        assert!(ask(Some(answer), &[], later).is_err());
+    }
+    assert!(ask(None, &[], later).is_err());
+    assert!(ask(Some(Said::Done), &[], later).is_ok());
+    assert!(ask(None, &[], later).is_err());
+}
+
+#[test]
 fn an_old_silence_does_not_close_a_window() {
     let now = Instant::now();
     let later = now + RIGHT_AFTER + Duration::from_secs(1);

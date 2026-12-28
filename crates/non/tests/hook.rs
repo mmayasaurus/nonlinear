@@ -15,7 +15,9 @@ use std::time::{Duration, Instant};
 
 use common::events::{Session, claude, codex};
 use common::fake::{Answer, Fake, write_server_file};
-use common::{Agent, Said, Server, Team, again, in_time, non, program, run, until_read};
+use common::{
+    Agent, Said, Server, Team, again, in_time, non, program, run, until_read, when_no_backup_runs,
+};
 use nonlinear_server::{StandIn, Window};
 use nonlinear_wire::{CopyKind, OUTSIDE, ServerFile, hex};
 use serde_json::{Value, json};
@@ -1651,9 +1653,11 @@ fn a_server_that_comes_back_hears_from_the_agent_again() {
     assert!(said.out.contains("You're stopping"), "{said:?}");
 }
 
-/// Somebody has opened a backup to look into it, and an agent's program finds that one.
+/// Somebody has opened a backup to look into it. No program of an agent's finds that server,
+/// not even one whose data folder it is: it says in no file where it listens, and an agent's
+/// key opens nothing there. So to such a program Nonlinear isn't running.
 #[test]
-fn in_a_backup_a_hook_does_nothing_and_a_run_starts_nothing() {
+fn a_backup_that_is_looked_into_is_never_found_by_an_agents_program() {
     let server = Arc::new(Server::start());
     let (hook, start, events, mark) = {
         let team = Team::on(Arc::clone(&server));
@@ -1678,6 +1682,7 @@ fn in_a_backup_a_hook_does_nothing_and_a_run_starts_nothing() {
     let dir = Arc::into_inner(server).unwrap().stop();
     let window = Window::new(Arc::new(StandIn::default()), CopyKind::Backup { of: 1 });
     let server = Server::with(dir, Some(window.unwrap()));
+    assert!(!server.home.join("server.json").exists());
     let about = || -> String {
         let all = "SELECT (SELECT max(id) FROM events) || (SELECT json_group_array(json_array(
                        id, folder, external_id, hooked, wrapped, last_heard, expires_at, ended_at,
@@ -1693,13 +1698,62 @@ fn in_a_backup_a_hook_does_nothing_and_a_run_starts_nothing() {
         let got = (said.code, said.out.as_str(), said.err.as_str());
         assert_eq!(got, (Some(0), "", ""), "{event}");
     }
+    // As with no Nonlinear at all: the agent's program isn't held up.
     let said = run(again(&start), None);
-    let only = "This is a backup that was opened to look into";
-    assert_eq!((said.code, said.out.as_str()), (Some(1), ""), "{said:?}");
-    assert!(said.err.starts_with(only), "{said:?}");
-    assert!(said.err.ends_with("\nNothing was started.\n"), "{said:?}");
-    assert!(!mark.exists());
+    let words = "Nonlinear isn't running. Carry on with your work and try again later.\nThe \
+                 program starts all the same, on its usual sign-in. If this agent has an account \
+                 with a folder of its own, this run isn't on it.\n";
+    assert_eq!((said.code, said.out.as_str()), (Some(0), ""), "{said:?}");
+    assert_eq!(said.err, words);
+    assert!(mark.exists());
+    // And nothing in the backup has changed.
     assert_eq!(about(), before);
+    assert!(!server.home.join("server.json").exists());
+}
+
+/// From the press on "Go back" to the stop, Nonlinear takes no changes: they would be gone
+/// without a word. A command says so, and when to try again. A hook says nothing and holds
+/// nobody up. Looking goes on.
+#[test]
+fn while_nonlinear_goes_back_to_a_backup_a_command_says_so_and_a_hook_says_nothing() {
+    const WAIT: &str =
+        "Nonlinear is going back to a backup, so nothing was saved. Try again in a minute.";
+    // A server of its own: nobody else's test may meet this.
+    let server = Arc::new(Server::start());
+    let team = Team::on(Arc::clone(&server));
+    let a = agent(&team, "agent-a");
+    let id = team.issue("One");
+    let session = claude("run-1");
+    starts(&a, session);
+    a.does(&["claim", &id]);
+    let snapshot = when_no_backup_runs(|| server.store.back_up());
+    let ready = when_no_backup_runs(|| server.store.get_ready_to_go_back(&snapshot.dir));
+
+    // An error like any other: nobody has to stand down, and nothing is unsure.
+    assert_eq!(a.fails(1, &["comment", &id, "Hello"]), format!("{WAIT}\n"));
+    let (code, value) = a.json(&["done", &id, "--summary", "It is done."]);
+    assert_eq!(code, 1, "{value}");
+    assert_eq!(value["error"]["stand_down"], Value::Null);
+    // A report that wasn't saved is one to keep, as with every other refusal.
+    let kept = format!("{WAIT}\nYour report wasn't saved, so keep it.");
+    assert_eq!(value["error"]["message"], kept);
+    let events = [
+        session.starts_a_command(&a.folder),
+        session.used_a_tool(&a.folder),
+        session.ends(&a.folder, "other"),
+        session.starts(&a.folder, "resume"),
+    ];
+    for event in &events {
+        // `hook` holds that it ends with 0 and writes no error.
+        hook(&a, session, event);
+    }
+    // Looking still works, and the claim is as it was.
+    assert_eq!(a.ok(&["view", &id])["comments"], json!([]));
+    assert_ne!(who_has(&a, &id), Value::Null);
+
+    // Nothing comes of it: changes go on at once.
+    ready.give_up();
+    a.does(&["comment", &id, "Hello"]);
 }
 
 #[test]
