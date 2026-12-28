@@ -658,6 +658,10 @@ the pull request what changed in it: a rule that was loosened looks the same as 
 - The server writes the owner's theme and font into `<html>`, so that no other colors flash up
   first. It writes only names that it knows. So a new theme or font goes into
   `crates/server/src/look.rs` too, and a test says so if you forget it.
+- What has to be readable on what is one list, `web/src/theme/rules.ts`. The tests of the
+  themes go by it, and so does what mends a person's own colors. If you put words or marks on a
+  ground where none stood before, or mix two colors, add a rule there. Otherwise nobody
+  notices when they can't be read in another theme.
 - For something to press or to write in, take one of the parts. WebKit's Tab key
   passes by a plain `<button>` and `<a>`. `check` refuses those too.
 - Put a new part into the gallery, `web/src/gallery/`. The tests in
