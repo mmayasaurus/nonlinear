@@ -2224,7 +2224,7 @@ async fn what_is_said_in_a_chat() {
         words: "How many?".into(),
         files: Vec::new(),
     };
-    let said: i64 = ask(&s, &window, chats(say)).await;
+    let said: nonlinear_wire::ChatSent = ask(&s, &window, chats(say)).await;
     let _: () = ask(&s, &window, chats(ChatOp::Stop { chat })).await;
     let again: Option<i64> = ask(&s, &window, chats(ChatOp::AskAgain { chat })).await;
     let _: () = ask(&s, &window, chats(ChatOp::Stop { chat })).await;
@@ -2242,7 +2242,7 @@ async fn what_is_said_in_a_chat() {
     assert_eq!(page.chat.model, models[0].name);
     assert_eq!(page.instructions, "Short answers");
     assert_eq!(page.tuning, tuning);
-    assert_eq!(page.said[0].id, said);
+    assert_eq!(page.said[0].id, said.said);
     assert_eq!(page.said[0].words, "How many?");
     assert!(page.said.last().unwrap().id < again.unwrap());
     let list: ChatList = ask(

@@ -5,7 +5,9 @@ use std::fs::{self, DirBuilder};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
+use std::sync::{
+    Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard, TryLockError,
+};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -32,6 +34,9 @@ const AGAIN: Duration = Duration::from_millis(20);
 /// then it is enough that each program is started once.
 #[derive(Default)]
 pub(crate) struct Asked {
+    // A chat protects its account folder without announcing a removal or
+    // throwing away the last reading on the accounts page.
+    folders: RwLock<()>,
     /// Held for as long as they are asked.
     last: Mutex<Option<(Instant, Accounts)>>,
     /// While removal holds the lock, the window can still read the last answer.
@@ -50,14 +55,24 @@ impl Asked {
         self.stop.load(Ordering::SeqCst)
     }
 
+    pub(crate) fn using_folder(&self) -> RwLockReadGuard<'_, ()> {
+        self.folders.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn changing_accounts(&self) -> RwLockWriteGuard<'_, ()> {
+        self.folders.write().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Nobody asks any of them for as long as this is held, because an account goes. What they
     /// said last is forgotten.
     pub(crate) fn alone(&self, which: WhichAccount) -> Alone<'_> {
+        let folders = self.changing_accounts();
         let mut last = locked(&self.last);
         *locked(&self.going) = Some((which, last.take().map(|(_, answer)| answer)));
         Alone {
             of: self,
             _last: last,
+            _folders: folders,
         }
     }
 
@@ -70,6 +85,7 @@ impl Asked {
 /// An account goes, and nobody else is asked anything.
 pub(crate) struct Alone<'a> {
     of: &'a Asked,
+    _folders: RwLockWriteGuard<'a, ()>,
     _last: MutexGuard<'a, Option<(Instant, Accounts)>>,
 }
 

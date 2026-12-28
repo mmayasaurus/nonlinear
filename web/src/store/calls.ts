@@ -11,6 +11,7 @@ import type { Changes } from '../wire/Changes.ts'
 import type { ChatList } from '../wire/ChatList.ts'
 import type { ChatOp } from '../wire/ChatOp.ts'
 import type { ChatPage } from '../wire/ChatPage.ts'
+import type { ChatSent } from '../wire/ChatSent.ts'
 import type { ClaimReply } from '../wire/ClaimReply.ts'
 import type { CommentView } from '../wire/CommentView.ts'
 import type { CrewMember } from '../wire/CrewMember.ts'
@@ -118,7 +119,7 @@ interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
   list: ChatList
   open: ChatPage
   new: number
-  say: number
+  say: ChatSent
   go_on: number | null
   ask_again: number | null
   stop: null

@@ -186,7 +186,7 @@ impl App {
             Some(nonlinear_wire::CopyKind::Backup { .. })
         ) {
             store.chats_were_cut_off()?;
-            crate::chats::clear_folders(&store, &settings.log);
+            crate::chat_folders::clear_folders(&store, &settings.log);
         }
         live.hear(&store);
         Ok(App {

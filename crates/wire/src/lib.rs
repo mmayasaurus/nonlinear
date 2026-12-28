@@ -34,8 +34,8 @@ pub use call::{
 };
 pub use chats::{
     BY_ITSELF, ChatFile, ChatFind, ChatList, ChatNews, ChatOp, ChatPage, ChatPlace, ChatRow,
-    ChatSaid, ChatSetting, ChatState, ChatStep, ChatWait, ModelView, NewChat, NewChatFile, SaidBy,
-    SaidState, Tuning,
+    ChatSaid, ChatSent, ChatSetting, ChatState, ChatStep, ChatWait, ModelView, NewChat,
+    NewChatFile, SaidBy, SaidState, Tuning,
 };
 pub use crew::{
     AccountMove, AccountRemoved, AccountView, Accounts, AgentWork, AtWorkOn, Became, CrewMember,
@@ -61,8 +61,8 @@ pub use server_file::{
 pub use shell::for_a_shell;
 pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, is_readable_line, name_key};
 pub use trash::{
-    BeforeTrash, CameBack, DecisionStays, Emptied, FilesThatStay, GoneFile, Holds, RetiredView,
-    ShownInTrash, ToTrash, Trash, TrashId, TrashItem, TrashKind,
+    BeforeTrash, CameBack, ChatFolder, DecisionStays, Emptied, FilesThatStay, GoneFile, Holds,
+    RetiredView, ShownInTrash, ToTrash, Trash, TrashId, TrashItem, TrashKind,
 };
 pub use undone::{ChangedSince, HadIt, Undone};
 pub use usage::{

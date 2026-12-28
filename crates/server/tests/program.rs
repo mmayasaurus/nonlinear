@@ -657,8 +657,13 @@ impl Page {
     }
 
     fn ask(&self, key: &str, op: &Value) -> (u16, Value) {
+        self.repeat(key, op, uuid::Uuid::new_v4()).unwrap()
+    }
+
+    // A hard stop can cut the connection at any byte.
+    fn repeat(&self, key: &str, op: &Value, id: uuid::Uuid) -> Option<(u16, Value)> {
         let call = json!({
-            "request_id": uuid::Uuid::new_v4(),
+            "request_id": id,
             "place": { "program": "window", "folder": "/" },
             "op": op,
         });
@@ -668,10 +673,10 @@ impl Page {
             .header("Authorization", format!("Bearer {key}"))
             .header("Origin", self.here.trim_end_matches('/'))
             .send(call.to_string())
-            .unwrap();
-        let text = answer.body_mut().read_to_string().unwrap();
-        let said = serde_json::from_str(&text).unwrap();
-        (answer.status().as_u16(), said)
+            .ok()?;
+        let text = answer.body_mut().read_to_string().ok()?;
+        let said = serde_json::from_str(&text).ok()?;
+        Some((answer.status().as_u16(), said))
     }
 
     /// What a call that worked gives back.
@@ -981,4 +986,66 @@ fn a_hard_stop_leaves_no_program_behind_and_the_last_save_stays() {
     assert_eq!(open["said"][0]["words"], "keep");
     assert_eq!(open["said"][1]["words"], "onetwo");
     assert_eq!(open["said"][1]["state"], "stopped");
+}
+
+#[test]
+fn a_hard_stop_never_sends_a_message_twice() {
+    let place = Place::new();
+    let home = place.user.path().join("pretends");
+    let bin = home.join(".local/bin");
+    fs::create_dir_all(&bin).unwrap();
+    stand_in(
+        &bin.join("chat-stand-in"),
+        "while IFS= read -r line; do printf '%s\\n' \"$line\" >> \"$HOME/heard\"; echo 'words one'; echo 'words two'; echo end; done",
+    );
+    let set: [(&str, &Path); 1] = [("NONLINEAR_PRETENDS", &home)];
+    let rounds = std::env::var("HARD_STOPS")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(3);
+    for round in 0..rounds {
+        let (mut server, printed) = with_a_page_and(&place, &set);
+        let page = Page::at(&printed);
+        let model = page.does(&json!({"window":{"chats":"models"}}))[0]["id"].clone();
+        let chat = page.does(&json!({"window":{"chats":{"new":{"model":model}}}}));
+        let word = format!("m{round}m");
+        let say = json!({"window":{"chats":{"say":{"chat":chat,"words":word,"files":[]}}}});
+        let id = uuid::Uuid::new_v4();
+        thread::scope(|all| {
+            all.spawn(|| page.repeat(&page.key, &say, id));
+            thread::sleep(Duration::from_micros(400 * round));
+            server.child.kill().unwrap();
+            server.child.wait().unwrap();
+        });
+        let (_server, printed) = with_a_page_and(&place, &set);
+        let page = Page::at(&printed);
+        let (_, again) = page.repeat(&page.key, &say, id).unwrap();
+        assert!(again["ok"]["said"].is_number(), "{again}");
+        let open = page.does(&json!({"window":{"chats":{"open":{"chat":chat,"before":null}}}}));
+        let said = open["said"].as_array().unwrap();
+        assert_eq!(said.iter().filter(|one| one["words"] == word).count(), 1);
+        let waited = said[0]["state"] == "waits";
+        if waited {
+            assert!(
+                !fs::read_to_string(home.join("heard"))
+                    .unwrap_or_default()
+                    .contains(&word)
+            );
+            assert_eq!(
+                page.does(&json!({"window":{"chats":{"go_on":{"chat":chat}}}})),
+                said[0]["id"]
+            );
+        }
+        assert_eq!(
+            page.repeat(&page.key, &say, id).unwrap().1["ok"],
+            again["ok"]
+        );
+        thread::sleep(Duration::from_millis(250));
+        let heard = fs::read_to_string(home.join("heard")).unwrap_or_default();
+        let count = heard.matches(&word).count();
+        assert!(count <= 1, "round {round}");
+        if waited {
+            assert_eq!(count, 1, "round {round}");
+        }
+    }
 }

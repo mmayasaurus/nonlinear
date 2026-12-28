@@ -42,6 +42,14 @@ impl Store {
         save(self.dir(), from, MAX_FILE, &self.naming, note)
     }
 
+    /// A caller outside the window can only be sending a file for an issue.
+    /// The window and the owner's other key share an actor, so keep them apart.
+    pub fn save_for_issue(&self, ctx: &Ctx, from: impl Read) -> Result<(String, u64), CoreError> {
+        may_attach(ctx)?;
+        let note = |sha: &str, written| self.sent_by(ctx, sha, written, true);
+        save(self.dir(), from, MAX_FILE, &self.naming, note)
+    }
+
     /// Puts a saved file on an issue under a name. A name the issue already
     /// has gets a new version.
     pub fn attach(
@@ -189,13 +197,21 @@ impl Store {
         })
     }
 
-    /// Only the window may fetch a file kept just for a chat, or put it on an issue.
+    /// Only the window may fetch a file kept just for a chat. A sender may
+    /// attach their own upload even when a chat already has those bytes.
     /// Even somebody who knows the hash learns nothing about whether it is here.
-    pub fn outside_chats(&self, sha: &str) -> Result<(), CoreError> {
+    pub fn outside_chats(
+        &self,
+        sha: &str,
+        attaching: Option<crate::Actor>,
+    ) -> Result<(), CoreError> {
+        let sender = attaching.map(crate::Actor::author).transpose()?;
+        let since = self.now() - crate::sent::UNATTACHED;
         self.read(|conn| {
             let sql = "SELECT EXISTS(SELECT 1 FROM chat_files WHERE sha = ?1)
-                       AND NOT EXISTS(SELECT 1 FROM attachment_versions WHERE sha = ?1)";
-            if conn.query_row(sql, [sha.to_ascii_lowercase()], |r| r.get::<_, bool>(0))? {
+                       AND NOT EXISTS(SELECT 1 FROM attachment_versions WHERE sha = ?1)
+                       AND NOT EXISTS(SELECT 1 FROM file_senders WHERE sha=?1 AND sender=?2 AND at>?3)";
+            if conn.query_row(sql, params![sha.to_ascii_lowercase(),sender,since], |r| r.get::<_, bool>(0))? {
                 return Err(missing_file());
             }
             Ok(())

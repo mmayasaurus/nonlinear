@@ -169,8 +169,16 @@ pub struct NewChatFile {
     pub sha: String,
 }
 
-/// A chat with what was said in it last, the oldest of that first.
+/// The owner's message and the older messages that will go before it, in order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ChatSent {
+    pub said: i64,
+    pub waiting: Vec<i64>,
+}
+
+/// A chat with what was said in it last, the oldest of that first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct ChatPage {
     pub chat: ChatRow,
@@ -180,6 +188,8 @@ pub struct ChatPage {
     pub said: Vec<ChatSaid>,
     /// There are older messages. Ask for them with the number of the first one here.
     pub more: bool,
+    // The last reading from the program, if it gave one.
+    pub limit: Option<crate::LimitView>,
 }
 
 /// How a model is set: each setting by its name. Which ones a model has is its program's
@@ -206,13 +216,14 @@ pub enum ChatOp {
     New {
         model: u32,
     },
-    /// Answers the number of the owner's message, even if it has to wait.
+    /// Answers ChatSent, even if the message has to wait.
     Say {
         chat: i64,
         words: String,
         files: Vec<NewChatFile>,
     },
-    /// Like AskAgain, answers the number of the answer, or null if none began.
+    /// Like AskAgain, gives the oldest waiting message first. Otherwise
+    /// gives the new answer's number, or null if none began.
     GoOn {
         chat: i64,
     },

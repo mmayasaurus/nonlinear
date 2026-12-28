@@ -671,7 +671,7 @@ impl Asked<'_> {
                 from,
             } => {
                 if self.caller != Caller::Window {
-                    store.outside_chats(&sha)?;
+                    store.outside_chats(&sha, Some(ctx.actor))?;
                 }
                 value(store.attach_from(ctx, &issue, &name, &sha, from.as_deref()))
             }
@@ -700,7 +700,7 @@ impl Asked<'_> {
             } => {
                 if self.caller != Caller::Window {
                     for file in &issue.files {
-                        store.outside_chats(&file.sha)?;
+                        store.outside_chats(&file.sha, Some(ctx.actor))?;
                     }
                 }
                 value(store.file_issue(ctx, issue, anyway, &blocked_by))
@@ -793,7 +793,9 @@ impl Asked<'_> {
                 value(store.mark_done(ctx, &id, &text, had.as_ref()))
             }
             OwnerOp::Undo { event, anyway } => {
-                value(keys.undo(store, ctx, event, anyway.as_deref()))
+                let undone = keys.undo(store, ctx, event, anyway.as_deref())?;
+                self.app.talks.after_undo(self.app);
+                value(Ok(undone))
             }
             OwnerOp::Trash(these) => {
                 let events = keys.trash(store, ctx, &these)?;
@@ -814,7 +816,7 @@ impl Asked<'_> {
                     .iter()
                     .any(|one| one.kind == nonlinear_wire::TrashKind::Chat)
                 {
-                    crate::chats::clear_folders(store, &self.app.settings.log);
+                    crate::chat_folders::clear_folders(store, &self.app.settings.log);
                 }
                 // It is done, whatever comes of these. What stays goes when the server stops.
                 match self.app.copies.take_away_removed(store, &copies) {
@@ -837,7 +839,7 @@ impl Asked<'_> {
             } => {
                 if self.caller != Caller::Window {
                     for file in &issue.files {
-                        store.outside_chats(&file.sha)?;
+                        store.outside_chats(&file.sha, Some(ctx.actor))?;
                     }
                 }
                 value(store.file(ctx, issue, anyway, &blocked_by))

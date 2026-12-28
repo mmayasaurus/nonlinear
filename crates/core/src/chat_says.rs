@@ -149,6 +149,17 @@ impl Store {
         words: &str,
         files: &[NewChatFile],
     ) -> Result<i64, CoreError> {
+        Ok(self.chat_send(ctx, chat, words, files)?.said)
+    }
+
+    /// Take the list in the same transaction, so a repeat gets the same reply.
+    pub fn chat_send(
+        &self,
+        ctx: &Ctx,
+        chat: i64,
+        words: &str,
+        files: &[NewChatFile],
+    ) -> Result<nonlinear_wire::ChatSent, CoreError> {
         owner_only(ctx)?;
         // Kept as a message without words, so that it is one for everything that asks.
         let words = if says_nothing(words) { "" } else { words };
@@ -184,7 +195,13 @@ impl Store {
             used(tx, chat)?;
             let about = json!({ "chat": chat, "said": said });
             tx.event("chat.say", None, Value::Null, about)?;
-            Ok(said)
+            let mut older = tx.conn.prepare(
+                "SELECT id FROM chat_said WHERE chat_id=?1 AND state='waits' AND id<?2 ORDER BY id",
+            )?;
+            let waiting = older
+                .query_map(params![chat, said], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            Ok(nonlinear_wire::ChatSent { said, waiting })
         })
     }
 
@@ -236,14 +253,33 @@ impl Store {
     /// began here comes, `chat_take` still takes the next message of the same chat, and then
     /// two answers come at once. If only one may, whoever takes messages has to wait.
     pub fn chat_again(&self, ctx: &Ctx, chat: i64) -> Result<Option<i64>, CoreError> {
+        Ok(self.again(ctx, chat, false)?.map(|(id, _)| id))
+    }
+
+    /// A press can send the oldest waiting message (true) or begin another
+    /// answer (false). Only chat_take gives permission to send a waiting one.
+    pub fn chat_resume(&self, ctx: &Ctx, chat: i64) -> Result<Option<(i64, bool)>, CoreError> {
+        self.again(ctx, chat, true)
+    }
+
+    fn again(&self, ctx: &Ctx, chat: i64, resume: bool) -> Result<Option<(i64, bool)>, CoreError> {
         owner_only(ctx)?;
-        self.write(ctx, "chat_again", &chat, |tx| {
+        self.write(ctx, "chat_again", &(chat, resume), |tx| {
             let sql = "SELECT model FROM chats
                        WHERE id = ?1 AND trashed_at IS NULL AND emptied_at IS NULL";
             let model: Option<String> = tx.conn.query_row(sql, [chat], |r| r.get(0)).optional()?;
             let Some(model) = model else {
                 return Ok(None);
             };
+            if resume {
+                let sql = "SELECT min(id) FROM chat_said WHERE chat_id=?1 AND state='waits'";
+                if let Some(id) = tx
+                    .conn
+                    .query_row(sql, [chat], |r| r.get::<_, Option<i64>>(0))?
+                {
+                    return Ok(Some((id, true)));
+                }
+            }
             // The newest message of the owner's, unless something of the chat isn't over.
             let sql = "SELECT max(id) FROM chat_said WHERE chat_id = ?1 AND said_by = 'owner'
                        AND NOT EXISTS(SELECT 1 FROM chat_said WHERE chat_id = ?1
@@ -261,7 +297,7 @@ impl Store {
             used(tx, chat)?;
             let about = json!({ "chat": chat, "said": answer });
             tx.event("chat.again", None, Value::Null, about)?;
-            Ok(Some(answer))
+            Ok(Some((answer, false)))
         })
     }
 
@@ -287,6 +323,15 @@ impl Store {
     /// already in hand. Retry with `chat_save`. Sending the same pieces again would
     /// add them twice.
     pub fn chat_add(&self, pieces: &[(i64, String)]) -> Result<Vec<i64>, CoreError> {
+        Ok(self.chat_add_and_save(pieces)?.0)
+    }
+
+    /// Also say whether a save actually worked. Keeping a piece in memory
+    /// doesn't mean a disk that just refused a write is working again.
+    pub fn chat_add_and_save(
+        &self,
+        pieces: &[(i64, String)],
+    ) -> Result<(Vec<i64>, bool), CoreError> {
         let now = self.now();
         let mut refused = BTreeSet::new();
         {
@@ -307,13 +352,13 @@ impl Store {
             // Also if the clock went back.
             let is_time = |at: Ms| now.abs_diff(at) >= BETWEEN_SAVES.unsigned_abs();
             if !waiting.saved_at.is_none_or(is_time) {
-                return Ok(refused.into_iter().collect());
+                return Ok((refused.into_iter().collect(), false));
             }
             // Noted before it is done, so that nobody else saves in the same moment.
             waiting.saved_at = Some(now);
         }
         refused.extend(self.save_words(false)?);
-        Ok(refused.into_iter().collect())
+        Ok((refused.into_iter().collect(), true))
     }
 
     /// Close under the same lock that lets words in, so the last save misses none.
@@ -430,10 +475,27 @@ impl Store {
     /// any more. That the program has had a copy stays noted for good: nothing here can tell
     /// whether that is gone too. For the server only.
     pub fn chat_their_id(&self, chat: i64, id: Option<&str>) -> Result<(), CoreError> {
+        self.chat_started(chat, id, None)
+    }
+
+    /// The program may answer with a different model from the one asked for.
+    pub fn chat_started(
+        &self,
+        chat: i64,
+        id: Option<&str>,
+        answer: Option<(i64, &str)>,
+    ) -> Result<(), CoreError> {
         at_most_if_any(PATH, id, "A program's name for a conversation", SHORTER)?;
         // What Nonlinear notes for itself.
         self.without_history(|tx| {
             kept(tx.conn, chat)?;
+            if let Some((said, model)) = answer {
+                let name = crate::chats::model_name(model)?;
+                tx.conn.execute(
+                    "UPDATE chat_said SET model=?1 WHERE chat_id=?2 AND id=?3 AND state='coming'",
+                    params![name, chat, said],
+                )?;
+            }
             let sql = "UPDATE chats SET their_id = ?1, copies = iif(
                            ?1 IS NULL OR program IS NULL OR EXISTS(
                                SELECT 1 FROM json_each(copies) WHERE value = program),
@@ -478,6 +540,11 @@ impl Store {
         })
     }
 
+    /// The new message follows the same quoting rules as the copy above it.
+    pub fn chat_new_message(words: &str) -> String {
+        format!("The owner's new message:\n{}", indented(words, usize::MAX))
+    }
+
     /// A window fell behind while another answer began. Read one finished
     /// answer at a time so no window has to keep a queue of them in memory.
     pub fn chat_words_before(
@@ -491,8 +558,9 @@ impl Store {
             there(conn, chat)?;
             let sql = "SELECT id, words FROM chat_said
                        WHERE chat_id = ?1 AND id >= ?2 AND id < ?4
-                         AND said_by = 'model' AND state <> 'coming' AND words <> ''
-                         AND (id > ?2 OR length(CAST(words AS BLOB)) > ?3)
+                         AND said_by = 'model' AND state <> 'coming'
+                         AND ((id > ?2 AND words <> '') OR
+                              (id = ?2 AND length(CAST(words AS BLOB)) <> ?3))
                        ORDER BY id LIMIT 1";
             Ok(conn
                 .query_row(

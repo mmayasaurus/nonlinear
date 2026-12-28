@@ -41,7 +41,7 @@ pub(crate) fn from_the_list(
         return Err(Refusal::invalid(NOT_HERE));
     }
     app.talks
-        .without_account(which, || app.store.remove_account(ctx, which, moves))
+        .without_account(app, which, || app.store.remove_account(ctx, which, moves))
 }
 
 /// Signs it out and has its folder go to the Trash, if there is one. Tried once: a repeated

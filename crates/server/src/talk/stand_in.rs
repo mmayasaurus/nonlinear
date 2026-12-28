@@ -2,8 +2,10 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use super::*;
 use nonlinear_wire::{AiProgram, ChatPlace, ChatSetting, ChatStep, Tuning};
@@ -72,7 +74,7 @@ impl Prepared {
 }
 
 impl TalkWith for Prepared {
-    fn models(&self) -> Vec<ModelView> {
+    fn models(&self, _: &AtomicBool) -> Vec<ModelView> {
         self.answers().looks += 1;
         (1..=2)
             .map(|id| ModelView {
@@ -98,7 +100,7 @@ impl TalkWith for Prepared {
             })
             .collect()
     }
-    fn sign_in(&self, _: &Account) -> SignedIn {
+    fn sign_in(&self, _: &Account, _: &AtomicBool) -> SignedIn {
         self.answers().sign_in.clone().unwrap_or(SignedIn::Plan)
     }
     fn start(
@@ -156,6 +158,7 @@ impl Talk for Conversation {
     }
 
     fn stop_turn(&mut self) -> Result<(), TalkError> {
+        self.0.reply(self.1, Heard::TurnEnded);
         Ok(())
     }
 
@@ -169,6 +172,7 @@ impl Talk for Conversation {
 // The script takes one JSON string on each line. It answers with lines that
 // begin with "words ", then "end". Nothing else is shown, even on failure.
 struct Pipe {
+    gone: Arc<AtomicBool>,
     stop: std::sync::mpsc::SyncSender<()>,
     stopped: thread::JoinHandle<()>,
     input: std::sync::mpsc::SyncSender<Said>,
@@ -176,27 +180,24 @@ struct Pipe {
 
 impl Pipe {
     fn start(command: std::process::Command) -> Result<Box<dyn Talk>, TalkError> {
-        use std::io::{self, BufRead, BufReader, Read, Write};
-        use std::sync::mpsc::sync_channel;
-        let mut child = crate::programs::Asked::start(command, std::process::Stdio::piped())
+        use crate::programs::{Asked, LAST_WORDS, never_waits};
+        use std::io::{self, Read, Write};
+        use std::sync::mpsc::{RecvTimeoutError, sync_channel};
+        let mut child = Asked::start(command, std::process::Stdio::piped())
             .map_err(|_| TalkError::NoProgram)?;
         let mut input = child.program.stdin.take().ok_or(TalkError::Failed)?;
-        let mut output = BufReader::new(child.program.stdout.take().ok_or(TalkError::Failed)?);
+        let mut output = child.program.stdout.take().ok_or(TalkError::Failed)?;
         let mut err = child.program.stderr.take().ok_or(TalkError::Failed)?;
+        never_waits(&output)
+            .and_then(|()| never_waits(&err))
+            .map_err(|_| TalkError::Failed)?;
         let (send, requests) = sync_channel::<Said>(1);
-        let (back, turns) = sync_channel::<ReplyTo>(1);
+        let (write, writing) = sync_channel::<Said>(1);
         let failed = |_: io::Error| TalkError::Failed;
         thread::Builder::new()
             .spawn(move || {
-                // Keep draining even when it says more than would fit in memory.
-                let _ = io::copy(&mut err, &mut io::sink());
-            })
-            .map_err(failed)?;
-        thread::Builder::new()
-            .spawn(move || {
-                for said in requests {
-                    if back.send(said.answer.clone()).is_err()
-                        || serde_json::to_writer(&mut input, &said.words).is_err()
+                for said in writing {
+                    if serde_json::to_writer(&mut input, &said.words).is_err()
                         || input.write_all(b"\n").is_err()
                     {
                         said.answer.send(Heard::Ended(None));
@@ -205,61 +206,88 @@ impl Pipe {
                 }
             })
             .map_err(failed)?;
+        let gone = Arc::new(AtomicBool::new(false));
+        let ended = gone.clone();
+        // Drain even between turns. Only hand a new question to the writer
+        // after the pipe has run dry, so a late line can't start its answer.
         thread::Builder::new()
             .spawn(move || {
+                let mut answer: Option<ReplyTo> = None;
                 let mut line = Vec::new();
-                for answer in turns {
-                    loop {
-                        line.clear();
-                        let Ok(n) = output.by_ref().take(4 << 20).read_until(b'\n', &mut line)
-                        else {
-                            answer.send(Heard::Ended(None));
-                            return;
-                        };
-                        if n == 0 {
-                            answer.send(Heard::Ended(None));
-                            return;
-                        }
-                        if line.pop() != Some(b'\n') {
-                            if output.skip_until(b'\n').is_err() {
-                                answer.send(Heard::Ended(None));
-                                return;
-                            }
-                            continue;
-                        }
-                        let Ok(text) = std::str::from_utf8(&line) else {
-                            continue;
-                        };
-                        if text == "end" {
-                            answer.send(Heard::TurnEnded);
-                            break;
-                        }
-                        if let Some(words) = text.strip_prefix("words ")
-                            && !answer.send(Heard::Words(words.into()))
-                        {
-                            return;
-                        }
+                let mut piece = [0; 16384];
+                let mut since = None;
+                loop {
+                    if ended.load(Ordering::SeqCst)
+                        && since.get_or_insert_with(Instant::now).elapsed() >= LAST_WORDS
+                    {
+                        break;
                     }
+                    let drained = matches!(err.read(&mut piece), Ok(1..));
+                    match output.read(&mut piece) {
+                        Ok(0) => break,
+                        Ok(n) => {
+                            for &byte in &piece[..n] {
+                                if byte != b'\n' {
+                                    if answer.is_some() && line.len() <= 4 << 20 {
+                                        line.push(byte);
+                                    }
+                                    continue;
+                                }
+                                if let Some(to) = &answer
+                                    && line.len() <= 4 << 20
+                                    && let Ok(text) = std::str::from_utf8(&line)
+                                {
+                                    if text == "end" {
+                                        to.send(Heard::TurnEnded);
+                                        answer = None;
+                                    } else if let Some(words) = text.strip_prefix("words ")
+                                        && !to.send(Heard::Words(words.into()))
+                                    {
+                                        answer = None;
+                                    }
+                                }
+                                line.clear();
+                            }
+                        }
+                        Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                            if answer.is_none()
+                                && let Ok(said) = requests.try_recv()
+                            {
+                                answer = Some(said.answer.clone());
+                                if write.try_send(said).is_err() {
+                                    break;
+                                }
+                            } else if !drained {
+                                thread::sleep(Duration::from_millis(5));
+                            }
+                        }
+                        Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                        Err(_) => break,
+                    }
+                }
+                ended.store(true, Ordering::SeqCst);
+                if let Some(to) = answer.or_else(|| requests.try_recv().ok().map(|s| s.answer)) {
+                    to.send(Heard::Ended(None));
                 }
             })
             .map_err(failed)?;
-        // A child of the script may still have a pipe open when the script
-        // itself is gone. Ending the group lets the reader drain the last words.
         let (stop, stopping) = sync_channel(1);
+        let ended = gone.clone();
         let stopped = thread::Builder::new()
             .spawn(move || {
-                use std::sync::mpsc::RecvTimeoutError;
-                let pause = std::time::Duration::from_millis(50);
+                let pause = Duration::from_millis(5);
                 while !child.has_ended()
                     && stopping.recv_timeout(pause) == Err(RecvTimeoutError::Timeout)
                 {
                 }
+                ended.store(true, Ordering::SeqCst);
             })
             .map_err(failed)?;
         Ok(Box::new(Self {
             stop,
             stopped,
             input: send,
+            gone,
         }))
     }
 }
@@ -270,8 +298,12 @@ impl Talk for Pipe {
             .try_send(words.clone())
             .map_err(|_| TalkError::Failed)
     }
+    fn has_ended(&self) -> bool {
+        self.gone.load(Ordering::SeqCst)
+    }
     fn stop_turn(&mut self) -> Result<(), TalkError> {
-        Ok(())
+        // This line protocol has no interrupt command.
+        Err(TalkError::Failed)
     }
     fn end(self: Box<Self>) {
         // It may already have ended. The guard ends the group even on a panic.

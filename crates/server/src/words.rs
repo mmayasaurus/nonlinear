@@ -1,5 +1,5 @@
 //! One stream for all chats in a window. A slow reader keeps only positions.
-//! After a gap the next piece replaces the answer, including its unsaved end.
+//! After a gap the window gets the rest, including the unsaved end.
 
 use std::collections::BTreeSet;
 use std::convert::Infallible;
@@ -19,7 +19,8 @@ pub(crate) struct Seen {
     pub(crate) chat: i64,
     pub(crate) state: Option<ChatState>,
     pub(crate) said: i64,
-    pub(crate) piece: u32,
+    piece: u32,
+    pub(crate) version: u32,
     pub(crate) bytes: usize,
 }
 
@@ -66,6 +67,12 @@ pub(crate) fn follow(
     let messages = stream::unfold(following, |mut f| async move {
         loop {
             f.news.borrow_and_update();
+            let app = Arc::clone(&f.app);
+            let failed = || {
+                app.settings
+                    .log
+                    .line("telling the window the chat words failed")
+            };
             let result = blocking(move || {
                 f.app.in_place()?;
                 let mut next = None;
@@ -79,18 +86,21 @@ pub(crate) fn follow(
                 }
                 Ok::<_, Refusal>((f, next))
             })
-            .await
-            .ok()?
-            .ok()?;
-            f = result.0;
-            if let Some(message) = result.1 {
+            .await;
+            let Ok(Ok((following, message))) = result else {
+                failed();
+                return None;
+            };
+            f = following;
+            if let Some(message) = message {
                 let reply = Reply {
-                    ok: serde_json::to_value(message).ok()?,
+                    ok: serde_json::to_value(message).map_err(|_| failed()).ok()?,
                     life: Some(f.app.live.life.clone()),
                     notice: None,
                     newest: None,
                 };
-                let event = Event::default().data(serde_json::to_string(&reply).ok()?);
+                let event = Event::default()
+                    .data(serde_json::to_string(&reply).map_err(|_| failed()).ok()?);
                 return Some((Ok::<_, Infallible>(event), f));
             }
             tokio::select! {
@@ -104,10 +114,16 @@ pub(crate) fn follow(
 
 impl Seen {
     pub(crate) fn words(&mut self, said: i64, piece: u32, all: &str) -> ChatNews {
-        let whole = self.piece == 0 || self.said != said || self.piece + 1 != piece;
-        let words = if whole { all } else { &all[self.bytes..] };
+        self.version = piece;
+        if self.said != said {
+            self.piece = 0;
+        }
+        let rest = all.get(self.bytes..).filter(|_| self.piece != 0);
+        let whole = rest.is_none();
+        let words = rest.unwrap_or(all);
         self.said = said;
-        self.piece = piece;
+        self.piece += 1;
+        let piece = self.piece;
         self.bytes = all.len();
         ChatNews::Words {
             chat: self.chat,

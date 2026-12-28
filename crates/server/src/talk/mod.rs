@@ -7,6 +7,7 @@ pub use stand_in::Prepared;
 use std::fmt::Debug;
 use std::path::Path;
 use std::sync::Weak;
+use std::sync::atomic::AtomicBool;
 
 use nonlinear_core::{Account, ChatToRun};
 use nonlinear_wire::{ChatFile, LimitView, ModelView, SignedIn};
@@ -14,8 +15,9 @@ use nonlinear_wire::{ChatFile, LimitView, ModelView, SignedIn};
 /// A program is never found by a name or an option from the page. Where a program
 /// keeps its own copy, it checks the number before it accepts a message.
 pub trait TalkWith: Send + Sync + Debug {
-    fn models(&self) -> Vec<ModelView>;
-    fn sign_in(&self, account: &Account) -> SignedIn;
+    /// Stop looking as soon as the server asks.
+    fn models(&self, stop: &AtomicBool) -> Vec<ModelView>;
+    fn sign_in(&self, account: &Account, stop: &AtomicBool) -> SignedIn;
     fn start(
         &self,
         chat: i64,
@@ -29,7 +31,12 @@ pub trait TalkWith: Send + Sync + Debug {
 /// an answer or for room in a pipe. End must also stop a blocked writer.
 pub trait Talk: Send {
     fn say(&mut self, words: &Said) -> Result<(), TalkError>;
+    /// On success, acknowledge with TurnEnded. Otherwise the server ends the program.
     fn stop_turn(&mut self) -> Result<(), TalkError>;
+    /// Also checked between turns, when there is nobody to reply to.
+    fn has_ended(&self) -> bool {
+        false
+    }
     fn end(self: Box<Self>);
 }
 
@@ -68,9 +75,13 @@ impl ReplyTo {
 }
 
 pub enum Heard {
-    Started { their_id: String, model: String },
+    Started {
+        their_id: String,
+        model: String,
+    },
     Thinks,
     Words(String),
+    /// A reading below 100 percent is only for display.
     Limit(LimitView),
     TurnEnded,
     Ended(Option<String>),

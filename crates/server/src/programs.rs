@@ -32,7 +32,7 @@ const PATIENCE: Duration = Duration::from_secs(3);
 const PAUSE: Duration = Duration::from_millis(5);
 /// How long is waited for its last words once it has ended. Something that it has started
 /// and that goes on can hold them open for ever.
-const LAST_WORDS: Duration = Duration::from_secs(1);
+pub(crate) const LAST_WORDS: Duration = Duration::from_secs(1);
 /// How much of an answer is read. A real one has a few hundred bytes.
 const MOST: usize = 64 * 1024;
 /// How long a version can be.
@@ -678,14 +678,15 @@ struct Heard<R> {
     is_too_long: bool,
 }
 
+pub(crate) fn never_waits(from: &impl AsFd) -> rustix::io::Result<()> {
+    let flags = fcntl_getfl(from)?;
+    fcntl_setfl(from, flags | OFlags::NONBLOCK)
+}
+
 impl<R: Read + AsFd> Heard<R> {
     fn from(from: Option<R>) -> Self {
         // Reading never waits: something that goes on could keep it waiting for ever. Where
         // that can't be had, nothing is heard, and that is no answer that anybody knows.
-        let never_waits = |from: &R| {
-            let flags = fcntl_getfl(from)?;
-            fcntl_setfl(from, flags | OFlags::NONBLOCK)
-        };
         Heard {
             from: from.filter(|from| never_waits(from).is_ok()),
             text: Vec::new(),
