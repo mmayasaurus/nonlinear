@@ -74,6 +74,14 @@ test('whatever somebody wrote is found in a call, and nothing else is', () => {
   expect(texts({ relate: { from: 'TST-1', kind: 'blocks', to: 'TST-2' } })).toEqual([])
   expect(texts({ owner: { place: { id: 'TST-3', from: 1, status: 2, after: 'TST-4' } } })).toEqual([])
   expect(texts({ window: { set_pref: { key: 'look.theme', value: 'indigo' } } })).toEqual([])
+  // What says which thing is meant, or that somebody has seen a question, is nobody's words.
+  expect(texts({ owner: { undo: { event: 5, anyway: 'a1b2c3' } } })).toEqual([])
+  expect(texts({ owner: { trash: [{ kind: 'issue', id: 'TST-1', held_by: 'agent-a' }] } })).toEqual([])
+  expect(texts({ owner: { put_back: [{ kind: 'label', id: '7' }] } })).toEqual([])
+  expect(texts({ owner: { empty_trash: [{ kind: 'issue', id: 'TST-1', at: 5 }] } })).toEqual([])
+  // One issue with what it waits for: its changes are found as those of an edit are.
+  const withTies = { edit_issue: { id: 'TST-1', changes: [{ field: 'title' as const, from: 'Old', to: 'New' }], blocked_by: ['TST-2'], not_blocked_by: [] } }
+  expect(texts(withTies)).toEqual([['title', 'New']])
   expect(texts({ window: { set_draft: { key: 'draft.TST-1.comment', there: null, value: { from: 'a', text: 'b' } } } })).toEqual([
     ['text', 'b'],
   ])
