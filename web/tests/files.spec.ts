@@ -159,6 +159,9 @@ test('while Nonlinear doesn’t answer nothing can be attached, and it says why'
   expect(choosers).toBe(0)
   // A file from outside says so in the list too.
   await expect(page.getByRole('link', { name: /old-board\.zip/ })).toContainText('from outside')
+  // Sending again needs the server. Stopping doesn't.
+  await open(page, 'FilesSending', { off: '1' })
+  expect(await pressAll(page, ['Try again: notes.txt', 'Stop two-agents.mov'])).toEqual(['onStop 2'])
 })
 
 test('files on their way: how far, a way to stop, and what wasn’t attached stays to be read', async ({ page }) => {

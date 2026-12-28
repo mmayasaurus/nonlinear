@@ -23,7 +23,7 @@ for (const [theme, mode] of [['fleece', 'light'], ['black-sheep', 'dark']] as co
     test(`${theme}, ${mode}, ${String(size.width)} wide: every state can be read, and fits`, async ({ page }) => {
       test.slow() // axe looks at nine pages
       await page.setViewportSize(size)
-      for (const show of ['Usage', 'UsageTrouble', 'UsageEmpty', 'UsageOdd', 'UsageLong', 'UsageNobody', 'UsageWork', 'UsageWorkNothing']) {
+      for (const show of ['Usage', 'UsageTrouble', 'UsageMixed', 'UsageEmpty', 'UsageOdd', 'UsageLong', 'UsageNobody', 'UsageWork', 'UsageWorkNothing']) {
         const complaints = await open(page, show, { theme, mode })
         await expectNoBarriers(page)
         const wide = await page.locator('.usage-body').evaluate((box) => box.scrollWidth - box.clientWidth)
@@ -86,6 +86,7 @@ test('one model that is used up, an answer that used a model, and a press that c
   await expect(page.locator('.usage-asked')).not.toContainText('Asked')
   await expect(second).toContainText('Claude used a model to answer that, so Nonlinear has stopped asking it')
   await expect(second.locator('.plan-who')).toContainText('Asking…')
+  await expect(button(page, 'Ask again: Claude, account 2')).toHaveAttribute('aria-disabled', 'true')
   // Asked a moment ago: the button says from when, and a press asks nothing.
   await button(page, 'Ask again: Gemini, in Antigravity').focus()
   await expect(page.getByRole('tooltip')).toHaveText('It was asked a moment ago. It can be asked again at 2:54 PM')
@@ -309,6 +310,11 @@ test('each number of "Work" opens the issues behind it', async ({ page }) => {
   await page.evaluate(() => { window.dispatchEvent(new Event('gallery-next')) })
   await expect(today).toBeVisible()
   await expect(page.getByRole('radio', { name: '7 days' })).toBeFocused()
+
+  // Three years are weeks, and the table says so.
+  await open(page, 'UsageWorkLong')
+  await button(page, 'Show as a table').click()
+  await expect(page.getByRole('table', { name: 'Finished and new issues, each week' }).getByRole('columnheader')).toHaveText(['Week', 'Finished', 'New'])
 })
 
 test('every number can be pressed easily, and reached with Tab', async ({ page }) => {

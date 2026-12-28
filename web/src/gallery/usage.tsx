@@ -255,6 +255,7 @@ const states: Record<string, ReactNode> = {
   UsageNames: <Plans of={longAccounts} with={longTokens} />,
   UsageWorkNames: <Work of={longStats} waiting={4} stuck={longCrew.map(({ name }, i) => ({ agent: name, issue: `TST-${String(21 + i)}` }))} />,
   UsageWork: <Work of={stats} waiting={4} />,
+  UsageWorkLong: <Work of={{ ...stats, days: Array.from({ length: 1096 }, (_, i) => ({ day: dayBefore(1095 - i), finished: behind(i % 5 === 0 ? 1 : 0), opened: behind(i % 7 === 0 ? 1 : 0) })) }} waiting={0} />,
   UsageWorkNothing: <Work of={noStats} waiting={0} />,
   ...fileStates,
 }
