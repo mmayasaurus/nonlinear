@@ -27,7 +27,7 @@ use rustix::fs::{CWD, OFlags, RenameFlags, renameat_with};
 use rustix::io::Errno;
 use sha2::{Digest, Sha256};
 
-use crate::backup_needs::{Among, CopyOf, Doubt, Hash, InTheWay, Known, hash_named};
+use crate::backup_needs::{Among, CopyOf, Doubt, Hash, InTheWay, Known, hash_named, identity};
 use crate::files::{kept_at, make_folder};
 use crate::store::sync_folder;
 use crate::{Ms, Store};
@@ -480,10 +480,8 @@ fn hash_of(file: &mut File) -> io::Result<Hash> {
 /// Whether what is at a path is still the file that was looked at, unchanged since.
 fn is_still(whole: &Whole) -> bool {
     fs::symlink_metadata(&whole.path).is_ok_and(|now| {
-        now.is_file()
-            && number(&now) == number(&whole.found)
-            && changed(&now) == changed(&whole.found)
-            && now.len() == whole.found.len()
+        // Also when something was last done to it, which no program can set back.
+        now.is_file() && identity(&now) == identity(&whole.found)
     })
 }
 

@@ -6,6 +6,7 @@ mod common;
 
 use std::collections::BTreeSet;
 use std::fs::{self, File, Permissions};
+use std::io::Write;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -1598,6 +1599,54 @@ fn a_file_that_is_swapped_in_the_very_moment_stays() {
             "{step:?}, set aside already: {set_aside_already}: {stays:?}"
         );
         assert!(path.exists(), "{step:?}");
+    }
+}
+
+/// Writes something else into a file, as long as what was there, and gives it back its time.
+fn write_over(path: &Path) {
+    let (length, time) = {
+        let found = fs::metadata(path).unwrap();
+        (found.len(), found.modified().unwrap())
+    };
+    let mut file = File::options().write(true).open(path).unwrap();
+    let new = vec![b'!'; usize::try_from(length).unwrap()];
+    file.write_all(&new).unwrap();
+    file.set_modified(time).unwrap();
+}
+
+/// The same file can get another content after it was read. Its length and its time say
+/// nothing about that.
+#[test]
+fn a_file_that_is_written_in_the_very_moment_stays() {
+    for set_aside_already in [false, true] {
+        let b = Bench::new();
+        let (sha, first) = only_the_first_backup_needs(&b, b"written over in the very moment");
+        let top = backups(&b);
+        let path = if set_aside_already {
+            the_first_backup_goes(&b, &first);
+            b.clock.advance(DAY);
+            aside(&top, &sha)
+        } else {
+            the_first_backup_goes_without_a_look(&b, &first);
+            kept(&top, &sha)
+        };
+        let write_it = |_: BackupFolder, at: LetGoStep| {
+            if at == LetGoStep::Read {
+                write_over(&path);
+            }
+        };
+        let all = b.store.let_go_with(&Meddle {
+            before: &write_it,
+            ..Meddle::NOT
+        });
+        let stays = went(&all, BackupFolder::First);
+        assert_eq!(
+            (stays.set_aside, stays.gone, stays.failed),
+            (0, 0, 1),
+            "set aside already: {set_aside_already}: {stays:?}"
+        );
+        let there = fs::read(&path).unwrap();
+        assert!(there.iter().all(|byte| *byte == b'!'), "{there:?}");
     }
 }
 
