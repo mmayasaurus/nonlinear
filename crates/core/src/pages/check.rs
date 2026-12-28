@@ -307,6 +307,8 @@ impl<'s, 't> Four<'s, 't> {
                 continue;
             }
             let at = |text: usize, i: usize| self.parts[text][ranges[text].start + i];
+            let is_named = |key: usize| named.first[key] + named.second[key] > 0;
+            let (mut clashes, mut unnamed) = (0, Vec::new());
             for i in 0..count {
                 let [base, first, second] = [BASE, FIRST, SECOND].map(|text| at(text, i));
                 let is_clash = first != base && second != base && first != second;
@@ -334,11 +336,18 @@ impl<'s, 't> Four<'s, 't> {
                     && !is_shared
                     && is_gone
                     && are_new
-                    && named.first[second] + named.second[second] == 0
                     && !self.is_mixture([base, first, second])
                 {
-                    wrong.push(Wrong::OfSecond(ranges[SECOND].start + i));
+                    clashes += 1;
+                    if !is_named(second) {
+                        unnamed.push(Wrong::OfSecond(ranges[SECOND].start + i));
+                    }
                 }
+            }
+            // If the second one also changed their order, another one of its new parts is named.
+            let news = (0..count).filter(|&i| at(SECOND, i) != at(BASE, i));
+            if news.filter(|&i| is_named(at(SECOND, i))).count() < clashes {
+                wrong.extend(unnamed);
             }
         }
         wrong

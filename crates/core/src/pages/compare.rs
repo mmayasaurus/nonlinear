@@ -392,6 +392,37 @@ fn cost(a: &Look, b: &Look, kinds: [PieceKind; 2], firm: f32) -> Option<f32> {
     Some(1.04 + firm * 0.9 + if is_same_kind { 0.0 } else { 0.5 })
 }
 
+/// How much each part of a stretch is like the one that it is most like.
+struct Best {
+    went: Vec<f32>,
+    came: Vec<f32>,
+}
+
+impl Best {
+    fn of(went: &[Look], came: &[Look]) -> Self {
+        let mut best = Best {
+            went: vec![0.0; went.len()],
+            came: vec![0.0; came.len()],
+        };
+        for (row, a) in went.iter().enumerate() {
+            for (col, b) in came.iter().enumerate() {
+                // A short word is like many.
+                if a.words.len().min(b.words.len()) >= ENOUGH {
+                    let alike = a.alike(b);
+                    best.went[row] = best.went[row].max(alike);
+                    best.came[col] = best.came[col].max(alike);
+                }
+            }
+        }
+        best
+    }
+
+    /// Whether each of the two is far more like another one. Then they changed places.
+    fn are_others(&self, row: usize, col: usize, alike: f32) -> bool {
+        self.went[row].min(self.came[col]) > alike + 0.3
+    }
+}
+
 fn looks<'t>(side: &Side<'t>, parts: &Range<usize>) -> Vec<Look<'t>> {
     let all = side.parts.iter().enumerate();
     let some = all.skip(parts.start).take(parts.len());
@@ -434,10 +465,14 @@ impl Compared {
         }
         let went = looks(old, &stretch.went);
         let came = looks(new, &stretch.came);
+        let best = Best::of(&went, &came);
         let pair = |row: usize, col: usize| {
             let (was, now) = (went[row].part, came[col].part);
             if keys[0][was] == keys[1][now] {
                 return Some(0.0);
+            }
+            if best.are_others(row, col, went[row].alike(&came[col])) {
+                return None;
             }
             if [keys[0][was], keys[1][now]]
                 .iter()

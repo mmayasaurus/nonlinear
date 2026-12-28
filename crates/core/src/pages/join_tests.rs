@@ -795,6 +795,21 @@ fn a_page_turned_around_isnt_given_up() {
     assert!(joined.places.iter().all(|place| named(place) < 200));
 }
 
+/// The two have half of their words in common, but each has a far better match: itself.
+#[test]
+fn two_that_change_places_arent_taken_for_each_other() {
+    let point =
+        |more: &str| format!("- quiet was has the price now Anna{more} so after what of read\n");
+    let code = |more: &str| format!("```\nBert{more} was of the price now\n```\n");
+    let base = format!("The top.\n\n{}\n{}", point(""), code(""));
+    let first = format!("The top of it.\n\n{}\n{}", point(""), code(" one"));
+    let second = format!("The top.\n\n{}\n{}", code(" two three"), point(" four"));
+    let joined = join(&base, &first, &second);
+    assert_eq!(joined.text.matches("```\nBert").count(), 1, "{joined:?}");
+    assert_eq!(joined.text.matches("- quiet").count(), 1, "{joined:?}");
+    assert_eq!(joined.places.len(), 1);
+}
+
 /// Both ticked it, and one of them also moved it to the top.
 #[test]
 fn a_move_counts_though_both_changed_the_same() {
