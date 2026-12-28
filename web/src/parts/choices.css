@@ -41,7 +41,8 @@
       color: var(--mut);
     }
     /* Inside, because the box around them cuts off what stands out. */
-    &[data-focus-visible] {
+    &[data-focus-visible],
+    &[data-press-held] {
       outline: 2px solid var(--acc);
       outline-offset: -3px;
       border-radius: 8px;
@@ -104,7 +105,8 @@
     &[data-selected] {
       border-color: var(--acc);
     }
-    &[data-focus-visible] {
+    &[data-focus-visible],
+    &[data-press-held] {
       outline: 2px solid var(--acc);
       outline-offset: 1px;
     }
@@ -143,7 +145,8 @@
     &[data-pressed] {
       filter: brightness(0.94);
     }
-    &[data-focus-visible] {
+    &[data-focus-visible],
+    &[data-press-held] {
       outline: 2px solid var(--acc);
       outline-offset: 2px;
     }
