@@ -1,9 +1,9 @@
 use std::time::Duration;
 
-use nonlinear_wire::{CRASHED, ErrorBody, Me, Role};
+use nonlinear_wire::{CRASHED, ErrorBody, Me, Role, for_a_shell};
 use serde_json::Value;
 
-use super::{failed, for_a_shell, not_saved, summed_up, whoami};
+use super::{failed, not_saved, summed_up, whoami};
 use crate::args::Command;
 use crate::client::{ClientError, PATIENCE};
 use crate::show::Show;

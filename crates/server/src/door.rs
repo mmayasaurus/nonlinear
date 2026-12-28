@@ -27,6 +27,7 @@ use tokio::sync::{Notify, RwLock, Semaphore};
 use tokio::task;
 use tokio::time::timeout;
 
+use crate::accounts::Asked;
 use crate::auth::{self, Address, Caller, No, Source, judge};
 use crate::call::{Arrived, allowed, can_change};
 use crate::copies::{Copies, When};
@@ -35,6 +36,7 @@ use crate::keyring::KeyRing;
 use crate::listen::Link;
 use crate::live::Live;
 use crate::log::Log;
+use crate::programs::Places;
 use crate::refusal::Refusal;
 use crate::turns::Turns;
 use crate::watch::Watching;
@@ -78,6 +80,9 @@ pub struct Settings {
     pub watching: Watching,
     /// Nonlinear's own window. Without one there is no page, and no key for it.
     pub window: Option<Window>,
+    /// Where the AI programs and their settings are. Without it, no program is started and no
+    /// settings are opened: only the finished app gets the real ones.
+    pub places: Option<Places>,
 }
 
 impl Default for Settings {
@@ -95,6 +100,7 @@ impl Default for Settings {
             look_up: Spot::look_up,
             watching: Watching::default(),
             window: None,
+            places: None,
         }
     }
 }
@@ -126,6 +132,8 @@ pub struct App {
     pub(crate) busy: Busy,
     /// Copies of attachments, for other programs.
     pub(crate) copies: Copies,
+    /// What the AI programs said last.
+    pub(crate) asked: Asked,
 }
 
 /// What the line in the log says about a request.
@@ -173,6 +181,7 @@ impl App {
             live,
             busy: Busy::default(),
             copies: Copies::default(),
+            asked: Asked::default(),
         })
     }
 

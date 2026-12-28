@@ -4,12 +4,12 @@ use std::fs::File;
 use std::io::{self, IsTerminal, Read};
 use std::path::{Path, PathBuf};
 
-use nonlinear_wire::{MAX_CALL, MAX_TEXT, quoted};
+use nonlinear_wire::{MAX_CALL, MAX_TEXT, for_a_shell, quoted};
 
 use crate::args::{Asks, Command};
 use crate::from_where::may_be_read;
 use crate::output::{To, What, print};
-use crate::words::{for_a_shell, id_of};
+use crate::words::id_of;
 
 /// The one place where `-` stands for the text on standard input.
 const DASH: &str = "-";

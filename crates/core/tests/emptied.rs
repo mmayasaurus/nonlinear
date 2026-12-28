@@ -522,6 +522,7 @@ fn place(b: &Bench, folder: &str) -> Spot {
         program: "test".into(),
         worktree: None,
         program_run: None,
+        settings: None,
     };
     Spot::look_up(&place).unwrap()
 }

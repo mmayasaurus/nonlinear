@@ -1,7 +1,7 @@
 //! What `non` says of what came of a command, and which command helps.
 
 use nonlinear_wire::{
-    AskView, CRASHED, ClaimReply, HeldIssue, Me, Outcome, Role, quoted, quoted_from,
+    AskView, CRASHED, ClaimReply, HeldIssue, Me, Outcome, Role, for_a_shell, quoted, quoted_from,
 };
 use serde_json::Value;
 
@@ -53,16 +53,6 @@ pub(crate) const SPELLING: &str =
 pub(crate) fn with_option(command: &mut String, name: &str, value: Option<&str>) {
     if let Some(value) = value {
         command.push_str(&format!(" {name} {}", for_a_shell(value)));
-    }
-}
-
-/// A word as a shell has to get it, so that it stays one word and nothing else.
-pub(crate) fn for_a_shell(word: &str) -> String {
-    let plain = |c: char| c.is_alphanumeric() || "-_./:@".contains(c);
-    if !word.is_empty() && word.chars().all(plain) {
-        word.into()
-    } else {
-        format!("'{}'", word.replace('\'', r"'\''"))
     }
 }
 

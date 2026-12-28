@@ -127,6 +127,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         Err("Somebody new can't be taken back. Retire them instead."),
     ),
     ("add_label_to_team", Err(NEW)),
+    ("add_account", Err(ACCOUNT)),
     ("add_project", Err(NEW)),
     (
         "add_status",
@@ -155,6 +156,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("cut_off", Err(OWN)),
     ("finish_emptying", Err(OWN)),
     ("forget_old_replies", Err(OWN)),
+    ("note_hooks", Err(HOOKS)),
     ("note_watched", Err(OWN)),
     ("replace_keys", Err(OWN)),
     ("run_cleared", Err(OWN)),
@@ -170,6 +172,10 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
 ];
 
 const NEW: &str = "Something new can't be taken back. Put it in the trash instead.";
+const ACCOUNT: &str = "A new account can't be taken back. It stays in the list, and its folder with it. Choose \
+     another one for each agent that is on it.";
+const HOOKS: &str = "This can't be taken back here, because it is in the settings of another program. Add or take \
+     away the hooks on the page about the crew instead.";
 const SETTING: &str = "A setting can't be taken back. Set it to what it was instead.";
 const OWN: &str = "This can't be taken back, because it wasn't a change to anything of yours.";
 const UNKNOWN: &str = "This can't be taken back.";
