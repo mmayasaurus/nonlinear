@@ -378,7 +378,8 @@ impl GitHub {
                 self.went(app, Went::Fine);
                 Some(No::Gone)
             }
-            // One that is too large for GitHub would hold up all others for ever otherwise.
+            // One that is too large for GitHub would hold up all others for ever otherwise. What
+            // goes wrong with one says nothing about how GitHub is: the lists tell that.
             _ if question.is_about_one() => Some(No::Odd),
             _ => {
                 self.went(app, away);

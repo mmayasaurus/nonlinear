@@ -12,8 +12,8 @@
 //! (<https://spec.commonmark.org/0.31.2/>), and GitHub's own on top of them
 //! (<https://github.github.com/gfm/>).
 
-/// The tags around what is folded away or somebody else's.
-const HIDING: [&str; 2] = ["details", "blockquote"];
+/// The tags around what is folded away, somebody else's, or code.
+const HIDING: [&str; 6] = ["details", "blockquote", "pre", "code", "samp", "tt"];
 /// Those that are HTML up to the next empty line, if a line begins with one.
 const BLOCKS: [&str; 5] = ["details", "summary", "blockquote", "div", "p"];
 /// And those that go on until their own end.
@@ -21,10 +21,9 @@ const LONG: [&str; 4] = ["pre", "script", "style", "textarea"];
 /// Those that can stand in the middle of a word. Any other begins or ends something of its own,
 /// is something to look at, or isn't known. So what stands before it and behind it is no
 /// sentence.
-const IN_WORDS: [&str; 28] = [
-    "a", "abbr", "b", "bdi", "bdo", "cite", "code", "data", "del", "dfn", "em", "font", "i", "ins",
-    "kbd", "mark", "q", "s", "samp", "small", "span", "strike", "strong", "sub", "sup", "tt", "u",
-    "var",
+const IN_WORDS: [&str; 25] = [
+    "a", "abbr", "b", "bdi", "bdo", "cite", "data", "del", "dfn", "em", "font", "i", "ins", "kbd",
+    "mark", "q", "s", "small", "span", "strike", "strong", "sub", "sup", "u", "var",
 ];
 /// Stands for code that was taken out, so that the words around it are no sentence.
 const GAP: &str = "\u{fffd}";
@@ -37,6 +36,7 @@ pub(crate) fn in_sight(body: &str) -> String {
         at: 0,
         shown: String::new(),
         folded: Vec::new(),
+        picture: 0,
         html: Html::No,
         long: false,
         in_html: false,
@@ -74,8 +74,10 @@ struct Reader<'a> {
     text: &'a str,
     at: usize,
     shown: String,
-    /// The tags that are open and hide what is in them.
-    folded: Vec<&'static str>,
+    /// The tags that are open and hide what is in them, with where each stands.
+    folded: Vec<(&'static str, usize)>,
+    /// So many brackets are open since the one that begins what a picture is called.
+    picture: usize,
     html: Html,
     /// The HTML goes on over empty lines.
     long: bool,
@@ -111,7 +113,7 @@ impl<'a> Reader<'a> {
         if is_blank(line) {
             self.at = (self.at + line.len() + 1).min(self.text.len());
             (self.lost, self.ticks, self.after_blank) = (Lost::No, false, true);
-            self.quoted_html = false;
+            (self.quoted_html, self.picture) = (false, 0);
             if !self.long {
                 self.html = Html::No;
             }
@@ -195,7 +197,7 @@ impl<'a> Reader<'a> {
 
     fn say(&mut self, words: &str) {
         let shows = self.lost == Lost::No && !self.footnote && !self.code;
-        if shows && self.folded.is_empty() {
+        if shows && self.folded.is_empty() && self.picture == 0 {
             self.shown.push_str(words);
         }
     }
@@ -220,10 +222,25 @@ impl<'a> Reader<'a> {
                     self.at += 1;
                 }
                 '<' => self.sign()?,
-                ']' => self.behind_the_words()?,
+                '[' => {
+                    if self.picture > 0 || self.text[..self.at].ends_with('!') {
+                        // The page shows the picture instead of what it is called.
+                        self.say(GAP);
+                        self.picture += 1;
+                    } else {
+                        self.say("[");
+                    }
+                    self.at += 1;
+                }
+                ']' => {
+                    if !self.text[..self.at].ends_with('\\') {
+                        self.picture = self.picture.saturating_sub(1);
+                    }
+                    self.behind_the_words()?;
+                }
                 _ => {
                     let rest = self.rest();
-                    let end = rest[next.len_utf8()..].find(['\n', '`', '\\', '<', ']']);
+                    let end = rest[next.len_utf8()..].find(['\n', '`', '\\', '<', '[', ']']);
                     let end = end.map_or(rest.len(), |end| end + next.len_utf8());
                     self.say(&rest[..end]);
                     self.at += end;
@@ -371,8 +388,7 @@ impl<'a> Reader<'a> {
             return None;
         }
         let is_end = inner.starts_with('/');
-        // What a table has too much of on a line is gone, and its tags too.
-        let is_behind_a_sign = above.ends_with('\\') || above.contains('|');
+        let begins = self.at;
         self.at += end + 1;
         if !is_in(name, &IN_WORDS) {
             self.say("\n");
@@ -382,7 +398,7 @@ impl<'a> Reader<'a> {
             Some(name) if !is_end => {
                 let ends_with_it = self.lost == Lost::Quote && self.html == Html::No;
                 if !ends_with_it || *name == "blockquote" {
-                    self.folded.push(name);
+                    self.folded.push((name, begins));
                 }
             }
             Some(name) if is_end => {
@@ -391,9 +407,15 @@ impl<'a> Reader<'a> {
                     self.maybe_html();
                 }
                 let is_plain = inner[1..].trim_end().len() == name.len();
-                let is_text = self.ticks || self.far || is_behind_a_sign;
+                let last = self.folded.iter().rposition(|(open, _)| open == name);
+                // What a table has too much of on a line is gone, and its tags too. In one
+                // cell, either both of them are there or neither.
+                let is_whole = last.is_some_and(|last| {
+                    !self.text[self.folded[last].1..begins].contains(['|', '\n'])
+                });
+                let may_be_none = !is_whole && (self.far || above.contains('|'));
+                let is_text = self.ticks || above.ends_with('\\') || may_be_none;
                 let surely = self.html == Html::Surely || !is_text;
-                let last = self.folded.iter().rposition(|open| open == name);
                 if let Some(last) = last.filter(|_| is_plain && surely && self.lost == Lost::No) {
                     // Only this one. Who knows what became of those that begin in it.
                     self.folded.remove(last);
@@ -444,7 +466,7 @@ impl<'a> Reader<'a> {
             }
             if let Some(name) = tag_name(piece).filter(|_| !piece.starts_with("</")) {
                 let hides = HIDING.iter().find(|one| name.eq_ignore_ascii_case(one));
-                self.folded.extend(hides);
+                self.folded.extend(hides.map(|name| (*name, self.at)));
             }
         }
         Some(())

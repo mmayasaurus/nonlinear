@@ -317,6 +317,22 @@ fn whatever_way_somebody_writes_it_a_description_counts() {
         ("in a cell", "| What | |\n|---|---|\n| Closes TST-1 | yes |"),
         ("less than", "2 < 3, and a <b. Fixes TST-1"),
         ("with a line break", "Hello.<br>Fixes TST-1"),
+        (
+            "after code in HTML",
+            "Renames <code>a b</code>. Fixes TST-1",
+        ),
+        (
+            "after a block of it",
+            "<pre>\na\n\nb\n</pre>\n\nFixes TST-1",
+        ),
+        (
+            "after code in a table",
+            "| <code>a</code> | b |\n|---|---|\n| c | <code>d</code> |\n\nFixes TST-1",
+        ),
+        (
+            "after a sign like that of a picture",
+            "It is `a`, or vec![1]. Fixes TST-1",
+        ),
         ("with a letter in bold", "Fi<b>x</b>es TST-1"),
         (
             "with tags around both",
@@ -363,6 +379,23 @@ fn a_description_only_counts_where_it_is_in_sight() {
         ),
         ("a picture in the word", "Fi<img src='/a'>xes TST-1"),
         ("a tag in it that nobody knows", "Fi<abc>xes TST-1"),
+        ("code in HTML", "<pre>Fixes TST-1</pre>"),
+        ("the same in a line", "Hello <code>Fixes TST-1</code> there"),
+        ("code between both", "Fixes <code>a</code> TST-1"),
+        ("code that never ends", "Hello <code>a\n\nFixes TST-1"),
+        (
+            "an end in another cell",
+            "<code>a\nb | </code> |\n\nFixes TST-1",
+        ),
+        (
+            "what a picture is called",
+            "![Fixes TST-1](https://a.b/c.png)",
+        ),
+        ("the same with brackets", "![a [b] Fixes TST-1](/c)"),
+        ("a stroke before one of them", "![a\\] Fixes TST-1](/c)"),
+        ("a picture from elsewhere", "![Fixes TST-1][a]\n\n[a]: /b"),
+        ("the picture of a link", "[![Fixes TST-1](/a)](/b)"),
+        ("its name on two lines", "![a\nFixes TST-1](/b)"),
         ("a comment", "<!-- fixes TST-1 fixes TST-2 -->"),
         ("one on some lines", "<!--\n\nfixes TST-1\n-->"),
         ("one in a line", "Hello <!-- fixes TST-1 --> there"),
