@@ -136,7 +136,7 @@ fn sources() -> Vec<(String, String)> {
             let path = file.unwrap().path();
             let file = path.file_name().unwrap().to_str().unwrap().to_owned();
             let named = format!("{name}/{file}");
-            if file.ends_with(".rs") && !file.ends_with("_tests.rs") {
+            if file.ends_with(".rs") && !file.ends_with("_tests.rs") && !path.is_dir() {
                 sources.push((named, as_read(&fs::read_to_string(path).unwrap())));
             } else if file == "help.txt" {
                 let text = fs::read_to_string(path).unwrap();

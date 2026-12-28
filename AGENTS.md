@@ -73,6 +73,10 @@ scripts/check-names.sh
 scripts/check-private.sh
 ```
 
+A script that a test or the server starts, such as one in the place of git, is written with
+`stand_in`, and the path of a program that was just built comes from `built`. Both are in
+`crates/core/src/testing.rs` and see to its first start, which takes long on a Mac.
+
 `check-private.sh` skips itself, and says so, on a computer with no private word list.
 If a list is set up but can't be read, it fails.
 
