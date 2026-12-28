@@ -10,17 +10,17 @@ const ids = (rows: IssueRow[]) => rows.map(({ id }) => id)
 
 test('each issue stands once, in the first group that fits', () => {
   const rows = [
-    row('TST-1', { owners: ['Sam'], flags: ['flagged'] }),
+    row('TST-1', { owners: ['Fred'], flags: ['flagged'] }),
     row('TST-2', { owners: ['agent-a'], flags: ['stuck', 'flagged'] }),
     row('TST-3', {}),
     row('TST-4', { owners: ['agent-a'] }),
   ]
-  const { own, flagged, filed, done } = groupMine(rows, { you: 'Sam', isFiled: (id) => id !== 'TST-4', now })
+  const { own, flagged, filed, done } = groupMine(rows, { you: 'Fred', isFiled: (id) => id !== 'TST-4', now })
   expect([ids(own), ids(flagged), ids(filed), ids(done)]).toEqual([['TST-1'], ['TST-2'], ['TST-3'], []])
 })
 
 test('what got done in the last 2 weeks stands apart, the newest first', () => {
-  const done = { status_kind: 'done', owners: ['Sam'] }
+  const done = { status_kind: 'done', owners: ['Fred'] }
   const rows = [
     row('TST-1', { ...done, finished_at: now - 3 * DAY }),
     row('TST-2', { ...done, finished_at: now - DAY }),
@@ -28,7 +28,7 @@ test('what got done in the last 2 weeks stands apart, the newest first', () => {
     row('TST-4', { ...done, finished_at: now - DAY, status_kind: 'canceled' }),
     row('TST-5', { ...done, finished_at: now - DAY, owners: [] }),
   ]
-  const mine = groupMine(rows, { you: 'Sam', isFiled: () => false, now })
+  const mine = groupMine(rows, { you: 'Fred', isFiled: () => false, now })
   expect(ids(mine.done)).toEqual(['TST-2', 'TST-1'])
   expect(mine.own).toEqual([])
 })
