@@ -925,6 +925,8 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
       const first = wins.find((win) => win.isOpen && win.store.standing().is === 'here') ?? open()
       const other = wins.find((win) => win !== first && win.isOpen && win.store.standing().is === 'here') ?? open()
       await calm(6, 250)
+      const backup = world.backups.length
+      if (how.backups) world.backUp()
       const ask = 1 + Math.floor(a * 10)
       const answer = (text: string) => ({ owner: { answer: { ask, answer: text } } })
       const pass = b < 0.5
@@ -975,6 +977,53 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
           breaks('wrong answer', `Expected ${String(expected)}, found ${String(actual)} for ${JSON.stringify(last)}`)
         }
         if (first.store.unsaved().some(({ op }) => same(op, old))) breaks('replaced choice', JSON.stringify(old))
+      }
+
+      // A further pair meets a fault, a lost reply or a page thrown away.
+      const [drop = 0, undo = 0, restart = 0, done = 0] = tape[0] ?? []
+      const old = answer('Before the break')
+      const last = answer('After the break')
+      first.store.call(old).catch(() => undefined)
+      const sent = flight(first)
+      if (!sent) throw new Error('The answer never went.')
+      if (drop < 0.2) {
+        world.fault(sent, done < 0.5)
+        await settle()
+        const back = first.store.unsaved().find(({ op }) => same(op, old))?.drop()
+        first.store.call(last).catch(() => undefined)
+        const newer = flight(first)
+        if (!newer) throw new Error('The second answer never went.')
+        world.fault(newer, false)
+        await settle()
+        first.store.unsaved().find(({ op }) => same(op, last))?.drop()
+        if (!back || back() || !first.store.unsaved().some(({ op }) => same(op, old))) breaks('replaced choice', 'Undo refused after both answers were let go.')
+      } else if (how.closes && drop < 0.4) {
+        first.store.call(last).catch(() => undefined)
+        const before = first.net.sent.length
+        first.store.close()
+        first.isOpen = false
+        const sentAtClose = first.net.sent.slice(before).map(({ op }) => op)
+        if (!same(sentAtClose, [last])) breaks('wrong answer', 'The page did not send just the last answer at closing.')
+      } else {
+        first.store.call(last).catch(() => undefined)
+        world.kill(() => done < 0.5)
+        await settle()
+        await advance(2500)
+        const back = first.store.unsaved().find(({ op }) => same(op, last))?.drop()
+        if (!back || !first.store.unsaved().some(({ op }) => same(op, old))) breaks('replaced choice', 'The earlier answer is hidden after letting go.')
+        const restore = undo < 0.5
+        if (restore && back?.()) breaks('replaced choice', 'Undo failed while away.')
+        const newKey = how.alwaysNewKey || (how.newKeys && restart < 0.2)
+        const older = how.backups && restart > 0.7
+        world.start({ newKey, ...(older && { backup }) })
+        await calm(22, 500)
+        const expected = restore ? last : old
+        const left = first.store.unsaved()
+        if (newKey || older) {
+          if (!left.some(({ op, needsYou }) => needsYou && same(op, expected))) breaks('replaced choice', 'The held answer is missing.')
+        } else if (world.data.answers.get(ask) !== expected.owner.answer.answer || left.some(({ op }) => same(op, last) || same(op, old))) {
+          breaks('wrong answer', 'The surviving answer was not saved after a restart.')
+        }
       }
     }
   } catch (why) {
