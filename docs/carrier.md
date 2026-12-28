@@ -35,6 +35,7 @@ One stays closed with a last frame for up to a minute.
 The kit samples delays like 50 ms and checks that a last frame stays for more than five seconds.
 It can't rule out smaller differences or wait 30 days in real time. It doesn't check logs or fill
 all of `stored`. It skips limits too large to try, and tests pages with HTTP requests.
+Some checks need room for several frames at once. The kit says when it leaves them out.
 
 ## The words
 
@@ -112,6 +113,8 @@ and stores nothing.
 - `fresh`: explained at "Exchange".
 
 All seven fields are required, including `fresh` and `piece`. Each may occur only once.
+Write whole numbers as digits alone. For a whole number written another way, such as
+`"n": 7.0`, a carrier may take it or answer 400. The Rust carrier answers 400.
 A frame that isn't like that is refused with 400. **Don't judge the order.** Numbers may be missing
 or come late, and that is for the two sides to sort out. Never write down, answer or guess what
 kind of piece it was.
@@ -150,13 +153,20 @@ With the home's key, or with the key of any door. The answer is JSON:
   `places` counts all places of one home, even closed places with a last frame. `lines`: open lines, `null`
   for now. `stored`: the most bytes of everything of one home.
 - `allowance`: what a day or a month has, if it has an end. `of` is `requests`, `rows`, `messages` or
-  `out` (bytes that go out). `used` is `null` if you don't know.
+  `out` (bytes that go out). `used` is `null` if you don't know. Without an allowance,
+  send an empty list (`"allowance": []`), never `null`.
 
 Count a day from midnight UTC for the whole carrier. One door can use it
 up for everybody. Only the home sees `requests_today`, one count per place of its own.
 A missing place or field means zero. Count calls through each door, including a door's
-`about` at every place where the key fits. Strangers don't count. Check the counts and
-remove a busy door with `PUT` to stop its calls. Once the day runs out, wait until it ends.
+`about` at every place where the key fits. The home's calls count towards the day too.
+If the home's key is also a door key, its `about` needn't count at the place.
+The Rust carrier counts it for the home alone.
+Strangers don't count.
+
+Once the day runs out, wait until it ends. But where you can, still let the home call
+`about`, `PUT` and `DELETE` and count them as usual. That way it can find the busy place
+and shut the door. The Rust carrier does this. The kit doesn't ask for it.
 
 **Keep to what you name.** Nonlinear cuts its pieces and sets its pace by these numbers.
 
@@ -184,7 +194,7 @@ Any matching permission counts. Omitted `until` and `app_at` mean `null`.
 Closes the place. The body is empty, or one frame `to_phone`, which is then the last one. The
 answer is 204, also if the place is gone or closed already: the home asks again when an answer got
 lost. Another home's place gets the 404. A bad last frame gets 400 and an oversized one 413.
-A valid last frame for a missing place gets 204 and creates nothing.
+A bad last frame for a missing place gets 400 too. A valid one gets 204 and creates nothing.
 
 If the place was closed before with a frame, nothing changes, whatever comes now.
 
@@ -206,10 +216,13 @@ Do it in this order:
 
 1. **`taken`:** the home has the mail of this place up to this mark. Let go of it, and remember the
    highest such mark, even if it is higher than any mail so far. Then let go of just the marks
-   in `send_again`, without advancing that mark. Here 13 is missing. The phone keeps and resends
-   13 and 14 until the home confirms them inside a sealed message. Until the home says otherwise,
+   in `send_again`, without advancing that mark. At or below `taken`, `send_again` changes nothing.
+   If a piece comes back and is named again in `send_again` or covered by `taken`, let go of it
+   again. Here 13 is missing. The phone keeps and resends 13 and 14 until the home confirms
+   them inside a sealed message. Until the home says otherwise,
    mail stays however long it takes. Both lists default to empty. Ignore unknown places and
-   those of another home.
+   those of another home. Use a series of 0 or more in both lists. For a negative series,
+   a carrier may answer 400 or ignore that mark, as the Rust carrier does.
 2. **The frames** of the bundle, each by itself. In a box they go `to_phone`. One that can't be
    taken holds up none of the others. It goes into `not_taken`.
 3. **The answer,** with the mail of all its places that isn't taken yet, for each place in the order
@@ -233,9 +246,12 @@ Do it in this order:
   no bundle, has bytes left over or has too many frames. In a 413, `most` is four times `piece`.
   Refuse before changing anything. An empty frame within the count is a `misfit`.
   A first part and lengths above 1,048,576 bytes together also get 413.
+  If there are too many frames and too many bytes, either 400 or 413 is right.
+  The Rust carrier reports the first limit it finds.
 
 **The same mark twice.** Keep the first one, and say nothing: a frame is sent again when an answer
-got lost. Ignore marks through `taken` too. A mark released by `send_again` can come back.
+got lost. For mail, ignore marks through `taken` too. Only above it can a mark released by
+`send_again` come back. Neither list changes any frame to the phone.
 
 **`fresh`.** The home marks all pieces of a whole with it. When **all** its pieces are there, let go
 of every frame `to_phone` in that place with a lower mark than its first piece. Not before: until
@@ -246,6 +262,8 @@ below that first mark. In mail, pass over `fresh`.
 
 A bundle with the frames `to_phone` that have a higher mark than this one, in the order of their
 marks. Everything from the beginning is `after/0/0`. They stay there after that.
+Write each number in the path as `0` or decimal digits without a sign or leading zeros.
+Any other shape gets the 404.
 
 ```json
 { "now": 1798400000000, "home_at": 1798399995000, "more": false }
@@ -262,6 +280,10 @@ marks. Everything from the beginning is `after/0/0`. They stay there after that.
 The body is one frame `to_mac`. The answer is `{"taken":"new"}`, or `{"taken":"before"}` if there
 is one with that mark or the home has had it. **Say "new" only when it is safe:** if your carrier keeps
 its places on a disk, it has to be there also if the power goes off right after the answer.
+
+**Neither "new" nor "before" tells the phone that the home has the piece.** A repeated
+`send_again` can let it go again. Keep each piece on the phone and send it again until the
+home confirms it inside a sealed message.
 
 - 400: no frame, for another place, or another way. 413: more than `piece`. 507: this place has
   too little of `waiting` left for this frame, or everything is full. A closed place gets the 404
