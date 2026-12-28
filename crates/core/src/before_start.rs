@@ -474,7 +474,8 @@ fn as_they_are(home: &Home) -> io::Result<[AsItIs; 2]> {
 /// of the two files.
 fn no_run_since(home: &Home, copy: &Path) -> bool {
     let times = || {
-        let made = fs::symlink_metadata(copy)?.created()?;
+        let about = fs::symlink_metadata(copy)?;
+        let made = time_made(about.created(), || about.modified())?;
         let began = match fs::symlink_metadata(home.dir.join(SERVER_FILE)) {
             Err(error) if error.kind() == ErrorKind::NotFound => None,
             address => Some(address?.modified()?),
@@ -482,6 +483,18 @@ fn no_run_since(home: &Home, copy: &Path) -> bool {
         Ok::<_, io::Error>(is_newer(made, began, SystemTime::now()))
     };
     times().unwrap_or(false)
+}
+
+/// When a folder was made. Some Linux disks, such as tmpfs, keep no creation time; there
+/// when it was last changed stands in, because nothing writes into a finished copy.
+fn time_made(
+    created: io::Result<SystemTime>,
+    modified: impl FnOnce() -> io::Result<SystemTime>,
+) -> io::Result<SystemTime> {
+    match created {
+        Err(error) if error.kind() == ErrorKind::Unsupported => modified(),
+        other => other,
+    }
 }
 
 /// Whether a copy was made after the last run began. Not if it is from a time that is still

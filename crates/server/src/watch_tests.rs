@@ -714,3 +714,34 @@ fn whatever_is_said_about_a_worktree_has_no_path_in_it() {
         assert!(!said.contains('/') && !said.ends_with('.'), "{said}");
     }
 }
+
+#[test]
+fn remote_linux_disks_are_refused_and_local_ones_pass() {
+    // Local Linux disks where file watching hears changes.
+    for local in [
+        0x0000_ef53_u64, // ext2/ext3/ext4
+        0x0102_1994,     // tmpfs
+        0x5846_5342,     // xfs
+        0x9123_683e,     // btrfs
+        0x794c_7630,     // overlayfs
+    ] {
+        assert!(is_local_linux(local), "{local:#x}");
+    }
+    // Network, cluster and FUSE disks where changes from elsewhere aren't heard.
+    for remote in [
+        0x0000_6969_u64, // NFS
+        0x0000_517b,     // SMB
+        0xfe53_4d42,     // SMB2
+        0xff53_4d42,     // CIFS
+        0x6573_5546,     // FUSE
+        0x0102_1997,     // 9p
+        0x00c3_6400,     // Ceph
+        0x5346_414f,     // AFS
+        0x6b41_4653,     // AFS FS
+        0x7375_7245,     // Coda
+        0x7461_636f,     // OCFS2
+        0x0000_564c,     // NCP
+    ] {
+        assert!(!is_local_linux(remote), "{remote:#x}");
+    }
+}

@@ -12,7 +12,7 @@ use common::open::{Open, files_in, holds};
 use common::window_ops::places;
 use nonlinear_core::testing::owner_ctx;
 use nonlinear_server::Places;
-use nonlinear_wire::{CopyKind, HookChange, HookPlace, HookedPart};
+use nonlinear_wire::{ACCOUNTS_FOLDER, CopyKind, HookChange, HookPlace, HookedPart};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -482,10 +482,11 @@ fn every_folder_of_settings_has_a_line_of_its_own() {
     assert_eq!(told, expected);
     assert_eq!(list[1].file, "~/.codex/hooks.json");
     assert_eq!(list[2].file, "~/my-codex/hooks.json");
+    let accounts_prefix = format!("~/{}/claude-", ACCOUNTS_FOLDER.join("/"));
     assert!(
-        list[3]
-            .file
-            .starts_with("~/Library/Application Support/Nonlinear Accounts/claude-")
+        list[3].file.starts_with(&accounts_prefix),
+        "{}",
+        list[3].file
     );
     for one in &list {
         assert_eq!((one.added, &one.trouble), (false, &None), "{one:?}");
@@ -496,9 +497,7 @@ fn every_folder_of_settings_has_a_line_of_its_own() {
     b.s.asks(&json!({ "hook_change": { "place": "/etc/hosts", "does": "add" } }))
         .refused(404);
     // Starting the program once wouldn't bring this one back.
-    let all = b
-        .home
-        .join("Library/Application Support/Nonlinear Accounts");
+    let all = b.home.join(PathBuf::from_iter(ACCOUNTS_FOLDER));
     fs::rename(&all, b.home.join("away")).unwrap();
     let trouble = b.place("account-1").trouble.unwrap();
     assert!(trouble.contains("Put it back"), "{trouble}");
@@ -562,9 +561,7 @@ fn a_sign_counts_for_the_settings_that_the_session_read() {
     assert_eq!(signs(&b), is(true, false, false));
     let folder = nonlinear_core::Store::accounts(&b.s.store).unwrap();
     let folder = folder[3].folder.clone().unwrap();
-    let all = b
-        .home
-        .join("Library/Application Support/Nonlinear Accounts");
+    let all = b.home.join(PathBuf::from_iter(ACCOUNTS_FOLDER));
     speaks(&b, "claude", Some(&all.join(&folder)));
     assert_eq!(signs(&b), is(true, false, true));
     // The usual folder by its name, through a link, is still the usual one.

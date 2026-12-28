@@ -67,6 +67,63 @@ jobs:
       - if: ${{ !cancelled() }}
         run: cat target/tmp/proof-times.txt || echo "No proof has run."
 
+  linux:
+    name: linux (${{ matrix.part }})
+    needs: guards
+    if: needs.guards.outputs.papers != 'true'
+    # Free Linux runners test every non-Mac crate in parallel alongside the Mac jobs.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [core-1, core-2, server-1, server-2, non, proof, rest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - name: Run ${{ matrix.part }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          run_half() {
+            local pkg="$1" dir="$2" rem="$3"
+            local args=() i=0 file name
+            while IFS= read -r file; do
+              name="$(basename "$file" .rs)"
+              if [ $((i % 2)) -eq "$rem" ]; then
+                args+=(--test "$name")
+              fi
+              i=$((i + 1))
+            done < <(LC_ALL=C ls "$dir"/*.rs)
+            if [ "$rem" -eq 0 ]; then
+              cargo test --package "$pkg" --locked --lib "${args[@]}"
+              cargo test --package "$pkg" --locked --doc
+            else
+              cargo test --package "$pkg" --locked "${args[@]}"
+            fi
+          }
+          case "${{ matrix.part }}" in
+            core-1)   run_half nonlinear-core crates/core/tests 0 ;;
+            core-2)   run_half nonlinear-core crates/core/tests 1 ;;
+            server-1) run_half nonlinear-server crates/server/tests 0 ;;
+            server-2) run_half nonlinear-server crates/server/tests 1 ;;
+            non)      cargo test --package non --locked ;;
+            proof)    cargo test --package nonlinear-proof --locked ;;
+            rest)
+              cargo clippy --workspace --exclude nonlinear-app --all-targets --locked -- -D warnings
+              cargo test \
+                --package nonlinear-wire \
+                --package nonlinear-linear \
+                --package nonlinear-carrier \
+                --package nonlinear-carry-kit \
+                --locked
+              ;;
+          esac
+      - if: ${{ !cancelled() && matrix.part == 'proof' }}
+        run: cat target/tmp/proof-times.txt || echo "No proof has run."
+
   app:
     needs: guards
     if: needs.guards.outputs.papers != 'true'

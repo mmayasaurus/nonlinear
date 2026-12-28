@@ -43,6 +43,7 @@ const SPARE: u64 = 160;
 const MORE: u64 = 6;
 
 /// `MNT_LOCAL` in sys/mount.h: the disk belongs to this Mac.
+#[cfg(target_os = "macos")]
 const LOCAL: u32 = 0x1000;
 
 /// How files are watched. Tests need other values.
@@ -755,7 +756,7 @@ impl Placed<'_> {
         // Without permission the system would say nothing, and never tell why.
         fs::read_dir(root).map_err(|error| why(&error))?;
         let disk = statfs(root).map_err(|error| why(&error.into()))?;
-        if disk.f_flags & LOCAL == 0 {
+        if !is_local_disk(&disk) {
             return Err(Why::Elsewhere);
         }
         Ok(Placed { root, number })
@@ -768,6 +769,49 @@ impl Placed<'_> {
             Err(Why::Gone)
         }
     }
+}
+
+/// Whether a disk belongs to this computer, so file watching sees every change on it.
+#[cfg(target_os = "macos")]
+fn is_local_disk(disk: &rustix::fs::StatFs) -> bool {
+    disk.f_flags & LOCAL != 0
+}
+
+#[cfg(target_os = "linux")]
+fn is_local_disk(disk: &rustix::fs::StatFs) -> bool {
+    u64::try_from(disk.f_type).is_ok_and(is_local_linux)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn is_local_disk(_disk: &rustix::fs::StatFs) -> bool {
+    false
+}
+
+/// Whether a Linux disk type (`f_type` in `statfs`, constants from `linux/magic.h`) is a
+/// local disk where inotify hears changes. Network, cluster and FUSE mounts are refused
+/// because remote changes aren't seen or reads can hang.
+#[cfg(any(target_os = "linux", test))]
+fn is_local_linux(kind: u64) -> bool {
+    !matches!(
+        kind,
+        0x0000_6969 // NFS_SUPER_MAGIC
+            | 0x0000_517b // SMB_SUPER_MAGIC
+            | 0xfe53_4d42 // SMB2_SUPER_MAGIC
+            | 0xff53_4d42 // CIFS_SUPER_MAGIC
+            | 0x0000_564c // NCP_SUPER_MAGIC
+            | 0x7375_7245 // CODA_SUPER_MAGIC
+            | 0x5346_414f // AFS_SUPER_MAGIC
+            | 0x6b41_4653 // AFS_FS_MAGIC
+            | 0x0102_1997 // V9FS_MAGIC
+            | 0x00c3_6400 // CEPH_SUPER_MAGIC
+            | 0x7461_636f // OCFS2_SUPER_MAGIC
+            | 0x0116_1970 // GFS2_MAGIC
+            | 0x0bd0_0bd0 // LUSTRE
+            | 0x6573_5546 // FUSE_SUPER_MAGIC
+            | 0x6573_5543 // FUSE_CTL_SUPER_MAGIC
+            | 0x786f_4256 // VBOXSF_SUPER_MAGIC
+            | 0xbacb_acbc // VMHGFS_MAGIC
+    )
 }
 
 /// Which file on which disk a folder is, if it is a git worktree.

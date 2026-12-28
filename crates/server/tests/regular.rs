@@ -4,8 +4,8 @@
 
 mod common;
 
-use std::fs;
-use std::process::Command;
+use std::fs::{self, Permissions};
+use std::os::unix::fs::PermissionsExt;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
@@ -529,14 +529,14 @@ fn a_note_that_only_a_round_couldnt_take_away_is_one_line() {
         lines,
         dir,
     };
-    let note = data.join("before-start/to-tell.json");
+    let copies = data.join("before-start");
+    let note = copies.join("to-tell.json");
     let can_go = |can: bool| {
-        let flag = if can { "nouchg" } else { "uchg" };
-        let mut change = Command::new("/usr/bin/chflags");
-        assert!(change.arg(flag).arg(&note).status().unwrap().success());
+        let mode = if can { 0o700 } else { 0o500 };
+        fs::set_permissions(&copies, Permissions::from_mode(mode)).unwrap();
     };
     can_go(false);
-    let words = "forgetting what the owner has been told failed: Operation not permitted";
+    let words = "forgetting what the owner has been told failed: Permission denied";
     let said = |b: &Bench| {
         let lines = b.lines.all();
         lines.iter().filter(|line| line.contains(words)).count()
