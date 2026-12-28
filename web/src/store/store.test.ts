@@ -564,6 +564,9 @@ test('a server with other data: all is loaded anew, and nothing typed goes there
     await until('the draft', () => store.drafts('TST-1').states['comment']?.state === 'saved')
     store.write('TST-1', 'comment', null)
     await until('no draft', () => !server.drafts.has('draft.TST-1.comment'))
+    const heldDraft = store.unsaved().find(({ says }) => says === words.otherData)
+    expect(JSON.stringify(heldDraft?.op)).toContain('Half a sentence')
+    heldDraft?.drop()
     await until('all to be here', () => store.unsaved().length === 0)
     server.change('TST-1', { title: 'The issue TST-1' })
     await until('the old title', () => store.row('TST-1')?.title === 'The issue TST-1')
@@ -1224,7 +1227,9 @@ test.each([
   // Typing on saves it there in the usual way.
   store.write('TST-1', 'comment', 'A whole sentence.')
   await until('the draft', () => store.drafts('TST-1').states['comment']?.state === 'saved')
-  expect(store.unsaved()).toEqual([])
+  expect(draftOn(server, 'draft.TST-1.comment')).toBe('A whole sentence.')
+  expect(store.unsaved()).toMatchObject([{ says: words.otherData, needsYou: true }])
+  expect(JSON.stringify(opsOf(store))).toContain('Half a sentence')
 })
 
 test('a change that is held back doesn’t hold up the next one', async () => {
@@ -4520,4 +4525,228 @@ test.each(withWords)('leaving all the same saves the earlier %s words before the
   store.leave('last')
   await until('the last drafts to save', () => store.leave('last') === 'done')
   expect(draftOn(server, `draft.TST-1.${name}`)).toContain('My reason')
+})
+
+async function loadBackup(server: Listed, store: Store) {
+  server.goAway()
+  await until('away', () => store.standing().is === 'away')
+  server.comeBack('backup', { rows: [row('TST-1')], at: 1 })
+  await until('the backup', () => store.standing().is === 'here')
+}
+
+test.each([400, 409, 500])('closing after a backup holds an earlier refusal (%i) until the owner sends it', async (status) => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('edit')
+  const old = outcome(store.call(change('title', 'Before', 'Earlier title')))
+  if (status === 409) held(server).refuse(status, 'Changed.', { field: 'title', now: 'Theirs', changed: { issue: 'TST-1' } })
+  else held(server).refuse(status, 'Try again.')
+  await old
+  await loadBackup(server, store)
+  const before = server.sent.length
+  store.leave('last')
+  expect(JSON.stringify(server.sent.slice(before))).not.toContain('Earlier title')
+  const [left] = store.unsaved()
+  expect(left).toMatchObject({ needsYou: true, says: words.otherData })
+  if (status === 409) expect(left?.both?.mine).toBe('Earlier title')
+  left?.again()
+  expect(held(server).call.op).toMatchObject({ edit: [{ changes: [{ to: 'Earlier title' }] }] })
+})
+
+test.each(withWords)('a refused %s replaced after a backup leaves its words held', async (name, old, last) => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add(name)
+  const refused = outcome(store.call(old))
+  held(server).refuse(400, 'Try again.')
+  await refused
+  await loadBackup(server, store)
+  const before = server.sent.length
+  store.call(last).catch(() => undefined)
+  store.leave('last')
+  store.close()
+  expect(JSON.stringify(server.sent.slice(before))).not.toContain('My reason')
+  expect(store.unsaved().find(({ op }) => JSON.stringify(op).includes('My reason'))).toMatchObject({ needsYou: true, says: words.otherData })
+})
+
+test('Undo after a backup keeps the refused reason out of the backup', async () => {
+  const { store, server, first } = await hidden([verdict(false, 'Old reason'), verdict(true, '')], 'check')
+  const undo = store.unsaved()[0]?.drop()
+  server.comeBack()
+  await until('the first request to go again', () => server.held.length > 0)
+  held(server).refuse(400, 'Try again.')
+  await first
+  await loadBackup(server, store)
+  const before = server.sent.length
+  expect(undo?.()).toBeUndefined()
+  expect(JSON.stringify(server.sent.slice(before))).not.toContain('Old reason')
+  expect(store.drafts('TST-1').states['check']).toEqual({ state: 'only_here', says: words.otherData })
+})
+
+test('a refused line from before a backup never goes into its new list', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('edit')
+  const old = outcome(store.call(change('done_means', [], [{ text: 'Earlier line' }])))
+  held(server).refuse(400, 'Try again.')
+  await old
+  await loadBackup(server, store)
+  const before = server.sent.length
+  store.call(change('done_means', [], [{ text: 'New line' }])).catch(() => undefined)
+  store.leave('last')
+  expect(JSON.stringify(server.sent.slice(before))).not.toContain('Earlier line')
+  expect(store.unsaved().find(({ op }) => JSON.stringify(op).includes('Earlier line'))?.says).toBe(words.otherData)
+})
+
+test.each(['check', 'prove', 'comment', 'typing'])('a new %s draft saves beside a held draft after a backup', async (how) => {
+  const server = one()
+  const store = await open(server)
+  const name = how === 'typing' ? 'comment' : how
+  const key = `draft.TST-1.${name}`
+  server.byHand.add('set_draft')
+  store.write('TST-1', name, 'Earlier words', 'Earlier start')
+  store.saveDrafts()
+  await loadBackup(server, store)
+  server.byHand.clear()
+  const before = server.sent.length
+  if (how === 'typing') {
+    store.write('TST-1', name, 'New words', 'New start')
+    store.saveDrafts()
+  } else if (how === 'comment') {
+    server.byHand.add('comment')
+    store.call({ comment: { id: 'TST-1', body: 'New words' } }).catch(() => undefined)
+    store.leave('last')
+  } else {
+    server.byHand.add(name)
+    const send = (text: string) => how === 'check' ? verdict(!text, text) : { prove: { id: 'TST-1', line: 1, text, attachment: null } }
+    const first = outcome(store.call(send('New words')))
+    store.call(send(how === 'check' ? '' : 'Other proof')).catch(() => undefined)
+    held(server).refuse(400, 'Try again.')
+    await first
+  }
+  expect(JSON.stringify(server.sent.slice(before))).not.toContain('Earlier')
+  expect(draftOn(server, key)).toBe('New words')
+  await until('the new draft to load', () => store.drafts('TST-1').states[name]?.state === 'saved')
+  expect(store.drafts('TST-1').drafts[name]?.text).toBe('New words')
+  const earlier = store.unsaved().find(({ op }) => JSON.stringify(op).includes('Earlier words'))
+  expect(earlier).toMatchObject({ needsYou: true, says: words.otherData })
+  earlier?.drop()
+  expect(store.drafts('TST-1').drafts[name]?.text).toBe('New words')
+})
+
+test('an old reason recovered after a backup leaves the new draft alone', async () => {
+  const server = one()
+  const store = await open(server, { typing: 60_000 })
+  server.byHand.add('check')
+  const first = outcome(store.call(verdict(false, 'Earlier reason')))
+  held(server).refuse(400, 'Try again.')
+  await first
+  await loadBackup(server, store)
+  store.write('TST-1', 'check', 'New words')
+  store.call(verdict(true, '')).catch(() => undefined)
+  store.saveDrafts()
+  expect(draftOn(server, 'draft.TST-1.check')).toBe('New words')
+  expect(store.unsaved().find(({ op }) => JSON.stringify(op).includes('Earlier reason'))?.says).toBe(words.otherData)
+})
+
+test('two Undos after a new key keep the warning about the first answer', async () => {
+  const { store, server } = await hidden([replyTo('First'), replyTo('Second')], 'answer')
+  const second = store.unsaved()[0]?.drop()
+  store.call(replyTo('Third')).catch(() => undefined)
+  const third = store.unsaved()[0]?.drop()
+  server.isOver = true
+  server.comeBack()
+  await until('the key to expire', () => store.standing().is === 'over')
+  expect(second?.()).toBeUndefined()
+  expect(third?.()).toBeUndefined()
+  expect(store.unsaved()).toMatchObject([{ op: replyTo('Third'), needsYou: true, says: words.overOlder }])
+})
+
+test('a used Undo cannot restore a comment after its retry saved', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('comment')
+  const first = outcome(store.call({ comment: { id: 'TST-1', body: 'Words' } }))
+  server.goAway()
+  await until('away', () => store.standing().is === 'away')
+  const undo = store.unsaved()[0]?.drop()
+  await first
+  expect(undo?.()).toBeUndefined()
+  server.comeBack()
+  await until('the comment to go again', () => server.held.length > 0)
+  held(server).refuse(400, 'Try again.')
+  await until('the refusal', () => store.unsaved()[0]?.state === 'refused')
+  store.unsaved()[0]?.again()
+  held(server).answer(1)
+  await until('the retry to load', () => store.unsaved().length === 0)
+  undo?.()
+  expect(store.unsaved()).toEqual([])
+})
+
+test('keeping the backup title cannot send the held description or later title draft', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('edit')
+  const editBoth = outcome(store.edit([{ what: { issue: 'TST-1' }, changes: [
+    { field: 'title', from: 'Before', to: 'Mine' }, { field: 'description', from: '', to: 'Earlier description' },
+  ] }]))
+  held(server).refuse(409, 'Changed.', { field: 'title', now: 'Theirs', changed: { issue: 'TST-1' } })
+  await editBoth
+  server.byHand.add('set_draft')
+  store.write('TST-1', 'title', 'Earlier draft', 'Before')
+  store.saveDrafts()
+  await loadBackup(server, store)
+  const before = server.sent.length
+  store.unsaved().find(({ both }) => both)?.answer('theirs', 'Backup title')
+  store.leave('last')
+  expect(JSON.stringify(server.sent.slice(before))).not.toContain('Earlier')
+  expect(store.unsaved().filter(({ says }) => says === words.otherData)).toHaveLength(2)
+})
+
+test('keeping the backup list leaves the displaced lines held', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('edit')
+  const first = outcome(store.call(change('done_means', [], [{ text: 'Earlier line' }])))
+  held(server).refuse(409, 'Changed.', { field: 'done_means', now: [], changed: { issue: 'TST-1' } })
+  await first
+  await loadBackup(server, store)
+  store.unsaved()[0]?.answer('theirs', [])
+  store.leave('last')
+  expect(server.names()).not.toContain('set_draft')
+  expect(store.unsaved()).toMatchObject([{ says: words.otherData }])
+})
+
+test('a held draft cannot be removed by saving the same title on the backup', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('set_draft')
+  store.write('TST-1', 'title', 'Same title', 'Before')
+  store.saveDrafts()
+  await loadBackup(server, store)
+  const before = server.sent.length
+  await store.call(change('title', 'The issue TST-1', 'Same title'))
+  expect(server.sent.slice(before).some(({ op }) => prefOf(op))).toBe(false)
+  expect(store.unsaved()).toMatchObject([{ says: words.otherData }])
+})
+
+test.each(['waiting', 'saved'])('sending a held draft by hand keeps newer words that are %s', async (when) => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('set_draft')
+  store.write('TST-1', 'comment', 'Earlier')
+  store.saveDrafts()
+  await loadBackup(server, store)
+  const [earlier] = store.unsaved()
+  if (when === 'saved') server.byHand.clear()
+  store.write('TST-1', 'comment', 'Earlier and later')
+  store.saveDrafts()
+  if (when === 'saved') await until('the new draft', () => store.drafts('TST-1').states['comment']?.state === 'saved')
+  earlier?.again()
+  if (when === 'waiting') {
+    server.byHand.clear()
+    held(server).answer()
+  }
+  await until('the retry', () => store.unsaved().length === 0)
+  expect(store.drafts('TST-1').drafts['comment']?.text).toBe('Earlier and later')
 })

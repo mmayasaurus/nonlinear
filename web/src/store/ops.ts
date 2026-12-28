@@ -108,6 +108,13 @@ export function linesShown(lines: readonly DoneMeans[]): JsonValue {
   })
 }
 
+/** A draft as it is kept. One that was kept without what stood there before began from nothing. */
+export function asDraft(value: JsonValue | undefined) {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
+  const { from, text } = value
+  return typeof text === 'string' ? { from: typeof from === 'string' ? from : '', text } : undefined
+}
+
 /** The text of a draft as it is kept. `null` if it is none: nothing is there. */
 export function textOf(value: JsonValue | undefined): string | null {
   const text = typeof value === 'object' && value !== null && !Array.isArray(value) ? value['text'] : undefined

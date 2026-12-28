@@ -8,7 +8,7 @@
 import { advance, clock, jump, settle } from './clock.ts'
 import { Refused } from '../../src/store/carrier.ts'
 import { kindOf } from '../../src/store/calls.ts'
-import { changesOf, draftPlace, hadOf, textOf } from '../../src/store/ops.ts'
+import { changesOf, draftPlace, hadOf, prefOf, textOf } from '../../src/store/ops.ts'
 import { same } from '../../src/store/shown.ts'
 import { Store, type Unsaved } from '../../src/store/store.ts'
 import { words } from '../../src/store/words.ts'
@@ -1054,16 +1054,21 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
         await advance(2500)
         const back = first.store.unsaved().find(({ op }) => same(op, last))?.drop()
         if (!back || !first.store.unsaved().some(({ op }) => same(op, old))) breaks('replaced choice', 'The earlier answer is hidden after letting go.')
+        const third = answer('Third')
+        const twice = newKey && restore && between
+        if (twice) first.store.call(third).catch(() => undefined)
+        const undoThird = twice ? first.store.unsaved().find(({ op }) => same(op, third))?.drop() : undefined
         const again = between ? other.store.unsaved().find(({ op }) => same(op, replacement))?.drop() : undefined
         if (restore && !between && back?.()) breaks('replaced choice', 'Undo failed while away.')
         world.start({ newKey, ...(older && { backup }) })
         await calm(22, 500)
         if (between) {
           if (restore && back?.()) breaks('replaced choice', 'Undo failed after the restart.')
+          if (twice && (!undoThird || undoThird())) breaks('replaced choice', 'The third answer could not be restored.')
           if (!again || again()) breaks('replaced choice', 'The choice with words could not be restored.')
           await calm(6, 500)
         }
-        const expected = restore ? last : old
+        const expected = twice ? third : restore ? last : old
         const left = first.store.unsaved()
         if (newKey || older) {
           const held = left.find(({ op }) => same(op, expected))
@@ -1074,12 +1079,81 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
             held?.drop()
             if (first.store.unsaved().some(({ op }) => same(op, old))) breaks('replaced choice', 'The earlier answer was only hidden.')
           }
-          if (!hasDraft(other, reason)) breaks('lost', reason)
+          // An older draft can sit in Not saved beside the current one.
+          const kept = other.store.unsaved().some(({ op, needsYou, says }) => {
+            const draft = prefOf(op)
+            return needsYou && says === words.otherData && draft?.key === `draft.${id}.${name}` && textOf(draft.value) === reason
+          })
+          if (newKey ? !hasDraft(other, reason) : !kept) breaks('lost', reason)
           if (textOf(world.data.drafts.get(`draft.${id}.${name}`)?.value)?.includes(reason)) breaks('other data', reason)
         } else if (world.data.answers.get(ask) !== expected.owner.answer.answer || left.some(({ op }) => same(op, last) || same(op, old))) {
           breaks('wrong answer', 'The surviving answer was not saved after a restart.')
         }
       }
+    }
+
+    // The same names in a backup can belong to a different issue.
+    if (how.backups && !how.alwaysNewKey && how.closes && pick < 0.25) {
+      const issue = world.agentCreates()
+      const backup = world.backups.length
+      world.backUp()
+      world.agentEdits(issue, 'title', 'Different title')
+      const win = open()
+      const { store, net } = win
+      await calm(6, 250)
+      const refuse = async () => {
+        const sent = world.flights.find((one) => one.net === net && isWrite(one))
+        if (!sent) throw new Error('The expected change never went.')
+        sent.said = new Refused(400, { message: 'Try again.', detail: null })
+        world.deliver(sent)
+        await settle()
+      }
+      const comment = (body: string) => store.call({ comment: { id: issue, body } }).catch(() => undefined)
+      const check = (text: string) => store.call({ check: { id: issue, pass: !text, text } }).catch(() => undefined)
+      const title = (from: string, to: string) => store.edit([{ what: { issue }, changes: [{ field: 'title', from, to }] }]).catch(() => undefined)
+      const refused = comment('Try twice')
+      await refuse()
+      await refused
+      const undo = store.unsaved()[0]?.drop()
+      undo?.()
+      store.unsaved()[0]?.again()
+      await calm(6, 250)
+      undo?.()
+      if (store.unsaved().length) breaks('twice', 'A saved comment returned after a second Undo.')
+
+      const earlier = check('Old reason')
+      await refuse()
+      await earlier
+      const changed = title('Before', 'Old title')
+      await calm(6, 250)
+      await changed
+      if (!store.unsaved().some(({ state }) => state === 'changed')) breaks('threw', 'No title conflict before the backup.')
+      world.kill(() => false)
+      await advance(2500)
+      store.write(issue, 'comment', 'Old comment')
+      store.saveDrafts()
+      const before = net.sent.length
+      world.start({ backup })
+      await calm(22, 500)
+      const newTitle = title(world.view(issue)?.title ?? '', 'New title')
+      const newCheck = check('New reason')
+      await calm(8, 250)
+      await Promise.all([newTitle, newCheck])
+      const newComment = comment('New comment')
+      await refuse()
+      await newComment
+      store.leave('last')
+      await calm(8, 250)
+      store.close()
+      win.isOpen = false
+      const sent = JSON.stringify(net.sent.slice(before))
+      const kept = JSON.stringify(store.unsaved().filter(({ says }) => says === words.otherData).map(({ op }) => op))
+      for (const text of ['Old title', 'Old reason', 'Old comment']) {
+        if (sent.includes(text)) breaks('other data', text)
+        if (!kept.includes(text)) breaks('lost', text)
+      }
+      if (textOf(world.data.drafts.get(`draft.${issue}.comment`)?.value) !== 'New comment' ||
+          world.view(issue)?.title !== 'New title' || world.data.checks.get(issue) !== false || !sent.includes('New reason')) breaks('lost', 'The new words did not reach the backup.')
     }
   } catch (why) {
     breaks('threw', why instanceof Error ? `${why.message}\n${why.stack ?? ''}` : String(why))

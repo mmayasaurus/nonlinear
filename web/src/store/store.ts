@@ -20,7 +20,7 @@ import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { kindOf, takesItsTime, type AnswerTo, type Look } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { Line, type Unsaved } from './line.ts'
-import { bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKey, isKeptIn, issuesOf, keeps, moreOf, prefOf, statusSeen, textOf } from './ops.ts'
+import { asDraft, bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKey, isKeptIn, issuesOf, keeps, moreOf, prefOf, statusSeen, textOf } from './ops.ts'
 import { byTeamAndNumber, isView, nothingSeen, see, viewSeen, type Seen, type SharedBasics, type There } from './seen.ts'
 import { plain, same, thingOf } from './shown.ts'
 import { words } from './words.ts'
@@ -663,6 +663,7 @@ export class Store {
       this.saveDrafts()
       this.#typedHere.clear()
       this.#joined.clear()
+      this.#over.clear()
       this.#showsWhatIsGone = true
       this.#line.hold(words.otherData)
       this.#newest = undefined
@@ -1034,6 +1035,15 @@ export class Store {
   /** A text that lost goes below what somebody has written there since, never in its place. */
   readonly #keepDraft = (about: string, name: string, draft: Draft, request?: { held?: string }) => {
     const key = `${DRAFT}${this.#calledNow(about)}.${name}`
+    if (request?.held === words.otherData) {
+      // The backup may already have a draft or somebody may be typing into it.
+      const apart = !!this.#draftNow(key)
+      this.#line.add(keeps(key, { ...draft }, null), [], { held: words.otherData, apart }).answer.catch(() => {
+        // Kept in Not saved until the owner decides.
+      })
+      return
+    }
+    if (!this.#showsWhatIsGone) this.#line.separateDraft(key)
     const there = this.#draftNow(key)
     if (!there || there.text.trim() === '') this.#setDraft(key, draft)
     else if (isKeptIn(there.text, draft.text, name)) return
@@ -1044,7 +1054,7 @@ export class Store {
     }
     // A replaced request can lose its reply while the window is closing.
     // Its draft goes at once, or stays held with the original request.
-    if (request) this.#saveDraft(key, request.held)
+    if (request) this.#saveDraft(key)
   }
 
   /** Somebody answered the question about two texts of a field. The text that was asked about
@@ -1057,6 +1067,12 @@ export class Store {
     // Whatever is in the field was typed before this answer.
     this.#typedHere.delete(key)
     const there = this.#draftNow(key)
+    if (this.#line.isHeldBack(key)) {
+      // A decision about the field mustn't send a later draft to another database.
+      if (kept && there?.text === asked) this.#line.passed(key)
+      if (kept) this.#putAside(what, field, asked, shown)
+      return
+    }
     const joined = this.#joined.get(key)
     // A late draft can follow mine under the new ID. Either half can be mine.
     const other = kept && joined && joined.text === there?.text
@@ -1131,10 +1147,10 @@ export class Store {
     if (typeof to !== 'string') return
     // Under the ID that the issue has now: that is where `write` keeps it.
     const key = `${DRAFT}${this.#calledNow(draftAbout(what))}.${field}`
+    if (this.#line.isHeldBack(key)) return
     const draft = this.#draftNow(key)
     if (draft?.text === to) this.#putAway(key)
-    // Not one that is held back, such as for other data: to change it would send it.
-    else if (draft && draft.from === from && !this.#line.isHeldBack(key)) {
+    else if (draft && draft.from === from) {
       const next = { from: to, text: draft.text }
       if (this.#typedHere.has(key)) this.#typedHere.set(key, next)
       this.#setDraft(key, next)
@@ -1281,8 +1297,8 @@ export class Store {
 
   // ---- Choices and drafts ----
 
-  readonly setPref = (key: string, value: JsonValue, held?: string) => {
-    this.#line.add(keeps(key, value, this.#believed(key)), [], undefined, held).answer.catch(() => {
+  readonly setPref = (key: string, value: JsonValue) => {
+    this.#line.add(keeps(key, value, this.#believed(key))).answer.catch(() => {
       // It is in the list of what isn't saved, with the reason.
     })
   }
@@ -1335,6 +1351,7 @@ export class Store {
   readonly write = (about: string, name: string, text: string | null, shown = '') => {
     const key = `${DRAFT}${this.#calledNow(about)}.${name}`
     this.#joined.delete(key)
+    if (!this.#showsWhatIsGone) this.#line.separateDraft(key)
     const draft = text === null ? null : { from: this.#draftNow(key)?.from ?? shown, text }
     if (draft) this.#typedHere.set(key, draft)
     else this.#typedHere.delete(key)
@@ -1404,12 +1421,12 @@ export class Store {
     for (const key of [...this.#typing.keys()]) this.#saveDraft(key)
   }
 
-  #saveDraft(key: string, held?: string) {
+  #saveDraft(key: string) {
     const typing = this.#typing.get(key)
     if (!typing) return
     clearTimeout(typing.timer)
     this.#typing.delete(key)
-    this.setPref(key, typing.value, held)
+    this.setPref(key, typing.value)
   }
 
   /** The drafts of one thing. The same object as long as they say the same. */
@@ -1595,11 +1612,4 @@ function goesBy({ watchers, op, said }: Asked, touches: (id: string) => boolean,
       by.issues?.some(touches) === true ||
       by.parts?.some((part) => parts.includes(part)) === true,
   )
-}
-
-/** A draft as it is kept. One that was kept without what stood there before began from nothing. */
-function asDraft(value: JsonValue | undefined): Draft | undefined {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
-  const { from, text } = value
-  return typeof text === 'string' ? { from: typeof from === 'string' ? from : '', text } : undefined
 }
