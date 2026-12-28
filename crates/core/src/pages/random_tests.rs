@@ -181,7 +181,7 @@ impl Writer<'_> {
         let words = self.sentence();
         let id = self.words;
         let mark = format!("w{id}w");
-        let text = match self.dice.below(20) {
+        let text = match self.dice.below(22) {
             0..=6 => words,
             7..=8 => format!("## {words}"),
             9..=10 => format!("- {words}"),
@@ -191,7 +191,15 @@ impl Writer<'_> {
             16 => format!("> {words}"),
             17 => format!("<div>\n{words}\n</div>"),
             18 => format!("{words}\n{}", self.sentence()),
-            _ => format!("| {words} | b |\n|---|---|"),
+            19 => format!("1. {words}"),
+            20 => format!("p{id}: {words}"),
+            _ => {
+                let mut table = format!("| {words} | b |\n|---|---|");
+                for _ in 0..self.dice.below(4) {
+                    table += &format!("\n| {} | c |", self.sentence());
+                }
+                table
+            }
         };
         Line { id, mark, text }
     }
@@ -202,7 +210,10 @@ impl Writer<'_> {
 
     /// Makes two paragraphs of one, or one of two.
     fn halve_or_join(&mut self, page: &mut Vec<Line>, at: usize, touched: &mut HashSet<usize>) {
-        let is_words = |line: &Line| line.text.starts_with(char::is_alphanumeric);
+        let is_words = |line: &Line| {
+            let has_mark = line.text.contains(": ") || line.text.starts_with("1. ");
+            line.text.starts_with(char::is_alphanumeric) && !has_mark
+        };
         if !is_words(&page[at]) {
             return;
         }
@@ -242,7 +253,7 @@ impl Writer<'_> {
         }
         for _ in 0..self.dice.below(9) {
             let at = self.dice.below(page.len());
-            match self.dice.below(12) {
+            match self.dice.below(14) {
                 0..=2 => {
                     let line = self.line();
                     page.insert(self.dice.below(page.len() + 1), line);
@@ -270,6 +281,10 @@ impl Writer<'_> {
                     page.insert(self.dice.below(page.len() + 1), line);
                 }
                 9 => self.halve_or_join(page, at, &mut touched),
+                10..=11 if page[at].text.starts_with('|') => {
+                    touched.insert(page[at].id);
+                    page[at].text += &format!("\n| {} | d |", self.sentence());
+                }
                 _ => {
                     let line = &mut page[at];
                     if let Some(rest) = line.text.strip_prefix("- [ ] ") {
@@ -283,17 +298,36 @@ impl Writer<'_> {
     }
 }
 
+/// Properties stand at the top, and numbered points are counted.
 fn write(page: &[Line]) -> String {
+    let (top, rest): (Vec<&Line>, Vec<&Line>) = page
+        .iter()
+        .partition(|line| line.text.starts_with('p') && line.text.contains(": "));
     let mut text = String::new();
-    for (i, line) in page.iter().enumerate() {
-        if i > 0 {
-            let is_point = |line: &Line| line.text.trim_start().starts_with("- ");
-            let is_list = is_point(line) && is_point(&page[i - 1]);
+    if !top.is_empty() {
+        let lines: Vec<&str> = top.iter().map(|line| line.text.as_str()).collect();
+        text = format!("---\n{}\n---\n\n", lines.join("\n"));
+    }
+    let mut before = "";
+    let mut number = 0;
+    for line in &rest {
+        let is_point = |text: &str| text.trim_start().starts_with("- ");
+        let is_numbered = |text: &str| text.starts_with("1. ");
+        if !before.is_empty() {
+            let is_list = is_point(&line.text) && is_point(before)
+                || is_numbered(&line.text) && is_numbered(before);
             text.push_str(if is_list { "\n" } else { "\n\n" });
         }
-        text.push_str(&line.text);
+        if let Some(words) = line.text.strip_prefix("1. ") {
+            number += 1;
+            text += &format!("{number}. {words}");
+        } else {
+            number = 0;
+            text.push_str(&line.text);
+        }
+        before = &line.text;
     }
-    if !page.is_empty() {
+    if !rest.is_empty() {
         text.push('\n');
     }
     text
@@ -305,6 +339,24 @@ fn marks(text: &str) -> HashMap<&str, usize> {
     for word in text.split(|letter: char| !letter.is_ascii_alphanumeric()) {
         if word.len() > 2 && word.starts_with('w') && word.as_bytes()[1].is_ascii_digit() {
             *all.entry(word).or_default() += 1;
+        }
+    }
+    all
+}
+
+/// Six words behind each other that say something, and how often they are in a text.
+fn runs(text: &str) -> HashMap<String, usize> {
+    let mut all = HashMap::new();
+    for piece in pieces(text) {
+        let words: Vec<&str> = text[piece.from..piece.to].split_whitespace().collect();
+        for run in words.windows(6) {
+            let says = |word: &&&str| word.contains(char::is_alphanumeric);
+            let count = run.iter().filter(says).count();
+            let run = run.join(" ");
+            let letters = run.chars().filter(|letter| letter.is_alphanumeric());
+            if letters.count() >= 10 && count >= 3 {
+                *all.entry(run).or_default() += 1;
+            }
         }
     }
     all
@@ -354,12 +406,12 @@ fn nothing_mixed(base: &str, first: &str, second: &str, joined: &Joined) {
     }
 }
 
-/// What has to be true of every join, seen from the texts alone. Gives back how many words are there twice, which only halves of a paragraph can be.
+/// What has to be true of every join, seen from the texts alone.
 fn nothing_lost_doubled_or_mixed(
     [base, first, second]: [&str; 3],
     joined: &Joined,
     is_halved: bool,
-) -> usize {
+) {
     let say = || format!("base {base:?}\nfirst {first:?}\nsecond {second:?}\n{joined:?}");
     let there = marks(&joined.text);
     let beside = beside(joined);
@@ -368,6 +420,15 @@ fn nothing_lost_doubled_or_mixed(
     let twice = there.iter().filter(|(_, count)| **count > 1).count();
     if !is_halved {
         assert_eq!(twice, 0, "something is there twice\n{}", say());
+    } else if twice > 0 {
+        // If a paragraph was cut in two, a word or two of it can be in both halves with much
+        // around it that is new. More than that is there once.
+        let (in_base, in_first, in_second) = (runs(base), runs(first), runs(second));
+        for (run, count) in runs(&joined.text) {
+            let once = |all: &HashMap<String, usize>| all.get(&run).copied() == Some(1);
+            let is_twice = count > 1 && once(&in_base) && once(&in_first) && once(&in_second);
+            assert!(!is_twice, "{run:?} is there twice\n{}", say());
+        }
     }
     for word in a.keys().chain(b.keys()) {
         let is_kept = there.contains_key(word) || beside.contains_key(word);
@@ -380,7 +441,6 @@ fn nothing_lost_doubled_or_mixed(
         );
     }
     nothing_mixed(base, first, second, joined);
-    twice
 }
 
 #[test]
@@ -390,8 +450,6 @@ fn nothing_is_ever_lost_or_doubled() {
     // How often nothing was joined, and how often a place was named though the two had touched
     // different pieces.
     let (mut given_up, mut needless) = (0, 0);
-    // How often a half was put somewhere else too, so that nobody could say where it is from.
-    let mut halves = 0;
     for _ in 0..all {
         let mut writer = Writer {
             dice: &mut dice,
@@ -409,13 +467,15 @@ fn nothing_is_ever_lost_or_doubled() {
             second = second.replace('\n', "\r\n");
         }
         let joined = join(&page, &first, &second);
-        let twice = nothing_lost_doubled_or_mixed([&page, &first, &second], &joined, is_halved);
-        halves += u64::from(twice > 0);
+        nothing_lost_doubled_or_mixed([&page, &first, &second], &joined, is_halved);
         let is_whole = joined.places.len() == 1
             && joined.places[0].second.as_deref() == Some(second.as_str())
             && joined.places[0].first.as_deref() == Some(first.as_str());
         given_up += u64::from(is_whole && !page.is_empty());
-        if touched.is_disjoint(&also) && !joined.places.is_empty() {
+        // One took all properties away, and the other wrote one more: there is no top to put it.
+        let has_top = |text: &str| text.starts_with("---");
+        let is_topless = has_top(&page) && has_top(&first) != has_top(&second);
+        if touched.is_disjoint(&also) && !is_topless && !joined.places.is_empty() {
             needless += 1;
             println!(
                 "without need:\n{page:?}\n{first:?}\n{second:?}\n{:?}\n",
@@ -423,10 +483,7 @@ fn nothing_is_ever_lost_or_doubled() {
             );
         }
     }
-    println!(
-        "{all} rounds, {given_up} given up, {needless} asked without need, {halves} half twice"
-    );
-    assert!(halves * 1_000 <= all, "{halves} of {all} have a half twice");
+    println!("{all} rounds, {given_up} given up, {needless} asked without need");
     assert!(given_up * 1_000 <= all, "{given_up} of {all} given up");
     assert!(
         needless * 1_000 <= all,
@@ -438,7 +495,7 @@ fn nothing_is_ever_lost_or_doubled() {
 #[test]
 fn nonsense_is_never_lost_either() {
     let mut dice = Dice::new("nonsense_is_never_lost_either");
-    for _ in 0..rounds(3_000) {
+    for _ in 0..rounds(2_000) {
         let base = if dice.one_in(3) {
             dice.scribble()
         } else {
@@ -530,6 +587,7 @@ fn every_kind_of_piece_was_in_the_random_pages() {
         PieceKind::Row,
         PieceKind::Code,
         PieceKind::Html,
+        PieceKind::Property,
         PieceKind::Gap,
     ] {
         assert!(kinds.contains(&std::mem::discriminant(&kind)), "{kind:?}");

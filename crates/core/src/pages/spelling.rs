@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::fmt::Write;
+use std::ops::Range;
 
 use comrak::nodes::NodeValue;
 use comrak::{Arena, Node, format_xml, parse_document};
@@ -101,8 +102,7 @@ impl<'t> Read<'t> {
     }
 }
 
-/// How many bytes it reads at most to find out what can be put back. A short page is tried in
-/// many ways, a very long one in a few.
+/// About how many bytes it reads to find out what can be put back under one heading.
 const EFFORT: usize = 4 * 1024 * 1024;
 
 struct Respelled<'a, 't> {
@@ -142,44 +142,85 @@ impl<'a, 't> Respelled<'a, 't> {
     }
 
     fn best(&self) -> String {
-        let all = 0..self.same.len();
-        let mut tries = 6 + EFFORT / self.new.text.len().max(1);
-        // First everything. Then only the pieces, with the blank lines as they are now. Then
-        // half of it, and half of that.
-        for with_gaps in [true, false] {
-            let text = self.write(&|_| true, with_gaps);
-            tries -= 1;
-            if meaning(&text) == self.new.meaning {
-                return text;
-            }
+        let count = self.same.len();
+        let mut taken = Taken::all(count);
+        let text = self.write(0..count, &taken);
+        if meaning(&text) == self.new.meaning {
+            return text;
         }
-        let mut taken = vec![false; self.same.len()];
-        let mut best = self.new.text.to_owned();
-        let mut open = vec![all];
-        while let Some(range) = open.pop() {
-            if range.is_empty() || tries == 0 {
-                continue;
-            }
-            tries -= 1;
-            let text = self.write(&|now| taken[now] || range.contains(&now), true);
-            if meaning(&text) == self.new.meaning {
-                taken[range].fill(true);
-                best = text;
-            } else if range.len() > 1 {
-                let middle = usize::midpoint(range.start, range.end);
-                open.push(middle..range.end);
-                open.push(range.start..middle);
-            }
+        // Somewhere the old form means something else. What stands under one heading rarely
+        // changes what stands under another, so each such part of the page is tried by itself.
+        for part in self.under_headings() {
+            let means = meaning(&self.write(part.clone(), &Taken::none(count)));
+            self.settle(part.clone(), &mut taken, |taken| {
+                meaning(&self.write(part.clone(), taken)) == means
+            });
         }
-        best
+        let text = self.write(0..count, &taken);
+        if meaning(&text) == self.new.meaning {
+            return text;
+        }
+        // It does if a link has its target there.
+        self.settle(0..count, &mut taken, |taken| {
+            meaning(&self.write(0..count, taken)) == self.new.meaning
+        });
+        self.write(0..count, &taken)
     }
 
-    /// The new text, with the old form of every part that `takes` says yes to.
-    fn write(&self, takes: &dyn Fn(usize) -> bool, with_gaps: bool) -> String {
+    /// Takes out of `taken` what can't stay in these parts. Nothing taken is always right.
+    fn settle(&self, parts: Range<usize>, taken: &mut Taken, is_right: impl Fn(&Taken) -> bool) {
+        if is_right(taken) {
+            return;
+        }
+        // Perhaps it is only the blank lines.
+        taken.gaps[parts.clone()].fill(false);
+        if is_right(taken) {
+            return;
+        }
+        let wanted = taken.words.clone();
+        taken.words[parts.clone()].fill(false);
+        let bytes: usize = self.new.side.parts[parts.clone()]
+            .iter()
+            .map(|part| part.words.len() + 1)
+            .sum();
+        let mut tries = (6 + EFFORT / bytes.max(1)).min(200);
+        // All of it is wrong, so half of it, and half of that.
+        let mut open = halves(parts);
+        while let Some(half) = open.pop() {
+            if tries == 0 {
+                return;
+            }
+            tries -= 1;
+            taken.words[half.clone()].copy_from_slice(&wanted[half.clone()]);
+            if !is_right(taken) {
+                taken.words[half.clone()].fill(false);
+                open.extend(halves(half));
+            }
+        }
+    }
+
+    /// The parts of the page from one heading to the next.
+    fn under_headings(&self) -> Vec<Range<usize>> {
+        let parts = &self.new.side.parts;
+        let mut all = Vec::new();
+        let mut from = 0;
+        for (now, part) in parts.iter().enumerate() {
+            if matches!(part.kind, PieceKind::Heading(_)) && part.words.starts_with('#') {
+                all.push(from..now);
+                from = now;
+            }
+        }
+        all.push(from..parts.len());
+        all.retain(|part| !part.is_empty());
+        all
+    }
+
+    /// These parts of the new text, with the old form of all that is taken.
+    fn write(&self, parts: Range<usize>, takes: &Taken) -> String {
         let (old, new) = (&self.old.side, &self.new.side);
-        let taken = |now: usize| self.same[now].filter(|_| takes(now));
-        let mut text = String::with_capacity(self.new.text.len());
-        for now in 0..=new.parts.len() {
+        let taken = |now: usize| self.same[now].filter(|_| takes.words[now]);
+        let mut text = String::new();
+        for now in parts.start..=parts.end {
             // The blank lines between two that stood side by side, and those at both ends.
             let before = now.checked_sub(1).map(taken);
             let this = (now < new.parts.len()).then(|| taken(now));
@@ -189,16 +230,16 @@ impl<'a, 't> Respelled<'a, 't> {
                 (Some(Some(a)), None) if a + 1 == old.parts.len() => Some(a + 1),
                 _ => None,
             };
-            match gap.filter(|_| with_gaps) {
+            match gap.filter(|_| takes.gaps[now]) {
                 Some(gap) => text.push_str(old.gaps[gap]),
                 None => self.push(&mut text, new.gaps[now]),
             }
-            if now == new.parts.len() {
+            if now == parts.end {
                 break;
             }
             match (taken(now), &self.formed[now]) {
                 (Some(was), _) => text.push_str(old.parts[was].words),
-                (None, Some(formed)) if takes(now) => self.push(&mut text, formed),
+                (None, Some(formed)) if takes.words[now] => self.push(&mut text, formed),
                 _ => self.push(&mut text, new.parts[now].words),
             }
         }
@@ -208,6 +249,38 @@ impl<'a, 't> Respelled<'a, 't> {
     /// Adds something new with the line ends of the old text.
     fn push(&self, text: &mut String, words: &str) {
         text.push_str(&with_ends(words, self.line_end));
+    }
+}
+
+/// Two halves of these, the first one last. None if there is only one.
+fn halves(parts: Range<usize>) -> Vec<Range<usize>> {
+    let middle = usize::midpoint(parts.start, parts.end);
+    if parts.len() < 2 {
+        return Vec::new();
+    }
+    vec![middle..parts.end, parts.start..middle]
+}
+
+/// Which parts get their old words, and before which the old blank lines stand.
+struct Taken {
+    words: Vec<bool>,
+    /// One more than there are parts: the last one is the end of the text.
+    gaps: Vec<bool>,
+}
+
+impl Taken {
+    fn all(count: usize) -> Self {
+        Taken {
+            words: vec![true; count],
+            gaps: vec![true; count + 1],
+        }
+    }
+
+    fn none(count: usize) -> Self {
+        Taken {
+            words: vec![false; count],
+            gaps: vec![false; count + 1],
+        }
     }
 }
 

@@ -6,6 +6,14 @@ mod join;
 mod pieces;
 mod spelling;
 
+// What the rest of the core takes from here.
+#[expect(unused_imports, reason = "nothing writes pages yet")]
+pub use self::{
+    join::{Joined, Place, join},
+    pieces::{Piece, PieceKind, pieces},
+    spelling::keep_spelling,
+};
+
 #[cfg(test)]
 mod join_tests;
 #[cfg(test)]

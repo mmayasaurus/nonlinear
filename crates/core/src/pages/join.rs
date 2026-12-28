@@ -10,7 +10,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::compare::{
     Compared, Fate, Names, Origin, Part, Side, Step, compare, only_line_end, plain_ends,
-    property_name, says, tick, tick_at, with_ends,
+    property_name, runs_of, says, tick, tick_at, with_ends,
 };
 use super::pieces::{PieceKind, pieces};
 
@@ -35,7 +35,8 @@ pub struct Place {
 }
 
 /// Joins `first` and `second`, which both come from `base`. At a place, `text` has the first
-/// one's words.
+/// one's words. The page keeps the line ends that it has: a program that writes others didn't
+/// change every line.
 pub fn join(base: &str, first: &str, second: &str) -> Joined {
     join_if(base, first, second, holds)
 }
@@ -60,7 +61,7 @@ pub(super) fn join_if(
     let texts = [base, first, second];
     let sides = Sides::of(cut_all(texts));
     if first == base {
-        return only_second(&sides, second);
+        return only_second(&sides, &with_ends(second, only_line_end(first)));
     }
     let work = Work::new(&sides, [first, base, second]);
     let mut left_out = BTreeSet::new();
@@ -68,19 +69,22 @@ pub(super) fn join_if(
         let draft = work.draft(&left_out);
         let cut = pieces(&draft.text);
         let again = Side::from_pieces(&draft.text, &cut);
-        match draft.first_wrong(&again) {
-            None => {
-                let joined = draft.finish(&cut);
-                if check(&sides, &joined, &again) {
-                    return joined;
-                }
-                break;
-            }
-            Some(wrong) => match draft.nearest_deed(wrong) {
-                Some(deed) => left_out.insert(deed),
-                None => break,
-            },
+        let wrong = match draft.first_wrong(&again) {
+            Some(wrong) => draft.nearest_deed(wrong).into_iter().collect(),
+            None => work.said_twice(&draft, &left_out, texts),
         };
+        if wrong.is_empty() {
+            let joined = draft.finish(&cut);
+            if draft.first_wrong(&again).is_none() && check(&sides, &joined, &again) {
+                return joined;
+            }
+            break;
+        }
+        let before = left_out.len();
+        left_out.extend(wrong);
+        if left_out.len() == before {
+            break;
+        }
     }
     whole(base, first, second)
 }
@@ -154,7 +158,7 @@ impl<'t> Sides<'t> {
     }
 }
 
-/// The first one changed nothing, so the text is the second one's, byte for byte.
+/// The first one changed nothing, so the text is the second one's, with the line ends of the page.
 fn only_second(sides: &Sides, second: &str) -> Joined {
     let compared = compare(&sides.base, &sides.keys[0], &sides.second, &sides.keys[2]);
     let numbers = numbers_of(&pieces(second));
@@ -916,7 +920,7 @@ impl Chain<'_> {
     fn spot(&self, before: usize, new: &Node) -> usize {
         let hook = &self.nodes[before];
         let close = closeness(hook, before == START, new);
-        let mut at = before;
+        let mut at = self.behind_the_whole(before, new);
         while let Some(next) = self.nodes[at].next {
             let node = &self.nodes[next];
             if !node.is_new_in_first || close > closeness(hook, before == START, node) {
@@ -925,6 +929,27 @@ impl Chain<'_> {
             at = next;
         }
         at
+    }
+}
+
+impl Chain<'_> {
+    /// Properties are the top of a page: with anything in front they would be words. And rows
+    /// follow each other: with anything between, those behind it would be no rows.
+    fn behind_the_whole(&self, before: usize, new: &Node) -> usize {
+        let is_row = |node: &Node| node.kind == PieceKind::Row && !is_head(node);
+        let (mut last, mut at) = (before, before);
+        while let Some(next) = self.nodes[at].next {
+            let node = &self.nodes[next];
+            if node.is_there {
+                let property = node.kind == PieceKind::Property && new.kind != node.kind;
+                if !property && (!is_row(node) || is_row(new)) {
+                    break;
+                }
+                last = next;
+            }
+            at = next;
+        }
+        last
     }
 }
 
@@ -1126,6 +1151,59 @@ impl Draft<'_> {
                 .collect(),
             text: self.text.clone(),
         }
+    }
+}
+
+impl Work<'_, '_> {
+    /// If one of them cut a paragraph in two, or made one of two, and then moved a half or wrote
+    /// a lot into it, nobody can tell where that half is from. It is taken for something new, and
+    /// its words are there once from each. Gives back what the second one did there.
+    fn said_twice(&self, draft: &Draft, left_out: &BTreeSet<Deed>, texts: [&str; 3]) -> Vec<Deed> {
+        let there = draft.there.iter().map(|&at| &draft.chain.nodes[at]);
+        // What the first one wrote, and what is only there because a change of the second one's
+        // was left out.
+        let of_first =
+            there.clone().filter(
+                |node| match node.first.map(|now| self.by_first.origins[now]) {
+                    Some(Origin::New | Origin::Changed(_)) => true,
+                    Some(Origin::Same(was) | Origin::Moved(was)) => {
+                        matches!(self.by_second.fates[was],
+                        Fate::Changed(change) if left_out.contains(&Deed::Change(change)))
+                    }
+                    None => false,
+                },
+            );
+        let mut runs: HashMap<u64, usize> = HashMap::new();
+        for node in of_first {
+            runs.extend(runs_of(&node.words).map(|run| (run, 0)));
+        }
+        let mut found: Vec<(u64, Deed)> = Vec::new();
+        if runs.is_empty() {
+            return Vec::new();
+        }
+        for node in there {
+            let origin = node.second.map(|now| self.by_second.origins[now]);
+            let is_new = matches!(origin, Some(Origin::New | Origin::Changed(_)));
+            if let Some(deed) = node.deed.filter(|_| node.from_second && is_new) {
+                let both = runs_of(&node.words).filter(|run| runs.contains_key(run));
+                found.extend(both.map(|run| (run, deed)));
+            }
+        }
+        // Common phrases are in many places. These are the words of one place in the base, and
+        // each of the two still has them once.
+        for text in texts {
+            if found.is_empty() {
+                break;
+            }
+            runs = found.iter().map(|(run, _)| (*run, 0)).collect();
+            for run in runs_of(text) {
+                if let Some(count) = runs.get_mut(&run) {
+                    *count += 1;
+                }
+            }
+            found.retain(|(run, _)| runs[run] == 1);
+        }
+        found.into_iter().map(|(_, deed)| deed).collect()
     }
 }
 

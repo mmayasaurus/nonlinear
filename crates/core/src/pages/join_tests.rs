@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use super::join::{Joined, Place, join, join_if};
 use super::pieces::{PieceKind, pieces};
 use super::samples::SAMPLES;
+use super::spelling::keep_spelling;
 
 /// Nothing to ask about, and this is the text.
 fn joins(base: &str, first: &str, second: &str, text: &str) -> Joined {
@@ -218,6 +219,13 @@ fn different_pieces_both_go_in() {
             "---\nm: 1\n---\nz\n",
             "---\nm: 1\n---\n\nn\n\nz\n",
         ],
+        // Also if they came in the stead of something.
+        [
+            "z\n",
+            "---\nn: 1\n---\n\nn n\n",
+            "m\n\nz\n",
+            "---\nn: 1\n---\n\nm\n\nn n\n",
+        ],
         // Notes and targets of links.
         [
             "a[^1] [b]\n\n[^1]: c c\n\n[b]: /d\n",
@@ -241,7 +249,7 @@ fn different_pieces_both_go_in() {
         ["a\n\nb", "a 1\n\nb", "a\n\nb\n", "a 1\n\nb\n"],
         ["a\n\nb", "a 1\n\nb", "a\n\nb\n\nc", "a 1\n\nb\n\nc"],
     ];
-    assert_eq!(table.len(), 40);
+    assert_eq!(table.len(), 41);
     for [base, first, second, text] in table {
         joins(base, first, second, text);
     }
@@ -630,16 +638,23 @@ fn what_would_be_swallowed_lies_beside_the_page() {
 fn joining_with_no_change_changes_nothing() {
     for sample in SAMPLES {
         for other in SAMPLES {
-            for joined in [
-                join(sample, other, sample),
-                join(sample, sample, other),
-                join(sample, other, other),
-            ] {
+            for joined in [join(sample, other, sample), join(sample, other, other)] {
                 assert_eq!(joined.text, *other, "from {sample:?}");
                 assert_eq!(joined.places, []);
             }
+            // The page keeps its line ends, whatever the second one writes.
+            let joined = join(sample, sample, other);
+            assert_eq!(joined.places, []);
+            let plain = |text: &str| text.replace("\r\n", "\n").replace('\r', "\n");
+            assert_eq!(plain(&joined.text), plain(other));
+            if !sample.contains('\r') && !other.contains('\r') {
+                assert_eq!(joined.text, *other, "from {sample:?}");
+            }
         }
     }
+    let windows = "a\r\n\r\nb\r\n";
+    joins(windows, windows, "a\n\nb 2\n", "a\r\n\r\nb 2\r\n");
+    joins(windows, windows, "a\n\nb\n", windows);
     // Only what the second one changed is named as its own.
     let joined = join("a\n\nb b\n\nc\n", "a\n\nb b\n\nc\n", "a\n\nb 2\n\nc\n\nd\n");
     assert_eq!(from_second(&joined), ["b 2", "d"]);
@@ -735,6 +750,24 @@ fn long_page() -> String {
     page
 }
 
+/// An editor that writes every list and every table in its own way.
+#[test]
+fn a_text_of_1_mb_gets_its_spelling_back() {
+    let slower = if cfg!(debug_assertions) { 40 } else { 1 };
+    let old = long_page();
+    let all_new = old.replace("\n- ", "\n* ");
+    let one_word = all_new.replace("part 77 ", "chapter 77 ");
+    // This list means something else with the old marks, so the page is tried in parts.
+    let two_lists = all_new.replace("* point 77 has", "+ point 77 has");
+    for new in [all_new, one_word, two_lists] {
+        let start = Instant::now();
+        let kept = keep_spelling(&old, &new);
+        println!("spelled in {:?}", start.elapsed());
+        assert!(start.elapsed() < Duration::from_millis(5_000 * slower));
+        assert!(kept.matches("\n* ").count() < 100);
+    }
+}
+
 /// The limit holds for the finished program. Here nothing is made fast, and other work is going
 /// on, so only a way of joining that takes far too long fails.
 #[test]
@@ -763,6 +796,26 @@ fn a_text_of_1_mb_is_joined_in_no_time() {
             .unwrap();
         println!("joined in {quickest:?}");
         assert!(quickest < Duration::from_millis(limit * slower));
+    }
+}
+
+/// All of it is one piece, so any two changes in it are a place.
+#[test]
+fn one_line_of_1_mb_is_joined_too() {
+    let slower = if cfg!(debug_assertions) { 40 } else { 1 };
+    for line in ["word ".repeat(200_000), "日本語。".repeat(80_000)] {
+        let base = format!("{line}end");
+        let first = format!("first {base}");
+        let second = format!("{base} second");
+        let start = Instant::now();
+        let joined = join(&base, &first, &second);
+        let joining = start.elapsed();
+        assert_eq!((joined.text, joined.places.len()), (first, 1));
+        let start = Instant::now();
+        assert_eq!(keep_spelling(&base, &second), second);
+        let spelling = start.elapsed();
+        println!("joined in {joining:?}, spelled in {spelling:?}");
+        assert!(joining + spelling < Duration::from_millis(1_000 * slower));
     }
 }
 

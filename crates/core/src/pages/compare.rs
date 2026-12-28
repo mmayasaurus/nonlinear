@@ -93,6 +93,11 @@ pub(super) fn with_ends<'w>(words: &'w str, line_end: Option<&str>) -> Cow<'w, s
     }
 }
 
+/// The first row of a table has the line of dashes with it.
+pub(super) fn is_head(part: &Part) -> bool {
+    part.kind == PieceKind::Row && part.words.contains(['\n', '\r'])
+}
+
 /// What a part says: without the form of its line ends, without the number of its point, since
 /// Markdown counts by itself, and without the tick in its box, which is joined apart.
 pub(super) fn says<'t>(part: &Part<'t>) -> Cow<'t, str> {
@@ -261,7 +266,7 @@ pub(super) fn compare(old: &Side, old_keys: &[u32], new: &Side, new_keys: &[u32]
         // Those between the last stretch and this one stayed.
         all.steps.extend((now..stretch.came.start).map(Step::Now));
         now = stretch.came.end;
-        all.settle(stretch);
+        all.settle(old, new, stretch);
     }
     all
 }
@@ -393,7 +398,7 @@ impl Compared {
     }
 
     /// What is left between two that belong together went and came together.
-    fn settle(&mut self, stretch: Stretch) {
+    fn settle(&mut self, old: &Side, new: &Side, stretch: Stretch) {
         let (mut went, mut came) = (Vec::new(), Vec::new());
         let mut olds = stretch.went;
         for now in stretch.came {
@@ -402,22 +407,22 @@ impl Compared {
                 Origin::Changed(change) if !self.changes[change].is_moved => {
                     let own = self.changes[change].was[0];
                     went.extend(olds.by_ref().take_while(|&was| was != own));
-                    self.group(&mut went, &mut came);
+                    self.groups(old, new, &mut went, &mut came);
                     self.changed(change, now);
                 }
                 Origin::Changed(change) => {
-                    self.group(&mut went, &mut came);
+                    self.groups(old, new, &mut went, &mut came);
                     self.changed(change, now);
                 }
                 // It came from somewhere else and belongs to nobody here.
                 _ => {
-                    self.group(&mut went, &mut came);
+                    self.groups(old, new, &mut went, &mut came);
                     self.steps.push(Step::Now(now));
                 }
             }
         }
         went.extend(olds);
-        self.group(&mut went, &mut came);
+        self.groups(old, new, &mut went, &mut came);
     }
 
     /// Behind the last part of a change that isn't one for one stands what went for it.
@@ -429,9 +434,25 @@ impl Compared {
         }
     }
 
-    fn group(&mut self, went: &mut Vec<usize>, came: &mut Vec<usize>) {
-        let mut went = std::mem::take(went);
-        let came = std::mem::take(came);
+    /// Properties never come in the stead of words, nor words in the stead of properties. And a
+    /// new row at the end of a table has nothing to do with what went below it.
+    fn groups(&mut self, old: &Side, new: &Side, went: &mut Vec<usize>, came: &mut Vec<usize>) {
+        let split = |side: &Side, parts: &mut Vec<usize>, is_top: fn(&Part) -> bool| {
+            let is_other = |part: &usize| !is_top(&side.parts[*part]);
+            let at = parts.iter().position(is_other).unwrap_or(parts.len());
+            let rest = parts.split_off(at);
+            std::mem::replace(parts, rest)
+        };
+        let is_row = |part: &Part| part.kind == PieceKind::Row && !is_head(part);
+        let is_property = |part: &Part| part.kind == PieceKind::Property;
+        for is_top in [is_property as fn(&Part) -> bool, is_row] {
+            let top = (split(old, went, is_top), split(new, came, is_top));
+            self.group(top.0, top.1);
+        }
+        self.group(std::mem::take(went), std::mem::take(came));
+    }
+
+    fn group(&mut self, mut went: Vec<usize>, came: Vec<usize>) {
         went.retain(|&was| self.is_open(was));
         if went.is_empty() {
             self.steps.extend(came.into_iter().map(Step::Now));
@@ -592,6 +613,7 @@ fn candidates(went: &[Look], came: &[Look]) -> Vec<Pair> {
 struct Look<'t> {
     part: usize,
     stretch: usize,
+    is_row: bool,
     /// The name of a property.
     name: Option<&'t str>,
     /// Each word as a number, sorted.
@@ -600,26 +622,12 @@ struct Look<'t> {
 
 impl<'t> Look<'t> {
     fn of(of: &Part<'t>, part: usize, stretch: usize) -> Self {
-        let mut words = Vec::new();
-        for run in says(of).split(|letter: char| !letter.is_alphanumeric()) {
-            let mut rest = run;
-            while let Some(first) = rest.chars().next() {
-                // Where nobody writes blanks between words, each letter counts as one.
-                let end = if has_no_blanks(first) {
-                    first.len_utf8()
-                } else {
-                    rest.find(has_no_blanks).unwrap_or(rest.len())
-                };
-                let mut hasher = DefaultHasher::new();
-                rest[..end].hash(&mut hasher);
-                words.push(hasher.finish());
-                rest = &rest[end..];
-            }
-        }
+        let mut words: Vec<u64> = words_of(&says(of)).map(number_of).collect();
         words.sort_unstable();
         Look {
             part,
             stretch,
+            is_row: of.kind == PieceKind::Row,
             name: (of.kind == PieceKind::Property).then(|| property_name(of.words)),
             words,
         }
@@ -627,6 +635,9 @@ impl<'t> Look<'t> {
 
     /// From 0 for no word in common to 1 for all of them.
     fn alike(&self, other: &Look) -> f32 {
+        if self.is_row != other.is_row {
+            return 0.0;
+        }
         if self.name.is_some() || other.name.is_some() {
             return f32::from(u8::from(self.name == other.name));
         }
@@ -652,6 +663,48 @@ impl<'t> Look<'t> {
         let share = (2 * same) as f32 / (few.len() + many.len()) as f32;
         share
     }
+}
+
+/// The words of a text. Where nobody writes blanks between words, each letter counts as one.
+fn words_of(text: &str) -> impl Iterator<Item = &str> {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        rest = rest.trim_start_matches(|letter: char| !letter.is_alphanumeric());
+        let first = rest.chars().next()?;
+        let end = if has_no_blanks(first) {
+            first.len_utf8()
+        } else {
+            let ends = |letter: char| !letter.is_alphanumeric() || has_no_blanks(letter);
+            rest.find(ends).unwrap_or(rest.len())
+        };
+        let (word, behind) = rest.split_at(end);
+        rest = behind;
+        Some(word)
+    })
+}
+
+fn number_of(word: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    word.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// As many words as say something: at least three, with at least ten letters or signs.
+const RUN: (usize, usize) = (3, 10);
+
+/// All runs of words, each as a number.
+pub(super) fn runs_of(text: &str) -> impl Iterator<Item = u64> {
+    let words: Vec<&str> = words_of(text).collect();
+    let numbers: Vec<u64> = words.iter().copied().map(number_of).collect();
+    (0..words.len()).filter_map(move |from| {
+        let (mut letters, mut to) = (0, from);
+        while to - from < RUN.0 || letters < RUN.1 {
+            letters += words.get(to)?.chars().count();
+            to += 1;
+        }
+        let run = numbers[from..to].iter();
+        Some(run.fold(0, |all: u64, one| all.rotate_left(7).wrapping_mul(31) ^ one))
+    })
 }
 
 /// Whether at least half of these words are in the whole and no longer in what became of it. All
