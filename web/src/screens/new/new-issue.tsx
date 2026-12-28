@@ -183,8 +183,8 @@ function Writing({
   // in the middle of a sentence then.
   const draftId = draft.id
   useLayoutEffect(() => {
-    // The list of drafts keeps the keyboard while it is open: the open draft was thrown away in it.
-    if (!document.activeElement?.closest('.pop')) goTo(title.current)
+    // While the list of drafts is open it keeps the keyboard, whatever is asked for here.
+    goTo(title.current)
   }, [draftId])
 
   const create = () => {

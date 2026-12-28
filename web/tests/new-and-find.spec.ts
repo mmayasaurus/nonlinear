@@ -196,6 +196,10 @@ test('while an issue is being created, nothing that is typed is lost or becomes 
   const pale = await newIssue(page).locator('.new-issue-picks button, .new-issue-head .picker button').evaluateAll((all) => all.map((one) => getComputedStyle(one).opacity))
   expect(pale).toHaveLength(8)
   expect(new Set(pale)).toEqual(new Set(['0.42']))
+  // VoiceOver hears that nothing can be written, and Backspace never means "one page back".
+  await expect(titleOf(page)).toHaveAttribute('readonly', '')
+  const goesOn = await titleOf(page).evaluate((field) => field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true })))
+  expect(goesOn).toBe(false)
   await picture(page, 'NewIssue-filing')
   // It closes by itself. Whoever types on is in the middle of a word: no letter is a
   // shortcut, and the space bar doesn't press the button that has the focus again. Neither
@@ -565,13 +569,16 @@ test('Drafts: another one opens, and what is thrown away can be put back', async
 
   // The one that is being written: an empty one comes in its place, and it can be put back too.
   await press(page, '4 drafts')
-  await away('Show the night shift on the calendar').click()
+  await away('Show the night shift on the calendar').focus()
+  await page.keyboard.press('Enter')
   await expect(titleOf(page)).toHaveValue('')
   // The keyboard stays in the list, and Esc closes the list and not the window.
   await expect(list.locator(':focus')).toHaveCount(1)
   await page.keyboard.press('Escape')
   await isGone(page, list)
-  await expect(newIssue(page)).toBeVisible()
+  // The focus goes back with the next picture.
+  await page.clock.runFor(50)
+  await expect(newIssue(page).getByRole('button', { name: /^\d drafts?$/ })).toBeFocused()
   await page.getByRole('button', { name: 'Put it back' }).click()
   await press(page, '4 drafts')
   await list.getByRole('button', { name: 'Your text for TST-14' }).first().click()
