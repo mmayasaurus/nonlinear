@@ -85,8 +85,7 @@ export function intoTeam(
   }
 }
 
-/** As the server takes it. That has no place for the status, the owners, the day and the files:
-    they have to follow as an `Edit` and as `Op::Attach`. */
+/** As the server takes it. All of it goes with this one call: nothing has to follow. */
 export function toNewIssue(draft: IssueDraft, labels: readonly LabelView[]): NewIssue {
   return {
     team: draft.team,
@@ -103,6 +102,10 @@ export function toNewIssue(draft: IssueDraft, labels: readonly LabelView[]): New
     done_means: draft.doneMeans.map(({ text }) => text.trim()).filter((text) => text !== ''),
     touches: [],
     outside: false,
+    status: draft.status,
+    owners: [...draft.owners],
+    due_on: draft.dueOn,
+    files: draft.files.map(({ name, sha }) => ({ name, sha })),
   }
 }
 
