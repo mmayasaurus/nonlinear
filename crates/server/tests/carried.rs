@@ -1709,6 +1709,7 @@ async fn what_the_window_shows() {
     let since = WindowOp::ChangesSince { at: basics.at };
     let changes: Changes = ask(&s, &window, Op::Window(since)).await;
     assert_eq!((changes.at, changes.parts), (after.at, vec![Part::Prefs]));
+    assert_eq!(changes.issues, [""; 0]);
 
     let write = WindowOp::SetDraft {
         key: "draft.TST-1.comment".into(),

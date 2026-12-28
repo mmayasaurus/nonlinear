@@ -6,7 +6,7 @@ import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import type { Op } from '../wire/Op.ts'
 import type { Reply } from '../wire/Reply.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
-import { fewBasics, Listed, row, type Held } from './listed.ts'
+import { fewBasics, filing, Listed, row, type Held } from './listed.ts'
 import { asKept, isKeptIn } from './ops.ts'
 import { same } from './shown.ts'
 import { Store, type Patience, type PutAway } from './store.ts'
@@ -406,6 +406,50 @@ test('an answer that got lost: it is sent again as the same request, and done on
     expect(new Set(ids).size).toBe(1)
     expect(store.unsaved()).toEqual([])
   }
+})
+
+for (const [name, op, reply] of [
+  ['file_issue', filing, { id: 'TST-3', events: [7] }],
+  ['join_labels', { owner: { join_labels: { from: 1, into: 2, seen: null } } }, [8]],
+  ['call_owner', { owner: { call_owner: { name: null } } }, [9]],
+] satisfies [string, Op, JsonValue][]) {
+  test(name + ' gets the first answer back when it was lost', async () => {
+    const server = one()
+    const store = await open(server)
+    let count = 0
+    server.answers[name] = () => {
+      count += 1
+      return reply
+    }
+    server.byHand.add(name)
+    const saved = store.call(op)
+    const first = held(server)
+    first.lose({ done: true })
+    await until('the same request', () => server.held.length > 0)
+    expect(held(server).call).toEqual(first.call)
+    held(server).answer()
+    expect(await saved).toEqual(reply)
+    expect(count).toBe(1)
+  })
+}
+
+test('the owner’s name shows at once, stays through the answer and goes back on refusal', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('call_owner')
+  const name = () => store.basics()?.owner_name
+  const first = store.call({ owner: { call_owner: { name: 'A' } } })
+  expect(name()).toBe('A')
+  const second = outcome(store.call({ owner: { call_owner: { name: null } } }))
+  expect(name()).toBeNull()
+  expect(server.held).toHaveLength(1)
+  server.changePart('crew', { owner_name: 'A' })
+  held(server).answer([1])
+  await first
+  expect(name()).toBeNull()
+  held(server).refuse(400, 'No.')
+  await second
+  await until('the saved name', () => name() === 'A')
 })
 
 test('what opens something on the Mac is never asked for twice', async () => {
@@ -1146,6 +1190,99 @@ test('a change that is held back doesn’t hold up the next one', async () => {
 })
 
 const move = (from: number, status: number) => ({ id: 'TST-1', from, status, after: null, had: null })
+
+const taken = { crew: 'agent-a', since: 7 }
+const takenAgain = { ...taken, since: 8 }
+const claimed = { ...taken, kind: 'work', last_heard: 9, running_quiet: false }
+
+for (const drag of [true, false]) {
+  const id = 'TST-1'
+  const name = drag ? 'place' : 'edit'
+  const sent = (from: number, had: typeof taken | null): Op => drag
+    ? { owner: { place: { ...move(from, 4), had } } }
+    : { edit: edit(id, 'status', { status: from, had }, 4) }
+
+  test(name + ' waits for a yes to the claim shown after reconnecting', async () => {
+    const server = new Listed([row(id, { status: 2 })])
+    const way = wayOf(server)
+    const store = await open(way.carrier)
+    way.away()
+    await until('away', () => store.standing().is === 'away')
+    const saved = outcome(store.call(sent(2, null)))
+    server.change(id, { claim: claimed })
+    server.byHand.add(name)
+    way.back()
+    await until('the original press', () => server.held.length > 0)
+    expect(held(server).call.op).toEqual(sent(2, null))
+    const now = { status: 2, had: taken }
+    held(server).refuse(409, 'agent-a has TST-1 by now.', { field: 'status', what: id, now })
+    await saved
+    const [one] = store.unsaved()
+    expect(one).toMatchObject({ state: 'changed', both: { now, mine: 4 } })
+    expect(store.valueNow({ issue: id }, 'status')).toEqual(now)
+    const view = { id, team: 'TST', status: 'Status progress', claim: { ...claimed, ...takenAgain } } as IssueView
+    const shown = store.issueValue('status', view)
+    expect(shown).toEqual({ status: 2, had: takenAgain })
+    one?.answer('mine', shown)
+    expect(held(server).call.op).toEqual(sent(2, takenAgain))
+    held(server).answer([9])
+    await until('saved', () => !store.hasUnsaved())
+  })
+
+  test(name + ' follows a refused edit with the claim of the second press', async () => {
+    const server = one()
+    const store = await open(server)
+    server.byHand.add('edit').add(name)
+    const first = outcome(store.edit(edit(id, 'status', { status: 1, had: taken }, 2)))
+    const next = store.call(sent(2, takenAgain))
+    held(server).refuse(400, 'No.')
+    await first
+    expect(held(server).call.op).toEqual(sent(1, takenAgain))
+    held(server).answer([9])
+    await next
+    expect(store.unsaved()).toEqual([])
+  })
+}
+
+test('a plain retry never agrees to a claim learned in the background', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('place')
+  const sent = outcome(store.place(move(1, 4)))
+  held(server).refuse(400, 'No.')
+  await sent
+  server.change('TST-1', { status: 2, claim: claimed })
+  await until('the changed row', () => store.row('TST-1')?.claim !== null && store.row('TST-1')?.status === 2)
+  store.unsaved()[0]?.again()
+  expect(held(server).call.op).toEqual({ owner: { place: move(2, 4) } })
+})
+
+test('a yes to ending a claim by hand goes with that claim', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('end_claim')
+  const end = { id: 'TST-1', move_to: null, had: taken }
+  const saved = outcome(store.call({ owner: { end_claim: end } }))
+  const now = { status: 2, had: takenAgain }
+  held(server).refuse(409, 'Claimed.', { field: 'status', what: end.id, now })
+  await saved
+  store.unsaved()[0]?.answer('mine')
+  expect(held(server).call.op).toEqual({ owner: { end_claim: { ...end, had: takenAgain } } })
+})
+
+test.each([takenAgain, null])('a yes to a team move uses the requested ID and only the claim shown: %j', async (shown) => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('move_to_team')
+  const move = { ids: ['TST-1', 'TST-2'], team: 'OTH', had: { 'TST-1': taken, 'TST-2': taken } }
+  const saved = outcome(store.call({ owner: { move_to_team: move } }))
+  const now = { status: 2, had: takenAgain }
+  held(server).refuse(409, 'Claimed.', { field: 'status', what: 'NEW-1', changed: { issue: 'TST-2' }, now })
+  await saved
+  store.unsaved()[0]?.answer('mine', shown ? now : 2)
+  const had = { 'TST-1': taken, ...(shown && { 'TST-2': shown }) }
+  expect(held(server).call.op).toEqual({ owner: { move_to_team: { ...move, had } } })
+})
 
 test('a dragged card: the second drag expects what the first one found, and either can win', async () => {
   // The first is refused, and the second goes on from where the card really is.

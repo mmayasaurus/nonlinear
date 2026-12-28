@@ -80,6 +80,15 @@ fn a_claim_that_began_after_the_card_was_drawn_doesnt_end_without_a_question() {
         claim(&b, &a, &id);
         let at = newest_event(&b);
         let refused = move_it(&b, way, &id, "done", had.as_ref());
+        if way != "done" {
+            assert!(
+                matches!(
+                    &refused,
+                    Err(CoreError::Changed { asked: Some(What::Issue(asked)), .. }) if asked == &id
+                ),
+                "{way}"
+            );
+        }
         let words = refused.as_ref().unwrap_err().to_string();
         assert_eq!(
             words,
@@ -424,9 +433,13 @@ fn a_move_to_another_team_ends_only_claims_that_were_shown() {
     let there = b.store.move_to_team(&owner_ctx(), &[last], "OTH", &seen);
     assert_eq!(there.unwrap().issues[0].to, "OTH-4");
     claim(&b, &only_there, "OTH-4");
-    let back = ["OTH-4".to_owned()];
+    let back = ["TST-4".to_owned()];
     let nobody = Default::default();
     let refused = b.store.move_to_team(&owner_ctx(), &back, "TST", &nobody);
+    assert!(matches!(
+        &refused,
+        Err(CoreError::Changed { asked: Some(What::Issue(id)), .. }) if id == "TST-4"
+    ));
     assert_eq!(has_it(&b, "OTH-4", refused), json!(shown(&b, "OTH-4")));
 }
 

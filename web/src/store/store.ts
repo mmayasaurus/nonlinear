@@ -20,7 +20,7 @@ import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { kindOf, takesItsTime, type AnswerTo, type Look } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { Line, type Unsaved } from './line.ts'
-import { bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKey, isKeptIn, issuesOf, keeps, moreOf, prefOf, textOf } from './ops.ts'
+import { bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKey, isKeptIn, issuesOf, keeps, moreOf, prefOf, statusSeen, textOf } from './ops.ts'
 import { byTeamAndNumber, isView, nothingSeen, see, viewSeen, type Seen, type SharedBasics, type There } from './seen.ts'
 import { plain, same, thingOf } from './shown.ts'
 import { words } from './words.ts'
@@ -176,8 +176,11 @@ const issueValues = {
   description: (view) => view.description,
   type: (view) => view.type,
   area: (view) => view.area,
-  status: (view, row, basics) => row?.status ?? basics?.teams.find(({ prefix }) => prefix === view.team)
-    ?.statuses.find(({ name }) => name === view.status)?.id,
+  status: (view, row, basics) => {
+    const status = basics?.teams.find(({ prefix }) => prefix === view.team)
+      ?.statuses.find(({ name }) => name === view.status)?.id ?? row?.status
+    return status === undefined ? undefined : statusSeen(status, view.claim)
+  },
   priority: (view) => view.priority,
   estimate: (view) => view.estimate,
   due_on: (view) => view.due_on,
@@ -967,7 +970,8 @@ export class Store {
     if (!('issue' in what)) return this.#valueBeside(what, field)
     const row = this.#rows.get(what.issue)
     if (!row) return undefined
-    if (field === 'status' || field === 'order') return row[field]
+    if (field === 'status') return statusSeen(row.status, row.claim)
+    if (field === 'order') return row.order
     return field in plain ? row[plain[field as keyof typeof plain]] : undefined
   }
 

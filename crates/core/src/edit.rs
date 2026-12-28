@@ -114,7 +114,7 @@ fn edit_these(tx: &Tx, edits: &[Edit], is_new: bool, purpose: Purpose) -> Result
 }
 
 /// Says in a refusal which thing somebody else changed first, as the call named it.
-fn asked_as(error: CoreError, what: &What) -> CoreError {
+pub(crate) fn asked_as(error: CoreError, what: &What) -> CoreError {
     match error {
         CoreError::Changed {
             what: name,

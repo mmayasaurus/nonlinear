@@ -5,7 +5,7 @@ import type { Reply } from '../wire/Reply.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { Lost, Refused } from './carrier.ts'
-import { asFrom, bothTexts, changedIn, changesOf, draftAbout, eachChange, isDraftKey, isTyped, isWritten, keeps, prefOf, prefThing, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
+import { asFrom, bothTexts, changedIn, changesOf, claimIn, draftAbout, eachChange, isDraftKey, isTyped, isWritten, keeps, prefOf, prefThing, rebase, statusNumber, textOf, thingsOf, withClaim, withoutChange, writtenIn } from './ops.ts'
 import { same } from './shown.ts'
 import { words } from './words.ts'
 
@@ -379,7 +379,9 @@ export class Line {
     if (why.status === 409 && field !== undefined && now !== undefined) {
       one.state = 'changed'
       const mine = changedIn(one.op, field, changed, what)
-      one.clash = { about: what ?? '', ...(mine && { what: mine.what }), field, now: field === 'labels' || field === 'owners' ? now : asFrom(field, now) }
+      const issue = field === 'status' && claimIn(now) ? (changed as { issue?: string } | null)?.issue ?? what : undefined
+      const asked = mine?.what ?? (issue ? { issue } : undefined)
+      one.clash = { about: what ?? '', ...(asked && { what: asked }), field, now: field === 'labels' || field === 'owners' ? now : asFrom(field, now) }
     } else {
       one.state = 'refused'
       if (why.status >= 500) one.mayBeDone = true
@@ -400,11 +402,14 @@ export class Line {
   #passOn(one: Waiting, how?: 'all or nothing'): boolean {
     // None of them has been sent: they wait for this one.
     const later = this.#all.filter((other) => other.key > one.key && isOnItsWay(other))
+    const follows = (next: Change, first: Change) => first.field === 'status'
+      ? statusNumber(next.from) === statusNumber(first.to)
+      : same(next.from, first.to)
     const heirs = changesOf(one.op).map(({ what, change }) => ({
       what,
       change,
       next: later.find(({ op }) =>
-        changesOf(op).some((other) => other.change.field === change.field && same(other.what, what) && same(other.change.from, change.to)),
+        changesOf(op).some((other) => other.change.field === change.field && same(other.what, what) && follows(other.change, change)),
       ),
     }))
     const isPassed = heirs.length > 0 && heirs.every(({ next }) => next)
@@ -412,7 +417,7 @@ export class Line {
     for (const { what, change, next } of heirs) {
       if (!next) continue
       next.op = eachChange(next.op, (other, about) =>
-        other.field === change.field && same(about, what) && same(other.from, change.to) ? { ...other, from: change.from } : other,
+        other.field === change.field && same(about, what) && follows(other, change) ? rebase(other, change.from) : other,
       )
       if (how === 'all or nothing') {
         next.tell.push(...one.tell.splice(0))
@@ -520,6 +525,10 @@ export class Line {
       const rest = mine && withoutChange(one.op, mine.what, field)
       if (rest) this.#again(one, rest)
       else this.#drop(one)
+      return
+    }
+    if (!mine && field === 'status' && clash.what && 'issue' in clash.what) {
+      this.#again(one, withClaim(one.op, clash.what.issue, claimIn(now)))
       return
     }
     // Both in one is another text than the draft has. Mine is in there, so the draft is done.
@@ -656,7 +665,7 @@ export class Line {
             one,
             eachChange(op, (change, what) => {
               const now = lists[at++] ?? valueNow(what, change.field)
-              return now === undefined ? change : { ...change, from: asFrom(change.field, now) }
+              return now === undefined ? change : rebase(change, asFrom(change.field, now))
             }),
           )
         }

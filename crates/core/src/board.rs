@@ -50,7 +50,8 @@ impl Store {
                 return Err(moved(&issue.name, now));
             }
             let to = status_to_choose(tx.conn, &issue, status)?;
-            claims::as_it_was_shown(tx.conn, issue.id, &to, had)?;
+            claims::as_it_was_shown(tx.conn, issue.id, &to, had)
+                .map_err(|error| crate::edit::asked_as(error, &What::Issue(id.to_owned())))?;
             let after = after.map(|id| find_issue(tx.conn, id)).transpose()?;
             if let Some(after) = &after {
                 if after.id == issue.id {

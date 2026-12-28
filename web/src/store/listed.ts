@@ -39,6 +39,19 @@ export const fewBasics: Basics = {
   projects: [], labels: [], crew: [], retired: [], prefs: {}, unread: [], owner_name: null, copy: 'test', at: 1,
 }
 
+export const filing = {
+  owner: {
+    file_issue: {
+      anyway: false,
+      issue: {
+        team: 'TST', title: 'A title', description: 'More', kind: 'feature', area: null, priority: 1, project: null,
+        parent: 'TST-1', labels: ['Database'], done_means: ['One', 'Two'], touches: [], outside: false,
+        status: null, owners: [], due_on: null, files: [],
+      },
+    },
+  },
+} satisfies Op
+
 /** A call that waits for the test to answer it. */
 export interface Held {
   call: Call

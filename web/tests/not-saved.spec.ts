@@ -44,6 +44,27 @@ async function changedBy(nonlinear: Asks & { asAgent: (name: string) => Promise<
   await endClaim(nonlinear)
 }
 
+test('a claim that came after the press is named and ends only after a yes', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const agent = await nonlinear.asAgent('agent-a')
+  await agent.call({ claim: { id: free, anyway: true, with: [] } })
+  const view = await issue(nonlinear)
+  const { teams } = await nonlinear.call({ window: 'basics' })
+  const statuses = teams.find(({ prefix }) => prefix === view.team)?.statuses
+  const from = statuses?.find(({ name }) => name === view.status)
+  const to = statuses?.find(({ kind }) => kind === 'todo')
+  if (!from || !to) throw new Error('The two statuses are missing.')
+  await edit(page, change('status', from.id, to.id))
+  const question = page.getByRole('alertdialog', { name: 'agent-a has TST-3 now' })
+  await expect(question).toContainText('This will end the claim.')
+  expect((await issue(nonlinear)).claim?.crew).toBe('agent-a')
+  await question.getByRole('button', { name: 'Change it to ' + to.name }).click()
+  await expect.poll(async () => (await issue(nonlinear)).claim).toBeNull()
+  await expect(question).toHaveCount(0)
+  await expect(bar(page)).toHaveCount(0)
+})
+
 test('something short that is refused is said once, with the server’s own sentence', async ({ nonlinear, openWindow }) => {
   // The browser writes down each answer that is a no.
   const page = await openWindow({ shows: 'dev', mayComplain: true })

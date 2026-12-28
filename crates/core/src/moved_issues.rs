@@ -66,7 +66,9 @@ impl Store {
                 // One that is named twice is there by the second time.
                 let issue = find_issue(tx.conn, id)?;
                 if issue.team != team {
-                    moved.push(move_one(tx, &issue, team, had.get(id))?);
+                    let one = move_one(tx, &issue, team, had.get(id))
+                        .map_err(|error| crate::edit::asked_as(error, &What::Issue(id.clone())))?;
+                    moved.push(one);
                 }
             }
             Ok(MovedToTeam {
