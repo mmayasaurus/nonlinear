@@ -7,6 +7,7 @@ import { Brain } from '../screens/brain/brain.tsx'
 import type { BrainLine } from '../screens/brain/line.ts'
 import { Inbox } from '../screens/inbox/inbox.tsx'
 import type { InboxLine } from '../screens/inbox/lines.ts'
+import { OWNER } from '../screens/issues/words.tsx'
 import { groupMine } from '../screens/mine/group.ts'
 import { MyIssues } from '../screens/mine/mine.tsx'
 import { aboutOf } from '../screens/panes/store.ts'
@@ -256,16 +257,16 @@ const has = (name: string) => ({ crew: name, kind: 'work', since: now - HOUR, la
 const late = dayOf(now - 2 * DAY)
 const finishedAt = (at: number) => ({ status_kind: 'done', finished_at: at })
 const rows: IssueRow[] = [
-  row(18, 'Answer a question from the lock screen', { owners: ['Fred'], project: 2, priority: 2 }),
-  row(26, 'A calendar that shows due dates and night shifts', { owners: ['Fred'], project: 3, updated_at: now - DAY }),
+  row(18, 'Answer a question from the lock screen', { owners: [OWNER], project: 2, priority: 2 }),
+  row(26, 'A calendar that shows due dates and night shifts', { owners: [OWNER], project: 3, updated_at: now - DAY }),
   row(21, 'Bring issues over from another tracker', { status_kind: 'progress', priority: 2, claim: has('agent-c'), due_on: late, flags: ['stuck', 'waiting_on_you', 'flagged'] }),
   row(17, 'Claims expire when an agent goes quiet', { priority: 2, flags: ['flagged'] }),
   row(37, 'Drag a card between columns with the keyboard'),
   row(23, 'Show pull request checks on the card', { due_on: late }),
   row(12, 'Drag a card between columns', { status_kind: 'review', claim: has('agent-b') }),
   row(9, 'Draw the pencil icon set', { status_kind: 'review', priority: 4, flags: ['waiting_on_you', 'needs_owner'], updated_at: now - DAY }),
-  row(30, 'Keep a claim while files change', { owners: ['Fred'], ...finishedAt(now - 3 * HOUR) }),
-  row(32, 'Save a full copy first', { owners: ['Fred'], priority: 2, ...finishedAt(now - 4 * HOUR) }),
+  row(30, 'Keep a claim while files change', { owners: [OWNER], ...finishedAt(now - 3 * HOUR) }),
+  row(32, 'Save a full copy first', { owners: [OWNER], priority: 2, ...finishedAt(now - 4 * HOUR) }),
 ]
 const others = [
   row(3, 'Copy the database off the Mac every night'), row(6, 'Undo anything an agent did'), row(22, 'Draw a mark for each priority', finishedAt(now)),
@@ -342,7 +343,7 @@ function InboxNow({ from }: { from: InboxLine[] }) {
   )
 }
 
-const mine = groupMine(rows, { you: 'Fred', isFiled: () => true, now })
+const mine = groupMine(rows, { you: OWNER, isFiled: () => true, now })
 const soon = (what: string) => () => {
   toast({ text: `This would open: ${what}` })
 }
