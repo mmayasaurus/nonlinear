@@ -2,11 +2,12 @@
 
 use std::fs::File;
 use std::io::{self, IsTerminal, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use nonlinear_wire::{MAX_CALL, MAX_TEXT, quoted};
 
 use crate::args::{Asks, Command};
+use crate::from_where::may_be_read;
 use crate::output::{To, What, print};
 use crate::words::{for_a_shell, id_of};
 
@@ -15,12 +16,17 @@ const DASH: &str = "-";
 
 /// Puts what is on standard input in the place of a `-`, if there is one, and what is in
 /// a file where its path was named. `dash_is_text` says that one among the words stands
-/// for itself.
-pub(crate) fn fill(command: &mut Command, dash_is_text: bool, quietly: bool) -> Result<(), String> {
-    let written = from_file(command)?;
+/// for itself. Nothing is read from `home`, the data folder.
+pub(crate) fn fill(
+    command: &mut Command,
+    home: &Path,
+    dash_is_text: bool,
+    quietly: bool,
+) -> Result<(), String> {
+    let written = from_file(command, home)?;
     let is_dash = |desc: &Option<String>| desc.as_deref() == Some(DASH);
     let describes = description(command).is_some_and(|(_, desc)| is_dash(desc));
-    let read = from_input(command, dash_is_text, quietly)?;
+    let read = from_input(command, home, dash_is_text, quietly)?;
     // A program that failed leaves nothing too, and a pipe that somebody forgot. Then a text
     // that is there would be gone.
     let nothing = |text: &String| text.trim().is_empty();
@@ -57,7 +63,7 @@ fn description(command: &mut Command) -> Option<(&mut Option<PathBuf>, &mut Opti
 
 /// The text of the file that the command names for a description, if it names one. As
 /// elsewhere, a path that is only a - is standard input.
-fn from_file(command: &mut Command) -> Result<Option<String>, String> {
+fn from_file(command: &mut Command, home: &Path) -> Result<Option<String>, String> {
     let Some((file, desc)) = description(command) else {
         return Ok(None);
     };
@@ -72,6 +78,7 @@ fn from_file(command: &mut Command) -> Result<Option<String>, String> {
     let file = File::open(&path).map_err(|error| {
         format!("This file can't be opened, so nothing was done. Details: {error}\n{name}")
     })?;
+    may_be_read(&file, home)?;
     let place = "this file";
     let text = all_of(file, place)
         .and_then(|all| all.map(|all| as_text(all, place)).transpose())
@@ -90,6 +97,7 @@ fn from_file(command: &mut Command) -> Result<Option<String>, String> {
 /// Gives back what was read, if there was a place for it.
 fn from_input(
     command: &mut Command,
+    home: &Path,
     dash_is_text: bool,
     quietly: bool,
 ) -> Result<Option<String>, String> {
@@ -105,6 +113,8 @@ fn from_input(
         );
     }
     let stdin = io::stdin();
+    // The shell can have opened a file for it.
+    may_be_read(&stdin, home)?;
     if let Some(hint) = hint(stdin.is_terminal(), quietly) {
         print(To::Errors, What::Text(hint));
     }

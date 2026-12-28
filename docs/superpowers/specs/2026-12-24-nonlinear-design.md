@@ -361,7 +361,7 @@ Stage 1 has the lists, attached proof and these rules. Stage 3 adds real check r
 
 ## 2.8 What agents use
 
-**Identity.** Each crew member has a name and a key. The key is stored in a file only the owner's account can read; the database keeps only a hash of it. `non` works out who is calling from `--agent`, then `$NONLINEAR_AGENT`, then `$FLEET_AGENT`, then a `.fleet-agent` file in the folder or any parent. If none is found, it stops with an error. **It never guesses.** Without an identity, reading works and changing doesn't.
+**Identity.** Each crew member has a name and a key. The key is stored in a file only the owner's account can read; the database keeps only a hash of it. `non` works out who is calling from `--agent`, then `$NONLINEAR_AGENT`, then `$FLEET_AGENT`, then a `.fleet-agent` file in the folder or any parent. If none is found, it stops with an error. **It never guesses.** Without an identity, reading works and changing doesn't. A repository from somebody else can bring a `.fleet-agent` file along, and whatever runs in it then counts as that crew member, so look for one before an agent works there.
 
 **Commands in stage 1**
 
