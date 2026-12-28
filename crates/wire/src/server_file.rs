@@ -32,6 +32,10 @@ pub const OWNER_FILE: &str = "owner.key";
 /// Where the everyday data folder is in a person's home.
 pub const EVERYDAY_FOLDER: [&str; 3] = ["Library", "Application Support", "Nonlinear"];
 
+/// Where the folders of the AI accounts are in a person's home, each with a random name.
+/// Programs may keep sign-ins there, so it is outside the data folder and every backup.
+pub const ACCOUNTS_FOLDER: [&str; 3] = ["Library", "Application Support", "Nonlinear Accounts"];
+
 /// The file in a data folder that carries the lock.
 const LOCK: &str = "nonlinear.lock";
 
@@ -92,9 +96,11 @@ pub struct Health {
     /// Always `nonlinear`.
     pub name: String,
     pub version: String,
-    /// The server's process number. It proves nothing: anybody can ask for it.
-    pub pid: u32,
-    /// Only there if a challenge came with the question.
+    /// The server's process number. Only there if a challenge came with the question, which
+    /// anybody can send, so it is no secret and proves nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u32>,
+    /// Only there with a challenge too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proof: Option<String>,
 }

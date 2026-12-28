@@ -2398,6 +2398,7 @@ dependencies = [
  "futures-util",
  "http-body-util",
  "jiff",
+ "nix",
  "nonlinear-core",
  "nonlinear-wire",
  "notify",

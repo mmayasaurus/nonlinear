@@ -32,7 +32,7 @@ fn answer(file: &ServerFile, challenge: &str) -> Option<String> {
     let health = Health {
         name: "nonlinear".into(),
         version: "0.1.0".into(),
-        pid: file.pid,
+        pid: Some(file.pid),
         proof: file.proof(challenge),
     };
     Some(serde_json::to_string(&health).unwrap())

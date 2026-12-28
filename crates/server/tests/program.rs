@@ -609,13 +609,16 @@ fn a_call_for_a_copy_made_with_hard_links_goes_nowhere() {
 /// Starts it with its page, and gives back the lines that it prints. Its log goes into a
 /// file, so that not one line of it is missed.
 fn with_a_page(place: &Place, picks: &Path) -> (Running, Receiver<String>) {
+    with_a_page_and(place, &[("NONLINEAR_PICKS", picks)])
+}
+
+/// The same with these in its environment.
+fn with_a_page_and(place: &Place, set: &[(&str, &Path)]) -> (Running, Receiver<String>) {
     let (line, lines) = mpsc::channel();
     let log = fs::File::create(place.user.path().join("log")).unwrap();
     let mut command = place.command();
     command.arg("--window-for-tests");
-    command
-        .env("NONLINEAR_PORT", "0")
-        .env("NONLINEAR_PICKS", picks);
+    command.env("NONLINEAR_PORT", "0").envs(set.iter().copied());
     let mut running = Running {
         child: command.stdout(Stdio::piped()).stderr(log).spawn().unwrap(),
         lines: mpsc::channel().1,
@@ -819,6 +822,61 @@ fn a_hard_end_loses_nothing_that_the_owner_did_with_a_copy() {
             !log.contains("chapter") && !log.contains("plan.txt"),
             "{log}"
         );
+    }
+}
+
+/// Whoever starts a test copy from their own shell has their own things in its environment. The
+/// small programs that stand for the AI programs get none of that.
+#[test]
+fn a_home_folder_for_tests_is_all_that_its_programs_hear_of() {
+    let place = Place::new();
+    let user = place.user.path().canonicalize().unwrap();
+    let (home, theirs) = (user.join("pretends"), user.join("theirs"));
+    let bin = home.join(".local/bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::create_dir_all(&theirs).unwrap();
+    let names = [
+        "CLAUDE_CONFIG_DIR",
+        "CODEX_HOME",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+        "CODEX_ACCESS_TOKEN",
+    ];
+    for name in ["claude", "codex", "agy"] {
+        let (script, heard) = (bin.join(name), user.join(format!("{name}-heard")));
+        let text = format!(
+            "#!/bin/sh\necho \"given:$HOME:$CLAUDE_CONFIG_DIR:$CODEX_HOME\" >> '{0}'\n\
+             env | cut -d= -f1 >> '{0}'\necho 'all of it' >> '{0}'; exit 1\n",
+            heard.display()
+        );
+        fs::write(&script, text).unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let mut set = names.map(|name| (name, theirs.as_path())).to_vec();
+    set.push(("NONLINEAR_PRETENDS", &home));
+    let (_server, printed) = with_a_page_and(&place, &set);
+    let page = Page::at(&printed);
+    // A new program can take the Mac longer than the server waits for it.
+    let since = Instant::now();
+    let heard = loop {
+        page.does(&json!({ "window": "accounts" }));
+        let all = ["claude", "codex", "agy"].map(|name| {
+            let text = fs::read_to_string(user.join(format!("{name}-heard"))).ok()?;
+            text.lines().any(|line| line == "all of it").then_some(text)
+        });
+        if let Some(all) = all.into_iter().collect::<Option<Vec<_>>>() {
+            break all;
+        }
+        assert!(since.elapsed() < LONG, "not every program was asked");
+        thread::sleep(Duration::from_millis(100));
+    };
+    let given = format!("given:{}::", home.display());
+    for text in heard {
+        let mut said = text.lines().filter(|line| line.starts_with("given:"));
+        assert!(said.all(|line| line == given), "{text}");
+        for name in names {
+            assert!(!text.lines().any(|line| line == name), "{name}: {text}");
+        }
     }
 }
 
