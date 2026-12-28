@@ -341,8 +341,10 @@ test.describe('the page of a file', () => {
     })
     await button(page, 'Put it back and try again: a.txt').click()
     await expect.poll(() => names(nonlinear, id)).toEqual(['a.txt 1'])
-    await button(page, 'Stop a.txt').focus()
-    await page.keyboard.press('Enter')
+    // Its own page takes the place of the one that said where it was. By pointer: right after that
+    // the keys rest for a moment.
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('a.txt')
+    await button(page, 'Stop a.txt').click()
     await expect(going(page)).toContainText('Stopped, so it isn’t attached')
     answer()
     await expect(going(page)).toContainText('Stopped, so it isn’t attached. The file itself is back from the trash')
