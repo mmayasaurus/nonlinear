@@ -38,7 +38,20 @@
       padding: 6px 4px 7px 2px;
       border-top: 1px solid var(--line);
       line-height: 1.4;
+
+      /* It has the focus after its button went: inside, or the list would cut the ring off. */
+      &:focus-visible {
+        outline-offset: -2px;
+        border-radius: 6px;
+      }
     }
+  }
+
+  .going-does {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
   }
 
   .going-says {
@@ -54,7 +67,7 @@
       color: var(--mut);
       font-size: 13px;
 
-      :is([data-state='too_big'], [data-state='refused']) & {
+      :is([data-state='too_big'], [data-state='refused'], [data-state='stopped']) & {
         color: var(--ink);
       }
     }

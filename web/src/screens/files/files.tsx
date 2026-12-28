@@ -1,8 +1,11 @@
+import { useRef, type ReactNode, type RefObject } from 'react'
 import { FileTrigger } from 'react-aria-components/FileTrigger'
 import { ProgressBar } from 'react-aria-components/ProgressBar'
 import { Icon } from '../../icons/icon.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
+import { useGoesAway } from '../../parts/hanging.ts'
+import { useNextLine } from '../../parts/lines.ts'
 import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import type { FileView } from '../../wire/FileView.ts'
@@ -14,40 +17,65 @@ import './files.css'
 export interface FilesProps {
   /** The files of the issue, without those in the trash. */
   files: readonly FileView[]
-  /** What is being attached now, or was refused, in the order in which it came. */
+  /** What is being attached now, was stopped or was refused, in the order in which it came. A
+      line stays until the next files come, or until `onTakeAway`. */
   going: readonly Going[]
   fileHref: (file: FileView) => string
-  /** They were chosen. What is too big comes back in `going` and isn't sent. */
+  /** They were chosen. What is too big comes back in `going` and isn't sent. The lines of
+      before go now. */
   onAttach: (files: File[]) => void
+  /** Stops one. It becomes `stopped` and keeps its line. */
   onStop: (key: string) => void
+  /** Stops all that are on their way. Each becomes `stopped`. */
   onStopAll: () => void
-  /** Takes away the line of one that was refused. */
+  /** Sends one again that was refused. */
+  onAgain: (key: string) => void
+  /** Takes away the line of one that wasn't attached. */
   onTakeAway: (key: string) => void
   off?: string | undefined
 }
 
+const notAttached = new Set<Going['state']>(['too_big', 'refused', 'stopped'])
+
+/** "3 of 4 attached, 1 wasn’t". Nothing while nothing was sent. */
+export function howMany(going: readonly Going[]): string {
+  if (going.length === 0) return ''
+  const attached = going.filter(({ state }) => state === 'attached').length
+  const failed = going.filter(({ state }) => notAttached.has(state)).length
+  const all = `${String(attached)} of ${String(going.length)} attached`
+  return failed === 0 ? all : `${all}, ${String(failed)} ${failed === 1 ? 'wasn’t' : 'weren’t'}`
+}
+
 /** The files of an issue, and those on their way to it. */
-export function Files({ files, going, fileHref, onAttach, onStop, onStopAll, onTakeAway, off }: FilesProps) {
-  // What was refused isn't on its way, so it isn't one of them.
-  const sent = going.filter(({ state }) => state !== 'too_big' && state !== 'refused')
-  const attached = sent.filter(({ state }) => state === 'attached').length
-  const isGoing = attached < sent.length
+export function Files({ files, going, fileHref, onAttach, onStop, onStopAll, onAgain, onTakeAway, off }: FilesProps) {
+  const isGoing = going.some(({ state }) => state === 'going' || state === 'next')
+  const chooser = useRef<HTMLInputElement>(null)
+  const lines = useNextLine()
   return (
     <section aria-label="Files" className="files">
       <div className="files-head">
         <h2>Files</h2>
-        <span role="status">{sent.length > 0 && `${String(attached)} of ${String(sent.length)} attached`}</span>
-        {isGoing ? (
-          <Button look="quiet" size="small" icon="close" onPress={onStopAll}>Stop all of them</Button>
-        ) : (
-          <FileTrigger allowsMultiple onSelect={(chosen) => { if (chosen && chosen.length > 0) onAttach([...chosen]) }}>
-            <Button look="quiet" size="small" icon="clip" off={off}>Attach</Button>
-          </FileTrigger>
-        )}
+        {/* What wasn't attached is in the count, and VoiceOver reads it out when it changes. */}
+        <span role="status">{howMany(going)}</span>
+        {/* One button that stays, so it keeps the focus when the files are on their way and when
+            the last one is there. Stopping needs no server, so it is never off. */}
+        <Button
+          look="quiet"
+          size="small"
+          icon={isGoing ? 'close' : 'clip'}
+          off={isGoing ? undefined : off}
+          onPress={() => {
+            if (isGoing) onStopAll()
+            else chooser.current?.click()
+          }}
+        >
+          {isGoing ? 'Stop all of them' : 'Attach'}
+        </Button>
+        <FileTrigger ref={chooser} allowsMultiple onSelect={(chosen) => { if (chosen && chosen.length > 0) onAttach([...chosen]) }} />
       </div>
       {going.length > 0 && (
-        <ul className="files-going">
-          {going.map((one) => <OnItsWay key={one.key} file={one} onStop={onStop} onTakeAway={onTakeAway} off={off} />)}
+        <ul className="files-going" ref={lines}>
+          {going.map((one) => <OnItsWay key={one.key} file={one} onStop={onStop} onAgain={onAgain} onTakeAway={onTakeAway} off={off} />)}
         </ul>
       )}
       {files.length > 0 && (
@@ -80,16 +108,17 @@ export function FileChip({ file, href }: { file: FileView; href: string }) {
   )
 }
 
-interface OnItsWayProps extends Pick<FilesProps, 'onStop' | 'onTakeAway' | 'off'> {
+interface OnItsWayProps extends Pick<FilesProps, 'onStop' | 'onAgain' | 'onTakeAway' | 'off'> {
   file: Going
 }
 
-function OnItsWay({ file, onStop, onTakeAway }: OnItsWayProps) {
-  const { key, name, size } = file
-  const isRefused = file.state === 'too_big' || file.state === 'refused'
+function OnItsWay({ file, onStop, onAgain, onTakeAway, off }: OnItsWayProps) {
+  const { key, name, size, state } = file
+  const line = useRef<HTMLLIElement>(null)
+  const isLeft = notAttached.has(state)
   return (
-    <li data-state={file.state}>
-      {isRefused ? <StatusMark kind="stuck" size={22} silent /> : <Icon name={fileIcon(name)} size={22} color="acc" />}
+    <li ref={line} data-key={key} data-state={state} tabIndex={-1}>
+      {isLeft ? <StatusMark kind="stuck" size={22} silent /> : <Icon name={fileIcon(name)} size={22} color="acc" />}
       <span className="going-says">
         <strong><Words>{name}</Words></strong>
         <small>{saysOf(file)}</small>
@@ -99,13 +128,24 @@ function OnItsWay({ file, onStop, onTakeAway }: OnItsWayProps) {
           {({ percentage }) => <span style={{ width: `${String(percentage ?? 0)}%` }} />}
         </ProgressBar>
       )}
-      {file.state === 'attached' ? <StatusMark kind="done" size={20} name="Attached" /> : isRefused ? (
-        <IconButton icon="close" iconSize={15} size={28} label={`Take away the line about ${name}`} onPress={() => { onTakeAway(key) }} />
-      ) : (
-        <Button size="small" label={`Stop ${name}`} onPress={() => { onStop(key) }}>Stop</Button>
+      {state === 'attached' ? <StatusMark kind="done" size={20} name="Attached" /> : (
+        <Does key={state} line={line}>
+          {state === 'refused' && <Button size="small" off={off} label={`Try again: ${name}`} onPress={() => { onAgain(key) }}>Try again</Button>}
+          {isLeft
+            ? <IconButton icon="close" iconSize={15} size={28} label={`Take away the line about ${name}`} onPress={() => { onTakeAway(key) }} />
+            : <Button size="small" label={`Stop ${name}`} onPress={() => { onStop(key) }}>Stop</Button>}
+        </Does>
       )}
     </li>
   )
+}
+
+/** What can be done with a line as it is now. When the line becomes something else, as a file
+    that was stopped does, these buttons go and others come. The line itself has the focus then,
+    and never a button that came: a second Enter would press that one. */
+function Does({ line, children }: { line: RefObject<HTMLElement | null>; children: ReactNode }) {
+  const goes = useGoesAway<HTMLSpanElement>(() => line.current)
+  return <span ref={goes} className="going-does">{children}</span>
 }
 
 function saysOf(file: Going): string {
@@ -120,5 +160,7 @@ function saysOf(file: Going): string {
       return tooBig(file.size)
     case 'refused':
       return file.why
+    case 'stopped':
+      return 'Stopped, so it isn’t attached'
   }
 }

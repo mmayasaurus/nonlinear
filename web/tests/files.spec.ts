@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers } from './gallery.ts'
-import { button, openScreen as open, said } from './usage-and-files.ts'
+import { expectNoBarriers, pointAt, press } from './gallery.ts'
+import { button, called, openScreen as open, said } from './usage-and-files.ts'
 
 // The files of an issue, with the made-up ones of the gallery. The picture, the sound and the
 // film are real, and WebKit shows and plays them.
@@ -95,18 +95,52 @@ test('while Nonlinear doesn’t answer nothing can be attached, and it says why'
   await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
 })
 
-test('files on their way: how far, and a way to stop', async ({ page }) => {
+test('files on their way: how far, a way to stop, and what wasn’t attached stays to be read', async ({ page }) => {
   await open(page, 'FilesSending')
-  await expect(page.getByRole('status').first()).toHaveText('1 of 3 attached')
+  const lines = page.locator('.files-going > li')
+  const count = page.locator('.files-head').getByRole('status')
+  // A file that was refused isn't one that is attached, and it is no reason to offer "Stop".
+  await expect(count).toHaveText('1 of 5 attached, 2 weren’t')
   await expect(page.getByRole('progressbar', { name: 'two-agents.mov' })).toHaveAttribute('aria-valuenow', /^25/)
-  await expect(page.locator('.files-going')).toContainText('620 MB is too big, so it wasn’t sent. A file can have 500 MB at most.')
-  await button(page, 'Stop two-agents.mov').click()
-  await expect(page.locator('.files-going')).not.toContainText('two-agents.mov')
-  await expect(page.locator('.files-going')).toContainText('Comes next, as version 3')
-  await button(page, 'Take away the line about whole-afternoon.mov').click()
-  await expect(page.locator('.files-going')).not.toContainText('whole-afternoon.mov')
-  await button(page, 'Stop all of them').click()
-  await expect(page.locator('.files-going')).toHaveCount(0)
+  await expect(lines.nth(3)).toContainText('620 MB is too big, so it wasn’t sent. A file can have 500 MB at most.')
+  await expect(lines.nth(4)).toContainText('Nonlinear stopped answering, so this file wasn’t sent.')
+
+  // Enter twice, which no guard holds back: only this file stops, and its line stays.
+  await button(page, 'Stop two-agents.mov').focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await expect(lines.nth(1)).toContainText('Stopped, so it isn’t attached')
+  await expect(lines.nth(1)).toBeFocused()
+  await expect(lines).toHaveCount(5)
+  await expect(count).toHaveText('1 of 5 attached, 3 weren’t')
+  expect(await called(page)).toEqual(['onStop 2'])
+  // The same with the pointer: the second half of a double press lands on nothing else.
+  await pointAt(page, button(page, 'Stop who-has-it.png'))
+  await press(page)
+  await press(page, 2)
+  await expect(lines.nth(2)).toContainText('Stopped, so it isn’t attached')
+  expect(await called(page)).toEqual(['onStop 2', 'onStop 3'])
+  // Nothing is on its way now, so the one button at the top attaches again.
+  await expect(button(page, 'Stop all of them')).toHaveCount(0)
+
+  // What was refused can be tried again, and the line has the focus, not the button after it.
+  await button(page, 'Try again: notes.txt').focus()
+  await page.keyboard.press('Enter')
+  await expect(lines.nth(4)).toContainText('Comes next')
+  await expect(lines.nth(4)).toBeFocused()
+  await expect(count).toHaveText('1 of 5 attached, 3 weren’t')
+  // A line that is taken away gives the focus to the next one.
+  await button(page, 'Take away the line about whole-afternoon.mov').focus()
+  await page.keyboard.press('Enter')
+  await expect(lines).toHaveCount(4)
+  await expect(lines.nth(3)).toBeFocused()
+  await expect(lines.nth(3)).toContainText('notes.txt')
+  // The button at the top stays the same one, so it keeps the focus. It is given no event.
+  await button(page, 'Stop all of them').focus()
+  await page.keyboard.press('Enter')
+  await expect(button(page, 'Attach')).toBeFocused()
+  await expect(lines.nth(3)).toContainText('Stopped, so it isn’t attached')
+  expect(await called(page)).toEqual(['onStop 2', 'onStop 3', 'onAgain 5', 'onTakeAway 4', 'onStopAll 0'])
 })
 
 test('a picture fits its place, or has its real size', async ({ page }) => {

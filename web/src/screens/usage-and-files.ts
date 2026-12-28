@@ -163,7 +163,12 @@ export interface WorkNow {
 
 // ---------------------------------------------------------------- Files
 
-/** A file on its way to an issue. */
+/** A file on its way to an issue, or one that didn't get there. The files go on as long as the
+    window is there, also when another page is open, and the bar at the bottom of the window
+    counts them. A window that closes meanwhile asks first, as for anything unsaved.
+
+    A line stays until the next files come or until somebody takes it away, so that what wasn't
+    attached can be read, and so that no other line comes to lie under a pointer or a key. */
 export type Going = {
   /** Given by the window. */
   key: string
@@ -176,8 +181,10 @@ export type Going = {
   /** It waits for its turn. `version`: it becomes this one of a file that is there. */
   | { state: 'next'; version: number | null }
   | { state: 'too_big' }
-  /** What the server said, or that it didn't answer. */
+  /** What the server said, or that it didn't answer. It can be tried again. */
   | { state: 'refused'; why: string }
+  /** The owner stopped it, alone or with "Stop all of them". */
+  | { state: 'stopped' }
 )
 
 /** What was fetched of a file. The window decides by `fileKind` how much of it. */

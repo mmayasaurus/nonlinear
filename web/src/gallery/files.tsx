@@ -35,6 +35,7 @@ const goingNow: Going[] = [
   { key: '2', name: 'two-agents.mov', size: 120 * MB, state: 'going', sent: 31 * MB },
   { key: '3', name: 'who-has-it.png', size: 90 * KB, state: 'next', version: 3 },
   { key: '4', name: 'whole-afternoon.mov', size: 620 * MB, state: 'too_big' },
+  { key: '5', name: 'notes.txt', size: 2 * KB, state: 'refused', why: 'Nonlinear stopped answering, so this file wasn’t sent.' },
 ]
 
 function OnAnIssue({ files, going: first, trashed = false, off: given }: { files: FileView[]; going: Going[]; trashed?: boolean; off?: string }) {
@@ -44,7 +45,12 @@ function OnAnIssue({ files, going: first, trashed = false, off: given }: { files
     called('onAttach', chosen.map(({ name }) => name).join(', '))
     setGoing(chosen.map(({ name, size }, i) => ({ key: `new ${String(i)}`, name, size, state: size > MOST ? 'too_big' : 'attached' })))
   }
-  const without = (key: string) => { setGoing(going.filter((one) => one.key !== key)) }
+  // As the store does it: a file that is stopped keeps its line, so that no other one comes to
+  // lie under the pointer. The lines go when the next files come.
+  const become = (state: 'stopped' | 'next', which: (one: Going) => boolean) => {
+    setGoing(going.map((one) => (which(one) ? { key: one.key, name: one.name, size: one.size, ...(state === 'next' ? { state, version: null } : { state }) } : one)))
+  }
+  const isOnItsWay = ({ state }: Going) => state === 'going' || state === 'next'
   return (
     <DropFiles issue="TST-14" onAttach={attach} off={off}>
       <div className="gallery-issue">
@@ -58,7 +64,13 @@ function OnAnIssue({ files, going: first, trashed = false, off: given }: { files
             />
           </ul>
         )}
-        <Files files={files} going={going} fileHref={({ name }) => `#${name}`} onAttach={attach} onStop={without} onStopAll={() => { setGoing([]) }} onTakeAway={without} off={off} />
+        <Files files={files} going={going} fileHref={({ name }) => `#${name}`} onAttach={attach}
+          onStop={(key) => { called('onStop', key); become('stopped', (one) => one.key === key) }}
+          onStopAll={(...given: unknown[]) => { called('onStopAll', given.length); become('stopped', isOnItsWay) }}
+          onTakeAway={(key) => { called('onTakeAway', key); setGoing(going.filter((one) => one.key !== key)) }}
+          onAgain={(key) => { called('onAgain', key); become('next', (one) => one.key === key) }}
+          off={off}
+        />
       </div>
     </DropFiles>
   )
