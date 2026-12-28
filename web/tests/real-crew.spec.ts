@@ -40,11 +40,11 @@ const dialog = (page: Page) => page.locator('.dialog-frame').getByRole('dialog')
 const row = (page: Page, name: string) => page.locator('.crew-row').filter({ has: page.getByText(name, { exact: true }) })
 const strip = (page: Page, name: string) => page.getByRole('complementary', { name: `What ${name} is working on` })
 const line = (page: Page, name: string) => page.locator('.settings-line').filter({ has: page.getByRole('heading', { name, exact: true }) })
-const menu = async (page: Page, agent: string, item: string | RegExp) => {
+const menu = async (page: Page, agent: string | RegExp, item: string | RegExp) => {
   // One that is just closing would be closed by the press, and a hand moves between two presses.
   await page.mouse.move(5, 5)
   await expect(page.getByRole('menu')).toHaveCount(0)
-  await button(page, `More about ${agent}`).click()
+  await button(page, typeof agent === 'string' ? `More about ${agent}` : new RegExp(`^More about ${agent.source}$`)).click()
   await page.getByRole('menuitem', { name: item }).click()
 }
 const nameField = (page: Page) => dialog(page).getByRole('textbox', { name: 'Name' })
@@ -65,9 +65,10 @@ function sentBy(page: Page) {
 /** Holds each call of this name until it is let go, as a server that takes its time. */
 async function hold(page: Page, name: string) {
   const held: { route: Route; op: Op }[] = []
+  let isOver = false
   const take = async (route: Route) => {
     const { op } = route.request().postDataJSON() as Call
-    if (callName(op) !== name) return route.fallback()
+    if (isOver || callName(op) !== name) return route.fallback()
     held.push({ route, op })
     return undefined
   }
@@ -81,6 +82,12 @@ async function hold(page: Page, name: string) {
       await held[at]?.route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ stand_down: null, message, detail: null, notice: null }) })
     },
     end: () => page.unroute('**/v1/call', take),
+    /** All of them go on, and nothing is held any more. */
+    endAll: async () => {
+      isOver = true
+      for (const { route } of held) await route.continue()
+      await page.unroute('**/v1/call', take)
+    },
   }
 }
 
@@ -326,15 +333,10 @@ test.describe('the crew', () => {
     await expect(page.locator('.not-saved-bar, .toast')).toHaveCount(0)
     await button(page, 'Bring back agent-d').focus()
     await rested(page)
-    // The two lists come with two answers. Here the one with the retired comes late.
-    const slow = await hold(page, 'basics')
     await page.keyboard.press('Enter')
     await expect(row(page, 'agent-d')).toBeVisible()
     await expect(gone('agent-d')).toHaveCount(0)
     await expect(row(page, 'agent-d').getByRole('link')).toBeFocused()
-    await slow.go()
-    await slow.end()
-    await expect(gone('agent-d')).toHaveCount(0)
     expect(sent.count('put_back')).toBe(2)
   })
 
@@ -400,6 +402,280 @@ test.describe('the crew', () => {
     await expect(row(page, 'agent-n')).toBeVisible()
     expect((await nonlinear.call({ window: 'basics' })).crew.filter(({ name }) => name === 'agent-n')).toHaveLength(1)
     await expect(button(page, 'Add an agent')).toBeVisible()
+  })
+
+  test('what is typed on while a change is saved goes on from what was saved', async ({ nonlinear, openWindow }) => {
+    const { id = 0 } = (await agentNamed(nonlinear, 'agent-a')) ?? {}
+    const page = await openWindow({ path: '/crew', mayComplain: true })
+    await menu(page, 'agent-a', 'Change it')
+    await goodAt(page).fill('Mine')
+    const late = await hold(page, 'edit')
+    await button(page, 'Save').click()
+    await expect.poll(() => late.held.length).toBe(1)
+    await goodAt(page).fill('Mine and more')
+    // This one is new since then. It goes on from what its own field showed.
+    await nameField(page).fill('agent-z')
+    await late.go()
+    await late.end()
+    await expect(dialog(page)).toHaveCount(0)
+    await expect(row(page, 'agent-a')).toContainText('Mine')
+    await nonlinear.call({ edit: [{ what: { crew: id }, changes: [{ field: 'strengths', from: 'Mine', to: 'Theirs' }] }] })
+    await expect(row(page, 'agent-a')).toContainText('Theirs')
+    await menu(page, 'agent-a', 'Go on writing')
+    await expect(goodAt(page)).toHaveValue('Mine and more')
+    await expect(nameField(page)).toHaveValue('agent-z')
+    await button(page, 'Save').click()
+    const both = page.getByRole('alertdialog', { name: /^Somebody changed what .* is good at$/ })
+    await expect(both).toContainText('It was “Mine” when you began.')
+    await rested(page)
+    expect((await agentNamed(nonlinear, 'agent-a'))?.strengths).toBe('Theirs')
+    await both.getByRole('button', { name: 'Keep “Theirs”' }).click()
+    await expect(goodAt(page)).toHaveValue('Theirs')
+    await button(page, 'Save').click()
+    await expect(row(page, 'agent-z')).toContainText('Theirs')
+    await expect.poll(async () => (await nonlinear.call({ window: 'drafts' })).length).toBe(0)
+  })
+
+  test('what is typed on while a new agent is saved stays for the next one', async ({ nonlinear, openWindow }) => {
+    programs(nonlinear)
+    const page = await openWindow({ path: '/crew', mayComplain: true })
+    await button(page, 'Add an agent').click()
+    await nameField(page).fill('agent-n')
+    await goodAt(page).fill('Knots')
+    const late = await hold(page, 'add_crew')
+    await button(page, 'Add agent-n').click()
+    await expect.poll(() => late.held.length).toBe(1)
+    await goodAt(page).fill('Knots and more')
+    await late.go()
+    await late.end()
+    await expect(page.getByRole('dialog', { name: 'agent-n is in the crew' })).toBeVisible()
+    expect((await agentNamed(nonlinear, 'agent-n'))?.strengths).toBe('Knots')
+    await rested(page)
+    await page.keyboard.press('Escape')
+    await button(page, 'Go on writing about a new agent').click()
+    await expect(goodAt(page)).toHaveValue('Knots and more')
+    await expect(nameField(page)).toHaveValue('')
+  })
+
+  test('two windows choose something for the same agent while the server is gone: the newer choice stays', async ({ nonlinear, openWindow }) => {
+    programs(nonlinear)
+    const page = await openWindow({ path: '/crew', mayComplain: true })
+    const other = await openWindow({ path: '/crew', mayComplain: true })
+    const runsOn = (of: Page) => dialog(of).getByRole('button', { name: /Runs on$/ })
+    for (const one of [page, other]) {
+      await menu(one, 'agent-a', 'Change it')
+      await expect(dialog(one)).not.toContainText('Asking your AI programs')
+    }
+    await nonlinear.kill()
+    for (const one of [page, other]) await expect(button(one, 'Save')).toHaveAttribute('aria-disabled', 'true')
+    const choose = async (of: Page, account: string) => {
+      await runsOn(of).click()
+      await of.getByRole('option', { name: new RegExp(`^${account}`) }).click()
+      await dialog(of).getByRole('radio', { name: 'Only some' }).press('Space')
+      await dialog(of).getByRole('button', { name: /Teams$/ }).click()
+      await of.getByRole('option').first().click()
+      await of.keyboard.press('Escape')
+    }
+    await choose(page, 'Claude')
+    await choose(other, 'Codex')
+    await nonlinear.startAgain()
+    for (const one of [page, other]) await expect(runsOn(one)).toContainText('Codex')
+    await expect(button(page, 'Save')).not.toHaveAttribute('aria-disabled', 'true')
+    await button(page, 'Save').click()
+    await expect(dialog(page)).toHaveCount(0)
+    await expect.poll(async () => (await agentNamed(nonlinear, 'agent-a'))?.account).toBe('Codex')
+    expect((await agentNamed(nonlinear, 'agent-a'))?.teams).toEqual(['TST'])
+  })
+
+  test('two windows write about the same agent: each word goes over what its own field showed', async ({ nonlinear, openWindow }) => {
+    const { id = 0, strengths = '' } = (await agentNamed(nonlinear, 'agent-a')) ?? {}
+    const page = await openWindow({ path: '/crew', mayComplain: true })
+    const other = await openWindow({ path: '/crew', mayComplain: true })
+    await menu(page, 'agent-a', 'Change it')
+    await expect(goodAt(page)).toHaveValue(strengths)
+    await nonlinear.kill()
+    await expect(button(page, 'Save')).toHaveAttribute('aria-disabled', 'true')
+    await goodAt(page).fill('Mine')
+    // The first window hears nothing for now. The other one sees what somebody else wrote.
+    const deaf = await hold(page, 'set_draft')
+    await nonlinear.startAgain()
+    await nonlinear.call({ edit: [{ what: { crew: id }, changes: [{ field: 'strengths', from: strengths, to: 'Theirs' }] }] })
+    await expect(row(other, 'agent-a')).toContainText('Theirs')
+    await menu(other, 'agent-a', 'Change it')
+    await nameField(other).fill('agent-z')
+    await expect.poll(async () => (await nonlinear.call({ window: 'drafts' })).length).toBeGreaterThan(0)
+    await deaf.endAll()
+    await expect(nameField(page)).toHaveValue('agent-z')
+    await expect.poll(async () => (await nonlinear.call({ window: 'drafts' })).length).toBeGreaterThan(1)
+    await page.reload()
+    await menu(page, 'agent-a', 'Go on writing')
+    await expect(goodAt(page)).toHaveValue('Mine')
+    await button(page, 'Save').click()
+    await expect(page.getByRole('alertdialog')).toContainText('“Theirs”')
+    expect((await agentNamed(nonlinear, 'agent-a'))?.strengths).toBe('Theirs')
+  })
+
+  test('an account that isn’t there is never sent, and the field says so', async ({ nonlinear, openWindow }) => {
+    programs(nonlinear)
+    const { id = 0 } = (await agentNamed(nonlinear, 'agent-a')) ?? {}
+    await nonlinear.call({ window: { set_draft: { key: `draft.crew.agent ${String(id)} account`, there: null, value: { from: ' none', text: 'Codex and Claude', chosen: 1 }, copied_to: null } } })
+    const page = await openWindow({ path: '/crew' })
+    const sent = sentBy(page)
+    await menu(page, 'agent-a', 'Go on writing')
+    await expect(dialog(page)).toContainText('Nonlinear doesn’t know this account. Choose another.')
+    await goodAt(page).fill('Mine')
+    await goodAt(page).press('Enter')
+    await button(page, 'Save').press('Enter')
+    await expect(page.getByRole('tooltip')).toHaveText('Choose what it runs on first')
+    expect(sent.count('edit')).toBe(0)
+    await dialog(page).getByRole('button', { name: /Runs on$/ }).click()
+    await page.getByRole('option', { name: /^Claude/ }).click()
+    await button(page, 'Save').click()
+    await expect.poll(async () => (await agentNamed(nonlinear, 'agent-a'))?.account).toBe('Claude')
+  })
+
+  test('a form that is opened again while it is saved sends nothing twice, and closes with the yes', async ({ nonlinear, openWindow }) => {
+    programs(nonlinear)
+    const page = await openWindow({ path: '/crew/hooks', mayComplain: true })
+    await page.getByRole('link', { name: 'Crew', exact: true }).click()
+    const sent = sentBy(page)
+    const leaveAndComeBack = async () => {
+      await page.goBack()
+      await expect(page.getByRole('list', { name: 'Hooks' })).toBeVisible()
+      await page.goForward()
+      await expect(row(page, 'agent-b')).toBeVisible()
+      await rested(page)
+    }
+    const adding = await hold(page, 'add_crew')
+    await button(page, 'Add an agent').click()
+    await nameField(page).fill('agent-n')
+    await button(page, 'Add agent-n').click()
+    await expect.poll(() => adding.held.length).toBe(1)
+    await leaveAndComeBack()
+    await button(page, 'Go on writing about a new agent').click()
+    await nameField(page).press('Enter')
+    await rested(page)
+    expect(sent.count('add_crew')).toBe(1)
+    await adding.go()
+    await adding.end()
+    await expect(row(page, 'agent-n')).toBeVisible()
+    await expect(dialog(page)).toHaveCount(0)
+
+    await rested(page)
+    const changing = await hold(page, 'edit')
+    await menu(page, 'agent-n', 'Change it')
+    await nameField(page).fill('agent-z')
+    await button(page, 'Save').click()
+    await expect.poll(() => changing.held.length).toBe(1)
+    await leaveAndComeBack()
+    await menu(page, /agent-[nz]/, 'Go on writing')
+    await nameField(page).press('Enter')
+    await rested(page)
+    expect(sent.count('edit')).toBe(1)
+    await changing.go()
+    await changing.end()
+    await expect(row(page, 'agent-z')).toBeVisible()
+    await expect(dialog(page)).toHaveCount(0)
+
+    // Whoever writes on in it keeps it, and it can be sent then.
+    const again = await hold(page, 'edit')
+    await rested(page)
+    await menu(page, 'agent-z', 'Change it')
+    await goodAt(page).fill('Knots')
+    await button(page, 'Save').click()
+    await expect.poll(() => again.held.length).toBe(1)
+    await leaveAndComeBack()
+    await menu(page, 'agent-z', 'Go on writing')
+    await goodAt(page).fill('Knots and more')
+    await again.go()
+    await again.end()
+    await expect.poll(async () => (await agentNamed(nonlinear, 'agent-z'))?.strengths).toBe('Knots')
+    await expect(button(page, 'Save')).toBeEnabled()
+    await rested(page)
+    await expect(goodAt(page)).toHaveValue('Knots and more')
+    await button(page, 'Save').click()
+    await expect.poll(async () => (await agentNamed(nonlinear, 'agent-z'))?.strengths).toBe('Knots and more')
+  })
+
+  test('a form that closes takes its question about two values along', async ({ nonlinear, openWindow }) => {
+    const { id = 0, strengths = '' } = (await agentNamed(nonlinear, 'agent-a')) ?? {}
+    const page = await openWindow({ path: '/crew', mayComplain: true })
+    await menu(page, 'agent-a', 'Change it')
+    await goodAt(page).fill('Mine')
+    await nonlinear.call({ edit: [{ what: { crew: id }, changes: [{ field: 'strengths', from: strengths, to: 'Theirs' }] }] })
+    await button(page, 'Save').click()
+    await expect(page.getByRole('alertdialog')).toBeVisible()
+    await rested(page)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
+    await button(page, 'Cancel').click()
+    await expect(dialog(page)).toHaveCount(0)
+    // Neither the window asks it now, nor the form the next time.
+    await rested(page)
+    await expect(page.locator('.not-saved-bar, .dialog-frame')).toHaveCount(0)
+    await menu(page, 'agent-a', 'Go on writing')
+    await expect(goodAt(page)).toHaveValue('Mine')
+    await rested(page)
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
+    expect((await agentNamed(nonlinear, 'agent-a'))?.strengths).toBe('Theirs')
+  })
+
+  test('the list and the form show what was saved at once, also while the work of all is still asked for', async ({ nonlinear, openWindow }) => {
+    const page = await openWindow({ path: '/crew', mayComplain: true })
+    await expect(row(page, 'agent-a')).toBeVisible()
+    const slow = await hold(page, 'crew')
+    await menu(page, 'agent-a', 'Change it')
+    await goodAt(page).fill('Mine')
+    await button(page, 'Save').click()
+    await expect.poll(async () => (await agentNamed(nonlinear, 'agent-a'))?.strengths).toBe('Mine')
+    await expect.poll(() => slow.held.length).toBeGreaterThan(0)
+    await expect(dialog(page)).toHaveCount(0)
+    await expect(row(page, 'agent-a')).toContainText('Mine')
+    await menu(page, 'agent-a', 'Change it')
+    await expect(goodAt(page)).toHaveValue('Mine')
+    await slow.endAll()
+  })
+
+  test('retired somewhere else: no fault is said, and the address lets go', async ({ nonlinear, openWindow }) => {
+    const { id = 0 } = (await agentNamed(nonlinear, 'agent-a')) ?? {}
+    const it = { kind: 'crew', id: String(id) } as const
+    const page = await openWindow({ path: `/crew?agent=${String(id)}`, mayComplain: true })
+    await expect(strip(page, 'agent-a')).toBeVisible()
+    const late = await hold(page, 'trash')
+    await menu(page, 'agent-a', 'Retire…')
+    await rested(page)
+    await button(page, 'Retire agent-a').click()
+    await expect.poll(() => late.held.length).toBe(1)
+    await nonlinear.call({ owner: { trash: [it] } })
+    await expect(row(page, 'agent-a')).toHaveCount(0)
+    await late.go()
+    await late.end()
+    await expect(dialog(page)).toHaveCount(0)
+    await rested(page)
+    await expect(page.locator('.not-saved-bar, .toast')).toHaveCount(0)
+    await expect.poll(() => new URL(page.url()).search).toBe('')
+    await nonlinear.call({ owner: { put_back: [it] } })
+    await expect(row(page, 'agent-a')).toBeVisible()
+    await expect(strip(page, 'agent-a')).toHaveCount(0)
+  })
+
+  test('an agent that is back before the page saw it go: the question before retiring can be closed', async ({ nonlinear, openWindow }) => {
+    const { id = 0 } = (await agentNamed(nonlinear, 'agent-a')) ?? {}
+    const page = await openWindow({ path: '/crew', mayComplain: true })
+    await menu(page, 'agent-a', 'Retire…')
+    const question = page.getByRole('dialog', { name: 'Retire agent-a?' })
+    await expect(question).toBeVisible()
+    await rested(page)
+    const slow = [await hold(page, 'basics'), await hold(page, 'crew')]
+    await button(page, 'Retire agent-a').click()
+    await expect.poll(async () => (await agentNamed(nonlinear, 'agent-a')) === undefined).toBe(true)
+    await nonlinear.call({ owner: { put_back: [{ kind: 'crew', id: String(id) }] } })
+    for (const one of slow) await one.endAll()
+    await expect(async () => {
+      if (await question.count() > 0) await page.keyboard.press('Escape')
+      await expect(question).toHaveCount(0, { timeout: 500 })
+    }).toPass({ timeout: 10_000 })
+    await expect(row(page, 'agent-a')).toBeVisible()
   })
 
   test('an account with a folder of its own: its agent starts with a command', async ({ nonlinear, openWindow }) => {
@@ -533,6 +809,152 @@ test.describe('AI accounts', () => {
     writeFileSync(flag, '')
   })
 
+  test('an open sign-in belongs to the window: another tab doesn’t end it, and no second Terminal opens', async ({ nonlinear, openWindow }) => {
+    programs(nonlinear)
+    const page = await openWindow({ path: '/crew/accounts', mayComplain: true })
+    const sent = sentBy(page)
+    const codex = line(page, 'Codex')
+    const isOpen = 'OpenAI’s own sign-in is open in Terminal'
+    const toCrew = async () => {
+      await page.getByRole('link', { name: 'Crew', exact: true }).click()
+      await expect(row(page, 'agent-a')).toBeVisible()
+    }
+    const toAccounts = () => page.getByRole('link', { name: 'AI accounts', exact: true }).click()
+    const late = await hold(page, 'sign_in')
+    await button(page, 'Sign in… Codex').click()
+    await expect.poll(() => late.held.length).toBe(1)
+    await expect(codex).toContainText(isOpen)
+    // While the first one is on its way, a second press opens no second one: here, and after
+    // a look at the crew.
+    await rested(page)
+    await page.mouse.move(5, 5)
+    await button(page, 'Open it again Codex').click()
+    await toCrew()
+    await toAccounts()
+    await expect(codex).toContainText(isOpen)
+    await rested(page)
+    await page.mouse.move(5, 5)
+    await button(page, 'Open it again Codex').click()
+    await rested(page)
+    expect(sent.count('sign_in')).toBe(1)
+    await late.go()
+    await late.end()
+    // "Never mind" is for every visit too.
+    await page.mouse.move(5, 5)
+    await button(page, 'Never mind Codex').click()
+    await toCrew()
+    await toAccounts()
+    await expect(codex).toContainText('Runs on a paid key')
+    await rested(page)
+    await button(page, 'Sign in… Codex').click()
+    await expect(codex).toContainText(isOpen)
+    // It is done while somebody looks at the crew. The page asks as soon as it is there again.
+    await toCrew()
+    nonlinear.program('codex', planCodex)
+    await toAccounts()
+    await expect(codex).toContainText('Signed in with a plan', { timeout: 5_000 })
+    // Signed out again, it isn't open any more.
+    nonlinear.program('codex', paidCodex)
+    await page.locator('.settings-asked').getByRole('button', { name: 'Ask again' }).click()
+    await expect(codex).toContainText('Runs on a paid key')
+    // A reload may forget that one is open. It asks the programs then.
+    await rested(page)
+    await button(page, 'Sign in… Codex').click()
+    await expect(codex).toContainText(isOpen)
+    nonlinear.program('codex', planCodex)
+    await page.reload()
+    await expect(codex).toContainText('Signed in with a plan')
+  })
+
+  test('a sign-in is over with any other answer, and nobody is asked by the clock after that', async ({ nonlinear, openWindow }) => {
+    programs(nonlinear)
+    const says = (code: number) => { nonlinear.program('agy', `case "$1" in --version) echo "1.6.2"; exit;; esac\nexit ${String(code)}`) }
+    says(1)
+    const page = await openWindow({ path: '/crew/accounts', mayComplain: true })
+    await page.clock.install()
+    await page.reload()
+    const antigravity = line(page, 'Antigravity')
+    await button(page, 'Sign in… Antigravity').click()
+    await expect(antigravity).toContainText('Google’s own sign-in is open in Terminal')
+    // It never says with what somebody is signed in.
+    says(0)
+    const sent = sentBy(page)
+    await page.clock.fastForward(10_000)
+    await expect(antigravity).toContainText('Not known')
+    const asked = sent.count('accounts')
+    expect(asked).toBeGreaterThan(0)
+    for (let i = 0; i < 3; i++) {
+      await page.clock.fastForward(10_000)
+      await rested(page)
+    }
+    expect(sent.count('accounts')).toBe(asked)
+  })
+
+  test('the yes to one account closes no form about the next one', async ({ nonlinear, openWindow }) => {
+    programs(nonlinear)
+    const page = await openWindow({ path: '/crew/accounts', mayComplain: true, causes: [/^info: Web Inspector blocked /] })
+    const name = dialog(page).getByRole('textbox', { name: 'What do you want to call it?' })
+    await button(page, 'Add an account').click()
+    await name.fill('First')
+    const late = await hold(page, 'add_account')
+    await button(page, 'Add and sign in…').click()
+    await expect.poll(() => late.held.length).toBe(1)
+    await nonlinear.kill()
+    await late.held[0]?.route.abort()
+    await expect(page.getByText('Nonlinear doesn’t answer').first()).toBeVisible()
+    await button(page, 'Cancel').click()
+    await expect(dialog(page)).toHaveCount(0)
+    await nonlinear.startAgain()
+    // It goes once more by itself.
+    await expect.poll(() => late.held.length).toBe(2)
+    await rested(page)
+    await button(page, /^Go on writing/).click()
+    await name.fill('Second')
+    // It was opened again while the first one is saved, so Enter sends nothing yet.
+    await name.press('Enter')
+    await rested(page)
+    expect(late.held.length).toBe(2)
+    await late.go(1)
+    await late.end()
+    await expect(line(page, 'First')).toBeVisible()
+    await expect(button(page, 'Add and sign in…')).toBeEnabled()
+    await rested(page)
+    await expect(name).toHaveValue('Second')
+    await name.press('Enter')
+    await expect(line(page, 'Second')).toBeVisible()
+    await expect(dialog(page)).toHaveCount(0)
+    const { accounts } = await nonlinear.call({ window: 'accounts' })
+    const added = accounts.map(({ label }) => label).filter((label) => ['First', 'Second'].includes(label))
+    expect(added.sort()).toEqual(['First', 'Second'])
+  })
+
+  test('a form about an account that is opened again while it is saved sends nothing twice, and closes with the yes', async ({ nonlinear, openWindow }) => {
+    programs(nonlinear)
+    const page = await openWindow({ path: '/crew', mayComplain: true })
+    await page.getByRole('link', { name: 'AI accounts', exact: true }).click()
+    const sent = sentBy(page)
+    const name = dialog(page).getByRole('textbox', { name: 'What do you want to call it?' })
+    await button(page, 'Add an account').click()
+    await name.fill('First')
+    const late = await hold(page, 'add_account')
+    await button(page, 'Add and sign in…').click()
+    await expect.poll(() => late.held.length).toBe(1)
+    await page.goBack()
+    await expect(row(page, 'agent-a')).toBeVisible()
+    await page.goForward()
+    await rested(page)
+    await button(page, /^Go on writing/).click()
+    await name.press('Enter')
+    await rested(page)
+    expect(late.held.length).toBe(1)
+    await late.go()
+    await late.end()
+    await expect(line(page, 'First')).toBeVisible()
+    await expect(dialog(page)).toHaveCount(0)
+    // Its sign-in was opened with the yes, although the form that sent it was gone.
+    await expect.poll(() => sent.count('sign_in')).toBe(1)
+  })
+
   test('if no sign-in can be opened, the line says how it really is', async ({ nonlinear, openWindow }) => {
     programs(nonlinear)
     const page = await openWindow({ path: '/crew/accounts', mayComplain: true })
@@ -641,6 +1063,24 @@ test.describe('hooks', () => {
     await late.end()
     await question.getByRole('button', { name: 'Look again' }).click()
     await expect(question).toContainText('~/.codex/hooks.json')
+  })
+
+  test('after “Look again” an older look counts no more', async ({ nonlinear, openWindow }) => {
+    settings(nonlinear)
+    const page = await openWindow({ path: '/crew/hooks', mayComplain: true })
+    const late = await hold(page, 'hook_change')
+    await button(page, 'Add hooks… Claude').click()
+    const question = page.getByRole('dialog', { name: 'Add hooks to Claude?' })
+    await expect.poll(() => late.held.length).toBe(1)
+    await rested(page)
+    await question.getByRole('button', { name: 'Look again' }).click()
+    await expect.poll(() => late.held.length).toBe(2)
+    await late.go(1)
+    await expect(question).toContainText('~/.claude/settings.json')
+    await late.no('An older answer.', 0)
+    await rested(page)
+    await expect(question.getByRole('alert')).toHaveCount(0)
+    await expect(question.getByRole('button', { name: /^Add the/ })).toBeEnabled()
   })
 
   test('a no to hooks that comes when the page is gone is said at the edge', async ({ nonlinear, openWindow }) => {

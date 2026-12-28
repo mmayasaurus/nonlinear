@@ -2,13 +2,40 @@ import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import type { Sending } from '../../parts/drafts.ts'
 import { useStore, useUnsaved } from '../../store/hooks.tsx'
 import type { Op } from '../../wire/Op.ts'
+import type { CrewView } from '../../wire/CrewView.ts'
 import type { RetiredView } from '../../wire/RetiredView.ts'
+import type { TrashId } from '../../wire/TrashId.ts'
+
+const ofOwner = (op: Op) => (typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' ? op.owner : undefined)
+const numberOf = (one: TrashId | undefined) => (one?.kind === 'crew' ? Number(one.id) : undefined)
 
 /** Whom a call brings back, by number. */
 function broughtBack(op: Op): number | undefined {
-  if (typeof op !== 'object' || !('owner' in op) || typeof op.owner !== 'object' || !('put_back' in op.owner)) return undefined
-  const [one] = op.owner.put_back
-  return one?.kind === 'crew' ? Number(one.id) : undefined
+  const owner = ofOwner(op)
+  return owner && 'put_back' in owner ? numberOf(owner.put_back[0]) : undefined
+}
+
+/** Whom a call retires, by number. */
+export function whomRetired(op: Op): number | undefined {
+  const owner = ofOwner(op)
+  return owner && 'trash' in owner ? numberOf(owner.trash[0]) : undefined
+}
+
+/** Somebody else can retire an agent in the same moment. The no to the second one is about
+    nothing any more, because what was wanted has happened. So nobody is told of it. */
+export function useRetiredOnce(crew: readonly CrewView[]) {
+  const store = useStore()
+  const calls = useUnsaved()
+  useLayoutEffect(() => store.showsItself(({ op, needsYou }) => {
+    const id = whomRetired(op)
+    return needsYou && id !== undefined && store.basics()?.crew.some((one) => one.id === id) === false
+  }), [store])
+  useEffect(() => {
+    for (const { op, needsYou, drop } of calls) {
+      const id = whomRetired(op)
+      if (needsYou && id !== undefined && !crew.some((one) => one.id === id)) drop()
+    }
+  }, [calls, crew])
 }
 
 /** Bringing back those who are retired. Each has a line and an answer of its own, and what

@@ -6,7 +6,7 @@ import type { HookPlace } from '../../wire/HookPlace.ts'
 import { CrewScreen } from './head.tsx'
 import { HooksChange } from './hooks-change.tsx'
 import { HooksPage } from './hooks-page.tsx'
-import { byCrew, closeAfterYes, HOOKS, useAskedEvery, useAskedOnReturn, useCrewLinks } from './live-asks.ts'
+import { byCrew, HOOKS, useAfterYes, useAskedEvery, useAskedOnReturn, useCrewLinks } from './live-asks.ts'
 import type { HookAnswer } from './types.ts'
 
 // The page "Hooks" with what the store has.
@@ -73,6 +73,7 @@ function Asking({ does, place, off, onLook, onClose }: AskingProps) {
   const { id } = place
   const [seen, setSeen] = useState<{ answer: HookAnswer } | { refused: string }>()
   const { send, isSaving, refused, forget } = useSend()
+  const afterYes = useAfterYes(onClose)
   /** Only the last look counts. */
   const looks = useRef(0)
   const look = useCallback(() => {
@@ -96,7 +97,7 @@ function Asking({ does, place, off, onLook, onClose }: AskingProps) {
       isSaving={isSaving}
       off={off}
       onYes={(_, change) => {
-        send({ window: { change_hooks: { place: id, does, seen: change.seen } } }, () => { closeAfterYes(onClose) })
+        send({ window: { change_hooks: { place: id, does, seen: change.seen } } }, () => { afterYes() })
       }}
       onLookAgain={() => {
         if (refused !== undefined) forget()

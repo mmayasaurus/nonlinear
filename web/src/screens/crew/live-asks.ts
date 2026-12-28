@@ -65,7 +65,7 @@ export function useAskedOnReturn(op: Look, isWanted: () => boolean = () => true)
   }, [store, op])
 }
 
-function askAgain(store: ReturnType<typeof useStore>, op: Look) {
+export function askAgain(store: ReturnType<typeof useStore>, op: Look) {
   store.askAgain(op).catch(() => {
     // It is asked again with everything else, once Nonlinear answers.
   })
@@ -75,11 +75,35 @@ function askAgain(store: ReturnType<typeof useStore>, op: Look) {
     closed the form meanwhile and opened it again finds it still saving. */
 export const isOnItsWay = (unsaved: readonly Unsaved[], isIt: (op: Op) => boolean) => unsaved.some((one) => !one.needsYou && isIt(one.op))
 
-/** Closes a window that has its yes. The focus goes back to what opened it, and a second Enter
-    that was meant for the window would open it again. So the keys rest. */
-export function closeAfterYes(close: () => void) {
-  restKeys()
-  close()
+/** What to do with a form that has its yes: close it, or what is given. The focus goes back to
+    what opened it, and a second Enter that was meant for the form would open it again. So the
+    keys rest. A yes that comes when its form is gone does nothing here: somebody may be writing
+    in the next one. */
+export function useAfterYes(close: () => void): (then?: () => void) => void {
+  const isHere = useRef(false)
+  useEffect(() => {
+    isHere.current = true
+    return () => { isHere.current = false }
+  }, [])
+  return (then = close) => {
+    if (!isHere.current) return
+    restKeys()
+    then()
+  }
+}
+
+/** For a form that is opened again while its call is on its way. The yes goes to the form that
+    sent it, and that one is gone. So this one closes when the call leaves the line with a yes.
+    `isWriting`: somebody has written on in it since, and it stays open. */
+export function useClosesWithYes(calls: readonly Unsaved[], isIt: (op: Op) => boolean, isWriting: boolean, afterYes: () => void) {
+  const found = useRef(calls.find(({ op, needsYou }) => !needsYou && isIt(op))?.key)
+  useEffect(() => {
+    if (found.current === undefined) return
+    const it = calls.find(({ key }) => key === found.current)
+    if (it && !it.needsYou) return
+    found.current = undefined
+    if (!it && !isWriting) afterYes()
+  })
 }
 
 /** The drafts for a form that shows a refusal: that goes with the next letter. */

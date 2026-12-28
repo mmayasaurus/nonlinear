@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Empty } from '../../parts/empty.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
 import type { ReturnTo } from '../../parts/hanging.ts'
@@ -6,6 +6,7 @@ import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useDrafts, useNotNow, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
 import { changesOf } from '../../store/ops.ts'
 import type { AccountView } from '../../wire/AccountView.ts'
+import type { AgentWork } from '../../wire/AgentWork.ts'
 import type { CrewMember } from '../../wire/CrewMember.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { Had } from '../../wire/Had.ts'
@@ -13,13 +14,14 @@ import type { NewCrew } from '../../wire/NewCrew.ts'
 import type { Op } from '../../wire/Op.ts'
 import { useChoice } from '../shell/router.tsx'
 import { useUndoing } from '../shell/undoing.tsx'
+import { isWritingAbout } from './agent-draft.ts'
 import { AgentForm, type ChangedMeanwhile } from './agent-form.tsx'
 import { AgentRetire } from './agent-retire.tsx'
 import { AgentSignOn } from './agent-sign-on.tsx'
-import { useBringingBack } from './bringing-back.ts'
+import { useBringingBack, useRetiredOnce, whomRetired } from './bringing-back.ts'
 import { agentLine, CrewPage, lineOrNext } from './crew-page.tsx'
 import { CrewScreen } from './head.tsx'
-import { ACCOUNTS, byCrew, byWork, CREW, closeAfterYes, isOnItsWay, useAskedEvery, useCrewLinks, useForgets } from './live-asks.ts'
+import { ACCOUNTS, byCrew, byWork, CREW, isOnItsWay, useAfterYes, useAskedEvery, useClosesWithYes, useCrewLinks, useForgets } from './live-asks.ts'
 import { WorkStrip } from './work-strip.tsx'
 
 // The page "Crew" with what the store has.
@@ -30,10 +32,11 @@ type Open =
   | { what: 'sign-on'; crew: CrewView; isNew?: true; returnTo?: ReturnTo }
   | { what: 'retire'; crew: CrewView; returnTo: ReturnTo }
 
-const nobody: readonly CrewMember[] = []
+/** Of somebody who is new, until their work is asked for as well. */
+const noWork: AgentWork = { has: [], checks: [], owns: [], lately: [], pulls: [], pulls_in_all: 0, waiting_on_you: 0, held_by: [], all: 0 }
 
 export function LiveCrew() {
-  const { retired: gone, teams } = useBasics()
+  const { crew, retired, teams } = useBasics()
   const off = useNotNow()
   const links = useCrewLinks()
   const { answer, problem } = useAnswer(CREW, byWork)
@@ -42,12 +45,29 @@ export function LiveCrew() {
   const asked = useAnswer(ACCOUNTS, byCrew)
   const accounts = asked.answer?.accounts ?? (asked.problem === undefined ? undefined : [])
   const writing = useDrafts('crew')
-  const members = answer ?? nobody
-  // The two lists come with two answers, and whoever comes back stands in both for a moment. One
-  // step from one list to the other is what the focus goes along with.
-  const retired = useMemo(() => gone.filter(({ id }) => !members.some(({ crew }) => crew.id === id)), [gone, members])
-  const [chosen, choose] = useChoice('agent', '', useMemo(() => members.map(({ crew }) => String(crew.id)), [members]))
+  // Who somebody is comes from what every page has: with what was changed here already on top,
+  // and together with those who are retired. Only what they are at comes from the other answer,
+  // which takes longer, and by the clock also whether they are on shift.
+  const members = useMemo(() => crew.map((one): CrewMember => {
+    const its = answer?.find((other) => other.crew.id === one.id)
+    return {
+      crew: { ...one, on_shift: its?.crew.on_shift ?? one.on_shift },
+      working: its?.working ?? false,
+      last_heard: its?.last_heard ?? null,
+      work: its?.work ?? noWork,
+    }
+  }), [crew, answer])
+  const [chosen, choose] = useChoice('agent', '', useMemo(() => crew.map(({ id }) => String(id)), [crew]))
+  // Whoever is retired leaves the address too. Else their work would open by itself once they
+  // are back.
+  const last = useRef(chosen)
+  useEffect(() => {
+    const before = last.current
+    last.current = chosen
+    if (chosen === '' && before !== '' && !crew.some(({ id }) => String(id) === before)) choose('')
+  }, [chosen, choose, crew])
   const { bringingBack, bringBack } = useBringingBack(retired)
+  useRetiredOnce(crew)
   const [open, setOpen] = useState<Open | null>(null)
   /** Only this window. A yes may come when another one is open. */
   const close = () => { setOpen((now) => (now === open ? null : now)) }
@@ -59,7 +79,6 @@ export function LiveCrew() {
       </CrewScreen>
     )
   }
-  const crew = members.map((one) => one.crew)
   const member = members.find((one) => String(one.crew.id) === chosen)
   const form = { crew, retired, accounts, teams, accountsHref: links.accounts, writing, off, onClose: close }
   return (
@@ -135,7 +154,10 @@ const isChanging = (id: number) => (op: Op) => changesOf(op).some(({ what }) => 
 
 function Adding({ form, onAdded }: FormProps & { onAdded: (id: number, agent: NewCrew) => void }) {
   const { send, isSaving, refused, forget } = useSend()
-  const wasSent = isOnItsWay(useUnsaved(), isAdding)
+  const calls = useUnsaved()
+  const wasSent = isOnItsWay(calls, isAdding)
+  const afterYes = useAfterYes(form.onClose)
+  useClosesWithYes(calls, isAdding, isWritingAbout(form.writing.drafts, undefined), afterYes)
   const writing = useForgets(form.writing, refused, forget)
   const close = () => {
     if (refused !== undefined) forget()
@@ -152,10 +174,7 @@ function Adding({ form, onAdded }: FormProps & { onAdded: (id: number, agent: Ne
         send({ owner: { add_crew: agent } }, (id) => {
           then()
           // Without a number the answer came too late to say which one it is. It is in the list.
-          closeAfterYes(() => {
-            if (id === undefined) form.onClose()
-            else onAdded(id, agent)
-          })
+          afterYes(id === undefined ? undefined : () => { onAdded(id, agent) })
         })
       }}
     />
@@ -167,6 +186,8 @@ function Changing({ id, form }: FormProps & { id: number }) {
   const undoing = useUndoing()
   const { send, isSaving, refused, forget } = useSend()
   const calls = useUnsaved({ crew: id })
+  const afterYes = useAfterYes(form.onClose)
+  useClosesWithYes(calls, isChanging(id), isWritingAbout(form.writing.drafts, id), afterYes)
   // Two values for one thing stand in this form, and not in the window's own question.
   useLayoutEffect(() => store.showsItself(({ op, state }) => state === 'changed' && isChanging(id)(op)), [store, id])
   const clash = calls.find(({ state, both }) => state === 'changed' && both)
@@ -207,7 +228,7 @@ function Changing({ id, form }: FormProps & { id: number }) {
         dropClashes()
         send({ edit: [{ what: { crew: id }, changes }] }, (events) => {
           then()
-          closeAfterYes(form.onClose)
+          afterYes()
           undoing.changed(`${was.name} was changed.`, events ?? [])
         })
       }}
@@ -231,9 +252,9 @@ function Retiring({ crew, isHere, off, returnTo, onClose }: RetiringProps) {
   // Once it is retired there is no such answer any more, and the question may still stand here.
   const [last, setLast] = useState(answer)
   if (answer && answer !== last) setLast(answer)
-  const [isDone, setDone] = useState(false)
-  // After the yes the question stays until the list has let go of the agent, so that the focus
-  // goes to the next line. If somebody else retired it, there is nothing to ask any more.
+  // After the yes the question stays until the list is there anew, so that the focus goes to the
+  // next line. If somebody else retired it, there is nothing to ask any more.
+  const isOnTheWay = isOnItsWay(useUnsaved(), (op) => whomRetired(op) === crew.id)
   const isOver = !isHere && !isSaving
   const cantAsk = isHere && !last && problem !== undefined ? problem : undefined
   useLayoutEffect(() => {
@@ -247,7 +268,7 @@ function Retiring({ crew, isHere, off, returnTo, onClose }: RetiringProps) {
       crew={last.crew}
       work={work}
       off={off}
-      isSaving={isSaving || isDone}
+      isSaving={isSaving || isOnTheWay}
       refused={refused}
       returnTo={returnTo}
       onClose={() => {
@@ -260,7 +281,7 @@ function Retiring({ crew, isHere, off, returnTo, onClose }: RetiringProps) {
         for (const { id, claim } of [...work.has, ...work.checks]) {
           if (claim && seen.includes(id)) had[id] = { crew: claim.crew, since: claim.since }
         }
-        send({ owner: { trash: [{ kind: 'crew', id: String(crew.id), had }] } }, () => { setDone(true) })
+        send({ owner: { trash: [{ kind: 'crew', id: String(crew.id), had }] } })
       }}
     />
   )
