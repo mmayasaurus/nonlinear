@@ -240,9 +240,9 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
     // Whoever finished it once more in the other team did that at another time, and nobody is
     // asked about it. So that stays, unless the owner is asked about its status.
     let is_asked = over.iter().any(|one| one.field == Some(Field::Status));
-    let finished_again = !is_asked && kind == status.kind;
+    let can_stay = !is_asked && kind == status.kind;
     let finished_at = finishes(&status.kind)
-        .then(|| when_finished(tx, issue.id, then, finished_again))
+        .then(|| when_finished(tx, issue.id, event, can_stay))
         .transpose()?;
     let order = then["order"].as_f64().unwrap_or_default();
     let place = Place {
@@ -276,14 +276,19 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
     })
 }
 
-/// When an issue was finished that goes back to a finished status: the time that it had `then`,
-/// or the one that it has by now if that `stays`. The history of an older move doesn't have the
-/// time. Then it is the one that it has by now, or this moment if it is open.
-fn when_finished(tx: &Tx, issue: i64, then: &Value, stays: bool) -> Result<Ms, CoreError> {
+/// When an issue was finished that goes back to a finished status: the time that it had before
+/// this event. Or the one that it has by now, if it got another one since the event and that
+/// `can_stay`. The history of an older move doesn't have the time. Then it is the one that it
+/// has by now, or this moment if it is open.
+fn when_finished(tx: &Tx, issue: i64, event: &Event, can_stay: bool) -> Result<Ms, CoreError> {
     let sql = "SELECT finished_at FROM issues WHERE id = ?1";
     let now: Option<Ms> = tx.conn.query_row(sql, [issue], |r| r.get(0))?;
-    let then = then["finished_at"].as_i64();
-    let at = if stays { now.or(then) } else { then.or(now) };
+    let [then, since] = [&event.before, &event.after].map(|side| side["finished_at"].as_i64());
+    let at = if can_stay && now != since {
+        now.or(then)
+    } else {
+        then.or(now)
+    };
     Ok(at.unwrap_or(tx.now))
 }
 

@@ -2401,6 +2401,26 @@ fn when_an_issue_was_finished_again_since_a_move_stays_unless_the_owner_is_asked
     undo(&b, undone.events[0]).unwrap();
     assert_eq!(finished(&there), canceled);
 
+    // The same, and then it went on to a third team. So the question is only about the team.
+    let (id, there, event, first) = finished_and_moved();
+    to(&there, "canceled");
+    b.store.move_to_team(&owner_ctx(), &[there], "THI").unwrap();
+    undo_anyway(&b, event).unwrap();
+    assert_eq!(finished(&id), first);
+
+    // Finished there in another status of the same kind.
+    let released = b.store.add_status(&owner_ctx(), "OTH", "Released", "done");
+    let released = released.unwrap();
+    let (id, there, event, first) = finished_and_moved();
+    drag(&b, &there, released, None).unwrap();
+    let second = finished(&there);
+    assert!(second > first);
+    b.clock.advance(1000);
+    let undone = undo_anyway(&b, event).unwrap();
+    assert_eq!(finished(&id), first);
+    undo(&b, undone.events[0]).unwrap();
+    assert_eq!(finished(&there), second);
+
     // Open when it moved and finished there. That goes back, and it is finished once more before
     // that is taken back.
     let id = b.issue("An issue");

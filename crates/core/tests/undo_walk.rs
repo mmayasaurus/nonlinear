@@ -1097,10 +1097,11 @@ proptest! {
 #[test]
 fn an_issue_was_finished_when_it_was_after_an_undo_and_its_undo() {
     let mut walk = Walk::new();
-    let at = newest_event(&walk.world.b);
+    let (was, at) = (values(&walk.world.b), newest_event(&walk.world.b));
     walk.call(&Call::Asked(Asked::One(Step::MoveToTeam(0, false))));
     let lines = lines_after(&walk.world.b, at);
     let event = lines.iter().find(|line| line.can_undo).unwrap().event;
+    let mine = values(&walk.world.b);
     walk.happens(&Happens::Step(Step::Done(None, 0)));
     walk.happens(&Happens::Step(Step::Pass(1)));
     let b = &walk.world.b;
@@ -1108,7 +1109,12 @@ fn an_issue_was_finished_when_it_was_after_an_undo_and_its_undo() {
     let finished = ["issues", "1", "finished_at"].map(String::from);
     assert!(theirs[&finished].is_i64(), "{}", theirs[&finished]);
     let undone = undo_anyway(b, event).unwrap();
-    assert_eq!(values(b)[&finished], Value::Null);
+    let now = values(b);
+    assert_eq!(now[&finished], Value::Null);
+    assert_eq!(
+        lost([&was, &mine, &theirs, &now], &undone.over, false),
+        [""; 0]
+    );
     goes_back(&walk, undone.events[0], false).unwrap();
     assert_eq!(another(&theirs, &values(b), false), [""; 0]);
 }
