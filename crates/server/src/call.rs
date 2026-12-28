@@ -568,11 +568,12 @@ impl Asked<'_> {
                 };
                 value(store.list_issues(ctx, mine))
             }
-            Op::View { id } => {
+            Op::View { id } if self.caller == Caller::Window => {
                 let (view, at) = store.view_issue_at(&id)?;
-                *newest = Some(at);
+                *newest = at;
                 value(Ok(view))
             }
+            Op::View { id } => value(store.view_issue(&id)),
             Op::Comments { id } => value(store.view_issue(&id).map(|issue| issue.comments)),
             Op::File { id, version } => value(store.attached_file(id, version)),
             Op::Search { words, limit } => value(store.search(&words, limit)),

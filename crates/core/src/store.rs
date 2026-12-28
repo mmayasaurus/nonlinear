@@ -639,7 +639,7 @@ fn earlier_reply(
         .optional()?;
     match found {
         None => Ok(None),
-        Some((true, None, at)) => Err(CoreError::Invalid(format!(
+        Some((true, None, at)) => Err(CoreError::AlreadyDone(format!(
             "That was done on {}. The answer is no longer kept. Look at what is there now.",
             crate::from_when(at, now)
         ))),

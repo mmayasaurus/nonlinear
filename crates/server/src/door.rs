@@ -476,7 +476,7 @@ async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Respo
             let notice = and_also(also, app.notice(seen.caller).await);
             // A view and its history each name the event they actually saw.
             let newest = match life {
-                Some(_) if at.is_some() => at,
+                Some(_) if at.is_some() || seen.name == "view" => at,
                 Some(_) => newest_of(app).await,
                 None => None,
             };

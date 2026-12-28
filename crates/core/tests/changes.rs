@@ -289,6 +289,25 @@ fn what_was_there_before_the_start_is_not_told() {
 // ---- What changed ----
 
 #[test]
+fn putting_an_issue_back_names_both_ends_of_every_link() {
+    let b = Bench::quick();
+    let (one, two) = (b.issue("One"), b.issue("Two"));
+    for kind in ["related", "duplicate", "blocks"] {
+        b.store.relate(&owner_ctx(), &one, kind, &two).unwrap();
+        for id in [&one, &two] {
+            trash(&b, TrashKind::Issue, id);
+            let (issues, _) = after(&b, || put_back(&b, TrashKind::Issue, id));
+            assert_eq!(
+                issues,
+                [one.as_str(), two.as_str()],
+                "{kind}, restored {id}"
+            );
+        }
+        b.store.unrelate(&owner_ctx(), &one, kind, &two).unwrap();
+    }
+}
+
+#[test]
 fn changes_name_each_issue_once() {
     let b = Bench::quick();
     let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-b", "one"));

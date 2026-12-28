@@ -1653,6 +1653,21 @@ async fn the_window_can_save_three_full_texts_in_one_draft() {
 }
 
 #[tokio::test]
+async fn a_repeat_after_a_week_tells_the_window_the_comment_was_saved() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let id = s.issue("One").await;
+    let number = Uuid::new_v4();
+    let op = json!({"comment": {"id": id, "body": "Once."}});
+    s.repeat(&window, number, op.clone()).await.ok();
+    s.clock.advance(8 * 24 * 60 * 60 * 1000);
+    s.store.forget_old_replies().unwrap();
+    let repeat = s.repeat(&window, number, op).await;
+    assert_eq!(repeat.body["detail"]["done"], true);
+    assert!(repeat.refused(400).contains("That was done on"));
+    assert_eq!(s.store.view_issue(&id).unwrap().comments.len(), 1);
+}
+
+#[tokio::test]
 async fn the_view_and_history_each_name_their_own_moment() {
     let (s, window, _) = with_a_window(CopyKind::Test);
     let id: String = ask(&s, &window, file(plain("one"), true, &[])).await;
