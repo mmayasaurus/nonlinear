@@ -441,6 +441,18 @@ test('a late yes to “New chat” closes nothing else, and takes the focus from
   await expect(find).toHaveValue('green')
 })
 
+test('whoever closed “New chat” keeps the focus when the chat comes late', async ({ page }) => {
+  await open(page, 'chats/second', { wait: '1' })
+  await press(page, 'New chat')
+  await expect(which(page)).toBeFocused()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Escape')
+  await expect(button(page, 'New chat')).toBeFocused()
+  await answer(page)
+  await expect(chat(page, 'New chat')).toBeVisible()
+  await expect(button(page, 'New chat')).toBeFocused()
+})
+
 for (const [name, line] of [['New chat', 'Which model?'], ['All chats', 'Find a chat by its words']] as const) {
   test(`one Esc closes “${name}”, also with something typed`, async ({ page }) => {
     await open(page, 'chats/second')
@@ -663,6 +675,7 @@ test('to the trash and back', async ({ page }) => {
   await choose(page, 'A second opinion', 'Move to the trash')
   await expect(chat(page, 'A second opinion')).toHaveCount(0)
   await expect(page.getByText('“A second opinion” is in the trash')).toBeVisible()
+  await expect(page.getByRole('main')).toBeFocused()
   await press(page, 'Put it back')
   await expect(chat(page, 'A second opinion')).toBeVisible()
   expect(await did(page)).toEqual([['trash', 1], ['put back', 1]])

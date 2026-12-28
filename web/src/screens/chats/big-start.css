@@ -32,10 +32,6 @@
     }
     > .refused {
       flex-basis: 100%;
-
-      &:empty {
-        display: none;
-      }
     }
   }
 

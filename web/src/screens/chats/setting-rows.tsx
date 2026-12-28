@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { Field } from '../../parts/field.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -317,9 +317,15 @@ function WordsRow({ setting, tuning, onChange, lines }: Of<'words'> & Pick<RowPr
   const { name, label, says } = setting
   const value = String(valueOf(setting, tuning))
   const hint = useId()
+  const box = useRef<HTMLDivElement>(null)
+  const no = lines?.noTo(name)
+  useEffect(() => {
+    // It comes below the line, and that can be the last one in sight.
+    if (no !== undefined && box.current?.contains(document.activeElement)) box.current.scrollIntoView({ block: 'nearest' })
+  }, [no])
   return (
     <Row name={label} says="">
-      <div className="fine-wide">
+      <div ref={box} className="fine-wide">
         <Field
           label={label}
           hideLabel
@@ -343,7 +349,7 @@ function WordsRow({ setting, tuning, onChange, lines }: Of<'words'> & Pick<RowPr
             event.continuePropagation()
           }}
         />
-        {lines && <Refused what="Not changed.">{lines.noTo(name)}</Refused>}
+        {lines && <Refused what="Not changed.">{no}</Refused>}
         <span id={hint} hidden>
           <Words>{says}</Words>
         </span>

@@ -44,7 +44,8 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
   const [opens, setOpens] = useState<'tune' | 'fine' | 'goes_on' | 'too' | 'sees' | null>(null)
   const [isNaming, setNaming] = useState(false)
   const box = useFollowing(said[0]?.id, said.findLast(({ by }) => by === 'owner')?.id)
-  const section = useRef<HTMLElement>(null)
+  // To the trash, for example: then the page has the focus.
+  const section = useGoesAway<HTMLElement>(undefined, () => saving.trash?.isSaving ?? false)
   const menu = useRef<HTMLButtonElement>(null)
   /** "Rename" was pressed. The field comes once the menu has given the focus back. */
   const wantsName = useRef(false)

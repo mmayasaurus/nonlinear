@@ -364,9 +364,14 @@ test('a no keeps the free line as it was typed, and stands at this line', async 
   await openFine(page, { wait: '1' })
   const line = page.getByRole('textbox', { name: 'Anything else it takes' })
   const row = page.locator('.fine-row').filter({ hasText: 'Anything else it takes' })
-  await line.fill('mirostat = 2, tau = 5.0')
+  await line.focus()
+  await page.keyboard.type('mirostat = 2, tau = 5.0')
   await page.keyboard.press('Enter')
   await answer(page, 'It doesn’t know “tau”.')
+  await expect(page.getByText('Not changed. See “Anything else it takes”.')).toBeInViewport({ ratio: 1 })
+  // The foot of the window doesn't cover it.
+  const [no, foot] = [await page.getByText('It doesn’t know “tau”.').boundingBox(), await page.locator('.dialog-foot').boundingBox()]
+  expect((no?.y ?? Infinity) + (no?.height ?? 0)).toBeLessThanOrEqual(foot?.y ?? 0)
   await expect(row).toContainText('It doesn’t know “tau”.')
   await expect(page.getByText('It doesn’t know “tau”.')).toHaveCount(1)
   await expect(line).toHaveValue('mirostat = 2, tau = 5.0')

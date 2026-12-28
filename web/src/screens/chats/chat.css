@@ -60,7 +60,7 @@
 
   /* Every no that has no button in sight any more. */
   .chat-nos > .refused:not(:empty) {
-    padding: 6px 16px 0;
+    padding: 6px 16px 3px;
   }
 
   /* What was said. It stands at the bottom as long as there is little of it. */
@@ -227,6 +227,9 @@
     flex-wrap: wrap;
     gap: 8px;
     margin-top: 9px;
+  }
+  .halt-words > .refused:not(:empty) {
+    margin-top: 7px;
   }
 
   .chat-between {
