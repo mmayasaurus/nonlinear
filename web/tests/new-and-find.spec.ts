@@ -193,9 +193,16 @@ test('while an issue is being created, nothing that is typed is lost or becomes 
   // That says it once. No note lies over what stands below the field.
   await expect(page.getByRole('tooltip')).toHaveCount(0)
   // All that can be picked is pale in the same way, and the team too.
-  const pale = await newIssue(page).locator('.new-issue-picks button, .new-issue-head .picker button').evaluateAll((all) => all.map((one) => getComputedStyle(one).opacity))
-  expect(pale).toHaveLength(8)
+  const pale = await newIssue(page).locator('.new-issue-picks button, .new-issue-head .picker button, .new-issue-means button').evaluateAll((all) => all.map((one) => getComputedStyle(one).opacity))
+  expect(pale).toHaveLength(9)
   expect(new Set(pale)).toEqual(new Set(['0.42']))
+  // "Add a line" says why, too, and adds none.
+  const add = newIssue(page).getByRole('button', { name: 'Add a line' })
+  await expect(add).toHaveAccessibleDescription('Not while this is being filed')
+  const means = newIssue(page).getByRole('textbox', { name: /^Done means/ })
+  const count = await means.count()
+  await add.dispatchEvent('click')
+  await expect(means).toHaveCount(count)
   // VoiceOver hears that nothing can be written, and Backspace never means "one page back".
   await expect(titleOf(page)).toHaveAttribute('readonly', '')
   const goesOn = await titleOf(page).evaluate((field) => field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true })))
@@ -1036,11 +1043,17 @@ test('a line that means something else by now is gone, and several issues have t
   await expect(line(page, /^Inbox/)).toHaveCount(1)
   await page.keyboard.press('Escape')
   await expect(menu(page)).toHaveCount(0)
-  // A title of 500 letters takes two lines above its lines, and pushes none out of sight.
-  await tryThis(page, { row: { title: 'A long title of many words. '.repeat(18) } })
+  // A title of 500 letters takes two lines above its lines, and pushes none out of sight. So
+  // does the last change, if it was one of such a title.
+  const long = 'A long title of many words. '.repeat(18)
+  await tryThis(page, { row: { title: long }, last: { event: 73, words: `TST-14, title: ${long} → ${long}` } })
   await enter(page, 'Find or do something')
   expect((await menu(page).getByRole('group').first().getByRole('presentation').first().boundingBox())?.height).toBeLessThan(60)
   await expect(line(page, /^Change the status/)).toBeInViewport({ ratio: 1 })
+  const note = line(page, /^Undo the last change/).locator('.pop-note')
+  await expect(note).toContainText('→ A long title')
+  // Two lines of 13 pixels.
+  expect((await note.boundingBox())?.height).toBeLessThan(40)
   await picture(page, 'Command-long-title')
   await page.keyboard.press('Escape')
   await expect(menu(page)).toHaveCount(0)

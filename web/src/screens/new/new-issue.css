@@ -177,6 +177,10 @@
     &[data-hovered] {
       color: var(--ink);
     }
+    /* As pale as what can be picked. */
+    &[data-off] {
+      opacity: 0.42;
+    }
   }
 
   .new-issue-files {

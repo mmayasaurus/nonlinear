@@ -40,7 +40,9 @@
     color: var(--ink) !important;
   }
 
-  /* A long title of an issue doesn't push the lines out of sight. */
+  /* A long title of an issue doesn't push the lines out of sight, and neither does the last
+     change, which can be one of such a title. Other notes have to be read to their end. */
+  .command .pop-line[data-key^='undo of'] .pop-note,
   .command .pop-title > span {
     display: -webkit-box;
     -webkit-box-orient: vertical;

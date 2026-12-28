@@ -6,7 +6,7 @@ import { FromOutside, LabelDot, priorities, PriorityMark, priorityName, ProjectM
 import { Portrait } from '../../icons/portraits.tsx'
 import { isKeyFor } from '../../keys.ts'
 import { Day } from '../../parts/ago.tsx'
-import { Button, IconButton } from '../../parts/button.tsx'
+import { Button, IconButton, MayBeOff } from '../../parts/button.tsx'
 import { DayPick } from '../../parts/day-pick.tsx'
 import type { DraftState } from '../../parts/drafts.ts'
 import { Dialog } from '../../parts/dialog.tsx'
@@ -515,7 +515,7 @@ function DoneMeans({ rests, lines, onChange }: DoneMeansProps) {
           </li>
         ))}
       </ul>
-      <Pressed
+      <MayBeOff
         className="new-issue-add"
         onPress={() => {
           addAfter(lines.length - 1)
@@ -523,7 +523,7 @@ function DoneMeans({ rests, lines, onChange }: DoneMeansProps) {
       >
         <Icon name="plus" size={16} />
         {lines.length === 0 ? 'Add what has to be so for it to be done' : 'Add a line'}
-      </Pressed>
+      </MayBeOff>
     </section>
   )
 }
