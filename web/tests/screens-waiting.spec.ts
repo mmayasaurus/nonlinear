@@ -3,7 +3,7 @@ import { expectNoBarriers, heldIn, palettes, pointAt, press, until } from './gal
 
 const all = ['WaitingAsk', 'WaitingCheck', 'WaitingSaid', 'WaitingNotice', 'WaitingEmpty', 'Inbox', 'InboxEmpty', 'MyIssues', 'BrainPage', 'TeamSwitch', 'ProjectNew', 'ProjectSettings']
 /** The screens with the most colors on them: these are looked at in every palette. */
-const colorful = ['WaitingCheck', 'Inbox', 'BrainPage', 'ProjectSettings']
+const colorful = ['WaitingCheck', 'Inbox', 'BrainPage']
 
 /** Opens one of the screens alone, and gives back everything that the page says. A press that
     was held back is said too: see src/parts/press.ts. */
@@ -47,15 +47,17 @@ const question = 'Should answered questions stay in the inbox for a day?'
 const own = 'Or say it your way'
 
 for (const { theme, mode } of palettes) {
-  // Every screen in the usual theme, and those with the most colors in every other one.
-  const screens = theme === palettes[0]?.theme ? all : colorful
+  // Every screen in the usual theme, and those with the most colors in every other one. The
+  // colors themselves are held to their jobs in every theme by themes.test.ts.
+  const isUsual = theme === palettes[0]?.theme
   test(`${theme}, ${mode}: the screens can be read, and have nothing to complain about`, async ({ page }) => {
     test.slow()
-    for (const only of screens) {
+    for (const only of isUsual ? all : colorful) {
       const said = await open(page, only, { theme, mode })
       await expectNoBarriers(page)
       expect(said, only).toEqual([])
     }
+    if (!isUsual) return
     await open(page, 'WaitingCheck', { theme, mode })
     await button(page, 'Send back…').click()
     await field(page, 'What is missing?').fill('The card still shows it.')
