@@ -1,0 +1,118 @@
+/* A page of settings: one line for each thing, in a narrow column. */
+@layer parts {
+  .settings {
+    flex: 1;
+    min-height: 0;
+    padding: 38px 40px;
+    overflow: auto;
+
+    > div {
+      width: 780px;
+      max-width: 100%;
+      margin: 0 auto;
+    }
+
+    @media (max-height: 700px) {
+      padding: 20px 24px;
+    }
+  }
+
+  .settings-intro {
+    margin-bottom: 22px;
+    font-size: 15px;
+    line-height: 1.5;
+    text-wrap: pretty;
+
+    @media (max-height: 700px) {
+      margin-bottom: 16px;
+    }
+  }
+
+  .settings-list {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    overflow: hidden;
+    --ko: var(--card);
+  }
+
+  .settings-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 13px;
+    padding: 13px 16px 14px;
+
+    & + & {
+      border-top: 1px solid var(--line);
+    }
+    &[data-now] {
+      background: var(--soft);
+      --ko: var(--soft);
+    }
+  }
+  .settings-mark {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    margin: 0 -1px;
+    padding-top: 1px;
+  }
+  .settings-words {
+    flex: 1;
+    min-width: 0;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+
+    h2 {
+      font-size: 15px;
+      line-height: 1.35;
+    }
+    > p:not(.settings-state) {
+      margin-top: 2px;
+      text-wrap: pretty;
+    }
+  }
+  .settings-state {
+    color: var(--mut);
+
+    &[data-tone='prog'] {
+      color: var(--prog);
+    }
+    &[data-tone='stuck'] {
+      color: var(--stuck);
+    }
+    &[data-tone='ink'] {
+      color: var(--ink);
+    }
+    &:not([data-tone='mut']) {
+      font-weight: 600;
+    }
+  }
+  .settings-faces {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px;
+    max-width: 176px;
+    padding-top: 3px;
+  }
+  .settings-action {
+    flex: none;
+    display: flex;
+    justify-content: flex-end;
+    min-width: 118px;
+  }
+
+  .settings-foot {
+    margin-top: 16px;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.5;
+
+    @media (max-height: 700px) {
+      margin-top: 12px;
+    }
+  }
+}

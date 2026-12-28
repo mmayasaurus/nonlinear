@@ -22,7 +22,7 @@ use crate::sizes::{LONG, OTHERS, SHORTER, at_most_if_any};
 use crate::store::SYSTEM;
 use crate::teams::{Status, finishes, move_to};
 use crate::views::{blockers, branch_name, handoffs};
-use crate::{Actor, ClaimReply, CoreError, Ctx, Limits, Ms, Sign, StandDownCode, Store, Tx};
+use crate::{Actor, ClaimReply, CoreError, Ctx, Limits, Ms, Sign, Spot, StandDownCode, Store, Tx};
 
 /// The two tables that keep `last_heard`, `last_moved`, `expires_at` and
 /// `ended_at`, each with the column that says which session a row is about.
@@ -30,8 +30,10 @@ const TIMED: [(&str, &str); 2] = [("sessions", "id"), ("claims", "session_id")];
 
 /// Which sessions count as being on shift, for whoever wants to give work to
 /// their agent or waits for it. One that started by itself and holds no claim
-/// doesn't: its agent only said something, and may have been closed since.
-pub(crate) const ON_SHIFT: &str = "sessions.ended_at IS NULL AND sessions.expires_at >= :now
+/// doesn't: its agent only said something, and may have been closed since. Nor
+/// does one whose run has ended, which is only open for what it had claimed.
+pub(crate) const ON_SHIFT: &str = "sessions.ended_at IS NULL AND sessions.run_ended_at IS NULL
+     AND sessions.expires_at >= :now
      AND (NOT sessions.by_itself OR EXISTS(
          SELECT 1 FROM claims
          WHERE claims.session_id = sessions.id AND claims.ended_at IS NULL))";
@@ -49,55 +51,82 @@ const OF_THE_CHECK: &str = "Only the check was let go, not the work: ";
 const TRIED_COMMENTS: usize = 5;
 const TRIED_LENGTH: usize = 300;
 
-/// Why a claim ended.
+/// Whose doing it was that a claim ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Ending {
+enum Whose {
+    /// The agent's own: it did something that ends a claim, and knows.
+    Own,
+    /// Not the agent's. It lost the claim, and may still be at work on the issue.
+    Lost,
+}
+
+/// Makes `Ending` with a list of all the ways there are, the word that each is stored as,
+/// and whose doing it is. So a new way can't be without any of these.
+macro_rules! endings {
+    ($($(#[$about:meta])* $name:ident: $stored:literal, $whose:ident,)*) => {
+        /// Why a claim ended.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub(crate) enum Ending {
+            $($(#[$about])* $name,)*
+        }
+
+        impl Ending {
+            const ALL: &[Ending] = &[$(Ending::$name,)*];
+
+            /// As it is stored.
+            fn reason(self) -> &'static str {
+                match self {
+                    $(Ending::$name => $stored,)*
+                }
+            }
+
+            /// Whether the agent ended it itself, or lost the claim.
+            fn whose(self) -> Whose {
+                match self {
+                    $(Ending::$name => Whose::$whose,)*
+                }
+            }
+        }
+    };
+}
+
+endings! {
     /// Nothing was heard from the agent for too long.
-    Quiet,
+    Quiet: "quiet", Lost,
     /// The agent let it go.
-    Unclaimed,
+    Unclaimed: "unclaimed", Own,
     /// The agent signed off.
-    SignedOff,
+    SignedOff: "signed off", Own,
     /// The agent took over from this session in another one.
-    TakenOver,
+    TakenOver: "taken over", Lost,
     /// The session had gone quiet when the agent started another one.
-    Lapsed,
+    Lapsed: "lapsed", Lost,
     /// The owner ended it.
-    Owner,
+    Owner: "owner", Lost,
     /// The owner gave the issue to someone else.
-    Moved,
+    Moved: "moved", Lost,
     /// The issue was finished.
-    Finished,
+    Finished: "finished", Own,
     /// The agent claimed something else while its question here was open.
-    Waiting,
+    Waiting: "waiting", Own,
     /// The check gave its verdict: it failed.
-    Checked,
+    Checked: "checked", Own,
     /// The owner moved the issue into or out of needing a check. Kept as the
     /// owner's, and ending it leaves the status the owner chose.
-    Overruled,
+    Overruled: "owner", Lost,
     /// Somebody moved the issue to where nobody works on it.
-    NewStatus,
+    NewStatus: "new status", Lost,
     /// The issue went to another team, and the agent doesn't work there.
-    AnotherTeam,
+    AnotherTeam: "another team", Lost,
 }
 
 impl Ending {
-    /// As it is stored.
-    fn reason(self) -> &'static str {
-        match self {
-            Ending::Quiet => "quiet",
-            Ending::Unclaimed => "unclaimed",
-            Ending::SignedOff => "signed off",
-            Ending::TakenOver => "taken over",
-            Ending::Lapsed => "lapsed",
-            Ending::Owner | Ending::Overruled => "owner",
-            Ending::Moved => "moved",
-            Ending::Finished => "finished",
-            Ending::Waiting => "waiting",
-            Ending::Checked => "checked",
-            Ending::NewStatus => "new status",
-            Ending::AnotherTeam => "another team",
-        }
+    /// Whether a claim that ended for this reason, as it is stored, was lost. A reason
+    /// that nobody knows counts as lost: an agent is better told once too often than left
+    /// at work on what somebody else has.
+    fn lost(reason: Option<&str>) -> bool {
+        let own = |way: &Ending| way.whose() == Whose::Own && Some(way.reason()) == reason;
+        !Ending::ALL.iter().any(own)
     }
 }
 
@@ -305,6 +334,70 @@ impl Store {
         live.ok_or_else(|| CoreError::NotFound("There's no such session.".into()))
     }
 
+    /// The same for a command that a session's agent gave from this place. Where there are
+    /// neither hooks nor a wrapper, only such a command says where the agent is at work.
+    /// So the session goes along to another git worktree, and what changes there counts
+    /// from now on. Where there is no git, nothing can be watched, and the session stays
+    /// where it was: its agent may only have looked something up.
+    pub fn asked_from(&self, session: &str, from: &Spot) -> Result<(), CoreError> {
+        let limits = self.limits();
+        let moves = |conn: &Connection| {
+            // Time the computer slept doesn't count, as when signing on.
+            moves_to(conn, session, from, awake_until(conn, self.now(), limits)?)
+        };
+        let Some(crew) = self.read(moves)? else {
+            return self.without_history(|tx| refresh(tx, session, Sign::Command));
+        };
+        let ctx = Ctx {
+            actor: Actor::Crew(crew),
+            session: None,
+            request_id: None,
+        };
+        let (folder, worktree) = (&from.folder, &from.worktree);
+        self.write(&ctx, "asked_from", worktree, |tx| {
+            // Looked up again: it may have ended just now, or be there already.
+            if moves_to(tx.conn, session, from, tx.now)?.is_some() {
+                let program: String = tx.conn.query_row(
+                    "UPDATE sessions SET folder = ?1, worktree = ?2, watched = 0
+                     WHERE id = ?3 RETURNING program",
+                    params![folder, worktree, session],
+                    |r| r.get(0),
+                )?;
+                tx.event(
+                    "session.continue",
+                    None,
+                    Value::Null,
+                    json!({ "session": session, "program": program, "folder": folder,
+                        "worktree": worktree }),
+                )?;
+            }
+            refresh(tx, session, Sign::Command)
+        })
+    }
+
+    /// Lets what an ended run has left wait for as long as a command gives an agent that
+    /// shows only by its commands that it is there. A command that only looks and names
+    /// no run came from where the session is. It may be such an agent that goes on with
+    /// its issue, and then nothing else would keep it while it works. It may as well be
+    /// somebody who only looked. So this is no sign of life and names nobody: the session
+    /// stays an ended run's, and whoever starts there next is not kept out.
+    pub fn looked_at(&self, session: &str) -> Result<(), CoreError> {
+        self.without_history(|tx| {
+            let until = tx.now + tx.limits.unseen;
+            for (table, owner) in TIMED {
+                // What has run out stays so.
+                tx.conn.execute(
+                    &format!(
+                        "UPDATE {table} SET expires_at = max(expires_at, ?1)
+                         WHERE {owner} = ?2 AND ended_at IS NULL AND expires_at >= ?3"
+                    ),
+                    params![until, session, tx.now],
+                )?;
+            }
+            Ok(())
+        })
+    }
+
     /// The git worktrees where a file that changes is a sign of life: an agent works
     /// there on what it has claimed, and nobody else is there. First come those of
     /// agents that have no hooks and no wrapper, in case there isn't room for all.
@@ -397,6 +490,11 @@ pub(crate) fn catch_up(tx: &Tx) -> Result<(), CoreError> {
             )?;
         }
     }
+    // Nor was that time in which a program in a wrapper was silent.
+    tx.conn.execute(
+        "UPDATE sessions SET program_heard = min(program_heard + ?1, ?2) WHERE ended_at IS NULL",
+        [passed.max(0), tx.now],
+    )?;
     tx.event(
         "clock.gap",
         None,
@@ -452,40 +550,88 @@ pub(crate) fn awake_until(conn: &Connection, now: Ms, limits: Limits) -> Result<
     })
 }
 
-/// How long a session may stay quiet. The one place that decides it.
+/// Whether a session's agent is heard from wherever it is at work, for a query on
+/// sessions: its program has hooks, or `non run` looks after it. The one place that decides
+/// it. Where the end of the run was heard, it isn't that something could have gone unseen
+/// either. Files that are watched don't make it so: the agent may be at work in another
+/// folder, or on something that changes no file for a while.
+pub(crate) const SEEN: &str = "hooked OR wrapped OR run_ended_at IS NOT NULL";
+
+/// How long a session may stay quiet.
 pub(crate) fn limit_of(tx: &Tx, session: &str) -> Result<Ms, CoreError> {
-    let seen: bool = tx.conn.query_row(
-        "SELECT hooked OR wrapped OR watched FROM sessions WHERE id = ?1",
+    let seen = tx.conn.query_row(
+        &format!("SELECT {SEEN} FROM sessions WHERE id = ?1"),
         [session],
         |r| r.get(0),
     )?;
-    Ok(if seen {
-        tx.limits.quiet
-    } else {
-        tx.limits.unseen
-    })
+    Ok(tx.limits.of(seen))
 }
 
 /// Notes a sign of life for a session that hasn't ended and for its live
-/// claims. What has ended stays as it is.
+/// claims. What has ended stays as it is. A file that changes where all of them are
+/// seen is good for the shorter limit from then, and it never takes away what there was:
+/// a command may have given more.
 pub(crate) fn refresh(tx: &Tx, session: &str, sign: Sign) -> Result<(), CoreError> {
-    let expires = tx.now + limit_of(tx, session)?;
+    let file = sign == Sign::FileChange;
+    let watched = "SELECT watched FROM sessions WHERE id = ?1";
+    let limit = if file && tx.conn.query_row(watched, [session], |r| r.get(0))? {
+        tx.limits.quiet
+    } else {
+        limit_of(tx, session)?
+    };
     for (table, owner) in TIMED {
         tx.conn.execute(
             &format!(
-                "UPDATE {table} SET last_heard = ?1, expires_at = ?2,
+                "UPDATE {table} SET last_heard = ?1,
+                     expires_at = iif(?5, max(expires_at, ?2), ?2),
                      last_moved = iif(?3, ?1, last_moved)
                  WHERE {owner} = ?4 AND ended_at IS NULL"
             ),
-            params![tx.now, expires, sign != Sign::Running, session],
+            params![tx.now, tx.now + limit, sign != Sign::Running, session, file],
         )?;
     }
     Ok(())
 }
 
+/// Whose session this is, if a command from there moves it to another git worktree.
+fn moves_to(
+    conn: &Connection,
+    session: &str,
+    from: &Spot,
+    now: Ms,
+) -> Result<Option<i64>, CoreError> {
+    let Some(worktree) = &from.worktree else {
+        return Ok(None);
+    };
+    if is_somebody_elses(conn, worktree, session, now)? {
+        return Ok(None);
+    }
+    Ok(conn
+        .query_row(
+            "SELECT crew_id FROM sessions
+             WHERE id = ?1 AND ended_at IS NULL AND NOT (hooked OR wrapped)
+                 AND worktree IS NOT ?2",
+            [session, worktree],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// Whether somebody else has a claim in this worktree. Then no session moves in: from
+/// then on a file that changes there would be a sign of neither of them.
+pub(crate) fn is_somebody_elses(
+    conn: &Connection,
+    worktree: &str,
+    session: &str,
+    now: Ms,
+) -> Result<bool, CoreError> {
+    let is_theirs = |one: &Going| one.id != session && one.has_claim && one.is_in(worktree);
+    Ok(going_on(conn, now)?.iter().any(is_theirs))
+}
+
 // ---- Files that change ----
 
-/// A session that hasn't ended, and what counts when files change where it is.
+/// A session that somebody works in, and what counts when files change where it is.
 struct Going {
     id: String,
     folder: String,
@@ -509,14 +655,15 @@ impl Going {
     }
 }
 
-/// The sessions that haven't ended. Those with no hooks and no wrapper come first,
-/// and then the oldest.
+/// The sessions that somebody works in. Those with no hooks and no wrapper come first,
+/// and then the oldest. One whose run has ended is open only for its claims: whatever
+/// changes there, it was somebody else.
 fn going_on(conn: &Connection, now: Ms) -> Result<Vec<Going>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT id, folder, worktree, watched, expires_at < ?1, EXISTS(
              SELECT 1 FROM claims
              WHERE claims.session_id = sessions.id AND claims.ended_at IS NULL)
-         FROM sessions WHERE ended_at IS NULL
+         FROM sessions WHERE ended_at IS NULL AND run_ended_at IS NULL
          ORDER BY hooked OR wrapped, started_at, rowid",
     )?;
     let going = statement
@@ -559,29 +706,16 @@ fn turned<'a>(going: &'a [Going], watched: &[PathBuf]) -> Vec<(&'a str, bool)> {
 }
 
 /// Notes that the files of a session are watched from now on, or not any more. That
-/// never makes a limit shorter. Once they are watched, the shorter one goes with the
-/// next sign. When they no longer are, nothing may show that the agent is there, so
-/// the longer one counts, from the last sign or from when time last began to count.
+/// never makes a limit shorter. When they no longer are, a file that changed may have
+/// been the last sign, and nobody sees the next one. So the longer limit counts from the
+/// last sign, or from when time last began to count.
 fn set_watched(tx: &Tx, session: &str, watched: bool) -> Result<(), CoreError> {
     tx.conn.execute(
         "UPDATE sessions SET watched = ?1 WHERE id = ?2",
         params![watched, session],
     )?;
     if !watched {
-        let limit = limit_of(tx, session)?;
-        let from = kept_time(tx.conn, COUNTS_FROM)?.unwrap_or(0);
-        for (table, owner) in TIMED {
-            // What has run out stays so. A sign from a time that hasn't come yet is
-            // from before the clock went back, and says nothing.
-            tx.conn.execute(
-                &format!(
-                    "UPDATE {table} SET expires_at = max(expires_at,
-                         max(iif(last_heard - ?1 > ?2, 0, last_heard), ?3) + ?4)
-                     WHERE {owner} = ?5 AND ended_at IS NULL AND expires_at >= ?1"
-                ),
-                params![tx.now, tx.limits.gap, from, limit, session],
-            )?;
-        }
+        lengthen(tx, session)?;
     }
     tx.event(
         "session.watch",
@@ -589,6 +723,27 @@ fn set_watched(tx: &Tx, session: &str, watched: bool) -> Result<(), CoreError> {
         json!({ "session": session, "watched": !watched }),
         json!({ "session": session, "watched": watched }),
     )
+}
+
+/// Gives a session and its claims the limit that goes for it now, from the last sign or
+/// from when time last began to count, if that is longer than what they have. This is
+/// for when its agent may be where nobody sees what it does, and it is no sign of life.
+pub(crate) fn lengthen(tx: &Tx, session: &str) -> Result<(), CoreError> {
+    let limit = limit_of(tx, session)?;
+    let from = kept_time(tx.conn, COUNTS_FROM)?.unwrap_or(0);
+    for (table, owner) in TIMED {
+        // What has run out stays so. A sign from a time that hasn't come yet is from
+        // before the clock went back, and says nothing.
+        tx.conn.execute(
+            &format!(
+                "UPDATE {table} SET expires_at = max(expires_at,
+                     max(iif(last_heard - ?1 > ?2, 0, last_heard), ?3) + ?4)
+                 WHERE {owner} = ?5 AND ended_at IS NULL AND expires_at >= ?1"
+            ),
+            params![tx.now, tx.limits.gap, from, limit, session],
+        )?;
+    }
+    Ok(())
 }
 
 /// Counts a request as a sign of life, if it comes from a live session of the
@@ -703,44 +858,120 @@ pub(crate) fn free_or_mine(tx: &Tx, issue: i64) -> Result<(), CoreError> {
         });
     }
     // Nobody has it, so all of this crew member's claims on it have ended.
-    let ended: Option<(i64, Ms, Option<String>, bool)> = tx
-        .conn
+    match how_it_ended(tx.conn, (tx.now, tx.limits), issue, crew, None)? {
+        Some(ended) => Err(CoreError::StandDown {
+            code: StandDownCode::ClaimEnded,
+            message: format!("{}{}", ended.message, ended.to_go_on),
+            detail: ended.detail,
+        }),
+        None => Ok(()),
+    }
+}
+
+/// What became of the last claim that a crew member had on an issue which it doesn't have
+/// now.
+struct Ended {
+    /// When it ended and why, and what the issue needs now.
+    message: String,
+    /// What to do first to go on with it, if that can be done. It begins with a space.
+    to_go_on: &'static str,
+    /// It ended without the agent's doing.
+    lost: bool,
+    detail: Value,
+}
+
+fn how_it_ended(
+    conn: &Connection,
+    (now, limits): (Ms, Limits),
+    issue: i64,
+    crew: i64,
+    holder: Option<&Held>,
+) -> Result<Option<Ended>, CoreError> {
+    let ended: Option<(i64, Ms, Option<String>, bool, bool)> = conn
         .query_row(
-            "SELECT id, ended_at, end_reason, kind = 'check' FROM claims
-             WHERE issue_id = ?1 AND crew_id = ?2 ORDER BY id DESC LIMIT 1",
+            "SELECT claims.id, claims.ended_at, end_reason, kind = 'check',
+                 (SELECT run_ended_at IS NOT NULL FROM sessions WHERE id = session_id)
+             FROM claims WHERE issue_id = ?1 AND crew_id = ?2 ORDER BY claims.id DESC LIMIT 1",
             [issue, crew],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )
         .optional()?;
-    let Some((claim, at, reason, checking)) = ended else {
-        return Ok(());
+    let Some((claim, at, reason, checking, after_a_run)) = ended else {
+        return Ok(None);
     };
-    let status = status_kind(tx.conn, issue)?;
-    // `done` ends a claim as finished, though the issue may only need a check,
-    // or be open again after a check that failed.
+    let status = status_kind(conn, issue)?;
     let happened = match reason.as_deref() {
+        // `done` ends a claim as finished, though the issue may only need a check,
+        // or be open again after a check that failed.
         Some("finished") if !finishes(&status) => "you said it was done, or it was finished",
+        // Whoever was last at work there said that it ended. That is the agent itself, or
+        // a program that it started and that had its place: nothing shows which.
+        Some("quiet") if after_a_run => {
+            "the run that had it ended, and nobody went on there in time. That can have been a \
+             program that you started, which had your place"
+        }
         reason => what_happened(reason),
     };
+    // Somebody else may have it by now. Then two could be at work on it, and there is
+    // nothing to claim again.
+    let has_it = match holder {
+        Some(claim) => format!(
+            "\"{}\" has it now, claimed {} and last heard from {}. Pick something else.",
+            claim.name,
+            ago(now - claim.since, limits.gap),
+            ago(now - claim.last_heard, limits.gap),
+        ),
+        None => "Nobody has it now.".into(),
+    };
     let mut message = format!(
-        "Your claim on {} ended {}: {happened}. Nobody has it now.",
-        issue_name(tx.conn, issue)?,
-        ago(tx.now - at, tx.limits.gap),
+        "Your claim on {} ended {}: {happened}. {has_it}",
+        issue_name(conn, issue)?,
+        ago(now - at, limits.gap),
     );
     // By what the issue is now, whatever ended the claim.
-    if status == NEEDS_CHECK {
+    let mut to_go_on = "";
+    if holder.is_some() {
+        // Whoever has it sees to what it needs.
+    } else if status == NEEDS_CHECK {
         message.push_str(" It needs a check.");
         if checking {
-            message.push_str(" To go on checking it, claim it again first.");
+            to_go_on = " To go on checking it, claim it again first.";
         }
     } else if !finishes(&status) {
-        message.push_str(" If you're still working on it, claim it again first.");
+        to_go_on = " If you're still working on it, claim it again first.";
     }
-    Err(CoreError::StandDown {
-        code: StandDownCode::ClaimEnded,
+    Ok(Some(Ended {
         message,
+        to_go_on,
+        lost: Ending::lost(reason.as_deref()),
         detail: json!({ "claim": claim, "reason": reason, "ended_at": at }),
-    })
+    }))
+}
+
+impl Store {
+    /// What an agent has to hear that says something on an issue which it had and lost:
+    /// when its claim ended and why, and who has the issue now if somebody else does.
+    /// Saying something needs no claim, so nothing else would tell it. Nothing if it has
+    /// the issue, never had it, or let go of it itself.
+    pub fn lost_claim(&self, ctx: &Ctx, id: &str) -> Result<Option<String>, CoreError> {
+        let Actor::Crew(crew) = ctx.actor else {
+            return Ok(None);
+        };
+        let when = (self.now(), self.limits());
+        self.read(|conn| {
+            let issue = find_issue(conn, id)?.id;
+            let holder = holder(conn, issue)?;
+            if holder.as_ref().is_some_and(|claim| claim.crew == crew) {
+                return Ok(None);
+            }
+            let ended = how_it_ended(conn, when, issue, crew, holder.as_ref())?;
+            Ok(ended.filter(|ended| ended.lost).map(|ended| {
+                let to_go_on = ended.to_go_on.trim_end_matches(" first.");
+                let stop = if to_go_on.is_empty() { "" } else { "." };
+                format!("{}{to_go_on}{stop}", ended.message)
+            }))
+        })
+    }
 }
 
 // ---- Starting and ending ----

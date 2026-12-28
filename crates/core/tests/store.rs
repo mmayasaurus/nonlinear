@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::{Bench, TestClock, owner_ctx, stands_alone};
 use nonlinear_core::{
-    Actor, Change, Clock, CoreError, Ctx, Edit, Field, GAP, Home, Limits, NewCrew, QUIET,
-    QUIET_UNSEEN, Sign, StandDownCode, Store, SystemClock, Trouble, Tx, What, restore_into,
+    Actor, CantUse, Change, Clock, CoreError, Ctx, Edit, Field, GAP, Home, Limits, NewCrew, Odd,
+    QUIET, QUIET_UNSEEN, Sign, StandDownCode, Store, SystemClock, Trouble, Tx, What, restore_into,
 };
 use rusqlite::Connection;
 use rusqlite::config::DbConfig;
@@ -84,7 +84,7 @@ fn a_second_program_cannot_open_the_same_folder() {
     let first = Home::open(dir.path()).unwrap();
     let e = Home::open(dir.path()).unwrap_err();
     assert!(
-        matches!(&e, CoreError::Invalid(m) if m.contains("already open")),
+        matches!(&e, CoreError::CantUse { why: CantUse::AlreadyOpen, message } if message.contains("already open")),
         "{e}"
     );
     drop(first);
@@ -117,7 +117,7 @@ fn a_folder_that_stays_open_is_waited_for_and_then_refused() {
     let e = Home::open(dir.path()).unwrap_err();
     let waited = since.elapsed();
     assert!(
-        matches!(&e, CoreError::Invalid(m) if m.contains("already open")),
+        matches!(&e, CoreError::CantUse { why: CantUse::AlreadyOpen, message } if message.contains("already open")),
         "{e}"
     );
     assert!(waited >= Duration::from_secs(1), "{waited:?}");
@@ -675,6 +675,10 @@ fn a_link_to_another_database_never_leads_into_it() {
     // changed where it leads, not even before it is refused.
     fs::rename(&own, dir.path().join("link")).unwrap();
     symlink(other.join("new.db"), dir.path().join("link-to-nothing")).unwrap();
+    let is_a_link = CantUse::OddFile {
+        name: "nonlinear.db",
+        is: Odd::Link,
+    };
     for link in ["link", "link-to-nothing"] {
         let home = Home::open(&folder).unwrap();
         fs::rename(dir.path().join(link), &own).unwrap();
@@ -683,13 +687,61 @@ fn a_link_to_another_database_never_leads_into_it() {
             panic!("the link was followed")
         };
         assert!(
-            matches!(&e, CoreError::Invalid(m) if m.contains("is a link")),
+            matches!(&e, CoreError::CantUse { why, .. } if *why == is_a_link),
             "{e}"
         );
+        assert!(e.to_string().contains("is a link"), "{e}");
         assert_eq!(inside(&other), before, "{link}");
         fs::rename(&own, dir.path().join("used")).unwrap();
     }
     assert_eq!(teams(&other), ["OTH"]);
+}
+
+/// The app knows that there was a database, and says so. Then none is made in its place, whatever is
+/// there, and what is there stays as it is.
+#[test]
+fn nothing_new_begins_where_there_was_a_database() {
+    let open = |folder: &Path| {
+        let home = Home::open(folder).unwrap().only_what_is_there();
+        Store::open(home, Arc::new(SystemClock)).map(|store| store.found().clone())
+    };
+    let empty: &dyn Fn(&Path) = &|path| fs::write(path, "").unwrap();
+    // One that a program for databases has made, which is in order and has nothing of ours.
+    let of_another: &dyn Fn(&Path) = &|path| {
+        let conn = Connection::open(path).unwrap();
+        conn.execute_batch("CREATE TABLE notes(text)").unwrap();
+    };
+    // What a first start leaves that is cut off before its first change is through.
+    let only_begun: &dyn Fn(&Path) = &|path| {
+        let conn = Connection::open(path).unwrap();
+        conn.execute_batch("PRAGMA page_size = 4096; VACUUM")
+            .unwrap();
+    };
+    for make in [None, Some(empty), Some(of_another), Some(only_begun)] {
+        let dir = TempDir::new().unwrap();
+        let folder = dir.path().join("data");
+        fs::create_dir(&folder).unwrap();
+        let database = folder.join("nonlinear.db");
+        if let Some(make) = make {
+            make(&database);
+        }
+        let before = fs::read(&database).ok();
+        for _ in 0..2 {
+            let e = open(&folder).unwrap_err();
+            assert!(
+                matches!(&e, CoreError::CantUse { why, .. } if *why == CantUse::NothingThere),
+                "{e}"
+            );
+            let place = fs::canonicalize(&folder).unwrap();
+            stands_alone(&e.to_string(), place.to_str().unwrap());
+            assert!(fs::read(&database).ok() == before);
+            assert_eq!(inside(&folder).len(), 1 + usize::from(before.is_some()));
+        }
+        // Whoever may begin does.
+        Store::open(Home::open(&folder).unwrap(), Arc::new(SystemClock)).unwrap();
+        // And from then on it is one that is there.
+        open(&folder).unwrap();
+    }
 }
 
 #[test]

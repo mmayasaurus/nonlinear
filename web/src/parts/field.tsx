@@ -9,6 +9,8 @@ import {
   type TextFieldProps,
 } from 'react-aria-components/TextField'
 import type { IconName } from '../icons/icons.ts'
+import { AnyWords } from './any-words.tsx'
+import './composing.ts'
 import { Lead } from './button.tsx'
 import { useOff, type CanBeOff } from './off.tsx'
 import './field.css'
@@ -70,7 +72,7 @@ export function Field({
       className={`field field-${look}`}
       style={{ width }}
     >
-      {!hideLabel && <Label className="field-label">{label}</Label>}
+      {!hideLabel && <Label className="field-label"><AnyWords>{label}</AnyWords></Label>}
       <div className={end ? 'field-box field-box-end' : 'field-box'}>
         <Lead icon={icon} />
         {lines === undefined ? (
@@ -78,18 +80,18 @@ export function Field({
         ) : (
           <TextArea {...input} ref={inputRef as Ref<HTMLTextAreaElement>} rows={lines} />
         )}
-        {end}
+        <AnyWords inRow>{end}</AnyWords>
       </div>
       {why}
       {error ? (
         <FieldError className="field-error">
           <Lead icon="blocked" size={15} />
-          <span>{error}</span>
+          <span><AnyWords>{error}</AnyWords></span>
         </FieldError>
       ) : (
         hint && (
           <Text slot="description" className="field-hint">
-            {hint}
+            <AnyWords>{hint}</AnyWords>
           </Text>
         )
       )}

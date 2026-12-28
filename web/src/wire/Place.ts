@@ -17,6 +17,13 @@ folder: string,
  */
 worktree: string | null, 
 /**
- * The agent program's own name for this run, if it has one.
+ * The name of this run, if it has one: the one that `non run` gave it, or else
+ * the agent program's own.
  */
-session: string | null, };
+session: string | null, 
+/**
+ * In a run that `non run` named, the agent program's own name for it. A program
+ * that was started inside another one has the same `session`, and only this
+ * tells the two apart.
+ */
+program_run?: string | null, };

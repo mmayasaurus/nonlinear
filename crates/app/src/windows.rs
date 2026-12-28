@@ -10,6 +10,7 @@ use tauri::{AppHandle, LogicalSize, Url, WebviewUrl, WebviewWindow, WebviewWindo
 use crate::address::Ours;
 use crate::mac;
 use crate::problem::{Problem, WayOut};
+use crate::region::Region;
 
 /// Where the pages are that come with the app.
 const PROBLEM: &str = "problem.html";
@@ -27,7 +28,13 @@ const BAR: f64 = 40.0;
 /// What a window shows.
 pub enum Shows {
     /// Our own page, from the server, beginning at this address.
-    Page { ours: Ours, key: String, url: Url },
+    Page {
+        ours: Ours,
+        key: String,
+        /// Where this Mac is, if it says so.
+        region: Option<Region>,
+        url: Url,
+    },
     /// The page that needs no server. It tells the app which button was pressed.
     Problem {
         problem: Problem,
@@ -50,7 +57,9 @@ impl Shows {
     /// What runs before anything of the page does.
     fn script(&self) -> String {
         let own = match self {
-            Shows::Page { ours, key, .. } => key_script(*ours, key),
+            Shows::Page {
+                ours, key, region, ..
+            } => key_script(*ours, key, region.as_ref()),
             Shows::Problem { problem, .. } => problem.script(),
             Shows::Licenses => String::new(),
         };
@@ -95,24 +104,28 @@ addEventListener('keydown', (event) => {
 const NO_CALLS_ELSEWHERE: &str = "\
 for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) delete window[name]";
 
-/// Gives the page its key. It can be taken once, and whoever takes it is the page's own first
-/// script, because nothing runs before that one.
+/// Gives the page its key, and the Mac's region if there is one. Each can be taken once, and
+/// whoever takes it is the page's own first script, because nothing runs before that one.
 ///
 /// Tauri runs this in the main frame only. It looks at the address all the same: if anything
 /// ever gets the window to another page, that one finds nothing here.
-fn key_script(ours: Ours, key: &str) -> String {
+fn key_script(ours: Ours, key: &str, region: Option<&Region>) -> String {
     let (origin, key) = (json!(ours.origin()), json!(key));
+    let region = region.map_or(String::new(), |region| {
+        format!("  give('givenRegion', {})\n", json!(region.as_str()))
+    });
     format!(
         "(() => {{
   if (window !== window.top || location.origin !== {origin}) return
-  Object.defineProperty(window, 'givenKey', {{
+  const give = (name, what) => Object.defineProperty(window, name, {{
     configurable: true,
     get() {{
-      delete window.givenKey
-      return {key}
+      delete window[name]
+      return what
     }},
   }})
-}})()"
+  give('givenKey', {key})
+{region}}})()"
     )
 }
 
