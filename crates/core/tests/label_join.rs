@@ -7,7 +7,7 @@ mod common;
 use std::collections::BTreeSet;
 
 use common::asked::{lines_after, undo, undo_anyway};
-use common::bin::{put_back, trash, trashed};
+use common::bin::{empty, put_back, trash, trashed};
 use common::edits::{basics, changed, events_after, invalid, kinds, new_project, row, set};
 use common::{newest_event, parts};
 use nonlinear_core::testing::{Bench, owner_ctx};
@@ -768,10 +768,7 @@ fn something_in_the_trash_gets_no_label_of_another_team_on_the_way_back() {
     // In the trash it is refused as it is outside.
     let inside = invalid(undo(&b, events[0]));
     assert_eq!(inside, outside);
-    assert!(
-        inside.ends_with(", and this team has no such label."),
-        "{inside}"
-    );
+    assert!(inside.contains("can't have the label \"Old\""), "{inside}");
     assert_eq!((worn(&b, &there), newest_event(&b)), before);
 }
 
@@ -833,17 +830,19 @@ fn a_join_isnt_taken_back_while_its_second_label_is_in_the_trash() {
 fn a_way_back_that_one_issue_holds_up_names_it() {
     let b = Bench::quick();
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
-    let (old, new) = (label(&b, "Old"), label(&b, "New"));
+    let (old, new) = (
+        label_of(&b, Some("TST"), Some("Size"), "Big"),
+        label_of(&b, None, None, "New"),
+    );
     let ids = ["One", "Two", "Three"].map(|title| issue(&b, title, &[old]));
     let events = join(&b, old, new).unwrap();
     let away = [ids[1].clone()];
     b.store
         .move_to_team(&owner_ctx(), &away, "OTH", &b.shown_all(&away))
         .unwrap();
-    let names_it = format!(
-        "OTH-1 can't have its labels as they were. The labels name number {old}, and this team \
-         has no such label."
-    );
+    // Another label with the same name won't do.
+    label_of(&b, Some("OTH"), Some("Size"), "Big");
+    let names_it = "OTH-1 can't have the label \"Size › Big\". Move the issue back to TST first.";
     assert_eq!(invalid(undo(&b, events[0])), names_it);
     // In the trash as well.
     trash(&b, TrashKind::Issue, "OTH-1");
@@ -1075,7 +1074,11 @@ fn putting_a_label_back_by_hand_doesnt_take_back_its_join() {
     put_back(&b, TrashKind::Label, middle);
     assert_eq!(
         invalid(undo(&b, first)),
-        "The label \"B\" was joined into \"C\" since then. Take that back first, then this."
+        "The label \"B\" was joined into \"C\" since then. Put \"B\" in the trash again, then take that join back first."
+    );
+    assert_eq!(
+        invalid(undo(&b, second)),
+        "Put the label \"B\" in the trash again, then take this join back."
     );
     assert_eq!(worn(&b, &id), set_of(&[c]));
     trash(&b, TrashKind::Label, middle);
@@ -1124,4 +1127,119 @@ fn the_first_line_takes_back_the_latest_join_including_a_project_in_the_trash() 
     assert_eq!(worn_by_project(&b, project), set_of(&[new]));
     undo(&b, first).unwrap();
     assert_eq!(worn_by_project(&b, project), set_of(&[old]));
+}
+
+#[test]
+fn emptying_the_trash_doesnt_undo_a_later_join() {
+    let b = Bench::quick();
+    let (a, into, c) = (label(&b, "A"), label(&b, "B"), label(&b, "C"));
+    let id = issue(&b, "Both", &[a, c]);
+    let first = join(&b, a, into).unwrap()[0];
+    let second = join(&b, c, into).unwrap()[0];
+    empty(&b, &[(TrashKind::Label, &c)]);
+    let at = newest_event(&b);
+    assert!(invalid(undo(&b, second)).contains("removed for good"));
+    assert_eq!(
+        invalid(undo(&b, first)),
+        "A later join used a label that was removed for good. Neither join can be taken back."
+    );
+    assert_eq!((worn(&b, &id), newest_event(&b)), (set_of(&[into]), at));
+}
+
+#[test]
+fn the_history_keeps_both_sides_of_a_join_and_its_undo_after_emptying() {
+    let b = Bench::quick();
+    let (a, into) = (label(&b, "A"), label(&b, "B"));
+    let at = newest_event(&b);
+    let first = join(&b, a, into).unwrap()[0];
+    undo(&b, first).unwrap();
+    trash(&b, TrashKind::Label, a);
+    empty(&b, &[(TrashKind::Label, &a)]);
+    let lines = lines_after(&b, at);
+    for kind in ["label.join", "label.unjoin"] {
+        let line = lines.iter().find(|line| line.what == kind).unwrap();
+        assert_eq!(
+            line.before.as_deref(),
+            Some("a label that was removed for good")
+        );
+        assert_eq!(line.after.as_deref(), Some("B"));
+        assert!(!line.can_undo);
+    }
+}
+
+#[test]
+fn a_join_into_a_label_removed_for_good_cant_go_back() {
+    let b = Bench::quick();
+    let (a, middle, c) = (label(&b, "A"), label(&b, "B"), label(&b, "C"));
+    let first = join(&b, a, middle).unwrap()[0];
+    let second = join(&b, middle, c).unwrap()[0];
+    trash(&b, TrashKind::Label, c);
+    empty(&b, &[(TrashKind::Label, &c)]);
+    assert_eq!(
+        invalid(undo(&b, second)),
+        "The second label was removed for good. This join can't be taken back."
+    );
+    assert!(invalid(undo(&b, first)).contains("removed for good"));
+    let lines = lines_after(&b, second - 1);
+    assert_eq!(
+        lines[0].after.as_deref(),
+        Some("a label that was removed for good")
+    );
+}
+
+#[test]
+fn a_later_join_that_took_off_the_second_label_goes_back_first() {
+    let b = Bench::quick();
+    let (a, x) = (label(&b, "A"), label(&b, "X"));
+    let big = label_of(&b, Some("TST"), Some("Size"), "Big");
+    let small = label_of(&b, Some("TST"), Some("Size"), "Small");
+    let id = issue(&b, "Both", &[a, x]);
+    let first = join(&b, a, big).unwrap()[0];
+    let seen = b.store.before_join(x, small).unwrap();
+    let second = b
+        .store
+        .join_labels(&owner_ctx(), x, small, Some(&seen.mark))
+        .unwrap()[0];
+    let at = newest_event(&b);
+    assert_eq!(
+        invalid(undo(&b, first)),
+        "The label \"X\" was joined into \"Size › Small\" since then. Take that back first, then this."
+    );
+    assert_eq!((worn(&b, &id), newest_event(&b)), (set_of(&[small]), at));
+    undo(&b, second).unwrap();
+    undo(&b, first).unwrap();
+    assert_eq!(worn(&b, &id), set_of(&[a, x]));
+}
+
+#[test]
+fn only_the_latest_step_of_a_repeated_join_says_what_it_took_off() {
+    let b = Bench::quick();
+    let (a, x) = (label(&b, "A"), label(&b, "X"));
+    let big = label_of(&b, Some("TST"), Some("Size"), "Big");
+    let small = label_of(&b, Some("TST"), Some("Size"), "Small");
+    let project = b
+        .store
+        .add_project(&owner_ctx(), new_project("One"))
+        .unwrap();
+    let add = |label| {
+        common::edits::change_it(
+            &b,
+            What::Project(project),
+            Field::Labels,
+            json!(null),
+            json!({"add": [label]}),
+        )
+        .unwrap()
+    };
+    add(a);
+    let first = join(&b, a, big).unwrap()[0];
+    let second = join(&b, x, small).unwrap()[0];
+    let apart = undo(&b, second).unwrap().events[0];
+    add(x);
+    undo_anyway(&b, apart).unwrap();
+    assert!(invalid(undo(&b, first)).contains("Size › Small"));
+    assert_eq!(worn_by_project(&b, project), set_of(&[small]));
+    undo(&b, second).unwrap();
+    undo(&b, first).unwrap();
+    assert_eq!(worn_by_project(&b, project), set_of(&[a, x]));
 }

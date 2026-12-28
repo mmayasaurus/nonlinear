@@ -338,13 +338,41 @@ pub(crate) fn held_up_by(conn: &Connection, event: &Event, why: CoreError) -> Co
     let CoreError::Invalid(words) = &why else {
         return why;
     };
-    match wearer_of(event).map(|on| on.called(conn)) {
-        Some(Ok(what)) => CoreError::Invalid(format!(
-            "{} can't have its labels as they were. {words}",
-            begin(&what)
-        )),
-        _ => why,
+    let Some(on) = wearer_of(event) else {
+        return why;
+    };
+    let what = match on.called(conn) {
+        Ok(name) => begin(&name),
+        Err(error) => return error,
+    };
+    if let On::Issue(issue) = on {
+        // An issue can have changed teams since the join. Find the label
+        // it would get back by its number, even in its former team.
+        let sql = "SELECT labels.grp, labels.name, teams.prefix FROM labels
+                   JOIN teams ON teams.id = labels.team_id
+                   WHERE labels.id IN (SELECT value FROM json_each(?1))
+                     AND labels.team_id <> (SELECT team_id FROM issues WHERE id = ?2)
+                     AND labels.emptied_at IS NULL ORDER BY labels.id LIMIT 1";
+        let add = &event.before["fields"]["labels"]["add"];
+        let label = conn
+            .query_row(sql, params![add.to_string(), issue], |r| {
+                let (group, name): (Option<String>, String) = (r.get(0)?, r.get(1)?);
+                Ok((in_group(group.as_deref(), &name), r.get::<_, String>(2)?))
+            })
+            .optional();
+        match label {
+            Ok(Some((name, team))) => {
+                return CoreError::Invalid(format!(
+                    "{what} can't have the label \"{name}\". Move the issue back to {team} first."
+                ));
+            }
+            Err(error) => return error.into(),
+            Ok(None) => {}
+        }
     }
+    CoreError::Invalid(format!(
+        "{what} can't have its labels as they were. {words}"
+    ))
 }
 
 /// Gives something in the trash the labels again that an event of a join took off it, and
@@ -517,21 +545,50 @@ pub(crate) fn current_join(
         .ok_or_else(|| CoreError::Invalid("This join can't be found.".into()))?;
     let from = event.before["label"].as_i64();
     let into = event.after["into"].as_i64();
+    let label = |id: Option<i64>| -> Result<_, CoreError> {
+        let sql = "SELECT grp, name, trashed_at IS NOT NULL, emptied_at IS NOT NULL
+                   FROM labels WHERE id = ?1";
+        let (group, name, trashed, gone): (Option<String>, String, bool, bool) =
+            conn.query_row(sql, [id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })?;
+        Ok((in_group(group.as_deref(), &name), trashed, gone))
+    };
+    // A group that allows one label can cost an issue or project a third label.
+    // A repeat join can take off different labels, so look at its latest step only.
     let mut later = conn.prepare(
         "SELECT step, before ->> 'label', after ->> 'into' FROM events
-         WHERE kind = ?1 AND undoes IS NULL AND step > ?2
-           AND (before ->> 'label' IN (?3, ?4) OR after ->> 'into' IN (?3, ?4))
+         WHERE kind = ?1 AND step > ?2
+           AND (before ->> 'label' IN (?3, ?4) OR after ->> 'into' IN (?3, ?4)
+             OR step IN (SELECT step FROM events, json_each(events.after, '$.fields.labels.remove')
+                         WHERE events.id > ?2 AND kind IN ('issue.label', 'project.labels')
+                           AND value IN (?3, ?4)))
          ORDER BY step DESC",
     )?;
     let mut rows = later.query(params![JOIN, first, from, into])?;
     while let Some(row) = rows.next()? {
-        if let Some((_, true)) = last_about(conn, row.get(0)?, at)? {
-            let name = |id: i64| label_names(conn, &json!([id])).map(Option::unwrap_or_default);
-            let (left, right) = (name(row.get(1)?)?, name(row.get(2)?)?);
-            return Err(CoreError::Invalid(format!(
-                "The label \"{left}\" was joined into \"{right}\" since then. Take that back first, then this."
-            )));
+        let step = row.get(0)?;
+        let Some(original) = original_step(conn, step)? else {
+            continue;
+        };
+        if original <= first || last_about(conn, original, at)? != Some((step, true)) {
+            continue;
         }
+        let (left, in_trash, left_gone) = label(row.get(1)?)?;
+        let (right, _, right_gone) = label(row.get(2)?)?;
+        if left_gone || right_gone {
+            return Err(CoreError::Invalid(
+                "A later join used a label that was removed for good. Neither join can be taken back.".into(),
+            ));
+        }
+        let next = if in_trash {
+            "Take that back first, then this.".into()
+        } else {
+            format!("Put \"{left}\" in the trash again, then take that join back first.")
+        };
+        return Err(CoreError::Invalid(format!(
+            "The label \"{left}\" was joined into \"{right}\" since then. {next}"
+        )));
     }
     let Some((latest, holds)) =
         last_about(conn, first, at)?.filter(|(_, holds)| *holds == (event.kind == JOIN))
@@ -541,12 +598,19 @@ pub(crate) fn current_join(
         ));
     };
     if holds {
-        let sql = "SELECT grp, name FROM labels WHERE id = ?1 AND trashed_at IS NOT NULL";
-        let gone: Option<(Option<String>, String)> = conn
-            .query_row(sql, [into], |r| Ok((r.get(0)?, r.get(1)?)))
-            .optional()?;
-        if let Some((group, name)) = gone {
-            let second = in_group(group.as_deref(), &name);
+        let (second, trashed, gone) = label(into)?;
+        if gone {
+            return Err(CoreError::Invalid(
+                "The second label was removed for good. This join can't be taken back.".into(),
+            ));
+        }
+        let (left, in_trash, _) = label(from)?;
+        if !in_trash {
+            return Err(CoreError::Invalid(format!(
+                "Put the label \"{left}\" in the trash again, then take this join back."
+            )));
+        }
+        if trashed {
             return Err(CoreError::Invalid(format!(
                 "The label \"{second}\" is in the trash. Put it back first, then take this back."
             )));

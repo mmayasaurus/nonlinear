@@ -1052,9 +1052,12 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
         if going.of(kind).next().is_none() {
             continue;
         }
+        // A join and its undo have only numbers. Even after a label is gone,
+        // they still say which earlier joins have to stay as they are.
         let name = in_events(kind);
         let condition = format!(
-            "kind LIKE '{name}.%' AND coalesce(after ->> '{name}', before ->> '{name}')
+            "kind LIKE '{name}.%' AND kind NOT IN ('label.join', 'label.unjoin')
+                 AND coalesce(after ->> '{name}', before ->> '{name}')
                  IN (SELECT value FROM json_each(?2))"
         );
         blank(conn, &condition, going.list(kind))?;

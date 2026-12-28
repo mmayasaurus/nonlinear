@@ -402,7 +402,10 @@ pub(crate) fn relation(side: &Value) -> Option<String> {
 
 /// Labels by their names of today, also those in the trash.
 pub(crate) fn label_names(conn: &Connection, labels: &Value) -> Result<Option<String>, CoreError> {
-    let mut statement = conn.prepare("SELECT grp, name FROM labels WHERE id = ?1")?;
+    let mut statement = conn.prepare(
+        "SELECT grp, iif(emptied_at IS NULL, name, 'a label that was removed for good')
+         FROM labels WHERE id = ?1",
+    )?;
     let mut names = Vec::new();
     for id in labels.as_array().into_iter().flatten() {
         let label = statement
