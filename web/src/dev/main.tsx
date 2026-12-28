@@ -31,9 +31,10 @@ const Row = memo(function Row({ id }: { id: string }) {
   )
 })
 
-function Title({ id }: { id: string }) {
+/** `title`: what the server says is there. The field is drawn only once that is here. */
+function Title({ id, title }: { id: string; title: string }) {
   const left = useUnsavedHere({ issue: id })
-  const { value, onChange, saveTyped, saveShown, reset } = useField({ issue: id }, 'title', useRow(id)?.title ?? '')
+  const { value, onChange, saveTyped, saveShown, reset } = useField({ issue: id }, 'title', title)
   return (
     <>
       <Field
@@ -134,7 +135,7 @@ function Dev() {
       {adds && <NewTeam onClose={() => { setAdds(false) }} />}
       <Button onPress={() => { setForm(true) }}>A long form</Button>
       {hasForm && <LongForm onClose={() => { setForm(false) }} />}
-      {first && !isElsewhere && <Title id={first.id} />}
+      {first && !isElsewhere && <Title id={first.id} title={first.title} />}
       {first && <Comment id={first.id} />}
       <ul aria-label="Not saved">
         {unsaved.map((one) => (

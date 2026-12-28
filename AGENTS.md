@@ -344,7 +344,7 @@ else wrote meanwhile may be written over without a question.
   there at that moment. As long as anything else isn't saved, or has no answer after 5 seconds,
   a bar at the bottom says so, with a list of all of it. So an `edit` can end in
   `.catch(() => {})`, with a word in it that says so. A dialog ends above the bar by itself. A
-  list that reaches the edge of the window leaves `var(--stays-below)` of room at its end.
+  list that reaches the edge of the window has to leave room: `--stays-below` is how high it is.
 - `useUnsavedHere`: for a screen that shows all of this by itself for one thing. `<NotSaved />`
   leaves those out as long as the screen is there. **So show every one of them, not only the
   first,** or it is said nowhere. A change has a `state`, `says` in one sentence, `again()`, and
@@ -354,7 +354,7 @@ else wrote meanwhile may be written over without a question.
   ```
   If somebody else changed the field first it is `changed`, and `both.mine` is the owner's
   value. **`both.now` is from the moment of the refusal and can be old. Show what the server
-  has now** (`store.said({ view: { id } })`, `store.valueNow`), **and hand it to the answer:**
+  has now** (`store.said(op)` of what `useIssue` asks, `store.valueNow`), **and hand it on:**
   `answer('mine', shown)`, `answer('theirs', shown)`, or for two texts `answer('both', shown)`:
   what is there, and mine below it. The edit expects to find what was shown. With `theirs` the
   owner's text is put away, and `<NotSaved />` says so, with an Undo.
@@ -435,8 +435,7 @@ for (const { name, ...look } of looks) {
 `npm run e2e` builds all of it. After a change, build again what you changed: `npm run build`
 for the page and then `npm run test-copy`, because the page is inside the server. One run may
 take ten minutes at most, and all the tests take longer on a busy Mac. So run them in two
-halves, as GitHub does: `npm run e2e -- --shard=1/2`, then
-`npx playwright test --shard=2/2`. For the store alone, without a browser,
+halves: `npm run e2e -- --shard=1/2`, then `npx playwright test --shard=2/2`. For the store alone, without a browser,
 `web/src/store/listed.ts` answers by a list and does what goes wrong.
 
 A new kind of call needs a line in `web/src/store/calls.ts`: what it answers, and whether it may
