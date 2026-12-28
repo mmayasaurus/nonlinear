@@ -339,7 +339,8 @@ When you build a screen:
   of it, which counts what comes after. `YouWereWriting` does that by itself. A page with
   more buttons that throw words away calls `useThrowAway` from `web/src/parts/thrown-away.ts`
   once, and gives what it gets to its `YouWereWriting` as `drop`. Its Undo never writes over
-  newer words.
+  newer words. Where a draft is something new, such as a comment or a new line of a list,
+  give it `isOnItsWay` and `placeAgain` too.
 - **A question and a check** are `Question` and `Verdict` (with `OnlyYou`) from
   `web/src/parts/`, on every page. Each one stands in a small component of its own, which
   calls `useSend()` for it alone, and which gets a `key` where it is used:
