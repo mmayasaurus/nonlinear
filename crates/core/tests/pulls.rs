@@ -3095,3 +3095,32 @@ fn a_checkers_proof_does_not_make_a_merged_claim_work() {
         assert!(!check.pass_waits);
     }
 }
+
+#[test]
+fn a_checkers_handoff_does_not_make_a_merged_claim_work() {
+    for sent_back in [false, true] {
+        let b = bench();
+        let (id, first, second) = taken_over(&b, 1);
+        claim(&b, &second, &id);
+        look(&b, &[now(&pull(1, &id, 1), Merged, later(&b))]);
+        claim(&b, &second, &id);
+        if sent_back {
+            b.store
+                .check(&second.ctx(), &id, false, "Try again.")
+                .unwrap();
+            claim(&b, &first, &id);
+            b.store.done(&first.ctx(), &id, "Fixed.").unwrap();
+            claim(&b, &second, &id);
+        } else {
+            let note = NewHandoff {
+                tried: "Checked.".into(),
+                ..NewHandoff::default()
+            };
+            b.store.handoff(&second.ctx(), &id, note).unwrap();
+        }
+        assert_eq!(
+            b.store.check(&second.ctx(), &id, true, "Seen.").unwrap(),
+            nonlinear_core::Outcome::Done
+        );
+    }
+}

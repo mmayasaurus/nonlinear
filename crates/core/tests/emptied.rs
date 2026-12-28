@@ -1708,6 +1708,11 @@ fn undo_names_the_check_even_when_its_comment_is_already_in_the_trash() {
         back.message,
         "Took back agent-b's check of TST-1. It waits for a check as before."
     );
+    assert!(!b.store.view_issue(&id).unwrap().owner_accepts);
+    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    let again = b.store.view_issue(&id).unwrap();
+    assert!(again.owner_accepts);
+    assert_eq!(again.comments.len() + 1, issue.comments.len());
 }
 
 #[test]

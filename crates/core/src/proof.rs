@@ -94,12 +94,16 @@ impl Store {
             in_the_team(tx, &issue)?;
             // Whoever did the work had its claim ended when it said so, and may
             // still show that it works, unless somebody is checking it.
-            if waits_on_own_work(tx, issue.id)? {
+            let own_work = waits_on_own_work(tx, issue.id)?;
+            if own_work {
                 not_under_check(tx, &issue)?;
             } else {
                 free_or_mine(tx, issue.id)?;
             }
-            if matches!(tx.ctx.actor, Actor::Crew(_)) && holder(tx.conn, issue.id)?.is_none() {
+            if matches!(tx.ctx.actor, Actor::Crew(_))
+                && holder(tx.conn, issue.id)?.is_none()
+                && (own_work || status_kind(tx.conn, issue.id)? != NEEDS_CHECK)
+            {
                 note_work(tx, issue.id)?;
             }
             let words = Some(text).filter(|text| !text.trim().is_empty());
@@ -552,8 +556,8 @@ macro_rules! had_the_work {
                   OR EXISTS(SELECT 1 FROM events
                       WHERE events.issue_id = ?1 AND events.kind = 'pull.new'
                         AND events.id > after_event AND events.id <= ended_event)
-                  OR EXISTS(SELECT 1 FROM handoffs
-                      WHERE handoffs.issue_id = ?1 AND NOT handoffs.automatic
+                  OR EXISTS(SELECT 1 FROM handoffs LEFT JOIN claims hc ON hc.id = handoffs.claim_id
+                      WHERE handoffs.issue_id = ?1 AND NOT handoffs.automatic AND hc.kind IS NOT 'check'
                         AND handoffs.author = 'crew:' || crew.id)
                   OR EXISTS(SELECT 1 FROM events
                       WHERE events.issue_id = ?1 AND events.kind = 'proof.add'

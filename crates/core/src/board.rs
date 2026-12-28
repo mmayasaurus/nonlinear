@@ -6,10 +6,9 @@ use serde_json::{Value, json};
 
 use crate::claims;
 use crate::edit_events::Said;
-use crate::edit_issue::set_proof_level;
-use crate::issues::{find_issue, issue_name, proof_level};
+use crate::issues::{find_issue, issue_name};
 use crate::store::{SYSTEM, newest_event};
-use crate::teams::{Status, Way, finishes, put_in, status_to_choose};
+use crate::teams::{Status, Way, put_in, status_to_choose};
 use crate::undo_rules::events_of_step;
 use crate::{Actor, CoreError, Ctx, Field, Had, Store, Tx, What};
 
@@ -75,6 +74,7 @@ impl Store {
                 set_order(tx, issue.id, order)?;
             } else {
                 let way = Way {
+                    by_hand: true,
                     order: Some(order),
                     ..Way::default()
                 };
@@ -105,16 +105,7 @@ pub(crate) fn by_hand(tx: &Tx, issue: i64, to: &Status, way: Way) -> Result<(), 
     }
     // Before the move, so that ending the claim can't move it again.
     claims::end_by_a_move(tx, issue, to)?;
-    // Only a move by hand back to open work counts as a failed check.
-    let sent_back = !way.back
-        && !finishes(&to.kind)
-        && to.kind != claims::NEEDS_CHECK
-        && claims::status_kind(tx.conn, issue)? == claims::NEEDS_CHECK;
-    put_in(tx, issue, to, way)?;
-    if sent_back && proof_level(tx.conn, issue)? == "checks" {
-        set_proof_level(tx, issue, &json!("agent"))?;
-    }
-    Ok(())
+    put_in(tx, issue, to, way)
 }
 
 /// The card right above an issue in its column. The history says it beside each place: a

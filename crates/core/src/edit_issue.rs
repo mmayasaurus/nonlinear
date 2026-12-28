@@ -385,7 +385,7 @@ fn set_status(
     let way = Way {
         order,
         finished_at: then.finished_at,
-        back: matches!(purpose, Purpose::TakeBack { .. }),
+        by_hand: matches!(purpose, Purpose::Change),
         ..Way::default()
     };
     by_hand(tx, issue.id, &status, way)

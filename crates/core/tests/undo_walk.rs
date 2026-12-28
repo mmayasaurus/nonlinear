@@ -2331,3 +2331,61 @@ proptest! {
 
 #[path = "undo_walk/joins.rs"]
 mod joins;
+
+#[test]
+fn a_waiting_verdict_and_the_owners_choice_are_independent() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let z = b.agent("agent-b", "two");
+    common::seed(&b, "seed", "UPDATE sessions SET external_id = 'shared'");
+    for mut seed in [7_u64, 31, 101] {
+        let id = b.issue(&format!("Issue {seed}"));
+        b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+        b.store.done(&a.ctx(), &id, "Built.").unwrap();
+        b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+        let mut verdict = newest_event(&b);
+        let (mut held, mut needs_check, mut chosen) = (true, true, false);
+        let (mut moved, mut choice) = (None, None);
+        // Take the three decisions back and put them back in different orders.
+        for _ in 0..12 {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            match (seed >> 32) % 3 {
+                0 => {
+                    verdict = undo(&b, verdict).unwrap().events[0];
+                    held = !held;
+                }
+                1 => {
+                    moved = Some(match moved {
+                        Some(event) => undo(&b, event).unwrap().events[0],
+                        None => drag(&b, &id, status(&b, "TST", "todo"), None).unwrap()[0],
+                    });
+                    needs_check = !needs_check;
+                }
+                _ => {
+                    choice = Some(match choice {
+                        Some(event) => undo(&b, event).unwrap().events[0],
+                        None => {
+                            let from = b.store.view_issue(&id).unwrap().own_proof_level;
+                            set(&b, &id, Field::ProofLevel, json!(from), json!("owner")).unwrap()[0]
+                        }
+                    });
+                    chosen = !chosen;
+                }
+            }
+            let issue = b.store.view_issue(&id).unwrap();
+            let owner = chosen || needs_check && held;
+            assert_eq!(issue.status_kind == "needs_check", needs_check);
+            assert_eq!(
+                issue.owner_accepts, owner,
+                "{seed} {held} {needs_check} {chosen}"
+            );
+            assert_eq!(
+                row(&b, &id)
+                    .flags
+                    .contains(&nonlinear_core::Flag::NeedsYourCheck),
+                needs_check && owner
+            );
+        }
+    }
+}

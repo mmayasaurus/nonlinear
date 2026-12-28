@@ -2897,3 +2897,36 @@ fn a_workers_proof_without_a_claim_keeps_its_new_run() {
         );
     }
 }
+
+#[test]
+fn undoing_a_move_cannot_put_back_a_verdict_taken_back_since() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let pass = common::newest_event(&b);
+    set_status(&b, &id, "todo");
+    let moved = common::newest_event(&b);
+    let back = b.store.undo(&owner_ctx(), pass, None).unwrap();
+    b.store.undo(&owner_ctx(), moved, None).unwrap();
+    let v = view(&b, &id);
+    assert_eq!(v.status_kind, "needs_check");
+    assert!(!v.owner_accepts);
+    assert_eq!(v.own_proof_level, None);
+    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert!(view(&b, &id).owner_accepts);
+}
+
+#[test]
+fn unclaimed_proof_from_somebody_else_is_not_work() {
+    let (b, id, a, z) = two();
+    let a = sign_in(&b, &a, b.dir.path(), Some("one"));
+    work(&b, &id, &a);
+    let z = sign_in(&b, &z, b.dir.path(), Some("two"));
+    b.store.prove(&z.ctx(), &id, None, "Seen.", None).unwrap();
+    let claim = b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    assert!(!claim.pass_waits);
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, true, "Good.").unwrap(),
+        Outcome::Done
+    );
+}

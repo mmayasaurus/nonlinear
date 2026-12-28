@@ -243,6 +243,19 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
             }
             Way::Never => {}
         }
+        // A different step may have returned the level while the verdict
+        // was away. Putting it back then has no level change to replay.
+        if let Some(issue) = event.issue
+            && (matches!(
+                event.kind.as_str(),
+                "issue.status" | "issue.team" | "issue.proof_level"
+            ) || event.kind == "comment.trash" && was_check(tx.conn, event.id)?)
+            && status_kind(tx.conn, issue)? == NEEDS_CHECK
+            && let Some((_, prior)) = crate::proof::before_wait(tx.conn, issue, i64::MAX)?
+            && own_level(tx.conn, issue)? == prior
+        {
+            set_proof_level(tx, issue, &json!("owner"))?;
+        }
         if let (Way::Untie | Way::Tie, side) = (way, [&event.before, &event.after]) {
             said.tied(side, *way == Way::Tie);
         }
@@ -313,15 +326,19 @@ fn way_back(conn: &Connection, kind: Kind, event: &Event) -> Result<Edit, CoreEr
     for (name, from) in fields {
         let field: Field = serde_json::from_value(json!(name))?;
         let mut to = event.before["fields"][name].clone();
-        // An explicit choice can outlast the verdict that lent the same level.
+        // Neither a move nor an explicit choice can bring back a loan
+        // after the verdict that made it was taken back.
         if field == Field::ProofLevel
-            && from == "owner"
             && to == "owner"
+            && !was_check(conn, event.id)?
             && let Some(issue) = event.issue
             && let Some((pass, prior)) = crate::proof::before_wait(conn, issue, event.id - 1)?
             && (!held_after(conn, pass, i64::MAX)? || status_kind(conn, issue)? != NEEDS_CHECK)
         {
             to = json!(prior);
+            if *from == to {
+                continue;
+            }
         }
         if field == Field::DoneMeans {
             with_their_words(conn, event.issue.unwrap_or_default(), &mut to)?;

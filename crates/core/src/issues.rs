@@ -129,7 +129,15 @@ impl Store {
             let issue = find_to_change(tx, id)?;
             let to = first_status(tx.conn, issue.team, kind)?;
             shows(&to)?;
-            by_hand(tx, issue.id, &to, Way::default())
+            by_hand(
+                tx,
+                issue.id,
+                &to,
+                Way {
+                    by_hand: true,
+                    ..Way::default()
+                },
+            )
         })
     }
 }
