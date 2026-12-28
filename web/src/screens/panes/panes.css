@@ -228,8 +228,6 @@
     }
   }
 
-  /* Why the server said no. Without words it takes no room, but it is there: VoiceOver only
-     reads words that come into something that it knows already. */
   .quote {
     max-width: 62ch;
     font-size: 15px;
