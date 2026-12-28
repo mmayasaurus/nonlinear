@@ -692,10 +692,7 @@ impl Labels {
             said = said.note("own_level", json!(own), json!(level));
         }
         if level != own.as_deref() {
-            tx.conn.execute(
-                "UPDATE issues SET proof_level = ?1 WHERE id = ?2",
-                params![level, issue.id],
-            )?;
+            crate::edit_issue::write_proof_level(tx, issue.id, level)?;
             // As with a change of the level itself, for whoever takes this back.
             said = said
                 .note("own_look", json!(was_there), json!(is_there))

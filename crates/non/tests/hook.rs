@@ -1172,6 +1172,8 @@ fn an_input_that_never_ends_isnt_waited_for() {
 fn in_a_shell(agent: &Agent, before: &str, event: &Value) -> Said {
     let real = agent.command(&["hook", "--program", "claude"]);
     let mut shell = Command::new("/bin/sh");
+    // An inherited run name would give the shell's hook a second counter.
+    shell.env_clear();
     for (name, value) in real.get_envs() {
         if let Some(value) = value {
             shell.env(name, value);
@@ -1240,6 +1242,7 @@ fn nothing_that_is_full_or_missing_or_closed_troubles_the_program() {
     // Something that isn't its own file is left as it is.
     let temporary = team.server.folder(&team.real("temporary agent-a"));
     hook(&a, session, &used);
+    assert_eq!(fs::read_dir(&temporary).unwrap().count(), 1);
     let file = fs::read_dir(&temporary)
         .unwrap()
         .next()

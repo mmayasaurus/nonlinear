@@ -851,6 +851,20 @@ fn folders_named_after_it(tx: &Tx, going: &Going) -> Result<Vec<String>, CoreErr
          WHERE rowid IN (SELECT value FROM json_each(?1))",
         [json!(sessions).to_string()],
     )?;
+    // An unnamed claim can have run out in a folder the session has since left.
+    let claims: Vec<i64> = named_so(
+        tx.conn,
+        "SELECT c.id, c.quiet_folder, c.quiet_worktree FROM claims c
+         JOIN sessions s ON s.id = c.session_id
+         WHERE (c.quiet_folder IS NOT NULL OR c.quiet_worktree IS NOT NULL)
+           AND (s.ended_at IS NOT NULL OR c.end_untold IS NULL)",
+        &branches,
+    )?;
+    tx.conn.execute(
+        "UPDATE claims SET quiet_folder = NULL, quiet_worktree = NULL
+         WHERE id IN (SELECT value FROM json_each(?1))",
+        [json!(claims).to_string()],
+    )?;
     // Its conversation can have been cleared from another one.
     let cleared: Vec<i64> = named_so(
         tx.conn,
@@ -885,6 +899,10 @@ fn folders_named_after_it(tx: &Tx, going: &Going) -> Result<Vec<String>, CoreErr
         tx.conn,
         "SELECT id, folder, worktree FROM sessions WHERE ended_at IS NULL
          UNION ALL SELECT id, cleared_in, NULL FROM sessions WHERE ended_at IS NULL
+         UNION ALL SELECT s.id, c.quiet_folder, c.quiet_worktree FROM claims c
+             JOIN sessions s ON s.id = c.session_id
+             WHERE s.ended_at IS NULL AND c.end_untold = 1
+               AND (c.quiet_folder IS NOT NULL OR c.quiet_worktree IS NOT NULL)
          UNION ALL SELECT sessions.id, after ->> 'folder', after ->> 'worktree' FROM events
              JOIN sessions ON sessions.id = after ->> 'session'
              WHERE events.kind IN ('session.start', 'session.continue') AND ended_at IS NULL",
@@ -926,6 +944,11 @@ fn ended(conn: &Connection, sessions: &BTreeSet<String>) -> Result<BTreeSet<Stri
 /// that is gone. By now nobody can tell any more.
 fn forget_where(conn: &Connection, sessions: &BTreeSet<String>) -> Result<(), CoreError> {
     let sessions = json!(sessions).to_string();
+    conn.execute(
+        "UPDATE claims SET quiet_folder = NULL, quiet_worktree = NULL
+         WHERE session_id IN (SELECT value FROM json_each(?1))",
+        [&sessions],
+    )?;
     conn.execute(
         "UPDATE sessions SET folder = '', worktree = NULL, cleared_in = NULL
          WHERE id IN (SELECT value FROM json_each(?1))",

@@ -288,6 +288,8 @@ pub(crate) fn count_anew(tx: &Tx, step: i64) -> Result<(), CoreError> {
                 .execute("UPDATE inbox SET count = 0 WHERE id = ?1", [line])?,
         };
     }
+    // A rule can be taken back after somebody has already checked the work.
+    let waiting = serde_json::to_string(&to_check(tx.conn)?)?;
     // What is done again ends the wait by itself, like the first time.
     for step in seen {
         if !is_taken_back(tx.conn, step)? {
@@ -297,13 +299,15 @@ pub(crate) fn count_anew(tx: &Tx, step: i64) -> Result<(), CoreError> {
         // today, and the old one stays what it was.
         tx.conn.execute(
             "UPDATE inbox SET done_at = NULL, done_step = NULL
-             WHERE done_step = ?1 AND NOT EXISTS(
+             WHERE done_step = ?1
+               AND (kind <> 'needs_your_check' OR issue_id IN (SELECT value FROM json_each(?2)))
+               AND NOT EXISTS(
                  SELECT 1 FROM inbox newer
                  WHERE newer.whose = inbox.whose
                    AND newer.issue_id IS inbox.issue_id AND newer.ask_id IS inbox.ask_id
                    AND newer.kind = inbox.kind AND newer.id > inbox.id AND newer.count > 0
                    AND newer.done_at IS NULL)",
-            [step],
+            params![step, waiting],
         )?;
     }
     Ok(())

@@ -527,6 +527,79 @@ fn place(b: &Bench, folder: &str) -> Spot {
     Spot::look_up(&place).unwrap()
 }
 
+/// An unnamed shift working on another issue in this issue's folder.
+fn unnamed_claim_in(b: &Bench, id: &str, other: &str, tree: bool) -> Agent {
+    let mut a = b.agent("agent-a", "one");
+    b.store.sign_off(&a.ctx()).unwrap();
+    let folder = at_work(b, &b.store.view_issue(id).unwrap().branch_name);
+    let on = SignOn {
+        program: "test".into(),
+        worktree: tree.then(|| folder.clone()),
+        folder,
+        external_id: None,
+        hooked: false,
+        wrapped: false,
+        take_over: false,
+    };
+    a.session = b.store.sign_on(&nowhere(&a), on).unwrap();
+    b.store.claim(&a.ctx(), other, false, &[]).unwrap();
+    a
+}
+
+#[test]
+fn an_expired_claim_for_another_issue_forgets_the_branch_that_went() {
+    for tree in [false, true] {
+        let b = Bench::quick();
+        let id = b.issue(WORD);
+        let a = unnamed_claim_in(&b, &id, &b.issue("Another"), tree);
+        b.pass(3 * 60 * 60_000);
+        let column = if tree {
+            "claims.quiet_worktree"
+        } else {
+            "claims.quiet_folder"
+        };
+        assert!(left_of(&b, WORD).iter().any(|name| name == column));
+        if !tree {
+            b.store.sign_off(&a.ctx()).unwrap();
+        }
+        trash(&b, TrashKind::Issue, &id);
+        empty(&b, &[(TrashKind::Issue, &id)]);
+        if tree {
+            assert!(left_of(&b, WORD).iter().any(|name| name == column));
+            b.store.sign_off(&a.ctx()).unwrap();
+            assert!(b.store.finish_emptying().unwrap());
+        }
+        assert_eq!(left_of(&b, WORD), Vec::<String>::new());
+    }
+}
+
+#[test]
+fn a_forgotten_folder_matches_no_unnamed_caller() {
+    let b = Bench::quick();
+    let id = b.issue(WORD);
+    let other = b.issue("Another");
+    let a = unnamed_claim_in(&b, &id, &other, false);
+    b.store
+        .end_claim(&owner_ctx(), &other, None, b.shown(&other).as_ref())
+        .unwrap();
+    b.store.sign_off(&a.ctx()).unwrap();
+    let elsewhere = Spot::look_up(&Place {
+        folder: at_work(&b, "elsewhere"),
+        session: None,
+        program: "test".into(),
+        worktree: None,
+        program_run: None,
+        settings: None,
+    })
+    .unwrap();
+    let news = || b.store.notice_after(a.id, Some(&elsewhere), None).unwrap();
+    assert!(news().is_none());
+    trash(&b, TrashKind::Issue, &id);
+    empty(&b, &[(TrashKind::Issue, &id)]);
+    assert!(b.store.notice_for(a.id).unwrap().is_some());
+    assert!(news().is_none());
+}
+
 /// Nonlinear proposes a name for the branch, and that has the title in it. Agents call the
 /// folder of their work like that.
 #[test]

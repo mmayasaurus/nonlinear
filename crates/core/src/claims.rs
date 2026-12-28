@@ -1241,8 +1241,14 @@ pub(crate) fn how_it_was_lost(
 
 // ---- Starting and ending ----
 
-// A session can change its name or place after a claim runs out.
-pub(crate) const CLAIM_SHIFT: &str = "iif(claims.end_reason IS 'quiet', NULL, s.shift) AS shift,
+// An expiry belongs to the live shift until its session ends or changes hands.
+// Compare the current run here, not the one that may come back after a helper.
+pub(crate) const CLAIM_SHIFT: &str = "CASE
+    WHEN claims.end_reason IS NOT 'quiet' THEN s.shift
+    WHEN s.external_id IS claims.quiet_run AND s.active_program IS claims.quiet_program
+      AND (s.external_id IS NOT NULL OR (s.worktree IS claims.quiet_worktree
+           AND (s.worktree IS NOT NULL OR s.folder = claims.quiet_folder))) THEN s.shift
+    END AS shift,
     iif(claims.end_reason IS 'quiet', claims.quiet_run, s.run) AS run,
     iif(claims.end_reason IS 'quiet', claims.quiet_program, s.program) AS program,
     iif(claims.end_reason IS 'quiet', claims.quiet_folder, s.folder) AS folder,
@@ -1267,38 +1273,7 @@ fn start(tx: &Tx, issue: i64, session: &str, check: bool) -> Result<i64, CoreErr
         params![issue, tx.now, expires, session, kind_name(check), given],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    // Taking it back on the same shift settles the loss. If the owner gave it back, carry
-    // the warning along in case this claim too ends before the agent hears of it.
-    let mut losses = tx.conn.prepare(&format!(
-        "SELECT claims.id, {CLAIM_SHIFT} FROM claims JOIN {SHIFTS} s ON s.id = claims.session_id
-         WHERE claims.issue_id = ?1 AND +claims.crew_id = ?2 AND claims.end_untold = 1"
-    ))?;
-    let mut rows = losses.query([issue, crew])?;
-    let mut waiting = Vec::new();
-    let mut loss = rows.next()?;
-    if loss.is_some() {
-        let here = tx.conn.query_row(
-            &format!("SELECT * FROM {SHIFTS} WHERE id = ?1"),
-            [session],
-            Spot::from_shift,
-        )?;
-        while let Some(row) = loss {
-            if here.was_at(row)? {
-                waiting.push(row.get::<_, i64>(0)?);
-            }
-            loss = rows.next()?;
-        }
-    }
-    for previous in &waiting {
-        tx.conn.execute(
-            "UPDATE claims SET end_untold = NULL WHERE id = ?1",
-            [previous],
-        )?;
-    }
-    if !waiting.is_empty() && given.is_some() {
-        tx.conn
-            .execute("UPDATE claims SET end_untold = 1 WHERE id = ?1", [claim])?;
-    }
+    settle_losses(tx, session, Some(claim))?;
     tx.event(
         "claim.start",
         Some(issue),
@@ -1314,6 +1289,47 @@ fn start(tx: &Tx, issue: i64, session: &str, check: bool) -> Result<i64, CoreErr
         move_to(tx, issue, "progress")?;
     }
     Ok(claim)
+}
+
+/// Taking an issue back settles this shift's loss. When a run first names
+/// an unnamed shift, check every issue it already holds.
+pub(crate) fn settle_losses(tx: &Tx, session: &str, claim: Option<i64>) -> Result<(), CoreError> {
+    let mut losses = tx.conn.prepare(&format!(
+        "SELECT claims.id, held.id, {CLAIM_SHIFT}
+         FROM claims held JOIN claims ON claims.issue_id = held.issue_id AND claims.crew_id = held.crew_id
+         JOIN {SHIFTS} s ON s.id = claims.session_id
+         WHERE held.session_id = ?1 AND held.ended_at IS NULL AND (?2 IS NULL OR held.id = ?2)
+           AND claims.end_untold = 1 AND claims.ended_at IS NOT NULL"
+    ))?;
+    let mut rows = losses.query(params![session, claim])?;
+    let Some(mut row) = rows.next()? else {
+        return Ok(());
+    };
+    let here = tx.conn.query_row(
+        &format!("SELECT * FROM {SHIFTS} WHERE id = ?1"),
+        [session],
+        Spot::from_shift,
+    )?;
+    let mut waiting = Vec::new();
+    loop {
+        if here.was_at(row)? {
+            waiting.push((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?));
+        }
+        let Some(next) = rows.next()? else { break };
+        row = next;
+    }
+    for (previous, held) in waiting {
+        tx.conn.execute(
+            "UPDATE claims SET end_untold = NULL WHERE id = ?1",
+            [previous],
+        )?;
+        // Carry the loss until the agent hears that the owner gave the issue back.
+        tx.conn.execute(
+            "UPDATE claims SET end_untold = 1 WHERE id = ?1 AND given = 0",
+            [held],
+        )?;
+    }
+    Ok(())
 }
 
 /// Ends a claim. `words` are the agent's own, if it gave any.

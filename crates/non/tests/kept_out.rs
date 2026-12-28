@@ -588,6 +588,43 @@ fn a_command_without_the_hooks_run_name_hears_the_shifts_news_once() {
 }
 
 #[test]
+fn an_unnamed_commands_expiry_refusal_settles_the_loss_after_a_silent_hook() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let run = codex("run-1");
+    hook(&a, run, &run.starts(&a.folder, "startup"));
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    later(&a, &["expires_at"], 121);
+    assert_eq!(hook(&a, run, &run.is_told(&a.folder)), None);
+    let why = a.fails(2, &["done", &id, "It works."]);
+    assert_eq!(why.matches("nothing was heard").count(), 1, "{why}");
+    let again = hook(&a, run, &run.used_a_tool(&a.folder));
+    assert!(
+        !again
+            .as_deref()
+            .is_some_and(|line| line.contains("Your claim")),
+        "{again:?}"
+    );
+}
+
+#[test]
+fn a_hook_that_takes_on_an_unnamed_claim_settles_its_runs_loss() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let run = codex("run-1");
+    hook(&a, run, &run.starts(&a.folder, "startup"));
+    let id = team.issue("One");
+    let other = team.issue("Two");
+    a.does(&["claim", &id, &other]);
+    later(&a, &["expires_at"], 121);
+    a.does(&["claim", &id]);
+    let said = hook(&a, run, &run.used_a_tool(&a.folder)).unwrap();
+    assert!(said.contains(&other), "{said}");
+    assert!(!said.contains(&id), "{said}");
+}
+
+#[test]
 fn a_loss_in_an_unnamed_commands_refusal_doesnt_come_back_by_hook() {
     let team = Team::new();
     let a = agent(&team, "agent-a");

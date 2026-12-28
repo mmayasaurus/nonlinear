@@ -2307,6 +2307,28 @@ async fn taking_the_issue_back_settles_that_shifts_loss_even_in_a_new_session() 
 }
 
 #[tokio::test]
+async fn naming_an_unnamed_shift_settles_only_that_runs_losses() {
+    for op in [sign_on(), Op::Run(Report::Started(Start::New)), Op::Whoami] {
+        let s = Server::new();
+        let plain = s.agent("agent-a").await;
+        let a = plain.run("one");
+        let other = plain.run("two");
+        let id = s.issue("One").await;
+        for run in [&a, &other] {
+            let _: ClaimReply = ask(&s, run, claim(&id)).await;
+            s.pass(3 * 60 * 60_000);
+        }
+        let _: ClaimReply = ask(&s, &plain, claim(&id)).await;
+        let reply = s.call(&a, json!(op)).await;
+        assert_eq!(reply.status, 200, "{:?}", reply.body);
+        assert_eq!(reply.notice(), None, "{op:?}");
+        assert_eq!(s.call(&a, json!("whoami")).await.notice(), None);
+        s.call(&a, json!("sign_off")).await.ok();
+        assert!(s.call(&other, json!("whoami")).await.notice().is_some());
+    }
+}
+
+#[tokio::test]
 async fn another_shift_neither_inherits_nor_erases_a_loss() {
     for assigned in [true, false] {
         let s = Server::new();
@@ -2476,21 +2498,28 @@ async fn news_belongs_to_the_shift_that_can_confirm_it() {
                 );
             }
         }
-        for expired in [false, true] {
-            if expired {
+        for stage in ["before", "still on shift", "off shift"] {
+            let expired = stage != "before";
+            let over = stage == "off shift";
+            if over {
+                let _: ClaimReply = ask(&s, &a, claim(&lost)).await;
                 s.pass(3 * 60 * 60_000);
+                s.call(&a, json!("sign_off")).await.ok();
+                assert_eq!(s.sessions(), 0);
+            } else if expired {
+                // The claim has run out but the session still belongs to this run.
+                change(
+                    &s,
+                    "UPDATE claims SET expires_at = 0 WHERE ended_at IS NULL",
+                );
+                s.pass(60_000);
+                assert_eq!(s.sessions(), 1);
             }
-            // Commands can lack the name a hook gives. Past the limit only
-            // the named hook can still speak for that run.
-            let needs_hook = !wrapped && program == unnamed && expired;
-            let who = if !wrapped && program == unnamed && !expired {
-                &plain
-            } else {
-                &a
-            };
+            let unnamed_command = !wrapped && program == unnamed;
+            let who = if unnamed_command && !over { &plain } else { &a };
             let call = async |op: Value| {
                 let mut place = who.place();
-                if needs_hook {
+                if unnamed_command && over {
                     place["program"] = json!(AiProgram::Codex.word());
                 } else if program == named {
                     place["program"] = json!(AiProgram::Claude.word());
@@ -2503,15 +2532,10 @@ async fn news_belongs_to_the_shift_that_can_confirm_it() {
                 s.post(&who.key, serde_json::to_vec(&request).unwrap())
                     .await
             };
-            let op = if needs_hook {
-                json!(Op::Run(Report::Working))
-            } else {
-                json!("whoami")
-            };
-            let reply = call(op).await;
+            let reply = call(json!("whoami")).await;
             assert!(
                 reply.notice().is_some(),
-                "{case} {program:?} {wrapped} {expired}: {}",
+                "{case} {program:?} {wrapped} {stage}: {}",
                 reply.body
             );
             let notice: Notice = serde_json::from_value(reply.body["notice"].clone()).unwrap();
@@ -2529,7 +2553,7 @@ async fn news_belongs_to_the_shift_that_can_confirm_it() {
                 assert!(notice.news.iter().any(|n| n.ended), "{case}");
             }
             let told = json!({"told":{"notice":notice}});
-            if needs_hook {
+            if unnamed_command && over {
                 assert_eq!(s.call(&plain, json!("whoami")).await.notice(), None);
                 s.call(&plain, told.clone()).await.ok();
                 assert_eq!(call(json!("whoami")).await.notice(), reply.notice());

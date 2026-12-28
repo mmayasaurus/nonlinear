@@ -58,6 +58,7 @@ const CLEARED: Ms = 2 * 60_000;
 /// inner name to go back to. A plain sign-on can leave run_before set.
 pub(crate) const SHIFTS: &str =
     "(SELECT id, folder, worktree, iif(ended_at IS NULL, id, NULL) AS shift, program AS started,
+    external_id, iif(program_heard IS NULL, NULL, program_run) AS active_program,
     coalesce(external_id, run_before) AS run,
     CASE WHEN program_heard IS NOT NULL THEN program_run
          WHEN wrapped AND external_id IS NOT NULL THEN run_before END AS program
@@ -149,7 +150,8 @@ impl Spot {
         match worktree {
             Some(mine) => Path::new(mine) == there,
             None if self.worktree.is_some() || !same_run => Path::new(folder) == there,
-            None => there.starts_with(folder),
+            // Emptying the trash can have taken the name away.
+            None => !folder.is_empty() && there.starts_with(folder),
         }
     }
 
@@ -1264,6 +1266,9 @@ pub(crate) fn resume(
             by_hand
         ],
     )?;
+    if session.external_id.is_none() && on.external_id.is_some() && session.has_claim {
+        claims::settle_losses(tx, id, None)?;
+    }
     refresh(tx, id, Sign::Command)?;
     tx.event(
         "session.continue",
@@ -1289,6 +1294,9 @@ pub(crate) fn take_run(tx: &Tx, session: &Session, run: Option<&str>) -> Result<
          WHERE id = ?2",
         params![run, session.id],
     )?;
+    if run.is_some() && session.has_claim {
+        claims::settle_losses(tx, &session.id, None)?;
+    }
     tx.event(
         "session.run",
         None,

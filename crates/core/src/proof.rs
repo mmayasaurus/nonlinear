@@ -452,12 +452,8 @@ fn ask_for_a_checker(tx: &Tx, issue: i64) -> Result<Option<Option<String>>, Core
     if proof_level(tx.conn, issue)? != "checks" {
         return Ok(None);
     }
-    let sql = "SELECT proof_level FROM issues WHERE id = ?1";
-    let own = tx.conn.query_row(sql, [issue], |r| r.get(0))?;
-    tx.conn.execute(
-        "UPDATE issues SET proof_level = 'agent' WHERE id = ?1",
-        [issue],
-    )?;
+    let own = crate::labels::own_level(tx.conn, issue)?;
+    crate::edit_issue::write_proof_level(tx, issue, Some("agent"))?;
     Ok(Some(own))
 }
 

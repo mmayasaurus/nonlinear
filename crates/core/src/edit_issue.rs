@@ -251,6 +251,15 @@ pub(crate) fn set(
     Ok(())
 }
 
+/// A label or a failed check can change the level too, with a history line of its own.
+pub(crate) fn write_proof_level(tx: &Tx, issue: i64, level: Option<&str>) -> Result<(), CoreError> {
+    tx.conn.execute(
+        "UPDATE issues SET proof_level = ?1 WHERE id = ?2",
+        params![level, issue],
+    )?;
+    crate::inbox::rules_changed(tx, None, Some(issue))
+}
+
 /// The history says which level counted before and which does now. Without one of its own
 /// that is what the team's rules say. It also says whether a label for the owner's own look was
 /// there to see, for whoever takes this back.
@@ -260,13 +269,9 @@ pub(crate) fn set_proof_level(tx: &Tx, issue: i64, to: &Value) -> Result<(), Cor
         return Ok(());
     }
     let before = proof_level(tx.conn, issue)?;
-    tx.conn.execute(
-        "UPDATE issues SET proof_level = ?1 WHERE id = ?2",
-        params![to.as_str(), issue],
-    )?;
+    write_proof_level(tx, issue, to.as_str())?;
     touch(tx, issue)?;
     let after = proof_level(tx.conn, issue)?;
-    crate::inbox::rules_changed(tx, None, Some(issue))?;
     let looks = own_looks(tx.conn, issue)?;
     let was_there = one_was_there(tx, issue, &looks)?;
     Said::of_issue(issue)

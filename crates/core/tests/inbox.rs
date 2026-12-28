@@ -1111,6 +1111,71 @@ fn a_line_is_there_as_long_as_what_it_is_about_holds() {
 }
 
 #[test]
+fn taking_off_the_owners_label_ends_the_wait_until_undo() {
+    use common::edits::set;
+    use nonlinear_core::Field;
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    let label = "I want to see it";
+    b.store.add_label(&owner_ctx(), &id, label).unwrap();
+    finishes(&b, &a, &id, "One.");
+    let waits = || (numbers(&b).0, lines(&b, EVERYTHING)[0].done_at.is_none());
+    assert_eq!(waits(), (1, true));
+    let off = json!({"remove": [label]});
+    let events = set(&b, &id, Field::Labels, json!(null), off).unwrap();
+    assert_eq!(waits(), (0, false));
+    b.store.undo(&owner_ctx(), events[0], None).unwrap();
+    assert_eq!(waits(), (1, true));
+}
+
+#[test]
+fn one_place_writes_an_issues_proof_level() {
+    use std::{fs, path::Path};
+    let mut writers = Vec::new();
+    let mut folders = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+    while let Some(folder) = folders.pop() {
+        for file in fs::read_dir(folder).unwrap() {
+            let path = file.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else {
+                let text = fs::read_to_string(&path).unwrap().to_ascii_lowercase();
+                let sql = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                for _ in sql.matches("update issues set proof_level") {
+                    writers.push(path.file_name().unwrap().to_str().unwrap().to_owned());
+                }
+            }
+        }
+    }
+    assert_eq!(writers, ["edit_issue.rs"]);
+}
+
+#[test]
+fn undoing_a_rule_change_leaves_a_finished_check_closed() {
+    use common::edits::change_it;
+    use nonlinear_core::{Field, What};
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    the_owner_checks(&b);
+    finishes(&b, &a, &id, "One.");
+    let events = change_it(
+        &b,
+        What::Team("TST".into()),
+        Field::AgentsCheck,
+        json!(false),
+        json!(true),
+    )
+    .unwrap();
+    assert!(lines(&b, EVERYTHING)[0].done_at.is_some());
+    b.store.set_status(&owner_ctx(), &id, "done").unwrap();
+    b.store.undo(&owner_ctx(), events[0], None).unwrap();
+    assert_eq!(numbers(&b).0, 0);
+    assert!(lines(&b, EVERYTHING)[0].done_at.is_some());
+}
+
+#[test]
 fn letting_agents_check_closes_only_the_lines_that_stop_waiting() {
     use common::edits::{change_it, set};
     use nonlinear_core::{Field, What};
