@@ -71,6 +71,9 @@ function turned(one: string, other: string): number {
   return Math.min(apart, 360 - apart)
 }
 
+/** How far two colors are apart in red, green or blue, whichever is most. */
+const offBy = (one: string, other: string) => Math.max(...partsOf(one).map((part, i) => Math.abs(part - (partsOf(other)[i] ?? 0))))
+
 /** The colors that break a rule. Of a background and what is on it, it is what is on it. */
 const faint = (all: Colors) =>
   new Set(under(all).map(({ rule: { text, on } }) => (surfaces.includes(text) ? on : text)))
@@ -83,13 +86,28 @@ function worked(what: () => void): number {
   return (user + system) / 1000
 }
 
-const fixed = sets(2000, 1).map(({ name, base, own: was }) => {
+/** One set, before it was fixed and after. */
+function tried({ name, base, own: was }: Given) {
   let got = { own: was, moved: [] as Color[], surfaces: false }
   const took = worked(() => {
     got = fix(base, was)
   })
   return { ...got, name, base, was, took, before: derive(base, was), after: derive(base, got.own) }
-})
+}
+
+const fixed = sets(2000, 1).map(tried)
+
+/** Here the text gets another shade on the backgrounds that follow it, and on those the first one
+    again. So these backgrounds can be kept as they are: almost what would be worked out. */
+const toAndFro = (
+  [
+    ['madder-light', { side: '#bc6b37', prog: '#fa71db' }],
+    ['madder-light', { side: '#b56f23', acc: '#9e76e2', rev: '#b812e9', done: '#ba9b5e' }],
+    // If they had to follow once more, the sidebar or the page would have to move.
+    ['fleece-dark', { panel: '#60588b' }],
+    ['fleece-dark', { side: '#85823b', panel: '#beb4ed' }],
+  ] as const
+).map(([name, own]) => tried({ name, base: block(name), own }))
 
 test('the built-in palettes keep every rule, and nothing in them changes', () => {
   for (const { name, base } of blocks) expect(fix(base, {}), name).toEqual({ own: {}, moved: [], surfaces: false })
@@ -102,13 +120,30 @@ describe('any colors at all', () => {
   })
 
   test('it says exactly what has moved, and whether a background had to', () => {
-    for (const { name, base, was, own, before, after, moved, surfaces: isBackground } of fixed) {
+    for (const { name, base, was, own, before, after, moved, surfaces: isBackground } of [...fixed, ...toAndFro]) {
       const set = said({ name, own: was })
       expect(moved, set).toEqual(colors.filter((color) => before[color] !== after[color]))
-      // If none had to, each background is still what was chosen, or what is worked out by itself.
       if (isBackground) continue
+      // If none had to, each background is still what was chosen, or what is worked out by itself.
       const byItself = derive(base, { ...only(chosen, own), ...only(workedOut, was) })
-      for (const color of surfaces) expect(after[color], `${color} in ${set}`).toBe(byItself[color])
+      for (const color of surfaces) {
+        const isKept = own[color] !== undefined && was[color] === undefined
+        if (isKept) expect(offBy(after[color], byItself[color]), `${color} in ${set}`).toBeLessThanOrEqual(16)
+        else expect(after[color], `${color} in ${set}`).toBe(byItself[color])
+      }
+    }
+  })
+
+  test('it says that a background had to move only if one had to', () => {
+    for (const { name, base, was, own, surfaces: isBackground } of [...fixed, ...toAndFro]) {
+      // The new words and marks, on backgrounds as they were chosen or are worked out by themselves.
+      const words = colors.filter((color) => !surfaces.includes(color))
+      const still = derive(base, { ...only(surfaces, was), ...only(words, own) })
+      if (under(still).length === 0) expect(isBackground, said({ name, own: was })).toBe(false)
+    }
+    for (const { was, own, surfaces: isBackground } of toAndFro) {
+      expect(isBackground).toBe(false)
+      expect({ side: own.side, panel: own.panel }).toEqual({ side: was.side, panel: was.panel })
     }
   })
 
@@ -209,6 +244,26 @@ test('4.499 is not enough', () => {
   const got = fix(base, own)
   expect(got.moved).toEqual(['prog'])
   expect(contrast(got.own.prog ?? '', '#ffffff')).toBeGreaterThanOrEqual(4.5)
+})
+
+test('one accent stays one color, also if it can’t be read in one of its two places only', () => {
+  const base = block('fleece-light')
+  // Links and buttons can be read. "Waiting on you" has the same color and can't, on this well.
+  const own = { acc: '#5a55c8', well: '#d8dce4' }
+  const bad = under(derive(base, own)).map(({ rule }) => rule.what)
+  expect(bad).toContain('ask on well')
+  expect(bad.filter((what) => what.includes('acc'))).toEqual([])
+  const after = derive(base, fix(base, own).own)
+  expect(under(after)).toEqual([])
+  expect(after.ask).toBe(after.acc)
+
+  const next = numbers(6)
+  for (let i = 0; i < 300; i++) {
+    const { name, base } = blocks[i % blocks.length] ?? { name: '', base: block('fleece-light') }
+    const mine: Own = Object.fromEntries([...chosen.filter(() => next() < 0.35), 'acc', 'well'].map((color) => [color, anyColor(next)]))
+    const all = derive(base, fix(base, mine).own)
+    expect(all.ask, said({ name, own: mine })).toBe(all.acc)
+  }
 })
 
 describe('what is worked out follows the text and the accent', () => {

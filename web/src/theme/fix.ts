@@ -110,11 +110,11 @@ function nearest(
 function mend(from: Colors, shades: Shades): Colors | undefined {
   const all = { ...from }
   for (const color of movable) {
-    const mine = seesTo.get(color) ?? []
-    if (mine.every((rule) => isKept(rule, all))) continue
-    // In most themes the accent and "waiting on you" are one color. Then they stay one.
+    // In most themes the accent and "waiting on you" are one color. Then they stay one, and move if it
+    // can't be read as either of the two.
     const both: readonly Color[] = color === 'acc' && from.ask === from.acc ? ['acc', 'ask'] : [color]
     const must = both.flatMap((one) => seesTo.get(one) ?? [])
+    if (must.every((rule) => isKept(rule, all))) continue
     const shade = nearest(shades(from[color]), must, (rule, tried) => {
       for (const one of both) all[one] = tried
       return !isKept(rule, all)
@@ -147,12 +147,18 @@ function behind(base: Colors, own: Own, { panel, tenths }: Moved): Colors {
   return all
 }
 
+interface Mended {
+  all: Colors
+  /** How often a background had to be moved. */
+  steps: number
+}
+
 /** These colors, moved until everything can be read. `own` says what the backgrounds are worked out
     from, and `before` which words and marks there were. */
-function mended(base: Colors, own: Own, before: Colors, shades: Shades): Colors {
+function mended(base: Colors, own: Own, before: Colors, shades: Shades): Mended {
   const page = shadeOf(before.panel)
   const away = (isDark(before.panel) ? -1 : 1) * 0.01
-  let best: { all: Colors; steps: number } | undefined
+  let best: Mended | undefined
 
   // The page stays as long as that is possible: somebody looks at it most, and mostly chose it.
   // The other backgrounds go toward it, but at most nine tenths of the way, or nobody would see
@@ -178,24 +184,30 @@ function mended(base: Colors, own: Own, before: Colors, shades: Shades): Colors 
     if (gone === 0 && best) break
   }
   if (!best) throw new Error('These colors can’t be made readable.')
-  return best.all
+  return best
 }
 
 /** The same, and what is worked out from the text and the accent follows them. Otherwise a chosen row
     would keep the shade that it got from a text that nobody could read, and that is none. */
-function followed(base: Colors, own: Own, before: Colors): Colors {
+function followed(base: Colors, own: Own, before: Colors): Mended {
   const shades = shadesOf()
-  let all = mended(base, own, before, shades)
-  // With other grounds the text can have to move a little further. That gets less each time, and
-  // what comes out can be read in any case. So a few rounds are enough.
+  let best = mended(base, own, before, shades)
+  // With other grounds the text can have to move a little further, and then they follow again. That
+  // gets less each time, or it goes to and fro between shades that lie side by side. What comes out
+  // can be read in any case. So a few rounds are enough.
   for (let round = 0, last = before; round < 6; round++) {
-    if (all.ink === last.ink && all.acc === last.acc) break
-    last = all
+    const { ink, acc } = best.all
+    if (ink === last.ink && acc === last.acc) break
+    last = best.all
     const words: Own = {}
-    for (const color of ['ink', 'acc'] as const) if (all[color] !== before[color]) words[color] = all[color]
-    all = mended(base, { ...own, ...words }, before, shades)
+    for (const color of ['ink', 'acc'] as const) if (last[color] !== before[color]) words[color] = last[color]
+    const next = mended(base, { ...own, ...words }, before, shades)
+    // The first round gets the grounds away from a text that nobody could read. After that, no
+    // background moves only so that the others can follow once more.
+    if (round > 0 && next.steps > best.steps) break
+    best = next
   }
-  return all
+  return best
 }
 
 export interface Fixed {
@@ -215,7 +227,7 @@ const isAsked = (color: Color) => rules.some(({ text, on, over }) => [text, on, 
 export function fix(base: Colors, own: Own): Fixed {
   const before = derive(base, own)
   if (under(before).length === 0) return { own, moved: [], surfaces: false }
-  const all = followed(base, own, before)
+  const { all, steps } = followed(base, own, before)
   const now: Own = {}
   // The nine first, because the others are worked out from them. Of those only what is different
   // from that has to be said. A color that no rule asks about never is, unless somebody chose it: it
@@ -232,7 +244,7 @@ export function fix(base: Colors, own: Own): Fixed {
   return {
     own: now,
     moved: colors.filter((color) => after[color] !== before[color]),
-    surfaces: surfaces.some((color) => now[color] !== undefined && now[color] !== own[color]),
+    surfaces: steps > 0,
   }
 }
 
