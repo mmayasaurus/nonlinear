@@ -245,6 +245,35 @@ fn after_a_break_the_key_is_looked_up_again() {
 }
 
 #[test]
+fn a_refused_numbered_key_can_still_be_in_the_file() {
+    let home = home();
+    let keys = json!({"crew:1":"AGENT-A", "AGENT-A":"key-of-a"});
+    fs::write(home.path().join("keys.json"), keys.to_string()).unwrap();
+    let fake = Fake::on(home.path(), |_| {
+        Answer::Json(
+            401,
+            json!({"stand_down":null,"message":nonlinear_core::UNKNOWN_KEY,
+            "detail":null,"notice":null}),
+        )
+    });
+    let mut client = client(home.path());
+    for op in [view(), Op::RunsOn] {
+        let Err(ClientError::Refused(body)) = client.call(&place(), op, LONG) else {
+            panic!("the key was refused");
+        };
+        assert!(
+            body.message
+                .contains("may have been retired. Ask the owner"),
+            "{}",
+            body.message
+        );
+        assert!(!body.message.contains("keys.json"));
+        assert_eq!(body.detail["crew_gone"], true);
+    }
+    assert_eq!(fake.asked().len(), 2);
+}
+
+#[test]
 fn an_answer_with_a_status_is_final() {
     let home = home();
     for status in [400, 401, 409, 500, 503] {

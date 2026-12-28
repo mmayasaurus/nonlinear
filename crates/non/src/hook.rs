@@ -11,7 +11,7 @@ use std::panic;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nonlinear_wire::{Op, Report, Reported, SettingsOf, Start};
 use serde::Deserialize;
@@ -172,6 +172,7 @@ impl Event {
 
 /// All there is to do. Nothing means that there is nothing to say.
 fn work(program: Option<Program>, most: Duration) -> Option<()> {
+    let began = Instant::now();
     let event = Event::read(io::stdin().lock());
     let (event, program) = (event?, program?);
     let Said { report, heard } = event.said()?;
@@ -214,13 +215,17 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
             let text = match report {
                 Report::Started(_) => {
                     // The key file knows a new name only in capitals.
-                    let name = if client.current_name(name.clone()) != name {
-                        let reply = client.call(&place, Op::Whoami, Duration::ZERO).ok()?;
-                        shaped::<nonlinear_wire::Me>(&reply.ok)?.name?
-                    } else {
-                        name
-                    };
-                    Some(started(&name, &issues))
+                    let mut current = client.current_name(name.clone());
+                    // Leave time to print the issues even if the name never comes.
+                    client.patience = most.saturating_sub(began.elapsed()) / 2;
+                    if current != name
+                        && let Ok(reply) = client.call(&place, Op::Whoami, Duration::ZERO)
+                        && let Some(name) =
+                            shaped::<nonlinear_wire::Me>(&reply.ok).and_then(|me| me.name)
+                    {
+                        current = name;
+                    }
+                    Some(started(&current, &issues))
                 }
                 Report::Stopping if !issues.is_empty() => Some(asked_for_a_handoff(&issues)),
                 // A notice by itself is no reason to go on, which uses some of the

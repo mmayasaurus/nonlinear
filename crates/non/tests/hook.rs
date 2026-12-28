@@ -212,6 +212,39 @@ fn stand_in() -> (TempDir, Command) {
     (dir, command)
 }
 
+#[test]
+fn a_rename_still_reports_issues_when_whoami_fails() {
+    for silent in [false, true] {
+        let (dir, mut command) = stand_in();
+        let home = dir.path().join("home");
+        let keys = json!({"crew:1": "AGENT-B", "AGENT-B": "key"});
+        fs::write(home.join("keys.json"), keys.to_string()).unwrap();
+        let fake = Fake::on(&home, move |seen| {
+            if seen.json()["op"] == "whoami" {
+                if silent {
+                    return Answer::Silence;
+                }
+                return Answer::Json(
+                    500,
+                    json!({"message":"Try again.", "stand_down":null, "detail":null, "notice":null}),
+                );
+            }
+            Answer::ok(json!({"known":true,"issues":[{
+                "id":"TST-1","title":"One","crew":"agent-b","outside":false,"check":false
+            }]}))
+        });
+        let binding = json!([fake.file.folder, 1, "AGENT-A"]);
+        command.env("NONLINEAR_CREW", binding.to_string());
+        let start = claude("run-1").starts(&dir.path().join("work"), "startup");
+        let said = run(command, Some(start.to_string().as_bytes()));
+        assert_eq!((said.code, said.err.as_str()), (Some(0), ""));
+        assert_eq!(fake.asked()[1].json()["op"], "whoami");
+        let text = context(serde_json::from_str(&said.out).ok());
+        assert!(text.contains("on shift there as \"AGENT-B\""), "{text}");
+        assert!(text.contains("TST-1:\n> One"), "{text}");
+    }
+}
+
 /// Runs a hook where something is wrong, and holds that nobody notices.
 fn unnoticed(command: Command, input: Option<&[u8]>, what: &str) {
     in_time(LONGEST, what, || {

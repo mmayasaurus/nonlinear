@@ -138,7 +138,7 @@ pub(crate) const LOST_NUMBER: &str = "The crew member that this run began as isn
 pub(crate) struct Client {
     home: PathBuf,
     agent: Agent,
-    patience: Duration,
+    pub(crate) patience: Duration,
     /// How long the last look for a server may take, or the only one.
     last_look: Duration,
     /// When all of it has to be over, if somebody waits no longer than that.
@@ -320,15 +320,23 @@ impl Client {
             // The owner could have retired this member between our look at
             // the file and the call. Even a command we never repeat should say so.
             let (key, who) = self.key()?;
-            if who != SignedIn::Crew {
+            let same_key = self.open.as_ref().is_some_and(|open| open.key == key);
+            if who != SignedIn::Crew || (self.crew.is_some() && same_key) {
                 if let Err(ClientError::Refused(mut body)) = result {
-                    body.message = LOST_NUMBER.into();
+                    // The refusal can arrive before the new key file.
+                    body.message = if who == SignedIn::Crew {
+                        "Nonlinear didn't accept this run's key. The crew member may have been \
+                         retired. Ask the owner, and carry on with your work until then."
+                    } else {
+                        LOST_NUMBER
+                    }
+                    .into();
                     body.detail = serde_json::json!({"crew_gone":true});
                     return Err(ClientError::Refused(body));
                 }
                 return result;
             }
-            if !can_retry || self.open.as_ref().is_some_and(|open| open.key == key) {
+            if !can_retry || same_key {
                 return result;
             }
             can_retry = false;
