@@ -3447,6 +3447,57 @@ test('a fault leaves the last answer in place and tries again', async () => {
   await until('the next answer', () => store.answered('ask_list').answer === 2)
 })
 
+test('what changes without a word is asked again when somebody wants that', async () => {
+  const server = one()
+  const store = await open(server)
+  const op = { window: 'hooks' } as const
+  let value = 1
+  server.answers['hooks'] = () => value
+  // Nobody shows it: there is nothing to ask again.
+  await store.askAgain(op)
+  expect(server.names()).not.toContain('hooks')
+  store.watch(op, { parts: ['crew'] })
+  await until('the answer', () => store.answered(op).answer === 1)
+  value = 2
+  server.byHand.add('hooks')
+  const asked = store.askAgain(op)
+  expect(store.answered(op).answer).toBe(1)
+  held(server).answer()
+  await asked
+  expect(store.answered(op).answer).toBe(2)
+  // It is over too if there is no answer, and it is asked again once Nonlinear is back.
+  const lost = store.askAgain(op)
+  held(server).lose()
+  await lost
+  expect(store.answered(op).answer).toBe(2)
+  value = 3
+  server.byHand.delete('hooks')
+  await until('it is asked again', () => store.answered(op).answer === 3)
+})
+
+test('what has to ask other programs holds nothing else up, and its last answer counts', async () => {
+  const server = one()
+  const store = await open(server)
+  const op = { window: 'accounts' } as const
+  server.byHand.add('accounts')
+  store.watch(op, { parts: ['crew'] })
+  held(server).answer(1)
+  await until('the first answer', () => store.answered(op).answer === 1)
+  server.changePart('crew', { owner_name: 'Sam' })
+  await until('it is asked again', () => server.held.length === 1)
+  server.change('TST-1', { title: 'Another' })
+  await until('the row is there all the same', () => store.row('TST-1')?.title === 'Another')
+  expect(store.basics()?.owner_name).toBe('Sam')
+  server.changePart('crew', {})
+  await until('it is asked once more', () => server.held.length === 2)
+  const [older, newer] = server.held.splice(0)
+  newer?.answer(3)
+  await until('the newer answer', () => store.answered(op).answer === 3)
+  older?.answer(2)
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  expect(store.answered(op).answer).toBe(3)
+})
+
 test('a view follows its new ID, its links and the names in it', async () => {
   const server = one()
   const store = await open(server)

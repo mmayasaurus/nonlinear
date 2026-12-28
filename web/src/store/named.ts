@@ -61,7 +61,7 @@ export const nameOfField = (field: Field): string => fields[field]
 /** What a text in a call was written into, by its key there. */
 export const nameOfKey = (key: string): string => (key in fields ? nameOfField(key as Field) : key.replaceAll('_', ' '))
 
-type Named = Pick<SharedBasics, 'teams' | 'projects' | 'labels' | 'crew'>
+type Named = Pick<SharedBasics, 'teams' | 'projects' | 'labels' | 'crew' | 'retired'>
 
 function nameOfThing(what: What, { teams, projects, labels, crew }: Named): string {
   if ('issue' in what) return what.issue
@@ -71,6 +71,16 @@ function nameOfThing(what: What, { teams, projects, labels, crew }: Named): stri
   if ('label' in what) return labels.find(({ id }) => id === what.label)?.name ?? 'a label'
   if ('crew' in what) return crew.find(({ id }) => id === what.crew)?.name ?? 'a crew member'
   return 'fact' in what ? 'something in the shared brain' : 'a comment'
+}
+
+/** Retiring somebody, or bringing them back. Nothing if it is about anything else. */
+function nameOfRetiring(op: Op, { crew, retired }: Named): string | undefined {
+  if (typeof op !== 'object' || !('owner' in op) || typeof op.owner !== 'object') return undefined
+  const goes = 'trash' in op.owner ? op.owner.trash : undefined
+  const [one, ...more] = goes ?? ('put_back' in op.owner ? op.owner.put_back : [])
+  if (one?.kind !== 'crew' || more.length > 0) return undefined
+  const name = [...crew, ...retired].find(({ id }) => String(id) === one.id)?.name ?? 'a crew member'
+  return goes ? `Retiring ${name}` : `Bringing back ${name}`
 }
 
 const nameOfStatus = (status: number, teams: Named['teams']) =>
@@ -96,6 +106,7 @@ const calls: Record<string, (id: string) => string> = {
   add_status: () => 'A new status',
   add_label_to_team: () => 'A new label',
   add_crew: () => 'A new crew member',
+  add_account: () => 'A new account',
   rename_crew: () => 'A new name for a crew member',
   end_claim: (id) => `The end of the work on ${id}`,
   mark_done: (id) => `The word that ${id} is done`,
@@ -120,6 +131,8 @@ export function nameOfChange(op: Op, basics: Named): string {
     if (names.length === 1 || (names.length === 2 && things.length === 1)) return begin(`${names.join(' and ')} of ${all}`)
     return things.length === 1 ? `${String(names.length)} changes to ${all}` : `Changes to ${all}`
   }
+  const retiring = nameOfRetiring(op, basics)
+  if (retiring !== undefined) return retiring
   const name = callName(op)
   const { id: number, issue, team, ask, from, to, line, does } = insideOf(op)
   if (typeof from === 'string' && typeof to === 'string') {

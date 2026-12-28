@@ -16,7 +16,7 @@ import type { Reply } from '../wire/Reply.ts'
 import type { RowsPage } from '../wire/RowsPage.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
-import { kindOf, takesItsTime, type AnswerTo, type Look } from './calls.ts'
+import { asksOthers, kindOf, takesItsTime, type AnswerTo, type Look } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { Line, type Before, type Unsaved } from './line.ts'
 import { asDraft, bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKey, isKeptIn, issuesOf, keeps, moreOf, prefOf, statusSeen, textOf } from './ops.ts'
@@ -737,9 +737,15 @@ export class Store {
     const keys = [...this.#old.named]
     // More names than the server takes at once: then all of them.
     const drafts = this.#old.drafts || all || keys.length > AT_ONCE
-    const asked = [...this.#asked.values()].filter(({ isOld }) => isOld)
+    const old = [...this.#asked.values()].filter(({ isOld }) => isOld)
+    const asked = old.filter(({ op }) => !asksOthers(op))
     this.#old = { all: false, basics: false, drafts: false, parts: false, named: new Set(), issues: new Set() }
-    for (const one of asked) one.isOld = false
+    for (const one of old) {
+      one.isOld = false
+      if (asksOthers(one.op)) this.#askBeside(one).catch(() => {
+        // It says itself what went wrong.
+      })
+    }
     const number = ++this.#loads
     const every = all || issues.size > AT_ONCE
     const names = [...issues]
@@ -913,6 +919,28 @@ export class Store {
       asked.tries = 0
       asked.said = said
     }
+  }
+
+  /** Asks for one thing beside everything else that is loaded. If there is no answer, it is asked
+      again with everything else, once Nonlinear answers. */
+  async #askBeside(asked: Asked) {
+    const stream = this.#stream
+    try {
+      await this.#ask(asked, stream?.signal)
+      this.#draw()
+    } catch {
+      asked.isOld = true
+      stream?.abort()
+    }
+  }
+
+  /** Asks anew for something that a screen shows and that can be another by now without a word:
+      how a program is signed in, when somebody was last heard from. For "Ask again", and for what
+      changes with the time alone. Its last answer stays until the next one is there. It is over
+      when the server has answered, or when nobody answers. */
+  readonly askAgain = async (op: Look): Promise<void> => {
+    const asked = this.#asked.get(JSON.stringify(op))
+    if (asked) await this.#askBeside(asked)
   }
 
   /** Asks once more for all that goes by these issues, as if they had changed. For whoever

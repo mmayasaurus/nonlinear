@@ -25,6 +25,15 @@ test('filing, joining labels and the owner’s name have names of their own', ()
   expect(name({ owner: { call_owner: { name: null } } })).toBe('Your name')
 })
 
+test('retiring and bringing back say whom, and an account is one', () => {
+  const agent = { family: '', portrait: null, strengths: '', account: null, teams: [], teams_in_trash: [], on_shift: false }
+  const all = { ...basics, crew: [{ ...agent, id: 3, name: 'agent-a' }], retired: [{ id: 4, name: 'agent-b', family: '', portrait: null, since: 0, finished: 0 }] }
+  expect(nameOfChange({ owner: { trash: [{ kind: 'crew', id: '3' }] } }, all)).toBe('Retiring agent-a')
+  expect(nameOfChange({ owner: { put_back: [{ kind: 'crew', id: '4' }] } }, all)).toBe('Bringing back agent-b')
+  expect(nameOfChange({ owner: { put_back: [{ kind: 'crew', id: '9' }] } }, all)).toBe('Bringing back a crew member')
+  expect(name({ window: { add_account: { label: 'Codex, account 2', program: 'codex', own_key: false } } })).toBe('A new account')
+})
+
 test('what a change is about, in words', () => {
   expect(name({ edit: [issue('TST-1', 'priority')] })).toBe('The priority of TST-1')
   expect(name({ edit: [issue('TST-1', 'title', 'description')] })).toBe('The title and the description of TST-1')
