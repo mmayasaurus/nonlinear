@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { RouterProvider } from 'react-aria-components'
 import type { Drafting } from '../parts/drafts.ts'
 import { LinksProvider } from '../parts/link.tsx'
@@ -173,6 +173,20 @@ export function SettingsSideGallery() {
   const isSmall = useSmallWindow()
   const usual = isSmall ? 224 : 236
   const [chosenWidth, setChosenWidth] = useState<number>()
+  const [agents, setAgents] = useState<readonly OnShiftAgent[]>(liveAgents)
+
+  // Lets a test change which agents are on shift while keeping focus in the foot list.
+  useEffect(() => {
+    const onAgents = (event: Event) => {
+      if (event instanceof CustomEvent && Array.isArray(event.detail)) {
+        setAgents(event.detail as OnShiftAgent[])
+      }
+    }
+    window.addEventListener('gallery-agents', onAgents)
+    return () => {
+      window.removeEventListener('gallery-agents', onAgents)
+    }
+  }, [])
 
   const go = (to: string) => {
     if (to.startsWith('/preferences') && view === 'crew') setView('prefs')
@@ -336,7 +350,7 @@ export function SettingsSideGallery() {
               }}
               onChoose={choose}
               waiting={showFoot ? { href: '/waiting', count: 4 } : undefined}
-              agents={showFoot ? liveAgents : []}
+              agents={showFoot ? agents : []}
               width={chosenWidth ?? usual}
               isUsual={chosenWidth === undefined}
               onWidth={(next) => {

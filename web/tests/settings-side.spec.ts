@@ -498,3 +498,123 @@ test('every search entry beside Preferences and Crew finds a real control on its
     })
   }
 })
+
+test('in the real Shell: late-loading pages (100 ms and 1,500 ms) focus the found setting without false missing messages, and give up on input', async ({ openWindow }) => {
+  test.slow()
+
+  // 100 ms late: setting receives focus once loaded and nothing false is said meanwhile.
+  const fast = await openWindow({ ...shell, path: '/preferences?delay=100' })
+  await expect(fast.getByRole('textbox', { name: 'Your name' })).toBeVisible()
+  const fastSearch = findBox(fast)
+  const fastMessages = fast.getByRole('region', { name: 'Messages' })
+  await fastSearch.click()
+  await fastSearch.fill('Retired')
+  await fastSearch.press('Enter')
+  await expect(heading(fast, 'Crew')).toBeVisible()
+  await expect(fast.getByRole('button', { name: /^Bring back / }).first()).toBeFocused({ timeout: 5_000 })
+  await expect(fastMessages).not.toContainText('Nobody is retired right now.')
+
+  // 1,500 ms late: stays quiet while loading, focuses once loaded, and gives up if the user types first.
+  const slow = await openWindow({ ...shell, path: '/preferences?delay=1500' })
+  await expect(slow.getByRole('textbox', { name: 'Your name' })).toBeVisible({ timeout: 5_000 })
+  const slowSearch = findBox(slow)
+  const slowMessages = slow.getByRole('region', { name: 'Messages' })
+  await slowSearch.click()
+  await slowSearch.fill('Retired')
+  await slowSearch.press('Enter')
+  await expect(heading(slow, 'Crew')).toBeVisible()
+  await expect(slow.locator('main [aria-busy="true"]')).toBeVisible()
+  await slow.waitForTimeout(400)
+  await expect(slowMessages).not.toContainText('Nobody is retired right now.')
+  await expect(slow.getByRole('button', { name: /^Bring back / }).first()).toBeFocused({ timeout: 5_000 })
+  await expect(slowMessages).not.toContainText('Nobody is retired right now.')
+
+  // User starts typing in "Find a setting" before the delayed page arrives: focus is not stolen.
+  await slowSearch.click()
+  await slowSearch.fill('Back up now')
+  await slowSearch.press('Enter')
+  await expect(heading(slow, 'Backups')).toBeVisible()
+  await expect(slow.locator('main [aria-busy="true"]')).toBeVisible()
+  await slowSearch.click()
+  await slowSearch.fill('font')
+  await expect(slow.getByRole('button', { name: 'Back up now' })).toBeVisible({ timeout: 5_000 })
+  await expect(slowSearch).toBeFocused()
+  await expect(slowMessages).not.toContainText('isn’t on this page')
+
+  // 1,500 ms late and truly missing: stays quiet while loading, says missing only after loaded.
+  const missing = await openWindow({ ...shell, path: '/preferences?delay=1500&settings=empty' })
+  await expect(missing.getByRole('textbox', { name: 'Your name' })).toBeVisible({ timeout: 5_000 })
+  const missingSearch = findBox(missing)
+  const missingMessages = missing.getByRole('region', { name: 'Messages' })
+  await missingSearch.click()
+  await missingSearch.fill('Retired')
+  await missingSearch.press('Enter')
+  await expect(heading(missing, 'Crew')).toBeVisible()
+  await expect(missing.locator('main [aria-busy="true"]')).toBeVisible()
+  await missing.waitForTimeout(400)
+  await expect(missingMessages).not.toContainText('Nobody is retired right now.')
+  await expect(missing.locator('main [aria-busy="true"]')).toHaveCount(0, { timeout: 5_000 })
+  await expect(missingMessages).toContainText('Nobody is retired right now.')
+})
+
+test('in the real Shell: Back to app forgets an overwritten forward step and opens Waiting on you', async ({ openWindow }) => {
+  // Reviewer's steps: Inbox, Preferences, "Waiting on you" at the foot, ⌘[, Appearance, Hooks, "Back to app".
+  const page = await openWindow({ ...shell, path: '/inbox' })
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  await mainNav(page).getByRole('link', { name: 'Preferences' }).click()
+  await expect(heading(page, 'General')).toBeVisible()
+
+  const side = nav(page, 'Settings')
+  await side.locator('.set-side-waiting').click()
+  await expect(heading(page, 'Waiting on you')).toBeVisible()
+
+  await page.keyboard.press('Meta+[')
+  await expect(heading(page, 'General')).toBeVisible()
+  await side.getByRole('link', { name: 'Appearance', exact: true }).click()
+  await expect(heading(page, 'Appearance')).toBeVisible()
+  await side.getByRole('link', { name: 'Hooks', exact: true }).click()
+  await expect(heading(page, 'Hooks')).toBeVisible()
+
+  await side.getByRole('button', { name: 'Back to app' }).click()
+  await expect(heading(page, 'Waiting on you')).toBeVisible()
+  expect(path(page)).toBe('/waiting')
+})
+
+test('when a focused agent at the foot goes off shift, focus moves to the agent standing there now, else Waiting on you', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await openGallery(page)
+  const side = nav(page, 'Settings')
+
+  const allAgents = [
+    { id: 1, name: 'agent-a', portrait: 'sheep-white', state: 'Working', color: 'mut', loud: false, href: '/crew' },
+    { id: 2, name: 'agent-c', portrait: 'skein-red', state: 'Working', color: 'mut', loud: false, href: '/crew' },
+    { id: 3, name: 'agent-d', portrait: 'sheep-four-horns', state: 'Waiting on you', color: 'ask', loud: true, href: '/crew' },
+    { id: 4, name: 'agent-b', portrait: 'skein-yellow', state: 'Stuck', color: 'stuck', loud: true, href: '/crew' },
+  ]
+  const setAgents = (ids: number[]) =>
+    page.evaluate(
+      (next) => window.dispatchEvent(new CustomEvent('gallery-agents', { detail: next })),
+      ids.map((id) => allAgents.find((one) => one.id === id)).filter(Boolean),
+    )
+
+  // Focused middle agent (agent-c, spot 2) goes off shift -> agent-d (now spot 2) gets focus, arrows keep working.
+  await side.getByRole('link', { name: /agent-c/ }).focus()
+  await setAgents([1, 3, 4])
+  await expect(side.getByRole('link', { name: /agent-d/ })).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(side.getByRole('link', { name: /agent-b/ })).toBeFocused()
+
+  // Focused last agent (agent-b) goes off shift -> new last agent (agent-d) gets focus.
+  await setAgents([1, 3])
+  await expect(side.getByRole('link', { name: /agent-d/ })).toBeFocused()
+
+  // Reordering while focused keeps focus with the same agent.
+  await setAgents([3, 1])
+  await expect(side.getByRole('link', { name: /agent-d/ })).toBeFocused()
+
+  // Focused first agent goes off shift -> remaining agent gets focus; then last agent goes -> Waiting on you gets focus.
+  await setAgents([1])
+  await expect(side.getByRole('link', { name: /agent-a/ })).toBeFocused()
+  await setAgents([])
+  await expect(side.getByRole('link', { name: 'Waiting on you 4', exact: true })).toBeFocused()
+})

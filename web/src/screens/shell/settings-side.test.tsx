@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { fonts } from '../../theme/fonts.ts'
 import { themes } from '../../theme/palettes.ts'
 import type { AgentWork } from '../../wire/AgentWork.ts'
@@ -14,6 +14,8 @@ import { PreferencesHead } from '../preferences/head.tsx'
 import { tellings } from '../preferences/telling.ts'
 import type { Built } from './screen.ts'
 import {
+  afterNavigation,
+  bringSetting,
   buildSettingsGroups,
   findSettings,
   isSettingsScreen,
@@ -23,6 +25,7 @@ import {
   type SettingsGroup,
 } from './settings-find.ts'
 import { SettingsSide } from './settings-side.tsx'
+import { nextAgentAfter } from './sidebar.tsx'
 
 const Nothing = () => null
 
@@ -418,5 +421,183 @@ test('buttons whose labels change keep stable data-setting attributes', () => {
   )
   expect(accountsWriting).toContain('Go on writing')
   expect(accountsWriting).toContain('data-setting="add-account"')
+})
+
+test('CrewScreen marks itself aria-busy while loading and omits it when loaded', () => {
+  const loading = renderToStaticMarkup(<CrewScreen page="crew" isLoading />)
+  expect(loading).toContain('aria-busy="true"')
+  const loaded = renderToStaticMarkup(<CrewScreen page="crew">Body</CrewScreen>)
+  expect(loaded).not.toContain('aria-busy')
+})
+
+test('bringSetting waits while a page is loading, focuses when content arrives, reports missing only once loaded, and gives up on user input', () => {
+  type Listener = (event: unknown) => void
+  let active: unknown = null
+  const listeners = new Map<string, Set<Listener>>()
+  const rafs = new Map<number, () => void>()
+  let rafId = 0
+  let observerCb: (() => void) | undefined
+  let disconnected = false
+
+  class FakeObserver {
+    constructor(cb: () => void) {
+      observerCb = cb
+      disconnected = false
+    }
+    observe() {
+      return
+    }
+    disconnect() {
+      disconnected = true
+    }
+  }
+
+  vi.stubGlobal('CSS', { escape: (s: string) => s })
+  vi.stubGlobal('MutationObserver', FakeObserver)
+  vi.stubGlobal('requestAnimationFrame', (cb: () => void) => {
+    const id = ++rafId
+    rafs.set(id, cb)
+    return id
+  })
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => {
+    rafs.delete(id)
+  })
+  vi.stubGlobal('document', {
+    get activeElement() {
+      return active
+    },
+  })
+  vi.stubGlobal('window', {
+    addEventListener: (name: string, fn: Listener) => {
+      const set = listeners.get(name) ?? new Set()
+      set.add(fn)
+      listeners.set(name, set)
+    },
+    removeEventListener: (name: string, fn: Listener) => {
+      listeners.get(name)?.delete(fn)
+    },
+  })
+
+  const flushRaf = () => {
+    const pending = [...rafs.values()]
+    rafs.clear()
+    for (const fn of pending) fn()
+  }
+  const fire = (name: string, event: unknown) => {
+    for (const fn of [...(listeners.get(name) ?? [])]) fn(event)
+  }
+
+  const makeFrame = (state: { loading: boolean; hasSetting: boolean }) => {
+    const settingEl = {
+      matches: () => true,
+      focus: () => {
+        active = settingEl
+      },
+      scrollIntoView: () => undefined,
+    }
+    const frame = {
+      focus: () => {
+        active = frame
+      },
+      contains: (node: unknown) => node === frame || (state.hasSetting && node === settingEl),
+      querySelector: (selector: string) => {
+        if (selector === '[aria-busy="true"]') return state.loading ? {} : null
+        if (selector === '[data-setting="retired"]') return state.hasSetting ? settingEl : null
+        return null
+      },
+      querySelectorAll: () => [],
+    }
+    return { frame: frame as unknown as HTMLElement, settingEl }
+  }
+
+  try {
+    // 1. Page starts loading (aria-busy), then arrives with the setting: focuses it, never says missing.
+    active = null
+    const state1 = { loading: true, hasSetting: false }
+    const { frame: frame1, settingEl: el1 } = makeFrame(state1)
+    const missing1: string[] = []
+    bringSetting(frame1, { id: 'retired', name: 'Retired', ifMissing: 'Nobody is retired right now.' }, (msg) => {
+      missing1.push(msg)
+    })
+    flushRaf()
+    expect(active).toBe(frame1)
+    expect(missing1).toEqual([])
+    expect(disconnected).toBe(false)
+
+    state1.loading = false
+    state1.hasSetting = true
+    observerCb?.()
+    flushRaf()
+    expect(active).toBe(el1)
+    expect(missing1).toEqual([])
+    expect(disconnected).toBe(true)
+
+    // 2. Page starts loading, then finishes WITHOUT the setting: says missing only after loaded.
+    active = null
+    const state2 = { loading: true, hasSetting: false }
+    const { frame: frame2 } = makeFrame(state2)
+    const missing2: string[] = []
+    bringSetting(frame2, { id: 'retired', name: 'Retired', ifMissing: 'Nobody is retired right now.' }, (msg) => {
+      missing2.push(msg)
+    })
+    flushRaf()
+    expect(missing2).toEqual([])
+    state2.loading = false
+    observerCb?.()
+    flushRaf()
+    expect(missing2).toEqual(['Nobody is retired right now.'])
+    expect(disconnected).toBe(true)
+
+    // 3. User types or presses while page is loading: gives up, so late arrival neither focuses nor says missing.
+    active = null
+    const state3 = { loading: true, hasSetting: false }
+    const { frame: frame3 } = makeFrame(state3)
+    const missing3: string[] = []
+    bringSetting(frame3, { id: 'retired', name: 'Retired', ifMissing: 'Nobody is retired right now.' }, (msg) => {
+      missing3.push(msg)
+    })
+    fire('keydown', { key: 'a', repeat: false })
+    expect(disconnected).toBe(true)
+    state3.loading = false
+    state3.hasSetting = true
+    observerCb?.()
+    flushRaf()
+    expect(active).toBe(frame3)
+    expect(missing3).toEqual([])
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+test('afterNavigation forgets the saved step when a new page overwrites it from earlier in history', () => {
+  // Reviewer's steps: Inbox (0) -> Preferences (1) -> Waiting on you (2) -> ⌘[ (1) -> Appearance (2) -> Hooks (3) -> Back to app.
+  const waiting = { path: '/waiting', choices: '', step: 2 }
+  // ⌘[ back to Preferences (step 1, came: 'back') keeps the step because forward entry still exists.
+  const afterBack = afterNavigation(waiting, 'back', 1)
+  expect(afterBack).toEqual(waiting)
+  // Opening Appearance (step 2, came: 'new') overwrites step 2: forget the step, keep the address.
+  const afterAppearance = afterNavigation(afterBack, 'new', 2)
+  expect(afterAppearance).toEqual({ path: '/waiting', choices: '', step: undefined })
+  // Opening Hooks (step 3, came: 'new') keeps the address without a step, so Back to app goes straight to /waiting.
+  const afterHooks = afterNavigation(afterAppearance, 'new', 3)
+  expect(settingsTarget(afterHooks, 3, '/waiting')).toEqual({ kind: 'to', address: '/waiting' })
+
+  // Normal path: Inbox (0) -> Preferences (1) -> Appearance (2) -> Hooks (3) keeps step 0 and steps back cleanly.
+  const inbox = { path: '/inbox', choices: '', step: 0 }
+  const normal = afterNavigation(afterNavigation(afterNavigation(inbox, 'new', 1), 'new', 2), 'new', 3)
+  expect(normal).toEqual(inbox)
+  expect(settingsTarget(normal, 3, '/waiting')).toEqual({ kind: 'by', steps: -3 })
+})
+
+test('nextAgentAfter moves focus to the agent standing in that spot, or returns undefined when none are left', () => {
+  const four = [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }]
+  // Middle agent (2, index 1) goes off shift -> agent now at index 1 (3) takes focus.
+  expect(nextAgentAfter(four, [{ id: 1 }, { id: 3 }, { id: 4 }], 2)).toBe(3)
+  // Last agent (4, index 3) goes off shift -> new last agent (3) takes focus.
+  expect(nextAgentAfter(four, [{ id: 1 }, { id: 2 }, { id: 3 }], 4)).toBe(3)
+  // Order changes while focused agent stays -> stays on the same agent.
+  expect(nextAgentAfter(four, [{ id: 4 }, { id: 2 }, { id: 1 }, { id: 3 }], 2)).toBe(2)
+  // Only agent goes off shift -> undefined (caller focuses "Waiting on you").
+  expect(nextAgentAfter([{ id: 1 }], [], 1)).toBeUndefined()
 })
 

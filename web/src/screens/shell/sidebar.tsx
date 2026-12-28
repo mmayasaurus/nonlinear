@@ -1,4 +1,4 @@
-import { createElement, useRef, useState, useSyncExternalStore, type ComponentProps, type KeyboardEvent, type PointerEvent } from 'react'
+import { createElement, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type KeyboardEvent, type PointerEvent } from 'react'
 import { Link } from 'react-aria-components/Link'
 import { Icon } from '../../icons/icon.tsx'
 import { Logo, ProjectMark } from '../../icons/marks.tsx'
@@ -300,10 +300,59 @@ export function RovingLink({ tabStop, ...props }: ComponentProps<typeof Link> & 
   )
 }
 
+/** Picks which agent stands in the same spot after the focused agent goes off shift. Returns the
+    same agent if it is still on shift (even if reordered), or undefined if none are left. */
+export function nextAgentAfter(
+  was: readonly { id: number }[],
+  now: readonly { id: number }[],
+  focusedId: number | undefined,
+): number | undefined {
+  if (focusedId === undefined || now.length === 0) return undefined
+  if (now.some(({ id }) => id === focusedId)) return focusedId
+  const at = was.findIndex(({ id }) => id === focusedId)
+  if (at < 0) return undefined
+  return now[Math.min(at, now.length - 1)]?.id
+}
+
 /** Agents currently on shift, shown at the foot of a sidebar. All agents share one stop for Tab,
-    with Up/Down/Home/End moving between them. */
-export function AgentsOnShift({ agents }: { agents: readonly OnShiftAgent[] }) {
+    with Up/Down/Home/End moving between them. If the focused agent goes off shift, focus moves
+    to the agent now standing in its spot, or else to `returnTo` ("Waiting on you"). */
+export function AgentsOnShift({
+  agents,
+  returnTo,
+}: {
+  agents: readonly OnShiftAgent[]
+  returnTo?: (() => HTMLElement | null | undefined) | undefined
+}) {
   const [focusedId, setFocusedId] = useState<number>()
+  const listRef = useRef<HTMLUListElement>(null)
+  const prevAgents = useRef<readonly OnShiftAgent[]>(agents)
+  const wasInside = useRef(false)
+  const fallback = useEffectEvent(() => returnTo?.())
+
+  useLayoutEffect(() => {
+    const prev = prevAgents.current
+    prevAgents.current = agents
+    if (!wasInside.current || focusedId === undefined) return
+    if (agents.some(({ id }) => id === focusedId)) return
+    const active = document.activeElement
+    if (active && active !== document.body) {
+      wasInside.current = false
+      return
+    }
+    const nextId = nextAgentAfter(prev, agents, focusedId)
+    if (nextId !== undefined) {
+      const el = listRef.current?.querySelector<HTMLElement>(`a[data-agent-id="${String(nextId)}"]`)
+      if (el) {
+        el.focus()
+        el.scrollIntoView({ block: 'nearest' })
+        return
+      }
+    }
+    wasInside.current = false
+    fallback()?.focus()
+  }, [agents, focusedId])
+
   if (agents.length === 0) return null
   const tabId = focusedId !== undefined && agents.some(({ id }) => id === focusedId) ? focusedId : agents[0]?.id
 
@@ -333,11 +382,27 @@ export function AgentsOnShift({ agents }: { agents: readonly OnShiftAgent[] }) {
 
   return (
     <ul
+      ref={listRef}
       className="set-side-agents"
       aria-label="Agents on shift"
       onKeyDown={onKeyDown}
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setFocusedId(undefined)
+        if (event.relatedTarget instanceof Node) {
+          if (!event.currentTarget.contains(event.relatedTarget)) {
+            wasInside.current = false
+            setFocusedId(undefined)
+          }
+          return
+        }
+        // Focus went to nothing: either the agent just went off shift (removed from the DOM),
+        // or the user clicked empty space outside the list.
+        const target = event.target
+        queueMicrotask(() => {
+          if (target instanceof Element && target.isConnected && target !== document.activeElement) {
+            wasInside.current = false
+            setFocusedId(undefined)
+          }
+        })
       }}
     >
       {agents.map((agent) => (
@@ -348,6 +413,7 @@ export function AgentsOnShift({ agents }: { agents: readonly OnShiftAgent[] }) {
             tabStop={agent.id === tabId}
             data-agent-id={agent.id}
             onFocus={() => {
+              wasInside.current = true
               setFocusedId(agent.id)
             }}
           >

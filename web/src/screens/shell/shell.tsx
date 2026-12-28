@@ -16,7 +16,7 @@ import { useOwnKeys } from './own-keys.ts'
 import { moveOn, nameOfFocus, placeOf, staysHere } from './places.ts'
 import { ChoicesBelow, find, keepInEntry, readEntry, Router, useAddress, useGo } from './router.tsx'
 import { addressOf, entryOf, homeOf, isAlways, isBuilt, lookUp, nameOf, teamOf, type Built, type Known, type Leads, type Line } from './screen.ts'
-import { buildSettingsGroups, focusSetting, isSettingsScreen, onShiftFrom, readReturnPlace, settingsTarget, type ReturnPlace, type SettingHit } from './settings-find.ts'
+import { afterNavigation, bringSetting, buildSettingsGroups, isSettingsScreen, onShiftFrom, readReturnPlace, settingsTarget, type ReturnPlace, type SettingHit, type SettingTarget } from './settings-find.ts'
 import { SettingsSide } from './settings-side.tsx'
 import { NARROWEST, Sidebar, useSmallWindow, WIDEST } from './sidebar.tsx'
 import './shell.css'
@@ -105,6 +105,9 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     ) {
       setBeforeSettings({ path: below.path, choices: below.choices, step: below.step })
     }
+  } else {
+    const next = afterNavigation(beforeSettings, address.came, address.step)
+    if (next !== beforeSettings) setBeforeSettings(next)
   }
   useEffect(() => {
     if (isSettings && !isOver && beforeSettings !== undefined) keepInEntry(BEFORE_SETTINGS, beforeSettings)
@@ -157,13 +160,12 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   // ---- Where somebody was ----
 
   const main = useRef<HTMLElement>(null)
-  const pendingSetting = useRef<{
-    href: string
-    id?: string | undefined
-    name: string
-    focusLabel?: string | undefined
-    ifMissing?: string | undefined
-  }>(undefined)
+  const pendingSetting = useRef<(SettingTarget & { href: string }) | undefined>(undefined)
+  const cancelSetting = useRef<(() => void) | undefined>(undefined)
+  useEffect(() => () => {
+    cancelSetting.current?.()
+    cancelSetting.current = undefined
+  }, [])
   const before = useRef({ below, entry: address.entry })
   useLayoutEffect(() => {
     const was = before.current
@@ -173,17 +175,18 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     if (address.came === 'instead') moveOn(was.entry, address.entry)
     const frame = main.current
     if (!frame || isOver || staysHere(was.below, below, address.came)) return
+    cancelSetting.current?.()
+    cancelSetting.current = undefined
     const target = pendingSetting.current
     pendingSetting.current = undefined
     if (target && target.href === below.path) {
-      if (focusSetting(frame, target)) return
-      const id = requestAnimationFrame(() => {
-        if (focusSetting(frame, target)) return
-        if (!frame.contains(document.activeElement)) frame.focus()
-        toast({ text: target.ifMissing ?? `${target.name} isn’t on this page right now.` })
+      const stop = bringSetting(frame, target, (text) => {
+        toast({ text })
       })
+      cancelSetting.current = stop
       return () => {
-        cancelAnimationFrame(id)
+        stop()
+        if (cancelSetting.current === stop) cancelSetting.current = undefined
       }
     }
     if (address.came === 'back') return bringBack(frame, address.entry)
@@ -196,12 +199,20 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     const frame = main.current
     if (hit.href === below.path) {
       pendingSetting.current = undefined
+      cancelSetting.current?.()
+      cancelSetting.current = undefined
       if (frame) {
         if (hit.settingId !== undefined) {
-          if (focusSetting(frame, { id: hit.settingId, name: hit.name, focusLabel: hit.focusLabel })) return
-          toast({ text: hit.ifMissing ?? `${hit.name} isn’t on this page right now.` })
+          cancelSetting.current = bringSetting(
+            frame,
+            { id: hit.settingId, name: hit.name, focusLabel: hit.focusLabel, ifMissing: hit.ifMissing },
+            (text) => {
+              toast({ text })
+            },
+          )
+        } else {
+          frame.focus()
         }
-        frame.focus()
       }
       return
     }

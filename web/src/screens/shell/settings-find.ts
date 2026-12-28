@@ -222,6 +222,17 @@ export function readReturnPlace(raw: unknown): ReturnPlace | undefined {
   return { path, choices, step }
 }
 
+/** When a new page is pushed at or before a remembered `before.step`, the browser has discarded
+    the old forward entry at that step number. Forget the step, and keep the address. */
+export function afterNavigation(
+  before: ReturnPlace | undefined,
+  came: 'new' | 'back' | 'instead',
+  step: number | undefined,
+): ReturnPlace | undefined {
+  if (!before || before.step === undefined || came !== 'new' || step === undefined) return before
+  return step <= before.step ? { path: before.path, choices: before.choices, step: undefined } : before
+}
+
 /** Where "Back to app" and Esc lead: back in history to the screen before settings when safely
     behind the current step, else directly to its address, else to the window's first screen. */
 export function settingsTarget(
@@ -273,6 +284,89 @@ function controlInside(root: HTMLElement): HTMLElement {
   if (primary) return primary
   if (!root.hasAttribute('tabindex')) root.tabIndex = -1
   return root
+}
+
+/** What `bringSetting` looks for on a settings page. */
+export interface SettingTarget {
+  id?: string | undefined
+  name: string
+  focusLabel?: string | undefined
+  ifMissing?: string | undefined
+}
+
+const MODIFIER_KEYS = new Set(['Shift', 'Meta', 'Control', 'Alt', 'CapsLock'])
+
+/** Keeps trying to focus a searched setting until the page has finished loading, watching DOM
+    changes as `bringBack` does and giving up as soon as the user types, presses, or leaves.
+
+    How a page signals loading: a page whose content is already there does nothing special (no
+    element has `aria-busy="true"`). A page that loads late marks its container with
+    `aria-busy="true"` while waiting for the server (for example `<CrewScreen page="crew"
+    isLoading={problem === undefined}>` in `LiveCrew`) and removes `aria-busy` once its content
+    or an error is rendered. Only once no `[aria-busy="true"]` remains does `onMissing` fire.
+
+    Returns a cleanup function that stops watching. */
+export function bringSetting(
+  frame: HTMLElement,
+  target: SettingTarget,
+  onMissing: (message: string) => void,
+): () => void {
+  if (focusSetting(frame, target)) return () => undefined
+  if (!frame.contains(document.activeElement)) frame.focus()
+
+  let stopped = false
+  let next = 0
+  const isLoading = () => frame.querySelector('[aria-busy="true"]') !== null
+  const missingMessage = target.ifMissing ?? `${target.name} isn’t on this page right now.`
+
+  const stop = () => {
+    if (stopped) return
+    stopped = true
+    cancelAnimationFrame(next)
+    watching.disconnect()
+    for (const name of ['pointerdown', 'keydown'] as const) window.removeEventListener(name, giveUp, true)
+  }
+
+  const giveUp = (event: Event) => {
+    if (typeof event === 'object' && 'key' in event) {
+      const key = (event as KeyboardEvent).key
+      if (MODIFIER_KEYS.has(key)) return
+      if ((event as KeyboardEvent).repeat && key === 'Enter') return
+    }
+    stop()
+  }
+
+  const check = () => {
+    if (stopped) return
+    if (focusSetting(frame, target)) {
+      stop()
+      return
+    }
+    if (isLoading()) {
+      if (!frame.contains(document.activeElement)) frame.focus()
+      return
+    }
+    if (!frame.contains(document.activeElement)) frame.focus()
+    stop()
+    onMissing(missingMessage)
+  }
+
+  const watching = new MutationObserver(() => {
+    if (stopped) return
+    cancelAnimationFrame(next)
+    next = requestAnimationFrame(check)
+  })
+
+  watching.observe(frame, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ['aria-busy', 'data-setting', 'aria-label'],
+  })
+  for (const name of ['pointerdown', 'keydown'] as const) window.addEventListener(name, giveUp, true)
+  if (!isLoading()) next = requestAnimationFrame(check)
+
+  return stop
 }
 
 /** Moves keyboard focus to a matched setting inside `<main>`, returning true if found. */

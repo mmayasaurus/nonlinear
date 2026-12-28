@@ -86,6 +86,7 @@ export function SettingsSide({
   const searchRef = useRef<HTMLInputElement>(null)
   const hitsListRef = useRef<HTMLUListElement>(null)
   const groupsRef = useRef<HTMLDivElement>(null)
+  const waitingRef = useRef<HTMLAnchorElement>(null)
 
   const trimmed = query.trim()
   const isSearching = trimmed !== ''
@@ -374,7 +375,7 @@ export function SettingsSide({
         {hasFoot && (
           <div className="set-side-foot" role="group" aria-label="Waiting on you and agents on shift">
             {waiting && (
-              <Link href={waiting.href} className="set-side-waiting">
+              <Link ref={waitingRef} href={waiting.href} className="set-side-waiting">
                 <Icon name="waiting" size={16} />
                 <span className="set-side-waiting-name">Waiting on you</span>
                 {waiting.useCount ? (
@@ -387,7 +388,7 @@ export function SettingsSide({
                 )}
               </Link>
             )}
-            <AgentsOnShift agents={agents} />
+            <AgentsOnShift agents={agents} returnTo={() => waitingRef.current} />
           </div>
         )}
       </div>
