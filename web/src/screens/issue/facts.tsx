@@ -184,9 +184,11 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
             onEdit({ field: 'labels', from: null, to: labelsNow(now) }, nothing)
           }}
           foot={
-            <>
-              New labels are made in the <TextLink href={to.labels}>settings of the team</TextLink>.
-            </>
+            to.labels !== null && (
+              <>
+                New labels are made in the <TextLink href={to.labels}>settings of the team</TextLink>.
+              </>
+            )
           }
         />
       </Fact>

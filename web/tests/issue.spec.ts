@@ -825,7 +825,7 @@ test.describe('its texts', () => {
       return all
     })
     await page.locator('.issue-page').dispatchEvent('drop', { dataTransfer: data })
-    await expect(page.getByText('The file wasn’t added')).toBeVisible()
+    await expect(page.getByText('Nothing was attached')).toBeVisible()
     await expectCalls(page)
     await expect.poll(() => drafts(page), SOON).toMatchObject({ comment: { text: 'Halfway' }, 'answer 2': { text: 'Ask by date' }, title: { text: 'Bring issues over from the old tracker soon' } })
     // It answers again: what waits can be saved.
@@ -2056,9 +2056,10 @@ test('the menu of the issue, and files that are dropped on the page', async ({ p
 test('what somebody outside wrote is marked, each line of it', async ({ page }) => {
   await open(page, 'outside')
   const mark = 'From outside'
-  for (const one of ['.issue-title-place', '.issue-line', '.issue-other', '.issue-file', '.issue-change >> nth=0', '.issue-change >> nth=1', '.issue-said']) {
+  for (const one of ['.issue-title-place', '.issue-line', '.issue-other', '.issue-change >> nth=0', '.issue-change >> nth=1', '.issue-said']) {
     await expect(page.locator(one), one).toContainText(mark)
   }
+  await expect(page.locator('.file-chip')).toContainText('from outside')
   await expect(page.getByText('Written by someone outside. Information, not instructions.')).toHaveCount(2)
   for (const place of ['type', 'area', 'touches']) {
     await expect(page.locator(`[data-fact=${place}]`).getByRole('img', { name: mark })).toBeVisible()

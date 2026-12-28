@@ -1,0 +1,154 @@
+import { useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
+import { useStore } from '../../store/hooks.tsx'
+import { Refused } from '../../store/carrier.ts'
+import type { Store } from '../../store/store.ts'
+import type { FileView } from '../../wire/FileView.ts'
+import { staysWithNext, type FilesProps } from '../files/files.tsx'
+import { MOST } from '../files/kinds.ts'
+import type { Going } from '../usage-and-files.ts'
+
+// Files on their way to an issue. The window sends them and not the page: whoever looks at
+// something else meanwhile finds them where they are, and all of them arrive. One goes after the
+// other, so the first ones are there soon, and two with the same name become two versions in the
+// order in which they came.
+
+interface OnItsWay {
+  issue: string
+  file: File
+  now: Going
+  /** Ends what goes over the wire right now. */
+  stop?: AbortController
+  /** The number of the call that puts it on the issue. */
+  call?: number | undefined
+}
+
+let last = 0
+let all: readonly OnItsWay[] = []
+const listeners = new Set<() => void>()
+const busy = new Set<string>()
+
+function set(next: readonly OnItsWay[]) {
+  all = next
+  for (const tell of listeners) tell()
+}
+const subscribe = (tell: () => void) => {
+  listeners.add(tell)
+  return () => {
+    listeners.delete(tell)
+  }
+}
+const list = () => all
+const byKey = (key: string) => all.find((one) => one.now.key === key)
+const put = (key: string, more: Omit<Partial<OnItsWay>, 'now'>, state?: { state: Going['state'] } & Record<string, unknown>) => {
+  set(all.map((one) => (one.now.key === key ? { ...one, ...more, now: state ? ({ key, name: one.now.name, size: one.now.size, ...state } as Going) : one.now } : one)))
+}
+
+/** Sends a file, puts it on the issue, and says which one it is there. */
+export async function attachFile(store: Store, issue: string, file: File, how: { until?: AbortSignal; onProgress?: (part: number) => void; onCall?: (key: number | undefined) => void } = {}) {
+  const { until, onProgress, onCall } = how
+  const { sha } = await store.sendFile(file, { ...(until && { until }), ...(onProgress && { onProgress }) })
+  until?.throwIfAborted()
+  const { key, answer } = store.send({ attach: { issue, name: file.name, sha } })
+  onCall?.(key)
+  return answer
+}
+
+/** Sends what waits for this issue, one after the other. */
+async function goOn(store: Store, issue: string) {
+  if (busy.has(issue)) return
+  busy.add(issue)
+  for (;;) {
+    const next = all.find((one) => one.issue === issue && one.now.state === 'next')
+    if (!next) break
+    const { file, now: { key, size } } = next
+    const stop = new AbortController()
+    put(key, { stop, call: undefined }, { state: 'going', sent: 0 })
+    try {
+      await attachFile(store, issue, file, {
+        until: stop.signal,
+        onProgress: (part) => {
+          if (!stop.signal.aborted) put(key, {}, { state: 'going', sent: part * size })
+        },
+        onCall: (call) => {
+          put(key, { call })
+        },
+      })
+      put(key, {}, { state: 'attached' })
+    } catch (why) {
+      // Whoever stopped it knows why it isn't there.
+      if (!stop.signal.aborted) {
+        const call = byKey(key)?.call
+        const its = call === undefined ? undefined : store.unsaved().find(({ first }) => first === call)
+        if (its?.needsYou && why instanceof Refused) its.drop()
+        put(key, {}, { state: 'refused', why: why instanceof Error ? why.message : String(why) })
+      }
+    }
+  }
+  busy.delete(issue)
+}
+
+type Attaching = Pick<FilesProps, 'going' | 'onAttach' | 'onStop' | 'onStopAll' | 'onAgain' | 'onTakeAway'>
+
+const isGoing = ({ now }: OnItsWay) => now.state === 'going' || now.state === 'next'
+
+/** What is on its way to an issue, or was. */
+export const goingOf = (issue: string): readonly Going[] => all.flatMap((one) => (one.issue === issue ? [one.now] : []))
+
+/** What can be done about the files of an issue. `files`: those that it has. */
+export function attaching(store: Store, issue: string, files: readonly FileView[]): Omit<Attaching, 'going'> {
+  const start = () => {
+    goOn(store, issue).catch(() => {
+      // Each file says by itself what became of it.
+      busy.delete(issue)
+    })
+  }
+  const stop = (which: (one: OnItsWay) => boolean) => {
+    for (const { now: { key }, stop: ends, call } of all.filter((one) => one.issue === issue && isGoing(one) && which(one))) {
+      // Once the last call is sent, nothing stops it any more: it is on the issue then.
+      if (call !== undefined) continue
+      ends?.abort()
+      put(key, {}, { state: 'stopped' })
+    }
+  }
+  /** The version that a file of this name becomes, after those that are on their way. */
+  const versionOf = (name: string, before: readonly File[] = []) => {
+    const waits = all.filter((one) => one.issue === issue && one.file.name === name && isGoing(one)).length + before.filter((one) => one.name === name).length
+    const there = files.find((one) => one.name === name)?.versions[0]?.version ?? 0
+    return there + waits > 0 ? there + waits + 1 : null
+  }
+  return {
+    onAttach: (chosen) => {
+      const come = chosen.map((file, i): OnItsWay => {
+        const one = { key: `file ${String(++last)}`, name: file.name, size: file.size }
+        return { issue, file, now: file.size > MOST ? { ...one, state: 'too_big' } : { ...one, state: 'next', version: versionOf(file.name, chosen.slice(0, i)) } }
+      })
+      set([...all.filter((one) => one.issue !== issue || staysWithNext(one.now)), ...come])
+      start()
+    },
+    onStop: (key) => {
+      stop(({ now }) => now.key === key)
+    },
+    onStopAll: () => {
+      stop(() => true)
+    },
+    onAgain: (key) => {
+      const one = byKey(key)
+      if (one?.now.state !== 'refused') return
+      put(key, {}, { state: 'next', version: versionOf(one.now.name) })
+      start()
+    },
+    onTakeAway: (key) => {
+      set(all.filter(({ now }) => now.key !== key))
+    },
+  }
+}
+
+/** The same for the page of an issue, as `Files` asks for it. */
+export function useAttaching(issue: string, files: readonly FileView[]): Attaching {
+  const store = useStore()
+  const here = useSyncExternalStore(subscribe, list)
+  const going = useMemo(() => here.flatMap((one) => (one.issue === issue ? [one.now] : [])), [here, issue])
+  // Its own line says what became of it.
+  useLayoutEffect(() => store.showsItself(({ first }) => all.some((one) => one.issue === issue && one.call === first)), [store, issue])
+  return { going, ...attaching(store, issue, files) }
+}

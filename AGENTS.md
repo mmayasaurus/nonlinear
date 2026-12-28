@@ -653,6 +653,12 @@ made-up data. `web/tests/real.spec.ts` tries the real ones, in the window, on a 
   an "Undo", for whatever doesn't show where it was pressed. `undo(event, together)` is for a line
   of the history, and asks first if it takes back more than that line says. `noted(events)` is for a
   change that shows by itself: ⌘Z takes it back too.
+- **How far a change is, right where it was made:** the page of an issue notes what it sends by the
+  place that it was written in, with `useSendsFrom(issue)` from `./issue/sent.ts`, and `savingOf`
+  says it there. `<NotSaved />` leaves those out while the page is there. If somebody else changed
+  the same first, the window asks, and the page says nothing.
+- **"Done means"** goes through `changeMeans` in `./issue/means-changes.ts`: one line after the
+  other, made from the lines as they are then. Never send the list as the page shows it.
 - **A bar with buttons at the bottom:** `useBelowToasts(ref)`, or messages lie on top of it.
 - **To copy a text that has to be asked for:** `copyLater` from `web/src/screens/copying.ts`. WebKit
   lets a page write to the clipboard only in the moment of the press.
