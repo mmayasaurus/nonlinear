@@ -212,12 +212,12 @@ export interface Sending {
     is there, `<NotSaved />` shows what was refused. */
 export function useSend(): Sending {
   const store = useStore()
-  const unsaved = useUnsaved()
   const [sent, setSent] = useState<{ key: number | undefined; refused?: string; retry?: boolean; warned?: Op }>()
   /** Not the state: a second press can come before anything is drawn again. */
   const isOnItsWay = useRef(false)
-  const one = unsaved.find(({ key }) => key === sent?.key)
   const key = sent?.key
+  // This form still owns its message when the change moves to Not saved.
+  const one = useSeen((store) => store.unsaved().find((change) => change.key === key))
   // Only a no. What waits for Nonlinear is said by the window, and two values are asked about there.
   useLayoutEffect(
     () => (key === undefined ? undefined : store.showsItself((other) => other.key === key && other.needsYou && other.state !== 'changed')),
@@ -229,11 +229,11 @@ export function useSend(): Sending {
     if (sent?.retry && !retrying) isOnItsWay.current = false
   }, [sent, retrying])
   // An expired reply counts as saved. The window already says when it was saved.
-  const refused = sent?.retry
+  const refused = sent?.retry || one?.before !== undefined
     ? (one?.needsYou ? one.says : undefined)
     : one?.needsYou || sent?.key === undefined ? sent?.refused : undefined
   const forget = () => {
-    if (one?.needsYou === true) one.drop()
+    if (one?.needsYou && one.before === undefined) one.drop()
     setSent(undefined)
   }
   return {
@@ -242,7 +242,9 @@ export function useSend(): Sending {
     forget,
     send: (op, then) => {
       if (isOnItsWay.current) return
-      if (one?.mayBeDone && one.needsYou) {
+      // Only the owner in Not saved can take an earlier change along or let it go.
+      if (one?.before !== undefined && same(one.op, op)) return
+      if (one?.before === undefined && one?.mayBeDone && one.needsYou) {
         if (same(one.op, op)) {
           isOnItsWay.current = true
           setSent({ key: one.key, retry: true })

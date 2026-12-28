@@ -4880,7 +4880,7 @@ test.each(['yes', 'no', 'lost'])('separate queue ignores a late %s after taking 
   server.change('TST-1', { priority: 3 })
   await until('the later answer', () => store.row('TST-1')?.priority === 3)
   expect(store.unsaved()).toMatchObject([{ op, state: 'saving', needsYou: false }])
-  expect(current.call.request_id).not.toBe(late.call.request_id)
+  expect(current.call.request_id).toBe(late.call.request_id)
   current.refuse(400, 'Only this answer counts.')
   await until('the new refusal', () => store.unsaved()[0]?.says === 'Only this answer counts.')
 })
@@ -5047,15 +5047,119 @@ test('separate queue restores a dropped draft even if a later board has the same
   expect(opsOf(store)).toHaveLength(2)
 })
 
-test('separate queue keeps an old priority visible without holding up closing', async () => {
+test.each([
+  ['priority', change('priority', 1, 3)],
+  ['check', verdict(true, '')],
+  ['answer', replyTo('Yes')],
+] as const)('closing waits for an earlier %s until the owner lets it go', async (_, op) => {
   const server = one()
   const store = await open(server)
   server.goAway()
   await until('away', () => store.standing().is === 'away')
-  store.call(change('priority', 1, 3)).catch(() => undefined)
+  store.call(op).catch(() => undefined)
   await loadBackup(server, store)
   expect(store.unsaved()).toMatchObject([{ says: words.otherData }])
+  expect(store.hasUnsaved()).toBe(true)
+  expect(store.leave()).toBe('needs_you')
+  store.unsaved()[0]?.drop()
   expect(store.leave()).toBe('done')
+})
+
+test.each(['older last', 'newer last'])('Undo keeps only the newer check and a draft of the other reason (%s)', async (order) => {
+  const server = one()
+  const store = await open(server)
+  server.goAway()
+  await until('away', () => store.standing().is === 'away')
+  store.call(verdict(false, 'My reason')).catch(() => undefined)
+  const older = store.unsaved()[0]?.drop()
+  const next = verdict(true, '')
+  store.call(next).catch(() => undefined)
+  await loadBackup(server, store)
+  const newer = store.unsaved()[0]?.drop()
+  if (order === 'older last') {
+    expect(newer?.()).toBeUndefined()
+    expect(older?.()).toBe(words.newerChoice)
+  } else {
+    expect(older?.()).toBeUndefined()
+    expect(newer?.()).toBeUndefined()
+  }
+  expect(opsOf(store).filter((op) => !prefOf(op))).toEqual([next])
+  expect(opsOf(store).map(prefOf)).toContainEqual({ key: 'draft.TST-1.check', value: { from: '', text: 'My reason' }, there: null })
+  expect(store.drafts('TST-1').drafts['check']).toBeUndefined()
+})
+
+test.each(['older last', 'newer last'])('Undo after a backup keeps the earlier answer as words only (%s)', async (order) => {
+  const server = one()
+  const store = await open(server)
+  server.goAway()
+  await until('away', () => store.standing().is === 'away')
+  store.call(replyTo('My own words')).catch(() => undefined)
+  const undo = store.unsaved()[0]?.drop()
+  store.call(replyTo('Yes')).catch(() => undefined)
+  await loadBackup(server, store)
+  const restore = order === 'newer last' ? store.unsaved()[0]?.drop() : undefined
+  expect(undo?.()).toBe(restore ? undefined : words.newerChoice)
+  restore?.()
+  expect(opsOf(store).filter((op) => !prefOf(op))).toEqual([replyTo('Yes')])
+  expect(opsOf(store).map((op) => textOf(prefOf(op)?.value))).toContain('My own words')
+})
+
+test('Undo across a backup refuses the older priority', async () => {
+  const server = one()
+  const store = await open(server)
+  server.goAway()
+  await until('away', () => store.standing().is === 'away')
+  store.call(change('priority', 0, 2)).catch(() => undefined)
+  const undo = store.unsaved()[0]?.drop()
+  const last = change('priority', 0, 3)
+  store.call(last).catch(() => undefined)
+  await loadBackup(server, store)
+  expect(undo?.()).toBe(words.newerChoice)
+  expect(opsOf(store)).toEqual([last])
+})
+
+test('a comment with a lost reply keeps its number through two backups and an expired reply', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('comment')
+  const op = { comment: { id: 'TST-1', body: 'Only once' } }
+  store.call(op).catch(() => undefined)
+  const original = held(server).call
+  for (const life of ['two', 'three']) {
+    server.goAway()
+    await until('away', () => store.standing().is === 'away')
+    server.comeBack(life, { rows: [row('TST-1')], at: 1 })
+    await until('back', () => store.standing().is === 'here')
+    expect(store.unsaved()).toMatchObject([{ op, mayBeDone: true }])
+    store.unsaved()[0]?.again()
+    expect(held(server).call).toMatchObject({ op, request_id: original.request_id })
+  }
+  held(server).refuse(409, 'Saved last week.', { done: true })
+  await until('no more to save', () => !store.hasUnsaved())
+  expect(store.takeDone()).toEqual(['Saved last week.'])
+})
+
+const withExpectations: [string, Op][] = [
+  ['check', verdict(true, '')],
+  ['edit', change('priority', 1, 3)],
+  ['move_to_team', moveAway],
+  ['join_labels', { owner: { join_labels: { from: 1, into: 2, seen: 'shown' } } }],
+  ['done', { done: { id: 'TST-1', had: taken, text: 'Done' } }],
+  ['mark_done', { owner: { mark_done: { id: 'TST-1', had: taken, text: 'Done' } } }],
+  ['undo', { owner: { undo: { event: 1, anyway: 'shown' } } }],
+  ['trash', { owner: { trash: [{ kind: 'issue', id: 'TST-1', held_by: taken }] } }],
+  ['empty_trash', { owner: { empty_trash: [{ kind: 'issue', id: 'TST-1', at: 10 }] } }],
+]
+test.each(withExpectations)('saving an uncertain %s on a backup makes a new request with the original expectations', async (name, op) => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add(name)
+  store.call(op).catch(() => undefined)
+  const original = held(server).call
+  await loadBackup(server, store)
+  store.unsaved()[0]?.again()
+  expect(held(server).call.op).toEqual(op)
+  expect(held(server).call.request_id).not.toBe(original.request_id)
 })
 
 test.each(['clear', 'put away', 'move', 'while loading'])('an earlier removal leaves the backup draft alone (%s)', async (how) => {

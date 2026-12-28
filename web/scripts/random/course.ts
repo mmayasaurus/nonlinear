@@ -322,7 +322,7 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
 
   const check = () => {
     for (const [body, count] of countBy(world.data.comments.map(({ body }) => body))) {
-      if (count > 1 && typed.get(tokensIn(body)[0] ?? '')?.again !== true) breaks('twice', `the comment ${body} is there ${String(count)} times`)
+      if (count > 1) breaks('twice', `the comment ${body} is there ${String(count)} times`)
     }
     for (const one of typed.values()) {
       if (one.promise === 'kept' && one.how !== 'draft' && !world.had.has(one.token) && ![...world.had.keys()].some((text) => text.includes(one.token))) {
@@ -1143,12 +1143,18 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
     if (how.backups && !how.alwaysNewKey && how.closes && pick < 0.25) {
       const issue = world.agentCreates()
       const win = open()
+      const retry = open()
       const { store, net } = win
       await calm(6, 250)
       store.write(issue, 'comment', 'Backup draft')
       store.write(issue, 'description', 'Backup description')
       store.saveDrafts()
       await calm(6, 250)
+      const once = { comment: { id: issue, body: 'Before the backup' } }
+      retry.store.call(once).catch(() => undefined)
+      const lost = world.flights.find((one) => one.net === retry.net && same(one.call.op, once))
+      if (!lost) throw new Error('The comment never went.')
+      world.fault(lost, true)
       const backup = world.backups.length
       world.backUp()
       world.agentEdits(issue, 'title', 'Different title')
@@ -1182,6 +1188,10 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
       if (!store.unsaved().some(({ state }) => state === 'changed')) breaks('threw', 'No title conflict before the backup.')
       world.kill(() => false)
       await advance(2500)
+      const choose = (pass: boolean) => ({ check: { id: issue, pass, text: '' } })
+      retry.store.call(choose(false)).catch(() => undefined)
+      const backFirst = retry.store.unsaved().find(({ op }) => callName(op) === 'check')?.drop()
+      retry.store.call(choose(true)).catch(() => undefined)
       store.write(issue, 'comment', 'Old comment')
       store.write(issue, 'description', null)
       store.saveDrafts()
@@ -1191,6 +1201,19 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
       world.start({ backup })
       await calm(22, 500)
       await earlierPriority
+      retry.store.unsaved().find(({ op }) => same(op, once))?.again()
+      await calm(5, 250)
+      if (world.data.comments.filter(({ body }) => body === once.comment.body).length !== 1 || retry.store.unsaved().some(({ op }) => same(op, once))) {
+        breaks('twice', 'The backup must have the comment once after retry.')
+      }
+      if (retry.store.leave() !== 'needs_you') breaks('lost at closing', 'An earlier check still needs an answer.')
+      const backLast = choice < 0.5 ? retry.store.unsaved()[0]?.drop() : undefined
+      const why = backFirst?.()
+      backLast?.()
+      const checks = retry.store.unsaved().filter(({ op }) => callName(op) === 'check')
+      if (why !== (backLast ? undefined : words.newerChoice) || checks.length !== 1 || !same(checks[0]?.op, choose(true))) {
+        breaks('replaced choice', 'Undo left the wrong checks from before the backup.')
+      }
       const draft = () => store.drafts(issue).drafts['comment']?.text
       if (draft() !== 'Backup draft') breaks('shown is not what is there', 'The earlier draft hid the backup draft.')
       const earlierDraft = store.unsaved().find(({ op }) => textOf(prefOf(op)?.value) === 'Old comment')

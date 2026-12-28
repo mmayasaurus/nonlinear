@@ -20,7 +20,7 @@ import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { kindOf, takesItsTime, type AnswerTo, type Look } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { Line, type Before, type Unsaved } from './line.ts'
-import { asDraft, bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKey, isKeptIn, issuesOf, keeps, moreOf, prefOf, statusSeen, textOf, writtenIn } from './ops.ts'
+import { asDraft, bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKey, isKeptIn, issuesOf, keeps, moreOf, prefOf, statusSeen, textOf } from './ops.ts'
 import { byTeamAndNumber, isView, nothingSeen, see, viewSeen, type Seen, type SharedBasics, type There } from './seen.ts'
 import { plain, same, thingOf } from './shown.ts'
 import { words } from './words.ts'
@@ -411,7 +411,7 @@ export class Store {
       this.#draw()
     }
     if (!this.hasUnsaved() && this.#line.noes() === this.#noesBefore) return 'done'
-    const cantNow = this.#hasEarlierWords() || this.#standing.is !== 'here' || this.#line.unsaved().some(({ needsYou }) => needsYou)
+    const cantNow = this.#before.length > 0 || this.#standing.is !== 'here' || this.#line.unsaved().some(({ needsYou }) => needsYou)
     // A no that came since, also if it was said once and is gone: nobody has read it yet.
     return cantNow || this.#line.noes() !== this.#noesBefore ? 'needs_you' : 'saving'
   }
@@ -1519,8 +1519,8 @@ export class Store {
           this.#keepDraft(about, name, draft, true)
           this.#draw()
         } else {
-          // Use the original expectations. If the field has changed, ask first.
-          this.#line.add(op).answer.catch(() => {
+          // A backup can have the saved reply even if this window never heard it.
+          this.#line.add(op, [], { repeat: entry.repeat }).answer.catch(() => {
             // The new request has its own place in Not saved.
           })
         }
@@ -1532,9 +1532,7 @@ export class Store {
         return () => {
           if (used) return undefined
           used = true
-          this.#before.push(entry)
-          this.#draw()
-          return undefined
+          return this.#line.restore(this.#before, entry)
         }
       },
     }
@@ -1554,12 +1552,8 @@ export class Store {
   /** What isn't saved, and nobody else shows. */
   readonly unshown = (): readonly Unsaved[] => this.#unshown
 
-  #hasEarlierWords() {
-    return this.#before.some(({ op }) => writtenIn(op).length > 0)
-  }
-
   /** Whether closing the window now would lose something, also a letter that was just typed. */
-  readonly hasUnsaved = (): boolean => this.#typing.size > 0 || this.#files > 0 || this.#line.hasUnsaved() || this.#hasEarlierWords()
+  readonly hasUnsaved = (): boolean => this.#typing.size > 0 || this.#files > 0 || this.#line.hasUnsaved() || this.#before.length > 0
 
   /** Why nothing can be changed now. */
   readonly notNow = (): string | undefined => {

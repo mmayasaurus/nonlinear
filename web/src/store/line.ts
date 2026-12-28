@@ -53,13 +53,17 @@ export interface Unsaved {
   answer: (which: Winner, shown?: JsonValue) => void
 }
 
-/** Just the change, with no promise, callback or request id from the old data. */
+/** Just the change, with no promise or callback from the old data. */
 export interface Before {
   key: number
   data: number
   before: number
   op: Op
   mayBeDone: boolean
+  /** Repeat this exact request if doing it twice could make a second copy. */
+  repeat?: string
+  /** Undo asked for these words back, even if a newer choice wins. */
+  restored?: true
 }
 
 interface Waiting {
@@ -155,6 +159,9 @@ const isDraft = ({ op }: Waiting) => isDraftKey(prefOf(op)?.key ?? '')
 const isSaidToBoxes = ({ choice, op }: Waiting) =>
   !prefOf(op) && (choice !== undefined || (typeof op === 'object' && ('comment' in op || 'learn' in op)))
 
+// These must check the value, claim or losses the owner saw against the new data.
+const withExpectations = new Set(['edit', 'edit_issue', 'place', 'set_draft', 'move_to_team', 'join_labels', 'done', 'mark_done', 'undo', 'trash', 'empty_trash'])
+
 /** It is sent by itself, now or as soon as Nonlinear answers. */
 const isOnItsWay = ({ state, held }: Waiting) => state === 'sending' || (state === 'waiting' && held === undefined)
 
@@ -163,6 +170,15 @@ const inPieces = (field: Field) => field === 'owners' || field === 'labels'
 const choicesOf = ({ choice, op }: Waiting) => choice === undefined
   ? changesOf(op).flatMap(({ what, change }) => inPieces(change.field) ? [] : [JSON.stringify([what, change.field])])
   : [choice]
+
+// A single pick can replace the whole request. Keep typed edits and anything else it changes.
+function singleChoice(op: Op) {
+  const choice = choiceOf(op)
+  if (choice !== undefined || changesBlockers(op)) return choice
+  const [one, more] = changesOf(op)
+  if (one && !more && !isWritten(one.change.field) && !inPieces(one.change.field)) return JSON.stringify([one.what, one.change.field])
+  return undefined
+}
 
 export class Line {
   readonly #around: Around
@@ -181,7 +197,7 @@ export class Line {
 
   /** Puts a change in line. `answer` comes once the server has it, or with the first no.
       `then` happens once the server has it, also if that is after a no and "Save it again". */
-  add(op: Op, then: readonly Then[] = [], first?: number): { key: number; answer: Promise<JsonValue> } {
+  add(op: Op, then: readonly Then[] = [], { first, repeat }: { first?: number; repeat?: string } = {}): { key: number; answer: Promise<JsonValue> } {
     const key = this.#around.nextKey()
     const at = Date.now()
     if (this.#before) {
@@ -199,7 +215,8 @@ export class Line {
       const one: Waiting = {
         key, at,
         first: first ?? key,
-        id: crypto.randomUUID(),
+        id: repeat ?? crypto.randomUUID(),
+        ...(repeat && { mayBeDone: true }),
         op,
         choice,
         things: thingsOf(op, choice),
@@ -557,32 +574,50 @@ export class Line {
   }
 
   #snapshot(one: Waiting): Before {
-    return { key: one.key, data: this.#data, before: one.at, op: one.op, mayBeDone: one.unsure || one.state === 'sending' || !!one.mayBeDone }
+    const { key, at, op } = one
+    const mayBeDone = one.unsure || one.state === 'sending' || !!one.mayBeDone
+    // Choices and edits have to face what is there now, even if they once succeeded.
+    const repeat = mayBeDone && one.choice === undefined && !withExpectations.has(callName(op))
+    return { key, data: this.#data, before: at, op, mayBeDone, ...(repeat && { repeat: one.id }) }
   }
 
-  // Undo can restore a choice that was out of the line at the restart.
-  #remember(before: Before[], entry: Before) {
+  restore(before: Before[], entry: Before) {
+    const why = this.#remember(before, { ...entry, restored: true })
+    this.#around.draw()
+    return why
+  }
+
+  #remember(before: Before[], entry: Before): string | undefined {
     // A submitted text can still have a draft while it waits for its answer.
     const pref = prefOf(entry.op)
     // A removal has no words to keep. The same key can name another draft now.
     if (pref && isDraftKey(pref.key) && pref.value === null) return
     if (pref && isDraftKey(pref.key) && before.some(({ data, op }) => {
-      if (data !== this.#data) return false
+      if (data !== entry.data) return false
       const old = prefOf(op)
       if (old) return old.key === pref.key && textOf(old.value) === textOf(pref.value)
       return draftsOf(op).some(({ about, name, draft }) => pref.key === `${DRAFT}${about}.${name}` && draft.text === textOf(pref.value))
     })) return
-    const choice = choiceOf(entry.op)
+    const choice = singleChoice(entry.op)
     if (choice !== undefined) {
-      const i = before.findIndex(({ data, key, op }) => data === this.#data && key < entry.key && choiceOf(op) === choice)
-      const old = before[i]
-      if (old) {
-        const reason = this.#reason(old.op, entry.op)
-        if (reason) before[i] = { ...old, op: keeps(`${DRAFT}${reason.id}.${reason.name}`, { from: '', text: reason.text }, null) }
-        else before.splice(i, 1)
+      const i = before.findIndex(({ data, op }) => data === entry.data && singleChoice(op) === choice)
+      const other = before[i]
+      if (other) {
+        const [old, next] = other.key < entry.key ? [other, entry] : [entry, other]
+        if (old === other) before.splice(i, 1)
+        const reason = this.#reason(old.op, next.op)
+        if (reason || old.restored) {
+          for (const { about, name, draft } of draftsOf(old.op)) {
+            if (!reason && writtenIn(next.op).some(({ text }) => isKeptIn(text, draft.text))) continue
+            const op = keeps(`${DRAFT}${about}.${name}`, draft, null)
+            this.#remember(before, { ...old, op, mayBeDone: false })
+          }
+        }
+        if (old === entry) return words.newerChoice
       }
     }
     before.push(entry)
+    return undefined
   }
 
   /** This window's key expired. What it shows still belongs to the same data. */
@@ -621,7 +656,7 @@ export class Line {
     this.#take(one)
     // What was to happen once it is saved goes along: it hangs on the change, and whoever sent
     // it has heard a no long ago.
-    this.add(op, one.then.splice(0), one.first).answer.catch(() => {
+    this.add(op, one.then.splice(0), { first: one.first }).answer.catch(() => {
       // It is in the line again, with the new reason.
     })
   }
@@ -652,9 +687,7 @@ export class Line {
       if (things.some((thing) => !this.#dropped.get(thing)?.has(one.key))) return words.newerChoice
       if (this.#before) {
         used = true
-        this.#remember(this.#before, this.#snapshot(one))
-        this.#around.draw()
-        return undefined
+        return this.restore(this.#before, this.#snapshot(one))
       }
       const pref = prefOf(one.op)
       // A newer draft may have left the line already. The first send would take its text
