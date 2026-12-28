@@ -191,7 +191,12 @@ WAYS = [("Quick", "Docs and chores", ["Build", "Your commands", "Pull request", 
         ("Usual", "Bugs, and everything else", ["Build", "Your commands", "1 adversarial review", "Pull request", "Check that it works", "Merge"], "About 1 more run"),
         ("Careful", "Features, and anything marked “Look closer” or “Be careful”", ["Plan", "Build", "Your commands", "3 adversarial reviews", "Second opinion", "5 more steps"], "About 4 more runs")]
 RULES = [("At most 400 changed lines in a pull request", True), ("At most 4 agents at once", True), ("Ask me before you add a package", False), ("Write so that somebody new understands it", False)]
-FIXED = ["One agent for each issue", "Nobody accepts proof of their own work", "Whoever reviews it didn’t build it", "Nothing on GitHub is overwritten by force", "The limits on money hold", "Stop always works"]
+# Rules of our own that are on at first. Each is a setting, with one plain sentence on what can go wrong without it. None of them is locked:
+# what nobody can turn off is only what the Mac or a company doesn't let anybody do, and that is said where it comes up.
+ATFIRST = [("One agent for each issue", "Without it, two agents can change the same thing at the same time."),
+           ("Nobody accepts proof of their own work", "Without it, an agent can call its own work done."),
+           ("Whoever reviews it didn’t build it", "Whoever built it often misses the same thing twice."),
+           ("Nothing on GitHub is overwritten by force", "Force can wipe out what others have saved there. Each project can have its own.")]
 def sure(p, yes):
     """The two kinds of rules, told apart by a mark and by words."""
     ic, c, t = ("seal", "--done", "Nonlinear makes sure") if yes else ("comment", "--mut", "Every agent is told")
@@ -202,18 +207,18 @@ def wayrow(p, way, first):
     words = then.join(f'<span style="white-space: nowrap; {MUT if "more steps" in s else ""}">{s}</span>' for s in steps)
     return f'<li style="{"" if first else "border-top: 1px solid var(--line)"}"><a {"href=\"Way.dc.html\"" if name == "Careful" else "role=\"link\" tabindex=\"0\""} style="display: flex; align-items: center; gap: 14px; padding: 12px 16px 13px"><span style="flex: 1; min-width: 0; line-height: 1.45"><span style="display: flex; align-items: baseline; gap: 10px"><span style="font-size: 15px; font-weight: 700">{name}</span><span style="{MUT}">{which}</span></span><span style="display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; margin-top: 3px">{words}</span></span><span style="flex: none; {SMALL}; {MUT}">{more}</span>{far(p)}</a></li>'
 def waysbody(p, rules_=RULES, offers={}, first="", more=False, up=0):
-    """`offers`: what is offered below a rule. `first`: the box on top, with its answers. `more`: what no rule can turn off is open."""
+    """`offers`: what is offered below a rule. `first`: the box on top, with its answers. `more`: the rules that are on at first are open."""
     ways = card([wayrow(p, w, i == 0) for i, w in enumerate(WAYS)] + [adding(p, "Add a way")], "Ways of working")
     dots = lambda t: f'<button aria-label="More about “{t}”" style="flex: none; width: 28px; height: 28px; margin-right: -6px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; {MUT}">{p.ic("more", 17)}</button>'
     rules = card([f'<li style="{"" if i == 0 else "border-top: 1px solid var(--line)"}"><div style="display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 0 14px 0 16px"><span style="flex: 1; min-width: 0; font-weight: 500">{t}</span>{sure(p, yes)}{dots(t)}</div>{offers.get(t, "")}</li>' for i, (t, yes) in enumerate(rules_)] + [adding(p, "Add a rule")], "Rules for everybody")
     honest = f'<p style="margin: 9px 0 0; {SMALL}; line-height: 1.5; {MUT}">What Nonlinear makes sure of is checked before the work goes on. What agents are told, they mostly follow, but nobody can promise it.</p>'
-    fixed = f'<section style="margin-top: 8px"><h2 style="margin: 0; font-size: inherit; font-weight: inherit">{fold(p, "What no rule can turn off", len(FIXED), "", open_=more, pad=2)}</h2>'
-    if more: fixed += f'<ul style="{UL}; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 28px; padding-left: 25px; {SMALL}; line-height: 1.6; {MUT}">{"".join(f"<li style=\"display: flex; gap: 9px\"><span aria-hidden=\"true\" style=\"flex: none; width: 4px; height: 4px; margin-top: 9px; border-radius: 2px; background: var(--mut)\"></span>{t}</li>" for t in FIXED)}</ul>'
+    fixed = f'<section style="margin-top: 8px"><h2 style="margin: 0; font-size: inherit; font-weight: inherit">{fold(p, "More options", len(ATFIRST), "Rules that are on at first. You don’t need these.", open_=more, pad=2)}</h2>'
+    if more: fixed += f'<ul style="{UL}; padding-left: 25px">{"".join(f"<li style=\"display: flex; align-items: center; gap: 14px; min-height: 46px; border-top: 1px solid var(--line)\"><span style=\"flex: 1; min-width: 0; line-height: 1.4\"><span style=\"font-weight: 500\">{t}</span><span style=\"display: block; {SMALL}; {MUT}\">{why}</span></span><span style=\"flex: none; margin-right: -8px\">{flip(True, t)}</span></li>" for t, why in ATFIRST)}</ul>'
     body = (first or wishbox(p, "", "Three reviews before every pull request")) + intro("The steps that each piece of work goes through, from before anybody starts until after it is merged.") + ways + f'<h2 style="margin: 22px 0 9px; font-size: 15px; font-weight: 700">Rules for everybody</h2>' + rules + honest + fixed + "</section>"
     return column(body, up=up)
 def Ways(more=False):
     p = Page()
-    return page("Ways of working, with everything open" if more else "Ways of working", p, crewpage(p, "ways", waysbody(p, more=more, up=100 if more else 0)))
+    return page("Ways of working, with everything open" if more else "Ways of working", p, crewpage(p, "ways", waysbody(p, more=more, up=250 if more else 0)))
 
 # ------------------------------------------------ One way, opened
 # name, what it does here, who (None: the main agent picks)
@@ -281,7 +286,7 @@ def JobWho():
     two = f'<ol style="{UL}; margin-top: 10px; display: flex; flex-direction: column; gap: 7px">{one("First", *who[0])}{one("Then", *who[1])}</ol><button style="display: inline-flex; align-items: center; gap: 6px; height: 30px; margin: 5px 0 -3px 38px; padding: 0 8px; border: 0; background: none; {SMALL}; {B}">{p.ic("plus", 14)}One more</button>'
     kinds = radiogroup("Who does it", purpose(False, f"{LEAD} picks", "Whoever suits, each time anew"), purpose(False, "Somebody of the crew", "One of your agents, with their name and what they have learned"), purpose(True, "An account and a model", "The second one takes over when the first one rests, or built the work itself", two))
     firmly = radiogroup("How firmly", purpose(True, "Always", "If both rest, it waits."), purpose(False, "Usually", f"{LEAD} may take somebody else, and says why."), side=True)
-    true_ = f'<p style="margin: 0; display: flex; gap: 10px; line-height: 1.5">{p.ic("seal", 19, "flex: none; margin-top: 1px; color: var(--done)")}<span><strong>In any case:</strong> never whoever built it, and another family of models if there is one.</span></p>'
+    true_ = f'<div style="display: flex; align-items: flex-start; gap: 12px"><span style="flex: 1; min-width: 0; line-height: 1.45"><span style="{B}">Never whoever built it</span><span style="display: block; {SMALL}; margin-top: 2px; {MUT}">Whoever built it often misses the same thing twice. Another family of models is taken if there is one.</span></span><span style="flex: none; margin: -5px -8px 0 0">{flip(True, "Never whoever built it")}</span></div>'
     body = f'<div style="padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 17px">{kinds}<div><h3 style="margin: 0 0 7px; font-size: 14px; font-weight: 700">How firmly?</h3>{firmly}</div>{true_}</div>'
     d = dialog("Who does the adversarial review?", 580, title("Who does the adversarial review?", f'<span style="{MUT}">{what}.</span>') + body + footer("Counts for work that starts from now on.", "Cancel", f'<button style="{PRIM}">Save</button>'))
     return page("Who does one job", p, jobspage(p) + veil(d, 94))
