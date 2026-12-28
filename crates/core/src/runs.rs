@@ -68,7 +68,7 @@ impl Store {
             let changed = tx.conn.execute(
                 "UPDATE sessions SET companion_heard = ?1
                  WHERE companion_key = ?2 AND external_id = ?3 AND companion_heard IS NOT NULL
-                 AND crew_id IN (SELECT id FROM crew WHERE trashed_at IS NOT NULL)",
+                 AND companion_key IN (SELECT id FROM crew_keys WHERE revoked_at IS NOT NULL)",
                 params![heard, key, run],
             )?;
             if changed == 0 {

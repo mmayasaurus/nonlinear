@@ -830,8 +830,10 @@ pub(crate) fn todays_names(
         }
         None => {}
     }
-    if let Some(Some(label)) = today(&event.after)? {
-        *from = label;
+    if let Some(label) = today(&event.after)? {
+        // No account can have an empty name. A new one with the old name must
+        // count as a change, even when both have the same model family.
+        *from = label.unwrap_or_else(|| json!(""));
     }
     Ok(())
 }

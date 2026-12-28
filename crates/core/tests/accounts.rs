@@ -274,6 +274,25 @@ fn nobody_goes_back_to_a_name_that_is_gone() {
     is_on(&b, &one, "Codex");
 }
 
+#[test]
+fn undo_asks_before_leaving_another_account_with_the_same_name() {
+    let b = Bench::quick();
+    let [one, ..] = agents(&b);
+    b.store.sign_off(&one.ctx()).unwrap();
+    let (second, third) = (add(&b, "Second"), add(&b, "Third"));
+    move_to(&b, &[&one], second).unwrap();
+    let moved = move_to(&b, &[&one], third).unwrap()[0];
+    remove(&b, third, &[(&one, second)]).unwrap();
+    move_to(&b, &[&one], add(&b, "Third")).unwrap();
+    let Err(CoreError::ChangedSince { changed, .. }) = undo(&b, moved) else {
+        panic!("not asked");
+    };
+    assert_eq!(changed[0].field, Some(Field::Account));
+    is_on(&b, &one, "Third");
+    undo_anyway(&b, moved).unwrap();
+    is_on(&b, &one, "Second");
+}
+
 // ---- Several at once ----
 
 #[test]
@@ -653,6 +672,50 @@ fn a_companion_that_is_silent_for_too_long_holds_nothing() {
     trash(&b, TrashKind::Crew, one.id);
     assert_eq!(open_on(&b), [(second, false)]);
     assert!(invalid(remove(&b, second, &[])).starts_with("agent-a isn't at work any more"));
+}
+
+#[test]
+fn a_run_after_the_quiet_limit_doesnt_take_a_removed_account() {
+    let b = Bench::quick();
+    let [one, ..] = agents(&b);
+    b.store.sign_off(&one.ctx()).unwrap();
+    let second = add(&b, "Second");
+    move_to(&b, &[&one], second).unwrap();
+    let (first, spot) = run(&b, &one, "run-1");
+    b.store.sign_off(&first.ctx()).unwrap();
+    b.pass(nonlinear_core::QUIET + MINUTE);
+    remove(&b, second, &[(&one, CLAUDE)]).unwrap();
+    says(&b, &one, &spot, Report::Started(nonlinear_wire::Start::New));
+    assert_eq!(open_on(&b), [(CLAUDE, true)]);
+}
+
+#[test]
+fn a_hook_can_name_the_usual_sign_in_for_someone_without_an_account() {
+    let b = Bench::quick();
+    let [one, ..] = agents(&b);
+    b.store.sign_off(&one.ctx()).unwrap();
+    let place = nonlinear_wire::Place {
+        program: "claude".into(),
+        folder: b.dir.path().join(format!("crew-{}", one.id)),
+        worktree: None,
+        session: Some("run-1".into()),
+        program_run: None,
+        settings: Some(nonlinear_wire::SettingsOf::Usual),
+    };
+    let spot = Spot::look_up(&place).unwrap();
+    says(&b, &one, &spot, Report::Started(nonlinear_wire::Start::New));
+    assert_eq!(open_on(&b), [(CLAUDE, true)]);
+    assert!(invalid(remove(&b, CLAUDE, &[])).contains("still at work"));
+}
+
+#[test]
+fn a_run_without_an_account_holds_the_programs_usual_sign_in() {
+    let b = Bench::quick();
+    let [one, ..] = agents(&b);
+    b.store.sign_off(&one.ctx()).unwrap();
+    run(&b, &one, "run-1");
+    assert_eq!(open_on(&b), [(CLAUDE, true)]);
+    assert!(invalid(remove(&b, CLAUDE, &[])).contains("still at work"));
 }
 
 /// Without a companion a conversation can start again under the same name, days later.

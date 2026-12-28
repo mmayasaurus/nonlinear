@@ -64,13 +64,13 @@ pub struct Place {
     /// tells the two apart.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program_run: Option<String>,
-    /// Which settings the program read that ran a hook. Only a hook says this. It shows
-    /// which of the owner's files works, and is kept nowhere.
+    /// A hook says which settings worked. A companion signing on late says that
+    /// the program started on its usual sign-in. The path is kept nowhere.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<SettingsOf>,
 }
 
-/// The folder in which a program finds its settings, as its hooks say it.
+/// The folder in which a program finds its settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]

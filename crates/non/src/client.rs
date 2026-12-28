@@ -254,8 +254,7 @@ impl Client {
         (who == SignedIn::Crew).then_some(key)
     }
 
-    /// Use the same key for every report, also after a new connection. If the
-    /// server was away at the start, keep the key as soon as we find it.
+    /// The launcher looks up the key once. Keep it even after a new connection.
     pub(crate) fn for_run(
         &mut self,
         name: &str,

@@ -148,6 +148,60 @@ async fn a_retired_key_can_only_report_on_the_run_it_started() {
 }
 
 #[tokio::test]
+async fn a_companion_keeps_only_its_run_when_the_agent_comes_back() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await.run("run-1");
+    let account = s.store.accounts().unwrap()[0].which();
+    s.store.move_crew(&owner_ctx(), &[1], account).unwrap();
+    s.call(&a, json!({"sign_on": {"wrapped": true}})).await.ok();
+    for action in ["trash", "put_back"] {
+        let change = json!({"owner": {action: [{"kind": "crew", "id": "1"}]}});
+        s.call(&s.owner(), change).await.ok();
+    }
+    s.call(&a, json!("whoami")).await.refused(401);
+    let running = json!(Op::Run(Report::Running));
+    s.call(&a.run("run-2"), running.clone()).await.refused(401);
+    let other = s.store.accounts().unwrap()[1].which();
+    s.store.move_crew(&owner_ctx(), &[1], other).unwrap();
+    s.pass(20 * MINUTE);
+    s.call(&a, running.clone()).await.ok();
+    s.pass(20 * MINUTE);
+    let remove = || s.store.remove_account(&owner_ctx(), account, &[]);
+    assert!(remove().is_err());
+    s.call(&a, json!(Op::Run(Report::Ended))).await.ok();
+    remove().unwrap();
+    s.call(&a, running).await.refused(401);
+}
+
+#[tokio::test]
+async fn a_late_sign_on_holds_the_usual_sign_in_instead_of_the_assigned_folder() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await.run("run-1");
+    let new = nonlinear_wire::NewAccount {
+        label: "Second".into(),
+        program: AiProgram::Claude,
+        own_key: false,
+        usual: false,
+    };
+    s.store.add_account(&owner_ctx(), &new, "second").unwrap();
+    let second = s.store.accounts().unwrap().pop().unwrap().which();
+    s.store.move_crew(&owner_ctx(), &[1], second).unwrap();
+    let mut place = a.place();
+    place["program"] = json!("claude");
+    place["settings"] = json!("usual");
+    let on = json!({"sign_on": {"wrapped": true}});
+    let call = json!({"request_id": Uuid::new_v4(), "place": place, "op": on});
+    s.post(&a.key, serde_json::to_vec(&call).unwrap())
+        .await
+        .ok();
+    s.call(&a, json!("sign_off")).await.ok();
+    let held = s.store.at_work_on().unwrap();
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].0, s.store.accounts().unwrap()[0].which());
+    assert!(!held[0].1.on_shift);
+}
+
+#[tokio::test]
 async fn another_website_is_refused() {
     let s = Server::new();
     let key = s.owner().key;

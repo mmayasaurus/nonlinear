@@ -6,7 +6,9 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
-use nonlinear_wire::{Place, as_seen, is_hidden, is_readable_line, name_key, names_its_run};
+use nonlinear_wire::{
+    AiProgram, Place, SettingsOf, as_seen, is_hidden, is_readable_line, name_key, names_its_run,
+};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -101,6 +103,8 @@ pub struct Spot {
     pub(crate) run: Option<String>,
     /// The program's own name for a run that `non run` named.
     pub(crate) program_run: Option<String>,
+    /// A hook or a companion said that no account folder was given.
+    usual: bool,
     /// Every command of the program that asks names its run. So a session without a
     /// name that somebody works in is never its own.
     names_its_run: bool,
@@ -116,6 +120,7 @@ impl Spot {
             worktree: from.worktree.as_deref().map(real_path).transpose()?,
             run: from.session.clone(),
             program_run: from.program_run.clone(),
+            usual: matches!(from.settings, Some(SettingsOf::Usual)),
             names_its_run: names_its_run(&from.program),
         })
     }
@@ -277,14 +282,13 @@ impl Store {
         )
     }
 
-    /// A retired agent's key never stands for the agent. Only its number can be used,
-    /// and only to report on a program that started with that key.
+    /// A revoked key never stands for the agent, even after they come back.
+    /// Its number only lets the companion report on a program started with that key.
     pub fn companion_for_key(&self, key: &str) -> Result<Option<i64>, CoreError> {
         self.matching_key(
             key,
             "SELECT k.id, k.hash FROM crew_keys k
-             JOIN crew ON crew.id = k.crew_id
-             WHERE k.revoked_at IS NOT NULL AND crew.trashed_at IS NOT NULL
+             WHERE k.revoked_at IS NOT NULL
              AND k.id IN (SELECT companion_key FROM sessions WHERE companion_heard IS NOT NULL)",
         )
     }
@@ -419,15 +423,18 @@ impl Store {
             session: None,
             ..ctx.clone()
         };
-        self.write(&ctx, "sign_on", on, |tx| {
+        self.write(&ctx, "sign_on", &(on, at.usual), |tx| {
             let session = come_on_shift(tx, crew, on, at, by_itself)?;
             if on.wrapped {
+                // With no account, or no answer at launch, the program got no
+                // account folder. A script may not tell us which program it runs.
+                let program = AiProgram::from_command(&on.program).map(AiProgram::word);
                 // A new key can have the same date as the one it replaced.
                 tx.conn.execute(
                     "UPDATE sessions SET companion_key = (
                          SELECT id FROM crew_keys WHERE crew_id = ?1 AND revoked_at IS NULL
-                     ) WHERE id = ?2",
-                    params![crew, session],
+                     ), account = iif(?3 OR account IS NULL, ?4, account) WHERE id = ?2",
+                    params![crew, session, at.usual, program],
                 )?;
             }
             Ok(session)
@@ -968,7 +975,7 @@ fn is_on_its_account(
     session: &Session,
     run: Option<&str>,
 ) -> Result<(), CoreError> {
-    let account = account_of_run(tx.conn, crew, run)?;
+    let account = account_of_run(tx, crew, run)?;
     tx.conn.execute(
         "UPDATE sessions SET account = ?1 WHERE id = ?2",
         params![account, session.id],
@@ -979,26 +986,28 @@ fn is_on_its_account(
 /// Coming back to the same program keeps its account. The companion still reports on
 /// the original session, even after sign-off. Copying its time would leave a second hold
 /// if a hook ends the new session before the companion does.
-fn account_of_run(
-    conn: &Connection,
-    crew: i64,
-    run: Option<&str>,
-) -> Result<Option<String>, CoreError> {
+fn account_of_run(tx: &Tx, crew: i64, run: Option<&str>) -> Result<Option<String>, CoreError> {
     let sql = "SELECT account FROM sessions
-               WHERE external_id = ?1 AND crew_id = ?2 AND companion_heard IS NOT NULL
+               WHERE external_id = ?1 AND crew_id = ?2 AND companion_heard + ?3 >= ?4
                ORDER BY rowid DESC LIMIT 1";
     if let Some(run) = run
-        && let Some(account) = conn
-            .query_row(sql, params![run, crew], |r| r.get(0))
+        && let Some(account) = tx
+            .conn
+            .query_row(sql, params![run, crew, tx.limits.quiet, tx.now], |r| {
+                r.get(0)
+            })
             .optional()?
     {
         return Ok(account);
     }
-    accounts::key_of(conn, crew)
+    accounts::key_of(tx.conn, crew)
 }
 
 fn start(tx: &Tx, crew: i64, on: &SignOn, at: &Spot, by_itself: bool) -> Result<String, CoreError> {
-    let account = account_of_run(tx.conn, crew, on.external_id.as_deref())?;
+    let mut account = account_of_run(tx, crew, on.external_id.as_deref())?;
+    if account.is_none() && on.hooked && at.usual {
+        account = AiProgram::from_command(&on.program).map(|program| program.word().to_owned());
+    }
     let (folder, worktree) = (&at.folder, &at.worktree);
     let id = Uuid::new_v4().to_string();
     tx.conn.execute(

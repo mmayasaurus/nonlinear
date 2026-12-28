@@ -175,6 +175,16 @@ pub enum AiProgram {
 impl AiProgram {
     pub const ALL: [AiProgram; 3] = [AiProgram::Claude, AiProgram::Codex, AiProgram::Antigravity];
 
+    /// The program that `non run` started, if the command tells us.
+    pub fn from_command(command: &str) -> Option<Self> {
+        match command {
+            "claude" => Some(Self::Claude),
+            "codex" => Some(Self::Codex),
+            "agy" => Some(Self::Antigravity),
+            _ => None,
+        }
+    }
+
     /// As it is written in a call, and after `--program`.
     pub fn word(self) -> &'static str {
         match self {

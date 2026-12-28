@@ -1089,6 +1089,21 @@ fn a_companion_that_is_told_no_data_folder_follows_nobody() {
 }
 
 #[test]
+fn a_companion_without_a_key_never_borrows_one_by_name() {
+    let (dir, command) = stand_in();
+    let home = dir.path().join("home");
+    let fake = Fake::on(&home, |_| Answer::ok(json!({"known": false, "issues": []})));
+    let mut program = Running(Command::new("sleep").arg("600").spawn().unwrap());
+    let place = json!({"program": "sleep", "folder": dir.path(), "session": "run-1"});
+    let follow = json!({"name": "agent-a", "place": place, "signed_on": false, "every": 20});
+    let mut companion = follows(command, program.0.id(), &follow);
+    program.0.kill().unwrap();
+    program.0.wait().unwrap();
+    assert!(companion.0.wait().unwrap().success());
+    assert!(fake.asked().is_empty());
+}
+
+#[test]
 fn a_sign_goes_out_for_as_long_as_the_program_runs() {
     let (dir, command) = stand_in();
     let (home, work) = (dir.path().join("home"), dir.path().join("work"));
@@ -1096,7 +1111,7 @@ fn a_sign_goes_out_for_as_long_as_the_program_runs() {
     let mut program = Running(Command::new("sleep").arg("600").spawn().unwrap());
     let place = json!({ "program": "sleep", "folder": work, "session": "run-1" });
     let follow = json!({
-        "name": "agent-a", "place": place, "signed_on": false, "every": 20,
+        "name": "agent-a", "key": "key", "place": place, "signed_on": false, "every": 20,
     });
     let mut companion = follows(command, program.0.id(), &follow);
     // It has no terminal, and so can't keep one open or be asked about there.
@@ -1126,6 +1141,7 @@ fn a_sign_goes_out_for_as_long_as_the_program_runs() {
     assert!(companion.0.wait().unwrap().success());
     let ops = ops();
     // It signs on as soon as it can, says that it runs, and says once that it is over.
+    assert_eq!(fake.asked()[0].json()["place"]["settings"], "usual");
     let on = json!({ "hooked": false, "wrapped": true, "take_over": false });
     assert_eq!(ops[0], json!({ "sign_on": on }));
     let (last, between) = ops[1..].split_last().unwrap();
@@ -1136,6 +1152,9 @@ fn a_sign_goes_out_for_as_long_as_the_program_runs() {
     assert_eq!(*last, json!({ "run": "ended" }));
     for seen in fake.asked() {
         assert_eq!(seen.json()["place"]["session"], "run-1");
+        if seen.json()["op"].get("run").is_some() {
+            assert!(seen.json()["place"].get("settings").is_none());
+        }
         assert_eq!(seen.header("authorization"), Some("Bearer key"));
     }
 }

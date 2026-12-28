@@ -450,12 +450,7 @@ fn folders(
 /// What there is to know if the agent has no account, or if that is for another program than this
 /// one. Of a program that nobody knows, such as a script that starts one, nothing can be said.
 fn not_for(runs_on: &RunsOn, program: &str) -> Option<String> {
-    let started = match program {
-        "claude" => AiProgram::Claude,
-        "codex" => AiProgram::Codex,
-        "agy" => AiProgram::Antigravity,
-        _ => return None,
-    };
+    let started = AiProgram::from_command(program)?;
     let named = |program| match program {
         AiProgram::Claude => "Claude",
         AiProgram::Codex => "Codex",

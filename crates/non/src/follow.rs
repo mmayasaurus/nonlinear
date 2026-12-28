@@ -24,7 +24,7 @@ use std::time::Duration;
 
 use nix::errno::Errno;
 use nix::unistd::{Pid, close, setsid};
-use nonlinear_wire::{Op, Place, Report};
+use nonlinear_wire::{Op, Place, Report, SettingsOf};
 use serde::{Deserialize, Serialize};
 
 use crate::client::{Client, ClientError, WAIT, named_home};
@@ -112,8 +112,16 @@ impl Follow {
     }
 
     fn say_to(&mut self, mut client: Client, op: Op, wait: Duration) -> Result<(), ClientError> {
-        if !client.for_run(&self.name, &mut self.key, wait)? {
+        // Only the launcher can look up a key by name. By now that name may be taken.
+        if self.key.is_none() || !client.for_run(&self.name, &mut self.key, wait)? {
             return Err(ClientError::NotRunning);
+        }
+        // A late sign-on is for a program that started without an account folder.
+        // Only that call says so. A report from a revoked key names just the run.
+        if matches!(op, Op::SignOn { .. }) {
+            let mut place = self.place.clone();
+            place.settings = Some(SettingsOf::Usual);
+            return client.call(&place, op, wait).map(drop);
         }
         client.call(&self.place, op, wait).map(drop)
     }
