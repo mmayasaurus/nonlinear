@@ -117,6 +117,12 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             at: 2,
             what: word.into(),
         }),
+        // ---- Usage and stats ----
+        WindowOp::Limits,
+        WindowOp::Tokens { days: Some(7) },
+        WindowOp::SessionFolders,
+        WindowOp::CountTokens { on: true },
+        WindowOp::WorkStats { days: Some(7) },
     ]
 }
 
@@ -166,6 +172,11 @@ pub fn window_place(op: &WindowOp) -> usize {
         WindowOp::AsText { .. } => 35,
         WindowOp::Brain { .. } => 36,
         WindowOp::HasEvent(_) => 37,
+        WindowOp::Limits => 38,
+        WindowOp::Tokens { .. } => 39,
+        WindowOp::SessionFolders => 40,
+        WindowOp::CountTokens { .. } => 41,
+        WindowOp::WorkStats { .. } => 42,
     }
 }
 

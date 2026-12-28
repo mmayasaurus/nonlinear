@@ -41,6 +41,7 @@ use crate::look::Look;
 use crate::programs::Places;
 use crate::refusal::Refusal;
 use crate::turns::Turns;
+use crate::usage::Counting;
 use crate::watch::Watching;
 use crate::window::Window;
 use crate::{blobs, call, live, pages};
@@ -87,6 +88,9 @@ pub struct Settings {
     /// Where the AI programs and their settings are. Without it, no program is started and no
     /// settings are opened: only the finished app gets the real ones.
     pub places: Option<Places>,
+    /// How often is looked for something new in the session files of the AI programs, as long as
+    /// the owner wants tokens counted.
+    pub counting: Duration,
 }
 
 impl Default for Settings {
@@ -106,6 +110,7 @@ impl Default for Settings {
             window: None,
             github: Asking::default(),
             places: None,
+            counting: Duration::from_secs(3 * 60),
         }
     }
 }
@@ -141,6 +146,8 @@ pub struct App {
     pub(crate) github: GitHub,
     /// What the AI programs said last.
     pub(crate) asked: Asked,
+    /// The looks at the session files of the AI programs.
+    pub(crate) counting: Counting,
 }
 
 /// What the line in the log says about a request.
@@ -190,6 +197,7 @@ impl App {
             busy: Busy::default(),
             copies: Copies::default(),
             asked: Asked::default(),
+            counting: Counting::default(),
         })
     }
 

@@ -18,7 +18,7 @@ use crate::github;
 use crate::listen::Link;
 use crate::programs::Places;
 use crate::refusal::Refusal;
-use crate::{accounts, hooks};
+use crate::{accounts, hooks, usage};
 
 /// What the window's key starts with.
 pub(crate) const STARTS: &str = "nlw_";
@@ -200,6 +200,33 @@ pub(crate) async fn answer(
                 hooks::change(places(app)?, &app.store, data(app)?.as_deref(), &ctx, what)?;
                 drop(turn);
                 Ok(Value::Null)
+            })
+            .await
+        }
+
+        // ---- Usage and stats ----
+        WindowOp::Limits => at_the_store(app, |app| value(usage::limits(app))).await,
+        WindowOp::Tokens { days } => {
+            at_the_store(app, move |app| value(usage::tokens(app, days))).await
+        }
+        WindowOp::SessionFolders => at_the_store(app, |app| value(usage::folders(app))).await,
+        WindowOp::CountTokens { on } => {
+            at_the_store(app, move |app| {
+                // Where no file is ever read, the window would say for good that they are.
+                if on {
+                    places(app)?;
+                }
+                app.store.count_tokens(&ctx, on)?;
+                app.counting.goes_on(on);
+                Ok(Value::Null)
+            })
+            .await
+        }
+        WindowOp::WorkStats { days } => {
+            at_the_store(app, move |app| {
+                let store = &app.store;
+                let from = days.map_or(0, |days| store.last_days(days));
+                value(store.work_stats(from, store.now(), None))
             })
             .await
         }

@@ -189,7 +189,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
             (&[Part::Asks], Others::None)
         }
         "backup.not_copied" | "backup.second_folder" => (&[Part::Backups], Others::None),
-        "pref.set" | "tokens.count" => (&[Part::Prefs], Others::None),
+        "pref.set" => (&[Part::Prefs], Others::None),
+        "tokens.count" => (&[Part::Usage], Others::None),
         "draft.set" => (&[Part::Drafts], Others::None),
         // Nothing of these is shown.
         "claim.ask_handoff" | "claim.told" | "requests.forget" | "session.watch" => {

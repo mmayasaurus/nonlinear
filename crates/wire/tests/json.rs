@@ -366,7 +366,7 @@ fn rows_and_what_they_come_with_look_like_this() {
         to_value(Part::ALL).unwrap(),
         json!([
             "teams", "projects", "labels", "crew", "brain", "asks", "inbox", "backups", "prefs",
-            "drafts", "trash", "chats"
+            "drafts", "trash", "usage", "chats"
         ])
     );
 }

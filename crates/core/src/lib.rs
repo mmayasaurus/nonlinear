@@ -121,9 +121,10 @@ pub use limits::{Reading, runs_out};
 // read them without this library.
 pub use moved::Moved;
 pub use nonlinear_wire::{
-    AccountTokens, Agent, AgentStats, AgentTokens, Behind, Checks, Counts, HowLong, IssueTokens,
-    KnownLimits, Lasted, Limit, LimitView, ModelTokens, OtherTokens, ProgramTokens, ProjectStats,
-    StuckTimes, TokenDay, Tokens, Took, WorkDay, WorkStats,
+    AccountLimits, AccountTokens, Agent, AgentStats, AgentTokens, Behind, Checks, Counts,
+    FilesRead, HowLong, IssueTokens, KnownLimits, Lasted, Limit, LimitView, ModelTokens,
+    NoIssueTokens, OtherTokens, ProgramTokens, ProjectStats, SessionFolder, StuckTimes, TokenDay,
+    Tokens, Took, WorkDay, WorkStats,
 };
 pub use nonlinear_wire::{
     AccountView, Accounts, AgentWork, AiProgram, AskView, Attached, AttachedFile, AttachmentView,

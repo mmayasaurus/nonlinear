@@ -17,7 +17,7 @@ use crate::stats::{Span, everybody};
 use crate::tokens::is_counting;
 use crate::{
     AccountTokens, Agent, AgentTokens, AiProgram, CoreError, Counts, IssueTokens, ModelTokens, Ms,
-    OtherTokens, ProgramTokens, Store, TokenDay, Tokens,
+    NoIssueTokens, OtherTokens, ProgramTokens, Store, TokenDay, Tokens,
 };
 
 /// The programs whose session files are read, and how people call them.
@@ -56,9 +56,23 @@ impl Store {
                 models: by_model(rows.iter()),
                 issues,
                 other_issues,
-                no_issue: some(rows.iter().filter(|row| row.issue == 0)),
+                no_issue: some(rows.iter().filter(|row| row.issue == 0)).map(|all| NoIssueTokens {
+                    tokens: all.read + all.written,
+                    sessions: all.sessions,
+                }),
                 is_reading: is_reading(conn)?,
+                // Only whoever reads them knows how many there are.
+                files: None,
             })
+        })
+    }
+
+    /// How many session files were read until now, of those that are still looked at.
+    pub fn session_files_read(&self) -> Result<i64, CoreError> {
+        self.read(|conn| {
+            let sql = "SELECT count(*) FROM token_files JOIN token_folders ON token_folders.id = folder_id
+                       WHERE skipped IS NULL AND left_at IS NULL";
+            Ok(conn.query_row(sql, [], |r| r.get(0))?)
         })
     }
 }

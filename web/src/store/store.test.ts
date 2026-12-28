@@ -3883,10 +3883,11 @@ test.each([
   ['backups', { owner: { set_second_backup_folder: { folder: null } } }],
   ['crew', { window: { change_hooks: { place: 'one', does: 'add', seen: 'a' } } }],
   ['brain', { learn: { kind: 'rule', text: 'Once', source: null, project: null } }],
+  ['usage', { window: { count_tokens: { on: true } } }],
 ] as const)('a saved choice or rule stays while a screen reloads %s', async (part, op) => {
   const server = one()
   const store = await open(server)
-  server.answers = { search: () => [], set_second_backup_folder: () => null, change_hooks: () => null, learn: () => 1 }
+  server.answers = { search: () => [], set_second_backup_folder: () => null, change_hooks: () => null, learn: () => 1, count_tokens: () => null }
   const search = { search: { words: 'one', limit: 1 } }
   store.watch(search, { parts: [part] })
   await until('the first list', () => !!store.answered(search).answer)

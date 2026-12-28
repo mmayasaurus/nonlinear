@@ -2982,6 +2982,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
                 | WindowOp::SetDraft { .. }
                 | WindowOp::AddAccount(_)
                 | WindowOp::ChangeHooks { .. }
+                | WindowOp::CountTokens { .. }
                 | WindowOp::SignIn { .. }
                 | WindowOp::AtLogin { on: Some(_) }
                 | WindowOp::AskForNotices

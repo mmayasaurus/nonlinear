@@ -465,7 +465,7 @@ fn changes_name_each_part_once() {
     let pref = parts(&|| b.store.set_pref(&owner_ctx(), "theme", json!(1)).unwrap());
     assert_eq!(pref, part(&[Part::Prefs]));
     let counting = parts(&|| b.store.count_tokens(&owner_ctx(), true).unwrap());
-    assert_eq!(counting, part(&[Part::Prefs]));
+    assert_eq!(counting, part(&[Part::Usage]));
     // Whoever types saves a draft at each pause. Nobody has to load anything else for that.
     let draft = |value| common::keep(&b, "draft.TST-1.comment", value);
     let written = parts(&|| draft(json!({ "from": "", "text": "Hm" })).unwrap());

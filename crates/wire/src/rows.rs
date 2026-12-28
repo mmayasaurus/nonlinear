@@ -140,13 +140,15 @@ pub enum Part {
     Drafts,
     /// What is in it. On how many issues a label in it is can change without this.
     Trash,
+    /// How full the AI plans are, and the tokens that were counted. Also whether they are.
+    Usage,
     /// Which chats there are, how each is set, and that something was said in one. The words
     /// of an answer come another way while it is written.
     Chats,
 }
 
 impl Part {
-    pub const ALL: [Part; 12] = [
+    pub const ALL: [Part; 13] = [
         Part::Teams,
         Part::Projects,
         Part::Labels,
@@ -158,6 +160,7 @@ impl Part {
         Part::Prefs,
         Part::Drafts,
         Part::Trash,
+        Part::Usage,
         Part::Chats,
     ];
 }
