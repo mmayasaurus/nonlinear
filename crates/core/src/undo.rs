@@ -35,7 +35,7 @@ use crate::retired::is_about_an_owner;
 use crate::store::{Call, newest_event};
 use crate::things::{Thing, begin};
 use crate::trash::{let_go_first, turn_around};
-use crate::undo_ends::{Marks, claims_over, is_a_claim};
+use crate::undo_ends::{CLAIM, Marks, claims_over, is_a_claim, proofs_that_go};
 use crate::undo_rules::{Way, events_of_step, verdict_on};
 use crate::views::shown;
 use crate::{
@@ -116,6 +116,8 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     let tx = &Tx { call, ..*tx };
     let step: Vec<i64> = verdict.ways.iter().map(|(id, _)| *id).collect();
     let marks = Marks::of(tx.conn, &step)?;
+    // All of what would go, where only a part of it can be shown.
+    let mut exact = Vec::new();
     let since = RefCell::default();
     let mut said = Told::default();
     let (mut went_too, mut came_back) = (Vec::new(), Vec::new());
@@ -237,17 +239,25 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     let mut over = said.moving_over(tx.conn, at)?;
     over.extend(went_too);
     for one in since.into_inner() {
+        // Where an issue stands is said by its neighbour, which can go elsewhere at any time.
+        if one.field != Field::Order {
+            exact.push(json!([one.thing.name, one.field, one.now]));
+        }
         over.push(changed_since(tx.conn, one, at)?);
     }
     without_places(&mut over);
     let called = |issue| said.called(tx.conn, issue);
     let ended = claims_over(tx.conn, at, called)?;
-    over.extend(marks.gone(tx.conn, called)?);
+    for (one, all) in marks.gone(tx.conn, called)? {
+        exact.push(all);
+        over.push(one);
+    }
     for one in ended {
+        exact.push(json!([CLAIM, one.claim]));
         over.push(one.said);
         said.ended.push((one.issue, one.crew));
     }
-    let shown = mark_of(&over, step.first().copied(), join_mark);
+    let shown = mark_of(&over, exact, step.first().copied(), join_mark);
     if !over.is_empty() && anyway != Some(shown.as_str()) {
         return Err(CoreError::ChangedSince {
             changed: over,
@@ -357,6 +367,7 @@ fn changed_since(conn: &Connection, since: Since, at: i64) -> Result<ChangedSinc
     let also = match field {
         // Nobody has put another one on or taken one off, so it is about their groups.
         Field::Labels if by.is_none() => Some(format!("{ONLY_THE_LAST} would be on.")),
+        Field::DoneMeans => proofs_that_go(conn, &was, &back)?,
         _ => losing_words(&was),
     };
     Ok(ChangedSince {
@@ -376,13 +387,20 @@ fn changed_since(conn: &Connection, since: Since, at: i64) -> Result<ChangedSinc
 /// steps can lead to the same list.
 ///
 /// The order of the list says nothing, and neither does the time of a change, because the same
-/// question can be asked twice. Two times do count. When a claim began: the same agent can have
-/// the issue again by now, and that is another claim than the one that was shown. And when a
-/// long text was changed: only its beginning is shown, and whoever changed the rest once more
-/// did that at another time.
+/// question can be asked twice.
+///
+/// `exact` is what the list can't show: the whole of every value that would be written over,
+/// with the proof under each line and the version of its file, and the number of each claim
+/// that would end. The same agent can have the issue again by now, and that is another claim
+/// than the one that was shown. No time says that, because a clock can go back.
 ///
 /// Where an issue stands by now is shown and isn't part of the mark. Where it would go is.
-fn mark_of(over: &[ChangedSince], step: Option<i64>, join: Option<String>) -> String {
+fn mark_of(
+    over: &[ChangedSince],
+    exact: Vec<Value>,
+    step: Option<i64>,
+    join: Option<String>,
+) -> String {
     let one = |one: &ChangedSince| {
         let ChangedSince {
             what,
@@ -391,17 +409,15 @@ fn mark_of(over: &[ChangedSince], step: Option<i64>, join: Option<String>) -> St
             now,
             back,
             by,
-            at,
+            at: _,
             also,
         } = one;
-        let is_cut = now.as_deref().is_some_and(|now| now.ends_with('…'));
-        let at = at.filter(|_| is_cut || is_a_claim(one));
-        // Where an issue stands is said by its neighbour, which can go elsewhere at any time.
-        // Nothing of that is lost when it goes back.
+        // Nothing of that is lost when it goes back, as above.
         let now = now.as_ref().filter(|_| *field != Some(Field::Order));
-        json!([what, field, called, now, back, by, also, at]).to_string()
+        json!([what, field, called, now, back, by, also]).to_string()
     };
     let mut all: Vec<String> = over.iter().map(one).collect();
+    all.extend(exact.iter().map(Value::to_string));
     all.extend(join);
     all.sort_unstable();
     hex(&Sha256::digest(json!([step, all]).to_string())[..8])

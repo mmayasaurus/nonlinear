@@ -152,6 +152,7 @@ fn the_trash_says_what_a_person_wants_to_know() {
     let mut wanted = Vec::new();
     let mut put = |kind, id: String, title: &str, fill: &dyn Fn(&mut TrashItem)| {
         b.clock.advance(1000);
+        let before = newest_event(&b);
         b.store.trash(&owner_ctx(), kind, &id).unwrap();
         let mut item = TrashItem {
             kind,
@@ -159,6 +160,8 @@ fn the_trash_says_what_a_person_wants_to_know() {
             title: title.into(),
             by: "owner".into(),
             at: b.store.now(),
+            // What went along has its lines after that.
+            event: before + 1,
             holds: Holds::default(),
             on: None,
             author: None,

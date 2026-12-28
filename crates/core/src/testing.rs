@@ -567,7 +567,7 @@ impl Agent {
 }
 
 /// These things in the trash as the list shows them now, for removing them for good. One that
-/// isn't there has no time.
+/// isn't there has no number.
 pub fn shown(store: &Store, these: &[TrashId]) -> Vec<ShownInTrash> {
     let items = store.trashed().expect("the trash").items;
     let one = |one: &TrashId| {
@@ -576,7 +576,7 @@ pub fn shown(store: &Store, these: &[TrashId]) -> Vec<ShownInTrash> {
         ShownInTrash {
             kind: one.kind,
             id: one.id.clone(),
-            at: there.map_or(0, |item| item.at),
+            event: there.map_or(0, |item| item.event),
         }
     };
     these.iter().map(one).collect()

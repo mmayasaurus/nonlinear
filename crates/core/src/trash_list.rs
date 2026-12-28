@@ -166,19 +166,20 @@ fn title(conn: &Connection, one: &Binned) -> Result<String, CoreError> {
     })
 }
 
-/// Who put each thing there last, by its kind and the number of its row.
-type ByWhom = HashMap<(TrashKind, i64), String>;
+/// Each thing's last way into the trash, by its kind and the number of its row: the number of
+/// its line in the history, and who did it.
+pub(crate) type WentThere = HashMap<(TrashKind, i64), (i64, String)>;
 
-fn who_put_it_there(conn: &Connection) -> Result<ByWhom, CoreError> {
+pub(crate) fn who_put_it_there(conn: &Connection) -> Result<WentThere, CoreError> {
     // As the index has it, so that no other event is read.
     let mut statement = conn.prepare(
-        "SELECT kind, issue_id, before, actor FROM events
+        "SELECT kind, issue_id, before, actor, id FROM events
          WHERE kind IN ('attachment.trash', 'brain.trash', 'chat.trash', 'comment.trash',
              'issue.trash', 'label.trash', 'project.trash', 'team.trash')
          ORDER BY id",
     )?;
     let mut rows = statement.query([])?;
-    let mut by = ByWhom::new();
+    let mut by = WentThere::new();
     while let Some(row) = rows.next()? {
         let of: String = row.get(0)?;
         let of = of.trim_end_matches(".trash");
@@ -196,7 +197,7 @@ fn who_put_it_there(conn: &Connection) -> Result<ByWhom, CoreError> {
             }
         };
         if let Some(id) = id {
-            by.insert((kind, id), row.get(3)?);
+            by.insert((kind, id), (row.get(4)?, row.get(3)?));
         }
     }
     Ok(by)
@@ -228,7 +229,11 @@ impl Found {
     }
 }
 
-fn of_kind(conn: &Connection, kind: TrashKind, by: &ByWhom) -> Result<Vec<TrashItem>, CoreError> {
+fn of_kind(
+    conn: &Connection,
+    kind: TrashKind,
+    by: &WentThere,
+) -> Result<Vec<TrashItem>, CoreError> {
     let (columns, more) = match kind {
         TrashKind::Issue => (
             "NULL, NULL, NULL, NULL, it.outside",
@@ -263,13 +268,14 @@ fn of_kind(conn: &Connection, kind: TrashKind, by: &ByWhom) -> Result<Vec<TrashI
     for one in found {
         let binned = Binned::numbered(conn, kind, one.id)?;
         // Nobody can tell for what an older version of Nonlinear put there.
-        let who = by.get(&(kind, one.id)).cloned();
+        let (event, who) = by.get(&(kind, one.id)).cloned().unzip();
         items.push(TrashItem {
             kind,
             id: shown_id(conn, &binned)?,
             title: title(conn, &binned)?,
             by: shown(conn, who.unwrap_or_else(|| "system".into()))?,
             at: one.at,
+            event: event.unwrap_or_default(),
             holds: holds(conn, kind, one.id, true)?,
             on: one.on.map(|issue| issue_name(conn, issue)).transpose()?,
             author: one.author.map(|who| shown(conn, who)).transpose()?,

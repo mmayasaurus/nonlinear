@@ -87,14 +87,17 @@ impl From<TrashId> for ToTrash {
 
 /// One thing in the trash as the list showed it, for removing it for good. If it was put back
 /// and went there again since then, there can be more on it than anybody has seen.
+///
+/// The number of a line in the history is never given out twice. A time can come again, if the
+/// clock was wrong.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct ShownInTrash {
     pub kind: TrashKind,
     pub id: String,
-    /// `TrashItem::at`
-    pub at: Ms,
+    /// `TrashItem::event`
+    pub event: i64,
 }
 
 /// How many things of each kind go along with something, or have a label.
@@ -126,6 +129,8 @@ pub struct TrashItem {
     /// Who put it there, as in `HistoryLine::by`, and when.
     pub by: String,
     pub at: Ms,
+    /// The number of the line in the history that says so, for `ShownInTrash`.
+    pub event: i64,
     pub holds: Holds,
     /// The ID of the issue that a comment or a file is on.
     pub on: Option<String>,

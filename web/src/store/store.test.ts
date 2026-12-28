@@ -5219,7 +5219,7 @@ const withExpectations: [string, Op][] = [
   ['undo', { owner: { undo: { event: 1, anyway: 'shown' } } }],
   ['trash', { owner: { trash: [{ kind: 'issue', id: 'TST-1', held_by: taken }] } }],
   ['put_back', { owner: { put_back: [{ kind: 'issue', id: 'TST-1' }] } }],
-  ['empty_trash', { owner: { empty_trash: [{ kind: 'issue', id: 'TST-1', at: 10 }] } }],
+  ['empty_trash', { owner: { empty_trash: [{ kind: 'issue', id: 'TST-1', event: 10 }] } }],
 ]
 test.each(withExpectations)('saving an uncertain %s on a backup makes a new request with the original expectations', async (name, op) => {
   const server = one()

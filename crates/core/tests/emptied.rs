@@ -1594,7 +1594,7 @@ fn fails_on_the_way(folder: &Path) {
     let one = [ShownInTrash {
         kind: one.kind,
         id: one.id.clone(),
-        at: one.at,
+        event: one.event,
     }];
     assert!(!b.store.empty_trash(&owner_ctx(), &one).unwrap().finished);
     assert_eq!((heard.load(Ordering::SeqCst), log()), (1, 0));

@@ -30,7 +30,6 @@ fn noted(b: &Bench) -> Option<Unfinished> {
 /// meanwhile, and a new emptying begins. The first one goes on then, and must not take the new
 /// one's note for its own.
 #[test]
-#[ignore = "not mended yet"]
 fn an_attempt_to_finish_never_clears_the_note_of_a_later_emptying() {
     let b = Bench::quick();
     let first = begins_to_empty(&b, "First");

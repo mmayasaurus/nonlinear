@@ -415,7 +415,6 @@ fn what_stays_says_which_ties_the_emptying_took() {
 /// The clock went back between the two, so the time says that it is the same. Something was
 /// written on it since.
 #[test]
-#[ignore = "not mended yet"]
 fn a_yes_to_the_trash_counts_for_that_trip_only() {
     let b = Bench::quick();
     let id = b.issue("One");
@@ -438,7 +437,6 @@ fn a_yes_to_the_trash_counts_for_that_trip_only() {
 /// The owner is asked about words, and an agent proves the line anew before the yes. The words
 /// are the same, so only the proof says that it is another question.
 #[test]
-#[ignore = "not mended yet"]
 fn a_yes_to_an_undo_counts_for_the_proof_that_was_shown() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
@@ -463,8 +461,13 @@ fn a_yes_to_an_undo_counts_for_the_proof_that_was_shown() {
     prove("The first run: 9 ms.", None);
     let (changed, first) = asked();
     // Whoever says yes has seen what goes.
-    let now = changed[0].now.as_deref().unwrap();
-    assert!(now.contains("The first run: 9 ms."), "{now}");
+    assert_eq!(
+        changed[0].also.as_deref(),
+        Some(
+            "This proof would go: \"It is quick.\" was proven by agent-a with \"The first run: 9 \
+             ms.\"."
+        )
+    );
     assert_eq!(asked().1, first, "the same question");
 
     // In the same millisecond, by the same agent. The words of the line are the same.
@@ -483,10 +486,12 @@ fn a_yes_to_an_undo_counts_for_the_proof_that_was_shown() {
     attach(&b, &a.ctx(), &id, "log.txt", b"Two");
     prove("The second run: 2 ms.", version(2));
     let (changed, last) = asked();
-    let now = changed[0].now.as_deref().unwrap();
-    assert!(
-        now.contains("log.txt") && now.contains("version 2"),
-        "{now}"
+    assert_eq!(
+        changed[0].also.as_deref(),
+        Some(
+            "This proof would go: \"It is quick.\" was proven by agent-a with \"The second run: 2 \
+             ms.\" and version 2 of the file \"log.txt\"."
+        )
     );
     for (at, mark) in marks.iter().enumerate() {
         assert_ne!(*mark, last, "{at}");
@@ -504,7 +509,6 @@ fn a_yes_to_an_undo_counts_for_the_proof_that_was_shown() {
 /// Only the beginning of a long text is shown. Somebody changes its end twice in the same
 /// millisecond, by a clock that went back.
 #[test]
-#[ignore = "not mended yet"]
 fn a_yes_to_an_undo_counts_for_the_long_text_that_was_shown() {
     let b = Bench::quick();
     let id = b.issue("One");

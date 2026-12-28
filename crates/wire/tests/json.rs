@@ -185,7 +185,7 @@ fn what_the_server_does_not_know_is_never_ignored() {
         json!({ "owner": { "add_project": { "team": "TST", "name": "x", "due": "x" } } }),
         json!({ "owner": { "undo": { "event": 5, "force": true } } }),
         json!({ "owner": { "trash": [{ "kind": "issue", "id": "TST-1", "anyway": true }] } }),
-        json!({ "owner": { "empty_trash": [{ "kind": "everything", "id": "", "at": 1 }] } }),
+        json!({ "owner": { "empty_trash": [{ "kind": "everything", "id": "", "event": 1 }] } }),
     ] {
         let error = from_value::<Call>(call(op.clone())).unwrap_err();
         // For that reason, and not because something is missing.
@@ -635,7 +635,7 @@ fn the_trash_and_an_undo_look_like_this() {
         },
         {
             "items": [{
-                "kind": "comment", "id": "4", "title": "Hm.", "by": "owner", "at": 1,
+                "kind": "comment", "id": "4", "title": "Hm.", "by": "owner", "at": 1, "event": 9,
                 "holds": holds, "on": "TST-1", "author": "agent-a", "fact": null,
                 "project": null, "outside": true, "copy_with": [],
             }],
@@ -662,10 +662,14 @@ fn the_trash_and_an_undo_look_like_this() {
         { "kind": "issue", "id": "TST-1", "held_by": { "crew": "agent-a", "since": 1234 } },
     ]));
     assert!(from_value::<ToTrash>(unknown).is_err());
-    same::<ShownInTrash>(json!([{ "kind": "file", "id": "4", "at": 5 }]));
+    same::<ShownInTrash>(json!([{ "kind": "file", "id": "4", "event": 5 }]));
     // Whoever doesn't say what they saw removes nothing.
-    let unseen = json!({ "kind": "file", "id": "4" });
-    assert!(from_value::<ShownInTrash>(unseen).is_err());
+    for unseen in [
+        json!({ "kind": "file", "id": "4" }),
+        json!({ "kind": "file", "id": "4", "at": 5 }),
+    ] {
+        assert!(from_value::<ShownInTrash>(unseen).is_err());
+    }
 
     same::<Undone>(json!([{
         "events": [7, 8], "needs_account": [],

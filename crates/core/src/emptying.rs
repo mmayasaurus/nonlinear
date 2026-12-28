@@ -31,9 +31,10 @@ use crate::moved_issues::old_ids;
 use crate::room::NoRoom;
 use crate::sent::{needed, those_that_stay};
 use crate::sizes::changed_at_once;
-use crate::store::SYSTEM;
+use crate::store::{SYSTEM, newest_event};
 use crate::things::begin;
 use crate::trash::{Binned, in_events, may_use_it, table, word};
+use crate::trash_list::who_put_it_there;
 use crate::undo_rules::GONE;
 use crate::views::branch_name;
 use crate::{
@@ -51,7 +52,10 @@ const REMOVED_FILE: &str = "a file that was removed for good";
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct Unfinished {
-    /// Counted up by each emptying, so that one of them never clears the note of another.
+    /// The line in the history about the last emptying, and counted up from there whenever more
+    /// is found that has to go. So one attempt to finish never takes the note of a later
+    /// emptying for its own, also if this whole note was gone in between.
+    event: i64,
     round: u64,
     /// When something was removed last.
     at: Ms,
@@ -81,6 +85,11 @@ impl Unfinished {
         self.round += 1;
         self.at = now;
         (self.written_anew, self.only_files, self.only_folders) = (false, false, false);
+    }
+
+    /// Whether nothing more was removed since `other` was read.
+    fn is_about_the_same(&self, other: &Unfinished) -> bool {
+        (self.event, self.round) == (other.event, other.round)
     }
 
     /// Whether the owner knows all that is so: only names of folders are left in which agents
@@ -128,7 +137,7 @@ impl Store {
     ///
     /// Something that is on one of them and in the trash by itself has to be chosen too, or
     /// it could never come back: the refusal names it. And each has to be there since it was
-    /// shown. Otherwise somebody has had it back meanwhile, and there can be more on it now.
+    /// shown, by the line in the history that put it there. Otherwise somebody has had it back meanwhile, and there can be more on it now.
     pub fn empty_trash(&self, ctx: &Ctx, these: &[ShownInTrash]) -> Result<Emptied, CoreError> {
         may_use_it(ctx)?;
         changed_at_once(these.len())?;
@@ -144,10 +153,12 @@ impl Store {
                 return Err(CoreError::GoingBack);
             }
             let (mut chosen, mut came_again) = (Vec::new(), Vec::new());
-            for ShownInTrash { kind, id, at } in these {
+            let went_there = who_put_it_there(tx.conn)?;
+            for ShownInTrash { kind, id, event } in these {
                 let one = Binned::find(tx.conn, *kind, id)?.inside()?;
                 can_be_removed(tx.conn, &one)?;
-                if one.since != Some(*at) {
+                let last = went_there.get(&(one.kind, one.id));
+                if last.map_or(0, |(last, _)| *last) != *event {
                     came_again.push(one.name.clone());
                 }
                 if !chosen
@@ -254,7 +265,7 @@ impl Store {
         let finish = |tx: &Tx| {
             self.takes_changes()?;
             // Somebody may have emptied more of it meanwhile, and finishes that.
-            let now = Unfinished::of(tx.conn)?.filter(|now| now.round == todo.round);
+            let now = Unfinished::of(tx.conn)?.filter(|now| now.is_about_the_same(&todo));
             let Some(mut now) = now else {
                 return Ok(false);
             };
@@ -363,7 +374,7 @@ impl Store {
         self.without_history(|tx| {
             // The pause can have begun while SQLite was writing the database anew.
             self.takes_changes()?;
-            let now = Unfinished::of(tx.conn)?.filter(|now| now.round == todo.round);
+            let now = Unfinished::of(tx.conn)?.filter(|now| now.is_about_the_same(todo));
             let Some(mut now) = now else {
                 return Ok(false);
             };
@@ -574,14 +585,15 @@ fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
     }
     blank_the_history(tx, &going)?;
     blank_the_replies(tx.conn)?;
-    todo.save(tx)?;
 
     let ids = chosen.iter().map(|one| match one.kind {
         TrashKind::Issue | TrashKind::Team => json!({ "kind": one.kind, "id": one.name }),
         _ => json!({ "kind": one.kind, "id": one.id }),
     });
     let ids: Value = ids.collect();
-    tx.event("trash.empty", None, Value::Null, json!({ "these": ids }))
+    tx.event("trash.empty", None, Value::Null, json!({ "these": ids }))?;
+    todo.event = newest_event(tx.conn)?;
+    todo.save(tx)
 }
 
 /// What becomes of each row. `:these` are the numbers of the things of one kind.
