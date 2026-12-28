@@ -2067,7 +2067,12 @@ fn the_history_still_says_who_did_what_when() {
     // What a person reads there: who, what and when, and no words.
     let lines = b.store.history(None, None, 100).unwrap();
     let newer = lines.len() - lines_before.len();
-    assert_eq!(lines[newer - 1].after.as_deref(), Some("TST-1"));
+    let new: Vec<_> = lines[..newer].iter().rev().collect();
+    // First what stays loses its tie, then the emptying itself, and then that it is finished.
+    assert_eq!(new.len(), 3, "{new:?}");
+    assert_eq!(new[0].issue.as_deref(), Some(&*other));
+    assert_eq!(new[0].before.as_deref(), Some("TST-1 blocks TST-2"));
+    assert_eq!(new[1].after.as_deref(), Some("TST-1"));
     for (old, new) in lines_before.iter().zip(&lines[newer..]) {
         assert_eq!(
             (old.event, old.at, &old.by, &old.what, &old.issue),
@@ -2086,7 +2091,7 @@ fn the_history_still_says_who_did_what_when() {
     }
     // The other one only knows the ID, and that still means nothing else.
     let theirs = b.store.history(Some(&other), None, 5).unwrap();
-    assert_eq!(theirs[0].after.as_deref(), Some("TST-1 blocks TST-2"));
+    assert_eq!(theirs[1].after.as_deref(), Some("TST-1 blocks TST-2"));
 }
 
 /// Whatever is tried, on a connection that may write.

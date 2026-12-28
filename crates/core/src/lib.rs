@@ -43,6 +43,7 @@ mod edit_issue;
 mod edit_one;
 mod edit_rules;
 mod emptying;
+mod emptying_ties;
 mod error;
 mod events;
 mod files;

@@ -336,7 +336,6 @@ fn nothing_else_of_the_history_can_be_changed() {
 /// What stays loses its parent, what holds it up and its label. Each of them says so in its own
 /// history, with who did it.
 #[test]
-#[ignore = "not mended yet"]
 fn what_stays_says_which_ties_the_emptying_took() {
     let b = Bench::quick();
     let above = b.issue("Above");

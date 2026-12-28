@@ -24,7 +24,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::backup_files::without_name;
 use crate::claims::without_quotes;
-use crate::edit_events::Said;
+use crate::emptying_ties::Gone;
 use crate::files::{take_away, written_at};
 use crate::issues::issue_name;
 use crate::moved_issues::old_ids;
@@ -38,8 +38,8 @@ use crate::trash_list::who_put_it_there;
 use crate::undo_rules::GONE;
 use crate::views::branch_name;
 use crate::{
-    CoreError, Ctx, Emptied, Field, FilesThatStay, Ms, ShownInTrash, Store, TrashKind, Tx,
-    chat_search, search,
+    CoreError, Ctx, Emptied, FilesThatStay, Ms, ShownInTrash, Store, TrashKind, Tx, chat_search,
+    search,
 };
 
 /// Where the note is that something has to be finished.
@@ -551,7 +551,12 @@ fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
     todo.sessions.extend(folders_named_after_it(tx, &going)?);
     names_in_notices(tx, &going)?;
     todo.files.extend(its_files(tx.conn, dir, &going)?);
-    stay_without_their_project(tx, &going)?;
+    let gone = Gone {
+        issues: going.list(TrashKind::Issue),
+        projects: going.list(TrashKind::Project),
+        labels: going.list(TrashKind::Label),
+    };
+    gone.note_what_stays_without_it(tx)?;
     for (kind, sql) in BLANK {
         let list = going.list(*kind);
         let values: &[(&str, &dyn rusqlite::ToSql)] = &[(":these", &list), (":now", &tx.now)];
@@ -1140,28 +1145,6 @@ fn its_files(
         Some((sha, written))
     });
     Ok(found.collect())
-}
-
-/// An issue that was in the trash before its project is there by itself. It stays, and is in
-/// no project any more.
-fn stay_without_their_project(tx: &Tx, going: &Going) -> Result<(), CoreError> {
-    let mut statement = tx.conn.prepare(
-        "SELECT id, project_id FROM issues
-         WHERE project_id IN (SELECT value FROM json_each(?1))
-             AND id NOT IN (SELECT value FROM json_each(?2)) ORDER BY id",
-    )?;
-    let lists = [going.list(TrashKind::Project), going.list(TrashKind::Issue)];
-    let stay = statement
-        .query_map(lists, |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<Result<Vec<(i64, i64)>, _>>()?;
-    for (issue, project) in stay {
-        tx.conn
-            .execute("UPDATE issues SET project_id = NULL WHERE id = ?1", [issue])?;
-        Said::of_issue(issue)
-            .field(Field::Project, json!(project), Value::Null)
-            .save(tx, "issue.project")?;
-    }
-    Ok(())
 }
 
 // ---- The history and the saved replies ----
