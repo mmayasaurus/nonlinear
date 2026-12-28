@@ -75,27 +75,43 @@ const dialogs = [
   'HistoryChanged', 'HistoryChangedText', 'HistoryChangedMany', 'HistoryChangedClaim', 'HistoryChangedStuck', 'TrashEmpty',
 ]
 
-// The usual theme each time, and all of them with `THEMES=all`. That takes about four minutes.
-const looks = palettes.filter(({ theme }) => theme === usualLook.theme || process.env['THEMES'] === 'all')
+// The usual theme each time, and all of them with `THEMES=all`.
+//
+// All tests of a browser run one after the other on GitHub, so this walk looks at each screen
+// once in each look: axe reads it in the light at full size and in the dark in the smallest
+// window, and the other size is only measured, without loading the screen again. So the usual
+// run doesn't read the light side in the smallest window, nor the dark one at full size. With
+// `THEMES=all` axe reads every screen at both sizes in every look. That takes some minutes.
+const isAll = process.env['THEMES'] === 'all'
+const looks = palettes.filter(({ theme }) => theme === usualLook.theme || isAll)
+const sizes = { full: { width: 1440, height: 900 }, smallest: { width: 960, height: 640 } }
+
+/** Nothing stands out at the right, where nobody would find it. */
+async function expectNothingAtTheSide(page: Page) {
+  const wide = await page.evaluate(() =>
+    [...document.querySelectorAll('main, .prefs-scroll, .past-scroll, .thrown-scroll, .empty-scroll, .start-scroll, .dialog-body')].filter(
+      (one) => one.scrollWidth > one.clientWidth,
+    ).length,
+  )
+  expect(wide).toBe(0)
+}
+
 for (const { theme, mode } of looks) {
-  test(`${theme}, ${mode}: every screen can be read, also in the smallest window`, async ({ page }) => {
+  test(`${theme}, ${mode}: every screen can be read, and nothing stands out at the side in the smallest window`, async ({ page }) => {
     test.slow() // axe looks at each of them
-    for (const [width, height] of [[1440, 900], [960, 640]] as const) {
-      await page.setViewportSize({ width, height })
-      for (const show of [...pages, ...dialogs]) {
-        await test.step(`${show}, ${String(width)}`, async () => {
-          const said = await open(page, show, { theme, mode })
-          await expectNoBarriers(page, dialogs.includes(show) ? '.dialog-frame' : undefined)
-          // Nothing stands out at the right, where nobody would find it.
-          const wide = await page.evaluate(() =>
-            [...document.querySelectorAll('main, .prefs-scroll, .past-scroll, .thrown-scroll, .empty-scroll, .start-scroll, .dialog-body')].filter(
-              (one) => one.scrollWidth > one.clientWidth,
-            ).length,
-          )
-          expect(wide).toBe(0)
-          expect(said).toEqual([])
-        })
-      }
+    const [first, second] = mode === 'light' ? [sizes.full, sizes.smallest] : [sizes.smallest, sizes.full]
+    for (const show of [...pages, ...dialogs]) {
+      await test.step(show, async () => {
+        const inside = dialogs.includes(show) ? '.dialog-frame' : undefined
+        await page.setViewportSize(first)
+        const said = await open(page, show, { theme, mode })
+        await expectNoBarriers(page, inside)
+        await expectNothingAtTheSide(page)
+        await page.setViewportSize(second)
+        if (isAll) await expectNoBarriers(page, inside)
+        await expectNothingAtTheSide(page)
+        expect(said).toEqual([])
+      })
     }
   })
 }
