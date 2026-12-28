@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { areas, capsFor, capsOfLine, isKeyFor, keyGroups, LINGERS, readKey, taken, type KeyPress, type Situation } from './keys.ts'
 
-const plain = { metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false, isComposing: false }
+const plain = { code: '', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false }
 /** `⌘k`, `⇧x`, `c`, `ArrowUp`, as the browser says it. */
 function press(said: string): KeyPress {
   const [, signs = '', key = ''] = /^([⌘⇧⌥⌃]*)(.+)$/su.exec(said) ?? []
@@ -73,7 +73,7 @@ test('G and then a letter goes somewhere, and that letter means nothing else', (
   expect(after('a')).toEqual({ does: 'all' })
   expect(after('c')).toEqual({ does: 'crew' })
   // Not "select it", and not "status".
-  for (const key of ['x', 's', 'p', 'j', '/', 'Enter', 'Escape', ' ']) expect(after(key), key).toEqual({ took: true })
+  for (const key of ['x', 's', 'p', 'j', '/', 'Escape']) expect(after(key), key).toEqual({ took: true })
   // A second G begins anew.
   expect(after('g')).toEqual({ begun: 1_300 })
   // With ⌘ it is a shortcut of its own.
@@ -117,8 +117,29 @@ test('a key that is held down goes on only where that is wanted', () => {
   expect(held(' ', 'moving')).toEqual({})
 })
 
-test('a letter that is still being put together is no shortcut', () => {
-  expect(readKey({ ...press('c'), isComposing: true }, at('page'))).toEqual({})
+test('a keyboard that writes other letters counts by the place of its keys', () => {
+  // Russian and Greek: the key where K is.
+  expect(readKey({ ...press('⌘л'), code: 'KeyK' }, at('page')).does).toBe('command')
+  expect(readKey({ ...press('κ'), code: 'KeyK' }, at('list')).does).toBe('up')
+  expect(readKey({ ...press('с'), code: 'KeyC' }, at('page')).does).toBe('new')
+  expect(readKey({ ...press('⇧Ы'), code: 'KeyS' }, at('issue')).does).toBeUndefined()
+  expect(isKeyFor('command', { ...press('⌘λ'), code: 'KeyK' })).toBe(true)
+  // G, and then the key where W is.
+  const begun = readKey({ ...press('п'), code: 'KeyG' }, at('page')).begun
+  expect(readKey({ ...press('ц'), code: 'KeyW' }, at('page', { begun })).does).toBe('waiting')
+  // French and German keyboards write Latin letters: the letter counts, wherever its key is.
+  expect(readKey({ ...press('a'), code: 'KeyQ' }, at('issue')).does).toBe('owner')
+  expect(readKey({ ...press('ö'), code: 'Semicolon' }, at('issue')).does).toBeUndefined()
+  expect(readKey({ ...press('é'), code: 'Digit2' }, at('issue')).does).toBeUndefined()
+})
+
+test('after G only a letter, a sign or Esc is used up, and every other key does what it always does', () => {
+  const after = (said: string, where: Situation['where'] = 'list') => readKey(press(said), at(where, { begun: 900 }))
+  for (const key of ['s', 'x', '⇧S', '1', '.', 'Escape']) expect(after(key), key).toEqual({ took: true })
+  expect(after('ArrowDown')).toEqual({ does: 'down' })
+  expect(after('Enter')).toEqual({ does: 'open' })
+  for (const key of ['F5', 'PageDown', 'Backspace', '⌃F2', '⌃a', '⌥s']) expect(after(key), key).toEqual({})
+  expect(after(' ')).toEqual({ does: 'pick-up' })
 })
 
 const lines = keyGroups.flatMap(({ lines: some }) => some)

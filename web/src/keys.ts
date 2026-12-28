@@ -126,11 +126,9 @@ export const taken: readonly string[] = [
 export const LINGERS = 1_500
 const GO = 'G'
 
-/** As much of a `KeyboardEvent` as counts here. */
-export type KeyPress = Pick<
-  KeyboardEvent,
-  'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'repeat' | 'isComposing'
->
+/** As much of a `KeyboardEvent` as counts here. A key that an input method takes never gets
+    this far: `parts/composing.ts` holds it at the window. */
+export type KeyPress = Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'repeat'>
 
 export interface Situation {
   where: Where
@@ -156,9 +154,22 @@ const caps: Record<string, string> = {
 }
 const onlyHeld = new Set(['Shift', 'Meta', 'Alt', 'Control', 'CapsLock', 'Fn'])
 
+/** The Latin letter that a key has by its place on the keyboard: `KeyK` is K. */
+const placed = /^Key([A-Z])$/
+
+/** What a key says. A keyboard for Russian or Greek gives a letter that no shortcut has, also
+    with ⌘. Then the place of the key counts, as it does in the menus of the Mac. A keyboard
+    that gives Latin letters in other places, such as a French one, counts by its letters. */
+function said({ key, code }: KeyPress): string {
+  const isOther = key.length === 1 && key.toLowerCase() !== key.toUpperCase() && !/[a-z]/i.test(key.normalize('NFD'))
+  return (isOther && placed.exec(code)?.[1]) || key
+}
+
 /** A key as the list writes it: `⌘K`. With Shift, a letter is another key. A sign such as `?`
     is what it is, because it needs Shift on some keyboards and not on others. */
-function written({ key, metaKey, ctrlKey, altKey, shiftKey }: KeyPress): string {
+function written(press: KeyPress): string {
+  const { metaKey, ctrlKey, altKey, shiftKey } = press
+  const key = said(press)
   const isSign = key.length === 1 && key !== ' ' && key.toLowerCase() === key.toUpperCase()
   const cap = caps[key] ?? (key.length === 1 ? key.toUpperCase() : key)
   return [ctrlKey && '⌃', altKey && '⌥', shiftKey && !isSign && '⇧', metaKey && '⌘', cap].filter(Boolean).join('')
@@ -169,7 +180,7 @@ function written({ key, metaKey, ctrlKey, altKey, shiftKey }: KeyPress): string 
     written into what opens. */
 export function readKey(press: KeyPress, { where, isTyping, begun, now }: Situation): KeyRead {
   // Tab always goes on through the page, also right after G.
-  if (press.isComposing || press.key === 'Tab') return {}
+  if (press.key === 'Tab') return {}
   const counts = areas[where]
   const mayGo = !isTyping && counts.includes('anywhere')
   if (onlyHeld.has(press.key)) return mayGo ? { begun } : {}
@@ -178,7 +189,11 @@ export function readKey(press: KeyPress, { where, isTyping, begun, now }: Situat
   if (mayGo && key === GO) return { begun: now }
   if (mayGo && begun !== undefined && now - begun <= LINGERS && !press.metaKey) {
     const place = bindings.find(({ area, keys }) => area === 'go' && keys.includes(key))
-    return place ? { does: place.id } : { took: true }
+    if (place) return { does: place.id }
+    // Only a letter or a sign is used up, and Esc, which takes the G back. An arrow, F5 or a
+    // key with ⌃ or ⌥ was never meant as the second half, and does what it always does.
+    const isLetter = press.key.length === 1 && press.key !== ' ' && !press.ctrlKey && !press.altKey
+    if (isLetter || press.key === 'Escape') return { took: true }
   }
   const found = bindings.find(
     ({ area, also, keys }) => (counts.includes(area) || (also && counts.includes(also))) && keys.includes(key),
@@ -191,7 +206,7 @@ export function readKey(press: KeyPress, { where, isTyping, begun, now }: Situat
     `NewIssue`. */
 export function isKeyFor(id: Does, press: KeyPress): boolean {
   const key = written(press)
-  return !press.repeat && !press.isComposing && bindings.some((one) => one.id === id && one.keys.includes(key))
+  return !press.repeat && bindings.some((one) => one.id === id && one.keys.includes(key))
 }
 
 /** `⌘K` as two caps. */

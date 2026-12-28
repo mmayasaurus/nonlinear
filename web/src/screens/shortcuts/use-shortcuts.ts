@@ -10,6 +10,10 @@ const WRITING =
     never while something is open over the page: then no shortcut counts. `act` does it, and
     says whether it did. If not, the key goes on to the page.
 
+    `where` has to go by where the focus is, and not by which page is shown: `list` only
+    while the focus is on an issue of a list or a board, or some are selected. Otherwise the
+    arrows, J, K and X would act from every button and choice on that page.
+
     It hears a key last. What a part has used itself, and what `restKeys` holds back, doesn't
     get here. */
 export function useShortcuts(where: () => Exclude<Where, 'dialog'>, act: (does: Does) => boolean) {
