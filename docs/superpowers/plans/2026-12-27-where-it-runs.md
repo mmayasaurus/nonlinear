@@ -208,7 +208,7 @@ The form and the page are stage 2's Task 10b. A step has a check that changes no
 
 | Step | Looked at by | Most likely goes wrong, and what to try first |
 |---|---|---|
-| Sign in, or make an account | You say so | A mail has to be confirmed first. Look into the mail |
+| Sign in, or make an account. Turn on two-factor sign-in, and don't stay signed in there on the phone | You say so | A mail has to be confirmed first. Look into the mail |
 | Make a key; the form is filled in | You say so | The form is empty, because Cloudflare changed a word. Choose "Workers Scripts, Edit" by hand |
 | Paste it | Cloudflare says that it works, and for which accounts | A letter is missing at its end. Copy it again |
 | "Put it up" | Each call's answer | The account has no address yet. Nonlinear makes one |
@@ -516,7 +516,7 @@ The carrier of Task 5 runs inside the app, on a port of its own. Its file is in 
 
 ### Task 7: Several carriers, and moving
 
-**Files:** Create: `crates/core/src/carriers.rs`, `carriers.sql`, `crates/server/src/moving.rs`. Modify: `post.rs`, `crates/server/src/homes/ask.rs` (9f), `web/src/phone/`. Test: `crates/server/tests/moving.rs`. **Interfaces, produces:** tables `carriers(id, name, address UNIQUE, app_address, is_main, made_at, ended_at)`, with a unique index over `is_main` where it is 1, `moves(id, from_carrier, to_carrier, began_at, turned_at, ended_at)`, with one that allows a single row without `ended_at`, `moved(move_id, place, went_at, PRIMARY KEY(move_id, place))`; `projects.carrier_id`; a kind of sealed message, `Moved { what: MovedWhat, kind, address, place, door, cert }`, `enum MovedWhat { Carrier, Home { open_key, sign_key }, OneProject { .. } }` (the last two for Tasks 19 and 21); `WindowOp::{Carriers, AddCarrier, TryCarrier, MoveTo { carrier }, EndMove}`. Door keys stay in the Keychain. **One main carrier, and one move at a time.** The old main one ends and the new one begins in one step. Whoever wants a second move is told of the first, and may end it or turn it round; to turn round is the same row, not a new one.
+**Files:** Create: `crates/core/src/carriers.rs`, `carriers.sql`, `crates/server/src/moving.rs`. Modify: `post.rs`, `crates/server/src/homes/ask.rs` (9f), `web/src/phone/`. Test: `crates/server/tests/moving.rs`. **Interfaces, produces:** tables `carriers(id, name, address UNIQUE, app_address, is_main, made_at, ended_at)`, with a unique index over `is_main` where it is 1, `moves(id, from_carrier, to_carrier, began_at, turned_at, ended_at)`, with one that allows a single row without `ended_at`, `moved(move_id, place, went_at, PRIMARY KEY(move_id, place))`; `projects.carrier_id`; a kind of sealed message, `Moved { what: MovedWhat, kind, address, place, door, cert }`, `enum MovedWhat { Carrier, Home { open_key, sign_key }, OneProject { .. } }` (the last two for Tasks 19 and 21); `WindowOp::{Carriers, AddCarrier, TryCarrier, MoveTo { carrier }, EndMove}`. Door keys stay in the Keychain, each with the address that it is for: only that one is ever called, and the table's is only shown. **One main carrier, and one move at a time.** The old main one ends and the new one begins in one step. Whoever wants a second move is told of the first, and may end it or turn it round; to turn round is the same row, not a new one.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
