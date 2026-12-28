@@ -22,6 +22,7 @@ import { forget, SavingNote } from './saving.tsx'
 
 interface ActivityProps extends Pick<IssuePageProps, 'onComment' | 'onEditComment' | 'onTrashComment' | 'onAttach'> {
   days: readonly OneDay[]
+  commentIsGoing: boolean
   isMore: boolean
   people: People
   to: To
@@ -66,7 +67,7 @@ export function Activity({ days, isMore, people, to, writing, ...does }: Activit
           </li>
         ))}
       </ol>
-      <Say writing={writing} onComment={does.onComment} onAttach={does.onAttach} />
+      <Say writing={writing} commentIsGoing={does.commentIsGoing} onComment={does.onComment} onAttach={does.onAttach} />
     </Part>
   )
 }
@@ -242,10 +243,10 @@ export function OneFile({ file: { name, outside }, note, href }: { file: Pick<At
 }
 
 /** The line to write a comment in. What is written stays until it is sent. */
-function Say({ writing, onComment, onAttach }: Pick<ActivityProps, 'writing' | 'onComment' | 'onAttach'>) {
+function Say({ writing, commentIsGoing, onComment, onAttach }: Pick<ActivityProps, 'writing' | 'commentIsGoing' | 'onComment' | 'onAttach'>) {
   const field = useRef<HTMLTextAreaElement>(null)
   const draft = writing.drafts.comment?.text ?? ''
-  const isSaving = isOnItsWay(writing, 'comment')
+  const isSaving = commentIsGoing || isOnItsWay(writing, 'comment')
   const off = use(AllOff)
   const send = () => {
     // A key sends as little as the button does while nothing can be changed. And the same

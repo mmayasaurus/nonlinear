@@ -287,7 +287,7 @@ PROJ = [("Claims and status", "--prog"), ("Phone app", "--rev"), ("Look and feel
 
 def sidebar(p, active, small=False, teams="", bare=False, chats=None):
     """`teams`: the menu that is open under the team's name. `bare`: the first day, with nothing in it yet. `chats`: the line Chats, and how many of them ask something."""
-    row, gap, wide = ("26px", "14px", "224px") if small else ("32px", "20px", "236px")  # small: the 960 by 640 window
+    row, gap, wide = ("26px", "7px", "224px") if small else ("32px", "20px", "236px")  # small: the 960 by 640 window
     def nav(key, icon, label, href, badge=""):
         on = key == active
         return (f'<a href="{href}" {"aria-current=\"page\"" if on else ""} style="display: flex; align-items: center; gap: 10px; height: {row}; padding: 0 10px; border-radius: 7px; '
@@ -323,6 +323,7 @@ def sidebar(p, active, small=False, teams="", bare=False, chats=None):
 <div style="margin-top: auto; display: flex; flex-direction: column; gap: 2px">
 {nav("usage","stats","Usage and stats","Usage.dc.html")}
 {nav("crew","crew","Crew and accounts","CrewWork.dc.html")}
+{nav("trash","trash","Trash","Trash.dc.html")}
 {nav("prefs","display","Preferences","Preferences.dc.html")}
 </div>
 </nav>"""

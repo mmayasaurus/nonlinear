@@ -64,7 +64,7 @@ impl Store {
         // All of it before the change, which makes everyone else wait: the disk
         // may take long to answer.
         let made = folder
-            .map(|folder| make_own(&self.can_serve(folder)?, self.now()))
+            .map(|folder| make_own(&Self::can_serve(self.dir(), folder)?, self.now()))
             .transpose();
         let own = made.as_ref().ok().cloned().flatten();
         let asked = folder.map(Path::to_string_lossy);
@@ -84,6 +84,11 @@ impl Store {
                  ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 params![SETTING, serde_json::to_string(&chosen)?],
             )?;
+            // A new choice has no copies yet. An old disk may still answer later.
+            tx.conn.execute(
+                "DELETE FROM settings WHERE key = ?1",
+                [crate::backup_known::SECOND_COPIED],
+            )?;
             tx.event("backup.second_folder", None, json!(before), json!(chosen))?;
             // The next backup says so if the new one can't be reached either.
             no_longer_applies(tx, &UNREACHABLE)?;
@@ -93,6 +98,9 @@ impl Store {
             used = true;
             Ok(())
         });
+        if used && set.is_ok() {
+            self.running.forget_second_look();
+        }
         // Refused, or a repeat of an earlier request: the folder made for it is
         // nobody's. This only takes one that is empty.
         if let Some(own) = own.filter(|_| !used || set.is_err()) {
@@ -118,13 +126,20 @@ impl Store {
         Ok([self.dir().to_owned()].into_iter().chain(second).collect())
     }
 
+    /// Why a folder can't be the one for second copies, if it can't: it is the data folder,
+    /// in it or around it, the owner's real one, or no folder at all. For whoever shows a
+    /// folder before it is chosen. Nothing is made or changed.
+    pub fn cant_be_second_folder(data: &Path, folder: &Path) -> Option<CoreError> {
+        Self::can_serve(data, folder).err()
+    }
+
     /// Where a folder really is, if backups can be copied into it.
-    fn can_serve(&self, folder: &Path) -> Result<PathBuf, CoreError> {
+    fn can_serve(data: &Path, folder: &Path) -> Result<PathBuf, CoreError> {
         let real = real_data_folder()?;
         let place = outside(folder, &real, SECOND_FOLDER, "Choose a different folder.")?;
         // It is kept as text, so find out now if it can't be.
         text(&place)?;
-        if is_inside(&place, self.dir()) || is_inside(self.dir(), &place) {
+        if is_inside(&place, data) || is_inside(data, &place) {
             return Err(CoreError::Invalid(about_path(
                 "The second backup folder has to be apart from Nonlinear's data folder, neither \
                  in it nor around it, and the one below isn't. Choose a different folder, best on \
@@ -176,7 +191,7 @@ pub(crate) fn explain(folder: &Path) -> io::Result<()> {
         there => return there.map(|_| ()),
     }
     // What a crash left of it.
-    take_away_unfinished(folder);
+    take_away_unfinished(folder, false);
     let (_, section) = TEXT.split_once(SECTION).unwrap_or(("", TEXT));
     let steps = format!("How to begin again from one of these backups\n\n{section}");
     // Not in the way that never writes over anything. Some of the disks that people keep
