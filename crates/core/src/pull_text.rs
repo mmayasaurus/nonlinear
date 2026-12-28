@@ -593,9 +593,8 @@ fn end_of_link(text: &str) -> Option<usize> {
         }
         None => bare_address(&text[at..])?,
     };
-    let space = gap(&text[at..]);
-    at += space;
-    let end = match text[at..].chars().next().filter(|_| space > 0) {
+    at += gap(&text[at..]);
+    let end = match text[at..].chars().next() {
         Some('"') => Some('"'),
         Some('\'') => Some('\''),
         Some('(') => Some(')'),
@@ -605,8 +604,7 @@ fn end_of_link(text: &str) -> Option<usize> {
         at += 1 + unescaped(&text[at + 1..], &[end])? + 1;
         at += gap(&text[at..]);
     }
-    let is_one = text[at..].starts_with(')') && !text[..at].split('\n').skip(1).any(is_blank);
-    is_one.then_some(at + 1)
+    text[at..].starts_with(')').then_some(at + 1)
 }
 
 /// How far spaces go, with the end of one line among them.

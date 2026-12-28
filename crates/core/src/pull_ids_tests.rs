@@ -198,6 +198,14 @@ fn whatever_way_somebody_writes_it_a_description_counts() {
             "behind a link that isn't one",
             "See [the plan](The plan.md). Fixes TST-1",
         ),
+        (
+            "behind one with a space",
+            "See [the plan](<The plan.md>). Fixes TST-1",
+        ),
+        (
+            "behind one on two lines",
+            "See [this](\n/a\n\"b\"). Fixes TST-1",
+        ),
         ("behind an address", "See https://a.b/c. Fixes TST-1"),
         (
             "with a link of its own",
@@ -364,6 +372,9 @@ fn a_description_only_counts_where_it_is_in_sight() {
         ("the title of a link", "[notes](/a \"Fixes TST-1\")"),
         ("in other quotes", "[notes](/a 'Fixes TST-1')"),
         ("in brackets", "[notes](/a (Fixes TST-1))"),
+        ("behind a bracket in it", "[a](/b \"c) Fixes TST-1\")"),
+        ("the same in others", "[a](/b 'c) Fixes TST-1')"),
+        ("the same in brackets", "[a](/b (c \\) Fixes TST-1))"),
         ("over two lines", "[notes](/a \"one\nFixes TST-1\")"),
         ("of a picture", "![a picture](/a \"Fixes TST-1\")"),
         (
