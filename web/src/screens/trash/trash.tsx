@@ -11,6 +11,7 @@ import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { Tick } from '../../parts/tick.tsx'
+import { Title } from '../../parts/title.tsx'
 import { whoDid } from '../history/past.ts'
 import { Refused } from '../said/refused.tsx'
 import { counted } from '../said/said.ts'
@@ -84,7 +85,7 @@ export function Trash({ trash, onPutBack, puttingBack, onEmpty, error = null, of
                 <Mark kind={item.kind} />
                 <div>
                   <strong>
-                    <Words>{calledInTrash(item)}</Words>
+                    <Title>{calledInTrash(item)}</Title>
                   </strong>
                   <small>
                     <Words>{heldInWords(item)}</Words>
@@ -251,7 +252,7 @@ function Emptying({ trash, onClose, onRemove, isRemoving, error = null, off }: T
                 />
                 <Mark kind={item.kind} />
                 <span className="empty-name">
-                  <Words>{calledInTrash(item)}</Words>
+                  <Title>{calledInTrash(item)}</Title>
                 </span>
                 <small>
                   <Words>{heldInWords(item)}</Words>

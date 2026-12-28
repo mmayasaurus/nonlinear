@@ -129,8 +129,12 @@ const history: PastLine[] = [
   past(24 * 60 + 20, 'owner', 'issue.create', null, null, false),
 ]
 const everything = history.map((line, i) => (i % 3 === 1 ? { ...line, issue: 'TST-21' } : line))
+/** With `&long`, names and titles are as long as somebody can make them. */
+const isLong = asked.has('long')
+const longName = 'Everything that has to do with how the whole window looks and feels in every theme, on every Mac'
+const longTitle = 'A title that goes on and on, because whoever wrote it wanted to say all of it in one line. '.repeat(6).trim()
 const issues: Record<string, { title: string; href: string }> = {
-  'TST-14': { title: 'Two agents can’t claim the same issue', href: '#TST-14' },
+  'TST-14': { title: isLong ? longTitle : 'Two agents can’t claim the same issue', href: '#TST-14' },
   'TST-21': { title: 'Bring issues over from another tracker, with their comments and their files', href: '#TST-21' },
 }
 
@@ -142,7 +146,11 @@ const thrown = (kind: TrashItem['kind'], id: string, title: string, at: number, 
 })
 const inTrash: InTrash = {
   items: [
-    thrown('issue', 'TST-16', 'Try a second layout for the board', minusMinutes(78), { holds: { ...holds, files: 2, comments: 14 } }),
+    thrown('issue', 'TST-16', isLong ? longTitle : 'Try a second layout for the board', minusMinutes(78), {
+      holds: { ...holds, files: 2, comments: 14 },
+      // Somebody whose name is as long as a name can be.
+      ...(isLong && { by: 'agent-with-a-name-that-is-as-long-as-anybody-could-ever-make-the-name-of-an-agent-be' }),
+    }),
     thrown('file', '3', 'old-claim-test.csv', minusMinutes(208), { on: 'TST-14', holds: { ...holds, versions: 3 } }),
     thrown('comment', '9', 'Never mind, I found it.', now - DAY, { on: 'TST-21', author: 'agent-a', outside: true }),
     thrown('label', '4', 'Maybe later', now - 4 * DAY, { holds: { ...holds, open_issues: 6 } }),
@@ -566,7 +574,7 @@ function Past({ all = false, loading = false, agents = false }: { all?: boolean;
         above={
           all
             ? [{ name: 'All issues', href: '#all' }]
-            : [{ name: 'Look and feel', href: '#project' }, { name: 'TST-14', href: '#TST-14' }]
+            : [{ name: isLong ? longName : 'Look and feel', href: '#project' }, { name: 'TST-14', href: '#TST-14' }]
         }
         lines={lines}
         {...(all && { issueOf: (id: string) => issues[id] })}

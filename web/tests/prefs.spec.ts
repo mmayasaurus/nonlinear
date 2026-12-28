@@ -828,6 +828,27 @@ test('the first agent is the one that was put together: its name, its face, its 
   expect(await asked(page)).toEqual(['go {"name":"agent-b","face":"sheep-white","program":"claude","linkNon":false}'])
 })
 
+test('long names and titles leave everything in its place in the smallest window', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 })
+  const box = async (one: Locator) => (await one.boundingBox()) ?? { x: 0, y: 0, width: 0, height: 0 }
+  // The head of a history: the issue's ID is still there, and nothing lies on "History".
+  await open(page, 'History', { long: '' })
+  const id = await box(page.getByRole('link', { name: 'TST-14', exact: true }))
+  const title = await box(heading(page, 'History'))
+  expect(id.width).toBeGreaterThan(40)
+  expect(id.x + id.width).toBeLessThanOrEqual(title.x)
+  expect(title.x + title.width).toBeLessThanOrEqual((await box(page.getByRole('radiogroup', { name: 'Whose changes' }))).x)
+  // A title of 500 letters ends after a line, and its line is as high as the others.
+  await open(page, 'HistoryAll', { long: '' })
+  const lines = page.locator('.past-line')
+  expect((await box(lines.nth(0))).height).toBeLessThan((await box(lines.nth(1))).height + 4)
+  // In the trash it ends after two, and a long name beside it leaves it room.
+  await open(page, 'Trash', { long: '' })
+  const thrown = await box(page.locator('.thrown-line').first().locator('.title'))
+  expect(thrown.width).toBeGreaterThan(250)
+  expect(thrown.height).toBeLessThan(60)
+})
+
 test('what somebody changed in the copies of a backup is named before its window closes, and each answer does what it says', async ({ page }) => {
   await open(page, 'KeptCopies')
   const ask = page.getByRole('dialog', { name: 'What you changed here is kept' })
