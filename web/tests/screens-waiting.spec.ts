@@ -419,6 +419,32 @@ test('an own answer can be given again, and nothing says that it can’t be undo
   await button(page, /^Remove them right away/).click()
   await expect(sent(page)).toHaveText([answer(15, 'Keep them for a day'), answer(15, 'Remove them right away')])
   await expect(page.locator('.passed-on')).toContainText('Remove them right away')
+
+  // While another one is on its way, its words aren't over, and the question shows them by itself.
+  await meanwhile(page, 'holds')
+  await button(page, 'Answer it again').click()
+  await field(page, own).press('Meta+Enter')
+  await expect(working(page)).toHaveCount(1)
+  await option(page, /The import failed/).click()
+  await expect(field(page, 'Your answer')).toBeVisible()
+  await expect(lost(page)).toHaveCount(0)
+  await option(page, new RegExp(question.slice(0, 20))).click()
+  await expect(field(page, own)).toHaveValue('Only for an hour')
+  await expect(button(page, 'Leave it as it is')).toBeDisabled()
+  await field(page, own).press('Meta+Enter')
+  await expect(sent(page)).toHaveCount(3)
+  // The server says no. The field stays as it is, and can send again.
+  await meanwhile(page, 'fails')
+  await meanwhile(page, 'answers')
+  await expect(working(page)).toHaveCount(0)
+  await expect(button(page, 'Leave it as it is')).toBeEnabled()
+  await expect(field(page, own)).toHaveValue('Only for an hour')
+  await meanwhile(page, 'works')
+  await field(page, own).press('Meta+Enter')
+  await expect(page.locator('.passed-on')).toContainText('Only for an hour')
+  await expect(field(page, own)).toHaveCount(0)
+  await expect(lost(page)).toHaveCount(0)
+  await expect(sent(page).nth(3)).toHaveText(answer(15, 'Only for an hour'))
   // How a notice ended, or what an agent passed on, is no answer of the owner's to give again.
   await option(page, /last backup/).click()
   await expect(button(page, 'Answer it again')).toHaveCount(0)
@@ -517,6 +543,10 @@ test('a notice of Nonlinear itself has advice and no field, and what closed by i
   // It isn't closed a second time by whoever looks at something else and comes back.
   await lookAway(page)
   await button(page, 'Close it for now').click({ force: true })
+  // It ends by itself meanwhile. It is no question, so nothing opens to answer it again.
+  await meanwhile(page, 'notice-over')
+  await expect(page.locator('.opened')).toContainText('Nonlinear had trouble')
+  await expect(page.locator('.opened').getByRole('textbox')).toHaveCount(0)
   await meanwhile(page, 'answers')
   await expect(page.getByRole('option', { name: 'From Nonlinear' })).toHaveCount(0)
   await expect(sent(page)).toHaveText([answer(40, 'You closed it.')])

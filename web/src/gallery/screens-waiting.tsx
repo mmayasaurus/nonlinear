@@ -204,6 +204,9 @@ function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[
     'ask-gone': () => {
       setAll((before) => before.filter(({ id }) => id !== 15))
     },
+    'notice-over': () => {
+      change(40, { answer: 'This works again.', answered_at: Date.now() })
+    },
     'knows-less': () => {
       setKnowsAll(false)
     },

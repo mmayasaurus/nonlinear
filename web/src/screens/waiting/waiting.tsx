@@ -72,7 +72,7 @@ export interface WaitingProps extends Pick<FromStore, 'useSend' | 'useUnsaved' |
     same text on both pages. Words whose question or check is over stand at the top, under
     "You were writing". */
 export function Waiting(props: WaitingProps) {
-  const { asks, checks, crew, open, onOpen } = props
+  const { asks, checks, crew, open, onOpen, useUnsaved } = props
   const sorted = sortWaiting(asks, checks)
   const all = order.flatMap((kind) => sorted[kind])
   // What was open and isn't there any more doesn't make room for another one by itself.
@@ -82,6 +82,13 @@ export function Waiting(props: WaitingProps) {
   const since = waitingSince(asks, checks)
   /** The answered question that is open for another answer, by its `askKey`. */
   const [again, setAgain] = useState<string | null>(null)
+  const unsaved = useUnsaved()
+  // Another answer to it is on its way, so it isn't as it was: it is open again by itself, and
+  // stays so if the server says no. An answer that it has already is only still on the list.
+  if (shown?.kind === 'over' && shown.ask.issue !== null && askKey(shown.ask) !== again) {
+    const answer = answerOnItsWay(unsaved, shown.ask.id)?.answer ?? null
+    if (answer !== null && answer !== shown.ask.answer) setAgain(askKey(shown.ask))
+  }
   const isAgain = shown?.kind === 'over' && askKey(shown.ask) === again
   const lost = <Lost {...props} again={isAgain ? shown.ask.id : null} />
   const list = useRef<PaneListRef>(null)
@@ -175,10 +182,11 @@ const lostKey = (about: string, name: string) => JSON.stringify([about, name])
 /** Every answer and every word about a check whose place isn't on the page any more: the
     question was answered by somebody else or is gone, the check is over. A draft is only ever
     shown by its own field, so without this nobody could read such words again. */
-function Lost({ asks, checks, knowsAll, again, useAllDrafts, write }: WaitingProps & { again: number | null }) {
+function Lost({ asks, checks, knowsAll, again, useAllDrafts, useUnsaved, write }: WaitingProps & { again: number | null }) {
   const all = useAllDrafts()
+  const unsaved = useUnsaved()
   const drafts: Record<string, Draft> = Object.fromEntries(all.map(({ about, name, from, text }) => [lostKey(about, name), { from, text }]))
-  const gone = (key: string) => {
+  const gone = (key: string, { text }: Draft) => {
     if (!knowsAll) return null
     const [about = '', name = ''] = JSON.parse(key) as string[]
     const id = askOfDraft(name)
@@ -187,6 +195,8 @@ function Lost({ asks, checks, knowsAll, again, useAllDrafts, write }: WaitingPro
       // An open one has its field. So has one that an agent answered without saying how, and
       // one that is being answered again.
       if (ask && (id === again || ask.answered_at === null || saidNothing(ask))) return null
+      // The very words that are on their way aren't over: they may be the answer in a moment.
+      if (answerOnItsWay(unsaved, id)?.answer === text.trim()) return null
       return ask ? `as an answer to “${questionOf(ask.question).asked}”, which is over` : `as an answer to a question about ${about} that isn’t here any more`
     }
     const check = checkOfDraft(name)
@@ -586,7 +596,8 @@ function Notice({ ask, helpWith, off, returnTo, useSend, useUnsaved }: WaitingPr
 /** It doesn't wait any more: how it ended. An answer of the owner's own can be given again:
     the server takes another one at any time, and tells the agent anew. */
 function Over(props: WaitingProps & { ask: AskView } & Ways) {
-  const { ask, crew, about, isAgain, setAgain } = props
+  const { ask, crew, about, isAgain, setAgain, useUnsaved } = props
+  const isGoing = answerOnItsWay(useUnsaved(), ask.id) !== undefined
   const isNotice = ask.issue === null
   const who = ask.crew ?? 'An agent'
   const { what } = noticeOf(ask.question)
@@ -620,6 +631,8 @@ function Over(props: WaitingProps & { ask: AskView } & Ways) {
               focus. The box opens below it, so that Tab leads into it. */}
           <Button
             look="quiet"
+            // It doesn't stay as it is while another answer is on its way.
+            isDisabled={isAgain && isGoing}
             off={props.off}
             onPress={() => {
               setAgain(isAgain ? null : askKey(ask))
