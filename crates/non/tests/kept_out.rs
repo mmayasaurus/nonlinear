@@ -484,7 +484,13 @@ fn an_agent_whose_pull_request_was_merged_reads_that_it_is_over() {
         assert!(said.ends_with(&format!("\n\n{over}")), "{more:?}: {said}");
     }
     let refused = a.fails(2, &["done", &id, "It works"]);
-    assert_eq!(refused, format!("{over}What else there is: non next\n"));
+    let kept = format!(
+        "Your report wasn't saved. To put it on the issue as a comment: non comment {id} TEXT\n"
+    );
+    assert_eq!(
+        refused,
+        format!("{over}{kept}What else there is: non next\n")
+    );
     let refused = a.fails(2, &["edit", &id, "--title", "Another one"]);
     let say = format!("To say what should change: non comment {id} TEXT\n");
     assert_eq!(
