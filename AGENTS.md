@@ -285,6 +285,11 @@ When you build a screen:
     in `web/src/parts/hanging.ts` is the one place that says which keys these are.
   - A screen that leads to a line by something of its own, as the first hit of a search
     or a column that opens, calls `focusOn` of `useLines`.
+  - `web/tests/ways.spec.ts` tries every way to come to a line, with an agent's change a
+    moment before. As it is usually run, it tries each way once, in a minute. After a
+    change to `web/src/parts/lines.ts`, `seen.ts`, `chosen.ts`, `hanging.ts` or to a menu,
+    run all of it, every way with every kind of change. That takes five minutes of one
+    worker: `WAYS=all npx playwright test tests/ways.spec.ts`.
   - What a key means can also change without the focus going anywhere. While several are
     chosen, a key is for those, and when the last of them goes by itself it would be for
     the line with the focus. So a screen with a bar for several keeps what is chosen in
