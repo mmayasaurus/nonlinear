@@ -215,6 +215,15 @@ export class Line {
       this.#around.send(one.op, one.id).catch(() => {
         // Nobody is left to hear of it. If the window stays after all, it is sent as usual.
       })
+      // A draft that goes on top of a save without an answer says that it expects that text.
+      // If that save never got there, it would be refused, with nobody to hear of it. So it
+      // goes a second time, as a request of its own, over what the server surely has. Only one
+      // of the two fits what is there, and the other one changes nothing.
+      const pref = prefOf(one.op)
+      if (!pref || !('there' in pref)) continue
+      const surely = this.#around.believed(pref.key)
+      if (surely === pref.there) continue
+      this.#around.send(keeps(pref.key, pref.value, surely), crypto.randomUUID()).catch(() => undefined)
     }
   }
 

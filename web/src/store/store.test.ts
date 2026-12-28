@@ -1371,8 +1371,10 @@ test('when the window goes, all that has no answer is sent once more, and nothin
   const [first, , ...last] = server.held.map(({ call }) => call)
   expect(last.map(({ op }) => JSON.stringify(op))).toEqual([
     expect.stringContaining('Mine'),
-    // Not what was there before: it could get there later than this, and would win.
-    expect.stringContaining('Half a sentence'),
+    // Not what was there before once more. The newer text goes twice: over that one, and over
+    // nothing, in case that one never got there. Only one of the two fits.
+    expect.stringContaining('"there":"Half a","value":{"from":"","text":"Half a sentence"}'),
+    expect.stringContaining('"there":null,"value":{"from":"","text":"Half a sentence"}'),
     expect.stringContaining('Another one'),
   ])
   // The same request, so it isn't done twice.
@@ -2137,6 +2139,25 @@ test('whoever types on while their draft is saved writes over that text, also on
   expect(sent).toEqual([{ window: { set_draft: { key: 'draft.TST-1.comment', there: 'Half a', value: { from: '', text: 'Half a sentence' } } } }])
 })
 
+for (const arrived of [false, true]) {
+  test(`the last letters of a draft get there when the page is thrown away, ${arrived ? 'also if' : 'also if not even'} the save before them arrived`, async () => {
+    const server = one()
+    const store = await open(server, { typing: 60_000 })
+    server.byHand.add('set_draft')
+    store.write('TST-1', 'comment', 'Half a')
+    store.saveDrafts()
+    await until('it to be on its way', () => server.held.length === 1)
+    const [before] = server.held
+    store.write('TST-1', 'comment', 'Half a sentence')
+    // The page goes. Nobody hears an answer any more, and the browser cuts off what was on its way.
+    store.close()
+    if (arrived) before?.answer()
+    else before?.lose()
+    for (const last of [...server.held]) last.answer()
+    expect(draftOn(server, 'draft.TST-1.comment')).toBe('Half a sentence')
+  })
+}
+
 test('a draft that went out when its page was about to go says the same if the window stays after all', async () => {
   // A page to stand in, as far as the store listens to one: these tests have none.
   const page = new EventTarget()
@@ -2151,11 +2172,11 @@ test('a draft that went out when its page was about to go says the same if the w
   store.write('TST-1', 'comment', 'Half a sentence')
   // The page is told that it goes: the last letters go at once, over the text that is on its way.
   page.dispatchEvent(new Event('pagehide'))
-  await until('the last letters to go too', () => server.held.length === 2)
-  const [first, last] = server.held
+  await until('the last letters to go too', () => server.held.length === 3)
+  const [first, ...last] = server.held
   // It stays after all. The first text is refused, and the last one never got there.
   server.byHand.clear()
-  last?.lose()
+  for (const one of last) one.lose()
   first?.refuse(400, 'Not now.')
   await until('the last letters to be saved', () => draftOn(server, 'draft.TST-1.comment') === 'Half a sentence')
   // Under one request ID the same thing was said each time. Else the server refuses it.
