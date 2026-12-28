@@ -62,6 +62,8 @@ function RealIssue() {
 function RealPanes() {
   const rows = useRows()
   const [open, setOpen] = useState<string | null>(null)
+  // Every second one begins with a letter that is a shortcut.
+  const who = (at: number) => (at % 2 === 0 ? 'agent-a' : 'crew-b')
   return (
     <Screen title="Real panes">
       <Panes>
@@ -69,7 +71,7 @@ function RealPanes() {
           label="Lines"
           open={open}
           onOpen={setOpen}
-          groups={[{ key: 'all', title: 'All of them', items: rows.map(({ id, title }) => ({ key: id, said: `agent-a, ${title}`, content: <>agent-a, {id}</> })) }]}
+          groups={[{ key: 'all', title: 'All of them', items: rows.map(({ id, title }, at) => ({ key: id, said: `${who(at)}, ${title}`, content: <>{who(at)}, {id}</> })) }]}
         />
         <Opened>{open ?? 'Nothing is open'}</Opened>
       </Panes>

@@ -12,8 +12,32 @@ const path = (page: Page) => new URL(page.url()).pathname
 const lead = (page: Page, address: string) =>
   page.evaluate((detail) => window.dispatchEvent(new CustomEvent('nonlinear:go', { cancelable: true, detail })), address)
 const fact = (page: Page, name: string) => page.locator(`[data-fact=${name}] .picker-button`)
-/** Keys can rest for 0.4 seconds after something moved. */
-const rested = (page: Page) => page.waitForTimeout(450)
+/** Keys can rest for 0.4 seconds after something moved. By the clock of the page, and a few
+    pictures later, however slowly the computer draws them. */
+const rested = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        const began = performance.now()
+        let left = 5
+        const next = () => {
+          left -= 1
+          if (left > 0 || performance.now() - began < 450) requestAnimationFrame(next)
+          else done()
+        }
+        next()
+      }),
+  )
+/** "New issue" is open, and nothing was written into it. Only once its field has the focus does
+    Esc close it. */
+async function closesNew(page: Page, what?: string) {
+  await expect(page.getByRole('dialog', { name: 'New issue' }), what).toBeVisible()
+  const title = page.getByRole('textbox', { name: 'Title' })
+  await expect(title, what).toBeFocused()
+  await expect(title, what).toHaveValue('')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog'), what).toHaveCount(0)
+}
 
 /** The keys that got past everything in the page, where the shortcut "Close, or go back" listens. */
 const hears = (page: Page) =>
@@ -33,10 +57,7 @@ test('at a value of an issue a letter is a shortcut first, and changes nothing',
   await status.focus()
   // Not "Canceled", which begins with it.
   await page.keyboard.press('c')
-  await expect(page.getByRole('dialog', { name: 'New issue' })).toBeVisible()
-  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('')
-  await page.keyboard.press('Escape')
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await closesNew(page)
   await expect(status).toHaveText('In progress')
   // A letter that is no shortcut there still picks. "High" comes after "Urgent".
   await fact(page, 'priority').focus()
@@ -56,9 +77,7 @@ test('on a line of the real lists C and G are the window’s', async ({ openWind
     await line.focus()
     await rested(page)
     await page.keyboard.press('c')
-    await expect(page.getByRole('dialog', { name: 'New issue' }), address).toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await closesNew(page, address)
     expect(path(page)).toBe(address)
     // Its own keys have A for the owner of an issue. After G it leads to all issues.
     await line.focus()
