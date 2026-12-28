@@ -3,7 +3,7 @@
 
 pub(super) fn field(parent: &str, name: &str) -> Option<&'static str> {
     let fields = match parent {
-        "Query" => "viewer:User organization:Organization teams:+Team users:+User externalUsers:+ExternalUser
+        "Query" => "viewer:User organization:Organization teams:+Team emojis:+Emoji users:+User externalUsers:+ExternalUser
             team:Team issue:Issue project:Project document:Document issueLabel:IssueLabel
             workflowStates:+WorkflowState issueLabels:+IssueLabel projects:+Project projectLabels:+ProjectLabel
             projectMilestones:+ProjectMilestone projectStatuses:+ProjectStatus cycles:+Cycle issues:+Issue
@@ -11,7 +11,9 @@ pub(super) fn field(parent: &str, name: &str) -> Option<&'static str> {
             initiativeToProjects:+InitiativeProject templates:Template customViews:+CustomView customers:+Customer
             customerNeeds:+CustomerNeed initiativeUpdates:+InitiativeUpdate initiative:Initiative initiativeLabels:+InitiativeLabel",
         "Organization" => "id name urlKey",
-        "Team" => "organization:Organization key name displayName issueCount description color icon timezone parent:Team visibility issueEstimationType projects:+Project",
+        "Team" => "organization:Organization key name displayName issueCount description color icon timezone parent:Team visibility issueEstimationType projects:+Project memberships:+TeamMembership",
+        "TeamMembership" => "owner sortOrder team:Team user:User",
+        "Emoji" => "name source url creator:User organization:Organization",
         "User" => "name displayName active app isMe avatarUrl description url email guest",
         "ExternalUser" => "name displayName avatarUrl email lastSeen",
         "ActorBot" => "id name type subType userDisplayName",
@@ -61,7 +63,36 @@ pub(super) fn field(parent: &str, name: &str) -> Option<&'static str> {
             updateReminderFrequency updateReminderFrequencyInWeeks updateRemindersDay updateRemindersHour visibility",
         "InitiativeProject" => "initiative:Initiative project:Project sortOrder",
         "Template" => "name description content templateData type color icon sortOrder team:Team creator:User hasFormFields lastAppliedAt",
-        "CustomView" => "name description color icon modelName shared slugId filterData projectFilterData initiativeFilterData feedItemFilterData filterTimezone team:Team creator:User owner:User",
+        "CustomView" => "name description color icon modelName shared slugId filterData projectFilterData initiativeFilterData feedItemFilterData filterTimezone team:Team creator:User owner:User viewPreferencesValues:ViewPreferencesValues",
+        "ViewPreferencesValues" => "columnOrderBoard columnOrderList closedIssuesOrderedByRecency
+            fieldAssignee fieldCustomerCount fieldCustomerRevenue fieldCycle fieldDateArchived fieldDateCreated
+            fieldDateMyActivity fieldDateUpdated fieldDueDate fieldEstimate fieldId fieldLabels fieldLinkCount
+            fieldMilestone fieldPreviewLinks fieldPriority fieldProject fieldPullRequests fieldRelease fieldSentryIssues
+            fieldSla fieldStatus fieldTimeInCurrentStatus fieldUserPresence groupOrderingMode hiddenColumns hiddenGroupsList hiddenRows
+            initiativeFieldActivity initiativeFieldDateCompleted initiativeFieldDateCreated initiativeFieldDateUpdated
+            initiativeFieldDescription initiativeFieldHealth initiativeFieldId initiativeFieldInitiativeHealth initiativeFieldLabels
+            initiativeFieldLeadTeam initiativeFieldOwner initiativeFieldPriority initiativeFieldProjects initiativeFieldStartDate
+            initiativeFieldStatus initiativeFieldTargetDate initiativeFieldTeams initiativeGrouping initiativeGroupingLabelGroupId
+            initiativeLabelGroupColumns:LabelColumn initiativesViewOrdering issueGrouping issueGroupingLabelGroupId issueNesting
+            issueSubGrouping issueSubGroupingLabelGroupId layout openInSplitView
+            projectFieldActivity projectFieldCustomerCount projectFieldCustomerRevenue projectFieldDateCompleted
+            projectFieldDateCreated projectFieldDateUpdated projectFieldDescription projectFieldDescriptionBoard
+            projectFieldHealth projectFieldHealthTimeline projectFieldId projectFieldInitiatives projectFieldIssues
+            projectFieldLabels projectFieldLead projectFieldLeadTimeline projectFieldMembers projectFieldMembersBoard
+            projectFieldMembersList projectFieldMembersTimeline projectFieldMilestone projectFieldMilestoneTimeline
+            projectFieldPredictions projectFieldPredictionsTimeline projectFieldPriority projectFieldRelations
+            projectFieldRelationsTimeline projectFieldRoadmaps projectFieldRoadmapsBoard projectFieldRoadmapsList
+            projectFieldRoadmapsTimeline projectFieldRolloutStage projectFieldStartDate projectFieldStatus projectFieldStatusTimeline
+            projectFieldTargetDate projectFieldTeams projectFieldTeamsBoard projectFieldTeamsList projectFieldTeamsTimeline
+            projectGrouping projectGroupingDateResolution projectGroupingLabelGroupId projectLabelGroupColumns:LabelColumn projectLayout
+            projectShowEmptyGroups projectShowEmptyGroupsBoard projectShowEmptyGroupsList projectShowEmptyGroupsTimeline
+            projectShowEmptySubGroups projectShowEmptySubGroupsBoard projectShowEmptySubGroupsList projectShowEmptySubGroupsTimeline
+            projectSubGrouping projectSubGroupingLabelGroupId projectViewOrdering showArchivedItems showCompletedIssues showCompletedProjects
+            showEmptyGroups showEmptyGroupsBoard showEmptyGroupsList showEmptySubGroups showEmptySubGroupsBoard showEmptySubGroupsList
+            showNestedInitiatives showOnlyLeadTeamProjects showParents showSubInitiativeProjects showSubIssues showSubTeamIssues
+            showSubTeamProjects showTeamInitiatives showTriageIssues timelineChronologyShowCycleTeamIds timelineChronologyShowWeekNumbers
+            timelineShowProjectsAside timelineZoomScale viewOrdering viewOrderingDirection",
+        "LabelColumn" => "id active",
         "Customer" => "name domains externalIds revenue size logoUrl url status:CustomerStatus tier:CustomerTier owner:User approximateNeedCount mainSourceId slackChannelId slugId",
         "CustomerStatus" | "CustomerTier" => "name",
         "CustomerNeed" => "body content priority url customer:Customer creator:User issue:Issue project:Project attachment:Attachment comment:Comment",
@@ -74,7 +105,13 @@ pub(super) fn field(parent: &str, name: &str) -> Option<&'static str> {
     };
     if !matches!(
         parent,
-        "Query" | "ActorBot" | "RelationChange" | "Organization" | "Share"
+        "Query"
+            | "ActorBot"
+            | "RelationChange"
+            | "Organization"
+            | "Share"
+            | "ViewPreferencesValues"
+            | "LabelColumn"
     ) && matches!(name, "id" | "createdAt" | "updatedAt" | "archivedAt")
     {
         return Some("");
@@ -113,6 +150,9 @@ pub(super) fn input(parent: &str, key: &str) -> Option<&'static str> {
         ("Document", "release") => "Release",
         ("Release", "pipeline") => "Pipeline",
         ("Comment", "documentContent") => "Content",
+        ("Content", "project") => "Project",
+        ("Content", "initiative") => "Initiative",
+        ("Content", "projectMilestone") => "ProjectMilestone",
         ("Content", "document") => "Document",
         ("Comment", "projectUpdate") => "ProjectUpdate",
         ("Comment", "initiativeUpdate") => "InitiativeUpdate",

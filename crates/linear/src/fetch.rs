@@ -35,10 +35,46 @@ pub struct Progress {
 pub struct Hidden {
     pub kind: Kind,
     pub reason: Error,
+    /// The team for a team list, or None for a workspace list.
+    pub team: Option<String>,
+    /// One missing record. None means the list itself failed.
+    pub id: Option<String>,
+}
+
+impl std::fmt::Display for Hidden {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.kind {
+            Kind::Comment if self.team.is_none() => f.write_str("Comments on shared work")?,
+            Kind::Project => f.write_str("Projects, their links and relations")?,
+            kind => write!(f, "{kind}")?,
+        }
+        if let Some(team) = &self.team {
+            write!(f, " for team {team}")?;
+        }
+        if let Some(id) = &self.id {
+            write!(f, " ({id})")?;
+        }
+        write!(f, ". {}", self.reason)
+    }
+}
+
+impl Error {
+    // A bad page can affect just one list. Never hide a failure to save or connect.
+    fn unreadable(&self) -> bool {
+        matches!(
+            self,
+            Self::Hidden
+                | Self::Refused
+                | Self::Changed
+                | Self::Answer
+                | Self::TooLarge
+                | Self::Server
+        )
+    }
 }
 
 pub struct Fetched {
-    /// Lists that this key couldn't read. They have no completion marker.
+    /// Lists and individual records that couldn't be read.
     pub hidden: Vec<Hidden>,
 }
 
@@ -95,6 +131,7 @@ impl Linear {
                 Query::Who,
                 json!({"after":after}),
                 &mut first,
+                false,
                 stop,
                 &|until| {
                     tell(Progress {
@@ -151,8 +188,8 @@ impl Linear {
         if teams.iter().any(|id| !selected.contains_key(id)) {
             return Err(Error::Team);
         }
-        let mut hidden = Vec::new();
         let mut run = Run {
+            hidden: Vec::new(),
             labels: raw
                 .records(Kind::Label)?
                 .into_iter()
@@ -174,17 +211,16 @@ impl Linear {
         {
             return Err(Error::Selection);
         }
-        if !run.start(Kind::Team, Some(&selection)).done {
-            run.keep(
-                Kind::Team,
-                Some(&selection),
-                selected.into_iter().collect(),
-                Mark {
-                    done: true,
-                    cursor: None,
-                },
-            )?;
-        }
+        // The issue count can change during a break.
+        run.keep(
+            Kind::Team,
+            Some(&selection),
+            selected.into_iter().collect(),
+            Mark {
+                done: true,
+                cursor: None,
+            },
+        )?;
         for id in ids {
             for (kind, query, name) in [
                 (Kind::State, Query::States, "workflowStates"),
@@ -193,6 +229,8 @@ impl Linear {
                 (Kind::Issue, Query::Issues, "issues"),
                 (Kind::History, Query::Histories, "issues"),
                 (Kind::Comment, Query::Comments, "comments"),
+                (Kind::TeamMembership, Query::TeamMemberships, "memberships"),
+                (Kind::Project, Query::Projects, "projects"),
             ] {
                 run.pages(kind, query, name, Some(&id), json!({"team":id}))
                     .map_err(|e| match e {
@@ -200,19 +238,6 @@ impl Linear {
                         Error::Refused => Error::List(kind),
                         other => other,
                     })?;
-            }
-            match run.pages(
-                Kind::Project,
-                Query::Projects,
-                "projects",
-                Some(&id),
-                json!({"team":id}),
-            ) {
-                Err(reason @ (Error::Hidden | Error::Refused)) => hidden.push(Hidden {
-                    kind: Kind::Project,
-                    reason,
-                }),
-                other => other?,
             }
         }
         for (kind, query, name) in [
@@ -223,6 +248,7 @@ impl Linear {
                 "initiativeUpdates",
             ),
             (Kind::User, Query::Users, "users"),
+            (Kind::Emoji, Query::Emojis, "emojis"),
             (Kind::ExternalUser, Query::ExternalUsers, "externalUsers"),
             (
                 Kind::ProjectStatus,
@@ -257,18 +283,14 @@ impl Linear {
                 | Query::Needs => json!({"teams":teams}),
                 _ => json!({}),
             };
-            match run.pages(kind, query, name, None, vars) {
-                Err(reason @ (Error::Hidden | Error::Refused)) => {
-                    hidden.push(Hidden { kind, reason })
-                }
-                other => other?,
-            }
+            run.pages(kind, query, name, None, vars)?;
         }
-        Ok(Fetched { hidden })
+        Ok(Fetched { hidden: run.hidden })
     }
 }
 
 struct Run<'a> {
+    hidden: Vec<Hidden>,
     labels: BTreeSet<String>,
     linear: &'a Linear,
     raw: &'a dyn Raw,
@@ -284,14 +306,16 @@ impl Run<'_> {
         query: Query,
         vars: Value,
         first: &mut usize,
+        saved: bool,
     ) -> Result<Value, Error> {
-        self.linear.ask(query, vars, first, self.stop, &|until| {
-            (self.tell)(Progress {
-                kind,
-                records: 0,
-                waits_until: Some(until),
+        self.linear
+            .ask(query, vars, first, saved, self.stop, &|until| {
+                (self.tell)(Progress {
+                    kind,
+                    records: 0,
+                    waits_until: Some(until),
+                })
             })
-        })
     }
 
     fn start(&self, kind: Kind, of: Option<&str>) -> Mark {
@@ -317,6 +341,10 @@ impl Run<'_> {
             done: mark.done,
         };
         self.raw.keep(&page)?;
+        if kind == Kind::Label {
+            self.labels
+                .extend(page.records.iter().map(|(id, _)| id.clone()));
+        }
         self.marks
             .insert((kind, of.unwrap_or_default().into()), mark);
         (self.tell)(Progress {
@@ -335,10 +363,20 @@ impl Run<'_> {
         of: Option<&str>,
         vars: Value,
     ) -> Result<(), Error> {
-        // If a parent disappeared while we read its children, refresh the page once.
-        match self.walk(kind, query, name, of, vars.clone()) {
-            Err(Error::Changed) => self.walk(kind, query, name, of, vars),
-            result => result,
+        match self.walk(kind, query, name, of, vars) {
+            Err(reason)
+                if reason.unreadable()
+                    && (of.is_none() || matches!(kind, Kind::Project | Kind::TeamMembership)) =>
+            {
+                self.hidden.push(Hidden {
+                    kind,
+                    team: of.map(String::from),
+                    id: None,
+                    reason,
+                });
+                Ok(())
+            }
+            other => other,
         }
     }
 
@@ -354,13 +392,34 @@ impl Run<'_> {
         let mut saved = mark.cursor.is_some();
         let mut seen: BTreeSet<_> = mark.cursor.iter().cloned().collect();
         let mut first = query.size();
+        let mut retried = BTreeSet::new();
+        let before = self.hidden.len();
+        let mut unfinished = None;
         while !mark.done {
             if query != Query::Templates {
                 vars["after"] = json!(mark.cursor);
             }
-            let mut data = match self.ask(kind, query, vars.clone(), &mut first) {
-                // A cursor from last time may have expired. Restart just this list once.
-                Err(Error::Refused) if saved => {
+            let page = self
+                .ask(kind, query, vars.clone(), &mut first, saved)
+                .and_then(|mut data| {
+                    if query == Query::Templates {
+                        return Ok((
+                            Mark {
+                                cursor: None,
+                                done: true,
+                            },
+                            records(&mut data[name])?,
+                        ));
+                    }
+                    let list = if matches!(query, Query::Projects | Query::TeamMemberships) {
+                        data["team"].get_mut(name).ok_or(Error::Answer)?
+                    } else {
+                        &mut data[name]
+                    };
+                    Ok((marker(list, &mut seen)?, records(&mut list["nodes"])?))
+                });
+            let (next, rows) = match page {
+                Err(e) if saved && e.unreadable() && e != Error::Server => {
                     saved = false;
                     mark = Mark::default();
                     seen.clear();
@@ -370,86 +429,113 @@ impl Run<'_> {
                 other => other?,
             };
             saved = false;
-            let list = if query == Query::Projects {
-                data["team"].get_mut(name).ok_or(Error::Answer)?
+            let mut kept = Vec::new();
+            let refreshed = !retried.is_empty();
+            let parent = if query == Query::Histories {
+                Kind::Issue
             } else {
-                &mut data[name]
+                kind
             };
-            if query == Query::Templates {
-                return self.keep(
-                    kind,
-                    of,
-                    records(list)?,
-                    Mark {
-                        cursor: None,
-                        done: true,
-                    },
-                );
-            }
-            mark = marker(list, &mut seen)?;
-            let mut rows = records(&mut list["nodes"])?;
-            for (id, node) in &mut rows {
-                match query {
-                    Query::Labels => {
-                        self.labels.insert(id.clone());
+            let missing = |id, reason| Hidden {
+                kind: parent,
+                team: of.map(String::from),
+                id: Some(id),
+                reason,
+            };
+            for (id, mut node) in rows {
+                if refreshed {
+                    retried.remove(&id);
+                    if self.hidden[before..]
+                        .iter()
+                        .any(|h| h.kind == parent && h.id.as_ref() == Some(&id))
+                    {
+                        continue;
                     }
-                    Query::Issues => {
-                        self.labels_of(node)?;
-                        self.complete(id, node, Query::IssueReleases)?;
-                        self.complete(id, node, Query::IssueSubscribers)?;
-                        self.children(id, node, "relations", Query::Relations, Kind::Relation)?;
-                        self.children(
-                            id,
-                            node,
-                            "inverseRelations",
-                            Query::Inverse,
-                            Kind::Relation,
-                        )?;
-                        self.children(id, node, "attachments", Query::Links, Kind::Link)?;
+                }
+                match self.follow(query, &id, &mut node) {
+                    Ok(()) => {
+                        // The outer history page contains issue IDs, not history records.
+                        if query != Query::Histories {
+                            kept.push((id, node));
+                        }
                     }
-                    Query::Histories => {
-                        self.children(id, node, "history", Query::History, Kind::History)?
+                    Err(reason) if reason.unreadable() => {
+                        if refreshed || reason == Error::Server {
+                            self.hidden.push(missing(id, reason));
+                        } else {
+                            retried.insert(id);
+                        }
                     }
-                    Query::Documents => self.complete(id, node, Query::DocumentSubscribers)?,
-                    Query::Initiatives => {
-                        self.complete(id, node, Query::InitiativeLinks)?;
-                        self.complete(id, node, Query::InitiativeHistory)?;
-                    }
-                    Query::Projects => {
-                        self.complete(id, node, Query::ProjectHistory)?;
-                        self.complete(id, node, Query::ProjectMembers)?;
-                        self.complete(id, node, Query::ProjectAttachments)?;
-                        self.complete(id, node, Query::ProjectTeams)?;
-                        self.children(
-                            id,
-                            node,
-                            "externalLinks",
-                            Query::ProjectLinks,
-                            Kind::ProjectLink,
-                        )?;
-                        self.children(
-                            id,
-                            node,
-                            "relations",
-                            Query::ProjectRelations,
-                            Kind::ProjectRelation,
-                        )?;
-                        self.children(
-                            id,
-                            node,
-                            "inverseRelations",
-                            Query::ProjectInverse,
-                            Kind::ProjectRelation,
-                        )?;
-                    }
-                    _ => {}
+                    Err(e) => return Err(e),
                 }
             }
-            // The outer history page contains issue IDs, not history records.
-            if query == Query::Histories {
-                rows.clear();
+            // A parent may have disappeared. One fresh page checks all of them.
+            if !refreshed && !retried.is_empty() {
+                if let Some(cursor) = &next.cursor {
+                    seen.remove(cursor);
+                }
+                continue;
             }
-            self.keep(kind, of, rows, mark.clone())?;
+            for id in std::mem::take(&mut retried) {
+                self.hidden.push(missing(id, Error::Changed));
+            }
+            // A stop loses the report. Revisit the first gap on the next run
+            // so that it is either filled or reported again.
+            if self.hidden.len() > before && unfinished.is_none() {
+                unfinished = Some(mark);
+            }
+            mark = next;
+            self.keep(kind, of, kept, unfinished.as_ref().unwrap_or(&mark).clone())?;
+        }
+        Ok(())
+    }
+
+    fn follow(&mut self, query: Query, id: &str, node: &mut Value) -> Result<(), Error> {
+        match query {
+            Query::Issues => {
+                self.labels_of(node)?;
+                self.complete(id, node, Query::IssueReleases)?;
+                self.complete(id, node, Query::IssueSubscribers)?;
+                self.children(id, node, "relations", Query::Relations, Kind::Relation)?;
+                self.children(id, node, "inverseRelations", Query::Inverse, Kind::Relation)?;
+                self.children(id, node, "attachments", Query::Links, Kind::Link)?;
+            }
+            Query::Histories => {
+                self.children(id, node, "history", Query::History, Kind::History)?
+            }
+            Query::Documents => self.complete(id, node, Query::DocumentSubscribers)?,
+            Query::Initiatives => {
+                self.complete(id, node, Query::InitiativeLinks)?;
+                self.complete(id, node, Query::InitiativeHistory)?;
+            }
+            Query::Projects => {
+                self.complete(id, node, Query::ProjectHistory)?;
+                self.complete(id, node, Query::ProjectMembers)?;
+                self.complete(id, node, Query::ProjectAttachments)?;
+                self.complete(id, node, Query::ProjectTeams)?;
+                self.children(
+                    id,
+                    node,
+                    "externalLinks",
+                    Query::ProjectLinks,
+                    Kind::ProjectLink,
+                )?;
+                self.children(
+                    id,
+                    node,
+                    "relations",
+                    Query::ProjectRelations,
+                    Kind::ProjectRelation,
+                )?;
+                self.children(
+                    id,
+                    node,
+                    "inverseRelations",
+                    Query::ProjectInverse,
+                    Kind::ProjectRelation,
+                )?;
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -473,7 +559,17 @@ impl Run<'_> {
         let mut list = node[name].clone();
         let mut seen = BTreeSet::new();
         let initial = marker(&list, &mut seen)?;
-        let mut saved = !mark.done && mark.cursor.is_some() && !initial.done;
+        let rows = records(&mut list["nodes"])?;
+        let mut saved = false;
+        if !mark.done && mark.cursor.is_some() && mark != initial && !initial.done {
+            // A whole page of new children may hide more before the saved place.
+            for (child, _) in &rows {
+                if self.raw.get(kind, child)?.is_some() {
+                    saved = true;
+                    break;
+                }
+            }
+        }
         if !saved {
             mark = initial.clone();
         }
@@ -481,16 +577,28 @@ impl Run<'_> {
             seen.insert(cursor.clone());
         }
         // The parent may have changed since we kept its first few children.
-        self.keep(kind, of, records(&mut list["nodes"])?, mark.clone())?;
+        self.keep(kind, of, rows, mark.clone())?;
         let mut first = query.size();
         while !mark.done {
-            let mut data = match self.ask(
-                kind,
-                query,
-                json!({"id":id,"after":mark.cursor}),
-                &mut first,
-            ) {
-                Err(Error::Refused) if saved => {
+            let page = self
+                .ask(
+                    kind,
+                    query,
+                    json!({"id":id,"after":mark.cursor}),
+                    &mut first,
+                    saved,
+                )
+                .and_then(|mut data| {
+                    let root = if matches!(kind, Kind::ProjectLink | Kind::ProjectRelation) {
+                        "project"
+                    } else {
+                        "issue"
+                    };
+                    let list = data[root].get_mut(name).ok_or(Error::Answer)?;
+                    Ok((marker(list, &mut seen)?, records(&mut list["nodes"])?))
+                });
+            let (next, rows) = match page {
+                Err(e) if saved && e.unreadable() && e != Error::Server => {
                     saved = false;
                     mark = initial.clone();
                     seen = mark.cursor.iter().cloned().collect();
@@ -500,17 +608,8 @@ impl Run<'_> {
                 other => other?,
             };
             saved = false;
-            let root = if matches!(kind, Kind::ProjectLink | Kind::ProjectRelation) {
-                "project"
-            } else {
-                "issue"
-            };
-            if data.get(root).is_some_and(Value::is_null) {
-                return Err(Error::Changed);
-            }
-            let list = data[root].get_mut(name).ok_or(Error::Answer)?;
-            mark = marker(list, &mut seen)?;
-            self.keep(kind, of, records(&mut list["nodes"])?, mark.clone())?;
+            mark = next;
+            self.keep(kind, of, rows, mark.clone())?;
         }
         Ok(())
     }
@@ -519,14 +618,36 @@ impl Run<'_> {
         for label in issue["labelIds"].as_array().ok_or(Error::Answer)? {
             let id = text(label)?;
             let owner = format!("label:{id}");
-            if !self.labels.insert(id.clone()) || self.start(Kind::Label, Some(&owner)).done {
+            if self.labels.contains(&id)
+                || self
+                    .hidden
+                    .iter()
+                    .any(|h| h.kind == Kind::Label && h.id.as_ref() == Some(&id))
+            {
                 continue;
             }
-            let mut data = self.ask(Kind::Label, Query::Label, json!({"id":id}), &mut 0)?;
-            let row = data["issueLabel"].take();
-            if row["id"] != id {
-                return Err(Error::Answer);
-            }
+            let answer = self
+                .ask(Kind::Label, Query::Label, json!({"id":id}), &mut 0, false)
+                .and_then(|mut data| {
+                    let row = data["issueLabel"].take();
+                    if row["id"] == id {
+                        Ok(row)
+                    } else {
+                        Err(Error::Answer)
+                    }
+                });
+            let row = match answer {
+                Err(reason) if reason.unreadable() => {
+                    self.hidden.push(Hidden {
+                        kind: Kind::Label,
+                        team: None,
+                        id: Some(id),
+                        reason,
+                    });
+                    continue;
+                }
+                other => other?,
+            };
             self.keep(
                 Kind::Label,
                 Some(&owner),
@@ -568,6 +689,7 @@ impl Run<'_> {
                 query,
                 json!({"id":id,"after":mark.cursor}),
                 &mut first,
+                false,
             )?;
             if data.get(root).is_some_and(Value::is_null) {
                 return Err(Error::Changed);

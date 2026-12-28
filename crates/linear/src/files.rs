@@ -2,7 +2,7 @@
 
 use super::worker;
 use std::io::{Read, Seek, Write};
-use std::time::Duration;
+
 use tempfile::SpooledTempFile;
 
 use ureq::http::Uri;
@@ -39,7 +39,7 @@ impl Linear {
         let mut retries = 0;
         loop {
             stop.check()?;
-            let timeout = Some(Duration::from_secs(60));
+            let timeout = Some(super::TIMEOUT);
             let request = self
                 .agent
                 .get(uri.clone())
@@ -63,6 +63,7 @@ impl Linear {
                     401 => Err(Error::Key),
                     300..=399 => Err(Error::Redirect),
                     403 | 404 | 410 => Err(Error::Gone),
+                    400..=499 => Err(Error::Refused),
                     500..=599 => Err(Error::Server),
                     _ => Err(Error::Connection),
                 }
@@ -120,6 +121,28 @@ fn read_file(from: &mut dyn Read, stop: &Stop) -> Result<SpooledTempFile, Error>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
+    #[test]
+    fn a_file_may_take_longer_than_one_read_but_must_keep_moving() {
+        use crate::stand_in::{Reply, Server};
+        let server = Server::new(|r| {
+            if r.path == "/silent" {
+                Reply::text(200, "ab").slow(1, Duration::from_millis(600))
+            } else {
+                Reply::text(200, "abcdefghij").slow(1, Duration::from_millis(80))
+            }
+        })
+        .unwrap();
+        let mut client = server.linear();
+        client.record_waits(0, Default::default());
+        let mut bytes = Vec::new();
+        let mut download =
+            |path: &str| client.file(&server.url(path), &mut bytes, &Stop::default());
+        assert_eq!(download("/moving"), Ok(10));
+        assert_eq!(download("/silent"), Err(Error::Connection));
+        assert_eq!(bytes, b"abcdefghij");
+    }
+
     #[test]
     fn only_the_uploads_host_over_https() {
         assert!(upload("https://uploads.linear.app/file?x=1").is_ok());

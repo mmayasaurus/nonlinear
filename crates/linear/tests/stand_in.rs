@@ -217,3 +217,27 @@ fn a_document_share_has_a_user_and_role_but_no_record_id() {
     assert!(inspect(text, &json!({})).is_some());
     assert!(inspect(&text.replace("role", "id"), &json!({})).is_none());
 }
+
+#[test]
+fn a_missing_record_is_an_error_for_every_required_lookup() {
+    use nonlinear_linear::stand_in::Reply;
+    let mut w = Workspace::with(1, 0, 0);
+    w.missing_code = "INPUT_ERROR";
+    for field in [
+        "issue",
+        "team",
+        "project",
+        "document",
+        "initiative",
+        "issueLabel",
+    ] {
+        let query = format!("query Lookup {{ {field}(id: \"absent\") {{ id }} }}");
+        let request = inspect(&query, &json!({})).unwrap();
+        let Reply::Send { body, .. } = w.answer(&request) else {
+            panic!()
+        };
+        let reply: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(reply.get("data"), Some(&serde_json::Value::Null), "{field}");
+        assert_eq!(reply["errors"][0]["extensions"]["code"], "INPUT_ERROR");
+    }
+}

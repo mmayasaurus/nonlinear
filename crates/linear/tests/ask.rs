@@ -386,3 +386,18 @@ fn keys_can_be_kept_in_memory() {
     keys.forget().unwrap();
     assert!(keys.get().unwrap().is_none());
 }
+
+#[test]
+fn a_refused_file_isnt_a_lost_connection() {
+    for status in [400, 402, 408, 416, 451] {
+        let server = Server::new(move |_| Reply::text(status, "")).unwrap();
+        let mut client = server.linear();
+        client.record_waits(0, Default::default());
+        assert_eq!(
+            client.file(&server.url("/file"), &mut Vec::new(), &Stop::default()),
+            Err(Error::Refused),
+            "{status}"
+        );
+        assert_eq!(server.calls(), 1);
+    }
+}

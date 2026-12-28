@@ -8,6 +8,7 @@ use super::{Reply, Request, Server};
 
 pub struct Workspace {
     pub data: Value,
+    pub missing_code: &'static str,
 }
 
 impl Workspace {
@@ -20,6 +21,7 @@ impl Workspace {
                      {"id":"person-2","name":"Person 2","displayName":"Person 2","active":true,"isMe":false}],
             "teams":[{"id":"TST","key":"TST","name":"Test","issueCount":issues},
                      {"id":"ABC","key":"ABC","name":"Other","issueCount":1}],
+            "emojis":[{"id":"emoji","name":"wave","source":"user","url":"https://uploads.linear.app/wave"}],
             "workflowStates":[],"cycles":[],"issues":[],"comments":[],
             "projects":[{"id":"p","name":"Project","status":{"id":"s","type":"started","name":"Started"},
                 "accessibleTeams":[{"id":"TST"},{"id":"ABC"}],"teams":[{"id":"TST","key":"TST"},{"id":"ABC","key":"ABC"}],"history":[],"members":[],"attachments":[],"externalLinks":[],"relations":[],"inverseRelations":[]}],
@@ -31,6 +33,8 @@ impl Workspace {
         });
         for i in 0..2 {
             data["teams"][i]["organization"] = data["organization"].clone();
+            let team = data["teams"][i]["id"].clone();
+            data["teams"][i]["memberships"] = json!([{"id":format!("member-{i}"),"team":{"id":team},"user":{"id":"person-1"},"owner":true}]);
         }
         for name in ["projectMilestones", "projectUpdates", "customerNeeds"] {
             data[name] = json!([{"id":name,"project":{"id":"p","accessibleTeams":[{"id":"TST"},{"id":"ABC"}]}}]);
@@ -90,7 +94,10 @@ impl Workspace {
                 row["updatedAt"] = row["createdAt"].clone();
             }
         }
-        Self { data }
+        Self {
+            data,
+            missing_code: "ENTITY_NOT_FOUND",
+        }
     }
 
     pub fn serve(self) -> io::Result<Server> {
@@ -106,6 +113,16 @@ impl Workspace {
             };
         }
         match project(&self.data, &r.fields, &self.data["comments"]) {
+            Some(data)
+                if r.fields
+                    .iter()
+                    .any(|f| f.args["id"].is_string() && data[&f.name].is_null()) =>
+            {
+                Reply::json(
+                    200,
+                    json!({"data":null,"errors":[{"message":"Record not found.","extensions":{"code":self.missing_code}}]}),
+                )
+            }
             Some(data) => Reply::json(200, json!({"data":data})),
             None => Reply::error(400, "INVALID_CURSOR"),
         }

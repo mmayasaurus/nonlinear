@@ -17,6 +17,8 @@ macro_rules! queries {
 
 queries!(
     Who,
+    Emojis,
+    TeamMemberships,
     InitiativeLabels,
     IssueReleases,
     ProjectMembers,

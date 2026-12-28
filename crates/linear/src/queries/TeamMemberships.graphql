@@ -1,0 +1,10 @@
+query TeamMemberships($team: String!, $first: Int!, $after: String) {
+  team(id: $team) {
+    memberships(first: $first, after: $after, includeArchived: true) {
+      nodes {
+        id createdAt updatedAt archivedAt owner sortOrder team { id } user { id }
+      }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}
