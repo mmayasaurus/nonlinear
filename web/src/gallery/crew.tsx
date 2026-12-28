@@ -1,20 +1,21 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { draftAfter, type Draft, type Drafting, type Sending } from '../parts/drafts.ts'
+import type { ReturnTo } from '../parts/hanging.ts'
 import { LinksProvider } from '../parts/link.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { AccountAdd } from '../screens/crew/account-add.tsx'
 import { AccountsPage } from '../screens/crew/accounts-page.tsx'
-import { AgentForm } from '../screens/crew/agent-form.tsx'
+import { AgentForm, type ChangedMeanwhile } from '../screens/crew/agent-form.tsx'
 import { AgentRetire } from '../screens/crew/agent-retire.tsx'
 import { AgentSignOn } from '../screens/crew/agent-sign-on.tsx'
-import { CrewPage } from '../screens/crew/crew-page.tsx'
+import { agentLine, CrewPage, lineOrNext } from '../screens/crew/crew-page.tsx'
 import { HooksChange } from '../screens/crew/hooks-change.tsx'
 import { HooksPage } from '../screens/crew/hooks-page.tsx'
-import type { Account, CrewLinks, CrewMember, HookPlace } from '../screens/crew/types.ts'
+import type { Account, CrewLinks, CrewMember, HookChange, HookPlace } from '../screens/crew/types.ts'
 import { WorkStrip } from '../screens/crew/work-strip.tsx'
 import { usualLook, useLook } from '../theme/look.ts'
 import type { CrewView } from '../wire/CrewView.ts'
-import type { NewCrew } from '../wire/NewCrew.ts'
-import { accounts as allAccounts, hookPlaces, linesOf, longMembers, members as allMembers, pullsOf, retired as allRetired } from './crew-samples.ts'
+import { accounts as allAccounts, hookPlaces, linesOf, longMembers, manyIssues, members as allMembers, pullsOf, retired as allRetired } from './crew-samples.ts'
 import './crew.css'
 
 const links: CrewLinks = {
@@ -28,9 +29,73 @@ const links: CrewLinks = {
 const asked = new URLSearchParams(window.location.search)
 const say = (text: string) => { toast({ text }) }
 
+/** What the page was asked to do, as a test reads it: `window.did`. */
+function did(what: string, given?: unknown) {
+  const there = window as unknown as { did?: unknown[] }
+  there.did = [...(there.did ?? []), given === undefined ? what : [what, given]]
+}
+
+/** A server that isn't there. It says yes at once. With `&wait=1` it says nothing until
+    `gallery-answer` comes: without words that is a yes, and with words those are its no. */
+function useMadeUp(): Sending & { send: (then: () => void) => void; stop: () => void } {
+  const [state, setState] = useState<Sending>({ isSaving: false, refused: undefined })
+  const waits = useRef<(() => void) | null>(null)
+  const [stop] = useState(() => () => {
+    waits.current = null
+    setState({ isSaving: false, refused: undefined })
+  })
+  useEffect(() => {
+    const onAnswer = (event: Event) => {
+      const no = (event as CustomEvent<string | null>).detail ?? ''
+      const then = waits.current
+      if (!then) return
+      waits.current = null
+      setState({ isSaving: false, refused: no === '' ? undefined : no })
+      if (no === '') then()
+    }
+    window.addEventListener('gallery-answer', onAnswer)
+    return () => { window.removeEventListener('gallery-answer', onAnswer) }
+  }, [])
+  return {
+    ...state,
+    /** An answer that is neither a yes nor a no: two values, for example. */
+    stop,
+    send: (then) => {
+      if (!asked.has('wait')) {
+        then()
+        return
+      }
+      waits.current = then
+      setState({ isSaving: true, refused: undefined })
+    },
+  }
+}
+
+/** Drafts as the store of the window keeps them, for as long as the page is open. */
+function useMadeUpDrafts(): Drafting {
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
+  const keep = (name: string, to: (now: Draft | undefined) => Draft | null) => {
+    setDrafts((now) => {
+      const next = to(now[name])
+      return { ...Object.fromEntries(Object.entries(now).filter(([key]) => key !== name)), ...(next && { [name]: next }) }
+    })
+  }
+  return {
+    drafts,
+    write: (name, text) => { keep(name, (now) => ({ from: now?.from ?? '', text })) },
+    putAway: (name, sent) => { keep(name, (now) => draftAfter(now, sent)) },
+    throwAway: (name) => { keep(name, () => null) },
+  }
+}
+
 /** "Crew and accounts" with made-up agents: `gallery.html?only=crew#crew/1`, `#accounts`,
-    `#hooks`, and `#strips` for the strip alone. More of what can be so: `&paid=1`,
-    `&off=1`, `&empty=1`. And `&theme=sheep&mode=dark`, as in the gallery. */
+    `#hooks`, and `#strips` for the strip alone. More of what can be so: `&paid=1` (Codex runs
+    on a paid key), `&paidfirst=1` (and stands first), `&noplan=1` (no account has a plan),
+    `&unknown=1` (Codex doesn't say), `&missing=1` (Antigravity isn't on this Mac),
+    `&lost=1` (the account of agent-g isn't known), `&many=1` (agent-a owns 80 issues),
+    `&retired=1`, `&off=1`, `&empty=1`, `&long=1`, `&asking=1`, `&trouble=1`, `&looking=1`,
+    `&oldsign=1`, `&moves=1`, and `&wait=1` for a server that takes its time. `gallery-off` is the
+    moment in which Nonlinear stops answering. What the page was asked to do is in `window.did`. And `&theme=sheep&mode=dark`, as in the gallery. */
 export function CrewScreens() {
   const [place, setPlace] = useState(() => window.location.hash.slice(1))
   const mode = asked.get('mode')
@@ -69,64 +134,144 @@ function Strips() {
   )
 }
 
-type Open = { what: 'form'; crew?: CrewView } | { what: 'sign-on'; crew: CrewView; isNew?: boolean } | { what: 'retire'; crew: CrewView }
+type Open =
+  | { what: 'form'; crew?: CrewView }
+  | { what: 'sign-on'; crew: CrewView; isNew?: boolean; returnTo?: ReturnTo }
+  | { what: 'retire'; crew: CrewView; returnTo: ReturnTo }
 
 /** Somebody who hasn't done anything yet. */
 const fresh = (crew: CrewView): CrewMember => ({
   crew, on_shift: false, last_heard: null, work: { has: [], checks: [], owns: [], lately: [], waiting_on_you: 0 },
 })
 
-const off = asked.has('off') ? 'Not while Nonlinear doesn’t answer' : undefined
+const NOT_NOW = 'Not while Nonlinear doesn’t answer'
+
+/** Whether Nonlinear answers. `gallery-off` is the moment in which it stops. */
+function useOff(): string | undefined {
+  const [isOff, setOff] = useState(asked.has('off'))
+  useEffect(() => {
+    const onOff = () => { setOff(true) }
+    window.addEventListener('gallery-off', onOff)
+    return () => { window.removeEventListener('gallery-off', onOff) }
+  }, [])
+  return isOff ? NOT_NOW : undefined
+}
+
+function madeUpAccounts(): Account[] {
+  const all = allAccounts.map((one): Account => {
+    if (one.program === 'codex' && (asked.has('paid') || asked.has('paidfirst') || asked.has('noplan'))) return { ...one, signed_in: 'paid_key' }
+    if (one.program === 'codex' && asked.has('unknown')) return { ...one, signed_in: { unknown: 'Codex didn’t answer within 10 seconds.' } }
+    if (one.program === 'antigravity' && asked.has('missing')) return { ...one, installed: false }
+    // The program can call a key from a plan a paid key. It still costs nothing more.
+    if (one.own_key && asked.has('paid')) return { ...one, signed_in: 'paid_key' }
+    if (asked.has('noplan')) return { ...one, signed_in: 'no', own_key: false }
+    return one
+  })
+  const kept = asked.has('lost') ? all.filter(({ label }) => label !== 'Claude, account 2') : all
+  return asked.has('paidfirst') ? [...kept.filter((one) => one.program === 'codex'), ...kept.filter((one) => one.program !== 'codex')] : kept
+}
 
 function Window({ place }: { place: string }) {
-  const [crew, setCrew] = useState({
-    members: asked.has('empty') ? [] : asked.has('long') ? longMembers : allMembers,
+  const off = useOff()
+  const [crew, setCrew] = useState(() => ({
+    members: asked.has('empty') ? [] : asked.has('long') ? longMembers : asked.has('many') ? manyIssues(allMembers) : allMembers,
     retired: asked.has('retired') ? allRetired : [],
-  })
-  const [accounts, setAccounts] = useState<Account[]>(() =>
-    allAccounts.map((one) => (asked.has('paid') && one.program === 'codex' ? { ...one, signed_in: 'paid_key' } : one)))
+  }))
+  const [accounts, setAccounts] = useState<Account[]>(madeUpAccounts)
   const [open, setOpen] = useState<Open | null>(null)
-  // As when agents go on working while somebody looks: the first issue goes to the second agent.
+  const [changed, setChanged] = useState<ChangedMeanwhile>()
+  const writing = useMadeUpDrafts()
+  const server = useMadeUp()
+  const { stop } = server
   useEffect(() => {
-    const onPass = () => {
+    const listening = new AbortController()
+    const on = (name: string, then: (detail: string) => void) => {
+      window.addEventListener(name, (event) => { then((event as CustomEvent<string>).detail) }, listening)
+    }
+    // As when agents go on working while somebody looks: the first issue goes to the second agent.
+    on('gallery-pass', () => {
       setCrew(({ members: [one, two, ...others], retired }) => {
         if (!one || !two) return { members: [], retired }
         const [gives, ...keeps] = one.work.has
         const has = gives ? [{ ...gives, status_kind: 'review', flags: ['stuck' as const] }, ...two.work.has] : two.work.has
         return { members: [{ ...one, work: { ...one.work, has: keeps } }, { ...two, work: { ...two.work, has } }, ...others], retired }
       })
-    }
-    window.addEventListener('gallery-pass', onPass)
-    return () => { window.removeEventListener('gallery-pass', onPass) }
-  }, [])
+    })
+    // Somebody else gives an agent other strengths, or retires it, or brings it back.
+    on('gallery-strengths', (name) => {
+      setCrew(({ members, retired }) => ({
+        members: members.map((one) => (one.crew.name === name ? { ...one, crew: { ...one.crew, strengths: 'Whatever comes' } } : one)),
+        retired,
+      }))
+    })
+    on('gallery-retires', (name) => {
+      setCrew(({ members, retired }) => ({
+        members: members.filter((one) => one.crew.name !== name),
+        retired: [...members.filter((one) => one.crew.name === name).map((one) => ({ crew: one.crew, retired_at: Date.now(), finished: 2 })), ...retired],
+      }))
+    })
+    on('gallery-comes-back', (name) => {
+      setCrew(({ members, retired }) => ({
+        members: [...members, ...retired.filter((one) => one.crew.name === name).map((one) => fresh(one.crew))],
+        retired: retired.filter((one) => one.crew.name !== name),
+      }))
+    })
+    // An agent arrives in the crew, as the store says it by itself.
+    on('gallery-joins', (name) => {
+      setCrew(({ members, retired }) => ({
+        members: [...members, fresh({ id: 200 + members.length, name, family: 'Claude', portrait: null, strengths: '', account: null, teams: [] })],
+        retired,
+      }))
+    })
+    // The server found another value there than the form began with, and changed nothing.
+    on('gallery-changed', (there) => {
+      stop()
+      setChanged({ field: 'strengths', there })
+    })
+    return () => { listening.abort() }
+  }, [stop])
+  const [page, id] = place.split('/')
+  // As in the window: whoever goes to another page leaves the small windows of this one.
+  const [shownPage, setShownPage] = useState(page)
+  if (shownPage !== page) {
+    setShownPage(page)
+    setOpen(null)
+  }
   const close = () => { setOpen(null) }
   const of = (one: CrewView) => crew.members.find((member) => member.crew.id === one.id)
-  const [page, id] = place.split('/')
   const chosen = page === 'crew' ? crew.members.find((one) => String(one.crew.id) === id) : undefined
   const back = (gone: CrewView) => {
+    did('bring back', gone.name)
     setCrew(({ members, retired }) => ({
       members: [...members, fresh(gone)],
       retired: retired.filter((one) => one.crew.id !== gone.id),
     }))
   }
-  const save = (id: number | undefined, { account_label: account, ...agent }: NewCrew) => {
-    const saved = { ...agent, account, id: id ?? 100 + crew.members.length }
-    setCrew(({ members, retired }) => ({
-      members: id === undefined ? [...members, fresh(saved)] : members.map((one) => (one.crew.id === id ? { ...one, crew: saved } : one)),
-      retired,
-    }))
-    setOpen(id === undefined ? { what: 'sign-on', crew: saved, isNew: true } : null)
+  const retire = (gone: CrewView, seen: string[]) => {
+    did('retire', { name: gone.name, seen })
+    server.send(() => {
+      setCrew(({ members, retired }) => ({
+        members: members.filter((one) => one.crew.id !== gone.id),
+        retired: [{ crew: gone, retired_at: Date.now(), finished: 2 }, ...retired],
+      }))
+      close()
+    })
   }
-  const retire = (gone: CrewView) => {
-    setCrew(({ members, retired }) => ({
-      members: members.filter((one) => one.crew.id !== gone.id),
-      retired: [{ crew: gone, retired_at: Date.now(), finished: 2 }, ...retired],
-    }))
-    close()
-  }
-  if (page === 'hooks') return <Frame><Hooks /></Frame>
+  if (page === 'hooks') return <Frame><Hooks off={off} /></Frame>
   if (page === 'accounts') {
-    return <Frame><Accounts accounts={accounts} setAccounts={setAccounts} crew={crew.members.map((one) => one.crew)} /></Frame>
+    return <Frame><Accounts accounts={accounts} setAccounts={setAccounts} crew={crew.members.map((one) => one.crew)} writing={writing} off={off} /></Frame>
+  }
+  const form = {
+    crew: crew.members.map((one) => one.crew),
+    retired: crew.retired.map((one) => one.crew),
+    accounts,
+    teams: [{ prefix: 'TST', name: 'Testing' }, { prefix: 'WEB', name: 'Website' }],
+    accountsHref: links.accounts,
+    writing,
+    off,
+    isSaving: server.isSaving,
+    refused: server.refused,
+    onClose: close,
   }
   return (
     <Frame>
@@ -135,6 +280,7 @@ function Window({ place }: { place: string }) {
           accounts={accounts}
           links={links}
           off={off}
+          writing={writing}
           chosen={chosen?.crew.id ?? null}
           beside={chosen && (
             <WorkStrip member={chosen} links={links} pulls={pullsOf} onClose={() => { window.location.hash = 'crew' }} />
@@ -142,32 +288,65 @@ function Window({ place }: { place: string }) {
           onAdd={() => { setOpen({ what: 'form' }) }}
           onChange={(one) => { setOpen({ what: 'form', crew: one }) }}
           onShowSignOn={(one) => { setOpen({ what: 'sign-on', crew: one }) }}
-          onRetire={(one) => { setOpen({ what: 'retire', crew: one }) }}
+          onRetire={(one) => { setOpen({ what: 'retire', crew: one, returnTo: lineOrNext(one.id) }) }}
           onBringBack={back}
         />
-        {open?.what === 'form' && (
+        {open?.what === 'form' && !open.crew && (
           <AgentForm
-            {...(open.crew && { was: open.crew })}
-            crew={crew.members.map((one) => one.crew)}
-            retired={crew.retired.map((one) => one.crew)}
-            accounts={accounts}
-            teams={[{ prefix: 'TST', name: 'Testing' }, { prefix: 'WEB', name: 'Website' }]}
-            accountsHref={links.accounts}
-            off={off}
-            onSave={(agent) => { save(open.crew?.id, agent) }}
-            onClose={close}
+            {...form}
+            onAdd={({ account_label: account, ...agent }, then) => {
+              did('add', { ...agent, account })
+              server.send(() => {
+                const saved = { ...agent, account, id: 100 + crew.members.length }
+                setCrew(({ members, retired }) => ({ members: [...members, fresh(saved)], retired }))
+                then()
+                // Asked at that moment: the new agent has its line by then.
+                setOpen({ what: 'sign-on', crew: saved, isNew: true, returnTo: () => agentLine(saved.id) })
+              })
+            }}
+          />
+        )}
+        {open?.what === 'form' && open.crew && (
+          <AgentForm
+            {...form}
+            was={of(open.crew)?.crew ?? open.crew}
+            changed={changed}
+            onChange={(changes, then) => {
+              did('change', changes)
+              const { id: number } = open.crew ?? { id: 0 }
+              server.send(() => {
+                const to = Object.fromEntries(changes.map(({ field, to: value }) => [field, value])) as Partial<CrewView>
+                setCrew(({ members, retired }) => ({
+                  members: members.map((one) => (one.crew.id === number ? { ...one, crew: { ...one.crew, ...to } } : one)),
+                  retired,
+                }))
+                setChanged(undefined)
+                then()
+                close()
+              })
+            }}
           />
         )}
         {open?.what === 'sign-on' && (
-          <AgentSignOn crew={open.crew} accounts={accounts} isNew={open.isNew ?? false} onClose={close} />
+          <AgentSignOn
+            crew={open.crew}
+            accounts={accounts}
+            accountsHref={links.accounts}
+            isNew={open.isNew ?? false}
+            onClose={close}
+            {...(open.returnTo && { returnTo: open.returnTo })}
+          />
         )}
         {open?.what === 'retire' && (
           <AgentRetire
             crew={open.crew}
             work={of(open.crew)?.work ?? fresh(open.crew).work}
             off={off}
-            onRetire={() => { retire(open.crew) }}
+            isSaving={server.isSaving}
+            refused={server.refused}
+            onRetire={(seen) => { retire(open.crew, seen) }}
             onClose={close}
+            returnTo={open.returnTo}
           />
         )}
     </Frame>
@@ -187,21 +366,36 @@ interface AccountsProps {
   accounts: Account[]
   setAccounts: (change: (now: Account[]) => Account[]) => void
   crew: CrewView[]
+  writing: Drafting
+  off: string | undefined
 }
 
-/** Nothing is started here. `gallery-signed-in` is what a program says later. */
-function Accounts({ accounts, setAccounts, crew }: AccountsProps) {
+/** Nothing is started here. `gallery-signed-in` is what a program says later, and
+    `gallery-says` what it says instead: `Codex=missing`, `Codex=unknown`. */
+function Accounts({ accounts, setAccounts, crew, writing, off }: AccountsProps) {
   const [signingIn, setSigningIn] = useState<string[]>(asked.has('asking') ? ['Gemini, in Antigravity'] : [])
   const [isAdding, setIsAdding] = useState(false)
   const [askedAt, setAskedAt] = useState(() => Date.now())
+  const server = useMadeUp()
   useEffect(() => {
     const onSignedIn = (event: Event) => {
       const { detail } = event as CustomEvent<string>
       setAccounts((now) => now.map((one) => (one.label === detail ? { ...one, signed_in: 'plan' } : one)))
       setSigningIn((now) => now.filter((label) => label !== detail))
     }
+    const onSays = (event: Event) => {
+      const [label, what] = (event as CustomEvent<string>).detail.split('=')
+      setAccounts((now) => now.map((one) => {
+        if (one.label !== label) return one
+        return what === 'missing' ? { ...one, installed: false } : { ...one, signed_in: { unknown: `${label} didn’t answer within 10 seconds.` } }
+      }))
+    }
     window.addEventListener('gallery-signed-in', onSignedIn)
-    return () => { window.removeEventListener('gallery-signed-in', onSignedIn) }
+    window.addEventListener('gallery-says', onSays)
+    return () => {
+      window.removeEventListener('gallery-signed-in', onSignedIn)
+      window.removeEventListener('gallery-says', onSays)
+    }
   }, [setAccounts])
   return (
     <>
@@ -210,22 +404,38 @@ function Accounts({ accounts, setAccounts, crew }: AccountsProps) {
         crew={crew}
         links={links}
         signingIn={signingIn}
+        writing={writing}
         askedAt={askedAt}
         off={off}
         onAdd={() => { setIsAdding(true) }}
-        onSignIn={({ label }) => { setSigningIn((now) => [...new Set([...now, label])]) }}
-        onAskAgain={() => { setAskedAt(Date.now()) }}
+        onSignIn={({ label }) => {
+          did('sign in', label)
+          setSigningIn((now) => [...new Set([...now, label])])
+        }}
+        onNeverMind={({ label }) => { setSigningIn((now) => now.filter((one) => one !== label)) }}
+        onAskAgain={() => {
+          did('ask again')
+          setAskedAt(Date.now())
+        }}
       />
       {isAdding && (
         <AccountAdd
           accounts={accounts}
+          writing={writing}
           off={off}
-          onAdd={({ label, program, own_key }) => {
-            const family = own_key ? 'GLM' : 'Claude'
-            const added: Account = { label, program, own_key, family, signed_in: 'no', installed: true, own_folder: true, guide: null }
-            setAccounts((now) => [...now, added])
-            if (!own_key) setSigningIn((now) => [...now, label])
-            setIsAdding(false)
+          isSaving={server.isSaving}
+          refused={server.refused}
+          onAdd={({ label, program, own_key }, then) => {
+            did('add an account', { label, program, own_key })
+            server.send(() => {
+              const family = own_key ? 'GLM' : 'Claude'
+              const guide = own_key ? 'https://example.com/guide' : null
+              const added: Account = { label, program, own_key, family, signed_in: 'no', installed: true, own_folder: true, guide }
+              setAccounts((now) => [...now, added])
+              if (!own_key) setSigningIn((now) => [...now, label])
+              then()
+              setIsAdding(false)
+            })
           }}
           onClose={() => { setIsAdding(false) }}
         />
@@ -234,10 +444,33 @@ function Accounts({ accounts, setAccounts, crew }: AccountsProps) {
   )
 }
 
-function Hooks() {
-  const [places, setPlaces] = useState<HookPlace[]>(() => hookPlaces.map((one) => (
-    asked.has('trouble') && one.id === 'glm' ? { ...one, trouble: 'It isn’t valid JSON: a comma is missing in line 12.' } : one)))
+const DAYS = 24 * 3_600_000
+
+/** `gallery-lines` is the server's answer about a place, by its `id`. With `&looking=1` none
+    comes by itself. */
+function Hooks({ off }: { off: string | undefined }) {
+  const [places, setPlaces] = useState<HookPlace[]>(() => hookPlaces.map((one) => {
+    if (asked.has('trouble') && one.id === 'glm') return { ...one, trouble: 'It isn’t valid JSON: a comma is missing in line 12.' }
+    if (asked.has('oldsign') && one.id === 'claude-2') return { ...one, last_sign: Date.now() - 21 * DAYS }
+    return one
+  }))
   const [open, setOpen] = useState<{ does: 'add' | 'take_away'; place: HookPlace } | null>(null)
+  const [change, setChange] = useState<HookChange | null>(null)
+  const server = useMadeUp()
+  const linesFor = (id: string): HookChange | null => {
+    const place = hookPlaces.find((one) => one.id === id)
+    return place ? { place: id, file: place.file, lines: linesOf(place), ...(asked.has('moves') && { moves: 2 }) } : null
+  }
+  useEffect(() => {
+    const onLines = (event: Event) => { setChange(linesFor((event as CustomEvent<string>).detail)) }
+    window.addEventListener('gallery-lines', onLines)
+    return () => { window.removeEventListener('gallery-lines', onLines) }
+  }, [])
+  const ask = (does: 'add' | 'take_away', place: HookPlace) => {
+    setOpen({ does, place })
+    // What was asked about before may still be on its way. Only a new answer takes its place.
+    if (!asked.has('looking')) setChange(linesFor(place.id))
+  }
   const close = () => { setOpen(null) }
   return (
     <>
@@ -245,19 +478,32 @@ function Hooks() {
         places={places}
         links={links}
         off={off}
-        onAdd={(place) => { setOpen({ does: 'add', place }) }}
-        onTakeAway={(place) => { setOpen({ does: 'take_away', place }) }}
-        onLookAgain={({ id }) => { setPlaces((now) => now.map((one) => (one.id === id ? { ...one, trouble: null } : one))) }}
+        onAdd={(place) => { ask('add', place) }}
+        onTakeAway={(place) => { ask('take_away', place) }}
+        onLookAgain={({ id }) => {
+          did('look again', id)
+          setPlaces((now) => now.map((one) => (one.id === id ? { ...one, trouble: null } : one)))
+        }}
       />
       {open && (
         <HooksChange
           {...open}
-          change={asked.has('looking') ? null : { file: open.place.file, lines: linesOf(open.place) }}
+          change={change}
           off={off}
-          onYes={() => {
-            const added = open.does === 'add'
-            setPlaces((now) => now.map((one) => (one.id === open.place.id ? { ...one, added, last_sign: null } : one)))
-            close()
+          isSaving={server.isSaving}
+          refused={server.refused}
+          onYes={(place, given) => {
+            did(open.does, { place: place.id, file: given.file, lines: given.lines })
+            server.send(() => {
+              const added = open.does === 'add'
+              // Only the place that the yes was about.
+              setPlaces((now) => now.map((one) => (one.id === place.id && one.file === given.file ? { ...one, added, last_sign: null } : one)))
+              close()
+            })
+          }}
+          onLookAgain={() => {
+            did('look at the settings again', open.place.id)
+            setChange(linesFor(open.place.id))
           }}
           onClose={close}
         />

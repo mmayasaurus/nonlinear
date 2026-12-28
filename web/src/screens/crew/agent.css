@@ -31,6 +31,15 @@
     display: block;
     color: var(--ink);
   }
+  /* What an account costs, or why it can't start, where the agent's text is shown. */
+  .agent-runs {
+    color: var(--mut);
+
+    .agent-costs {
+      display: inline;
+      margin: 0 6px;
+    }
+  }
   .agent-faceless {
     color: var(--mut);
   }

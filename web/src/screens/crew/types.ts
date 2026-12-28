@@ -91,9 +91,15 @@ export interface HookPlace {
 
 /** What adding the hooks, or taking them away, does to that file. */
 export interface HookChange {
+  /** The `id` of the `HookPlace` that this is about. The question shows the lines only for the
+      place that it asks about. */
+  place: string
   file: string
-  /** The exact lines, as `non hooks show` prints them. */
+  /** The exact lines, as `non hooks show` prints them. Only Nonlinear's own. */
   lines: string[]
+  /** How many hooks of others stand after Nonlinear's and get another place when those are
+      taken away. Codex wants a yes again for each of them. */
+  moves?: number
 }
 
 /** Where things lead. A page of the window, such as `/issue/TST-14`. */

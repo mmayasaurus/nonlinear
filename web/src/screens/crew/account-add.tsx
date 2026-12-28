@@ -1,8 +1,9 @@
-import { useId, useState } from 'react'
+import { useId } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Choices } from '../../parts/choices.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
+import type { Draft, Drafting } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import type { AiProgram } from '../../wire/AiProgram.ts'
 import type { Account } from './types.ts'
@@ -19,13 +20,27 @@ export interface NewAccount {
 
 export interface AccountAddProps {
   accounts: readonly Account[]
+  /** The drafts of the page. The name and the program that somebody chose are kept in them,
+      also after "Cancel". */
+  writing: Drafting
+  /** Set it in the same moment as `onAdd` is called. */
   isSaving?: boolean
   off?: string | undefined
-  /** What the server said against it, in its own words. */
+  /** What the server said against it, in its own words. It may be about anything. */
   refused?: string | undefined
-  /** Makes its folder. For one with a sign-in, the program's own then opens in Terminal. */
-  onAdd: (account: NewAccount) => void
+  /** Makes its folder. For one with a sign-in, the program's own then opens in Terminal. Call
+      `then` after the server's yes: it puts away what was written. */
+  onAdd: (account: NewAccount, then: () => void) => void
   onClose: () => void
+}
+
+/** The names of its two drafts. */
+const NAME = 'account name'
+const KIND = 'account kind'
+
+/** Whether somebody began to add an account and didn't finish. */
+export function isWritingAnAccount(drafts: Readonly<Record<string, Draft>>): boolean {
+  return drafts[NAME] !== undefined || drafts[KIND] !== undefined
 }
 
 const kinds = [
@@ -36,13 +51,12 @@ const kinds = [
 ] as const
 type Kind = (typeof kinds)[number]
 
-/** Adding another account, for a program that is there already or for a new one. Show it only
-    while it is open, so that it begins anew each time. */
-export function AccountAdd({ accounts, isSaving = false, off, refused, onAdd, onClose }: AccountAddProps) {
-  const [picked, setPicked] = useState<Kind['id']>('claude')
+/** Adding another account, for a program that is there already or for a new one. What is
+    written in it is a draft, so it can be closed at any time. */
+export function AccountAdd({ accounts, writing, isSaving = false, off, refused, onAdd, onClose }: AccountAddProps) {
+  const picked = writing.drafts[KIND]?.text ?? 'claude'
   /** Nothing as long as nobody has written one. Then it goes along with the kind. */
-  const [typed, setTyped] = useState<string | null>(null)
-  const [sent, setSent] = useState<string | null>(null)
+  const typed = writing.drafts[NAME]?.text
   const form = useId()
 
   const countOf = ({ program, own_key }: Kind) =>
@@ -51,7 +65,8 @@ export function AccountAdd({ accounts, isSaving = false, off, refused, onAdd, on
   const label = typed ?? freeLabel(kind.name, countOf(kind), accounts)
   const wanted = label.trim()
   const isTaken = accounts.some((one) => one.label.toLowerCase() === wanted.toLowerCase())
-  const trouble = isTaken ? 'You have one with this name. Choose another.' : sent === label ? refused : undefined
+  // While it is on its way the new account may arrive in the list before the answer does.
+  const trouble = isTaken && !isSaving ? 'You have one with this name. Choose another.' : undefined
   const waits = wanted === '' || trouble !== undefined
 
   const note = (one: Kind) => {
@@ -64,20 +79,28 @@ export function AccountAdd({ accounts, isSaving = false, off, refused, onAdd, on
   }
   const save = () => {
     if (waits || isSaving || off !== undefined) return
-    setSent(label)
-    onAdd({ label: wanted, program: kind.program, own_key: kind.own_key })
+    const sent = [[NAME, typed], [KIND, writing.drafts[KIND]?.text]] as const
+    onAdd({ label: wanted, program: kind.program, own_key: kind.own_key }, () => {
+      for (const [name, text] of sent) if (text !== undefined) writing.putAway(name, text)
+    })
+  }
+  // While it is being saved nobody would hear whether it worked.
+  const close = () => {
+    if (!isSaving || off !== undefined) onClose()
   }
   return (
     <Dialog
       isOpen
       stays
-      onClose={onClose}
+      onClose={close}
       title="Add an account"
       sub="Another account for the same program stays signed in beside the first."
-      note="It gets a folder of its own, which isn’t in your backups."
+      note={refused !== undefined && !isSaving
+        ? <span role="alert">{refused}</span>
+        : 'It gets a folder of its own, which isn’t in your backups.'}
       actions={
         <>
-          <Button onPress={onClose}>Cancel</Button>
+          <Button onPress={close}>Cancel</Button>
           <Button look="primary" isDisabled={waits} isPending={isSaving} off={off} type="submit" form={form}>
             {kind.own_key ? 'Add it' : 'Add and sign in…'}
           </Button>
@@ -95,8 +118,11 @@ export function AccountAdd({ accounts, isSaving = false, off, refused, onAdd, on
         <Choices
           label="Which program?"
           hideLabel
-          value={picked}
-          onChange={setPicked}
+          value={kind.id}
+          onChange={(id) => {
+            if (id === 'claude') writing.throwAway(KIND)
+            else writing.write(KIND, id)
+          }}
           choices={kinds.map((one) => {
             const isDisabled = one.program === 'antigravity' && countOf(one) > 0
             const icon = <Icon name={one.own_key ? 'key' : 'person'} size={22} color={isDisabled ? 'mut' : 'acc'} />
@@ -107,7 +133,7 @@ export function AccountAdd({ accounts, isSaving = false, off, refused, onAdd, on
           label="What do you want to call it?"
           width={300}
           value={label}
-          onChange={setTyped}
+          onChange={(text) => { writing.write(NAME, text) }}
           error={trouble}
           autoComplete="off"
         />

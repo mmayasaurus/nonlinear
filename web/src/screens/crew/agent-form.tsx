@@ -1,86 +1,163 @@
 import { useId, useState } from 'react'
 import { faceName, faceNames, Portrait, type FaceName } from '../../icons/portraits.tsx'
+import { BothValues } from '../../parts/both-values.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Swatches } from '../../parts/choices.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
+import type { Drafting } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { TextLink } from '../../parts/link.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Segments } from '../../parts/segments.tsx'
+import type { Change } from '../../wire/Change.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { NewCrew } from '../../wire/NewCrew.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
-import { PaidWords, stateOf } from './account-state.tsx'
+import { HowItRuns, stateOf } from './account-state.tsx'
+import { agentDraft, NO_ACCOUNT, shownOf, teamsDraft, toSend, unwritten, WRITTEN, type FormPart } from './agent-draft.ts'
 import type { Account } from './types.ts'
 import { nameTrouble } from './words.ts'
 import './agent.css'
 
-export interface AgentFormProps {
-  /** The agent that is changed. Without one, one is added. */
-  was?: CrewView
+/** Somebody else changed what this form was about to change: what stands there now, as the
+    server says it. */
+export interface ChangedMeanwhile {
+  field: 'name' | 'family' | 'portrait' | 'strengths' | 'account' | 'teams'
+  there: string | readonly string[] | null
+}
+
+interface Common {
   crew: readonly CrewView[]
   retired: readonly CrewView[]
   accounts: readonly Account[]
   teams: readonly Pick<TeamView, 'prefix' | 'name'>[]
   /** The page "AI accounts". */
   accountsHref: string
-  /** What the server said against it, in its own words. */
+  /** The drafts of the page. Everything that is written or chosen here is kept in them, under
+      the names that `agentDraft` gives, also after "Cancel" and after a link in here. */
+  writing: Drafting
+  /** What the server said against it, in its own words. It may be about anything. */
   refused?: string | undefined
-  /** It is on its way to the server. */
+  /** The server found another value than the one that this form began with, and changed
+      nothing. Both are shown, and neither goes without a word. */
+  changed?: ChangedMeanwhile | undefined
+  /** It is on its way to the server. Set it in the same moment as `onAdd` or `onChange` is
+      called: a second press that comes before it would send it twice. */
   isSaving?: boolean
   off?: string | undefined
-  onSave: (agent: NewCrew) => void
   onClose: () => void
 }
 
+export type AgentFormProps = Common &
+  (
+    | {
+        was?: undefined
+        /** Call `then` after the server's yes: it puts away what was written. */
+        onAdd: (agent: NewCrew, then: () => void) => void
+      }
+    | {
+        /** The agent that is changed. */
+        was: CrewView
+        /** Only what is different from the agent as it stood when the writing began, each with
+            what stood there then. Call `then` after the server's yes. */
+        onChange: (changes: Change[], then: () => void) => void
+      }
+  )
+
 /** Adding an agent, or changing one: its face, its name, what it runs on, what it is good at,
-    and where it may work. Show it only while it is open, so that it begins anew each time. */
-export function AgentForm({
-  was, crew, retired, accounts, teams, accountsHref, refused, isSaving = false, off, onSave, onClose,
-}: AgentFormProps) {
-  const taken = [...crew, ...retired].filter(({ id }) => id !== was?.id).map(({ portrait }) => portrait)
-  const faces = faceNames.filter((face) => !taken.includes(face))
-  const [face, setFace] = useState<FaceName | null>(() =>
-    (was ? faces.find((one) => one === was.portrait) : faces[0]) ?? null)
-  const [name, setName] = useState(was?.name ?? '')
-  const [label, setLabel] = useState(was ? was.account : (accounts[0]?.label ?? null))
-  const [strengths, setStrengths] = useState(was?.strengths ?? '')
-  const [only, setOnly] = useState<readonly string[]>(was?.teams ?? [])
-  const [isLimited, setIsLimited] = useState(only.length > 0)
-  /** The name that the server said no to. Another one may be fine. */
-  const [sent, setSent] = useState<string | null>(null)
+    and where it may work. What is written in it is a draft, so it can be closed at any time. */
+export function AgentForm(props: AgentFormProps) {
+  // Another agent in the same place is another form: nothing is carried over.
+  return <Form key={props.was?.id ?? 'new'} {...props} />
+}
+
+function Form(props: AgentFormProps) {
+  const { crew, retired, accounts, teams, accountsHref, writing, refused, changed, isSaving = false, off, onClose } = props
+  // As it was when the form opened. The one that is given goes on changing while it is open.
+  const [opened] = useState(props.was)
+  const id = opened?.id
+  const draft = (part: FormPart) => agentDraft(id, part)
+  // If the writing began earlier, as it was then. What goes to the server says what stood
+  // there when the writing began, so that the server can tell if somebody changed it since.
+  const [was, setWas] = useState(() => (opened ? (asCrew(writing.drafts[draft('was')]?.text) ?? opened) : undefined))
   const form = useId()
 
-  const account = accounts.find((one) => one.label === label)
-  const wanted = name.trim()
-  const trouble = nameTrouble(name, { crew, retired, own: was?.id }) ?? (sent === name ? refused : undefined)
-  const lacksAccount = !was && account === undefined
-  const waits = wanted === '' || trouble !== undefined || lacksAccount || (isLimited && only.length === 0)
-  const save = () => {
-    if (waits || isSaving || off !== undefined) return
-    setSent(name)
-    onSave({
-      name: wanted,
-      // Whoever runs on an account is of its family. One without an account stays what it was.
-      family: account?.family ?? was?.family ?? '',
-      // One that isn't known here stays as it is, until another is picked.
-      portrait: face ?? was?.portrait ?? null,
-      strengths: strengths.trim(),
-      account_label: label,
-      teams: isLimited ? [...only] : [],
-    })
+  const taken = [...crew, ...retired].filter((one) => one.id !== id).map(({ portrait }) => portrait)
+  const faces = faceNames.filter((face) => !taken.includes(face))
+  const usual = unwritten(was, { faces, accounts })
+  const shown = shownOf(writing.drafts, was, { faces, accounts })
+  const write = (part: (typeof WRITTEN)[number], text: string) => {
+    if (text !== usual[part]) {
+      if (was && writing.drafts[draft('was')] === undefined) writing.write(draft('was'), JSON.stringify(was))
+      writing.write(draft(part), text)
+      return
+    }
+    // Put back by hand to what it was: then nothing is written.
+    writing.throwAway(draft(part))
+    if (!WRITTEN.some((other) => other !== part && writing.drafts[draft(other)] !== undefined)) writing.throwAway(draft('was'))
   }
+
+  const isGone = was !== undefined && !crew.some((one) => one.id === was.id)
+  const account = accounts.find((one) => one.label === shown.account)
+  const wanted = shown.name.trim()
+  // While it is on its way the new agent may arrive in the crew before the answer does.
+  const trouble = isSaving ? undefined : nameTrouble(shown.name, { crew, retired, own: id })
+  const waits = wanted === '' || trouble !== undefined || (shown.isLimited && shown.only.length === 0)
+  const lacks = shown.account === null ? 'Choose what it runs on first' : isGone ? 'Not while it is retired' : undefined
+  const send = (from: CrewView | undefined) => {
+    const { agent, changes } = toSend(shown, from, accounts)
+    const sent = WRITTEN.map((part) => [part, writing.drafts[draft(part)]?.text] as const)
+    const then = () => {
+      for (const [part, text] of sent) if (text !== undefined) writing.putAway(draft(part), text)
+      writing.throwAway(draft('was'))
+    }
+    if (props.was === undefined) props.onAdd(agent, then)
+    else if (changes === null || changes.length === 0) {
+      then()
+      onClose()
+    } else props.onChange(changes, then)
+  }
+  const save = () => {
+    if (!waits && !isSaving && off === undefined && lacks === undefined) send(was)
+  }
+  /** From now on the form goes on from what is there. */
+  const goOnFrom = ({ field, there }: ChangedMeanwhile): CrewView | undefined => {
+    if (!was) return undefined
+    const next = { ...was, [field]: there }
+    setWas(next)
+    writing.write(draft('was'), JSON.stringify(next))
+    return next
+  }
+  // While it is being saved nobody would hear whether it worked.
+  const close = () => {
+    if (!isSaving || off !== undefined) onClose()
+  }
+  const says = isGone ? (
+    <span role="alert">{was.name} was retired meanwhile. What you wrote is kept.</span>
+  ) : refused !== undefined && !isSaving ? (
+    <span role="alert">{refused}</span>
+  ) : was ? undefined : (
+    'You can change all of this later.'
+  )
+  const known = accounts.map((one) => {
+    const { is, words } = stateOf(one)
+    const note = is === 'paid' ? 'Runs on a paid key. Each request costs money.' : is === 'plan' || is === 'own' ? undefined : words
+    return { id: one.label, name: one.label, ...(note !== undefined && { note }) }
+  })
+  const unknown = shown.account !== null && shown.account !== NO_ACCOUNT && !account
+    ? [{ id: shown.account, name: shown.account, note: 'Nonlinear doesn’t know this account' }]
+    : []
   return (
     <Dialog
       isOpen
       stays
-      onClose={onClose}
+      onClose={close}
       title={was ? `Change ${was.name}` : 'Add an agent'}
-      note={was ? undefined : 'You can change all of this later.'}
+      note={says}
       actions={
         <>
-          <Button onPress={onClose}>Cancel</Button>
-          <Button look="primary" isDisabled={waits} isPending={isSaving} off={off} type="submit" form={form}>
+          <Button onPress={close}>Cancel</Button>
+          <Button look="primary" isDisabled={waits} isPending={isSaving} off={off ?? lacks} type="submit" form={form}>
             {was ? 'Save' : waits ? 'Add' : `Add ${wanted}`}
           </Button>
         </>
@@ -97,32 +174,39 @@ export function AgentForm({
         {faces.length > 0 ? (
           <Swatches
             label="Face"
-            choices={faces.map((id) => ({ id, name: faceName(id), show: <Portrait name={faceName(id)} face={id} size={46} silent /> }))}
-            value={face}
-            onChange={setFace}
+            choices={faces.map((face) => ({ id: face, name: faceName(face), show: <Portrait name={faceName(face)} face={face} size={46} silent /> }))}
+            value={shown.face as FaceName | null}
+            onChange={(face) => { write('portrait', face) }}
           />
         ) : (
           <p className="agent-faceless">Every face is taken. The first letter of the name stands in.</p>
         )}
         <div className="agent-two">
-          <Field label="Name" value={name} onChange={setName} error={trouble} autoFocus autoComplete="off" />
+          <Field label="Name" value={shown.name} onChange={(text) => { write('name', text) }} error={trouble} autoFocus autoComplete="off" />
           <Picker
             label="Runs on"
             showLabel
             look="field"
-            none="No account yet"
-            choices={accounts.map((one) => ({ id: one.label, name: one.label }))}
-            value={label}
-            onChange={setLabel}
-            hint={account
-              ? <HowItRuns account={account} href={accountsHref} />
-              : accounts.length === 0 && <TextLink href={accountsHref} look="words">Add an account first</TextLink>}
+            none="Choose an account"
+            choices={[...known, ...unknown, { id: NO_ACCOUNT, name: 'No account yet', note: 'It can’t start before it has one' }]}
+            value={shown.account}
+            onChange={(label) => { write('account', label) }}
+            hint={account ? (
+              <HowItRuns account={account} href={accountsHref} />
+            ) : accounts.length === 0 ? (
+              <TextLink href={accountsHref} look="words">Add an account first</TextLink>
+            ) : shown.account === null ? (
+              <>
+                None of your accounts is signed in with a plan.{' '}
+                <TextLink href={accountsHref} look="words">Look at AI accounts</TextLink>
+              </>
+            ) : undefined}
           />
         </div>
         <Field
           label="Good at"
-          value={strengths}
-          onChange={setStrengths}
+          value={shown.strengths}
+          onChange={(text) => { write('strengths', text) }}
           hint="Helps you to choose who gets an issue. You can leave it empty."
         />
         <div className="agent-where">
@@ -131,43 +215,88 @@ export function AgentForm({
             <Segments
               label="May work in"
               choices={[{ id: 'every', name: 'Every team' }, { id: 'some', name: 'Only some' }]}
-              value={isLimited ? 'some' : 'every'}
-              onChange={(value) => { setIsLimited(value === 'some') }}
+              value={shown.isLimited ? 'some' : 'every'}
+              onChange={(value) => { write('teams', teamsDraft(value === 'some', shown.only)) }}
             />
           </div>
-          {isLimited && (
+          {shown.isLimited && (
             <Picker
               several
               label="Teams"
               look="field"
               none="Choose at least one"
               choices={teams.map(({ prefix, name: team }) => ({ id: prefix, name: team, right: prefix }))}
-              value={only}
-              onChange={setOnly}
+              value={shown.only}
+              onChange={(only) => { write('teams', teamsDraft(true, only)) }}
             />
           )}
         </div>
       </form>
+      {was && changed && (
+        <Meanwhile
+          key={JSON.stringify(changed)}
+          was={was}
+          changed={changed}
+          mine={toSend(shown, was, accounts).changes?.find(({ field }) => field === changed.field)?.to as ChangedMeanwhile['there']}
+          onTheirs={() => {
+            goOnFrom(changed)
+            if (changed.field !== 'family') writing.throwAway(draft(changed.field))
+          }}
+          onMine={() => { send(goOnFrom(changed)) }}
+        />
+      )}
     </Dialog>
   )
 }
 
-function HowItRuns({ account, href }: { account: Account; href: string }) {
-  const { is, words } = stateOf(account)
-  if (is === 'paid') {
-    return (
-      <>
-        <PaidWords />
-        <span className="agent-costs">Each request costs money.</span>
-        <TextLink href={href} look="words">Sign in with your plan</TextLink>
-      </>
-    )
+/** The agent as it stood when the writing began, out of its draft. */
+function asCrew(text: string | undefined): CrewView | undefined {
+  if (text === undefined) return undefined
+  try {
+    const one = JSON.parse(text) as Partial<CrewView> | null
+    return one && typeof one.id === 'number' && typeof one.name === 'string' && Array.isArray(one.teams) ? (one as CrewView) : undefined
+  } catch {
+    return undefined
   }
-  if (is === 'plan' || is === 'own') return words
+}
+
+const called: Record<ChangedMeanwhile['field'], string> = {
+  name: 'the name', family: 'the family', portrait: 'the face', strengths: 'what it is good at', account: 'the account', teams: 'the teams',
+}
+
+/** A value in words: a text, a list of teams, or none. */
+function say(field: ChangedMeanwhile['field'], value: ChangedMeanwhile['there'] | undefined): string {
+  if (Array.isArray(value)) return value.length === 0 ? 'every team' : value.join(', ')
+  if (typeof value !== 'string' || value.trim() === '') return field === 'account' ? 'no account' : 'nothing'
+  return field === 'portrait' ? faceName(value as FaceName) : `“${value.trim()}”`
+}
+
+interface MeanwhileProps {
+  was: CrewView
+  changed: ChangedMeanwhile
+  /** What this form asks for there. */
+  mine: ChangedMeanwhile['there'] | undefined
+  onTheirs: () => void
+  onMine: () => void
+}
+
+/** Two values for one thing. Neither goes without a word. It closes with an answer. */
+function Meanwhile({ was, changed: { field, there }, mine, onTheirs, onMine }: MeanwhileProps) {
+  const [isOpen, setIsOpen] = useState(true)
+  const answer = (then: () => void) => () => {
+    setIsOpen(false)
+    then()
+  }
   return (
-    <>
-      {is === 'unknown' ? 'Nobody knows whether it is signed in.' : `${words}. It can’t start before that.`}{' '}
-      <TextLink href={href} look="words">Look at AI accounts</TextLink>
-    </>
+    <BothValues
+      title={`Somebody changed ${called[field]} of ${was.name} just before you`}
+      sub={`It was ${say(field, was[field])} when you began. Nothing is changed until you choose.`}
+      isOpen={isOpen}
+      onClose={() => { setIsOpen(false) }}
+      answers={[
+        { press: `Keep ${say(field, there)}`, note: 'What is there now', onPress: answer(onTheirs) },
+        { press: `Use ${say(field, mine)}`, note: 'What you chose', onPress: answer(onMine) },
+      ]}
+    />
   )
 }

@@ -1,4 +1,5 @@
 import { Icon } from '../../icons/icon.tsx'
+import { TextLink } from '../../parts/link.tsx'
 import type { Account } from './types.ts'
 import { programs } from './words.ts'
 
@@ -19,5 +20,27 @@ export function PaidWords() {
       <Icon name="key" size={17} />
       Runs on a paid key
     </span>
+  )
+}
+
+/** How an agent on this account runs: what it costs, or why it can't start. With the way to
+    "AI accounts" where something is to do there. */
+export function HowItRuns({ account, href }: { account: Account; href: string }) {
+  const { is, words } = stateOf(account)
+  if (is === 'paid') {
+    return (
+      <>
+        <PaidWords />
+        <span className="agent-costs">Each request costs money.</span>
+        <TextLink href={href} look="words">Sign in with your plan</TextLink>
+      </>
+    )
+  }
+  if (is === 'plan' || is === 'own') return words
+  return (
+    <>
+      {is === 'unknown' ? 'Nobody knows whether it is signed in.' : `${words}. It can’t start before that.`}{' '}
+      <TextLink href={href} look="words">Look at AI accounts</TextLink>
+    </>
   )
 }

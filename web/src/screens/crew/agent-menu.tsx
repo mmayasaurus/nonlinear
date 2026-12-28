@@ -8,6 +8,8 @@ export interface AgentMenuProps {
   onShowSignOn: () => void
   /** Asks first: it opens `AgentRetire`. */
   onRetire: () => void
+  /** Somebody began to change it and didn't save: the form still has that. */
+  isWriting?: boolean
   /** Why nothing can be changed now. How to sign on can still be read. */
   off?: string | undefined
   /** Who has the focus if the agent has gone from the list meanwhile. */
@@ -15,7 +17,7 @@ export interface AgentMenuProps {
 }
 
 /** What there is to do with an agent. */
-export function AgentMenu({ name, onChange, onShowSignOn, onRetire, off, returnTo }: AgentMenuProps) {
+export function AgentMenu({ name, onChange, onShowSignOn, onRetire, isWriting = false, off, returnTo }: AgentMenuProps) {
   return (
     <Menu
       label={name}
@@ -24,7 +26,7 @@ export function AgentMenu({ name, onChange, onShowSignOn, onRetire, off, returnT
       {...(returnTo && { returnTo })}
     >
       <MenuItem icon="write" off={off} onAction={onChange}>
-        Change it
+        {isWriting ? 'Go on writing' : 'Change it'}
       </MenuItem>
       <MenuItem icon="send" onAction={onShowSignOn}>
         Show how to sign on

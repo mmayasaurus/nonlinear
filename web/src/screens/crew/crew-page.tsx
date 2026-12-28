@@ -1,12 +1,17 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Ago, useClock, When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
+import type { Drafting } from '../../parts/drafts.ts'
 import { Empty } from '../../parts/empty.tsx'
+import type { ReturnTo } from '../../parts/hanging.ts'
+import { useNextLine } from '../../parts/lines.ts'
 import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
+import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
+import { agentOfDraft, isWritingAbout } from './agent-draft.ts'
 import { AgentMenu } from './agent-menu.tsx'
 import { CrewScreen } from './head.tsx'
 import { HeardAt } from './heard.tsx'
@@ -23,6 +28,8 @@ export interface CrewPageProps {
   chosen?: number | null
   /** That work: a `WorkStrip`. */
   beside?: ReactNode
+  /** The drafts of the page: what somebody wrote in the form about an agent and didn't save. */
+  writing: Drafting
   onAdd: () => void
   onChange: (crew: CrewView) => void
   onShowSignOn: (crew: CrewView) => void
@@ -32,7 +39,7 @@ export interface CrewPageProps {
 }
 
 /** The crew: who is on shift, what each one is doing, and what it runs on. */
-export function CrewPage({ members, retired, accounts, links, chosen = null, beside, onAdd, off, ...does }: CrewPageProps) {
+export function CrewPage({ members, retired, accounts, links, chosen = null, beside, writing, onAdd, off, ...does }: CrewPageProps) {
   const paid = accounts.filter(({ signed_in, own_key }) => signed_in === 'paid_key' && !own_key).map(({ label }) => label)
   const isPaid = ({ crew }: CrewMember) => crew.account !== null && paid.includes(crew.account)
   const list = useRef<HTMLElement>(null)
@@ -45,22 +52,48 @@ export function CrewPage({ members, retired, accounts, links, chosen = null, bes
     const row = list.current?.querySelector<HTMLElement>(`[data-agent="${String(before)}"] .crew-line`)
     ;(row ?? list.current)?.focus()
   }, [chosen])
-  const add = (
+  // Whoever was brought back from here stands in another list now, and the button that had
+  // the focus is gone. The focus goes along, to the line of that agent.
+  const cameBack = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    const id = cameBack.current
+    if (id === null || !members.some(({ crew }) => crew.id === id)) return
+    cameBack.current = null
+    const has = document.activeElement
+    if (!has || has === document.body || has.tagName === 'MAIN') agentLine(id)?.focus()
+  }, [members])
+  const lines = useNextLine()
+  const gone = useNextLine()
+  // What was begun and not saved is kept, and the button says so.
+  const add = isWritingAbout(writing.drafts, undefined) ? (
+    <Button look="primary" icon="write" onPress={onAdd} off={off} label="Go on writing about a new agent">
+      Go on writing
+    </Button>
+  ) : (
     <Button look="primary" icon="plus" onPress={onAdd} off={off}>
       Add an agent
     </Button>
   )
+  /** Where words were written whose agent isn't in the list any more. */
+  const lost = (name: string) => {
+    const about = agentOfDraft(name)
+    if (about?.id === undefined || (about.part !== 'name' && about.part !== 'strengths')) return null
+    if (members.some(({ crew }) => crew.id === about.id)) return null
+    const what = about.part === 'name' ? 'a new name for' : 'what it is good at, for'
+    const one = retired.find(({ crew }) => crew.id === about.id)
+    return one ? `${what} ${one.crew.name}, which is retired now` : `${what} an agent that isn’t in the crew any more`
+  }
   return (
     <CrewScreen page="crew" links={links} action={add}>
       <PaidKey names={members.filter(isPaid).map(({ crew }) => crew.name)} href={links.accounts} />
       <div className="crew-body">
         <section className="crew-list" aria-label="Crew" ref={list} tabIndex={-1}>
           <div className="crew-inside">
+          <YouWereWriting {...writing} gone={lost} />
           {members.length === 0 ? (
             <div className="crew-empty">
               <Empty icon="crew" title="Nobody is in the crew yet">
-                An agent is an AI program that takes issues and works on them. Give it a name here, and then tell it
-                that name.
+                Give an agent a name here, and then tell it that name.
               </Empty>
             </div>
           ) : (
@@ -72,7 +105,7 @@ export function CrewPage({ members, retired, accounts, links, chosen = null, bes
                 <span>Runs on</span>
                 <span>Last heard from</span>
               </div>
-              <ul>
+              <ul ref={lines}>
                 {members.map((member) => (
                   <Member
                     key={member.crew.id}
@@ -84,6 +117,7 @@ export function CrewPage({ members, retired, accounts, links, chosen = null, bes
                       <AgentMenu
                         name={member.crew.name}
                         off={off}
+                        isWriting={isWritingAbout(writing.drafts, member.crew.id)}
                         returnTo={() => list.current}
                         onChange={() => { does.onChange(member.crew) }}
                         onShowSignOn={() => { does.onShowSignOn(member.crew) }}
@@ -98,9 +132,17 @@ export function CrewPage({ members, retired, accounts, links, chosen = null, bes
           {retired.length > 0 && (
             <section className="crew-retired" aria-label="Retired">
               <h2>Retired</h2>
-              <ul>
+              <ul ref={gone}>
                 {retired.map((one) => (
-                  <Retired key={one.crew.id} one={one} off={off} onBringBack={() => { does.onBringBack(one.crew) }} />
+                  <Retired
+                    key={one.crew.id}
+                    one={one}
+                    off={off}
+                    onBringBack={() => {
+                      cameBack.current = one.crew.id
+                      does.onBringBack(one.crew)
+                    }}
+                  />
                 ))}
               </ul>
             </section>
@@ -111,6 +153,26 @@ export function CrewPage({ members, retired, accounts, links, chosen = null, bes
       </div>
     </CrewScreen>
   )
+}
+
+/** The line of an agent in the list, if it is there. For the `returnTo` of what comes up by
+    itself about an agent, such as how a new one signs on. */
+export function agentLine(id: number): HTMLElement | null {
+  return document.querySelector<HTMLElement>(`.crew-row[data-agent="${String(id)}"] .crew-line`)
+}
+
+/** For the `returnTo` of the question before an agent is retired. After a no the agent is still
+    there, and the focus goes back to its menu, which opened the question. After a yes it has
+    left the list: then it is the line that stood after it, else the one before, else the list.
+    Ask for it once, when the question opens: it notes who stands where at that moment. */
+export function lineOrNext(id: number): ReturnTo {
+  const all = [...document.querySelectorAll<HTMLElement>('.crew-row')].map((row) => Number(row.dataset['agent']))
+  const at = all.indexOf(id)
+  const others = at < 0 ? [] : [...all.slice(at + 1), ...all.slice(0, at).reverse()]
+  return () =>
+    document.querySelector<HTMLElement>(`.crew-row[data-agent="${String(id)}"] .crew-more button`) ??
+    others.map(agentLine).find((line) => line !== null) ??
+    document.querySelector<HTMLElement>('.crew-list')
 }
 
 /** Agents that cost money with every request. It stays until none does. */
@@ -144,7 +206,7 @@ function Member({ member: { crew, on_shift, last_heard, work }, href, isChosen, 
   // On the ground of the one that is chosen some colors would be hard to read.
   const now = { color: `var(--${isChosen && color !== 'mut' ? 'ink' : color})` }
   return (
-    <li className="crew-row" data-agent={crew.id} data-chosen={isChosen || undefined}>
+    <li className="crew-row" data-key={crew.id} data-agent={crew.id} data-chosen={isChosen || undefined}>
       <Leads href={href} className="crew-line crew-columns">
         <span className="crew-who">
           <Portrait name={crew.name} face={crew.portrait} size={38} silent />
@@ -160,10 +222,10 @@ function Member({ member: { crew, on_shift, last_heard, work }, href, isChosen, 
           {isPaid ? (
             <span className="crew-costs">
               <Icon name="key" size={17} />
-              {crew.account}, on a paid key
+              <Words>{`${crew.account ?? ''}, on a paid key`}</Words>
             </span>
           ) : (
-            crew.account ?? 'No account yet'
+            <Words>{crew.account ?? 'No account yet'}</Words>
           )}
         </span>
         <span className="crew-heard">
@@ -179,7 +241,7 @@ function Member({ member: { crew, on_shift, last_heard, work }, href, isChosen, 
 function Retired({ one: { crew, retired_at, finished }, onBringBack, off }: { one: RetiredMember; onBringBack: () => void; off: string | undefined }) {
   const isNew = useClock((now) => now - retired_at < 60_000)
   return (
-    <li className="crew-gone">
+    <li className="crew-gone" data-key={`retired ${String(crew.id)}`}>
       <span className="crew-gone-face">
         <Portrait name={crew.name} face={crew.portrait} size={38} silent />
       </span>

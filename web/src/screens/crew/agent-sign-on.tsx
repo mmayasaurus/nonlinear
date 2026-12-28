@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Words } from '../../parts/long-words.tsx'
-import type { ReturnTo } from '../../parts/hanging.ts'
+import { restKeys, type ReturnTo } from '../../parts/hanging.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
+import { HowItRuns, stateOf } from './account-state.tsx'
 import type { Account } from './types.ts'
 import { asWord, programs } from './words.ts'
 import './agent.css'
@@ -12,11 +13,14 @@ import './agent.css'
 export interface AgentSignOnProps {
   crew: CrewView
   accounts: readonly Account[]
+  /** The page "AI accounts". */
+  accountsHref: string
   /** It was added a moment ago, and this comes by itself. */
   isNew?: boolean
   /** Puts a text where ⌘V finds it. Without it, the page does that itself. */
   onCopy?: (text: string) => Promise<void>
   onClose: () => void
+  /** Where the focus goes afterwards. For a new agent: its line, `agentLine` of the crew page. */
   returnTo?: ReturnTo
 }
 
@@ -31,14 +35,22 @@ const copyHere = async (text: string) => {
 
 /** How an agent signs on: what to paste into a new session. If its account has a folder of
     its own, only `non run` starts a session on it. */
-export function AgentSignOn({ crew, accounts, isNew = false, onCopy = copyHere, onClose, returnTo }: AgentSignOnProps) {
+export function AgentSignOn({ crew, accounts, accountsHref, isNew = false, onCopy = copyHere, onClose, returnTo }: AgentSignOnProps) {
   const [copied, setCopied] = useState<{ text: string; worked: boolean } | null>(null)
   const { name } = crew
   const account = accounts.find(({ label }) => label === crew.account)
+  // It has an account, and nobody here knows it: not loaded yet, called something else now, or
+  // taken out. Then no text is right. The one for an ordinary session would run on another account.
+  const isUnknown = crew.account !== null && !account
+  // This comes up by itself, in the place of the form. A second Enter was meant for the form.
+  useEffect(() => {
+    if (isNew) restKeys()
+  }, [isNew])
   const runs = account?.own_folder === true
   const program = account && programs[account.program]
   const usual = account && accounts.find((one) => one.program === account.program && !one.own_folder)
-  const as = `non --agent ${asWord(name)}`
+  // With `=`, so that a name such as --json isn't taken for an option.
+  const as = `non --agent=${asWord(name)}`
 
   const start: readonly Said[] = [['', `${as} run -- ${program?.command ?? ''}`]]
   const greeting: Said = [`In Nonlinear, where our issues are, your name is ${name}.`]
@@ -69,7 +81,7 @@ export function AgentSignOn({ crew, accounts, isNew = false, onCopy = copyHere, 
       note={copied?.worked === false
         ? <span role="alert">It couldn’t be copied. Select the text and press ⌘C.</span>
         : isNew && `You find this again in the menu of ${name}, under “Show how to sign on”.`}
-      actions={runs ? (
+      actions={runs || isUnknown ? (
         <Button look="primary" onPress={onClose}>Done</Button>
       ) : (
         <>
@@ -84,15 +96,22 @@ export function AgentSignOn({ crew, accounts, isNew = false, onCopy = copyHere, 
           <Portrait name={name} face={crew.portrait} size={54} silent />
           <div>
             <h2><Words>{isNew ? `${name} is in the crew` : `How ${name} signs on`}</Words></h2>
-            <p>{account ? `Runs on ${account.label}` : 'Has no account yet'}</p>
+            <p>
+              <Words>{account ? `Runs on ${account.label}` : crew.account === null ? 'Has no account yet' : `Runs on ${crew.account}`}</Words>
+            </p>
           </div>
         </header>
-        {runs ? (
+        {account && !['plan', 'own'].includes(stateOf(account).is) && (
+          <p className="agent-runs"><HowItRuns account={account} href={accountsHref} /></p>
+        )}
+        {isUnknown ? (
+          <p role="status">
+            <Words>{`Nonlinear doesn’t know the account ${crew.account ?? ''} here. It may have another name now, or be gone. So there is no text to paste yet: a session could start on another account. Choose what ${name} runs on in its menu, under “Change it”.`}</Words>
+          </p>
+        ) : runs ? (
           <>
             <p>
-              An ordinary session of {program?.name}{' '}
-              {usual ? `would run on ${usual.label}` : 'wouldn’t run on this account'}. So start this one in Terminal, in
-              the folder of your project. It signs {name} on by itself:
+              <Words>{`An ordinary session of ${program?.name ?? ''} ${usual ? `would run on ${usual.label}` : 'wouldn’t run on this account'}. So start this one in Terminal, in the folder of your project. It signs ${name} on by itself:`}</Words>
             </p>
             <Text lines={start}>{copyButton(start, 'Copy the command', 'secondary')}</Text>
             <p>Then paste this as your first message:</p>
@@ -101,8 +120,7 @@ export function AgentSignOn({ crew, accounts, isNew = false, onCopy = copyHere, 
         ) : (
           <>
             <p>
-              {name} starts to work once a session knows its name. Open a new session{program && ` of ${program.name}`} in
-              the folder of your project, and paste this:
+              <Words>{`${name} starts to work once a session knows its name. Open a new session${program ? ` of ${program.name}` : ''} in the folder of your project, and paste this:`}</Words>
             </p>
             <Text lines={message} />
           </>

@@ -1,67 +1,111 @@
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
+import { restKeys, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
-import type { ReturnTo } from '../../parts/hanging.ts'
+import { restPresses } from '../../parts/press.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
-import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { AgentWork } from './types.ts'
-import { inARow } from './words.ts'
+import { someOf, whenRetired } from './words.ts'
 import './agent.css'
 
 export interface AgentRetireProps {
   crew: CrewView
   /** What it has now. That goes on changing while the question is open. */
   work: Pick<AgentWork, 'has' | 'checks' | 'owns'>
+  /** Why the server said no, in its own words: it has other issues than those that were shown,
+      for example. */
+  refused?: string | undefined
+  /** Set it in the same moment as `onRetire` is called. */
   isSaving?: boolean
   off?: string | undefined
-  onRetire: () => void
+  /** With the issues that the question named when the owner said yes. If it has others by
+      then, the server has to say no: nobody read about those. */
+  onRetire: (seen: string[]) => void
   onClose: () => void
+  /** Where the focus goes afterwards: `lineOrNext` of the crew page, asked for when this opens. */
   returnTo?: ReturnTo
 }
 
-const ids = (rows: readonly IssueRow[]) => inARow(rows.map(({ id }) => id))
-
 /** The question before an agent is retired, with what becomes of its issues. */
-export function AgentRetire({ crew, work, isSaving = false, off, onRetire, onClose, returnTo }: AgentRetireProps) {
-  const { has, checks, owns } = work
-  const isOne = has.length === 1
+export function AgentRetire({ crew, work, refused, isSaving = false, off, onRetire, onClose, returnTo }: AgentRetireProps) {
+  const { back, stays, checks, owns, seen } = whenRetired(work)
+  const { name } = crew
+  // The same button means something else when the question names other issues. So a press or
+  // a key that was on its way when they changed doesn't count.
+  const named = seen.join(' ')
+  const before = useRef(named)
+  useLayoutEffect(() => {
+    if (before.current === named) return
+    before.current = named
+    restPresses()
+    restKeys()
+  }, [named])
+  // Once it is retired, the focus stands on the line of another agent. A second Enter that
+  // was meant for this question isn't for that one.
+  const said = useRef(false)
+  const now = useRef({ isSaving, refused })
+  useLayoutEffect(() => {
+    now.current = { isSaving, refused }
+  })
+  useEffect(() => () => {
+    // After a no it is still there, and nothing else has taken its place.
+    if (said.current && (now.current.isSaving || now.current.refused === undefined)) restKeys()
+  }, [])
+  // While it is being saved nobody would hear whether it worked.
+  const close = () => {
+    if (!isSaving || off !== undefined) onClose()
+  }
   return (
     <Dialog
       isOpen
       width={480}
-      label={`Retire ${crew.name}?`}
-      onClose={onClose}
-      note="You can bring it back at any time."
+      label={`Retire ${name}?`}
+      onClose={close}
+      note={refused !== undefined && !isSaving
+        ? <span role="alert">{refused}</span>
+        : 'You can bring it back at any time. Its issues don’t come back with it.'}
       actions={
         <>
-          <Button onPress={onClose}>Cancel</Button>
-          <Button look="primary" isPending={isSaving} off={off} onPress={onRetire}>
-            Retire {crew.name}
+          <Button onPress={close}>Cancel</Button>
+          <Button
+            look="primary"
+            isPending={isSaving}
+            off={off}
+            onPress={() => {
+              said.current = true
+              onRetire(seen)
+            }}
+          >
+            Retire {name}
           </Button>
         </>
       }
       {...(returnTo && { returnTo })}
     >
       <div className="agent-retire">
-        <Portrait name={crew.name} face={crew.portrait} size={52} silent />
+        <Portrait name={name} face={crew.portrait} size={52} silent />
         <div>
-          <h2><Words>{`Retire ${crew.name}?`}</Words></h2>
-          {has.length === 0 && checks.length === 0 && (
-            <p>{crew.name} has no issue now, so none goes back to To do.</p>
+          <h2><Words>{`Retire ${name}?`}</Words></h2>
+          {back.length + stays.length + checks.length === 0 && (
+            <p><Words>{`${name} has no issue now, so none goes back to To do.`}</Words></p>
           )}
-          {has.length > 0 && (
+          {back.length > 0 && (
             <p>
-              <strong>{crew.name} is working on {ids(has)}.</strong> {isOne ? 'It goes' : 'They go'} back to To do, with a
-              note on how far {crew.name} got.
+              <strong><Words>{`${name} is working on ${someOf(back)}.`}</Words></strong>{' '}
+              <Words>{`${back.length === 1 ? 'It goes' : 'They go'} back to To do, with a note on how far ${name} got.`}</Words>
+            </p>
+          )}
+          {stays.length > 0 && (
+            <p>
+              <Words>{`${back.length > 0 ? 'It also' : name} has ${someOf(stays)}. ${stays.length === 1 ? 'That one stays where it is, and nobody has it' : 'Those stay where they are, and nobody has them'} then.`}</Words>
             </p>
           )}
           {checks.length > 0 && (
-            <p>
-              {has.length > 0 ? 'It' : crew.name} is checking {ids(checks)}. Somebody else has to do that then.
-            </p>
+            <p><Words>{`${back.length + stays.length > 0 ? 'It' : name} is checking ${someOf(checks)}. Somebody else has to do that then.`}</Words></p>
           )}
-          {owns.length > 0 && <p>{ids(owns)} {owns.length === 1 ? 'loses its' : 'lose their'} owner.</p>}
+          {owns.length > 0 && <p>{someOf(owns)} {owns.length === 1 ? 'loses its' : 'lose their'} owner.</p>}
           <p>It can’t sign on any more, from this moment on. Its name stays on everything that it did.</p>
         </div>
       </div>

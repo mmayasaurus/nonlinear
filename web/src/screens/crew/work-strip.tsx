@@ -32,14 +32,20 @@ interface WorkStripProps {
 /** What an agent is working on: its issues and their pull requests. It is 320 pixels wide
     wherever it stands: beside the crew, the board, a chat, a room. It shows what it is given,
     so it is as live as that. */
-export function WorkStrip({ member, links, pulls = () => [], statusName, onClose }: WorkStripProps) {
+export function WorkStrip(props: WorkStripProps) {
+  // Another agent is another strip: it begins at its top, and not where the last one was left.
+  return <Strip key={props.member.crew.id} {...props} />
+}
+
+function Strip({ member, links, pulls = () => [], statusName, onClose }: WorkStripProps) {
   const { crew, on_shift, last_heard, work } = member
   const now = doingNow(work, on_shift)
   const line = (row: IssueRow, note: ReactNode, some: Partial<LineProps> = {}) => (
     <Line key={row.id} row={row} note={note} href={links.issue(row.id)} pulls={pulls(row.id)} statusName={statusName?.(row)} {...some} />
   )
   const since = ({ claim }: IssueRow) => claim && <>for <Lasting since={claim.since} /></>
-  const isIdle = work.has.length + work.checks.length + work.owns.length === 0
+  // As the list says it: what it only owns, it doesn't have now.
+  const isIdle = work.has.length + work.checks.length === 0
   return (
     <aside className="work" aria-label={`What ${crew.name} is working on`}>
       <Scroller className="work-all" label={`What ${crew.name} is working on`}>
@@ -91,7 +97,7 @@ export function WorkStrip({ member, links, pulls = () => [], statusName, onClose
 }
 
 function Heard({ word, color, isOnShift, at }: { word: string; color: Color; isOnShift: boolean; at: number | null }) {
-  if (!isOnShift) return at === null ? 'Hasn’t signed on yet' : <>{word} since <When at={at} /></>
+  if (!isOnShift) return at === null ? 'Hasn’t signed on yet' : <>{word}. <LastHeard at={at} /></>
   const isPlain = color === 'ink' || color === 'mut'
   return (
     <>
@@ -101,6 +107,13 @@ function Heard({ word, color, isOnShift, at }: { word: string; color: Color; isO
       {at !== null && <> heard from <HeardAt at={at} /></>}
     </>
   )
+}
+
+/** "Last heard from at 5:47 PM", and on another day "Last heard from yesterday at 5:47 PM". It
+    isn't the moment when its shift ended: nobody knows that one. */
+function LastHeard({ at }: { at: number }) {
+  const isToday = useClock((now) => when(at, now, 'on') === 'today')
+  return isToday ? <>Last heard from at <When at={at} form="time" /></> : <>Last heard from <When at={at} form="at" /></>
 }
 
 function Part({ title, children }: { title: string; children: readonly ReactNode[] }) {

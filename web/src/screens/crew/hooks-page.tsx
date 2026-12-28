@@ -1,9 +1,12 @@
 import type { ReactNode } from 'react'
 import { StatusMark } from '../../icons/marks.tsx'
+import { useClock, When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
+import { Words } from '../../parts/long-words.tsx'
 import { Settings, SettingsLine } from '../../parts/settings.tsx'
 import { CrewScreen } from './head.tsx'
 import { HeardAt } from './heard.tsx'
+import { useRestsWhenItChanges } from './rests.ts'
 import type { CrewLinks, HookPlace } from './types.ts'
 import { programs } from './words.ts'
 import './settings.css'
@@ -26,7 +29,7 @@ export function HooksPage({ places, links, onAdd, onTakeAway, onLookAgain, off }
     <CrewScreen page="hooks" links={links}>
       <Settings
         label="Hooks"
-        intro="A hook is a small command that a program runs by itself while an agent works. It tells Nonlinear that the agent is busy, so that nobody else is given its issue."
+        intro="With hooks, a program tells Nonlinear by itself that an agent is busy, so that nobody else is given its issue."
         foot="Antigravity has no hooks here. Nonlinear notices it by its commands and by the files it saves."
       >
         {places.map((place) => {
@@ -42,14 +45,19 @@ export function HooksPage({ places, links, onAdd, onTakeAway, onLookAgain, off }
   )
 }
 
+const DAY = 24 * 3_600_000
+
 function Place({ place, takeAway, add, again }: { place: HookPlace; takeAway: ReactNode; add: ReactNode; again: ReactNode }) {
   const { name, program, added, last_sign, trouble, file } = place
   const by = programs[program].name
+  useRestsWhenItChanges(`${String(trouble !== null)} ${String(added)}`)
+  // A sign from yesterday doesn't say that it works today.
+  const isOld = useClock((now) => last_sign !== null && now - last_sign > DAY)
   if (trouble !== null) {
     return (
       <SettingsLine mark={<StatusMark kind="stuck" silent />} name={name} state="Its settings can’t be read" tone="stuck" action={again}>
-        <p>{trouble}</p>
-        <p>The file is <code>{file}</code>. Nonlinear has changed nothing in it.</p>
+        <p><Words>{trouble}</Words></p>
+        <p>The file is <code><Words>{file}</Words></code>. Nonlinear has changed nothing in it.</p>
       </SettingsLine>
     )
   }
@@ -59,6 +67,13 @@ function Place({ place, takeAway, add, again }: { place: HookPlace; takeAway: Re
         {program === 'codex' && (
           <p className="settings-spare">It has settings of its own, apart from {place.in === 'app' ? 'the ones in Terminal' : 'the app’s'}.</p>
         )}
+      </SettingsLine>
+    )
+  }
+  if (last_sign !== null && isOld) {
+    return (
+      <SettingsLine mark={<StatusMark kind="todo" silent />} name={name} state={<>No sign since <When at={last_sign} form="at" /></>} action={takeAway}>
+        <p>Start any session of {by}. This line then changes by itself.</p>
       </SettingsLine>
     )
   }
