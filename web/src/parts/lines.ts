@@ -73,6 +73,8 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
   const changes = useRef<Change[]>([])
   /** Somebody holds the pointer down. A line that gets the focus by that was seen. */
   const isPressing = useRef(false)
+  /** Tab was the last key, and it was pressed on a line. */
+  const isLeaving = useRef(false)
 
   const drawn = () => [...(around.current?.querySelectorAll<HTMLElement>('[data-key]') ?? [])]
   /** The list that a line has left draws it for a moment longer. That one isn't meant. */
@@ -157,6 +159,10 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
 
   const onFocus = useEffectEvent(({ target, relatedTarget }: FocusEvent) => {
     const [line, key] = [at.current, lineOf(target as Element)]
+    // A list that Tab leaves as a whole is left by way of the last thing in it that Tab stops
+    // at: React Aria puts the focus there for a moment, and the browser goes on from there.
+    // That is a button in some other line, and nobody went to that line.
+    if (isLeaving.current && key !== line?.key && (target as Element).closest('[data-key]') !== target) return
     // The same element, and another line in it: that was React Aria, and nobody else. It
     // happens when the line goes far away in its own list, and isn't drawn any more.
     if (line?.hasFocus && line.had.one === target && line.key !== key) {
@@ -242,6 +248,7 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
       // line yet.
       const has = box?.contains(document.activeElement) ? lineOf(document.activeElement) : null
       const list = has === null ? undefined : listOf(now.current, has)
+      isLeaving.current = key === 'Tab' && !event.shiftKey && has !== null
       if (has === null || !list) return
       // A key that only leads along the lines goes through there too, and the pause begins
       // again with it. So a run of arrows without a pause stays one run.

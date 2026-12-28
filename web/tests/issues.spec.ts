@@ -1240,6 +1240,25 @@ test('several are chosen with X, Shift and ⌘, and one Esc lets go of them', as
   await expect(page.locator('.toasts')).toContainText('This would open TST-17')
 })
 
+test('Tab from a row to the bar for several, and Esc there: the focus is back on the row that it came from', async ({ page }) => {
+  await open(page)
+  // The last row with a button in it is far from these two. To leave the list, React Aria
+  // puts the focus there for a moment.
+  await row(page, 'TST-21').focus()
+  await page.keyboard.press('x')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('x')
+  await expect(row(page, 'TST-14')).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('[role=toolbar]') !== null)).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(bar(page)).toHaveCount(0)
+  await expect(row(page, 'TST-14')).toBeFocused()
+  // And a key is for that row.
+  await page.keyboard.press('s')
+  await expect(page.getByRole('menu', { name: 'Status of TST-14' })).toBeVisible()
+})
+
 test('Shift on a board goes over one column', async ({ page }) => {
   await open(page, { layout: 'board' })
   await row(page, 'TST-14').click({ modifiers: ['Meta'] })
