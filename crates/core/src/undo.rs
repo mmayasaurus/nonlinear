@@ -25,6 +25,7 @@ use crate::history::{label_names, one, relation};
 use crate::history_fields::field_words;
 use crate::issues::{is_there, issue_name};
 use crate::label_names::OWNER_CHECKS;
+use crate::labels::{one_shows, own_looks};
 use crate::moved_issues::{Moving, move_back};
 use crate::relations::tie_again;
 use crate::retired::is_about_an_owner;
@@ -618,6 +619,10 @@ impl Told {
             said.push(format!("{ONLY_THE_LAST} is on."));
         }
         for issue in &self.level_stays {
+            // A move that went back after that can have taken both along.
+            if !one_shows(&own_looks(conn, *issue)?) {
+                continue;
+            }
             said.push(format!(
                 "The level of proof of {} stays, because the label \"{OWNER_CHECKS}\" is on.",
                 issue_name(conn, *issue)?

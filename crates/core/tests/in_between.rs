@@ -2958,6 +2958,28 @@ fn a_level_that_stays_for_the_owners_label_is_spoken_of() {
     );
 }
 
+/// It looks as if the level stays while the first part of the step goes back. The move after that
+/// takes the label along and the level with it.
+#[test]
+fn a_level_that_goes_with_a_later_part_of_the_step_isnt_said_to_stay() {
+    let b = two_teams();
+    b.store.add_team(&owner_ctx(), "THR", "Third").unwrap();
+    let id = b.issue("An issue");
+    look(&b, &id, true);
+    let event = moved(&b, &id);
+    look(&b, "OTH-1", false);
+    let undone = undo_anyway(&b, event).unwrap();
+    assert_eq!(pair(&b, &id), by_the_owner());
+    b.store.move_to_team(&owner_ctx(), &[id], "THR").unwrap();
+    assert_eq!(pair(&b, "THR-1"), by_the_owner());
+
+    let undone = undo_anyway(&b, undone.events[0]).unwrap();
+    assert_eq!(pair(&b, "OTH-1"), (false, None));
+    let says = undone.message;
+    assert!(says.contains("It was: owner."), "{says}");
+    assert!(!says.contains("stays"), "{says}");
+}
+
 /// A team can have this label and there can be one for every team too. An issue with both keeps
 /// the level until the last of them is gone.
 #[test]
