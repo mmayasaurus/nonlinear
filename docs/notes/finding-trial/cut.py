@@ -6,15 +6,21 @@ import json, pathlib, re, subprocess, sys
 COMMIT = "6f20fc5a"  # the library: every .md of the project as it was then
 HERE = pathlib.Path(__file__).parent
 MOST = 300  # words in a passage
-CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]")
+JAPANESE = r"\u3040-\u30ff\u3400-\u9fff"
+CJK = re.compile(f"[{JAPANESE}]")
+WORD = re.compile(rf"[{JAPANESE}]|[^\s{JAPANESE}]+")
 
 
 def git(repo, *what):
     return subprocess.run(["git", "-C", repo, *what], capture_output=True, text=True, check=True).stdout
 
 
-def size(text):  # two characters of Japanese count as one word
-    return len(CJK.sub(" ", text).split()) + len(CJK.findall(text)) // 2
+def half_words(text):  # Keep odd Japanese characters until the blocks have been joined.
+    return 2 * len(CJK.sub(" ", text).split()) + len(CJK.findall(text))
+
+
+def size(text):
+    return half_words(text) // 2
 
 
 def pieces(block):
@@ -25,8 +31,23 @@ def pieces(block):
     out = []
     for row in rows:
         for one in [row] if size(row) <= MOST else re.split(r"(?<=[.!?。])\s+", row):
+            # Keep the original cuts where they fit. A run without spaces
+            # can still be hundreds of words long.
             words = one.split(" ")
-            out += [one] if size(one) <= MOST else [" ".join(words[i:i + MOST]) for i in range(0, len(words), MOST)]
+            chunks = [one] if size(one) <= MOST else [
+                " ".join(words[i:i + MOST]) for i in range(0, len(words), MOST)]
+            for chunk in chunks:
+                if size(chunk) <= MOST:
+                    out.append(chunk)
+                    continue
+                start = count = 0
+                for token in WORD.finditer(chunk):
+                    weight = 1 if CJK.match(token[0]) else 2
+                    if count + weight > 2 * MOST:
+                        out.append(chunk[start:token.start()].rstrip())
+                        start, count = token.start(), 0
+                    count += weight
+                out.append(chunk[start:])
     return out
 
 
@@ -37,11 +58,12 @@ def passages(page, text):
     def close():
         held, count = [], 0
         for block in [p for b in blocks if b for p in pieces("\n".join(b))]:
-            if held and count + size(block) > MOST:
+            length = half_words(block)
+            if held and (count + length) // 2 > MOST:
                 out.append((list(heads.values()), "\n\n".join(held)))
                 held, count = [], 0
             held.append(block)
-            count += size(block)
+            count += length
         if held:
             out.append((list(heads.values()), "\n\n".join(held)))
         blocks[:] = [[]]
@@ -82,7 +104,7 @@ def code(repo):
     """One passage for each function or type of this project: its comment, its first line, its body."""
     out, item = [], re.compile(
         r"^( *)(?:pub(?:\([a-z ]+\))? |export |default |const |async )*(fn|struct|enum|trait|function|class|interface|type|const) (\w+)")
-    for path in git(repo, "ls-tree", "-r", "--name-only", COMMIT, "crates", "web/src").splitlines():
+    for path in git(repo, "ls-tree", "-r", "--name-only", COMMIT, "--", "crates", "web/src").splitlines():
         if not path.endswith((".rs", ".ts", ".tsx")) or re.search(r"_tests?\.|/tests/|\.test\.", path):
             continue
         lines = git(repo, "show", f"{COMMIT}:{path}").split("\n")
@@ -93,8 +115,14 @@ def code(repo):
             first, last = i, i
             while first and re.match(r" *(//|#\[|\*|/\*)", lines[first - 1]):
                 first -= 1
-            if not line.rstrip().endswith(";"):
-                while last + 1 < len(lines) and not re.match(found[1] + r"[})]", lines[last]) and last - i < 400:
+            end = line.partition(" //")[0].rstrip()
+            # In these TypeScript files aliases and arrows often end without a semicolon.
+            inline = end.endswith((";", "}"))
+            if not path.endswith(".rs") and found[2] in ("type", "const"):
+                inline = not end.endswith(("{", "(", "[", "=", "=>", "&", "|", ","))
+            if not inline:
+                closing = (found[1] + "}", found[1] + ")")
+                while last + 1 < len(lines) and not lines[last].startswith(closing) and last - i < 400:
                     last += 1
             out.append({"id": len(out), "page": path, "name": found[3], "heads": [], "lang": "code",
                         "text": "\n".join(lines[first:last + 1])})
@@ -113,6 +141,7 @@ def questions(name):
 
 
 if __name__ == "__main__":
+    missing = False
     for out, all_, files in ((sys.argv[2], library(sys.argv[1]), ["questions.jsonl", "for-the-bar.jsonl"]),
                              (sys.argv[3], code(sys.argv[1]), ["code-questions.jsonl"])):
         pathlib.Path(out).write_text("".join(json.dumps(p, ensure_ascii=False) + "\n" for p in all_))
@@ -120,4 +149,7 @@ if __name__ == "__main__":
         for q in [q for file in files for q in questions(file)]:
             for right in q["right"]:
                 if not any(is_right(p, right) for p in all_):
-                    print("NOTHING HAS", q["id"], right)
+                    print("Check the missing answer for", q["id"], right, file=sys.stderr)
+                    missing = True
+    if missing:
+        sys.exit(1)

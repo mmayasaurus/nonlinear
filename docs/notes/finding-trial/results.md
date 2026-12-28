@@ -94,12 +94,12 @@ The first right passage has to be among the first five. “-” means it was mis
 | m02 | release tickets whose worker has been silent for too long | - | - | - | - | - | - | - | - |
 | m03 | detect invisible unicode characters in a text | - | - | 1 | **1** | **1** | 2 | **2** | **2** |
 | m04 | limit how many clients can be connected at the same time | - | - | 1 | **1** | **2** | 1 | **1** | **2** |
-| m05 | shorten a sentence without cutting an emoji in half | - | - | 2 | **2** | **2** | 1 | **1** | **1** |
+| m05 | shorten a sentence without cutting an emoji in half | - | - | 3 | **3** | **3** | 2 | **2** | **2** |
 | m06 | is there enough free disk space to copy the database | - | - | 4 | **4** | 7 | 5 | **5** | 8 |
 | m07 | tell whose key a request came with, the owner's or an agent's | - | - | - | - | - | 43 | 43 | 43 |
-| m08 | put a card at the first position of its column | - | - | 12 | 12 | 12 | 9 | 9 | 9 |
-| m09 | look up a team by its letters ignoring upper and lower case | - | - | 9 | 9 | 9 | 14 | 14 | 14 |
-| m10 | pick the best excerpt of a long document to show under a hit | - | - | 5 | **5** | **5** | 5 | **5** | **5** |
+| m08 | put a card at the first position of its column | - | - | 13 | 13 | 13 | 10 | 10 | 10 |
+| m09 | look up a team by its letters ignoring upper and lower case | - | - | 9 | 9 | 9 | 12 | 12 | 12 |
+| m10 | pick the best excerpt of a long document to show under a hit | - | - | 4 | **4** | **4** | 4 | **4** | **4** |
 | m11 | ask the user for permission to show notifications | - | - | 4 | **4** | **4** | 2 | **2** | **2** |
 | m12 | escape a value so that it fits into an HTTP header | - | - | 2 | **2** | **2** | 1 | **1** | **1** |
 | m13 | link two tickets so that one is a duplicate of the other | - | - | - | - | - | - | - | - |
@@ -177,6 +177,8 @@ Without the limits, “Any word” needs just one word. Each model stands alone,
 
 ### The 30 about the code without limits (n: with a name, m: without)
 
+Only the two Apple columns here use the original cut. The other columns use the corrected cut.
+
 |  | Question | As today | Any word | Apple | First | 256 | First | 768 | First |
 |---|---|---|---|---|---|---|---|---|---|
 | n01 | any_of_every | 1 | 1 | - | is_out_of_time | 1 | any_of_every | 1 | any_of_every |
@@ -195,17 +197,17 @@ Without the limits, “Any word” needs just one word. Each model stands alone,
 | n14 | tie_again | 1 | 1 | - | is_missing_something | 1 | tie_again | 1 | tie_again |
 | n15 | new_window desk | 2 | 2 | - | ToldInPage | 4 | new | 4 | new |
 | m01 | turn a title into something git can use for a branch | - | 3 | - | isAccent | 1 | branch_name | 1 | branch_name |
-| m02 | release tickets whose worker has been silent for too long | - | 1266 | - | FilesThatStay | - | asked_for_a_handoff | - | stopping |
+| m02 | release tickets whose worker has been silent for too long | - | 1213 | - | FilesThatStay | - | asked_for_a_handoff | - | stopping |
 | m03 | detect invisible unicode characters in a text | - | 1 | - | file_name | 1 | is_invisible | 2 | visible |
-| m04 | limit how many clients can be connected at the same time | - | 11 | - | BeforeTrash | 1 | Few | 1 | Few |
-| m05 | shorten a sentence without cutting an emoji in half | - | 18 | - | isCommon | 2 | shortened | 1 | shorter |
+| m04 | limit how many clients can be connected at the same time | - | 10 | - | BeforeTrash | 1 | Few | 1 | Few |
+| m05 | shorten a sentence without cutting an emoji in half | - | 21 | - | isCommon | 3 | shortened | 2 | isSecondHalf |
 | m06 | is there enough free disk space to copy the database | - | 2 | - | FilesThatStay | 4 | copy_once | 5 | copy_database |
 | m07 | tell whose key a request came with, the owner's or an agent's | - | 1 | - | Hit | - | whose | 43 | by_an_agent |
-| m08 | put a card at the first position of its column | - | 71 | - | taken | 12 | place | 9 | place_before |
-| m09 | look up a team by its letters ignoring upper and lower case | - | 247 | - | Tries | 9 | teams | 14 | teams |
-| m10 | pick the best excerpt of a long document to show under a hit | - | 7 | - | isAccent | 5 | hit | 5 | hit |
-| m11 | ask the user for permission to show notifications | - | 146 | - | BeforeTrash | 4 | says | 2 | ask_for_notices |
+| m08 | put a card at the first position of its column | - | 62 | - | taken | 13 | place | 10 | place_before |
+| m09 | look up a team by its letters ignoring upper and lower case | - | 235 | - | Tries | 9 | teams | 12 | teams |
+| m10 | pick the best excerpt of a long document to show under a hit | - | 7 | - | isAccent | 4 | hit | 4 | hit |
+| m11 | ask the user for permission to show notifications | - | 141 | - | BeforeTrash | 4 | says | 2 | ask_for_notices |
 | m12 | escape a value so that it fits into an HTTP header | - | 10 | - | go_on_from | 2 | only | 1 | ascii |
-| m13 | link two tickets so that one is a duplicate of the other | - | 7 | - | isRare | - | copy_both | 25 | Link |
+| m13 | link two tickets so that one is a duplicate of the other | - | 7 | - | isRare | - | copy_both | 23 | Link |
 | m14 | count how many of other people's hooks change their position in the settings | - | 2 | - | isRare | 1 | moves | 1 | moves |
-| m15 | precise modification time of a file | - | 237 | - | isAccent | 1 | written | 1 | written |
+| m15 | precise modification time of a file | - | 229 | - | isAccent | 1 | written | 1 | written |

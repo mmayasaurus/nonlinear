@@ -1,12 +1,12 @@
 # Finding by meaning: what a trial showed
 
-**For the owner.** With 768 numbers per passage, the new model took today’s search from 15 right answers to 40 out of 50, and the more forgiving search from 19 to 39. Both kept every answer they already found and said “Nothing fits” for 9 of the 10 questions with no answer. Today’s search also found 10 of 15 pieces of code asked for without a name, up from none. The model takes 310 MB on disk, and the program used up to 713 MB of memory. On this busy Mac, with the load reading blocked, 5,000 short pages would take about 17 minutes to prepare and 5,000 long ones about 30½ hours. The program also runs when it may only touch what it needs. I recommend adding the model to today’s search, and keeping one byte per number.
+**For the owner.** With 768 numbers per passage, the new model took today’s search from 15 right answers to 40 out of 50, and the more forgiving search from 19 to 39. Both kept every answer they already found and said “Nothing fits” for 9 of the 10 questions with no answer. With the model, today’s search found 10 of 15 pieces of code asked for without a name, up from none. The comparison with the code map is still to come. The model takes 310 MB on disk, and the program used up to 713 MB of memory. On this busy Mac, with the load reading blocked, 5,000 short pages would take about 17 minutes to prepare and 5,000 long ones about 30½ hours. The program also runs when it may only touch what it needs. I recommend adding the model to today’s search, and keeping one byte per number.
 
-Tried on 2026-12-27 and 28, on an Apple M5 Pro with macOS 26.4.1, **on a busy Mac**: other work ran all the time. What counts was written down and committed before the first number (`finding-trial/what-counts.md`), and nothing of it, of the library or of the questions was changed after that.
+Tried on 2026-12-27 and 28, on an Apple M5 Pro with macOS 26.4.1, **on a busy Mac**: other work ran all the time. What counts was written down and committed before the first number (`finding-trial/what-counts.md`), and the rules, source texts and questions stayed the same. The correction to the code passages is described below.
 
 ## The bar
 
-"Together" joins the first 50 hits from each list as the plan says. The 20 other questions set the limit for "too weak". Each model has to pass against **both** ways of looking for words.
+"Together" joins the first 50 hits from each list as the plan says. The 20 other questions set the limit for "too weak". Each model has to pass against **both** ways of looking for words. Each run used one word rule across the whole library. We did not test the mixed rule for passages that finish at different times.
 
 ### Apple's model
 
@@ -56,15 +56,21 @@ The limit for "too weak" came from the same 20 other questions each time. At 256
 - **Lost with either width** was "does the shop repair wheelchairs with a motor". At 256 "Wann fährt der Bus zum Flughafen?" was lost too. The library answers neither.
 - [All 90 questions by name](finding-trial/results.md), with the place of the first right passage and every win and loss marked for each join.
 
-**About the code** (3,524 functions and types):
+### Code
+
+**The trial compared meaning with words alone.** The map above describes pages. To clear the code bar in [Task 11](../superpowers/plans/2026-12-27-finding-things.md#task-11-code-by-meaning-as-a-switch), adding meaning to words **and the code map** must find at least 5 more of the 15 without a name among the first five. That comparison is still open. The switch stays off at first for each folder or repository either way.
+
+**Correction after review.** Some one-line declarations took the code below them into their passages. For example, an empty `take_away` took 103 lines. Cutting the same files again shortened 104 of 3,524 passages (2 Rust, 102 TypeScript including TSX). None was a right passage for any of the 15 questions without a name or the 15 with one. The cutter relies on the indentation and line endings used in these files.
+
+The 2,517 prose passages, their 5,417 pieces and the questions were identical byte for byte. Code went from 4,373 pieces to 4,246. We reused 4,144 identical inputs with their saved numbers and asked the same EmbeddingGemma 2 file for the 102 changed inputs on four threads. We counted words, meaning and both joins again at both widths and byte sizes. Places changed for m05, m08, m09 and m10 with the limits, but the same answers were in the first five. The [tables](finding-trial/results.md) give the new places. Apple's code results and all timings below are from the original cut. Inside the command sandbox the Mac couldn't find Apple's model.
 
 | | With a name (15) | Without (15) |
 |---|---|---|
 | Words as today | 13 | 0 |
 | Any word, with the same 0.69 as above | 12 | 0 |
 | Any word, no limit | 13 | 5 |
-| Apple's model, all six ways, no bar | 0 | 0 |
-| As today, and Apple's model | 13 | 0 |
+| Apple's model, original cut, all six ways, no bar | 0 | 0 |
+| As today, and Apple's model, original cut | 13 | 0 |
 | EmbeddingGemma 2 alone, 256 numbers | 15 | 10 |
 | As today, and 256 | 15 | 10 |
 | Any word, and 256 | 15 | 9 |
@@ -72,7 +78,7 @@ The limit for "too weak" came from the same 20 other questions each time. At 256
 | As today, and 768 | 15 | 10 |
 | Any word, and 768 | 14 | 9 |
 
-**Task 11 asks for 5 more of the 15 without a name.** Both widths brought 10 more with today's search and 9 more with "any word", clearing the bar by 5 and 4 respectively. Neither join lost a question. With "any word", "is there enough free disk space to copy the database" fell outside the first five at both widths. Apple's model brought none. "Any word" alone brought 5 only without its limit.
+Against words alone, both widths brought 10 more without a name with today's search and 9 more with "any word". Neither join lost a question. With "any word", "is there enough free disk space to copy the database" fell outside the first five at both widths. Apple's model brought none. "Any word" alone brought 5 only without its limit.
 
 ## Why Apple's model fails here
 
@@ -107,7 +113,7 @@ Six threads on the processor, one server slot. The command sandbox refused both 
 | First question, from starting the program through the reply, once | 0.79 s | refused |
 | One question with the model warm, middle of 110 asked one at a time | 24 ms | refused |
 | Whole library, 2,517 passages in 5,417 pieces, sent 16 at a time | 1,094 s (18 min 14 s) | refused |
-| Code, 3,524 functions and types in 4,373 pieces | 739 s (12 min 19 s) | refused |
+| Code, original cut, 3,524 passages in 4,373 pieces | 739 s (12 min 19 s) | refused |
 | 5,000 short pages, one piece each | about 17 minutes | projected from that run, load refused |
 | 5,000 long pages, like the 47 project documents at about 109 pieces each | about 30½ hours | projected from that run, load refused |
 
@@ -216,10 +222,53 @@ The server warned about the types of two special tokens on loading. The numbers 
 
 ## How to do it again
 
-1. `python3 docs/notes/finding-trial/cut.py . lib.jsonl code.jsonl` cuts the library (every `.md` at commit 6f20fc5a and the 300 pages of the shop) and the code, and checks that each question has a right passage.
-2. The other scripts are over 300 lines together, so they aren't in the repository. `embed.swift` asks Apple's models; `pieces.py` cuts the pieces; `judge.py` and `show.py` count and compare; `after.py`, `sentence.py` and `sentences.py` are the looks afterwards and `NLEmbedding`; `table.py` writes `results.md`; `bytes.py` compares one byte with four; `kill.py`, `probe.swift` and the `.sb` files are the box and the hard stops; `tags/`, `compare/` and `trial_times.rs` are tree-sitter, the 200,000 rows and the claims.
-3. For EmbeddingGemma 2 use the same pieces. Start `llama-server` with `--offline --host 127.0.0.1 --port PORT --embedding --model FILE --pooling mean --device none --gpu-layers 0 --no-op-offload --threads 6 --threads-batch 6 --threads-http 1 --parallel 1 --no-webui -c 8192 -b 2048 -ub 2048`, substituting a free port and the local file. Send the prefixed texts in `input` to `/v1/embeddings`. Use the single-list setting of `Meaning` and the same `bar`, `anew`, `join` and `place` as before. Keep both limits fixed when rounding to one byte.
-4. [What counts](finding-trial/what-counts.md) gives the rules as written before the first run.
+Use a checkout that includes `6f20fc5a`. To repeat the original Apple run it also needs `00d13a53`. The [rules](finding-trial/what-counts.md), questions and shop pages are beside [the cutter](finding-trial/cut.py). Work from the repository root in a fresh temporary folder. The rerun used Python 3.9.6, NumPy 2.0.2 and SQLite 3.51.0 with FTS5. Keep Python's assertions on. The cutter needs only Python and Git. Use a trusted checkout and the Git on your path. It exits 1 if even one of the listed answers is missing.
+
+For EmbeddingGemma 2, put `llama-server` 1.2.0 on the path and set `MODEL` to the full path of the local file above. [The runner](finding-trial/runme.py) starts it offline on the processor for this run only. It uses four threads and a key through a pipe. The original timing run used six threads. Use only the public trial texts here. This is outside the model's proposed sandbox.
+
+```sh
+set -e
+d=docs/notes/finding-trial
+s=$(mktemp -d)
+export VECLIB_MAXIMUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+nice python3 -B "$d/test_cut.py"
+nice python3 -B "$d/cut.py" . "$s/lib.jsonl" "$s/code.jsonl"
+nice python3 -B "$d/pieces.py" "$s"
+nice python3 -B "$d/runme.py" "$s" "${MODEL:?Set MODEL to the local GGUF file}"
+nice python3 -B "$d/score.py" "$s"
+nice python3 -B "$d/score.py" "$s" code
+nice python3 -B "$d/validation.py" "$s"
+nice python3 -B "$d/validation.py" "$s" code
+nice python3 -B "$d/render.py" "$s"
+echo "$s/results.md"
+```
+
+[The scorer](finding-trial/score.py) prints the limits, scores by group, wins and losses, and changes with one byte. [The shared rules](finding-trial/judge.py) count the words, choose the limits on the 20 other questions, join the lists and find the first right passage. Both widths use the prose limits for code. The result files in `$s` also hold the places without limits. [The check](finding-trial/validation.py) repeats the products at higher precision.
+
+**Apple, separately.** Use a Mac with the Latin and Japanese contextual models already there and Swift with Natural Language. Run outside a command sandbox. Keep `d` and `s` from above. The steps below use the corrected cut. To reproduce the historical Apple columns instead, use the original cutter at `00d13a53` in the same folder as copies of the questions and shop pages, as shown below.
+
+```sh
+a=$(mktemp -d)
+cp "$s/lib.jsonl" "$s/code.jsonl" "$a/"
+# For the historical Apple columns only, run these three lines in place of the copy above.
+# cp "$d"/*.jsonl "$d"/shop-*.md "$a/"
+# git show "00d13a53:$d/cut.py" > "$a/cut.py"
+# nice python3 -B "$a/cut.py" . "$a/lib.jsonl" "$a/code.jsonl"
+nice python3 -B "$d/pieces.py" "$a"
+nice swiftc -j 4 "$d/embed.swift" -o "$a/embed"
+for part in ask lib code sent_en sentences; do
+    nice "$a/embed" run < "$a/run/$part.in" > "$a/run/$part.out"
+done
+nice python3 -B "$d/show.py" "$a"
+nice python3 -B "$d/show.py" "$a" code
+for study in after bytes sentence sentences; do
+    nice python3 -B "$d/$study.py" "$a"
+done
+nice python3 -B "$d/render.py" "$s" "$a"
+echo "$s/results.md"
+```
+
+[The Apple comparison](finding-trial/show.py) also checks FTS5, hidden pages and the map of pages. [The tables](finding-trial/render.py) use both sets of scores if given both folders. The model files and generated numbers stay out of the repository because of their size. The separate timing, hard-stop, sandbox, PDF and tree-sitter probes used local builds, folders and machine settings. They do not enter the rankings and are not included here.
 
 ## What isn't known
 

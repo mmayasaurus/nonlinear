@@ -4,13 +4,13 @@
 
 **Goal:** An agent, and the owner, finds the page, the document, the decision or the place in the code that answers a question, also when it uses other words than the question. Agents find their way through the pages and the code with a map, and read only what they need.
 
-**Architecture:** Three ways that work without each other. *Words:* the search that is there (SQLite's FTS5). *Meaning:* each text is cut into passages, a small model on this Mac turns each passage into a row of numbers, and passages with similar numbers mean similar things. Both lists are joined by place. *The map:* made by code and never by a model, from the tree and the links of the pages, and from what each file of code makes and uses. A separate program, `finder`, reads code or asks the model's program for numbers. These are separate runs, each shut in with just what it needs. The server keeps the numbers and the map of the code in a file of its own that can be made anew at any time.
+**Architecture:** Three ways that work without each other. *Words:* the search that is there (SQLite's FTS5). *Meaning:* each text is cut into passages, a model reached through an engine on this Mac turns each passage into a row of numbers, and passages with similar numbers mean similar things. Both lists are joined by place. *The map:* made by code and never by a model, from the tree and the links of the pages, and from what each file of code makes and uses. A separate program, `finder`, reads code or asks the model's program for numbers. These are separate runs, each shut in with just what it needs. The server keeps the numbers and the map of the code in a file of its own that can be made anew at any time.
 
-**Tech Stack:** As in 1b and 7. SQLite's FTS5 and EmbeddingGemma 2 on this Mac, 768 numbers per passage, one byte each. For code, `tree-sitter` with `tree-sitter-tags` and the languages' own packages.
+**Tech Stack:** As in 1b and 7. SQLite's FTS5 and EmbeddingGemma 2 through a local connection, 768 numbers per passage, one byte each. For code, `tree-sitter` with `tree-sitter-tags` and the languages' own packages.
 
 **Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 2.1, 2.5, 2.8, 2.9 and 2.13, and what the owner asked for on 2026-12-27: "some sort of RAG or something so that agents can intelligently view documents and code that's saved in Nonlinear or in a folder you're working in, and can better navigate and understand any pages". It builds on 1b (search, briefs), [stage 7](2026-12-26-stage-7-files-and-docs.md) (Tasks 3 to 6, 14 and 15), [stage 11](2026-12-26-stage-11-the-workbench.md) (Tasks 3, 4 and 13), [9e](2026-12-26-stage-9e-connections.md) (Task 2, who may see what) and [stage 12](2026-12-26-stage-12-chats.md) (engines on this Mac).
 
-**In plain words, for the owner:** today a search finds only the words that you type. "How do we handle refunds" misses a page called "Giving money back". With meaning on, it can find that page too. Each hit opens the very paragraph, and says who wrote it and when it was last checked. When an agent takes an issue, the pages that fit it are named in its briefing already. If nothing fits, it is told so. Agents also get a map: all pages in their order, with one line about each, and for code what is in which file and who uses it. All of it runs on your Mac and costs nothing, and all of it can be turned off with one switch.
+**In plain words, for the owner:** today a search finds only the words that you type. "How do we handle refunds" misses a page called "Giving money back". With meaning on, it can find that page too. Each hit opens the very paragraph, and says who wrote it and when it was last checked. When an agent takes an issue, the pages that fit it are named in its briefing already. If nothing fits, it is told so. Agents also get a map: all pages in their order, with one line about each, and for code what is in which file and who uses it. One switch turns it all off. An engine we start works on your Mac without internet access or a fee. If you choose an engine that is already running, it answers on this Mac. Nonlinear can't see whether it asks somebody else.
 
 ## The words
 
@@ -54,12 +54,12 @@ We found no trial that shows that meaning search makes agents *finish* more work
 ## How a search goes
 
 1. **What may this one see?** That is asked first, and everything after it looks only there. Today every agent sees every issue, and `Store::search` doesn't know who asks. So the plan takes `Ctx`, `Reach` and `seen` from 9e's Task 2, builds that task first if it isn't there, and adds the rules for pages and folders of stage 7.
-2. **By words.** Use the two ways in `search.rs`. With meaning ready, require every word as today (`all_typed`), then let meaning find the rest. That gave 40 of 50 against 39 with "any word". Where meaning is off or not ready, **any word is enough** (`any_of`) if the words found carry at least 0.69 of the weight of the question. That gave 19 of 50 against 15 today. "Nothing fits" was right 10 of 10 times by words alone and 9 of 10 with meaning.
+2. **By words.** Keep every hit by all the words (`all_typed`). Also look for any word (`any_of`). A partial match counts if the words found carry at least 0.69 of the question's weight, or the share the owner sets. While a passage waits for meaning, count it by words. When its meaning is ready, keep a partial match below the joined hits as "Some of the words" if it misses the meaning list. It is still a hit.
 3. **Count only what this one may see.** A word weighs more the rarer it is. Divide the sum of the weights of the words found by the sum for all the words asked for. Use the same rarity as in the order by words (BM25). FTS5 counts even hidden rows. On 2026-12-27 two such rows turned two visible ones around. So count texts, lengths and how many have each word anew for this question, over visible texts only. Keep none of those counts.
 4. **By meaning.** Compare the question with every visible passage already prepared, by the cosine of their rows of numbers. Keep one list across languages. Use each finished passage at once. For passages still waiting use the words-only rule. If the question itself has no numbers in time, use that rule throughout and say why.
-5. **Exact ones first.** A hit that has the asked name, ID or whole phrase stands above all others. Then join the first 50 from each list by place. Each gives `1 / (60 + place)`, counting from 1. The sum decides, then place by words, then place in the library.
-6. **Too weak is no hit.** A hit by meaning alone needs a likeness of about 0.696330 (Task 4). That limit never takes away a hit by words. With no hits say "Nothing fits." A near miss may stand apart as "Closest by words". It never counts as a hit.
-7. **Each hit says** what it is, its name and heading, the passage, who wrote it, whether it is from outside, whether it is checked ("Due since 3 March"), and why it is there: "the same words", "means nearly the same", or both. And it knows its exact place, also when a heading or a paragraph is there twice.
+5. **Exact ones first.** A hit that has the asked name, ID or whole phrase stands above all others. Then join the first 50 from each list by place. Each gives `1 / (60 + place)`, counting from 1. The sum decides, then place by words, then place in the library. Keep the rest of the word hits in order below, including the marked partial matches. Count each passage once, then take the requested page of hits.
+6. **Too weak is no hit.** A hit by meaning alone needs a likeness of about 0.696330 (Task 4). That limit never takes away a hit by words, even on the last page of results. With no hits say "Nothing fits." A near miss may stand apart as "Closest by words". It never counts as a hit.
+7. **Each hit says** what it is, its name and heading, the passage, who wrote it, whether it is from outside, whether it is checked ("Due since 3 March"), and why it is there: "the same words", "Some of the words", "means nearly the same", or both. And it knows its exact place, also when a heading or a paragraph is there twice.
 
 **A passage** is what stands under one heading, cut at paragraphs, about 300 words at most. Use the pieces of stage 7's Task 3. Its place is the same however many pieces the model needs. The page's name and headings go before each piece. Task 4 checks what changes if the model reads the whole passage at once.
 
@@ -93,9 +93,9 @@ We found no trial that shows that meaning search makes agents *finish* more work
 | **Reading the numbers back** | Somebody who has the file guesses the text from them | The numbers count as the text: the same rights on the file, never in a log, a backup, an export or on the phone. Emptying the trash has a line for them in its list of unfinished work: the numbers go, SQLite's free pages and log are cleared as for our own texts, and an answer of `finder` that comes late is thrown away | Whoever can read your files can read the texts anyway |
 | **A file that breaks the reader** | Code makes the parser hang or crash, or worse | The server opens the file through stage 11's fence. This run of `finder` gets only bytes, no key, file to open or address to reach. At first 2 seconds per file and 1 GB. Start it again after a crash and name the file as "not read" | Words still work |
 | **A false download** | Another program or model arrives, or one is changed on disk | Only in (a), check both against the fingerprints in Nonlinear before use. Never start either on a mismatch | Search goes on by words |
-| **Somebody else at the port** | Another program reads a question or uses the model | Check who listens as in stage 12's Task 5c. A fresh key for this run alone guards requests for numbers. Test from a second program. Shut the model in separately from the reader | A program can still see that the port is open |
+| **Somebody else at the port** | A web page or another user finds the port | Check who listens as in stage 12's Task 5c. For a model we start, require a fresh key for numbers and shut it in separately from the reader. Test from a second program | The port and health check are public. The key gives no guarantee against programs running under the same account |
 | **Another model under the same name** | The numbers no longer fit together, and wrong things are found | The model's name, version and size stand beside the numbers. If one changes, everything is made anew, and search goes by words meanwhile | |
-| **An engine at another address** | Your texts go to a computer that you didn't mean | In (b) check stage 12's `RunsWhere::ThisMac` before each batch or question. No cloud, unknown place, redirect or proxy | An engine already running has its own rights. Show those before the owner chooses it |
+| **An engine somebody else started** | It passes texts on | Check the chosen listener for each connection as in stage 12. Nonlinear follows no redirect and uses no proxy. Show the warning below before the owner chooses | `RunsWhere` tells the page what to say. Even `ThisMac` says nothing about where the engine sends texts |
 | **A folder that keeps nothing** | A folder that is "only looked at" (stage 7) leaves its words in our files all the same | It gets no passages and no numbers. It is found by name, and by words as its files are read in that moment. A folder that is closed, taken off or set to "only look" loses its numbers at once | |
 
 # What can be set
@@ -106,8 +106,8 @@ The first choice is in bold. Rights and money are in sight, the rest is folded u
 |---|---|---|---|
 | **Finding** | **On** / Only by words. Then no map, no page that is named because it fits, no numbers, no `non code`, and `finder` never starts | | 4 |
 | Find by meaning | **Off until set up**, then on / off | "Until then, search goes by words." | 4, 7 |
-| Who works out the meaning | **An engine on this Mac** under "More options" in either case. If the owner chooses (a), offer "Get it ready" first | Show what will be fetched or which program gets the texts, in sight | 4 |
-| How much of the question has to match by words alone | **0.69 of its weight** / a share of mine / any match | "A smaller share can bring more wrong answers." | 3 |
+| Who works out the meaning | **An engine that answers on this Mac** under "More options" in either case. If the owner chooses (a), offer "Get it ready" first | Show what will be fetched or which program gets the texts, in sight | 4 |
+| How much of the question has to match for a partial word hit | **0.69 of its weight** / a share of mine / any match | "A smaller share can bring more wrong answers." | 3 |
 | How close by meaning | **The trial's limit** / a limit of mine / all | The same | 3, 4 |
 | How the lists are joined | **First 50 of each, add 60 to each place** / numbers of mine / all hits | | 3 |
 | Words in a passage | **About 300** / a number of mine | "Changing this makes the numbers anew." | 3, 4 |
@@ -134,9 +134,9 @@ Task 7 puts each row into the table of stage 13, under its chapter `Finding`. Ag
 1. **The drawings** (Task 2). Each screen is built only after your yes.
 2. **How does EmbeddingGemma 2 get here?**
    - **(a) One press, "Get it ready". My pick.** Nonlinear fetches two things once. Show the size, source and license of each before the press. One is [llama.cpp's server](https://github.com/ggml-org/llama.cpp/releases) (MIT, show the size of the chosen build). The other is [`embeddinggemma-2-Q8_0.gguf`](https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/blob/main/embeddinggemma-2-Q8_0.gguf) from `huggingface.co/ggml-org` (310 MB, Apache 2.0). Nonlinear carries both fingerprints (sha256) and checks each. Both files stay in the data folder and go with one press. This is the one exception to [stage 12](2026-12-26-stage-12-chats.md)'s rule that Nonlinear downloads no model.
-   - **(b) An engine already on this Mac.** Guide the owner through choosing [Ollama](https://ollama.com/), [LM Studio](https://lmstudio.ai/) or [llama.cpp](https://github.com/ggml-org/llama.cpp), adding the model there and trying it. Nonlinear downloads neither file. Keep this choice under "More options" even with (a).
+   - **(b) An engine that answers on this Mac.** Guide the owner through choosing [Ollama](https://ollama.com/), [LM Studio](https://lmstudio.ai/) or [llama.cpp](https://github.com/ggml-org/llama.cpp), adding the model there and trying it. Nonlinear downloads neither file. Show the engine, the model and what stage 12 knows of where it runs. For one somebody else started, say "It answers on this Mac. Nonlinear can't see whether it asks somebody else." The owner chooses. Keep this choice under "More options" even with (a).
 
-   *If you say nothing, (b) only.* The makers' pages above, the [server's license](https://github.com/ggml-org/llama.cpp/blob/master/LICENSE) and its [key file](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) were checked on 2026-12-28.
+   *If you say nothing, (b) only.* The makers' pages above, the [server's license](https://github.com/ggml-org/llama.cpp/blob/master/LICENSE) and its [key options](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) were checked on 2026-12-28.
 
 # Global Constraints
 
@@ -144,8 +144,8 @@ Those of 1b, 7, 11 and 12, and:
 - **No limit of our own stops the owner** (design 2.1, rule 12). Every number we choose is a first setting. Each can be changed, also to "all" where that fits, and one switch turns everything off that is new here.
 - **Words always work.** No model, a broken `finder`, or a full disk: search answers by words, and says "By words only" with the reason.
 - **Nobody waits for a model.** A save, a claim, the window and a call of an agent never wait for the library. A question waits at most 300 ms at first for its own numbers, then the answer goes out by words and says so.
-- **Shut each program we start in separately.** If that fails, leave that part off and say why. Never try again with fewer rules. A model we start can answer on its one port and make no connection of its own. For an engine already running, show stage 12's warning before sending any text.
-- **What it makes is never the truth:** `finding.db` in the data folder, rights 0600, left out of backups, exports, the phone and every carrier. It has no event, like the readings in the design's 2.5. It stands in the list of `remains.rs`, or a data folder that lost its database would look like a new one.
+- **Shut each program we start in separately.** If that fails, leave that part off and say why. Never try again with fewer rules. A model we start can answer on its one port and make no connection of its own. For an engine already running, show the warning in (b) before sending any text. Never use `RunsWhere` as permission or as a reason to refuse the owner's choice.
+- **What it makes is never the truth:** `finding.db` in the data folder, rights 0600, left out of backups, exports, the phone and every carrier. It has no event, like the readings in the design's 2.5. It stands in `ONCE_THERE_IS_ONE` in `remains.rs`, along with `models/` if (a) is built, or a data folder that lost its database would look like a new one.
 - **`exit 2` stays with words.** `non create` stops for a likely duplicate as today. Duplicates by meaning come later, with 9a.
 - **Chats keep stage 12's rules.** Their search stays apart and goes by words. Old conversations that the owner brought into a project are found there as that plan says.
 - **Text on a page is somebody's words.** A hit is quoted, with who wrote it. What came from outside is marked.
@@ -202,12 +202,12 @@ B   (after 4)  9 the map of the code ─ 10 non, MCP, ⌘K ─ 11 code by meanin
 
 - [x] **Step 1:** Make the library and the questions.
 - [x] **Step 2:** Write down [what counts](../../notes/finding-trial/what-counts.md) first.
-- [x] **Step 3:** Compare both ways of finding words, the models, the joined lists and the map.
+- [x] **Step 3:** Compare both ways of finding words, the models, the joined lists and the map of pages. For code the baseline was words alone. The code map waits for Task 11.
 - [x] **Step 4:** Measure the time, memory and space. Mark estimates and what couldn't be measured.
 - [x] **Step 5:** Try shutting the programs in, reading code and getting text from a PDF.
 - [x] **Step 6:** Record the [trial](../../notes/finding-trial.md) and the [answers](../../notes/finding-trial/results.md).
 
-**Result, 2026-12-28.** EmbeddingGemma 2 with today's words found 40 of 50 instead of 15, kept every right answer and said "Nothing fits" 9 times out of 10.
+**Result, 2026-12-28.** We used one word rule throughout the library at a time. With EmbeddingGemma 2, all the words gave 40 of 50 against 15 alone. Any word at 0.69 gave 39 against 19. Both joins kept every right answer and said "Nothing fits" 9 times out of 10. We did not test the mixed rule of Task 3.
 
 ### Task 2: Drawings
 
@@ -225,22 +225,30 @@ pub struct Ref { pub kind: Kind, pub id: i64, pub version: i64, pub from: u32, p
 pub struct Passage { pub at: Ref, pub heading: Vec<String>, pub text: String, pub print: [u8; 32] }   // of exactly what the model gets: `for_numbers`, so with the name and the headings. It only says "the same", never which one
 pub fn passages(kind: Kind, id: i64, version: i64, name: &str, text: &str, words: usize) -> Vec<Passage>;
 pub fn for_numbers(name: &str, passage: &Passage) -> String;
-pub fn by_words(asked: &[String], seen: &[Counted], share: f32) -> Vec<Ref>;  // Counted { at, length, times: Vec<u32>, meaning_ready: bool }
-pub fn join(exact: &[Ref], words: &[Ref], meaning: &[(Ref, f32)], bar: f32, depth: Size, offset: usize) -> Vec<Found>;   // Found { at: Ref, why: Why }, enum Why { Words, Meaning, Both }
+// Counted { at, length, times: Vec<u32>, meaning_ready: bool }
+pub fn by_words(asked: &str, seen: &[Counted], share: f32) -> Vec<WordHit>;  // WordHit { at: Ref, all: bool, meaning_ready: bool }
+pub fn join(exact: &[Ref], words: &[WordHit], meaning: &[(Ref, f32)], bar: f32, depth: Size, offset: usize) -> Vec<Found>;   // Found { at: Ref, why: Why }, enum Why { Words, SomeWords, Meaning, Both }
 ```
 
-**Which words count.** Reuse `any_of` and `all_typed` from `search.rs`. Ask for candidates by any word. For a passage without meaning, require the share in "How a search goes" (0.69 at first). For one with meaning, require every word as today. A passage is ready only when both it and this question have numbers from the same model. With meaning off, `--words`, a failure or a timeout, none is ready. Work out the order once over all visible passages, with the name and headings as title (weight 5), the passage as body, and BM25 as in the trial (k1 1.2, b 0.75). Leave the old search and the check for duplicates alone.
+**Which words count.** Reuse `all_typed` and `any_of` from `search.rs`. Keep the union. All the words qualify whatever the share. For partial matches apply the share (0.69 at first). A passage is ready only when both it and this question have numbers from the same model. With meaning off, `--words`, a failure or a timeout, none is ready. Work out the order over visible passages only, with the name and headings as title (weight 5), the passage as body, and BM25 as in the trial (k1 1.2, b 0.75). Leave the old search and the check for duplicates alone.
+
+**What gets a place in the join.** All-word hits and waiting partial hits get a word rank. A ready partial hit can enter the join by meaning alone. If it falls below the bar or outside the chosen depth, keep it in the rest of the word list as `SomeWords`. Keep that list in word order and skip anything already shown, including exact hits. Apply the offset and limit last. Even one partial hit rules out "Nothing fits". A "Closest by words" suggestion below the share does not.
+
+**Why try this.** With "any word" the trial put "can a worker approve what it made itself" sixth. With all the words it came third. Keep partial matches below the join so they can still be found without giving them an extra vote. The trial compared two whole lists. It cannot tell us how many answers this rule keeps while the library fills up.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 any_word_is_enough_only_at_or_above_the_share()  // just below, at and above 0.69, a different setting, no words, a hidden row
 words_alone_find_19_instead_of_15()             // trial library, at least 9 of 10 "Nothing fits" (10 in the trial)
-ready_passages_need_every_word_in_the_word_list() // a missing word can win by meaning only
+all_words_stay_even_below_both_limits()         // waiting, then ready, also an exact phrase
+a_partial_hit_survives_getting_numbers()        // at 0.69, then ready below the bar: once below the join, "Some of the words", never "Nothing fits"
+                                                // also try a14, passage 638: a partial hit at 0.69, cosine about 0.674 with 768 signed bytes
+a_partial_hit_can_move_up_by_meaning()          // at the bar: once, no word vote. Outside the depth: still there by words. Check across pages
 waiting_passages_use_any_word_in_the_same_search() // the first finished passage counts at once
-no_question_numbers_put_every_passage_on_any_word() // off, --words, late or broken
-todays_words_with_the_trial_numbers_find_40_against_39() // run in Task 4. Both joins say "Nothing fits" 9 of 10 times
+no_question_numbers_put_every_passage_on_words_alone() // off, --words, late or broken
+the_two_whole_library_joins_reproduce_40_and_39() // run in Task 4. Both joins say "Nothing fits" 9 of 10 times
 a_passage_ends_at_a_heading()                    // and never inside a table's row or a piece of code
-a_paragraph_stays_whole_up_to_300_words()        // a longer one is cut between sentences; one sentence of 1,000 words between words
+a_paragraph_stays_whole_up_to_300_words()        // a longer one is cut between sentences; one sentence of 1,000 words between words, also Japanese without spaces
 all_passages_together_are_the_text()             // 1,000 random texts, and stage 7's 60 notes
 one_changed_word_changes_one_passage()           // by `print`; the others keep theirs
 another_name_or_heading_changes_what_stands_below_it()   // by `print`: the same words mean something else under another heading
@@ -260,21 +268,23 @@ below_the_bar_only_a_word_hit_stays()    two_equal_ones_keep_their_order()    //
 
 **What to send, in both (a) and (b).** Use EmbeddingGemma 2 for text. Begin a question with `task: search result | query: ` and a piece with `title: … | text: `. For the title join the name and headings with spaces, or use `none`. For code use the file and name. Ask for the mean over tokens. Make each row length one, average the rows of a passage and make that length one again. Round each of the 768 numbers to a signed byte for each passage and question. Restore unit length for comparison. Never accept a cut-off input. Split a long passage for the model only. Count the way of cutting and preparing the text as part of the model version.
 
-**Who can reach what?** The server starts and watches the programs. The run of `finder` that reads code gets bytes only. The run that asks for numbers gets only its texts and the way to ask this one engine. It can never open a project file. Reuse stage 12's checks of the listener before and after connecting, on the very connection that carries the text. Keep keys out of arguments, the environment, logs, the database and the page. Never pass on a paid key.
+**Who can reach what?** The server watches the programs it starts. The run of `finder` that reads code gets bytes only. The run that asks for numbers gets only its texts and the way to ask this one engine. It can never open a project file. Reuse stage 12's checks of the listener before and after connecting, on the very connection that carries the text. Keep keys out of arguments, the environment, logs, the database and the page. Never pass on a paid key.
 
-**When we start the model's program**, use the trial's `sandbox-exec` rules. Allow only its executable and libraries, the Mac's libraries, `/dev/null`, `/dev/urandom`, the model, its private key file and a listener on one port at `127.0.0.1`. No writes, outgoing connections or starting another program. Make a fresh random key for each start. Give `llama-server` one line through `--api-key-file`, readable only by the owner, and take the file away as soon as it has read it. Clean up on failure too. Pass the key over a private pipe to the run of `finder` that asks for numbers. Check access on `/v1/embeddings` itself. The health check is public.
+**When we start the model's program**, use the trial's `sandbox-exec` rules. Allow only its executable and libraries, the Mac's libraries, `/dev/null`, `/dev/urandom`, the model, the read end of its pipe and a listener on one port at `127.0.0.1`. No writes to files, outgoing connections or starting another program. Pass a fresh random key as one line on standard input and close the pipe. Give `llama-server` the file name `/dev/fd/0` for [its key option](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md). On macOS that opens the inherited descriptor (see `man 4 fd`). Only that fixed name appears in `ps`. Use a separate private pipe to give the same key to the run of `finder` that asks for numbers.
 
-Use `--offline --host 127.0.0.1 --port PORT --embedding --model FILE --pooling mean --device none --gpu-layers 0 --no-op-offload --no-webui --api-key-file KEYFILE`. Send the texts in `input` to `/v1/embeddings`. Start on the processor. Offer the graphics chip only after it works shut in and the same tests hold. Never open the box to get it working.
+A temporary file readable only by the owner could still be read by another program under the same account. The pipe leaves no such file. The key guards against other users on the Mac and a web page that finds the port. It cannot protect against a program with the owner's access to the processes themselves. Check a missing key and the right key on `/v1/embeddings` itself before sending texts. The health check is public. If the pipe or the check fails in the box, stop the program and go on by words.
+
+Use `--offline --host 127.0.0.1 --port PORT --embedding --model FILE --pooling mean --device none --gpu-layers 0 --no-op-offload --no-webui --api-key-file /dev/fd/0`. Send the texts in `input` to `/v1/embeddings`. Start on the processor. Offer the graphics chip only after it works shut in and the same tests hold. Never open the box to get it working.
 
 **`finding.db` knows nothing about who may see what.** That is asked anew for each question, so a page that becomes private is gone from the next answer, though its numbers are still there. Its places are swapped as a whole with each new version of a text, in one change, and numbers that no place names any more go in the same change. So only the newest version of a text is in there, and `version` says which. **What comes late is thrown away:** each batch carries the number of its round. Switching off, "Make it all anew", another model and emptying begin a new round, and an answer of an old one is not kept. **The file has one number for its form and no numbered steps like the main database:** if the number isn't the one that this version of Nonlinear knows, the file is made anew, since nothing in it is the truth. **Two passages share their numbers only if name, headings and words are the same, and nobody can tell:** a new passage is found by meaning only after its turn, also when its numbers are there already. Else an agent could write a guess on a page of its own, and see by the time it takes whether a hidden page says the same.
 
-**Files:** Create: `crates/finder/`, `crates/server/src/find/{work,finder,engine}.rs`, `crates/core/src/find/meaning.rs`. Modify: `emptying.rs`, `remains.rs`, `scripts/` for the release, the list of licenses. Test: `crates/server/tests/{finder,left}.rs`, `crates/core/tests/meaning.rs`
+**Files:** Create: `crates/finder/`, `crates/server/src/find/{work,finder,engine}.rs`, `crates/core/src/find/meaning.rs`. Modify: `emptying.rs`, `remains.rs`, `scripts/` for the release, the list of licenses. Test: `crates/server/tests/{finder,left}.rs`, `crates/core/tests/meaning.rs`, and for (a) `crates/app/src/start_tests.rs`
 
 **Interfaces — Produces:** `finding.db` with `models(id, name, version, size, bytes, made_at)`, `numbers(print, model, numbers BLOB, PRIMARY KEY(print, model))` and `places(kind, id, version, from_byte, to_byte, print, PRIMARY KEY(kind, id, from_byte))`; then
 ```rust
 pub enum Asked { Question, Passage }
 pub struct Numbers(pub [i8; 768]);
-pub enum NoNumbers { NotReady, Busy, Broken(String), Elsewhere }
+pub enum NoNumbers { NotReady, Busy, Broken(String) }
 pub trait Meaning { fn numbers(&self, texts: &[String], what: Asked) -> Result<Vec<Numbers>, NoNumbers>; }
 pub struct Work { pub print: [u8; 32], pub text: String }
 Store::finding_to_do(&self, at_most: usize) -> Result<Vec<Work>, CoreError>;
@@ -282,7 +292,7 @@ OwnerOp::{GetReady, MakeAnew, StopFindingWork, RemoveDownloads};  // GetReady an
 pub struct FindingProgress { pub done: u64, pub total: u64 }    // pages, for the owner
 ```
 
-- [ ] **Step 1: Measure before building on the new cut.** Run Task 3's comparisons first on the trial library (public papers at `6f20fc5a` and the shop), once with the trial pieces, once with whole passages. Use the same 20 questions in `for-the-bar.jsonl` to recover the unrounded limit for meaning. Pick the middle of the best stretch for the sum of the share right among 13 and the share correctly empty among 7. Hold both limits fixed across cuts. Compare places, wins and losses on the 60 questions and the 30 for code, piece counts, cut-offs, time and memory. Record both runs in `finding-results.md`. If results change, repeat and explain the difference before relying on them. Keep the trial cut if the new one loses right answers or gives more false hits. Never tune on the questions being judged.
+- [ ] **Step 1: Measure before building on the new cut.** Run Task 3's comparisons first on the trial library (public papers at `6f20fc5a` and the shop), once with the trial pieces, once with whole passages. Use the same 20 questions in `for-the-bar.jsonl` to recover the unrounded limit for meaning. Pick the middle of the best stretch for the sum of the share right among 13 and the share correctly empty among 7. Hold both limits fixed across cuts. Compare places, wins and losses on the 60 questions and the 30 for code, piece counts, cut-offs, time and memory. Keep the two whole-library joins as controls. Score the mixed rule separately with none, alternate passages and all prepared. Check that every qualifying word hit stays reachable and count changes to the first five and to "Nothing fits". Record both runs in `finding-results.md`. If results change, repeat and explain the difference before relying on them. Keep the trial cut if the new one loses right answers or gives more false hits. Never tune on the questions being judged.
 - [ ] **Step 2: Write the failing tests,** with a small stand-in that gives fixed numbers:
 ```rust
 a_new_text_is_found_by_words_at_once_and_by_meaning_within_a_minute()   // on a Mac with nothing else to do
@@ -297,11 +307,11 @@ a_question_goes_by_words_when_its_time_is_up()   // 0.3 seconds at first, and th
 finder_that_dies_hangs_or_lies_is_started_again()   // wrong count, wrong length, not a number: nothing of it is kept
 the_code_reader_has_no_key_file_or_address()     // probe each box from inside
 the_run_asking_for_numbers_can_reach_only_the_model()
-the_model_reads_only_its_files_and_cannot_write_or_connect()
-the_model_runs_on_the_processor_at_the_lowest_priority()
+the_model_we_start_reads_only_its_files_and_cannot_write_or_connect()
+the_model_we_start_runs_on_the_processor_at_the_lowest_priority()
 a_missing_wrong_or_old_key_gets_no_numbers()     // a second program on this Mac, then a fresh start
 another_listener_gets_neither_key_nor_text()     // change the listener in the middle
-the_key_file_is_gone_after_loading_or_failure()
+the_key_goes_by_pipe_inside_the_box()          // no key on disk, in ps or in the environment. A closed empty pipe must fail the access check
 if_it_cant_be_shut_in_it_stays_off()             // and words go on, with the reason
 another_model_makes_everything_anew()            // and never compares numbers of two models
 emptied_is_gone_here_too()                       // a marker's numbers and place: not in the file, its log or its free pages. A hard stop at each step, two emptyings at once, and an answer of `finder` that comes after it
@@ -313,13 +323,14 @@ finding_db_can_be_thrown_away()                  // while it runs, too
 another_form_of_the_file_is_made_anew()          // older and newer; search goes on by words meanwhile
 finding_db_alone_never_starts_an_empty_nonlinear()   // in `left.rs`, with a real server
 it_is_in_no_backup_no_export_and_no_log()
-only_an_engine_on_this_mac_is_offered()          // recheck before sending. A model moved to the cloud gets nothing
+where_an_engine_runs_is_for_display_only()      // same choice for each RunsWhere, even ThisMac with a forwarding test engine
+the_warning_comes_before_the_first_text()       // no redirect or proxy in our own connection
 switched_off_nothing_of_it_runs()                // no `finder`, no new numbers, the words-only rule of Task 3
 ```
-- [ ] **Step 3: Run them, implement, run.** Give `finder` and the model's program the lowest priority. Take 32 passages at a time at first. Start with the newest and most used pages. Give a question the next turn before another batch. Publish finished passages as they come. "Finding" shows pages done out of all, also after a stop. Stop both programs after 2 quiet minutes. All these settings can be changed. Keep the minute for a changed page on an idle Mac, the 0.3 seconds for a question and the 1 GB for memory as in the table.
-- [ ] **Step 4: (b) An engine on this Mac, in every case.** First fail `the_walk_works_without_a_download()`, `a_wrong_model_or_width_gets_no_text()` and `an_engine_already_running_is_left_running()`. Under "More options" guide the owner through stage 12's list, show where to put the model, then check with a harmless question for 768 finite numbers. Show what the engine can reach before sending any of the owner's texts. For llama.cpp started here use the box above. For Ollama and LM Studio already running use stage 12's own connection and key handling. Have `finder` ask through that connection. Never claim to shut in, set the priority of or stop a program somebody else started. If the engine or model can't be checked, explain how to choose another and go on by words. Run the tests again.
-- [ ] **Step 5: (a) Only after the owner says yes to one press.** First fail `nothing_is_fetched_before_get_it_ready()`, `both_fingerprints_must_match_before_use()`, `a_stopped_download_never_runs()` and `one_press_removes_only_our_two_downloads()`. Pin the two versions, sources, sizes, licenses and SHA-256 fingerprints in Nonlinear. Show both sizes, sources and licenses before "Get it ready". Only that press lets Nonlinear fetch them once. Check both files before use, including after a restart. Keep them in the data folder, out of backups and exports. If either check fails, use neither and offer to try again. One press stops the work and removes both copies, leaving the owner's own files alone. Run the tests again. Without the yes leave this step out entirely.
-- [ ] **Step 6 (real Mac):** Try each available way with this project's papers, shut in where we start the program. Check the chosen cut and the signed bytes against Step 1. Compare 200,000 passages in 50 ms, time claims and saves in turns and use the window during the first 5,000 pages. Record the load and results. The trial's claim timings were for a different model. **Commit.** `git commit -m "finder, server: work out what texts mean, on this Mac"`
+- [ ] **Step 3: Run them, implement, run.** Give `finder` and any model program we start the lowest priority. Take 32 passages at a time at first. Start with the newest and most used pages. Give a question the next turn before another batch. Publish finished passages as they come. "Finding" shows pages done out of all, also after a stop. Stop only programs we started after 2 quiet minutes. All these settings can be changed. Keep the minute for a changed page on an idle Mac, the 0.3 seconds for a question and the 1 GB for memory as in the table.
+- [ ] **Step 4: (b) An engine that answers on this Mac, in every case.** First fail `the_walk_works_without_a_download()`, `a_wrong_model_or_width_gets_no_text()` and `an_engine_already_running_is_left_running()`. Under "More options" guide the owner through stage 12's list, show where to put the model, show the warning in (b) and let the owner choose before the first question. Then check with a harmless question for 768 finite numbers. For llama.cpp started here use the box above. For any engine already running use stage 12's own connection and key handling. Have `finder` ask through that connection. Never claim to shut in, set the priority of or stop a program somebody else started. If the engine or model can't be checked, explain how to choose another and go on by words. Run the tests again.
+- [ ] **Step 5: (a) Only after the owner says yes to one press.** First fail `nothing_is_fetched_before_get_it_ready()`, `both_fingerprints_must_match_before_use()`, `a_stopped_download_never_runs()`, `one_press_removes_only_our_two_downloads()` and `downloads_alone_never_start_an_empty_database()`. Follow the [safe start](../specs/2026-12-25-safe-start-design.md). In `crates/server/tests/left.rs` use `says_so` on `models/` with either file or a partial download, one at a time. In `crates/app/src/start_tests.rs` add those cases to `whatever_is_left_of_an_old_one_keeps_a_new_one_from_beginning`. With a missing or empty database, even without the note, the app must report the loss and create nothing. An empty folder or only the Mac's own entries still allows a first start. Pin the two versions, sources, sizes, licenses and SHA-256 fingerprints in Nonlinear. Show both sizes, sources and licenses before "Get it ready". Only that press lets Nonlinear fetch them once. Check both files before use, including after a restart. After the database opens, put both files and unfinished downloads under `models/` in the data folder, out of backups and exports. Add that name to `ONCE_THERE_IS_ONE` in `crates/core/src/remains.rs` so the usual checks cover it, including a folder nobody can read. If either check fails, use neither and offer to try again. One press stops the work and removes both copies, leaving the owner's own files alone. Run the tests again. Without the yes leave this step out entirely.
+- [ ] **Step 6 (real Mac):** Try each available way with this project's papers, shut in where we start the program. Check the chosen cut and the signed bytes against Step 1. Compare 200,000 passages in 50 ms, time claims and saves in turns and use the window during the first 5,000 pages. Record the load and results. The trial's claim timings were for a different model. **Commit.** `git commit -m "finder, server: work out what texts mean"`
 
 ### Task 5: One search
 
@@ -327,7 +338,7 @@ switched_off_nothing_of_it_runs()                // no `finder`, no new numbers,
 
 **Interfaces — Consumes:** `Ctx`, `Reach` and `seen` of 9e's Task 2. **Produces:** a new `Op::Find { words, limit, how: How }` with `enum How { Best, Words }`, answered with `Finds { hits: Vec<FindHit>, by_words_only: Option<String>, closest: Option<FindHit>, more_from: Vec<(String, u32)> }`; `FindHit { hit: Hit, at: Ref, heading: Vec<String>, why: Why, checked: Option<Checked> }` (`Checked` from 7a's Task 5; nothing until that is in). **`Op::Search` stays as it is,** with its bare list, for an older `non`.
 
-**`How::Words`** skips the model and takes Task 3's "any word" rule. `Best` uses Task 3 for both ready and waiting passages. Never let a hidden passage decide which rule applies.
+**`How::Words`** skips the model and takes Task 3's words-only rule. `Best` uses Task 3 for both ready and waiting passages. Never let a hidden passage decide which rule applies.
 
 **A place for each kind in the index.** Today a row's number is `id * 3 + kind`, and whatever isn't an issue or a comment counts as a fact. So new kinds get an index of their own, `search_texts(kind, id, name, body)`, and the old one stays. A query asks both.
 
@@ -370,13 +381,13 @@ Commands: `non search "…" [--words] [--limit 20]`; `non map [NAME] [--all]`. A
 
 **Files:** Create: `web/src/screens/finding/Finding.tsx`, `web/src/screens/docs/Map.tsx`. Modify: the search and `⌘K` of 1b, stage 13's table (`SETTINGS`, `Chapter::Finding`), `stories/`. Test: `web/tests/finding.spec.ts`
 
-- [ ] **Step 1: Write the failing tests:** as drawn: why a hit is there, "Nothing fits", "By words only" with its reason; a press opens the paragraph and marks it. `the_engine_walk_is_always_under_more_options` covers "More options" with and without (a). Only in (a), `get_it_ready_shows_both_sizes_sources_and_licenses` covers "Get it ready", stopping, trying again and removing both downloads. `progress_counts_finished_pages` shows how many of all pages are done on "Finding", what still works, and hits from finished passages before the last page is done. Try every row of "What can be set", with its sentence only where the table has one, and explanations of words only behind the little "i"; "Make it all anew"; the one switch; the map by keyboard and with VoiceOver; the smallest window.
+- [ ] **Step 1: Write the failing tests:** as drawn: why a hit is there, "Some of the words" below the join, the warning in (b) before a choice, "Nothing fits", "By words only" with its reason; a press opens the paragraph and marks it. `the_engine_walk_is_always_under_more_options` covers "More options" with and without (a). Only in (a), `get_it_ready_shows_both_sizes_sources_and_licenses` covers "Get it ready", stopping, trying again and removing both downloads. `progress_counts_finished_pages` shows how many of all pages are done on "Finding", what still works, and hits from finished passages before the last page is done. Try every row of "What can be set", with its sentence only where the table has one, and explanations of words only behind the little "i"; "Make it all anew"; the one switch; the map by keyboard and with VoiceOver; the smallest window.
 - [ ] **Step 2: Implement, commit.** `git commit -m "web: show what was found and why, and the map of the pages"`
 
 ### Task 8: Attack it and prove Part A
 
 - [ ] **Step 1: The attack,** by a fresh agent with the table above and none of the builders' talk: find out about a hidden page by hits, order, counts, times and errors; get a stuffed text to the top; try to read a file or reach another address from each box, ask for numbers without the key and swap a download; find a word or a number of an emptied text in the data folder; use `finder` to open a file that the fence keeps shut.
-- [ ] **Step 2: Measure once more** with the 60 questions in the finished app. Try words alone, then both joins. Record right answers, losses and "Nothing fits" beside Tasks 1 and 4.
+- [ ] **Step 2: Measure once more** with the 60 questions in the finished app. Try words alone, then both whole-library joins and the mixed rule separately. Record right answers, losses and "Nothing fits" beside Tasks 1 and 4.
 - [ ] **Step 3: A long day:** 5,000 pages, three agents, a sleep, a full disk, a hard stop every 5 minutes. No claim that takes a tenth longer than on a day without it, no wrong hit, no number left of what was emptied.
 - [ ] **Step 4: Write `docs/notes/finding-results.md`, commit.** `git commit -m "docs: record what finding by meaning brings"`
 
@@ -420,7 +431,7 @@ a_text_in_the_code_is_somebodys_words()            // names and comments are quo
 
 ### Task 11: Code by meaning, as a switch
 
-**The [trial](../../notes/finding-trial.md) cleared the bar for code.** Of 15 questions without a name, today's words found none and the same words with EmbeddingGemma 2 found 10. We asked for 5 more. With a name they found 13 and 15 respectively. Keep the switch **off at first** for each folder or repository.
+**The [trial](../../notes/finding-trial.md) compared code with words alone.** On the 15 questions without a name, today's words found none and the same words with EmbeddingGemma 2 found 10. With a name they found 13 and 15 respectively. The map measured in Task 1 was for pages. The code bar is still open. Keep the switch **off at first** for each folder or repository, whatever the result.
 
 **Interfaces — Consumes:** Task 9's places, Task 4's model and Task 3's join. A passage is one function or type with its comment. Put the file and name in the title. Use the same limit for meaning as for pages.
 
@@ -433,7 +444,7 @@ generated_ignored_and_password_files_never_go_to_the_model()
 code_find_without_a_name_says_why_it_found_the_function()
 off_again_removes_its_numbers()   ten_worktrees_cost_little_more_than_one()
 ```
-- [ ] **Step 2: Run, implement, run.** Repeat the 30 questions in `code-questions.jsonl` with the cut chosen in Task 4. Compare with words and the map, record both groups of 15, and say at the switch if the gain is smaller than in the trial. **Commit.** `git commit -m "finder: find code by meaning, where the owner wants it"`
+- [ ] **Step 2: Run, implement, run.** Repeat the 30 questions in `code-questions.jsonl` with the cut chosen in Task 4. First use words and the code map together, then add meaning. Record both groups of 15 for each run. The bar is met only if adding meaning puts a right passage among the first five for at least 5 more of the 15 without a name. If it falls short, say so at the switch. **Commit.** `git commit -m "finder: find code by meaning, where the owner wants it"`
 
 ### Task 12: Prove Part B
 
