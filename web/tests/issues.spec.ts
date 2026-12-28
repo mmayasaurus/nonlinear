@@ -323,6 +323,20 @@ test('an agent moves a row just as another is finished by hand', async ({ page }
   await past23(page)
 })
 
+test('a row becomes stuck just as its priority changes by hand', async ({ page }) => {
+  await still(page, { slow: '' })
+  await looksAt(page, 'TST-23')
+  await page.keyboard.press('p')
+  const low = page.getByRole('menuitemradio', { name: 'Low' })
+  await isThere(page, low)
+  await low.click()
+  await isFocused(page, 'TST-23')
+  expect(await sent(page)).toEqual([['TST-23 priority 4']])
+  await row(page, 'TST-17').focus()
+  await othersAtOnce(page, 'TST-23', { priority: 4, flags: ['stuck'] })
+  await past23(page)
+})
+
 test('an agent adds a label that hides the row just as another label is taken off by hand', async ({ page }) => {
   await still(page, { slow: '' })
   await give(page, { filter: [{ by: 'label', is: false, any: [4] }] })
@@ -1678,6 +1692,17 @@ test('a menu goes with its row, and doesn’t come back with it', async ({ page 
   await expect(page.getByRole('menu')).toHaveCount(0)
 })
 
+test('choosing a pick-one label sends what each row showed', async ({ page }) => {
+  await open(page, { slow: '' })
+  for (const id of ['TST-14', 'TST-17']) await row(page, id).click({ modifiers: ['Meta'] })
+  await page.keyboard.press('l')
+  await page.getByRole('menuitemcheckbox', { name: 'Idea', exact: true }).click()
+  expect(await page.evaluate(() => window.gallery.sent)).toEqual([[
+    { what: { issue: 'TST-14' }, changes: [{ field: 'labels', from: { add: [1, 4], remove: [] }, to: { add: [2], remove: [1] } }] },
+    { what: { issue: 'TST-17' }, changes: [{ field: 'labels', from: { add: [], remove: [] }, to: { add: [2], remove: [] } }] },
+  ]])
+})
+
 test('an issue can have several owners: a press adds one or takes one off, and nobody else goes', async ({ page }) => {
   await open(page)
   await row(page, 'TST-14').focus()
@@ -1692,6 +1717,10 @@ test('an issue can have several owners: a press adds one or takes one off, and n
   await line('agent-a').click()
   await expect(line('agent-a')).not.toBeChecked()
   await expect(line('You')).toBeChecked()
+  expect(await page.evaluate(() => window.gallery.sent.map((edits) => edits[0]?.changes[0]?.from))).toEqual([
+    { add: ['owner', 'agent-a'], remove: [] },
+    { add: ['owner', 'agent-a', 'agent-b'], remove: [] },
+  ])
   expect(await sent(page)).toEqual([
     ['TST-14 owners {"add":["agent-b"],"remove":[]}'],
     ['TST-14 owners {"add":[],"remove":["agent-a"]}'],

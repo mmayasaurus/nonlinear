@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest'
 import { known, madeUp } from '../../gallery/made-up.ts'
+import { flagKind, flagKinds, type FlagKind } from '../../icons/marks.tsx'
+import type { Flag } from '../../wire/Flag.ts'
 import { endings, endsClaim } from './ends.ts'
 import { isAsSent, isOnlyAsSent, toFlagged, toLabel, toOwner, toPriority, toProject, toStatus } from './edits.ts'
 
@@ -68,7 +70,7 @@ test('of a group with only one label the other one goes', () => {
   ])
   expect(toLabel([busy], 3, true, known)[0]?.changes[0]?.to).toEqual({ add: [3], remove: [] })
   expect(toLabel([busy, free], 1, false, known)).toEqual([
-    { what: { issue: 'TST-14' }, changes: [{ field: 'labels', from: null, to: { add: [], remove: [1] } }] },
+    { what: { issue: 'TST-14' }, changes: [{ field: 'labels', from: { add: [1, 4], remove: [] }, to: { add: [], remove: [1] } }] },
   ])
 })
 
@@ -185,4 +187,67 @@ test('each field of a row says whether its change can come with a priority', () 
   for (const [field, [value, own]] of Object.entries(changes)) {
     expect(isOnlyAsSent(free, { ...free, priority: 4, [field]: value }, sent), field).toBe(own)
   }
+})
+
+test('a pick-one change says which labels each issue had, even when there were none', () => {
+  const swaps = toLabel([busy, free], 2, true, known)
+  expect(swaps.map(({ changes }) => changes[0])).toEqual([
+    { field: 'labels', from: { add: [1, 4], remove: [] }, to: { add: [2], remove: [1] } },
+    { field: 'labels', from: { add: [], remove: [] }, to: { add: [2], remove: [] } },
+  ])
+})
+
+test('adding and removing an owner say who was there on each issue', () => {
+  expect(toOwner([busy, stuck], 'agent-b', true).map(({ changes }) => changes[0]?.from)).toEqual([
+    { add: ['owner', 'agent-a'], remove: [] }, { add: [], remove: [] },
+  ])
+  expect(toOwner([free], 'agent-b', false)[0]?.changes[0]?.from).toEqual({ add: ['agent-b'], remove: [] })
+})
+
+// Every flag on the wire needs an example. Overdue is worked out here from the day.
+const flags = {
+  stuck: 'stuck', waiting_on_you: 'waiting_on_you', needs_your_check: 'needs_your_check',
+  needs_owner: 'needs_owner', running_quiet: 'running_quiet', blocked: { blocked: { by: ['TST-21'] } },
+  same_files: { same_files: { with: ['TST-28'] } }, flagged: 'flagged',
+} satisfies Record<Exclude<FlagKind, 'overdue'>, Flag>
+
+test('a priority edit explains no flag coming or going', () => {
+  expect(Object.values(flags).map(flagKind)).toEqual(flagKinds.filter((kind) => kind !== 'overdue'))
+  const sent = toPriority([busy], 4)
+  for (const flag of Object.values(flags)) {
+    const marked = { ...busy, flags: [flag] }
+    expect(isOnlyAsSent(busy, { ...marked, priority: 4 }, sent), flagKind(flag)).toBe(false)
+    expect(isOnlyAsSent(marked, { ...busy, priority: 4 }, sent), flagKind(flag)).toBe(false)
+  }
+})
+
+test('the issues in a flag count even when the kind stays the same', () => {
+  const sent = toPriority([busy], 4)
+  const changed = (from: Flag, to: Flag) => isOnlyAsSent({ ...busy, flags: [from] }, { ...busy, priority: 4, flags: [to] }, sent)
+  expect(changed(flags.blocked, { blocked: { by: ['TST-21'] } })).toBe(true)
+  expect(changed(flags.blocked, { blocked: { by: ['TST-23'] } })).toBe(false)
+  expect(changed(flags.same_files, { same_files: { with: ['TST-28', 'TST-21'] } })).toBe(false)
+})
+
+test('a move explains only the flags that follow from the status or the claim it ends', () => {
+  const move = (before: typeof busy, status: number, status_kind: string, flags: Flag[]) =>
+    isOnlyAsSent(before, { ...before, status, status_kind, flags, claim: null }, toStatus([before], [status], known))
+  const quiet = row('TST-34')
+  expect(move(quiet, 3, 'todo', [])).toBe(true)
+  expect(move(quiet, 6, 'needs_check', ['needs_your_check'])).toBe(true)
+  expect(move(row('TST-6'), 5, 'review', ['needs_owner'])).toBe(true)
+  expect(move(row('TST-9'), 3, 'todo', ['waiting_on_you'])).toBe(true)
+  expect(move(stuck, 7, 'done', [])).toBe(true)
+  expect(move(stuck, 3, 'todo', ['waiting_on_you', 'flagged'])).toBe(false)
+  expect(move(row('TST-9'), 3, 'todo', [])).toBe(false)
+  expect(move(quiet, 3, 'todo', [flags.blocked])).toBe(false)
+  expect(isOnlyAsSent(busy, { ...busy, status: 5, status_kind: 'review', flags: ['running_quiet'] }, toStatus([busy], [5], known))).toBe(false)
+})
+
+test('reopening can reveal a blocker or a question, but finishing cleared Stuck', () => {
+  const done = row('TST-40')
+  const sent = toStatus([done], [3], known)
+  const open = { ...done, status: 3, status_kind: 'todo', finished_at: null }
+  expect(isOnlyAsSent(done, { ...open, flags: ['waiting_on_you', flags.blocked] }, sent)).toBe(true)
+  expect(isOnlyAsSent(done, { ...open, flags: ['stuck'] }, sent)).toBe(false)
 })

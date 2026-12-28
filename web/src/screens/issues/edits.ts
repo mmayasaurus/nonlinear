@@ -1,3 +1,4 @@
+import { flagKind } from '../../icons/marks.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { Field } from '../../wire/Field.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
@@ -35,8 +36,7 @@ export function toProject(rows: readonly IssueRow[], project: number | null): Ed
 export function toOwner(rows: readonly IssueRow[], owner: string, isOn: boolean): Edit[] {
   return rows
     .filter(({ owners }) => owners.includes(owner) !== isOn)
-    // Of owners and labels only what changes is sent. So two people can add one at once.
-    .map((row) => edit(row, 'owners', null, { add: isOn ? [owner] : [], remove: isOn ? [] : [owner] }))
+    .map((row) => edit(row, 'owners', { add: row.owners, remove: [] }, { add: isOn ? [owner] : [], remove: isOn ? [] : [owner] }))
 }
 
 /** Puts a label on, or takes it off. Of a group that has only one, the other one goes. */
@@ -46,7 +46,9 @@ export function toLabel(rows: readonly IssueRow[], label: number, isOn: boolean,
   return rows.flatMap((row) => {
     if (row.labels.includes(label) === isOn) return []
     const remove = isOn ? row.labels.filter((id) => others.includes(id)) : [label]
-    return [edit(row, 'labels', null, { add: isOn ? [label] : [], remove })]
+    // Even an empty list says what was seen. With null the core would take off a label
+    // that somebody else put in the group meanwhile.
+    return [edit(row, 'labels', { add: row.labels, remove: [] }, { add: isOn ? [label] : [], remove })]
   })
 }
 
@@ -101,15 +103,29 @@ export function isOnlyAsSent(before: IssueRow, row: IssueRow, edits: readonly Ed
     }
     if (expected.size !== row[field].length || row[field].some((one) => !expected.has(one))) return false
   }
-  const isSame = (field: (typeof named)[number]) => JSON.stringify(before[field]) === JSON.stringify(row[field])
+  const isSame = (field: keyof IssueRow) => JSON.stringify(before[field]) === JSON.stringify(row[field])
   const moved = sent.has('status')
   if (!moved && (before.status_kind !== row.status_kind || before.finished_at !== row.finished_at)) return false
   if (!moved && !sent.has('order') && before.order !== row.order) return false
   // A move can end a claim, but never gives one. Signs of life don't count.
-  const ended = moved && row.claim === null && endsClaim(before.status_kind, row.status_kind)
+  const ended = moved && before.claim !== null && row.claim === null && endsClaim(before.status_kind, row.status_kind)
   if (!ended && (before.claim?.crew !== row.claim?.crew || before.claim?.kind !== row.claim?.kind)) return false
-  // The core hides every flag on a finished issue. Only "flagged" is set by hand.
-  const hidesOrShows = moved && finishes(before.status_kind) !== finishes(row.status_kind)
-  if (!hidesOrShows && !sent.has('flagged') && before.flags.includes('flagged') !== row.flags.includes('flagged')) return false
+  // Compare even the lists of blockers and shared files. Leave out only what the edit
+  // itself can explain. Finishing hides every flag, but clears Stuck and ends the claim.
+  if (!isSame('flags')) {
+    const left = (one: IssueRow) => one.flags.filter((flag) => {
+      const kind = flagKind(flag)
+      if (kind === 'flagged' && sent.has('flagged')) return false
+      if (!moved) return true
+      if (one === before && finishes(row.status_kind)) return false
+      if (one === row && finishes(before.status_kind) && (kind === 'blocked' || kind === 'waiting_on_you' || kind === 'flagged')) return false
+      if (ended && one === before && (kind === 'running_quiet' || kind === 'same_files')) return false
+      if (before.status_kind === row.status_kind || one.claim) return true
+      if (kind === 'needs_owner') return one.status_kind !== 'review'
+      if (kind === 'needs_your_check') return one.status_kind !== 'needs_check'
+      return true
+    })
+    if (JSON.stringify(left(before)) !== JSON.stringify(left(row))) return false
+  }
   return named.every((field) => sent.has(field) || isSame(field))
 }
