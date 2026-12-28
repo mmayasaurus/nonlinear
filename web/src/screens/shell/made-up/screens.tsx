@@ -92,6 +92,7 @@ const views = [
 function Issues({ team }: ScreenProps) {
   const rows = useRows(team ? { team: team.prefix } : {})
   const [view, setView] = useChoice('view', 'list', ['list', 'board'])
+  if (view === 'board') mayBreak('board')
   const [marked, setMarked] = useKept<string>('marked', '')
   const [changing, setChanging] = useState('')
   useScreenKeys(

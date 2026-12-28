@@ -260,12 +260,16 @@ interface UndoAllProps {
     which issues they are about, as far as anybody knows. Most of them aren't on the page. */
 function UndoAll({ isOpen, line, goes: { others, isCut }, issues, isWhole, isOfOne, onClose, onUndo, off }: UndoAllProps) {
   const all = isCut ? 'all' : `all ${String(others + 1)}`
+  // The page of one issue names no other one, and what goes back there too comes first.
+  const alsoOthers = isOfOne && isCut
   const more = !isCut ? '' : 'There may be more of them than this page shows.'
   const which = issues === undefined ? '' : whichIssues(issues.length, { isWhole, isOfOne })
   return (
     <Dialog
-      title={isCut ? 'Undo all of these changes?' : `Undo ${all} changes?`}
-      sub={`${whoDid(line.by)} made them in one go, so they go back together. All of it stays in the history.`}
+      title={alsoOthers ? 'Undo this action?' : isCut ? 'Undo all of these changes?' : `Undo ${all} changes?`}
+      sub={alsoOthers
+        ? 'The same action may have changed other issues too. Undo takes back everything it changed. All of it stays in the history.'
+        : `${whoDid(line.by)} made them in one go, so they go back together. All of it stays in the history.`}
       width={480}
       isOpen={isOpen}
       onClose={onClose}
@@ -281,7 +285,7 @@ function UndoAll({ isOpen, line, goes: { others, isCut }, issues, isWhole, isOfO
         </>
       }
     >
-      {(more !== '' || which !== '') && <p>{[more, which].filter((one) => one !== '').join(' ')}</p>}
+      {!alsoOthers && (more !== '' || which !== '') && <p>{[more, which].filter((one) => one !== '').join(' ')}</p>}
       {issues === undefined && (
         <p>
           <strong>Looking up which issues they are about…</strong>

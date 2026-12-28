@@ -15,6 +15,8 @@ export interface ScreenKeys {
 export interface AroundAScreen {
   /** The name of the entry of the history that is shown. */
   entry: string
+  /** The same entry got another name, as when somebody chose a view. */
+  instead: boolean
   /** Takes the keys for a screen, and gives back what lets go of them. */
   takeKeys: (keys: ScreenKeys) => () => void
   /** Whether a line of the list of screens has its screen: by its address, such as `/new`. */
@@ -50,19 +52,25 @@ export function useIsBuilt(): (address: string) => boolean {
     const [folded, setFolded] = useKept<string[]>('folded', [])
     ``` */
 export function useKept<T>(name: string, fallback: T): [T, (to: T) => void] {
-  const { entry } = useAround()
-  const [value, setValue] = useState<T>(() => {
+  const { entry, instead } = useAround()
+  const read = () => {
     const { own } = placeOf(entry)
-    return own.has(name) ? (own.get(name) as T) : fallback
-  })
+    return { entry, name, value: own.has(name) ? (own.get(name) as T) : fallback }
+  }
+  const [kept, setKept] = useState(read)
+  // Two entries can show the same screen. On a replacement the window moves what was
+  // kept only after this draw, so the value is still under the old name.
+  if (kept.entry !== entry || kept.name !== name) {
+    setKept(instead && kept.name === name ? { ...kept, entry } : read())
+  }
   const set = useCallback(
     (to: T) => {
       placeOf(entry).own.set(name, to)
-      setValue(to)
+      setKept({ entry, name, value: to })
     },
     [entry, name],
   )
-  return [value, set]
+  return [kept.value, set]
 }
 
 /** Tells the window which keys of the list of shortcuts this screen takes, and where the

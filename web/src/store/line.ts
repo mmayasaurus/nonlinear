@@ -160,14 +160,14 @@ const isSaidToBoxes = ({ choice, op }: Waiting) =>
   !prefOf(op) && (choice !== undefined || (typeof op === 'object' && ('comment' in op || 'learn' in op)))
 
 // These must check the value, claim or losses the owner saw against the new data.
-const withExpectations = new Set(['edit', 'edit_issue', 'place', 'set_draft', 'move_to_team', 'join_labels', 'done', 'mark_done', 'undo', 'trash', 'empty_trash'])
+const withExpectations = new Set(['edit', 'edit_issue', 'place', 'set_draft', 'move_to_team', 'join_labels', 'done', 'mark_done', 'undo', 'trash', 'put_back', 'empty_trash'])
 
 /** It is sent by itself, now or as soon as Nonlinear answers. */
 const isOnItsWay = ({ state, held }: Waiting) => state === 'sending' || (state === 'waiting' && held === undefined)
 
 // Undo concerns the whole edit, even if just one of its fields changed again.
 const inPieces = (field: Field) => field === 'owners' || field === 'labels'
-const choicesOf = ({ choice, op }: Waiting) => choice === undefined
+const choicesOf = ({ op, choice = choiceOf(op) }: { op: Op; choice?: string }) => choice === undefined
   ? changesOf(op).flatMap(({ what, change }) => inPieces(change.field) ? [] : [JSON.stringify([what, change.field])])
   : [choice]
 
@@ -598,17 +598,24 @@ export class Line {
       if (old) return old.key === pref.key && textOf(old.value) === textOf(pref.value)
       return draftsOf(op).some(({ about, name, draft }) => pref.key === `${DRAFT}${about}.${name}` && draft.text === textOf(pref.value))
     })) return
-    const choice = singleChoice(entry.op)
-    if (choice !== undefined) {
-      const i = before.findIndex(({ data, op }) => data === entry.data && singleChoice(op) === choice)
-      const other = before[i]
-      if (other) {
+    const choices = choicesOf(entry)
+    if (choices.length) {
+      // A newer edit can replace several single picks, never the other way round.
+      for (let i = before.length - 1; i >= 0; i--) {
+        const other = before[i]
+        if (!other || other.data !== entry.data) continue
         const [old, next] = other.key < entry.key ? [other, entry] : [entry, other]
+        const choice = singleChoice(old.op)
+        const covered = next === entry ? choices : choicesOf(next)
+        if (choice === undefined || !covered.includes(choice)) continue
         if (old === other) before.splice(i, 1)
         const reason = this.#reason(old.op, next.op)
         if (reason || old.restored) {
           for (const { about, name, draft } of draftsOf(old.op)) {
-            if (!reason && writtenIn(next.op).some(({ text }) => isKeptIn(text, draft.text))) continue
+            if (!reason && writtenIn(next.op).some(({ text }) => isKeptIn(text, draft.text))) {
+              next.restored = true
+              continue
+            }
             const op = keeps(`${DRAFT}${about}.${name}`, draft, null)
             this.#remember(before, { ...old, op, mayBeDone: false })
           }
