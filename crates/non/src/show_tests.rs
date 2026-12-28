@@ -714,3 +714,16 @@ fn a_size_is_short() {
         assert_eq!(size(bytes), expected);
     }
 }
+
+#[test]
+fn a_verdict_says_where_it_came_from() {
+    let mut issue = full();
+    issue["comments"][3]["check_mark"] = json!("from the same run as the work");
+    let words = view_of(issue);
+    assert!(words.contains("from the same run as the work"), "{words}");
+    let outcome = nonlinear_wire::Outcome::NeedsCheck {
+        level: "owner".into(),
+    };
+    let answer = crate::words::checked("TST-1", &outcome);
+    assert!(answer.contains("Your verdict is on TST-1") && answer.contains("waits for the owner"));
+}

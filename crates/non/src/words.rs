@@ -293,7 +293,7 @@ pub(crate) fn finished(id: &str, outcome: &Outcome) -> String {
             let who = if level == "owner" {
                 "the owner checks it. Only they can do that"
             } else {
-                "another agent checks it"
+                "an agent checks it"
             };
             format!(
                 "Your part of {id} is done, and it isn't yours any more. It waits until {who}. If \

@@ -157,7 +157,7 @@ fn done_says_whether_somebody_has_to_check_it() {
         said.starts_with("Your part of TST-1 is done, and it isn't yours any more. It waits"),
         "{said}"
     );
-    assert!(said.contains("It waits until another agent checks it."));
+    assert!(said.contains("It waits until an agent checks it."));
     a.does(&["done", "TST-2", "Look at it"]);
     b.does(&["sign-on"]);
     let next = b.does(&["next"]);
@@ -980,4 +980,48 @@ fn a_new_issue_gets_what_was_said_of_it() {
     assert_eq!(issue["touches"], json!(["src/a.rs", "src/b.rs"]));
     assert_eq!(issue["created_by"], "agent-a");
     assert_eq!(issue["outside"], false);
+}
+
+#[test]
+fn a_check_from_the_same_run_says_that_the_owner_still_has_to_look() {
+    let team = Team::new();
+    let a = team.agent("agent-a").with("NONLINEAR_SESSION", "one");
+    let b = team.agent("agent-b").with("NONLINEAR_SESSION", "one");
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    a.does(&["done", &id, "Built."]);
+    b.does(&["sign-on"]);
+    b.does(&["claim", &id]);
+    let answer = b.does(&["check", &id, "--pass", "Seen."]);
+    assert!(
+        answer.contains("Your verdict is on TST-1, and it still waits for the owner."),
+        "{answer}"
+    );
+    let view = a.does(&["view", &id]);
+    assert!(view.contains("from the same run as the work"), "{view}");
+    assert!(
+        view.contains("Only the owner can accept the work."),
+        "{view}"
+    );
+}
+
+#[test]
+fn done_does_not_require_another_agent_when_own_checks_are_allowed() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    team.owner(json!({ "edit": [{
+        "what": { "team": "TST" },
+        "changes": [{ "field": "own_checks", "from": false, "to": true }]
+    }]}));
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    let answer = a.does(&["done", &id, "Built."]);
+    assert!(!answer.contains("another agent"), "{answer}");
+    assert!(a.does(&["view", &id]).contains("may check its own work"));
+    a.does(&["claim", &id]);
+    a.does(&["check", &id, "--pass", "Seen."]);
+    assert!(
+        a.does(&["comments", &id])
+            .contains("from the same folder as the work")
+    );
 }

@@ -1667,3 +1667,68 @@ async fn which_account_and_which_hooks() {
     assert!(!list[0].added && list[1].added);
     assert!(!home.join(".claude/settings.json").exists());
 }
+
+#[tokio::test]
+async fn a_check_from_the_same_run_with_and_without_the_teams_permission() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let a = s.agent("agent-a").await.run("one");
+    let b = s.agent("agent-b").await.run("one");
+    for who in [&a, &b] {
+        let _: String = ask(&s, who, sign_on()).await;
+    }
+    for allow in [false, true] {
+        if allow {
+            let rule = one_change(
+                What::Team("TST".into()),
+                Field::OwnChecks,
+                json!(false),
+                json!(true),
+            );
+            assert_eq!(refused(&s, &a, rule.clone()).await, "403");
+            let _: Vec<i64> = ask(&s, &window, rule).await;
+        }
+        let basics: Basics = ask(&s, &window, Op::Window(WindowOp::Basics)).await;
+        assert_eq!(basics.teams[0].own_checks, allow);
+        let id = create(&s, plain("One")).await;
+        let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+        let _: Outcome = ask(
+            &s,
+            &a,
+            Op::Done {
+                id: id.clone(),
+                text: "Built.".into(),
+            },
+        )
+        .await;
+        let waiting = view(&s, &id).await;
+        assert_eq!(
+            waiting
+                .who_checks()
+                .unwrap()
+                .contains("may check its own work"),
+            allow
+        );
+        let checker = if allow { &a } else { &b };
+        let _: ClaimReply = ask(&s, checker, claim(&id)).await;
+        let pass = Op::Check {
+            id: id.clone(),
+            pass: true,
+            text: "Seen.".into(),
+        };
+        let got: Outcome = ask(&s, checker, pass).await;
+        let expected = if allow {
+            Outcome::Done
+        } else {
+            Outcome::NeedsCheck {
+                level: "owner".into(),
+            }
+        };
+        assert_eq!(got, expected);
+        let issue = view(&s, &id).await;
+        assert!(issue.claim.is_none());
+        assert_eq!(
+            issue.comments.last().unwrap().check_mark.as_deref(),
+            Some("from the same run as the work")
+        );
+    }
+}

@@ -554,7 +554,10 @@ impl Show {
             "proof" => "Proof",
             _ => "Comment",
         };
-        let label = format!("{what} {by}");
+        let label = match &comment.check_mark {
+            Some(mark) => format!("{what} {by}, {mark}"),
+            None => format!("{what} {by}"),
+        };
         let mut lines = Vec::new();
         if comment.body.trim().is_empty() {
             lines.push(format!("{label}."));
