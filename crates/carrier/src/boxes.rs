@@ -35,7 +35,7 @@ pub(crate) enum No {
 /// What goes one way in a place.
 #[derive(Default)]
 struct Lane {
-    frames: BTreeMap<Mark, (Head, Frame)>,
+    frames: BTreeMap<Mark, (Head, Arc<Frame>)>,
     bytes: u64,
     /// Everything with a lower mark is gone, and doesn't come back.
     from: Mark,
@@ -45,7 +45,8 @@ impl Lane {
     fn keep(&mut self, head: Head, frame: Frame, stored: &mut u64) {
         self.bytes += frame.len();
         *stored += frame.len();
-        self.frames.insert(Mark::from(&head), (head, frame));
+        self.frames
+            .insert(Mark::from(&head), (head, Arc::new(frame)));
     }
 
     fn has_had(&self, mark: Mark) -> bool {
@@ -89,6 +90,9 @@ struct Place {
     mail: Lane,
     /// From the home.
     down: Lane,
+    // One shared order of arrival lets a box deliver late steps without a set per reader.
+    arrivals: BTreeMap<u64, Mark>,
+    arrival: u64,
     /// When it was closed, and the one frame that it still gives.
     closed: Option<(Ms, Frame)>,
     /// Each waiting request holds another copy until it ends, even if cut off.
@@ -306,6 +310,8 @@ impl Boxes {
             number: 0,
             mail: Lane::default(),
             down: Lane::default(),
+            arrivals: BTreeMap::new(),
+            arrival: 0,
             closed: None,
             looking: HashMap::new(),
             requests: (0, 0),
@@ -356,6 +362,7 @@ impl Boxes {
         match last {
             None => drop(self.places.remove(name)),
             Some(last) => {
+                place.arrivals.clear();
                 (place.mail, place.down) = (Lane::default(), Lane::default());
                 place.closed = Some((now, last));
                 place.changed.send_replace(());
@@ -422,9 +429,19 @@ impl Boxes {
         }
         let place = self.places.get_mut(&name).ok_or(WhyNot::NoPlace)?;
         let lane = &mut place.down;
+        if place.now.kind == PlaceKind::Box
+            && lane
+                .frames
+                .last_key_value()
+                .is_some_and(|(last, _)| *last > Mark::from(&head))
+        {
+            place.arrival += 1;
+            place.arrivals.insert(place.arrival, Mark::from(&head));
+        }
         lane.keep(head.clone(), frame, &mut home.stored);
         if let Some(first) = lane.whole(&head) {
             lane.let_go_before(first, &mut home.stored);
+            place.arrivals.retain(|_, m| *m >= lane.from);
         }
         place.changed.send_replace(());
         for line in self.lines.values() {
@@ -445,10 +462,17 @@ impl Boxes {
         }
         let owner = self.homes.get_mut(home).ok_or(No::Nobody)?;
         if let Some(limits) = up.live {
-            if [limits.per_second, limits.per_day, limits.person_day]
-                .into_iter()
-                .flatten()
-                .any(|n| n == 0 || n > nonlinear_wire::carry::NUMBER_MOST)
+            if [
+                limits.per_second,
+                limits.per_day,
+                limits.person_day,
+                limits.look_ms,
+                limits.early_wait,
+                limits.most_bytes,
+            ]
+            .into_iter()
+            .flatten()
+            .any(|n| n == 0 || n > nonlinear_wire::carry::NUMBER_MOST)
             {
                 return Err(No::Misfit("Give positive limits or leave them open."));
             }
@@ -539,7 +563,7 @@ impl Boxes {
     /// At least one, and whether there would have been more.
     fn as_many_as_fit<'a>(
         &self,
-        all: impl Iterator<Item = &'a (Head, Frame)>,
+        all: impl Iterator<Item = &'a (Head, Arc<Frame>)>,
     ) -> (Vec<Frame>, bool) {
         let most = self.limits.together().unwrap_or(u64::MAX);
         let (mut some, mut bytes) = (Vec::new(), 0);
@@ -548,7 +572,7 @@ impl Boxes {
             if some.len() == self.limits.frame_limit() || (bytes > most && !some.is_empty()) {
                 return (some, true);
             }
-            some.push(frame.clone());
+            some.push((**frame).clone());
         }
         (some, false)
     }

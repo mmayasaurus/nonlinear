@@ -14,10 +14,10 @@ use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::Response;
 use http_body_util::BodyExt;
 use hyper_util::rt::TokioIo;
-use nonlinear_server::carry::{Asking, Carrier, CarryError};
+use nonlinear_server::carry::{Asking, Carrier, CarryError, Line};
 use nonlinear_wire::carry::{
-    About, CARRY_HEADER, DoorKey, Down, Frame, Frames, Mark, PlaceId, PlaceNow, Taken, Up, bundle,
-    unbundle,
+    About, CARRY_HEADER, DoorKey, Down, Frame, Frames, Mark, News, PlaceId, PlaceNow, Say, Taken,
+    Up, bundle, unbundle,
 };
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
@@ -61,11 +61,12 @@ impl Lie {
 
 /// Decides when to lie, and remembers what it needs for that. The same seed and the same
 /// questions give the same lies.
+#[derive(Clone)]
 pub struct Liar {
     lies: Vec<Lie>,
     /// How often, from 0 to 1.
     often: f64,
-    memory: Mutex<Memory>,
+    memory: Arc<Mutex<Memory>>,
 }
 
 struct Memory {
@@ -80,11 +81,11 @@ impl Liar {
         Liar {
             lies: lies.to_vec(),
             often: often.clamp(0.0, 1.0),
-            memory: Mutex::new(Memory {
+            memory: Arc::new(Mutex::new(Memory {
                 random: StdRng::seed_from_u64(seed),
                 earlier: BTreeMap::new(),
                 told: BTreeMap::new(),
-            }),
+            })),
         }
     }
 
@@ -174,7 +175,12 @@ impl<C: Carrier> Carrier for Lying<C> {
         doors: &[nonlinear_wire::carry::AtDoor],
         origin: Option<&str>,
     ) -> Result<Box<dyn nonlinear_server::carry::Line>, CarryError> {
-        self.carrier.line(doors, origin)
+        Ok(Box::new(LyingLine {
+            line: self.carrier.line(doors, origin)?,
+            liar: self.liar.clone(),
+            held: None,
+            again: None,
+        }))
     }
 
     fn about(&self, key: &DoorKey) -> Result<About, CarryError> {
@@ -228,6 +234,68 @@ impl<C: Carrier> Carrier for Lying<C> {
     }
 }
 
+type Packet = (News, Vec<Frame>);
+
+impl Liar {
+    // A line carries just one frame in a message. A swap has to wait for the next one.
+    fn on_line(&self, (news, mut frames): Packet, held: &mut Option<Packet>) -> Vec<Packet> {
+        let Some(head) = frames.first().and_then(Frame::head) else {
+            return vec![(news, frames)];
+        };
+        if let Some(previous) = held.take() {
+            return vec![(news, frames), previous];
+        }
+        if self.lies.contains(&Lie::Swap) {
+            let mut memory = self.memory();
+            if memory
+                .random
+                .random_bool(self.often / self.lies.len() as f64)
+            {
+                *memory.told.entry(Lie::Swap).or_default() += 1;
+                *held = Some((news, frames));
+                return vec![];
+            }
+        }
+        self.touch(Some(&head.mailbox), &mut frames);
+        frames
+            .into_iter()
+            .map(|f| (news.clone(), vec![f]))
+            .collect()
+    }
+}
+
+struct LyingLine {
+    line: Box<dyn Line>,
+    liar: Liar,
+    held: Option<Packet>,
+    again: Option<Packet>,
+}
+impl Line for LyingLine {
+    fn ender(&self) -> Arc<dyn Fn() + Send + Sync> {
+        self.line.ender()
+    }
+    fn send(&mut self, what: &Say, frame: Option<&Frame>) -> Result<(), CarryError> {
+        self.line.send(what, frame)
+    }
+    fn receive(&mut self, wait: Duration) -> Result<Option<Packet>, CarryError> {
+        if self.again.is_some() {
+            return Ok(self.again.take());
+        }
+        let began = std::time::Instant::now();
+        while let Some(packet) = self.line.receive(wait.saturating_sub(began.elapsed()))? {
+            let mut out = self.liar.on_line(packet, &mut self.held).into_iter();
+            if let Some(first) = out.next() {
+                self.again = out.next();
+                return Ok(Some(first));
+            }
+            if began.elapsed() >= wait {
+                break;
+            }
+        }
+        Ok(None)
+    }
+}
+
 struct Before {
     /// Such as `http://127.0.0.1:8080`.
     address: String,
@@ -276,8 +344,7 @@ async fn through(State(before): State<Arc<Before>>, request: Request) -> Respons
 }
 
 impl Before {
-    // The short calls can still lie about stored frames. Pass the upgraded
-    // socket through unchanged, including Origin and the first message.
+    // Forward the original upgrade so the carrier checks the real Origin.
     async fn line(&self, mut request: Request) -> Option<Response> {
         let host = self
             .address
@@ -298,12 +365,82 @@ impl Before {
         let mut reply = send.send_request(request).await.ok()?;
         if reply.status() == StatusCode::SWITCHING_PROTOCOLS {
             let server = hyper::upgrade::on(&mut reply);
+            let liar = self.liar.clone();
             task::spawn(async move {
-                if let (Ok(a), Ok(b)) = tokio::join!(client, server) {
-                    // Either side can hang up at any time.
-                    let _ =
-                        tokio::io::copy_bidirectional(&mut TokioIo::new(a), &mut TokioIo::new(b))
-                            .await;
+                let (Ok(a), Ok(b)) = tokio::join!(client, server) else {
+                    return;
+                };
+                let (mut a, mut b) = (TokioIo::new(a), TokioIo::new(b));
+                // With no lies, pass even malformed frames on to the actual carrier.
+                if liar.often == 0.0 || liar.lies.is_empty() {
+                    let _ = tokio::io::copy_bidirectional(&mut a, &mut b).await;
+                    return;
+                }
+                if liar.lies.iter().all(|lie| *lie == Lie::Delay) {
+                    // Keep fragments intact. Reassembling a step here would hide
+                    // where the carrier cut off a reader who lost access.
+                    use tokio::io::{AsyncReadExt, AsyncWriteExt, copy, split};
+                    let (mut from_client, mut to_client) = split(a);
+                    let (mut from_server, mut to_server) = split(b);
+                    let back = async {
+                        let mut buf = vec![0; 64 * 1024];
+                        while let Ok(n @ 1..) = from_server.read(&mut buf).await {
+                            let pause = {
+                                let mut memory = liar.memory();
+                                if memory.random.random_bool(liar.often) {
+                                    *memory.told.entry(Lie::Delay).or_default() += 1;
+                                    Some(memory.random.random_range(1..=DELAY))
+                                } else {
+                                    None
+                                }
+                            };
+                            if let Some(ms) = pause {
+                                tokio::time::sleep(Duration::from_millis(ms)).await;
+                            }
+                            if to_client.write_all(&buf[..n]).await.is_err() {
+                                break;
+                            }
+                        }
+                    };
+                    tokio::select! {
+                        _ = copy(&mut from_client, &mut to_server) => (),
+                        () = back => (),
+                    }
+                    return;
+                }
+                use futures_util::{SinkExt, StreamExt};
+                use tokio_tungstenite::WebSocketStream;
+                use tungstenite::{
+                    Message,
+                    protocol::{Role, WebSocketConfig},
+                };
+                let config = WebSocketConfig::default()
+                    .write_buffer_size(0)
+                    .max_write_buffer_size(BODY * 2);
+                let mut client =
+                    WebSocketStream::from_raw_socket(a, Role::Server, Some(config)).await;
+                let mut server =
+                    WebSocketStream::from_raw_socket(b, Role::Client, Some(config)).await;
+                let mut held = None;
+                loop {
+                    tokio::select! {
+                        msg=client.next()=>{
+                            let Some(Ok(msg))=msg else{return;};
+                            if server.send(msg).await.is_err(){return;}
+                        }
+                        msg=server.next()=>{
+                            let Some(Ok(msg))=msg else{return;};
+                            if let Message::Binary(ref bytes)=msg && let Some(packet)=unbundle::<News>(bytes){
+                                let liar=liar.clone();
+                                let Ok((out,keep))=task::spawn_blocking(move ||(liar.on_line(packet,&mut held),held)).await else{return;};
+                                held=keep;
+                                for (news,frames) in out{
+                                    let Ok(bytes)=bundle(&news,&frames) else{return;};
+                                    if client.send(Message::binary(bytes)).await.is_err(){return;}
+                                }
+                            }else if client.send(msg).await.is_err(){return;}
+                        }
+                    }
                 }
             });
         }

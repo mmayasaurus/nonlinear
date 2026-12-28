@@ -33,7 +33,27 @@ fn say(what: &str) {
 
 fn run() -> Result<(), String> {
     let mut settings = Settings::new(homes()?);
-    settings.limits.lines = limit("CARRIER_LINES", settings.limits.lines)?;
+    let limits = &mut settings.limits;
+    limits.lines = limit("CARRIER_LINES", limits.lines)?;
+    limits.door_lines = limit("CARRIER_DOOR_LINES", limits.door_lines)?;
+    limits.piece = limit("CARRIER_PIECE", limits.piece)?;
+    limits.waiting = limit("CARRIER_WAITING", limits.waiting)?;
+    limits.places = limit("CARRIER_PLACES", limits.places)?;
+    limits.stored = limit("CARRIER_STORED", limits.stored)?;
+    limits.frames = limit("CARRIER_FRAMES", limits.frames.map(|n| n as u64))?.map(|n| n as usize);
+    if let Some(value) = env::var_os("CARRIER_ALLOWANCE")
+        && value != "none"
+    {
+        limits.allowance = value
+            .to_str()
+            .and_then(|s| serde_json::from_str(s).ok())
+            .ok_or("Give CARRIER_ALLOWANCE a JSON list as in the answer to about.")?;
+    }
+    settings.requests_a_day = limit("CARRIER_REQUESTS_A_DAY", settings.requests_a_day)?;
+    settings.quiet = limit("CARRIER_QUIET", settings.quiet.map(|d| d.as_secs()))?
+        .map(std::time::Duration::from_secs);
+    settings.slow = limit("CARRIER_SLOW", settings.slow.map(|d| d.as_secs()))?
+        .map(std::time::Duration::from_secs);
     settings.patience = limit("CARRIER_PATIENCE", settings.patience.map(|d| d.as_secs()))?
         .map(std::time::Duration::from_secs);
     settings.queue = limit("CARRIER_QUEUE", Some(settings.queue as u64))?

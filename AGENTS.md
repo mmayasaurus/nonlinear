@@ -80,6 +80,13 @@ A script that a test or the server starts, such as one in the place of git, is w
 `check-private.sh` skips itself, and says so, on a computer with no private word list.
 If a list is set up but can't be read, it fails.
 
+To check the kit against 24 broken carriers, run this in a build folder of your own.
+It builds a temporary copy and tries one fault at a time.
+
+```sh
+cargo test -p nonlinear-carry-kit -j 4 --locked --test kit the_kit_notices_each_break_on_a_line -- --ignored
+```
+
 After a change to how a start or a stop works, also stop the real program hard
 many times, at other moments than usual:
 

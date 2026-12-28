@@ -127,10 +127,16 @@ fn mail_to_send_again_is_not_taken() {
 }
 
 #[test]
-fn a_pace_that_names_somebody_else_is_not_a_pace() {
+fn a_new_field_does_not_change_the_pace() {
     use nonlinear_wire::carry::News;
     for field in ["sending", "room", "at", "count"] {
         let bytes = serde_json::json!({"pace":{"ms":200,"accepted":true,field:5}});
-        assert!(serde_json::from_value::<News>(bytes).is_err());
+        assert_eq!(
+            serde_json::from_value::<News>(bytes).ok(),
+            Some(News::Pace {
+                ms: 200,
+                accepted: true
+            })
+        );
     }
 }

@@ -2505,6 +2505,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "clap",
+ "futures-util",
  "http-body-util",
  "hyper",
  "hyper-util",
@@ -2515,6 +2516,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "tokio-tungstenite",
  "tungstenite",
  "ureq",
 ]
@@ -2598,8 +2600,8 @@ dependencies = [
  "sha2",
  "tempfile",
  "tokio",
+ "tokio-tungstenite",
  "tower",
- "tungstenite",
  "unicode-normalization",
  "ureq",
  "uuid",

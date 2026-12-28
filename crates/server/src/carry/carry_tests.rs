@@ -237,3 +237,24 @@ fn removing_an_earlier_allowance_keeps_the_later_count() {
     used.count(Of::Messages, 1, &limits, NOW + MONTH - 1);
     assert_eq!(used.fill_in(&limits).allowance[0].used, Some(8));
 }
+
+#[tokio::test]
+async fn a_line_never_holds_up_a_short_call() {
+    let carrier = OverHttp::new("http://127.0.0.1:1", None).unwrap();
+    let reached = Arc::new(Reached::new(Arc::new(carrier)));
+    let line = reached.clone();
+    let (started, start) = oneshot::channel();
+    let (end, wait) = channel();
+    let task = tokio::spawn(async move {
+        line.line(move |_| {
+            started.send(()).unwrap();
+            wait.recv().map_err(|_| CarryError::NotThere)
+        })
+        .await
+    });
+    start.await.unwrap();
+    let result = tokio::time::timeout(Duration::from_secs(1), reached.ask(|_| Ok(()))).await;
+    end.send(()).unwrap();
+    task.await.unwrap().unwrap();
+    assert_eq!(result.unwrap(), Ok(()));
+}

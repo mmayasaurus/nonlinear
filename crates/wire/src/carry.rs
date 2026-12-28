@@ -185,6 +185,7 @@ pub struct CarrierLimits {
     pub frames: Option<usize>,
     pub places: Option<u64>,
     pub lines: Option<u64>,
+    pub door_lines: Option<u64>,
     /// The bytes of everything that one home keeps there.
     pub stored: Option<u64>,
     pub allowance: Vec<Allowance>,
@@ -520,6 +521,9 @@ pub struct LiveLimits {
     pub per_second: Option<u64>,
     pub per_day: Option<u64>,
     pub person_day: Option<u64>,
+    pub early_wait: Option<u64>,
+    pub look_ms: Option<u64>,
+    pub most_bytes: Option<u64>,
 }
 impl Default for LiveLimits {
     fn default() -> Self {
@@ -527,6 +531,9 @@ impl Default for LiveLimits {
             per_second: Some(20),
             per_day: Some(2_000_000),
             person_day: Some(100_000),
+            early_wait: Some(1000),
+            look_ms: Some(1000),
+            most_bytes: Some(65536),
         }
     }
 }
@@ -549,16 +556,65 @@ pub enum Say {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[serde(rename_all = "snake_case")]
 pub enum News {
     First(u64),
-    UsedUp { until: Ms },
+    UsedUp {
+        until: Ms,
+    },
     Open,
     Step,
     Looking,
     Posted(Taken),
     Full,
-    Live { number: Option<u64>, look: bool },
-    Pace { ms: u64, accepted: bool },
-    Wait { ms: u64 },
+    Live {
+        number: Option<u64>,
+        look: bool,
+    },
+    Pace {
+        ms: u64,
+        accepted: bool,
+    },
+    Wait {
+        ms: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        place: Option<PlaceId>,
+    },
+    TooBig {
+        place: PlaceId,
+        most: u64,
+    },
+}
+
+/// A bad field in a familiar message should end the line. Only a new kind
+/// can safely be skipped, including the frames that belong to it.
+pub fn unknown_line_message(data: &[u8]) -> bool {
+    use serde_json::Value;
+    let Some((value, _)) = unbundle::<Value>(data) else {
+        return false;
+    };
+    let name = match &value {
+        Value::String(name) => name,
+        Value::Object(map) if map.len() == 1 => match map.keys().next() {
+            Some(name) => name,
+            None => return false,
+        },
+        _ => return false,
+    };
+    !matches!(
+        name.as_str(),
+        "first"
+            | "looking"
+            | "mail"
+            | "live"
+            | "look"
+            | "used_up"
+            | "open"
+            | "step"
+            | "posted"
+            | "full"
+            | "pace"
+            | "wait"
+            | "too_big"
+    )
 }

@@ -58,6 +58,8 @@ pub trait Carrier: Send + Sync {
 /// Like the other carrier calls these run off the async workers. A quiet line
 /// returns None. An ended one gives an error, so the caller can catch up by mark.
 pub trait Line: Send {
+    /// Call from another thread to interrupt even a blocked send or receive.
+    fn ender(&self) -> Arc<dyn Fn() + Send + Sync>;
     fn send(&mut self, what: &Say, frame: Option<&Frame>) -> Result<(), CarryError>;
     fn receive(&mut self, wait: Duration) -> Result<Option<(News, Vec<Frame>)>, CarryError>;
 }
@@ -126,6 +128,7 @@ pub struct Reached {
     carrier: Arc<dyn Carrier>,
     short: Calls,
     long: Calls,
+    lines: Calls,
 }
 
 impl Reached {
@@ -134,6 +137,7 @@ impl Reached {
             carrier,
             short: Calls::new(),
             long: Calls::new(),
+            lines: Calls::new(),
         }
     }
 
@@ -143,6 +147,14 @@ impl Reached {
         what: impl FnOnce(&dyn Carrier) -> Result<T, CarryError> + Send + 'static,
     ) -> Result<T, CarryError> {
         self.short.ask(&self.carrier, what).await
+    }
+
+    /// Keep the line on its own thread so it cannot hold up either kind of call.
+    pub async fn line<T: Send + 'static>(
+        &self,
+        what: impl FnOnce(&dyn Carrier) -> Result<T, CarryError> + Send + 'static,
+    ) -> Result<T, CarryError> {
+        self.lines.ask(&self.carrier, what).await
     }
 
     /// A long wait never holds up a short call.

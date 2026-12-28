@@ -1,11 +1,12 @@
 //! A line sleeps between changes. Kept frames wait in their lane, never in
-//! another queue per reader. Only a room needs a small outgoing queue.
+//! another queue per reader. Only replies and room messages need queues.
 use std::collections::BTreeMap;
 use std::io::{self, ErrorKind::InvalidData};
 use std::ops::Bound::Unbounded;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::progress::{Progress, stalled};
 use axum::extract::{
     FromRequestParts,
     ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade, close_code},
@@ -15,7 +16,7 @@ use axum::http::{
     request::Parts,
 };
 use axum::response::Response;
-use futures_util::SinkExt;
+use futures_util::{SinkExt, StreamExt};
 use nonlinear_wire::{
     Ms,
     carry::{
@@ -48,6 +49,11 @@ pub(crate) async fn upgrade(app: &Arc<App>, parts: &mut Parts) -> Option<Respons
     } else {
         None
     };
+    let progress = parts
+        .extensions
+        .get::<axum::extract::ConnectInfo<Progress>>()?
+        .0
+        .clone();
     let ws = WebSocketUpgrade::from_request_parts(parts, &())
         .await
         .ok()?;
@@ -63,6 +69,8 @@ pub(crate) async fn upgrade(app: &Arc<App>, parts: &mut Parts) -> Option<Respons
     Some(
         ws.read_buffer_size(8192)
             .write_buffer_size(0)
+            // Even before admission, automatic pongs can wait behind a blocked write.
+            .max_write_buffer_size(most.saturating_mul(2))
             .max_message_size(most)
             .max_frame_size(most)
             .on_upgrade(move |stream| async move {
@@ -71,7 +79,7 @@ pub(crate) async fn upgrade(app: &Arc<App>, parts: &mut Parts) -> Option<Respons
                 tokio::select! {
                     biased;
                     _ = stopped.wait_for(|done| *done) => (),
-                    _ = run(&app, stream, origin.as_deref(), bundle_most) => (),
+                    _ = run(&app, stream, origin.as_deref(), bundle_most, progress) => (),
                 }
             }),
     )
@@ -85,6 +93,7 @@ pub(super) struct Access {
 
 pub(super) struct Listener {
     home: KeyHash,
+    turns: BTreeMap<PlaceId, Ms>,
     pub doors: BTreeMap<PlaceId, Access>,
     pub changed: Arc<Notify>,
     out: mpsc::Sender<Message>,
@@ -110,7 +119,7 @@ impl Listener {
 struct Joined {
     id: u64,
     until: Option<Ms>,
-    cursors: Vec<(PlaceId, Mark)>,
+    cursors: Vec<(PlaceId, Mark, Mark, u64)>,
     changed: Arc<Notify>,
     messages: mpsc::Receiver<Message>,
     stop: oneshot::Receiver<()>,
@@ -172,18 +181,8 @@ impl Boxes {
             if ask.looking && !take {
                 return Err(No::Nobody);
             }
-            if list.kind == PlaceKind::Room {
-                let door = list
-                    .doors
-                    .iter()
-                    .find(|d| d.hash == key)
-                    .ok_or(No::Nobody)?;
-                let home = self.homes.get_mut(&place.home).ok_or(No::Nobody)?;
-                if !home.live.admits(&person(door)?, at) {
-                    return Err(No::Nobody);
-                }
-            } else if take {
-                cursors.push((ask.place.clone(), ask.after));
+            if list.kind != PlaceKind::Room && take {
+                cursors.push((ask.place.clone(), ask.after, ask.after, place.arrival));
             }
             if let Some(end) = list.until {
                 until = Some(end.min(until.unwrap_or(end)));
@@ -203,14 +202,30 @@ impl Boxes {
             }
         }
         let home = owner.ok_or(No::Nobody)?;
-        if self
-            .limits
-            .lines
-            .is_some_and(|n| self.lines.values().filter(|l| l.home == home).count() as u64 >= n)
-        {
+        let mut replace = std::collections::BTreeSet::new();
+        if let Some(cap) = self.limits.door_lines {
+            for (place, access) in &doors {
+                let mut matching = self
+                    .lines
+                    .iter()
+                    .filter(|(_, l)| l.doors.get(place).is_some_and(|a| a.key == access.key));
+                if let Some((&oldest, _)) = matching.next()
+                    && matching.count() as u64 + 1 >= cap
+                {
+                    replace.insert(oldest);
+                }
+            }
+        }
+        if self.limits.lines.is_some_and(|n| {
+            self.lines.values().filter(|l| l.home == home).count() as u64
+                >= n + replace.len() as u64
+        }) {
             return Err(No::Full);
         }
         charge(day, app)?;
+        for old in replace {
+            self.lines.remove(&old);
+        }
         for (place, access) in &doors {
             self.count(&access.key, Some(place), day.1);
         }
@@ -223,6 +238,7 @@ impl Boxes {
             id,
             Listener {
                 home,
+                turns: BTreeMap::new(),
                 doors,
                 changed: changed.clone(),
                 out,
@@ -239,10 +255,20 @@ impl Boxes {
         })
     }
 
-    fn step(&self, id: u64, cursors: &mut [(PlaceId, Mark)]) -> Option<Frame> {
+    fn step(&self, id: u64, cursors: &mut [(PlaceId, Mark, Mark, u64)]) -> Option<Arc<Frame>> {
         let line = self.lines.get(&id)?;
-        for (i, (name, after)) in cursors.iter_mut().enumerate() {
+        for (i, (name, after, floor, arrival)) in cursors.iter_mut().enumerate() {
             let place = self.places.get(name)?;
+            if place.now.kind == PlaceKind::Box {
+                for (&order, mark) in place.arrivals.range((*arrival + 1)..) {
+                    *arrival = order;
+                    if *mark > *floor && *mark <= *after {
+                        let frame = place.down.frames.get(mark)?.1.clone();
+                        cursors.rotate_left(i + 1);
+                        return Some(frame);
+                    }
+                }
+            }
             let start = logs::start(&place.now, &line.doors.get(name)?.key, *after);
             if let Some((mark, (_, frame))) = place.down.frames.range((start, Unbounded)).next() {
                 // A later step must not advance a live cursor past a missing one.
@@ -307,7 +333,6 @@ impl Boxes {
         let look = say == Say::Look;
         if !(look && access.may.take() || say == Say::Live && access.may.put())
             || head.way != Way::ToAll
-            || self.is_too_big(&frame).is_some()
         {
             return Err(No::Nobody);
         }
@@ -323,12 +348,28 @@ impl Boxes {
             .find(|d| d.hash == key)
             .ok_or(No::Nobody)?;
         let home = self.homes.get_mut(&place.home).ok_or(No::Nobody)?;
-        let rate = if look {
-            Some(door.most.unwrap_or(1.0).min(1.0))
-        } else {
-            door.most
-        };
-        let result = home.live.send(&person(door)?, rate, now());
+        if let Some(most) = home
+            .live
+            .limits
+            .most_bytes
+            .into_iter()
+            .chain(self.limits.piece)
+            .min()
+            .filter(|&n| frame.len() > n)
+        {
+            return Ok(News::TooBig { place: name, most });
+        }
+        let mut ms = door
+            .most
+            .map_or(0, |rate| (1000.0 / f64::from(rate)).ceil() as u64);
+        if look {
+            ms = ms.max(home.live.limits.look_ms.unwrap_or(0));
+        }
+        let person = person(door)?;
+        let turn = line.turns.entry(person.clone()).or_default();
+        let result = home
+            .live
+            .send(&person, &name, turn, ms, crate::rooms::elapsed(), now());
         if matches!(result, News::Pace { accepted: true, .. }) {
             if place.number == NUMBER_MOST {
                 return Err(No::Full);
@@ -362,19 +403,6 @@ fn encoded(news: &News, frames: &[Frame]) -> io::Result<Message> {
     Ok(Message::binary(bundle(news, frames)?))
 }
 
-async fn write(
-    stream: &mut WebSocket,
-    message: Message,
-    patience: Option<Duration>,
-) -> io::Result<()> {
-    let write = stream.send(message);
-    match patience {
-        Some(d) => timeout(d, write).await.map_err(io::Error::other)?,
-        None => write.await,
-    }
-    .map_err(io::Error::other)
-}
-
 async fn read(stream: &mut WebSocket) -> io::Result<Message> {
     loop {
         match stream.recv().await {
@@ -396,6 +424,7 @@ async fn run(
     mut stream: WebSocket,
     origin: Option<&str>,
     bundle_most: usize,
+    progress: Progress,
 ) -> io::Result<()> {
     let patience = app.settings.patience;
     let first = match patience {
@@ -424,26 +453,24 @@ async fn run(
         stop,
     } = match joined {
         Ok(joined) => joined,
-        Err(No::UsedUp(until)) => {
-            return write(
-                &mut stream,
-                encoded(&News::UsedUp { until }, &[])?,
-                patience,
-            )
-            .await;
-        }
-        Err(No::Full) => return write(&mut stream, encoded(&News::Full, &[])?, patience).await,
-        Err(_) => {
-            sleep_until(refuse_at).await;
-            return write(
-                &mut stream,
-                Message::Close(Some(CloseFrame {
-                    code: close_code::POLICY,
-                    reason: "".into(),
-                })),
-                patience,
-            )
-            .await;
+        Err(no) => {
+            let message = match no {
+                No::UsedUp(until) => encoded(&News::UsedUp { until }, &[])?,
+                No::Full => encoded(&News::Full, &[])?,
+                _ => {
+                    app.refused();
+                    sleep_until(refuse_at).await;
+                    Message::Close(Some(CloseFrame {
+                        code: close_code::POLICY,
+                        reason: "".into(),
+                    }))
+                }
+            };
+            progress.wrote.send_replace(Some(Instant::now()));
+            return tokio::select! {
+                result = stream.send(message) => result.map_err(io::Error::other),
+                () = stalled(&progress.wrote, app.settings.slow) => Err(io::ErrorKind::TimedOut.into()),
+            };
         }
     };
     let end = async {
@@ -456,55 +483,93 @@ async fn run(
             std::future::pending::<()>().await;
         }
     };
-    let work = async {
-        write(&mut stream, encoded(&News::Open, &[])?, patience).await?;
-        let mut check = true;
-        loop {
-            tokio::select! {
-                msg = messages.recv() => match msg {
-                    Some(data) => write(&mut stream, data, patience).await?,
-                    None => return Ok(()),
-                },
-                () = changed.notified() => check = true,
-                () = std::future::ready(()), if check => {
-                    let step = app.boxes().step(id, &mut cursors);
-                    if let Some(frame) = step {
-                        write(&mut stream, encoded(&News::Step, &[frame])?, patience).await?;
-                    } else {
-                        check = false;
-                    }
-                }
-                packet = read(&mut stream) => {
-                    let Message::Binary(data) = packet? else {
+    let (mut writer, mut reader) = stream.split();
+    let (receipts, mut replies) = mpsc::channel(app.settings.queue);
+    let heard = tokio::sync::watch::Sender::new(Some(Instant::now()));
+    progress.read.send_replace(None);
+    let incoming = async {
+        while let Some(packet) = reader.next().await {
+            let packet = packet.map_err(io::Error::other)?;
+            heard.send_replace(Some(Instant::now()));
+            progress.read.send_replace(None);
+            if matches!(packet, Message::Ping(_) | Message::Pong(_)) {
+                continue;
+            }
+            // Reserve space before doing anything that needs a receipt.
+            let slot = receipts.reserve().await.map_err(io::Error::other)?;
+            let (message, last) = match packet {
+                Message::Close(_) => (None, true),
+                Message::Text(t) if t == "here" => (Some(Message::text("here")), false),
+                Message::Binary(data) if data.len() <= bundle_most => {
+                    let Some((what, frames)) = unbundle::<Say>(&data) else {
+                        if nonlinear_wire::carry::unknown_line_message(&data) {
+                            continue;
+                        }
                         return Err(InvalidData.into());
                     };
-                    if data.len() > bundle_most {
-                        return Err(InvalidData.into());
-                    }
-                    let (what, frames) = unbundle::<Say>(&data).ok_or(InvalidData)?;
                     let result = {
                         let mut day = app.day();
                         app.boxes().receive(id, what, frames, app, &mut day)
                     };
-                    let reply = match result {
+                    let news = match result {
                         Ok(news) => news,
                         Err(No::Full) => News::Full,
                         Err(No::UsedUp(until)) => News::UsedUp { until },
                         Err(_) => return Ok(()),
                     };
-                    write(&mut stream, encoded(&reply, &[])?, patience).await?;
-                    if matches!(reply, News::Wait { .. } | News::UsedUp { .. }) {
-                        return Ok(());
+                    let last = matches!(news, News::Wait { place: None, .. } | News::UsedUp { .. });
+                    (Some(encoded(&news, &[])?), last)
+                }
+                _ => return Err(InvalidData.into()),
+            };
+            slot.send((message, last));
+            if last {
+                return std::future::pending().await;
+            }
+        }
+        Ok(())
+    };
+    let outgoing = async {
+        let mut check = true;
+        let mut next = (Some(encoded(&News::Open, &[])?), false);
+        loop {
+            progress.wrote.send_replace(Some(Instant::now()));
+            match next.0 {
+                Some(data) => writer.send(data).await,
+                None => writer.flush().await,
+            }
+            .map_err(io::Error::other)?;
+            progress.wrote.send_replace(None);
+            if next.1 {
+                return Ok(());
+            }
+            next = loop {
+                tokio::select! {
+                    biased;
+                    Some(reply) = replies.recv() => break reply,
+                    Some(data) = messages.recv() => break (Some(data), false),
+                    () = changed.notified() => check = true,
+                    () = std::future::ready(()), if check => {
+                        let step = app.boxes().step(id, &mut cursors);
+                        if let Some(frame) = step {
+                            let frames = std::slice::from_ref(frame.as_ref());
+                            break (Some(encoded(&News::Step, frames)?), false);
+                        }
+                        check = false;
                     }
                 }
-            }
+            };
         }
     };
     let result = tokio::select! {
         biased;
         _ = stop => Ok(()),
         () = end => Ok(()),
-        result = work => result,
+        () = stalled(&heard, app.settings.quiet) => Ok(()),
+        () = stalled(&progress.read, patience) => Ok(()),
+        () = stalled(&progress.wrote, app.settings.slow) => Ok(()),
+        result = incoming => result,
+        result = outgoing => result,
     };
     app.boxes().lines.remove(&id);
     result

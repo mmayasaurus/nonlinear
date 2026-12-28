@@ -5,8 +5,8 @@ use nonlinear_wire::carry::{AtDoor, DoorKey, Mark, News, PlaceId, Say, bundle, u
 use std::net::TcpStream;
 use std::time::Duration;
 use tungstenite::protocol::frame::{
-    Frame, FrameHeader,
-    coding::{CloseCode, Data, OpCode},
+    Frame,
+    coding::{Data, OpCode},
 };
 use tungstenite::{Message, WebSocket};
 
@@ -62,116 +62,6 @@ fn ended(socket: &mut WebSocket<TcpStream>) {
         Err(tungstenite::Error::Io(e)) if e.kind() == std::io::ErrorKind::ConnectionReset => (),
         other => panic!("The line did not end: {other:?}"),
     }
-}
-
-#[test]
-fn a_ping_can_come_between_two_pieces_of_the_door_list() {
-    let ours = Ours::new();
-    let mut socket = connect(&ours);
-    let bytes = serde_json::to_vec(&[door(&ours)]).unwrap();
-    socket
-        .send(Message::Frame(Frame::message(
-            vec![bytes[0]],
-            OpCode::Data(Data::Text),
-            false,
-        )))
-        .unwrap();
-    socket.send(Message::Ping(vec![7].into())).unwrap();
-    assert_eq!(socket.read().unwrap(), Message::Pong(vec![7].into()));
-    socket
-        .send(Message::Frame(Frame::message(
-            bytes[1..].to_vec(),
-            OpCode::Data(Data::Continue),
-            true,
-        )))
-        .unwrap();
-    assert_eq!(
-        socket.read().unwrap(),
-        Message::binary(bundle(&News::Open, &[]).unwrap())
-    );
-}
-
-#[test]
-fn the_door_stops_at_a_large_header_without_waiting_for_the_body() {
-    let ours = Ours::new();
-    let mut socket = connect(&ours);
-    FrameHeader {
-        opcode: OpCode::Data(Data::Text),
-        mask: Some([1; 4]),
-        ..Default::default()
-    }
-    .format(1024 * 1024 + 1, socket.get_mut())
-    .unwrap();
-    ended(&mut socket);
-}
-
-#[test]
-fn splitting_a_message_does_not_raise_the_limit() {
-    let ours = Ours::new();
-    let (mut socket, _) = opened(&ours);
-    for kind in [Data::Binary, Data::Continue] {
-        socket
-            .send(Message::Frame(Frame::message(
-                vec![0; 530_000],
-                OpCode::Data(kind),
-                false,
-            )))
-            .unwrap();
-    }
-    // Neither fragment is too big. No final fragment is coming.
-    ended(&mut socket);
-}
-
-#[test]
-fn the_door_refuses_unmasked_messages() {
-    let ours = Ours::new();
-    let mut socket = connect(&ours);
-    Frame::message(
-        serde_json::to_vec(&[door(&ours)]).unwrap(),
-        OpCode::Data(Data::Text),
-        true,
-    )
-    .format(socket.get_mut())
-    .unwrap();
-    ended(&mut socket);
-}
-
-#[test]
-fn after_the_door_list_even_a_valid_bundle_must_be_binary() {
-    let ours = Ours::new();
-    let (mut socket, door) = opened(&ours);
-    let bytes = bundle(
-        &Say::Looking {
-            place: door.place,
-            yes: true,
-        },
-        &[],
-    )
-    .unwrap();
-    socket
-        .send(Message::text(String::from_utf8(bytes).unwrap()))
-        .unwrap();
-    ended(&mut socket);
-}
-
-#[test]
-fn a_client_can_close_and_the_carrier_answers() {
-    let ours = Ours::new();
-    let (mut socket, _) = opened(&ours);
-    socket.close(None).unwrap();
-    assert_eq!(socket.read().unwrap(), Message::Close(None));
-}
-
-#[test]
-fn the_carrier_closes_a_refused_line_without_a_reason() {
-    let ours = Ours::new();
-    let mut socket = connect(&ours);
-    socket.send(Message::text("[]")).unwrap();
-    let Message::Close(Some(close)) = socket.read().unwrap() else {
-        panic!()
-    };
-    assert_eq!(close.code, CloseCode::Policy);
-    assert!(close.reason.is_empty());
 }
 
 #[test]
@@ -262,4 +152,27 @@ fn a_large_door_list_does_not_allow_larger_bundles() {
         .send(Message::binary(bundle(&large, &[]).unwrap()))
         .unwrap();
     ended(&mut socket);
+}
+
+#[test]
+fn an_admitted_line_cannot_hold_a_half_message() {
+    let ours = Ours::with_limits(None, |s| s.patience = Some(Duration::from_millis(200)));
+    let (mut line, _) = opened(&ours);
+    line.send(Message::Frame(Frame::message(
+        vec![1; 500],
+        OpCode::Data(Data::Binary),
+        false,
+    )))
+    .unwrap();
+    ended(&mut line);
+}
+
+#[test]
+fn a_malformed_known_message_is_not_a_new_kind() {
+    let ours = Ours::new();
+    let (mut line, door) = opened(&ours);
+    let bad = serde_json::json!({"looking":{"place":door.place,"yes":"sometimes"}});
+    line.send(Message::binary(bundle(&bad, &[]).unwrap()))
+        .unwrap();
+    ended(&mut line);
 }

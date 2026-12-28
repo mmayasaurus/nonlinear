@@ -3,11 +3,12 @@ use crate::marks::room;
 use crate::{Kit, Opened, Seen, Stop, as_it_is, frame, not_looked_at, same, wrong};
 use nonlinear_server::carry::{CarryError, Line};
 use nonlinear_wire::carry::{
-    AtDoor, CarrierPart, DoorKey, Frame, Mark, May, News, PlaceId, PlaceKind, Say, Taken, Up, Way,
+    AtDoor, CarrierPart, DoorKey, Frame, LiveLimits, Mark, May, News, PlaceId, PlaceKind, Say,
+    Taken, Up, Way,
 };
 use std::time::{Duration, Instant};
 
-fn at(one: &Opened) -> AtDoor {
+pub(crate) fn at(one: &Opened) -> AtDoor {
     AtDoor {
         place: one.name.clone(),
         key: one.key.clone(),
@@ -313,18 +314,37 @@ pub(crate) fn two_doors_of_one_person_share_the_pace_and_the_wait(kit: &Kit) -> 
         ),
     )?;
     send(&mut *b, &two, 1)?;
+    if !matches!(
+        next(&mut *b)?,
+        (
+            News::Pace {
+                accepted: false,
+                ms: 1..=1000
+            },
+            _
+        )
+    ) {
+        return wrong("another device lost its line");
+    }
+    send(&mut *b, &two, 2)?;
     for wait in [1000, 2000] {
         same(
             "the wait",
             &next(&mut *b)?,
-            &(News::Wait { ms: wait }, vec![]),
+            &(
+                News::Wait {
+                    ms: wait,
+                    place: None,
+                },
+                vec![],
+            ),
         )?;
         shut(&mut *b)?;
-        same(
-            "a new start during the wait",
-            &open(&one).map(drop),
-            &Err(CarryError::NotOurs),
-        )?;
+        let mut fresh = open(&one)?;
+        send(&mut *fresh, &one, 3)?;
+        if !matches!(next(&mut *fresh)?,(News::Wait{place:Some(ref p),..},_) if *p==one.name) {
+            return wrong("the wait didn't stay with the person");
+        }
         if wait == 1000 {
             std::thread::sleep(Duration::from_millis(1050));
             b = open(&two)?;
@@ -366,29 +386,26 @@ pub(crate) fn a_slow_reader_cannot_hold_up_a_room(kit: &Kit) -> Seen {
         return not_looked_at("the pieces are too small to fill a connection quickly");
     }
     let open = || kit.carrier.line(&[at(&room)], None);
-    let measured = kit.carrier.about(&kit.home)?.measured;
-    let _slow = open()?;
-    let mut fast = open()?;
-    let mut writer = open()?;
-    for n in 1..=16 {
-        let f = crate::limits::of_size(&room.head(Way::ToAll, 1, n), limit.min(512 * 1024))?;
-        writer.send(&Say::Live, Some(&f))?;
-        let ms = if measured {
-            let (News::Pace { ms, accepted: true }, _) = next(&mut *writer)? else {
+    with_live(kit, unlimited(), || {
+        let _slow = crate::sockets::watching(kit, &room)?;
+        let mut fast = open()?;
+        let mut writer = open()?;
+        for n in 1..=80 {
+            let f = crate::limits::of_size(&room.head(Way::ToAll, 1, n), limit.min(512 * 1024))?;
+            writer.send(&Say::Live, Some(&f))?;
+            if !matches!(next(&mut *writer)?, (News::Pace { accepted: true, .. }, _)) {
                 return wrong("a slow reader stopped the writer");
-            };
-            ms
-        } else {
-            100
-        };
-        let sent = next(&mut *writer)?;
-        let got = next(&mut *fast)?;
-        if sent != got || got.1 != [f] {
-            return wrong("one reader held another up");
+            }
+            let sent = next(&mut *writer)?;
+            if sent != next(&mut *fast)? || sent.1 != [f] {
+                return wrong("one reader held another up");
+            }
+            if n >= 16 && n % 8 == 0 && !kit.exchange(Up::default())?.looking.contains(&room.name) {
+                return Ok(());
+            }
         }
-        std::thread::sleep(Duration::from_millis(ms.min(2000) + 5));
-    }
-    Ok(())
+        wrong("the full queue didn't end the slow reader's line")
+    })
 }
 
 pub(crate) fn a_room_only_lets_a_reader_send_a_look(kit: &Kit) -> Seen {
@@ -497,7 +514,6 @@ pub(crate) fn a_line_hears_nothing_from_another_room(kit: &Kit) -> Seen {
 }
 
 pub(crate) fn all_rooms_share_one_second_and_each_person_keeps_their_day(kit: &Kit) -> Seen {
-    use nonlinear_wire::carry::LiveLimits;
     need(kit, &[CarrierPart::Line, CarrierPart::Room], 2, 2)?;
     let about = kit.carrier.about(&kit.home)?;
     if !about.measured {
@@ -547,11 +563,11 @@ pub(crate) fn all_rooms_share_one_second_and_each_person_keeps_their_day(kit: &K
             &false,
         )?;
         drop(first);
-        same(
-            "a fresh line with no day left",
-            &open(&a).map(drop),
-            &Err(CarryError::NotOurs),
-        )?;
+        let mut fresh = open(&a)?;
+        fresh.send(&Say::Live, Some(&frame(&a.head(Way::ToAll, 1, 2), 32)?))?;
+        if !matches!(next(&mut *fresh)?,(News::Wait{place:Some(ref p),..},_) if *p==a.name) {
+            return wrong("a fresh line forgot the person's day");
+        }
         std::thread::sleep(Duration::from_millis(2050));
         same(
             "the second room at its next turn",
@@ -564,12 +580,469 @@ pub(crate) fn all_rooms_share_one_second_and_each_person_keeps_their_day(kit: &K
     result
 }
 
+fn change_room(kit: &Kit, remove: bool) -> Seen {
+    need(kit, &[CarrierPart::Line, CarrierPart::Room], 1, 1)?;
+    let one = kit.open_kind(PlaceKind::Room, May::Both)?;
+    let mut line = kit.carrier.line(&[at(&one)], None)?;
+    let mut now = as_it_is(&[(&one.key, May::Take)]);
+    now.kind = PlaceKind::Room;
+    if remove {
+        now.doors.clear();
+    }
+    kit.carrier.place(&kit.home, &one.name, &now)?;
+    shut(&mut *line)
+}
+
+pub(crate) fn a_changed_room_right_ends_the_line(kit: &Kit) -> Seen {
+    change_room(kit, false)
+}
+
+pub(crate) fn a_removed_door_leaves_the_room(kit: &Kit) -> Seen {
+    change_room(kit, true)
+}
+
+pub(crate) fn closing_a_log_with_a_last_step_ends_the_line(kit: &Kit) -> Seen {
+    need(kit, &[CarrierPart::Line, CarrierPart::Log], 1, 1)?;
+    let one = kit.open_kind(PlaceKind::Log, May::Take)?;
+    let mut line = kit.carrier.line(&[at(&one)], None)?;
+    kit.carrier.empty(
+        &kit.home,
+        &one.name,
+        Some(&frame(&one.head(Way::ToAll, 1, 1), 32)?),
+    )?;
+    shut(&mut *line)
+}
+
+pub(crate) fn a_log_hides_when_the_home_was_here(kit: &Kit) -> Seen {
+    need(kit, &[CarrierPart::Log], 1, 0)?;
+    let log = kit.open_kind(PlaceKind::Log, May::Take)?;
+    kit.exchange(Up::default())?;
+    same("the home's time in a log", &log.after(0, 0)?.home_at, &None)
+}
+
+pub(crate) fn looking_ends_with_the_line(kit: &Kit) -> Seen {
+    need(kit, &[CarrierPart::Line], 1, 1)?;
+    let one = kit.open(May::Take)?;
+    let mut door = at(&one);
+    door.looking = true;
+    let line = kit.carrier.line(&[door], None)?;
+    if !kit.exchange(Up::default())?.looking.contains(&one.name) {
+        return wrong("a reader didn't appear");
+    }
+    drop(line);
+    std::thread::sleep(Duration::from_millis(250));
+    if kit.exchange(Up::default())?.looking.contains(&one.name) {
+        return wrong("a reader stayed after leaving");
+    }
+    Ok(())
+}
+
+pub(crate) fn a_box_starts_after_the_mark_and_sends_late_steps(kit: &Kit) -> Seen {
+    need(kit, &[CarrierPart::Line], 1, 1)?;
+    room(kit, 0, 4)?;
+    let one = kit.open(May::Take)?;
+    let third = one.step(1, 3)?;
+    kit.send(vec![one.step(1, 1)?, third.clone()])?;
+    let mut door = at(&one);
+    door.after = Mark { series: 1, n: 1 };
+    let mut line = kit.carrier.line(&[door], None)?;
+    for n in [3, 2, 4] {
+        let step = if n == 3 {
+            third.clone()
+        } else {
+            one.step(1, n)?
+        };
+        if n != 3 {
+            kit.send(vec![step.clone(), step.clone()])?;
+        }
+        same(
+            "a step after a gap",
+            &next(&mut *line)?,
+            &(News::Step, vec![step]),
+        )?;
+    }
+    same(
+        "a repeated step",
+        &line.receive(Duration::from_millis(50))?,
+        &None,
+    )
+}
+
+pub(crate) fn a_home_cannot_open_more_lines_than_it_names(kit: &Kit) -> Seen {
+    let Some(limit @ 1..=100) = kit.carrier.about(&kit.home)?.limits.lines else {
+        return not_looked_at("set a home limit of 1 to 100 lines");
+    };
+    need(kit, &[CarrierPart::Line], 1, limit)?;
+    let one = kit.open(May::Take)?;
+    let mut now = as_it_is(&[]);
+    let mut doors = Vec::new();
+    for _ in 0..=limit {
+        let mut d = at(&one);
+        d.key = DoorKey::random()?;
+        now.doors.extend(as_it_is(&[(&d.key, May::Take)]).doors);
+        doors.push(d);
+    }
+    kit.carrier.place(&kit.home, &one.name, &now)?;
+    let mut lines = Vec::new();
+    for d in doors {
+        let got = kit.carrier.line(&[d], None);
+        if lines.len() as u64 == limit {
+            return same("one line too many", &got.map(drop), &Err(CarryError::Full));
+        }
+        lines.push(got?);
+    }
+    wrong("no last line")
+}
+
+pub(crate) fn four_full_pieces_can_cross_each_way(kit: &Kit) -> Seen {
+    need(kit, &[CarrierPart::Line], 1, 1)?;
+    let limits = room(kit, 4, 4)?;
+    let Some(size @ 512..=4194304) = limits.piece else {
+        return not_looked_at("choose a piece up to four MiB");
+    };
+    if limits.waiting.is_some_and(|n| n < 4 * size) || limits.stored.is_some_and(|n| n < 8 * size) {
+        return not_looked_at("four pieces each way need more space");
+    }
+    let one = kit.open(May::Both)?;
+    let piece = |way, n| crate::limits::of_size(&one.head(way, 1, n), size);
+    let steps = (1..=4)
+        .map(|n| piece(Way::ToPhone, n))
+        .collect::<Result<Vec<_>, _>>()?;
+    kit.send(steps.clone())?;
+    let mut line = kit.carrier.line(&[at(&one)], None)?;
+    std::thread::sleep(Duration::from_millis(150));
+    for n in 1..=4 {
+        line.send(&Say::Mail, Some(&piece(Way::ToMac, n)?))?;
+    }
+    let (mut got, mut receipts) = (Vec::new(), 0);
+    for _ in 0..8 {
+        match next(&mut *line)? {
+            (News::Step, frame) => got.extend(frame),
+            (News::Posted(Taken::New), f) if f.is_empty() => receipts += 1,
+            _ => return wrong("unexpected answer while exchanging pieces"),
+        }
+    }
+    if got != steps || receipts != 4 || kit.mail(&one.name)?.len() != 4 {
+        return wrong("a piece or receipt was lost");
+    }
+    Ok(())
+}
+
+pub(crate) fn a_full_box_gives_no_receipt(kit: &Kit) -> Seen {
+    need(kit, &[CarrierPart::Line], 1, 1)?;
+    let limits = crate::limits::available(kit)?;
+    let Some(cap) = limits
+        .waiting
+        .into_iter()
+        .chain(limits.stored)
+        .min()
+        .filter(|n| *n <= crate::limits::FILL_MOST)
+    else {
+        return not_looked_at("too much mail to fill");
+    };
+    let size = limits.piece.unwrap_or(614400).min(cap);
+    if size < 256 || cap / size > 100 {
+        return not_looked_at("need fewer, larger pieces");
+    }
+    let one = kit.open(May::Both)?;
+    let mut line = kit.carrier.line(&[at(&one)], None)?;
+    for n in 1..=cap / size + 2 {
+        let mail = crate::limits::of_size(&one.head(Way::ToMac, 0, n), size)?;
+        line.send(&Say::Mail, Some(&mail))?;
+        let got = next(&mut *line)?.0;
+        if got == News::Full {
+            if n == 1 {
+                return wrong("no mail fit");
+            }
+            line.send(
+                &Say::Looking {
+                    place: one.name.clone(),
+                    yes: true,
+                },
+                None,
+            )?;
+            return same("after full", &next(&mut *line)?.0, &News::Looking);
+        }
+        if got != News::Posted(Taken::New) || n * size > limits.waiting.unwrap_or(u64::MAX) {
+            return wrong("a receipt came for mail that didn't fit");
+        }
+    }
+    wrong("the box never filled")
+}
+
+fn set(kit: &Kit, live: LiveLimits) -> Seen {
+    kit.exchange(Up {
+        live: Some(live),
+        ..Default::default()
+    })
+    .map(drop)
+}
+fn with_live(kit: &Kit, limits: LiveLimits, check: impl FnOnce() -> Seen) -> Seen {
+    need(kit, &[CarrierPart::Line, CarrierPart::Room], 1, 1)?;
+    let Some(before) = kit.carrier.about(&kit.home)?.live else {
+        return not_looked_at("the carrier doesn't measure live work");
+    };
+    set(kit, limits)?;
+    let result = check();
+    set(kit, before)?;
+    result
+}
+fn unlimited() -> LiveLimits {
+    LiveLimits {
+        per_second: None,
+        per_day: None,
+        person_day: None,
+        look_ms: None,
+        early_wait: None,
+        most_bytes: None,
+    }
+}
+
+pub(crate) fn an_open_limit_stays_open(kit: &Kit) -> Seen {
+    with_live(kit, unlimited(), || {
+        same(
+            "no limit",
+            &kit.carrier.about(&kit.home)?.live,
+            &Some(unlimited()),
+        )
+    })
+}
+
+fn live(line: &mut dyn Line, one: &Opened, n: u64) -> Result<News, Stop> {
+    line.send(&Say::Live, Some(&frame(&one.head(Way::ToAll, 1, n), 32)?))?;
+    Ok(next(line)?.0)
+}
+
+pub(crate) fn a_writer_cannot_hear_the_room(kit: &Kit) -> Seen {
+    with_live(kit, unlimited(), || {
+        let one = kit.open_kind(PlaceKind::Room, May::Put)?;
+        let mut line = kit.carrier.line(&[at(&one)], None)?;
+        same(
+            "a writer's pace",
+            &live(&mut *line, &one, 1)?,
+            &News::Pace {
+                accepted: true,
+                ms: 0,
+            },
+        )?;
+        same(
+            "a writer heard the room",
+            &line.receive(Duration::from_millis(150))?,
+            &None,
+        )
+    })
+}
+
+pub(crate) fn a_room_keeps_count_when_empty(kit: &Kit) -> Seen {
+    if !kit.carrier.about(&kit.home)?.numbered {
+        return not_looked_at("no room numbers");
+    }
+    with_live(kit, unlimited(), || {
+        let one = kit.open_kind(PlaceKind::Room, May::Both)?;
+        for n in 1..=2 {
+            let mut line = kit.carrier.line(&[at(&one)], None)?;
+            live(&mut *line, &one, n)?;
+            same(
+                "the next room number",
+                &next(&mut *line)?.0,
+                &News::Live {
+                    number: Some(n),
+                    look: false,
+                },
+            )?;
+            drop(line);
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        crate::misfit(
+            "a last frame in a room",
+            kit.carrier.empty(
+                &kit.home,
+                &one.name,
+                Some(&frame(&one.head(Way::ToAll, 1, 3), 32)?),
+            ),
+        )
+    })
+}
+
+pub(crate) fn the_home_day_stops_only_live_writes(kit: &Kit) -> Seen {
+    let used = kit
+        .carrier
+        .about(&kit.home)?
+        .live_today
+        .values()
+        .sum::<u64>();
+    with_live(
+        kit,
+        LiveLimits {
+            per_day: Some(used + 1),
+            ..unlimited()
+        },
+        || {
+            let one = kit.open_kind(PlaceKind::Room, May::Both)?;
+            let mut line = kit.carrier.line(&[at(&one)], None)?;
+            live(&mut *line, &one, 1)?;
+            next(&mut *line)?;
+            if !matches!(live(&mut *line,&one,2)?,News::Wait{place:Some(p),ms:1..} if p==one.name) {
+                return wrong("the live day didn't end for this room");
+            }
+            line.send(
+                &Say::Looking {
+                    place: one.name.clone(),
+                    yes: true,
+                },
+                None,
+            )?;
+            same(
+                "reading after the live day",
+                &next(&mut *line)?.0,
+                &News::Looking,
+            )
+        },
+    )
+}
+
+pub(crate) fn half_the_day_slows_the_room(kit: &Kit) -> Seen {
+    let used = kit
+        .carrier
+        .about(&kit.home)?
+        .live_today
+        .values()
+        .sum::<u64>();
+    with_live(
+        kit,
+        LiveLimits {
+            per_day: Some((used + 1) * 2),
+            ..unlimited()
+        },
+        || {
+            let one = kit.open_kind(PlaceKind::Room, May::Both)?;
+            let mut now = as_it_is(&[(&one.key, May::Both)]);
+            now.kind = PlaceKind::Room;
+            now.doors[0].most = Some(1.0);
+            kit.carrier.place(&kit.home, &one.name, &now)?;
+            let mut line = kit.carrier.line(&[at(&one)], None)?;
+            same(
+                "the pace at half the day",
+                &live(&mut *line, &one, 1)?,
+                &News::Pace {
+                    accepted: true,
+                    ms: 2000,
+                },
+            )
+        },
+    )
+}
+
+pub(crate) fn changing_limits_keeps_the_day(kit: &Kit) -> Seen {
+    with_live(kit, unlimited(), || {
+        let one = kit.open_kind(PlaceKind::Room, May::Both)?;
+        let mut line = kit.carrier.line(&[at(&one)], None)?;
+        live(&mut *line, &one, 1)?;
+        let before = kit.carrier.about(&kit.home)?.live_today;
+        set(kit, LiveLimits::default())?;
+        if before.is_empty() {
+            return wrong("no bundles counted");
+        }
+        same(
+            "changing limits",
+            &kit.carrier.about(&kit.home)?.live_today,
+            &before,
+        )
+    })
+}
+
+pub(crate) fn one_door_replaces_its_oldest_line(kit: &Kit) -> Seen {
+    let Some(cap @ 1..=100) = kit.carrier.about(&kit.home)?.limits.door_lines else {
+        return not_looked_at("set a door limit of 1 to 100 lines");
+    };
+    need(kit, &[CarrierPart::Line], 1, cap)?;
+    let one = kit.open(May::Take)?;
+    let mut lines = (0..=cap)
+        .map(|_| kit.carrier.line(&[at(&one)], None))
+        .collect::<Result<Vec<_>, _>>()?;
+    shut(&mut *lines[0])?;
+    for line in &mut lines[1..] {
+        line.send(
+            &Say::Looking {
+                place: one.name.clone(),
+                yes: false,
+            },
+            None,
+        )?;
+        same("a newer line", &next(&mut **line)?.0, &News::Looking)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn a_room_keeps_reading_after_a_large_or_early_look(kit: &Kit) -> Seen {
+    if kit
+        .carrier
+        .about(&kit.home)?
+        .limits
+        .piece
+        .is_some_and(|n| n < 513)
+    {
+        return not_looked_at("need a piece of at least 513 bytes");
+    }
+    let limits = LiveLimits {
+        most_bytes: Some(512),
+        look_ms: Some(5000),
+        ..unlimited()
+    };
+    with_live(kit, limits, || {
+        let one = kit.open_kind(PlaceKind::Room, May::Take)?;
+        let mut line = kit.carrier.line(&[at(&one)], None)?;
+        let look = |size| crate::limits::of_size(&one.head(Way::ToAll, 1, 1), size);
+        line.send(&Say::Look, Some(&look(513)?))?;
+        same(
+            "too large",
+            &next(&mut *line)?.0,
+            &News::TooBig {
+                place: one.name.clone(),
+                most: 512,
+            },
+        )?;
+        let small = look(512)?;
+        line.send(&Say::Look, Some(&small))?;
+        same(
+            "the pace for a look",
+            &next(&mut *line)?.0,
+            &News::Pace {
+                accepted: true,
+                ms: 5000,
+            },
+        )?;
+        same("the look", &next(&mut *line)?.1, &vec![small.clone()])?;
+        line.send(&Say::Look, Some(&small))?;
+        if !matches!(
+            next(&mut *line)?.0,
+            News::Pace {
+                accepted: false,
+                ms: 1..=5000
+            }
+        ) {
+            return wrong("an early look got no pace");
+        }
+        line.send(
+            &Say::Looking {
+                place: one.name.clone(),
+                yes: false,
+            },
+            None,
+        )?;
+        same("after the early look", &next(&mut *line)?.0, &News::Looking)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::VecDeque;
     struct Unnumbered(VecDeque<u64>);
     impl Line for Unnumbered {
+        fn ender(&self) -> std::sync::Arc<dyn Fn() + Send + Sync> {
+            std::sync::Arc::new(|| ())
+        }
         fn send(&mut self, _: &Say, _: Option<&Frame>) -> Result<(), CarryError> {
             Ok(())
         }

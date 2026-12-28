@@ -72,6 +72,10 @@ impl App {
         boxes
     }
 
+    pub(crate) fn refused(&self) {
+        self.strangers.fetch_add(1, Ordering::Relaxed);
+    }
+
     /// The day so far.
     pub(crate) fn day(&self) -> MutexGuard<'_, (u64, Ms)> {
         let mut day = lock(&self.day);
@@ -251,7 +255,7 @@ pub(crate) async fn door(State(app): State<Arc<App>>, request: Request) -> Respo
     };
     let mut answer = answer.unwrap_or_else(refusal);
     if answer.status() == StatusCode::NOT_FOUND {
-        app.strangers.fetch_add(1, Ordering::Relaxed);
+        app.refused();
         // Whatever was found out about a page until then isn't said.
         page = None;
     }

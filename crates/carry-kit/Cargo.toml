@@ -34,7 +34,9 @@ rand = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["net", "rt-multi-thread"] }
 ureq = { workspace = true }
+tungstenite = { workspace = true }
+tokio-tungstenite = { workspace = true }
+futures-util = { workspace = true, features = ["sink"] }
 
 [dev-dependencies]
-tungstenite = { workspace = true }
 tempfile = { workspace = true }

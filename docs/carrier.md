@@ -22,12 +22,25 @@ hand it out too. These settings also work in the Rust program.
 
 | Setting | At first | What it controls |
 |---|---|---|
-| `CARRIER_LINES` | `none` | Open lines per home. Set a number to leave room for other homes |
-| `CARRIER_QUEUE` | 32 | Room messages waiting for one reader. Choose a positive number. An unbounded queue would let one reader fill memory |
-| `CARRIER_PATIENCE` | 10 | Seconds for the first message or one blocked write. Use `none` for no end. A quiet open line can always sleep |
+| `CARRIER_LINES` | `none` | Open lines per home |
+| `CARRIER_DOOR_LINES` | 8 | Open lines per door in a place. Replace the oldest |
+| `CARRIER_QUEUE` | 32 | Room messages waiting for one reader. The separate queue for replies has the same size |
+| `CARRIER_PATIENCE` | 10 | Seconds to show the keys. Also seconds without progress partway through a message |
+| `CARRIER_SLOW` | 10 | Seconds a write may be blocked since the last byte went out |
+| `CARRIER_QUIET` | 90 | Seconds without a message from the device |
+| `CARRIER_PIECE` | 614400 | Bytes per frame, including the head |
+| `CARRIER_WAITING` | 6291456 | Bytes of mail waiting in one place |
+| `CARRIER_STORED` | 268435456 | Bytes stored for one home |
+| `CARRIER_PLACES` | 1000 | Places per home |
+| `CARRIER_FRAMES` | 4096 | Frames per bundle. The format itself stops at 4096 |
+| `CARRIER_REQUESTS_A_DAY` | `none` | Calls with good keys per UTC day across this carrier |
 
-The same choices in `Settings` are `limits.lines`, `queue` and `patience`. The home sets its live
-limits in an exchange. See “Rooms” below.
+Use positive whole numbers. Use `none` to remove a limit. Keep a finite queue
+so one slow reader cannot fill memory. The home sets its live limits in an exchange.
+
+If the service around the carrier has other allowances, set `CARRIER_ALLOWANCE`
+to the JSON list shown under `about`. By default there are none. The program
+reports those numbers as given. The service counts and enforces them.
 
 Then run the kit in the first shell. Use the address the carrier printed.
 
@@ -40,7 +53,7 @@ looks at more if you tell it more: `--again <command>` stops your carrier hard a
 `--app <folder>` has the files that you hand out, and `--use-up-the-day` lets it use up what is
 left of a day. Use a test home with empty boxes. The kit temporarily changes its live limits
 and puts them back. The kit opens places and closes them again.
-One stays closed with a last frame for up to a minute.
+A place closed with a last frame can stay closed for up to a minute.
 
 The kit samples delays like 50 ms and checks that a last frame stays for more than five seconds.
 It can't rule out smaller differences or wait 30 days in real time. It doesn't inspect a program’s files or fill
@@ -84,6 +97,11 @@ remains, up to the largest body allowed (four times `piece` plus 1,048,576 bytes
 the connection may close. Otherwise the sender might never hear the refusal.
 
 **The key** for HTTP calls comes in the header `Authorization: Bearer <64 letters>`, never in an address. A line takes its keys in the first message only.
+
+Apply the same rules when a WebSocket upgrade fails. Only 404 with our version
+header means the door is unknown. A bare 429 means the allowance ran out.
+A 301, a bare 404, 502, 503 or a plain 200 is no proof of lost access.
+Keep the work. Report a different version separately. Never follow a redirect.
 
 **The 404 that everybody gets.** Its body is empty. It is the answer to: no key, a wrong key, the
 key of another place, a key that may not do this, a place that isn't there, an address or a method
@@ -153,8 +171,9 @@ With the home's key, or with the key of any door. The answer is JSON:
 { "speaks": [1], "program": "my-carrier", "version": "0.1",
   "parts": ["box", "wait", "log", "line", "room"], "numbered": true, "measured": true,
   "requests_today": { "<place>": 17 }, "live_today": { "<person>": 2 },
-  "live": { "per_second": 20, "per_day": 2000000, "person_day": 100000 },
-  "limits": { "piece": 614400, "frames": 4096, "waiting": 6291456, "places": 1000, "lines": null, "stored": null,
+  "live": { "per_second": 20, "per_day": 2000000, "person_day": 100000,
+            "early_wait": 1000, "look_ms": 1000, "most_bytes": 65536 },
+  "limits": { "piece": 614400, "frames": 4096, "waiting": 6291456, "places": 1000, "lines": null, "door_lines": 8, "stored": 268435456,
     "allowance": [{ "of": "requests", "most": 100000, "used": 1200, "ends_at": 1798416000000 }] } }
 ```
 
@@ -163,7 +182,8 @@ With the home's key, or with the key of any door. The answer is JSON:
   send changes as mail. `numbered` and `measured` describe rooms. Missing means false.
 - `piece`: the most bytes of one frame, head and all. `waiting`: the most bytes of mail to the home
   that may wait in one place. Frames to the phone count only towards `stored`.
-  `places` counts all places of one home, even closed places with a last frame. `lines`: open lines per home. `stored`: the most bytes of everything of one home.
+  `places` counts all places of one home, even closed places with a last frame. `lines`: open lines per home.
+  `door_lines` counts lines with one key in one place. `stored`: the most bytes of everything of one home.
 - `allowance`: what a day or a month has, if it has an end. `of` is `requests`, `rows`, `messages` or
   `out` (bytes that go out). `used` is `null` if you don't know. Without an allowance,
   send an empty list (`"allowance": []`), never `null`.
@@ -209,7 +229,7 @@ Any matching permission counts. Omitted `until` and `app_at` mean `null`.
 ### `DELETE /v1/place/{place}` (home)
 
 Closes the place. The body is empty, or one last frame, `to_phone` for a box or
-`to_all` for a log. A room takes no last frame. Closing ends its lines. The
+`to_all` for a log. A last frame for an open room gets 400. Closing ends its lines. The
 answer is 204, also if the place is gone or closed already: the home asks again when an answer got
 lost. Another home's place gets the 404. A bad last frame gets 400 and an oversized one 413.
 A bad last frame for a missing place gets 400 too. A valid one gets 204 and creates nothing.
@@ -343,26 +363,39 @@ exact `app_at` of **every** place. A native client sends none. A refused list ge
 one close with code 1008 and no reason. Treat a missing place, a wrong key, expired
 access and a key still waiting to return alike. Avoid revealing which check failed
 by the time it takes. Rust waits until at least 50 ms from reading a refused list.
-Only after checking access can you answer `"full"` if the home has no line left.
+Check access before any limit. Count a refused list in `strangers`.
+When a door is at its limit, replace its oldest line. Do this for each
+door in the list. Count each replaced line once. If the home still has
+no room, answer `"full"` and keep the old lines. Replace them only on admission.
 
-Every message after the list is a **binary WebSocket message** with one bundle.
+**A sign of life.** After 30 seconds without sending anything the device
+sends the text `here`. Answer with the same text. These are the only text
+messages after the list. Neither spends a call or a live turn. The client
+ends a line after 90 seconds without hearing anything. The Rust carrier does
+the same unless `CARRIER_QUIET` says otherwise. Remove the line from `looking`
+as soon as it ends. WebSocket pings and pongs still work. A page needs none.
+
+Every other message after the list is a **binary WebSocket message** with one bundle.
 The table gives its JSON part. Only rows that say “frame” carry a second part,
 one unchanged frame. Keep the carrier's replies on a line to the fields in this table.
-The receiver rejects extra fields such as other people's counts. For a send to the
+Never send another person's counts. Receivers pass over unknown fields
+everywhere. Pass over an unknown kind of message and its frames too. For a send to the
 carrier the JSON and lengths together may use up to 1,024 bytes beside `piece`.
 The place comes from the frame's `mailbox`.
 
-The Rust carrier uses axum's WebSocket upgrade. The blocking client uses
-tungstenite on the connection to the checked address. Both use WebSocket version
+The Rust carrier uses axum's WebSocket upgrade. The client uses
+tokio-tungstenite on the connection to the checked address. Both use WebSocket version
 13. Mask every client frame. A message may arrive in pieces, with a ping between
-them. Answer a close from either end. A quiet line may stay open after admission.
+them. Answer a close from either end.
 
 Axum sets one limit for the whole connection. Set both the WebSocket frame limit
 and the message limit to the larger of the door list and bundle limits. Refuse a
 frame above that size from its header. Count all fragments toward the message
 limit. Check the separate limit for the list or bundle before decoding it. With
 no `piece` limit, the Rust carrier uses the client's 64 MiB answer limit for a
-bundle on a line. This bounds what a length in a header can ask it to reserve.
+bundle on a line. Bound the write buffer too, even before a key is shown.
+Rust allows twice the larger size for outstanding writes, including automatic
+answers to pings. Do not keep a separate list of unanswered pings.
 
 The app's client currently uses `ws://` on the same Mac. A carrier over `https`
 will need `wss://` with TLS on the checked connection. Verify the certificate
@@ -376,15 +409,28 @@ and host name before sending any keys. Never follow a redirect with them.
 | Carrier | `"looking"` | That change was made. The home sees the place in `looking` while any line looks |
 | Device | `"mail"` | One `to_mac` frame to a box with put |
 | Carrier | `{"posted":"new"}` or `{"posted":"before"}` | Same as putting mail over HTTP. Keep the piece until the home confirms it |
-| Carrier | `"full"` or `{"used_up":{"until":1798416000000}}` | No room, or the day ended. Keep the unsent work and try again later |
+| Carrier | `"full"` | Mail did not fit. Keep it and try again later. The line stays open. At admission only, this ends the attempt |
+| Carrier | `{"used_up":{"until":1798416000000}}` | The day for calls ended. End the line. Keep unsent work and try again then |
 
 `looking` defaults to false and `after` to zero. Subscribe before reading. Send each
-visible step once in mark order, taking turns across places. In an open log, number
-from 1 in each new series. Wait at a gap within a series until it is filled or a
-complete new whole replaces it. A door's first mark may begin later. HTTP `after`
-still gives all available marks in order, including after a gap. Advance a saved
-mark only through what was applied. After a break send that mark in the next list.
-The carrier keeps no reader position after the line ends.
+visible step once, taking turns across places. Start with stored steps in
+mark order. In a box, never wait for a gap. A number may be missing for good.
+Send a late step once when it comes, even after higher numbers.
+
+In an open log, start each series at 1. Wait at a gap until it fills or a
+complete new whole replaces it. A door's first mark may begin later.
+HTTP `after` gives all available marks in order, including after a gap.
+With either method, save the mark only through the last applied number
+before the first gap. Pass over steps already applied. After a break use
+that saved mark in the next list. The carrier keeps no reader position
+after the line ends.
+
+Read and write at the same time. Bound the replies waiting to go out.
+Rust reserves room for a receipt before taking mail. It leaves stored
+steps in place until the writer can take them. The client keeps reading
+during a send. It can hold 512 answers and up to 64 MiB of frame data
+for the next receive calls. On overflow reconnect at the saved mark.
+Give each call one deadline. A trickle of bytes never extends it.
 
 Let an idle line sleep. A revoked door must end the **whole** line within one second,
 including a blocked write. Expiry, closure, a changed grant or a changed page address
@@ -404,10 +450,14 @@ one room must have the same person and `most`. These are opaque labels, never na
 | Device | `"live"` or `"look"` | One sealed `to_all` frame. Live needs put. A look needs take and can only carry presence |
 | Carrier | `{"pace":{"ms":100,"accepted":true}}` | Only to the sender. Wait this long before sending again. If false, keep the bundle and retry then |
 | Carrier | `{"live":{"number":17,"look":false}}` | The frame, to each current reader including the sender if it may read |
-| Carrier | `{"wait":{"ms":1000}}` | End the line. Wait this long before reconnecting |
+| Carrier | `{"wait":{"ms":1000}}` | This line sent early. End it and wait this long |
+| Carrier | `{"wait":{"place":"<room>","ms":1000}}` | Wait before sending here. Reading and other places carry on |
+| Carrier | `{"too_big":{"place":"<room>","most":65536}}` | Send a smaller live frame or use mail. The line stays open |
 
 A numbered carrier assigns one increasing number per accepted bundle, from 1 in
-each room. All readers get the same order. Keep the counter and no history.
+each room. All readers get the same order. Keep the counter even after
+everyone leaves. A choice that depends on order must never see a number
+twice. Keep no history.
 A pace comes before the sender's own copy. No line hears a count, timestamp,
 other room, change of membership or another person's pace. Check signatures and
 rights at both ends. A carrier cannot tell what is in a look. Keep work locally
@@ -418,22 +468,34 @@ leave them alone. Inside it a missing field takes its default below. Each accept
 a positive whole number or `null` for no limit. Changing limits resets no counts.
 
 ```json
-{"live":{"per_second":20,"per_day":2000000,"person_day":100000}}
+{"live":{"per_second":20,"per_day":2000000,"person_day":100000,"early_wait":1000,"look_ms":1000,"most_bytes":65536}}
 ```
 
 - `per_second` counts accepted bundles in any rolling second across all rooms of a
   home. If full, answer with the next pace and `accepted:false`. Give no number.
 - `per_day` and `person_day` count accepted bundles until midnight UTC. At half of
-  the home's live day, double the interval. At the end, wait until midnight.
+  the home's live day, double the interval. At either daily limit, still
+  admit the line. Answer sends with a wait naming the room until midnight UTC.
+  Use the date only for days. Measure intervals with a clock that only goes forward.
 - Count people who send, across all their lines and reconnects. Keep a sender active
   for a second or through their next turn, whichever is longer. At 20 per second
   the intervals for up to 2, 4, 6, 10 and 25 senders are 100, 200, 300, 500 and
   1,250 ms. Beyond 25, double with each doubling of the group. Scale by 20 divided
   by `per_second`, rounding up. With no ceiling omit that step.
 - A door's `most` is a further ceiling in bundles per second, or `null` for none.
-  A look always waits at least a second. Use the longer interval. A pace of zero
-  means the next send can go at once. Sending early closes the line and bars that
-  person for one second, then two, then four and so on. A new line never resets it.
+  `look_ms` adds a minimum interval after a look. Use the longest interval.
+  Zero in a pace means the next send can go at once.
+- Keep the person's next turn and the turn told to each line for that person.
+  If another device used the turn, reply with the remaining interval and
+  `accepted:false`. Only sending before this line's own turn is early.
+- `early_wait` gives the first wait in milliseconds. End the early line.
+  Double the wait each time, up to 60 seconds. Start over after five minutes
+  without an early send. During the wait, admit other lines and answer sends
+  with a wait naming the room. If `early_wait` is `null`, answer early sends
+  with `accepted:false` and the remaining interval. Keep the line open.
+- `most_bytes` counts the live frame including its head, for looks too.
+  Use the smaller of this and `piece`. With `null`, use `piece` alone.
+  Give an oversize frame no turn, number or delivery.
 
 **Without numbers** (`numbered:false`), live messages have `number:null`. Before
 a choice needing an order, send `{"first":{"place":"<room>","id":"<random id>"}}`.
@@ -443,10 +505,33 @@ sealed message. Never wait for a missing turn. **Without measurement**
 (`measured:false`), no pace comes. The home measures instead. While it sleeps
 senders pace themselves locally. That cannot restrain a changed client.
 
-The Cloudflare program must keep all places of a home in one object. On sleep
-preserve each socket's grants and last sent marks, room counters and live budgets.
-Recheck access on waking before any delivery. Keep the sealed logs and mail
-through restarts. The in-memory Rust carrier loses them on a process stop.
+### When a Cloudflare object sleeps
+
+Keep one home in one Durable Object. Keep the sealed logs and mail through
+restarts. Keep each socket's grants, admission order, position, turns and
+last activity through sleep. Save room counters, live budgets and waits.
+Check access again on waking before delivery. Keep the deadline for showing
+keys separate. A sign of life never admits a socket.
+
+Use [WebSocket hibernation](https://developers.cloudflare.com/durable-objects/api/state/).
+Accept sockets with `ctx.acceptWebSocket(ws)`. In the constructor set
+
+```js
+ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("here", "here"))
+```
+
+This applies to all sockets on the object. The reply does not wake it.
+On an alarm, compare the last ordinary message time with
+`ctx.getWebSocketAutoResponseTimestamp(ws)`, a Date or null. Take the later
+time. End quiet lines, clear their looking state and set the next alarm for
+the earliest deadline. Include expiry even while the socket sleeps.
+
+[Cloudflare's prices](https://developers.cloudflare.com/durable-objects/platform/pricing/)
+count one request to open a socket. Automatic replies add no duration charge.
+Outgoing messages are free. Budget one request per 20 incoming application
+messages. At one every 30 seconds, allow for 2,880 messages or 144 requests
+per idle line per day. This is a budget estimate. A text message is different
+from a protocol ping. Count alarms and their running time separately.
 
 ## The part `wait`
 

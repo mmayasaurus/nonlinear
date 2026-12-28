@@ -365,7 +365,7 @@ fn twenty_in_any_second_and_the_pace_doubles_at_half_a_day() {
             _ => 2500,
         };
         assert_eq!(
-            live.send(person, None, 100),
+            live.send(person, person, &mut 0, 0, 100, 100),
             News::Pace {
                 ms: if i >= 19 { ms * 2 } else { ms },
                 accepted: i < 20
@@ -373,14 +373,14 @@ fn twenty_in_any_second_and_the_pace_doubles_at_half_a_day() {
         );
     }
     assert!(matches!(
-        live.send(&people[0], None, 1099),
+        live.send(&people[0], &people[0], &mut 0, 0, 1099, 1099),
         News::Pace {
             accepted: false,
             ..
         }
     ));
     assert!(matches!(
-        live.send(&people[1], None, 1100),
+        live.send(&people[1], &people[1], &mut 0, 0, 1100, 1100),
         News::Pace { accepted: true, .. }
     ));
     assert_eq!(live.today(1101).values().sum::<u64>(), 21);
@@ -393,14 +393,93 @@ fn a_reader_can_only_send_a_look_once_a_second() {
     use nonlinear_wire::carry::News;
     let person = PlaceId::random().unwrap();
     let mut live = Live::default();
+    let mut turn = 0;
     assert_eq!(
-        live.send(&person, Some(1.0), 100),
+        live.send(&person, &person, &mut turn, 1000, 100, 100),
         News::Pace {
             ms: 1000,
             accepted: true
         }
     );
-    assert_eq!(live.send(&person, Some(1.0), 1099), News::Wait { ms: 1000 });
-    assert!(!live.admits(&person, 2098));
-    assert!(live.admits(&person, 2099));
+    assert_eq!(
+        live.send(&person, &person, &mut turn, 1000, 1099, 1099),
+        News::Wait {
+            ms: 1000,
+            place: None
+        }
+    );
+    assert!(matches!(
+        live.send(&person, &person, &mut turn, 1000, 2098, 2098),
+        News::Wait {
+            ms: 1,
+            place: Some(_)
+        }
+    ));
+    assert!(matches!(
+        live.send(&person, &person, &mut turn, 1000, 2099, 2099),
+        News::Pace { accepted: true, .. }
+    ));
+}
+
+#[test]
+fn a_step_shares_its_bytes_with_the_lane() {
+    let mut t = new();
+    let f = t.frame(Way::ToPhone, 1);
+    t.boxes.put_down(&t.home, f).unwrap();
+    let stored = &t.boxes.places[&t.place]
+        .down
+        .frames
+        .values()
+        .next()
+        .unwrap()
+        .1;
+    let sent = stored.clone();
+    assert_eq!(stored.0.as_ptr(), sent.0.as_ptr());
+}
+
+#[test]
+fn setting_the_clock_back_does_not_stop_a_room() {
+    use crate::rooms::Live;
+    let mut live = Live::default();
+    let id = PlaceId::random().unwrap();
+    live.send(&id, &id, &mut 0, 0, 100, 3_600_100);
+    assert!(matches!(
+        live.send(&id, &id, &mut 0, 0, 200, 200),
+        nonlinear_wire::carry::News::Pace { accepted: true, .. }
+    ));
+}
+
+#[test]
+fn early_wait_has_a_ceiling_and_a_fresh_start() {
+    use nonlinear_wire::carry::News;
+    let id = PlaceId::random().unwrap();
+    let mut live = crate::rooms::Live::default();
+    let mut now = 0;
+    let mut turn = 0;
+    for expected in [1000, 2000, 4000, 8000, 16000, 32000, 60000, 60000, 1000] {
+        assert!(matches!(
+            live.send(&id, &id, &mut turn, 100, now, now),
+            News::Pace { accepted: true, .. }
+        ));
+        assert_eq!(
+            live.send(&id, &id, &mut turn, 100, now, now),
+            News::Wait {
+                place: None,
+                ms: expected
+            }
+        );
+        now += expected as i64;
+        if now == 183000 {
+            now += 300000;
+        }
+    }
+    live.limits.early_wait = None;
+    live.send(&id, &id, &mut turn, 100, now, now);
+    assert!(matches!(
+        live.send(&id, &id, &mut turn, 100, now, now),
+        News::Pace {
+            accepted: false,
+            ..
+        }
+    ));
 }

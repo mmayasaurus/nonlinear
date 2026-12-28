@@ -9,6 +9,7 @@ mod logs;
 mod marks;
 mod pages;
 mod raw;
+mod sockets;
 
 use std::fmt::Debug;
 use std::path::PathBuf;
@@ -97,6 +98,8 @@ checks! {
     marks::everybody_who_waits_hears_of_a_frame,
     marks::half_a_frame_is_never_kept,
     logs::a_log_begins_at_each_door_and_only_the_home_writes,
+    sockets::pongs_do_not_pile_up_before_admission,
+    sockets::pongs_do_not_pile_up_after_admission,
     lines::one_line_carries_the_log_mail_and_what_is_open,
     lines::a_line_wakes_after_twenty_breaks,
     lines::the_first_message_must_fit_every_door_and_origin,
@@ -108,6 +111,31 @@ checks! {
     lines::an_open_log_waits_for_a_gap_and_starts_at_its_door,
     lines::a_line_hears_nothing_from_another_room,
     lines::all_rooms_share_one_second_and_each_person_keeps_their_day,
+    sockets::a_ping_can_come_between_two_pieces_of_the_door_list,
+    sockets::a_long_message_stops_at_the_header_or_the_next_piece,
+    sockets::client_messages_need_a_mask_and_bundles_need_bytes,
+    sockets::a_refusal_gives_no_reason,
+    sockets::here_and_close_are_answered,
+    sockets::a_pace_only_names_the_interval_and_acceptance,
+    sockets::a_room_refuses_a_bundle_larger_than_a_piece,
+    sockets::withdrawal_interrupts_a_blocked_write,
+    lines::a_changed_room_right_ends_the_line,
+    lines::a_removed_door_leaves_the_room,
+    lines::closing_a_log_with_a_last_step_ends_the_line,
+    lines::a_log_hides_when_the_home_was_here,
+    lines::looking_ends_with_the_line,
+    lines::a_box_starts_after_the_mark_and_sends_late_steps,
+    lines::a_home_cannot_open_more_lines_than_it_names,
+    lines::four_full_pieces_can_cross_each_way,
+    lines::a_full_box_gives_no_receipt,
+    lines::an_open_limit_stays_open,
+    lines::a_writer_cannot_hear_the_room,
+    lines::a_room_keeps_count_when_empty,
+    lines::the_home_day_stops_only_live_writes,
+    lines::half_the_day_slows_the_room,
+    lines::changing_limits_keeps_the_day,
+    lines::one_door_replaces_its_oldest_line,
+    lines::a_room_keeps_reading_after_a_large_or_early_look,
     limits::it_keeps_to_the_limits_that_it_names,
     pages::the_app_comes_byte_for_byte_with_the_right_headers,
     pages::a_page_from_the_named_address_gets_through_and_from_any_other_gets_the_404,
