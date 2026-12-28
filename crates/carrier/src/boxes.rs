@@ -32,22 +32,29 @@ pub(crate) enum No {
 #[derive(Default)]
 struct Lane {
     frames: BTreeMap<Mark, (Head, Frame)>,
+    bytes: u64,
     /// Everything with a lower mark is gone, and doesn't come back.
     from: Mark,
 }
 
 impl Lane {
-    fn bytes(&self) -> u64 {
-        self.frames.values().map(|(_, frame)| frame.len()).sum()
+    fn keep(&mut self, head: Head, frame: Frame, stored: &mut u64) {
+        self.bytes += frame.len();
+        *stored += frame.len();
+        self.frames.insert(Mark::from(&head), (head, frame));
     }
 
     fn has_had(&self, mark: Mark) -> bool {
         mark < self.from || self.frames.contains_key(&mark)
     }
 
-    fn let_go_before(&mut self, mark: Mark) {
+    fn let_go_before(&mut self, mark: Mark, stored: &mut u64) {
         if mark > self.from {
-            self.frames = self.frames.split_off(&mark);
+            let keep = self.frames.split_off(&mark);
+            let gone: u64 = self.frames.values().map(|(_, frame)| frame.len()).sum();
+            self.bytes -= gone;
+            *stored -= gone;
+            self.frames = keep;
             self.from = mark;
         }
     }
@@ -87,6 +94,10 @@ struct Place {
 }
 
 impl Place {
+    fn bytes(&self) -> u64 {
+        self.mail.bytes + self.down.bytes + self.closed.as_ref().map_or(0, |(_, last)| last.len())
+    }
+
     fn may(&self, key: &KeyHash, what: fn(May) -> bool) -> bool {
         let mut doors = self.now.doors.iter();
         doors.any(|door| door.hash == *key && what(door.may))
@@ -99,9 +110,16 @@ impl Place {
     }
 }
 
+#[derive(Default)]
+struct Home {
+    at: Option<Ms>,
+    // Counting every frame again for each new one holds up all the other homes.
+    stored: u64,
+}
+
 pub(crate) struct Boxes {
     /// Whose places these are, and when each of them was last here.
-    homes: HashMap<KeyHash, Option<Ms>>,
+    homes: HashMap<KeyHash, Home>,
     places: BTreeMap<PlaceId, Place>,
     /// Where the last answer for each home left off.
     last: HashMap<KeyHash, PlaceId>,
@@ -111,7 +129,10 @@ pub(crate) struct Boxes {
 impl Boxes {
     pub(crate) fn new(homes: Vec<KeyHash>, limits: CarrierLimits) -> Boxes {
         Boxes {
-            homes: homes.into_iter().map(|home| (home, None)).collect(),
+            homes: homes
+                .into_iter()
+                .map(|home| (home, Home::default()))
+                .collect(),
             places: BTreeMap::new(),
             last: HashMap::new(),
             limits,
@@ -120,13 +141,20 @@ impl Boxes {
 
     /// Lets go of the places whose time is over.
     pub(crate) fn sweep(&mut self, now: Ms) {
-        self.places.retain(|_, place| !place.is_over(now));
+        self.places.retain(|_, place| {
+            if !place.is_over(now) {
+                return true;
+            }
+            if let Some(home) = self.homes.get_mut(&place.home) {
+                home.stored -= place.bytes();
+            }
+            false
+        });
     }
 
     /// Notes that the home was here, if this is a home.
     pub(crate) fn home(&mut self, key: &KeyHash, now: Ms) -> Result<(), No> {
-        let at = self.homes.get_mut(key).ok_or(No::Nobody)?;
-        *at = Some(now);
+        self.homes.get_mut(key).ok_or(No::Nobody)?.at = Some(now);
         Ok(())
     }
 
@@ -187,20 +215,6 @@ impl Boxes {
             return Err(No::Nobody);
         }
         Ok(())
-    }
-
-    fn stored(&self, home: &KeyHash) -> u64 {
-        let of = self.places.values().filter(|place| place.home == *home);
-        of.map(|place| {
-            let last = place.closed.as_ref().map_or(0, |(_, frame)| frame.len());
-            place.mail.bytes() + place.down.bytes() + last
-        })
-        .sum()
-    }
-
-    fn has_room(&self, home: &KeyHash, frame: &Frame) -> bool {
-        let stored = self.limits.stored;
-        stored.is_none_or(|most| self.stored(home) + frame.len() <= most)
     }
 
     fn is_too_big(&self, frame: &Frame) -> Option<u64> {
@@ -279,14 +293,19 @@ impl Boxes {
         if place.home != *home {
             return Err(No::Nobody);
         }
+        if place.closed.is_some() {
+            return Ok(());
+        }
+        let home = self.homes.get_mut(home).ok_or(No::Nobody)?;
+        home.stored -= place.bytes();
         match last {
-            None if place.closed.is_none() => drop(self.places.remove(name)),
-            Some(last) if place.closed.is_none() => {
+            None => drop(self.places.remove(name)),
+            Some(last) => {
+                home.stored += last.len();
                 (place.mail, place.down) = (Lane::default(), Lane::default());
                 place.closed = Some((now, last));
                 place.changed.send_replace(());
             }
-            _ => (),
         }
         Ok(())
     }
@@ -302,16 +321,24 @@ impl Boxes {
         if place.mail.has_had(Mark::from(&head)) {
             return Ok(Taken::Before);
         }
-        let (home, waits) = (place.home.clone(), place.mail.bytes());
+        let (home, waits) = (place.home.clone(), place.mail.bytes);
         if let Some(most) = self.is_too_big(&frame) {
             return Err(No::TooBig(most));
         }
-        let waiting = self.limits.waiting;
-        if waiting.is_some_and(|most| waits + frame.len() > most) || !self.has_room(&home, &frame) {
+        let home = self.homes.get_mut(&home).ok_or(No::Nobody)?;
+        if self
+            .limits
+            .waiting
+            .is_some_and(|most| waits + frame.len() > most)
+            || self
+                .limits
+                .stored
+                .is_some_and(|most| home.stored + frame.len() > most)
+        {
             return Err(No::Full);
         }
         let place = self.places.get_mut(name).ok_or(No::Nobody)?;
-        place.mail.frames.insert(Mark::from(&head), (head, frame));
+        place.mail.keep(head, frame, &mut home.stored);
         Ok(Taken::New)
     }
 
@@ -331,14 +358,19 @@ impl Boxes {
         if self.is_too_big(&frame).is_some() {
             return Err(WhyNot::TooBig);
         }
-        if !self.has_room(home, &frame) {
+        let home = self.homes.get_mut(home).ok_or(WhyNot::NoPlace)?;
+        if self
+            .limits
+            .stored
+            .is_some_and(|most| home.stored + frame.len() > most)
+        {
             return Err(WhyNot::Full);
         }
         let place = self.places.get_mut(&name).ok_or(WhyNot::NoPlace)?;
         let lane = &mut place.down;
-        lane.frames.insert(Mark::from(&head), (head.clone(), frame));
+        lane.keep(head.clone(), frame, &mut home.stored);
         if let Some(first) = lane.whole(&head) {
-            lane.let_go_before(first);
+            lane.let_go_before(first, &mut home.stored);
         }
         place.changed.send_replace(());
         Ok(())
@@ -352,13 +384,17 @@ impl Boxes {
         if let Some(most) = self.limits.together().filter(|&most| sent > most) {
             return Err(No::TooBig(most));
         }
+        let stored = &mut self.homes.get_mut(home).ok_or(No::Nobody)?.stored;
         for taken in up.taken {
             let place = self.places.get_mut(&taken.place);
             if let Some(place) = place.filter(|place| place.home == *home) {
-                place.mail.let_go_before(Mark {
-                    n: taken.mark.n.saturating_add(1),
-                    ..taken.mark
-                });
+                place.mail.let_go_before(
+                    Mark {
+                        n: taken.mark.n.saturating_add(1),
+                        ..taken.mark
+                    },
+                    stored,
+                );
             }
         }
         // A gap says nothing about an earlier mark. In particular the missing
@@ -368,8 +404,10 @@ impl Boxes {
                 .places
                 .get_mut(&again.place)
                 .filter(|place| place.home == *home)
+                && let Some((_, frame)) = place.mail.frames.remove(&again.mark)
             {
-                place.mail.frames.remove(&again.mark);
+                place.mail.bytes -= frame.len();
+                *stored -= frame.len();
             }
         }
         let mut not_taken = Vec::new();
@@ -450,7 +488,7 @@ impl Boxes {
         now: Ms,
     ) -> Result<(Frames, watch::Receiver<()>), No> {
         let place = self.door(key, name, May::take)?;
-        let home_at = self.homes.get(&place.home).copied().flatten();
+        let home_at = self.homes.get(&place.home).and_then(|home| home.at);
         let changed = place.changed.subscribe();
         let (frames, more) = match &place.closed {
             Some((_, last)) => (vec![last.clone()], false),

@@ -86,6 +86,9 @@ impl App {
             .settings
             .requests_a_day
             .is_some_and(|most| day.0 >= most)
+            // The home can still find and shut the door that used up the day.
+            && !matches!(wants, Wants::Open(_) | Wants::Close(_))
+            && !(matches!(wants, Wants::About) && self.settings.homes.contains(key))
         {
             return Err(No::UsedUp(day.1));
         }
@@ -153,6 +156,12 @@ enum Wants {
 impl Wants {
     fn read(parts: &Parts) -> Option<Wants> {
         let name = |text: &str| PlaceId::try_from(text.to_owned()).ok();
+        let number = |text: &str| {
+            if text.starts_with('+') || (text.starts_with('0') && text.len() > 1) {
+                return None;
+            }
+            text.parse().ok().filter(|&n: &u64| n <= NUMBER_MOST)
+        };
         let path: Vec<&str> = parts.uri.path().split('/').skip(1).collect();
         match (&parts.method, path.as_slice()) {
             (&Method::GET, ["v1", "about"]) => Some(Wants::About),
@@ -160,11 +169,13 @@ impl Wants {
             (&Method::PUT, ["v1", "place", place]) => name(place).map(Wants::Open),
             (&Method::DELETE, ["v1", "place", place]) => name(place).map(Wants::Close),
             (&Method::POST, ["v1", "place", place]) => name(place).map(Wants::Put),
-            (&Method::OPTIONS, ["v1", "place", place] | ["v1", "place", place, "after", _, _]) => {
+            (&Method::OPTIONS, ["v1", "place", place]) => name(place).map(Wants::Before),
+            (&Method::OPTIONS, ["v1", "place", place, "after", series, n]) => {
+                number(series)?;
+                number(n)?;
                 name(place).map(Wants::Before)
             }
             (&Method::GET, ["v1", "place", place, "after", series, n]) => {
-                let number = |text: &str| text.parse().ok().filter(|&n: &u64| n <= NUMBER_MOST);
                 let query = parts.uri.query().unwrap_or("");
                 let asked = |name: &str| {
                     let mut pairs = query.split('&').filter_map(|pair| pair.split_once('='));
@@ -490,6 +501,51 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
     use nonlinear_wire::carry::{DoorHash, LOOKED_AT, PlaceKind};
+
+    #[tokio::test]
+    async fn only_plain_numbers_name_a_mark_in_an_address() {
+        let key = DoorKey::random().unwrap();
+        let name = PlaceId::random().unwrap();
+        let app = Arc::new(App::new(Settings::new(vec![key.hash()])));
+        let place = PlaceNow {
+            kind: PlaceKind::Box,
+            doors: vec![DoorHash {
+                hash: key.hash(),
+                may: May::Take,
+                most: None,
+            }],
+            until: None,
+            app_at: Some("https://app.example".into()),
+        };
+        app.boxes().place(&key.hash(), name.clone(), place).unwrap();
+        for (mark, valid) in [
+            ("0/0", true),
+            ("5/7", true),
+            ("+5/0", false),
+            ("00/007", false),
+            ("0/+5", false),
+            ("0/07", false),
+            ("0/9007199254740992", false),
+        ] {
+            for method in [Method::GET, Method::OPTIONS] {
+                let request = Request::builder()
+                    .method(method.clone())
+                    .uri(format!("/v1/place/{}/after/{mark}", name.as_str()))
+                    .header(ORIGIN, "https://app.example")
+                    .header(ACCESS_CONTROL_REQUEST_METHOD, "GET")
+                    .header(AUTHORIZATION, format!("Bearer {}", key.as_str()))
+                    .body(Body::empty())
+                    .unwrap();
+                let answer = door(State(app.clone()), request).await;
+                if valid {
+                    assert!(answer.status().is_success());
+                } else {
+                    assert_eq!(answer.status(), StatusCode::NOT_FOUND, "{method} {mark}");
+                    assert!(!answer.headers().contains_key(ACCESS_CONTROL_ALLOW_ORIGIN));
+                }
+            }
+        }
+    }
 
     #[tokio::test]
     async fn a_wait_that_was_dropped_counts_for_only_thirty_more_seconds() {

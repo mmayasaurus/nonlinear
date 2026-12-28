@@ -85,7 +85,7 @@ fn mail_that_nobody_took_is_there_after_a_year() {
 fn a_home_neither_sees_nor_changes_the_places_of_another() {
     let mut t = new();
     let other = DoorKey::random().unwrap().hash();
-    t.boxes.homes.insert(other.clone(), None);
+    t.boxes.homes.insert(other.clone(), Home::default());
     let mail = t.frame(Way::ToMac, 1);
     t.boxes.put(&t.phone, &t.place, mail.clone()).unwrap();
     let taken = vec![MailMark {
@@ -157,4 +157,151 @@ fn a_small_limit_on_parts_holds_in_both_directions() {
     let down = t.boxes.exchange(&t.home, up, 0).unwrap();
     assert_eq!(down.mail.len(), 2);
     assert!(down.more);
+}
+
+#[test]
+fn another_home_cant_release_mail_with_send_again() {
+    let mut t = new();
+    let other = DoorKey::random().unwrap().hash();
+    t.boxes.homes.insert(other.clone(), Home::default());
+    t.boxes
+        .put(&t.phone, &t.place, t.frame(Way::ToMac, 3))
+        .unwrap();
+    let send_again = vec![MailMark {
+        place: t.place.clone(),
+        mark: Mark { series: 0, n: 3 },
+    }];
+    let up = Up {
+        send_again,
+        ..Up::default()
+    };
+    t.boxes.exchange(&other, up, 5).unwrap();
+    let down = t.boxes.exchange(&t.home, Up::default(), 5).unwrap();
+    assert_eq!(down.mail.len(), 1);
+}
+
+#[test]
+fn a_door_that_goes_while_a_frame_arrives_keeps_nothing() {
+    let mut t = new();
+    t.boxes.may(&t.phone, &t.place, May::Put).unwrap();
+    assert!(t.boxes.looks(&t.place, &t.phone, true).is_some());
+    t.boxes
+        .exchange(&t.home, Up::default(), 0)
+        .map(|down| assert_eq!(down.looking, [t.place.clone()]))
+        .unwrap();
+    let next = DoorKey::random().unwrap().hash();
+    t.boxes
+        .place(&t.home, t.place.clone(), now_is(&next))
+        .unwrap();
+    let late = t.boxes.put(&t.phone, &t.place, t.frame(Way::ToMac, 1));
+    assert_eq!(late, Err(No::Nobody));
+    let down = t.boxes.exchange(&t.home, Up::default(), 0).unwrap();
+    assert!(down.mail.is_empty() && down.looking.is_empty());
+}
+
+#[test]
+#[ignore = "measure with --release --ignored --nocapture"]
+fn an_exchange_with_many_small_frames_already_there() {
+    let mut t = new();
+    let batch = |range: std::ops::RangeInclusive<u64>| Up {
+        frames: range.map(|n| t.frame(Way::ToPhone, n)).collect(),
+        ..Up::default()
+    };
+    let rest = batch(45001..=49096);
+    let first = batch(1..=45000);
+    for frames in first.frames.chunks(4096) {
+        let up = Up {
+            frames: frames.to_vec(),
+            ..Up::default()
+        };
+        assert!(
+            t.boxes
+                .exchange(&t.home, up, 0)
+                .unwrap()
+                .not_taken
+                .is_empty()
+        );
+    }
+    t.boxes.limits.stored = Some(256 * 1024 * 1024);
+    let start = std::time::Instant::now();
+    let answer = t.boxes.exchange(&t.home, rest, 0).unwrap();
+    let elapsed = start.elapsed();
+    eprintln!("4,096 more frames after 45,000 took {elapsed:?}");
+    assert!(answer.not_taken.is_empty());
+    assert_eq!(t.gives(0), Ok(4096));
+}
+
+#[test]
+fn stored_counts_each_frame_once_until_it_goes() {
+    let mut t = new();
+    let mail = t.frame(Way::ToMac, 1);
+    let step = t.frame(Way::ToPhone, 1);
+    let both = mail.len() + step.len();
+    t.boxes.limits.stored = Some(2 * step.len());
+    let mark = |n| {
+        vec![MailMark {
+            place: t.place.clone(),
+            mark: Mark { series: 0, n },
+        }]
+    };
+    for n in [1, 1, 2] {
+        t.boxes
+            .put(&t.phone, &t.place, t.frame(Way::ToMac, n))
+            .unwrap();
+    }
+    assert_eq!(t.boxes.homes[&t.home].stored, mail.len() * 2);
+    assert_eq!(t.boxes.put_down(&t.home, step.clone()), Err(WhyNot::Full));
+    let up = Up {
+        send_again: mark(2),
+        frames: vec![step.clone(), step.clone()],
+        ..Up::default()
+    };
+    assert!(
+        t.boxes
+            .exchange(&t.home, up.clone(), 0)
+            .unwrap()
+            .not_taken
+            .is_empty()
+    );
+    t.boxes.exchange(&t.home, up, 0).unwrap();
+    assert_eq!(t.boxes.homes[&t.home].stored, both);
+    assert_eq!(
+        t.boxes.put(&t.phone, &t.place, t.frame(Way::ToMac, 2)),
+        Err(No::Full)
+    );
+    let head = Head {
+        n: 2,
+        fresh: true,
+        ..step.head().unwrap()
+    };
+    let fresh = Frame::new(&head, b"x").unwrap();
+    let up = Up {
+        taken: mark(1),
+        frames: vec![fresh.clone()],
+        ..Up::default()
+    };
+    assert!(
+        t.boxes
+            .exchange(&t.home, up, 0)
+            .unwrap()
+            .not_taken
+            .is_empty()
+    );
+    assert_eq!(t.boxes.homes[&t.home].stored, fresh.len());
+    t.boxes
+        .put(&t.phone, &t.place, t.frame(Way::ToMac, 2))
+        .unwrap();
+    t.boxes
+        .empty(&t.home, &t.place, Some(step.clone()), 0)
+        .unwrap();
+    t.boxes.empty(&t.home, &t.place, None, 0).unwrap();
+    assert_eq!(t.boxes.homes[&t.home].stored, step.len());
+    t.boxes.sweep(CLOSED_FOR);
+    assert_eq!(t.boxes.homes[&t.home].stored, 0);
+    t.boxes
+        .place(&t.home, t.place.clone(), now_is(&t.phone))
+        .unwrap();
+    t.boxes.put_down(&t.home, step).unwrap();
+    t.boxes.empty(&t.home, &t.place, None, 0).unwrap();
+    assert_eq!(t.boxes.homes[&t.home].stored, 0);
 }
