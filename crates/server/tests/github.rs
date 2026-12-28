@@ -557,7 +557,8 @@ fn one_that_hangs_isnt_ended_and_no_second_one_starts() {
 fn one_that_was_slow_is_followed_by_the_next() {
     let gh = Gh::new();
     gh.hangs();
-    let s = open_with(&gh, |asking| asking.patience = Duration::from_millis(300));
+    // The next ones have to answer within this too, and each starts several programs.
+    let s = open_with(&gh, |asking| asking.patience = Duration::from_secs(3));
     link(&s, &[], &[REPO]);
     until("it to be away", || now(&s)["gh"]["away"].is_object());
     until("it to begin", || gh.calls().len() == 1);
