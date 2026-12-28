@@ -14,8 +14,8 @@ use std::sync::{Arc, Mutex};
 
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    CopyKind, Ctx, Edit, Field, Flag, GAP, NewAsk, NewIssue, Part, PullState, RepoFacts, RepoSeen,
-    SeenPull, What,
+    ChatFind, CopyKind, Ctx, Edit, Field, Flag, GAP, NewAsk, NewIssue, Part, PullState, RepoFacts,
+    RepoSeen, SeenPull, What,
 };
 use proptest::prelude::*;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
@@ -165,6 +165,16 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
             Part::Trash => {
                 let trash = b.store.trashed().unwrap();
                 format!("{:?} {}", trash.items, trash.unfinished)
+            }
+            // Which there are and how they are set. The words of an answer come another way.
+            Part::Chats => {
+                let list = b.store.chats(&ChatFind::default()).unwrap();
+                let pages = list.chats.iter().map(|chat| b.store.chat(chat.id, None));
+                let pages: Vec<_> = pages.map(Result::unwrap).collect();
+                let usual = rows("SELECT * FROM tuning_usual ORDER BY program, model");
+                let mac =
+                    rows("SELECT id, usual FROM mac_models WHERE trashed_at IS NULL ORDER BY id");
+                format!("{list:?} {pages:?} {usual} {mac}")
             }
         }
     };

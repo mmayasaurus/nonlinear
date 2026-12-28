@@ -876,7 +876,11 @@ pub(crate) fn holding(
         TrashKind::Team => "i.team_id = ?1",
         TrashKind::Crew => "claims.crew_id = ?1",
         // Nobody works on these.
-        TrashKind::Comment | TrashKind::File | TrashKind::Label | TrashKind::Fact => {
+        TrashKind::Comment
+        | TrashKind::File
+        | TrashKind::Label
+        | TrashKind::Fact
+        | TrashKind::Chat => {
             return Ok(Vec::new());
         }
     };

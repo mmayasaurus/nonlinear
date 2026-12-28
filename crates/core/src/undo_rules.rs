@@ -158,6 +158,28 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("comment", Err(NEW)),
     ("learn", Err(NEW)),
     ("resolve", Err(NEW)),
+    // ---- Chats with AI models ----
+    ("chat_new", Err(NEW)),
+    (
+        "chat_say",
+        Err(
+            "What was said in a chat can't be taken back, because a model may have read it. \
+             Put the chat in the trash if it should go.",
+        ),
+    ),
+    (
+        "chat_again",
+        Err(
+            "Asking again can't be taken back, because a model may have begun to answer. Stop \
+             the answer if it shouldn't come.",
+        ),
+    ),
+    ("chat_rename", Err(OF_A_CHAT)),
+    ("chat_set_model", Err(OF_A_CHAT)),
+    ("chat_tune", Err(OF_A_CHAT)),
+    ("set_tuning_usual", Err(SETTING)),
+    ("chat_said", Err(OWN)),
+    ("chats_were_cut_off", Err(OWN)),
     // ---- What is gone ----
     (
         "empty_trash",
@@ -197,6 +219,8 @@ const ACCOUNT: &str = "A new account can't be taken back. It stays in the list, 
 const HOOKS: &str = "This can't be taken back here, because it is in the settings of another program. Add or take \
      away the hooks on the page about the crew instead.";
 const SETTING: &str = "A setting can't be taken back. Set it to what it was instead.";
+const OF_A_CHAT: &str = "This can't be taken back, because the history keeps no word of a chat, and so \
+                         not how it was called or set before. Set it to what it was instead.";
 const OWN: &str = "This can't be taken back, because it wasn't a change to anything of yours.";
 const UNKNOWN: &str = "This can't be taken back.";
 const REMOVED: &str = "This can't be taken back, because what it was about was removed for good.";
@@ -221,10 +245,11 @@ fn way(kind: &str) -> Way {
         // Taking back that an issue was filed puts it into the trash, as long as nothing has
         // happened to it. Nothing else is new in a way that the trash can take.
         "issue.create" => Way::Trash,
-        "attachment.trash" | "brain.trash" | "comment.trash" | "crew.retire" | "issue.trash"
-        | "label.trash" | "project.trash" | "team.trash" => Way::PutBack,
+        "attachment.trash" | "brain.trash" | "chat.trash" | "comment.trash" | "crew.retire"
+        | "issue.trash" | "label.trash" | "project.trash" | "team.trash" => Way::PutBack,
         "attachment.put_back"
         | "brain.put_back"
+        | "chat.put_back"
         | "comment.put_back"
         | "crew.bring_back"
         | "issue.put_back"

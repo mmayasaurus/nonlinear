@@ -2,11 +2,12 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use nonlinear_wire::{
-    AccountView, AiProgram, Became, BeforeTrash, Call, CopyKind, CrewMember, DraftView, Emptied,
-    ErrorBody, Flag, FolderId, GhState, GitHubNow, GoneFile, Health, HistoryLine, HookChange,
-    HookPlace, IssueRow, NextKind, Op, Outcome, OwnerOp, Part, Place, PullState, PullView, Reply,
+    AccountView, AiProgram, BY_ITSELF, Became, BeforeTrash, Call, ChatFind, ChatList, ChatPage,
+    ChatPlace, ChatState, CopyKind, CrewMember, DraftView, Emptied, ErrorBody, Flag, FolderId,
+    GhState, GitHubNow, GoneFile, Health, HistoryLine, HookChange, HookPlace, IssueRow, NewChat,
+    NewChatFile, NextKind, Op, Outcome, OwnerOp, Part, Place, PullState, PullView, Reply,
     RepoChoice, Rows, ServerFile, ShownInTrash, Sign, SignedIn, ToTrash, Trash, TrashId, TrashKind,
-    Undone, WindowOp, hook_command, is_hook_command,
+    Tuning, Undone, WindowOp, hook_command, is_hook_command,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -362,7 +363,7 @@ fn rows_and_what_they_come_with_look_like_this() {
         to_value(Part::ALL).unwrap(),
         json!([
             "teams", "projects", "labels", "crew", "brain", "asks", "inbox", "backups", "prefs",
-            "drafts", "trash"
+            "drafts", "trash", "chats"
         ])
     );
 }
@@ -484,6 +485,80 @@ fn a_hook_of_nonlinear_is_known_by_its_command() {
 }
 
 #[test]
+fn chats_look_like_this() {
+    fn same<T: Serialize + DeserializeOwned>(all: Value) {
+        for one in all.as_array().unwrap() {
+            let read: T = from_value(one.clone()).unwrap();
+            assert_eq!(&to_value(&read).unwrap(), one);
+        }
+    }
+    let on_an_account = json!({ "account": { "program": "codex", "account": null } });
+    let on_this_mac = json!({ "mac": { "model": 3 } });
+    same::<ChatPlace>(json!([
+        on_an_account,
+        { "account": { "program": "claude", "account": 2 } },
+        on_this_mac,
+    ]));
+    // Neither a path nor an option ever comes from a page.
+    for more in [
+        json!({ "mac": { "model": 3, "folder": "/models" } }),
+        json!({ "account": { "program": "codex", "account": null, "option": "--x" } }),
+        json!({ "account": { "program": "something-else", "account": null } }),
+    ] {
+        assert!(from_value::<ChatPlace>(more).is_err());
+    }
+    same::<NewChat>(json!([{ "place": on_this_mac, "model": "model-a" }]));
+    assert!(
+        from_value::<NewChat>(json!({ "place": on_this_mac, "model": "m", "folder": "/" }))
+            .is_err()
+    );
+    same::<ChatFind>(json!([{ "words": "green yarn", "limit": 0 }]));
+    same::<NewChatFile>(json!([{ "name": "chart.png", "sha": "ab" }]));
+    let row = json!({
+        "id": 12, "name": "Yarn names", "place": on_an_account, "model": "model-a", "used_at": 5,
+        "state": "quiet", "found": null,
+    });
+    same::<ChatList>(json!([{ "chats": [row], "in_trash": 1 }]));
+    same::<ChatState>(json!([
+        "quiet", "writes", "starts",
+        { "waits": { "limit": { "until": null } } },
+        { "waits": { "limit": { "until": 9 } } },
+        { "waits": "sign_in" },
+        { "waits": "no_program" },
+        { "waits": { "problem": "Not enough memory is free." } },
+    ]));
+    same::<ChatPage>(json!([{
+        "chat": row, "tuning": { "effort": "high", "fast": false, "stop": ["a"] },
+        "instructions": "Be short.",
+        "said": [
+            {
+                "id": 1, "by": "owner", "words": "Hello?", "state": "waits", "model": null, "at": 1,
+                "files": [{ "id": 4, "name": "chart.png", "size": 9 }],
+            },
+            {
+                "id": 2, "by": "model", "words": "Hel", "files": [], "state": "coming",
+                "model": "model-a", "at": 2,
+            },
+            {
+                "id": 3, "by": "note", "words": "It went on from a copy.", "files": [],
+                "state": "whole", "model": null, "at": 3,
+            },
+            {
+                "id": 4, "by": "model", "words": "", "files": [], "model": "model-a", "at": 4,
+                "state": { "failed": "The program ended." },
+            },
+            {
+                "id": 5, "by": "model", "words": "", "files": [], "model": "model-a", "at": 4,
+                "state": "stopped",
+            },
+        ],
+        "more": true,
+    }]));
+    assert_eq!(to_value(Tuning::default()).unwrap(), json!({}));
+    assert_eq!(BY_ITSELF, "by_itself");
+}
+
+#[test]
 fn what_is_said_about_github_looks_like_this() {
     fn same<T: Serialize + DeserializeOwned>(one: Value) {
         let read: T = from_value(one.clone()).unwrap();
@@ -532,12 +607,12 @@ fn the_trash_and_an_undo_look_like_this() {
     assert_eq!(
         to_value(TrashKind::ALL).unwrap(),
         json!([
-            "issue", "comment", "file", "project", "label", "fact", "crew", "team"
+            "issue", "comment", "file", "project", "label", "fact", "crew", "team", "chat"
         ])
     );
     let holds = json!({
         "open_issues": 1, "finished_issues": 2, "projects": 3, "labels": 4, "files": 5,
-        "versions": 6, "comments": 7, "facts": 8,
+        "versions": 6, "comments": 7, "facts": 8, "messages": 9,
     });
     same::<Trash>(json!([
         {
@@ -548,7 +623,7 @@ fn the_trash_and_an_undo_look_like_this() {
             "items": [{
                 "kind": "comment", "id": "4", "title": "Hm.", "by": "owner", "at": 1,
                 "holds": holds, "on": "TST-1", "author": "agent-a", "fact": null,
-                "project": null, "outside": true,
+                "project": null, "outside": true, "copy_with": [],
             }],
             "in_backups_until": 5, "other_copies": 3, "unfinished": true,
             "files_that_stay": { "sent_again": 1, "maybe_of_a_newer_copy": 2 },
@@ -561,6 +636,7 @@ fn the_trash_and_an_undo_look_like_this() {
             "since": 1234,
         }],
         "nowhere": ["agent-b"], "decisions": [{ "id": 5, "text": "Blue." }], "answer_on": "TST-2",
+        "copy_with": ["codex", "claude"],
     }]));
     same::<Emptied>(json!([{ "removed": 3, "finished": true, "changed_copies": 1 }]));
     let unknown = json!({ "kind": "issue", "id": "TST-1", "and": "more" });

@@ -2453,7 +2453,7 @@ fn no_word_and_no_name_of_a_folder_gets_out_and_nothing_is_changed() {
         assert!(!has(path, SECRET), "{}", path.display());
     }
     // And what goes wrong doesn't say it either.
-    w.b.store.stop_saving();
+    w.b.store.stop_saving().unwrap();
     write(
         &w.claude(&format!("{SECRET}.jsonl")),
         &[w.answer(RUN, "msg_9", [1, 0, 0, 0])],

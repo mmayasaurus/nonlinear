@@ -20,6 +20,7 @@ use sha2::{Digest, Sha256};
 use crate::backup::Running;
 use crate::backup_make::DATABASE;
 use crate::changes::News;
+use crate::chat_says::Waiting;
 use crate::disk::{is_waited_for, wait_for_the_disk};
 use crate::error::{WRONG_WORD, about_path, disk_words, name_folder, while_reading};
 use crate::home::LOG;
@@ -45,7 +46,10 @@ const LONG_LOG: i64 = 1000;
 const TEMPORARY: &str = "MEMORY";
 
 /// The upgrades, in order. The database's version is how many it has had.
-const MIGRATIONS: &[M] = &[M::up(include_str!("migrations/0001_init.sql"))];
+const MIGRATIONS: &[M] = &[
+    M::up(include_str!("migrations/0001_init.sql")),
+    M::up(include_str!("migrations/0002_chats.sql")),
+];
 
 /// Who Nonlinear's own doings are recorded as.
 pub(crate) const SYSTEM: Ctx = Ctx {
@@ -71,6 +75,11 @@ pub struct Store {
     stopping: AtomicBool,
     pub(crate) running: Running,
     pub(crate) news: News,
+    /// The words of answers in chats that aren't saved yet.
+    pub(crate) chat_words: Mutex<Waiting>,
+    /// Held by whoever saves such words, from before they are taken until they are saved or
+    /// back. Always taken before the writer, and let go before anybody is told of a change.
+    pub(crate) chat_saving: Mutex<()>,
     /// What the start found before it opened the database.
     pub(crate) found: Found,
     /// The owner has been told of that.
@@ -170,6 +179,8 @@ impl Store {
             stopping: AtomicBool::new(false),
             running: Running::default(),
             news: News::since(newest),
+            chat_words: Mutex::default(),
+            chat_saving: Mutex::default(),
             found: found.unwrap_or_default(),
             told: AtomicBool::new(false),
             home,
@@ -245,9 +256,13 @@ impl Store {
     ///
     /// A save that is under way gets through first, so this waits for it. Those that wait
     /// for their turn are refused, as all that come later.
-    pub fn stop_saving(&self) {
+    /// Even if the last words of a chat couldn't be saved, still fold in the log.
+    pub fn stop_saving(&self) -> Result<(), CoreError> {
+        self.stop_chat_input();
+        let saved = self.chat_save();
         self.stopping.store(true, Ordering::SeqCst);
         drop(lock(&self.writer));
+        saved.map(drop)
     }
 
     /// The writer, for a change.
@@ -482,22 +497,41 @@ impl Store {
         input: &impl Serialize,
         f: impl FnOnce(&Tx) -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
-        let asked = Asked {
-            op,
-            // Refuses anyone who may only look.
-            actor: ctx.actor.author()?,
-            input_hash: Sha256::digest(serde_json::to_vec(input)?).to_vec(),
-        };
-        let mut news = None;
-        let result = self.transact(ctx, &asked, f, &mut news);
+        let (result, news) = self.write_untold(ctx, op, input, f);
         // Here, where the writer is free again.
         self.news.tell(news);
-        result.map_err(|e| name_folder(e, &self.home.dir))
+        result
+    }
+
+    /// The same as `write`, but for the telling: whoever calls this gives what comes second
+    /// to `News::tell`, whatever comes first. For a caller that holds a lock of its own
+    /// around the change. Nobody who is told may have to wait for that one, so it is let go
+    /// first.
+    pub(crate) fn write_untold<T: Serialize + DeserializeOwned>(
+        &self,
+        ctx: &Ctx,
+        op: &str,
+        input: &impl Serialize,
+        f: impl FnOnce(&Tx) -> Result<T, CoreError>,
+    ) -> (Result<T, CoreError>, Option<i64>) {
+        let mut news = None;
+        let run = || {
+            let asked = Asked {
+                op,
+                // Refuses anyone who may only look.
+                actor: ctx.actor.author()?,
+                input_hash: Sha256::digest(serde_json::to_vec(input)?).to_vec(),
+            };
+            self.transact(ctx, &asked, f, &mut news)
+        };
+        let result = run().map_err(|e| name_folder(e, &self.home.dir));
+        (result, news)
     }
 
     /// The regular housekeeping, called every 30 seconds.
     pub fn tick(&self) -> Result<(), CoreError> {
-        self.without_history(|_| Ok(()))
+        // With the words of answers in chats that still wait, if there are any.
+        self.save_words(true).map(drop)
     }
 
     /// Does the housekeeping, then `f`, and saves both. Nothing checks that `f`
@@ -508,6 +542,16 @@ impl Store {
         &self,
         f: impl FnOnce(&Tx) -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
+        let (value, news) = self.without_history_untold(f)?;
+        self.news.tell(news);
+        Ok(value)
+    }
+
+    /// The same as `without_history`, but for the telling, as `write_untold` is to `write`.
+    pub(crate) fn without_history_untold<T>(
+        &self,
+        f: impl FnOnce(&Tx) -> Result<T, CoreError>,
+    ) -> Result<(T, Option<i64>), CoreError> {
         let run = || {
             let mut conn = self.to_save()?;
             let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -517,9 +561,7 @@ impl Store {
             let news = self.commit(transaction)?;
             Ok((value, news))
         };
-        let (value, news) = run().map_err(|e| name_folder(e, &self.home.dir))?;
-        self.news.tell(news);
-        Ok(value)
+        run().map_err(|e| name_folder(e, &self.home.dir))
     }
 
     /// The only way anything is saved. Gives back the number of the newest event, if
