@@ -212,8 +212,7 @@ export function NewAndFind() {
     if (creating !== undefined && drafts.draft.id === creating) drafts.begin()
     setOpen('new')
   }
-  const create = () => {
-    const { draft } = drafts
+  const create = (draft: IssueDraft) => {
     setSent(JSON.stringify(draft))
     setCreating(draft.id)
     // The next one begins at the press, so that nothing typed meanwhile is lost.

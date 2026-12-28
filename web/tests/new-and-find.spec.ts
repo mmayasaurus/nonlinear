@@ -345,6 +345,30 @@ test('with "Create another" nothing is typed into the wrong place, however long 
   await isGone(page, newIssue(page))
 })
 
+test('only the last size stays, in a kept draft and after another pick', async ({ page }) => {
+  await openGallery(page)
+  await press(page, 'Write a new issue')
+  await press(page, '4 drafts')
+  const drafts = page.getByRole('dialog', { name: 'Drafts' })
+  await drafts.getByRole('button', { name: /^Show the night shift/ }).click()
+  await expect(drafts).toHaveCount(0)
+  const labels = newIssue(page).getByRole('button', { name: /Label/ })
+  await expect(labels).toContainText('Big')
+  await labels.click()
+  const small = page.getByRole('option', { name: 'Small' })
+  const big = page.getByRole('option', { name: 'Big' })
+  await expect(big).toHaveAttribute('aria-selected', 'true')
+  await expect(small).toHaveAttribute('aria-selected', 'false')
+  await small.click()
+  await expect(small).toHaveAttribute('aria-selected', 'true')
+  await expect(big).toHaveAttribute('aria-selected', 'false')
+  await page.keyboard.press('Escape')
+  await expect(labels).toContainText('Small')
+  await titleOf(page).press('Meta+Enter')
+  const sent = JSON.parse((await page.locator('#last-sent').textContent()) ?? '') as Record<string, unknown>
+  expect(sent['labels']).toEqual([3])
+})
+
 test('everything that is picked, pasted or attached is kept, and goes to the server', async ({ page }) => {
   await openGallery(page)
   await press(page, 'Write a new issue')

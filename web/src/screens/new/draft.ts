@@ -4,6 +4,7 @@ import type { LabelView } from '../../wire/LabelView.ts'
 import type { NewIssue } from '../../wire/NewIssue.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { isLimited } from '../crew/agent-draft.ts'
+import { pickedLabels } from '../issues/edits.ts'
 
 /** What was written and not filed yet. The window keeps it as it is, spaces and all. */
 export interface IssueDraft {
@@ -88,6 +89,7 @@ export function intoTeam(
 
 /** As the server takes it. All of it goes with this one call: nothing has to follow. */
 export function toNewIssue(draft: IssueDraft, labels: readonly LabelView[]): NewIssue {
+  const picked = pickedLabels(labels, draft.labels)
   return {
     team: draft.team,
     title: draft.title.trim(),
@@ -98,7 +100,7 @@ export function toNewIssue(draft: IssueDraft, labels: readonly LabelView[]): New
     project: draft.project,
     parent: null,
     labels: labels
-      .filter(({ id }) => draft.labels.includes(id))
+      .filter(({ id }) => picked.includes(id))
       .map(({ group, name }) => (group === null ? name : `${group} › ${name}`)),
     done_means: draft.doneMeans.map(({ text }) => text.trim()).filter((text) => text !== ''),
     touches: [],

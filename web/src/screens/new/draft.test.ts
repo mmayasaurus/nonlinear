@@ -47,6 +47,14 @@ test('the server gets the words without the spaces around them, and labels by th
   })
 })
 
+test('a draft with two labels of a pick-one group sends the last choice, in either order', () => {
+  const sizes = [...labels, label(4, 'TST', 'Size')].map((one) => ({ ...one, pick_one: one.group === 'Size' }))
+  for (const [first, last] of [[3, 4], [4, 3]] as const) {
+    const draft = { ...full, labels: [first, 1, last] }
+    expect(toNewIssue(draft, sizes).labels).toEqual(['label 1', `Size › label ${String(last)}`])
+  }
+})
+
 test('a title is one line, whatever is pasted', () => {
   expect(oneLine('Two\nlines')).toBe('Two lines')
   expect(oneLine('Two \r\n lines\n')).toBe('Two lines ')

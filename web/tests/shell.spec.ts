@@ -603,6 +603,26 @@ test('a choice of a view is in the address, and is no step of its own on the way
   await expect(third.getByText('Shown as a list.')).toBeVisible()
 })
 
+test('Back and Forward between list and board bring back the scroll and focus of each visit', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/team/TST/issues' })
+  await expect(page.getByRole('row').first()).toBeVisible()
+  await scrollTo(page, 500)
+  await line(page, 'TST-20').focus()
+  await lead(page, '/team/TST/issues?view=board')
+  await expect(page.getByText('Shown as a board.')).toBeVisible()
+  await scrollTo(page, 1_000)
+  await line(page, 'TST-36').focus()
+
+  await page.goBack()
+  await expect(page.getByText('Shown as a list.')).toBeVisible()
+  await expect.poll(() => scrolled(page)).toBe(500)
+  await expect(line(page, 'TST-20')).toBeFocused()
+  await page.goForward()
+  await expect(page.getByText('Shown as a board.')).toBeVisible()
+  await expect.poll(() => scrolled(page)).toBe(1_000)
+  await expect(line(page, 'TST-36')).toBeFocused()
+})
+
 test('two visits to the same screen keep their own marked lines without starting the screen anew', async ({ openWindow }) => {
   const page = await openWindow({ ...shell, path: '/team/TST/issues' })
   const marked = page.getByRole('status', { name: 'Marked' })
@@ -613,6 +633,7 @@ test('two visits to the same screen keep their own marked lines without starting
   await page.getByRole('radio', { name: 'Board' }).click()
   await expect(page.getByText('Shown as a board.')).toBeVisible()
   await expect(marked).toHaveText('TST-2 is marked')
+  await line(page, 'TST-2').focus()
   await entry(page, 'All issues').click()
   await expect(page.getByText('Shown as a list.')).toBeVisible()
   await expect(marked).toHaveText('Nothing is marked')
@@ -622,7 +643,7 @@ test('two visits to the same screen keep their own marked lines without starting
   await expect(marked).toHaveText('TST-3 is marked')
   await page.goBack()
   await expect(marked).toHaveText('TST-2 is marked')
-  await expect(row).toBeFocused()
+  await expect(line(page, 'TST-2')).toBeFocused()
   await expect(page.getByRole('status', { name: 'Changing' })).toHaveText('status of TST-3')
   await page.goForward()
   await expect(marked).toHaveText('TST-3 is marked')
