@@ -100,8 +100,20 @@ test('keys do what the list says, and nothing while somebody types or something 
   await page.keyboard.press('Escape')
   await expect(page.locator('.pop')).toHaveCount(0)
   await expect(last).toHaveText('shortcuts')
-  // A key that a button has used itself isn't a shortcut as well: in a list, Space picks a
-  // card up.
+  // A key that a part has used itself isn't a shortcut as well: a row of a list does
+  // something of its own with S.
+  await page.getByRole('button', { name: 'A row with a key of its own' }).focus()
+  await page.keyboard.press('s')
+  await expect(last).toHaveText('shortcuts')
+  // Another letter counts there.
+  await page.keyboard.press('p')
+  await expect(last).toHaveText('priority')
+  await page.keyboard.press('?')
+  await expect(page.getByRole('dialog', { name: 'Shortcuts' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.veil')).toHaveCount(0)
+  await expect(last).toHaveText('shortcuts')
+  // Neither is Space on a button, where Space picks a card up in a list.
   await tryThis(page, { where: 'list' })
   await page.getByRole('button', { name: 'See all shortcuts' }).focus()
   await page.keyboard.press('Space')

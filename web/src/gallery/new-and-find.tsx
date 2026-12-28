@@ -283,6 +283,17 @@ export function NewAndFind() {
         <Menu label="A menu of the page" button={<Button look="quiet">A menu of the page</Button>}>
           <MenuItem>Nothing to do</MenuItem>
         </Menu>
+        {/* As a row of a list does: it uses S itself, and says so with `preventDefault`. */}
+        <span
+          role="button"
+          tabIndex={0}
+          style={{ padding: '6px 10px' }}
+          onKeyDown={(event) => {
+            if (event.key === 's') event.preventDefault()
+          }}
+        >
+          A row with a key of its own
+        </span>
       </Row>
       <Shortcuts isOpen={open === 'shortcuts'} onClose={close} />
       <NewIssue
