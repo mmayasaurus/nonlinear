@@ -8,7 +8,7 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use nonlinear_core::{CoreError, Ctx, ListFilter, Sign, SignOn, Spot, Store};
 use nonlinear_wire::{
-    BackedUp, Call, Newest, Op, OwnerOp, Place, SettingsOf, WindowOp, is_readable_line,
+    BackedUp, Call, Newest, Op, OwnerOp, Place, Report, SettingsOf, WindowOp, is_readable_line,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -46,7 +46,9 @@ pub(crate) enum Needs {
     Owner,
     /// It is the window's, and changes nothing of Nonlinear's.
     Shows,
-    /// It is the window's, and changes something.
+    /// The window can ask for the stored answer again during a pause.
+    Stores,
+    /// A change the window must wait to make, even on a retry.
     Sets,
 }
 
@@ -54,7 +56,7 @@ impl Needs {
     pub(crate) fn changes_something(self) -> bool {
         match self {
             Needs::Looks | Needs::Shows => false,
-            Needs::Works | Needs::Shift | Needs::Owner | Needs::Sets => true,
+            Needs::Works | Needs::Shift | Needs::Owner | Needs::Stores | Needs::Sets => true,
         }
     }
 }
@@ -62,9 +64,10 @@ impl Needs {
 /// The name of each call and what it does. There is no "everything else": a new
 /// one doesn't compile until somebody has decided this for it.
 fn rule(op: &Op) -> (&'static str, Needs) {
-    use Needs::{Looks, Owner, Sets, Shift, Shows, Works};
+    use Needs::{Looks, Owner, Sets, Shift, Shows, Stores, Works};
     match op {
         Op::Whoami => ("whoami", Looks),
+        Op::LeftOut { .. } => ("left_out", Looks),
         Op::RunsOn => ("runs on", Looks),
         Op::Next { .. } => ("next", Looks),
         Op::List(_) => ("list", Looks),
@@ -137,8 +140,8 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::Trash) => ("list the trash", Shows),
         Op::Window(WindowOp::BeforeTrash(_)) => ("before trash", Shows),
         Op::Window(WindowOp::BeforeJoin { .. }) => ("before join", Shows),
-        Op::Window(WindowOp::SetPref { .. }) => ("set pref", Sets),
-        Op::Window(WindowOp::SetDraft { .. }) => ("set draft", Sets),
+        Op::Window(WindowOp::SetPref { .. }) => ("set pref", Stores),
+        Op::Window(WindowOp::SetDraft { .. }) => ("set draft", Stores),
         Op::Window(WindowOp::Drafts) => ("drafts", Shows),
         Op::Window(WindowOp::DraftsNamed { .. }) => ("drafts named", Shows),
         Op::Window(WindowOp::GitHub) => ("github", Shows),
@@ -146,7 +149,10 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::Crew) => ("crew", Shows),
         Op::Window(WindowOp::WorkOf { .. }) => ("work of", Shows),
         Op::Window(WindowOp::Accounts) => ("accounts", Shows),
-        Op::Window(WindowOp::AddAccount(_)) => ("add account", Sets),
+        Op::Window(WindowOp::AddAccount(_)) => ("add account", Stores),
+        Op::Window(WindowOp::RenameAccount { .. }) => ("rename account", Stores),
+        Op::Window(WindowOp::RemoveAccount { .. }) => ("remove account", Sets),
+        Op::Window(WindowOp::MoveCrew { .. }) => ("move crew", Stores),
         Op::Window(WindowOp::Hooks) => ("hooks", Shows),
         Op::Window(WindowOp::HookChange { .. }) => ("hook change", Shows),
         Op::Window(WindowOp::ChangeHooks { .. }) => ("change hooks", Sets),
@@ -160,6 +166,19 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::SignIn { .. }) => ("sign in", Sets),
         Op::Window(WindowOp::AtLogin { on: Some(_) }) => ("at login", Sets),
         Op::Window(WindowOp::AtLogin { on: None }) => ("at login", Shows),
+        // A copy beside the data folder is made for it, so not from inside such a copy.
+        Op::Window(WindowOp::LookInside { .. }) => ("look inside", Sets),
+        Op::Window(WindowOp::KeptInCopies) => ("kept in copies", Shows),
+        Op::Window(WindowOp::CloseCopy) => ("close copy", Shows),
+        Op::Window(WindowOp::AskToGoBack) => ("ask to go back", Shows),
+        Op::Window(WindowOp::Backups) => ("backups", Shows),
+        Op::Window(WindowOp::LookAtFolder { .. }) => ("look at folder", Shows),
+        Op::Window(WindowOp::ShowBackups) => ("show backups", Shows),
+        Op::Window(WindowOp::ShowFromBefore { .. }) => ("show from before", Shows),
+        // What it takes away is beside the data folder, and a notice closes with it.
+        Op::Window(WindowOp::TakeAwayLeftover) => ("take away leftover", Sets),
+        Op::Window(WindowOp::BeforeGoingBack { .. }) => ("before going back", Shows),
+        Op::Window(WindowOp::GoBack { .. }) => ("go back", Sets),
         Op::Window(WindowOp::MacShows) => ("mac shows", Shows),
         Op::Window(WindowOp::AskForNotices) => ("ask for notices", Sets),
         Op::Window(WindowOp::OpenNoticeSettings) => ("open notice settings", Shows),
@@ -173,6 +192,7 @@ pub(crate) fn allowed(caller: Caller, needs: Needs) -> Result<(), Refusal> {
         | (Caller::Owner, Needs::Looks | Needs::Works | Needs::Shift | Needs::Owner)
         | (Caller::Crew(_), Needs::Looks | Needs::Works | Needs::Shift)
         | (Caller::ReadOnly, Needs::Looks) => Ok(()),
+        (Caller::Companion(_), _) => Err(CoreError::UnknownKey.into()),
         (Caller::Crew(_), Needs::Owner) => Err(Refusal::forbidden(
             "Only the owner can do that. If you need it, ask the owner.",
         )),
@@ -180,9 +200,10 @@ pub(crate) fn allowed(caller: Caller, needs: Needs) -> Result<(), Refusal> {
             "This key can only look, not change anything. To change something, use the key of \
                  a crew member.",
         )),
-        (Caller::Owner | Caller::Crew(_) | Caller::ReadOnly, Needs::Shows | Needs::Sets) => {
-            Err(only_the_window())
-        }
+        (
+            Caller::Owner | Caller::Crew(_) | Caller::ReadOnly,
+            Needs::Shows | Needs::Stores | Needs::Sets,
+        ) => Err(only_the_window()),
     }
 }
 
@@ -190,15 +211,21 @@ pub(crate) fn only_the_window() -> Refusal {
     Refusal::forbidden("Only Nonlinear's own window can do that. If you need it, ask the owner.")
 }
 
-/// Refuses every change to a backup that was opened to look into, whoever asks.
+/// Refuses every change to a backup that was opened to look into, whoever asks. And every
+/// change while Nonlinear goes back to a backup: it would be gone without a word. The store
+/// refuses those too. Here it is for what changes something without it, and so that nobody
+/// waits for a turn first.
 pub(crate) fn can_change(app: &App, needs: Needs) -> Result<(), Refusal> {
-    if app.is_only_looked_at() && needs.changes_something() {
+    if !needs.changes_something() {
+        return Ok(());
+    }
+    if app.is_only_looked_at() {
         return Err(Refusal::forbidden(
             "This is a backup that was opened to look into, so nothing in it can be changed. Make \
              the change in the Nonlinear that is used every day.",
         ));
     }
-    Ok(())
+    Ok(app.store.takes_changes()?)
 }
 
 /// A call as it arrived.
@@ -239,7 +266,33 @@ pub(crate) async fn answer(
     call: Arrived,
     link: Option<&Link>,
 ) -> Result<Answered, Refusal> {
-    can_change(app, call.needs)?;
+    // An agent's work waits for its turn before we say what an earlier try did.
+    if let Err(refusal) = can_change(app, call.needs)
+        && (app.is_only_looked_at()
+            || !matches!((caller, call.needs), (Caller::Crew(_), Needs::Works)))
+    {
+        // Only a stored request may pass the pause. The store checks the
+        // operation and input before returning the answer. Calls that act
+        // outside the store must never run just because an ID was reused.
+        let stored = match &call.op {
+            Ok(Op::Window(_)) => call.needs == Needs::Stores,
+            Ok(Op::Owner(OwnerOp::BackUpNow)) | Err(_) => false,
+            Ok(_) => true,
+        };
+        if app.is_only_looked_at() || !stored {
+            return Err(refusal);
+        }
+        allowed(caller, call.needs)?;
+        let store = app.store.clone();
+        let ctx = Ctx {
+            actor: caller.actor(),
+            session: None,
+            request_id: Some(call.request_id),
+        };
+        if !blocking(move || store.has_answered(&ctx)).await?? {
+            return Err(refusal);
+        }
+    }
     let call = match (caller, &app.settings.window, call) {
         (
             Caller::Window,
@@ -270,7 +323,11 @@ pub(crate) async fn answer(
     let turn = match caller {
         // Looking changes nothing, so it waits for nobody.
         Caller::Crew(crew) if call.needs != Needs::Looks => Some(app.turns.wait_for(crew).await),
-        Caller::Crew(_) | Caller::Window | Caller::Owner | Caller::ReadOnly => None,
+        Caller::Crew(_)
+        | Caller::Window
+        | Caller::Owner
+        | Caller::ReadOnly
+        | Caller::Companion(_) => None,
     };
     let place = Arc::clone(&app.at_once).acquire_owned().await.ok();
     let app = Arc::clone(app);
@@ -295,6 +352,21 @@ fn work_on(
         // Again, because it may have waited. So may the agent have been retired since its key
         // was looked at, and then it doesn't get to look at anything either.
         app.in_place()?;
+        if let Caller::Companion(key) = caller {
+            // No ordinary call, hook, notice or session lookup for a retired key.
+            let Ok(Op::Run(report @ (Report::Running | Report::Ended))) = op else {
+                return Err(CoreError::UnknownKey.into());
+            };
+            let place = &call.place;
+            let Some(run) = &place.session else {
+                return Err(CoreError::UnknownKey.into());
+            };
+            if place.program_run.is_some() || place.settings.is_some() || visitor.is_err() {
+                return Err(CoreError::UnknownKey.into());
+            }
+            let reported = app.store.report_after_retirement(key, run, report);
+            return Ok((value(reported)?, None, None));
+        }
         app.store.still_here(caller.actor())?;
         let mut asked = Asked {
             app,
@@ -307,6 +379,12 @@ fn work_on(
                 request_id: Some(call.request_id),
             },
         };
+        if matches!((caller, needs), (Caller::Crew(_), Needs::Works))
+            && let Err(refusal) = can_change(app, needs)
+            && !app.store.has_answered(&asked.ctx)?
+        {
+            return Err(refusal);
+        }
         let session = match visitor {
             // Signing on again needs to know where it is, too.
             Err(why) if matches!(op, Ok(Op::SignOn { .. })) => return Err(why),
@@ -565,7 +643,9 @@ impl Asked<'_> {
     fn crew(&self) -> Result<i64, Refusal> {
         match self.caller {
             Caller::Crew(id) => Ok(id),
-            Caller::Window | Caller::Owner | Caller::ReadOnly => Err(not_an_agent()),
+            Caller::Window | Caller::Owner | Caller::ReadOnly | Caller::Companion(_) => {
+                Err(not_an_agent())
+            }
         }
     }
 
@@ -573,6 +653,7 @@ impl Asked<'_> {
         let (store, ctx) = (&self.app.store, &self.ctx);
         match op {
             Op::Whoami => value(store.whoami(ctx)),
+            Op::LeftOut { name } => value(store.left_out_by_going_back(&name)),
             Op::Retired { name } => value(store.retired_name(&name)),
             Op::SignOn {
                 hooked,
@@ -586,7 +667,9 @@ impl Asked<'_> {
                 let crew = match self.caller {
                     Caller::Crew(id) => Some(id),
                     // They run on none.
-                    Caller::Window | Caller::Owner | Caller::ReadOnly => None,
+                    Caller::Window | Caller::Owner | Caller::ReadOnly | Caller::Companion(_) => {
+                        None
+                    }
                 };
                 value(Ok(accounts::runs_on(store, places, crew)?))
             }

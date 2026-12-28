@@ -60,7 +60,7 @@ export interface Unsaved extends UnsavedOp {
 export interface FromStore {
   useSend: () => Send
   useDrafts: (about: string) => Drafting
-  useField: (what: What, field: Field, shown: string) => Writing
+  useField: (what: What, field: Field, shown: string, draftName?: string) => Writing
   useAllDrafts: () => readonly DraftLine[]
   /** `write` of the store: keeps a draft of anything, and with `null` throws it away. For the
       one place that shows drafts of many things. A field takes `useDrafts` or `useField`. */

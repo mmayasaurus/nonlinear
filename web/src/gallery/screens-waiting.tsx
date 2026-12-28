@@ -516,6 +516,9 @@ function SettingsNow() {
     return undefined
   })
   useAgent({
+    'lead-gone': () => {
+      setOne((before) => ({ ...before, lead: null }))
+    },
     'other-project': () => {
       setOne({ ...claims, starts_on: '2026-11-02', due_on: '2026-11-20' })
     },

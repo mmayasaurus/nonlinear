@@ -7,6 +7,7 @@ import { useGoesAway } from '../../parts/hanging.ts'
 import { Picker } from '../../parts/picker.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { Settings, SettingsLine } from '../../parts/settings.tsx'
+import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { Change } from '../../wire/Change.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { LabelView } from '../../wire/LabelView.ts'
@@ -82,8 +83,9 @@ function Inside({ project, crew, labels, today, onTrash, off, useField, edit, us
     const next = pickedLabels(labels, to, has.now)
     const { add, remove } = onAndOff(has.now, next)
     if (off !== undefined || add.length + remove.length === 0) return
-    // Only what changes: so two who add a label at once both keep theirs.
-    send([{ field: 'labels', from: null, to: { add, remove } }], has.sent(next))
+    // Only what changes: so two who add a label at once both keep theirs. What was shown goes
+    // along: a label of the same group that came meanwhile is asked about.
+    send([{ field: 'labels', from: { add: [...has.now], remove: [] }, to: { add, remove } }], has.sent(next))
   }
   const pickDays = (to: Range) => {
     const changes: Change[] = []
@@ -108,6 +110,12 @@ function Inside({ project, crew, labels, today, onTrash, off, useField, edit, us
       }
     >
       <div ref={box} className="project-settings">
+        <YouWereWriting
+          drafts={shownName.isWritten ? { shown_name: { from: project.shown_name ?? '', text: shownName.value } } : {}}
+          gone={() => hasName ? null : 'a name for the lead of this project'}
+          write={(_, text) => { shownName.onChange(text) }}
+          throwAway={shownName.reset}
+        />
         <Settings label={`Settings of ${project.name}`} place="project-settings">
           <SettingsLine name="Name">
             <SavedText label="Name" writing={name} must="A project needs a name. Until it has one, the old one stays." width={300} off={off} isSaving={isSaving} />

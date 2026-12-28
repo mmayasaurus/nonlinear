@@ -7,9 +7,14 @@ mod at_work;
 mod backup;
 mod backup_files;
 mod backup_keep;
+mod backup_known;
+mod backup_let_go;
 mod backup_make;
+mod backup_needs;
 mod backup_notices;
+mod backup_opened;
 mod backup_second;
+mod backups_along;
 mod before_start;
 mod board;
 mod brain;
@@ -41,6 +46,7 @@ mod emptying;
 mod error;
 mod events;
 mod files;
+mod go_back;
 mod guarded;
 mod history;
 mod history_fields;
@@ -52,6 +58,7 @@ mod label_join;
 mod label_names;
 mod label_settings;
 mod labels;
+mod left_out;
 mod limits;
 mod lines;
 mod made_here;
@@ -104,8 +111,17 @@ mod undo_ends;
 mod undo_rules;
 mod views;
 
-pub use accounts::Account;
+pub use accounts::{Account, LeftFolder, RemovedAccount, held_words};
 pub use backup_keep::{OF_THE_MAC, no_longer_needed};
+pub use backup_known::{
+    PlaceKind, Placed, SecondFolder, cloud_folder, look_at_place, name_of_place,
+};
+pub use backup_let_go::{BackupFolder, LetGo};
+pub use backup_opened::{OpenedBackup, Stayed, close_backup, kept_in_copies, others_in_copy};
+// Hooks for tests only.
+#[cfg(feature = "testing")]
+pub use backup_let_go::{LetGoStep, Meddle};
+pub use backup_needs::{CopyOf, Doubt};
 pub use cant_use::{CantUse, Lacking, Odd};
 pub use chats::ChatToRun;
 pub use clock::{Clock, GAP, Limits, QUIET, QUIET_UNSEEN, SystemClock};
@@ -114,6 +130,12 @@ pub use cut_off::{Found, LastLog, from_when};
 pub use disk::wait_for_the_disk;
 pub use error::{CoreError, StandDownCode, UNKNOWN_KEY, given_back, without_path};
 pub use events::{Actor, Ctx};
+pub use go_back::{
+    FromBefore, GoingBack, Leftover, NotInIt, Step, WAIT_FOR_BACKUP, WentBack,
+    folder_before_restore, go_back, take_away_leftover,
+};
+#[cfg(feature = "testing")]
+pub use go_back::{go_back_with, take_away_leftover_with};
 pub use home::Home;
 pub use keys::{key_hash, new_key, random_bytes, same_hash};
 pub use limits::{Reading, runs_out};
@@ -121,21 +143,22 @@ pub use limits::{Reading, runs_out};
 // read them without this library.
 pub use moved::Moved;
 pub use nonlinear_wire::{
+    AccountMove, AccountRemoved, AccountView, Accounts, AgentWork, AiProgram, AskView, AtWorkOn,
+    Attached, AttachedFile, AttachmentView, Basics, Became, BeforeTrash, Change, ChangedSince,
+    Changes, ClaimReply, ClaimView, CommentView, CopyKind, CrewMember, CrewName, CrewView,
+    DecisionStays, DoneMeans, DraftView, Edit, Emptied, Field, FileView, FilesThatStay, Flag,
+    GoneFile, HadIt, Handoff, HeldIssue, HistoryLine, Hit, Holds, IssueRow, IssueView, LabelView,
+    Lately, Link, ListFilter, MAX_FILE, Me, Ms, NewAccount, NewAsk, NewCrew, NewHandoff, NewIssue,
+    NewLabel, NewProject, Newest, NextItem, NextKind, Notice, NoticeAsk, NoticeMove, Outcome,
+    Overlap, Part, ProjectLine, ProjectView, ProofFile, PullMark, PullState, PullView, Report,
+    Reported, RetiredView, Role, Rows, RowsPage, Shift, ShownInTrash, Sign, Snapshot, Start,
+    StatusView, TeamView, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, UsualSignIn,
+    VersionView, What, WhichAccount,
+};
+pub use nonlinear_wire::{
     AccountTokens, Agent, AgentStats, AgentTokens, Behind, Checks, Counts, HowLong, IssueTokens,
     KnownLimits, Lasted, Limit, LimitView, ModelTokens, OtherTokens, ProgramTokens, ProjectStats,
     StuckTimes, TokenDay, Tokens, Took, WorkDay, WorkStats,
-};
-pub use nonlinear_wire::{
-    AccountView, Accounts, AgentWork, AiProgram, AskView, Attached, AttachedFile, AttachmentView,
-    Basics, Became, BeforeTrash, Change, ChangedSince, Changes, ClaimReply, ClaimView, CommentView,
-    CopyKind, CrewMember, CrewView, DecisionStays, DoneMeans, DraftView, Edit, Emptied, Field,
-    FileView, FilesThatStay, Flag, GoneFile, HadIt, Handoff, HeldIssue, HistoryLine, Hit, Holds,
-    IssueRow, IssueView, LabelView, Lately, Link, ListFilter, MAX_FILE, Me, Ms, NewAccount, NewAsk,
-    NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, Newest, NextItem, NextKind, Notice,
-    NoticeAsk, NoticeMove, Outcome, Overlap, Part, ProjectLine, ProjectView, ProofFile, PullMark,
-    PullState, PullView, Report, Reported, RetiredView, Role, Rows, RowsPage, Shift, ShownInTrash,
-    Sign, Snapshot, Start, StatusView, TeamView, ToTrash, Trash, TrashId, TrashItem, TrashKind,
-    Undone, VersionView, What,
 };
 // Chats with AI models.
 pub use nonlinear_wire::{
