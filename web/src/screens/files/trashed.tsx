@@ -1,17 +1,18 @@
 import { useLayoutEffect, useRef } from 'react'
-import { Icon } from '../../icons/icon.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import type { DoneMeans } from '../../wire/DoneMeans.ts'
+import { NoFile } from './no-file.tsx'
 import { Since, whoIs } from './said.tsx'
 import './files.css'
 
 interface ProofInTrashProps {
-  /** A line of "done means" that is met. Its file is in the trash. */
+  /** A line of "done means" that is met. Its file is its `gone_file`: in the trash, or removed
+      for good. */
   line: DoneMeans
-  /** Takes the file out of the trash again. */
+  /** Takes the file out of the trash again. Never asked for one that was removed for good. */
   onPutBack: () => void
   off?: string | undefined
 }
@@ -24,7 +25,7 @@ function nowAt(list: HTMLElement, at: number): HTMLElement {
   return to
 }
 
-/** A line of "done means" whose proof is in the trash. It stays met, and says so. */
+/** A line of "done means" whose proof isn't there any more. It stays met, and says so. */
 export function ProofInTrash({ line, onPutBack, off }: ProofInTrashProps) {
   // Once the file is back, the line with its file stands here instead. That one gets the focus,
   // or the list if the line is gone.
@@ -42,11 +43,11 @@ export function ProofInTrash({ line, onPutBack, off }: ProofInTrashProps) {
         <strong><Words>{line.text}</Words></strong>
         <p>
           Shown{line.by !== null && ` by ${whoIs(line.by)}`}
-          {line.met_at !== null && <>, <Since at={line.met_at} /></>}, with{' '}
-          <span><Icon name="trash" size={15} /> a file that is in the trash</span>
+          {line.met_at !== null && <>, <Since at={line.met_at} /></>}
+          {line.gone_file && <>, with <NoFile file={line.gone_file} /></>}
         </p>
       </div>
-      <Button size="small" icon="undo" off={off} label={`Put it back: the file that shows “${line.text}”`} onPress={() => { onPutBack() }}>Put it back</Button>
+      {line.gone_file?.removed === false && <Button size="small" icon="undo" off={off} label={`Put it back: the file that shows “${line.text}”`} onPress={() => { onPutBack() }}>Put it back</Button>}
     </li>
   )
 }

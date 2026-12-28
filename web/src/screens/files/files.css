@@ -178,7 +178,17 @@
     }
   }
 
-  /* A line of "done means" whose proof is in the trash. */
+  /* What stands where a file would that isn't there any more. */
+  .file-gone {
+    color: var(--prog);
+    font-weight: 600;
+
+    svg {
+      vertical-align: -3px;
+    }
+  }
+
+  /* A line of "done means" whose proof is in the trash, or was removed for good. */
   .proof-gone {
     display: flex;
     gap: 11px;
@@ -199,14 +209,6 @@
     p {
       color: var(--mut);
       font-size: 13px;
-    }
-    p > span {
-      color: var(--prog);
-      font-weight: 600;
-
-      svg {
-        vertical-align: -3px;
-      }
     }
   }
 

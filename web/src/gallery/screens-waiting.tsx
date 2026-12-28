@@ -25,8 +25,9 @@ import type { IssueView } from '../wire/IssueView.ts'
 import type { Op } from '../wire/Op.ts'
 import type { ProjectView } from '../wire/ProjectView.ts'
 import type { TeamView } from '../wire/TeamView.ts'
+import { asked as askedLook } from './asked.ts'
 import { changed, madeUp, type MadeUp, type Takes } from './made-up-store.ts'
-import { Part, Row } from './part.tsx'
+import { NamesPage, Part, Row } from './part.tsx'
 import './screens-waiting.css'
 
 // "Waiting on you" and what belongs to it, as whole screens with made-up things:
@@ -116,6 +117,11 @@ const check: IssueView = {
     id: 1, author: 'agent-a', kind: 'resolution', outside: false, at: yesterday, attachment: null, gone_file: null,
     body: 'Every change in the history has an Undo now. Claims and answers don’t, because an agent went on from there.',
   }],
+}
+/** The same, and two of the files that showed it aren't there any more. */
+const lostFiles: IssueView = {
+  ...check,
+  done_means: check.done_means.map((line, i) => (i === 1 ? line : { ...line, attachment: null, gone_file: { id: line.id, removed: i === 0 } })),
 }
 
 /** The store that is made up, one for a page, and whether something else is looked at now. */
@@ -547,9 +553,10 @@ function SwitchNow() {
 /** What stands where the sidebar is. */
 const beside: Record<string, () => ReactNode> = { TeamSwitch: () => <SwitchNow /> }
 const known = { teams, projects, labels, crew }
-const screens: Record<string, () => ReactNode> = {
+export const screens: Record<string, () => ReactNode> = {
   WaitingAsk: () => <WaitingNow from={asks} checks={[check]} open={null} />,
   WaitingCheck: () => <WaitingNow from={asks} checks={[check]} open="check-TST-6" />,
+  WaitingGone: () => <WaitingNow from={asks} checks={[lostFiles]} open="check-TST-6" />,
   WaitingSaid: () => <WaitingNow from={asks} checks={[check]} open="ask-6" />,
   WaitingNotice: () => <WaitingNow from={[notice, ...asks]} checks={[check]} open="ask-40" />,
   WaitingEmpty: () => <WaitingNow from={[]} open={null} />,
@@ -614,7 +621,11 @@ function Said({ store }: { store: MadeUp }) {
   )
 }
 
-export const isScreen = (name: string | null): name is string => name !== null && Object.hasOwn(screens, name)
+/** `gallery.html?only=waiting`: the list of them alone. */
+export function WaitingList() {
+  useLook(askedLook())
+  return <NamesPage names={Object.keys(screens).map((name) => ({ name, href: `/gallery.html?only=${name}` }))} />
+}
 
 /** The list of them in the gallery. */
 export function WaitingScreens() {

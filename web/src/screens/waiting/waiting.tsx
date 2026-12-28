@@ -23,6 +23,7 @@ import type { DoneMeans } from '../../wire/DoneMeans.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { Op } from '../../wire/Op.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
+import { NoFile } from '../files/no-file.tsx'
 import { Opened, PaneList, Panes, Quiet, Quote, Screen, useStaysOpen, type PaneGroup, type PaneListRef } from '../panes/panes.tsx'
 import type { FromStore } from '../panes/store.ts'
 import { countWaiting, finished, nextWaiting, noticeOf, saidNothing, sortWaiting, waitingSince, type WaitingKind, type WaitingThing } from './sort.ts'
@@ -413,7 +414,7 @@ function Check(props: WaitingProps & { issue: IssueView } & Ways) {
 }
 
 function MeansLine({ line, fileHref }: { line: DoneMeans; fileHref: WaitingProps['fileHref'] }) {
-  const { text, met_at: at, by, proof, attachment } = line
+  const { text, met_at: at, by, proof, attachment, gone_file: gone } = line
   return (
     <li>
       <StatusMark kind={at === null ? 'todo' : 'done'} name={at === null ? 'Not shown yet' : 'Shown'} size={20} />
@@ -424,6 +425,7 @@ function MeansLine({ line, fileHref }: { line: DoneMeans; fileHref: WaitingProps
             <>
               Shown{by && <> by <Words>{by}</Words></>}, <When at={at} form="on" />
               {attachment && <>, with <TextLink href={fileHref(attachment)}><Words>{attachment.name}</Words></TextLink></>}
+              {gone && <>, with <NoFile file={gone} /></>}
               {proof && <>: “<Words>{proof}</Words>”</>}
             </>
           )}

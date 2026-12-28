@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { expectNoBarriers, heldIn, palettes, pointAt, press, until } from './gallery.ts'
 
-const all = ['WaitingAsk', 'WaitingCheck', 'WaitingSaid', 'WaitingNotice', 'WaitingEmpty', 'Inbox', 'InboxEmpty', 'MyIssues', 'BrainPage', 'TeamSwitch', 'ProjectNew', 'ProjectSettings']
+const all = ['WaitingAsk', 'WaitingCheck', 'WaitingGone', 'WaitingSaid', 'WaitingNotice', 'WaitingEmpty', 'Inbox', 'InboxEmpty', 'MyIssues', 'BrainPage', 'TeamSwitch', 'ProjectNew', 'ProjectSettings']
 /** The screens with the most colors on them: these are looked at in every palette. */
 const colorful = ['WaitingCheck', 'Inbox', 'BrainPage']
 
@@ -1172,4 +1172,23 @@ test('in the smallest window nothing is cut off, and all can be pressed', async 
     }))
     expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(3)
   }
+})
+
+test('a file that showed something and isn’t there any more says so at its line', async ({ page }) => {
+  await open(page, 'WaitingGone')
+  const lines = page.locator('.means li')
+  await expect(lines.nth(0)).toContainText(/Shown by agent-a, yesterday, with\s+a file that was removed for good/)
+  await expect(lines.nth(1)).toContainText('Shown by agent-a, yesterday: “40 changes, each one back and forth.”')
+  await expect(lines.nth(2)).toContainText(/Shown by agent-a, yesterday, with\s+a file that is in the trash/)
+  // Neither is among the files that can be looked at, and none is a link to nowhere.
+  await expect(page.getByRole('list', { name: 'Files that show it' })).toHaveCount(0)
+  await expect(lines.getByRole('link')).toHaveCount(0)
+})
+
+test('that nothing was refused takes no room and has no edge', async ({ page }) => {
+  // Two parts say a no, each in its own look. One look must not come over the other.
+  await open(page, 'WaitingAsk')
+  const quiet = page.locator('.refused').first()
+  await expect(quiet).toBeAttached()
+  expect(await quiet.evaluate((one) => [one.getBoundingClientRect().height, getComputedStyle(one).borderTopWidth])).toEqual([0, '0px'])
 })

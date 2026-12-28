@@ -8,14 +8,14 @@ import { AWAY, button, called, goOn, openScreen as open, pressAll, said } from '
 const about = (page: Page) => page.locator('.file-about')
 
 const states = [
-  'Files', 'FilesNone', 'FilesOff', 'FilesSending', 'FileTrashed', 'FilePicture', 'FileText', 'FileHtml', 'FileLong', 'FileSound', 'FileFilm',
+  'Files', 'FilesNone', 'FilesOff', 'FilesSending', 'FileTrashed', 'FileRemoved', 'FilePicture', 'FileText', 'FileHtml', 'FileLong', 'FileSound', 'FileFilm',
   'FilmOdd', 'FilmBig', 'FileOther', 'FilePdf', 'FileFetching', 'FileRefused',
 ]
 for (const [theme, mode, size] of [
   ['fleece', 'light', { width: 1440, height: 900 }], ['fleece', 'light', { width: 960, height: 640 }], ['black-sheep', 'dark', { width: 1440, height: 900 }],
 ] as const) {
   test(`${theme}, ${mode}, ${String(size.width)} wide: every state can be read`, async ({ page }) => {
-    test.setTimeout(240_000) // axe looks at seventeen pages
+    test.setTimeout(240_000) // axe looks at eighteen pages
     await page.setViewportSize(size)
     for (const show of states) {
       const complaints = await open(page, show, { theme, mode })
@@ -509,4 +509,12 @@ test('a proof that is in the trash says so, and can be put back', async ({ page 
   // The line with its file stands there now, and has the focus.
   await expect(page.locator('.gallery-issue li').first()).toBeFocused()
   await expect(page.locator('.gallery-issue li').first()).toHaveText('A claim is saved even if the app closes mid-way, with its file')
+})
+
+test('a proof that was removed for good says so, and nothing offers to put it back', async ({ page }) => {
+  await open(page, 'FileRemoved')
+  await expect(page.locator('.proof-gone')).toContainText('Shown by agent-b, 6 min ago, with a file that was removed for good')
+  // The line stays met: that it was shown is still so.
+  await expect(page.locator('.proof-gone').getByRole('img', { name: 'Shown to work' })).toBeVisible()
+  await expect(page.locator('.proof-gone').getByRole('button')).toHaveCount(0)
 })

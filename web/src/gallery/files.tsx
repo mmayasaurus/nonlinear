@@ -38,7 +38,7 @@ const goingNow: Going[] = [
   { key: '5', name: 'notes.txt', size: 2 * KB, state: 'refused', why: 'Nonlinear stopped answering, so this file wasn’t sent.' },
 ]
 
-function OnAnIssue({ files, going: first, trashed = false, off: given }: { files: FileView[]; going: Going[]; trashed?: boolean; off?: string }) {
+function OnAnIssue({ files, going: first, trashed = false, removed = false, off: given }: { files: FileView[]; going: Going[]; trashed?: boolean; removed?: boolean; off?: string }) {
   const off = use(ServerAway) ?? given
   const [going, setGoing] = useState(first)
   const [isBack, setBack] = useState(false)
@@ -80,7 +80,7 @@ function OnAnIssue({ files, going: first, trashed = false, off: given }: { files
           <ul>
             {isBack ? <li>A claim is saved even if the app closes mid-way, with its file</li> : (
               <ProofInTrash
-                line={{ id: 2, text: 'A claim is saved even if the app closes mid-way', met_at: now - 6 * MINUTE, proof: null, by: 'agent-b', attachment: null, gone_file: { id: 3, removed: false } }}
+                line={{ id: 2, text: 'A claim is saved even if the app closes mid-way', met_at: now - 6 * MINUTE, proof: null, by: 'agent-b', attachment: null, gone_file: { id: 3, removed } }}
                 onPutBack={(...given: unknown[]) => { called('onPutBack', given.length); setBack(true) }}
                 off={off}
               />
@@ -235,6 +235,7 @@ export const fileStates: Record<string, ReactNode> = {
   FilesOff: <OnAnIssue files={[csv, { ...file('old-board.zip', ['agent-c', 4 * 24 * HOUR, 3 * MB]), outside: true }]} going={[]} trashed off="Not while Nonlinear doesn’t answer" />,
   FilesSending: <OnAnIssue files={[csv, movie]} going={goingNow} />,
   FileTrashed: <OnAnIssue files={[csv, picture]} going={[]} trashed />,
+  FileRemoved: <OnAnIssue files={[csv, picture]} going={[]} trashed removed />,
   FilePicture: <Made of={picture} make={sketch} />,
   FileText: <OneFile of={csv} version={1} content={{ state: 'text', text: tries, whole: true, lines: 401 }} proves={[proof]} />,
   FileHtml: <OneFile of={file('claims-report.html', ['agent-b', 4 * MINUTE, 6 * KB])} content={{ state: 'text', text: page, whole: true, lines: page.split('\n').length - 1 }} />,
