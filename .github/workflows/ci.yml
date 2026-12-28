@@ -61,6 +61,10 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      # Checks the debug binaries that `cargo test` just built (without web/dist and without the
+      # Mac app; no standalone release server or carrier is built in CI today). Release Nonlinear.app
+      # and non are checked in `app`, and web/dist is checked in `web` and `app`.
+      - run: scripts/check-addresses.sh target/debug/nonlinear-server target/debug/non target/debug/kit-carrier
       # How long the proofs with the real programs took on this Mac, also if one failed. If the
       # last of the race needs more than 7 seconds here, fewer should run at once: see the top of
       # crates/proof/tests/claims_race.rs.
@@ -105,6 +109,9 @@ jobs:
           key: ${{ steps.tools.outputs.cache-primary-key }}
       # Fails if anything inside has no text of its license.
       - run: scripts/build-app.sh
+      # Checks the finished release Mac app (including release non, the embedded server, and
+      # web/dist). Tauri compresses crates/app/pages/ with Brotli, which check-addresses.sh skips.
+      - run: scripts/check-addresses.sh target/aarch64-apple-darwin/release/bundle/macos/Nonlinear.app web/dist
       - run: scripts/test-app-builds.sh
       # What only a release build can do. HOME is a folder for tests in all of them.
       - run: cargo test --package nonlinear-core --test home --release --features everyday --locked
@@ -232,6 +239,8 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run licenses
+      # Checks the built page (JS, CSS, HTML, and .ttf fonts; .woff2 fonts are Brotli-compressed).
+      - run: ../scripts/check-addresses.sh dist
       # The types that the window shares with the server. Writing them anew has to change
       # nothing.
       - run: rustup toolchain install

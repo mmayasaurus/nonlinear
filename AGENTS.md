@@ -4,6 +4,9 @@ Read these before you change anything. The project owner is "the owner".
 
 - **Costs nothing.** Use no paid service, and no service that needs a card.
   Before starting an agent program, remove paid API keys from its environment.
+- **No service of the makers.** Nothing may count on a service that only the
+  makers have. Every new web address or host name in a program needs its line
+  and reason in `docs/addresses.txt`.
 - **No built-in names.** Put no agent, project, account or person's name in
   code, default data, tests or help text. Tests use `agent-a`, `agent-b` and
   the team prefix `TST`. `scripts/check-names.sh` checks for the sample names

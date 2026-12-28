@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tests check-private.sh and check-names.sh on throwaway repositories with
-# made-up words. It never reads the real word list.
+# Tests check-private.sh, check-names.sh and check-addresses.sh on throwaway
+# repositories with made-up words and addresses. It never reads the real word list.
 set -euo pipefail
 
 scripts="$(cd "$(dirname "$0")" && pwd)"
@@ -1018,6 +1018,213 @@ commit "Note"
 push origin main
 expect "a broken default list refuses the push" 1 "$cannot_read"
 received_nothing
+
+# --- web addresses in built programs
+
+addr_repo() {
+  cases=$((cases + 1))
+  repo="$tmp/case$cases/repo"
+  mkdir -p "$repo/scripts" "$repo/docs" "$repo/bin" \
+    "$repo/web/dist/assets" \
+    "$repo/Nonlinear.app/Contents/MacOS" \
+    "$repo/Nonlinear.app/Contents/Resources"
+  if [ -f "$scripts/check-addresses.sh" ]; then
+    cp "$scripts/check-addresses.sh" "$repo/scripts/"
+  fi
+  cat >"$repo/docs/addresses.txt" <<'LIST'
+# Made-up list for tests
+http://127.0.0.1:* | local server on this computer
+https://allowed.example/ok | only text, never called
+https://app.example | only text, never called
+https://docs.example/* | only text, never called
+https://font.example/ofl | only text, never called
+LIST
+  printf '\x00\x01binary\x00http://127.0.0.1:47321\x00https://allowed.example/ok\x00' \
+    >"$repo/bin/server"
+  printf '\x00\x02binary\x00http://127.0.0.1:47321\x00' \
+    >"$repo/bin/non"
+  printf '\x00\x03binary\x00https://app.example\x00' \
+    >"$repo/bin/carrier"
+  printf '<!doctype html><script src="/assets/app.js"></script>\n' \
+    >"$repo/web/dist/index.html"
+  printf 'const u = "https://docs.example/page";\n' \
+    >"$repo/web/dist/assets/app.js"
+  python3 -c '
+import sys
+open(sys.argv[1], "wb").write(b"\x00\x01\x00\x00" + "https://font.example/ofl".encode("utf-16-be") + b"\x00\x00")
+' "$repo/web/dist/assets/font.ttf"
+  printf '\x00\x04app\x00http://127.0.0.1:47321\x00' \
+    >"$repo/Nonlinear.app/Contents/MacOS/nonlinear-app"
+  printf 'plain text\n' \
+    >"$repo/Nonlinear.app/Contents/Resources/info.txt"
+}
+
+check_addr() { run check-addresses.sh "$@"; }
+
+all_targets=(bin/server bin/non bin/carrier web/dist Nonlinear.app)
+
+addr_repo
+check_addr "${all_targets[@]}"
+expect "clean built programs pass the address check" 0
+
+# A made-up address in each kind of built program is found.
+addr_repo
+printf '\x00https://unlisted-server.example/x\x00' >>"$repo/bin/server"
+check_addr "${all_targets[@]}"
+expect "unlisted address in server binary" 1 "bin/server: https://unlisted-server.example/x"
+grep -qF "docs/addresses.txt" <<<"$out" || fail "missing guidance on unlisted address"
+
+addr_repo
+printf '\x00http://unlisted-non.example/y\x00' >>"$repo/bin/non"
+check_addr "${all_targets[@]}"
+expect "unlisted address in non binary" 1 "bin/non: http://unlisted-non.example/y"
+
+addr_repo
+printf '\x00wss://unlisted-carrier.example/z\x00' >>"$repo/bin/carrier"
+check_addr "${all_targets[@]}"
+expect "unlisted address in carrier binary" 1 "bin/carrier: wss://unlisted-carrier.example/z"
+
+addr_repo
+printf 'const s = "ws://unlisted-page.example/live";\n' >>"$repo/web/dist/assets/app.js"
+check_addr "${all_targets[@]}"
+expect "unlisted address in built web page" 1 "web/dist/assets/app.js: ws://unlisted-page.example/live"
+
+addr_repo
+printf '\x00https://unlisted-app.example/ping\x00' >>"$repo/Nonlinear.app/Contents/MacOS/nonlinear-app"
+check_addr "${all_targets[@]}"
+expect "unlisted address in app bundle" 1 \
+  "Nonlinear.app/Contents/MacOS/nonlinear-app: https://unlisted-app.example/ping"
+
+# Wide text (UTF-16LE and UTF-16BE) is found too.
+addr_repo
+python3 -c '
+import sys
+with open(sys.argv[1], "ab") as f:
+    f.write(b"\x00\x00" + "https://wide-le.example/a".encode("utf-16-le") + b"\x00\x00")
+' "$repo/bin/server"
+check_addr "${all_targets[@]}"
+expect "unlisted UTF-16LE address in binary" 1 "bin/server: https://wide-le.example/a"
+
+addr_repo
+python3 -c '
+import sys
+with open(sys.argv[1], "ab") as f:
+    f.write(b"\x00\x00" + "https://wide-be.example/b".encode("utf-16-be") + b"\x00\x00")
+' "$repo/web/dist/assets/font.ttf"
+check_addr "${all_targets[@]}"
+expect "unlisted UTF-16BE address in font" 1 "web/dist/assets/font.ttf: https://wide-be.example/b"
+
+# Back-to-back URLs without a separator still catch the second one.
+addr_repo
+printf '\x00https://allowed.example/okhttps://sneaky.example/x\x00' >>"$repo/bin/server"
+check_addr "${all_targets[@]}"
+expect "back-to-back unlisted URL after a listed one" 1 "bin/server: https://sneaky.example/x"
+
+# Narrow pattern does not match a spoofed host or userinfo.
+addr_repo
+printf 'const a = "https://docs.example.evil.test/x";\n' >>"$repo/web/dist/assets/app.js"
+check_addr "${all_targets[@]}"
+expect "pattern does not match another host" 1 "web/dist/assets/app.js: https://docs.example.evil.test/x"
+
+addr_repo
+printf 'const a = "https://docs.example.Evil.com/x";\n' >>"$repo/web/dist/assets/app.js"
+check_addr "${all_targets[@]}"
+expect "mixed-case spoofed host is still caught" 1 "web/dist/assets/app.js: https://docs.example.Evil.com/x"
+
+addr_repo
+printf 'const a = "https://docs.example@evil.test/x";\n' >>"$repo/web/dist/assets/app.js"
+check_addr "${all_targets[@]}"
+expect "pattern does not match userinfo spoof" 1 "web/dist/assets/app.js: https://docs.example@evil.test/x"
+
+# Glued binary literals (unbalanced paren, TLD+Word, bare scheme+word) behave cleanly.
+addr_repo
+printf '\x00https://app.example.This carrier\x00https://allowed.example/ok)Trailing\x00https://AcceptedConflictGone\x00' \
+  >>"$repo/bin/carrier"
+check_addr "${all_targets[@]}"
+expect "glued binary literals around listed addresses pass" 0
+
+# Listed bare host name passes; unlisted bare host name is found.
+addr_repo
+printf '\x00call api.unlisted-host.com now\x00' >>"$repo/bin/server"
+check_addr "${all_targets[@]}"
+expect "unlisted bare host name in binary" 1 "bin/server: api.unlisted-host.com"
+printf 'api.unlisted-host.com | only text, never called\n' >>"$repo/docs/addresses.txt"
+check_addr "${all_targets[@]}"
+expect "listed bare host name passes" 0
+
+# Scheme and host matching is case-insensitive.
+addr_repo
+printf '\x00HTTPS://ALLOWED.EXAMPLE/ok\x00' >>"$repo/bin/server"
+check_addr "${all_targets[@]}"
+expect "listed address in uppercase host passes" 0
+
+# Unused lines in the list produce a hint, not a failure.
+addr_repo
+printf 'https://stale.example/old | only text, never called\n' >>"$repo/docs/addresses.txt"
+check_addr "${all_targets[@]}"
+expect "unused list entry is a hint, not a failure" 0 "  https://stale.example/old"
+
+# Malformed list lines are refused (exit 2).
+addr_repo
+printf 'https://no-reason.example\n' >>"$repo/docs/addresses.txt"
+check_addr "${all_targets[@]}"
+expect "line without a reason is refused" 2 "docs/addresses.txt:7: missing reason (write: <address> | <reason>)"
+
+addr_repo
+printf 'https://empty-reason.example |   \n' >>"$repo/docs/addresses.txt"
+check_addr "${all_targets[@]}"
+expect "line with blank reason is refused" 2 "docs/addresses.txt:7: missing reason (write: <address> | <reason>)"
+
+addr_repo
+printf 'https://dash-reason.example | ---\n' >>"$repo/docs/addresses.txt"
+check_addr "${all_targets[@]}"
+expect "line with punctuation-only reason is refused" 2 "docs/addresses.txt:7: missing reason (write: <address> | <reason>)"
+
+addr_repo
+printf 'https://* | too broad\n' >>"$repo/docs/addresses.txt"
+check_addr "${all_targets[@]}"
+expect "overly broad wildcard is refused" 2 "docs/addresses.txt:7: pattern is too broad: https://*"
+
+addr_repo
+printf 'https://allowed.example/ok | duplicate\n' >>"$repo/docs/addresses.txt"
+check_addr "${all_targets[@]}"
+expect "duplicate entry is refused" 2 "docs/addresses.txt:7: duplicate entry: https://allowed.example/ok"
+
+addr_repo
+rm "$repo/docs/addresses.txt"
+check_addr "${all_targets[@]}"
+expect "missing address list is an error" 2 "Cannot read the address list: docs/addresses.txt"
+
+# Missing, empty, or unreadable targets are errors, never a silent yes.
+addr_repo
+check_addr
+expect "no targets given is an error" 2 "Usage: check-addresses.sh [--list FILE] PROGRAM_OR_FOLDER..."
+
+addr_repo
+check_addr no-such-program
+expect "missing file is an error" 2 "Cannot read target: no-such-program"
+
+addr_repo
+check_addr bin/server no-such-program
+expect "missing second target is an error" 2 "Cannot read target: no-such-program"
+
+addr_repo
+ln -s "$tmp/nowhere" "$repo/bin/broken-link"
+check_addr bin/broken-link
+expect "broken symlink target is an error" 2 "Cannot read target: bin/broken-link"
+
+addr_repo
+mkdir "$repo/empty-dir"
+check_addr empty-dir
+expect "empty folder target is an error" 2 "No files found under: empty-dir"
+
+addr_repo
+chmod 000 "$repo/bin/server"
+if [ ! -r "$repo/bin/server" ]; then
+  check_addr bin/server
+  expect "unreadable file target is an error" 2 "Cannot read target: bin/server"
+fi
+chmod 644 "$repo/bin/server"
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures guard test(s) failed."
