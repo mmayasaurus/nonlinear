@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
+import type { IssueView } from '../wire/IssueView.ts'
 import type { Edit } from '../wire/Edit.ts'
 import type { Field } from '../wire/Field.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
@@ -1151,6 +1152,38 @@ test('a dragged card: the second drag expects what the first one found, and eith
   expect(places.at(-1)).toEqual([2, 1])
 })
 
+for (const [field, from, mine, refused, now] of [
+  ['proof_level', 'checks', 'owner', 'agent', null],
+  ['proof_level', null, 'checks', 'agent', 'owner'],
+  ['area', null, 'Mine', 'First', 'Second'],
+  ['priority', 0, 1, 2, 3],
+  ['status', 1, 2, 3, 4],
+] as const) {
+  test(`a question about ${field} uses the newer value ${String(now)} even without a row`, async () => {
+    const id = 'TST-1'
+    const server = new Listed([row(id, { finished_at: 1, status: 4, status_kind: 'done' })])
+    server.byHand.add('edit')
+    const store = await open(server)
+    expect(store.row(id)).toBeUndefined()
+    const saved = outcome(store.edit(edit(id, field, from, mine)))
+    held(server).refuse(409, 'Another one by now.', { what: id, field, now: refused, changed: { issue: id } })
+    await saved
+    const [one] = store.unsaved()
+    expect(one?.both?.now).toEqual(refused)
+    // Another window has changed it once more. The team's level still applies if ours was cleared.
+    const level = field === 'proof_level' ? now : null
+    server.answers['view'] = () => ({
+      id, team: 'TST', comments: [], status: 'Status done', area: 'Second', priority: 3, proof_level: level ?? 'checks', own_proof_level: level,
+    })
+    const op = { view: { id } }
+    store.watch(op, { issues: [id] })
+    await until('the new value', () => store.said(op).answer !== undefined)
+    const shown = store.issueValue(field, store.said(op).answer as IssueView)
+    one?.answer('mine', shown)
+    expect(held(server).call.op).toEqual({ edit: edit(id, field, now, mine) })
+  })
+}
+
 test('an answer is for the value that the question showed, and for no other', async () => {
   const server = one()
   const store = await open(server)
@@ -2083,6 +2116,31 @@ test('saving a list of lines again asks first which lines are there, and goes by
   const looks = server.names().filter((name) => name === 'view').length
   expect(await again('priority', 3)).toEqual({ edit: edit('TST-1', 'priority', 0, 3) })
   expect(server.names().filter((name) => name === 'view')).toHaveLength(looks)
+})
+
+test('saving edit_issue again uses each list it just read and keeps the other changes', async () => {
+  const server = one()
+  const id = 'TST-1'
+  server.answers['view'] = () => ({ id, touches: ['a.rs'], done_means: [{ id: 7, text: 'It holds', met_at: 1, proof: 'Checked' }] })
+  server.byHand.add('edit_issue')
+  const store = await open(server)
+  const issue = { id, blocked_by: ['TST-2'], not_blocked_by: [] }
+  const files = ['b.rs']
+  const lines = [{ text: 'It runs' }]
+  const saved = outcome(store.call({ edit_issue: { ...issue, changes: [
+    { field: 'touches', from: [], to: files },
+    { field: 'priority', from: 2, to: 1 },
+    { field: 'done_means', from: [], to: lines },
+  ] } }))
+  held(server).refuse(400, 'Not like this.')
+  await saved
+  store.unsaved()[0]?.again()
+  await until('the retry', () => server.held.length === 1)
+  expect(held(server).call.op).toEqual({ edit_issue: { ...issue, changes: [
+    { field: 'touches', from: ['a.rs'], to: files },
+    { field: 'priority', from: 0, to: 1 },
+    { field: 'done_means', from: [{ id: 7, text: 'It holds', met: { proof: 'Checked' } }], to: lines },
+  ] } })
 })
 
 /** A comment is sent as a form sends it: once the server has it, its draft is put away. */

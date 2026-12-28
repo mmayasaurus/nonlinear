@@ -8,13 +8,12 @@ import { NotSavedBar, NotSavedList } from './parts/not-saved.tsx'
 import { toast } from './parts/toast.tsx'
 import { useAnswer, useBasics, useRow, useStore, useUnshown } from './store/hooks.tsx'
 import { nameOfChange, nameOfField, nameOfKey, nameOfValue } from './store/named.ts'
-import { changesOf, linesShown, isTyped, writtenIn } from './store/ops.ts'
+import { changesOf, isTyped, writtenIn } from './store/ops.ts'
 import { same } from './store/shown.ts'
 import type { Unsaved } from './store/store.ts'
 import { words } from './store/words.ts'
 import type { Field } from './wire/Field.ts'
 import type { HistoryLine } from './wire/HistoryLine.ts'
-import type { IssueView } from './wire/IssueView.ts'
 import type { JsonValue } from './wire/serde_json/JsonValue.ts'
 
 // "Not saved" is never quiet. Whatever a screen doesn't show by itself comes up here, wherever
@@ -206,15 +205,6 @@ interface Moment {
   last: HistoryLine | undefined
 }
 
-/** What a field of an issue is now, in the form in which an edit names it. Nothing if neither
-    the issue's page nor its row has it. */
-function valueOf(field: Field, view: IssueView, ofRow: JsonValue | undefined): JsonValue | undefined {
-  if (field === 'title' || field === 'description' || field === 'estimate') return view[field]
-  if (field === 'done_means') return linesShown(view.done_means)
-  if (field === 'touches') return view.touches
-  return ofRow
-}
-
 /** Of an issue the window loads anew what is there, and the history says who it was. The
     refusal is from an earlier moment: somebody may have changed the field again since, and the
     question may be looked at much later. So nothing of the refusal is shown but the owner's own
@@ -249,7 +239,7 @@ function ClashOnIssue({ one, id, onClose, until, byItself }: { one: Clashing; id
   }, [isLate, onClose])
   if (isOneMoment && !isLate && view.answer && lines.answer) {
     // `null` is a value too: no estimate, no area.
-    const loaded = valueOf(field, view.answer, row && store.valueNow({ issue: id }, field))
+    const loaded = store.issueValue(field, view.answer)
     // Of a field that nothing here loads, all there is to show is the refusal's value. That is
     // of an earlier moment, so no name and no time of today stand beside it.
     const now = loaded === undefined ? one.both.now : loaded

@@ -43,114 +43,6 @@ const ready = async (page: Page) => {
     which it happened. */
 const heard = (page: Page) => page.evaluate(() => new Promise((done) => setTimeout(done)))
 
-const said: [string, (page: Page) => Promise<unknown>][] = [
-  ['an error in its console', (page) => page.evaluate(() => { console.error('bad') })],
-  ['a warning in its console', (page) => page.evaluate(() => { console.warn('bad') })],
-  ['a line that was left in its console', (page) => page.evaluate(() => { console.log('left behind') })],
-  ['an error that is thrown', (page) => page.evaluate(() => { setTimeout(() => { throw new Error('bad') }) })],
-  // eslint-disable-next-line @typescript-eslint/no-floating-promises -- that nobody catches it is the point
-  ['a promise that breaks', (page) => page.evaluate(() => { Promise.reject(new Error('bad')) })],
-  ['a style that the page may not have', (page) => page.evaluate(() => {
-    const style = document.createElement('style')
-    style.textContent = 'p { color: red }'
-    document.head.append(style)
-  })],
-]
-// Each of these has to fail, and only by what the tools find at its end: that it has to fail is
-// its last line, so whatever goes wrong before that is a failure like any other. A window that
-// `mayComplain` is no other in this.
-for (const mayComplain of [false, true]) {
-  for (const [what, act] of said) {
-    test(`a test fails by ${what}${mayComplain ? ', also in a window that may complain' : ''}`, async ({ openWindow }) => {
-      const page = await openWindow({ shows: 'dev', mayComplain })
-      await ready(page)
-      await act(page)
-      await heard(page)
-      test.fail()
-    })
-  }
-  test(`a window that says nothing passes${mayComplain ? ', also one that may complain' : ''}`, async ({ openWindow }) => {
-    const page = await openWindow({ shows: 'dev', mayComplain })
-    await ready(page)
-    await heard(page)
-  })
-}
-
-const missing = (page: Page) =>
-  page.evaluate(async () => {
-    const answer = await fetch('/assets/nothing-of-that-name.js')
-    return answer.status
-  })
-
-test('what the browser writes for an answer that is a no fails a test', async ({ openWindow }) => {
-  const page = await openWindow({ shows: 'dev' })
-  await ready(page)
-  expect(await missing(page)).toBe(404)
-  await heard(page)
-  test.fail()
-})
-
-test('and it is all that passes in a window that may complain', async ({ openWindow }) => {
-  const page = await openWindow({ shows: 'dev', mayComplain: true })
-  await ready(page)
-  expect(await missing(page)).toBe(404)
-  await heard(page)
-})
-
-test('a test names what it causes itself, and only that passes', async ({ openWindow }) => {
-  const page = await openWindow({ shows: 'dev', causes: [/^log: This test says it itself$/] })
-  await ready(page)
-  await page.evaluate(() => { console.log('This test says it itself') })
-  await heard(page)
-})
-
-test('what a test names is not all that it may say', async ({ openWindow }) => {
-  const page = await openWindow({ shows: 'dev', causes: [/^log: This test says it itself$/] })
-  await ready(page)
-  await page.evaluate(() => { console.log('This test says it itself, and more') })
-  await heard(page)
-  test.fail()
-})
-
-// ---- Pictures ----
-
-for (const mayComplain of [false, true]) {
-  test(`a picture of a window${mayComplain ? ' that may complain' : ''} is taken, and the test passes`, async ({ openWindow }, testInfo) => {
-    const page = await openWindow({ shows: 'dev', mayComplain })
-    await ready(page)
-    const path = testInfo.outputPath('window.png')
-    await picture(page, path)
-    expect(existsSync(path)).toBe(true)
-    // And once more, with what the first one caused long over.
-    await picture(page, testInfo.outputPath('again.png'))
-  })
-}
-
-test('no picture is taken of a window that has complained', async ({ openWindow }, testInfo) => {
-  const page = await openWindow({ shows: 'dev' })
-  await ready(page)
-  await page.evaluate(() => { console.log('left behind') })
-  const path = testInfo.outputPath('window.png')
-  await expect(picture(page, path)).rejects.toThrow(/said before the picture[^]*left behind/)
-  expect(existsSync(path)).toBe(false)
-  // And the line fails the test at its end, as it does without a picture.
-  test.fail()
-})
-
-test('what a picture causes passes only while it is taken', async ({ openWindow }, testInfo) => {
-  const page = await openWindow({ shows: 'dev' })
-  await ready(page)
-  await picture(page, testInfo.outputPath('window.png'))
-  // The same line as the picture's, from the page.
-  await page.evaluate(() => {
-    const style = document.createElement('style')
-    style.textContent = 'p { color: red }'
-    document.head.append(style)
-  })
-  await heard(page)
-  test.fail()
-})
-
 // ---- What is wrong with a screen ----
 
 test('whatever is wrong with a screen is found', async ({ openWindow }) => {
@@ -285,4 +177,117 @@ test('a change that is refused has to be said, and a screen that keeps it to its
   await expect(expectRefusalIsSaid(page, second, { timeout: 2_000 })).rejects.toThrow(/nothing in the window says/)
   // And what changes nothing is no change.
   await expect(expectRefusalIsSaid(page, () => Promise.resolve(), { timeout: 1_000 })).rejects.toThrow(/sent nothing that changes/)
+})
+
+// ---- What a window complains about ----
+
+// These come last. After each one that is meant to fail the browser starts anew, and on GitHub's
+// Macs everything is slow for some minutes after a few of them.
+
+const said: [string, (page: Page) => Promise<unknown>][] = [
+  ['an error in its console', (page) => page.evaluate(() => { console.error('bad') })],
+  ['a warning in its console', (page) => page.evaluate(() => { console.warn('bad') })],
+  ['a line that was left in its console', (page) => page.evaluate(() => { console.log('left behind') })],
+  ['an error that is thrown', (page) => page.evaluate(() => { setTimeout(() => { throw new Error('bad') }) })],
+  // eslint-disable-next-line @typescript-eslint/no-floating-promises -- that nobody catches it is the point
+  ['a promise that breaks', (page) => page.evaluate(() => { Promise.reject(new Error('bad')) })],
+  ['a style that the page may not have', (page) => page.evaluate(() => {
+    const style = document.createElement('style')
+    style.textContent = 'p { color: red }'
+    document.head.append(style)
+  })],
+]
+// Each of these has to fail, and only by what the tools find at its end: that it has to fail is
+// its last line, so whatever goes wrong before that is a failure like any other. A window that
+// `mayComplain` is no other in this.
+for (const mayComplain of [false, true]) {
+  for (const [what, act] of said) {
+    test(`a test fails by ${what}${mayComplain ? ', also in a window that may complain' : ''}`, async ({ openWindow }) => {
+      const page = await openWindow({ shows: 'dev', mayComplain })
+      await ready(page)
+      await act(page)
+      await heard(page)
+      test.fail()
+    })
+  }
+  test(`a window that says nothing passes${mayComplain ? ', also one that may complain' : ''}`, async ({ openWindow }) => {
+    const page = await openWindow({ shows: 'dev', mayComplain })
+    await ready(page)
+    await heard(page)
+  })
+}
+
+const missing = (page: Page) =>
+  page.evaluate(async () => {
+    const answer = await fetch('/assets/nothing-of-that-name.js')
+    return answer.status
+  })
+
+test('what the browser writes for an answer that is a no fails a test', async ({ openWindow }) => {
+  const page = await openWindow({ shows: 'dev' })
+  await ready(page)
+  expect(await missing(page)).toBe(404)
+  await heard(page)
+  test.fail()
+})
+
+test('and it is all that passes in a window that may complain', async ({ openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await ready(page)
+  expect(await missing(page)).toBe(404)
+  await heard(page)
+})
+
+test('a test names what it causes itself, and only that passes', async ({ openWindow }) => {
+  const page = await openWindow({ shows: 'dev', causes: [/^log: This test says it itself$/] })
+  await ready(page)
+  await page.evaluate(() => { console.log('This test says it itself') })
+  await heard(page)
+})
+
+test('what a test names is not all that it may say', async ({ openWindow }) => {
+  const page = await openWindow({ shows: 'dev', causes: [/^log: This test says it itself$/] })
+  await ready(page)
+  await page.evaluate(() => { console.log('This test says it itself, and more') })
+  await heard(page)
+  test.fail()
+})
+
+// ---- Pictures ----
+
+for (const mayComplain of [false, true]) {
+  test(`a picture of a window${mayComplain ? ' that may complain' : ''} is taken, and the test passes`, async ({ openWindow }, testInfo) => {
+    const page = await openWindow({ shows: 'dev', mayComplain })
+    await ready(page)
+    const path = testInfo.outputPath('window.png')
+    await picture(page, path)
+    expect(existsSync(path)).toBe(true)
+    // And once more, with what the first one caused long over.
+    await picture(page, testInfo.outputPath('again.png'))
+  })
+}
+
+test('no picture is taken of a window that has complained', async ({ openWindow }, testInfo) => {
+  const page = await openWindow({ shows: 'dev' })
+  await ready(page)
+  await page.evaluate(() => { console.log('left behind') })
+  const path = testInfo.outputPath('window.png')
+  await expect(picture(page, path)).rejects.toThrow(/said before the picture[^]*left behind/)
+  expect(existsSync(path)).toBe(false)
+  // And the line fails the test at its end, as it does without a picture.
+  test.fail()
+})
+
+test('what a picture causes passes only while it is taken', async ({ openWindow }, testInfo) => {
+  const page = await openWindow({ shows: 'dev' })
+  await ready(page)
+  await picture(page, testInfo.outputPath('window.png'))
+  // The same line as the picture's, from the page.
+  await page.evaluate(() => {
+    const style = document.createElement('style')
+    style.textContent = 'p { color: red }'
+    document.head.append(style)
+  })
+  await heard(page)
+  test.fail()
 })

@@ -6,11 +6,13 @@
 // can be made smaller by leaving steps out.
 
 import { advance, clock, jump, settle } from './clock.ts'
+import { Refused } from '../../src/store/carrier.ts'
 import { kindOf } from '../../src/store/calls.ts'
 import { changesOf, draftPlace, textOf } from '../../src/store/ops.ts'
 import { same } from '../../src/store/shown.ts'
 import { Store, type Unsaved } from '../../src/store/store.ts'
 import { words } from '../../src/store/words.ts'
+import type { Change } from '../../src/wire/Change.ts'
 import type { IssueView } from '../../src/wire/IssueView.ts'
 import { LONGEST_TITLE, World, type Flight, type Net } from './world.ts'
 
@@ -119,6 +121,7 @@ interface Win {
 export interface Broken {
   rule: 'lost' | 'twice' | 'kept but never there' | 'other data' | 'sent before asking' | 'held back and sent all the same' | 'shown is not what is there' | 'waits' | 'grows' | 'lost at closing' | 'refused at closing' | 'threw' | 'gone from a draft'
     | 'put away and still in its field' | 'written under an ID of before' | 'posted and still a draft' | 'saved over the wrong text' | 'saved another window’s draft' | 'left without saving' | 'wrong issue in the question'
+    | 'old value in the question' | 'old list on retry'
   what: string
 }
 
@@ -840,6 +843,61 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
       const left = win.store.unsaved()
       if (left.length > 0 && win.store.standing().is === 'here') {
         breaks('grows', `${win.name}: ${String(left.length)} can't be let go: ${left.map(({ state, says }) => `${state}: ${says}`).join(' | ').slice(0, 200)}`)
+      }
+    }
+
+    // Let the network settle so a lost answer cannot hide a second refusal.
+    // Pick a surviving issue and window, or open another if the key has changed.
+    const [pick = 0, which = 0, choice = 0] = tape[0] ?? []
+    const ids = [...world.data.rows.keys()]
+    const id = ids[Math.floor(pick * ids.length)]
+    if (id && tape.length > 0) {
+      const { store, net, name } = wins.find((win) => win.isOpen && win.store.standing().is === 'here') ?? open()
+      await calm(5, 250)
+      const what = { issue: id }
+      if (which < 0.5) {
+        const field = 'proof_level'
+        const now = choice < 0.5 ? null : 'checks'
+        say(`${name} sees the level of ${id} change again to ${String(now)}`)
+        const op = { view: { id } }
+        store.watch(op, { issues: [id] })
+        world.edit([{ what, changes: [{ field, from: null, to: 'agent' }] }])
+        store.edit([{ what, changes: [{ field, from: null, to: 'owner' }] }]).catch(() => undefined)
+        await calm(5, 250)
+        const [one] = store.unsaved()
+        const first = store.said(op).answer as IssueView | undefined
+        if (!first || store.issueValue(field, first) !== 'agent') breaks('old value in the question', `${id}: the first level was agent`)
+        world.edit([{ what, changes: [{ field, from: 'agent', to: now }] }])
+        await calm(5, 250)
+        const view = store.said(op).answer as IssueView | undefined
+        const shown = view && store.issueValue(field, view)
+        one?.answer('mine', shown)
+        await calm(5, 250)
+        if (one?.both?.now !== 'agent' || shown !== now || world.view(id)?.own_proof_level !== 'owner') {
+          breaks('old value in the question', `${id}: showed ${JSON.stringify(shown)}, expected ${String(now)}`)
+        }
+      } else {
+        const changes: Change[] = [
+          { field: 'touches', from: [], to: ['mine.rs'] },
+          { field: 'done_means', from: [], to: [{ text: 'It runs' }] },
+        ]
+        if (choice < 0.5) changes.reverse()
+        say(`${name} saves the lists of ${id} again after another window changes them`)
+        store.call({ edit_issue: { id, changes, blocked_by: [], not_blocked_by: [] } }).catch(() => undefined)
+        const first = world.flights.find(({ net: from, call: { op } }) => from === net && typeof op === 'object' && 'edit_issue' in op)
+        if (first) first.said = new Refused(400, { message: 'Try again.', detail: null, life: null })
+        await calm(5, 250)
+        const [one] = store.unsaved()
+        world.edit([{ what, changes: [
+          { field: 'touches', from: [], to: ['other.rs'] },
+          { field: 'done_means', from: [], to: [{ text: 'It holds' }] },
+        ] }])
+        one?.again()
+        await calm(5, 250)
+        const saved = world.view(id)
+        if (one?.state !== 'refused' || !same(saved?.touches, ['mine.rs']) || saved?.done_means[0]?.text !== 'It runs') {
+          breaks('old list on retry', `${id}: the retry did not save both lists`)
+        }
       }
     }
   } catch (why) {

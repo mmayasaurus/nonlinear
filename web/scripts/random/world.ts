@@ -44,6 +44,9 @@ interface Data {
   events: Event[]
   rows: Map<string, IssueRow>
   descriptions: Map<string, string>
+  levels: Map<string, string | null>
+  files: Map<string, string[]>
+  lines: Map<string, IssueView['done_means']>
   comments: Comment[]
   prefs: Record<string, JsonValue>
   drafts: Map<string, { key: string; value: JsonValue; at: number }>
@@ -60,6 +63,9 @@ const copyOf = (data: Data): Data => ({
   events: [...data.events],
   rows: new Map(data.rows),
   descriptions: new Map(data.descriptions),
+  levels: new Map(data.levels),
+  files: new Map(data.files),
+  lines: new Map(data.lines),
   comments: [...data.comments],
   prefs: { ...data.prefs },
   drafts: new Map(data.drafts),
@@ -126,7 +132,7 @@ export class World {
 
   constructor(issues: number) {
     this.data = {
-      events: [], rows: new Map(), descriptions: new Map(), comments: [], prefs: {}, drafts: new Map(),
+      events: [], rows: new Map(), descriptions: new Map(), levels: new Map(), files: new Map(), lines: new Map(), comments: [], prefs: {}, drafts: new Map(),
       replies: new Map(), nextIssue: 1, issueOf: new Map(), idOf: new Map(),
     }
     for (let i = 0; i < issues; i++) this.agentCreates()
@@ -426,7 +432,8 @@ export class World {
 
   #change(op: Op): JsonValue {
     if (typeof op !== 'object') return null
-    if ('edit' in op) return this.#edit(op.edit)
+    if ('edit' in op) return this.edit(op.edit)
+    if ('edit_issue' in op) return this.edit([{ what: { issue: op.edit_issue.id }, changes: op.edit_issue.changes }])
     if ('comment' in op) {
       const id = this.idNow(op.comment.id) ?? op.comment.id
       const { body } = op.comment
@@ -503,6 +510,12 @@ export class World {
       this.data.rows.set(to, { ...row, id: to, team })
       this.data.descriptions.set(to, this.data.descriptions.get(from) ?? '')
       this.data.descriptions.delete(from)
+      this.data.levels.set(to, this.data.levels.get(from) ?? null)
+      this.data.levels.delete(from)
+      this.data.files.set(to, this.data.files.get(from) ?? [])
+      this.data.files.delete(from)
+      this.data.lines.set(to, this.data.lines.get(from) ?? [])
+      this.data.lines.delete(from)
       this.data.comments = this.data.comments.map((one) => (one.issue === from ? { ...one, issue: to } : one))
       this.#event('issue.move', from, null)
       events.push(this.#event('issue.move', to, null))
@@ -522,7 +535,7 @@ export class World {
   }
 
   /** All of it or nothing: first everything is looked at, then everything is written. */
-  #edit(edits: readonly Edit[]): JsonValue {
+  edit(edits: readonly Edit[]): JsonValue {
     const named = new Set<string>()
     // An empty text and none look the same to whoever saw them.
     const shown = (value: JsonValue) => JSON.stringify(value === '' ? null : value)
@@ -537,7 +550,11 @@ export class World {
         if (field === 'title' && (typeof to !== 'string' || to.trim() === '' || to.length > LONGEST_TITLE)) {
           throw this.#no(400, `A title has 1 to ${String(LONGEST_TITLE)} characters.`)
         }
-        const now: JsonValue = field === 'description' ? (this.data.descriptions.get(id) ?? '') : ((row as unknown as Record<string, JsonValue>)[field] ?? null)
+        let now: JsonValue = (row as unknown as Record<string, JsonValue>)[field] ?? null
+        if (field === 'description') now = this.data.descriptions.get(id) ?? ''
+        if (field === 'proof_level') now = this.data.levels.get(id) ?? null
+        if (field === 'touches') now = this.data.files.get(id) ?? []
+        if (field === 'done_means') now = (this.data.lines.get(id) ?? []).map(({ id, text }) => ({ id, text, met: null }))
         if (shown(now) !== shown(from) && shown(now) !== shown(to)) {
           throw this.#no(409, `${id} has another ${field} by now, so nothing was saved.`, { what: id, field, now, changed: what })
         }
@@ -550,7 +567,15 @@ export class World {
         const row = this.data.rows.get(id)
         if (!row) continue
         if (field === 'description') this.data.descriptions.set(id, typeof to === 'string' ? to : JSON.stringify(to))
-        else this.data.rows.set(id, { ...row, [field]: to })
+        else if (field === 'proof_level') this.data.levels.set(id, typeof to === 'string' ? to : null)
+        else if (field === 'touches' && Array.isArray(to)) this.data.files.set(id, to.filter((file) => typeof file === 'string'))
+        else if (field === 'done_means' && Array.isArray(to)) {
+          // The course replaces the whole list with new lines. Nobody has proved one yet.
+          this.data.lines.set(id, to.map((line, i) => ({
+            id: this.at + i + 1, text: (line as { text: string }).text, met_at: null, proof: null, by: null, attachment: null, gone_file: null,
+          })))
+          this.data.rows.set(id, { ...row, done_means: [0, to.length] })
+        } else this.data.rows.set(id, { ...row, [field]: to })
         this.#has(to)
         events.push(this.#event(`issue.${field}`, id, null))
       }
@@ -571,9 +596,10 @@ export class World {
       id: row.id, team: row.team, title: row.title, description: this.data.descriptions.get(row.id) ?? '', priority: row.priority,
       type: row.type, stuck: null, stuck_at: null, stuck_by: null, estimate: null, due_on: row.due_on,
       project: row.project, parent: row.parent, claim: null, needs_owner: false, blocked_by: [], attachments: [],
-      proof_level: 'checks', own_proof_level: null, owner_accepts: false, outside: row.outside, handoffs: [], asks: [],
+      proof_level: this.data.levels.get(row.id) ?? 'checks', own_proof_level: this.data.levels.get(row.id) ?? null, owner_accepts: false, outside: row.outside, handoffs: [], asks: [],
       waiting: false, branch_name: '', created_by: 'owner', created_at: row.created_at, updated_at: row.updated_at,
-      area: row.area, status: status?.name ?? '', status_kind: status?.kind ?? '', labels: [], owners: [], done_means: [], touches: [],
+      area: row.area, status: status?.name ?? '', status_kind: status?.kind ?? '', labels: [], owners: [],
+      done_means: this.data.lines.get(row.id) ?? [], touches: this.data.files.get(row.id) ?? [],
       comments: this.data.comments.filter(({ issue }) => issue === id).map(({ id: number, body }) => ({
         id: number, body, author: 'owner', kind: 'comment', at: number, outside: false, attachment: null, gone_file: null,
       })),
