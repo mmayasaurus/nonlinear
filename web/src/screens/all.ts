@@ -1,3 +1,4 @@
+import { Mine } from './mine/live.tsx'
 import type { Line } from './shell/screen.ts'
 
 // Every screen of the window, in one list: its address, its name, where its entry stands in the
@@ -16,7 +17,7 @@ export const screens: readonly Line[] = [
   // What needs the owner, and what happened.
   { address: '/waiting', name: 'Waiting on you', place: 'news', icon: 'waiting', key: 'waiting' },
   { address: '/inbox', name: 'Inbox', place: 'news', icon: 'inbox', key: 'inbox' },
-  { address: '/mine', name: 'My issues', place: 'news', icon: 'person', key: 'mine' },
+  { address: '/mine', name: 'My issues', place: 'news', icon: 'person', key: 'mine', screen: Mine },
 
   // The team that the window shows, and its projects.
   { address: '/team/:team/issues', name: 'All issues', place: 'team', icon: 'mine', key: 'all' },

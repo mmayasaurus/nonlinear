@@ -24,14 +24,21 @@ export interface MyIssuesProps {
   known: Known
   /** Like "2026-12-26": for what is overdue. */
   today: string
-  hrefOf: (issue: string) => string
-  onNew: () => void
+  /** Nothing: there is no page of an issue yet, and a row leads nowhere. */
+  hrefOf: (issue: string) => string | undefined
+  /** Nothing: an issue can't be written yet, and there is no button for it. */
+  onNew?: (() => void) | undefined
   /** For the flag of a row, as in every list of issues. */
   onEdit: (edits: Edit[]) => void
   /** The bar with the ways to look at it, the filter and the display menu. */
   bar?: ReactNode
+  /** Instead of the rows, if there are some and the filter lets none of them through. */
+  filtered?: ReactNode
   off?: string | undefined
 }
+
+/** A row without an address is no link. */
+const linkTo = (href: string | undefined) => (href === undefined ? {} : { href })
 
 interface Head {
   key: string
@@ -45,7 +52,7 @@ const show = ['priority', 'number', 'who'] as const
 /** "My issues": what the owner owns, flagged or filed. The rows are those of every list of
     issues. The heads of the groups are lines of the same list, so an issue that goes to
     another group stays the same line, and keeps the focus. */
-export function MyIssues({ own, flagged, filed, done, known, today, hrefOf, onNew, onEdit, bar, off }: MyIssuesProps) {
+export function MyIssues({ own, flagged, filed, done, known, today, hrefOf, onNew, onEdit, bar, filtered, off }: MyIssuesProps) {
   const lines = useMemo(
     () =>
       [
@@ -56,7 +63,15 @@ export function MyIssues({ own, flagged, filed, done, known, today, hrefOf, onNe
       ].flatMap(({ rows, ...head }): (Head | IssueRow)[] => (rows.length === 0 ? [] : [{ ...head, count: rows.length }, ...rows])),
     [own, flagged, filed, done],
   )
-  const make = <Button look="primary" icon="plus" off={off} onPress={onNew}>New issue</Button>
+  const make = onNew && <Button look="primary" icon="plus" off={off} onPress={onNew}>New issue</Button>
+  if (filtered !== undefined) {
+    return (
+      <Screen title="My issues" sub="What you own, flagged or filed" right={make}>
+        {bar}
+        <Quiet>{filtered}</Quiet>
+      </Screen>
+    )
+  }
   if (lines.length === 0) {
     return (
       <Screen title="My issues" sub="What you own, flagged or filed" right={make}>
@@ -72,7 +87,7 @@ export function MyIssues({ own, flagged, filed, done, known, today, hrefOf, onNe
     <Screen title="My issues" sub="What you own, flagged or filed" right={make}>
       {bar}
       <Look value={{ known, today, show, showsProject: true, onEdit, off, isChoosing: false }}>
-        <GridList {...lettersAreShortcuts} aria-label="My issues" className="mine" selectionMode="none" items={lines} dependencies={[known, today]}>
+        <GridList {...lettersAreShortcuts} aria-label="My issues" className="mine" data-place="mine" selectionMode="none" items={lines} dependencies={[known, today]}>
           {(line) =>
             'count' in line ? (
               <GridListItem id={`group ${line.key}`} isDisabled textValue={`${line.name}, ${String(line.count)}`} className="issue-group">
@@ -81,7 +96,7 @@ export function MyIssues({ own, flagged, filed, done, known, today, hrefOf, onNe
                 <span className="unseen">{line.count === 1 ? 'issue' : 'issues'}</span>
               </GridListItem>
             ) : (
-              <GridListItem id={line.id} href={hrefOf(line.id)} textValue={rowSaid(line, known, today)} className="issue-row" data-issue={line.id}>
+              <GridListItem id={line.id} {...linkTo(hrefOf(line.id))} textValue={rowSaid(line, known, today)} className="issue-row" data-issue={line.id}>
                 <RowInside row={line} isChosen={false} />
               </GridListItem>
             )
