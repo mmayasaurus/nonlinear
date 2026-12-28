@@ -5,6 +5,7 @@ import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import type { HookChange, HookPlace } from './types.ts'
 import { inWords, programs } from './words.ts'
+import './settings.css'
 
 export interface HooksChangeProps {
   /** `add` puts the lines in, `take_away` takes them out again. */

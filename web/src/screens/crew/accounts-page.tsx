@@ -6,11 +6,12 @@ import { Empty } from '../../parts/empty.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { stateOf } from './account-state.tsx'
+import { Settings, SettingsLine } from '../../parts/settings.tsx'
 import { CrewScreen } from './head.tsx'
 import { HeardAt } from './heard.tsx'
-import { Settings, SettingsLine } from './settings.tsx'
 import type { Account, CrewLinks } from './types.ts'
 import { inARow, programs } from './words.ts'
+import './settings.css'
 
 export interface AccountsPageProps {
   accounts: readonly Account[]

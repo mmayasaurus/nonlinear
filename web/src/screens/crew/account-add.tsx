@@ -7,6 +7,7 @@ import { Field } from '../../parts/field.tsx'
 import type { AiProgram } from '../../wire/AiProgram.ts'
 import type { Account } from './types.ts'
 import { inWords } from './words.ts'
+import './settings.css'
 
 /** A kind of account that can be added. */
 export interface NewAccount {

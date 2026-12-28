@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
+import { Settings, SettingsLine } from '../../parts/settings.tsx'
 import { CrewScreen } from './head.tsx'
 import { HeardAt } from './heard.tsx'
-import { Settings, SettingsLine } from './settings.tsx'
 import type { CrewLinks, HookPlace } from './types.ts'
 import { programs } from './words.ts'
+import './settings.css'
 
 export interface HooksPageProps {
   places: readonly HookPlace[]
