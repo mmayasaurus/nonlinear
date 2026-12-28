@@ -75,7 +75,8 @@ impl Store {
         self.read(|conn| {
             let before = before.unwrap_or(i64::MAX);
             let columns = "SELECT events.id, at, actor, kind, before, after,
-                               coalesce(outside, 0), prefix || '-' || number, step, issue_id
+                               coalesce(outside, 0), prefix || '-' || number, step, issue_id,
+                               undoes
                            FROM events
                            LEFT JOIN issues ON issues.id = issue_id
                            LEFT JOIN teams ON teams.id = team_id";
@@ -157,6 +158,7 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
             together: verdict.map_or(0, |v| v.issues.saturating_sub(usize::from(issue.is_some()))),
             undone: undone_by.is_some(),
             undone_by,
+            undoes: row.get(10)?,
             why_not: why_not.map(str::to_owned),
         });
     }

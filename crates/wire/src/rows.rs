@@ -364,6 +364,9 @@ pub struct HistoryLine {
     pub undone: bool,
     /// Who took it back, as in `by`. None if the change stands again.
     pub undone_by: Option<String>,
+    /// It is itself an undo: the `step` that it takes back. Left out of every other line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undoes: Option<i64>,
     /// Some of what is in `before` or `after` may be from somebody outside.
     pub outside: bool,
     /// Why the history offers no Undo, or `null` if it does. Just after filing,

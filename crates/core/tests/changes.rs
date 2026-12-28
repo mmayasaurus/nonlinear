@@ -24,9 +24,9 @@ use common::{
 };
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
-    Actor, AiProgram, Changes, CoreError, Ctx, HistoryLine, Home, IssueRow, NewAccount, NewCrew,
-    NewHandoff, Part, ProofFile, PullState, QUIET, Report, Rows, Sign, SignOn, Spot, Start, Store,
-    TrashKind, Trouble,
+    Actor, AiProgram, Change, Changes, CoreError, Ctx, Edit, Field, HistoryLine, Home, IssueRow,
+    NewAccount, NewCrew, NewHandoff, Part, ProofFile, PullState, QUIET, Report, Rows, Sign, SignOn,
+    Spot, Start, Store, TrashKind, Trouble, What,
 };
 use nonlinear_wire::Place;
 use proptest::prelude::*;
@@ -1746,6 +1746,29 @@ fn a_line_of_the_history_names_its_issue() {
     // And in the trash, because what happened to it did happen.
     seed(&b, "seed", "UPDATE issues SET trashed_at = 1 WHERE id = 1");
     assert_eq!(named(None), wanted("OTH-7"));
+}
+
+/// Whoever takes back one change after the other would go back and forth between two otherwise.
+#[test]
+fn a_line_of_the_history_says_what_it_takes_back() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let edits = [Edit {
+        what: What::Issue(id),
+        changes: vec![Change {
+            field: Field::Priority,
+            from: json!(0),
+            to: json!(1),
+        }],
+    }];
+    let changed = b.store.edit(&owner_ctx(), &edits).unwrap()[0];
+    let undone = b.store.undo(&owner_ctx(), changed, None).unwrap();
+    b.store.undo(&owner_ctx(), undone.events[0], None).unwrap();
+    let lines = b.store.history(None, None, 3).unwrap();
+    let step = |at: usize| lines[at].step;
+    let undoes: Vec<Option<i64>> = lines.iter().map(|line| line.undoes).collect();
+    assert_eq!(undoes, [step(1), step(2), None]);
+    assert!(lines.iter().all(|line| line.what == "issue.priority"));
 }
 
 #[test]
