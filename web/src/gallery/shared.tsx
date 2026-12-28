@@ -25,6 +25,7 @@ import { usualLook, useLook } from '../theme/look.ts'
 import type { AskView } from '../wire/AskView.ts'
 import type { DoneMeans } from '../wire/DoneMeans.ts'
 import type { Flag } from '../wire/Flag.ts'
+import { howMany } from './asked.ts'
 import { Part, Row } from './part.tsx'
 import './gallery.css'
 
@@ -102,7 +103,6 @@ function useMadeUp(say: (what: string) => void, goes?: () => void): Sending & { 
     which is no draft. A number makes that many: `?lost=42`. `?lost=odd` has one with spaces
     around it, and one in two scripts. */
 function lostDrafts(asked: string | null): Record<string, Draft> {
-  if (asked === null) return {}
   const draft = (text: string): Draft => ({ from: '', text })
   const two = {
     'answer 7': draft('Only for an hour,\nand then for a day.'),
@@ -110,7 +110,9 @@ function lostDrafts(asked: string | null): Record<string, Draft> {
     'check 1766000000000': draft('The undo works on both'),
   }
   if (asked === 'odd') return { 'answer 5': draft('  It begins with two spaces,\n\nand ends with one. '), 'answer 6': draft('שלום עולם, זה מה שכתבתי (1) - 2.\nAnd this line is English (2).') }
-  const more = Array.from({ length: Math.max(0, Number(asked) - 2) }, (_, i) => [`answer ${String(100 + i)}`, draft(`Words number ${String(i + 3)}`)] as const)
+  const count = howMany(asked)
+  if (count === 0) return {}
+  const more = Array.from({ length: Math.max(0, count - 2) }, (_, i) => [`answer ${String(100 + i)}`, draft(`Words number ${String(i + 3)}`)] as const)
   return { ...two, ...Object.fromEntries(more) }
 }
 
@@ -313,7 +315,7 @@ export function Shared() {
       }}
     >
       <h1>Gallery: what all screens share</h1>
-      <p role="log" aria-label="Keys that the page heard" className="gallery-heard">
+      <p className="gallery-heard">
         {keys.join(' ')}
       </p>
       <Part name="What was sent">

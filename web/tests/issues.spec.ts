@@ -2281,3 +2281,9 @@ test('the only match is in a hidden column, both when filtering and when searchi
   await enter(page, 'Show it')
   await expect(row(page, 'TST-19')).toBeFocused()
 })
+
+test('an infinite row count leaves the usual issues', async ({ page }) => {
+  await open(page, { rows: 'Infinity' })
+  await expect(row(page, 'TST-14')).toBeVisible()
+  expect(await page.evaluate(() => window.gallery.rows.length)).toBe(22)
+})

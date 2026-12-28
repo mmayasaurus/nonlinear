@@ -9,7 +9,7 @@ test.use({ viewport: { width: 1280, height: 1000 } })
 
 const open = (page: Page, more: Record<string, string> = {}) => openStill(page, { only: 'shared', ...more })
 const sent = (page: Page) => page.getByRole('list', { name: 'What was sent' }).getByRole('listitem')
-const heard = (page: Page) => page.getByLabel('Keys that the page heard')
+const heard = (page: Page) => page.locator('.gallery-heard')
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const question = (page: Page) => page.getByRole('region', { name: 'agent-a is asking' })
 const answerField = (page: Page) => question(page).getByRole('textbox', { name: 'Or say it your way' })
@@ -1160,3 +1160,16 @@ for (const { theme, mode } of palettes) {
     await expectNoBarriers(page)
   })
 }
+
+test('an infinite draft count leaves no lost drafts', async ({ page }) => {
+  await open(page, { lost: 'Infinity' })
+  await expect(wereWriting(page)).toHaveCount(0)
+})
+
+test('the keys the page heard are text outside a live region', async ({ page }) => {
+  await open(page)
+  await page.locator('main').focus()
+  await page.keyboard.press('x')
+  await expect(heard(page)).toHaveText('x')
+  expect(await heard(page).evaluate((one) => one.closest('[role=log], [role=status], [role=alert], [aria-live]') === null)).toBe(true)
+})

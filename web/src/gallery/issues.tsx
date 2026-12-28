@@ -8,6 +8,7 @@ import { usualLook, useLook } from '../theme/look.ts'
 import type { Edit } from '../wire/Edit.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
+import { howMany } from './asked.ts'
 import { known as usuallyKnown, madeUp, many, today } from './made-up.ts'
 import './issues.css'
 
@@ -58,7 +59,7 @@ export function Issues() {
   const from = new URLSearchParams(window.location.search)
   const mode = from.get('mode')
   useLook({ theme: from.get('theme') ?? usualLook.theme, mode: mode === 'dark' ? 'dark' : 'light', font: from.get('font') ?? usualLook.font })
-  const count = Number(from.get('rows') ?? 0)
+  const count = howMany(from.get('rows'))
   const [rows, setRows] = useState<readonly IssueRow[]>(() => (count > 0 ? many(count) : madeUp))
   const [view, setView] = useState<View>({
     ...usualView,
