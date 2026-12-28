@@ -2,11 +2,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use nonlinear_wire::{
-    AccountView, AiProgram, Became, BeforeTrash, Call, CopyKind, CrewMember, Emptied, ErrorBody,
-    Flag, FolderId, GhState, GitHubNow, GoneFile, Health, HistoryLine, HookChange, HookPlace,
-    IssueRow, NextKind, Op, Outcome, OwnerOp, Part, Place, PullState, PullView, Reply, RepoChoice,
-    Rows, ServerFile, ShownInTrash, Sign, SignedIn, ToTrash, Trash, TrashId, TrashKind, Undone,
-    WindowOp, hook_command, is_hook_command,
+    AccountView, AiProgram, Became, BeforeTrash, Call, CopyKind, CrewMember, DraftView, Emptied,
+    ErrorBody, Flag, FolderId, GhState, GitHubNow, GoneFile, Health, HistoryLine, HookChange,
+    HookPlace, IssueRow, NextKind, Op, Outcome, OwnerOp, Part, Place, PullState, PullView, Reply,
+    RepoChoice, Rows, ServerFile, ShownInTrash, Sign, SignedIn, ToTrash, Trash, TrashId, TrashKind,
+    Undone, WindowOp, hook_command, is_hook_command,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -28,6 +28,12 @@ fn a_call_reads_as_it_is_written() {
         json!({ "claim": { "id": "TST-1", "anyway": false, "with": ["TST-2"] } }),
         json!({ "heard": { "sign": "file_change" } }),
         json!({ "owner": "back_up_now" }),
+        json!({ "window": "drafts" }),
+        json!({ "window": { "drafts_named": { "keys": ["draft.TST-1.comment"] } } }),
+        json!({ "window": { "set_draft": {
+            "key": "draft.TST-1.comment", "there": "Half", "value": { "from": "", "text": "Half a" },
+        } } }),
+        json!({ "window": { "set_draft": { "key": "draft.TST-1.comment", "there": null, "value": null } } }),
         json!({ "owner": { "add_team": { "prefix": "TST", "name": "Test" } } }),
         json!({ "edit": [
             { "what": { "issue": "TST-1" }, "changes": [
@@ -272,6 +278,12 @@ fn rows_and_what_they_come_with_look_like_this() {
     let read: HistoryLine = from_value(line.clone()).unwrap();
     assert_eq!(to_value(&read).unwrap(), line);
 
+    let draft = json!({
+        "key": "draft.TST-1.comment", "value": { "from": "", "text": "Half a" }, "at": 1,
+    });
+    let read: DraftView = from_value(draft.clone()).unwrap();
+    assert_eq!(to_value(&read).unwrap(), draft);
+
     let copies = [
         CopyKind::Everyday,
         CopyKind::Test,
@@ -286,7 +298,7 @@ fn rows_and_what_they_come_with_look_like_this() {
         to_value(Part::ALL).unwrap(),
         json!([
             "teams", "projects", "labels", "crew", "brain", "asks", "inbox", "backups", "prefs",
-            "trash"
+            "drafts", "trash"
         ])
     );
 }

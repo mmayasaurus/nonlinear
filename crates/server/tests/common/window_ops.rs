@@ -86,6 +86,16 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::MacShows,
         WindowOp::AskForNotices,
         WindowOp::OpenNoticeSettings,
+        WindowOp::Drafts,
+        WindowOp::DraftsNamed {
+            keys: vec!["draft.TST-1.comment".into()],
+        },
+        WindowOp::SetDraft {
+            key: format!("draft.{word}"),
+            copied_to: None,
+            there: None,
+            value: json!({ "from": word, "text": word }),
+        },
     ]
 }
 
@@ -126,6 +136,9 @@ pub fn window_place(op: &WindowOp) -> usize {
         WindowOp::MacShows => 26,
         WindowOp::AskForNotices => 27,
         WindowOp::OpenNoticeSettings => 28,
+        WindowOp::Drafts => 29,
+        WindowOp::DraftsNamed { .. } => 30,
+        WindowOp::SetDraft { .. } => 31,
     }
 }
 

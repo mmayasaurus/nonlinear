@@ -35,8 +35,28 @@ pub enum WindowOp {
     Trash,
     /// Answers `BeforeTrash`, for something that isn't in the trash.
     BeforeTrash(TrashId),
-    /// Keeps what the owner chose.
+    /// Keeps what the owner chose, or with `null` nothing any more. `Basics` has it. Not a
+    /// draft: that is kept with `SetDraft`.
     SetPref { key: String, value: Value },
+    /// Keeps a draft: a text that the owner has begun, under a name that begins with `draft.`.
+    /// With `null` it is put away. `there` is the text of the draft that the window believes
+    /// is kept under that name by now, or `null` for none, as an edit says `from`. If
+    /// something else is there, another window has written it, and nothing is saved: the
+    /// answer is a 409 with `{ "draft": key, "now": the draft that is there, or null }` in
+    /// `detail`. `Drafts` has all of them. After a move, `copied_to` names the new key
+    /// and its saved text. Both have to match before the old copy goes.
+    SetDraft {
+        key: String,
+        there: Option<String>,
+        value: Value,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        copied_to: Option<(String, String)>,
+    },
+    /// Answers a list of `DraftView`, the one that was saved last at the top.
+    Drafts,
+    /// The same of the drafts with these names, as `Changes` gives them. One that isn't in
+    /// the answer is no more. 1,000 at most.
+    DraftsNamed { keys: Vec<String> },
     /// Who is in the crew, on what each is, and when it was last heard. Answers a list of
     /// `CrewMember`, by name, with a few lines of work for each: see `AgentWork::all`.
     Crew,

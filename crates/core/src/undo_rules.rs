@@ -214,8 +214,10 @@ fn way(kind: &str) -> Way {
         | "project.put_back"
         | "team.put_back" => Way::Trash,
         // The claim that a drag ended, and what its session did then. A label that was made
-        // on the way stays, and a column that was numbered anew has the same order.
-        "board.renumber" | "claim.end" | "label.create" | "session.end" => Way::None,
+        // on the way stays, and a column that was numbered anew has the same order. What the
+        // owner began to write for an issue went with it to another team, and goes back with
+        // it: the move itself does that.
+        "board.renumber" | "claim.end" | "draft.set" | "label.create" | "session.end" => Way::None,
         _ => Way::Never,
     }
 }

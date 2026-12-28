@@ -89,6 +89,24 @@ fn touching(b: &Bench, path: &str) -> String {
 // ---- That something changed ----
 
 #[test]
+fn the_newest_event_is_named_as_its_line_of_the_history_names_it() {
+    let b = Bench::quick();
+    b.store
+        .create_issue(&owner_ctx(), new_issue("An issue"), true)
+        .unwrap();
+    let newest = b.store.newest().unwrap();
+    assert_eq!(newest.event, newest_event(&b));
+    let line = &b.store.history(None, None, 1).unwrap()[0];
+    assert_eq!(
+        (newest.event, newest.at, &newest.what),
+        (line.event, line.at, &line.what)
+    );
+    // And when it is asked up to that number, as a window does after a start.
+    let again = &b.store.history(None, Some(newest.event + 1), 1).unwrap()[0];
+    assert_eq!((again.at, &again.what), (newest.at, &newest.what));
+}
+
+#[test]
 fn a_change_is_told_after_it_is_saved_and_never_before() {
     let (store, _dir) = shared();
     let id = store
@@ -213,6 +231,7 @@ fn signs_of_life_are_no_change() {
             at,
             issues: Vec::new(),
             parts: Vec::new(),
+            drafts: Vec::new(),
             too_many: false
         }
     );
@@ -269,6 +288,25 @@ fn what_was_there_before_the_start_is_not_told() {
 }
 
 // ---- What changed ----
+
+#[test]
+fn putting_an_issue_back_names_both_ends_of_every_link() {
+    let b = Bench::quick();
+    let (one, two) = (b.issue("One"), b.issue("Two"));
+    for kind in ["related", "duplicate", "blocks"] {
+        b.store.relate(&owner_ctx(), &one, kind, &two).unwrap();
+        for id in [&one, &two] {
+            trash(&b, TrashKind::Issue, id);
+            let (issues, _) = after(&b, || put_back(&b, TrashKind::Issue, id));
+            assert_eq!(
+                issues,
+                [one.as_str(), two.as_str()],
+                "{kind}, restored {id}"
+            );
+        }
+        b.store.unrelate(&owner_ctx(), &one, kind, &two).unwrap();
+    }
+}
 
 #[test]
 fn changes_name_each_issue_once() {
@@ -403,6 +441,12 @@ fn changes_name_each_part_once() {
     assert_eq!(backups, part(&[Part::Backups]));
     let pref = parts(&|| b.store.set_pref(&owner_ctx(), "theme", json!(1)).unwrap());
     assert_eq!(pref, part(&[Part::Prefs]));
+    // Whoever types saves a draft at each pause. Nobody has to load anything else for that.
+    let draft = |value| common::keep(&b, "draft.TST-1.comment", value);
+    let written = parts(&|| draft(json!({ "from": "", "text": "Hm" })).unwrap());
+    assert_eq!(written, part(&[Part::Drafts]));
+    let away = parts(&|| draft(json!(null)).unwrap());
+    assert_eq!(away, part(&[Part::Drafts]));
     // A sleep is an event, and changes nothing that is shown.
     let slept = parts(&|| {
         b.sleep(DAY);
@@ -1095,6 +1139,16 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &|| b.store.set_pref(&owner(), "theme", json!("dark")).unwrap(),
         &[("owner", "pref.set", "", "theme")],
     );
+    // Which one, and never what is in it.
+    for value in [json!({ "from": "", "text": "A secret plan" }), json!(null)] {
+        says(
+            &|| {
+                let key = "draft.TST-1.comment";
+                common::keep(b, key, value.clone()).unwrap();
+            },
+            &[("owner", "draft.set", "", "draft.TST-1.comment")],
+        );
+    }
     let account = NewAccount {
         label: "Second".into(),
         program: AiProgram::Claude,
@@ -1703,4 +1757,49 @@ proptest! {
             }
         }
     }
+}
+
+/// A draft can be as long as a description, and somebody may have many. So a window is told
+/// which ones changed, and asks for those.
+#[test]
+fn the_drafts_that_changed_are_named() {
+    let b = Bench::quick();
+    let set = |key: &str, value| common::keep(&b, key, value).unwrap();
+    let text = |text: &str| json!({ "from": "", "text": text });
+    set("draft.TST-1.comment", text("One"));
+    let at = newest_event(&b);
+    assert_eq!(since(&b, at).drafts, [""; 0]);
+    set("draft.TST-2.description", text("Two"));
+    set("draft.TST-1.comment", text("One, longer"));
+    set("draft.TST-2.description", json!(null));
+    set("list.height", json!("wide"));
+    let changes = since(&b, at);
+    // Each once, by name. One that was put away is named too: whoever has it takes it off.
+    assert_eq!(
+        changes.drafts,
+        ["draft.TST-1.comment", "draft.TST-2.description"]
+    );
+    assert_eq!(changes.parts, [Part::Prefs, Part::Drafts]);
+    // And only those come back that were asked for and are there.
+    let named = |keys: &[&str]| -> Vec<(String, serde_json::Value)> {
+        let keys: Vec<String> = keys.iter().map(|key| (*key).to_owned()).collect();
+        let found = b.store.drafts_named(&keys).unwrap();
+        found.into_iter().map(|one| (one.key, one.value)).collect()
+    };
+    assert_eq!(
+        named(
+            &changes
+                .drafts
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+        ),
+        [("draft.TST-1.comment".to_owned(), text("One, longer"))]
+    );
+    // What isn't a draft doesn't come by this door.
+    assert_eq!(named(&["list.height", "draft.TST-9.comment"]), []);
+    // When nobody can tell what changed, no draft is named, and all have to be asked for.
+    let everything = since(&b, at + 1_000);
+    assert!(everything.too_many && everything.drafts.is_empty());
+    assert!(everything.parts.contains(&Part::Drafts));
 }

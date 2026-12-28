@@ -102,13 +102,15 @@ impl Store {
     pub fn basics(&self, copy: CopyKind) -> Result<Basics, CoreError> {
         let now = self.now();
         self.read(|conn| {
+            let (prefs, unread) = all_prefs(conn)?;
             Ok(Basics {
                 teams: teams(conn)?,
                 projects: projects(conn)?,
                 labels: labels(conn)?,
                 crew: crew(conn)?,
                 retired: retired(conn, now - MONTH)?,
-                prefs: all_prefs(conn)?,
+                prefs,
+                unread,
                 copy,
                 at: newest_event(conn)?,
             })

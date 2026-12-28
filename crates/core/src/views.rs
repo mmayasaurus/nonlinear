@@ -29,9 +29,19 @@ pub(crate) const BY_URGENCY: &str =
 
 impl Store {
     pub fn view_issue(&self, id: &str) -> Result<IssueView, CoreError> {
+        self.read(|conn| self.view_in(conn, id))
+    }
+
+    fn view_in(&self, conn: &Connection, id: &str) -> Result<IssueView, CoreError> {
+        let quiet_before = quiet_before(conn, self.now(), self.limits())?;
+        issue_view(conn, find_issue(conn, id)?.id, quiet_before)
+    }
+
+    /// The window puts a name from the history beside this answer only at the same event.
+    pub fn view_issue_at(&self, id: &str) -> Result<(IssueView, Option<crate::Newest>), CoreError> {
         self.read(|conn| {
-            let quiet_before = quiet_before(conn, self.now(), self.limits())?;
-            issue_view(conn, find_issue(conn, id)?.id, quiet_before)
+            // A damaged history must leave the issue readable.
+            Ok((self.view_in(conn, id)?, crate::changes::newest(conn).ok()))
         })
     }
 

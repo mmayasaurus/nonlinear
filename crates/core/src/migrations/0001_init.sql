@@ -163,8 +163,9 @@ CREATE INDEX trashed_comments ON comments(trashed_at) WHERE trashed_at IS NOT NU
 CREATE INDEX trashed_attachments ON attachments(trashed_at) WHERE trashed_at IS NOT NULL;
 CREATE INDEX issues_by_project ON issues(project_id) WHERE project_id IS NOT NULL;  -- what goes into the trash with one
 CREATE INDEX renumberings ON events(kind) WHERE kind = 'board.renumber';  -- from when on a place in the history is only a number
-CREATE TABLE requests(id TEXT PRIMARY KEY, op TEXT NOT NULL, actor TEXT NOT NULL, input_hash BLOB NOT NULL,
-  reply TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
+CREATE TABLE requests(id TEXT PRIMARY KEY, op TEXT, actor TEXT NOT NULL, input_hash BLOB,
+  reply TEXT, at INTEGER NOT NULL) STRICT;
+CREATE INDEX replies_by_age ON requests(at) WHERE reply IS NOT NULL;
 CREATE VIRTUAL TABLE search USING fts5(kind UNINDEXED, ref UNINDEXED, title, body, tokenize = 'porter unicode61');
 
 -- ---- GitHub: pull requests, and the issues that they are about ----
