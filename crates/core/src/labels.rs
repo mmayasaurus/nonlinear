@@ -7,7 +7,7 @@ use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
 use crate::edit::Purpose;
-use crate::edit_events::Said;
+use crate::edit_events::{Said, name_of};
 use crate::edit_forms::{Diff, object};
 use crate::issues::{Found, issue_name};
 use crate::label_names::{Label, LabelKey, OWNER_CHECKS, in_group, label_key, parse_label};
@@ -176,7 +176,9 @@ pub(crate) fn own_level(conn: &Connection, issue: i64) -> Result<Option<String>,
 /// beside the label, it is as they left it. If the history didn't keep that yet, it comes, or an
 /// agent could pass what the owner wants to see.
 pub(crate) fn owner_comes_along(before: &Value) -> bool {
-    before.get("own_level").is_none_or(|level| level == "owner")
+    let changed = before["fields"].get(name_of(Field::ProofLevel));
+    let level = changed.or(before.get("own_level"));
+    level.is_none_or(|level| level == "owner")
 }
 
 /// Whether the step of this event has changed the issue's level by a line of its own. Then it
@@ -533,7 +535,7 @@ impl Labels {
             (Some("owner"), Purpose::Change) if all_gone => None,
             (own, Purpose::Change) => own,
         };
-        if comes || one_goes {
+        if level == own.as_deref() && (comes || one_goes) {
             said = said.note("own_level", json!(own), json!(level));
         }
         if level != own.as_deref() {
