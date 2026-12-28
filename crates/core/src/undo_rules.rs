@@ -121,6 +121,13 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
              the issue to somebody instead.",
         ),
     ),
+    (
+        "saw_pulls",
+        Err(
+            "This can't be taken back, because it came from GitHub. Give the issue another status \
+             instead.",
+        ),
+    ),
     // ---- What is new ----
     (
         "add_crew",

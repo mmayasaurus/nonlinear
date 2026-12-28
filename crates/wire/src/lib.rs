@@ -8,6 +8,7 @@ mod edit;
 mod hooks;
 mod paid;
 mod path;
+mod pulls;
 mod quote;
 mod rows;
 mod server_file;
@@ -36,6 +37,7 @@ pub use edit::{Change, Edit, Field, Moved, MovedToTeam, NewLabel, NewProject, Wh
 pub use hooks::{HOOK, hook_command, hook_groups, is_hook_command};
 pub use paid::{PAID, before_the_folder, paid};
 pub use path::plain;
+pub use pulls::{GhState, GitHubNow, PullMark, PullState, PullView, RepoChoice, RepoNow};
 pub use quote::{
     OUTSIDE, breaks_line, by_an_agent, lines_by_agents, quoted, quoted_by, quoted_from,
 };

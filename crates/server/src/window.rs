@@ -14,6 +14,7 @@ use crate::auth::Address;
 use crate::copies::{For, plain_name};
 use crate::desk::{AtIt, Desk};
 use crate::door::{App, blocking};
+use crate::github;
 use crate::listen::Link;
 use crate::programs::Places;
 use crate::refusal::Refusal;
@@ -94,6 +95,11 @@ pub(crate) async fn answer(
             at_the_store(app, move |app| value(app.store.set_pref(&ctx, &key, to))).await
         }
 
+        WindowOp::GitHub => value(Ok(app.github.now(&app).await?)),
+        WindowOp::ReposToChoose => {
+            takes_its_time(link);
+            value(Ok(github::to_choose(&app).await?))
+        }
         WindowOp::Crew => at_the_store(app, |app| value(app.store.crew_at_work())).await,
         WindowOp::WorkOf { crew } => {
             at_the_store(app, move |app| value(app.store.member_at_work(crew))).await

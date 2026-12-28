@@ -19,13 +19,14 @@ use common::edited::{
 use common::edits::basics;
 use common::kinds::all_kinds;
 use common::{
-    DAY, Step, World, create, led_by, new_issue, newest_event, parts, question, row_id, seed, step,
+    DAY, Step, World, create, led_by, link, new_issue, newest_event, parts, question, row_id,
+    see_a_pull, seed, step,
 };
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
     Actor, AiProgram, Changes, CoreError, Ctx, HistoryLine, Home, IssueRow, NewAccount, NewCrew,
-    NewHandoff, Part, ProofFile, QUIET, Report, Rows, Sign, SignOn, Spot, Start, Store, TrashKind,
-    Trouble,
+    NewHandoff, Part, ProofFile, PullState, QUIET, Report, Rows, Sign, SignOn, Spot, Start, Store,
+    TrashKind, Trouble,
 };
 use nonlinear_wire::Place;
 use proptest::prelude::*;
@@ -494,13 +495,25 @@ fn whoever_missed_that_the_trash_was_emptied_loads_everything() {
 /// The list of those who are retired says how much each of them finished.
 #[test]
 fn what_a_retired_one_finished_is_told_anew() {
+    let says_so = |b: &Bench, a: &Agent, id: &str| {
+        b.store.done(&a.ctx(), id, "It works.").unwrap();
+    };
+    let is_merged = |b: &Bench, _: &Agent, id: &str| {
+        link(b, "TST", &["a/b"]);
+        see_a_pull(b, "a/b", 1, id, PullState::Merged);
+    };
+    told_what_a_retired_one_finished(says_so);
+    told_what_a_retired_one_finished(is_merged);
+}
+
+fn told_what_a_retired_one_finished(finishes: impl Fn(&Bench, &Agent, &str)) {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
     let mut new = new_issue("Theirs");
     new.kind = Some("docs".into());
     let id = create(&b, new);
     claim(&b, &a, &id);
-    b.store.done(&a.ctx(), &id, "It works.").unwrap();
+    finishes(&b, &a, &id);
     let other = b.issue("Nobody's");
     trash(&b, TrashKind::Crew, a.id);
     let finished = || basics(&b).retired[0].finished;
@@ -1036,6 +1049,46 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     an_issue_goes_to_another_team(b, [&ctx(0), &ctx(1)], &mut says);
     all_goes_into_the_trash(b, &ctx(0), &mut says);
 
+    // What GitHub says. The team has the repositories `a/b` and `c/d` by now.
+    let three = b.issue("With a pull request");
+    let see = |state| common::see_a_pull(b, "a/b", 7, &three, state);
+    says(
+        &|| see(PullState::Open),
+        &[
+            ("system", "pull.new", "", "Pull request 7 of a/b is open"),
+            (
+                "system",
+                "issue.status",
+                "To do",
+                "In review, because of pull request 7",
+            ),
+        ],
+    );
+    says(
+        &|| see(PullState::Merged),
+        &[
+            (
+                "system",
+                "pull.change",
+                "",
+                "Pull request 7 of a/b was merged",
+            ),
+            (
+                "system",
+                "issue.status",
+                "In review",
+                "Needs a check, because of pull request 7",
+            ),
+        ],
+    );
+    says(
+        &|| common::see_a_new_name(b, "a/b", "a/c"),
+        &[
+            ("system", "repo.name", "a/b", "a/c"),
+            ("system", "team.repos", "a/b, c/d", "a/c, c/d"),
+        ],
+    );
+
     // What the owner chose, and what Nonlinear does by itself.
     let elsewhere = TempDir::new().unwrap();
     says(
@@ -1501,6 +1554,7 @@ fn why_a_claim_ended_is_said_in_words() {
         "owner",
         "moved",
         "finished",
+        "merged",
         "waiting",
         "checked",
         "new status",
