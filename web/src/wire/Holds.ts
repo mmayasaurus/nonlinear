@@ -15,4 +15,8 @@ versions: number, comments: number,
 /**
  * Decisions, rules and what agents learned.
  */
-facts: number, };
+facts: number, 
+/**
+ * Of one chat: what was said in it. For everything else it is 0.
+ */
+messages: number, };

@@ -3036,3 +3036,410 @@ fn a_removed_label_warns_once_while_a_project_waits_for_put_back() {
     assert_eq!(s.view_issue(ID).unwrap().project, Some(p));
     quiet_copy(&b, &d);
 }
+
+#[test]
+fn emptying_a_waiting_reference_does_not_change_the_copy() {
+    for kind in [TrashKind::Label, TrashKind::Project] {
+        for edited in [false, true] {
+            for claimed in [false, true] {
+                let b = Bench::empty();
+                let s = &b.store;
+                let mut d = with_project();
+                d.issues[0].labels.clear();
+                d.issues[0].project = None;
+                s.import(&owner_ctx(), d.clone()).unwrap();
+                let x = s.basics(CopyKind::Test).unwrap();
+                let project = x.projects[0].id;
+                let id = if kind == TrashKind::Label {
+                    d.issues[0].labels.push("l".into());
+                    d.projects[0].labels.push("l".into());
+                    x.labels[0].id
+                } else {
+                    d.issues[0].project = Some("p".into());
+                    project
+                };
+                trash(&b, kind, id);
+                let first = s.import(&owner_ctx(), d.clone()).unwrap();
+                assert!(
+                    first.warnings.iter().any(|w| w.contains("trash")),
+                    "{first:?}"
+                );
+                if edited {
+                    set(&b, ID, Field::Title, json!("Vanishingtitle"), json!("Here")).unwrap();
+                    if kind == TrashKind::Label {
+                        common::edits::change_it(
+                            &b,
+                            What::Project(project),
+                            Field::Name,
+                            json!("Shared"),
+                            json!("Here"),
+                        )
+                        .unwrap();
+                    }
+                }
+                if claimed {
+                    let a = b.agent("agent-a", "one");
+                    s.claim(&a.ctx(), ID, false, &[]).unwrap();
+                }
+                empty(&b, &[(kind, &id)]);
+                quiet_copy(&b, &d);
+                quiet_copy(&b, &d);
+                let view = s.view_issue(ID).unwrap();
+                assert_eq!(view.claim.is_some(), claimed);
+                if edited {
+                    assert_eq!(view.title, "Here");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_join_keeps_its_labels_through_a_copy_and_can_still_be_undone() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = two_issues();
+    d.labels.push(LabelIn {
+        theirs: "other".into(),
+        name: "Tiny".into(),
+        ..d.labels[0].clone()
+    });
+    d.issues[1].labels.push("other".into());
+    s.import(&owner_ctx(), d.clone()).unwrap();
+    let labels = s.basics(CopyKind::Test).unwrap().labels;
+    let id = |name| labels.iter().find(|l| l.name == name).unwrap().id;
+    let joined = s
+        .join_labels(&owner_ctx(), id("Small"), id("Tiny"), None)
+        .unwrap();
+    quiet_copy(&b, &d);
+    for issue in &mut d.issues {
+        issue.title.push('!');
+    }
+    let answer = s.import(&owner_ctx(), d).unwrap();
+    assert_eq!(answer.changed, 0, "{answer:?}");
+    for issue in [ID, "TST-8"] {
+        assert_eq!(s.view_issue(issue).unwrap().labels, ["Tiny"]);
+        assert!(
+            answer
+                .warnings
+                .iter()
+                .any(|why| why.contains(issue) && why.contains("changed here")),
+            "{answer:?}"
+        );
+    }
+    let undone = common::asked::undo(&b, joined[0]).unwrap();
+    assert!(
+        !undone.message.contains("Small") && !undone.message.contains("Tiny"),
+        "{undone:?}"
+    );
+    assert_eq!(s.view_issue(ID).unwrap().labels, ["Small"]);
+    assert_eq!(s.view_issue("TST-8").unwrap().labels, ["Small", "Tiny"]);
+}
+
+#[test]
+fn old_issues_are_not_work_done_today() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = batch();
+    let mut issue = d.issues.remove(0);
+    issue.aliases.clear();
+    issue.created_at = s.now() - 30 * common::DAY;
+    issue.updated_at = issue.created_at + 1000;
+    d.links.clear();
+    d.history.clear();
+    d.comments.clear();
+    d.statuses[0].kind = "done".into();
+    for page in 0..40 {
+        d.issues = (1..=50)
+            .map(|offset| {
+                let number = 50 * page + offset;
+                IssueIn {
+                    number,
+                    theirs: format!("i{number}"),
+                    ..issue.clone()
+                }
+            })
+            .collect();
+        let result = s.import(&owner_ctx(), d.clone()).unwrap();
+        assert!(result.warnings.is_empty(), "{result:?}");
+    }
+    let now = s.now();
+    let today = s.work_stats(now - common::DAY, now, None).unwrap();
+    assert_eq!((today.opened.count, today.finished.count), (0, 0));
+    assert!(today.agents.is_empty() && today.took.is_none() && today.waited.is_none());
+    let all = s.work_stats(now - 31 * common::DAY, now, None).unwrap();
+    assert_eq!((all.opened.count, all.finished.count), (2000, 2000));
+    assert_eq!(
+        s.read(
+            |c| Ok(c.query_row("SELECT count(*) FROM token_answers", [], |r| r
+                .get::<_, i64>(0))?)
+        )
+        .unwrap(),
+        0
+    );
+}
+
+#[test]
+fn a_draft_keeps_its_starting_text_when_a_copy_changes_the_issue() {
+    let b = loaded();
+    let s = &b.store;
+    let key = "draft.TST-7.title";
+    let draft = json!({"from":"Vanishingtitle","text":"Mine"});
+    common::keep(&b, key, draft.clone()).unwrap();
+    let mut d = batch();
+    d.issues[0].title = "There".into();
+    let before = newest_event(&b);
+    assert_eq!(s.import(&owner_ctx(), d).unwrap().changed, 1);
+    assert!(
+        s.changes_since(before)
+            .unwrap()
+            .parts
+            .contains(&Part::Drafts)
+    );
+    assert_eq!(s.drafts().unwrap()[0].value, draft);
+    assert!(
+        set(
+            &b,
+            ID,
+            Field::Title,
+            draft["from"].clone(),
+            draft["text"].clone()
+        )
+        .is_err()
+    );
+    assert_eq!(s.view_issue(ID).unwrap().title, "There");
+}
+
+#[test]
+fn a_restart_finds_the_last_local_event_even_with_imported_history() {
+    let b = loaded();
+    let s = &b.store;
+    let seen = newest_event(&b);
+    let check = || {
+        s.history_by(None, Some(seen + 1), 1, HistoryBy::Local)
+            .unwrap()
+    };
+    assert_eq!(check().first().map(|l| l.event), Some(seen));
+    b.clock.advance(-1000);
+    s.comment(&owner_ctx(), ID, "Later").unwrap();
+    assert_eq!(check()[0].event, seen);
+}
+
+#[test]
+fn a_chat_mention_does_not_belong_to_the_imported_issue() {
+    let b = loaded();
+    let s = &b.store;
+    let chat = s
+        .chat_new(
+            &owner_ctx(),
+            &NewChat {
+                place: ChatPlace::Account {
+                    program: AiProgram::ALL[0],
+                    account: None,
+                },
+                model: "model-a".into(),
+            },
+        )
+        .unwrap();
+    s.chat_say(&owner_ctx(), chat, ID, &[]).unwrap();
+    let before = s.chat(chat, None).unwrap();
+    trash(&b, TrashKind::Issue, ID);
+    empty(&b, &[(TrashKind::Issue, &ID)]);
+    assert_eq!(s.chat(chat, None).unwrap().said, before.said);
+}
+
+#[test]
+fn waiting_for_an_answer_is_separate_from_work_on_an_imported_issue() {
+    let b = loaded();
+    let s = &b.store;
+    let a = b.agent("agent-a", "one");
+    let start = s.now();
+    let ask = s.ask(&a.ctx(), common::question(ID)).unwrap();
+    b.pass(3 * common::MINUTE);
+    let mut d = batch();
+    d.issues[0].title = "Updated".into();
+    assert_eq!(s.import(&owner_ctx(), d).unwrap().changed, 1);
+    assert!(s.view_issue(ID).unwrap().waiting);
+    b.pass(2 * common::MINUTE);
+    s.answer(&owner_ctx(), ask, "Yes").unwrap();
+    b.pass(1);
+    assert_eq!(
+        s.work_stats(start, s.now(), None)
+            .unwrap()
+            .waited
+            .unwrap()
+            .half,
+        5 * common::MINUTE
+    );
+    assert_eq!(
+        s.spent(ID).unwrap(),
+        Spent {
+            ms: 0,
+            counting: false
+        }
+    );
+}
+
+#[test]
+fn joining_into_an_imported_label_marks_both_history_lines() {
+    let b = loaded();
+    let s = &b.store;
+    let old = s
+        .add_label_to_team(
+            &owner_ctx(),
+            NewLabel {
+                team: Some("TST".into()),
+                group: None,
+                name: "Local".into(),
+                color: None,
+            },
+        )
+        .unwrap();
+    let into = s
+        .basics(CopyKind::Test)
+        .unwrap()
+        .labels
+        .into_iter()
+        .find(|l| l.name == "Small")
+        .unwrap()
+        .id;
+    let events = s.join_labels(&owner_ctx(), old, into, None).unwrap();
+    trash(&b, TrashKind::Label, into);
+    let why = common::asked::undo(&b, events[0]).unwrap_err().to_string();
+    common::bin::put_back(&b, TrashKind::Label, into);
+    let undone = common::asked::undo(&b, events[0]).unwrap();
+    let lines: Vec<_> = s
+        .history(None, None, 20)
+        .unwrap()
+        .into_iter()
+        .filter(|l| matches!(l.what.as_str(), "label.join" | "label.unjoin"))
+        .collect();
+    assert_eq!(lines.len(), 2);
+    assert!(!why.contains("Small") && why.contains("trash"), "{why}");
+    assert!(lines.iter().all(|l| l.outside), "{lines:?}");
+    assert!(!undone.message.contains("Small"), "{undone:?}");
+}
+
+#[test]
+fn another_teams_imported_label_is_named_by_number_in_a_refusal() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = shared();
+    d.labels.push(LabelIn {
+        theirs: "other".into(),
+        team: Some("o".into()),
+        name: "Tiny".into(),
+        ..Default::default()
+    });
+    s.import(&owner_ctx(), d).unwrap();
+    let labels = s.basics(CopyKind::Test).unwrap().labels;
+    let number = |name| labels.iter().find(|l| l.name == name).unwrap().id;
+    let id = number("Tiny");
+    let why = set(
+        &b,
+        ID,
+        Field::Labels,
+        json!(null),
+        json!({"add":[id],"remove":[]}),
+    )
+    .unwrap_err()
+    .to_string();
+    let join = s.before_join(number("Small"), id).unwrap_err().to_string();
+    assert!(
+        !why.contains("Tiny")
+            && why.contains("TST2")
+            && !join.contains("Tiny")
+            && !join.contains("Small"),
+        "{why} {join}"
+    );
+    let target = s
+        .add_label_to_team(
+            &owner_ctx(),
+            NewLabel {
+                team: None,
+                group: None,
+                name: "Local".into(),
+                color: None,
+            },
+        )
+        .unwrap();
+    let joined = s
+        .join_labels(&owner_ctx(), number("Small"), target, None)
+        .unwrap();
+    let away = [ID.to_owned()];
+    s.move_to_team(&owner_ctx(), &away, "TST2", &b.shown_all(&away))
+        .unwrap();
+    let why = common::asked::undo(&b, joined[0]).unwrap_err().to_string();
+    assert!(
+        why.contains("Move the issue back") && !why.contains("Small"),
+        "{why}"
+    );
+}
+
+#[test]
+fn a_new_issue_can_retry_a_joined_label_after_undo() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = batch();
+    d.labels.push(LabelIn {
+        theirs: "new".into(),
+        name: "Tiny".into(),
+        ..d.labels[0].clone()
+    });
+    s.import(&owner_ctx(), d.clone()).unwrap();
+    let labels = s.basics(CopyKind::Test).unwrap().labels;
+    let number = |name| labels.iter().find(|l| l.name == name).unwrap().id;
+    let step = s
+        .join_labels(&owner_ctx(), number("Small"), number("Tiny"), None)
+        .unwrap();
+    let mut next = two_issues();
+    next.issues.remove(0);
+    next.issues.push(IssueIn {
+        theirs: "k".into(),
+        number: 9,
+        ..next.issues[0].clone()
+    });
+    next.issues[0].labels.push("new".into());
+    let answer = s.import(&owner_ctx(), next.clone()).unwrap();
+    assert!(!answer.warnings.is_empty(), "{answer:?}");
+    assert_eq!(s.view_issue("TST-8").unwrap().labels, ["Tiny"]);
+    assert!(s.view_issue("TST-9").unwrap().labels.is_empty());
+    quiet_copy(&b, &next);
+    common::asked::undo(&b, step[0]).unwrap();
+    assert_eq!(s.import(&owner_ctx(), next.clone()).unwrap().changed, 2);
+    assert_eq!(s.view_issue("TST-8").unwrap().labels, ["Small", "Tiny"]);
+    assert_eq!(s.view_issue("TST-9").unwrap().labels, ["Small"]);
+    quiet_copy(&b, &next);
+}
+
+#[test]
+fn a_copy_keeps_the_proof_choice_when_a_label_comes_back_by_undo() {
+    let b = loaded();
+    let s = &b.store;
+    let name = "I want to see it";
+    set(
+        &b,
+        ID,
+        Field::Labels,
+        json!(null),
+        json!({"add":[name],"remove":[]}),
+    )
+    .unwrap();
+    let label = s
+        .basics(CopyKind::Test)
+        .unwrap()
+        .labels
+        .into_iter()
+        .find(|l| l.name == name)
+        .unwrap();
+    trash(&b, TrashKind::Label, label.id);
+    let gone = newest_event(&b);
+    set(&b, ID, Field::ProofLevel, json!("owner"), json!("agent")).unwrap();
+    quiet_copy(&b, &batch());
+    assert!(common::asked::undo(&b, gone).is_err());
+    common::asked::undo_anyway(&b, gone).unwrap();
+    quiet_copy(&b, &batch());
+    let issue = s.view_issue(ID).unwrap();
+    assert!(issue.labels.iter().any(|l| l == name));
+    assert_eq!(issue.own_proof_level.as_deref(), Some("owner"));
+}

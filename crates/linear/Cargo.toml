@@ -13,9 +13,12 @@ testing = ["dep:graphql-parser"]
 
 [dependencies]
 nonlinear-core = { path = "../core" }
+nonlinear-wire = { path = "../wire" }
 graphql-parser = { workspace = true, optional = true }
 keyring-core = { workspace = true }
-log = { workspace = true }
+# ureq can log raw bytes on a worker. Runtime filters can change during a request.
+# This caps log output for all crates built together with the reader.
+log = { workspace = true, features = ["max_level_info"] }
 httpdate = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

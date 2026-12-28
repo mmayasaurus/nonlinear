@@ -15,6 +15,7 @@ import { Marks } from './marks.tsx'
 import { Menus } from './menus.tsx'
 import { Off } from './off.tsx'
 import { Texts } from './texts.tsx'
+import { NotSaved } from './unsaved.tsx'
 import { Words } from './words.tsx'
 import './gallery.css'
 
@@ -64,6 +65,7 @@ export function Gallery() {
       <Board />
       <Off />
       <Words />
+      <NotSaved />
       <Texts />
     </main>
     <Toasts />

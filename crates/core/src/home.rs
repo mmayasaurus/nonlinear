@@ -63,6 +63,8 @@ pub struct Home {
     log: Option<(u64, u64)>,
     /// Whether a database is made if there is none.
     may_begin: bool,
+    /// Whether it was opened as the owner's own.
+    everyday: bool,
 }
 
 impl Home {
@@ -97,7 +99,16 @@ impl Home {
             &resolved,
             "Move Nonlinear's folder to a shorter path.",
         )?;
-        Home::open_resolved(&real, resolved)
+        let home = Home::open_resolved(&real, resolved)?;
+        Ok(Home {
+            everyday: true,
+            ..home
+        })
+    }
+
+    /// Whether this is the owner's own. In a build that has no way to open that one, it never is.
+    pub fn is_everyday(&self) -> bool {
+        self.everyday
     }
 
     fn open_outside(dir: &Path, real: &Path) -> Result<Home, CoreError> {
@@ -135,6 +146,7 @@ impl Home {
                 database: None,
                 log: None,
                 may_begin: true,
+                everyday: false,
             }),
             Err(TryLockError::WouldBlock) => Err(CantUse::AlreadyOpen.because(about_path(
                 "Nonlinear is already open on the folder below. Close the other copy first.",

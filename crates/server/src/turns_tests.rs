@@ -15,7 +15,9 @@ use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout};
 use uuid::Uuid;
 
-use crate::auth::{Caller, Source, unknown_key};
+use axum::http::StatusCode;
+
+use crate::auth::Caller;
 use crate::call::{Answered, Arrived, answer};
 use crate::refusal::Refusal;
 use crate::{App, Log, Settings};
@@ -171,9 +173,10 @@ async fn whoever_is_retired_while_a_call_waits_for_a_place_is_refused() {
     for call in calls {
         let answer = timeout(LONG, call).await.expect("an answer").unwrap();
         let refusal = answer.expect_err("nothing for whoever is retired");
-        let at_the_door = unknown_key(Source::Program);
-        assert_eq!(refusal.status, at_the_door.status);
-        assert_eq!(refusal.message, at_the_door.message);
+        // It is told why, and that it has to stop: its next call would say the same.
+        assert_eq!(refusal.status, StatusCode::CONFLICT);
+        assert_eq!(refusal.stand_down, Some("retired"));
+        assert_eq!(refusal.message, nonlinear_wire::retired("agent-a"));
     }
     assert_eq!(soon(other).await, 200);
     assert_eq!(s.comments(), 0);

@@ -7,6 +7,7 @@ use rusqlite::{Connection, OptionalExtension, Row};
 use crate::backup_keep::{all_gone_by, snapshots_in};
 use crate::backup_second::is_there;
 use crate::before_start::how_many;
+use crate::chats::copy_with;
 use crate::claims::{holding, team_prefix};
 use crate::crew_settings::teams;
 use crate::emptying::{files_that_stay, is_unfinished};
@@ -107,8 +108,22 @@ impl Store {
                     TrashKind::Fact => answered_on(conn, one.id)?,
                     _ => None,
                 },
+                copy_with: its_copy(conn, kind, one.id)?,
             })
         })
+    }
+}
+
+/// The AI programs that keep a copy of their own of a chat. Those copies stay whatever happens
+/// to the chat here.
+fn its_copy(
+    conn: &Connection,
+    kind: TrashKind,
+    id: i64,
+) -> Result<Vec<nonlinear_wire::AiProgram>, CoreError> {
+    match kind {
+        TrashKind::Chat => copy_with(conn, id),
+        _ => Ok(Vec::new()),
     }
 }
 
@@ -137,6 +152,7 @@ fn title(conn: &Connection, one: &Binned) -> Result<String, CoreError> {
         TrashKind::Fact => "SELECT NULL, text FROM brain WHERE id = ?1",
         TrashKind::Crew => "SELECT NULL, name FROM crew WHERE id = ?1",
         TrashKind::Team => "SELECT NULL, name FROM teams WHERE id = ?1",
+        TrashKind::Chat => "SELECT NULL, name FROM chats WHERE id = ?1",
     };
     let (group, name): (Option<String>, String) =
         conn.query_row(sql, [one.id], |r| Ok((r.get(0)?, r.get(1)?)))?;
@@ -154,8 +170,8 @@ fn who_put_it_there(conn: &Connection) -> Result<ByWhom, CoreError> {
     // As the index has it, so that no other event is read.
     let mut statement = conn.prepare(
         "SELECT kind, issue_id, before, actor FROM events
-         WHERE kind IN ('attachment.trash', 'brain.trash', 'comment.trash', 'issue.trash',
-             'label.trash', 'link.trash', 'project.trash', 'team.trash')
+         WHERE kind IN ('attachment.trash', 'brain.trash', 'chat.trash', 'comment.trash',
+             'issue.trash', 'label.trash', 'link.trash', 'project.trash', 'team.trash')
          ORDER BY id",
     )?;
     let mut rows = statement.query([])?;
@@ -297,6 +313,7 @@ fn of_kind(conn: &Connection, kind: TrashKind, by: &ByWhom) -> Result<Vec<TrashI
             outside: one.outside
                 || (matches!(kind, TrashKind::Label | TrashKind::Project)
                     && crate::imported::from_outside(conn, crate::trash::word(kind), one.id)?),
+            copy_with: its_copy(conn, kind, one.id)?,
         });
     }
     Ok(items)
@@ -336,6 +353,18 @@ fn holds(
                 versions: conn.query_row(sql, [id], |r| r.get(0))?,
                 ..Holds::default()
             });
+        }
+        (None, TrashKind::Chat) => {
+            let sql = "SELECT count(*), (SELECT count(*) FROM chat_files WHERE said_id IN
+                           (SELECT id FROM chat_said WHERE chat_id = ?1))
+                       FROM chat_said WHERE chat_id = ?1";
+            return Ok(conn.query_row(sql, [id], |r| {
+                Ok(Holds {
+                    messages: r.get(0)?,
+                    files: r.get(1)?,
+                    ..Holds::default()
+                })
+            })?);
         }
         (None, _) => return Ok(Holds::default()),
     };
@@ -393,6 +422,7 @@ fn holds(
             versions: 0,
             comments: r.get(5)?,
             facts: r.get(6)?,
+            messages: 0,
         })
     })?;
     if kind == TrashKind::Issue {

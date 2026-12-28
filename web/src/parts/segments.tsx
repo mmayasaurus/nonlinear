@@ -5,6 +5,7 @@ import type { IconName } from '../icons/icons.ts'
 import { AnyWords } from './any-words.tsx'
 import { Lead } from './button.tsx'
 import { useOff, type CanBeOff } from './off.tsx'
+import './press.ts'
 import './segments.css'
 
 interface SegmentsProps<K extends string> extends CanBeOff {

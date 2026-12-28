@@ -112,7 +112,10 @@ fn the_crew_says_who_is_on_shift() {
     let b = Bench::quick();
     let (a, c) = (b.agent("agent-a", "one"), b.agent("agent-c", "one"));
     let id = b.issue("An issue");
-    let gives = |to: &Agent| b.store.end_claim(&owner_ctx(), &id, Some(to.id));
+    let gives = |to: &Agent| {
+        b.store
+            .end_claim(&owner_ctx(), &id, Some(to.id), b.shown(&id).as_ref())
+    };
     let told = |change: &dyn Fn()| {
         let at = newest_event(&b);
         change();
@@ -412,7 +415,9 @@ fn time_spent_is_the_time_of_the_claims_to_work_and_says_whether_it_grows() {
     assert_eq!(spent(), is(10 * MINUTE, false));
 
     // Not of one in the trash, and not of one that never was.
-    b.store.end_claim(&owner_ctx(), &id, None).unwrap();
+    b.store
+        .end_claim(&owner_ctx(), &id, None, b.shown(&id).as_ref())
+        .unwrap();
     b.store.trash(&owner_ctx(), TrashKind::Issue, &id).unwrap();
     assert_eq!(
         b.store.spent(&id).unwrap_err().to_string(),
@@ -930,9 +935,12 @@ fn the_shared_brain_leaves_out_the_trash() {
     b.store.add_team(&owner_ctx(), "OTH", "Others").unwrap();
     let moved = RefCell::new(String::new());
     told(&|| {
-        let to = b
-            .store
-            .move_to_team(&owner_ctx(), slice::from_ref(&issue), "OTH");
+        let to = b.store.move_to_team(
+            &owner_ctx(),
+            slice::from_ref(&issue),
+            "OTH",
+            &b.shown_all(slice::from_ref(&issue)),
+        );
         *moved.borrow_mut() = to.unwrap().issues[0].to.clone();
     });
     let moved = moved.into_inner();

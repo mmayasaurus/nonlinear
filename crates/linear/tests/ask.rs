@@ -82,8 +82,7 @@ fn the_key_is_in_no_log_and_no_error() {
     }
     static LOGS: Logs = Logs(Mutex::new(String::new()));
     log::set_logger(&LOGS).unwrap();
-    // More detailed HTTP logging prevents the request altogether (see lib.rs).
-    log::set_max_level(log::LevelFilter::Info);
+    log::set_max_level(log::LevelFilter::Trace);
     let server = Server::new(|_| {
         Reply::json(
             400,
@@ -243,6 +242,70 @@ fn waits_use_server_time_are_bounded_and_are_announced() {
         *seen.borrow(),
         [Some(35000), Some(95000), Some(3995000), Some(4055000)]
     );
+}
+
+#[test]
+fn retry_after_can_be_a_date_on_the_servers_clock() {
+    let mut limited = true;
+    let server = Server::new(move |r| {
+        if std::mem::take(&mut limited) {
+            Reply::text(429, "")
+                .header("Date", "Fri, 15 May 2015 15:34:21 GMT")
+                .header("Retry-After", "Fri, 15 May 2015 15:34:32 GMT")
+        } else {
+            r.sample(0, 0, 0)
+        }
+    })
+    .unwrap();
+    let mut client = server.linear();
+    let waits = Arc::new(Mutex::new(Vec::new()));
+    client.record_waits(5000, waits.clone());
+    client.who(&Stop::default()).unwrap();
+    assert_eq!(*waits.lock().unwrap(), [11]);
+}
+
+#[test]
+fn only_spent_limits_hold_up_the_copy() {
+    let mut limited = true;
+    let server = Server::new(move |r| {
+        if std::mem::take(&mut limited) {
+            Reply::text(429, "")
+                .header("X-RateLimit-Complexity-Remaining", "0")
+                .header("X-RateLimit-Complexity-Reset", "12001")
+                .header("X-RateLimit-Requests-Remaining", "100")
+                .header("X-RateLimit-Requests-Reset", "3605000")
+        } else {
+            r.sample(0, 0, 0)
+        }
+    })
+    .unwrap();
+    let mut client = server.linear();
+    let waits = Arc::new(Mutex::new(Vec::new()));
+    client.record_waits(5000, waits.clone());
+    client.who(&Stop::default()).unwrap();
+    assert_eq!(*waits.lock().unwrap(), [8]);
+}
+
+#[test]
+fn a_dropped_connection_and_server_errors_have_separate_retries() {
+    for drop_at in [1, 3] {
+        let mut n = 0;
+        let server = Server::new(move |r| {
+            n += 1;
+            match n {
+                _ if n == drop_at => Reply::Disconnect,
+                1..=3 => Reply::text(502, ""),
+                _ => r.sample(0, 0, 0),
+            }
+        })
+        .unwrap();
+        let mut client = server.linear();
+        let waits = Arc::new(Mutex::new(Vec::new()));
+        client.record_waits(0, waits.clone());
+        client.who(&Stop::default()).unwrap();
+        assert_eq!(*waits.lock().unwrap(), [1, 2]);
+        assert_eq!(server.calls(), 4);
+    }
 }
 
 #[test]

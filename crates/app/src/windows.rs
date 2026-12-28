@@ -59,7 +59,12 @@ impl Shows {
         let own = match self {
             Shows::Page {
                 ours, key, region, ..
-            } => key_script(*ours, key, region.as_ref()),
+            } => {
+                let own = key_script(*ours, key, region.as_ref());
+                #[cfg(feature = "trial")]
+                let own = format!("{own}\n{}", crate::trial::WHAT_THE_PAGE_TAKES);
+                own
+            }
             Shows::Problem { problem, .. } => problem.script(),
             Shows::Licenses => String::new(),
         };

@@ -104,6 +104,13 @@ enum Download {
 // A Write needn't be seekable. Only a complete download may reach it.
 // Large files spill into an unnamed temporary file.
 fn read_file(from: &mut dyn Read, stop: &Stop) -> Result<SpooledTempFile, Error> {
+    // Exercise the boundary without writing a full-size attachment in a test.
+    let limit = if cfg!(test) {
+        1024 * 1024
+    } else {
+        nonlinear_wire::MAX_FILE
+    };
+    let mut count = 0;
     let mut file = tempfile::spooled_tempfile(1024 * 1024);
     let mut buf = [0; 64 * 1024];
     loop {
@@ -111,6 +118,10 @@ fn read_file(from: &mut dyn Read, stop: &Stop) -> Result<SpooledTempFile, Error>
         let n = from.read(&mut buf).map_err(|_| Error::Connection)?;
         if n == 0 {
             break;
+        }
+        count += n as u64;
+        if count > limit {
+            return Err(Error::FileTooLarge);
         }
         file.write_all(&buf[..n]).map_err(|_| Error::Disk)?;
     }
@@ -122,6 +133,28 @@ fn read_file(from: &mut dyn Read, stop: &Stop) -> Result<SpooledTempFile, Error>
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn a_file_over_the_limit_never_reaches_the_destination() {
+        use crate::stand_in::{Reply, Server};
+        let server = Server::new(|r| {
+            let size = 1024 * 1024 + usize::from(r.path == "/over");
+            Reply::text(200, &"x".repeat(size))
+        })
+        .unwrap();
+        let client = server.linear();
+        let mut bytes = Vec::new();
+        let stop = Stop::default();
+        let result = client.file(&server.url("/over"), &mut bytes, &stop);
+        assert_eq!(result, Err(Error::FileTooLarge));
+        assert!(bytes.is_empty());
+        assert_eq!(
+            client.file(&server.url("/exact"), &mut bytes, &stop),
+            Ok(1024 * 1024)
+        );
+        assert_eq!(server.calls(), 2);
+    }
+
     #[test]
     fn a_file_may_take_longer_than_one_read_but_must_keep_moving() {
         use crate::stand_in::{Reply, Server};

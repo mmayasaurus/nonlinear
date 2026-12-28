@@ -1,10 +1,11 @@
 //! The trash: what is in it, what goes along, and what stands in the way.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{HeldIssue, Ms};
+use crate::{AiProgram, Had, HeldIssue, Ms};
 
 /// What can go into the trash.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -25,10 +26,12 @@ pub enum TrashKind {
     Crew,
     /// Everything in it goes along.
     Team,
+    /// A chat with an AI model, with what was said in it and the files that went along.
+    Chat,
 }
 
 impl TrashKind {
-    pub const ALL: [TrashKind; 9] = [
+    pub const ALL: [TrashKind; 10] = [
         TrashKind::Issue,
         TrashKind::Comment,
         TrashKind::File,
@@ -38,6 +41,7 @@ impl TrashKind {
         TrashKind::Fact,
         TrashKind::Crew,
         TrashKind::Team,
+        TrashKind::Chat,
     ];
 }
 
@@ -59,12 +63,17 @@ pub struct ToTrash {
     pub kind: TrashKind,
     /// As in `TrashId`.
     pub id: String,
-    /// For an issue that somebody works on: the name that the owner was shown, from
-    /// `BeforeTrash::held`. The claim ends, if it is still that one's. Without a name, or if
-    /// somebody else has the issue by now, nothing goes into the trash. It counts for nothing
-    /// else: a project or a team goes only when nobody works there.
+    /// For an issue that somebody works on: who the owner was shown, from
+    /// `BeforeTrash::held`, by the name and when that claim began. The claim ends, if it is
+    /// still that very one. Without it, or if somebody else has the issue by now, or the same
+    /// agent with a later claim, nothing goes into the trash. It counts for nothing else: a
+    /// project or a team goes only when nobody works there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub held_by: Option<String>,
+    pub held_by: Option<Had>,
+    // For retirement, the claims in `BeforeTrash::held`, by issue ID. If another
+    // claim would end, look again before retiring this crew member.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub had: BTreeMap<String, Had>,
 }
 
 impl From<TrashId> for ToTrash {
@@ -73,6 +82,7 @@ impl From<TrashId> for ToTrash {
             kind,
             id,
             held_by: None,
+            had: BTreeMap::new(),
         }
     }
 }
@@ -120,6 +130,8 @@ pub struct Holds {
     pub comments: u32,
     /// Decisions, rules and what agents learned.
     pub facts: u32,
+    /// Of one chat: what was said in it. For everything else it is 0.
+    pub messages: u32,
 }
 
 /// Something in the trash. What only went along with it isn't a row of its own.
@@ -146,6 +158,10 @@ pub struct TrashItem {
     pub project: Option<String>,
     /// The title may be from somebody outside.
     pub outside: bool,
+    /// For a chat: the AI programs that keep a copy of their own of it, each on this Mac and
+    /// with its company. More than one, if another model went on with it. Those copies stay,
+    /// also when the chat is removed for good here. Nonlinear takes away only what it made.
+    pub copy_with: Vec<AiProgram>,
 }
 
 /// The trash, the newest first.
@@ -201,7 +217,7 @@ pub struct BeforeTrash {
     pub holds: Holds,
     /// Who works there. For a crew member these are the issues that go back to "To do". An
     /// issue can go all the same, if the owner says yes to that: the claim ends, and the agent
-    /// is told at its next step. `ToTrash::held_by` takes the name. In a project or a team they
+    /// is told at its next step. `ToTrash::held_by` takes who that is. In a project or a team they
     /// stand in the way: it can't go to the trash while there are some.
     ///
     /// If such an issue is removed for good while the agent is still at work in a folder that
@@ -217,6 +233,8 @@ pub struct BeforeTrash {
     /// For such a decision itself: the ID of the issue on which the question is. The answer
     /// stays there.
     pub answer_on: Option<String>,
+    /// As `TrashItem::copy_with`.
+    pub copy_with: Vec<AiProgram>,
 }
 
 /// A decision that is still there when the issue that it was made on is gone.

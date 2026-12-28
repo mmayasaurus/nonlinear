@@ -7,6 +7,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::Ms;
+
 /// Changes to one thing.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
@@ -87,6 +89,12 @@ fields! {
     ///
     /// The history also has `{"status", "finished_at"}` here for one that finishes the
     /// issue, so that taking a change back gives back the time too.
+    ///
+    /// A claim ends when its issue goes to a finished status, to one where nobody works yet,
+    /// or to or from the one that waits for a check. So `from` also says who had the issue
+    /// when it was shown: `{"status": 3, "had": null}`, or a `Had` there. A bare number
+    /// means that nobody had it. If somebody else has it by now, nothing happens, and `now`
+    /// in the refusal is written in the same way.
     Status: "status",
     /// 0 to 4, as in `IssueRow`. Also for a project.
     Priority: "priority",
@@ -268,4 +276,37 @@ pub struct Moved {
     /// The name of its status there, if the team hides it. It gets the first one of its kind
     /// that shows, so this is only so if none of them does. Then no board has the issue.
     pub hidden_status: Option<String>,
+}
+
+/// What joining one label into another does, counted before it is done. Whoever asks for the
+/// join after that sends back the `mark`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct Joining {
+    /// How many issues and projects get the other label, those in the trash too. One that has
+    /// both already isn't counted.
+    pub issues: u64,
+    pub projects: u64,
+    /// How many of them lose a third label by it: one of the other label's group, where that
+    /// allows one at most.
+    pub lose_issues: u64,
+    pub lose_projects: u64,
+    /// A short mark of what would lose which label. It is another one as soon as that is
+    /// another list, also if it is as long. `OwnerOp::JoinLabels::seen` takes it: a yes says
+    /// what it is a yes to.
+    pub mark: String,
+}
+
+/// Who had an issue when its card was drawn: what `IssueRow::claim` said then. Whoever moves an
+/// issue to where its claim ends says this with it. If somebody else has it by now, or the
+/// same agent with a later claim, nothing happens, and the refusal says who has it.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct Had {
+    /// The crew member's name.
+    pub crew: String,
+    /// When that claim began.
+    pub since: Ms,
 }

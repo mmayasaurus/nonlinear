@@ -5,11 +5,19 @@ import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
 import { StatusMark } from '../icons/marks.tsx'
 import { AnyWords } from './any-words.tsx'
+import './composing.ts'
 import { Leads, type Leading } from './link.tsx'
 import { AllOff, useOff, type CanBeOff } from './off.tsx'
+import './press.ts'
 import './button.css'
 
-type MayBeOffProps = PressedProps & CanBeOff & { ref?: Ref<HTMLButtonElement> }
+type MayBeOffProps = PressedProps &
+  CanBeOff & {
+    ref?: Ref<HTMLButtonElement>
+    /** It is meant to be pressed again and again, such as "The month after". Of any other
+        button the second half of a double press does nothing. */
+    again?: boolean
+  }
 type Base = Omit<MayBeOffProps, 'className' | 'style' | 'children' | 'aria-label'>
 
 interface ButtonLook {
@@ -32,13 +40,14 @@ type ButtonProps = ButtonLook & ((Base & { href?: undefined }) | Leading)
 /** A button that may be off. React Aria's `isPending` does what that needs: it keeps the
     focus and the pointer, and nothing that is pressed gets through, not even to a menu that
     the button opens. */
-export function MayBeOff({ off, ...rest }: MayBeOffProps) {
+export function MayBeOff({ off, again = false, ...rest }: MayBeOffProps) {
   const { isOff, whileOff, describedBy, why } = useOff(off)
   return (
     <>
       <Pressed
         {...rest}
         {...whileOff}
+        {...(again && { 'data-again': true })}
         {...(isOff && { 'aria-describedby': describedBy, isPending: true })}
       />
       {why}

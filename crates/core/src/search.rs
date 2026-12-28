@@ -245,7 +245,7 @@ pub(crate) fn any_of_every(words: &[String]) -> Option<String> {
 /// The pieces of what someone typed, each quoted. Every one of them has to match.
 /// A piece such as `a-b` counts as the words it is cut into, and one that there
 /// isn't room for is looked for by its first words.
-fn all_typed(typed: &str) -> Vec<String> {
+pub(crate) fn all_typed(typed: &str) -> Vec<String> {
     let pieces = typed
         .split_whitespace()
         // A NUL would end the query in the middle.

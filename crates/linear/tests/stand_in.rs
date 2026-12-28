@@ -141,7 +141,10 @@ fn scalar_arguments_dont_accept_empty_objects() {
 // The tests themselves enable testing. Check what a caller can compile without it.
 #[test]
 fn a_normal_build_has_no_way_to_choose_a_port() {
+    // A plain `rustc` can be rustup, which installs what another crate's folder asks for.
+    let rustc = std::path::Path::new(env!("CARGO")).with_file_name("rustc");
     let result = Command::new(env!("CARGO"))
+        .env("RUSTC", &rustc)
         .args([
             "build",
             "--lib",
@@ -160,7 +163,7 @@ fn a_normal_build_has_no_way_to_choose_a_port() {
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
-    let mut compiler = Command::new("rustc");
+    let mut compiler = Command::new(rustc);
     let mut library = None;
     for artifact in String::from_utf8(result.stdout)
         .unwrap()

@@ -432,7 +432,7 @@ impl Copying<'_> {
             })
             .optional()?;
         if let Some((original, warnings)) = before {
-            // While a reference waits in the trash, keep both hashes.
+            // When a reference is left out, keep both hashes.
             // The source tells us whether we warned already. The applied
             // record tells us whether a put-back has made a change possible.
             if found.as_ref().is_some_and(|(_, _, known, _)| {
@@ -880,7 +880,6 @@ impl Copying<'_> {
                 .ok_or_else(|| invalid("Import the team's label first."))?;
             if removed {
                 self.stays_away("label", &label);
-                labels.push(label);
                 continue;
             }
             if trashed {
@@ -1022,22 +1021,24 @@ impl Copying<'_> {
             self.remember_removal("issue", &i.theirs)?;
             return Ok(None);
         }
-        // Leave only temporary omissions out of the hash. A put-back
-        // should retry them. Permanent omissions need just one warning.
+        // The applied record stays the same when a missing reference
+        // goes from the trash to being removed for good.
         let before = (hash(&i)?, self.stays.borrow().len());
         let labels = self.labels(team, "issue", &i.theirs, &mut i.labels)?;
         let mut project = None;
-        if let Some(theirs) = i.project.as_deref() {
-            if self.was_removed("project", theirs)? {
-                self.stays_away("project", theirs);
+        if let Some(theirs) = i.project.take() {
+            if self.was_removed("project", &theirs)? {
+                self.stays_away("project", &theirs);
             } else {
-                let id = self.known("project", theirs)?.0;
+                let id = self.known("project", &theirs)?.0;
                 match self.removed("project", id) {
-                    Ok(false) => project = Some(id),
-                    Ok(true) => self.stays_away("project", theirs),
+                    Ok(false) => {
+                        project = Some(id);
+                        i.project = Some(theirs);
+                    }
+                    Ok(true) => self.stays_away("project", &theirs),
                     Err(CoreError::Invalid(why)) => {
                         self.stays.borrow_mut().push(why);
-                        i.project = None;
                     }
                     Err(e) => return Err(e),
                 }

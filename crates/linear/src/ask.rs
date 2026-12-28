@@ -160,7 +160,8 @@ impl Linear {
         waiting: &dyn Fn(u64),
     ) -> Result<Value, Error> {
         let mut limited = false;
-        let mut retries = 0;
+        let mut reconnected = false;
+        let mut server_retries = 0;
         loop {
             stop.check()?;
             if *first > 0 {
@@ -169,8 +170,8 @@ impl Linear {
             // A lost connection costs at most one more request. If it stays down,
             // leave the last saved marker for the next run.
             let (status, headers, mut body) = match self.send(query, &variables, stop) {
-                Err(Error::Connection) if retries == 0 => {
-                    retries += 1;
+                Err(Error::Connection) if !reconnected => {
+                    reconnected = true;
                     thread::sleep(TICK);
                     continue;
                 }
@@ -195,12 +196,15 @@ impl Linear {
                 continue;
             }
             if (500..600).contains(&status) {
-                if retries >= 2 {
+                if server_retries >= 2 {
                     return Err(Error::Server);
                 }
-                retries += 1;
-                self.wait(retries, stop)?;
+                server_retries += 1;
+                self.wait(server_retries, stop)?;
                 continue;
+            }
+            if code("FORBIDDEN") || code("FEATURE_NOT_ACCESSIBLE") {
+                return Err(Error::Hidden);
             }
             if status == 403 {
                 return if errors.as_array().is_some_and(|items| {
@@ -304,28 +308,35 @@ fn worker<T: Send + 'static>(
 }
 
 fn delay(headers: &HeaderMap, now_ms: u64) -> u64 {
-    let seconds = |v: &ureq::http::HeaderValue| v.to_str().ok()?.parse::<u64>().ok();
-    if let Some(wait) = headers.get("retry-after").and_then(seconds) {
+    let number = |v: &ureq::http::HeaderValue| v.to_str().ok()?.parse::<u64>().ok();
+    let date_ms = |v: &ureq::http::HeaderValue| {
+        let date = httpdate::parse_http_date(v.to_str().ok()?).ok()?;
+        Some(date.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)
+    };
+    let now_ms = headers.get("date").and_then(date_ms).unwrap_or(now_ms);
+    let until = |reset: u64| reset.saturating_sub(now_ms).div_ceil(1000);
+    if let Some(wait) = headers
+        .get("retry-after")
+        .and_then(|v| number(v).or_else(|| date_ms(v).map(until)))
+    {
         return wait.max(1);
     }
-    let now_ms = headers
-        .get("date")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| httpdate::parse_http_date(s).ok())
-        .and_then(|date| date.duration_since(UNIX_EPOCH).ok())
-        .map_or(now_ms, |d| d.as_millis() as u64);
     headers
         .iter()
-        .filter(|(key, _)| {
-            let name = key.as_str();
-            name.starts_with("x-ratelimit-") && name.ends_with("-reset")
+        .filter_map(|(key, value)| {
+            let limit = key.as_str().strip_suffix("-reset")?;
+            if !limit.starts_with("x-ratelimit-") {
+                return None;
+            }
+            let left = headers.get(format!("{limit}-remaining")).and_then(number);
+            if left.is_some_and(|n| n > 0) {
+                return None;
+            }
+            number(value).map(until)
         })
-        .filter_map(|(_, value)| seconds(value))
-        .map(|reset| reset.saturating_sub(now_ms).div_ceil(1000))
         .max()
         .filter(|s| *s > 0)
         .unwrap_or(60)
-        .max(1)
 }
 
 #[cfg(test)]
