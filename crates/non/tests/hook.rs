@@ -1777,10 +1777,7 @@ fn nobody_is_asked_about_a_grok_session() {
     for program in ["claude", "codex"] {
         let (dir, _) = stand_in();
         let (home, work) = (dir.path().join("home"), dir.path().join("work"));
-        fs::write(home.join("read.key"), "key").unwrap();
-        let fake = Fake::on(&home, |_| {
-            Answer::ok(json!({ "known": true, "issues": [] }))
-        });
+        let fake = hears_hooks(&home);
         let command = |event: &str| {
             let mut command = non(&home, &work);
             command
@@ -1815,10 +1812,10 @@ fn nobody_is_asked_about_a_grok_session() {
             let said = run(command, Some(ends.as_bytes()));
             let got = (said.code, said.out.as_str(), said.err.as_str());
             assert_eq!(got, (Some(0), "", ""), "{set:?}");
-            assert!(
-                fake.asked().len() > before,
-                "{program} wasn't heard: {set:?}"
-            );
+            // Whose run it is gets asked first. Only what comes after that is the end.
+            let asked = &fake.asked()[before..];
+            let ended = |seen: &common::fake::Seen| seen.json()["op"] == json!({ "run": "ended" });
+            assert!(asked.iter().any(ended), "{program} wasn't heard: {set:?}");
         }
     }
 }
