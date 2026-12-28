@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef } from 'react'
-import { readKey, type Does, type Where } from '../../keys.ts'
+import { LINGERS, readKey, type Does, type Where } from '../../keys.ts'
 
 /** Something to write in. A box to tick is an `input` too, but nobody types there. */
 const WRITING =
@@ -11,10 +11,11 @@ const WRITING =
     says whether it did. If not, the key goes on to the page.
 
     It hears a key last. What a part has used itself, and what `restKeys` holds back, doesn't
-    get here. */
+    get here. Only the letter after G it hears first: a list would take some of them for itself,
+    and whoever pressed G wants to go somewhere and not to change an issue. */
 export function useShortcuts(where: () => Exclude<Where, 'dialog'>, act: (does: Does) => boolean) {
   const begun = useRef<number>(undefined)
-  const onKey = useEffectEvent((event: KeyboardEvent) => {
+  const onKey = useEffectEvent((event: KeyboardEvent, isAfterG = false) => {
     if (event.defaultPrevented) {
       begun.current = undefined
       return
@@ -27,14 +28,23 @@ export function useShortcuts(where: () => Exclude<Where, 'dialog'>, act: (does: 
       now: event.timeStamp,
     })
     begun.current = read.begun
-    if (read.took || (read.does && act(read.does))) event.preventDefault()
+    // After G a letter is used up, also if it leads nowhere.
+    if (read.took || (read.does && (act(read.does) || isAfterG))) event.preventDefault()
   })
   useEffect(() => {
     const listen = (event: KeyboardEvent) => {
       onKey(event)
     }
+    const listenFirst = (event: KeyboardEvent) => {
+      const waits = begun.current !== undefined && event.timeStamp - begun.current <= LINGERS
+      if (!waits || event.metaKey || event.key.length !== 1) return
+      onKey(event, true)
+      if (event.defaultPrevented) event.stopImmediatePropagation()
+    }
+    window.addEventListener('keydown', listenFirst, true)
     window.addEventListener('keydown', listen)
     return () => {
+      window.removeEventListener('keydown', listenFirst, true)
       window.removeEventListener('keydown', listen)
     }
   }, [])

@@ -47,7 +47,7 @@ export function useOwnKeys({ to, back, forward, newWindow }: Does) {
     } else if (event.key === ']') {
       event.preventDefault()
       forward()
-    } else if (event.key === 'z' && !writes && undoNewest()) {
+    } else if (event.key.toLowerCase() === 'z' && !writes && undoNewest()) {
       // In a field ⌘Z is the field's own: it takes back what was typed.
       event.preventDefault()
     }

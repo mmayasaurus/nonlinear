@@ -264,6 +264,14 @@ export function lookUp(screen: Built, parts: Readonly<Record<string, string | un
   return { to: 'screen', screen, at: { ...at, words }, parts: right }
 }
 
+/** The team that an address is about: that of its project or its issue too. An issue has the
+    team's prefix in its ID. One that was moved leads to its new ID, and so to its new team. */
+export function teamOf({ team, issue }: At, teams: readonly TeamView[]): TeamView | undefined {
+  if (team || issue === undefined) return team
+  const [written = ''] = issue.split('-')
+  return teams.find(({ prefix }) => prefix.toLowerCase() === written.toLowerCase())
+}
+
 /** What a screen is called, with what it shows. */
 export function nameOf({ name, pages }: Screen, at: At, row?: IssueRow): string {
   let own = 'This screen'

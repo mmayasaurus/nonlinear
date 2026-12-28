@@ -15,7 +15,7 @@ import { Nowhere, titleOf } from './nowhere.tsx'
 import { useOwnKeys } from './own-keys.ts'
 import { moveOn, nameOfFocus, placeOf } from './places.ts'
 import { ChoicesBelow, find, Router, useAddress, useGo } from './router.tsx'
-import { addressOf, entryOf, homeOf, isAlways, isBuilt, lookUp, nameOf, type Built, type Known, type Leads, type Line } from './screen.ts'
+import { addressOf, entryOf, homeOf, isAlways, isBuilt, lookUp, nameOf, teamOf, type Built, type Known, type Leads, type Line } from './screen.ts'
 import { NARROWEST, Sidebar, WIDEST } from './sidebar.tsx'
 import './shell.css'
 
@@ -94,10 +94,17 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   let shown = isOver ? whereTo(built, basics, under.path, home) : here
   if (isOver && shown.to === 'elsewhere') shown = whereTo(built, basics, shown.address, home)
   const shownPath = below.path
+  const isAlone = shown.to === 'screen' && shown.screen.alone === true
 
-  // The sidebar follows the address to another team.
-  const named = shown.to === 'screen' ? shown.at.team?.prefix : undefined
-  if (named !== undefined && named !== chosenTeam) setTeam(named)
+  // The sidebar follows the address to another team, once for each address. After that the owner
+  // can choose another one, also on a screen that is about a project or an issue.
+  const named = shown.to === 'screen' ? teamOf(shown.at, basics.teams)?.prefix : undefined
+  const addressNamed = `${shownPath} ${named ?? ''}`
+  const [followed, setFollowed] = useState<string>()
+  if (followed !== addressNamed) {
+    setFollowed(addressNamed)
+    if (named !== undefined) setTeam(named)
+  }
 
   const onTeam = (prefix: string) => {
     setTeam(prefix)
@@ -178,6 +185,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
         setOpen(piece.name)
         return true
       }
+      // From a screen that stands alone, such as the first start, only the screen leads on.
+      if (isAlone) return false
       const line = offered.find(({ key }) => key === does)
       const leads = line && entryOf(line, team)
       if (leads === undefined) return false
@@ -212,7 +221,6 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const around = useMemo<AroundAScreen>(() => ({ entry: below.entry, takeKeys }), [below.entry, takeKeys])
   /** For a screen that stands over another: it has no keys of the list, and its own entry. */
   const aroundOver = useMemo<AroundAScreen>(() => ({ entry: address.entry, takeKeys: () => () => undefined }), [address.entry])
-  const isAlone = shown.to === 'screen' && shown.screen.alone === true
   /** What had the focus is gone. Without this one would begin at the top of the window again. */
   const onTurned = () => {
     if (document.activeElement === document.body) main.current?.focus()

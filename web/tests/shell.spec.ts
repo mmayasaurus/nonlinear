@@ -544,6 +544,23 @@ test('G and a letter lead to a screen, and not while somebody types or something
     expect(path(page)).toBe(address)
     expect(await focused(page)).toBe('the screen')
   }
+  // On a line of a list too, which takes some letters itself: the one after G belongs to G. If it
+  // leads nowhere, nothing happens. Without G it is the line's.
+  await keys(page, 'g', 'a')
+  const line = page.getByRole('row', { name: /^TST-2 / })
+  const changing = page.getByRole('status', { name: 'Changing' })
+  for (const letter of ['a', 's', 'x', 'm']) {
+    await line.focus()
+    await keys(page, 'g', letter)
+    await expect(heading(page, 'All issues of Test')).toBeVisible()
+    await expect(changing, letter).toHaveText('')
+    await expect(page.getByRole('status', { name: 'Marked' }), letter).toHaveText('Nothing is marked')
+  }
+  await line.focus()
+  await keys(page, 's')
+  await expect(changing).toHaveText('status of TST-2')
+  await keys(page, 'g', 'w')
+  await expect(heading(page, 'Waiting on you')).toBeVisible()
   // In a field they are letters.
   const note = page.getByRole('textbox', { name: 'A note' })
   await note.focus()
@@ -561,6 +578,27 @@ test('G and a letter lead to a screen, and not while somebody types or something
   await keys(page, 'Escape')
   await expect(shortcuts).toHaveCount(0)
   await keys(page, 'g', 'i')
+  await expect(heading(page, 'Inbox')).toBeVisible()
+})
+
+test('a screen that stands alone has no sidebar, and no key leads away from it', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/inbox' })
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  await lead(page, '/welcome')
+  await expect(heading(page, 'Welcome')).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0)
+  await expectWellMade(page)
+  // This one takes the focus itself, and keeps it.
+  await expect(page.getByRole('button', { name: 'Begin' })).toBeFocused()
+  await keys(page, 'g', 'c', 'c')
+  await longAfter(page, 5)
+  await expect(heading(page, 'Welcome')).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(path(page)).toBe('/welcome')
+  // What leads nowhere is still there, and so is the way back.
+  await keys(page, '?')
+  await expect(page.getByRole('dialog', { name: 'Shortcuts' })).toBeVisible()
+  await keys(page, 'Escape', 'Meta+[')
   await expect(heading(page, 'Inbox')).toBeVisible()
 })
 
@@ -659,7 +697,8 @@ test('⌘Z does what a message offers to take back, also behind something that i
   const message = page.getByRole('region', { name: 'Messages' })
   await page.getByRole('button', { name: 'Do something' }).click()
   await expect(message.getByText('Something was done.')).toBeVisible()
-  await keys(page, 'Meta+z')
+  // A capital letter is the same key, as for every key of the list of shortcuts.
+  await page.evaluate(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Z', metaKey: true, bubbles: true, cancelable: true })))
   await expect(back).toHaveText('1 taken back')
   await expect(message.getByText('Something was done.')).toHaveCount(0)
   // Once: there is nothing more to take back.
@@ -918,6 +957,41 @@ test('the team’s menu leads to another team, and the sidebar shows what that o
   }, ANOTHER_WINDOW).toBe('Website')
   await page.goBack()
   await expect(heading(page, 'All issues of Test')).toBeVisible()
+
+  // On a screen that is about a project or an issue another team can be chosen too: the sidebar
+  // shows that one, and the screen stays. What was chosen in the address goes along to the same
+  // place of another team.
+  const team = (name: string) => page.getByRole('button', { name: `${name}, go to another team` })
+  const choose = async (from: string, to: string) => {
+    await page.mouse.move(5, 5)
+    await team(from).click()
+    await page.getByRole('menuitemradio', { name: new RegExp(to) }).click()
+    await expect(team(to)).toBeVisible()
+  }
+  await lead(page, '/team/TST/issues?view=board')
+  await choose('Test', 'Website')
+  await expect(page.getByText('Shown as a board.')).toBeVisible()
+  expect(path(page)).toBe('/team/WEB/issues?view=board')
+  await lead(page, '/project/1')
+  await expect(heading(page, 'project 0')).toBeVisible()
+  await expect(team('Test')).toBeVisible()
+  await choose('Test', 'Website')
+  await expect(heading(page, 'project 0')).toBeVisible()
+  expect(path(page)).toBe('/project/1')
+  // An issue takes the sidebar to its team, whatever was chosen before.
+  await lead(page, '/issue/TST-3')
+  await expect(heading(page, 'TST-3')).toBeVisible()
+  await expect(team('Test')).toBeVisible()
+  await choose('Test', 'Website')
+  await expect(heading(page, 'TST-3')).toBeVisible()
+  await lead(page, '/issue/web-1')
+  await expect(heading(page, 'WEB-1')).toBeVisible()
+  await expect(team('Website')).toBeVisible()
+  // Each time that somebody comes to an address of a team, and not only the first time.
+  await lead(page, '/inbox')
+  await expect(team('Website')).toBeVisible()
+  await lead(page, '/project/1')
+  await expect(team('Test')).toBeVisible()
 
   // The settings of the team, from its menu.
   await page.getByRole('button', { name: 'Test, go to another team' }).click()

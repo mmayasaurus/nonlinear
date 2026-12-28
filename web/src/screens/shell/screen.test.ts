@@ -5,7 +5,7 @@ import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { screens } from '../all.ts'
 import { find } from './router.tsx'
-import { addressOf, entryOf, faults, homeOf, isAlways, isBuilt, lookUp, nameOf, samples, type Built, type Line } from './screen.ts'
+import { addressOf, entryOf, faults, homeOf, isAlways, isBuilt, lookUp, nameOf, samples, teamOf, type Built, type Line } from './screen.ts'
 
 const Nothing = () => null
 const team = (prefix: string, name: string): TeamView => ({ id: 1, prefix, name, statuses: [], proof_rules: {}, agents_check: true, repos: [] })
@@ -36,6 +36,19 @@ test('an address finds its screen, with what its parts stand for', () => {
   expect(leads('/project/7/brain')).toMatchObject({ to: 'screen', at: { page: 'brain' } })
   // A plain word goes before a part with a colon, wherever its line stands in the list.
   expect(leads('/project/7/settings')).toMatchObject({ to: 'screen', screen: { address: '/project/:project/settings' } })
+})
+
+test('an address is about one team, also if it names a project or an issue', () => {
+  const of = (path: string) => {
+    const there = leads(path)
+    return 'at' in there ? teamOf(there.at, known.teams)?.prefix : undefined
+  }
+  expect(of('/team/WEB/issues')).toBe('WEB')
+  expect(of('/project/7')).toBe('WEB')
+  expect(of('/issue/WEB-3')).toBe('WEB')
+  expect(of('/issue/web-3/file/1')).toBe('WEB')
+  expect(of('/issue/NONE-3')).toBeUndefined()
+  expect(of('/waiting')).toBeUndefined()
 })
 
 test('an address that leads nowhere says what is missing', () => {
