@@ -1,0 +1,347 @@
+//! What takes too long to wait for, or can't be seen from outside. The rest is in the kit.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use nonlinear_wire::carry::{CarrierLimits, DoorHash, DoorKey, MailMark};
+
+use super::*;
+
+struct Try {
+    boxes: Boxes,
+    home: KeyHash,
+    phone: KeyHash,
+    place: PlaceId,
+}
+
+fn new() -> Try {
+    let key = || DoorKey::random().unwrap().hash();
+    let (home, phone, place) = (key(), key(), PlaceId::random().unwrap());
+    let mut boxes = Boxes::new(vec![home.clone()], CarrierLimits::default());
+    boxes.place(&home, place.clone(), now_is(&phone)).unwrap();
+    Try {
+        boxes,
+        home,
+        phone,
+        place,
+    }
+}
+
+fn now_is(phone: &KeyHash) -> PlaceNow {
+    PlaceNow {
+        kind: PlaceKind::Box,
+        doors: vec![DoorHash {
+            hash: phone.clone(),
+            may: May::Both,
+            most: None,
+        }],
+        until: None,
+        app_at: None,
+    }
+}
+
+impl Try {
+    fn frame(&self, way: Way, n: u64) -> Frame {
+        let head = Head {
+            v: 1,
+            mailbox: self.place.as_str().into(),
+            way,
+            series: 0,
+            n,
+            piece: (1, 1),
+            fresh: false,
+        };
+        Frame::new(&head, b"x").unwrap()
+    }
+
+    fn gives(&mut self, now: Ms) -> Result<usize, No> {
+        self.boxes.sweep(now);
+        let (frames, _) = self
+            .boxes
+            .after(&self.phone, &self.place, Mark::default(), now)?;
+        Ok(frames.frames.len())
+    }
+}
+
+#[test]
+fn what_a_closed_place_still_gives_is_gone_after_30_days() {
+    let mut t = new();
+    let last = t.frame(Way::ToPhone, 1);
+    t.boxes.empty(&t.home, &t.place, Some(last), 1000).unwrap();
+    assert_eq!(t.gives(1000 + CLOSED_FOR - 1), Ok(1));
+    assert_eq!(t.gives(1000 + CLOSED_FOR), Err(No::Nobody));
+}
+
+#[test]
+fn mail_that_nobody_took_is_there_after_a_year() {
+    let mut t = new();
+    let mail = t.frame(Way::ToMac, 1);
+    t.boxes.put(&t.phone, &t.place, mail.clone()).unwrap();
+    let year = 366 * 24 * 60 * 60 * 1000;
+    t.boxes.sweep(year);
+    let down = t.boxes.exchange(&t.home, Up::default(), year).unwrap();
+    assert_eq!(down.mail, [mail]);
+}
+
+#[test]
+fn a_home_neither_sees_nor_changes_the_places_of_another() {
+    let mut t = new();
+    let other = DoorKey::random().unwrap().hash();
+    t.boxes.homes.insert(other.clone(), Home::default());
+    let mail = t.frame(Way::ToMac, 1);
+    t.boxes.put(&t.phone, &t.place, mail.clone()).unwrap();
+    let taken = vec![MailMark {
+        place: t.place.clone(),
+        mark: Mark { series: 0, n: 1 },
+    }];
+    let frames = vec![t.frame(Way::ToPhone, 1)];
+    let down = t
+        .boxes
+        .exchange(
+            &other,
+            Up {
+                taken,
+                frames,
+                ..Up::default()
+            },
+            5,
+        )
+        .unwrap();
+    assert!(down.mail.is_empty());
+    assert_eq!(down.not_taken[0].why, WhyNot::NoPlace);
+    let as_it_is = now_is(&other);
+    let opened = t.boxes.place(&other, t.place.clone(), as_it_is);
+    assert_eq!(opened, Err(No::Nobody));
+    let closed = t.boxes.empty(&other, &t.place, None, 5);
+    assert_eq!(closed, Err(No::Nobody));
+    let down = t.boxes.exchange(&t.home, Up::default(), 5).unwrap();
+    assert_eq!(down.mail, [mail]);
+}
+
+#[test]
+fn only_a_plain_address_can_be_named_for_a_page() {
+    for fine in [
+        "https://app.example",
+        "http://127.0.0.1:80",
+        "http://[::1]:5",
+    ] {
+        assert!(is_origin(fine), "{fine}");
+    }
+    for wrong in [
+        "*",
+        "null",
+        "https://",
+        "https://app.example/",
+        "https://a@b",
+        "app.example",
+        "https://a\r\nx: y",
+    ] {
+        assert!(!is_origin(wrong), "{wrong}");
+    }
+}
+
+#[test]
+fn a_small_limit_on_parts_holds_in_both_directions() {
+    let mut t = new();
+    t.boxes.limits = serde_json::from_str(r#"{"frames":2}"#).unwrap();
+    let mut up = Up::default();
+    for n in 1..=3 {
+        t.boxes
+            .put(&t.phone, &t.place, t.frame(Way::ToMac, n))
+            .unwrap();
+        up.frames.push(t.frame(Way::ToPhone, n));
+    }
+    assert!(matches!(
+        t.boxes.exchange(&t.home, up.clone(), 0),
+        Err(No::Misfit(_))
+    ));
+    up.frames.pop();
+    let down = t.boxes.exchange(&t.home, up, 0).unwrap();
+    assert_eq!(down.mail.len(), 2);
+    assert!(down.more);
+}
+
+#[test]
+fn another_home_cant_release_mail_with_send_again() {
+    let mut t = new();
+    let other = DoorKey::random().unwrap().hash();
+    t.boxes.homes.insert(other.clone(), Home::default());
+    t.boxes
+        .put(&t.phone, &t.place, t.frame(Way::ToMac, 3))
+        .unwrap();
+    let send_again = vec![MailMark {
+        place: t.place.clone(),
+        mark: Mark { series: 0, n: 3 },
+    }];
+    let up = Up {
+        send_again,
+        ..Up::default()
+    };
+    t.boxes.exchange(&other, up, 5).unwrap();
+    let down = t.boxes.exchange(&t.home, Up::default(), 5).unwrap();
+    assert_eq!(down.mail.len(), 1);
+}
+
+#[test]
+fn a_door_that_goes_while_a_frame_arrives_keeps_nothing() {
+    let mut t = new();
+    t.boxes.may(&t.phone, &t.place, May::Put).unwrap();
+    assert!(t.boxes.looks(&t.place, &t.phone, true).is_some());
+    t.boxes
+        .exchange(&t.home, Up::default(), 0)
+        .map(|down| assert_eq!(down.looking, [t.place.clone()]))
+        .unwrap();
+    let next = DoorKey::random().unwrap().hash();
+    t.boxes
+        .place(&t.home, t.place.clone(), now_is(&next))
+        .unwrap();
+    let late = t.boxes.put(&t.phone, &t.place, t.frame(Way::ToMac, 1));
+    assert_eq!(late, Err(No::Nobody));
+    let down = t.boxes.exchange(&t.home, Up::default(), 0).unwrap();
+    assert!(down.mail.is_empty() && down.looking.is_empty());
+}
+
+#[test]
+#[ignore = "measure with --release --ignored --nocapture"]
+fn an_exchange_with_many_small_frames_already_there() {
+    let mut t = new();
+    let batch = |range: std::ops::RangeInclusive<u64>| Up {
+        frames: range.map(|n| t.frame(Way::ToPhone, n)).collect(),
+        ..Up::default()
+    };
+    let rest = batch(45001..=49096);
+    let first = batch(1..=45000);
+    for frames in first.frames.chunks(4096) {
+        let up = Up {
+            frames: frames.to_vec(),
+            ..Up::default()
+        };
+        assert!(
+            t.boxes
+                .exchange(&t.home, up, 0)
+                .unwrap()
+                .not_taken
+                .is_empty()
+        );
+    }
+    t.boxes.limits.stored = Some(256 * 1024 * 1024);
+    let start = std::time::Instant::now();
+    let answer = t.boxes.exchange(&t.home, rest, 0).unwrap();
+    let elapsed = start.elapsed();
+    eprintln!("4,096 more frames after 45,000 took {elapsed:?}");
+    assert!(answer.not_taken.is_empty());
+    assert_eq!(t.gives(0), Ok(4096));
+}
+
+#[test]
+fn stored_counts_each_frame_once_until_it_goes() {
+    let mut t = new();
+    let mail = t.frame(Way::ToMac, 1);
+    let step = t.frame(Way::ToPhone, 1);
+    let both = mail.len() + step.len();
+    t.boxes.limits.stored = Some(2 * step.len());
+    let mark = |n| {
+        vec![MailMark {
+            place: t.place.clone(),
+            mark: Mark { series: 0, n },
+        }]
+    };
+    for n in [1, 1, 2] {
+        t.boxes
+            .put(&t.phone, &t.place, t.frame(Way::ToMac, n))
+            .unwrap();
+    }
+    assert_eq!(t.boxes.homes[&t.home].stored, mail.len() * 2);
+    assert_eq!(t.boxes.put_down(&t.home, step.clone()), Err(WhyNot::Full));
+    let up = Up {
+        send_again: mark(2),
+        frames: vec![step.clone(), step.clone()],
+        ..Up::default()
+    };
+    assert!(
+        t.boxes
+            .exchange(&t.home, up.clone(), 0)
+            .unwrap()
+            .not_taken
+            .is_empty()
+    );
+    t.boxes.exchange(&t.home, up, 0).unwrap();
+    assert_eq!(t.boxes.homes[&t.home].stored, both);
+    assert_eq!(
+        t.boxes.put(&t.phone, &t.place, t.frame(Way::ToMac, 2)),
+        Err(No::Full)
+    );
+    let head = Head {
+        n: 2,
+        fresh: true,
+        ..step.head().unwrap()
+    };
+    let fresh = Frame::new(&head, b"x").unwrap();
+    let up = Up {
+        taken: mark(1),
+        frames: vec![fresh.clone()],
+        ..Up::default()
+    };
+    assert!(
+        t.boxes
+            .exchange(&t.home, up, 0)
+            .unwrap()
+            .not_taken
+            .is_empty()
+    );
+    assert_eq!(t.boxes.homes[&t.home].stored, fresh.len());
+    t.boxes
+        .put(&t.phone, &t.place, t.frame(Way::ToMac, 2))
+        .unwrap();
+    t.boxes
+        .empty(&t.home, &t.place, Some(step.clone()), 0)
+        .unwrap();
+    t.boxes.empty(&t.home, &t.place, None, 0).unwrap();
+    assert_eq!(t.boxes.homes[&t.home].stored, step.len());
+    t.boxes.sweep(CLOSED_FOR);
+    assert_eq!(t.boxes.homes[&t.home].stored, 0);
+    t.boxes
+        .place(&t.home, t.place.clone(), now_is(&t.phone))
+        .unwrap();
+    t.boxes.put_down(&t.home, step).unwrap();
+    t.boxes.empty(&t.home, &t.place, None, 0).unwrap();
+    assert_eq!(t.boxes.homes[&t.home].stored, 0);
+}
+
+#[test]
+fn a_last_frame_must_fit_in_place_of_what_goes() {
+    let mut t = new();
+    let last = t.frame(Way::ToPhone, 1);
+    t.boxes.limits.stored = Some(last.len());
+    t.boxes.put_down(&t.home, last.clone()).unwrap();
+    t.boxes
+        .empty(&t.home, &t.place, Some(last.clone()), 0)
+        .unwrap();
+    t.place = PlaceId::random().unwrap();
+    t.boxes
+        .place(&t.home, t.place.clone(), now_is(&t.phone))
+        .unwrap();
+    for _ in 0..2 {
+        let next = t.frame(Way::ToPhone, 2);
+        assert_eq!(
+            t.boxes.empty(&t.home, &t.place, Some(next), 1),
+            Err(No::Full)
+        );
+        assert_eq!(t.boxes.homes[&t.home].stored, last.len());
+        assert_eq!(t.gives(1), Ok(0));
+    }
+    t.boxes.sweep(CLOSED_FOR);
+    t.boxes
+        .put(&t.phone, &t.place, t.frame(Way::ToMac, 1))
+        .unwrap();
+}
+
+#[test]
+fn a_door_taken_away_between_checks_cant_start_looking() {
+    let mut t = new();
+    t.boxes.may(&t.phone, &t.place, May::Take).unwrap();
+    let mut put_only = now_is(&t.phone);
+    put_only.doors[0].may = May::Put;
+    t.boxes.place(&t.home, t.place.clone(), put_only).unwrap();
+    let _looking = t.boxes.looks(&t.place, &t.phone, true);
+    let down = t.boxes.exchange(&t.home, Up::default(), 1).unwrap();
+    assert!(down.looking.is_empty());
+}
