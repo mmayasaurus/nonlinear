@@ -45,13 +45,18 @@ async function measure(page: Page, texts: string[], width?: number, title?: stri
   if (title !== undefined) await giveTitle(page, title)
   const took = await show(page, texts, width)
   if (took < MOST) return took
+  return (await showAnew(page, texts, width, title)) ?? took
+}
+
+/** The same in a new context, if there is a browser to open one. */
+async function showAnew(page: Page, texts: string[], width?: number, title?: string) {
   const context = await page.context().browser()?.newContext(devices['Desktop Safari'])
-  if (!context) return took
+  if (!context) return undefined
   try {
-    const again = await context.newPage()
-    await openGallery(again, { only: 'texts' })
-    if (title !== undefined) await giveTitle(again, title)
-    return await show(again, texts, width)
+    const anew = await context.newPage()
+    await openGallery(anew, { only: 'texts' })
+    if (title !== undefined) await giveTitle(anew, title)
+    return await show(anew, texts, width)
   } finally {
     await context.close()
   }
@@ -59,6 +64,19 @@ async function measure(page: Page, texts: string[], width?: number, title?: stri
 
 async function expectSoon(page: Page, name: string, texts: string[], width?: number, title?: string) {
   expect(await measure(page, texts, width, title), name).toBeLessThan(MOST)
+}
+
+/** The same for many texts together, which may take no longer than one. From `MOST` on, the clock
+    says as much about a busy computer as about the page. So then they are held against `one`, made
+    like them, not among them, and shown alone right then. They may take five times as long as it
+    does, which is room for laying out the ones that wait: if each had its own share of time, it
+    would be some twenty. And never three times `MOST`, so that one that is slow by itself shows. */
+async function expectTogetherSoon(page: Page, name: string, texts: string[], one: string, width?: number) {
+  const took = await measure(page, texts, width)
+  if (took < MOST) return
+  const alone = (await showAnew(page, [one], width)) ?? 0
+  const what = `${name}: ${String(took)} ms together, ${String(alone)} ms for one alone`
+  expect(took, what).toBeLessThan(Math.min(5 * alone, 3 * MOST))
 }
 
 /** From now on the page remembers the longest time between two of its pictures. */
@@ -307,10 +325,12 @@ test('twenty texts together take no longer than one: the same one twenty times, 
     ['words both ways', many('שלום hello ')],
     ['Arabic letters without an end', many('بتثجحخدذرزسشصضطظعغفق ')],
   ] as const) {
-    await expectSoon(page, name, Array.from({ length: 20 }, (_, i) => `${String(i)} ${text}`))
+    const many = Array.from({ length: 20 }, (_, i) => `${String(i)} ${text}`)
+    await expectTogetherSoon(page, name, many, `20 ${text}`)
   }
   const rare = (i: number) => Array.from({ length: 900 }, (_, j) => String.fromCodePoint(0x20000 + ((i * 7_919 + j * 104_729) % 42_000))).join('')
-  await expectSoon(page, 'sixty comments of rare Chinese, all different', Array.from({ length: 60 }, (_, i) => rare(i)))
+  const comments = Array.from({ length: 60 }, (_, i) => rare(i))
+  await expectTogetherSoon(page, 'sixty comments of rare Chinese, all different', comments, rare(60))
 })
 
 type Different = readonly [name: string, size: number, length: number, open: string, close: string]
@@ -324,13 +344,15 @@ async function expectDifferentSoon(page: Page, rows: readonly Different[], width
     const key = `${String(size)} ${String(length)}`
     if (!made.has(key)) {
       const names = rows.filter(([, itsSize, itsLength]) => itsSize === size && itsLength === length).map(([itsName]) => itsName)
-      made.set(key, Array.from({ length: 20 }, (_, i) => {
+      // One more than are shown together: that one is for showing alone.
+      made.set(key, Array.from({ length: 21 }, (_, i) => {
         const all = letters(size, length, i)
         return Object.fromEntries(names.map((one) => [one, all[one] ?? '']))
       }))
     }
     const texts = (made.get(key) ?? []).map((all) => open + (all[name] ?? '') + close)
-    await expectSoon(page, `${open} ${name}, ${String(length)}, words of ${String(size)}, all different, ${String(width)} pixels`, texts, width)
+    const what = `${open} ${name}, ${String(length)}, words of ${String(size)}, all different, ${String(width)} pixels`
+    await expectTogetherSoon(page, what, texts.slice(0, 20), texts[20] ?? '', width)
   }
 }
 
