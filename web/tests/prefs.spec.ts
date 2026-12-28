@@ -311,6 +311,89 @@ test('the question before an undo makes sense for a claim and for "stuck", and i
   expect(await asked(page)).toEqual(['put back mark-1', 'put back mark-2'])
 })
 
+test('what is put back is the line that was pressed, the next line has the focus then, and a no is said', async ({ page }) => {
+  await openStill(page, 'Trash', { wait: '50' })
+  const lines = page.locator('.thrown-line')
+  // The second line, by the keyboard. While it works on it, Enter does nothing more.
+  await lines.nth(1).getByRole('button').focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(60)
+  expect(await asked(page)).toEqual(['put back file 3'])
+  await expect(lines).toHaveCount(5)
+  // The line that came up has the focus, and not its button: Enter twice puts one thing back.
+  await expect(lines.nth(1)).toBeFocused()
+  await expect(lines.nth(1)).toContainText('Never mind, I found it.')
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(60)
+  expect(await asked(page)).toHaveLength(1)
+
+  // While Nonlinear doesn't answer, nothing is put back.
+  await page.evaluate(() => window.dispatchEvent(new Event('goes-away')))
+  await lines.nth(0).getByRole('button').focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  expect(await asked(page)).toHaveLength(1)
+
+  // The server says no: its words stand there, and the thing is still in the trash.
+  await openStill(page, 'Trash', { wait: '50', refuses: '' })
+  await lines.nth(1).getByRole('button').focus()
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(60)
+  await expect(page.getByRole('alert')).toHaveText('It wasn’t put back. TST-14 is gone for good, so its file has nowhere to go.')
+  await expect(lines).toHaveCount(6)
+  await expect(lines.nth(1).getByRole('button')).toBeFocused()
+
+  // What stays of what was removed for good, and why. Nothing of it "is tried again".
+  await open(page, 'TrashNothing')
+  await expect(page.getByRole('status').filter({ hasText: 'Traces' })).toContainText(
+    '2 files of what you removed for good stay, because they may belong to a newer copy of your data. Nonlinear never removes them by itself.',
+  )
+})
+
+test('emptying the trash stays as it is while it removes, sends nothing while nothing answers, and says a no', async ({ page }) => {
+  const empty = page.getByRole('dialog', { name: 'Remove these for good?' })
+  const word = empty.getByRole('textbox', { name: 'Type remove to go on' })
+  const tick = async (name: RegExp) => {
+    await empty.getByRole('checkbox', { name }).focus()
+    await page.keyboard.press('Space')
+  }
+  await openStill(page, 'TrashEmpty', { wait: '200' })
+  // Files are spoken of only if one of them goes.
+  await tick(/^Maybe later/)
+  await expect(empty).toContainText('Backups made up to now still have them')
+  await expect(empty).not.toContainText('What was in files stays')
+  await tick(/^old-claim-test\.csv/)
+  await expect(empty).toContainText('What was in files stays in the backup folder for as long as that is there.')
+  await word.fill('remove')
+  // A press beside it is no answer.
+  await page.mouse.click(8, 8)
+  await expect(empty).toBeVisible()
+  const go = empty.getByRole('button', { name: 'Remove 2 things for good' })
+  await go.focus()
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(210)
+  // It removes now: nothing closes it, and nothing more can be ticked.
+  await expect(empty.getByRole('button', { name: 'Removing…' })).toBeVisible()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Escape')
+  await expect(empty.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+  await tick(/^TST-16/)
+  await expect(empty.getByRole('checkbox', { checked: true })).toHaveCount(2)
+  await expect(empty).toBeVisible()
+  expect(await asked(page)).toEqual([`remove file 3, label 4 [${String(-208 * 60_000)},${String(-4 * 24 * 60 * 60_000)}]`])
+
+  // Nonlinear goes away after the word was typed: no yes is sent.
+  await openStill(page, 'TrashEmpty')
+  await tick(/^TST-16/)
+  await word.fill('remove')
+  await page.evaluate(() => window.dispatchEvent(new Event('goes-away')))
+  await empty.getByRole('button', { name: 'Remove 1 thing for good' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  expect(await asked(page)).toEqual([])
+})
+
 test('nothing in the trash is ticked at first, and only what is ticked goes, after the word', async ({ page }) => {
   await open(page, 'Trash')
   await page.getByRole('button', { name: 'Empty the trash' }).click()
@@ -337,6 +420,15 @@ test('nothing in the trash is ticked at first, and only what is ticked goes, aft
   await page.getByRole('button', { name: 'Empty the trash' }).click()
   await expect(ask.getByRole('checkbox', { checked: true })).toHaveCount(0)
   await expect(word).toHaveValue('')
+
+  // The server says no: its words stand in the question, and what was ticked is still ticked.
+  await open(page, 'TrashEmpty', { refuses: '' })
+  await ask.getByRole('checkbox', { name: /^TST-16/ }).press('Space')
+  await word.fill('remove')
+  await ask.getByRole('button', { name: 'Remove 1 thing for good' }).click()
+  await expect(ask.getByRole('alert')).toHaveText('That didn’t work. There is no room on the disk to do this safely. Free up some space, then try again.')
+  await expect(ask.getByRole('checkbox', { checked: true })).toHaveCount(1)
+  await expect(ask.getByRole('button', { name: 'Remove 1 thing for good' })).toBeEnabled()
 })
 
 test('the first start goes on by Enter, and only the first step can’t be left for later', async ({ page }) => {

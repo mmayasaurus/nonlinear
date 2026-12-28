@@ -7,15 +7,19 @@ import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { Field } from '../../parts/field.tsx'
+import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { Tick } from '../../parts/tick.tsx'
 import { whoDid } from '../history/past.ts'
+import { Refused } from '../said/refused.tsx'
 import { counted } from '../said/said.ts'
 import {
   calledInTrash,
   heldInWords,
+  keptElsewhere,
   keyOf,
+  stillThere,
   type ShownInTrash,
   type Trash as InTrash,
   type TrashItem,
@@ -30,12 +34,18 @@ export interface TrashProps {
   puttingBack: ShownInTrash | null
   /** Opens `TrashEmpty`. Nothing is removed before that has its answer. */
   onEmpty: () => void
+  /** Why the last thing couldn't be put back and what to do, in the server's words. */
+  error?: string | null
   off?: string | undefined
 }
 
 /** The trash. Nothing in it is gone. */
-export function Trash({ trash: { items, unfinished }, onPutBack, puttingBack, onEmpty, off }: TrashProps) {
+export function Trash({ trash, onPutBack, puttingBack, onEmpty, error = null, off }: TrashProps) {
+  const { items } = trash
   const busy = puttingBack && keyOf(puttingBack)
+  const still = stillThere(trash)
+  // When a line goes, the next one has the focus, and never a button in it.
+  const list = useNextLine()
   return (
     <div className="thrown">
       <header className="thrown-head">
@@ -47,14 +57,20 @@ export function Trash({ trash: { items, unfinished }, onPutBack, puttingBack, on
           </Button>
         )}
       </header>
-      {unfinished && (
-        <p className="thrown-unfinished" role="status">
+      {still.length > 0 && (
+        <div className="thrown-unfinished" role="status">
           <StatusMark kind="progress" silent />
-          <span>
-            Traces of what you removed for good can still be in Nonlinear’s files, because something was reading them.
-            It is tried again by itself.
-          </span>
-        </p>
+          <div>
+            {still.map((sentence) => (
+              <p key={sentence}>{sentence}</p>
+            ))}
+          </div>
+        </div>
+      )}
+      {error !== null && (
+        <div className="thrown-error">
+          <Refused what="It wasn’t put back.">{error}</Refused>
+        </div>
       )}
       {items.length === 0 ? (
         <Empty icon="trash" title="The trash is empty">
@@ -62,7 +78,7 @@ export function Trash({ trash: { items, unfinished }, onPutBack, puttingBack, on
         </Empty>
       ) : (
         <Scroller label="What is in the trash" className="thrown-scroll">
-          <ul>
+          <ul ref={list}>
             {items.map((item) => (
               <li key={keyOf(item)} data-key={keyOf(item)} className="thrown-line">
                 <Mark kind={item.kind} />
@@ -124,7 +140,11 @@ export interface TrashEmptyProps {
   onClose: () => void
   /** Only what the owner ticked, as the list showed it. It can't be undone. */
   onRemove: (these: ShownInTrash[]) => void
+  /** Set it in the same moment in which `onRemove` is called. */
   isRemoving: boolean
+  /** Why it was refused and what to do, in the server's words: a thing is another one by now,
+      or there is no room. The question stays, with what was ticked. */
+  error?: string | null
   off?: string | undefined
 }
 
@@ -135,15 +155,20 @@ export function TrashEmpty(props: TrashEmptyProps) {
   return props.isOpen ? <Emptying {...props} /> : null
 }
 
-function Emptying({ trash, onClose, onRemove, isRemoving, off }: TrashEmptyProps) {
+function Emptying({ trash, onClose, onRemove, isRemoving, error = null, off }: TrashEmptyProps) {
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set())
   const [typed, setTyped] = useState('')
   const { items, in_backups_until: until, other_copies: copies } = trash
   // Something can be put back meanwhile, in another window. Then it isn't among them any more.
   const chosen = items.filter((item) => ticked.has(keyOf(item)))
-  const hasFiles = items.some(({ kind, holds }) => kind === 'file' || holds.files > 0)
+  // Only of what goes: a file that stays in the trash is no reason to speak of files.
+  const hasFiles = chosen.some(({ kind, holds }) => kind === 'file' || holds.files > 0)
   const isAll = chosen.length === items.length
   const isSure = typed.trim().toLowerCase() === WORD
+  const untilDay = useClock((now) => (until === null ? '' : when(until, now, 'plain')))
+  // While it removes, what is ticked is what goes. Nothing can be added to it.
+  const busy = off ?? (isRemoving ? 'Not while these are being removed' : undefined)
+  const list = useNextLine()
   const close = () => {
     if (!isRemoving) onClose()
   }
@@ -167,7 +192,7 @@ function Emptying({ trash, onClose, onRemove, isRemoving, off }: TrashEmptyProps
             onChange={setTyped}
             autoComplete="off"
             spellCheck="false"
-            off={off}
+            off={busy}
           />
         </div>
       }
@@ -201,12 +226,13 @@ function Emptying({ trash, onClose, onRemove, isRemoving, off }: TrashEmptyProps
           onPress={() => {
             setTicked(new Set(isAll ? [] : items.map(keyOf)))
           }}
+          off={busy}
         >
           {isAll ? 'Tick none' : 'Tick all'}
         </Button>
       </div>
       <Scroller label="What is in the trash" className="empty-scroll">
-        <ul>
+        <ul ref={list}>
           {items.map((item) => {
             const key = keyOf(item)
             return (
@@ -221,6 +247,7 @@ function Emptying({ trash, onClose, onRemove, isRemoving, off }: TrashEmptyProps
                     else now.delete(key)
                     setTicked(now)
                   }}
+                  off={busy}
                 />
                 <Mark kind={item.kind} />
                 <span className="empty-name">
@@ -236,17 +263,9 @@ function Emptying({ trash, onClose, onRemove, isRemoving, off }: TrashEmptyProps
       </Scroller>
       <p className="empty-warning">
         <strong>This can’t be undone.</strong> The history still says who did what and when, but the words are gone.{' '}
-        {until === null ? (
-          'No backup has them.'
-        ) : (
-          <>
-            Backups made up to now still have them, the last one until <When at={until} form="plain" />.
-          </>
-        )}
-        {copies > 0 &&
-          ` ${counted(copies, 'other copy', 'other copies')} of the database, from before a start or an upgrade, still ${copies === 1 ? 'has' : 'have'} them too.`}
-        {until !== null && hasFiles && ' What was in files stays in the backup folder for as long as that is there.'}
+        {keptElsewhere(until === null ? null : untilDay, copies, hasFiles)}
       </p>
+      {error !== null && <Refused what="That didn’t work.">{error}</Refused>}
     </Dialog>
   )
 }

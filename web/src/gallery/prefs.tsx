@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
+import { useEffect, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react'
 import { LinksProvider, TextLink } from '../parts/link.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { Backups, type BackupsProps } from '../screens/backups/backups.tsx'
@@ -37,7 +37,24 @@ const pages: PreferencesPages = {
   look: '#look',
   backups: '#backups',
 }
-const off = asked.has('off') ? 'Not while Nonlinear doesn’t answer' : undefined
+/** Whether Nonlinear answers. With `&off` it doesn't from the start, and a test can make it go
+    away while a screen is open: `window.dispatchEvent(new Event('goes-away'))`. */
+let isAway = asked.has('off')
+const watching = new Set<() => void>()
+window.addEventListener('goes-away', () => {
+  isAway = true
+  for (const tell of watching) tell()
+})
+function useAway(): string | undefined {
+  const away = useSyncExternalStore(
+    (tell) => {
+      watching.add(tell)
+      return () => watching.delete(tell)
+    },
+    () => isAway,
+  )
+  return away ? 'Not while Nonlinear doesn’t answer' : undefined
+}
 const say = (text: string) => () => {
   toast({ text })
 }
@@ -134,7 +151,10 @@ const inTrash: InTrash = {
   in_backups_until: now + 365 * DAY,
   other_copies: 0,
   unfinished: false,
+  files_that_stay: { sent_again: 0, maybe_of_a_newer_copy: 0 },
 }
+/** What the made-up server says with `&refuses`. */
+const noRoom = 'There is no room on the disk to do this safely. Free up some space, then try again.'
 
 const programs: FoundProgram[] = [
   { id: 'claude', name: 'Claude', state: 'plan' },
@@ -329,6 +349,7 @@ function Over({ page, children }: { page?: ReactNode; children: (isOpen: boolean
 }
 
 function Kept(props: Partial<BackupsProps>) {
+  const off = useAway()
   const [opening, setOpening] = useState<Snapshot | null>(null)
   return (
     <Around>
@@ -413,6 +434,7 @@ function Start() {
 const nobodysFace = (name: string) => (name === 'agent-a' ? 'sheep-white' : null)
 
 function Past({ all = false }: { all?: boolean }) {
+  const off = useAway()
   const [lines, setLines] = useState(all ? everything : history)
   const [undoing, setUndoing] = useState<number | null>(null)
   return (
@@ -451,6 +473,7 @@ function Past({ all = false }: { all?: boolean }) {
 }
 
 function Changed({ since }: { since: ChangedSince[] }) {
+  const off = useAway()
   const [shown, setShown] = useState({ since, mark: 'mark-1' })
   const [isGoing, setIsGoing] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
@@ -506,10 +529,12 @@ function Changed({ since }: { since: ChangedSince[] }) {
 }
 
 function Bin({ nothing = false, emptying = false }: { nothing?: boolean; emptying?: boolean }) {
+  const off = useAway()
   const [items, setItems] = useState(nothing ? [] : inTrash.items)
   const [isOpen, setIsOpen] = useState(emptying)
   const [puttingBack, setPuttingBack] = useState<TrashItem | null>(null)
   const [isRemoving, setIsRemoving] = useState(false)
+  const [refused, setRefused] = useState<{ putBack?: string; remove?: string }>({})
   // Something that somebody throws away in another window meanwhile. A test says when:
   // `window.dispatchEvent(new Event('thrown-elsewhere'))`.
   useEffect(() => {
@@ -529,16 +554,24 @@ function Bin({ nothing = false, emptying = false }: { nothing?: boolean; emptyin
     <>
       <Around>
         <Trash
-          trash={{ ...inTrash, items, unfinished: nothing }}
+          trash={{
+            ...inTrash,
+            items,
+            unfinished: nothing,
+            files_that_stay: { sent_again: 0, maybe_of_a_newer_copy: nothing ? 2 : 0 },
+          }}
           onPutBack={(item) => {
             note(`put back ${item.kind} ${item.id}`)
             setPuttingBack(item)
+            setRefused({})
             server(() => {
               setPuttingBack(null)
-              setItems((now) => now.filter((one) => one !== item))
+              if (asked.has('refuses')) setRefused({ putBack: 'TST-14 is gone for good, so its file has nowhere to go.' })
+              else setItems((there) => there.filter((one) => one !== item))
             })
           }}
           puttingBack={puttingBack}
+          error={refused.putBack ?? null}
           onEmpty={() => {
             setIsOpen(true)
           }}
@@ -554,13 +587,20 @@ function Bin({ nothing = false, emptying = false }: { nothing?: boolean; emptyin
         onRemove={(these) => {
           const what = these.map(({ kind, id }) => `${kind} ${id}`).join(', ')
           note(`remove ${what}`, these.map(({ at }) => at - now))
+          setRefused({})
+          // With a no to come, the page knows at once that it has begun. Else only a moment later.
+          if (asked.has('refuses')) setIsRemoving(true)
           server(() => {
-            if (wait > 0) setIsRemoving(true)
+            if (asked.has('refuses')) {
+              setIsRemoving(false)
+              setRefused({ remove: noRoom })
+            } else if (wait > 0) setIsRemoving(true)
             else setIsOpen(false)
-            toast({ text: `These would go: ${what}` })
+            if (!asked.has('refuses')) toast({ text: `These would go: ${what}` })
           })
         }}
         isRemoving={isRemoving}
+        error={refused.remove ?? null}
         off={off}
       />
     </>
@@ -569,6 +609,7 @@ function Bin({ nothing = false, emptying = false }: { nothing?: boolean; emptyin
 
 /** The window of a copy: its bar over everything. */
 function Copy({ copy }: { copy: CopyKind }) {
+  const off = useAway()
   return (
     <div className="around-copy">
       <CopyBar copy={copy} onGoBack={say('It would ask first.')} onClose={say('This window would close.')} off={off} />
@@ -578,6 +619,7 @@ function Copy({ copy }: { copy: CopyKind }) {
 }
 
 function Back({ closed = false, ...props }: Pick<GoBackProps, 'since'> & Partial<GoBackProps> & { closed?: boolean }) {
+  const off = useAway()
   const [isOpen, setIsOpen] = useState(!closed)
   const [state, setState] = useState<GoBackProps['state']>('asks')
   return (
@@ -616,6 +658,7 @@ function Back({ closed = false, ...props }: Pick<GoBackProps, 'since'> & Partial
 }
 
 function General({ mac }: { mac: MacNotices }) {
+  const off = useAway()
   const [name, setName] = useState('Fred')
   const [atLogin, setAtLogin] = useState(false)
   const [tells, setTells] = useState<Telling[]>(tellings.filter(({ usual }) => usual).map(({ id }) => id))
@@ -643,6 +686,7 @@ function General({ mac }: { mac: MacNotices }) {
 }
 
 function Looks() {
+  const off = useAway()
   const [look, setLook] = useState(usualLook)
   const [height, setHeight] = useState<RowHeight>('roomy')
   return (

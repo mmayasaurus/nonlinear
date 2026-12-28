@@ -34,6 +34,10 @@
     padding: 11px 18px;
     border-bottom: 1px solid var(--line);
 
+    p + p {
+      margin-top: 4px;
+    }
+
     > .mark {
       flex: none;
     }
@@ -72,9 +76,18 @@
       font-size: 13px;
     }
   }
+  /* A long name may not push the title out of its line. */
   .thrown-when {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 40%;
     color: var(--mut);
     font-size: 13px;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+  .thrown-error {
+    padding: 0 18px 10px;
   }
 
   .empty-top {

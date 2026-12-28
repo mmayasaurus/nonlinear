@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { calledInTrash, heldInWords, keyOf, type Holds, type TrashItem } from './thrown.ts'
+import { calledInTrash, heldInWords, keptElsewhere, keyOf, stillThere, type Holds, type TrashItem } from './thrown.ts'
 
 const nothing: Holds = {
   open_issues: 0, finished_issues: 0, projects: 0, labels: 0, files: 0, versions: 0, comments: 0, facts: 0,
@@ -17,6 +17,9 @@ test('each kind says what it is, and what goes with it', () => {
   expect(heldInWords(item({ kind: 'comment', on: 'TST-21', author: 'owner' }))).toBe('Comment on TST-21, by you')
   expect(heldInWords(item({ kind: 'label' }, { open_issues: 4, finished_issues: 2 }))).toBe('Label on 6 issues')
   expect(heldInWords(item({ kind: 'label' }))).toBe('Label that nothing has')
+  // A label that only projects have isn't one that nothing has.
+  expect(heldInWords(item({ kind: 'label' }, { projects: 2 }))).toBe('Label on 2 projects')
+  expect(heldInWords(item({ kind: 'label' }, { projects: 1, open_issues: 3 }))).toBe('Label on 3 issues and 1 project')
   expect(heldInWords(item({ kind: 'project' }, { open_issues: 1 }))).toBe('Project with 1 issue')
   expect(heldInWords(item({ kind: 'team' }, { projects: 2, open_issues: 9, labels: 3, facts: 1 }))).toBe(
     'Team with 2 projects, 9 issues, 3 labels and 1 entry of the shared brain',
@@ -37,4 +40,32 @@ test('an issue is called by its ID too, and a comment stands in quotes', () => {
 
 test('what was put back and thrown away again is another thing', () => {
   expect(keyOf(item({ at: 1 }))).not.toBe(keyOf(item({ at: 2 })))
+})
+
+test('who still has what is removed for good is said as it is', () => {
+  expect(keptElsewhere(null, 0, true)).toBe('No backup has them.')
+  // "Too" would say the opposite of the sentence before it.
+  expect(keptElsewhere(null, 2, false)).toBe(
+    'No backup has them. But 2 other copies of the database, from before a start or an upgrade, still have them.',
+  )
+  expect(keptElsewhere('December 26', 1, false)).toBe(
+    'Backups made up to now still have them, the last one until December 26. 1 other copy of the database, from before a start or an upgrade, still has them too.',
+  )
+  // Only if a file is among what goes.
+  expect(keptElsewhere('December 26', 0, true)).toBe(
+    'Backups made up to now still have them, the last one until December 26. What was in files stays in the backup folder for as long as that is there.',
+  )
+})
+
+test('why something of what was removed is still there is said for each reason, and only if it is so', () => {
+  const none = { sent_again: 0, maybe_of_a_newer_copy: 0 }
+  expect(stillThere({ unfinished: false, files_that_stay: none })).toEqual([])
+  expect(stillThere({ unfinished: true, files_that_stay: none })).toEqual([
+    'Traces of what you removed for good can still be in Nonlinear’s files. Where something else was reading them, it is tried again by itself.',
+  ])
+  expect(stillThere({ unfinished: false, files_that_stay: { sent_again: 1, maybe_of_a_newer_copy: 3 } })).toEqual([
+    '1 file of what you removed for good is still there, because somebody sent the same file again and hasn’t attached it yet. If nobody does, it goes by itself in a day or two.',
+    // Not "it is tried again": these never go by themselves.
+    '3 files of what you removed for good stay, because they may belong to a newer copy of your data. Nonlinear never removes them by itself.',
+  ])
 })
