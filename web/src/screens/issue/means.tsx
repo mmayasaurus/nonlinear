@@ -188,7 +188,8 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
     return true
   })
   const menu = it.fromMenu()
-  const { begin, onFocus } = useAfterMenu(menu.start, menu.typed, menu.isIn)
+  const more = useRef<HTMLButtonElement>(null)
+  const { begin, onFocus } = useAfterMenu(menu.start, menu.typed, more)
   // The question is about what was shown. If somebody says meanwhile that the line has to be
   // shown again, there is nothing to ask, and "Yes" would be refused. So it goes, the new
   // words stay a draft, and the keys rest.
@@ -286,7 +287,7 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
         label={`Line ${String(at + 1)}`}
         width={236}
         returnTo={neighbor.returnTo}
-        button={<IconButton onFocus={onFocus} icon="more" label={`More about line ${String(at + 1)}`} size={28} iconSize={17} />}
+        button={<IconButton ref={more} onFocus={onFocus} icon="more" label={`More about line ${String(at + 1)}`} size={28} iconSize={17} />}
       >
         <MenuItem
           icon="write"

@@ -1,4 +1,4 @@
-import { use, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { use, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { FromOutside } from '../../icons/marks.tsx'
 import { Button, IconButton, MayBeOff } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
@@ -118,7 +118,6 @@ export function useInPlace(place: Place, text: string, writing: Writing, onSave:
       typed: (letters: string) => {
         if (off === undefined) writing.writeOver(place, base.current + letters, text)
       },
-      isIn: () => field.current !== null && document.activeElement === field.current,
     }),
     stop: () => {
       setWriting(false)
@@ -146,15 +145,17 @@ export function useInPlace(place: Place, text: string, writing: Writing, onSave:
     button, and that would take it from the field again. So the field comes right after that.
 
     Whoever goes on typing meanwhile would lose those letters: the menu or its button gets
-    them. So they are kept from the press on, and `typed` is told all of them each time, until
-    `isIn` says that the field has the focus and hears them itself. */
-export function useAfterMenu(start: () => void, typed: (letters: string) => void, isIn: () => boolean) {
+    them. So they are kept from the press on, and `typed` is told all of them each time. That
+    ends as soon as the field has the focus and hears them itself, and also as soon as
+    anything else gets it or the pointer is pressed: then they are meant for something else.
+    `button` is the one of the menu. */
+export function useAfterMenu(start: () => void, typed: (letters: string) => void, button: RefObject<HTMLElement | null>) {
   const waits = useRef(false)
   const listening = useRef<AbortController>(null)
   // As they are when a key comes, which is later than when the menu was drawn.
-  const now = useRef({ typed, isIn })
+  const now = useRef(typed)
   useLayoutEffect(() => {
-    now.current = { typed, isIn }
+    now.current = typed
   })
   useEffect(() => () => listening.current?.abort(), [])
   return {
@@ -164,27 +165,39 @@ export function useAfterMenu(start: () => void, typed: (letters: string) => void
       const until = new AbortController()
       listening.current = until
       let letters = ''
+      let isForUs = true
       // If the field never comes, the keys are the page's again after a moment.
       const over = setTimeout(() => {
         until.abort()
+        waits.current = false
       }, 2_000)
       until.signal.addEventListener('abort', () => {
         clearTimeout(over)
       })
+      const always = { capture: true, signal: until.signal }
+      // Where the focus goes next says whether the field still opens.
+      window.addEventListener('pointerdown', () => (isForUs = false), always)
+      window.addEventListener(
+        'focusin',
+        ({ target }) => {
+          // On its way to the field, the focus goes through the menu and its button.
+          if (target === button.current || (target instanceof Element && target.closest('.pop'))) return
+          until.abort()
+          // If it isn't the field, somebody went somewhere else, and nothing opens any more.
+          waits.current = false
+        },
+        always,
+      )
       window.addEventListener(
         'keydown',
         (event) => {
-          if (now.current.isIn()) {
-            until.abort()
-            return
-          }
-          if (event.key.length !== 1 || event.metaKey || event.ctrlKey) return
+          if (!isForUs || event.key.length !== 1 || event.metaKey || event.ctrlKey) return
           event.preventDefault()
           event.stopPropagation()
           letters += event.key
-          now.current.typed(letters)
+          now.current(letters)
         },
-        { capture: true, signal: until.signal },
+        always,
       )
     },
     /** For the button of the menu. */
@@ -288,7 +301,7 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
   const menu = it.fromMenu(() => {
     setPreview(false)
   })
-  const { begin, onFocus } = useAfterMenu(menu.start, menu.typed, menu.isIn)
+  const { begin, onFocus } = useAfterMenu(menu.start, menu.typed, back)
   // "Write on" leads back into the field, where the text ended.
   const wasPreview = useRef(false)
   useEffect(() => {

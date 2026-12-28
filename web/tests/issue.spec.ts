@@ -647,6 +647,48 @@ test.describe('Done means', () => {
     const from = '200 claims at once give exactly one owner each'
     await lastCall(page, ['means', { do: 'reword', id: 3, from, text: `${from}, each time`, stillMet: null }])
     await expect.poll(() => calls(page), SOON).toHaveLength(3)
+    // Whoever goes to another field instead writes there, and not in the line.
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await button(page, 'More about line 3').press('Enter')
+    await page.getByRole('menuitem', { name: 'Change its words' }).press('Enter')
+    await field(page, 'Comment').focus()
+    await page.keyboard.type('hello')
+    await expect(field(page, 'Comment')).toHaveValue('hello')
+    await expect.poll(() => drafts(page), SOON).toEqual({ comment: { from: '', text: 'hello' } })
+    // So does whoever presses the pointer somewhere before the field is there.
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await button(page, 'More about line 3').press('Enter')
+    await page.getByRole('menuitem', { name: 'Change its words' }).evaluate((item: HTMLElement) => {
+      item.click()
+      document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', bubbles: true, cancelable: true }))
+      document.body.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 }))
+    })
+    await expect(field(page, 'A line of Done means')).toHaveValue(`${from}, each time`)
+    await expect.poll(() => drafts(page), SOON).toEqual({ comment: { from: '', text: 'hello' } })
+    // And if that leads to another field, this one never opens later by itself.
+    await page.keyboard.press('Escape')
+    await button(page, 'More about line 3').press('Enter')
+    // Right after the menu has gone, and before its button has the focus again.
+    await page.getByRole('menuitem', { name: 'Change its words' }).evaluate(async (item: HTMLElement) => {
+      const isGone = new Promise<void>((done) => {
+        new MutationObserver((_, seeing) => {
+          if (item.isConnected) return
+          seeing.disconnect()
+          done()
+        }).observe(document.body, { childList: true, subtree: true })
+      })
+      item.click()
+      await isGone
+      document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+      document.querySelector<HTMLElement>('.issue-say textarea')?.focus()
+      document.body.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 }))
+    })
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await expect(field(page, 'Comment')).toBeFocused()
+    await button(page, 'More about line 3').focus()
+    await expect(button(page, 'More about line 3')).toBeFocused()
+    await expect(field(page, 'A line of Done means')).toHaveCount(0)
   })
 
   test('closing that question throws nothing away, neither by Esc nor by Cancel', async ({ page }) => {
@@ -1073,7 +1115,17 @@ test.describe('comments', () => {
     const before = 'Good. Show me the 200 at once before you finish.'
     await expect.poll(async () => (await calls(page)).at(-1)).toEqual(['edit comment', 2, before, `${before} Thanks.`])
     await expect(button(page, 'More about your comment').first()).toBeFocused()
+    // The field opened, and then somebody goes to another one. The letters are for that one.
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await page.mouse.move(5, 5)
     await page.keyboard.press('Enter')
+    await page.getByRole('menuitem', { name: 'Edit it' }).click()
+    await expect(field(page, 'Your comment')).toBeFocused()
+    await say.click()
+    await page.keyboard.type('hello')
+    await expect(say).toHaveValue('hello')
+    await expect.poll(() => drafts(page), SOON).toEqual({ comment: { from: '', text: 'hello' } })
+    await button(page, 'More about your comment').first().press('Enter')
     await page.getByRole('menuitem', { name: 'Put it in the trash' }).click()
     await lastCall(page, ['trash comment', 2])
   })
