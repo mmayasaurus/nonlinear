@@ -476,7 +476,7 @@ test('a text that is written from right to left stands at the right, line by lin
   expect((await edges(text, hebrew)).right).toBeLessThan(3)
 })
 
-test('a choice that can’t be read any more is said once, and the window is there all the same', async ({ openWindow }) => {
+test('a choice that can’t be read any more is said once, and the window is there all the same', async ({ nonlinear, openWindow }) => {
   const page = await openWindow({ shows: 'dev', mayComplain: true, path: '/' })
   await here(page)
   // The server leaves such a one out and names it. Here the test names one for it.
@@ -500,11 +500,12 @@ test('a choice that can’t be read any more is said once, and the window is the
   await said.getByRole('button', { name: 'Close' }).click()
   await expect(said).toHaveCount(0)
   const before = named
-  await page.evaluate(() => {
-    ;(window as unknown as { store: Store }).store.setPref('other', 1)
-  })
-  await expect.poll(() => page.evaluate(() => (window as unknown as { store: Store }).store.pref('other'))).toBe(1)
-  await expect.poll(() => named).toBeGreaterThan(before)
+  const project = { team: 'TST', name: 'Made meanwhile', goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null }
+  await nonlinear.call({ owner: { add_project: project } })
+  const isThere = () => (window as unknown as { store: Store }).store.basics()?.projects.some(({ name }) => name === 'Made meanwhile')
+  await expect.poll(() => page.evaluate(isThere)).toBe(true)
+  expect(named).toBeGreaterThan(before)
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done))))
   // An answer that is still on its way when the test ends would count as a fault.
   await page.unrouteAll({ behavior: 'wait' })
   await expect(said).toHaveCount(0)
