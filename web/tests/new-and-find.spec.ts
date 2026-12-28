@@ -383,6 +383,9 @@ test('nothing that was typed is lost by a key or a press', async ({ page }) => {
   // A press beside it does nothing. Esc and the cross close it, and it is all there again.
   await page.mouse.click(8, 8)
   await expectAll()
+  // The press took the focus out of the window for a moment. On a slow Mac that moment is
+  // long, and Esc has nowhere to go in it.
+  await expect(newIssue(page).locator(':focus')).toHaveCount(1)
   await page.keyboard.press('Escape')
   await expect(newIssue(page)).toHaveCount(0)
   await press(page, 'Write a new issue')
