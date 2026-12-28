@@ -74,6 +74,14 @@ export function saidNothing(ask: Pick<AskView, 'answer' | 'reported_by'>): boole
   return ask.reported_by !== null && (ask.answer ?? '').trim() === NO_WORDS
 }
 
+/** What waits, in the order of the page: what the focus goes to after an answer. The next one
+    below, else the nearest one above. Nothing if nothing else waits. */
+export function nextWaiting(order: readonly WaitingThing[], after: string): string | undefined {
+  const waits = ({ kind }: WaitingThing) => kind === 'notice' || kind === 'question' || kind === 'check'
+  const at = order.findIndex(({ key }) => key === after)
+  return [...order.slice(at + 1), ...order.slice(0, Math.max(at, 0)).reverse()].find((one) => one.key !== after && waits(one))?.key
+}
+
 /** A notice in two parts: what happened, which is its first sentence, and what to do. */
 export function noticeOf(text: string): { what: string; advice: string } {
   const end = /[.!?](?=\s)/.exec(text)

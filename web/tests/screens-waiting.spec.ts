@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers, heldIn, palettes, pointAt, press } from './gallery.ts'
+import { expectNoBarriers, heldIn, palettes, pointAt, press, until } from './gallery.ts'
 
 const all = ['WaitingAsk', 'WaitingCheck', 'WaitingSaid', 'WaitingNotice', 'WaitingEmpty', 'Inbox', 'InboxEmpty', 'MyIssues', 'BrainPage', 'TeamSwitch', 'ProjectNew', 'ProjectSettings']
 /** The screens with the most colors on them: these are looked at in every palette. */
@@ -62,7 +62,7 @@ for (const { theme, mode } of palettes) {
 test('a choice is answered with its first line, the pick is marked, and what was passed on isn’t in the number', async ({ page }) => {
   await open(page, 'WaitingAsk')
   await expect(page.getByText('4 things, the oldest since yesterday')).toBeVisible()
-  await expect(page.getByRole('group', { name: 'Passed on for you' }).getByRole('option')).toHaveCount(1)
+  await expect(page.getByRole('option', { name: 'Passed on for you' })).toBeDisabled()
   const pick = button(page, /^Keep them for a day/)
   await expect(pick).toContainText('Agent-b’s pick')
   await expect(button(page, /^Remove them right away/)).not.toContainText('pick')
@@ -77,6 +77,9 @@ test('a choice is answered with its first line, the pick is marked, and what was
   await expect(page.locator('.opened').getByRole('textbox')).toHaveCount(0)
   await expect(lost(page)).toContainText('Only for an hour')
   await expect(lost(page)).toContainText(`as an answer to “${question}”, which is over`)
+  // The focus is on the next one that waits, and that one isn't opened by it.
+  await expect(page.locator('.pane-item').filter({ hasText: 'The import failed' })).toBeFocused()
+  await title(page, question)
 
   // An answer that an agent passed on can be taken back, and then the question waits again.
   await option(page, /OK to remove 3 finished worktrees/).click()
@@ -84,7 +87,7 @@ test('a choice is answered with its first line, the pick is marked, and what was
   await expect(field(page, 'Your answer')).toBeVisible()
   await expect(sent(page)).toHaveText([answer(15, 'Keep them for a day'), JSON.stringify({ owner: { reject_report: { ask: 6 } } })])
   await expect(page.getByText('4 things, the oldest since yesterday')).toBeVisible()
-  await expect(page.getByRole('group', { name: 'Passed on for you' })).toHaveCount(0)
+  await expect(page.getByRole('option', { name: 'Passed on for you' })).toHaveCount(0)
 })
 
 test('“Yes, I said that” sends the same words as the owner’s own answer', async ({ page }) => {
@@ -128,6 +131,8 @@ test('with the keyboard alone: to the list, along it, and an answer in own words
   await page.keyboard.press('Meta+Enter')
   await page.keyboard.type(' And tell me.')
   await expect(option(page, /agent-c/)).toContainText('You: “Hand it over')
+  // Not at the end of the list, among what is over: on the next one that waits.
+  await expect(option(page, /agent-e/)).toBeFocused()
   await expect(sent(page)).toHaveText([answer(21, 'Hand it over,\nand write down why.')])
   await expect(lost(page)).toContainText('Hand it over,and write down why. And tell me.')
 })
@@ -218,7 +223,8 @@ test('accepting needs no words, takes the owner’s along, and says what it does
   await button(page, 'Accept').click()
   await expect(sent(page)).toHaveText([verdict(true, 'Accepted.')])
   await expect(page.getByText('This doesn’t wait for you any more.')).toBeVisible()
-  await expect(page.locator('body')).not.toBeFocused()
+  // Nothing waits below it, so it is the nearest one above.
+  await expect(option(page, /agent-e/)).toBeFocused()
 
   // The same issue is finished once more, with a line that nobody showed.
   await meanwhile(page, 'check-anew')
@@ -267,15 +273,14 @@ test('a notice of Nonlinear itself has advice and no field, and what closed by i
   await title(page, 'The second backup folder can’t be reached')
   await expect(page.locator('.opened')).toContainText('Connect the disk it’s on.')
   await expect(page.locator('.opened').getByRole('textbox')).toHaveCount(0)
-  const over = page.getByRole('group', { name: 'Over' })
-  await expect(over.getByRole('option', { name: /last backup/ })).toContainText('This works again.')
-  await expect(over.getByRole('option', { name: /last backup/ })).not.toContainText('You:')
-  await expect(over.getByRole('option', { name: /two labels/ })).toContainText('You: “Yes, if the name is the same.”')
-  await over.getByRole('option', { name: /last backup/ }).click()
+  await expect(option(page, /last backup/)).toContainText('This works again.')
+  await expect(option(page, /last backup/)).not.toContainText('You:')
+  await expect(option(page, /two labels/)).toContainText('You: “Yes, if the name is the same.”')
+  await option(page, /last backup/).click()
   await expect(page.getByText('You answered')).toHaveCount(0)
   await option(page, /second backup/).click()
   await button(page, 'Close it for now').click()
-  await expect(page.getByRole('group', { name: 'From Nonlinear' })).toHaveCount(0)
+  await expect(page.getByRole('option', { name: 'From Nonlinear' })).toHaveCount(0)
   await expect(sent(page)).toHaveText([answer(40, 'You closed it.')])
 })
 
@@ -305,15 +310,16 @@ test('while Nonlinear doesn’t answer, words can be written and nothing is sent
 test('the Inbox has what may need a look first, and nothing that waits for an answer', async ({ page }) => {
   await open(page, 'Inbox')
   const list = page.getByRole('listbox', { name: 'What happened' })
-  await expect(list.getByRole('option')).toHaveCount(12)
-  await expect(list.getByRole('option').first()).toContainText('agent-c is stuck')
+  const lines = list.locator('.pane-item')
+  await expect(lines).toHaveCount(12)
+  await expect(lines.first()).toContainText('agent-c is stuck')
   await expect(list).not.toContainText('asks something')
   await expect(page.getByText('While you were away')).toBeVisible()
   await expect(page.locator('.news-flags')).toHaveText('Waiting on youOverdue by 2 daysFlagged by you')
   await expect(list.getByRole('img', { name: 'New' })).toHaveCount(11)
 
   // Going on marks both as read: the first one had opened by itself.
-  await list.getByRole('option').first().click()
+  await lines.first().click()
   await page.keyboard.press('ArrowDown')
   await title(page, 'agent-d sent it back')
   await expect(list.getByRole('img', { name: 'New' })).toHaveCount(9)
@@ -321,7 +327,33 @@ test('the Inbox has what may need a look first, and nothing that waits for an an
   await expect(page.locator('.opened').getByRole('textbox')).toHaveCount(0)
   await button(page, 'Mark all as read').click()
   await expect(list.getByRole('img', { name: 'New' })).toHaveCount(0)
-  await expect(list.getByRole('option').first()).toContainText('agent-c is stuck')
+  await expect(lines.first()).toContainText('agent-c is stuck')
+})
+
+test('a long Inbox draws only what is in sight, and a line that goes by itself lets the keys rest', async ({ page }) => {
+  await page.clock.install()
+  await open(page, 'Inbox', { many: '2000' })
+  await page.clock.pauseAt(Date.now() + 60_000)
+  const lines = page.locator('.pane-item')
+  await expect(page.getByRole('listbox', { name: 'What happened' })).toContainText('Went well 81')
+  expect(await lines.count()).toBeLessThan(60)
+  await lines.first().click()
+  await page.keyboard.press('ArrowDown')
+  await until(page, () => expect(lines.nth(1)).toBeFocused({ timeout: 100 }))
+  await until(page, () => expect(page.getByRole('heading', { level: 2, name: 'agent-d sent it back' })).toBeVisible({ timeout: 100 }))
+  // An agent takes the line away that has the focus. The next one gets it, and the Enter that
+  // was meant for the old one doesn't open the new one.
+  await meanwhile(page, 'second-gone')
+  await until(page, () => expect(page.getByText('This isn’t here any more.')).toBeVisible({ timeout: 100 }))
+  await page.keyboard.press('Enter')
+  await page.keyboard.press(' ')
+  await page.clock.runFor(100)
+  await expect(page.getByText('This isn’t here any more.')).toBeVisible()
+  await expect(page.locator('body')).not.toBeFocused()
+  // After a pause the keys are the owner's again.
+  await page.clock.runFor(500)
+  await page.keyboard.press('Enter')
+  await until(page, () => expect(page.getByRole('heading', { level: 2, name: 'Nobody has it any more' })).toBeVisible({ timeout: 100 }))
 })
 
 test('a comment from the Inbox says where it goes, is sent once, and stays if its line or the server goes', async ({ page }) => {

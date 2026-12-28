@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import type { AskView } from '../../wire/AskView.ts'
 import type { CommentView } from '../../wire/CommentView.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
-import { countWaiting, finished, noticeOf, saidNothing, sortWaiting, waitingSince } from './sort.ts'
+import { countWaiting, finished, nextWaiting, noticeOf, saidNothing, sortWaiting, waitingSince } from './sort.ts'
 
 const ask = (id: number, more: Partial<AskView> = {}): AskView => ({
   id, issue: 'TST-1', crew: 'agent-a', question: 'Which one?', choices: [], pick: null, reason: null, meanwhile: null,
@@ -59,4 +59,15 @@ test('an agent that passes on an answer without saying it has passed on nothing'
   expect(saidNothing(passedOn)).toBe(false)
   // The owner may say the same words themselves.
   expect(saidNothing(ask(7, { answer: 'Answered in chat', answered_at: 9 }))).toBe(false)
+})
+
+test('after an answer the next one that waits comes: the one below, else the nearest above', () => {
+  const sorted = sortWaiting(all, checks)
+  const order = [...sorted.notice, ...sorted.question, ...sorted.check, ...sorted.said, ...sorted.over]
+  expect(nextWaiting(order, 'ask-2')).toBe('ask-1')
+  // Below the last check stands only what needs no answer.
+  expect(nextWaiting(order, 'check-TST-6')).toBe('check-TST-7')
+  // An answered one is among those that are over by then, at the end.
+  expect(nextWaiting(order, 'ask-4')).toBe('check-TST-6')
+  expect(nextWaiting(sorted.over, 'ask-4')).toBeUndefined()
 })

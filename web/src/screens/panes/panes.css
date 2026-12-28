@@ -55,30 +55,28 @@
     min-height: 0;
   }
 
-  .pane-list {
+  /* The list draws only what is in sight, and places its lines itself. */
+  .pane-list-around {
     flex: 0 0 390px;
+    display: flex;
     min-width: 0;
-    padding: 14px 10px;
+    min-height: 0;
     border-right: 1px solid var(--line);
-    overflow: auto;
-    outline: none;
 
     @container screen (max-width: 860px) {
       flex-basis: 300px;
-      padding-top: 12px;
     }
   }
-
-  .pane-group + .pane-group {
-    margin-top: 14px;
-
-    @container screen (max-width: 860px) {
-      margin-top: 10px;
-    }
+  .pane-list {
+    flex: 1;
+    min-width: 0;
+    overflow: auto;
+    outline: none;
   }
 
   .pane-title {
-    padding: 0 12px 3px;
+    padding: 12px 12px 3px;
+    outline: none;
     color: var(--mut);
     font-size: 13px;
     font-weight: 500;

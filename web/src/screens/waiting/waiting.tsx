@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Icon } from '../../icons/icon.tsx'
 import { OurPortrait, Portrait } from '../../icons/portraits.tsx'
@@ -19,9 +19,9 @@ import type { CrewView } from '../../wire/CrewView.ts'
 import type { DoneMeans } from '../../wire/DoneMeans.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
-import { Opened, PaneList, Panes, Quiet, Quote, Screen, useStaysOpen, type PaneGroup } from '../panes/panes.tsx'
+import { Opened, PaneList, Panes, Quiet, Quote, Screen, useStaysOpen, type PaneGroup, type PaneListRef } from '../panes/panes.tsx'
 import type { FromStore } from '../panes/store.ts'
-import { countWaiting, finished, noticeOf, saidNothing, sortWaiting, waitingSince, type WaitingKind, type WaitingThing } from './sort.ts'
+import { countWaiting, finished, nextWaiting, noticeOf, saidNothing, sortWaiting, waitingSince, type WaitingKind, type WaitingThing } from './sort.ts'
 import './waiting.css'
 
 /** What the page has to know about an issue that it only has the ID of. */
@@ -74,6 +74,18 @@ export function Waiting(props: WaitingProps) {
   const count = countWaiting(asks, checks)
   const since = waitingSince(asks, checks)
   const lost = <Lost {...props} />
+  const list = useRef<PaneListRef>(null)
+  /** Where the focus goes when what is open goes away with the focus in it: to the next one
+      that waits. It isn't opened by that. The last way out is the page. */
+  const goOn: ReturnTo = () => {
+    const next = shown && nextWaiting(all, shown.key)
+    if (next === undefined) return null
+    list.current?.focusOn(next)
+    // The line has it by now, unless it is far down and isn't drawn yet. Then the page has
+    // the focus for a moment, and the list hands it on.
+    const has = document.activeElement
+    return has instanceof HTMLElement && has.dataset['key'] === next ? has : null
+  }
 
   if (all.length === 0) {
     return (
@@ -98,8 +110,8 @@ export function Waiting(props: WaitingProps) {
     <Screen title="Waiting on you" sub={<HowMany count={count} since={since} />}>
       {lost}
       <Panes>
-        <PaneList label="What waits for you" groups={groups} open={shown?.key ?? null} onOpen={onOpen} />
-        {shown ? <Shown {...props} key={shown.key} thing={shown} /> : <Gone />}
+        <PaneList ref={list} label="What waits for you" groups={groups} open={shown?.key ?? null} onOpen={onOpen} />
+        {shown ? <Shown {...props} key={shown.key} thing={shown} returnTo={goOn} /> : <Gone />}
       </Panes>
     </Screen>
   )
@@ -217,7 +229,7 @@ function Since({ thing }: { thing: WaitingThing }) {
 
 // ---------- What is open at the right ----------
 
-function Shown(props: WaitingProps & { thing: WaitingThing }) {
+function Shown(props: WaitingProps & { thing: WaitingThing; returnTo: ReturnTo }) {
   const { thing } = props
   switch (thing.kind) {
     case 'notice': return <Notice {...props} key={askKey(thing.ask)} ask={thing.ask} />
@@ -282,7 +294,7 @@ function Asking({ ask, was = null, hideWho = false, returnTo, crew, about, off, 
 }
 
 /** One check with its own sending. Where it is used it has `key={checkKey(issue.id, at)}`. */
-function Checking({ issue, at, teams, off, useSend, useDrafts }: WaitingProps & { issue: IssueView; at: number }) {
+function Checking({ issue, at, teams, off, returnTo, useSend, useDrafts }: WaitingProps & { issue: IssueView; at: number; returnTo: ReturnTo }) {
   const sending = useSend()
   const writing = useDrafts(issue.id)
   const nameOf = (kind: string) => teams.find(({ prefix }) => prefix === issue.team)?.statuses.find((one) => one.kind === kind && !one.hidden)?.name
@@ -294,6 +306,7 @@ function Checking({ issue, at, teams, off, useSend, useDrafts }: WaitingProps & 
       sending={sending}
       off={off}
       names={{ todo: nameOf('todo'), done: nameOf('done') }}
+      returnTo={returnTo}
       onAccept={(text, then) => {
         sending.send({ check: { id: issue.id, pass: true, text } }, then)
       }}
@@ -304,7 +317,7 @@ function Checking({ issue, at, teams, off, useSend, useDrafts }: WaitingProps & 
   )
 }
 
-function Check(props: WaitingProps & { issue: IssueView }) {
+function Check(props: WaitingProps & { issue: IssueView; returnTo: ReturnTo }) {
   const { issue, crew, pull, fileHref, picture } = props
   const { by, said, at, outside } = finished(issue)
   const who = by ?? 'Somebody'

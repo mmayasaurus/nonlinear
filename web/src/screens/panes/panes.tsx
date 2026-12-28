@@ -1,6 +1,7 @@
-import { useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react'
-import { Header } from 'react-aria-components/Header'
-import { ListBox, ListBoxItem, ListBoxSection } from 'react-aria-components/ListBox'
+import { useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
+import { ListBox, ListBoxItem } from 'react-aria-components/ListBox'
+import { ListLayout, Virtualizer } from 'react-aria-components/Virtualizer'
+import { useLines } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { PageHead } from '../../parts/page-head.tsx'
@@ -57,8 +58,8 @@ export interface PaneGroup {
 }
 
 export interface PaneListRef {
-  /** Gives the focus to the line that is open, or to the first one if that is gone. */
-  focus: () => void
+  /** Gives the focus to a line, wherever it is by then, and doesn't open it. */
+  focusOn: (key: string) => void
 }
 
 interface PaneListProps {
@@ -68,51 +69,78 @@ interface PaneListProps {
   /** The key of the one that is open. */
   open: string | null
   onOpen: (key: string) => void
+  /** A press or Enter on a line, also on the one that is open already. */
+  onPress?: (key: string) => void
+  /** Whether whoever sits here took this line away, and not an agent. Without it: nobody here did. */
+  isOwn?: (key: string) => boolean
   ref?: Ref<PaneListRef>
 }
 
+const nobodyHere = () => false
+const headKey = (key: string) => `head ${key}`
+
 /** The list at the left. Tab stops at it once. The arrow keys go from line to line, and what
-    they come to is opened at the right. */
-export function PaneList({ label, groups, open, onOpen, ref }: PaneListProps) {
-  const list = useRef<HTMLDivElement>(null)
-  useImperativeHandle(ref, () => ({
-    focus: () => {
-      const line = (which: string) => list.current?.querySelector<HTMLElement>(`[role=option]${which}`)
-      ;(line('[aria-selected=true]') ?? line(''))?.focus()
-    },
-  }))
+    they come to is opened at the right.
+
+    It is one long list that draws only what is in sight, so it can have thousands of lines.
+    The titles of the groups are lines of it: a line that goes to another group stays the same
+    line then, and keeps the focus. If an agent takes away the line that has the focus, the
+    next one gets it, and the keys rest. */
+export function PaneList({ label, groups, open, onOpen, onPress, isOwn = nobodyHere, ref }: PaneListProps) {
+  const around = useRef<HTMLDivElement>(null)
+  const lines = groups.flatMap((group): (PaneGroup | PaneItem)[] => [group, ...group.items])
+  const keys = groups.flatMap(({ items }) => items.map(({ key }) => key))
+  const named = keys.join('\n')
+  const shown = useMemo(() => [{ id: 'list', keys: named === '' ? [] : named.split('\n') }], [named])
+  const { focusOn } = useLines({ around, shown, isOwn })
+  useImperativeHandle(ref, () => ({ focusOn }))
+  const lineAt = (target: EventTarget) => (target instanceof Element ? target.closest<HTMLElement>('.pane-item')?.dataset['key'] : undefined)
   return (
-    <ListBox
-      ref={list}
-      aria-label={label}
-      className="pane-list"
-      selectionMode="single"
-      selectionBehavior="replace"
-      disallowEmptySelection
-      escapeKeyBehavior="none"
-      selectedKeys={open === null ? [] : [open]}
-      onSelectionChange={(keys) => {
-        const [first] = keys === 'all' ? [] : [...keys]
-        if (first !== undefined) onOpen(String(first))
+    <div
+      ref={around}
+      className="pane-list-around"
+      onClick={({ target }) => {
+        const key = lineAt(target)
+        if (key !== undefined) onPress?.(key)
+      }}
+      onKeyDown={({ target, key: pressed }) => {
+        const key = lineAt(target)
+        if (key !== undefined && pressed === 'Enter') onPress?.(key)
       }}
     >
-      {groups.map(({ key, title, note, part, isPart = false, items }) => (
-        <ListBoxSection key={key} id={key} className="pane-group">
-          <Header className="pane-title">
-            {part && <span className="pane-part">{part}</span>}
-            <span className={isPart ? 'pane-part' : undefined}>
-              <Words>{title}</Words>
-              {note !== undefined && <> {note}</>}
-            </span>
-          </Header>
-          {items.map((item) => (
-            <ListBoxItem key={item.key} id={item.key} textValue={item.said} className="pane-item">
-              {item.content}
-            </ListBoxItem>
-          ))}
-        </ListBoxSection>
-      ))}
-    </ListBox>
+      <Virtualizer layout={ListLayout} layoutOptions={{ estimatedRowSize: 62, padding: 10 }} shouldObserveItemSize>
+        <ListBox
+          aria-label={label}
+          className="pane-list"
+          items={lines}
+          selectionMode="single"
+          selectionBehavior="replace"
+          disallowEmptySelection
+          escapeKeyBehavior="none"
+          selectedKeys={open === null ? [] : [open]}
+          onSelectionChange={(chosen) => {
+            const [first] = chosen === 'all' ? [] : [...chosen]
+            if (first !== undefined) onOpen(String(first))
+          }}
+        >
+          {(line) =>
+            'items' in line ? (
+              <ListBoxItem id={headKey(line.key)} isDisabled textValue={line.title} className="pane-title">
+                {line.part && <span className="pane-part">{line.part}</span>}
+                <span className={line.isPart ? 'pane-part' : undefined}>
+                  <Words>{line.title}</Words>
+                  {line.note !== undefined && <> {line.note}</>}
+                </span>
+              </ListBoxItem>
+            ) : (
+              <ListBoxItem id={line.key} textValue={line.said} className="pane-item">
+                {line.content}
+              </ListBoxItem>
+            )
+          }
+        </ListBox>
+      </Virtualizer>
+    </div>
   )
 }
 

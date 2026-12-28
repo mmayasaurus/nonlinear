@@ -281,6 +281,9 @@ const happened: InboxLine[] = [
   news(1, 'pull_merged', 6, 24 * 60, { pull: 27, read_at: now - DAY }),
 ]
 
+/** So many more lines of what went well, for a list that is long. */
+const many = (count: number) => Array.from({ length: Math.max(0, count - happened.length) }, (_, i) => news(1000 + i, 'finished', 24, 120 + i, { by: 'agent-a', read_at: now }))
+
 function InboxNow({ from }: { from: InboxLine[] }) {
   const [lines, setLines] = useState(from)
   const [open, setOpen] = useState<number | null>(null)
@@ -289,6 +292,9 @@ function InboxNow({ from }: { from: InboxLine[] }) {
   useAgent({
     'line-gone': () => {
       setLines((all) => all.filter(({ id }) => id !== 12))
+    },
+    'second-gone': () => {
+      setLines((all) => all.filter(({ id }) => id !== 11))
     },
     'claim-ends': () => {
       setClaimed(false)
@@ -506,7 +512,7 @@ const screens: Record<string, () => ReactNode> = {
   WaitingSaid: () => <WaitingNow from={asks} checks={[check]} open="ask-6" />,
   WaitingNotice: () => <WaitingNow from={[notice, ...asks]} checks={[check]} open="ask-40" />,
   WaitingEmpty: () => <WaitingNow from={[]} open={null} />,
-  Inbox: () => <InboxNow from={happened} />,
+  Inbox: () => <InboxNow from={asked.has('many') ? [...happened, ...many(Number(asked.get('many')))] : happened} />,
   InboxEmpty: () => <InboxNow from={[]} />,
   MyIssues: () => <MyIssues {...mine} known={known} today={today} hrefOf={(id) => `#${id}`} onNew={soon('New issue')} onEdit={(edits) => { toast({ text: JSON.stringify(edits) }) }} off={off} />,
   BrainPage: () => <BrainNow />,
