@@ -1,0 +1,82 @@
+import { Icon } from '../icons/icon.tsx'
+import { Button, IconButton } from '../parts/button.tsx'
+import { isComposing } from '../parts/composing.ts'
+import { useGoesAway } from '../parts/hanging.ts'
+import { Field } from '../parts/field.tsx'
+import { Words } from '../parts/long-words.tsx'
+import { Picker } from '../parts/picker.tsx'
+import { Refused } from '../parts/refused.tsx'
+import { Scroller } from '../parts/scroller.tsx'
+import { Copies } from './failed.tsx'
+import { headHere } from './pieces.tsx'
+import type { Asking } from './props.ts'
+
+/** The chat beside a step. Before anything goes, all that goes along stands there word for word,
+    and to whom it goes. */
+export function AskAgent({ asking, onCopy, off }: { asking: Asking; onCopy: () => Promise<void>; off?: string | undefined }) {
+  const { first, missing, models, model, onModel, goesTo, question, onQuestion, onSend, isSending, refused, talk, onClose } = asking
+  const isEmpty = question.trim() === ''
+  const send = () => {
+    if (!isEmpty && !isSending && off === undefined && model !== null) onSend()
+  }
+  return (
+    <section
+      ref={useGoesAway<HTMLElement>(headHere)}
+      className="walk-ask"
+      aria-label="Ask an agent"
+      onKeyDown={(event) => {
+        // What hangs on something in here, such as the list of models, closes by itself.
+        if (event.key !== 'Escape' || isComposing(event) || !event.currentTarget.contains(event.target as Node)) return
+        onClose()
+      }}
+    >
+      <header>
+        <Icon name="rooms" size={17} color="mut" />
+        <h2>Ask an agent</h2>
+        <span>· Talks only, presses nothing</span>
+        <IconButton icon="close" label="Close the chat" size={28} iconSize={15} onPress={onClose} />
+      </header>
+      <Scroller label="The chat" className="walk-ask-scroll">
+        <div className="walk-ask-inside">
+          <section className="walk-sent" aria-labelledby="walk-sent">
+            <header>
+              <Icon name="seal" size={15} color="done" />
+              <h3 id="walk-sent">{talk === undefined ? 'This goes with your question' : 'Sent with your question'}</h3>
+              <Copies onCopy={onCopy} look="text">Copy for somebody</Copies>
+            </header>
+            <pre><Words>{first}</Words></pre>
+            <p>This is all of it. Your key, your name, your mail address and your account are left out.</p>
+          </section>
+          {talk}
+        </div>
+      </Scroller>
+      <footer>
+        {missing !== undefined ? (
+          <p role="status">{missing} You can copy the text above for somebody who knows.</p>
+        ) : (
+          <form onSubmit={(event) => { event.preventDefault(); send() }}>
+            <Field
+              label="Your question"
+              hideLabel
+              autoFocus
+              placeholder={talk === undefined ? 'What do you want to know?' : 'Ask another question…'}
+              value={question}
+              onChange={onQuestion}
+              autoComplete="off"
+              end={
+                <>
+                  <Picker label="Who answers" none="Pick a model" caret choices={models} value={model} onChange={onModel} off={off} />
+                  <Button type="submit" look="primary" size="snug" icon="send" isDisabled={isEmpty || model === null} isPending={isSending} off={off}>
+                    Send
+                  </Button>
+                </>
+              }
+            />
+            <Refused isKept>{refused}</Refused>
+            <p>{goesTo} It can’t read a key or press a button.</p>
+          </form>
+        )}
+      </footer>
+    </section>
+  )
+}

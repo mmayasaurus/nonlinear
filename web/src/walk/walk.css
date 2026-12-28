@@ -1,0 +1,1192 @@
+/* The guided way to whatever gets connected. It fills what it stands in: the steps at the left,
+   on the ground of the window, and the page of the step beside them. */
+@layer screens {
+  .walk {
+    flex: 1;
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .walk-main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    margin: 8px 8px 8px 0;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+    overflow: hidden;
+    --ko: var(--panel);
+
+    &:first-child {
+      margin-left: 8px;
+    }
+  }
+  .walk-both {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+  }
+  .walk-here,
+  .walk-page {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  /* The steps. */
+  .walk-rail {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    width: 244px;
+    padding: 16px 11px;
+    overflow: auto;
+    --ko: var(--side);
+
+    ol {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    li {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      padding: 7px 9px;
+      border-radius: 7px;
+      line-height: 1.3;
+
+      > span:last-child {
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      &[data-how='todo']:not([aria-current]) {
+        color: var(--mut);
+      }
+      &[aria-current] {
+        background: var(--sel);
+        font-weight: 600;
+        --ko: var(--sel);
+      }
+    }
+    small {
+      display: block;
+      font-size: 13px;
+    }
+    [data-how='said'] small {
+      color: var(--mut);
+      font-weight: 400;
+    }
+    [data-how='failed'] small {
+      font-weight: 600;
+    }
+    > p {
+      margin: auto 8px 4px;
+      color: var(--mut);
+      font-size: 13px;
+      line-height: 1.45;
+      text-wrap: pretty;
+    }
+  }
+  .walk-name {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 30px;
+    padding: 0 8px;
+    font-size: 16px;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+
+  .walk-said {
+    flex: none;
+    display: grid;
+    place-items: center;
+    border: 1.5px solid var(--mut);
+    border-radius: 50%;
+    color: var(--mut);
+  }
+  .walk-goes {
+    display: contents;
+  }
+
+  .walk-pill {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    height: 24px;
+    padding: 0 9px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--well);
+    color: var(--mut);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    --ko: var(--well);
+
+    &[data-tone='stuck'] {
+      color: var(--stuck);
+    }
+    &[data-tone='prog'] {
+      color: var(--prog);
+    }
+    &[data-tone='acc'] {
+      border-color: var(--acc);
+      background: var(--card);
+      color: var(--acc);
+      --ko: var(--card);
+    }
+  }
+
+  /* One page: what is on it scrolls, and its foot stays. */
+  .walk-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    outline-offset: -2px;
+  }
+  .walk-column {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    width: 852px;
+    max-width: 100%;
+    margin: 0 auto;
+    padding: 30px 36px 24px;
+    overflow-wrap: anywhere;
+  }
+  .walk-page[data-wide] .walk-column,
+  .walk-page[data-wide] .walk-foot > div {
+    width: 912px;
+  }
+  .walk-foot {
+    flex: none;
+    border-top: 1px solid var(--line);
+
+    > div {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 10px;
+      width: 852px;
+      max-width: 100%;
+      margin: 0 auto;
+      padding: 13px 36px;
+    }
+    p {
+      flex: 1 1 160px;
+      min-width: 0;
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+
+  .walk-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+
+    > div {
+      flex: 1;
+      min-width: 0;
+    }
+    > .button {
+      margin-top: 20px;
+    }
+    h1 {
+      font-size: 24px;
+      line-height: 1.2;
+      outline: none;
+    }
+    &[data-marked] {
+      > .button {
+        margin-top: 0;
+      }
+      > .walk-number {
+        margin-top: 3px;
+      }
+    }
+  }
+  .walk-over {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 7px;
+    margin-bottom: 4px;
+    color: var(--mut);
+    font-size: 13px;
+
+    > strong {
+      font-weight: 600;
+    }
+    > strong:not(:only-child) {
+      color: var(--acc);
+    }
+    > span:not(.walk-pill)::before {
+      content: '· ';
+    }
+  }
+  .walk-lead {
+    max-width: 68ch;
+    margin-top: 5px;
+    font-size: 15px;
+    line-height: 1.5;
+    text-wrap: pretty;
+
+    .walk-column > & {
+      margin-top: 0;
+    }
+  }
+  .walk [data-quiet] {
+    color: var(--mut);
+
+    strong {
+      color: var(--ink);
+    }
+  }
+  .walk-number {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 11px;
+    background: var(--acc);
+    color: var(--onacc);
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .walk-small {
+    padding: 0 2px;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .walk-title {
+    margin-bottom: -8px;
+    font-size: 15px;
+  }
+  /* A name of a program stays in one piece as long as a line has room for it. */
+  .walk :not(pre) > code,
+  .walk-away code {
+    display: inline-block;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .walk-card {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    --ko: var(--card);
+
+    > li + li {
+      border-top: 1px solid var(--line);
+    }
+    > :last-child {
+      border-radius: 0 0 9px 9px;
+    }
+  }
+  .walk-well {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 13px 16px 14px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--well);
+    font-size: 13px;
+    line-height: 1.5;
+    --ko: var(--well);
+
+    > .mark {
+      margin-top: 1px;
+    }
+    p {
+      max-width: 70ch;
+      text-wrap: pretty;
+    }
+  }
+
+  /* Before the first step. */
+  .walk-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    padding: 15px 18px 16px;
+    line-height: 1.5;
+
+    > div {
+      flex: 1;
+      min-width: 0;
+    }
+    > .mark {
+      margin-top: 2px;
+    }
+    h2 {
+      margin-bottom: 3px;
+      font-size: 15px;
+    }
+    p {
+      max-width: 68ch;
+      text-wrap: pretty;
+    }
+    p + p {
+      margin-top: 4px;
+      font-size: 13px;
+    }
+  }
+  .walk-ready {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-width: 68ch;
+    padding-left: 17px;
+    list-style: disc;
+  }
+  .walk-beside {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 14px;
+    padding: 0 2px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  /* One step. */
+  .walk-upper {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 12px 18px;
+
+    > div {
+      flex: 1 1 320px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 10px;
+      min-width: 0;
+    }
+  }
+  .walk-see {
+    flex: 1;
+    align-self: stretch;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    padding: 12px 14px;
+    border-radius: 9px;
+
+    h2 {
+      font-family: inherit;
+      font-size: 13px;
+    }
+    p {
+      color: var(--mut);
+    }
+    code {
+      color: var(--ink);
+    }
+  }
+  .walk-picture {
+    flex: 0 1 264px;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--well);
+    font-size: 13px;
+    overflow: hidden;
+    --ko: var(--well);
+  }
+  .walk-picture-top {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--line);
+    color: var(--mut);
+
+    > i {
+      width: 7px;
+      height: 7px;
+      border-radius: 4px;
+      background: var(--line);
+    }
+  }
+  .walk-picture-page {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 11px 12px 12px;
+  }
+
+  .walk-asks {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .walk-asked {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .walk-box {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 6px 8px 6px 12px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--card);
+    line-height: 1.35;
+    --ko: var(--card);
+
+    > p {
+      flex: 1;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    > p > span {
+      color: var(--mut);
+    }
+  }
+
+  .walk-found {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 11px 14px 12px;
+    border-radius: 8px;
+    background: var(--well);
+    line-height: 1.45;
+    --ko: var(--well);
+
+    > div {
+      min-width: 0;
+    }
+  }
+  .walk-why {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 0 2px;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.45;
+
+    > span:last-child {
+      min-width: 0;
+      max-width: 72ch;
+    }
+  }
+
+  .walk-do {
+    padding: 15px 18px 16px;
+    border: 1.5px solid var(--acc);
+    border-radius: 10px;
+    background: var(--card);
+    --ko: var(--card);
+
+    h2 {
+      font-size: 16px;
+    }
+    > p {
+      margin-top: 5px;
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+  .walk-would {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 8px;
+    counter-reset: step;
+
+    li {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      line-height: 22px;
+      counter-increment: step;
+
+      &::before {
+        content: counter(step);
+        flex: none;
+        width: 22px;
+        height: 22px;
+        border: 1px solid var(--line);
+        border-radius: 11px;
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 20px;
+        text-align: center;
+      }
+      > span {
+        min-width: 0;
+      }
+    }
+  }
+  .walk-do-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+
+    > span:last-child {
+      flex: 1 1 200px;
+      min-width: 0;
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+
+  .walk-fold {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    --ko: var(--card);
+  }
+  .walk-fold-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    padding: 8px 12px;
+
+    h2 {
+      flex: 1;
+      font-family: inherit;
+      font-size: 14px;
+    }
+  }
+  .walk-fold-button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 28px;
+    padding: 0 4px;
+    border-radius: 6px;
+    text-align: left;
+
+    .mark {
+      transition: rotate 120ms;
+    }
+    &[aria-expanded='true'] .mark {
+      rotate: 90deg;
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+    }
+  }
+  .walk-fold-count {
+    color: var(--mut);
+    font-size: 13px;
+    font-weight: 400;
+  }
+  .walk-fold-note {
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .walk-fold-inside {
+    padding: 0 16px 13px 37px;
+    font-size: 13px;
+    line-height: 1.5;
+
+    &[aria-hidden='true'],
+    &[hidden] {
+      padding-block: 0;
+    }
+    &.walk-fold {
+      padding: 13px 16px 14px;
+    }
+    > p {
+      max-width: 72ch;
+      color: var(--mut);
+      text-wrap: pretty;
+    }
+  }
+
+  .walk-failed dl,
+  .walk-fold-inside dl {
+    display: grid;
+    grid-template-columns: 154px minmax(0, 1fr);
+    gap: 10px 14px;
+    line-height: 1.45;
+
+    dt {
+      color: var(--mut);
+      font-weight: 600;
+    }
+    dd {
+      max-width: 64ch;
+      text-wrap: pretty;
+    }
+    [data-loud] {
+      color: var(--ink);
+      font-weight: 700;
+    }
+  }
+  .walk .walk-fold-inside dl {
+    gap: 5px 14px;
+    margin-top: 8px;
+  }
+
+  /* A step that didn't work. */
+  .walk-failed,
+  .walk-theirs {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    overflow: hidden;
+    --ko: var(--card);
+
+    > header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 10px;
+      padding: 8px 12px 8px 16px;
+      border-bottom: 1px solid var(--line);
+      background: var(--well);
+      --ko: var(--well);
+    }
+    h2 {
+      flex: 1 1 180px;
+      min-width: 0;
+    }
+  }
+  .walk-failed {
+    border: 1.5px solid var(--stuck);
+
+    > header {
+      padding-block: 11px;
+    }
+    h2 {
+      font-size: 16px;
+    }
+    > div {
+      padding: 14px 16px 15px;
+    }
+  }
+  .walk-failed-do {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 13px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
+  .walk-theirs {
+    h2 {
+      font-family: inherit;
+      font-size: 13px;
+    }
+    > header > span {
+      color: var(--mut);
+      font-size: 13px;
+    }
+    > .outside {
+      margin: 12px;
+    }
+    pre {
+      white-space: pre-wrap;
+    }
+  }
+  .walk-copied:empty {
+    display: none;
+  }
+
+  /* Opened again. */
+  .walk-left-off > li {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 12px 16px 13px;
+    line-height: 1.42;
+
+    > strong,
+    > div {
+      flex: 1;
+      min-width: 0;
+      font-size: 15px;
+    }
+    p {
+      margin-top: 2px;
+      font-size: 13px;
+    }
+    > span:last-child:not(.walk-said) {
+      color: var(--mut);
+      font-size: 13px;
+    }
+    &[data-here] {
+      background: var(--soft);
+      --ko: var(--soft);
+    }
+  }
+  .walk-card > li[data-rest] {
+    background: var(--well);
+    color: var(--mut);
+    font-size: 13px;
+    --ko: var(--well);
+  }
+  .walk-still {
+    > div {
+      min-width: 0;
+    }
+    h2 {
+      font-size: 15px;
+    }
+    p {
+      margin-top: 4px;
+      color: var(--mut);
+    }
+  }
+  .walk-still-do {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 18px;
+    margin-top: 8px;
+  }
+
+  /* All on one sheet. */
+  .walk-top {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    min-height: 54px;
+    padding: 10px 24px;
+    border-bottom: 1px solid var(--line);
+
+    h1 {
+      min-width: 0;
+      font-size: 17px;
+      outline: none;
+      overflow-wrap: anywhere;
+    }
+    > span:not(.walk-pill) {
+      flex: 1;
+    }
+  }
+  .walk-fields > li {
+    display: grid;
+    grid-template-columns: 224px minmax(0, 1fr);
+    align-items: start;
+    gap: 6px 18px;
+    padding: 13px 18px 14px;
+
+    > div:first-child {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+      line-height: 1.4;
+
+      strong {
+        font-size: 15px;
+      }
+      .button {
+        max-width: 100%;
+        white-space: normal;
+        text-align: left;
+      }
+    }
+  }
+  .walk-says {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+
+    > :first-child {
+      flex: 1;
+    }
+    > span:last-child {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+  .walk-checks > li {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px 18px 9px;
+
+    > div:first-child {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+
+      > strong,
+      > .walk-later {
+        flex: 1;
+        min-width: 0;
+        font-weight: 600;
+      }
+      > .walk-later {
+        font-weight: 400;
+      }
+      > [role='status'] {
+        color: var(--mut);
+        font-size: 13px;
+      }
+    }
+    > p,
+    > .walk-would {
+      margin: 0 0 4px 26px;
+      font-size: 13px;
+    }
+    > p {
+      color: var(--mut);
+    }
+  }
+
+  /* The end. */
+  .walk-works > li {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 11px 16px 12px;
+    line-height: 1.45;
+
+    > div {
+      min-width: 0;
+    }
+    strong {
+      font-size: 15px;
+    }
+    p {
+      max-width: 68ch;
+      color: var(--mut);
+      font-size: 13px;
+      text-wrap: pretty;
+    }
+  }
+  .walk-left {
+    padding: 16px 18px 17px;
+    border: 1.5px solid var(--acc);
+    border-radius: 10px;
+    background: var(--soft);
+    line-height: 1.5;
+    --ko: var(--soft);
+
+    > header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 7px;
+    }
+    h2 {
+      flex: 1;
+      min-width: 0;
+      font-size: 16px;
+    }
+    p {
+      max-width: 70ch;
+      text-wrap: pretty;
+    }
+    > div {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 13px;
+    }
+    > [data-quiet] {
+      margin-top: 9px;
+      color: var(--ink);
+      font-size: 13px;
+    }
+  }
+
+  /* The chat beside a step. */
+  .walk-ask {
+    flex: 0 0 510px;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    border-left: 1px solid var(--line);
+
+    > header {
+      flex: none;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 46px;
+      padding: 5px 10px 5px 14px;
+      border-bottom: 1px solid var(--line);
+
+      h2 {
+        flex: none;
+        font-size: 14px;
+      }
+      > span {
+        flex: 1;
+        min-width: 0;
+        color: var(--mut);
+        font-size: 13px;
+      }
+    }
+    > footer {
+      flex: none;
+      padding: 0 16px 12px;
+
+      p {
+        margin: 6px 2px 0;
+        color: var(--mut);
+        font-size: 13px;
+      }
+      .refused {
+        color: var(--stuck);
+      }
+    }
+    .field-box-end {
+      flex-wrap: wrap;
+      gap: 4px 7px;
+
+      input {
+        flex: 1 1 160px;
+      }
+    }
+  }
+  .walk-ask-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    outline-offset: -2px;
+  }
+  .walk-ask-inside {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 14px 18px 12px;
+  }
+  .walk-sent {
+    padding: 10px 13px 11px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--well);
+    font-size: 13px;
+    --ko: var(--well);
+
+    > header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 2px 7px;
+    }
+    .button {
+      min-height: 28px;
+    }
+    h3 {
+      flex: 1;
+      font-family: inherit;
+      font-size: 13px;
+    }
+    pre {
+      margin: 6px 0;
+      padding: 7px 10px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: var(--card);
+      line-height: 1.45;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      user-select: text;
+    }
+    > p {
+      font-weight: 500;
+    }
+  }
+
+  /* Only while the chat is open, and there is no room for the steps beside it. */
+  .walk-strip {
+    display: none;
+  }
+
+  .walk-away {
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+    line-height: 1.45;
+
+    h3 {
+      margin-bottom: 7px;
+      font-family: inherit;
+      font-size: 14px;
+    }
+    .walk-card > p,
+    .walk-card > div {
+      padding: 10px 14px 11px;
+    }
+    .walk-card > p {
+      display: flex;
+      gap: 11px;
+    }
+    .walk-card > div {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+      border-top: 1px solid var(--line);
+    }
+    .refused-box {
+      margin-top: 0;
+    }
+  }
+
+  .connect-here {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 16px;
+    padding: 18px 20px;
+    border: 1.5px solid var(--acc);
+    border-radius: 10px;
+    background: var(--soft);
+    line-height: 1.48;
+    --ko: var(--soft);
+
+    > .connect-icon {
+      display: flex;
+      color: var(--acc);
+    }
+    > div {
+      flex: 1 1 260px;
+      min-width: 0;
+      text-wrap: pretty;
+    }
+    p {
+      font-size: 15px;
+      font-weight: 700;
+    }
+    p + p {
+      margin-top: 4px;
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 400;
+    }
+  }
+
+  @media (max-width: 1200px) {
+    .walk-column,
+    .walk-foot > div {
+      padding-inline: 18px;
+    }
+    .walk[data-asking] {
+      .walk-rail {
+        display: none;
+      }
+      .walk-main {
+        margin-left: 8px;
+      }
+      .walk-strip {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        min-height: 42px;
+        padding: 6px 14px;
+        border-bottom: 1px solid var(--line);
+
+        > strong {
+          min-width: 0;
+          font-size: 15px;
+        }
+        > span:not(.walk-pill) {
+          flex: 1;
+        }
+      }
+      .walk-ask {
+        flex: 1;
+      }
+    }
+  }
+  @media (max-width: 1000px), (max-height: 700px) {
+    .walk-rail {
+      gap: 12px;
+      width: 192px;
+      padding: 12px 9px;
+
+      ol {
+        gap: 2px;
+      }
+      li {
+        padding-block: 5px;
+      }
+    }
+    .walk-column {
+      gap: 10px;
+      padding-block: 14px;
+    }
+    .walk-foot > div {
+      padding-block: 9px;
+    }
+    .walk-head {
+      h1 {
+        font-size: 20px;
+      }
+      > .button {
+        margin-top: 0;
+      }
+    }
+    .walk-top {
+      min-height: 44px;
+      padding: 7px 16px;
+    }
+    .walk-fields > li {
+      grid-template-columns: 204px minmax(0, 1fr);
+      gap: 6px 12px;
+      padding: 9px 14px 10px;
+    }
+    .walk-failed dl {
+      grid-template-columns: 124px minmax(0, 1fr);
+      gap: 7px 10px;
+    }
+  }
+  /* The same with letters that are larger than the window was made for. */
+  @media (max-width: 760px) {
+    /* No room for two: the chat stands alone, and "All steps" leads back. */
+    .walk[data-asking] {
+      .walk-here {
+        display: none;
+      }
+      .walk-ask {
+        border-left: 0;
+      }
+    }
+    .walk-fields > li,
+    .walk-failed dl,
+    .walk-fold-inside dl {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 2px;
+    }
+    .walk-failed dd + dt,
+    .walk-fold-inside dd + dt {
+      margin-top: 8px;
+    }
+  }
+}

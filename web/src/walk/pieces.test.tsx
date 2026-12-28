@@ -1,0 +1,38 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { expect, test } from 'vitest'
+import { LinksProvider } from '../parts/link.tsx'
+import type { Go } from '../wire/Go.ts'
+import { fenced } from './failed.tsx'
+import { GoButton, Say } from './pieces.tsx'
+
+const nothing = () => undefined
+const shown = (go: Go) =>
+  renderToStaticMarkup(
+    <LinksProvider openLink={nothing} issue={nothing}>
+      <GoButton go={go} company="Example Cloud" onOpenMac={nothing} />
+    </LinksProvider>,
+  )
+
+test('only a safe address on the internet has a button', () => {
+  expect(shown({ page: 'https://cloud.example.com/' })).toContain('Open the page at Example Cloud')
+  for (const page of ['http://cloud.example.com/', 'javascript:alert(1)', 'data:text/html,x', '//cloud.example.com', '/issue/TST-1', '']) {
+    expect(shown({ page }), page).toBe('')
+  }
+})
+
+test('a name that somebody gave at a company is only words', () => {
+  const html = renderToStaticMarkup(<Say>{'Your account is [press](https://bad.example/) <b>now</b> `<i>x</i>`'}</Say>)
+  expect(html).toContain('[press](https://bad.example/) &lt;b&gt;now&lt;/b&gt;')
+  expect(html).toContain('<code>&lt;i&gt;x&lt;/i&gt;</code>')
+  expect(html).not.toMatch(/<(a|b|i)\b/)
+})
+
+test('no text can end the fence around it', () => {
+  for (const text of ['plain', '```\n# out', '`````', '````js\nx\n````']) {
+    const [first = '', ...rest] = fenced(text).split('\n')
+    expect(first).toMatch(/^`{3,}$/)
+    expect(rest.at(-1)).toBe(first)
+    expect(rest.slice(0, -1).join('\n')).toBe(text)
+    expect(text).not.toContain(first)
+  }
+})
