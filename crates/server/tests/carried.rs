@@ -809,7 +809,6 @@ async fn a_file_from_sending_it_to_showing_it() {
     );
 }
 
-/// The key that only looks is enough to ask, and only the run says whose it is.
 #[tokio::test]
 async fn a_new_version_for_the_file_whose_number_is_given() {
     let s = Server::new();
@@ -832,6 +831,7 @@ async fn a_new_version_for_the_file_whose_number_is_given() {
     assert_eq!((made.id, made.version, &*made.name), (2, 2, "b.txt"));
 }
 
+/// The key that only looks is enough to ask, and only the run says whose it is.
 #[tokio::test]
 async fn whose_run_it_is() {
     let s = Server::new();

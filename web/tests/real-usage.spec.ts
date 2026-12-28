@@ -292,6 +292,65 @@ test.describe('the page of a file', () => {
     await expect(versions(page).filter({ hasText: 'Version 2' })).toHaveCount(1)
   })
 
+  test('a version for a file that was removed for good can only be let go, and the window says once why it stays', async ({ nonlinear, openWindow }, testInfo) => {
+    const id = await file(nonlinear, 'Dye the wool')
+    const { id: number } = await attach(nonlinear, id, 'a.txt', 'one')
+    const page = await openWindow({ path: at(id, number), mayComplain: true })
+    const go = await hold(page)
+    await choose(page, 'Add a new version', { name: 'a.txt', content: 'two' })
+    await expect(going(page)).toHaveAttribute('data-state', 'going')
+    await nonlinear.call({ owner: { trash: [{ kind: 'file', id: String(number) }] } })
+    const since = (await nonlinear.call({ window: 'trash' })).items[0]?.at ?? 0
+    await nonlinear.call({ owner: { empty_trash: [{ kind: 'file', id: String(number), at: since }] } })
+    await expect(heading(page, `This file isn’t on ${id}`)).toBeVisible()
+    go()
+    await expect(going(page)).toContainText(`File number ${String(number)} was removed for good, so it got no new version.`)
+    await expect(going(page).getByRole('button')).toHaveCount(1)
+    const leaves = () => page.evaluate(() => {
+      const detail: { how: string; state?: string } = { how: 'begin' }
+      window.dispatchEvent(new CustomEvent('nonlinear:leaving', { detail }))
+      return detail.state
+    })
+    for (let tries = 0; tries < 3; tries++) expect(await leaves()).toBe('needs_you')
+    await expect(toast(page, 'This window stays, because 1 file wasn’t attached.')).toHaveCount(1)
+    await expect(toast(page, 'This window stays')).toContainText('a.txt. Let it go.')
+    await expectNothingCutOff(page)
+    await picture(page, testInfo.outputPath('removed-while-sending.png'))
+    await button(page, 'Take away the line about a.txt').focus()
+    await page.keyboard.press('Enter')
+    await expect(going(page)).toHaveCount(0)
+    expect(await leaves()).toBe('done')
+  })
+
+  test('whoever stops a version while its file is being put back reads that the file is back', async ({ nonlinear, openWindow }, testInfo) => {
+    const id = await file(nonlinear, 'Dye the wool')
+    const { id: number } = await attach(nonlinear, id, 'a.txt', 'one')
+    const page = await openWindow({ path: at(id, number), mayComplain: true })
+    const go = await hold(page)
+    await choose(page, 'Add a new version', { name: 'a.txt', content: 'two' })
+    await nonlinear.call({ owner: { trash: [{ kind: 'file', id: String(number) }] } })
+    go()
+    // The server puts it back at once. Only its answer takes until the test says so.
+    let answer: () => void = () => undefined
+    const held = new Promise<void>((resolve) => (answer = resolve))
+    await page.route('**/v1/call', async (route) => {
+      if (!(route.request().postData() ?? '').includes('"put_back"')) return route.fallback()
+      const response = await route.fetch()
+      await held
+      return route.fulfill({ response })
+    })
+    await button(page, 'Put it back and try again: a.txt').click()
+    await expect.poll(() => names(nonlinear, id)).toEqual(['a.txt 1'])
+    await button(page, 'Stop a.txt').focus()
+    await page.keyboard.press('Enter')
+    await expect(going(page)).toContainText('Stopped, so it isn’t attached')
+    answer()
+    await expect(going(page)).toContainText('Stopped, so it isn’t attached. The file itself is back from the trash')
+    await expectNothingCutOff(page)
+    await picture(page, testInfo.outputPath('stopped-and-back.png'))
+    expect(await names(nonlinear, id)).toEqual(['a.txt 1'])
+  })
+
   test('a file that wasn’t attached is spoken of on the page of another one, and shows on its own', async ({ nonlinear, openWindow }) => {
     const id = await file(nonlinear, 'Dye the wool')
     const { id: number } = await attach(nonlinear, id, 'a.txt', 'one')

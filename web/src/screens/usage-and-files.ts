@@ -216,10 +216,12 @@ export type Going = {
   | { state: 'next'; version: number | null }
   | { state: 'too_big' }
   /** What the server said, or that it didn't answer. It can be tried again. `inTrash`: the file
-      whose version it was to become is there, and is put back first then. */
-  | { state: 'refused'; why: string; inTrash?: boolean }
-  /** The owner stopped it, alone or with "Stop all of them". */
-  | { state: 'stopped' }
+      whose version it was to become is there, and is put back first then. `isGone`: that file was
+      removed for good, so trying again would never help. */
+  | { state: 'refused'; why: string; inTrash?: boolean; isGone?: boolean }
+  /** The owner stopped it, alone or with "Stop all of them". `isBack`: the file whose version it
+      was to become was put back for it, just before. */
+  | { state: 'stopped'; isBack?: boolean }
 )
 
 /** What was fetched of a file. The window decides by `fileKind` how much of it. */

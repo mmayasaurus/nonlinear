@@ -1,5 +1,5 @@
 import { few } from '../../parts/listed.ts'
-import { toast } from '../../parts/toast.tsx'
+import { toast, type ToastWords } from '../../parts/toast.tsx'
 import { Refused } from '../../store/carrier.ts'
 import type { Store, Unsaved } from '../../store/store.ts'
 import type { Attached } from '../../wire/Attached.ts'
@@ -38,6 +38,10 @@ interface One extends Goes {
   why: string
   /** The one whose next version it is lies in the trash. */
   inTrash: boolean
+  /** That one was removed for good. */
+  isGone: boolean
+  /** That one was put back for this, and then somebody stopped it. */
+  isBack: boolean
   until: AbortController
   /** By this the server names it, once all of it is there. */
   sha?: string | undefined
@@ -71,6 +75,8 @@ export class OnTheirWay {
   #isLooking = false
   /** Whoever closes the window has been told what holds it. */
   #hasSaid = false
+  /** Takes away what was said the last time. */
+  #unsay: () => void = () => undefined
 
   constructor(store: Store) {
     this.#store = store
@@ -116,7 +122,7 @@ export class OnTheirWay {
   readonly add = (files: readonly File[], goes: Goes) => {
     holdPage()
     const come = files.map((bytes): One => ({
-      ...goes, key: `file ${String(++this.#keys)}`, bytes, state: bytes.size > MOST ? 'too_big' : 'next', part: 0, why: '', inTrash: false, until: new AbortController(),
+      ...goes, key: `file ${String(++this.#keys)}`, bytes, state: bytes.size > MOST ? 'too_big' : 'next', part: 0, why: '', inTrash: false, isGone: false, isBack: false, until: new AbortController(),
     }))
     this.#set((all) => [...all.filter((one) => !this.#isIn(one, goes.place) || staysWithNext(one)), ...come])
     this.#goOn()
@@ -245,7 +251,10 @@ export class OnTheirWay {
       // Not quite 1 before the server has said yes: until then it can be stopped.
       const onProgress = (part: number) => { this.#change(key, { part: Math.min(part, 0.999) }) }
       const { sha } = await this.#store.sendFile(bytes, { onProgress, until: until.signal })
-      if (inTrash && file !== undefined) await this.#putBack(file)
+      if (inTrash && file !== undefined && (await this.#putBack(file, until.signal))) {
+        // It was stopped too late for that. Nobody should wonder where the file comes from.
+        this.#change(key, { isBack: true }, 'stopped')
+      }
       // Stopped in the last moment: it is on the disk, and nobody attaches it.
       if (!this.#change(key, { part: 1, sha, inTrash: false })) return
       const op = takes({ name: bytes.name, sha })
@@ -290,17 +299,26 @@ export class OnTheirWay {
     return items.some(({ kind, id }) => kind === 'file' && id === String(file))
   }
 
-  async #putBack(file: number) {
-    // Somebody else can have done so.
-    if (!(await this.#isInTrash(file))) return
+  /** Says whether it did. */
+  async #putBack(file: number, until: AbortSignal): Promise<boolean> {
+    // Somebody else can have done so, or whoever wanted it has stopped it.
+    const isThere = await this.#isInTrash(file)
+    if (!isThere || until.aborted) return false
     const { key, answer } = this.#store.send({ owner: { put_back: [{ kind: 'file', id: String(file) }] } })
     try {
       await answer
+      return true
     } catch (why) {
       // It is said at the file that was to go there.
       this.#store.unsaved().find(({ first, needsYou }) => first === key && needsYou)?.drop()
       throw why
     }
+  }
+
+  /** Whether a file isn't on its issue any more, though the issue is there. */
+  async #isRemoved({ place, file }: One): Promise<boolean> {
+    const { attachments } = await this.#store.call({ view: { id: place } })
+    return attachments.every(({ id }) => id !== file)
   }
 
   /** `isNo`: the server said so. */
@@ -311,14 +329,15 @@ export class OnTheirWay {
     const call = this.#callOf(one)
     if (call?.needsYou && !call.mayBeDone) call.drop()
     const inTrash = isNo && one.file !== undefined && (await this.#isInTrash(one.file).catch(() => false))
-    if (!this.#change(key, { state: 'refused', why, inTrash })) return
+    const isGone = isNo && one.file !== undefined && !inTrash && (await this.#isRemoved(one).catch(() => false))
+    if (!this.#change(key, { state: 'refused', why, inTrash, isGone })) return
     this.#tell(key)?.no(new Error(why))
     const now = this.#find(key)
     if (!now || [...this.#shown].some(({ place, shows }) => this.#isIn(now, place) && shows(asGoing(now)))) return
     // Nobody is on a page that shows it, so nothing else would say it.
     toast({
       text: `“${plainName(one.bytes.name)}” wasn’t attached.`, note: why, wrong: true, stays: true,
-      action: { name: againName(inTrash), onPress: () => { this.again(key) } },
+      action: isGone ? { name: 'Let it go', onPress: () => { this.takeAway(key) } } : { name: againName(inTrash), onPress: () => { this.again(key) } },
     })
   }
 
@@ -410,8 +429,13 @@ export class OnTheirWay {
     const refused = this.#all.filter(({ state }) => state === 'refused')
     const going = this.#all.filter(({ state }) => state === 'going' || state === 'next')
     if (refused.length > 0 && asked.state === 'done') asked.state = 'needs_you'
+    // The new one takes the place of the one before: each try to close would add another.
+    const say = (words: ToastWords) => {
+      this.#unsay()
+      this.#unsay = toast(words)
+    }
     if (asked.how === 'stayed' && going.length > 0) {
-      toast({
+      say({
         text: `This window stays, because ${count(going.length)} ${going.length === 1 ? 'is' : 'are'} still on ${going.length === 1 ? 'its' : 'their'} way.`,
         note: 'Close it once they are there.',
         icon: 'clip',
@@ -421,9 +445,10 @@ export class OnTheirWay {
       // Whenever that turns out: while another file was still going, nobody could say it yet.
       this.#hasSaid = true
       const names = refused.slice(0, 3).map(({ bytes }) => plainName(bytes.name)).join(', ')
-      toast({
+      const them = refused.length === 1 ? 'it' : 'them'
+      say({
         text: `This window stays, because ${count(refused.length)} ${refused.length === 1 ? 'wasn’t' : 'weren’t'} attached.`,
-        note: `${names}${refused.length > 3 ? ' and more' : ''}. Try again, or let ${refused.length === 1 ? 'it' : 'them'} go.`,
+        note: `${names}${refused.length > 3 ? ' and more' : ''}. ${refused.every(({ isGone }) => isGone) ? `Let ${them} go` : `Try again, or let ${them} go`}.`,
         wrong: true,
         action: { name: refused.length === 1 ? 'Let it go' : 'Let them go', onPress: () => { this.#letGo(({ state }) => state === 'refused') } },
       })
@@ -431,7 +456,7 @@ export class OnTheirWay {
   }
 }
 
-function asGoing({ key, bytes: { name, size }, file, state, part, why, inTrash }: One): Going {
+function asGoing({ key, bytes: { name, size }, file, state, part, why, inTrash, isGone, isBack }: One): Going {
   const one = { key, name, size, ...(file !== undefined && { file }) }
   switch (state) {
     case 'going':
@@ -439,7 +464,9 @@ function asGoing({ key, bytes: { name, size }, file, state, part, why, inTrash }
     case 'next':
       return { ...one, state, version: null }
     case 'refused':
-      return { ...one, state, why, ...(inTrash && { inTrash }) }
+      return { ...one, state, why, ...(inTrash && { inTrash }), ...(isGone && { isGone }) }
+    case 'stopped':
+      return { ...one, state, ...(isBack && { isBack }) }
     default:
       return { ...one, state }
   }

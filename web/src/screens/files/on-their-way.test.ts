@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { ToastWords } from '../../parts/toast.tsx'
+import { Refused } from '../../store/carrier.ts'
 import type { Store } from '../../store/store.ts'
 import type { FileView } from '../../wire/FileView.ts'
 import type { Op } from '../../wire/Op.ts'
@@ -11,13 +12,14 @@ import { OnTheirWay } from './on-their-way.ts'
 // The order of things that a browser test can't hold still. Everything else is tried on a real
 // server, in tests/real-usage.spec.ts.
 
-const told = vi.hoisted(() => vi.fn<(words: ToastWords) => void>())
+const told = vi.hoisted(() => vi.fn<(words: ToastWords) => () => void>())
 vi.mock('../../parts/toast.tsx', () => ({ toast: told }))
 
 let page: EventTarget
 let kept: Map<string, string>
 beforeEach(() => {
-  told.mockClear()
+  told.mockReset()
+  told.mockImplementation(() => () => undefined)
   page = Object.assign(new EventTarget(), { location: { pathname: '/usage' } })
   kept = new Map()
   vi.stubGlobal('window', page)
@@ -43,7 +45,7 @@ interface Call {
 }
 
 /** A store that answers when the test says so. */
-function aStore({ versions = [] as string[] } = {}) {
+function aStore({ versions = [] as string[], ...has }: { versions?: string[]; trash?: () => Promise<number[]>; files?: number[] } = {}) {
   const sending: { name: string; done: () => void; no: (why: string) => void; until: AbortSignal | undefined }[] = []
   const asked: { op: Op; yes: () => void; no: (why: string) => void }[] = []
   const names = new Map<string, string>()
@@ -58,7 +60,10 @@ function aStore({ versions = [] as string[] } = {}) {
       listeners.add(tell)
       return () => { listeners.delete(tell) }
     },
-    call: (op: Op) => Promise.resolve('view' in (op as object) ? { attachments: [{ id: 1, versions: versions.map((sha) => ({ sha })) }] } : { items: [] }),
+    call: async (op: Op) =>
+      'view' in (op as object)
+        ? { attachments: (has.files ?? [1]).map((id) => ({ id, versions: versions.map((sha) => ({ sha })) })) }
+        : { items: ((await has.trash?.()) ?? []).map((id) => ({ kind: 'file', id: String(id) })) },
     sendFile: (file: File, { until, onProgress }: { until?: AbortSignal; onProgress?: (part: number) => void }) =>
       new Promise((resolve, reject) => {
         onProgress?.(0.5)
@@ -75,7 +80,7 @@ function aStore({ versions = [] as string[] } = {}) {
             then?.(said)
             resolve(said)
           },
-          no: (why) => { reject(new Error(why)) },
+          no: (why) => { reject(new Refused(404, { message: why, detail: null, life: null })) },
         })),
     }),
   }
@@ -256,6 +261,57 @@ test('whoever needs to know as what a file was attached hears it, and "Try again
   await expect(third).rejects.toThrow('It was stopped')
 })
 
+test('one whose file was removed for good can only be let go, and one whose issue is away can be tried again', async () => {
+  for (const [files, isGone] of [[[1], true], [[1, 3], false]] as const) {
+    told.mockClear()
+    const { store, sending, asked } = aStore({ files: [...files] })
+    const all = new OnTheirWay(store)
+    all.add([text('a')], { ...goes, file: 3 })
+    sending[0]?.done()
+    await later()
+    asked[0]?.no('No.')
+    await later()
+    expect(all.of('TST-1')[0]).toMatchObject({ state: 'refused', why: 'No.', ...(isGone && { isGone }) })
+    const [words] = told.mock.lastCall ?? []
+    expect(words?.action?.name).toBe(isGone ? 'Let it go' : 'Try again')
+    words?.action?.onPress()
+    expect(states(all)).toEqual(isGone ? [] : ['a going'])
+    all.stopAll('TST-1')
+  }
+})
+
+test('one that is stopped before its old file is put back leaves that where it is, and later it says that it is back', async () => {
+  for (const comes of ['before', 'while'] as const) {
+    let look: () => void = () => undefined
+    let isFirst = true
+    const { store, sending, asked } = aStore({
+      // The first answer is about the refusal. The second one comes when the test says so.
+      trash: () => {
+        if (!isFirst) return new Promise((resolve) => { look = () => { resolve([3]) } })
+        isFirst = false
+        return Promise.resolve([3])
+      },
+    })
+    const all = new OnTheirWay(store)
+    all.add([text('a')], { ...goes, file: 3 })
+    sending[0]?.done()
+    await later()
+    asked[0]?.no('It is in the trash.')
+    await later()
+    all.again(keyOf(all))
+    sending[1]?.done()
+    await later()
+    if (comes === 'before') all.stop(keyOf(all))
+    look()
+    await later()
+    if (comes === 'while') all.stop(keyOf(all))
+    asked[1]?.yes()
+    await later()
+    expect(asked.slice(1).map(({ op }) => op)).toEqual(comes === 'before' ? [] : [{ owner: { put_back: [{ kind: 'file', id: '3' }] } }])
+    expect(all.of('TST-1')).toEqual([{ key: keyOf(all), name: 'a', size: 4, file: 3, state: 'stopped', ...(comes === 'while' && { isBack: true }) }])
+  }
+})
+
 const big = text('big.mov')
 Object.defineProperty(big, 'size', { value: MOST + 1 })
 const leave = (how: string, state: string) => {
@@ -288,8 +344,15 @@ test('a window that stays says why once, also if that turns out only while it is
   expect(leave('ask', 'done')).toBe('needs_you')
   expect(told).toHaveBeenCalledOnce()
   expect(told.mock.lastCall?.[0].text).toBe('This window stays, because 1 file wasn’t attached.')
+  // The next try says it anew, and takes the message of the one before away.
+  const closes = vi.fn()
+  told.mockImplementation(() => closes)
   leave('begin', 'done')
   expect(told).toHaveBeenCalledTimes(2)
+  expect(closes).not.toHaveBeenCalled()
+  leave('begin', 'done')
+  expect(told).toHaveBeenCalledTimes(3)
+  expect(closes).toHaveBeenCalledOnce()
 })
 
 const there = (id: number, name: string, ...versions: number[]): FileView => ({ id, name, outside: false, versions: versions.map((version) => ({ version, sha: '', size: 1, author: 'owner', at: 0 })) })

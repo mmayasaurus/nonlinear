@@ -165,7 +165,7 @@ function OnItsWay({ file, onStop, onAgain, onTakeAway, off }: OnItsWayProps) {
         // Other buttons once it is over. The line has the focus when they change. While it is on
         // its way, "Stop" stays the same button, also when its turn comes.
         <Goes key={isLeft ? state : 'on its way'} to={line} className="going-does">
-          {file.state === 'refused' && (
+          {file.state === 'refused' && !file.isGone && (
             <Button size="small" off={off} label={`${againName(file.inTrash === true)}: ${name}`} onPress={() => { onAgain(key) }}>
               {againName(file.inTrash === true)}
             </Button>
@@ -192,6 +192,6 @@ function saysOf(file: Going): string {
     case 'refused':
       return file.why
     case 'stopped':
-      return 'Stopped, so it isn’t attached'
+      return `Stopped, so it isn’t attached${file.isBack ? '. The file itself is back from the trash' : ''}`
   }
 }
