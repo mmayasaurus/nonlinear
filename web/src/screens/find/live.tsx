@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { toast } from '../../parts/toast.tsx'
 import { useBasics, useRows } from '../../store/hooks.tsx'
 import { useNewIssues } from '../new/live.tsx'
@@ -89,19 +89,20 @@ export function LiveSearch() {
 }
 
 /** What is typed, and what of it is looked for: a moment after the last letter. That stands in
-    the address too. If another address comes, such as from the command menu, its words count. */
+    the address too. If another address comes, such as from the command menu, what was typed there
+    counts, and else its words. */
 function useTyped() {
   const [inAddress, setInAddress] = useWords('words')
-  const [typed, setTyped] = useState(inAddress)
+  // Kept with the entry of the history: a key can lead away before the words stand in the address,
+  // and by then the address is another one's.
+  const [typed, setTyped] = useKept('typed', inAddress)
   const [asked, setAsked] = useState(inAddress)
   const [before, setBefore] = useState(inAddress)
   if (inAddress !== before) {
     setBefore(inAddress)
-    // Unless they came from here: somebody can have typed on since.
-    if (inAddress !== asked) {
-      setTyped(inAddress)
-      setAsked(inAddress)
-    }
+    // `typed` belongs to the entry already. Nothing to do if they came from here: somebody can
+    // have typed on since.
+    if (inAddress !== asked) setAsked(inAddress)
   }
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => {
@@ -109,9 +110,17 @@ function useTyped() {
   }, [])
   const ask = (now: string) => {
     clearTimeout(timer.current)
+    timer.current = undefined
     setAsked(now)
     setInAddress(now)
   }
+  // Whoever comes back finds the last word too, also if they left before it was asked for.
+  const catchUp = useEffectEvent(() => {
+    if (timer.current === undefined && typed !== asked) ask(typed)
+  })
+  useEffect(() => {
+    catchUp()
+  }, [typed, asked])
   return {
     typed,
     asked,
