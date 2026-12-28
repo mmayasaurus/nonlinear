@@ -9,10 +9,11 @@ import type { CopyKind } from '../../wire/CopyKind.ts'
 import { useShortcuts } from '../shortcuts/use-shortcuts.ts'
 import { Around, type AroundAScreen, type ScreenKeys } from './around.ts'
 import { AwayBar, CopyBar } from './bars.tsx'
+import { bringBack } from './bring-back.ts'
 import { Broke } from './broke.tsx'
 import { Nowhere, titleOf } from './nowhere.tsx'
 import { useOwnKeys } from './own-keys.ts'
-import { findFocus, moveOn, nameOfFocus, placeOf } from './places.ts'
+import { moveOn, nameOfFocus, placeOf } from './places.ts'
 import { ChoicesBelow, find, Router, useAddress, useGo } from './router.tsx'
 import { addressOf, entryOf, homeOf, isAlways, isBuilt, lookUp, nameOf, type Built, type Known, type Leads, type Line } from './screen.ts'
 import { NARROWEST, Sidebar, WIDEST } from './sidebar.tsx'
@@ -250,7 +251,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
               aria-label={name}
               onScrollCapture={({ target }) => {
                 if (!(target instanceof HTMLElement) || target.dataset['place'] === undefined) return
-                placeOf(below.entry).scrolled.set(target.dataset['place'], { top: target.scrollTop, left: target.scrollLeft })
+                const place = placeOf(below.entry)
+                if (place.isBroughtBack !== true) place.scrolled.set(target.dataset['place'], { top: target.scrollTop, left: target.scrollLeft })
               }}
               onFocusCapture={({ target, currentTarget }) => {
                 if (target !== currentTarget) placeOf(below.entry).focus = nameOfFocus(target, currentTarget)
@@ -349,52 +351,4 @@ function ForAnIssue({ id, now, gone, onGone, children }: ForAnIssueProps) {
   if (isGone) return gone
   if (called !== undefined && called !== id) return <Elsewhere address={now(called)} />
   return children
-}
-
-/** Whoever comes back is where they were: every list as far down as it was, and the focus on
-    what they had opened. A long list draws its lines only as it is scrolled, so this tries for
-    a moment until they are there. It stops as soon as somebody does something. */
-function bringBack(frame: HTMLElement, entry: string): () => void {
-  const { scrolled, focus } = placeOf(entry)
-  let tries = 60
-  let next = 0
-  let hasFocus = false
-  /** For so many looks in a row everything was in its place. */
-  let still = 0
-  const stop = () => {
-    tries = 0
-    cancelAnimationFrame(next)
-    for (const name of ['pointerdown', 'keydown', 'wheel'] as const) window.removeEventListener(name, stop, true)
-  }
-  const attempt = () => {
-    let isThere = true
-    for (const [name, { top, left }] of scrolled) {
-      const box = frame.querySelector(`[data-place="${CSS.escape(name)}"]`)
-      if (!box) isThere = false
-      else if (Math.abs(box.scrollTop - top) > 1 || Math.abs(box.scrollLeft - left) > 1) {
-        box.scrollTo(left, top)
-        isThere = false
-      }
-    }
-    // Only once the lists are where they were, and have heard of it: a list that gets the focus
-    // in a line brings that line into sight, by where it believes it is.
-    if (isThere && !hasFocus) {
-      const line = focus && findFocus(focus, frame)
-      if (line) line.focus({ preventScroll: true })
-      else if (focus === undefined && !frame.contains(document.activeElement)) frame.focus()
-      hasFocus = line !== undefined || focus === undefined
-    }
-    still = isThere && hasFocus ? still + 1 : 0
-    tries -= 1
-    if (still < 2 && tries > 0) {
-      next = requestAnimationFrame(attempt)
-      return
-    }
-    // The line isn't there any more: the screen itself is where it begins.
-    if (!hasFocus && !frame.contains(document.activeElement)) frame.focus()
-    stop()
-  }
-  for (const name of ['pointerdown', 'keydown', 'wheel'] as const) window.addEventListener(name, stop, true)
-  attempt()
-  return stop
 }

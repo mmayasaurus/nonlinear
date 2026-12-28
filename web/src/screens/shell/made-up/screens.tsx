@@ -1,6 +1,6 @@
 // For development and for the tests only, and in nothing that ships: screens that are made up,
 // so that the window around them can be tried before a real one is built.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { ListLayout, Virtualizer } from 'react-aria-components/Virtualizer'
 import { Button } from '../../../parts/button.tsx'
@@ -17,9 +17,15 @@ import { useChoice } from '../router.tsx'
 import { addressOf, type AlwaysProps, type Line, type ScreenProps } from '../screen.ts'
 
 /** What goes wrong on purpose, for the tests: `?breaks=count` at the first address. */
-const breaks = new URLSearchParams(window.location.search).get('breaks')
+const asked = new URLSearchParams(window.location.search)
+const breaks = asked.get('breaks')
+/** Until a test says that it is mended. */
+let isMended = false
+window.addEventListener('made-up-mended', () => {
+  isMended = true
+})
 function mayBreak(what: string) {
-  if (breaks === what) throw new Error(`A made-up fault in ${what}.`)
+  if (breaks === what && !isMended) throw new Error(`A made-up fault in ${what}.`)
 }
 
 const flagged = ['waiting_on_you', 'needs_your_check'] as const
@@ -85,6 +91,7 @@ function Issues({ team }: ScreenProps) {
   const rows = useRows(team ? { team: team.prefix } : {})
   const [view, setView] = useChoice('view', 'list', ['list', 'board'])
   const [marked, setMarked] = useKept<string>('marked', '')
+  const [changing, setChanging] = useState('')
   useScreenKeys(
     () => 'list',
     (does) => {
@@ -100,17 +107,69 @@ function Issues({ team }: ScreenProps) {
         right={<Segments label="How to look at them" choices={views} value={view} onChange={setView} />}
       />
       <p className="made-up-line">
-        Shown as a {view}. <output aria-label="Marked">{marked === '' ? 'Nothing is marked' : `${marked} is marked`}</output>
+        Shown as a {view}. <output aria-label="Marked">{marked === '' ? 'Nothing is marked' : `${marked} is marked`}</output>{' '}
+        <output aria-label="Changing">{changing}</output>
       </p>
+      <div
+        className="made-up-keys"
+        role="presentation"
+        // The real rows take these letters themselves, see ../../issues/rows.ts.
+        onKeyDown={(event) => {
+          const what = { s: 'status', a: 'owners' }[event.key]
+          if (what === undefined || !(event.target instanceof HTMLElement) || event.target.dataset['key'] === undefined) return
+          event.preventDefault()
+          setChanging(`${what} of ${event.target.dataset['key']}`)
+        }}
+      >
+        <Virtualizer layout={ListLayout} layoutOptions={{ rowSize: 34 }}>
+          <GridList aria-label="Issues" className="made-up-list" data-place="issues" items={rows}>
+            {({ id, title }) => (
+              <GridListItem id={id} textValue={`${id} ${title}`} href={addressOf('/issue/:issue', { issue: id })} className="made-up-row">
+                <span className="made-up-id">{id}</span> <Words>{title}</Words>
+              </GridListItem>
+            )}
+          </GridList>
+        </Virtualizer>
+      </div>
+    </>
+  )
+}
+
+/** A list that comes in pieces, as a history does: 20 lines at first, and as many as a test
+    says once it says so. */
+function InPieces() {
+  const [count, setCount] = useState(20)
+  useEffect(() => {
+    const more = (event: Event) => {
+      if (event instanceof CustomEvent && typeof event.detail === 'number') setCount(event.detail)
+    }
+    window.addEventListener('made-up-lines', more)
+    return () => {
+      window.removeEventListener('made-up-lines', more)
+    }
+  }, [])
+  const lines = Array.from({ length: count }, (_, at) => ({ id: `line ${String(at + 1)}` }))
+  return (
+    <>
+      <Head title="In pieces" />
       <Virtualizer layout={ListLayout} layoutOptions={{ rowSize: 34 }}>
-        <GridList aria-label="Issues" className="made-up-list" data-place="issues" items={rows}>
-          {({ id, title }) => (
-            <GridListItem id={id} textValue={`${id} ${title}`} href={addressOf('/issue/:issue', { issue: id })} className="made-up-row">
-              <span className="made-up-id">{id}</span> <Words>{title}</Words>
-            </GridListItem>
-          )}
+        <GridList aria-label="Lines" className="made-up-list" data-place="lines" items={lines}>
+          {({ id }) => <GridListItem id={id} textValue={id} href="/issue/TST-1" className="made-up-row">{id}</GridListItem>}
         </GridList>
       </Virtualizer>
+    </>
+  )
+}
+
+/** Alone in the window, and it takes the focus itself. */
+function Welcome() {
+  return (
+    <>
+      <Head title="Welcome" />
+      <div className="made-up">
+        <Field label="What to call you" value="" onChange={() => undefined} />
+        <Button look="primary" autoFocus onPress={() => undefined}>Begin</Button>
+      </div>
     </>
   )
 }
@@ -170,6 +229,16 @@ function NewIssue({ close }: ScreenProps) {
   )
 }
 
+function NewProject({ close }: ScreenProps) {
+  return (
+    <Dialog title="Add a project" isOpen onClose={close} close="Close">
+      <div className="made-up">
+        <p>Nothing is made here.</p>
+      </div>
+    </Dialog>
+  )
+}
+
 /** Something that is always there, and opens with its key. */
 function Shortcuts({ isOpen, onClose }: AlwaysProps) {
   if (isOpen) mayBreak('always')
@@ -189,7 +258,7 @@ const ofPreferences = { general: 'General', look: 'Appearance', backups: 'Backup
 
 /** As ../../all.ts will be once screens are built: some lines have a screen, and "My issues"
     and "Usage and stats" have none yet. */
-export const madeUp: readonly Line[] = [
+const all: readonly Line[] = [
   { address: '/new', name: 'New issue', place: 'head', icon: 'write', key: 'new', over: true, makes: true, screen: NewIssue },
   { address: '/waiting', name: 'Waiting on you', place: 'news', icon: 'waiting', key: 'waiting', useCount: useWaiting, loud: true, screen: Waiting },
   { address: '/inbox', name: 'Inbox', place: 'news', icon: 'inbox', key: 'inbox', useCount: useNew, screen: Plain },
@@ -234,5 +303,17 @@ export const madeUp: readonly Line[] = [
     pages: ofPreferences,
     screen: withPages('/preferences/:page?', 'Preferences', ofPreferences),
   },
+  { address: '/projects/new', name: 'Add a project', over: true, makes: true, screen: NewProject },
+  { address: '/pieces', name: 'In pieces', screen: InPieces },
+  { address: '/welcome', name: 'Welcome', alone: true, screen: Welcome },
   { name: 'Shortcuts', key: 'shortcuts', always: Shortcuts },
 ]
+
+/** Without the screen at this address, or without any: `?without=/projects/new`, `?without=all`. */
+const without = asked.get('without')
+export const madeUp = all.map((line): Line => {
+  if (!('address' in line) || (without !== 'all' && line.address !== without)) return line
+  const unbuilt = { ...line }
+  delete unbuilt.screen
+  return unbuilt
+})

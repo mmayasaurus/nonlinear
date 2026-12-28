@@ -12,6 +12,12 @@
     padding: 10px 18px;
     color: var(--mut);
   }
+  .made-up-keys {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
   .made-up-list {
     display: block;
     flex: 1;

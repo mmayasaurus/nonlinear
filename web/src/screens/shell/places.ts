@@ -9,6 +9,9 @@ export interface Place {
   focus?: { place: string | undefined; key: string } | undefined
   /** What a screen keeps by itself, by name. */
   own: Map<string, unknown>
+  /** The window is bringing the lists back to where they were. A list that is still too short is
+      cut to what there is meanwhile, and that is no place that somebody chose. */
+  isBroughtBack?: boolean
 }
 
 /** So many entries are remembered. Nobody goes back further than that and misses it. */

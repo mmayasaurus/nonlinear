@@ -23,6 +23,33 @@ const keys = async (page: Page, ...all: string[]) => {
   for (const key of all) await page.keyboard.press(key)
 }
 
+/** As the app leads the window somewhere: `go` in crates/app/src/app.rs. */
+const lead = (page: Page, address: string) =>
+  page.evaluate((detail) => window.dispatchEvent(new CustomEvent('nonlinear:go', { cancelable: true, detail })), address)
+const scrolled = (page: Page) => page.locator('[data-place]').evaluate((box) => box.scrollTop)
+async function scrollTo(page: Page, top: number) {
+  await page.locator('[data-place]').evaluate((box, to) => {
+    box.scrollTo(0, to)
+  }, top)
+  await expect.poll(() => scrolled(page)).toBe(top)
+}
+/** Whoever comes back finds a list as it was within sixty pictures of the page. This is after
+    that, however slow the computer is. */
+const longAfter = (page: Page, pictures = 75) =>
+  page.evaluate(
+    (count) =>
+      new Promise<void>((done) => {
+        let left = count
+        const next = () => {
+          left -= 1
+          if (left > 0) requestAnimationFrame(next)
+          else done()
+        }
+        next()
+      }),
+    pictures,
+  )
+
 /** For a look that opens a whole window each time: one window alone can take longer than the usual
     wait on a busy computer, and then the look would end before its first answer. */
 const ANOTHER_WINDOW = { timeout: 90_000 }
@@ -230,6 +257,90 @@ for (const size of ['usual', 'least'] as const) {
     await expect.poll(() => focused(page)).toBe('TST-36')
   })
 }
+
+test('a list whose lines come late is where it was once they are there, unless somebody did something in it', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/inbox' })
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  const lines = (count: number) =>
+    page.evaluate((detail) => {
+      window.dispatchEvent(new CustomEvent('made-up-lines', { detail }))
+    }, count)
+  /** The list has twenty lines each time that somebody comes back, and the rest comes later. */
+  const awayAndBack = async () => {
+    await page.getByRole('row', { name: 'line 60' }).focus()
+    await keys(page, 'Enter')
+    await expect(heading(page, 'TST-1')).toBeVisible()
+    await page.goBack()
+    await expect(page.getByRole('row', { name: 'line 1', exact: true })).toBeVisible()
+  }
+  await lead(page, '/pieces')
+  await expect(page.getByRole('row').first()).toBeVisible()
+  await lines(80)
+  await scrollTo(page, 1_800)
+
+  // They come soon, and until then the list is cut to what there is.
+  await awayAndBack()
+  await longAfter(page, 15)
+  await lines(80)
+  await expect.poll(() => scrolled(page)).toBe(1_800)
+  await expect.poll(() => focused(page)).toBe('line 60')
+
+  // They come so late that the window has stopped trying. As long as there are too few, nothing
+  // moves. The focus is on the screen meanwhile, and goes to the line once that is there.
+  await awayAndBack()
+  await longAfter(page)
+  expect(await focused(page)).toBe('the screen')
+  await lines(40)
+  await longAfter(page, 20)
+  expect(await scrolled(page)).toBe(0)
+  await lines(80)
+  await expect.poll(() => scrolled(page)).toBe(1_800)
+  await expect.poll(() => focused(page)).toBe('line 60')
+
+  // Whoever scrolls, types or presses there wants to be where they are now.
+  const list = page.locator('[data-place]')
+  for (const [does, act] of [
+    ['scrolls', async () => { await list.hover(); await page.mouse.wheel(0, 20) }],
+    ['types', () => keys(page, 'ArrowDown')],
+    ['presses', () => page.getByRole('heading', { name: 'In pieces' }).click()],
+  ] as const) {
+    await awayAndBack()
+    await longAfter(page)
+    await act()
+    await lines(80)
+    await longAfter(page, 20)
+    expect(await scrolled(page), does).toBeLessThan(100)
+    expect(await focused(page), does).not.toBe('line 60')
+    await scrollTo(page, 1_800)
+  }
+})
+
+test('whoever comes back to a list that others made shorter has the focus on their line, or on the screen if it is gone', async ({ nonlinear, openWindow }) => {
+  // The server says no when it is asked for an issue in the trash.
+  const page = await openWindow({ ...shell, path: '/team/TST/issues', mayComplain: true })
+  await expect(page.getByRole('row').first()).toBeVisible()
+  await scrollTo(page, 1_000)
+  await page.getByRole('row', { name: /^TST-36 / }).focus()
+  await keys(page, 'Enter')
+  await expect(heading(page, 'TST-36')).toBeVisible()
+  const { rows } = await nonlinear.call({ window: { rows: { current: { team: 'TST' } } } })
+  const trash = (ids: readonly string[]) =>
+    nonlinear.call({ owner: { trash: ids.map((id) => ({ kind: 'issue' as const, id, held_by: rows.find((one) => one.id === id)?.claim?.crew ?? null })) } })
+  // So many of those above it that the list can't stand where it stood, and its line is
+  // further up than what is in sight.
+  await trash(rows.map(({ id }) => id).filter((id) => Number(id.slice(4)) < 29))
+  await page.goBack()
+  await expect(page.getByRole('row', { name: /^TST-40 / })).toBeVisible()
+  await expect.poll(() => focused(page)).toBe('TST-36')
+  await expect(page.getByRole('row', { name: /^TST-36 / })).toBeInViewport({ ratio: 1 })
+
+  await keys(page, 'Enter')
+  await expect(heading(page, 'TST-36')).toBeVisible()
+  await trash(['TST-36'])
+  await page.goBack()
+  await expect(page.getByRole('row', { name: /^TST-40 / })).toBeVisible()
+  await expect.poll(() => focused(page)).toBe('the screen')
+})
 
 test('a choice of a view is in the address, and is no step of its own on the way back', async ({ openWindow }) => {
   const page = await openWindow({ ...shell, path: '/waiting' })
