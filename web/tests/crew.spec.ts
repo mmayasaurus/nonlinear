@@ -395,6 +395,24 @@ test('changing an agent asks only for what was changed here, and says so if some
   await answer(page)
   await expect(row(page, 'agent-n')).toContainText('Quiet work')
 
+  // The answer comes while somebody looks at another page. So the form and the two values come
+  // up in the same moment, and both can be used: Esc closes one after the other.
+  await choose(page, 'agent-n', 'Change it')
+  await good.fill('Calm work')
+  await good.press('Enter')
+  await page.evaluate(() => { window.location.hash = 'accounts' })
+  await expect(line(page, 'Codex')).toBeVisible()
+  await tell(page, 'gallery-changed', 'Fast work')
+  await page.goBack()
+  await choose(page, 'agent-n', 'Go on writing')
+  await expect(both).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(both).toHaveCount(0)
+  await expect(good).toHaveValue('Calm work')
+  await good.press('Enter')
+  await answer(page)
+  await expect(row(page, 'agent-n')).toContainText('Calm work')
+
   // It is retired while its form is open: the form says so, and the words have a place afterwards.
   await choose(page, 'agent-n', 'Change it')
   await name.fill('agent-o')

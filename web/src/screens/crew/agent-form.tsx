@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { faceName, faceNames, Portrait, type FaceName } from '../../icons/portraits.tsx'
 import { BothValues } from '../../parts/both-values.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -276,7 +276,11 @@ interface MeanwhileProps {
 
 /** Two values for one thing. Neither goes without a word. It closes with an answer. */
 function Meanwhile({ was, changed: { field, there }, mine, onTheirs, onMine }: MeanwhileProps) {
-  const [isOpen, setIsOpen] = useState(true)
+  // It opens a moment after the form. Two dialogs that open at once shut each other off, and
+  // nothing on the page could be used any more: that happens if the answer is there already
+  // when the form opens.
+  const [isOpen, setIsOpen] = useState(false)
+  useEffect(() => { queueMicrotask(() => { setIsOpen(true) }) }, [])
   const answer = (then: () => void) => () => {
     setIsOpen(false)
     then()
