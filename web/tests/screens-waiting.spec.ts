@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { expectNoBarriers, heldIn, palettes, pointAt, press, until } from './gallery.ts'
 
-const all = ['WaitingAsk', 'WaitingCheck', 'WaitingGone', 'WaitingSaid', 'WaitingNotice', 'WaitingEmpty', 'Inbox', 'InboxEmpty', 'MyIssues', 'BrainPage', 'TeamSwitch', 'ProjectNew', 'ProjectSettings']
+const all = ['WaitingAsk', 'WaitingCheck', 'WaitingGone', 'WaitingLines', 'WaitingSaid', 'WaitingNotice', 'WaitingEmpty', 'Inbox', 'InboxEmpty', 'MyIssues', 'BrainPage', 'TeamSwitch', 'ProjectNew', 'ProjectSettings']
 /** The screens with the most colors on them: these are looked at in every palette. */
 const colorful = ['WaitingCheck', 'Inbox', 'BrainPage']
 
@@ -1183,6 +1183,20 @@ test('a file that showed something and isn’t there any more says so at its lin
   // Neither is among the files that can be looked at, and none is a link to nowhere.
   await expect(page.getByRole('list', { name: 'Files that show it' })).toHaveCount(0)
   await expect(lines.getByRole('link')).toHaveCount(0)
+})
+
+test('a check says which lines an agent wrote, because the owner accepts the work by them', async ({ page }) => {
+  await open(page, 'WaitingLines')
+  const lines = page.locator('.means li')
+  await expect(lines.nth(0)).toContainText('Every change in the history has an Undo')
+  await expect(lines.nth(0)).not.toContainText('Written by')
+  await expect(lines.nth(1)).toContainText('Written by agent-a')
+  await expect(lines.nth(2)).toContainText('Written by agent-b')
+  await expect(page.locator('.means > .means-by')).toHaveCount(0)
+  // One agent filed it and wrote all of them: that is said once.
+  await open(page, 'WaitingCheck')
+  await expect(page.locator('.means > .means-by')).toHaveText('agent-a wrote these lines.')
+  await expect(lines.getByText('Written by')).toHaveCount(0)
 })
 
 test('that nothing was refused takes no room and has no edge', async ({ page }) => {

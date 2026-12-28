@@ -80,6 +80,10 @@
       font-weight: 600;
     }
   }
+  .means > .means-by {
+    padding-bottom: 5px;
+  }
+  .means-by,
   .means-shown {
     color: var(--mut);
     font-size: 13px;

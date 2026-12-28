@@ -1,4 +1,5 @@
 import type { AskView } from '../../wire/AskView.ts'
+import type { DoneMeans } from '../../wire/DoneMeans.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 
 /** One thing under "Waiting on you". Its `key` stays the same when it is answered, so what is
@@ -90,4 +91,18 @@ export function noticeOf(text: string): { what: string; advice: string } {
   const end = /[.!?](?=\s)/.exec(text)
   if (!end) return { what: text.replace(/\.$/, ''), advice: '' }
   return { what: text.slice(0, end.index + (end[0] === '.' ? 0 : 1)), advice: text.slice(end.index + 1).trim() }
+}
+
+/** Which agent wrote the lines of "Done means", as `non show` says it: the owner accepts work by
+    them, so nobody may take an agent's words for the owner's. `all` wrote every one of them.
+    Else `of` says it of one line. Nothing is said of the owner's own lines, nor of an issue from
+    outside, which says that of all of its words. */
+export function whoWrote({ done_means, created_by, outside }: Pick<IssueView, 'done_means' | 'created_by' | 'outside'>) {
+  const of = ({ written_by }: Pick<DoneMeans, 'written_by'>) => {
+    const by = written_by ?? created_by
+    return outside || by === 'owner' || by === 'system' ? undefined : by
+  }
+  const [first, ...others] = done_means.map(of)
+  const all = others.every((one) => one === first) ? first : undefined
+  return { all, of: all === undefined ? of : () => undefined }
 }

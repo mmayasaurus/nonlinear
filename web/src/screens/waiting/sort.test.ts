@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import type { AskView } from '../../wire/AskView.ts'
 import type { CommentView } from '../../wire/CommentView.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
-import { countWaiting, finished, nextWaiting, noticeOf, saidNothing, sortWaiting, waitingSince } from './sort.ts'
+import { countWaiting, finished, nextWaiting, noticeOf, saidNothing, sortWaiting, waitingSince, whoWrote } from './sort.ts'
 
 const ask = (id: number, more: Partial<AskView> = {}): AskView => ({
   id, issue: 'TST-1', crew: 'agent-a', question: 'Which one?', choices: [], pick: null, reason: null, meanwhile: null,
@@ -79,4 +79,25 @@ test('a check whose issue says nothing about its finish keeps one name, whatever
   expect(finished(before).finishedAt).toBe(finished(after).finishedAt)
   expect(finished(after).at).toBe(120)
   expect(finished(issue('TST-6', [said('resolution', 40)])).finishedAt).toBe(40)
+})
+
+test('who wrote a line is whoever filed the issue, unless the line says otherwise', () => {
+  const lines = (created_by: string, wrote: (string | null | undefined)[], outside = false) => {
+    const done_means = wrote.map((written_by, id) => ({
+      id, text: 'It works', met_at: null, proof: null, by: null, attachment: null, gone_file: null, ...(written_by !== undefined && { written_by }),
+    }))
+    const { all, of } = whoWrote({ done_means, created_by, outside })
+    return { all, each: done_means.map(of) }
+  }
+  const [none, a, b] = [undefined, 'agent-a', 'agent-b']
+  // The owner filed it. An agent wrote one line anew, and that is the one that nobody may miss.
+  expect(lines('owner', [none, null, a])).toEqual({ all: none, each: [none, none, a] })
+  expect(lines('owner', [none, null])).toEqual({ all: none, each: [none, none] })
+  // An agent filed it, and the owner wrote the second line.
+  expect(lines('agent-a', [none, 'owner', 'agent-b'])).toEqual({ all: none, each: [a, none, b] })
+  expect(lines('agent-a', [none, a])).toEqual({ all: a, each: [none, none] })
+  expect(lines('owner', [a, a])).toEqual({ all: a, each: [none, none] })
+  // What came in from outside says so of all its words.
+  expect(lines('agent-a', [none, b], true)).toEqual({ all: none, each: [none, none] })
+  expect(lines('agent-a', [])).toEqual({ all: none, each: [] })
 })

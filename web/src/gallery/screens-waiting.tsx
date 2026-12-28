@@ -124,6 +124,13 @@ const lostFiles: IssueView = {
   done_means: check.done_means.map((line, i) => (i === 1 ? line : { ...line, attachment: null, gone_file: { id: line.id, removed: i === 0 } })),
 }
 
+/** The owner filed it, and agents wrote two of the lines by which it is accepted. */
+const agentsLines: IssueView = {
+  ...check,
+  created_by: 'owner',
+  done_means: check.done_means.map((line, i) => (i === 0 ? line : { ...line, written_by: i === 1 ? 'agent-a' : 'agent-b' })),
+}
+
 /** The store that is made up, one for a page, and whether something else is looked at now. */
 const Made = createContext<{ store: MadeUp; isElsewhere: boolean; off: string | undefined; lose: () => void } | null>(null)
 
@@ -557,6 +564,7 @@ export const screens: Record<string, () => ReactNode> = {
   WaitingAsk: () => <WaitingNow from={asks} checks={[check]} open={null} />,
   WaitingCheck: () => <WaitingNow from={asks} checks={[check]} open="check-TST-6" />,
   WaitingGone: () => <WaitingNow from={asks} checks={[lostFiles]} open="check-TST-6" />,
+  WaitingLines: () => <WaitingNow from={asks} checks={[agentsLines]} open="check-TST-6" />,
   WaitingSaid: () => <WaitingNow from={asks} checks={[check]} open="ask-6" />,
   WaitingNotice: () => <WaitingNow from={[notice, ...asks]} checks={[check]} open="ask-40" />,
   WaitingEmpty: () => <WaitingNow from={[]} open={null} />,

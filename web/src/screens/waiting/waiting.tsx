@@ -26,7 +26,7 @@ import type { TeamView } from '../../wire/TeamView.ts'
 import { NoFile } from '../files/no-file.tsx'
 import { Opened, PaneList, Panes, Quiet, Quote, Screen, useStaysOpen, type PaneGroup, type PaneListRef } from '../panes/panes.tsx'
 import type { FromStore } from '../panes/store.ts'
-import { countWaiting, finished, nextWaiting, noticeOf, saidNothing, sortWaiting, waitingSince, type WaitingKind, type WaitingThing } from './sort.ts'
+import { countWaiting, finished, nextWaiting, noticeOf, saidNothing, sortWaiting, waitingSince, whoWrote, type WaitingKind, type WaitingThing } from './sort.ts'
 import './waiting.css'
 
 /** What the page has to know about an issue that it only has the ID of. */
@@ -380,6 +380,7 @@ function Check(props: WaitingProps & { issue: IssueView } & Ways) {
   const { by, said, finishedAt: at, outside } = finished(issue)
   const who = by ?? 'Somebody'
   const more = pull?.(issue.id)
+  const wrote = whoWrote(issue)
   const files = new Map(issue.done_means.flatMap(({ attachment }) => (attachment ? [[attachment.id, attachment] as const] : [])))
   return (
     <Opened
@@ -397,8 +398,11 @@ function Check(props: WaitingProps & { issue: IssueView } & Ways) {
       {issue.done_means.length > 0 && (
         <section className="means">
           <h3>Done means</h3>
+          {wrote.all !== undefined && (
+            <p className="means-by"><Words>{`${wrote.all} wrote ${issue.done_means.length === 1 ? 'this line' : 'these lines'}.`}</Words></p>
+          )}
           <ul>
-            {issue.done_means.map((line) => <MeansLine key={line.id} line={line} fileHref={fileHref} />)}
+            {issue.done_means.map((line) => <MeansLine key={line.id} line={line} writtenBy={wrote.of(line)} fileHref={fileHref} />)}
           </ul>
         </section>
       )}
@@ -413,13 +417,14 @@ function Check(props: WaitingProps & { issue: IssueView } & Ways) {
   )
 }
 
-function MeansLine({ line, fileHref }: { line: DoneMeans; fileHref: WaitingProps['fileHref'] }) {
+function MeansLine({ line, writtenBy, fileHref }: { line: DoneMeans; writtenBy: string | undefined; fileHref: WaitingProps['fileHref'] }) {
   const { text, met_at: at, by, proof, attachment, gone_file: gone } = line
   return (
     <li>
       <StatusMark kind={at === null ? 'todo' : 'done'} name={at === null ? 'Not shown yet' : 'Shown'} size={20} />
       <div>
         <strong><Words>{text}</Words></strong>
+        {writtenBy !== undefined && <p className="means-by"><Words>{`Written by ${writtenBy}`}</Words></p>}
         <div className="means-shown">
           {at === null ? 'Nobody has shown this yet' : (
             <>
