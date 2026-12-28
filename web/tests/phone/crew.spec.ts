@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { asked, expectMadeForAPhone, looks, open, tap } from './phone.ts'
+import { asked, expectAboveKeyboard, expectInSight, expectMadeForAPhone, keyboards, looks, open, tap } from './phone.ts'
 
 // The crew on the phone, and one of them.
 
@@ -60,4 +60,12 @@ test('to somebody without an issue nobody can write yet', async ({ page }) => {
   await open(page, 'PhoneCrewFree')
   await expect(page.getByText('Nothing. It can take an issue by itself.')).toBeVisible()
   await expect(page.getByRole('textbox')).toHaveCount(0)
+})
+
+test('the keyboard covers nothing that is written to an agent', async ({ page }) => {
+  for (const size of ['usual', 'least'] as const) {
+    await open(page, 'PhoneCrewOne', { size }, { keyboard: '1' })
+    await expectAboveKeyboard(page, page.getByRole('textbox', { name: 'Write to agent-a' }), size)
+    await expectInSight(page, { size }, keyboards[size])
+  }
 })

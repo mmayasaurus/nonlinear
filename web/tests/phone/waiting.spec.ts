@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { asked, expectForFingers, expectInSight, expectMadeForAPhone, looks, open, tap } from './phone.ts'
+import { asked, expectAboveKeyboard, expectForFingers, expectInSight, expectMadeForAPhone, looks, open, tap } from './phone.ts'
 
 // "Waiting on you" on the phone, with made-up things that wait.
 
@@ -180,6 +180,13 @@ for (const size of ['usual', 'least'] as const) {
     expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual((size === 'usual' ? 844 : 568) - covered)
   })
 }
+
+test('the keyboard doesn’t cover what you say that you answered', async ({ page }) => {
+  for (const size of ['usual', 'least'] as const) {
+    await open(page, 'PhoneSaidNothing', { size }, { keyboard: '1' })
+    await expectAboveKeyboard(page, page.getByRole('textbox', { name: 'What you answered' }), size)
+  }
+})
 
 test('an accept that comes too late accepts nothing, and shows what is there now', async ({ page }) => {
   await open(page, 'PhoneCheck', {}, { late: '1' })

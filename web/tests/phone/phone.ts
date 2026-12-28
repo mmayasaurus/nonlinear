@@ -119,6 +119,24 @@ export async function expectInSight(page: Page, { size = 'usual' }: Look = {}, k
   expect(outside).toEqual([])
 }
 
+/** The field that is written in stands wholly between the notch and the keyboard. The gallery's
+    keyboard is as high as an iPhone's of that size. */
+export const keyboards = { usual: 292, least: 260 }
+export async function expectAboveKeyboard(page: Page, field: Locator, size: 'usual' | 'least') {
+  await field.click()
+  await expect(field).toBeFocused()
+  await expectUncovered(field, size)
+}
+
+/** The same for something to press beside it. */
+export async function expectUncovered(one: Locator, size: 'usual' | 'least') {
+  const box = await one.boundingBox()
+  expect(box).not.toBeNull()
+  if (!box) return
+  expect(box.y).toBeGreaterThanOrEqual(sizes[size].top - 1)
+  expect(box.y + box.height).toBeLessThanOrEqual(sizes[size].height - keyboards[size])
+}
+
 /** All of it, for one page. `inside`: what lies over the page, such as a sheet. */
 export async function expectMadeForAPhone(page: Page, look: Look, inside?: string) {
   // The iPhone's own bars are only drawn, and axe can't tell that nothing of ours is under them.

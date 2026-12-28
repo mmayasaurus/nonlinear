@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { asked, expectInSight, expectMadeForAPhone, looks, open, tap } from './phone.ts'
+import { asked, expectAboveKeyboard, expectInSight, expectMadeForAPhone, expectUncovered, looks, open, tap } from './phone.ts'
 
 // One issue on the phone: its fields, its talk and its menu.
 
@@ -180,5 +180,16 @@ test('the keyboard covers nothing that is written', async ({ page }) => {
     const box = await page.locator('.field-box').boundingBox()
     expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(size === 'usual' ? 844 - 292 : 568 - 260)
     await expectInSight(page, { size }, size === 'usual' ? 292 : 260)
+  }
+})
+
+test('the keyboard covers neither a day of one’s own nor its button', async ({ page }) => {
+  for (const size of ['usual', 'least'] as const) {
+    await open(page, 'PhoneIssue', { size }, { keyboard: '1' })
+    await tap(page, menu(page))
+    await tap(page, inSheet(page, /^Due/))
+    await expectAboveKeyboard(page, page.getByLabel('Another day'), size)
+    await page.getByLabel('Another day').fill('2027-03-04')
+    await expectUncovered(button(page, 'Due March 4'), size)
   }
 })

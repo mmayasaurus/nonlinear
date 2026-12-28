@@ -3,7 +3,7 @@ import { Input, Label, TextField } from 'react-aria-components/TextField'
 import { dayInWords, isDay, useClock } from '../../parts/ago.tsx'
 import { dayAt, friday, later } from '../../parts/days.ts'
 import { Pick } from './pick.tsx'
-import { Big } from './press.tsx'
+import { Big, ComesUp } from './press.tsx'
 
 const NONE = 'none'
 
@@ -35,7 +35,7 @@ export function Due({ value, onPick }: { value: string | null; onPick: (day: str
         <Label>Another day</Label>
         <Input />
       </TextField>
-      {isNew && <Big look="yes" onPress={() => { onPick(typed) }}>{`Due ${dayInWords(typed, today, 'on')}`}</Big>}
+      {isNew && <ComesUp><Big look="yes" onPress={() => { onPick(typed) }}>{`Due ${dayInWords(typed, today, 'on')}`}</Big></ComesUp>}
     </>
   )
 }

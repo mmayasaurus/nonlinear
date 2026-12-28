@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { asked, expectMadeForAPhone, looks, open, tap } from './phone.ts'
+import { asked, expectAboveKeyboard, expectInSight, expectMadeForAPhone, expectUncovered, keyboards, looks, open, tap } from './phone.ts'
 
 // The settings of this phone.
 
@@ -96,4 +96,19 @@ test('taking it off is done on the Mac, and it says what a lost phone keeps', as
   await expect(sheet).toContainText('So erase it with Apple’s Find My.')
   await tap(page, button(page, 'Close'))
   await expect(sheet).toHaveCount(0)
+})
+
+test('the keyboard covers neither a number of one’s own nor its button', async ({ page }) => {
+  for (const size of ['usual', 'least'] as const) {
+    await open(page, 'PhoneSettings', { size }, { keyboard: '1' })
+    await tap(page, button(page, /^What stays on this phone/))
+    await tap(page, button(page, 'More options'))
+    for (const [unit, number] of [['days', '45'], ['seconds', '20']] as const) {
+      const field = page.getByRole('textbox', { name: `Another number of ${unit}` })
+      await expectAboveKeyboard(page, field, size)
+      await field.fill(number)
+      await expectUncovered(button(page, `Take ${number} ${unit}`), size)
+    }
+    await expectInSight(page, { size }, keyboards[size])
+  }
 })

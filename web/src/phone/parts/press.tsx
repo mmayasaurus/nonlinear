@@ -102,3 +102,13 @@ export function Line({ children, icon, now, leads = false, tone, ...way }: LineP
     </Any>
   )
 }
+
+function bringUp(one: HTMLElement | null) {
+  one?.scrollIntoView({ block: 'nearest' })
+}
+
+/** A button that is there only once something was typed. It would come up behind the keyboard,
+    and nobody would know of it, so it brings itself into sight. */
+export function ComesUp({ children }: { children: ReactNode }) {
+  return <div ref={bringUp}>{children}</div>
+}

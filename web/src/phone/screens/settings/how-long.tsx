@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Field } from '../../../parts/field.tsx'
 import { Pick } from '../../parts/pick.tsx'
-import { Big } from '../../parts/press.tsx'
+import { Big, ComesUp } from '../../parts/press.tsx'
 
 const NEVER = 'never'
 
@@ -34,7 +34,7 @@ export function HowLong({ label, value, usual, unit, never, risk, onPick }: HowL
       />
       {value === null && <p className="risk" role="status">{risk}</p>}
       <Field label={`Another number of ${unit[1]}`} inputMode="numeric" value={typed} onChange={setTyped} />
-      {other > 0 && <Big onPress={() => { onPick(other); setTyped('') }}>{`Take ${named(other)}`}</Big>}
+      {other > 0 && <ComesUp><Big onPress={() => { onPick(other); setTyped('') }}>{`Take ${named(other)}`}</Big></ComesUp>}
     </>
   )
 }
