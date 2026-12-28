@@ -135,6 +135,12 @@ function LabelsPage({ team }: { team: TeamView }) {
   const [asking, setAsking] = useState<{ what: 'join' | 'trash'; label: number } | null>(null)
   const label = labels.find(({ id }) => id === asking?.label)
   const near = useNeighbor()
+  // The last label of a group takes the head of it along. What was before it then, or if nothing is
+  // left, the button for a new one.
+  const returnTo = () => {
+    const list = '[data-place="team-labels"]'
+    return near.returnTo() ?? [...document.querySelectorAll<HTMLElement>(`${list} [data-key]`)].at(-1) ?? document.querySelector<HTMLElement>(`${list} .team-list-more button`)
+  }
   const ask = (what: 'join' | 'trash', { id }: LabelView) => {
     // Its line can be gone before the question has closed.
     near.note(document.querySelector(`[data-place="team-labels"] [data-key="${String(id)}"]`))
@@ -151,14 +157,14 @@ function LabelsPage({ team }: { team: TeamView }) {
         onJoin={(one) => { ask('join', one) }}
         onTrash={(one) => { ask('trash', one) }}
       />
-      {label && asking?.what === 'trash' && <PuttingInTrash what={{ kind: 'label', id: String(label.id) }} name={label.name} onClose={close} returnTo={near.returnTo} />}
+      {label && asking?.what === 'trash' && <PuttingInTrash what={{ kind: 'label', id: String(label.id) }} name={label.name} onClose={close} returnTo={returnTo} />}
       {label && asking?.what === 'join' && (
         <Joining
           label={label}
           others={canJoin(label, labels, counts?.owner_checks ?? [])}
           issuesOf={(id) => counts?.labels.find((one) => one.id === id)?.issues ?? 0}
           onClose={close}
-          returnTo={near.returnTo}
+          returnTo={returnTo}
         />
       )}
     </>

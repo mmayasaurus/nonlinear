@@ -112,7 +112,7 @@ function Repo({ name, now, off, onChoose, onUnlink }: { name: string; now: RepoN
       <SettingsLine
         mark={<StatusMark kind="todo" silent />}
         id={name}
-      name={name}
+        name={name}
         tone="prog"
         state="GitHub doesn’t know it any more"
         action={<Button off={off} onPress={onChoose}>Choose again…</Button>}

@@ -252,6 +252,74 @@ test.describe('what was sent once isn’t sent again', () => {
     await allIsSaved(of)
   })
 
+  test('a project that was made and is in the trash by now is made anew, and not only said to be', async ({ nonlinear, openWindow }) => {
+    const of = await openWindow({ path: '/projects/new', mayComplain: true })
+    const sent = calls(of, 'add_project')
+    const intoTheTrash = async () => {
+      await expect.poll(() => projects(nonlinear)).toEqual(['Night shift'])
+      const [made] = (await basics(nonlinear)).projects
+      await nonlinear.call({ owner: { trash: [{ kind: 'project', id: String(made?.id) }] } })
+      expect(await projects(nonlinear)).toEqual([])
+      return made?.id
+    }
+    // The server broke after it made it, and the same words go out once more: from this very window,
+    // and from one that was closed and opened again.
+    for (const isClosed of [false, true]) {
+      await breaks(of, 'add_project')
+      await field(of, 'Name').fill('Night shift')
+      await field(of, 'What it is for').fill('In the morning I see what they did.')
+      await field(of, 'Name').press('Enter')
+      await expect(dialog(of)).toContainText('It broke.')
+      const first = await intoTheTrash()
+      if (isClosed) {
+        await of.keyboard.press('Escape')
+        await expect(dialog(of)).toHaveCount(0)
+        await away(of)
+        await of.getByRole('link', { name: 'Add a project' }).click()
+      }
+      const before = sent.length
+      await field(of, 'Name').press('Enter')
+      await expect(dialog(of)).toHaveCount(0)
+      const [again] = (await basics(nonlinear)).projects
+      expect(again).toMatchObject({ name: 'Night shift', goal: 'In the morning I see what they did.' })
+      expect(again?.id).not.toBe(first)
+      expect(sent.length).toBe(before + 2)
+      await expect.poll(() => drafts(nonlinear)).not.toContain('Night shift')
+      await allIsSaved(of)
+      await intoTheTrash()
+      await away(of)
+      if (!isClosed) await of.getByRole('link', { name: 'Add a project' }).click()
+    }
+  })
+
+  test('a project: whoever changed the draft since then means a new one, also with the same words', async ({ nonlinear, openWindow }) => {
+    const of = await openWindow({ path: '/projects/new', mayComplain: true })
+    const sent = calls(of, 'add_project')
+    const held = await hold(of, 'add_project', { reach: true })
+    await field(of, 'Name').fill('Night shift')
+    await isKept(nonlinear, 'Night shift')
+    await of.keyboard.press('Enter')
+    await held.isHeld()
+    await expect.poll(() => projects(nonlinear)).toEqual(['Night shift'])
+    await of.reload()
+    await expect(field(of, 'Name')).toHaveValue('Night shift')
+    const old = new Set(sent)
+    await field(of, 'Name').fill('')
+    await of.keyboard.press('Escape')
+    await expect(dialog(of)).toHaveCount(0)
+    await nonlinear.call({ owner: { trash: [{ kind: 'project', id: String((await basics(nonlinear)).projects[0]?.id) }] } })
+    await away(of)
+    await of.getByRole('link', { name: 'Add a project' }).click()
+    await field(of, 'Name').fill('Night shift')
+    await of.keyboard.press('Enter')
+    await expect(dialog(of)).toHaveCount(0)
+    expect(await projects(nonlinear)).toEqual(['Night shift'])
+    // At once under a new number, and not only after the old one.
+    expect(sent.filter((one) => !old.has(one))).toHaveLength(1)
+    expect(old.has(sent.at(-1) ?? '')).toBe(false)
+    expect(sent.at(-2)).toBe([...old].at(-1))
+  })
+
   test('a project: other words after the page was loaded anew are another project', async ({ nonlinear, openWindow }) => {
     const of = await openWindow({ path: '/projects/new', mayComplain: true })
     const held = await hold(of, 'add_project', { reach: true })
@@ -470,6 +538,46 @@ test.describe('words whose place has gone', () => {
     await expect(lost(of)).toContainText('Soft wool')
   })
 
+  test('the window for the name of a group never becomes one for another group or another name', async ({ nonlinear, openWindow }) => {
+    const groups = async () => Object.fromEntries((await basics(nonlinear)).labels.map(({ name, group }) => [name, group]))
+    const big = await label(nonlinear, 'Big', 'Size')
+    const small = await label(nonlinear, 'Small', 'Size')
+    await label(nonlinear, 'Dark', 'Tone')
+    const of = await openWindow({ path: page.labels, mayComplain: true })
+    const rename = async (group: string) => {
+      await away(of)
+      await button(of, `More about the group ${group}`).click()
+      await inMenu(of, /its name…$/).click()
+      await expect(dialog(of, `Another name for the group ${group}`)).toBeVisible()
+    }
+    // The first label of the group goes to another one.
+    await rename('Size')
+    await field(of, 'Name').fill('How b')
+    await nonlinear.call({ edit: [{ what: { label: big }, changes: [{ field: 'group', from: 'Size', to: 'Tone' }] }] })
+    await expect(of.locator('.team-group', { hasText: 'Size' }).locator('xpath=following-sibling::li[1]')).toContainText('Small')
+    await expect(dialog(of)).toHaveCount(0)
+    await expect(button(of, 'More about the group Size')).toBeFocused()
+    await of.keyboard.type('ig')
+    await of.keyboard.press('Enter')
+    await expect(dialog(of)).toHaveCount(0)
+    expect(await groups()).toMatchObject({ Big: 'Tone', Small: 'Size', Dark: 'Tone' })
+
+    // Another window gives it another name. What was begun is there to read.
+    await rename('Size')
+    await expect(field(of, 'Name')).toHaveValue('How b')
+    await field(of, 'Name').fill('Large')
+    await nonlinear.call({ edit: [{ what: { label: small }, changes: [{ field: 'group', from: 'Size', to: 'How big' }] }] })
+    await expect(dialog(of)).toHaveCount(0)
+    await expect(button(of, 'More about the group How big')).toBeFocused()
+    await expect(lost(of)).toContainText('as another name for the group Size, which isn’t here any more')
+    await expect(lost(of)).toContainText('Large')
+    // It doesn’t come up again by itself once a group is called so.
+    await nonlinear.call({ edit: [{ what: { label: small }, changes: [{ field: 'group', from: 'How big', to: 'Size' }] }] })
+    await expect(button(of, 'More about the group Size')).toBeVisible()
+    await expect(dialog(of)).toHaveCount(0)
+    expect(await groups()).toMatchObject({ Small: 'Size' })
+  })
+
   test('new words for a line of the brain that has gone are there after a reload, and those for another project’s aren’t', async ({ nonlinear, openWindow }) => {
     const [id, other] = [await project(nonlinear, 'Look and feel'), await project(nonlinear, 'Claims')]
     const rule = await nonlinear.call({ learn: { kind: 'rule', text: 'Keep it calm.', source: null, project: id } })
@@ -547,6 +655,23 @@ test.describe('whoever works by keys goes on from where they were', () => {
     await button(of, 'Join them').click()
     await expect(line(of, 'Felted')).toHaveCount(0)
     await expect(line(of, 'Spun')).toBeFocused()
+  })
+
+  test('after the last label of the last group is in the trash, and after the last one of all', async ({ nonlinear, openWindow }) => {
+    for (const [name, group] of [['Big', 'Size'], ['Dark', 'Tone']] as const) await label(nonlinear, name, group)
+    const of = await openWindow({ path: page.labels, mayComplain: true })
+    for (const [name, next] of [['Dark', line(of, 'Big')], ['Big', button(of, 'Add a label')]] as const) {
+      // The window hears of it before the yes is here: the line has gone when the question closes.
+      const held = await hold(of, '"trash":[', { reach: true })
+      await intoTrash(of, name)
+      await dialog(of).getByRole('button', { name: 'Put it in the trash' }).focus()
+      await of.keyboard.press('Enter')
+      await held.isHeld()
+      await expect(line(of, name)).toHaveCount(0)
+      held.go('on')
+      await expect(dialog(of)).toHaveCount(0)
+      await expect(next).toBeFocused()
+    }
   })
 
   test('after a repository was taken off the team', async ({ nonlinear, openWindow }) => {

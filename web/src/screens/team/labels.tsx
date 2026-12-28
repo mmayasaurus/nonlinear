@@ -6,6 +6,7 @@ import { Swatches } from '../../parts/choices.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { letGoOfNo, textOf } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
+import { restKeys, type ReturnTo } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule, MenuSection, SubMenu } from '../../parts/menu.tsx'
@@ -99,6 +100,11 @@ export function Labels(props: LabelsProps) {
 /** A name for a group that nobody has. */
 const isNewGroup = (name: string, groups: readonly LabelGroup[]) => name.trim() !== '' && !groups.some((one) => one.name === name.trim())
 
+/** What the head of a group is called among the lines of the list. */
+const headOf = (name: string | null) => `group ${name ?? ''}`
+/** The button of a group that is called so, wherever it stands by now. */
+const buttonOf = (name: string) => document.querySelector<HTMLElement>(`[data-place="team-labels"] [data-key="${CSS.escape(headOf(name))}"] .icon-button`)
+
 /** By its first label and not by its name: with another name it stays the same line, and whoever
     is in it stays there. */
 const keyOf = ({ name, labels }: LabelGroup) => `group ${name === null ? 'none' : String(Math.min(...labels.map(({ id }) => id)))}`
@@ -106,7 +112,10 @@ const keyOf = ({ name, labels }: LabelGroup) => `group ${name === null ? 'none' 
 /** The head of a group, with what holds for all of it. Its name is kept at each of its labels. */
 function Group({ team, group, off, edit, useDrafts }: LabelsProps & { group: LabelGroup }) {
   const { name, labels, pickOne } = group
-  const [isNaming, setNaming] = useState(false)
+  // The window belongs to the name for which it was opened. In another window its first label can go
+  // to another group, or the group gets another name. The words stay a draft of the old one then.
+  const [naming, setNaming] = useState<string | null>(null)
+  if (naming !== null && naming !== name) setNaming(null)
   const more = useRef<HTMLButtonElement>(null)
   const isBegun = textOf(useDrafts(aboutOf({ team: team.prefix })), nameDraft(name ?? '')).trim() !== ''
   // With its new name it can stand somewhere else in the list, and loses the focus by that.
@@ -119,7 +128,7 @@ function Group({ team, group, off, edit, useDrafts }: LabelsProps & { group: Lab
   // What holds for a group is set at any of its labels. The team's own comes before one of all teams.
   const at = labels.find((label) => label.team === team.prefix) ?? labels[0]
   return (
-    <li className="team-line team-group" data-key={keyOf(group)} tabIndex={-1}>
+    <li className="team-line team-group" data-key={headOf(name)} tabIndex={-1}>
       <h2><Words>{name ?? 'In no group'}</Words></h2>
       {name !== null && at && (
         <>
@@ -134,14 +143,15 @@ function Group({ team, group, off, edit, useDrafts }: LabelsProps & { group: Lab
             Only one of these on an issue
           </Switch>
           <Menu label={`The group ${name}`} width={220} button={<IconButton ref={more} icon="more" label={`More about the group ${name}`} size={30} iconSize={18} />}>
-            <MenuItem icon="write" off={offToWrite(off)} onAction={() => { setNaming(true) }}>{isBegun ? 'Go on writing its name…' : 'Change its name…'}</MenuItem>
+            <MenuItem icon="write" off={offToWrite(off)} onAction={() => { setNaming(name) }}>{isBegun ? 'Go on writing its name…' : 'Change its name…'}</MenuItem>
           </Menu>
-          {isNaming && (
+          {naming === name && (
             <GroupName
               {...{ name, team, off, useDrafts }}
               onClose={() => {
-                setNaming(false)
+                setNaming(null)
               }}
+              returnTo={() => buttonOf(name) ?? more.current}
               onSave={(to) => {
                 wasNamed.current = true
                 return edit(renamedGroup(group, to))
@@ -158,30 +168,42 @@ interface GroupNameProps extends Pick<LabelsProps, 'team' | 'off' | 'useDrafts'>
   name: string
   onClose: () => void
   onSave: (to: string) => Promise<unknown>
+  /** Where the focus goes if the group isn't what it was. */
+  returnTo: ReturnTo
 }
 
-function GroupName({ name, team, off, useDrafts, onClose, onSave }: GroupNameProps) {
+function GroupName({ name, team, off, useDrafts, onClose, onSave, returnTo }: GroupNameProps) {
   const writing = useDrafts(aboutOf({ team: team.prefix }))
   const draft = nameDraft(name)
   const text = textOf(writing, draft, name)
   const isSame = text.trim() === '' || text.trim() === name
+  // If it goes by itself, somebody is in the middle of a word.
+  const isOurs = useRef(false)
+  useLayoutEffect(() => () => {
+    if (!isOurs.current) restKeys()
+  }, [])
+  const close = () => {
+    isOurs.current = true
+    onClose()
+  }
   const save = () => {
     if (isSame || off !== undefined) return
     // The words stay a draft until the server has them.
     onSave(text.trim()).then(() => {
       writing.putAway(draft, text)
     }, quietly)
-    onClose()
+    close()
   }
   return (
     <Dialog
       title={`Another name for the group ${name}`}
       width={440}
       isOpen
-      onClose={onClose}
+      onClose={close}
+      returnTo={returnTo}
       actions={
         <>
-          <Button onPress={onClose}>Cancel</Button>
+          <Button onPress={close}>Cancel</Button>
           <Button look="primary" isDisabled={isSame} off={off} onPress={save}>Save</Button>
         </>
       }
