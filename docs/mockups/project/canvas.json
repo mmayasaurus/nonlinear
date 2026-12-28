@@ -4592,9 +4592,267 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "FindHits.dc.html": {
+   "x": 0,
+   "y": 46790,
+   "w": 1440,
+   "h": 900,
+   "title": "Search: hits by meaning and by words",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FindHitsDark.dc.html": {
+   "x": 1520,
+   "y": 46790,
+   "w": 1440,
+   "h": 900,
+   "title": "Search: hits by meaning and by words, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "FindHitsSmall.dc.html": {
+   "x": 3040,
+   "y": 46790,
+   "w": 960,
+   "h": 640,
+   "title": "Search: hits by meaning and by words, small window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FindNothing.dc.html": {
+   "x": 4080,
+   "y": 46790,
+   "w": 1440,
+   "h": 900,
+   "title": "Search: nothing fits, closest by words",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FindNothingDark.dc.html": {
+   "x": 5600,
+   "y": 46790,
+   "w": 1440,
+   "h": 900,
+   "title": "Search: nothing fits, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "FindWordsOnly.dc.html": {
+   "x": 7120,
+   "y": 46790,
+   "w": 1440,
+   "h": 900,
+   "title": "Search: by words only while the Mac reads",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FindWordsOnlyDark.dc.html": {
+   "x": 8640,
+   "y": 46790,
+   "w": 1440,
+   "h": 900,
+   "title": "Search: by words only, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "DocsMap.dc.html": {
+   "x": 0,
+   "y": 47920,
+   "w": 1440,
+   "h": 900,
+   "title": "Docs: the map of the pages",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "DocsMapDark.dc.html": {
+   "x": 1520,
+   "y": 47920,
+   "w": 1440,
+   "h": 900,
+   "title": "Docs: the map of the pages, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "BriefWithPages.dc.html": {
+   "x": 3040,
+   "y": 47920,
+   "w": 1440,
+   "h": 900,
+   "title": "An agent\u2019s briefing with pages that fit",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "BriefWithPagesDark.dc.html": {
+   "x": 4560,
+   "y": 47920,
+   "w": 1440,
+   "h": 900,
+   "title": "An agent\u2019s briefing with pages that fit, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "FindingBefore.dc.html": {
+   "x": 0,
+   "y": 49050,
+   "w": 1440,
+   "h": 900,
+   "title": "Finding, before anything is set",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FindingBeforeDark.dc.html": {
+   "x": 1520,
+   "y": 49050,
+   "w": 1440,
+   "h": 900,
+   "title": "Finding, before anything is set, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "FindingReady.dc.html": {
+   "x": 3040,
+   "y": 49050,
+   "w": 1440,
+   "h": 900,
+   "title": "Finding, ready with all options",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FindingReadyDark.dc.html": {
+   "x": 4560,
+   "y": 49050,
+   "w": 1440,
+   "h": 900,
+   "title": "Finding, ready with all options, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "FindingReadySmall.dc.html": {
+   "x": 6080,
+   "y": 49050,
+   "w": 960,
+   "h": 640,
+   "title": "Finding, ready with all options, small window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FindingTrouble.dc.html": {
+   "x": 7120,
+   "y": 49050,
+   "w": 1440,
+   "h": 900,
+   "title": "Finding, when the helper can\u2019t be shut in",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FindingTroubleDark.dc.html": {
+   "x": 8640,
+   "y": 49050,
+   "w": 1440,
+   "h": 900,
+   "title": "Finding, when the helper can\u2019t be shut in, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "FolderFound.dc.html": {
+   "x": 0,
+   "y": 50180,
+   "w": 1440,
+   "h": 900,
+   "title": "Switch at a folder, beside May agents see it?",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FolderFoundDark.dc.html": {
+   "x": 1520,
+   "y": 50180,
+   "w": 1440,
+   "h": 900,
+   "title": "Switch at a folder, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "RepoMapSwitch.dc.html": {
+   "x": 3040,
+   "y": 50180,
+   "w": 1440,
+   "h": 900,
+   "title": "At a repository: The map and Code by meaning",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "RepoMapSwitchDark.dc.html": {
+   "x": 4560,
+   "y": 50180,
+   "w": 1440,
+   "h": 900,
+   "title": "At a repository: The map and Code by meaning, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "CodeMapBeside.dc.html": {
+   "x": 6080,
+   "y": 50180,
+   "w": 1440,
+   "h": 900,
+   "title": "The map beside the Code tab",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CodeMapBesideDark.dc.html": {
+   "x": 7600,
+   "y": 50180,
+   "w": 1440,
+   "h": 900,
+   "title": "The map beside the Code tab, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "CodeMapBesideSmall.dc.html": {
+   "x": 9120,
+   "y": 50180,
+   "w": 960,
+   "h": 640,
+   "title": "The map beside the Code tab, small window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CommandCode.dc.html": {
+   "x": 10160,
+   "y": 50180,
+   "w": 1440,
+   "h": 900,
+   "title": "Command menu: finding a name from the code",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CommandCodeDark.dc.html": {
+   "x": 11680,
+   "y": 50180,
+   "w": 1440,
+   "h": 900,
+   "title": "Command menu: finding a name from the code, dark",
+   "page": "later",
+   "expand": "fill"
+  },
   "CanvasAll.dc.html": {
    "x": 0,
-   "y": 47020,
+   "y": 51540,
    "w": 1440,
    "h": 900,
    "title": "All canvases of a project",
@@ -4604,7 +4862,7 @@
   },
   "CanvasEmpty.dc.html": {
    "x": 1520,
-   "y": 47020,
+   "y": 51540,
    "w": 1440,
    "h": 900,
    "title": "An empty canvas, and how one begins",
@@ -4614,7 +4872,7 @@
   },
   "CanvasSketch.dc.html": {
    "x": 3040,
-   "y": 47020,
+   "y": 51540,
    "w": 1440,
    "h": 900,
    "title": "A sketch by hand, and the screen made from it",
@@ -4624,7 +4882,7 @@
   },
   "CanvasMark.dc.html": {
    "x": 0,
-   "y": 48150,
+   "y": 52670,
    "w": 1440,
    "h": 900,
    "title": "Marking a spot, an area and a part, and writing the note",
@@ -4634,7 +4892,7 @@
   },
   "CanvasThread.dc.html": {
    "x": 1520,
-   "y": 48150,
+   "y": 52670,
    "w": 1440,
    "h": 900,
    "title": "The answer to a note, while the screen changes",
@@ -4644,7 +4902,7 @@
   },
   "CanvasMarkDark.dc.html": {
    "x": 3040,
-   "y": 48150,
+   "y": 52670,
    "w": 1440,
    "h": 900,
    "title": "Marking, dark",
@@ -4653,7 +4911,7 @@
   },
   "CanvasWait.dc.html": {
    "x": 4560,
-   "y": 48150,
+   "y": 52670,
    "w": 960,
    "h": 640,
    "title": "An agent waits for the next note, smallest window",
@@ -4663,7 +4921,7 @@
   },
   "CanvasTalk.dc.html": {
    "x": 0,
-   "y": 49280,
+   "y": 53800,
    "w": 1440,
    "h": 900,
    "title": "Talking beside the canvas, with the agent\u2019s work",
@@ -4673,7 +4931,7 @@
   },
   "CanvasTwo.dc.html": {
    "x": 1520,
-   "y": 49280,
+   "y": 53800,
    "w": 1440,
    "h": 900,
    "title": "Two agents at once",
@@ -4683,7 +4941,7 @@
   },
   "CanvasTalkSmall.dc.html": {
    "x": 3040,
-   "y": 49280,
+   "y": 53800,
    "w": 960,
    "h": 640,
    "title": "Talking beside the canvas, smallest window",
@@ -4693,7 +4951,7 @@
   },
   "CanvasVersions.dc.html": {
    "x": 0,
-   "y": 50410,
+   "y": 54930,
    "w": 1440,
    "h": 900,
    "title": "Several versions, and picking one",
@@ -4703,7 +4961,7 @@
   },
   "CanvasChanged.dc.html": {
    "x": 1520,
-   "y": 50410,
+   "y": 54930,
    "w": 1440,
    "h": 900,
    "title": "What changed between two versions",
@@ -4713,7 +4971,7 @@
   },
   "CanvasIssues.dc.html": {
    "x": 3040,
-   "y": 50410,
+   "y": 54930,
    "w": 1440,
    "h": 900,
    "title": "Turn into issues",
@@ -4723,7 +4981,7 @@
   },
   "CanvasTry.dc.html": {
    "x": 4560,
-   "y": 50410,
+   "y": 54930,
    "w": 1440,
    "h": 900,
    "title": "Try it, in a window of its own",
@@ -4733,7 +4991,7 @@
   },
   "CanvasVersionsDark.dc.html": {
    "x": 6080,
-   "y": 50410,
+   "y": 54930,
    "w": 1440,
    "h": 900,
    "title": "Several versions, dark",
@@ -4742,7 +5000,7 @@
   },
   "CanvasGuess.dc.html": {
    "x": 0,
-   "y": 51540,
+   "y": 56060,
    "w": 1440,
    "h": 900,
    "title": "A note that isn\u2019t sure of its place",
@@ -4752,7 +5010,7 @@
   },
   "CanvasLost.dc.html": {
    "x": 1520,
-   "y": 51540,
+   "y": 56060,
    "w": 1440,
    "h": 900,
    "title": "A note that lost its place",
@@ -4762,7 +5020,7 @@
   },
   "CanvasPlace.dc.html": {
    "x": 3040,
-   "y": 51540,
+   "y": 56060,
    "w": 960,
    "h": 640,
    "title": "Putting a note elsewhere, smallest window",
@@ -4772,7 +5030,7 @@
   },
   "CanvasList.dc.html": {
    "x": 0,
-   "y": 52670,
+   "y": 57190,
    "w": 1440,
    "h": 900,
    "title": "The list of all things, for the keyboard and VoiceOver",
@@ -4782,7 +5040,7 @@
   },
   "CanvasIssue.dc.html": {
    "x": 1520,
-   "y": 52670,
+   "y": 57190,
    "w": 1440,
    "h": 900,
    "title": "A canvas on the page of an issue",
@@ -4792,7 +5050,7 @@
   },
   "CanvasListSmall.dc.html": {
    "x": 3040,
-   "y": 52670,
+   "y": 57190,
    "w": 960,
    "h": 640,
    "title": "The list of all things, smallest window",
@@ -4802,7 +5060,7 @@
   },
   "CanvasNoAnswer.dc.html": {
    "x": 0,
-   "y": 53800,
+   "y": 58320,
    "w": 1440,
    "h": 900,
    "title": "A canvas while Nonlinear doesn\u2019t answer",
@@ -4812,7 +5070,7 @@
   },
   "CanvasNoAnswerDark.dc.html": {
    "x": 1520,
-   "y": 53800,
+   "y": 58320,
    "w": 1440,
    "h": 900,
    "title": "A canvas while Nonlinear doesn\u2019t answer, dark",
@@ -4821,7 +5079,7 @@
   },
   "CanvasNoAnswerClose.dc.html": {
    "x": 3040,
-   "y": 53800,
+   "y": 58320,
    "w": 960,
    "h": 640,
    "title": "Closing the window before it is saved, smallest window",
@@ -4831,7 +5089,7 @@
   },
   "Code.dc.html": {
    "x": 0,
-   "y": 55160,
+   "y": 59680,
    "w": 1440,
    "h": 900,
    "title": "The code of an issue, live while an agent works",
@@ -4841,7 +5099,7 @@
   },
   "CodeBeside.dc.html": {
    "x": 1520,
-   "y": 55160,
+   "y": 59680,
    "w": 1440,
    "h": 900,
    "title": "One changed file: old and new beside each other",
@@ -4851,7 +5109,7 @@
   },
   "CodeBelow.dc.html": {
    "x": 3040,
-   "y": 55160,
+   "y": 59680,
    "w": 1440,
    "h": 900,
    "title": "One changed file: one below the other",
@@ -4861,7 +5119,7 @@
   },
   "CodeDark.dc.html": {
    "x": 4560,
-   "y": 55160,
+   "y": 59680,
    "w": 1440,
    "h": 900,
    "title": "The code of an issue, dark",
@@ -4870,7 +5128,7 @@
   },
   "CodeSmall.dc.html": {
    "x": 6080,
-   "y": 55160,
+   "y": 59680,
    "w": 960,
    "h": 640,
    "title": "The code of an issue, smallest window",
@@ -4880,7 +5138,7 @@
   },
   "CodeNote.dc.html": {
    "x": 0,
-   "y": 56290,
+   "y": 60810,
    "w": 1440,
    "h": 900,
    "title": "Marking lines and writing a note",
@@ -4890,7 +5148,7 @@
   },
   "CodeNotes.dc.html": {
    "x": 1520,
-   "y": 56290,
+   "y": 60810,
    "w": 1440,
    "h": 900,
    "title": "The agent\u2019s answer, right at the lines",
@@ -4900,7 +5158,7 @@
   },
   "CodeAgents.dc.html": {
    "x": 3040,
-   "y": 56290,
+   "y": 60810,
    "w": 1440,
    "h": 900,
    "title": "Several agents at work, beside each other",
@@ -4910,7 +5168,7 @@
   },
   "CodeChat.dc.html": {
    "x": 4560,
-   "y": 56290,
+   "y": 60810,
    "w": 1440,
    "h": 900,
    "title": "A chat beside the code, with the agent\u2019s issues and pull requests",
@@ -4920,7 +5178,7 @@
   },
   "CodeEdit.dc.html": {
    "x": 0,
-   "y": 57420,
+   "y": 61940,
    "w": 1440,
    "h": 900,
    "title": "Writing by hand, while an agent writes in the same file",
@@ -4930,7 +5188,7 @@
   },
   "CodeBoth.dc.html": {
    "x": 1520,
-   "y": 57420,
+   "y": 61940,
    "w": 1440,
    "h": 900,
    "title": "You both changed the same lines",
@@ -4940,7 +5198,7 @@
   },
   "CodeGone.dc.html": {
    "x": 3040,
-   "y": 57420,
+   "y": 61940,
    "w": 1440,
    "h": 900,
    "title": "An agent\u2019s write took your lines out",
@@ -4950,7 +5208,7 @@
   },
   "CodeFind.dc.html": {
    "x": 0,
-   "y": 58550,
+   "y": 63070,
    "w": 1440,
    "h": 900,
    "title": "Finding a file or a word",
@@ -4960,7 +5218,7 @@
   },
   "CodeError.dc.html": {
    "x": 1520,
-   "y": 58550,
+   "y": 63070,
    "w": 1440,
    "h": 900,
    "title": "An error, with its explanation",
@@ -4970,7 +5228,7 @@
   },
   "CodeTerminal.dc.html": {
    "x": 0,
-   "y": 59680,
+   "y": 64200,
    "w": 1440,
    "h": 900,
    "title": "The terminal below",
@@ -4980,7 +5238,7 @@
   },
   "CodeApp.dc.html": {
    "x": 1520,
-   "y": 59680,
+   "y": 64200,
    "w": 1440,
    "h": 900,
    "title": "The running app beside the code",
@@ -4990,7 +5248,7 @@
   },
   "CodeTests.dc.html": {
    "x": 3040,
-   "y": 59680,
+   "y": 64200,
    "w": 1440,
    "h": 900,
    "title": "Tests that ran, in plain words",
@@ -5000,7 +5258,7 @@
   },
   "ShowMe.dc.html": {
    "x": 0,
-   "y": 60810,
+   "y": 65330,
    "w": 1440,
    "h": 900,
    "title": "Show me what changed: in words and pictures",
@@ -5010,7 +5268,7 @@
   },
   "ShowMeDark.dc.html": {
    "x": 1520,
-   "y": 60810,
+   "y": 65330,
    "w": 1440,
    "h": 900,
    "title": "Show me what changed, dark",
@@ -5019,7 +5277,7 @@
   },
   "ShowMeSmall.dc.html": {
    "x": 3040,
-   "y": 60810,
+   "y": 65330,
    "w": 960,
    "h": 640,
    "title": "Show me what changed, smallest window",
@@ -5029,7 +5287,7 @@
   },
   "AskLook.dc.html": {
    "x": 0,
-   "y": 61940,
+   "y": 66460,
    "w": 1440,
    "h": 900,
    "title": "Before a command that only reads",
@@ -5039,7 +5297,7 @@
   },
   "AskSend.dc.html": {
    "x": 1520,
-   "y": 61940,
+   "y": 66460,
    "w": 1440,
    "h": 900,
    "title": "Before a command that sends something out",
@@ -5049,7 +5307,7 @@
   },
   "AskUnknown.dc.html": {
    "x": 3040,
-   "y": 61940,
+   "y": 66460,
    "w": 1440,
    "h": 900,
    "title": "Before a command that Nonlinear can\u2019t explain",
@@ -5059,7 +5317,7 @@
   },
   "AskChanged.dc.html": {
    "x": 4560,
-   "y": 61940,
+   "y": 66460,
    "w": 1440,
    "h": 900,
    "title": "A command that isn\u2019t what it was",
@@ -5069,7 +5327,7 @@
   },
   "AskSendDark.dc.html": {
    "x": 6080,
-   "y": 61940,
+   "y": 66460,
    "w": 1440,
    "h": 900,
    "title": "Before a command that sends something out, dark",
@@ -5078,7 +5336,7 @@
   },
   "AskSendSmall.dc.html": {
    "x": 7600,
-   "y": 61940,
+   "y": 66460,
    "w": 960,
    "h": 640,
    "title": "The part that sends is ticked, smallest window",
@@ -5088,7 +5346,7 @@
   },
   "CodeMain.dc.html": {
    "x": 0,
-   "y": 63070,
+   "y": 67590,
    "w": 1440,
    "h": 900,
    "title": "The main copy, which can only be read",
@@ -5098,7 +5356,7 @@
   },
   "CodeReview.dc.html": {
    "x": 1520,
-   "y": 63070,
+   "y": 67590,
    "w": 1440,
    "h": 900,
    "title": "Reviewing a pull request, with the talks from GitHub",
@@ -5108,7 +5366,7 @@
   },
   "CodeReviewSend.dc.html": {
    "x": 3040,
-   "y": 63070,
+   "y": 67590,
    "w": 1440,
    "h": 900,
    "title": "Before a review is sent",
@@ -6063,6 +6321,33 @@
   "IssueSaveTo.dc.html",
   "FileWhere.dc.html",
   "KeepConversations.dc.html",
+  "FindHits.dc.html",
+  "FindHitsDark.dc.html",
+  "FindHitsSmall.dc.html",
+  "FindNothing.dc.html",
+  "FindNothingDark.dc.html",
+  "FindWordsOnly.dc.html",
+  "FindWordsOnlyDark.dc.html",
+  "DocsMap.dc.html",
+  "DocsMapDark.dc.html",
+  "BriefWithPages.dc.html",
+  "BriefWithPagesDark.dc.html",
+  "FindingBefore.dc.html",
+  "FindingBeforeDark.dc.html",
+  "FindingReady.dc.html",
+  "FindingReadyDark.dc.html",
+  "FindingReadySmall.dc.html",
+  "FindingTrouble.dc.html",
+  "FindingTroubleDark.dc.html",
+  "FolderFound.dc.html",
+  "FolderFoundDark.dc.html",
+  "RepoMapSwitch.dc.html",
+  "RepoMapSwitchDark.dc.html",
+  "CodeMapBeside.dc.html",
+  "CodeMapBesideDark.dc.html",
+  "CodeMapBesideSmall.dc.html",
+  "CommandCode.dc.html",
+  "CommandCodeDark.dc.html",
   "CanvasAll.dc.html",
   "CanvasEmpty.dc.html",
   "CanvasSketch.dc.html",
