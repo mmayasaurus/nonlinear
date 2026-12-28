@@ -52,8 +52,6 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   whose_run: string | string[] | null
   /** Only an agent's program asks this. */
   runs_on: RunsOn
-  whose_run: string | string[] | null
-  retired: string | null
   sign_on: string
   sign_off: null
   next: NextItem[]
@@ -182,8 +180,6 @@ const kinds = {
   retired: 'looks',
   whose_run: 'looks',
   runs_on: 'looks',
-  whose_run: 'looks',
-  retired: 'looks',
   sign_on: 'changes',
   sign_off: 'changes',
   next: 'looks',
