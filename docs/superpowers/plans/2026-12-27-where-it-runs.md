@@ -208,7 +208,7 @@ The form and the page are stage 2's Task 10b. A step has a check that changes no
 
 | Step | Looked at by | Most likely goes wrong, and what to try first |
 |---|---|---|
-| Sign in, or make an account | You say so | A mail has to be confirmed first. Look into the mail |
+| Sign in, or make an account. Turn on two-factor sign-in, and don't stay signed in there on the phone | You say so | A mail has to be confirmed first. Look into the mail |
 | Make a key; the form is filled in | You say so | The form is empty, because Cloudflare changed a word. Choose "Workers Scripts, Edit" by hand |
 | Paste it | Cloudflare says that it works, and for which accounts | A letter is missing at its end. Copy it again |
 | "Put it up" | Each call's answer | The account has no address yet. Nonlinear makes one |
@@ -490,9 +490,9 @@ Then in Rust and on the page: the whole kit for `box` and `log`; two exchanges a
 
 ### Task 4d: The phone's app at a second place
 
-**Waits for** Tasks 4 and 4b, and the trial in Task 3. **Files:** Create: `crates/server/src/app_files.rs`. Modify: `web/phone.html`, `crates/server/src/phone/watch.rs`. Test: `crates/server/tests/app_files.rs`. **Interfaces, produces:** `app_files::folder(for_carrier: &Address) -> PathBuf`: the phone's files, with the list of allowed addresses inside the page, for places that can't send one along. Where the app lies is kept in `prefs`, until Task 7's table has a column for it.
+**Waits for** Tasks 4 and 4b, and the trial in Task 3. **Files:** Create: `crates/server/src/app_files.rs`. Modify: `web/phone.html`, `crates/server/src/phone/watch.rs`. Test: `crates/server/tests/app_files.rs`. **Interfaces, produces:** `app_files::folder(for_carrier: &Address) -> PathBuf`: the phone's files, with the list of allowed addresses inside the page, for places that can't send one along. Where the app lies stands in the Keychain, in one item with the door key and the fingerprint of its files, because every program of the owner's can write into the database: a false address there would let the Mac look at good files while the phone gets others. Task 7's table only shows it.
 
-- [ ] **Step 1: Write the failing tests:** the page may speak to this one carrier and to nothing else; each hour the files there are compared as at Cloudflare, and a changed one stops the sending; the carrier changes and the app's address stays: a phone needs no new scan, only the new files; a place that adds or changes a letter is named with the file; it isn't there: phones keep what they have, and the page says which of the two places is missing.
+- [ ] **Step 1: Write the failing tests:** the page may speak to this one carrier and to nothing else, and no header that `FilesOnly` brings along forbids that (a browser goes by both lists); an address for the app that somebody wrote into the database is never looked at; each hour the files there are compared as at Cloudflare, and a changed one stops the sending and the taking; the carrier changes and the app's address stays: a phone needs no new scan, only the new files; a place that adds or changes a letter is named with the file; it isn't there: phones keep what they have, and the page says which of the two places is missing.
 - [ ] **Step 2: Run, implement, run.** Brings the walk `phone-app`. **Commit:** `git commit -m "server, web: let the phone's app lie at a second place"`
 
 ### Task 5: A server of yours
@@ -516,7 +516,7 @@ The carrier of Task 5 runs inside the app, on a port of its own. Its file is in 
 
 ### Task 7: Several carriers, and moving
 
-**Files:** Create: `crates/core/src/carriers.rs`, `carriers.sql`, `crates/server/src/moving.rs`. Modify: `post.rs`, `crates/server/src/homes/ask.rs` (9f), `web/src/phone/`. Test: `crates/server/tests/moving.rs`. **Interfaces, produces:** tables `carriers(id, name, address UNIQUE, app_address, is_main, made_at, ended_at)`, with a unique index over `is_main` where it is 1, `moves(id, from_carrier, to_carrier, began_at, turned_at, ended_at)`, with one that allows a single row without `ended_at`, `moved(move_id, place, went_at, PRIMARY KEY(move_id, place))`; `projects.carrier_id`; a kind of sealed message, `Moved { what: MovedWhat, kind, address, place, door, cert }`, `enum MovedWhat { Carrier, Home { open_key, sign_key }, OneProject { .. } }` (the last two for Tasks 19 and 21); `WindowOp::{Carriers, AddCarrier, TryCarrier, MoveTo { carrier }, EndMove}`. Door keys stay in the Keychain. **One main carrier, and one move at a time.** The old main one ends and the new one begins in one step. Whoever wants a second move is told of the first, and may end it or turn it round; to turn round is the same row, not a new one.
+**Files:** Create: `crates/core/src/carriers.rs`, `carriers.sql`, `crates/server/src/moving.rs`. Modify: `post.rs`, `crates/server/src/homes/ask.rs` (9f), `web/src/phone/`. Test: `crates/server/tests/moving.rs`. **Interfaces, produces:** tables `carriers(id, name, address UNIQUE, app_address, is_main, made_at, ended_at)`, with a unique index over `is_main` where it is 1, `moves(id, from_carrier, to_carrier, began_at, turned_at, ended_at)`, with one that allows a single row without `ended_at`, `moved(move_id, place, went_at, PRIMARY KEY(move_id, place))`; `projects.carrier_id`; a kind of sealed message, `Moved { what: MovedWhat, kind, address, place, door, cert }`, `enum MovedWhat { Carrier, Home { open_key, sign_key }, OneProject { .. } }` (the last two for Tasks 19 and 21); `WindowOp::{Carriers, AddCarrier, TryCarrier, MoveTo { carrier }, EndMove}`. Door keys stay in the Keychain, each with the address that it is for and that of the app: only those are ever called, and the table's are only shown. **One main carrier, and one move at a time.** The old main one ends and the new one begins in one step. Whoever wants a second move is told of the first, and may end it or turn it round; to turn round is the same row, not a new one.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
@@ -531,7 +531,7 @@ a_moved_message_counts_once_and_only_from_the_home()     // repeated, old, and b
 a_private_address_waits_for_a_press_on_the_other_side()  // and an address of clouds' sign-ins is never called
 a_phone_says_scan_once_and_sends_what_waits_first()      // its old copy can be read until then. With its app at a second place that stays, it follows by itself
 from_cloudflare_to_supabase_and_back()                   // other limits: pieces are cut anew, and nobody notices but for the pace
-the_old_one_is_emptied_only_after_a_yes_that_names_who_hasnt_moved()
+the_old_one_is_emptied_only_after_a_yes_that_names_who_hasnt_moved()   // canceled phones that haven't cleared themselves, too: whoever gets the old address next could read them
 the_old_one_is_gone_already()                            // nobody can be told: the page says so, and makes invitations anew for all with one press
 a_project_with_a_carrier_of_its_own_stays_when_the_main_one_moves()
 two_homes_with_different_carriers_share_both_ways()      // ten things, broken off at random
