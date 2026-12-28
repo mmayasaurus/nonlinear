@@ -98,6 +98,11 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             before: None,
             limit: 10,
         },
+        WindowOp::AddLink {
+            id: "TST-1".into(),
+            url: "https://example.org".into(),
+            title: word.into(),
+        },
     ]
 }
 
@@ -140,6 +145,7 @@ pub fn window_place(op: &WindowOp) -> usize {
         WindowOp::TimeSpent { .. } => 28,
         WindowOp::AsText { .. } => 29,
         WindowOp::Brain { .. } => 30,
+        WindowOp::AddLink { .. } => 31,
     }
 }
 

@@ -508,6 +508,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
             false,
         ),
         (Op::Projects, true),
+        (Op::Links { id: id() }, true),
     ]
 }
 
@@ -551,6 +552,7 @@ fn agent_place(op: &Op) -> usize {
         Op::RunsOn => 33,
         Op::EditIssue { .. } => 34,
         Op::Projects => 35,
+        Op::Links { .. } => 36,
         Op::Owner(_) | Op::Window(_) => usize::MAX,
     }
 }
@@ -2845,7 +2847,8 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
     for op in window_ops("word") {
         let changes = matches!(
             op,
-            WindowOp::SetPref { .. }
+            WindowOp::AddLink { .. }
+                | WindowOp::SetPref { .. }
                 | WindowOp::AddAccount(_)
                 | WindowOp::ChangeHooks { .. }
                 | WindowOp::SignIn { .. }

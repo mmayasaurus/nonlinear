@@ -40,7 +40,7 @@ fn seen_by(op: &Op) -> fn() {
         Op::Next { .. } => what_is_next,
         Op::List(_) | Op::Areas { .. } | Op::Mine | Op::Search { .. } => what_is_looked_for,
         Op::Projects => what_is_added_to_a_team,
-        Op::View { .. } | Op::Comments { .. } | Op::Brief { .. } => what_is_read,
+        Op::Links { .. } | Op::View { .. } | Op::Comments { .. } | Op::Brief { .. } => what_is_read,
         Op::Create { .. } => a_new_issue,
         Op::Claim { .. } | Op::Unclaim { .. } => taking_and_letting_go,
         Op::Comment { .. } | Op::Handoff { .. } | Op::Stuck { .. } | Op::Resolve { .. } => {
@@ -75,7 +75,8 @@ fn seen_by(op: &Op) -> fn() {
             OwnerOp::Trash(_) | OwnerOp::PutBack(_) | OwnerOp::EmptyTrash(_) => what_goes_away,
         },
         Op::Window(op) => match op {
-            WindowOp::Rows(_)
+            WindowOp::AddLink { .. }
+            | WindowOp::Rows(_)
             | WindowOp::Basics
             | WindowOp::History { .. }
             | WindowOp::ChangesSince { .. }
@@ -1469,6 +1470,16 @@ async fn what_the_window_shows() {
     let changes: Changes = ask(&s, &window, Op::Window(since)).await;
     assert_eq!((changes.at, changes.parts), (after.at, vec![Part::Prefs]));
     assert_eq!(changes.issues, [""; 0]);
+    let add = WindowOp::AddLink {
+        id: ids[0].clone(),
+        url: "https://example.org".into(),
+        title: "More".into(),
+    };
+    let link: i64 = ask(&s, &window, Op::Window(add)).await;
+    let links: Vec<nonlinear_wire::WebLink> =
+        ask(&s, &window, Op::Links { id: ids[0].clone() }).await;
+    assert_eq!(links[0].id, link);
+    assert_eq!(links[0].title, "More");
 }
 
 #[tokio::test]

@@ -70,6 +70,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Mine => ("mine", Looks),
         Op::Projects => ("projects", Looks),
         Op::View { .. } => ("view", Looks),
+        Op::Links { .. } => ("links", Looks),
         Op::Comments { .. } => ("comments", Looks),
         Op::File { .. } => ("file", Looks),
         Op::Search { .. } => ("search", Looks),
@@ -127,6 +128,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::AsText { .. }) => ("as text", Shows),
         Op::Window(WindowOp::Trash) => ("list the trash", Shows),
         Op::Window(WindowOp::BeforeTrash(_)) => ("before trash", Shows),
+        Op::Window(WindowOp::AddLink { .. }) => ("add link", Sets),
         Op::Window(WindowOp::SetPref { .. }) => ("set pref", Sets),
         Op::Window(WindowOp::Crew) => ("crew", Shows),
         Op::Window(WindowOp::WorkOf { .. }) => ("work of", Shows),
@@ -567,6 +569,7 @@ impl Asked<'_> {
                 value(store.list_issues(ctx, mine))
             }
             Op::View { id } => value(store.view_issue(&id)),
+            Op::Links { id } => value(store.links(&id)),
             Op::Comments { id } => value(store.view_issue(&id).map(|issue| issue.comments)),
             Op::File { id, version } => value(store.attached_file(id, version)),
             Op::Search { words, limit } => value(store.search(&words, limit)),
