@@ -121,7 +121,7 @@ export function NewIssue(props: NewIssueProps) {
 }
 
 function Writing({
-  onClose, draft, onChange, basics, kept, drafts, onOpenDraft, onThrowAway, onPutBack, onForget, alike, onOpenIssue, filed,
+  draft, onChange, basics, kept, drafts, onOpenDraft, onThrowAway, onPutBack, onForget, alike, onOpenIssue, filed,
   another, onAnother, onCreate, creating, onAttach, more, off, closedHere,
 }: NewIssueProps & { closedHere: () => boolean }) {
   const box = useGoesAway<HTMLDivElement>(undefined, closedHere)
@@ -162,14 +162,7 @@ function Writing({
   /** Before a button in here takes the Enter for itself. What opens over it, such as a list to
       pick from, is only in here for React. */
   const onKey = (event: KeyboardEvent) => {
-    if (!event.currentTarget.contains(event.target as Node)) return
-    // A field that rests keeps every key to itself, Esc too. Closing has to work all the same.
-    if (rests !== undefined && event.key === 'Escape') {
-      event.stopPropagation()
-      onClose()
-      return
-    }
-    if (!isKeyFor('send', event.nativeEvent)) return
+    if (!event.currentTarget.contains(event.target as Node) || !isKeyFor('send', event.nativeEvent)) return
     event.preventDefault()
     event.stopPropagation()
     create()

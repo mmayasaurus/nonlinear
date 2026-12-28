@@ -127,6 +127,8 @@ interface Tried {
   row?: Partial<IssueRow>
   /** Three issues are selected, and the command menu is about them. */
   several?: boolean
+  /** The first line of the command menu is one that changes something at once. */
+  undoFirst?: boolean
   /** The server takes so many milliseconds to file an issue. */
   lag?: number
   /** And then it says no. */
@@ -318,6 +320,9 @@ export function NewAndFind() {
         isOpen={open === 'command'}
         onClose={close}
         groups={[
+          ...(tried.undoFirst
+            ? [{ title: 'The last change', commands: [{ id: 'undo-first', words: 'Undo it', icon: 'undo' as const, changes: true as const, onDo: () => toast({ text: 'It would do this: undo it' }) }] }]
+            : []),
           ...(tried.several
             ? [
                 onSeveral(rows.slice(1, 4), (what, ids) => {

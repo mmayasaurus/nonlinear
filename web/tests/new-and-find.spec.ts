@@ -253,7 +253,10 @@ test('everything that is picked, pasted or attached is kept, and goes to the ser
   await expect(newIssue(page).getByRole('button', { name: /Project/ })).toContainText('Claims and status')
   await pick(/Team/, 'Website')
   await expect(newIssue(page).getByRole('button', { name: /Project/ })).not.toContainText('Claims and status')
+  // And it doesn't come back with the team: the draft has no project any more.
   await pick(/Team/, 'Workshop')
+  await expect(newIssue(page).getByRole('button', { name: /Team/ })).toContainText('Workshop')
+  await expect(newIssue(page).getByRole('button', { name: /Project/ })).not.toContainText('Claims and status')
   await pick(/Project/, 'Look and feel')
   await expect(newIssue(page).getByRole('button', { name: /Project/ })).toContainText('Look and feel')
   await pick(/Project/, 'No project')
@@ -487,7 +490,9 @@ test('while the server is away writing goes on, and it says where the text is', 
   await answers()
   await newIssue(page).getByRole('button', { name: /TST-12/ }).focus()
   await answers()
-  await expect(titleOf(page)).toBeFocused()
+  await expect(newIssue(page).getByRole('button', { name: /TST-12/ })).toHaveCount(0)
+  // At once, and not a moment later: in between, Esc would go nowhere.
+  expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Title')
   await expect(newIssue(page).getByRole('status').getByText('Kept only in this window until Nonlinear answers')).toBeVisible()
   await titleOf(page).fill('Written meanwhile')
   await page.keyboard.press('Meta+Enter')
@@ -495,9 +500,10 @@ test('while the server is away writing goes on, and it says where the text is', 
   await newIssue(page).getByRole('button', { name: 'Create issue' }).hover()
   await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
   await picture(page, 'NewIssue-away')
-  // Nothing can be attached either.
-  await newIssue(page).getByRole('button', { name: 'Attach' }).focus()
-  await page.keyboard.press('Enter')
+  // Nothing can be attached either. By the pointer: the keys may still rest, because the
+  // issue that may be the same went by itself.
+  const attach = await middle(newIssue(page).getByRole('button', { name: 'Attach' }))
+  await page.mouse.click(attach.x, attach.y)
   await expect(newIssue(page).getByRole('list', { name: 'Files' })).toHaveCount(0)
   await page.evaluate(() => window.dispatchEvent(new Event('gallery-new-answers')))
   await expect(titleOf(page)).toHaveValue('Written meanwhile')
@@ -633,6 +639,19 @@ test('the command menu never does what nobody chose', async ({ page }) => {
   await page.mouse.down()
   await page.mouse.up()
   await expect(page.getByText('It would do this with TST-14: trash')).toBeVisible()
+  await expect(menu(page)).toHaveCount(0)
+
+  // The first line changes something at once: then none is marked. Not the one under the
+  // pointer either, which rests on a line again.
+  await tryThis(page, { undoFirst: true })
+  await page.keyboard.press('Meta+k')
+  await expect(menu(page).getByRole('menuitem').first()).toHaveText('Undo it')
+  // A pointer that rests: there is nothing to wait for but time.
+  await page.waitForTimeout(300)
+  await expect(marked(page)).toHaveCount(0)
+  await page.keyboard.press('Enter')
+  await expect(menu(page)).toBeVisible()
+  await expect(page.getByText('It would do this: undo it')).toHaveCount(0)
 })
 
 test('a line that means something else by now is gone, and several issues have their own lines', async ({ page }) => {
