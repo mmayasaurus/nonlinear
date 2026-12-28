@@ -92,6 +92,34 @@ export function eachChange(op: Op, make: (change: Change, what: What) => Change)
   return { edit: op.edit.map(({ what, changes }) => ({ what, changes: changes.map((one) => make(one, what)) })) }
 }
 
+const isIt = (one: What, other: unknown) => JSON.stringify(one) === JSON.stringify(other)
+
+/** The change that a refusal is about. One call can change the same field of many things, so
+    the field alone doesn't say it. `named` is the thing as the server names it in the words of
+    the call. A server that names none: then the one whose ID its sentence has (`about`), or the
+    only one that changes this field. Nothing if that can't be told. */
+export function changedIn(op: Op, field: Field, named: unknown, about?: string): { what: What; change: Change } | undefined {
+  const all = changesOf(op).filter(({ change }) => change.field === field)
+  if (named !== undefined && named !== null) return all.find(({ what }) => isIt(what, named))
+  return all.find(({ what }) => 'issue' in what && what.issue === about) ?? (all.length === 1 ? all[0] : undefined)
+}
+
+/** The same call without its change of one field of one thing. Nothing if it changes nothing
+    else. A card that is dragged is one change. */
+export function withoutChange(op: Op, about: What, field: Field): Op | undefined {
+  if (typeof op === 'string') return undefined
+  if ('edit_issue' in op) {
+    const { id, changes, blocked_by, not_blocked_by } = op.edit_issue
+    const left = isIt({ issue: id }, about) ? changes.filter((one) => one.field !== field) : changes
+    return left.length + blocked_by.length + not_blocked_by.length > 0 ? { edit_issue: { ...op.edit_issue, changes: left } } : undefined
+  }
+  if (!('edit' in op)) return undefined
+  const edits = op.edit.map(({ what, changes }) => ({ what, changes: isIt(what, about) ? changes.filter((one) => one.field !== field) : changes }))
+  // What named a thing without changing it stays. What changes nothing any more goes.
+  const edit = edits.filter(({ changes }, i) => changes.length > 0 || op.edit[i]?.changes.length === 0)
+  return edit.some(({ changes }) => changes.length > 0) ? { edit } : undefined
+}
+
 /** Fields in which somebody writes sentences. Such a value is worth keeping. */
 const typed: ReadonlySet<Field> = new Set<Field>(['title', 'description', 'goal', 'agreement', 'strengths', 'text', 'body'])
 export const isTyped = (field: Field) => typed.has(field)

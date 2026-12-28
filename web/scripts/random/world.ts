@@ -370,7 +370,7 @@ export class World {
       const row = this.data.rows.get(id)
       if (!row) throw this.#no(404, `There is no ${id}.`)
       if (row.status !== from && row.status !== status) {
-        throw this.#no(409, `${id} has another status by now, so nothing was saved.`, { what: id, field: 'status', now: row.status })
+        throw this.#no(409, `${id} has another status by now, so nothing was saved.`, { what: id, field: 'status', now: row.status, changed: { issue: id } })
       }
       this.data.rows.set(id, { ...row, status })
       return [this.#event('issue.status', id, null)]
@@ -421,7 +421,7 @@ export class World {
         }
         const now: JsonValue = field === 'description' ? (this.data.descriptions.get(id) ?? '') : ((row as unknown as Record<string, JsonValue>)[field] ?? null)
         if (JSON.stringify(now) !== JSON.stringify(from) && JSON.stringify(now) !== JSON.stringify(to)) {
-          throw this.#no(409, `${id} has another ${field} by now, so nothing was saved.`, { what: id, field, now })
+          throw this.#no(409, `${id} has another ${field} by now, so nothing was saved.`, { what: id, field, now, changed: what })
         }
       }
     }

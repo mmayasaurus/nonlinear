@@ -5,7 +5,7 @@ import type { Reply } from '../wire/Reply.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { Lost, Refused } from './carrier.ts'
-import { asFrom, bothTexts, changesOf, draftAbout, eachChange, isDraftKey, isTyped, keeps, prefOf, prefThing, textOf, thingsOf, writtenIn } from './ops.ts'
+import { asFrom, bothTexts, changedIn, changesOf, draftAbout, eachChange, isDraftKey, isTyped, keeps, prefOf, prefThing, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
 import { same } from './shown.ts'
 import { words } from './words.ts'
 
@@ -28,8 +28,10 @@ export interface Unsaved {
   says: string
   /** It doesn't go by itself any more. Somebody has to decide what becomes of it. */
   needsYou: boolean
-  /** `about`: an issue's ID, or what the thing is and its name. */
-  both?: { about: string; field: Field; now: JsonValue; mine: JsonValue }
+  /** `about`: an issue's ID, or what the thing is and its name, for a sentence. `what`: the
+      thing as this call names it. One call can change the same field of several things, and
+      only one of them is in question: `mine` is what the owner wants for that one. */
+  both?: { about: string; what?: What; field: Field; now: JsonValue; mine: JsonValue }
   /** Sends it once more, for what is there now. Nothing happens while it goes by itself. */
   again: () => void
   /** It can be let go now: somebody has to decide about it, or it only waits because
@@ -59,8 +61,8 @@ interface Waiting {
   unsure: boolean
   tries: number
   says: string
-  /** What is there instead, once it is `changed`. */
-  clash?: { about: string; field: Field; now: JsonValue }
+  /** What is there instead, once it is `changed`, and of which thing of the call. */
+  clash?: { about: string; what?: What; field: Field; now: JsonValue }
   /** It isn't sent by itself any more, and why. */
   held?: string
   /** It shows on the screen until everything that this load brings is there. */
@@ -320,7 +322,9 @@ export class Line {
   }
 
   #isRefused(one: Waiting, why: Refused) {
-    const { field, now, what, draft } = (why.detail ?? {}) as { field?: Field; now?: JsonValue; what?: string; draft?: string }
+    const { field, now, what, draft, changed } = (why.detail ?? {}) as {
+      field?: Field; now?: JsonValue; what?: string; draft?: string; changed?: unknown
+    }
     const pref = prefOf(one.op)
     if (pref && why.status === 409 && draft === pref.key && now !== undefined) {
       // Another window wrote into the same draft first. That is no no to anybody: the store
@@ -339,7 +343,8 @@ export class Line {
     this.#noes += 1
     if (why.status === 409 && field !== undefined && now !== undefined) {
       one.state = 'changed'
-      one.clash = { about: what ?? '', field, now: field === 'labels' || field === 'owners' ? now : asFrom(field, now) }
+      const mine = changedIn(one.op, field, changed, what)
+      one.clash = { about: what ?? '', ...(mine && { what: mine.what }), field, now: field === 'labels' || field === 'owners' ? now : asFrom(field, now) }
     } else {
       one.state = 'refused'
       if (why.status >= 500) one.mayBeDone = true
@@ -445,7 +450,7 @@ export class Line {
     if (one.state !== 'changed' || !clash) return
     const { field } = clash
     const now = shown === undefined ? clash.now : shown
-    const mine = changesOf(one.op).find(({ change }) => change.field === field)
+    const mine = this.#mineIn(one)
     const texts =
       isTyped(field) && typeof now === 'string' && typeof mine?.change.to === 'string' ? { now, mine: mine.change.to } : undefined
     // Two that aren't texts can't be put into one. Then nothing is decided.
@@ -457,7 +462,11 @@ export class Line {
       const written = mine && !texts ? writtenIn({ edit: [{ what: mine.what, changes: [mine.change] }] }) : []
       const lines = written.map(({ text }) => text).join('\n')
       if (mine && lines !== '') this.#around.keepDraft(draftAbout(mine.what), field, { from: '', text: lines })
-      this.#drop(one)
+      // The question was about one field of one thing. What else the call changes was never
+      // in question, so it goes on without this one.
+      const rest = mine && withoutChange(one.op, mine.what, field)
+      if (rest) this.#again(one, rest)
+      else this.#drop(one)
       return
     }
     // Both in one is another text than the draft has. Mine is in there, so the draft is done.
@@ -470,6 +479,14 @@ export class Line {
         return { ...change, from: asFrom(field, now), to }
       }),
     )
+  }
+
+  /** The owner's own change that a conflict is about: of that thing, and of that field. */
+  #mineIn({ op, clash }: Waiting): { what: What; change: Change } | undefined {
+    if (!clash) return undefined
+    const all = changesOf(op).filter(({ change }) => change.field === clash.field)
+    // Nobody could say which thing it was: then there is only the field to go by.
+    return clash.what === undefined ? all[0] : all.find(({ what }) => same(what, clash.what))
   }
 
   #take(one: Waiting) {
@@ -564,7 +581,7 @@ export class Line {
 
   #asUnsaved(one: Waiting): Unsaved {
     const { key, op, clash } = one
-    const mine = clash && changesOf(op).find(({ change }) => change.field === clash.field)
+    const mine = this.#mineIn(one)
     return {
       key,
       op,

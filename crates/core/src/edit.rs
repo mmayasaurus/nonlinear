@@ -86,17 +86,38 @@ impl Store {
 /// what the one before it left, and one request can change a field twice.
 pub(crate) fn edit_in(tx: &Tx, edits: &[Edit], purpose: Purpose) -> Result<(), CoreError> {
     let planned = plan(tx, edits)?;
-    for one in &planned {
+    // One for each edit, in their order: so a refusal can say which of them it was about.
+    let each = || planned.iter().zip(edits);
+    for (one, edit) in each() {
         for (_, change) in &one.changes {
             if !goes_by_others(one.thing.kind, change.field) {
-                compare(tx, &one.thing, change, Comes::With(None), purpose)?;
+                compare(tx, &one.thing, change, Comes::With(None), purpose)
+                    .map_err(|error| asked_as(error, &edit.what))?;
             }
         }
     }
-    for one in &planned {
-        make(tx, one, purpose)?;
+    for (one, edit) in each() {
+        make(tx, one, purpose).map_err(|error| asked_as(error, &edit.what))?;
     }
     Ok(())
+}
+
+/// Says in a refusal which thing somebody else changed first, as the call named it.
+fn asked_as(error: CoreError, what: &What) -> CoreError {
+    match error {
+        CoreError::Changed {
+            what: name,
+            field,
+            now,
+            asked: None,
+        } => CoreError::Changed {
+            what: name,
+            field,
+            now,
+            asked: Some(what.clone()),
+        },
+        other => other,
+    }
 }
 
 /// Finds what each edit is about, and refuses what can't be asked for or may not be.
@@ -280,6 +301,7 @@ fn changed(thing: &Thing, field: Field, now: Value, purpose: Purpose) -> Result<
         what: thing.name.clone(),
         field,
         now,
+        asked: None,
     })
 }
 

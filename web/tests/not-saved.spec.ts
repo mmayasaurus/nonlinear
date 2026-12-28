@@ -877,3 +877,30 @@ test('“There now” is what the server has, also while another change of the o
   await expect(page.getByRole('alertdialog').getByRole('region', { name: 'There now' })).toContainText('Mine, another way.')
 })
 
+test('a question about one of several issues that were changed together is about that one, and the others are saved', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const [other, { title }] = [await nonlinear.call({ view: { id: 'TST-4' } }), await issue(nonlinear)]
+  await changedBy(nonlinear, 'agent-a', 'title', title, 'Written by agent-a.')
+  // Two titles in one call. The one that the agent changed is the second of them.
+  await edit(page, [
+    { what: { issue: 'TST-4' }, changes: [{ field: 'title', from: other.title, to: 'Mine for the other one.' }] },
+    { what: { issue: free }, changes: [{ field: 'title', from: title, to: 'Mine.' }] },
+  ])
+  const both = page.getByRole('alertdialog', { name: 'agent-a changed the title before you' })
+  // It names that issue, and shows that issue's two titles.
+  await expect(both).toContainText('TST-3, Written by agent-a.')
+  await expect(both.getByRole('region', { name: 'There now' })).toContainText('Written by agent-a.')
+  await expect(both.getByRole('region', { name: 'Yours' })).toContainText('Mine.')
+  await expect(both).not.toContainText('Mine for the other one.')
+  await expect(both).not.toContainText(other.title)
+  await both.getByRole('button', { name: 'Keep what’s there' }).click()
+  const said = page.locator('.toast[data-stays]')
+  await expect(said).toContainText('Your text was put away.')
+  await expect(said).toContainText('The title of TST-3.')
+  // Nobody asked about the other issue: its title is saved.
+  await expect.poll(async () => (await nonlinear.call({ view: { id: 'TST-4' } })).title).toBe('Mine for the other one.')
+  expect((await issue(nonlinear)).title).toBe('Written by agent-a.')
+  await expect(bar(page)).toHaveCount(0)
+})
+

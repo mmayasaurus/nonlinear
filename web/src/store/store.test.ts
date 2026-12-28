@@ -194,6 +194,99 @@ test('both values are there when the field has moved on, and either can win', as
   }
 })
 
+/** Two issues get a new title in one call, and somebody else changes one of them first. */
+async function oneOfTwoClashes(which: 'TST-1' | 'TST-2') {
+  const server = new Listed([row('TST-1', { title: 'One' }), row('TST-2', { title: 'Two' })])
+  const store = await open(server)
+  const said = putAwayIn(store)
+  server.byHand.add('edit')
+  const saved = outcome(
+    store.edit([
+      { what: { issue: 'TST-1' }, changes: [{ field: 'title', from: 'One', to: 'Mine for TST-1' }] },
+      { what: { issue: 'TST-2' }, changes: [{ field: 'title', from: 'Two', to: 'Mine for TST-2' }] },
+    ]),
+  )
+  server.change(which, { title: 'Theirs' })
+  held(server).answer()
+  expect(await saved).toBeInstanceOf(Refused)
+  await until('theirs to show', () => store.row(which)?.title === 'Theirs')
+  server.byHand.clear()
+  const [asked] = store.unsaved()
+  const edits = () => server.sent.flatMap(({ op }) => (typeof op === 'object' && 'edit' in op ? [op.edit] : []))
+  return { server, store, said, asked, edits }
+}
+
+for (const which of ['TST-1', 'TST-2'] as const) {
+  const other = which === 'TST-1' ? 'TST-2' : 'TST-1'
+  test(`a conflict in an edit of several issues is about the one that somebody else changed: ${which}`, async () => {
+    // What is shown is that issue's, and not the first one's that has such a field.
+    const { asked } = await oneOfTwoClashes(which)
+    expect(asked).toMatchObject({
+      state: 'changed',
+      both: { about: which, what: { issue: which }, field: 'title', now: 'Theirs', mine: `Mine for ${which}` },
+    })
+
+    // "Mine" expects what was shown of that issue. Of the other one, what it expected before.
+    const mine = await oneOfTwoClashes(which)
+    mine.asked?.answer('mine', 'Theirs')
+    await until('it to be saved', () => mine.store.unsaved().length === 0)
+    expect([mine.server.rows.get(which)?.title, mine.server.rows.get(other)?.title]).toEqual([`Mine for ${which}`, `Mine for ${other}`])
+    const from = (id: string) => mine.edits().at(-1)?.find(({ what }) => same(what, { issue: id }))?.changes[0]?.from
+    expect([from(which), from(other)]).toEqual(['Theirs', other === 'TST-1' ? 'One' : 'Two'])
+    expect(mine.said).toEqual([])
+
+    // "Both" is made of that issue's two texts.
+    const both = await oneOfTwoClashes(which)
+    both.asked?.answer('both', 'Theirs')
+    await until('it to be saved', () => both.store.unsaved().length === 0)
+    expect([both.server.rows.get(which)?.title, both.server.rows.get(other)?.title]).toEqual([`Theirs Mine for ${which}`, `Mine for ${other}`])
+
+    // "Theirs" puts that issue's text away, and says so. Nobody asked about the other issue:
+    // its title is saved.
+    const theirs = await oneOfTwoClashes(which)
+    theirs.asked?.answer('theirs', 'Theirs')
+    await until('the rest to be saved', () => theirs.store.unsaved().length === 0 && theirs.server.rows.get(other)?.title === `Mine for ${other}`)
+    expect(theirs.server.rows.get(which)?.title).toBe('Theirs')
+    expect(theirs.said).toMatchObject([{ what: { issue: which }, field: 'title', text: `Mine for ${which}` }])
+    expect(theirs.said).toHaveLength(1)
+    expect(theirs.edits().at(-1)).toEqual([{ what: { issue: other }, changes: [{ field: 'title', from: other === 'TST-1' ? 'One' : 'Two', to: `Mine for ${other}` }] }])
+  })
+}
+
+test('which thing a conflict is about is what the server says, in the words of the call', async () => {
+  const server = one()
+  server.byHand.add('edit')
+  const store = await open(server)
+  const refusedWith = async (edits: Edit[], detail: JsonValue) => {
+    const saved = outcome(store.edit(edits))
+    held(server).refuse(409, 'Another one by now.', detail)
+    await saved
+    const asked = store.unsaved().at(-1)
+    return asked?.both
+  }
+  const goals: Edit[] = [
+    { what: { project: 7 }, changes: [{ field: 'goal', from: 'Old', to: 'Mine for 7' }] },
+    { what: { project: 8 }, changes: [{ field: 'goal', from: 'Old', to: 'Mine for 8' }] },
+  ]
+  // A project is called by its name in a sentence. Only `changed` says which one it is.
+  expect(await refusedWith(goals, { what: 'the project "Eight"', field: 'goal', now: 'Theirs', changed: { project: 8 } })).toMatchObject({
+    what: { project: 8 }, mine: 'Mine for 8',
+  })
+  // An issue that has another ID by now is named as the call named it.
+  const titles: Edit[] = [edit('TST-1', 'title', 'a', 'Mine for TST-1')[0], edit('TST-2', 'title', 'a', 'Mine for TST-2')[0]].flatMap((one) => one ?? [])
+  expect(await refusedWith(titles, { what: 'OTH-1', field: 'title', now: 'Theirs', changed: { issue: 'TST-2' } })).toMatchObject({
+    what: { issue: 'TST-2' }, mine: 'Mine for TST-2',
+  })
+  // A server that doesn't say it: then by the ID in its sentence, if the call has that.
+  expect(await refusedWith(titles, { what: 'TST-2', field: 'title', now: 'Theirs' })).toMatchObject({ what: { issue: 'TST-2' }, mine: 'Mine for TST-2' })
+  // And a field of another thing in the same call is never taken for it.
+  const mixed: Edit[] = [
+    { what: { issue: 'TST-1' }, changes: [{ field: 'title', from: 'a', to: 'A title' }, { field: 'priority', from: 0, to: 1 }] },
+    { what: { issue: 'TST-2' }, changes: [{ field: 'priority', from: 0, to: 2 }] },
+  ]
+  expect(await refusedWith(mixed, { what: 'TST-2', field: 'priority', now: 3, changed: { issue: 'TST-2' } })).toMatchObject({ what: { issue: 'TST-2' }, mine: 2 })
+})
+
 test('of two edits to one field the last one counts, also if the first is slow or refused', async () => {
   for (const first of ['answered late', 'refused', 'changed'] as const) {
     const server = one()

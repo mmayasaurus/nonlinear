@@ -972,7 +972,7 @@ async fn what_is_changed() {
     assert_eq!((answer.status, answer.stand_down()), (409, None));
     assert_eq!(
         answer.body["detail"],
-        json!({ "what": id, "field": "title", "now": "A new one" })
+        json!({ "what": id, "field": "title", "now": "A new one", "changed": { "issue": id } })
     );
     let why = answer.refused(409);
     let words = format!("{id} has another title by now, so nothing was saved.");

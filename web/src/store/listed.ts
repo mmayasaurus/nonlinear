@@ -331,7 +331,7 @@ export class Listed implements Carrier {
         const now: JsonValue = has[field] ?? null
         if (now !== from && now !== to) {
           const message = `${id} has another ${field} by now, so nothing was saved.`
-          throw new Refused(409, { message, detail: { what: id, field, now }, life: this.life })
+          throw new Refused(409, { message, detail: { what: id, field, now, changed: what }, life: this.life })
         }
         one = { ...one, [field]: to }
       }

@@ -171,7 +171,8 @@ export function NotSaved() {
 
 /** `until`: what stands there until the question can be asked. `byItself`: nobody asked for it. */
 function Clash({ one, onClose, until, byItself }: { one: Clashing; onClose: () => void; until: React.ReactNode; byItself: boolean }) {
-  const what = changesOf(one.op).find(({ change }) => change.field === one.both.field)?.what
+  // The thing that the conflict is about: a call can change the same field of several.
+  const what = one.both.what ?? changesOf(one.op).find(({ change }) => change.field === one.both.field)?.what
   return what && 'issue' in what ? (
     <ClashOnIssue one={one} id={what.issue} onClose={onClose} until={until} byItself={byItself} />
   ) : (
