@@ -11,14 +11,57 @@ export type PastLine = HistoryLine & {
   together?: number
 }
 
-/** How many other changes go back with this one. */
-export function othersOf({ together = 1 }: Pick<PastLine, 'together'>): number {
-  return Math.max(together - 1, 0)
+/** What goes back with a line. */
+export interface GoesWith {
+  /** How many other changes, as far as anybody can tell here. */
+  others: number
+  /** `others` is all of them. If not, nobody may say a number. */
+  isAll: boolean
+  /** Some of them surely aren't among the lines that are here. */
+  isCut: boolean
+}
+
+/** Says of each of these lines what goes back with it. The server may say how many changes a
+    call made. If it doesn't, the lines tell: the first event of a call gives all of them its
+    number, and they stand one after the other. So in the history of everything a call is here
+    as a whole if its first line is. In the history of one issue the changes of other issues are
+    missing, and nobody can tell how many those are. */
+export function goingBack(lines: readonly PastLine[], isEverything: boolean): (line: PastLine) => GoesWith {
+  const steps = new Map<number, PastLine[]>()
+  for (const line of lines) {
+    if (line.step === null) continue
+    const its = steps.get(line.step)
+    if (its) its.push(line)
+    else steps.set(line.step, [line])
+  }
+  return ({ event, step, together, can_undo }) => {
+    if (together !== undefined) return { others: Math.max(together - 1, 0), isAll: true, isCut: false }
+    if (step === null || !can_undo) return { others: 0, isAll: true, isCut: false }
+    const its = steps.get(step) ?? []
+    // What only came along, such as a claim that ended, is no change to take back.
+    const others = its.filter((one) => one.can_undo && one.event !== event).length
+    const isCut = !its.some((one) => one.event === step)
+    return { others, isCut, isAll: !isCut && (isEverything || others === 0) }
+  }
+}
+
+/** Whether an undo of this line takes back more than the line says. */
+export const goesWithOthers = ({ others, isCut }: GoesWith) => others > 0 || isCut
+
+/** The lines that one call made, together, in their order. */
+export function inSteps<L extends Pick<PastLine, 'step' | 'by'>>(lines: readonly L[]): L[][] {
+  const steps: L[][] = []
+  for (const line of lines) {
+    const last = steps.at(-1)
+    if (line.step !== null && last?.[0]?.step === line.step && last[0].by === line.by) last.push(line)
+    else steps.push([line])
+  }
+  return steps
 }
 
 /** What to say when somebody else has taken it back while the owner was asked about it. */
-export function takenBackBy({ undone_by: by, together = 1 }: Pick<PastLine, 'undone_by' | 'together'>): string {
-  const these = `these ${String(together)} changes`
+export function takenBackBy({ undone_by: by, together }: Pick<PastLine, 'undone_by' | 'together'>): string {
+  const these = together === undefined ? 'these changes' : `these ${String(together)} changes`
   return by === undefined ? `T${these.slice(1)} were taken back already.` : `${whoDid(by)} took ${these} back already.`
 }
 

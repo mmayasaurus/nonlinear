@@ -17,7 +17,7 @@ import { toast } from '../../parts/toast.tsx'
 import { Refused } from '../said/refused.tsx'
 import { counted } from '../said/said.ts'
 import {
-  hasValues, inDays, isLong, isOf, othersOf, pastInWords, takenBackBy, whoDid, whyNotUndone, type PastLine, type Whose,
+  goesWithOthers, goingBack, hasValues, inDays, inSteps, isLong, isOf, pastInWords, takenBackBy, whoDid, whyNotUndone, type GoesWith, type PastLine, type Whose,
 } from './past.ts'
 import './history.css'
 
@@ -53,9 +53,10 @@ export interface HistoryProps {
   /** The events that are being taken back now: a second one can be pressed while the first
       one goes. */
   undoing: readonly number[]
-  /** For a line with `together`: the issues that all changes of its call are about. It is
+  /** For a line whose call made more changes: the issues that all of them are about. It is
       asked when the question opens, and again whenever the page is drawn. `undefined` while
-      that isn't known: until then nobody can say yes. */
+      that isn't known: until then nobody can say yes. Leave it out if nobody can say it: then
+      the question names the issues of the lines that are here. */
   togetherOf?: (line: PastLine) => readonly AboutIssue[] | undefined
   /** Why the last undo was refused and what to do, in the server's words. */
   error?: string | null
@@ -80,6 +81,7 @@ export function History({
   const [asking, setAsking] = useState<{ event: number; isOpen: boolean } | null>(null)
   const shown = lines.filter((line) => isOf(whose, line))
   const days = useDays(shown)
+  const goesWith = goingBack(lines, issueOf !== undefined)
   const asked = asking === null ? undefined : lines.find(({ event }) => event === asking.event)
   const close = () => {
     setAsking((now) => now && { ...now, isOpen: false })
@@ -128,26 +130,31 @@ export function History({
         </div>
       )}
       <Scroller label="History" className="past-scroll">
-        <div className="past-all" data-wide={shown.some((line) => othersOf(line) > 0) || undefined}>
+        <div className="past-all" data-wide={shown.some((line) => goesWithOthers(goesWith(line))) || undefined}>
           {/* A day keeps its place in the page when its name changes at midnight, so its lines
               stay the same ones, and whoever is on one of them stays there. */}
           {days.map(({ key, day, lines: its }) => (
             <section key={key} aria-label={day}>
               <h2>{day}</h2>
               <ul>
-                {its.map((line) => (
+                {inSteps(its).flatMap((step) => step.map((line, i) => (
                   <Past
                     key={line.event}
                     line={line}
+                    goes={goesWith(line)}
+                    isFurther={i > 0}
+                    // What one call did goes back as a whole, so there is one button for it.
+                    hasUndo={line === (step.find(({ can_undo }) => can_undo) ?? step[0])}
+                    here={step.filter(({ can_undo }) => can_undo).length}
                     issue={line.issue === null ? undefined : issueOf?.(line.issue)}
                     ownerName={ownerName}
                     face={faceOf(line.by)}
                     statusKind={statusKind}
-                    onUndo={othersOf(line) > 0 ? ({ event }) => { setAsking({ event, isOpen: true }) } : onUndo}
+                    onUndo={goesWithOthers(goesWith(line)) ? ({ event }) => { setAsking({ event, isOpen: true }) } : onUndo}
                     isUndoing={undoing.includes(line.event)}
                     off={off}
                   />
-                ))}
+                )))}
               </ul>
             </section>
           ))}
@@ -173,7 +180,8 @@ export function History({
         <UndoAll
           isOpen={asking?.isOpen === true}
           line={asked}
-          issues={asking?.isOpen === true ? togetherOf?.(asked) : undefined}
+          goes={goesWith(asked)}
+          issues={asking?.isOpen !== true ? undefined : togetherOf ? togetherOf(asked) : issuesHere(asked, lines, issueOf)}
           onClose={close}
           onUndo={() => {
             close()
@@ -212,9 +220,17 @@ function More({ last, onMore, isLoading }: { last: number | undefined; onMore: (
   )
 }
 
+/** The issues that a call was about, as far as its lines are here. */
+function issuesHere(line: PastLine, lines: readonly PastLine[], issueOf: HistoryProps['issueOf']): AboutIssue[] {
+  const its = lines.filter((one) => one.step === line.step && one.can_undo)
+  const ids = new Set(its.flatMap(({ issue }) => issue ?? []))
+  return [...ids].map((id) => ({ id, title: issueOf?.(id)?.title ?? '' }))
+}
+
 interface UndoAllProps {
   isOpen: boolean
   line: PastLine
+  goes: GoesWith
   issues: readonly AboutIssue[] | undefined
   onClose: () => void
   onUndo: () => void
@@ -223,11 +239,11 @@ interface UndoAllProps {
 
 /** Before an undo that takes back more than the line that was pressed: how many changes, and
     which issues they are about. Most of them aren't on the page. */
-function UndoAll({ isOpen, line, issues, onClose, onUndo, off }: UndoAllProps) {
-  const all = String(line.together ?? 1)
+function UndoAll({ isOpen, line, goes: { others, isAll }, issues, onClose, onUndo, off }: UndoAllProps) {
+  const all = isAll ? `all ${String(others + 1)}` : 'all'
   return (
     <Dialog
-      title={`Undo all ${all} changes?`}
+      title={isAll ? `Undo ${all} changes?` : 'Undo all of these changes?'}
       sub={`${whoDid(line.by)} made them in one go, so they go back together. All of it stays in the history.`}
       width={480}
       isOpen={isOpen}
@@ -239,11 +255,12 @@ function UndoAll({ isOpen, line, issues, onClose, onUndo, off }: UndoAllProps) {
         <>
           <Button onPress={onClose}>Cancel</Button>
           <Button look="primary" onPress={onUndo} isDisabled={issues === undefined} off={off}>
-            {`Undo all ${all}`}
+            {`Undo ${all}`}
           </Button>
         </>
       }
     >
+      {!isAll && <p>There may be more of them than this page shows.</p>}
       {issues === undefined ? (
         <p>
           <strong>Looking up which issues they are about…</strong>
@@ -291,6 +308,14 @@ type KindOf = (name: string) => string | undefined
 
 interface PastProps {
   line: PastLine
+  /** What goes back with it. */
+  goes: GoesWith
+  /** The line above it is of the same call, and says who and when. */
+  isFurther: boolean
+  /** The button stands here, for all lines of the call. */
+  hasUndo: boolean
+  /** How many changes of its call stand together here. */
+  here: number
   issue: { title: string; href: string } | undefined
   ownerName: string
   face: string | null
@@ -300,17 +325,23 @@ interface PastProps {
   off: string | undefined
 }
 
-function Past({ line, issue, ownerName, face, statusKind, onUndo, isUndoing, off }: PastProps) {
-  const { by, at, what, before, after, can_undo, undone, outside } = line
-  const others = othersOf(line)
+function Past({ line, goes, isFurther, hasUndo, here, issue, ownerName, face, statusKind, onUndo, isUndoing, off }: PastProps) {
+  const { by, at, what, before, after, can_undo, undone, undone_by, outside } = line
+  const { others, isAll, isCut } = goes
   const words = pastInWords(line)
-  const withOthers = others > 0 ? `with ${counted(others, 'other')}` : ''
+  const withOthers = !goesWithOthers(goes) ? '' : isAll ? `with ${counted(others, 'other')}` : 'with others'
+  // Those that stand right below need no words.
+  const missing = isAll ? others + 1 - Math.max(here, 1) : 0
+  const more = !hasUndo ? '' : isCut ? 'with others' : missing === 0 ? '' : here > 1 ? `and ${String(missing)} more` : withOthers
+  const undo = !goesWithOthers(goes) ? 'Undo' : isAll ? `Undo all ${String(others + 1)}` : 'Undo all'
   const long = isLong(line)
   const has = !long && hasValues(line)
   return (
     // It can have the focus, for the moment after its button went.
-    <li className="past-line" data-key={line.event} tabIndex={-1}>
-      {by === 'system' ? (
+    <li className="past-line" data-key={line.event} tabIndex={-1} data-further={isFurther || undefined}>
+      {isFurther ? (
+        <span />
+      ) : by === 'system' ? (
         <OurPortrait size={26} silent />
       ) : (
         <Portrait name={by === 'owner' ? ownerName : by} face={face} owner={by === 'owner'} size={26} silent />
@@ -322,7 +353,7 @@ function Past({ line, issue, ownerName, face, statusKind, onUndo, isUndoing, off
           </Leads>
         )}
         <Words>{words}</Words>
-        {others > 0 && <span className="past-with">{withOthers}</span>}
+        {more !== '' && <span className="past-with">{more}</span>}
       </div>
       {(has || outside) && (
         <div className="past-values">
@@ -343,16 +374,20 @@ function Past({ line, issue, ownerName, face, statusKind, onUndo, isUndoing, off
         </div>
       )}
       <span className="past-when">
-        <When at={at} form="time" />
+        {!isFurther && <When at={at} form="time" />}
       </span>
       <div className="past-undo">
         {undone ? (
-          <span className="past-taken">Taken back</span>
+          <span className={hasUndo ? 'past-taken' : 'unseen'}>
+            Taken back{undone_by !== undefined && <Words>{` by ${undone_by === 'owner' ? 'you' : whoDid(undone_by)}`}</Words>}
+          </span>
+        ) : can_undo && !hasUndo ? (
+          <span className="unseen">Goes back with the lines beside it</span>
         ) : can_undo ? (
           <Undo
             line={line}
-            says={others > 0 ? `Undo all ${String(others + 1)}` : 'Undo'}
-            label={others > 0 ? `Undo all ${String(others + 1)}: ${words}, ${withOthers}` : `Undo: ${words}`}
+            says={undo}
+            label={withOthers === '' ? `${undo}: ${words}` : `${undo}: ${words}, ${withOthers}`}
             onUndo={onUndo}
             isUndoing={isUndoing}
             off={off}

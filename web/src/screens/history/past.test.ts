@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
-import { hasValues, inDays, isLong, isOf, pastInWords, takenBackBy, whyNotUndone, type PastLine } from './past.ts'
+import { goesWithOthers, goingBack, hasValues, inDays, inSteps, isLong, isOf, pastInWords, takenBackBy, whyNotUndone, type PastLine } from './past.ts'
 
 const line = (what: string, more: Partial<PastLine> = {}): PastLine => ({
   event: 1, at: 0, by: 'agent-a', issue: 'TST-14', what, before: null, after: null, step: null, can_undo: false, undone: false,
@@ -94,7 +94,44 @@ test('a day that comes twice has two keys, and what is new on top changes none o
 test('who took back several changes meanwhile is said, or only that somebody did', () => {
   expect(takenBackBy({ undone_by: 'agent-a', together: 20 })).toBe('agent-a took these 20 changes back already.')
   expect(takenBackBy({ undone_by: 'owner', together: 2 })).toBe('You took these 2 changes back already.')
+  expect(takenBackBy({ undone_by: 'agent-a' })).toBe('agent-a took these changes back already.')
+  expect(takenBackBy({})).toBe('These changes were taken back already.')
   expect(takenBackBy({ together: 20 })).toBe('These 20 changes were taken back already.')
+})
+
+describe('what goes back with a line', () => {
+  const made = (event: number, step: number | null, more: Partial<PastLine> = {}) => line('issue.priority', { event, step, can_undo: true, ...more })
+
+  test('one change goes back alone, also if something came along with it', () => {
+    const lines = [made(12, 12), made(11, 10), line('claim.end', { event: 10, step: 10 }), made(9, null)]
+    for (const isEverything of [true, false]) {
+      const goes = goingBack(lines, isEverything)
+      expect(lines.map((one) => goesWithOthers(goes(one)))).toEqual([false, false, false, false])
+    }
+  })
+
+  test('the whole call is counted if its first line is here, and a number is said only if nothing can be missing', () => {
+    const lines = [made(12, 10), made(11, 10), made(10, 10)]
+    expect(goingBack(lines, true)(lines[0] as PastLine)).toEqual({ others: 2, isAll: true, isCut: false })
+    // The same call may have changed other issues, whose lines aren't in the history of this one.
+    expect(goingBack(lines, false)(lines[0] as PastLine)).toEqual({ others: 2, isAll: false, isCut: false })
+    // Its first line is further back: there are surely more, and nobody knows how many.
+    const cut = goingBack(lines.slice(0, 1), true)(lines[0] as PastLine)
+    expect(cut).toEqual({ others: 0, isAll: false, isCut: true })
+    expect(goesWithOthers(cut)).toBe(true)
+  })
+
+  test('what the server says counts more than what is here, and what is taken back takes nothing along', () => {
+    const lines = [made(12, 10, { together: 20 }), made(11, 11, { can_undo: false, undone: true }), made(9, 3, { can_undo: false })]
+    const goes = goingBack(lines, true)
+    expect(lines.map((one) => goes(one).others)).toEqual([19, 0, 0])
+    expect(lines.map((one) => goes(one).isAll)).toEqual([true, true, true])
+  })
+
+  test('lines stand together if one call made them, and what nobody asked for stands alone', () => {
+    const lines = [made(12, 10), made(11, 10), made(9, 9), made(8, null), made(7, null)]
+    expect(inSteps(lines).map((step) => step.map(({ event }) => event))).toEqual([[12, 11], [9], [8], [7]])
+  })
 })
 
 test('why something can’t be undone is said once for all that have it, and not for what can be', () => {

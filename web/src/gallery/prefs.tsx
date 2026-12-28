@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react'
 import { Button } from '../parts/button.tsx'
-import { LinksProvider, TextLink } from '../parts/link.tsx'
+import { LinksProvider } from '../parts/link.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { Backups, type BackupsProps } from '../screens/backups/backups.tsx'
 import { CopyBar } from '../screens/backups/copy-bar.tsx'
@@ -27,6 +27,7 @@ import {
 import { usualLook, useLook, type Look } from '../theme/look.ts'
 import type { CopyKind } from '../wire/CopyKind.ts'
 import type { Snapshot } from '../wire/Snapshot.ts'
+import { NamesPage } from './part.tsx'
 import './prefs.css'
 
 // Preferences, backups, history, trash and the first start, with made-up things in them.
@@ -139,6 +140,22 @@ const jumped = [
   past(9, 'agent-a', 'issue.estimate', null, '3', true),
   past(24 * 60 + 9, 'owner', 'issue.estimate', '3', '2', true),
   past(3 * 24 * 60, 'agent-b', 'issue.title', 'Claims', 'Two agents can’t claim the same issue', true),
+]
+/** Calls that made several changes at once, as the server gives them: the page has to find out by
+    itself what goes together, and who took something back isn't always known. */
+const oneCall = (minutesAgo: number, by: string, first: number, issue: string, changes: [what: string, before: string | null, after: string | null, can_undo?: boolean][], more: Partial<PastLine> = {}) =>
+  changes.map(([what, before, after, can_undo = true], i) =>
+    past(minutesAgo, by, what, before, after, can_undo, { event: first + changes.length - 1 - i, step: first, issue, ...more }),
+  )
+const steps: PastLine[] = [
+  ...oneCall(4, 'agent-a', 900, 'TST-14', [['issue.priority', 'High', 'Medium'], ['issue.estimate', '3', '5'], ['issue.label', null, 'Database']]),
+  // A card that was dragged away from an agent: its claim ended with that, and nothing brings it back.
+  ...oneCall(12, 'owner', 890, 'TST-21', [['issue.status', 'In progress', 'To do'], ['claim.end', 'agent-b', 'The issue went to another status', false]]),
+  ...oneCall(31, 'agent-b', 880, 'TST-21', [['issue.priority', 'Low', 'Medium'], ['issue.due_on', null, 'January 4']], { can_undo: false, undone: true, undone_by: 'agent-a' }),
+  past(44, 'agent-a', 'issue.label', null, 'Database', false, { event: 870, step: 870, undone: true }),
+  past(50, 'owner', 'hooks.add', null, 'Claude', false, { event: 860, step: 860, issue: null }),
+  // The first of these is further back than the page goes.
+  ...oneCall(70, 'owner', 850, 'TST-14', [['issue.project', 'Look and feel', 'Browser version'], ['issue.priority', 'High', 'Urgent']], { step: 830 }),
 ]
 const everything = history.map((line, i) => (i % 3 === 1 ? { ...line, issue: 'TST-21' } : line))
 /** With `&long`, names and titles are as long as somebody can make them. */
@@ -294,6 +311,7 @@ const screens: Record<string, () => ReactElement> = {
   ),
   History: () => <Past />,
   HistoryAll: () => <Past all />,
+  HistorySteps: () => <Past all of={steps} />,
   HistoryLoading: () => <Past loading />,
   HistoryAgents: () => <Past all agents />,
   HistoryChanged: () => (
@@ -396,16 +414,7 @@ export function PrefsScreens() {
       {Shown ? (
         <Shown />
       ) : (
-        <main className="gallery" tabIndex={-1}>
-          <h1>Gallery</h1>
-          <ul>
-            {Object.keys(screens).map((name) => (
-              <li key={name}>
-                <TextLink href={`/gallery.html?only=prefs&show=${name}`}>{name}</TextLink>
-              </li>
-            ))}
-          </ul>
-        </main>
+        <NamesPage unknown={asked.get('show')} names={Object.keys(screens).map((name) => ({ name, href: `/gallery.html?only=prefs&show=${name}` }))} />
       )}
       <Toasts />
     </LinksProvider>
@@ -595,10 +604,10 @@ const twenty = Array.from({ length: 20 }, (_, i) => ({
   title: i === 1 ? 'A title of the longest kind that anybody has ever given to an issue, to see where it ends' : `Issue number ${String(i + 1)}`,
 }))
 
-function Past({ all = false, loading = false, agents = false }: { all?: boolean; loading?: boolean; agents?: boolean }) {
+function Past({ all = false, loading = false, agents = false, of }: { all?: boolean; loading?: boolean; agents?: boolean; of?: PastLine[] }) {
   const off = useAway()
   const first = loading ? [] : asked.has('many') ? long : asked.has('jump') ? jumped : agents ? everything.filter(({ by }) => by !== 'owner') : all ? everything : history
-  const [lines, setLines] = useState(first)
+  const [lines, setLines] = useState(of ?? first)
   const [undoing, setUndoing] = useState<readonly number[]>([])
   const [hasMore, setHasMore] = useState(all)
   const [isLoading, setIsLoading] = useState(loading)
@@ -622,10 +631,12 @@ function Past({ all = false, loading = false, agents = false }: { all?: boolean;
         ownerName="Owner"
         faceOf={nobodysFace}
         statusKind={(name) => ({ 'In progress': 'progress', 'To do': 'todo' })[name]}
-        togetherOf={() => {
-          if (!known) server(() => { setKnown(true) })
-          return known ? twenty : undefined
-        }}
+        {...(of === undefined && {
+          togetherOf: () => {
+            if (!known) server(() => { setKnown(true) })
+            return known ? twenty : undefined
+          },
+        })}
         onUndo={(line) => {
           note(`undo ${String(line.event)}`)
           setUndoing((those) => [...those, line.event])
@@ -639,7 +650,7 @@ function Past({ all = false, loading = false, agents = false }: { all?: boolean;
             // As the core does it: taking something back is a change of its own, and comes on top.
             setLines((now) => [
               { ...line, event: Math.max(...now.map(({ event }) => event)) + 1, by: 'owner', before: line.after, after: line.before },
-              ...now.map((one) => (one.event === line.event ? { ...one, can_undo: false, undone: true, undone_by: 'owner' } : one)),
+              ...now.map((one) => (one.event === line.event || (one.step !== null && one.step === line.step) ? { ...one, can_undo: false, undone: true, undone_by: 'owner' } : one)),
             ])
             toast({ text: 'That is as it was before.', action: { name: 'Undo that', icon: 'undo', onPress: () => undefined } })
           })
