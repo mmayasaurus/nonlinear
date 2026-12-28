@@ -2,6 +2,7 @@
 //! never gets there by itself: it asks the server, which looks at what it asks for first.
 
 use std::collections::BTreeSet;
+use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
@@ -9,6 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use axum::http::StatusCode;
+use nonlinear_core::GoingBack;
 use nonlinear_wire::{MacShows, Ms, SignInTo};
 use serde::{Deserialize, Serialize};
 use tokio::time::sleep;
@@ -94,6 +96,48 @@ pub trait Desk: Send + Sync {
 
     /// Ends the app.
     fn quit(&self);
+
+    /// Opens a window on a copy of a backup, which another server of this program shows at
+    /// `http://127.0.0.1:<port>/`. The page there gets the key, and nobody else. When that
+    /// window is gone, however it went, `closed` has to be called once: the copy's server and
+    /// its folder only go then.
+    fn look_inside(&self, copy: Opened) -> Result<(), String>;
+
+    /// Closes the window on the copy that is shown at this port, if there is one. `closed`
+    /// is called as for any other way that the window goes.
+    fn close_copy(&self, port: u16);
+    /// Asks the pages to save while they still can. Gives back the labels of any that
+    /// stayed silent on a second try, for the last check before the server stops.
+    fn before_going_back(&self) -> Result<Vec<String>, String>;
+    /// Goes back to a backup, for which everything is ready: stops this server, waits until
+    /// its store is closed, calls `nonlinear_core::go_back` with the data folder, and starts
+    /// a server again, whatever came of that. This only begins it and comes back at once,
+    /// because the server that asks is the one that stops.
+    ///
+    /// If it can't even begin, it gives up what was prepared with `GoingBack::give_up`, and
+    /// says why. Nothing was changed then.
+    fn go_back(&self, ready: GoingBack, silent: Vec<String>) -> Result<(), String>;
+}
+
+/// A copy of a backup that a window is wanted for.
+#[derive(Clone)]
+pub struct Opened {
+    pub port: u16,
+    /// The key of that window. It goes into its page and nowhere else.
+    pub key: String,
+    /// When the backup was made.
+    pub of: Ms,
+    /// To be called when the window is gone.
+    pub closed: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl fmt::Debug for Opened {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.debug_struct("Opened")
+            .field("port", &self.port)
+            .field("of", &self.of)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Something that is worth a notice on the Mac. The app makes the words of it, and sees to it
@@ -234,6 +278,11 @@ pub struct StandIn {
     asked: Mutex<Vec<AskedOfMac>>,
     answers: Mutex<Answers>,
     hear: Option<Box<Hear>>,
+    /// The copies of backups that it was asked to open a window for, and whose window is
+    /// still there.
+    copies: Mutex<Vec<Opened>>,
+    /// What was ready the last time it was asked to go back to a backup.
+    ready: Mutex<Option<GoingBack>>,
 }
 
 type Hear = dyn Fn(&AskedOfMac) + Send + Sync;
@@ -313,6 +362,20 @@ pub enum AskedOfMac {
         on: Option<bool>,
     },
     Quit,
+    /// Without the key.
+    LookInside {
+        port: u16,
+        of: Ms,
+    },
+    CloseCopy {
+        port: u16,
+    },
+    BeforeGoingBack,
+    /// To the backup from this time. The folder with everything from before gets this name.
+    GoBack {
+        to: Ms,
+        kept_as: String,
+    },
 }
 
 impl StandIn {
@@ -332,6 +395,32 @@ impl StandIn {
     pub fn asked(&self) -> Vec<AskedOfMac> {
         let asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
         asked.clone()
+    }
+
+    /// The copies of backups that have a window, in the order in which they were opened.
+    pub fn windows_of_copies(&self) -> Vec<Opened> {
+        self.copies().clone()
+    }
+
+    /// As when the owner closes the window on the copy at this port.
+    pub fn close_window_of(&self, port: u16) {
+        let mut copies = self.copies();
+        let gone: Vec<Opened> = copies.extract_if(.., |copy| copy.port == port).collect();
+        drop(copies);
+        for copy in gone {
+            (copy.closed)();
+        }
+    }
+
+    /// What was ready when it was last asked to go back to a backup, for a test that does
+    /// what the app does then: stop the server, and call `nonlinear_core::go_back`.
+    pub fn ready_to_go_back(&self) -> Option<GoingBack> {
+        let mut kept = self.ready.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.take()
+    }
+
+    fn copies(&self) -> MutexGuard<'_, Vec<Opened>> {
+        self.copies.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn note(&self, asked: AskedOfMac) -> Answers {
@@ -479,5 +568,35 @@ impl Desk for StandIn {
 
     fn quit(&self) {
         self.note(AskedOfMac::Quit);
+    }
+
+    fn look_inside(&self, copy: Opened) -> Result<(), String> {
+        let (port, of) = (copy.port, copy.of);
+        self.done(AskedOfMac::LookInside { port, of })?;
+        self.copies().push(copy);
+        Ok(())
+    }
+
+    fn close_copy(&self, port: u16) {
+        self.note(AskedOfMac::CloseCopy { port });
+        self.close_window_of(port);
+    }
+
+    fn before_going_back(&self) -> Result<Vec<String>, String> {
+        self.done(AskedOfMac::BeforeGoingBack)?;
+        Ok(Vec::new())
+    }
+
+    fn go_back(&self, ready: GoingBack, _: Vec<String>) -> Result<(), String> {
+        let (to, kept_as) = (ready.to, ready.kept_as.clone());
+        if let Some(why) = self.note(AskedOfMac::GoBack { to, kept_as }).fails {
+            ready.give_up();
+            return Err(why);
+        }
+        let mut kept = self.ready.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(earlier) = kept.replace(ready) {
+            earlier.give_up();
+        }
+        Ok(())
     }
 }
