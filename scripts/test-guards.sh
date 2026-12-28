@@ -227,6 +227,87 @@ commit "Merge side"
 private --commits HEAD
 expect "a line added by a merge itself" 1 "$(head_id):side.txt"
 
+new_repo
+words zorblat
+put note.txt "zorblat"
+commit "Note"
+git -C "$repo" checkout -q -b side
+put note.txt $'zorblat\nzorblat'
+commit "One more copy"
+git -C "$repo" checkout -q main
+git -C "$repo" merge -q --no-ff -m "Merge side" side
+private --commits HEAD^..HEAD
+expect "the second copy came from the side" 1 "$(git -C "$repo" rev-parse --short=7 side):note.txt"
+private --commits "HEAD ^main^ ^side"
+expect "a merge that only brings a parent's lines" 0
+
+new_repo
+words zorblat
+printf zorblat >"$repo/"$'a\nb'
+cp "$repo/"$'a\nb' "$repo/"$'b\tc'
+: >"$repo/empty"
+printf '\0zorblat\0\n' >"$repo/binary"
+dd if=/dev/zero bs=1048576 count=20 2>/dev/null >"$repo/large"
+printf '\nzorblat' >>"$repo/large"
+commit "Odd files"
+private --commits HEAD~1..HEAD
+id="$(head_id)"
+expected="$(printf '%s:a\nb\n%s:b\tc\n%s:binary\n%s:large' "$id" "$id" "$id" "$id")"
+[ "$status" = 1 ] && [ "$out" = "$expected" ] || fail "file boundaries, odd names and repeated content"
+private
+[ "$status" = 1 ] && [ "$out" = $'a\nb:1\nb\tc:1\nbinary:1\nlarge:2' ] || fail "the same files in the index and on disk"
+
+new_repo
+words zorblat
+commit "Mention zorblat"
+put middle.txt "Lost"
+commit "Middle"
+blob="$(git -C "$repo" rev-parse HEAD:middle.txt)"
+put last.txt "Last"
+commit "Last"
+mv "$repo/.git/objects/${blob:0:2}/${blob:2}" "$tmp/lost"
+private --commits HEAD
+expect "a missing object after a hit" 2 "Git could not read what was asked for."
+[ "$out" = "Git could not read what was asked for." ] || fail "a broken range printed more than the error"
+
+# Make a long history without starting Git hundreds of times in the test itself.
+new_repo
+words zorblat
+for ((i = 1; i <= 200; i++)); do
+  printf 'commit refs/heads/long\ncommitter agent-a <agent-a@example.test> %d +0000\n' "$i"
+  printf 'data 4\nNote\nM 100644 inline one\ndata <<END\nrepeated line\n%d\nEND\nC one two\n\n' "$i"
+done | git -C "$repo" fast-import --quiet
+mkdir "$tmp/bin"
+real_git="$(command -v git)"
+export real_git calls="$tmp/calls" requests="$tmp/requests"
+cat >"$tmp/bin/git" <<'GIT'
+#!/usr/bin/env bash
+set -eo pipefail
+echo "$2" >>"$calls"
+if [ "$2" = cat-file ] && [ "$3" = --batch ]; then
+  if [ -n "${broken:-}" ]; then
+    read -r id
+    echo zorblat >&2
+    printf '%s %b' "$id" "$broken"
+    exit 0
+  fi
+  tee "$requests" | "$real_git" "$@"
+else
+  exec "$real_git" "$@"
+fi
+GIT
+chmod +x "$tmp/bin/git"
+PATH="$tmp/bin:$PATH" private --commits long
+expect "two hundred commits" 0
+[ "$(grep -c '^cat-file$' "$calls")" -eq 1 ] || fail "more than one reader for objects"
+[ "$(grep -c '^diff-tree$' "$calls")" -eq 1 ] || fail "more than one reader for changes"
+[ "$(wc -l <"$calls")" -le 5 ] || fail "too many Git programs"
+[ -f "$requests" ] && [ "$(wc -l <"$requests")" -eq 400 ] || fail "each commit and each file content is read once"
+for reply in 'blob 0\n\n' 'commit 5\ncut' 'commit 0\n'; do
+  broken="$reply" PATH="$tmp/bin:$PATH" private --commits long~1..long
+  expect "wrong type or short answer from Git" 2 "Git could not read what was asked for."
+done
+
 # Git never makes an empty folder by itself, but it pushes one made by hand.
 new_repo
 words zorblat

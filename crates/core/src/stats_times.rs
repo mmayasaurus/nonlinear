@@ -1,9 +1,10 @@
 //! How long things took: work, questions, and being stuck.
 
+use std::collections::HashMap;
+
 use rusqlite::{Connection, params};
 
 use crate::edit_events::name_of;
-use crate::undo_rules::held_after;
 use crate::{CoreError, Field, Ms};
 
 /// From one moment to another.
@@ -160,36 +161,54 @@ pub(crate) fn answered(conn: &Connection) -> Result<Vec<Answered>, CoreError> {
 /// still is. Another reason is no other time. A mark that was taken back was never there, and
 /// one whose end was taken back goes on.
 pub(crate) fn stuck_times(conn: &Connection, issue: i64, now: Ms) -> Result<Vec<Time>, CoreError> {
+    fn apply(times: &mut Vec<Time>, began: &mut Option<Ms>, at: Ms, stuck: bool) {
+        if stuck {
+            began.get_or_insert(at);
+        } else if let Some(from) = began.take() {
+            times.push((from, at.max(from)));
+        }
+    }
+
     let mark = format!("$.fields.{}", name_of(Field::NotStuck));
+    // Follow the whole step. An undo can leave the mark as it is and write
+    // only a title, even one on a different issue. A move or a status change
+    // can first affect the mark when taken back.
     let mut statement = conn.prepare(
-        "SELECT at, step, undoes, coalesce(json_type(before, ?2) = 'object', 0),
-             coalesce(json_type(after, ?2) = 'object', 0)
-         FROM events WHERE issue_id = ?1 AND kind IN ('issue.status', 'issue.stuck')
-         ORDER BY id",
+        "WITH RECURSIVE marks AS MATERIALIZED (
+             SELECT id, coalesce(step, id) AS first, undoes, json_type(after, ?2) = 'object' AS stuck
+             FROM events WHERE issue_id = ?1 AND kind IN ('issue.status', 'issue.stuck', 'issue.team')),
+         steps(step, original, held) AS (
+             SELECT first, first, 1 FROM marks WHERE undoes IS NULL
+             UNION SELECT it.step, original, NOT held FROM steps
+             JOIN events it ON it.undoes = steps.step)
+         SELECT e.at, original, held, marks.stuck, e.undoes IS NOT NULL
+         FROM steps JOIN events e ON e.id = steps.step
+         LEFT JOIN marks ON marks.first = steps.step AND marks.stuck IS NOT NULL
+         ORDER BY steps.step, marks.id",
     )?;
     let mut rows = statement.query(params![issue, mark])?;
     let mut times = Vec::new();
     let mut began = None;
+    let mut changes = Vec::new();
+    let mut holds = HashMap::new();
     while let Some(row) = rows.next()? {
-        let (was, is): (bool, bool) = (row.get(3)?, row.get(4)?);
-        // Taking a change back usually puts us where the walk already is. But a
-        // confirmed undo can also clear a later mark, or bring one back.
-        if was == is || began.is_some() == is {
-            continue;
-        }
-        if let Some(step) = row.get::<_, Option<i64>>(1)? {
-            let undoes: Option<i64> = row.get(2)?;
-            // Count each change at its original time, however often it was taken back.
-            let then = undoes.is_none() || held_after(conn, step, step)?;
-            if held_after(conn, step, i64::MAX)? != then {
-                continue;
+        let (at, original, held): (Ms, i64, bool) = (row.get(0)?, row.get(1)?, row.get(2)?);
+        let stuck = row.get::<_, Option<bool>>(3)?.unwrap_or(began.is_some());
+        if row.get::<_, bool>(4)? {
+            holds.insert(original, held);
+            times.clear();
+            began = None;
+            for &(which, when, at, stuck) in &changes {
+                if holds.get(&which).copied().unwrap_or(true) == when {
+                    apply(&mut times, &mut began, at, stuck);
+                }
             }
         }
-        let at: Ms = row.get(0)?;
-        if is {
-            began = Some(at);
-        } else if let Some(from) = began.take() {
-            times.push((from, at.max(from)));
+        // Whatever taking back the original didn't account for happened now.
+        // Even a change of reason can leave a mark that would otherwise be gone.
+        if began.is_some() != stuck {
+            changes.push((original, held, at, stuck));
+            apply(&mut times, &mut began, at, stuck);
         }
     }
     if let Some(from) = began {

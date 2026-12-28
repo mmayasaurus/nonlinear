@@ -289,7 +289,7 @@ impl Store {
                 false => sure_from,
             };
             let settled = match settles {
-                // Never back: the names of those before are gone.
+                // The names from before the previous limit are gone.
                 true => settled.max(Some(began - SETTLES)),
                 false => settled,
             };
@@ -406,8 +406,7 @@ struct KnownFolder {
 }
 
 impl KnownFolder {
-    /// The folder gets a number if it has none yet. Nothing is settled that is less than a week
-    /// old, or a clock that once ran ahead would keep everything out from then on.
+    /// The folder gets a number if it has none yet.
     fn of(tx: &Tx, folder: &TokenFolder) -> Result<KnownFolder, CoreError> {
         let TokenFolder {
             program,
@@ -415,6 +414,12 @@ impl KnownFolder {
             key,
         } = folder;
         let (program, account) = (*program, limits::key(*program, *account));
+        // Setting the clock back doesn't bring old names back. Keep the limit up to
+        // this moment, but let new answers in, even in folders read again later.
+        tx.conn.execute(
+            "UPDATE token_folders SET settled = ?1 WHERE settled > ?1",
+            [tx.now],
+        )?;
         tx.conn.execute(
             "INSERT INTO token_folders(program, account, key) VALUES(?1, ?2, ?3)
              ON CONFLICT(key) DO UPDATE SET account = excluded.account, left_at = NULL",
@@ -423,15 +428,13 @@ impl KnownFolder {
         let sql = "SELECT id, settled, (SELECT max(settled) FROM token_folders
                        WHERE program = one.program AND id <> one.id)
                    FROM token_folders one WHERE key = ?1";
-        let a_week_ago = tx.now - SETTLES;
         let known = |r: &Row| {
-            let at = |at: Option<Ms>| at.map(|at| at.min(a_week_ago));
             Ok(KnownFolder {
                 id: r.get(0)?,
                 program,
                 account: account.clone(),
-                settled: at(r.get(1)?),
-                others_settled: at(r.get(2)?),
+                settled: r.get(1)?,
+                others_settled: r.get(2)?,
             })
         };
         Ok(tx.conn.query_row(sql, [key], known)?)
