@@ -3048,3 +3048,17 @@ fn a_waiting_check_names_the_checker_even_after_emptying() {
     b.store.check(&owner_ctx(), &id, true, "Accepted.").unwrap();
     assert_eq!(checker(), None);
 }
+
+#[test]
+fn the_comment_of_a_waiting_check_still_came_along_in_the_trash() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let comment = one(&b, "SELECT max(id) FROM events WHERE kind = 'comment.add'");
+    common::bin::trash(&b, nonlinear_core::TrashKind::Issue, &id);
+    let why = b.store.undo(&owner_ctx(), comment, None).unwrap_err();
+    assert_eq!(
+        why.to_string(),
+        "This only came with another change. Take that one back, and this goes with it."
+    );
+}

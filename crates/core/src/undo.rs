@@ -23,7 +23,7 @@ use crate::edit_rules::{Kind, changed_by};
 use crate::error::{given_back, losing_words, nobody_changed};
 use crate::history::{label_names, one, relation};
 use crate::history_fields::field_words;
-use crate::issues::{is_there, issue_name};
+use crate::issues::{find_issue, is_there, issue_name};
 use crate::label_join::{current_join, held_up_by, lies_in_the_trash, turned_around, worn_again};
 use crate::label_names::OWNER_CHECKS;
 use crate::labels::{level_since, one_shows, own_level, own_looks};
@@ -99,6 +99,10 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     let at = newest_event(tx.conn)?;
     let for_event = |id| verdict_on(tx.conn, id)?.map_err(|why| CoreError::Invalid(why.into()));
     let mut verdict = for_event(event)?;
+    // The server asks about crew keys before a repeat can get its saved answer.
+    if let Some(issue) = verdict.check_in_trash {
+        find_issue(tx.conn, &issue_name(tx.conn, issue)?)?;
+    }
     let mut joining_again = false;
     if let Some(&(id, _)) = verdict.ways.iter().find(|(_, way)| *way == Way::Joined) {
         let (latest, again) = current_join(tx.conn, &Event::read(tx.conn, id)?, at)?;

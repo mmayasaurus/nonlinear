@@ -2199,3 +2199,46 @@ async fn the_view_and_history_each_name_their_own_moment() {
     }
     writer.join().unwrap();
 }
+
+#[tokio::test]
+async fn repeating_an_undo_of_a_waiting_check_after_the_issue_went_into_the_trash() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await.run("one");
+    let b = s.agent("agent-b").await.run("one");
+    for who in [&a, &b] {
+        let _: String = ask(&s, who, sign_on()).await;
+    }
+    let id = s.issue("One").await;
+    let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+    s.call(&a, json!({"done":{"id":id,"text":"Built."}}))
+        .await
+        .ok();
+    let _: ClaimReply = ask(&s, &b, claim(&id)).await;
+    s.call(&b, json!({"check":{"id":id,"pass":true,"text":"Seen."}}))
+        .await
+        .ok();
+
+    let pass: i64 = s.one("SELECT id FROM events WHERE kind = 'check.pass'");
+    let undo = json!({"owner":{"undo":{"event":pass}}});
+    let request = Uuid::new_v4();
+    let saved = s.repeat(&s.owner(), request, undo.clone()).await.ok();
+    // Put the verdict back so a new undo would have to look at the issue.
+    let back: Undone = serde_json::from_value(saved.clone()).unwrap();
+    let _: Undone = owner(
+        &s,
+        OwnerOp::Undo {
+            event: back.events[0],
+            anyway: None,
+        },
+    )
+    .await;
+    let issue = TrashId {
+        kind: TrashKind::Issue,
+        id,
+    };
+    let _: Vec<i64> = owner(&s, OwnerOp::Trash(vec![issue.into()])).await;
+    let latest = || s.one::<i64>("SELECT max(id) FROM events");
+    let at = latest();
+    assert_eq!(s.repeat(&s.owner(), request, undo).await.ok(), saved);
+    assert_eq!(latest(), at);
+}

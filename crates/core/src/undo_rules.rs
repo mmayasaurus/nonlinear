@@ -10,7 +10,7 @@ use rusqlite::{Connection, OptionalExtension};
 
 use crate::CoreError;
 use crate::edit_rules::{Kind, changed_by};
-use crate::issues::{find_issue, is_there, issue_name};
+use crate::issues::is_there;
 use crate::label_join::{is_of_a_join, wears};
 
 /// The way back from an event.
@@ -284,7 +284,7 @@ pub(crate) struct Verdict {
     /// for it, and shows first what goes along. Whoever has just filed it can still take it
     /// back, by the event that the filing answered.
     filed: bool,
-    check_in_trash: Option<i64>,
+    pub check_in_trash: Option<i64>,
     refused: Option<&'static str>,
 }
 
@@ -447,11 +447,6 @@ pub(crate) fn verdict_on(
         return Ok(Err(OWN));
     };
     let verdict = Verdict::of(conn, step)?;
-    if verdict.refused.is_none()
-        && let Some(issue) = verdict.check_in_trash
-    {
-        find_issue(conn, &issue_name(conn, issue)?)?;
-    }
     Ok(match verdict.why_not(event) {
         Some(why) => Err(why),
         None => Ok(verdict),
