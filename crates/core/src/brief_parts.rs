@@ -144,7 +144,7 @@ pub(crate) fn who(name: &str) -> String {
     }
 }
 
-fn author(name: &str, person: bool) -> String {
+pub(crate) fn author(name: &str, person: bool) -> String {
     if person { name.to_owned() } else { who(name) }
 }
 

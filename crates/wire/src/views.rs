@@ -360,6 +360,8 @@ pub struct ClaimReply {
     /// The agent may already have the issue when the owner pauses the project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paused_project: Option<String>,
+    #[serde(default)]
+    pub paused_project_outside: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

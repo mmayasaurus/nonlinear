@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::access::find_to_change;
 use crate::access::in_the_team;
 use crate::board::by_hand;
-use crate::brief_parts::who;
+use crate::brief_parts;
 use crate::claims::{
     self, Ending, Held, NEEDS_CHECK, ON_SHIFT, awake_until, free_or_mine, holder, may_work_in,
     not_finished, status_kind, wrong_team,
@@ -914,7 +914,10 @@ fn version_of(tx: &Tx, wanted: ProofFile) -> Result<u32, CoreError> {
     };
     let mut listed = Vec::new();
     for (version, author) in versions.iter().take(VERSIONS_LISTED) {
-        let by = who(&shown(tx.conn, author.clone())?);
+        let by = brief_parts::author(
+            &shown(tx.conn, author.clone())?,
+            author.starts_with("person:"),
+        );
         listed.push(format!("version {version} by {by}"));
     }
     let older = versions.len().saturating_sub(VERSIONS_LISTED);

@@ -598,7 +598,11 @@ pub(crate) fn one_line(text: &str, what: &'static str) -> Result<(), CoreError> 
 
 /// How the team spells this area: as the oldest of its issues that is in it
 /// does, leaving out those from outside or in the trash. Nothing if none is.
-fn inside_spelling(conn: &Connection, team: i64, area: &str) -> Result<Option<String>, CoreError> {
+pub(crate) fn inside_spelling(
+    conn: &Connection,
+    team: i64,
+    area: &str,
+) -> Result<Option<String>, CoreError> {
     let wanted = name_key(area);
     let mut statement = conn.prepare(
         "SELECT area FROM issues

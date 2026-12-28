@@ -1057,7 +1057,7 @@ fn a_shared_project_outlives_the_first_team() {
 #[test]
 fn a_team_can_be_found_before_its_number_is_known() {
     let b = loaded();
-    assert_eq!(b.store.ours("team", "t", 0).unwrap(), Some(1));
+    assert_eq!(b.store.ours("test", "team", "t", 0).unwrap(), Some(1));
 }
 
 #[test]
@@ -1163,6 +1163,7 @@ fn imported_colors_are_hex_colors() {
         assert!(
             b.store
                 .ours(
+                    "test",
                     if project { "project" } else { "label" },
                     if project { "p" } else { "l" },
                     1
@@ -1839,7 +1840,7 @@ fn added_and_renamed_statuses_are_never_taken_over() {
         });
         let r = s.import(&owner_ctx(), d.clone()).unwrap();
         let team = &s.basics(CopyKind::Test).unwrap().teams[0];
-        let other = s.ours("status", "later", team.id).unwrap().unwrap();
+        let other = s.ours("test", "status", "later", team.id).unwrap().unwrap();
         assert_ne!(id, other);
         assert!(team.statuses.iter().any(|x| x.id == id && x.name == "Ours"));
         assert!(
@@ -3583,4 +3584,246 @@ fn the_history_names_one_record_and_the_imported_link() {
     assert_eq!(lines[1].before.as_deref(), Some("Changed"));
     assert!(lines.iter().all(|line| line.outside));
     assert_eq!(lines[1].undone_by.as_deref(), Some("owner"));
+}
+
+#[test]
+fn a_stuck_issue_is_not_finished_by_a_later_copy() {
+    let b = loaded();
+    let s = &b.store;
+    s.stuck(&owner_ctx(), ID, Some("Waiting for help")).unwrap();
+    let mut d = batch();
+    d.statuses.push(StatusIn {
+        theirs: "finished".into(),
+        team: "t".into(),
+        kind: "done".into(),
+        name: "Finished".into(),
+        position: 5,
+    });
+    d.issues[0].status = "finished".into();
+    let r = s.import(&owner_ctx(), d).unwrap();
+    let v = s.view_issue(ID).unwrap();
+    assert!(
+        v.finished_at.is_none() && r.warnings.iter().any(|w| w.contains(ID)),
+        "{r:?}"
+    );
+    assert_eq!(v.stuck.as_deref(), Some("Waiting for help"));
+    s.stuck(&owner_ctx(), ID, None).unwrap();
+}
+
+#[test]
+fn a_relation_taken_away_here_stays_away() {
+    let b = Bench::empty();
+    let s = &b.store;
+    s.import(&owner_ctx(), two_issues()).unwrap();
+    let mut d = ties();
+    d.parents.clear();
+    s.import(&owner_ctx(), d.clone()).unwrap();
+    s.unrelate(&owner_ctx(), ID, "blocks", "TST-8").unwrap();
+    quiet_copy(&b, &d);
+    d.relations[0].kind = "related".into();
+    let r = s.import(&owner_ctx(), d).unwrap();
+    assert!(s.view_issue(ID).unwrap().links.is_empty(), "{r:?}");
+    assert_eq!(r.changed, 0);
+    assert!(r.warnings.iter().any(|w| w.contains("relation")));
+}
+
+#[test]
+fn a_proof_refusal_quotes_the_person_only_once() {
+    let b = loaded();
+    let s = &b.store;
+    let (sha, _) = s.save_blob(&owner_ctx(), &b"contents"[..]).unwrap();
+    let mut d = batch();
+    d.files.push(FileIn {
+        theirs: "f".into(),
+        issue: "i".into(),
+        name: "test.txt".into(),
+        sha,
+        by: By::Person("user:1".into()),
+        at: 1,
+        outside: false,
+    });
+    s.import(&owner_ctx(), d).unwrap();
+    let id = s.view_issue(ID).unwrap().attachments[0].id;
+    let why = s
+        .prove(
+            &owner_ctx(),
+            ID,
+            None,
+            "",
+            Some(ProofFile { id, version: None }),
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(
+        why.ends_with("version 1 by \"agent-a\" (from outside)."),
+        "{why}"
+    );
+}
+
+#[test]
+fn outside_areas_use_only_the_teams_own_spelling() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = batch();
+    d.issues[0].area = Some("Outside".into());
+    let r = s.import(&owner_ctx(), d.clone()).unwrap();
+    assert!(s.areas(None).unwrap().is_empty(), "{r:?}");
+    assert!(r.warnings.iter().any(|w| w.contains("area")));
+    quiet_copy(&b, &d);
+    let mut n = new_issue("Local");
+    n.area = Some("Here".into());
+    s.create_issue(&owner_ctx(), n, true).unwrap();
+    d.issues[0].area = Some("HERE".into());
+    s.import(&owner_ctx(), d).unwrap();
+    assert_eq!(s.view_issue(ID).unwrap().area.as_deref(), Some("Here"));
+}
+
+#[test]
+fn a_paused_project_keeps_its_mark_on_a_claim() {
+    let b = Bench::empty();
+    let mut d = with_project();
+    d.projects[0].state = Some("paused".into());
+    b.store.import(&owner_ctx(), d).unwrap();
+    let a = b.agent("agent-a", "one");
+    let reply = b.store.claim(&a.ctx(), ID, false, &[]).unwrap();
+    assert_eq!(reply.paused_project.as_deref(), Some("Shared"));
+    assert_eq!(json!(reply)["paused_project_outside"], true);
+}
+
+#[test]
+fn a_moved_issue_is_found_under_its_source_and_keeps_its_team() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = shared();
+    s.import(&owner_ctx(), d.clone()).unwrap();
+    let away = [ID.to_owned()];
+    s.move_to_team(&owner_ctx(), &away, "TST2", &b.shown_all(&away))
+        .unwrap();
+    assert_eq!(s.ours("test", "issue", "i", 2).unwrap(), Some(1));
+    assert_eq!(s.ours("another", "issue", "i", 2).unwrap(), None);
+    assert_eq!(s.ours("test", "status", "s", 2).unwrap(), None);
+    d.issues[0].title = "Changed".into();
+    let r = s.import(&owner_ctx(), d).unwrap();
+    assert_eq!(s.view_issue(ID).unwrap().id, "TST2-1");
+    assert!(r.warnings.iter().any(|w| w.contains("TST2-1")), "{r:?}");
+}
+
+#[test]
+fn a_local_move_or_check_stays_when_the_issue_changes_there() {
+    for check in [false, true] {
+        let b = Bench::empty();
+        let s = &b.store;
+        let mut d = batch();
+        d.issues[0].kind = Some("feature".into());
+        s.import(&owner_ctx(), d.clone()).unwrap();
+        if check {
+            let a = b.agent("agent-a", "one");
+            s.claim(&a.ctx(), ID, false, &[]).unwrap();
+            s.done(&a.ctx(), ID, "Built it.").unwrap();
+        } else {
+            s.set_status(&owner_ctx(), ID, "progress").unwrap();
+        }
+        d.issues[0].title = "Changed".into();
+        let r = s.import(&owner_ctx(), d).unwrap();
+        let v = s.view_issue(ID).unwrap();
+        assert_eq!(
+            v.status_kind,
+            if check { "needs_check" } else { "progress" }
+        );
+        assert!(
+            v.claim.is_none() && r.warnings.iter().any(|w| w.contains(ID)),
+            "{r:?}"
+        );
+    }
+}
+
+#[test]
+fn an_undone_edit_still_counts_as_work_here() {
+    let b = loaded();
+    let event = set(&b, ID, Field::Title, json!("Vanishingtitle"), json!("Here")).unwrap()[0];
+    common::asked::undo(&b, event).unwrap();
+    let mut d = batch();
+    d.issues[0].title = "There".into();
+    let r = b.store.import(&owner_ctx(), d).unwrap();
+    assert_eq!(b.store.view_issue(ID).unwrap().title, "Vanishingtitle");
+    assert!(r.warnings.iter().any(|w| w.contains(ID)), "{r:?}");
+}
+
+#[test]
+fn a_local_comment_edit_protects_only_the_comment() {
+    let b = Bench::empty();
+    let mut d = batch();
+    d.comments[0].by = By::Owner;
+    b.store.import(&owner_ctx(), d.clone()).unwrap();
+    let s = &b.store;
+    let id = s.view_issue(ID).unwrap().comments[0].id;
+    common::edits::change_it(
+        &b,
+        What::Comment(id),
+        Field::Body,
+        json!("Vanishingcomment"),
+        json!("Here"),
+    )
+    .unwrap();
+    d.issues[0].title = "Updated".into();
+    d.comments[0].body = "There".into();
+    let r = s.import(&owner_ctx(), d).unwrap();
+    let v = s.view_issue(ID).unwrap();
+    assert_eq!(v.title, "Updated");
+    assert_eq!(v.comments[0].body, "Here");
+    assert!(r.warnings.iter().any(|w| w.contains("comment")), "{r:?}");
+}
+
+#[test]
+fn a_comment_refusal_quotes_the_person_only_once() {
+    let b = loaded();
+    let id = b.store.view_issue(ID).unwrap().comments[0].id;
+    let why = common::edits::change_it(
+        &b,
+        What::Comment(id),
+        Field::Body,
+        json!("Vanishingcomment"),
+        json!("Here"),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        why.starts_with("\"agent-a\" (from outside) wrote that comment"),
+        "{why}"
+    );
+}
+
+#[test]
+fn the_source_lookup_uses_the_import_index() {
+    let b = loaded();
+    let heard = common::listen_to_reading(&b);
+    b.store.ours("test", "issue", "i", 1).unwrap();
+    let queries = heard.lock().unwrap().clone();
+    let steps: Vec<_> = queries
+        .iter()
+        .flat_map(|q| common::plan(&b, q, None))
+        .collect();
+    assert!(
+        steps
+            .iter()
+            .any(|p| p.contains("imported_once") && p.contains("theirs=?"))
+            && !steps.iter().any(|p| p.contains("TEMP B-TREE")),
+        "{steps:?}"
+    );
+}
+
+#[test]
+fn a_changed_issue_waits_in_the_trash_until_put_back() {
+    let b = loaded();
+    let s = &b.store;
+    trash(&b, TrashKind::Issue, ID);
+    let mut d = batch();
+    d.issues[0].title = "Changed".into();
+    let r = s.import(&owner_ctx(), d.clone()).unwrap();
+    assert_eq!(r.changed, 0);
+    assert!(r.warnings.iter().any(|w| w.contains("trash")), "{r:?}");
+    common::bin::put_back(&b, TrashKind::Issue, ID);
+    assert_eq!(s.view_issue(ID).unwrap().title, "Vanishingtitle");
+    assert_eq!(s.import(&owner_ctx(), d).unwrap().changed, 1);
+    assert_eq!(s.view_issue(ID).unwrap().title, "Changed");
 }

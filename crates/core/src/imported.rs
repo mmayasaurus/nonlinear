@@ -288,11 +288,23 @@ impl Store {
         })
     }
 
-    pub fn ours(&self, kind: &str, theirs: &str, team: i64) -> Result<Option<i64>, CoreError> {
+    /// Only statuses and labels can have one source ID in several teams.
+    pub fn ours(
+        &self,
+        source: &str,
+        kind: &str,
+        theirs: &str,
+        team: i64,
+    ) -> Result<Option<i64>, CoreError> {
         self.read(|conn| {
             Ok(conn
-                .query_row("SELECT ours FROM imported_ids WHERE kind=?1 AND theirs=?2 AND (team_id=?3 OR team_id IS NULL OR (?1='team' AND ?3=0))
-            ORDER BY team_id DESC LIMIT 1", (kind, theirs, team), |r| r.get(0))
+                .query_row(
+                    "SELECT ours FROM imported_ids WHERE source=?1 AND kind=?2 AND theirs=?3
+                    AND (kind NOT IN ('label','status') OR team_id=?4 OR team_id IS NULL)
+                    ORDER BY ifnull(team_id, 0) DESC LIMIT 1",
+                    (source, kind, theirs, team),
+                    |r| r.get(0),
+                )
                 .optional()?)
         })
     }
@@ -569,6 +581,14 @@ impl Copying<'_> {
         {
             return Ok(true);
         }
+        // Taking a relation away deletes its row. Its number is never used again.
+        if kind == "relation" {
+            return Ok(self.tx.conn.query_row(
+                "SELECT NOT EXISTS(SELECT 1 FROM relations WHERE id=?1)",
+                [id],
+                |r| r.get(0),
+            )?);
+        }
         if since >= self.event {
             return Ok(false);
         }
@@ -578,7 +598,7 @@ impl Copying<'_> {
             "issue" => "SELECT EXISTS(SELECT 1 FROM events WHERE issue_id=?1 AND id>?2
                 AND kind IN ('issue.title','issue.description','issue.type','issue.area','issue.status',
                     'issue.priority','issue.estimate','issue.due_on','issue.project','issue.owners',
-                    'issue.label','issue.order','issue.team'))",
+                    'issue.label','issue.order','issue.team','issue.stuck'))",
             "parent" => "SELECT EXISTS(SELECT 1 FROM events WHERE issue_id=?1 AND id>?2 AND kind='issue.parent')",
             "comment" => "SELECT EXISTS(SELECT 1 FROM events WHERE issue_id=(SELECT issue_id FROM comments WHERE id=?1)
                 AND id>?2 AND kind='comment.body' AND ?1 IN (before ->> 'comment', after ->> 'comment'))",
@@ -1038,6 +1058,17 @@ impl Copying<'_> {
         // The applied record stays the same when a missing reference
         // goes from the trash to being removed for good.
         let before = (hash(&i)?, self.stays.borrow().len());
+        if i.by.outside(i.outside)
+            && let Some(area) = issues::clean_area(i.area.as_deref())?
+        {
+            i.area = issues::inside_spelling(self.tx.conn, team, area)?;
+            if i.area.is_none() {
+                self.stays.borrow_mut().push(format!(
+                    "The area of issue {:?} was left out. Choose an area the team already uses.",
+                    crate::given_back(&search::one_line(&i.theirs))
+                ));
+            }
+        }
         let labels = self.labels(team, "issue", &i.theirs, &mut i.labels)?;
         let mut project = None;
         if let Some(theirs) = i.project.take() {

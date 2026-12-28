@@ -145,8 +145,11 @@ pub(crate) fn set_comment(
     let author = author.as_str().unwrap_or_default();
     if author != tx.ctx.actor.author()? {
         return Err(CoreError::Forbidden(format!(
-            "\"{}\" wrote that comment, and nobody else changes its words. Add one of your own.",
-            shown(tx.conn, author.into())?
+            "{} wrote that comment, and nobody else changes its words. Add one of your own.",
+            crate::brief_parts::author(
+                &shown(tx.conn, author.into())?,
+                author.starts_with("person:")
+            )
         )));
     }
     let body = change.to.as_str().unwrap_or_default();

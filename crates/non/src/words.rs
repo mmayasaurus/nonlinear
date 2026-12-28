@@ -225,7 +225,7 @@ pub(crate) fn claimed(show: &Show, id: &str, reply: &ClaimReply) -> String {
         ));
     }
     if let Some(project) = &reply.paused_project {
-        let project = quoted("", project);
+        let project = quoted_from(project, reply.paused_project_outside);
         let advice = if reply.already_yours {
             "Ask the owner whether to go on."
         } else {
