@@ -5,7 +5,7 @@ import type { Reply } from '../wire/Reply.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { Lost, Refused } from './carrier.ts'
-import { asFrom, bothTexts, changesOf, draftAbout, eachChange, isDraftKey, isTyped, keeps, prefOf, prefThing, textOf, thingsOf, writtenIn } from './ops.ts'
+import { asFrom, bothTexts, changedIn, changesOf, draftAbout, eachChange, isDraftKey, isTyped, isWritten, keeps, prefOf, prefThing, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
 import { same } from './shown.ts'
 import { words } from './words.ts'
 
@@ -28,8 +28,10 @@ export interface Unsaved {
   says: string
   /** It doesn't go by itself any more. Somebody has to decide what becomes of it. */
   needsYou: boolean
-  /** `about`: an issue's ID, or what the thing is and its name. */
-  both?: { about: string; field: Field; now: JsonValue; mine: JsonValue }
+  /** `about`: an issue's ID, or what the thing is and its name, for a sentence. `what`: the
+      thing as this call names it. One call can change the same field of several things, and
+      only one of them is in question: `mine` is what the owner wants for that one. */
+  both?: { about: string; what?: What; field: Field; now: JsonValue; mine: JsonValue }
   /** Sends it once more, for what is there now. Nothing happens while it goes by itself. */
   again: () => void
   /** It can be let go now: somebody has to decide about it, or it only waits because
@@ -59,8 +61,8 @@ interface Waiting {
   unsure: boolean
   tries: number
   says: string
-  /** What is there instead, once it is `changed`. */
-  clash?: { about: string; field: Field; now: JsonValue }
+  /** What is there instead, once it is `changed`, and of which thing of the call. */
+  clash?: { about: string; what?: What; field: Field; now: JsonValue }
   /** It isn't sent by itself any more, and why. */
   held?: string
   /** It shows on the screen until everything that this load brings is there. */
@@ -73,8 +75,14 @@ interface Waiting {
   mayBeDone?: true
   /** It went out once as it is. The same request can't say another thing the next time. */
   wasSent?: true
+  /** Who waits for its answer. Each of them hears the first thing that becomes of it. */
   tell: Tell[]
+  /** What is to happen once the server has it, whenever that is: it stays with the change for
+      as long as that can still be saved, also when nobody waits for an answer any more. */
+  then: Then[]
 }
+
+type Then = (answer: JsonValue) => void
 
 interface Tell {
   kept: (answer: JsonValue) => void
@@ -142,13 +150,18 @@ export class Line {
     this.#around = around
   }
 
-  /** Puts a change in line. `answer` comes once the server has it. */
-  add(op: Op): { key: number; answer: Promise<JsonValue> } {
+  /** Puts a change in line. `answer` comes once the server has it, or with the first no.
+      `then` happens once the server has it, also if that is after a no and "Save it again". */
+  add(op: Op, then: readonly Then[] = []): { key: number; answer: Promise<JsonValue> } {
     const key = ++this.#count
     const answer = new Promise<JsonValue>((kept, broken) => {
       const tell: Tell[] = [{ kept, broken }]
+      const after = [...then]
       const pref = prefOf(op)
-      if (pref) tell.push(...this.#passed(prefThing(pref.key)))
+      for (const passed of pref ? this.#passed(prefThing(pref.key)) : []) {
+        tell.push(...passed.tell)
+        after.push(...passed.then)
+      }
       const one: Waiting = {
         key,
         id: crypto.randomUUID(),
@@ -161,6 +174,7 @@ export class Line {
         untilLoad: 0,
         sentAt: 0,
         tell,
+        then: after,
       }
       this.#all.push(one)
       // Nothing goes any more, or what the window shows is of data that is gone.
@@ -173,7 +187,7 @@ export class Line {
   }
 
   /** Of a choice, and of a draft, only the last one counts. Takes out those before it that
-      nobody has been asked about, and gives back who waits for them. One that is held back
+      nobody has been asked about, and gives them back. One that is held back
       goes too, also if it may have been done: else somebody could save the older text again,
       over the newer one. */
   #passed(thing: string) {
@@ -181,7 +195,7 @@ export class Line {
       one.things.includes(thing) && one.state !== 'said' && one.state !== 'sending' && (!one.unsure || one.held !== undefined)
     const gone = this.#all.filter(isPassed)
     this.#all = this.#all.filter((one) => !isPassed(one))
-    return gone.flatMap(({ tell }) => tell)
+    return gone
   }
 
   /** Sends whatever can go. Of those that change the same thing the first one goes, and the
@@ -303,6 +317,12 @@ export class Line {
     one.untilLoad = this.#around.askFor(one.op)
     if (one.untilLoad === 0) this.#take(one)
     for (const { kept } of one.tell.splice(0)) kept(answer)
+    // After whoever waits for the answer has heard it, as it was when this hung on the answer.
+    for (const then of one.then.splice(0)) {
+      queueMicrotask(() => {
+        then(answer)
+      })
+    }
     this.#around.draw()
     this.send()
   }
@@ -320,7 +340,9 @@ export class Line {
   }
 
   #isRefused(one: Waiting, why: Refused) {
-    const { field, now, what, draft } = (why.detail ?? {}) as { field?: Field; now?: JsonValue; what?: string; draft?: string }
+    const { field, now, what, draft, changed } = (why.detail ?? {}) as {
+      field?: Field; now?: JsonValue; what?: string; draft?: string; changed?: unknown
+    }
     const pref = prefOf(one.op)
     if (pref && why.status === 409 && draft === pref.key && now !== undefined) {
       // Another window wrote into the same draft first. That is no no to anybody: the store
@@ -339,7 +361,8 @@ export class Line {
     this.#noes += 1
     if (why.status === 409 && field !== undefined && now !== undefined) {
       one.state = 'changed'
-      one.clash = { about: what ?? '', field, now: field === 'labels' || field === 'owners' ? now : asFrom(field, now) }
+      const mine = changedIn(one.op, field, changed, what)
+      one.clash = { about: what ?? '', ...(mine && { what: mine.what }), field, now: field === 'labels' || field === 'owners' ? now : asFrom(field, now) }
     } else {
       one.state = 'refused'
       if (why.status >= 500) one.mayBeDone = true
@@ -373,7 +396,10 @@ export class Line {
       next.op = eachChange(next.op, (other, about) =>
         other.field === change.field && same(about, what) && same(other.from, change.to) ? { ...other, from: change.from } : other,
       )
-      if (how === 'all or nothing') next.tell.push(...one.tell.splice(0))
+      if (how === 'all or nothing') {
+        next.tell.push(...one.tell.splice(0))
+        next.then.push(...one.then.splice(0))
+      }
     }
     return isPassed
   }
@@ -412,7 +438,9 @@ export class Line {
       return
     }
     this.#take(one)
-    this.add(op).answer.catch(() => {
+    // What was to happen once it is saved goes along: it hangs on the change, and whoever sent
+    // it has heard a no long ago.
+    this.add(op, one.then.splice(0)).answer.catch(() => {
       // It is in the line again, with the new reason.
     })
   }
@@ -445,19 +473,27 @@ export class Line {
     if (one.state !== 'changed' || !clash) return
     const { field } = clash
     const now = shown === undefined ? clash.now : shown
-    const mine = changesOf(one.op).find(({ change }) => change.field === field)
-    const texts =
-      isTyped(field) && typeof now === 'string' && typeof mine?.change.to === 'string' ? { now, mine: mine.change.to } : undefined
-    // Two that aren't texts can't be put into one. Then nothing is decided.
+    const mine = this.#mineIn(one)
+    const to = mine?.change.to
+    // A text that somebody typed into a field, sentences or a word. Where nothing is, a field
+    // shows an empty one.
+    const typed =
+      isWritten(field) && typeof to === 'string' && (typeof now === 'string' || now === null) ? { now: now ?? '', mine: to } : undefined
+    // Only sentences can be put into one. With anything else, nothing is decided.
+    const texts = typed && isTyped(field) ? typed : undefined
     if (which === 'both' && !texts) return
-    if (mine && texts) this.#around.isAnswered(mine.what, field, { asked: texts.mine, shown: texts.now }, which === 'theirs')
+    if (mine && typed) this.#around.isAnswered(mine.what, field, { asked: typed.mine, shown: typed.now }, which === 'theirs')
     if (which === 'theirs') {
       // Of a list, the lines that somebody wrote: no field shows those, so they are kept as a
       // draft. Of what was only picked, nothing.
-      const written = mine && !texts ? writtenIn({ edit: [{ what: mine.what, changes: [mine.change] }] }) : []
+      const written = mine && !typed ? writtenIn({ edit: [{ what: mine.what, changes: [mine.change] }] }) : []
       const lines = written.map(({ text }) => text).join('\n')
       if (mine && lines !== '') this.#around.keepDraft(draftAbout(mine.what), field, { from: '', text: lines })
-      this.#drop(one)
+      // The question was about one field of one thing. What else the call changes was never
+      // in question, so it goes on without this one.
+      const rest = mine && withoutChange(one.op, mine.what, field)
+      if (rest) this.#again(one, rest)
+      else this.#drop(one)
       return
     }
     // Both in one is another text than the draft has. Mine is in there, so the draft is done.
@@ -470,6 +506,14 @@ export class Line {
         return { ...change, from: asFrom(field, now), to }
       }),
     )
+  }
+
+  /** The owner's own change that a conflict is about: of that thing, and of that field. */
+  #mineIn({ op, clash }: Waiting): { what: What; change: Change } | undefined {
+    if (!clash) return undefined
+    const all = changesOf(op).filter(({ change }) => change.field === clash.field)
+    // Nobody could say which thing it was: then there is only the field to go by.
+    return clash.what === undefined ? all[0] : all.find(({ what }) => same(what, clash.what))
   }
 
   #take(one: Waiting) {
@@ -535,7 +579,7 @@ export class Line {
   /** Takes out what waits of a choice or a draft and was never sent: something else counts by
       now. Whoever waited for it hears that it was let go. */
   passed(key: string) {
-    for (const { broken } of this.#passed(prefThing(key))) broken(new Lost(words.letGo))
+    for (const { tell } of this.#passed(prefThing(key))) for (const { broken } of tell) broken(new Lost(words.letGo))
   }
 
   /** Whether the last value of a choice or a draft isn't sent by itself any more. */
@@ -564,7 +608,7 @@ export class Line {
 
   #asUnsaved(one: Waiting): Unsaved {
     const { key, op, clash } = one
-    const mine = clash && changesOf(op).find(({ change }) => change.field === clash.field)
+    const mine = this.#mineIn(one)
     return {
       key,
       op,

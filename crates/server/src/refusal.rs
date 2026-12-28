@@ -100,11 +100,19 @@ impl From<CoreError> for Refusal {
                 detail: json!({ "draft": key, "now": now }),
             },
             // Nobody has to stand down. Whoever asked looks at what is there, and decides.
-            CoreError::Changed { what, field, now } => Refusal {
+            // `changed` says which thing of the call it was, as the call named it. Not to be
+            // taken for the list of the same name that an undo is refused with: that one has
+            // no `field`.
+            CoreError::Changed {
+                what,
+                field,
+                now,
+                asked,
+            } => Refusal {
                 status: StatusCode::CONFLICT,
                 stand_down: None,
                 message: words,
-                detail: json!({ "what": what, "field": field, "now": now }),
+                detail: json!({ "what": what, "field": field, "now": now, "changed": asked }),
             },
             CoreError::ChangedSince { changed, shown } => Refusal {
                 status: StatusCode::CONFLICT,

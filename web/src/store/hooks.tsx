@@ -235,15 +235,16 @@ export function useSend(): Sending {
       if (isOnItsWay.current) return
       isOnItsWay.current = true
       forget()
-      const { key: number, answer } = store.send(op)
+      // `then` goes with the change and not with its first answer: after a no somebody can
+      // still save it again from the list, when this form is long gone.
+      const { key: number, answer } = store.send(op, then)
       const mine = { key: number }
       setSent(mine)
       // The form may have let go of it by then, or have sent another.
       answer.then(
-        (said) => {
+        () => {
           isOnItsWay.current = false
           setSent((now) => (now === mine ? undefined : now))
-          then?.(said)
         },
         (why: unknown) => {
           isOnItsWay.current = false

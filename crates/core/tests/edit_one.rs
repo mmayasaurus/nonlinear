@@ -3,10 +3,12 @@
 
 mod common;
 
-use common::edits::{all_there_is, change, difference, kinds, left, new_project, nothing_changes};
+use common::edits::{
+    all_there_is, change, change_it, difference, kinds, left, new_project, nothing_changes,
+};
 use common::{new_issue, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
-use nonlinear_core::{Change, CoreError, Ctx, Field, IssueView};
+use nonlinear_core::{Change, CoreError, Ctx, Edit, Field, IssueView, What};
 use serde_json::json;
 
 fn view(b: &Bench, id: &str) -> IssueView {
@@ -432,4 +434,50 @@ fn a_list_of_projects_leaves_out_the_trash() {
     let there = b.store.projects(&owner_ctx()).unwrap();
     let lines: Vec<(i64, u32)> = there.iter().map(|line| (line.id, line.open)).collect();
     assert_eq!(lines, [(here, 1)]);
+}
+
+/// A field shows what isn't there as an empty text. Whoever saw that saw what is there.
+#[test]
+fn whoever_saw_an_empty_field_saw_that_nothing_is_there() {
+    let b = Bench::quick();
+    b.agent("agent-a", "one");
+    let id = b.issue("Mine");
+    let area = |from: &str, to: &str| {
+        let changes = [change(Field::Area, json!(from), json!(to))];
+        waits(&b, &owner_ctx(), &id, &changes, [&[], &[]])
+    };
+    assert_eq!(view(&b, &id).area, None);
+    area("", "the core").unwrap();
+    assert_eq!(view(&b, &id).area.as_deref(), Some("the core"));
+    // Something is there now. An empty text isn't that.
+    let refused = area("", "the page").unwrap_err();
+    assert!(
+        matches!(&refused, CoreError::Changed { field: Field::Area, now, .. } if now == "the core"),
+        "{refused:?}"
+    );
+    // The same for what a project has: what the one who gives out its work is called there.
+    let project = b.store.add_project(&owner_ctx(), new_project("A project"));
+    let project = What::Project(project.unwrap());
+    let gives_out = change(Field::Orchestrator, json!(null), json!("agent-a"));
+    let edit = Edit {
+        what: project.clone(),
+        changes: vec![gives_out],
+    };
+    b.store.edit(&owner_ctx(), &[edit]).unwrap();
+    let called = |to: &str| {
+        let (what, to) = (project.clone(), json!(to));
+        change_it(&b, what, Field::ShownName, json!(""), to)
+    };
+    called("The boss").unwrap();
+    let refused = called("The lead").unwrap_err();
+    assert!(
+        matches!(
+            &refused,
+            CoreError::Changed {
+                field: Field::ShownName,
+                ..
+            }
+        ),
+        "{refused:?}"
+    );
 }
