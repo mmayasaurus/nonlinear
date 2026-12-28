@@ -209,13 +209,19 @@ fn a_start_that_is_cut_off_forgets_nothing_of_it() {
     assert_eq!(claims(&store), 0);
 }
 
-/// Nothing of this is so for a data folder that goes on, also if it was moved.
+/// Nothing of this is so for a data folder that goes on, also if it was moved, or if its
+/// database was written anew because something was removed for good.
 #[test]
 fn a_usual_start_says_nothing_of_it() {
     let p = place();
     let (_, _, _) = worked(&p);
     let Place { store, data, .. } = &p;
     let (data, clock) = (data.clone(), p.clock.clone());
+    let comment = store.view_issue("TST-1").unwrap().comments[0].id;
+    let (kind, id) = (TrashKind::Comment, comment.to_string());
+    store.trash(&owner_ctx(), kind, &id).unwrap();
+    let these = shown(store, &[TrashId { kind, id }]);
+    assert!(store.empty_trash(&owner_ctx(), &these).unwrap().finished);
     assert_eq!(notices(store, PUT_BACK), [""; 0]);
     let Place { store, top, .. } = p;
     assert!(Arc::into_inner(store).unwrap().close().is_some());
