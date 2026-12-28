@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Heading } from 'react-aria-components/Dialog'
 import { Icon } from '../../icons/icon.tsx'
 import { LabelDot, priorities, PriorityMark, priorityName, ProjectMark, StatusMark } from '../../icons/marks.tsx'
@@ -14,6 +14,7 @@ import type { Change } from '../../wire/Change.ts'
 import type { Field } from '../../wire/Field.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { LabelView } from '../../wire/LabelView.ts'
+import { useAsked } from '../issues/claim-question.tsx'
 import { Face, type People } from './pieces.tsx'
 import type { Choices, Place, To, Writing } from './props.ts'
 import { SavingNote } from './saving.tsx'
@@ -50,6 +51,9 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
   const status = statuses.find(({ name }) => name === issue.status)
   const shown = statuses.filter((one) => !one.hidden || one === status)
   const own = labels.filter((label) => issue.labels.includes(inGroup(label))).map(({ id }) => id)
+  /** Before a status ends the claim of whoever has it, that is asked: as the list does it. */
+  const ask = useAsked()
+  const statusAt = useRef<HTMLDivElement>(null)
   const edit = (field: Field, from: Change['from'], now: Change['to']) => {
     if (from !== now) onEdit({ field, from, to: now }, nothing)
   }
@@ -79,7 +83,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
   ]
   return (
     <dl className="issue-facts">
-      <Fact name="Status" place="status" writing={writing}>
+      <Fact name="Status" place="status" writing={writing} at={statusAt}>
         <Picker
           label="Status"
           look="plain"
@@ -88,7 +92,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
           choices={shown.map(({ id, name, kind }) => ({ id, name, icon: <StatusMark kind={kind} silent /> }))}
           value={status?.id ?? null}
           onChange={(now) => {
-            edit('status', status?.id ?? null, now)
+            if (now !== status?.id) ask([{ what: { issue: issue.id }, changes: [{ field: 'status', from: status?.id ?? null, to: now }] }], statusAt)
           }}
         />
       </Fact>
@@ -217,12 +221,14 @@ interface FactProps {
   writing: Writing
   /** Somebody outside wrote the value. */
   outside?: boolean
+  /** For what hangs on this line. */
+  at?: RefObject<HTMLDivElement | null>
   children: ReactNode
 }
 
-function Fact({ name, place, writing, outside = false, children }: FactProps) {
+function Fact({ name, place, writing, outside = false, at, children }: FactProps) {
   return (
-    <div className="issue-fact" data-place={place}>
+    <div ref={at} className="issue-fact" data-place={place}>
       <dt>{name}</dt>
       <dd>
         {children}

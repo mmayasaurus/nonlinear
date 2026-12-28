@@ -471,8 +471,90 @@ test.describe('at the right', () => {
     await page.keyboard.press('Enter')
     await expectCalls(page)
     await button(page, 'End the claim').click()
-    await expectCalls(page, ['end claim'])
+    await expectCalls(page, ['end claim', 'agent-a'])
     await expect(part(page, 'Nobody has it')).toBeVisible()
+  })
+
+  test('a status that ends the claim asks first, and one that doesn’t is set at once', async ({ page }) => {
+    await open(page)
+    await button(page, 'In progress Status').click()
+    await page.getByRole('option', { name: 'To do' }).click()
+    const ask = page.getByRole('dialog', { name: /agent-a has this/ })
+    await expect(ask).toContainText('In To do nobody works on it, so the claim of agent-a ends.')
+    await page.keyboard.press('Enter')
+    await expectCalls(page)
+    await button(page, 'Leave it').click()
+    await expect(ask).toHaveCount(0)
+    await expectCalls(page)
+    await button(page, 'In progress Status').click()
+    await page.getByRole('option', { name: 'Done' }).click()
+    await button(page, 'Move it, end the claim').click()
+    await expectCalls(page, ['edit', { field: 'status', from: 3, to: 6 }])
+  })
+
+  test('the question about a claim is about one agent, and never comes by itself', async ({ page }) => {
+    await open(page)
+    const has = (crew: string | null) =>
+      page.evaluate((name) => {
+        window.madeUp.change(({ claim }) => ({ claim: name === null || claim === null ? null : { ...claim, crew: name } }))
+      }, crew)
+    // Somebody else has it by now: the question goes, and a press can't end the other one's claim.
+    await button(page, 'End claim').click()
+    await expect(page.getByRole('dialog', { name: /End agent-a’s claim/ })).toBeVisible()
+    await noteKeys(page)
+    await has('agent-b')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.keyboard.press('Enter')
+    expect(await reached(page)).toEqual([])
+    // To give it to the one who has it makes no sense.
+    await has('agent-a')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.mouse.move(5, 5)
+    await button(page, 'Give it to…').click()
+    await page.getByRole('menuitem', { name: /agent-b/ }).click()
+    await expect(page.getByRole('dialog', { name: /Give it to agent-b, and end agent-a’s claim/ })).toBeVisible()
+    await has('agent-b')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    // The claim ends while the question is open, and somebody claims it later.
+    await page.mouse.move(5, 5)
+    await button(page, 'End claim').click()
+    await expect(page.getByRole('dialog', { name: /End agent-b’s claim/ })).toBeVisible()
+    await page.evaluate(() => {
+      window.madeUp.change(() => ({ claim: null }))
+    })
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.evaluate(() => {
+      window.madeUp.change(() => ({ claim: { crew: 'agent-c', kind: 'work', since: Date.now(), last_heard: Date.now(), running_quiet: false } }))
+    })
+    await expect(part(page, 'agent-c has this')).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expectCalls(page)
+  })
+
+  test('the question says what is true for its status, and nothing is given where only a check is needed', async ({ page }) => {
+    await open(page)
+    // Work in In review stays there.
+    await page.evaluate(() => {
+      window.madeUp.change(() => ({ status: 'In review', status_kind: 'review' }))
+    })
+    await button(page, 'End claim').click()
+    await expect(page.getByRole('dialog')).toContainText('The issue stays in In review, and what agent-a found out stays with it.')
+    await page.keyboard.press('Escape')
+    // A check that ends leaves the issue where it is, and nobody can be given it there.
+    await page.evaluate(() => {
+      window.madeUp.change(({ claim }) => ({ status: 'Needs a check', status_kind: 'needs_check', claim: claim && { ...claim, kind: 'check' } }))
+    })
+    await expect(button(page, 'Give it to…')).toHaveCount(0)
+    await expect(part(page, 'agent-a is checking this')).toContainText('It can’t be given to anybody: the work is finished and only needs a check.')
+    await page.mouse.move(5, 5)
+    await button(page, 'End claim').click()
+    await expect(page.getByRole('dialog')).toContainText('The issue stays in Needs a check. agent-a is told at its next step.')
+    await page.keyboard.press('Escape')
+    await page.evaluate(() => {
+      window.madeUp.change(() => ({ claim: null }))
+    })
+    await expect(part(page, 'Nobody has it')).toContainText('It can’t be given to anybody: the work is finished and only needs a check.')
+    await expect(button(page, 'Give it to…')).toHaveCount(0)
   })
 
   test('it is given to somebody on shift, and whoever has it isn’t passed over', async ({ page }) => {
@@ -480,7 +562,7 @@ test.describe('at the right', () => {
     await button(page, 'Give it to…').click()
     await expect(page.getByRole('menuitem', { name: /agent-d/ })).toBeDisabled()
     await page.getByRole('menuitem', { name: /agent-b/ }).click()
-    await expectCalls(page, ['give', 'agent-b'])
+    await expectCalls(page, ['give', 'agent-b', null])
 
     await open(page)
     await button(page, 'Give it to…').click()
@@ -488,7 +570,7 @@ test.describe('at the right', () => {
     await expect(page.getByRole('dialog', { name: /Give it to agent-b, and end agent-a’s claim/ })).toBeVisible()
     await expectCalls(page)
     await button(page, 'Give it to agent-b').click()
-    await expectCalls(page, ['give', 'agent-b'])
+    await expectCalls(page, ['give', 'agent-b', 'agent-a'])
   })
 })
 

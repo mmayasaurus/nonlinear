@@ -168,9 +168,12 @@ export interface IssuePageProps {
   onComment: (text: string, then: () => void) => void
   onEditComment: (id: number, from: string, to: string, then: () => void) => void
   onTrashComment: (id: number) => void
-  onEndClaim: () => void
-  /** The name of somebody of the crew. */
-  onGive: (to: string) => void
+  /** `whose`: the name of who had it when the owner was asked. If somebody else has it by
+      now, the server has to refuse. */
+  onEndClaim: (whose: string) => void
+  /** `to`: the name of somebody of the crew. `from`: who had it when the owner said so, or
+      `null` if nobody did. If that isn't so any more, the server has to refuse. */
+  onGive: (to: string, from: string | null) => void
   onAttach: (files: File[]) => void
   onAddSubIssue: () => void
   onSearch: (typed: string) => void

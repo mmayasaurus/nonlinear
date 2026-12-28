@@ -255,12 +255,12 @@ function One() {
       note('trash comment', id)
       does(placeOf('comment', id), ({ comments }) => ({ comments: comments.filter((one) => one.id !== id) }))
     },
-    onEndClaim: () => {
-      note('end claim')
+    onEndClaim: (whose) => {
+      note('end claim', whose)
       does('claim', () => ({ claim: null, status: 'To do', status_kind: 'todo' }))
     },
-    onGive: (to) => {
-      note('give', to)
+    onGive: (to, whose) => {
+      note('give', to, whose)
       does('claim', () => ({ claim: { crew: to, kind: 'work', since: Date.now(), last_heard: Date.now(), running_quiet: false } }))
     },
     onAttach: (files) => {

@@ -13,7 +13,9 @@ import { OnlyYou, Verdict } from '../../parts/verdict.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { FileView } from '../../wire/FileView.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
+import { ClaimQuestion } from '../issues/claim-question.tsx'
 import { Activity, OneFile } from './activity.tsx'
+import { asRow } from './as-row.ts'
 import { Facts } from './facts.tsx'
 import { goneFrom } from './gone.ts'
 import { called, whatHappened } from './happened.ts'
@@ -45,6 +47,11 @@ function OneIssue(props: IssuePageProps) {
   const { page, top, isDown } = useScrolled()
   // If it goes while somebody types in it, the rest of the word isn't for what comes instead.
   const all = useGoesAway<HTMLDivElement>()
+  const aside = useRef<HTMLElement>(null)
+  const { rows, known } = useMemo(() => {
+    const { row, known } = asRow(issue, flags, choices, crew)
+    return { rows: [row], known }
+  }, [issue, flags, choices, crew])
   const project = choices.projects.find(({ id }) => id === issue.project)
   const open = issue.asks.filter(({ answer }) => answer === null)
   const waitsForYou = issue.status_kind === 'needs_check' && issue.owner_accepts && issue.claim === null
@@ -52,7 +59,7 @@ function OneIssue(props: IssuePageProps) {
   const nameOf = (kind: string) => choices.statuses.find((status) => status.kind === kind)?.name
   const isFlagged = flags.includes('flagged')
   const flag = (isOn: boolean) => {
-    onEdit({ field: 'flagged', from: isFlagged, to: isOn }, () => undefined)
+    onEdit({ field: 'flagged', from: isFlagged, to: isOn }, nothing)
   }
 
   const { found, onSearch, onTie, onUntie, onAddSubIssue } = props
@@ -196,9 +203,20 @@ function OneIssue(props: IssuePageProps) {
               </div>
             )}
           </div>
-          <aside className="issue-aside" aria-label="About it">
-            <Holder issue={issue} people={people} writing={writing} onEndClaim={props.onEndClaim} onGive={props.onGive} />
-            <Facts issue={issue} choices={choices} people={people} spent={props.spent} to={to} writing={writing} onEdit={onEdit} />
+          <aside ref={aside} className="issue-aside" aria-label="About it">
+            <Holder issue={issue} people={people} statuses={choices.statuses} writing={writing} onEndClaim={props.onEndClaim} onGive={props.onGive} />
+            <ClaimQuestion
+              rows={rows}
+              shown={rows}
+              known={known}
+              off={off}
+              returnTo={() => aside.current?.querySelector<HTMLElement>('[data-place=status] button')}
+              onEdit={(edits) => {
+                for (const { changes } of edits) for (const change of changes) onEdit(change, nothing)
+              }}
+            >
+              <Facts issue={issue} choices={choices} people={people} spent={props.spent} to={to} writing={writing} onEdit={onEdit} />
+            </ClaimQuestion>
           </aside>
         </div>
       </div>
@@ -206,6 +224,9 @@ function OneIssue(props: IssuePageProps) {
     </AllOff>
   )
 }
+
+/** For a change that has no words to put away. */
+const nothing = () => undefined
 
 /** Which check it is: when the work was finished that waits for a check now. The drafts of a
     check go by it, so that words about one piece of work never stand at the next. An issue
