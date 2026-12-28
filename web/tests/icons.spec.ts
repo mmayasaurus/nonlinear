@@ -59,6 +59,8 @@ test('every icon in every set, on every ground, light and dark', async ({ page }
 
 // In this theme no two grounds have the same color.
 const look = { theme: 'fleece', mode: 'dark', icons: 'stamp' }
+/** What only Stamp draws: a filled shape, or a thick line. */
+const stamped = 'svg.mark g:is([stroke-width="1.3"], [stroke-width="2.9"])'
 
 const pages = [
   { name: 'the parts', least: 100 },
@@ -72,6 +74,7 @@ for (const { name, least, ...where } of pages) {
     const { count, wrong } = await grounds(page)
     expect(count).toBeGreaterThan(least)
     expect(wrong).toEqual([])
+    await expect(page.locator(stamped).first()).toBeVisible()
     expect(said).toEqual([])
   })
 }
@@ -81,7 +84,7 @@ for (const layout of ['list', 'board']) {
     const said = await openGallery(page, { ...look, only: 'issues', layout })
     await page.locator('[data-issue="TST-21"]').focus()
     await page.keyboard.press('x')
-    await expect(page.getByRole('toolbar')).toBeVisible()
+    await expect(page.getByRole('toolbar').locator(stamped).first()).toBeVisible()
     expect((await grounds(page)).wrong).toEqual([])
     await page.keyboard.press('Escape')
     await page.keyboard.press('Meta+f')
@@ -93,15 +96,13 @@ for (const layout of ['list', 'board']) {
 
 test('the same for what opens over the page, and for what is pointed at', async ({ page }) => {
   const said = await openGallery(page, look)
-  let count = 0
+  // What opens hangs on the page itself, and has the set of what opened it all the same.
   const expectRight = async (inside: string) => {
-    await expect(page.locator(inside).first()).toBeVisible()
-    count += await page.locator(inside).locator('svg.mark').count()
+    await expect(page.locator(inside).locator(stamped).first()).toBeVisible()
     expect((await grounds(page)).wrong, inside).toEqual([])
   }
   await page.getByRole('button', { name: 'Search', exact: true }).first().hover()
   await expectRight('.icon-button[data-hovered]')
-  expect(count).toBe(1)
 
   await enter(page, 'Filter')
   await expect(page.getByRole('searchbox', { name: 'Filter by' })).toHaveAttribute('aria-activedescendant')
@@ -112,9 +113,8 @@ test('the same for what opens over the page, and for what is pointed at', async 
   await page.keyboard.press('Escape')
   await expect(page.getByRole('searchbox', { name: 'Filter by' })).toBeFocused()
   await page.keyboard.press('Escape')
-  expect(count).toBeGreaterThan(10)
 
-  for (const name of ['Both values, short', 'All that isn’t saved', 'The command menu']) {
+  for (const name of ['Both values, long', 'All that isn’t saved', 'The command menu']) {
     await page.getByRole('button', { name, exact: true }).click()
     await expectRight('.dialog-frame')
     await page.keyboard.press('Escape')
