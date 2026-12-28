@@ -121,7 +121,7 @@ interface Win {
 export interface Broken {
   rule: 'lost' | 'twice' | 'kept but never there' | 'other data' | 'sent before asking' | 'held back and sent all the same' | 'shown is not what is there' | 'waits' | 'grows' | 'lost at closing' | 'refused at closing' | 'threw' | 'gone from a draft'
     | 'put away and still in its field' | 'written under an ID of before' | 'posted and still a draft' | 'saved over the wrong text' | 'saved another window’s draft' | 'left without saving' | 'wrong issue in the question'
-    | 'old value in the question' | 'old list on retry'
+    | 'old value in the question' | 'old list on retry' | 'replaced choice' | 'wrong answer'
   what: string
 }
 
@@ -212,7 +212,13 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
     say(`  the server of start ${String(life)} does for ${net}: ${JSON.stringify(op).slice(0, 110)} (request ${request.slice(-4)})`)
     // A move can have taken the draft along already. Writing that same draft again
     // changes nothing and puts no words into the backup that it didn't have.
-    if (before === world.at && typeof op === 'object' && 'window' in op && typeof op.window === 'object' && 'set_draft' in op.window) return
+    if (typeof op === 'object' && 'window' in op && typeof op.window === 'object' && 'set_draft' in op.window) {
+      if (before === world.at) return
+      // The server checked `there`. Updating only the starting field of a draft
+      // whose words were already in the backup brings no old words into it.
+      const { there, value } = op.window.set_draft
+      if (there !== null && textOf(value) === there) return
+    }
     // Not what an edit expects to find: that is what the window showed, whoever typed it.
     for (const token of writtenBy(op)) {
       const one = typed.get(token)
@@ -911,6 +917,65 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
         if (one?.state !== 'refused' || !same(saved?.touches, ['mine.rs']) || saved?.done_means[0]?.text !== 'It runs') {
           breaks('old list on retry', `${id}: the retry did not save both lists`)
         }
+      }
+    }
+    // Two boxes in one window, then a box in another. The other window answers
+    // between the two saves or after them. Only the server can order different windows.
+    if (id && tape.length > 0) {
+      const [a = 0, b = 0, c = 0, d = 0, e = 0] = tape.at(-1) ?? []
+      const first = wins.find((win) => win.isOpen && win.store.standing().is === 'here') ?? open()
+      const other = wins.find((win) => win !== first && win.isOpen && win.store.standing().is === 'here') ?? open()
+      await calm(6, 250)
+      const ask = 1 + Math.floor(a * 10)
+      const answer = (text: string) => ({ owner: { answer: { ask, answer: text } } })
+      const pass = b < 0.5
+      const check = (yes: boolean) => ({ check: { id, pass: yes, text: yes ? 'It works' : 'Try again' } })
+      const send = (win: Win, op: ReturnType<typeof answer | typeof check>) => {
+        say(`${win.name} sends ${JSON.stringify(op)}`)
+        return win.store.send(op).answer.then(() => true, () => false)
+      }
+      const flight = (win: Win) => world.flights.find((one) => one.net === win.net && isWrite(one))
+      for (const checking of [false, true]) {
+        const old = checking ? check(!pass) : answer('First')
+        const last = checking ? check(pass) : answer('Last')
+        const before = send(first, old)
+        const sent = flight(first)
+        if (!sent) throw new Error('The first choice never went.')
+        // A check can only succeed once. A question can be answered again.
+        const refused = checking || c < 0.5
+        if (refused) sent.said = new Refused(400, { message: 'Try again.', detail: null, life: null })
+        if (d < 0.5) world.deliver(sent)
+        await settle()
+        const stale = first.store.unsaved().find(({ op }) => same(op, old))
+        const latest = send(first, last)
+        if (d >= 0.5) {
+          if (flight(first) !== sent || world.flights.some(({ call }) => same(call.op, last))) breaks('replaced choice', 'The second went before the first reply.')
+          if (refused) world.deliver(sent)
+          else world.lose(sent, true)
+        }
+        await settle()
+        if (first.store.unsaved().some(({ op }) => same(op, old))) breaks('replaced choice', JSON.stringify(old))
+        const elsewhere = async () => {
+          const saved = send(other, answer('Elsewhere'))
+          const there = flight(other)
+          if (!there) throw new Error('The other window never sent its answer.')
+          world.deliver(there)
+          await settle()
+          if (!(await saved)) breaks('wrong answer', 'The other window heard no yes.')
+        }
+        if (!checking && e < 0.5) await elsewhere()
+        const next = flight(first)
+        if (next && same(next.call.op, last)) world.lose(next, true)
+        await calm(20, 500)
+        if (!checking && e >= 0.5) await elsewhere()
+        stale?.again()
+        await calm(6, 250)
+        const expected = checking ? pass : e < 0.5 ? 'Last' : 'Elsewhere'
+        const actual = checking ? world.data.checks.get(id) : world.data.answers.get(ask)
+        if (!(await latest) || (await before) === refused || actual !== expected) {
+          breaks('wrong answer', `Expected ${String(expected)}, found ${String(actual)} for ${JSON.stringify(last)}`)
+        }
+        if (first.store.unsaved().some(({ op }) => same(op, old))) breaks('replaced choice', JSON.stringify(old))
       }
     }
   } catch (why) {
