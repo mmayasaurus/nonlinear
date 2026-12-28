@@ -61,7 +61,7 @@ pub struct Watching {
     /// much time is between two questions to git at least.
     pub look: Duration,
     /// How much time is between two signs of life from one worktree at least. Ten times
-    /// as long passes until one that couldn't be watched is tried again.
+    /// as long usually passes until one that couldn't be watched is tried again.
     pub between: Duration,
     /// How long it is remembered that nothing counts in a folder. Not everything that
     /// changes that can be seen from here.
@@ -259,11 +259,10 @@ impl Watches {
                 watch.shared.leave_out(&own);
                 continue;
             }
-            let said = before.and_then(|watch| watch.said);
             let shared = Arc::<Shared>::default();
             shared.leave_out(&own);
             let news = Arc::clone(&self.app.news);
-            let watch = Watch::begin(&worktree, how.clone(), shared, news, said);
+            let watch = Watch::begin(&worktree, how.clone(), shared, news, before);
             self.all.insert(worktree, watch);
         }
         Ok(())
@@ -293,6 +292,8 @@ struct Watch {
     ended: Option<(Instant, Why)>,
     /// What was last written down about this worktree.
     said: Option<Why>,
+    /// How often in a row git failed before the watch began.
+    missed: u8,
     /// Whether it was written down that there are submodules.
     said_submodules: bool,
     passed_on: Option<Instant>,
@@ -306,7 +307,7 @@ impl Watch {
         how: Watching,
         shared: Arc<Shared>,
         news: Arc<Notify>,
-        said: Option<Why>,
+        before: Option<&Watch>,
     ) -> Watch {
         let work = {
             let (worktree, shared) = (worktree.to_owned(), Arc::clone(&shared));
@@ -322,14 +323,17 @@ impl Watch {
             ended: thread.is_err().then(|| (Instant::now(), Why::System)),
             thread: thread.ok(),
             begun: Instant::now(),
-            said,
+            said: before.and_then(|watch| watch.said),
+            missed: before.map_or(0, |watch| watch.missed),
             said_submodules: false,
             passed_on: None,
             is_new: true,
         }
     }
 
-    fn stop(&self) {
+    fn stop(&mut self) {
+        // If the folder is wanted again before this thread lets go, it starts afresh.
+        self.missed = 0;
         self.shared.state().stop = true;
         self.shared.woken.notify_all();
     }
@@ -342,6 +346,11 @@ impl Watch {
                 Ok(Ok(())) => return None,
                 Ok(Err(why)) => why,
                 Err(_) => Why::Crash,
+            };
+            self.missed = if why == Why::Git && self.shared.state().in_order.is_none() {
+                self.missed.saturating_add(1)
+            } else {
+                0
             };
             self.ended = Some((Instant::now(), why));
         }
@@ -370,12 +379,22 @@ impl Watch {
     /// one that fails sets off a round, and that would never end. Nor does one come before
     /// the last sign was passed on, because the new watch knows nothing of it.
     fn can_begin_again(&self, how: &Watching) -> bool {
-        let pause = |why| match why {
-            Why::Gone => how.look,
-            _ => how.look.max(how.between * 10),
-        };
-        let is_time = |(at, why): (Instant, Why)| at.elapsed() >= pause(why);
+        let is_time = |(at, why): (Instant, Why)| at.elapsed() >= self.pause(how, why);
         self.is_over() && !self.owes_a_sign() && self.ended.is_none_or(is_time)
+    }
+
+    fn pause(&self, how: &Watching, why: Why) -> Duration {
+        let usual = how.between * 10;
+        // On a busy Mac the first question can take longer than git has to answer.
+        // Give it a few early chances, then leave a broken repository alone for longer.
+        let wait = match (why, self.missed) {
+            (Why::Gone, _) => how.look,
+            (Why::Git, 1) => Duration::from_secs(5),
+            (Why::Git, 2) => Duration::from_secs(20),
+            (Why::Git, 3) => Duration::from_secs(60),
+            _ => usual,
+        };
+        how.look.max(wait.min(usual))
     }
 
     /// Whether an agent can't have worked in here unseen, as far back as the shorter limit

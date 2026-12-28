@@ -26,7 +26,7 @@ use serde_json::json;
 use common::between::{Answer, Asked, Between, Watch, sends_everybody_to};
 use common::running::{LONG, Place, Running};
 use common::timed::Timed;
-use common::{Agent, Look, NON, for_each, number};
+use common::{Agent, Look, for_each, non_program, number};
 
 /// How many claim at once in the ordinary run and in the long one. The server lets 100 in at a
 /// time, and `non` waits 5 seconds at its door. A Mac that needs more than about 7 seconds for 200
@@ -177,7 +177,14 @@ impl Race {
         let (go, hold) = io::pipe().unwrap();
         let start = |agent: &Agent| {
             let said = agent.folder.join("said");
-            let words = ["-c", READY_THEN, said.to_str().unwrap(), NON, "claim", id];
+            let words = [
+                "-c",
+                READY_THEN,
+                said.to_str().unwrap(),
+                non_program(),
+                "claim",
+                id,
+            ];
             let mut shell = agent.command_of("/bin/sh", &words);
             shell.stdin(go.try_clone().unwrap());
             shell.stdout(says.try_clone().unwrap());

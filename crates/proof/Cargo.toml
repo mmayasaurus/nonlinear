@@ -29,6 +29,8 @@ non = { path = "../non" }
 nonlinear-server = { path = "../server" }
 
 [dev-dependencies]
+# For `built`, which sees to the first start of a program that cargo has just built.
+nonlinear-core = { path = "../core", features = ["testing"] }
 nonlinear-wire = { path = "../wire" }
 rand = { workspace = true }
 rusqlite = { workspace = true }

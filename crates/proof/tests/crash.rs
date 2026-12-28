@@ -41,7 +41,7 @@ use common::between::{Answer, Asked, Between, Watch};
 use common::kept::{Kept, Kind, files_are_whole, fits_together, kept, the_last_word_counts};
 use common::running::{LONG, Place, Running, in_short, send};
 use common::timed::Timed;
-use common::{Agent, Look, SERVER, number};
+use common::{Agent, Look, number, server_program};
 
 const AGENTS: usize = 8;
 /// How many changes of the agents there are for one of the owner's.
@@ -434,7 +434,7 @@ impl Work {
 
     /// Starts the server, with a window that a test can listen in on.
     fn starts(&self) -> Running {
-        let mut child = Command::new(SERVER)
+        let mut child = Command::new(server_program())
             .arg("--window-for-tests")
             .env_clear()
             .env("HOME", &self.place.top)
