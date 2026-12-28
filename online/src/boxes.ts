@@ -79,14 +79,10 @@ const DIGITS_ONLY = /^[0-9]+$/;
 const ORIGIN_PATTERN = /^https?:\/\/([A-Za-z0-9.\-:\[\]]{1,299})$/;
 const JSON_TOKENS = /"(?:\\.|[^"\\])*"|[{}\[\],:]|[^\s{}\[\],:]+/g;
 
-// Patterns kept in one place so they can be checked against Cloudflare's limit error texts.
-const DAY_LIMIT_PATTERNS = [
-  /\b(daily|free\s*tier)\b.*\b(limit|quota)\b/i,
-  /\b(limit|quota)\b.*\b(daily|free\s*tier)\b/i,
-  /\bexceeded\b.*\b(daily|free\s*tier|rows?\s+(read|written))\b/i,
-  /\brows?\s+(read|written)\b.*\b(exceeded|limit|quota)\b/i,
-  /\b1027\b/,
-];
+// What Cloudflare says when the free allowance of a day is used up, for example "Exceeded allowed
+// rows read in Durable Objects free tier." No page of theirs documents it. It stands word for word
+// in reports from 2026 on community.cloudflare.com, for rows read, rows written, requests and time.
+const DAY_USED_UP = /\bexceeded allowed\b.*\bdurable objects free tier\b/i;
 
 const textEncoder = new TextEncoder();
 // ignoreBOM: true keeps UTF-8 BOM bytes so JSON.parse rejects BOM-prefixed heads with 400.
@@ -220,21 +216,15 @@ function applyCors(response: Response, allowedOrigin: string | null): Response {
   return new Response(response.body, { status: response.status, headers });
 }
 
-/** Recognizes Cloudflare or SQLite errors that mean the daily free-tier allowance ran out. */
+/** Whether this fault means that the free allowance of the day is used up. */
 export function isDayUsedUp(error: unknown): boolean {
-  if (typeof error === "object" && error !== null) {
-    const details = error as { status?: unknown; code?: unknown };
-    if (details.status === 429 || details.code === 1027) {
-      return true;
-    }
-  }
   let text = "";
   if (error instanceof Error) {
     text = error.message;
   } else if (typeof error === "string") {
     text = error;
   }
-  return DAY_LIMIT_PATTERNS.some((pattern) => pattern.test(text));
+  return DAY_USED_UP.test(text);
 }
 
 /** Turns runtime or database errors into a carrier 429 or 503 without leaking fault details. */
@@ -242,7 +232,7 @@ export function errorResponse(error: unknown, now: number): Response {
   if (isDayUsedUp(error)) {
     return jsonResponse({ until: nextMidnightUtc(now) }, 429);
   }
-  return jsonResponse({ error: "Temporarily unavailable. Try again later." }, 503);
+  return jsonResponse({}, 503);
 }
 
 /**

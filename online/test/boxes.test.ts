@@ -1,6 +1,6 @@
 import { SELF, env, evictDurableObject, reset, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { Boxes } from "../src/boxes";
+import { Boxes, isDayUsedUp } from "../src/boxes";
 import worker from "../src/worker";
 import {
   HOME_HASH,
@@ -1064,17 +1064,15 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
     expect(res503.status).toBe(503);
     expect(res503.headers.get("nonlinear")).toBe("1");
     expect(res503.headers.get("cache-control")).toBe("no-store");
-    const body503 = (await res503.json()) as { error?: string };
-    expect(typeof body503.error).toBe("string");
-    expect(body503.error).not.toContain(place);
-    expect(body503.error).not.toContain("secret-detail");
+    // Nothing about what went wrong or where.
+    expect(await res503.text()).toBe("{}");
 
     // 2. Inside DO: daily limit fault -> 429 with next midnight UTC.
     await runInDurableObject(mainStub(), (_obj, state) => {
       const orig = state.storage.sql.exec.bind(state.storage.sql);
       state.storage.sql.exec = ((q: string, ...a: unknown[]) => {
         if (q.startsWith("INSERT INTO frames")) {
-          throw new Error("Durable Object exceeded free tier daily limit for rows written");
+          throw new Error("Exceeded allowed rows written in Durable Objects free tier.");
         }
         return orig(q, ...a);
       }) as SqlStorage["exec"];
@@ -1101,19 +1099,28 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
     expect(w503.status).toBe(503);
     expect(w503.headers.get("nonlinear")).toBe("1");
     expect(w503.headers.get("cache-control")).toBe("no-store");
-    const wBody503 = (await w503.json()) as { error?: string };
-    expect(typeof wBody503.error).toBe("string");
-    expect(wBody503.error).not.toContain(place);
+    expect(await w503.text()).toBe("{}");
 
     const w429 = await worker.fetch(
       new Request(`${URL_BASE}/v1/about`, { headers: bearer(HOME_KEY) }),
-      makeFakeEnv(new Error("Exceeded daily free tier limit (1027)")),
+      makeFakeEnv(new Error("Exceeded allowed volume of requests in Durable Objects free tier.")),
     );
     expect(w429.status).toBe(429);
     expect(w429.headers.get("nonlinear")).toBe("1");
     expect(w429.headers.get("cache-control")).toBe("no-store");
     const wBody429 = (await w429.json()) as { until?: number };
     expect(typeof wBody429.until).toBe("number");
+  });
+
+  it("only_cloudflares_own_words_mean_that_the_day_is_used_up", () => {
+    const used = ["rows read", "rows written", "volume of requests", "duration"];
+    for (const what of used) {
+      expect(isDayUsedUp(new Error(`Exceeded allowed ${what} in Durable Objects free tier.`))).toBe(true);
+    }
+    const others = ["Durable Object is overloaded.", "D1 daily limit 1027", "Exceeded allowed memory", ""];
+    for (const words of others) {
+      expect(isDayUsedUp(new Error(words))).toBe(false);
+    }
   });
 
   it("memory_matches_tables_after_fault_in_exchange", async () => {
