@@ -568,3 +568,39 @@ fn the_kit_leaves_room_for_its_own_last_frame() {
     }
     assert!(failures.is_empty(), "{failures:?}");
 }
+
+#[test]
+fn concurrent_mail_can_come_in_several_answers() {
+    for (piece, frames) in [(1024, 4096), (8192, 1), (512, 4)] {
+        let ours = Ours::with_limits(None, |settings| {
+            settings.limits.piece = Some(piece);
+            settings.limits.frames = Some(frames);
+            settings.limits.places = Some(5);
+            settings.limits.waiting = Some(50 * 512);
+            settings.limits.stored = Some(100 * 512);
+        });
+        let carrier = over_http(&ours.address);
+        let got = ours.try_with(
+            &carrier,
+            &ours.address,
+            "fifty_puts_and_exchanges_at_once_lose_none",
+        );
+        assert_eq!(got, Ok(()), "{piece} bytes, {frames} frames");
+    }
+}
+
+#[test]
+fn the_day_can_end_while_checking_a_full_place() {
+    let ours = Ours::with_limits(Some(5), |settings| {
+        settings.limits.piece = Some(512);
+        settings.limits.waiting = Some(1024);
+    });
+    let carrier = over_http(&ours.address);
+    let seen = ours.try_with(
+        &carrier,
+        &ours.address,
+        "a_full_place_still_knows_what_it_has",
+    );
+    assert!(matches!(seen, Err(Stop::NotLookedAt(_))), "{seen:?}");
+    assert_eq!(ours.try_with(&carrier, &ours.address, A_DAY), Ok(()));
+}

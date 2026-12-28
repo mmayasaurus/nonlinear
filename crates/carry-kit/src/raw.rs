@@ -76,7 +76,12 @@ impl Web<'_> {
                 "The answer to {method} is too long. Limit it to 64 MiB."
             )));
         }
-        read(&all).ok_or_else(|| Stop::Wrong(format!("The answer to {method} isn't HTTP.")))
+        let answer =
+            read(&all).ok_or_else(|| Stop::Wrong(format!("The answer to {method} isn't HTTP.")))?;
+        if answer.status == 429 {
+            return not_looked_at("the carrier's allowance is used up");
+        }
+        Ok(answer)
     }
 }
 

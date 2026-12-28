@@ -169,7 +169,10 @@ impl Carrier for Broken {
 
     fn put(&self, key: &DoorKey, place: &PlaceId, frame: &Frame) -> Result<Taken, CarryError> {
         use Fault::*;
-        let mark = Mark::from(&frame.head().unwrap());
+        let Some(head) = frame.head() else {
+            return self.carrier.put(key, place, frame);
+        };
+        let mark = Mark::from(&head);
         let mut marks = self.marks.lock().unwrap();
         let named = marks.iter().any(|it| it.place == *place && it.mark == mark);
         match self.fault {
@@ -302,7 +305,16 @@ fn missing_refusals_are_reported() {
 
 #[test]
 fn a_phone_can_get_just_one_step_at_a_time() {
-    for name in [MARK, RELEASE, KEEP, MANY] {
+    for name in [
+        MARK,
+        RELEASE,
+        KEEP,
+        MANY,
+        "two_puts_of_the_same_number_leave_one",
+        "fresh_takes_the_older_ones_away_only_once_its_last_piece_is_there",
+        "a_box_takes_no_frame_to_all_and_a_log_no_other",
+        "fifty_puts_and_exchanges_at_once_lose_none",
+    ] {
         assert_eq!(try_fault(Fault::OneStep, name), Ok(()), "{name}");
     }
 }

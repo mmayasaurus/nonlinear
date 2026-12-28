@@ -301,13 +301,13 @@ pub(crate) fn a_day_that_is_used_up_is_said_with_its_end(kit: &Kit) -> Seen {
         ));
     }
     for _ in 0..=left {
-        match kit.exchange(Up::default()) {
+        match kit.carrier.exchange(&kit.home, &Up::default()) {
             Ok(_) => (),
             Err(stop) => {
                 let used_up = CarryError::UsedUp {
                     until: Some(day.ends_at),
                 };
-                same("why it stopped", &stop, &Stop::from(used_up.clone()))?;
+                same("why it stopped", &stop, &used_up)?;
                 let one = nonlinear_wire::carry::PlaceId::random()?;
                 let mut head = Head {
                     v: 1,

@@ -79,6 +79,7 @@ pub(crate) fn a_page_from_the_named_address_gets_through_and_from_any_other_gets
     kit: &Kit,
 ) -> Seen {
     const APP: &str = "https://app.example";
+    crate::marks::room(kit, 2, 0)?;
     let web = kit.web()?;
     let one = kit.open(May::Both)?;
     let mut now = as_it_is(&[(&one.key, May::Both)]);

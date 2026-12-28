@@ -5,7 +5,7 @@ use std::net::TcpStream;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nonlinear_server::carry::Asking;
+use nonlinear_server::carry::{Asking, CarryError};
 use nonlinear_wire::carry::{
     CarrierLimits, CarrierPart, DoorKey, Down, Frame, MailMark, Mark, May, NotTaken, Taken, Up,
     Way, WhyNot,
@@ -30,7 +30,7 @@ pub(crate) fn room(kit: &Kit, mail: u64, steps: u64) -> Result<CarrierLimits, St
 
 // A phone may get as little as one frame at a time. Even a broken carrier
 // that always says there is more mustn't keep the kit going forever.
-fn steps_after(one: &Opened, mut from: Mark, want: &[Frame], what: &str) -> Seen {
+pub(crate) fn steps_after(one: &Opened, mut from: Mark, want: &[Frame], what: &str) -> Seen {
     let mut at = 0;
     loop {
         let next = one.after(from.series, from.n)?;
@@ -266,11 +266,10 @@ pub(crate) fn a_full_place_still_knows_what_it_has(kit: &Kit) -> Seen {
         let mail = of_size(&one.head(Way::ToMac, 1, n), piece)?;
         same("mail that has room", &put(&mail)?, &Taken::New)?;
     }
-    same(
-        "mail that is there already",
-        &put(&first),
-        &Ok(Taken::Before),
-    )
+    match put(&first) {
+        Err(error @ CarryError::UsedUp { .. }) => Err(error.into()),
+        got => same("mail that is there already", &got, &Ok(Taken::Before)),
+    }
 }
 
 pub(crate) fn many_small_frames_all_come(kit: &Kit) -> Seen {
@@ -301,14 +300,19 @@ pub(crate) fn many_small_frames_all_come(kit: &Kit) -> Seen {
     for frame in &mail {
         kit.carrier.put(&one.key, &one.name, frame)?;
     }
+    mail_in_order(kit, &one, &mail)
+}
+
+// These checks send consecutive numbers starting at one, with no other mail waiting.
+pub(crate) fn mail_in_order(kit: &Kit, one: &Opened, mail: &[Frame]) -> Seen {
     let mut at = 0;
     let mut down = kit.exchange(Up::default())?;
     loop {
         let end = at + down.mail.len();
         if end <= at || end > mail.len() {
-            return wrong("the small mail didn't come in order");
+            return wrong("the mail didn't come in order");
         }
-        same("the small mail", &down.mail.as_slice(), &&mail[at..end])?;
+        same("the mail", &down.mail.as_slice(), &&mail[at..end])?;
         same("more mail", &down.more, &(end < mail.len()))?;
         if !down.more {
             return Ok(());

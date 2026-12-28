@@ -5,19 +5,29 @@ use std::time::{Duration, Instant};
 
 use nonlinear_server::carry::{Asking, CarryError};
 use nonlinear_wire::carry::{
-    CarrierPart, DoorKey, Frame, Mark, May, NotTaken, PlaceId, Taken, Up, Way, WhyNot, unbundle,
+    CarrierLimits, CarrierPart, DoorKey, Frame, Mark, May, NotTaken, PlaceId, Taken, Up, Way,
+    WhyNot, unbundle,
 };
 use serde_json::Value;
 
+use crate::marks::{mail_in_order, room, steps_after};
 use crate::{
     Kit, LONG, Seen, Stop, as_it_is, frame, misfit, not_looked_at, refused, same, until, wrong,
 };
 
 const NOT_OURS: CarryError = CarryError::NotOurs;
 
+fn places(limits: &CarrierLimits, count: u64) -> Seen {
+    if limits.places.is_some_and(|most| most < count) {
+        return not_looked_at(format!("this check needs room for {count} places"));
+    }
+    Ok(())
+}
+
 pub(crate) fn without_a_key_with_a_wrong_one_and_with_anothers_the_answer_is_the_same(
     kit: &Kit,
 ) -> Seen {
+    places(&kit.carrier.about(&kit.home)?.limits, 2)?;
     let (one, other) = (kit.open(May::Both)?, kit.open(May::Both)?);
     let (nowhere, stranger) = (PlaceId::random()?, DoorKey::random()?);
     let (from, how) = (Mark::default(), Asking::default());
@@ -134,6 +144,7 @@ pub(crate) fn without_a_key_with_a_wrong_one_and_with_anothers_the_answer_is_the
 }
 
 pub(crate) fn a_door_that_may_take_cant_put_and_the_other_way_round(kit: &Kit) -> Seen {
+    places(&room(kit, 1, 0)?, 2)?;
     let (takes, puts) = (kit.open(May::Take)?, kit.open(May::Put)?);
     let got = kit.carrier.put(&takes.key, &takes.name, &takes.mail(1)?);
     refused("putting at a door that may take", got, &NOT_OURS)?;
@@ -153,6 +164,7 @@ pub(crate) fn a_door_that_may_take_cant_put_and_the_other_way_round(kit: &Kit) -
 }
 
 pub(crate) fn only_the_home_opens_closes_and_exchanges(kit: &Kit) -> Seen {
+    room(kit, 0, 1)?;
     let one = kit.open(May::Both)?;
     let step = one.step(1, 1)?;
     kit.send(vec![step.clone()])?;
@@ -181,6 +193,7 @@ pub(crate) fn only_the_home_opens_closes_and_exchanges(kit: &Kit) -> Seen {
 }
 
 pub(crate) fn two_puts_of_the_same_number_leave_one(kit: &Kit) -> Seen {
+    room(kit, 2, 2)?;
     let one = kit.open(May::Both)?;
     let put = |frame: &Frame| kit.carrier.put(&one.key, &one.name, frame);
     let (first, again, second) = (one.mail(1)?, one.mail(1)?, one.mail(2)?);
@@ -264,18 +277,30 @@ pub(crate) fn two_puts_of_the_same_number_leave_one(kit: &Kit) -> Seen {
     kit.send(vec![other])?;
     let later = one.step(6, 1)?;
     kit.send(vec![later.clone()])?;
-    same(
+    steps_after(
+        &one,
+        Mark::default(),
+        &[step, later],
         "two series with the same number",
-        &one.after(0, 0)?.frames,
-        &vec![step, later],
     )
 }
 
 pub(crate) fn fifty_puts_and_exchanges_at_once_lose_none(kit: &Kit) -> Seen {
     // All at once at one place, in whatever order they arrive.
-    let one = &kit.open(May::Both)?;
-    let mut mail: Vec<Frame> = (1..=50).map(|n| one.mail(n)).collect::<Result<_, _>>()?;
+    let limits = kit.carrier.about(&kit.home)?.limits;
+    let one = kit.open(May::Both)?;
+    let mail: Vec<Frame> = (1..=50).map(|n| one.mail(n)).collect::<Result<_, _>>()?;
     let steps: Vec<Frame> = (1..=50).map(|n| one.step(1, n)).collect::<Result<_, _>>()?;
+    let waiting = mail.iter().map(Frame::len).sum::<u64>();
+    let stored = waiting + steps.iter().map(Frame::len).sum::<u64>();
+    if limits
+        .piece
+        .is_some_and(|n| mail.iter().chain(&steps).any(|it| it.len() > n))
+        || limits.waiting.is_some_and(|n| n < waiting)
+        || limits.stored.is_some_and(|n| n < stored)
+    {
+        return not_looked_at("there isn't room for fifty frames each way");
+    }
     thread::scope(|scope| {
         let mut all = Vec::new();
         for (mail, step) in mail.iter().zip(&steps) {
@@ -287,15 +312,16 @@ pub(crate) fn fifty_puts_and_exchanges_at_once_lose_none(kit: &Kit) -> Seen {
         }
         all.into_iter().try_for_each(joined)
     })?;
-    same("the mail", &kit.mail(&one.name)?, &mail)?;
-    same("the steps", &one.after(0, 0)?.frames, &steps)?;
+    mail_in_order(kit, &one, &mail)?;
+    steps_after(&one, Mark::default(), &steps, "the steps")?;
+    drop(one);
 
     // Five phones send one after the other, while the home takes what it gets.
+    places(&limits, 5)?;
     let phones: Vec<_> = (0..5)
         .map(|_| kit.open(May::Both))
         .collect::<Result<_, _>>()?;
     let mut got = vec![Vec::new(); phones.len()];
-    mail.clear();
     thread::scope(|scope| {
         let sending = phones.iter().map(|phone| {
             scope.spawn(|| {
@@ -339,6 +365,10 @@ fn joined(thread: thread::ScopedJoinHandle<'_, Seen>) -> Seen {
 }
 
 pub(crate) fn fresh_takes_the_older_ones_away_only_once_its_last_piece_is_there(kit: &Kit) -> Seen {
+    let limits = room(kit, 2, 3)?;
+    if limits.stored.is_some_and(|n| n < 7 * 512) {
+        return not_looked_at("there isn't room for two wholes and a later step");
+    }
     let one = kit.open(May::Both)?;
     let whole = |series: i64, first: u64| -> Result<Vec<Frame>, Stop> {
         let pieces = 1..=3u16;
@@ -350,7 +380,6 @@ pub(crate) fn fresh_takes_the_older_ones_away_only_once_its_last_piece_is_there(
             })
             .collect()
     };
-    let there = || Ok::<_, Stop>(one.after(0, 0)?.frames);
     let old = vec![one.step(1, 1)?, one.step(1, 2)?];
     kit.send(old.clone())?;
     // In order, and then with the last piece first.
@@ -363,21 +392,22 @@ pub(crate) fn fresh_takes_the_older_ones_away_only_once_its_last_piece_is_there(
             now.push(whole[piece].clone());
             now.sort_by_key(|frame| frame.head().map(|head| Mark::from(&head)));
             let want = if sent < 2 { &now } else { &whole };
-            same("the frames after a piece", &there()?, want)?;
+            steps_after(&one, Mark::default(), want, "the frames after a piece")?;
         }
         before = whole;
     }
     kit.send(vec![old[1].clone()])?;
-    same("an old one, sent once more", &there()?, &before)?;
+    steps_after(&one, Mark::default(), &before, "an old one, sent once more")?;
     let future = one.step(4, 1)?;
     let mut fresh = whole(3, 1)?;
     kit.send(vec![future.clone()])?;
     kit.send(fresh.clone())?;
     fresh.push(future);
-    same(
-        "a later series already there when a whole arrived",
-        &there()?,
+    steps_after(
+        &one,
+        Mark::default(),
         &fresh,
+        "a later series already there when a whole arrived",
     )?;
     // Mail stays until the home has it, whatever it says.
     let first = one.mail(1)?;
@@ -392,6 +422,8 @@ pub(crate) fn fresh_takes_the_older_ones_away_only_once_its_last_piece_is_there(
 }
 
 pub(crate) fn a_closed_place_gives_only_its_last_frame(kit: &Kit) -> Seen {
+    // This place stays for a minute. Later checks still need two places together.
+    places(&room(kit, 1, 2)?, 3)?;
     let one = kit.open(May::Both)?;
     let empty = |last| kit.carrier.empty(&kit.home, &one.name, last);
     kit.send(vec![one.step(1, 1)?, one.step(1, 2)?])?;
@@ -491,6 +523,7 @@ pub(crate) fn a_closed_place_gives_only_its_last_frame(kit: &Kit) -> Seen {
 }
 
 pub(crate) fn an_unpaired_place_goes_by_itself(kit: &Kit) -> Seen {
+    places(&kit.carrier.about(&kit.home)?.limits, 2)?;
     // On a busy computer the time can be over before all is said. Then once more, with longer.
     for soon in [1500, 6000, 24_000] {
         let (goes, stays) = (kit.open(May::Both)?, kit.open(May::Both)?);
@@ -534,6 +567,7 @@ pub(crate) fn an_unpaired_place_goes_by_itself(kit: &Kit) -> Seen {
 }
 
 pub(crate) fn the_doors_as_they_are_now_shut_out_whoever_isnt_among_them(kit: &Kit) -> Seen {
+    places(&room(kit, 1, 2)?, 2)?;
     let one = &kit.open(May::Both)?;
     let next = DoorKey::random()?;
     let step = one.step(1, 1)?;
@@ -616,6 +650,7 @@ fn is_looked_at(kit: &Kit, place: &PlaceId) -> Seen {
 }
 
 pub(crate) fn a_request_that_waits_ends_with_the_first_frame(kit: &Kit) -> Seen {
+    room(kit, 0, 1)?;
     let one = &kit.open(May::Both)?;
     // Who is looking is a part of every box, also without `wait`.
     let from = Mark::default();
@@ -683,6 +718,17 @@ pub(crate) fn a_request_that_waits_ends_with_the_first_frame(kit: &Kit) -> Seen 
 }
 
 pub(crate) fn nothing_it_answers_says_what_kind_of_piece_it_was(kit: &Kit) -> Seen {
+    let limits = room(kit, 2, 3)?;
+    places(&limits, 2)?;
+    let large = 5000 + 212; // The sealed bytes and room for the head.
+    let sealed = if limits.piece.is_some_and(|n| n < large)
+        || limits.waiting.is_some_and(|n| n < large + 512)
+        || limits.stored.is_some_and(|n| n < 4 * large + 512)
+    {
+        300
+    } else {
+        5000
+    };
     // Every frame comes out as it went in, with whatever else its head says.
     let (one, other) = (kit.open(May::Both)?, kit.open(May::Both)?);
     let head = serde_json::to_string(&one.head(Way::ToMac, 0, 1)).unwrap_or_default();
@@ -700,7 +746,7 @@ pub(crate) fn nothing_it_answers_says_what_kind_of_piece_it_was(kit: &Kit) -> Se
         let headers = [("authorization", key.as_str())];
         let place = format!("/v1/place/{}", one.name.as_str());
         let of = |way, n| {
-            let frame = Frame::new(&one.head(way, 0, n), &[byte; 5000]);
+            let frame = Frame::new(&one.head(way, 0, n), &vec![byte; sealed]);
             frame.ok_or(Stop::Wrong("The kit made a head that is too long.".into()))
         };
         let put = web.send("POST", &place, &headers, &of(Way::ToMac, 9)?.0)?;
@@ -718,6 +764,8 @@ pub(crate) fn nothing_it_answers_says_what_kind_of_piece_it_was(kit: &Kit) -> Se
 }
 
 pub(crate) fn a_box_takes_no_frame_to_all_and_a_log_no_other(kit: &Kit) -> Seen {
+    let limits = room(kit, 0, 2)?;
+    places(&limits, 2)?;
     let (one, other) = (kit.open(May::Both)?, kit.open(May::Both)?);
     let to_all = frame(&one.head(Way::ToAll, 1, 1), 300)?;
     let mut newer = one.head(Way::ToMac, 0, 1);
@@ -747,7 +795,13 @@ pub(crate) fn a_box_takes_no_frame_to_all_and_a_log_no_other(kit: &Kit) -> Seen 
         ("nothing at all", Frame(vec![])),
     ];
     let put = |frame: &Frame| kit.carrier.put(&one.key, &one.name, frame);
+    let mut skipped = false;
     for (what, frame) in &wrong_ones {
+        // A size refusal would tell us nothing about the head.
+        if limits.piece.is_some_and(|most| frame.len() > most) {
+            skipped = true;
+            continue;
+        }
         misfit(what, put(frame))?;
     }
     misfit("a step, put at a door", put(&one.step(1, 1)?))?;
@@ -762,6 +816,9 @@ pub(crate) fn a_box_takes_no_frame_to_all_and_a_log_no_other(kit: &Kit) -> Seen 
         Frame(vec![]),
         fine.clone(),
     ];
+    if frames.len() > limits.frame_limit() {
+        return not_looked_at("the mixed exchange needs room for six frames");
+    }
     let down = kit.exchange(Up {
         frames,
         ..Up::default()
@@ -783,7 +840,11 @@ pub(crate) fn a_box_takes_no_frame_to_all_and_a_log_no_other(kit: &Kit) -> Seen 
             why: WhyNot::NoPlace,
         }],
     )?;
-    same("what it took", &one.after(0, 0)?.frames, &vec![first, fine])?;
-    same("its mail", &kit.mail(&one.name)?.len(), &0)
+    steps_after(&one, Mark::default(), &[first, fine], "what it took")?;
+    same("its mail", &kit.mail(&one.name)?.len(), &0)?;
+    if skipped {
+        return not_looked_at("the long head is larger than a piece");
+    }
+    Ok(())
     // A log and its frames come with that part.
 }

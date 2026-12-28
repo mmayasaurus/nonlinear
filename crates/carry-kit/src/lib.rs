@@ -51,6 +51,9 @@ pub enum Stop {
 
 impl From<CarryError> for Stop {
     fn from(error: CarryError) -> Stop {
+        if matches!(error, CarryError::UsedUp { .. }) {
+            return Stop::NotLookedAt(error.to_string());
+        }
         Stop::Wrong(format!("A call failed that has to work: {error}"))
     }
 }
@@ -122,6 +125,11 @@ pub(crate) fn same<T: PartialEq + Debug>(what: &str, got: &T, want: &T) -> Seen 
 
 /// That this was refused, and with exactly this.
 pub(crate) fn refused<T: Debug>(what: &str, got: Result<T, CarryError>, want: &CarryError) -> Seen {
+    if !matches!(want, CarryError::UsedUp { .. })
+        && let Err(error @ CarryError::UsedUp { .. }) = got
+    {
+        return Err(error.into());
+    }
     same(what, &got.map(drop), &Err(want.clone()))
 }
 
@@ -129,6 +137,7 @@ pub(crate) fn refused<T: Debug>(what: &str, got: Result<T, CarryError>, want: &C
 pub(crate) fn misfit<T: Debug>(what: &str, got: Result<T, CarryError>) -> Seen {
     match got {
         Err(CarryError::Refused(_)) => Ok(()),
+        Err(error @ CarryError::UsedUp { .. }) => Err(error.into()),
         got => wrong(format!("{what}: got {got:?}, and not a refusal with 400")),
     }
 }

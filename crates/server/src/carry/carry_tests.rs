@@ -223,3 +223,17 @@ async fn timed_out_waits_dont_pile_up() {
     let _first = questions.try_recv().unwrap();
     assert!(questions.try_recv().is_err());
 }
+
+#[test]
+fn removing_an_earlier_allowance_keeps_the_later_count() {
+    let mut limits = month(None);
+    let mut day = limits.allowance[0].clone();
+    day.ends_at -= 1;
+    limits.allowance.insert(0, day);
+    let mut used = Used::default();
+    used.count(Of::Messages, 7, &limits, NOW);
+    limits.allowance.remove(0);
+    assert_eq!(used.fill_in(&limits).allowance[0].used, Some(7));
+    used.count(Of::Messages, 1, &limits, NOW + MONTH - 1);
+    assert_eq!(used.fill_in(&limits).allowance[0].used, Some(8));
+}
