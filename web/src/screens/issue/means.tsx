@@ -5,6 +5,7 @@ import { FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { Ago } from '../../parts/ago.tsx'
 import { Button, IconButton, MayBeOff } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
+import { useNextLine } from '../../parts/lines.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
@@ -35,6 +36,8 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
   const [sent, setSent] = useState<readonly Place[]>([])
   const met = lines.filter(({ met_at }) => met_at !== null).length
   const isAtWork = met > 0 && !['needs_check', 'done', 'canceled', 'duplicate'].includes(kind)
+  // A line can go while somebody writes in it: the next one gets the focus, and the keys rest.
+  const list = useNextLine()
   const then = issue.owner_accepts ? '. Then you check it.' : issue.proof_level === 'agent' ? '. Then another agent checks it.' : ''
 
   // Each new line has a place of its own until the server has it. So one can be on its way,
@@ -87,13 +90,13 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
       }
     >
       {lines.length + places.length > 0 && (
-        <ul className="issue-lines">
+        <ul ref={list} className="issue-lines">
           {lines.map((line, i) => (
             <Line key={line.id} line={line} at={i} last={lines.length - 1} issue={issue} to={to} writing={writing} onMeans={onMeans} />
           ))}
           {places.map((place) =>
             isComing(place) ? (
-              <li key={place} className="issue-line">
+              <li key={place} data-key={place} className="issue-line">
                 <span className="issue-ring">
                   <StatusMark kind="todo" size={20} silent />
                 </span>
@@ -169,7 +172,7 @@ function Line({ line, at, last, issue, to, writing, onMeans }: LineProps) {
   const isEmpty = it.shown.trim() === ''
   const words = <Words>{it.shown}</Words>
   return (
-    <li className="issue-line">
+    <li data-key={place} className="issue-line">
       {metAt === null ? (
         <Show line={line} at={at} writing={writing} onMeans={onMeans} onOpenChange={setTicking} />
       ) : (
@@ -206,7 +209,8 @@ function Line({ line, at, last, issue, to, writing, onMeans }: LineProps) {
           {issue.outside && <FromOutside />}
         </small>
         <SavingNote place={place} writing={writing} isWriting={it.isWriting || asks} onSave={it.save} />
-        <SavingNote place={placeOf('tick', id)} writing={writing} isWriting={isTicking} />
+        {/* Once the line is shown, words about what somebody saw have no place here any more. */}
+        {metAt === null && <SavingNote place={placeOf('tick', id)} writing={writing} isWriting={isTicking} />}
       </div>
       <Menu
         label={`Line ${String(at + 1)}`}
@@ -437,6 +441,7 @@ function NewLine({ place, writing, isNew, onAdd, onLeave, onClose }: NewLineProp
   const [isIn, setIn] = useState(false)
   return (
     <li
+      data-key={place}
       className="issue-line issue-line-new"
       onFocus={() => {
         setIn(true)

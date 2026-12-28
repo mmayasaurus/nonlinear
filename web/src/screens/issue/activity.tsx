@@ -4,6 +4,7 @@ import { FromOutside } from '../../icons/marks.tsx'
 import { When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
+import { useNextLine } from '../../parts/lines.ts'
 import { Leads, TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
@@ -27,6 +28,8 @@ interface ActivityProps extends Pick<IssuePageProps, 'onComment' | 'onEditCommen
 
 /** What happened, the newest at the end, and what you have to say about it. */
 export function Activity({ days, isMore, people, to, writing, ...does }: ActivityProps) {
+  // A comment can go while somebody changes it: the next entry gets the focus, and the keys rest.
+  const list = useNextLine()
   return (
     <Part
       name="Activity"
@@ -41,7 +44,7 @@ export function Activity({ days, isMore, people, to, writing, ...does }: Activit
           The oldest changes aren’t here. <TextLink href={to.history}>The history has them all</TextLink>
         </p>
       )}
-      <ol className="issue-happened">
+      <ol ref={list} className="issue-happened">
         {days.map(({ day, at, all }) => (
           <li key={day}>
             <h3 className="issue-day">
@@ -66,7 +69,7 @@ function One({ one, people, to, writing, onEditComment, onTrashComment }: OnePro
   const { at, by } = one
   if (one.is === 'change') {
     return (
-      <li className="issue-change">
+      <li data-key={one.key} className="issue-change">
         <Face of={by} people={people} />
         <span className="issue-change-says">
           <Words>{one.says}</Words>
@@ -79,7 +82,7 @@ function One({ one, people, to, writing, onEditComment, onTrashComment }: OnePro
     )
   }
   const said = (title: string, inner: ReactNode, outside = false) => (
-    <li className="issue-said">
+    <li data-key={one.key} className="issue-said">
       <Face of={by} people={people} />
       <div className="issue-said-all">
         <div className="issue-said-head">

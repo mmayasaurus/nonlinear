@@ -7,7 +7,7 @@ import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { AllOff } from '../../parts/off.tsx'
-import { answerDraft, askOfDraft, Question } from '../../parts/question.tsx'
+import { answerDraft, Question } from '../../parts/question.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { OnlyYou, Verdict } from '../../parts/verdict.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
@@ -15,6 +15,7 @@ import type { FileView } from '../../wire/FileView.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import { Activity, OneFile } from './activity.tsx'
 import { Facts } from './facts.tsx'
+import { goneFrom } from './gone.ts'
 import { called, whatHappened } from './happened.ts'
 import { finishedBy, Holder } from './holder.tsx'
 import { TextInPlace, TitleInPlace } from './in-place.tsx'
@@ -49,12 +50,6 @@ function OneIssue(props: IssuePageProps) {
   const waitsForYou = issue.status_kind === 'needs_check' && issue.owner_accepts && issue.claim === null
   const finishedAt = checkedSince(issue)
   const nameOf = (kind: string) => choices.statuses.find((status) => status.kind === kind)?.name
-  /** Where a draft was written, if that place isn't on the page any more. */
-  const gone = (name: string) => {
-    const ask = askOfDraft(name)
-    if (ask !== null && !open.some(({ id }) => id === ask)) return 'an answer to a question that is answered now'
-    return null
-  }
   const isFlagged = flags.includes('flagged')
   const flag = (isOn: boolean) => {
     onEdit({ field: 'flagged', from: isFlagged, to: isOn }, () => undefined)
@@ -173,7 +168,7 @@ function OneIssue(props: IssuePageProps) {
               <Ties {...ties} />
               <Files files={issue.attachments} to={to} writing={writing} onAttach={attach} />
               <FirstTies {...ties} />
-              <YouWereWriting {...writing} gone={gone} />
+              <YouWereWriting {...writing} gone={(name) => goneFrom(issue, waitsForYou ? finishedAt : null, name)} />
               <Activity
                 days={days}
                 isMore={props.isMoreHistory ?? false}

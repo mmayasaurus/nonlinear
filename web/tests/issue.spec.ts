@@ -583,6 +583,86 @@ test('another issue takes nothing along: not a question, not an open field, not 
   await expect(page.locator('.issue-title-place').getByRole('status')).toContainText('Not saved yet')
 })
 
+test.describe('words whose place goes away', () => {
+  const lost = (page: Page) => part(page, 'You were writing')
+
+  test('a line and a comment that go while somebody writes in them leave the words, and the keys rest', async ({ page }) => {
+    await open(page)
+    // What you saw, and an agent shows the line meanwhile: the small window closes.
+    await button(page, 'Line 3 isn’t shown yet. Tick it').click()
+    await page.keyboard.type('One each')
+    await noteKeys(page)
+    await page.evaluate(() => {
+      window.madeUp.change(({ done_means: lines }) => ({ done_means: lines.map((line) => (line.id === 3 ? { ...line, met_at: Date.now(), by: 'agent-a' } : line)) }))
+    })
+    await page.keyboard.type('cd')
+    await expect(lost(page)).toContainText('what you saw, for a line of Done means that was shown since')
+    await expect(lost(page)).toContainText('One each')
+    expect(await reached(page)).toEqual([])
+
+    // The words of a line, and the line is taken away.
+    const words = '200 claims at once give exactly one owner each'
+    await button(page, words).click()
+    await page.keyboard.type(' more')
+    await reached(page)
+    await page.evaluate(() => {
+      window.madeUp.change(({ done_means: lines }) => ({ done_means: lines.filter((line) => line.id !== 3) }))
+    })
+    await page.keyboard.type('cd')
+    await expect(lost(page)).toContainText('in a line of Done means that was taken away since')
+    await expect(lost(page)).toContainText(`${words} more`)
+    await expect(lost(page)).toContainText('what you saw, for a line of Done means that was taken away since')
+    expect(await reached(page)).toEqual([])
+    // The line before it has the focus, and no button in it.
+    await expect(line(page, 'Done means', 1)).toBeFocused()
+
+    // A comment that is put in the trash while it is changed.
+    await button(page, 'More about your comment').click()
+    await page.getByRole('menuitem', { name: 'Edit it' }).click()
+    await expect(field(page, 'Your comment')).toBeFocused()
+    await page.keyboard.type(' Thanks.')
+    await reached(page)
+    await page.evaluate(() => {
+      window.madeUp.change(({ comments }) => ({ comments: comments.filter(({ id }) => id !== 2) }))
+    })
+    await page.keyboard.type('cd')
+    await expect(lost(page)).toContainText('in a comment that was put in the trash since')
+    await expect(lost(page)).toContainText('before you finish. Thanks.')
+    expect(await reached(page)).toEqual([])
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false)
+
+    // One press throws words away, and the message has the way back.
+    await expect(lost(page).getByRole('listitem')).toHaveCount(3)
+    await lost(page).getByRole('button', { name: 'Throw mine away' }).first().click()
+    await expect(lost(page).getByRole('listitem')).toHaveCount(2)
+    await button(page, 'Undo that').click()
+    await expect(lost(page).getByRole('listitem')).toHaveCount(3)
+    await expectCalls(page)
+  })
+
+  test('what was said about finished work stays when the check is over, and Cancel keeps it', async ({ page }) => {
+    await open(page, 'check')
+    await field(page, 'What you saw').fill('Looks right')
+    await button(page, 'Send back…').click()
+    await page.keyboard.type('The card still shows it')
+    await button(page, 'Cancel').click()
+    await expect(button(page, 'Go on writing what is missing')).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(field(page, 'What is missing?')).toHaveValue('The card still shows it')
+    await noteKeys(page)
+    await page.evaluate(() => {
+      window.madeUp.change(() => ({ status: 'Done', status_kind: 'done' }))
+    })
+    await page.keyboard.type('cd')
+    await expect(lost(page)).toContainText('what you saw, about a check that is over')
+    await expect(lost(page)).toContainText('Looks right')
+    await expect(lost(page)).toContainText('what is missing, about a check that is over')
+    await expect(lost(page)).toContainText('The card still shows it')
+    expect(await reached(page)).toEqual([])
+    await expectCalls(page)
+  })
+})
+
 test('the menu of the issue', async ({ page }) => {
   await open(page)
   for (const name of ['Copy as Markdown', 'Copy a name for its branch', 'Move it to another team…', 'Put your flag on it', 'Put it in the trash']) {
