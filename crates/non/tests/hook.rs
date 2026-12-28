@@ -1191,13 +1191,13 @@ fn nobody_is_asked_about_a_grok_session() {
             let own = event["hookEventName"].as_str().unwrap();
             unnoticed(command(own), Some(event.to_string().as_bytes()), own);
             assert!(fake.seen().is_empty(), "{program} was heard: {own}");
+            // Nor is it counted. After the end nothing would be left to see of that.
+            let counted = fs::read_dir(dir.path()).unwrap().filter(|file| {
+                let name = file.as_ref().unwrap().file_name();
+                name.to_str().unwrap().starts_with("nonlinear-hook-")
+            });
+            assert_eq!(counted.count(), 0, "{program}: {own}");
         }
-        // Nor was anything counted.
-        let counted = fs::read_dir(dir.path()).unwrap().filter(|file| {
-            let name = file.as_ref().unwrap().file_name();
-            name.to_str().unwrap().starts_with("nonlinear-hook-")
-        });
-        assert_eq!(counted.count(), 0);
         // What is on the standard input isn't enough. The variable has to be there, and
         // one that is empty says nothing.
         let ends = all.last().unwrap().to_string();
