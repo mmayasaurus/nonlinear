@@ -709,6 +709,7 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 | **How work is done** | | Who checks what is finished, who does what, a way of working | Rules, instructions, "What should be different?" | | |
 | **Tools and skills** | | What the accounts have already, "Bring them all in", one sign-in for all agents | Each tool by itself | | One for each tool |
 | **Models on this Mac** | | What fits this Mac, how big it is, getting one | Everything there is to set | One question to it, without the internet | The program that runs it, and the model |
+| **Finding things** | | "Get it ready", so that searches also find what is said in other words | How much agents get, where it works, code by meaning | A question in other words, and the page that answers it | The model, if the Mac's own isn't enough ([Finding things](2026-12-27-finding-things.md)) |
 | **What it tells you** | | The three notices, quiet hours | All kinds, following | A notice on the Mac | |
 | **What the Mac asks** | | Each question of the Mac's that hasn't come yet: why, and what happens with a no. It is one list of what stands before each question anyway, at the place where it comes | | | |
 | **Your phone** | | Connect one | How much goes along | A notice on the phone | The phone, Cloudflare and the other ways |

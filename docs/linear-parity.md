@@ -49,7 +49,7 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 | A second grouping (rows inside the board), groups in your own order | Not planned yet, named for later in 4 |
 | Sub-issues nested in a list, groups that fold | Not planned yet. 1b can group by parent |
 | Search, including search inside a view and by issue number | 1b |
-| Search by meaning, not only by words | Not planned yet |
+| Search by meaning, not only by words | [Finding things](superpowers/plans/2026-12-27-finding-things.md), part A |
 | Command menu and keyboard shortcuts | 1b |
 | A quick look at an issue with the space bar | Not planned yet, named for later in 4 |
 | Jumping back to what you opened lately | Not planned yet |
