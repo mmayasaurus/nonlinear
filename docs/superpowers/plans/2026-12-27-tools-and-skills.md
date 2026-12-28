@@ -247,7 +247,7 @@ Each has "Ask me each time" (at first), "Yes, without asking" and "No, wait for 
 
 After your press the server fetches the sign-in, makes exactly these requests, gives the agent the answers, and forgets it. It never leaves our server but in those requests. Several requests can stand in one question, if all of them are there to read.
 
-**With "Yes, without asking"** there is no question, and all else is the same: the server makes exactly the requests that were named, the agent gets the answers and never the sign-in, and nothing is kept. The history has each use with who, for what, when and where to, and the first one after the "Yes" makes one line of news. It counts for that one account and for the addresses where its sign-in belongs. **A request to any other address is still your press,** because that gives your sign-in to somebody else. "Yes" is given in the pane by your press only, and is "Ask me each time" again after a backup was put back. **With "No, wait for me"** the agent reads "The owner wants to do this".
+**With "Yes, without asking"** there is no question, and all else is the same: the server makes exactly the requests that were named, the agent gets the answers and never the sign-in, and nothing is kept. The history has each use with who, for what, when and where to, and the first one after the "Yes" makes one line of news. It counts for that one account and for the addresses where its sign-in belongs. **A request to any other address is still your press,** because that gives your sign-in to somebody else. "Yes" is given in the pane by your press only, and is "Ask me each time" again after an old state came back, by the app or as a file that somebody copied (`noted` in the Keychain, the plan for keys). **With "No, wait for me"** the agent reads "The owner wants to do this".
 
 **"Never ask me for this"** counts for an agent, a project or all, and for one app or all. The agent then reads "The owner doesn't want to be asked for this".
 
@@ -706,12 +706,12 @@ what_a_repository_brings_waits_for_12bs_yes_and_then_works()
 ### Task 13b: A sign-in that another app has
 **Files:** Create: `docs/security/sign-ins.md`, `docs/notes/sign-ins-trial.md`, `crates/wire/src/sign_ins.rs`, `crates/core/src/sign_in_asks.rs`, `NNNN_sign_ins.sql`, `crates/core/lists/sign_ins.toml`, `crates/server/src/sign_ins/{mod,apps,take,use_it,clean}.rs`, `web/pane/MaySignIn.tsx`, `docs/mockups/` (one drawing). Modify: `crates/non/src/{outside,mcp_sets,args}.rs`, `inside.rs`, `pane.rs`, the table of the companies' rules. Test: `crates/core/tests/sign_in_asks.rs`, `crates/server/tests/sign_ins.rs`, `web/tests/pane-sign-in.spec.ts`
 
-**Waits for:** Tasks 6, 7, 9 and 10, and for Task 3b of [More AI programs](2026-12-27-more-ai-programs.md), which has the choice (`MaySignIn`, `ForWhat::OtherThings`) and the sentences. It has a yes of its own and doesn't hold up Task 13's.
+**Waits for:** Tasks 6, 7, 9 and 10, and for Task 3b of [More AI programs](2026-12-27-more-ai-programs.md), which has the choice (`MaySignIn`, `SignInOf`, `ForWhat::OtherThings`) and the sentences. It has a yes of its own and doesn't hold up Task 13's.
 
 **Interfaces. Produces:** tables `sign_in_asks(id, run_id, crew_id, app, account, why, how_many, hash, read_before, state, asked_at, answered_at, answer_number)`, `sign_in_never(app, crew_id, project_id, at)`; and
 ```rust
 pub enum TakenBy { ItsCommand(&'static [&'static str]), Keychain { service: String }, ItsFile { at: &'static str, field: &'static str }, OwnersCommand(i64) }
-pub struct AppSignIn { pub app: AppId, pub account: Option<String>, pub by: TakenBy, pub belongs_to: Vec<String>, pub of: Option<Connected>, pub tried: Tried }     // data, one row for each app
+pub struct AppSignIn { pub app: AppId, pub account: Option<String>, pub by: TakenBy, pub belongs_to: Vec<String>, pub of: Option<SignInOf>, pub tried: Tried }     // data, one row for each app
 pub struct OneRequest { pub method: String, pub url: String, pub headers: Vec<(String, String)>, pub body: Option<String> }                                        // without the sign-in; a place for it is ours
 Op::{AskForSignIn { app, account, why, requests: Vec<OneRequest> }, SignInAnswer { ask }}                                                                          // tools `ask_for_sign_in`, `sign_in_answer`; `non sign-in ask`
 Inside::answer_sign_in(ask: i64, hash: Hash, answer: SignInYes)      pub enum SignInYes { UseItThisOnce, No, NeverAsk { who: Who, app: Option<AppId> } }           // "always" is `MaySignIn::Yes` at the account, and no answer to a question
