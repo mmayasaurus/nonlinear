@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { LabelView } from '../../wire/LabelView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
-import { emptyDraft, intoTeam, isEmpty, oneLine, toNewIssue, type IssueDraft } from './draft.ts'
+import { crewOf, emptyDraft, intoTeam, isEmpty, oneLine, pastedLines, toNewIssue, type IssueDraft } from './draft.ts'
 
 const status = (id: number, kind: string) => ({ id, name: kind, kind, hidden: false })
 const team = (id: number, prefix: string, statuses: TeamView['statuses']): TeamView => ({
@@ -12,6 +12,7 @@ const label = (id: number, of: string | null, group: string | null = null): Labe
 })
 const teams = [team(1, 'TST', [status(10, 'backlog'), status(11, 'todo')]), team(2, 'WEB', [status(20, 'todo'), status(21, 'backlog')])]
 const labels = [label(1, null), label(2, 'TST'), label(3, 'TST', 'Size')]
+const crew = [{ name: 'agent-a', teams: ['TST'] }, { name: 'agent-b', teams: [] }, { name: 'agent-c', teams: ['WEB'] }]
 const full: IssueDraft = {
   id: 'a', team: 'TST', title: ' Say who has it ', description: 'More\n\nwords', project: 7, status: 10, priority: 2,
   doneMeans: [{ id: '1', text: ' It is said ' }, { id: '2', text: '  ' }],
@@ -19,9 +20,10 @@ const full: IssueDraft = {
 }
 
 test('in another team everything that was typed stays, and only what that team doesn’t have goes', () => {
-  const moved = intoTeam(full, 'WEB', { teams, labels })
-  expect(moved).toEqual({ ...full, team: 'WEB', project: null, status: 21, labels: [1] })
-  expect(intoTeam(full, 'TST', { teams, labels })).toBe(full)
+  const moved = intoTeam(full, 'WEB', { teams, labels, crew })
+  // agent-a only works in TST.
+  expect(moved).toEqual({ ...full, team: 'WEB', project: null, status: 21, labels: [1], owners: [] })
+  expect(intoTeam(full, 'TST', { teams, labels, crew })).toBe(full)
 })
 
 test('a draft is empty only if nobody wrote or attached anything', () => {
@@ -48,4 +50,25 @@ test('a title is one line, whatever is pasted', () => {
   expect(oneLine('Two\nlines')).toBe('Two lines')
   expect(oneLine('Two \r\n lines\n')).toBe('Two lines ')
   expect(oneLine('one ')).toBe('one ')
+})
+
+
+test('the next draft is in the same team and project, and as urgent', () => {
+  expect(emptyDraft('b', { team: 'WEB', project: 3, priority: 2 })).toMatchObject({ id: 'b', team: 'WEB', project: 3, priority: 2, title: '', owners: [] })
+  expect(emptyDraft('b', { team: 'WEB', project: null }).priority).toBe(0)
+  // The draft that was sent can be handed in as it is. Nothing else of it is taken along.
+  expect(emptyDraft('b', full)).toEqual(emptyDraft('b', { team: 'TST', project: 7, priority: 2 }))
+})
+
+test('an owner who doesn’t work in the new team is taken off, and whoever sits here stays', () => {
+  const draft = { ...full, owners: ['owner', 'agent-a', 'agent-b'] }
+  expect(intoTeam(draft, 'WEB', { teams, labels, crew }).owners).toEqual(['owner', 'agent-b'])
+  expect(intoTeam(draft, 'TST', { teams, labels, crew }).owners).toEqual(['owner', 'agent-a', 'agent-b'])
+  expect(crewOf(crew, 'WEB').map(({ name }) => name)).toEqual(['agent-b', 'agent-c'])
+})
+
+test('pasted lines are lines, without the signs of a list', () => {
+  expect(pastedLines('- One\r\n* Two\n\n3. Three\n- [ ] Four\n[x] Five\n  plain  ')).toEqual(['One', 'Two', 'Three', 'Four', 'Five', 'plain'])
+  expect(pastedLines('one line')).toEqual(['one line'])
+  expect(pastedLines('1.5 seconds at most\n-5 is too cold')).toEqual(['1.5 seconds at most', '-5 is too cold'])
 })

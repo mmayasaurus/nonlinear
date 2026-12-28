@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Does } from '../keys.ts'
 import { Button } from '../parts/button.tsx'
-import { MenuItem } from '../parts/menu.tsx'
+import { Menu, MenuItem } from '../parts/menu.tsx'
 import { toast } from '../parts/toast.tsx'
 import { CommandMenu } from '../screens/command/command-menu.tsx'
 import { anywhere, hasWords, onIssue, onSeveral } from '../screens/command/commands.tsx'
@@ -22,51 +22,78 @@ const wouldOpen = (id: string) => {
   toast({ text: `This would open ${id}`, icon: 'link' })
 }
 
+interface Store {
+  /** The one that is open. It is kept while it is empty too: a team or a priority may be
+      picked before anything is written. */
+  open: KeptDraft
+  /** The others. */
+  kept: readonly KeptDraft[]
+  /** Thrown away, and kept until the word about it is gone. */
+  gone: readonly KeptDraft[]
+}
+
+const FIRST = { team: 'TST', project: 1 }
+const fresh = (title = '', last: Parameters<typeof emptyDraft>[1] = FIRST): KeptDraft => ({
+  draft: { ...emptyDraft(crypto.randomUUID(), last), title },
+  savedAt: Date.now(),
+})
+const without = (all: readonly KeptDraft[], id: string) => all.filter((one) => one.draft.id !== id)
+/** The others, and the open one among them if something is written in it. */
+const aside = ({ open, kept }: Store) => (isEmpty(open.draft) ? kept : [open, ...kept])
+
 /** Keeps the drafts as the window's store will: each change at once, and what was thrown away
-    until the word about it is gone. */
+    until the word about it is gone. Every change starts from what is so at that moment: the
+    answer of a slow server comes long after the press. */
 function useDrafts() {
-  const [kept, setKept] = useState<readonly KeptDraft[]>(made)
-  const [now, setNow] = useState('one')
-  const [gone, setGone] = useState<readonly KeptDraft[]>([])
-  const draft = kept.find((one) => one.draft.id === now)?.draft ?? emptyDraft(now, { team: 'TST', project: 1 })
-  const begin = () => {
-    setNow(crypto.randomUUID())
-  }
+  const [first, ...others] = made
+  const [store, change] = useState<Store>(() => ({ open: first ?? fresh(), kept: others, gone: [] }))
   return {
-    draft,
-    lines: kept.map(({ draft: { id, title, description, project }, savedAt, lost }): DraftLine => ({
-      id, savedAt, title, lost, begins: description.slice(0, 60),
-      project: basics.projects.find((one) => one.id === project)?.name,
-    })),
+    draft: store.open.draft,
+    lines: (sending: string | undefined) =>
+      aside(store)
+        // What is on its way to the server is no draft to open meanwhile.
+        .filter((one) => one.draft.id !== sending || one === store.open)
+        .map(({ draft: { id, title, description, project }, savedAt, lost, refused }): DraftLine => ({
+          id, savedAt, title, lost, refused, begins: description.slice(0, 60),
+          project: basics.projects.find((one) => one.id === project)?.name,
+        })),
     change: (next: IssueDraft) => {
-      const others = kept.filter((one) => one.draft.id !== next.id)
-      setKept(isEmpty(next) ? others : [{ draft: next, savedAt: Date.now() }, ...others])
+      change((all) => (all.open.draft.id === next.id ? { ...all, open: { draft: next, savedAt: Date.now() } } : all))
     },
     open: (id: string) => {
-      const lost = kept.find((one) => one.draft.id === id)?.lost
-      if (lost) wouldOpen(`${lost.issue} with both texts`)
-      else setNow(id)
+      const next = store.kept.find((one) => one.draft.id === id)
+      if (next?.lost) wouldOpen(`${next.lost.issue} with both texts`)
+      else change((all) => ({ ...all, open: all.kept.find((one) => one.draft.id === id) ?? all.open, kept: without(aside(all), id) }))
     },
     throwAway: (id: string) => {
-      setGone([...gone, ...kept.filter((one) => one.draft.id === id)])
-      setKept(kept.filter((one) => one.draft.id !== id))
-      if (id === now) begin()
+      change((all) => ({
+        open: all.open.draft.id === id ? fresh() : all.open,
+        kept: without(all.kept, id),
+        gone: [...all.gone, ...[all.open, ...all.kept].filter((one) => one.draft.id === id)],
+      }))
     },
     putBack: (id: string) => {
-      setGone((all) => {
-        const back = all.filter((one) => one.draft.id === id)
-        setKept((some) => [...some.filter((one) => one.draft.id !== id), ...back].sort((a, b) => b.savedAt - a.savedAt))
-        return all.filter((one) => one.draft.id !== id)
-      })
+      change((all) => ({
+        ...all,
+        kept: [...all.kept, ...all.gone.filter((one) => one.draft.id === id)].sort((a, b) => b.savedAt - a.savedAt),
+        gone: without(all.gone, id),
+      }))
     },
-    begin: (title: string) => {
-      const id = crypto.randomUUID()
-      setKept([{ draft: { ...emptyDraft(id, { team: 'TST', project: 1 }), title }, savedAt: Date.now() }, ...kept])
-      setNow(id)
+    forget: (ids: string[]) => {
+      change((all) => ({ ...all, gone: all.gone.filter((one) => !ids.includes(one.draft.id)) }))
     },
-    filed: () => {
-      setKept(kept.filter((one) => one.draft.id !== now))
-      begin()
+    /** A new one is open: an empty one, or one with this title. `sent` is on its way to the
+        server, and is kept beside it until the answer. */
+    begin: (title = '', last?: IssueDraft) => {
+      change((all) => ({ ...all, open: fresh(title, last), kept: last ? [all.open, ...all.kept] : aside(all) }))
+    },
+    /** The server has it. The draft goes, and if it is still the open one, an empty one comes. */
+    filed: (id: string) => {
+      change((all) => ({ ...all, open: all.open.draft.id === id ? fresh() : all.open, kept: without(all.kept, id) }))
+    },
+    /** The server said no. If it isn't the open one, it is a draft of its own with the server's words. */
+    refused: (id: string, says: string) => {
+      change((all) => ({ ...all, kept: all.kept.map((one) => (one.draft.id === id ? { ...one, refused: says } : one)) }))
     },
   }
 }
@@ -100,6 +127,12 @@ interface Tried {
   row?: Partial<IssueRow>
   /** Three issues are selected, and the command menu is about them. */
   several?: boolean
+  /** The server takes so many milliseconds to file an issue. */
+  lag?: number
+  /** And then it says no. */
+  refuse?: boolean
+  /** Where the keyboard is, for the shortcuts. */
+  where?: 'page' | 'list' | 'issue' | 'moving'
 }
 
 function useTried(): Tried {
@@ -124,7 +157,11 @@ export function NewAndFind() {
   const [isAway, setIsAway] = useState(false)
   const [another, setAnother] = useState(false)
   const [filed, setFiled] = useState<{ id: string; hasOwner: boolean }>()
-  const [number, setNumber] = useState(37)
+  const number = useRef(37)
+  const [creating, setCreating] = useState<string>()
+  /** What went to the server last, for the tests. */
+  const [sent, setSent] = useState('')
+  const [opened, setOpened] = useState(0)
   const drafts = useDrafts()
   const { found, ask } = useFound()
   const [asked, setAsked] = useState('')
@@ -142,15 +179,49 @@ export function NewAndFind() {
       window.removeEventListener('gallery-new-answers', change)
     }
   }, [])
+  /** The draft that New issue shows now, for an answer that comes later. */
+  const showing = useRef(drafts.draft.id)
+  useEffect(() => {
+    showing.current = drafts.draft.id
+  })
+  const openNew = () => {
+    // What is on its way to the server is not what somebody goes on writing.
+    if (creating !== undefined && drafts.draft.id === creating) drafts.begin()
+    setOpen('new')
+  }
+  const create = () => {
+    const { draft } = drafts
+    setSent(JSON.stringify(draft))
+    setCreating(draft.id)
+    // The next one begins at the press, so that nothing typed meanwhile is lost.
+    if (another) drafts.begin('', draft)
+    const answer = () => {
+      setCreating(undefined)
+      if (tried.refuse) {
+        drafts.refused(draft.id, 'The server’s own sentence.')
+        toast({ text: 'It wasn’t filed', note: 'The server’s own sentence.', wrong: true })
+        return
+      }
+      const id = `TST-${String(number.current++)}`
+      drafts.filed(draft.id)
+      if (another) setFiled({ id, hasOwner: draft.owners.length > 0 })
+      // Somebody may have opened it again meanwhile, and is writing the next one.
+      else if (showing.current === draft.id) close()
+      if (!another) toast({ text: `${id} is filed` })
+    }
+    if (tried.lag === undefined) answer()
+    else setTimeout(answer, tried.lag)
+  }
   // The gallery has much else in it that takes keys. So they count only for whoever turned
   // them on.
   const [listens, setListens] = useState(false)
   useShortcuts(
-    () => 'issue',
+    () => tried.where ?? 'issue',
     (does) => {
       if (!listens) return false
       setLast(does)
-      if (does === 'shortcuts' || does === 'new' || does === 'command') setOpen(does)
+      if (does === 'new') openNew()
+      else if (does === 'shortcuts' || does === 'command') setOpen(does)
       return true
     },
   )
@@ -158,13 +229,7 @@ export function NewAndFind() {
   return (
     <Part name="Screens: new, find and keys">
       <Row name="Screens">
-        <Button
-          onPress={() => {
-            setOpen('new')
-          }}
-        >
-          Write a new issue
-        </Button>
+        <Button onPress={openNew}>Write a new issue</Button>
         <Button
           onPress={() => {
             setOpen('command')
@@ -196,6 +261,11 @@ export function NewAndFind() {
         </Button>
         {/* No `<output>`: that is a status, and other tests look for the only one here. */}
         <span id="last-shortcut">{last}</span>
+        <span id="last-sent" hidden>{sent}</span>
+        <span id="drafts-opened" hidden>{opened}</span>
+        <Menu label="A menu of the page" button={<Button look="quiet">A menu of the page</Button>}>
+          <MenuItem>Nothing to do</MenuItem>
+        </Menu>
       </Row>
       <Shortcuts isOpen={open === 'shortcuts'} onClose={close} />
       <NewIssue
@@ -208,26 +278,21 @@ export function NewAndFind() {
         }}
         basics={basics}
         kept={isAway ? 'window' : 'saved'}
-        drafts={drafts.lines}
-        onOpenDraft={drafts.open}
+        drafts={drafts.lines(creating)}
+        onOpenDraft={(id) => {
+          setOpened(opened + 1)
+          drafts.open(id)
+        }}
         onThrowAway={drafts.throwAway}
         onPutBack={drafts.putBack}
-        alike={isAway || !words.includes('drag a card') ? [] : rows.filter(({ title }) => title.toLowerCase().includes('drag a card'))}
+        onForget={drafts.forget}
+        alike={isAway ? [] : rows.filter(({ title }) => (words.includes('drag a card') && title.toLowerCase().includes('drag a card')) || (words.includes('the same') && /the/i.test(title)))}
         onOpenIssue={wouldOpen}
         filed={filed}
         another={another}
         onAnother={setAnother}
-        onCreate={() => {
-          const id = `TST-${String(number)}`
-          setNumber(number + 1)
-          drafts.filed()
-          if (another) {
-            setFiled({ id, hasOwner: drafts.draft.owners.length > 0 })
-            return
-          }
-          close()
-          toast({ text: `${id} is filed` })
-        }}
+        onCreate={create}
+        creating={creating}
         onAttach={() => {
           drafts.change({ ...drafts.draft, files: [...drafts.draft.files, { sha: crypto.randomUUID(), name: 'notes.txt' }] })
         }}
@@ -253,7 +318,7 @@ export function NewAndFind() {
                   }, off),
                 )),
           ...anywhere((what) => {
-            if (what === 'new') setOpen('new')
+            if (what === 'new') openNew()
             else toast({ text: `It would do this: ${what}` })
           }, off),
         ]}

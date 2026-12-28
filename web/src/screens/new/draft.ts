@@ -1,4 +1,5 @@
 import type { Priority } from '../../icons/marks.tsx'
+import type { CrewView } from '../../wire/CrewView.ts'
 import type { LabelView } from '../../wire/LabelView.ts'
 import type { NewIssue } from '../../wire/NewIssue.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
@@ -39,13 +40,23 @@ export interface DraftLine {
   project?: string | undefined
   /** It is no issue, but the owner's text for one, which wasn't taken. */
   lost?: { issue: string; keptBy: string } | undefined
+  /** It was sent, and the server didn't file it: why, in the server's own words. */
+  refused?: string | undefined
 }
 
-/** A new one, where the last issue was filed. */
-export function emptyDraft(id: string, last: { team: string; project: number | null }): IssueDraft {
-  return {
-    id, ...last, title: '', description: '', doneMeans: [], status: null, priority: 0, labels: [], owners: [], dueOn: null, files: [],
-  }
+/** A new one, where the last issue was filed and as urgent as that was. "Create another" is
+    for several of a kind. */
+export function emptyDraft(id: string, { team, project, priority = 0 }: { team: string; project: number | null; priority?: Priority }): IssueDraft {
+  // Only these three: `last` may be the whole draft that was sent.
+  return { id, team, project, priority, title: '', description: '', doneMeans: [], status: null, labels: [], owners: [], dueOn: null, files: [] }
+}
+
+/** `owner` in the lists of the server: whoever sits here. */
+export const YOU = 'owner'
+
+/** Who can own an issue of this team: crew that works in every team, or in this one. */
+export function crewOf<C extends Pick<CrewView, 'teams'>>(crew: readonly C[], team: string): C[] {
+  return crew.filter(({ teams }) => teams.length === 0 || teams.includes(team))
 }
 
 /** Nothing in it would have to be written again. Then it needn't be kept. */
@@ -54,11 +65,12 @@ export function isEmpty({ title, description, doneMeans, files }: IssueDraft): b
 }
 
 /** The same draft in another team. A project belongs to one team. A label may belong to all of
-    them, and a status has the same kind there. */
+    them, and a status has the same kind there. An owner who doesn't work in that team is
+    taken off: the list there doesn't have them, so nobody could. */
 export function intoTeam(
   draft: IssueDraft,
   team: string,
-  { teams, labels }: { teams: readonly TeamView[]; labels: readonly LabelView[] },
+  { teams, labels, crew }: { teams: readonly TeamView[]; labels: readonly LabelView[]; crew: readonly Pick<CrewView, 'name' | 'teams'>[] },
 ): IssueDraft {
   if (team === draft.team) return draft
   const statusesOf = (prefix: string) => teams.find((one) => one.prefix === prefix)?.statuses ?? []
@@ -69,6 +81,7 @@ export function intoTeam(
     project: null,
     status: statusesOf(team).find((one) => one.kind === kind)?.id ?? null,
     labels: draft.labels.filter((id) => labels.some((one) => one.id === id && (one.team === null || one.team === team))),
+    owners: draft.owners.filter((name) => name === YOU || crewOf(crew, team).some((one) => one.name === name)),
   }
 }
 
@@ -91,6 +104,15 @@ export function toNewIssue(draft: IssueDraft, labels: readonly LabelView[]): New
     touches: [],
     outside: false,
   }
+}
+
+/** What is pasted into a line of "Done means", as lines: a list is what people paste there. The
+    sign of a list before a line goes: "- ", "* ", "1. " or "[ ] ". */
+export function pastedLines(pasted: string): string[] {
+  return pasted
+    .split(/\r\n|\r|\n/)
+    .map((line) => line.replace(/^\s*(?:[-*•]\s+|\d+[.)]\s+)?(?:\[[ xX]?\]\s+)?/, '').trim())
+    .filter((line) => line !== '')
 }
 
 /** A title has no second line. What is pasted may have. */

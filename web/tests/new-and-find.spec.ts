@@ -1,6 +1,6 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { capsOfLine, keyGroups } from '../src/keys.ts'
-import { enter, expectNoBarriers, middle, openGallery, palettes } from './gallery.ts'
+import { enter, expectNoBarriers, middle, openGallery, openStill, palettes, pointAt, twice } from './gallery.ts'
 
 const BIG = { width: 1440, height: 900 }
 const SMALL = { width: 960, height: 640 }
@@ -14,6 +14,29 @@ async function picture(page: Page, name: string) {
 }
 const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click()
 const lastDone = (page: Page) => page.locator('#last-shortcut')
+/** Says what a test asks of the gallery: see `Tried` there. */
+const tryThis = (page: Page, detail: object) => page.evaluate((it) => window.dispatchEvent(new CustomEvent('gallery-try', { detail: it })), detail)
+/** A key as WebKit sends it while an input method takes it: with the code 229, and not as
+    one that is being put together. */
+const taken = (page: Page, key: string) =>
+  page.evaluate((it) => {
+    const event = new KeyboardEvent('keydown', { key: it, bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'keyCode', { value: 229 })
+    document.activeElement?.dispatchEvent(event)
+  }, key)
+/** While the clock of the page stands still: goes on from picture to picture until this is
+    gone. A dialog takes longer for that than `until` allows. */
+const isGone = (page: Page, what: Locator) =>
+  expect(async () => {
+    await page.clock.runFor(8)
+    await expect(what).toHaveCount(0, { timeout: 100 })
+  }).toPass({ intervals: [5] })
+const paste = (page: Page, text: string) =>
+  page.evaluate((it) => {
+    const data = new DataTransfer()
+    data.setData('text/plain', it)
+    document.activeElement?.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  }, text)
 
 for (const [size, name] of [[BIG, 'Shortcuts'], [SMALL, 'ShortcutsSmall']] as const) {
   test(`${name}: every shortcut stands there with its keys, and all of it fits`, async ({ page }) => {
@@ -70,6 +93,20 @@ test('keys do what the list says, and nothing while somebody types or something 
   await page.keyboard.press('Escape')
   await expect(page.locator('.veil')).toHaveCount(0)
   await expect(last).toHaveText('shortcuts')
+  // Behind a menu of the page no key counts either.
+  await press(page, 'A menu of the page')
+  await expect(page.getByRole('menuitem', { name: 'Nothing to do' })).toBeVisible()
+  await page.keyboard.press('s')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.pop')).toHaveCount(0)
+  await expect(last).toHaveText('shortcuts')
+  // A key that a button has used itself isn't a shortcut as well: in a list, Space picks a
+  // card up.
+  await tryThis(page, { where: 'list' })
+  await page.getByRole('button', { name: 'See all shortcuts' }).focus()
+  await page.keyboard.press('Space')
+  await expect(page.getByRole('dialog', { name: 'Shortcuts' })).toBeVisible()
+  await expect(last).toHaveText('shortcuts')
 })
 
 for (const { theme, mode } of palettes) {
@@ -123,8 +160,199 @@ for (const [size, name] of [[BIG, 'NewIssueNext'], [SMALL, 'NewIssueNextSmall']]
     await page.keyboard.type('One more')
     await page.keyboard.press('Meta+Enter')
     await expect(newIssue(page).getByText('TST-38 is filed')).toBeVisible()
+    await newIssue(page).getByRole('button', { name: 'Open it' }).click()
+    await expect(page.getByText('This would open TST-38')).toBeVisible()
   })
 }
+
+test('while an issue is being created, nothing that is typed is lost or becomes a shortcut', async ({ page }) => {
+  await openStill(page)
+  await tryThis(page, { lag: 600 })
+  await press(page, 'Let shortcuts count')
+  await press(page, 'Write a new issue')
+  await titleOf(page).focus()
+  // Two presses send one issue. Until the answer the fields rest, and keep the focus.
+  await page.keyboard.press('Meta+Enter')
+  await page.keyboard.press('Meta+Enter')
+  await page.keyboard.type(' and more')
+  await expect(titleOf(page)).toHaveValue(drag)
+  await expect(titleOf(page)).toBeFocused()
+  await expect(newIssue(page).getByRole('status').getByText('It is being filed. Write on once Nonlinear has answered.')).toBeVisible()
+  // It closes by itself. Whoever types on is in the middle of a word: no letter is a
+  // shortcut, and the space bar doesn't press the button that has the focus again.
+  await page.clock.runFor(600)
+  await isGone(page, newIssue(page))
+  await page.keyboard.type('l s')
+  await expect(page.getByText('TST-37 is filed')).toBeVisible()
+  await expect(page.getByText('TST-38')).toHaveCount(0)
+  await expect(lastDone(page)).toHaveText('')
+  await expect(newIssue(page)).toHaveCount(0)
+  await page.clock.runFor(500)
+  await page.keyboard.press('s')
+  await expect(lastDone(page)).toHaveText('status')
+
+  // The server says no: all of it is still there, and can be changed again.
+  await tryThis(page, { lag: 300, refuse: true })
+  await enter(page, 'Write a new issue')
+  await titleOf(page).fill('Say no to this')
+  await page.keyboard.press('Meta+Enter')
+  await page.clock.runFor(300)
+  await expect(page.getByText('It wasn’t filed')).toBeVisible()
+  await expect(titleOf(page)).toBeFocused()
+  await page.keyboard.type(', please')
+  await expect(titleOf(page)).toHaveValue('Say no to this, please')
+
+  // With "Create another" the next one begins at the press, and keeps what is typed into it.
+  await newIssue(page).getByText('Create another').click()
+  await titleOf(page).focus()
+  await page.keyboard.press('Meta+Enter')
+  await expect(titleOf(page)).toHaveValue('')
+  await page.keyboard.type('The next thought')
+  await page.clock.runFor(300)
+  await expect(titleOf(page)).toHaveValue('The next thought')
+  // What the server refused is a draft of its own, with the server's words.
+  await newIssue(page).getByRole('button', { name: '5 drafts' }).click()
+  const refused = page.getByRole('dialog', { name: 'Drafts' }).getByRole('listitem').filter({ hasText: 'Say no to this, please' })
+  await expect(refused).toContainText('It wasn’t filed: The server’s own sentence.')
+  await page.keyboard.press('Escape')
+  await isGone(page, page.getByRole('dialog', { name: 'Drafts' }))
+
+  // Closed and opened again while one is on its way: an empty one, and it stays open.
+  await tryThis(page, { lag: 5_000, refuse: false })
+  await newIssue(page).getByText('Create another').click()
+  await titleOf(page).focus()
+  await page.keyboard.press('Meta+Enter')
+  // The first Esc takes away the note that says why the field rests, as everywhere. The
+  // second one closes the window.
+  await expect(page.getByRole('tooltip')).toHaveText('Not while this is being filed')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await isGone(page, newIssue(page))
+  await enter(page, 'Write a new issue')
+  await expect(titleOf(page)).toHaveValue('')
+  await page.keyboard.type('Another thought')
+  await page.clock.runFor(5_000)
+  await expect(page.getByText('TST-38 is filed')).toBeVisible()
+  await expect(titleOf(page)).toHaveValue('Another thought')
+})
+
+test('everything that is picked, pasted or attached is kept, and goes to the server', async ({ page }) => {
+  await openGallery(page)
+  await press(page, 'Write a new issue')
+  const pick = async (button: RegExp, choice: string | RegExp) => {
+    await newIssue(page).getByRole('button', { name: button }).click()
+    await page.getByRole('option', { name: choice }).click()
+  }
+  // At most three issues that may be the same, and a title is one line.
+  await titleOf(page).fill('Nearly the same')
+  await expect(newIssue(page).locator('.new-issue-same')).toHaveCount(3)
+  await titleOf(page).fill('Two\nlines')
+  await expect(titleOf(page)).toHaveValue('Two lines')
+
+  // A project belongs to its team.
+  await expect(newIssue(page).getByRole('button', { name: /Project/ })).toContainText('Claims and status')
+  await pick(/Team/, 'Website')
+  await expect(newIssue(page).getByRole('button', { name: /Project/ })).not.toContainText('Claims and status')
+  await pick(/Team/, 'Workshop')
+  await pick(/Project/, 'Look and feel')
+  await expect(newIssue(page).getByRole('button', { name: /Project/ })).toContainText('Look and feel')
+  await pick(/Project/, 'No project')
+  await pick(/Status/, 'In review')
+  await pick(/Priority/, 'High')
+  await pick(/Label/, /^Board/)
+  await page.keyboard.press('Escape')
+  await pick(/Owner/, 'agent-b')
+  await page.keyboard.press('Escape')
+  await newIssue(page).getByRole('button', { name: 'Due' }).click()
+  await page.getByRole('menuitemradio', { name: 'Tomorrow' }).click()
+
+  // "Done means": Backspace takes a letter of a line with words, and a line only if it is
+  // empty. A key that is held down does it once.
+  const means = newIssue(page).getByRole('textbox', { name: /^Done means/ })
+  await means.nth(1).focus()
+  await means.nth(1).evaluate((field: HTMLTextAreaElement) => {
+    field.setSelectionRange(field.value.length, field.value.length)
+  })
+  await page.keyboard.press('Backspace')
+  await expect(means).toHaveCount(2)
+  await expect(means.nth(1)).toHaveValue('VoiceOver says where the card is no')
+  for (let i = 0; i < 3; i++) await page.keyboard.down('Enter')
+  await page.keyboard.up('Enter')
+  await expect(means).toHaveCount(3)
+  for (let i = 0; i < 4; i++) await page.keyboard.down('Backspace')
+  await page.keyboard.up('Backspace')
+  await expect(means).toHaveCount(2)
+  await expect(means.nth(1)).toHaveValue('VoiceOver says where the card is no')
+  // Each pasted line becomes a line.
+  await page.keyboard.press('Enter')
+  await paste(page, '- One\n- Two\r\n\n3. Three')
+  await expect(means).toHaveCount(5)
+  await expect(means.nth(2)).toHaveValue('One')
+  await expect(means.nth(4)).toHaveValue('Three')
+  await expect(means.nth(4)).toBeFocused()
+
+  // One file is taken off, and the other stays. After the last one the keyboard is at "Attach".
+  const attach = newIssue(page).getByRole('button', { name: 'Attach' })
+  await attach.click()
+  await attach.click()
+  const files = newIssue(page).getByRole('list', { name: 'Files' }).getByRole('listitem')
+  await expect(files).toHaveCount(2)
+  await files.first().getByRole('button').focus()
+  await page.keyboard.press('Enter')
+  await expect(files).toHaveCount(1)
+  await expect(files).toBeFocused()
+
+  await newIssue(page).getByText('Create another').click()
+  await page.keyboard.press('Meta+Enter')
+  await expect(newIssue(page).getByText('TST-37 is filed.')).toBeVisible()
+  const sent = JSON.parse((await page.locator('#last-sent').textContent()) ?? '') as Record<string, unknown>
+  expect(sent).toMatchObject({ team: 'TST', title: 'Two lines', project: null, status: 13, priority: 2, labels: [2], owners: ['agent-b'] })
+  expect(sent['dueOn']).toMatch(/^\d{4}-\d\d-\d\d$/)
+  expect(sent['files']).toHaveLength(1)
+  expect((sent['doneMeans'] as { text: string }[]).map(({ text }) => text).slice(2)).toEqual(['One', 'Two', 'Three'])
+  // The next one is as urgent, and in the same team. Nothing else is taken along.
+  await expect(newIssue(page).getByRole('button', { name: /Priority/ })).toContainText('High')
+  await expect(newIssue(page).getByRole('button', { name: /Owner/ })).not.toContainText('agent-b')
+  await expect(files).toHaveCount(0)
+  await attach.click()
+  await files.getByRole('button').focus()
+  await page.keyboard.press('Enter')
+  await expect(files).toHaveCount(0)
+  await expect(attach).toBeFocused()
+})
+
+test('a key that an input method takes does nothing here', async ({ page }) => {
+  await openGallery(page)
+  await press(page, 'Write a new issue')
+  await titleOf(page).focus()
+  await taken(page, 'Enter')
+  await expect(titleOf(page)).toBeFocused()
+  const means = newIssue(page).getByRole('textbox', { name: /^Done means/ })
+  await means.nth(1).focus()
+  await taken(page, 'Enter')
+  await expect(means).toHaveCount(2)
+  await taken(page, 'Escape')
+  await expect(newIssue(page)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(newIssue(page)).toHaveCount(0)
+
+  await enter(page, 'Find or do something')
+  await page.keyboard.type('trash')
+  await expect(marked(page)).toHaveText('Trash')
+  await taken(page, 'Enter')
+  await expect(did(page)).toHaveCount(0)
+  await expect(menu(page)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await expect(menu(page)).toHaveCount(0)
+
+  await enter(page, 'Go to the search page')
+  await expect(search(page)).toBeFocused()
+  await taken(page, 'Escape')
+  await expect(search(page)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(search(page)).toHaveCount(0)
+})
 
 test('nothing that was typed is lost by a key or a press', async ({ page }) => {
   await openGallery(page)
@@ -185,34 +413,53 @@ test('⌘Enter creates, also from a button, and only once', async ({ page }) => 
   await expect(page.getByText('TST-38')).toHaveCount(0)
 })
 
-test('Drafts: another one opens, and one that is thrown away can be put back', async ({ page }) => {
+test('Drafts: another one opens, and what is thrown away can be put back', async ({ page }) => {
   await page.setViewportSize(BIG)
-  const said = await openGallery(page)
+  const said = await openStill(page)
   await press(page, 'Write a new issue')
   await press(page, '4 drafts')
   const list = page.getByRole('dialog', { name: 'Drafts' })
-  await expect(list.getByRole('listitem')).toHaveCount(4)
-  await expect(list.getByText('4 min ago, when agent-a’s was kept')).toBeVisible()
-  await expectNoBarriers(page, '.pop')
+  const lines = list.getByRole('listitem')
+  const away = (name: string) => list.getByRole('button', { name: `Throw this draft away: ${name}` })
+  await expect(lines).toHaveCount(4)
+  await expect(list.getByText(/^\d min ago, when agent-a’s was kept$/)).toBeVisible()
+  await expect(lines.nth(1)).toContainText('in Look and feel')
   expect(said).toEqual([])
-  await picture(page, 'Drafts')
 
-  await list.getByRole('button', { name: 'Throw this draft away: Show the night shift on the calendar' }).click()
-  await expect(list.getByRole('listitem')).toHaveCount(3)
-  // The keyboard is still in the list.
-  await expect(page.locator('.pop :focus, .pop:focus')).toHaveCount(1)
-  await page.getByRole('button', { name: 'Put it back' }).click()
+  // A double press throws one away, and not the one that comes under the pointer then.
+  await pointAt(page, away('Show the night shift on the calendar'))
+  await twice(page, 60)
+  await expect(lines).toHaveCount(3)
+  // The keyboard is on the line that took its place.
+  await expect(lines.nth(1)).toBeFocused()
+  // Two more: there is one message for all of them, with one way back.
+  await away('No title yet').focus()
+  await page.keyboard.press('Enter')
+  await away('Your text for TST-14').focus()
+  await page.keyboard.press('Enter')
+  await expect(lines).toHaveCount(1)
+  await expect(page.getByText('3 drafts are thrown away')).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Put (it|them) back$/ })).toHaveCount(1)
+  await page.getByRole('button', { name: 'Put them back' }).click()
   await expect(page.getByRole('button', { name: '4 drafts' })).toBeVisible()
   if ((await list.count()) === 0) await press(page, '4 drafts')
+
+  // The one that is open isn't opened again. Another one is.
+  await list.getByRole('button', { name: /^Drag a card between columns/ }).click()
+  await isGone(page, list)
+  await expect(page.locator('#drafts-opened')).toHaveText('0')
+  await press(page, '4 drafts')
   await list.getByRole('button', { name: /^Show the night shift/ }).click()
-  await expect(list).toHaveCount(0)
+  await isGone(page, list)
   await expect(titleOf(page)).toHaveValue('Show the night shift on the calendar')
+  await expect(page.locator('#drafts-opened')).toHaveText('1')
 
   // The one that is being written: an empty one comes in its place, and it can be put back too.
   await press(page, '4 drafts')
-  await list.getByRole('button', { name: 'Throw this draft away: Show the night shift on the calendar' }).click()
+  await away('Show the night shift on the calendar').click()
   await expect(titleOf(page)).toHaveValue('')
   await page.keyboard.press('Escape')
+  await isGone(page, list)
   await page.getByRole('button', { name: 'Put it back' }).click()
   await press(page, '4 drafts')
   await list.getByRole('button', { name: 'Your text for TST-14' }).first().click()
@@ -223,7 +470,20 @@ test('while the server is away writing goes on, and it says where the text is', 
   await page.setViewportSize(BIG)
   await openGallery(page)
   await press(page, 'Write a new issue')
-  await page.evaluate(() => window.dispatchEvent(new Event('gallery-new-answers')))
+  const answers = () => page.evaluate(() => window.dispatchEvent(new Event('gallery-new-answers')))
+  // The list of drafts goes with the server, and so does the issue that may be the same.
+  // The keyboard was in each of them, and is in the title then.
+  await press(page, '4 drafts')
+  await expect(page.getByRole('dialog', { name: 'Drafts' })).toBeVisible()
+  await expectNoBarriers(page, '.pop')
+  await picture(page, 'Drafts')
+  await answers()
+  await expect(page.getByRole('dialog', { name: 'Drafts' })).toHaveCount(0)
+  await expect(titleOf(page)).toBeFocused()
+  await answers()
+  await newIssue(page).getByRole('button', { name: /TST-12/ }).focus()
+  await answers()
+  await expect(titleOf(page)).toBeFocused()
   await expect(newIssue(page).getByRole('status').getByText('Kept only in this window until Nonlinear answers')).toBeVisible()
   await titleOf(page).fill('Written meanwhile')
   await page.keyboard.press('Meta+Enter')
@@ -231,6 +491,10 @@ test('while the server is away writing goes on, and it says where the text is', 
   await newIssue(page).getByRole('button', { name: 'Create issue' }).hover()
   await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
   await picture(page, 'NewIssue-away')
+  // Nothing can be attached either.
+  await newIssue(page).getByRole('button', { name: 'Attach' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(newIssue(page).getByRole('list', { name: 'Files' })).toHaveCount(0)
   await page.evaluate(() => window.dispatchEvent(new Event('gallery-new-answers')))
   await expect(titleOf(page)).toHaveValue('Written meanwhile')
   await page.keyboard.press('Meta+Enter')
@@ -240,7 +504,8 @@ test('while the server is away writing goes on, and it says where the text is', 
 test('Esc closes it from every place where somebody writes', async ({ page }) => {
   await openGallery(page)
   for (const name of ['Title', 'Description', 'Done means, line 1']) {
-    await press(page, 'Write a new issue')
+    // By keyboard: the pointer would rest on the button that comes up again each time.
+    await enter(page, 'Write a new issue')
     await newIssue(page).getByRole('textbox', { name }).focus()
     await page.keyboard.press('Escape')
     await expect(newIssue(page), name).toHaveCount(0)
@@ -302,8 +567,6 @@ test('CommandFind: issues, and what to do if it isn’t there', async ({ page })
   await expect(titleOf(page)).toHaveValue('something new')
 })
 
-/** Says what a test asks of the gallery: see `Tried` there. */
-const tryThis = (page: Page, detail: object) => page.evaluate((it) => window.dispatchEvent(new CustomEvent('gallery-try', { detail: it })), detail)
 const marked = (page: Page) => menu(page).locator('[role=menuitem][data-focused]')
 const did = (page: Page) => page.getByText(/^It would do this|^This would open/)
 

@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { Heading } from 'react-aria-components/Dialog'
 import { Icon } from '../../icons/icon.tsx'
-import { LabelDot, priorities, PriorityMark, priorityName, ProjectMark, StatusMark } from '../../icons/marks.tsx'
+import { FromOutside, LabelDot, priorities, PriorityMark, priorityName, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { isKeyFor } from '../../keys.ts'
 import { Day } from '../../parts/ago.tsx'
@@ -10,14 +10,18 @@ import { Button, IconButton } from '../../parts/button.tsx'
 import { DayPick } from '../../parts/day-pick.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Field } from '../../parts/field.tsx'
+import { useGoesAway } from '../../parts/hanging.ts'
+import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { Menu } from '../../parts/menu.tsx'
+import { AllOff } from '../../parts/off.tsx'
 import { Picker, type PickerChoice } from '../../parts/picker.tsx'
 import { Switch } from '../../parts/tick.tsx'
+import { Title } from '../../parts/title.tsx'
 import type { Basics } from '../../wire/Basics.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
-import { intoTeam, isEmpty, oneLine, type DraftLine, type IssueDraft } from './draft.ts'
+import { crewOf, intoTeam, isEmpty, oneLine, pastedLines, YOU, type DraftLine, type IssueDraft } from './draft.ts'
 import { Drafts } from './drafts.tsx'
 import './new-issue.css'
 
@@ -35,8 +39,13 @@ export interface NewIssueProps {
   /** All that are kept, this one too, the newest first. */
   drafts: readonly DraftLine[]
   onOpenDraft: (id: string) => void
+  /** It goes at once, and not to the trash. Keep it all the same, until `onForget` names it:
+      `onPutBack` may come before that. If it is the open one, hand in an empty draft with a
+      new `id`. */
   onThrowAway: (id: string) => void
   onPutBack: (id: string) => void
+  /** The word about these is gone, and nothing brings them back any more. */
+  onForget: (ids: string[]) => void
   /** Issues that may be the same one. The first three are shown. */
   alike: readonly IssueRow[]
   onOpenIssue: (id: string) => void
@@ -44,8 +53,21 @@ export interface NewIssueProps {
   filed?: { id: string; hasOwner: boolean } | undefined
   another: boolean
   onAnother: (another: boolean) => void
+  /** Files `draft` as it stands. Say at once that it is on its way, with `creating`: until
+      the answer nothing else can be created.
+
+      Whoever types on meanwhile must lose nothing, and what was sent must not change under
+      the server. So with "Create another", hand in the next, empty draft at this press and
+      not at the answer: `emptyDraft`, with the team, the project and the priority of this
+      one. Without it the fields rest until the answer, and this component sees to that. If
+      New issue is closed and opened again meanwhile, hand in an empty draft too.
+
+      When the server has it, the sent draft goes, and `filed` says so. If the server says
+      no, the sent one is a draft again: the open one if it still is, else one of its own
+      among `drafts`, with `refused`. */
   onCreate: () => void
-  isCreating?: boolean
+  /** The `id` of the draft that is being filed, until the server answers. */
+  creating?: string | undefined
   onAttach: () => void
   /** The lines of the menu "More". Without them it isn't there. */
   more?: ReactNode
@@ -53,9 +75,8 @@ export interface NewIssueProps {
   off?: string | undefined
 }
 
-/** `owner` in the lists of the server. */
-const YOU = 'owner'
 const NO_PROJECT = 0
+const FILING = 'Not while this is being filed'
 
 /** To a field, to go on writing: behind what stands there, not in front of it. */
 function goTo(field: HTMLTextAreaElement | null | undefined) {
@@ -65,7 +86,25 @@ function goTo(field: HTMLTextAreaElement | null | undefined) {
 
 /** Writes down a new issue. */
 export function NewIssue(props: NewIssueProps) {
-  const { isOpen, onClose } = props
+  const { isOpen } = props
+  /** Since it opened: something was sent from here, and somebody closed it here. */
+  const now = useRef({ hasSent: false, wasClosedHere: false })
+  useLayoutEffect(() => {
+    if (isOpen) now.current = { hasSent: false, wasClosedHere: false }
+  }, [isOpen])
+  const onClose = () => {
+    now.current.wasClosedHere = true
+    props.onClose()
+  }
+  const onCreate = () => {
+    now.current.hasSent = true
+    props.onCreate()
+  }
+  // It closes by itself once the issue is filed, and whoever typed on is in the middle of a
+  // word. The rest of that word would be shortcuts of the page, and a space would press the
+  // button that has the focus again. So the keys rest from the moment in which it is gone,
+  // unless somebody closed it here.
+  const closedHere = () => now.current.wasClosedHere || !now.current.hasSent
   return (
     <Dialog
       label="New issue"
@@ -76,22 +115,36 @@ export function NewIssue(props: NewIssueProps) {
       stays
       close="Close, and keep the draft"
     >
-      <Writing {...props} />
+      <Writing {...props} onClose={onClose} onCreate={onCreate} closedHere={closedHere} />
     </Dialog>
   )
 }
 
 function Writing({
-  draft, onChange, basics, kept, drafts, onOpenDraft, onThrowAway, onPutBack, alike, onOpenIssue, filed,
-  another, onAnother, onCreate, isCreating = false, onAttach, more, off,
-}: NewIssueProps) {
+  onClose, draft, onChange, basics, kept, drafts, onOpenDraft, onThrowAway, onPutBack, onForget, alike, onOpenIssue, filed,
+  another, onAnother, onCreate, creating, onAttach, more, off, closedHere,
+}: NewIssueProps & { closedHere: () => boolean }) {
+  const box = useGoesAway<HTMLDivElement>(undefined, closedHere)
   const title = useRef<HTMLTextAreaElement>(null)
   const text = useRef<HTMLTextAreaElement>(null)
+  const attach = useRef<HTMLSpanElement>(null)
   const [isPreview, setIsPreview] = useState(false)
+  const isCreating = creating !== undefined
+  // What is on its way to the server stays as it was sent. The fields keep the focus, and
+  // say why they take nothing.
+  const rests = creating === draft.id ? FILING : undefined
   const set = (change: Partial<IssueDraft>) => {
-    onChange({ ...draft, ...change })
+    if (rests === undefined) onChange({ ...draft, ...change })
   }
   const hasTitle = draft.title.trim() !== ''
+  const toTitle = () => title.current
+  // After the preview, the text is there again only at the next drawing.
+  const goesToText = useRef(false)
+  useEffect(() => {
+    if (!isPreview && goesToText.current) goTo(text.current)
+    goesToText.current = false
+  }, [isPreview])
+  const files = useNextLine()
 
   // What somebody opened this for. And after one is filed, the next one begins with its title.
   const filedId = filed?.id
@@ -109,14 +162,21 @@ function Writing({
   /** Before a button in here takes the Enter for itself. What opens over it, such as a list to
       pick from, is only in here for React. */
   const onKey = (event: KeyboardEvent) => {
-    if (!event.currentTarget.contains(event.target as Node) || !isKeyFor('send', event.nativeEvent)) return
+    if (!event.currentTarget.contains(event.target as Node)) return
+    // A field that rests keeps every key to itself, Esc too. Closing has to work all the same.
+    if (rests !== undefined && event.key === 'Escape') {
+      event.stopPropagation()
+      onClose()
+      return
+    }
+    if (!isKeyFor('send', event.nativeEvent)) return
     event.preventDefault()
     event.stopPropagation()
     create()
   }
 
   return (
-    <div className="new-issue" onKeyDownCapture={onKey}>
+    <div ref={box} className="new-issue" onKeyDownCapture={onKey}>
       <header className="new-issue-head">
         <Heading slot="title">New issue in</Heading>
         <Picker
@@ -126,32 +186,40 @@ function Writing({
           none="Pick a team"
           choices={basics.teams.map(({ prefix, name }) => ({ id: prefix, name, right: prefix }))}
           value={draft.team}
+          off={rests}
           onChange={(team) => {
-            onChange(intoTeam(draft, team, basics))
+            if (rests === undefined) onChange(intoTeam(draft, team, basics))
           }}
         />
         <span className="new-issue-kept">
           <span role="status">
-            {kept === 'window' && (
-              <>
-                <Icon name="away" size={15} />
-                Kept only in this window until Nonlinear answers
-              </>
+            {rests !== undefined ? (
+              'It is being filed. Write on once Nonlinear has answered.'
+            ) : (
+              kept === 'window' && (
+                <>
+                  <Icon name="away" size={15} />
+                  Kept only in this window until Nonlinear answers
+                </>
+              )
             )}
           </span>
-          {kept !== 'window' && (
+          {kept !== 'window' && rests === undefined && (
             <Drafts
               now={draft.id}
               drafts={drafts}
               onOpen={onOpenDraft}
               onThrowAway={onThrowAway}
               onPutBack={onPutBack}
+              onForget={onForget}
+              returnTo={toTitle}
               alone={kept === 'saved' && !isEmpty(draft) ? 'Draft saved' : ''}
             />
           )}
         </span>
       </header>
 
+      <AllOff value={rests}>
       <div className="new-issue-body">
         <div role="status">
           {filed && (
@@ -187,16 +255,19 @@ function Writing({
             }}
             onKeyDown={(event) => {
               // Any other key goes on, such as Esc to the dialog. By itself it would end here.
-              if (event.key !== 'Enter' || event.nativeEvent.isComposing) {
+              if (event.key !== 'Enter') {
                 event.continuePropagation()
                 return
               }
               event.preventDefault()
-              goTo(text.current)
+              // While the text is only shown, there is nothing to go on writing in.
+              goesToText.current = isPreview
+              if (isPreview) setIsPreview(false)
+              else goTo(text.current)
             }}
           />
         </div>
-        <Alike issues={alike.slice(0, 3)} crew={basics.crew} onOpen={onOpenIssue} />
+        <Alike issues={alike.slice(0, 3)} crew={basics.crew} onOpen={onOpenIssue} returnTo={toTitle} />
         <div className="new-issue-text">
           {isPreview ? (
             <Markdown text={draft.description || 'Nothing is written here yet.'} />
@@ -222,9 +293,9 @@ function Writing({
           }}
         />
         {draft.files.length > 0 && (
-          <ul className="new-issue-files" aria-label="Files">
+          <ul ref={files} className="new-issue-files" aria-label="Files">
             {draft.files.map(({ sha, name }) => (
-              <li key={sha}>
+              <li key={sha} data-key={sha} tabIndex={-1} aria-label={name}>
                 <Icon name="clip" size={16} />
                 <span>
                   <Words>{name}</Words>
@@ -235,6 +306,9 @@ function Writing({
                   size={26}
                   iconSize={14}
                   onPress={() => {
+                    // With the last one the list goes too. Then the keyboard goes on where
+                    // the next file would come from.
+                    if (draft.files.length === 1) attach.current?.querySelector('button')?.focus()
                     set({ files: draft.files.filter((one) => one.sha !== sha) })
                   }}
                 />
@@ -244,11 +318,14 @@ function Writing({
         )}
         <Picks draft={draft} set={set} basics={basics} more={more} />
       </div>
+      </AllOff>
 
       <footer className="new-issue-foot">
-        <Button look="quiet" icon="clip" off={off} onPress={onAttach}>
-          Attach
-        </Button>
+        <span ref={attach}>
+          <Button look="quiet" icon="clip" off={off ?? rests} onPress={onAttach}>
+            Attach
+          </Button>
+        </span>
         <Button
           look="quiet"
           icon={isPreview ? 'write' : 'text'}
@@ -272,7 +349,7 @@ function Writing({
 }
 
 /** What may be the same work. It is said once it is there: somebody is typing just then. */
-function Alike({ issues, crew, onOpen }: { issues: readonly IssueRow[]; crew: Basics['crew']; onOpen: (id: string) => void }) {
+function Alike({ issues, crew, onOpen, returnTo }: { issues: readonly IssueRow[]; crew: Basics['crew']; onOpen: (id: string) => void; returnTo: () => HTMLElement | null }) {
   return (
     <div role="status">
       {issues.length > 0 && (
@@ -281,33 +358,44 @@ function Alike({ issues, crew, onOpen }: { issues: readonly IssueRow[]; crew: Ba
             <Icon name="same" size={18} color="acc" />
             This looks like it is filed already
           </p>
-          {issues.map(({ id, title, status_kind, claim }) => (
-            <Pressed
-              // Another issue in its place is another button. So a press opens the one on
-              // which it began, or none.
-              key={id}
-              className="new-issue-same"
-              onPress={() => {
-                onOpen(id)
-              }}
-            >
-              <StatusMark kind={status_kind} />
-              <span className="new-issue-id">{id}</span>
-              <span className="new-issue-same-title">
-                <Words>{title}</Words>
-              </span>
-              {claim && (
-                <span className="new-issue-who">
-                  <Portrait name={claim.crew} face={crew.find(({ name }) => name === claim.crew)?.portrait} size={20} silent />
-                  {claim.crew} has it
-                </span>
-              )}
-              <span className="new-issue-open">Open it</span>
-            </Pressed>
+          {issues.map((issue) => (
+            // Another issue in its place is another button. So a press opens the one on
+            // which it began, or none.
+            <Same key={issue.id} issue={issue} crew={crew} onOpen={onOpen} returnTo={returnTo} />
           ))}
           <p className="new-issue-alike-foot">If yours is different work, just carry on.</p>
         </div>
       )}
+    </div>
+  )
+}
+
+/** One issue that may be the same. They come and go while the title is typed. If this one goes
+    while it has the focus, the title has it again. */
+function Same({ issue: { id, title, status_kind, claim, outside }, crew, onOpen, returnTo }: { issue: IssueRow; crew: Basics['crew']; onOpen: (id: string) => void; returnTo: () => HTMLElement | null }) {
+  const box = useGoesAway<HTMLDivElement>(returnTo)
+  return (
+    <div ref={box} className="new-issue-same-box">
+      <Pressed
+        className="new-issue-same"
+        onPress={() => {
+          onOpen(id)
+        }}
+      >
+        <StatusMark kind={status_kind} />
+        <span className="new-issue-id">{id}</span>
+        <span className="new-issue-same-title">
+          <Title>{title}</Title>
+        </span>
+        {outside && <FromOutside />}
+        {claim && (
+          <span className="new-issue-who">
+            <Portrait name={claim.crew} face={crew.find(({ name }) => name === claim.crew)?.portrait} size={20} silent />
+            <Words>{claim.crew}</Words> has it
+          </span>
+        )}
+        <span className="new-issue-open">Open it</span>
+      </Pressed>
     </div>
   )
 }
@@ -332,17 +420,36 @@ function DoneMeans({ lines, onChange }: DoneMeansProps) {
     next.current = id
     onChange([...lines.slice(0, at + 1), { id, text: '' }, ...lines.slice(at + 1)])
   }
+  /** Backspace took a line away, and is still held down. */
+  const tookLine = useRef(false)
   /** Whether the key was for the lines. If not, it goes on. */
-  const isOurs = (at: number, { key, metaKey, nativeEvent }: KeyboardEvent): boolean => {
-    if (nativeEvent.isComposing || metaKey) return false
+  const isOurs = (at: number, { key, metaKey, repeat }: KeyboardEvent): boolean => {
+    if (!repeat) tookLine.current = false
+    if (metaKey) return false
     if (key === 'Enter') {
-      addAfter(at)
+      // A key that is held down adds one line, and not one for each repeat.
+      if (!repeat) addAfter(at)
       return true
     }
-    if (key !== 'Backspace' || lines[at]?.text !== '' || lines.length === 1) return false
+    if (key !== 'Backspace') return false
+    // Held down, it empties a line and stops there. It doesn't go on into the line above.
+    if (repeat) return tookLine.current || lines[at]?.text === ''
+    if (lines[at]?.text !== '' || lines.length === 1) return false
+    tookLine.current = true
     next.current = lines[at === 0 ? 1 : at - 1]?.id
     onChange(lines.filter((_, i) => i !== at))
     return true
+  }
+  /** Each pasted line becomes a line: the first goes where the cursor is. */
+  const paste = (at: number, pasted: string, { value, selectionStart, selectionEnd }: HTMLTextAreaElement | HTMLInputElement) => {
+    const [first = '', ...others] = pastedLines(pasted)
+    const more = others.map((text) => ({ id: crypto.randomUUID(), text }))
+    next.current = more.at(-1)?.id
+    onChange(
+      lines.flatMap((one, i) =>
+        i === at ? [{ id: one.id, text: value.slice(0, selectionStart ?? value.length) + first + value.slice(selectionEnd ?? value.length) }, ...more] : [one],
+      ),
+    )
   }
   return (
     <section className="new-issue-means">
@@ -363,6 +470,12 @@ function DoneMeans({ lines, onChange }: DoneMeansProps) {
               onKeyDown={(event) => {
                 if (isOurs(at, event)) event.preventDefault()
                 else event.continuePropagation()
+              }}
+              onPaste={(event) => {
+                const pasted = event.clipboardData.getData('text/plain')
+                if (!/[\r\n]/.test(pasted)) return
+                event.preventDefault()
+                paste(at, pasted, event.currentTarget)
               }}
             />
           </li>
@@ -399,8 +512,7 @@ function Picks({ draft, set, basics, more }: PicksProps) {
   ]
   const people: PickerChoice<string>[] = [
     { id: YOU, name: 'You', icon: <Portrait name="You" owner size={18} silent /> },
-    ...basics.crew
-      .filter(({ teams }) => teams.length === 0 || teams.includes(team))
+    ...crewOf(basics.crew, team)
       .map(({ name, portrait }) => ({ id: name, name, icon: <Portrait name={name} face={portrait} size={18} silent /> })),
   ]
   return (

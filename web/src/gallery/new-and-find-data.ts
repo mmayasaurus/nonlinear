@@ -58,6 +58,8 @@ export interface KeptDraft {
   draft: IssueDraft
   savedAt: number
   lost?: { issue: string; keptBy: string }
+  /** The server didn't file it, and said this. */
+  refused?: string
 }
 
 const last = { team: 'TST', project: 1 }

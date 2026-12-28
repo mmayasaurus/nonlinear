@@ -1,8 +1,10 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { Icon } from '../../icons/icon.tsx'
 import { Ago, useClock, When } from '../../parts/ago.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
+import type { ReturnTo } from '../../parts/hanging.ts'
+import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { toast } from '../../parts/toast.tsx'
@@ -20,13 +22,56 @@ export interface DraftsProps {
   onThrowAway: (id: string) => void
   /** For as long as the word about it shows. */
   onPutBack: (id: string) => void
+  /** The word about these is gone, and they weren't put back. */
+  onForget: (ids: string[]) => void
+  /** Where the focus goes if the list goes while it is open: the server went away. */
+  returnTo: ReturnTo
   /** What it says while there is no other one. */
   alone: string
 }
 
 /** What was written and not filed yet. */
-export function Drafts({ now, drafts, onOpen, onThrowAway, onPutBack, alone }: DraftsProps) {
+export function Drafts({ now, drafts, onOpen, onThrowAway, onPutBack, onForget, returnTo, alone }: DraftsProps) {
   const [isOpen, setIsOpen] = useState(false)
+  // A line goes at once. The keyboard goes on with the one beside it, or the next Esc would
+  // go nowhere.
+  const list = useNextLine()
+  /** What the one message about drafts that were thrown away is about, while it shows. */
+  const thrown = useRef<Thrown>({ gone: [] })
+  const throwAway = (one: DraftLine) => {
+    onThrowAway(one.id)
+    // One message for all of them, with one way back. Several would push each other out,
+    // and a draft is nowhere else once its message is gone.
+    const { gone: before, close } = thrown.current
+    const gone = [...before, one]
+    const mine: Thrown = { gone }
+    // Before the old message goes, which would begin anew otherwise.
+    thrown.current = mine
+    close?.()
+    let isBack = false
+    mine.close = toast({
+      text: gone.length === 1 ? 'The draft is thrown away' : `${String(gone.length)} drafts are thrown away`,
+      note: gone.map(nameOf).join(', '),
+      icon: 'trash',
+      action: {
+        name: gone.length === 1 ? 'Put it back' : 'Put them back',
+        icon: 'undo',
+        onPress: () => {
+          isBack = true
+          for (const { id } of gone) onPutBack(id)
+        },
+      },
+      onlyWayBack: true,
+      onGone: () => {
+        if (thrown.current !== mine) return
+        thrown.current = { gone: [] }
+        // A message goes first, and only then does what its button is for.
+        queueMicrotask(() => {
+          if (!isBack) onForget(gone.map(({ id }) => id))
+        })
+      },
+    })
+  }
   // While it is open, what it hangs on has to stay.
   if (!isOpen && drafts.every(({ id }) => id === now)) return alone
   return (
@@ -35,6 +80,7 @@ export function Drafts({ now, drafts, onOpen, onThrowAway, onPutBack, alone }: D
       width={372}
       isOpen={isOpen}
       onOpenChange={setIsOpen}
+      returnTo={returnTo}
       button={
         <Button look="quiet" size="small">
           {drafts.length} {drafts.length === 1 ? 'draft' : 'drafts'}
@@ -48,9 +94,9 @@ export function Drafts({ now, drafts, onOpen, onThrowAway, onPutBack, alone }: D
         <div className="drafts">
           <h3>Kept for later</h3>
           {drafts.length === 0 && <p>No draft is left.</p>}
-          <ul>
+          <ul ref={list}>
             {drafts.map((one) => (
-              <li key={one.id} aria-current={one.id === now || undefined}>
+              <li key={one.id} data-key={one.id} tabIndex={-1} aria-label={nameOf(one)} aria-current={one.id === now || undefined}>
                 <Pressed
                   className="drafts-open"
                   onPress={() => {
@@ -69,25 +115,8 @@ export function Drafts({ now, drafts, onOpen, onThrowAway, onPutBack, alone }: D
                   icon="trash"
                   label={`Throw this draft away: ${nameOf(one)}`}
                   size={28}
-                  onPress={({ target }) => {
-                    // This line goes at once. The keyboard goes on with the one beside it, or
-                    // the next Esc would go nowhere.
-                    const line = target.closest('li')
-                    const beside = line?.nextElementSibling ?? line?.previousElementSibling
-                    beside?.querySelector<HTMLElement>('.drafts-open')?.focus()
-                    onThrowAway(one.id)
-                    toast({
-                      text: 'The draft is thrown away',
-                      note: nameOf(one),
-                      icon: 'trash',
-                      action: {
-                        name: 'Put it back',
-                        icon: 'undo',
-                        onPress: () => {
-                          onPutBack(one.id)
-                        },
-                      },
-                    })
+                  onPress={() => {
+                    throwAway(one)
                   }}
                 />
               </li>
@@ -99,13 +128,25 @@ export function Drafts({ now, drafts, onOpen, onThrowAway, onPutBack, alone }: D
   )
 }
 
+interface Thrown {
+  gone: readonly DraftLine[]
+  close?: () => void
+}
+
 function nameOf({ title, lost }: DraftLine): string {
   if (lost) return `Your text for ${lost.issue}`
   return title.trim() || 'No title yet'
 }
 
-function Note({ draft: { savedAt, lost, project, title, begins }, isNow }: { draft: DraftLine; isNow: boolean }) {
+function Note({ draft: { savedAt, lost, refused, project, title, begins }, isNow }: { draft: DraftLine; isNow: boolean }) {
   const isFresh = useClock((at) => at - savedAt < 60_000)
+  if (refused !== undefined) {
+    return (
+      <>
+        It wasn’t filed: <Words>{refused}</Words>
+      </>
+    )
+  }
   if (isNow) return <>This one, saved {isFresh ? 'just now' : <Ago at={savedAt} short />}</>
   if (lost) {
     return (
