@@ -1212,7 +1212,46 @@ fn imported_words(conn: &Connection, going: &Going) -> Result<(), CoreError> {
             .query_map((of, going.list(kind)), |r| r.get::<_, String>(0))?
             .collect::<Result<HashSet<_>, _>>()?;
         if !ids.is_empty() {
+            // Going already includes the issues and projects that go with a team.
+            conn.execute(
+                "DELETE FROM import_waiting WHERE (source,kind,theirs) IN
+                 (SELECT source,kind,theirs FROM imported_ids WHERE kind=?1
+                  AND ours IN (SELECT value FROM json_each(?2)))",
+                (of, going.list(kind)),
+            )?;
             gone.insert(of.into(), ids);
+        }
+    }
+    let none = BTreeSet::new();
+    let labels = going.0.get(&TrashKind::Label).unwrap_or(&none);
+    let projects = going.0.get(&TrashKind::Project).unwrap_or(&none);
+    if !labels.is_empty() || !projects.is_empty() {
+        // Keep unrelated parts, such as an area the team may start using.
+        let mut q =
+            conn.prepare("SELECT rowid,parts FROM import_waiting WHERE parts IS NOT NULL")?;
+        let rows = q.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+        let mut prune = Vec::new();
+        for row in rows {
+            let (id, parts) = row?;
+            let mut missing: crate::imported::Missing = serde_json::from_str(&parts)?;
+            let before = missing.labels.len();
+            missing.labels.retain(|l| !labels.contains(l));
+            if missing.project.is_some_and(|p| projects.contains(&p)) {
+                missing.project = None;
+            } else if before == missing.labels.len() {
+                continue;
+            }
+            prune.push((id, missing));
+        }
+        for (id, missing) in prune {
+            if missing == crate::imported::Missing::default() {
+                conn.execute("DELETE FROM import_waiting WHERE rowid=?1", [id])?;
+            } else {
+                conn.execute(
+                    "UPDATE import_waiting SET parts=?1 WHERE rowid=?2",
+                    (serde_json::to_string(&missing)?, id),
+                )?;
+            }
         }
     }
     let mut pending = vec![];

@@ -1,6 +1,6 @@
 //! Records from elsewhere. Only the act of importing is a local event.
 //! References in a batch are source IDs, except for crew chosen by the owner.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -324,10 +324,10 @@ fn record_error(kind: &str, id: &str, error: CoreError) -> CoreError {
 }
 
 #[derive(Default, Serialize, Deserialize, PartialEq)]
-struct Missing {
+pub(crate) struct Missing {
     area: bool,
-    project: Option<i64>,
-    labels: Vec<i64>,
+    pub project: Option<i64>,
+    pub labels: Vec<i64>,
 }
 
 struct Copying<'a> {
@@ -921,21 +921,19 @@ impl Copying<'_> {
         let Some((id, team, event, parts)) = waiting else {
             return Ok(None);
         };
-        if self.changed_here(kind, id, event)?
-            || (kind == "issue" && crate::claims::holder(conn, id)?.is_some())
-        {
-            return Ok(None);
-        }
+        let mut can_fill = !(self.changed_here(kind, id, event)?
+            || kind == "issue" && crate::claims::holder(conn, id)?.is_some());
         for (what, number) in [(kind, id), ("team", team)] {
             match self.removed(what, number) {
                 Ok(false) => {}
-                Ok(true) | Err(CoreError::Invalid(_)) => return Ok(None),
+                Ok(true) | Err(CoreError::Invalid(_)) => can_fill = false,
                 Err(e) => return Err(e),
             }
         }
         let mut missing: Missing = serde_json::from_str(&parts)?;
         let mut changed = false;
-        if missing.area
+        if can_fill
+            && missing.area
             && let Some(area) = area
             && let Some(spelling) = issues::inside_spelling(conn, team, area)?
         {
@@ -943,37 +941,58 @@ impl Copying<'_> {
             missing.area = false;
             changed = true;
         }
-        if let Some(project) = missing.project {
-            match projects::in_this_team(conn, project, Some(team), "this issue") {
-                Ok(()) => {
-                    conn.execute("UPDATE issues SET project_id=?1 WHERE id=?2", (project, id))?;
-                    missing.project = None;
-                    changed = true;
+        // Only the trash gives a missing link another try. A project may
+        // have left the team, or the owner may have filled the group.
+        let mut settled = false;
+        if let Some(project) = missing.project
+            && conn.query_row(
+                "SELECT p.trashed_at IS NULL AND t.trashed_at IS NULL FROM projects p
+                 JOIN teams t ON t.id=p.team_id WHERE p.id=?1",
+                [project],
+                |r| r.get::<_, bool>(0),
+            )?
+        {
+            missing.project = None;
+            settled = true;
+            if can_fill {
+                match projects::in_this_team(conn, project, Some(team), "this issue") {
+                    Ok(()) => {
+                        conn.execute("UPDATE issues SET project_id=?1 WHERE id=?2", (project, id))?;
+                        changed = true;
+                    }
+                    Err(CoreError::NotFound(_)) => {}
+                    Err(e) => return Err(e),
                 }
-                Err(CoreError::Invalid(_) | CoreError::NotFound(_)) => {}
-                Err(e) => return Err(e),
             }
         }
         let back = those_that_show(conn, &missing.labels)?;
         if !back.is_empty() {
+            missing.labels.retain(|id| !back.contains(id));
+            settled = true;
+        }
+        if can_fill && !back.is_empty() {
             let on = if kind == "issue" {
                 On::Issue(id)
             } else {
                 On::Project(id)
             };
             let labels = Labels::on(conn, on, team)?;
-            let mut all = back.clone();
-            all.extend(labels.worn.iter().map(|l| l.id));
-            let (_, no_room) = labels.with_room_for(&all);
-            for label in back {
-                if !no_room.contains(&label) && !labels.worn.iter().any(|l| l.id == label) {
+            let (fits, _) = labels.with_room_for(&back);
+            for label in fits {
+                let group = labels.group_of(label).map(nonlinear_wire::name_key);
+                // A hidden label still needs its place when the owner puts it back.
+                if !labels
+                    .worn
+                    .iter()
+                    .any(|l| l.id == label || (l.key.0 == group && labels.one_at_most(&l.key)))
+                {
                     put_on(conn, on, label)?;
-                    missing.labels.retain(|l| *l != label);
                     changed = true;
                 }
             }
         }
-        if changed {
+        if changed || settled {
+            self.remembered.set(true);
             self.remember_missing(kind, theirs, &missing)?;
         }
         Ok(changed.then_some(id))
@@ -987,14 +1006,15 @@ impl Copying<'_> {
         labels: &[String],
         missing: &mut Missing,
     ) -> Result<Vec<i64>, CoreError> {
-        let mut ids = vec![];
-        let mut groups = BTreeSet::new();
+        let mut candidates = vec![];
+        let mut groups = BTreeMap::new();
         for label in labels {
-            let (id, group,removed,trashed): (i64, Option<String>,bool,bool) = self.tx.conn
-                .query_row("SELECT l.id,iif(l.pick_one,l.grp,NULL),l.emptied_at IS NOT NULL,l.trashed_at IS NOT NULL FROM imported_ids m JOIN labels l ON l.id=m.ours
+            let (id, group, one, removed, trashed): (i64, Option<String>, bool, bool, bool) = self.tx.conn
+                .query_row("SELECT l.id,l.grp,l.pick_one,l.emptied_at IS NOT NULL,l.trashed_at IS NOT NULL
+                 FROM imported_ids m JOIN labels l ON l.id=m.ours
                  WHERE m.kind='label' AND m.source=?1 AND m.theirs=?2 AND (m.team_id=?3 OR m.team_id IS NULL)
                  ORDER BY m.team_id DESC LIMIT 1", (self.source, label, team), |r| {
-                    Ok((r.get(0)?, r.get(1)?,r.get(2)?,r.get(3)?))
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
                 })
                 .optional()?
                 .ok_or_else(|| invalid("Import the team's label first."))?;
@@ -1009,23 +1029,44 @@ impl Copying<'_> {
                     JOIN {kind}_labels worn ON worn.{kind}_id=m.ours
                     WHERE m.source=?1 AND m.kind=?2 AND m.theirs=?3 AND worn.label_id=?4)"
                 );
-                if self
+                if !self
                     .tx
                     .conn
                     .prepare_cached(&sql)?
                     .query_row((self.source, kind, theirs, id), |r| r.get::<_, bool>(0))?
                 {
-                    ids.push(id);
+                    missing.labels.push(id);
+                    self.stays.borrow_mut().push(format!(
+                        "The label number {id} is in the trash. Try again after it comes back."
+                    ));
                     continue;
                 }
-                missing.labels.push(id);
-                self.stays.borrow_mut().push(format!(
-                    "The label number {id} is in the trash. Try again after it comes back."
-                ));
-                continue;
             }
-            if group.is_some_and(|name| !groups.insert(nonlinear_wire::name_key(&name))) {
-                return Err(invalid("Choose only one label in this group."));
+            let group = group.as_deref().map(nonlinear_wire::name_key);
+            if let Some(key) = &group {
+                let (only_one, reserved) = groups.entry(key.clone()).or_insert((false, false));
+                *only_one |= one;
+                *reserved |= trashed;
+            }
+            candidates.push((id, group, trashed));
+        }
+        // The source can name the hidden label last. Keep its place either way.
+        let mut ids = vec![];
+        let mut used = BTreeSet::new();
+        for (id, group, trashed) in candidates {
+            if !trashed
+                && let Some(key) = group
+                && let Some(&(true, reserved)) = groups.get(&key)
+            {
+                if reserved {
+                    self.stays.borrow_mut().push(format!(
+                        "Label number {id} was left out. Another label in this group is in the trash and still has its place."
+                    ));
+                    continue;
+                }
+                if !used.insert(key) {
+                    return Err(invalid("Choose only one label in this group."));
+                }
             }
             ids.push(id);
         }

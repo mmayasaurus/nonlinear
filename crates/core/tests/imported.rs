@@ -3105,6 +3105,7 @@ fn emptying_a_waiting_reference_does_not_change_the_copy() {
                     s.claim(&a.ctx(), ID, false, &[]).unwrap();
                 }
                 empty(&b, &[(kind, &id)]);
+                assert!(waiting(&b, "issue").is_empty() && waiting(&b, "project").is_empty());
                 quiet_copy(&b, &d);
                 quiet_copy(&b, &d);
                 let view = s.view_issue(ID).unwrap();
@@ -4057,4 +4058,210 @@ fn an_area_retry_does_not_rewrite_an_assignment() {
     s.create_issue(&owner_ctx(), n, true).unwrap();
     assert_eq!(s.import(&owner_ctx(), d).unwrap().changed, 1);
     assert_eq!(assignment(), before);
+}
+
+fn waiting(b: &Bench, kind: &str) -> Vec<serde_json::Value> {
+    b.store
+        .read(|c| {
+            let mut q =
+                c.prepare("SELECT parts FROM import_waiting WHERE kind=?1 ORDER BY theirs")?;
+            let rows = q.query_map([kind], |r| r.get::<_, String>(0))?;
+            rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
+        })
+        .unwrap()
+}
+
+fn waiting_labels(b: &Bench, pick_one: bool) -> (Batch, i64, i64) {
+    let mut d = with_project();
+    d.issues[0].labels.clear();
+    d.labels[0].group = Some("Size".into());
+    d.labels[0].pick_one = pick_one;
+    d.labels.push(LabelIn {
+        theirs: "m".into(),
+        name: "Large".into(),
+        ..d.labels[0].clone()
+    });
+    b.store.import(&owner_ctx(), d.clone()).unwrap();
+    let labels = b.store.basics(CopyKind::Test).unwrap().labels;
+    let number = |name| labels.iter().find(|l| l.name == name).unwrap().id;
+    let (small, large) = (number("Small"), number("Large"));
+    trash(b, TrashKind::Label, small);
+    d.issues[0].labels = vec!["l".into(), "m".into()];
+    d.projects[0].labels = d.issues[0].labels.clone();
+    let r = b.store.import(&owner_ctx(), d.clone()).unwrap();
+    assert_eq!((r.changed, r.warnings.len()), (2, 2), "{r:?}");
+    common::bin::put_back(b, TrashKind::Label, small);
+    (d, small, large)
+}
+
+#[test]
+fn a_returned_label_gets_one_try_when_the_group_is_full() {
+    let b = Bench::empty();
+    let (d, _, large) = waiting_labels(&b, true);
+    let r = b.store.import(&owner_ctx(), d.clone()).unwrap();
+    assert_eq!((r.changed, r.warnings.len()), (0, 0));
+    assert!(waiting(&b, "issue").is_empty() && waiting(&b, "project").is_empty());
+    trash(&b, TrashKind::Label, large);
+    quiet_copy(&b, &d);
+    common::bin::put_back(&b, TrashKind::Label, large);
+}
+
+#[test]
+fn a_returned_label_leaves_room_for_one_still_in_the_trash() {
+    let b = Bench::empty();
+    let (d, _, large) = waiting_labels(&b, true);
+    trash(&b, TrashKind::Label, large);
+    let r = b.store.import(&owner_ctx(), d.clone()).unwrap();
+    assert_eq!((r.changed, r.warnings.len()), (0, 0));
+    common::bin::put_back(&b, TrashKind::Label, large);
+    assert_eq!(
+        b.store.basics(CopyKind::Test).unwrap().projects[0].labels,
+        [large]
+    );
+    assert_eq!(b.store.view_issue(ID).unwrap().labels.len(), 1);
+    quiet_copy(&b, &d);
+}
+
+#[test]
+fn an_import_cannot_take_a_trashed_labels_place_on_a_changed_copy() {
+    for pick_one in [true, false] {
+        let b = Bench::empty();
+        let (mut d, small, large) = waiting_labels(&b, pick_one);
+        trash(&b, TrashKind::Label, large);
+        if !pick_one {
+            common::edits::change_it(
+                &b,
+                What::Label(small),
+                Field::PickOne,
+                json!(false),
+                json!(true),
+            )
+            .unwrap();
+        }
+        d.issues[0].title = "Later".into();
+        d.projects[0].goal = "Later".into();
+        d.projects[0].labels.reverse();
+        let r = b.store.import(&owner_ctx(), d.clone()).unwrap();
+        common::bin::put_back(&b, TrashKind::Label, large);
+        assert!(waiting(&b, "issue").is_empty() && waiting(&b, "project").is_empty());
+        assert_eq!((r.changed, r.warnings.len()), (2, 2), "{r:?}");
+        assert_eq!(b.store.view_issue(ID).unwrap().title, "Later");
+        quiet_copy(&b, &d);
+    }
+}
+
+#[test]
+fn a_returned_project_that_left_the_team_stops_waiting() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = shared();
+    d.issues[0].project = None;
+    s.import(&owner_ctx(), d.clone()).unwrap();
+    let p = s.basics(CopyKind::Test).unwrap().projects[0].id;
+    trash(&b, TrashKind::Project, p);
+    d.issues[0].project = Some("p".into());
+    assert_eq!(s.import(&owner_ctx(), d.clone()).unwrap().warnings.len(), 1);
+    common::bin::put_back(&b, TrashKind::Project, p);
+    d.projects[0].teams = vec!["o".into()];
+    assert_eq!(s.import(&owner_ctx(), d.clone()).unwrap().changed, 1);
+    assert!(waiting(&b, "issue").is_empty());
+    d.projects[0].teams.push("t".into());
+    assert_eq!(s.import(&owner_ctx(), d).unwrap().changed, 1);
+    assert_eq!(s.view_issue(ID).unwrap().project, None);
+}
+
+#[test]
+fn emptying_prunes_only_the_missing_parts_that_went() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = with_project();
+    d.issues[0].labels.clear();
+    d.issues[0].project = None;
+    s.import(&owner_ctx(), d).unwrap();
+    let x = s.basics(CopyKind::Test).unwrap();
+    let (l, p) = (x.labels[0].id, x.projects[0].id);
+    trash(&b, TrashKind::Label, l);
+    trash(&b, TrashKind::Project, p);
+    let mut d = with_project();
+    d.issues[0].area = Some("Unknown".into());
+    s.import(&owner_ctx(), d).unwrap();
+    assert_eq!(
+        waiting(&b, "issue"),
+        [json!({"area":true,"labels":[l],"project":p})]
+    );
+    empty(&b, &[(TrashKind::Label, &l)]);
+    assert_eq!(
+        waiting(&b, "issue"),
+        [json!({"area":true,"labels":[],"project":p})]
+    );
+    empty(&b, &[(TrashKind::Project, &p)]);
+    assert_eq!(
+        waiting(&b, "issue"),
+        [json!({"area":true,"labels":[],"project":null})]
+    );
+    trash(&b, TrashKind::Issue, ID);
+    empty(&b, &[(TrashKind::Issue, &ID)]);
+    assert!(waiting(&b, "issue").is_empty());
+}
+
+#[test]
+fn emptying_forgets_waiting_issues_and_projects_with_their_team() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = with_project();
+    d.issues[0].labels.clear();
+    s.import(&owner_ctx(), d.clone()).unwrap();
+    let l = s.basics(CopyKind::Test).unwrap().labels[0].id;
+    trash(&b, TrashKind::Label, l);
+    d.projects[0].labels = vec!["l".into()];
+    d.issues[0].area = Some("Unknown".into());
+    s.import(&owner_ctx(), d).unwrap();
+    common::bin::put_back(&b, TrashKind::Label, l);
+    assert_eq!(
+        (waiting(&b, "issue").len(), waiting(&b, "project").len()),
+        (1, 1)
+    );
+    trash(&b, TrashKind::Team, "TST");
+    empty(&b, &[(TrashKind::Team, &"TST")]);
+    assert!(waiting(&b, "issue").is_empty() && waiting(&b, "project").is_empty());
+}
+
+#[test]
+fn each_refused_copy_gives_one_reason_and_keeps_the_local_edit() {
+    let b = loaded();
+    set(&b, ID, Field::Title, json!("Vanishingtitle"), json!("Here")).unwrap();
+    let mut d = batch();
+    let before = newest_event(&b);
+    for title in ["First", "First", "Second"] {
+        d.issues[0].title = title.into();
+        let r = b.store.import(&owner_ctx(), d.clone()).unwrap();
+        assert_eq!((r.changed, r.warnings.len()), (0, 1));
+        assert!(r.warnings[0].contains("changed here"));
+        assert_eq!(newest_event(&b), before);
+        assert_eq!(b.store.view_issue(ID).unwrap().title, "Here");
+    }
+}
+
+#[test]
+fn a_returned_label_does_not_wait_out_a_claim_or_an_edit() {
+    for claim in [true, false] {
+        let b = Bench::empty();
+        let s = &b.store;
+        let mut d = batch();
+        d.issues[0].labels.clear();
+        s.import(&owner_ctx(), d).unwrap();
+        let l = s.basics(CopyKind::Test).unwrap().labels[0].id;
+        trash(&b, TrashKind::Label, l);
+        s.import(&owner_ctx(), batch()).unwrap();
+        if claim {
+            let a = b.agent("agent-a", "one");
+            s.claim(&a.ctx(), ID, false, &[]).unwrap();
+        } else {
+            set(&b, ID, Field::Title, json!("Vanishingtitle"), json!("Here")).unwrap();
+        }
+        common::bin::put_back(&b, TrashKind::Label, l);
+        assert_eq!(s.import(&owner_ctx(), batch()).unwrap().changed, 0);
+        assert!(waiting(&b, "issue").is_empty());
+        assert!(s.view_issue(ID).unwrap().labels.is_empty());
+    }
 }
