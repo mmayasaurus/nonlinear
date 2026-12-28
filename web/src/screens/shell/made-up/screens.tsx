@@ -1,6 +1,6 @@
 // For development and for the tests only, and in nothing that ships: screens that are made up,
 // so that the window around them can be tried before a real one is built.
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { ListLayout, Virtualizer } from 'react-aria-components/Virtualizer'
 import { Button } from '../../../parts/button.tsx'
@@ -136,10 +136,10 @@ function Issues({ team }: ScreenProps) {
   )
 }
 
-/** A list that comes in pieces, as a history does: 20 lines at first, and as many as a test
+/** A list that comes in pieces, as a history does: 30 lines at first, and as many as a test
     says once it says so. */
 function InPieces() {
-  const [count, setCount] = useState(20)
+  const [count, setCount] = useState(30)
   useEffect(() => {
     const more = (event: Event) => {
       if (event instanceof CustomEvent && typeof event.detail === 'number') setCount(event.detail)
@@ -164,12 +164,16 @@ function InPieces() {
 
 /** Alone in the window, and it takes the focus itself. */
 function Welcome() {
+  const begin = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    begin.current?.focus()
+  }, [])
   return (
     <>
       <Head title="Welcome" />
       <div className="made-up">
         <Field label="What to call you" value="" onChange={() => undefined} />
-        <Button look="primary" autoFocus onPress={() => undefined}>Begin</Button>
+        <Button ref={begin} look="primary" onPress={() => undefined}>Begin</Button>
       </div>
     </>
   )
@@ -177,6 +181,7 @@ function Welcome() {
 
 function Issue({ issue: id = '' }: ScreenProps) {
   const { issue, problem } = useIssue(id)
+  const { length } = useRows()
   const { drafts, write } = useDrafts(id)
   return (
     <>
@@ -185,7 +190,8 @@ function Issue({ issue: id = '' }: ScreenProps) {
         <h2><Words>{issue?.title ?? problem ?? ''}</Words></h2>
         <Field label="A comment" value={drafts['comment']?.text ?? ''} onChange={(text) => { write('comment', text) }} />
         <p>
-          <TextLink href={issue ? addressOf('/team/:team/issues', { team: issue.team }) : '/'} look="words">All issues</TextLink>
+          <TextLink href={issue ? addressOf('/team/:team/issues', { team: issue.team }) : '/'} look="words">All issues</TextLink>{' '}
+          <output aria-label="How many issues there are">{length}</output>
         </p>
       </div>
     </>

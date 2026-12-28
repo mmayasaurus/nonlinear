@@ -300,13 +300,14 @@ test('a list whose lines come late is where it was once they are there, unless s
     page.evaluate((detail) => {
       window.dispatchEvent(new CustomEvent('made-up-lines', { detail }))
     }, count)
-  /** The list has twenty lines each time that somebody comes back, and the rest comes later. */
+  /** The list has thirty lines each time that somebody comes back, and the rest comes later. */
   const awayAndBack = async () => {
     await page.getByRole('row', { name: 'line 60' }).focus()
     await keys(page, 'Enter')
     await expect(heading(page, 'TST-1')).toBeVisible()
     await page.goBack()
-    await expect(page.getByRole('row', { name: 'line 1', exact: true })).toBeVisible()
+    // It is in sight at the top of thirty lines and at their end.
+    await expect(page.getByRole('row', { name: 'line 20' })).toBeVisible()
   }
   await lead(page, '/pieces')
   await expect(page.getByRole('row').first()).toBeVisible()
@@ -325,9 +326,11 @@ test('a list whose lines come late is where it was once they are there, unless s
   await awayAndBack()
   await longAfter(page)
   expect(await focused(page)).toBe('the screen')
+  const cut = await scrolled(page)
+  expect(cut).toBeGreaterThan(0)
   await lines(40)
   await longAfter(page, 20)
-  expect(await scrolled(page)).toBe(0)
+  expect(await scrolled(page)).toBe(cut)
   await lines(80)
   await expect.poll(() => scrolled(page)).toBe(1_800)
   await expect.poll(() => focused(page)).toBe('line 60')
@@ -344,7 +347,7 @@ test('a list whose lines come late is where it was once they are there, unless s
     await act()
     await lines(80)
     await longAfter(page, 20)
-    expect(await scrolled(page), does).toBeLessThan(100)
+    expect(await scrolled(page), does).toBeLessThan(cut + 100)
     expect(await focused(page), does).not.toBe('line 60')
     await scrollTo(page, 1_800)
   }
@@ -363,7 +366,12 @@ test('whoever comes back to a list that others made shorter has the focus on the
     nonlinear.call({ owner: { trash: ids.map((id) => ({ kind: 'issue' as const, id, held_by: rows.find((one) => one.id === id)?.claim?.crew ?? null })) } })
   // So many of those above it that the list can't stand where it stood, and its line is
   // further up than what is in sight.
-  await trash(rows.map(({ id }) => id).filter((id) => Number(id.slice(4)) < 29))
+  const above = rows.map(({ id }) => id).filter((id) => Number(id.slice(4)) < 29)
+  const there = page.getByRole('status', { name: 'How many issues there are' })
+  const before = Number(await there.textContent())
+  await trash(above)
+  // Not before the window has heard of it.
+  await expect(there).toHaveText(String(before - above.length))
   await page.goBack()
   await expect(page.getByRole('row', { name: /^TST-40 / })).toBeVisible()
   await expect.poll(() => focused(page)).toBe('TST-36')
@@ -372,6 +380,9 @@ test('whoever comes back to a list that others made shorter has the focus on the
   await keys(page, 'Enter')
   await expect(heading(page, 'TST-36')).toBeVisible()
   await trash(['TST-36'])
+  await expect(page.getByRole('heading', { name: 'There is no issue TST-36' })).toBeVisible()
+  // From something in that screen, which goes with it.
+  await page.getByRole('main').getByRole('link').focus()
   await page.goBack()
   await expect(page.getByRole('row', { name: /^TST-40 / })).toBeVisible()
   await expect.poll(() => focused(page)).toBe('the screen')
@@ -1011,11 +1022,14 @@ test('the team’s menu leads to another team, and the sidebar shows what that o
   await expect(team('Test')).toBeVisible()
   await choose('Test', 'Website')
   await expect(heading(page, 'TST-3')).toBeVisible()
+  // Each time that somebody comes to it, and not only the first time.
+  await lead(page, '/inbox')
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  await expect(team('Website')).toBeVisible()
+  await lead(page, '/issue/TST-3')
+  await expect(team('Test')).toBeVisible()
   await lead(page, '/issue/web-1')
   await expect(heading(page, 'WEB-1')).toBeVisible()
-  await expect(team('Website')).toBeVisible()
-  // Each time that somebody comes to an address of a team, and not only the first time.
-  await lead(page, '/inbox')
   await expect(team('Website')).toBeVisible()
   await lead(page, '/project/1')
   await expect(team('Test')).toBeVisible()
@@ -1353,6 +1367,24 @@ for (const colorScheme of ['light', 'dark'] as const) {
         if (address.startsWith('/team')) await expect(page.getByRole('row').first()).toBeVisible()
         await picture(page, file(what))
         await page.context().close()
+      }
+      // A team on its first day, and one whose name and project are longer than the sidebar.
+      const long = 'A team with a name that is much longer than any sidebar can be'
+      await nonlinear.call({ owner: { add_team: { prefix: 'WEB', name: 'Website' } } })
+      await nonlinear.call({ owner: { add_team: { prefix: 'LONG', name: long } } })
+      for (const name of [`${long}, one`, 'Short']) {
+        await nonlinear.call({ owner: { add_project: { team: 'LONG', name, goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } } })
+      }
+      for (const [what, address] of [['first-day-of-a-team', '/team/WEB/issues'], ['long-names', '/team/LONG/issues'], ['alone', '/welcome']] as const) {
+        const other = await openWindow({ ...look, path: `${address}?copy=everyday` })
+        await expect(other.getByRole('heading', { level: 1 })).toBeVisible()
+        if (what === 'long-names') {
+          await other.getByRole('button', { name: `${long}, go to another team` }).click()
+          await expect(other.getByRole('menu')).toBeVisible()
+          await other.evaluate(() => Promise.all(document.getAnimations().map((one) => one.finished)))
+        }
+        await picture(other, file(what))
+        await other.context().close()
       }
       const page = await openWindow({ ...look, path: '/team/TST/issues' })
       await page.getByRole('button', { name: 'Test, go to another team' }).click()
