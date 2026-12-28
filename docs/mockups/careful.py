@@ -144,7 +144,7 @@ def AddOpenRouterWaits():
         f'<p style="margin: 0; font-size: 15px; font-weight: 700">Listening for OpenRouter’s answer</p>'
         f'<p style="margin: 3px 0 0; max-width: 58ch; text-wrap: pretty">9 minutes left. As soon as you approve it there, the key goes straight into your Mac’s Keychain{info("Keychain")} and nowhere else.</p>'
         f'<dl style="margin: 11px 0 0; padding-top: 10px; border-top: 1px solid var(--line); display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 4px 12px">'
-        f'{meta_item("Name at OpenRouter", "Nonlinear, 18 December, 2:44 PM")}'
+        f'{meta_item("Name at OpenRouter", "Nonlinear, December 18, 2:44 PM")}'
         f'{meta_item("Key limit and end", "$5 a month · Never ends")}'
         f'</dl>'
         f'</div>'
@@ -200,7 +200,7 @@ def openrouter_key_body(p, small=False, more=False):
             f'<span style="display: inline-flex; align-items: center; gap: 6px; {SMALL}">{comes_pill} <span style="{MUT}">Nonlinear ({spent_fmt(OR_NL_LEFT)} left)</span></span>'
             f'</div>'
             f'<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding-top: 8px; border-top: 1px solid var(--line)">'
-            f'<div style="line-height: 1.35"><div style="display: flex; justify-content: space-between; {SMALL}; {NUM}"><span style="{B}">Nonlinear limit</span><span><strong>{spent_fmt(OR_MONTH)}</strong> <span style="{MUT}">of {lim_fmt(OR_NL_LIMIT)}</span></span></div><div style="margin: 5px 0 3px">{bar(OR_NL_USED_PCT, "100%", "6px")}</div><span style="{SMALL}; {MUT}">{spent_fmt(OR_NL_LEFT)} left · New month 1 January</span></div>'
+            f'<div style="line-height: 1.35"><div style="display: flex; justify-content: space-between; {SMALL}; {NUM}"><span style="{B}">Nonlinear limit</span><span><strong>{spent_fmt(OR_MONTH)}</strong> <span style="{MUT}">of {lim_fmt(OR_NL_LIMIT)}</span></span></div><div style="margin: 5px 0 3px">{bar(OR_NL_USED_PCT, "100%", "6px")}</div><span style="{SMALL}; {MUT}">{spent_fmt(OR_NL_LEFT)} left · New month January 1</span></div>'
             f'<div style="line-height: 1.35"><div style="display: flex; justify-content: space-between; {SMALL}; {NUM}"><span style="display: inline-flex; align-items: center; gap: 1px; {B}">OpenRouter limit{info("A limit at the key")}</span><span><strong>{spent_fmt(OR_KEY_USED)}</strong> <span style="{MUT}">of {lim_fmt(OR_KEY_LIMIT)}</span></span></div><div style="margin: 5px 0 3px">{bar(OR_KEY_USED_PCT, "100%", "6px")}</div><span style="{SMALL}; {MUT}">{spent_fmt(OR_KEY_LEFT)} left · 4 min ago · {extlink("OpenRouter")}</span></div>'
             f'</div>'
             f'</div>'
@@ -227,7 +227,7 @@ def openrouter_key_body(p, small=False, more=False):
             f'<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px"><span style="{SMALL}; {B}">Your limit in Nonlinear</span>{comes_pill}</div>'
             f'<div style="margin-top: 3px; {NUM}"><strong style="font-size: 16px">{spent_fmt(OR_MONTH)}</strong> <span style="{SMALL}; {MUT}">of {lim_fmt(OR_NL_LIMIT)} ({spent_fmt(OR_NL_LEFT)} left)</span></div>'
             f'<div style="margin: 6px 0 4px">{bar(OR_NL_USED_PCT, "100%", "6px")}</div>'
-            f'<span style="{SMALL}; {MUT}; white-space: nowrap">New month on 1 January · Exact from OpenRouter</span>'
+            f'<span style="{SMALL}; {MUT}; white-space: nowrap">New month on January 1 · Exact from OpenRouter</span>'
             f'</div>'
         )
         col_or = (

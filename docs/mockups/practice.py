@@ -164,7 +164,7 @@ def PracticeKey(small=False):
     )
     cols = f'<div style="display: flex; align-items: stretch; gap: {14 if small else 18}px; min-height: {326 if small else 400}px">{key_steps_card(p, small)}{right}</div>'
     foot = f'{small_("You can stop at any step and come back later.")}<a href="PracticeFind.dc.html" style="{SEC}; height: 36px">Cancel</a><a href="PracticeTeams.dc.html" style="{GO}">Choose teams</a>'
-    return page("Practice copy: your Linear key", p, walk(p, 0, "Connect to Linear to read", "Make a personal key that can only read, then paste it here. Nothing in Linear is ever changed.", cols, foot, small, wide=720 if small else 860), small)
+    return page("Practice copy: your Linear key", p, walk(p, 0, "Connect to Linear, only to read", "Make a personal key that can only read, then paste it here. Nothing in Linear is ever changed.", cols, foot, small, wide=720 if small else 860), small)
 
 def PracticeKeyWrong():
     """The pasted key did not work: plain explanation, what to try first, and what Linear answered."""
@@ -204,7 +204,7 @@ def PracticeKeyWrong():
     )
     cols = f'<div style="display: flex; align-items: stretch; gap: 18px; min-height: 416px">{key_steps_card(p)}{right}</div>'
     foot = f'{small_("Paste a working key to go on.")}<a href="PracticeFind.dc.html" style="{SEC}; height: 36px">Cancel</a><button aria-disabled="true" style="{GO}; opacity: .42">Choose teams</button>'
-    return page("Practice copy: the key didn’t work", p, walk(p, 0, "Connect to Linear to read", "Make a personal key that can only read, then paste it here. Nothing in Linear is ever changed.", cols, foot, wide=860, here="stuck"))
+    return page("Practice copy: the key didn’t work", p, walk(p, 0, "Connect to Linear, only to read", "Make a personal key that can only read, then paste it here. Nothing in Linear is ever changed.", cols, foot, wide=860, here="stuck"))
 
 # ------------------------------------------------ 4. PracticeTeams
 TEAMS_DATA = [
@@ -485,7 +485,7 @@ def report_body(p):
     )
     foot = (
         f'<span style="flex: 1; display: inline-flex; align-items: center; gap: 14px; {SMALL}; {MUT}">'
-        f'<span>It took 38 minutes.</span>'
+        f'<span>It took 38 minutes, 24 of them waiting for Linear.</span>'
         f'<button style="{LINK}; {SMALL}">Save the report</button>'
         f'</span>'
         f'<a href="PracticeCompare.dc.html" style="{SEC}; height: 36px">Compare 20</a>'
@@ -636,7 +636,7 @@ def PracticeAway():
     """Throw the practice copy away: goes to Mac's Trash, optional forget key in Keychain."""
     p = Page()
     pts = points([
-        point(p, "trash", "--mut", "<strong>Its folder goes to your Mac’s Trash.</strong> Nonlinear never deletes files by itself, so you can rescue it until you empty the Mac’s Trash."),
+        point(p, "trash", "--mut", "<strong>Its folder goes to your Mac’s Trash.</strong> You can rescue it from there until you empty the Mac’s Trash."),
         point(p, "home", "--done", "<strong>Your real board and Linear are untouched.</strong> Nothing in either of them changes."),
     ], "margin-top: 4px")
     key_box = (

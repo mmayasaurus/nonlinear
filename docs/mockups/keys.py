@@ -34,9 +34,9 @@ PRICE_DAY = "December 10"
 ALL_LIMIT = 150
 # name, company, last4, spent_month, limit_month, spent_today, new_month, pays_note, live_balance
 KEYS_DATA = [
- ("Anthropic, work", "Anthropic", "4829", 31.40, 200, 6.20, "14 January", "Plan credit used first if linked", ""),
- ("OpenAI, work", "OpenAI", "9351", 46.20, 50, 2.30, "1 January", "Always real money", ""),
- ("OpenRouter", "OpenRouter", "7104", 12.40, 20, 4.10, "1 January", "Prepaid credit", "$34.80 left at OpenRouter, 4 min ago"),
+ ("Anthropic, work", "Anthropic", "4829", 31.40, 200, 6.20, "January 14", "Plan credit used first if linked", ""),
+ ("OpenAI, work", "OpenAI", "9351", 46.20, 50, 2.30, "January 1", "Always real money", ""),
+ ("OpenRouter", "OpenRouter", "7104", 12.40, 20, 4.10, "January 1", "Prepaid credit", "$34.80 left at OpenRouter, 4 min ago"),
 ]
 TOTAL_MONTH = round(sum(k[3] for k in KEYS_DATA), 2)
 TOTAL_TODAY = round(sum(k[5] for k in KEYS_DATA), 2)
@@ -152,7 +152,7 @@ def KeyAdd(small=False, mode="Light"):
     if small:
         name_f = name_f.replace("height: 40px; padding: 9px 13px", "height: 34px; padding: 6px 11px").replace("margin-bottom: 6px", "margin-bottom: 4px").replace("font-size: 15px", "font-size: 14px")
     top_fields = f'<div style="display: grid; grid-template-columns: {"175px 1fr" if small else "200px 1fr"}; gap: {10 if small else 14}px; align-items: end">{name_f}{keyfield(p, "4829", small)}</div>'
-    lim_row = f'<div><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px"><span style="flex: 1; min-width: 120px; {B}">Monthly limit</span>{rad(p, "Monthly limit", "$200", "$20", "$100", "$200", "Other…", "No limit", pad=7 if small else 9)}</div><p style="margin: {4 if small else 6}px 0 0; {SMALL}; {MUT}">Proposed from your Claude Ultra credit. You can change this or pick “No limit” at any time.</p></div>'
+    lim_row = f'<div><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px"><span style="flex: 1; min-width: 120px; {B}">Monthly limit</span>{rad(p, "Monthly limit", "$200", "$20", "$100", "$200", "Other…", "No limit", pad=7 if small else 9)}</div><p style="margin: {4 if small else 6}px 0 0; {SMALL}; {MUT}">Proposed from your plan’s credit. You can change this or pick “No limit” at any time.</p></div>'
     day_row = f'<div style="display: flex; align-items: center; gap: 12px"><span style="flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 1px; {B}">New month begins on{info("New month day")}</span>{day_pick(p, 14, small)}</div>'
     money = money_box(p, "What makes this cost real money.",
                       "If this key belongs to the organization linked to your plan, your plan’s credit is used first. Bought credit or auto-reload charges real money, even before plan credit is gone. Nonlinear can’t see which paid. Check your billing page after the first run.",
@@ -202,7 +202,7 @@ def key_openai_page(p, limit_val="No limit", spent_m=14.80, spent_t=2.30, lim_nu
     else:
         stat = f'<div style="flex: 1; min-width: 0"><span style="display: block; {SMALL}; {MUT}">Spent this month (since December 1)</span><span style="display: block; margin-top: 2px; font-size: 24px; font-weight: 700; {NUM}">{spent_fmt(spent_m)}</span></div>'
     today_col = f'<div style="flex: none; padding-left: 24px; border-left: 1px solid var(--line)"><span style="display: block; {SMALL}; {MUT}">Today</span><span style="display: block; margin-top: 2px; font-size: 24px; font-weight: 700; {NUM}">{spent_fmt(spent_t)}</span></div>'
-    state_col = f'<div style="flex: none; padding-left: 24px; border-left: 1px solid var(--line)"><span style="display: block; {SMALL}; {MUT}">Monthly limit</span><span style="display: block; margin-top: 2px; font-size: 17px; font-weight: 700">{limit_val}</span><span style="display: block; {SMALL}; {MUT}">New month on 1 January</span></div>'
+    state_col = f'<div style="flex: none; padding-left: 24px; border-left: 1px solid var(--line)"><span style="display: block; {SMALL}; {MUT}">Monthly limit</span><span style="display: block; margin-top: 2px; font-size: 17px; font-weight: 700">{limit_val}</span><span style="display: block; {SMALL}; {MUT}">New month on January 1</span></div>'
     spend_card = f'<section aria-label="Spent on this key" style="display: flex; align-items: center; gap: 24px; padding: 16px 20px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)">{stat}{today_col}{state_col}</section>'
     one_sentence = f'<p style="margin: 10px 0 0; font-size: 14px; line-height: 1.5; max-width: 66ch">Then it costs what your agents use, until the credit is gone. With pay as you go, there is no end.</p><p style="margin: 4px 0 0; {SMALL}; {MUT}">You can also set a limit on this key at OpenAI, and turn auto-reload off. {extlink("Open OpenAI billing")}</p>' if limit_val == "No limit" else ""
     lim_li = f'<li style="padding: 14px 16px 15px"><div style="display: flex; align-items: center; gap: 14px"><span style="flex: 1; min-width: 0; font-size: 15px; {B}">Monthly limit</span>{rad(p, "Monthly limit", limit_val, "$20", "$50", "$200", "Other…", "No limit")}</div>{one_sentence}</li>'
@@ -229,7 +229,7 @@ def KeyLimits(small=False, mode="Light"):
     p = Page()
     right_top = key_badge("4829", "Anthropic") + ("" if small else f'<span style="margin-left: 8px">{extlink("Open Anthropic Console")}</span>')
     rows = [
-     limit_row(p, "Month", "$31.40 of $200 · New month on 14 January", "$200", ("$50", "$100", "$200", "Other…", "No limit"), True, small),
+     limit_row(p, "Month", "$31.40 of $200 · New month on January 14", "$200", ("$50", "$100", "$200", "Other…", "No limit"), True, small),
      limit_row(p, "Day", "$6.20 of $25 today", "$25", ("$10", "$25", "$50", "Other…", "No limit"), False, small),
      limit_row(p, "Each issue", "Highest this month: $6.40 on NON-14", "$10", ("$5", "$10", "$25", "Other…", "No limit"), False, small),
      limit_row(p, "Tests of your own programs", "$0.85 of $5 this month", "$5", ("$5", "$20", "$50", "Other…", "No limit"), False, small),
@@ -284,7 +284,7 @@ def KeyHandedOver():
     lead_note = f'<p style="margin: 0; font-size: 15px; line-height: 1.5; max-width: 68ch; text-wrap: pretty">Muse Code can’t be sent through Nonlinear’s count. Codex and Claude Code can still use this key with your limits.</p>'
     handed_detail = f'<div style="margin-top: 10px; padding: 10px 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); --ko: var(--card); {SMALL}; line-height: 1.5"><p style="margin: 0"><strong>Meta sends the bill afterwards:</strong> your card is charged when a certain sum is reached, and on the first of each month. We found no limit that you could set there. {extlink("Open Meta billing")}</p><p style="margin: 6px 0 0; {MUT}">Nonlinear hides the key from commands that Muse starts, and asks in a small Mac window before turning this on.</p></div>'
     choices = f'<section><h3 style="margin: 0 0 8px; font-size: 15px; font-weight: 700">May Nonlinear hand this key to Muse Code?</h3><div role="radiogroup" aria-label="Hand this key to Muse Code" style="display: flex; flex-direction: column; gap: 9px">{purpose(False, "Not at all", "Muse Code waits and never gets the key. Codex and Claude Code can still use this key through Nonlinear’s count.")}{purpose(True, "Hand it to Muse", "Muse gets the key itself. An agent may be able to read it, and nothing that Muse spends is counted here. So none of your limits here holds for it.", handed_detail)}</div></section>'
-    counted = f'<section style="padding: 13px 16px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card); display: flex; align-items: center; gap: 14px"><span style="flex: 1; min-width: 0; line-height: 1.45"><span style="display: inline-flex; align-items: center; gap: 1px; font-size: 15px; {B}">Counted in Codex and Claude Code{info("Meta’s terms")}</span><span style="display: block; {SMALL}; {MUT}">$0.00 of $20 this month · New month on 1 January</span></span><a href="KeyLimits.dc.html" style="{SEC}">Limits…</a></section>'
+    counted = f'<section style="padding: 13px 16px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card); display: flex; align-items: center; gap: 14px"><span style="flex: 1; min-width: 0; line-height: 1.45"><span style="display: inline-flex; align-items: center; gap: 1px; font-size: 15px; {B}">Counted in Codex and Claude Code{info("Meta’s terms")}</span><span style="display: block; {SMALL}; {MUT}">$0.00 of $20 this month · New month on January 1</span></span><a href="KeyLimits.dc.html" style="{SEC}">Limits…</a></section>'
     inner = crumb_keys(p, "Meta, Muse", right_top) + f'<div style="display: flex; flex-direction: column; gap: 16px">{lead_note}{choices}{counted}</div>'
     return page("Handing a key to Muse Code", p, keysframe(p, column(inner, wide=820, pad=22)))
 
@@ -308,7 +308,7 @@ def KeyNotAllCounted():
     """Never guesses what a company didn’t tell: always shows the count beside the dollars."""
     p = Page()
     right_top = key_badge("5209", "Moonshot")
-    top_sum = f'<div style="padding: 16px 20px 15px; border-bottom: 1px solid var(--line)"><span style="display: block; {SMALL}; {MUT}">This month (since December 1) · New month on 1 January</span><div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-top: 4px"><span style="font-size: 24px; font-weight: 700; {NUM}">$18.40 counted</span><span style="font-size: 16px; font-weight: 600; color: var(--prog)">and 14 requests whose cost nobody told</span></div><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px">{bar(37, "200px")}<span style="{SMALL}; {MUT}; {NUM}">$18.40 counted of $50 limit (+ 14 uncounted) · $3.10 today</span></div></div>'
+    top_sum = f'<div style="padding: 16px 20px 15px; border-bottom: 1px solid var(--line)"><span style="display: block; {SMALL}; {MUT}">This month (since December 1) · New month on January 1</span><div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-top: 4px"><span style="font-size: 24px; font-weight: 700; {NUM}">$18.40 counted</span><span style="font-size: 16px; font-weight: 600; color: var(--prog)">and 14 requests whose cost nobody told</span></div><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px">{bar(37, "200px")}<span style="{SMALL}; {MUT}; {NUM}">$18.40 counted of $50 limit (+ 14 uncounted) · $3.10 today</span></div></div>'
     def brow(first, label, sub, count_str, val_str, warn=False):
         return f'<li style="display: grid; grid-template-columns: minmax(0, 1fr) 120px 120px; align-items: center; gap: 12px; padding: 11px 20px{"" if first else "; border-top: 1px solid var(--line)"}"><span style="line-height: 1.35"><span style="display: block; {B}">{label}</span><span style="display: block; {SMALL}; {MUT}">{sub}</span></span><span style="text-align: right; {SMALL}; {MUT}; {NUM}">{count_str}</span><span style="text-align: right; {B}; {NUM}; color: var({"--prog" if warn else "--ink"})">{val_str}</span></li>'
     breakdown = f'<ul aria-label="Breakdown of this month" style="{UL}">{brow(True, "Counted from the price list", f"Price list from {PRICE_DAY}", "168 requests", "$16.90")}{brow(False, "Estimated", "Answer broke off or model wasn’t on the list", "3 requests", "$1.50")}{brow(False, "Cost nobody told", "Searches and tools run at Moonshot", "14 requests", "Not guessed", True)}</ul>'
@@ -369,7 +369,7 @@ def KeysAllLimit():
 <span style="font-size: 18px; font-weight: 700">{spent_fmt(TOTAL_MONTH)} <span style="font-size: 14px; font-weight: 500; {MUT}">of {lim_fmt(ALL_LIMIT)} this month</span></span>
 <span style="{SMALL}; {MUT}">{spent_fmt(left_amt)} left</span>
 <span style="{SMALL}; {MUT}">{spent_fmt(TOTAL_TODAY)} today</span>
-<span style="margin-left: auto; {SMALL}; {MUT}">New month on 1 January</span>
+<span style="margin-left: auto; {SMALL}; {MUT}">New month on January 1</span>
 </div>
 <div style="display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); {SMALL}; {MUT}; {NUM}">{shares}</div>
 </section>'''
@@ -551,7 +551,7 @@ def KeyFull(mode="Light"):
         f'<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 9px; {NUM}">'
         f'<span style="font-size: 18px; font-weight: 700; color: var(--stuck)">$50.00 <span style="font-size: 14px; font-weight: 500; {MUT}">of $50 this month</span></span>'
         f'<span style="{SMALL}; {MUT}">$6.10 today</span>'
-        f'<span style="margin-left: auto; {SMALL}; {MUT}">New month on 1 January</span>'
+        f'<span style="margin-left: auto; {SMALL}; {MUT}">New month on January 1</span>'
         f'</div>'
         f'{bar(100, "100%", "8px", warn=True)}'
         f'</div>'
@@ -576,7 +576,7 @@ def KeyFull(mode="Light"):
         f'<button style="{SEC}; height: 36px">Go on on my plan</button>'
         f'<button style="{QUIET}; height: 36px">Leave it</button>'
         f'</div>'
-        f'<p style="margin: 0; max-width: 66ch; {SMALL}; line-height: 1.5; {MUT}">“Allow more…” and “No limit from now on” confirm in a small Mac window and carry Madder’s run on at once. “Go on on my plan” starts on Codex in the same work folder. “Leave it” waits until 1 January.</p>'
+        f'<p style="margin: 0; max-width: 66ch; {SMALL}; line-height: 1.5; {MUT}">“Allow more…” and “No limit from now on” confirm in a small Mac window and carry Madder’s run on at once. “Go on on my plan” starts on Codex in the same work folder. “Leave it” waits until January 1.</p>'
         f'</div>'
     )
     body_text = '<p style="margin: 0; max-width: 64ch; font-size: 15px; line-height: 1.55">Madder stopped on NON-28 before the next request, and NON-21 waits too. Nonlinear wrote the handoff itself and kept the work folder, so nothing was lost.</p>'
@@ -609,8 +609,8 @@ def KeysPaused():
         f'</div></section>'
     )
     paused_rows = [
-        ("Anthropic, work", "Anthropic", "4829", "Count stopped on December 16 ($19.20 of $200) · New month on 14 January", "Anthropic Console"),
-        ("OpenAI, work", "OpenAI", "9351", "Count stopped on December 16 ($41.00 of $50) · New month on 1 January", "OpenAI billing"),
+        ("Anthropic, work", "Anthropic", "4829", "Count stopped on December 16 ($19.20 of $200) · New month on January 14", "Anthropic Console"),
+        ("OpenAI, work", "OpenAI", "9351", "Count stopped on December 16 ($41.00 of $50) · New month on January 1", "OpenAI billing"),
         ("OpenRouter", "OpenRouter", "7104", "Count stopped on December 16 ($7.80 of $20) · $34.80 left at OpenRouter, just now", "OpenRouter"),
     ]
     def prow(i, name, co, last4, note, link_label):
@@ -648,7 +648,7 @@ def IssuePaidBy(mode="Light"):
         f'<div style="margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line)">'
         f'<span style="display: block; margin-bottom: 5px; {SMALL}; {B}">Which key</span>'
         f'<div role="listbox" aria-label="Which key" style="border: 1px solid var(--line); border-radius: 8px; background: var(--card); --ko: var(--card); overflow: hidden">'
-        f'{kopt(0, True, "Choose the key for me", "Included credit first, then cheapest. Picks Anthropic, work (ends on 14 January).")}'
+        f'{kopt(0, True, "Choose the key for me", "Included credit first, then cheapest. Picks Anthropic, work (ends on January 14).")}'
         f'{kopt(1, False, "Anthropic, work", "$31.40 of $200 · Plan credit used first if linked")}'
         f'{kopt(2, False, "OpenAI, work", "$46.20 of $50 · Always real money")}'
         f'{kopt(3, False, "OpenRouter", "$12.40 of $20 · Prepaid credit")}'
@@ -783,7 +783,7 @@ def IssueWentOn():
         f'<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 10px"><h2 style="margin: 0; font-size: 15px; font-weight: 700">Merino went on with Anthropic, work</h2><span style="{SMALL}; {MUT}; white-space: nowrap">11 min ago</span></div>'
         f'<p style="margin: 4px 0 0; font-size: 14px; max-width: 66ch; text-wrap: pretty">Claude, account 1 was used up at 2:31 PM. Because NON-14 is set to “Plan first, then API”, Merino ended that run with a handoff and began a new run on Anthropic, work in the same work folder. The next issue begins on your plan again.</p>'
         f'<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--line)">'
-        f'<span style="{SMALL}; {NUM}"><strong>$1.85 this run</strong> <span style="{MUT}">· Chosen for you: included credit, ends on 14 January</span></span>'
+        f'<span style="{SMALL}; {NUM}"><strong>$1.85 this run</strong> <span style="{MUT}">· Chosen for you: included credit, ends on January 14</span></span>'
         f'<span style="flex: 1"></span>'
         f'<a href="IssuePaidBy.dc.html" style="{SEC}; height: 28px; padding: 0 10px; {SMALL}">Change key…</a>'
         f'<button style="{QUIET}; height: 28px; padding: 0 8px; {SMALL}">Back to plan only</button>'
@@ -793,7 +793,7 @@ def IssueWentOn():
         iss_mod.day_("Today"),
         iss_mod.small_(p, "Merino", "Merino claimed it, on Claude, account 1", "2:15 PM"),
         iss_mod.small_(p, "Merino", "Claude, account 1 was used up. Merino ended its run and left a handoff", "2:31 PM"),
-        iss_mod.small_(p, "", "<strong>Merino went on with Anthropic, work</strong> (included credit, ends on 14 January)", "2:31 PM",
+        iss_mod.small_(p, "", "<strong>Merino went on with Anthropic, work</strong> (included credit, ends on January 14)", "2:31 PM",
                        f'<span style="width: 22px; display: flex; justify-content: center; color: var(--acc)">{p.ic("key", 17)}</span>'),
         iss_mod.small_(p, "Merino", "Merino added a test for 200 claims at once", "2:38 PM"),
     ]
@@ -962,7 +962,7 @@ def RunStopped():
         f'<div style="line-height: 1.4"><span style="display: block; {SMALL}; {MUT}">Spent on this run</span>'
         f'<strong style="font-size: 16px">$2.45</strong> <span style="{SMALL}; {MUT}">($2.30 counted · $0.15 estimated)</span></div>'
         f'<div style="line-height: 1.4"><span style="display: block; {SMALL}; {MUT}">Anthropic, work this month</span>'
-        f'<strong style="font-size: 16px">$32.00</strong> <span style="{SMALL}; {MUT}">of $200 · New month on 14 January</span></div>'
+        f'<strong style="font-size: 16px">$32.00</strong> <span style="{SMALL}; {MUT}">of $200 · New month on January 14</span></div>'
         f'</div>'
     )
     halt_card = (
@@ -1097,9 +1097,9 @@ def dollar_limits(p, small=False):
             f'</li>'
         )
     rows = [
-        lrow(0, "All keys together", TOTAL_MONTH, ALL_LIMIT, "New month 1 Jan" if small else "$60.00 left · New month on 1 January"),
-        lrow(1, "Anthropic, work", 31.40, 200, "New month 14 Jan" if small else "Plan credit first · New month on 14 January"),
-        lrow(2, "OpenAI, work", 46.20, 50, "92% · 1 Jan" if small else "Always real money · New month on 1 January", warn=True),
+        lrow(0, "All keys together", TOTAL_MONTH, ALL_LIMIT, "New month Jan 1" if small else "$60.00 left · New month on January 1"),
+        lrow(1, "Anthropic, work", 31.40, 200, "New month Jan 14" if small else "Plan credit first · New month on January 14"),
+        lrow(2, "OpenAI, work", 46.20, 50, "92% · Jan 1" if small else "Always real money · New month on January 1", warn=True),
         lrow(3, "OpenRouter", 12.40, 20, "$34.80 left, 4 min" if small else "$34.80 left at OpenRouter, 4 min ago"),
     ]
     return f'<section aria-label="API key limits">{usg.now(p, "key", "--stuck", said, right)}<ul style="{UL}; margin-top: {4 if small else 8}px">{"".join(rows)}</ul></section>'

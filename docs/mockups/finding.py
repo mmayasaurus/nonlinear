@@ -1,7 +1,7 @@
 """Finding things: by words, by meaning, and by a map.
 Search with hits and preview, nothing fits, words only while the Mac reads,
 the map of pages in Docs, a briefing with pages that fit, the settings page Finding
-(before, ready with all options, and when the helper can't be shut in),
+(before, ready with all options, and when the model can't be shut in),
 the switch at a folder, the switches at a repository, the code map beside the Code tab,
 and Command-K finding a name from the code."""
 import re
@@ -34,7 +34,7 @@ assert all(len(t) <= 240 for t in INFO.values()), [k for k, t in INFO.items() if
 
 # ------------------------------------------------ Shared pieces
 QUERY = "how do we give money back"
-TEXTS = 412  # how many texts are read in these drawings
+TEXTS = 412  # how many pages there are to read in these drawings
 MARKED = "font-weight: 700; color: var(--ink); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; text-decoration-color: var(--acc)"
 def hitword(t): return t.replace("[", f'<span style="{MARKED}">').replace("]", "</span>")
 def rad(p, label, on, *xs, pad=9):
@@ -73,7 +73,7 @@ def refunds_preview(p, small=False):
     """The opened page on the right, scrolled straight to the marked paragraph."""
     pad = "14px 20px" if small else "26px 36px"
     crumb = f'<div style="flex: none; display: flex; align-items: center; gap: 8px; min-height: {40 if small else 48}px; padding: 0 {14 if small else 20}px; border-bottom: 1px solid var(--line); {SMALL}"><span style="{MUT}">Docs</span><span style="display: flex; {MUT}">{p.ic("chevron", 12)}</span><span style="{MUT}">Shop guides</span><span style="display: flex; {MUT}">{p.ic("chevron", 12)}</span><span style="{B}">Refunds</span><span style="flex: 1"></span><a href="DocsMap.dc.html" style="{SEC}; height: 28px; padding: 0 10px; {SMALL}">Open page</a></div>'
-    meta = f'<div style="margin: 7px 0 {12 if small else 18}px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; {SMALL}"><span style="display: inline-flex; align-items: center; gap: 7px">{p.av("Fred", 20)}Your page</span>{seal_(p, "Checked, good until 23 January")}</div>'
+    meta = f'<div style="margin: 7px 0 {12 if small else 18}px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; {SMALL}"><span style="display: inline-flex; align-items: center; gap: 7px">{p.av("Fred", 20)}Your page</span>{seal_(p, "Checked, good until January 23")}</div>'
     h3 = f"margin: {12 if small else 18}px 0 5px; font-size: {15 if small else 18}px; line-height: 1.3; font-weight: 700"
     p_ = f"margin: 0; font-size: {14 if small else 15}px; line-height: 1.52"
     marked = f'<div style="margin: 6px {-12 if small else -16}px; padding: {10 if small else 13}px {12 if small else 16}px; border-radius: 9px; background: var(--soft); --ko: var(--soft); box-shadow: inset 3px 0 0 var(--acc)"><span style="display: block; margin-bottom: 4px; {SMALL}; font-weight: 600; color: var(--acc)">Means nearly the same</span><p style="{p_}">After 14 days we give shop credit, and only the owner can approve a full return to the card. If the item arrived broken, we still refund the card in full and pay for return shipping.</p></div>'
@@ -83,7 +83,7 @@ def refunds_preview(p, small=False):
 def FindHits(small=False, mode="Light"):
     p = Page()
     dot = '<span aria-hidden="true">·</span>'
-    chk = f'<span style="display: inline-flex; align-items: center; gap: 5px; color: var(--ink); font-weight: 600">{p.ic("seal", 14, "color: var(--done)")}Checked, good until 23 January</span>'
+    chk = f'<span style="display: inline-flex; align-items: center; gap: 5px; color: var(--ink); font-weight: 600">{p.ic("seal", 14, "color: var(--done)")}Checked, good until January 23</span>'
     r1 = hitrow(p, p.ic("docs", 18, "color: var(--acc)"), "Refunds", "under After 14 days",
                 "“After 14 days we give shop credit, and only the owner can approve a full return to the card.”",
                 f'{why_tag("Means nearly the same", True)} {dot} {chk}', on=True, small=small)
@@ -94,7 +94,7 @@ def FindHits(small=False, mode="Light"):
                 "“Settled in Shop guides: store credit after two weeks, unless the item arrived broken.”",
                 f'{why_tag("Means nearly the same")} {dot} <span>You, December 18</span>', small=small)
     r4 = hitrow(p, p.ic("comment", 18, MUT), "olive-tern on NON-41", "",
-                "“If you [give money back] to the card, please send a receipt by email too.”",
+                "“When you [give money back], please email the customer a receipt too.”",
                 f'{why_tag("Same words")} {dot} <span>2 days ago</span>', outside=True, more_line="9 more from the same author", small=small)
     left_w = 356 if small else 486
     left = f'<section aria-label="Search hits" style="flex: 0 0 {left_w}px; min-height: 0; overflow: hidden; border-right: 1px solid var(--line)"><ul role="listbox" aria-label="Hits" style="{UL}">{r1}{r2}{r3}{r4}</ul></section>'
@@ -107,7 +107,7 @@ def FindHits(small=False, mode="Light"):
 def FindNothing(mode="Light"):
     p = Page()
     q = "holiday shipping cutoffs"
-    closest = f'<div style="margin-top: 26px"><h3 style="margin: 0 0 8px; {SMALL}; font-weight: 600; {MUT}">Closest by words</h3><a href="FindHits.dc.html" style="display: flex; align-items: flex-start; gap: 12px; padding: 13px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)"><span style="flex: none; display: flex; padding-top: 2px">{p.ic("docs", 18, MUT)}</span><span style="flex: 1; min-width: 0; line-height: 1.45"><span style="display: flex; align-items: baseline; gap: 8px"><span style="font-size: 15px; font-weight: 700">Refunds</span><span style="{SMALL}; {MUT}">under After 14 days</span></span><span style="display: block; margin: 3px 0 5px; {SMALL}; {MUT}">“If the item arrived broken, we still refund the card in full and pay for return {hitword("[shipping]")}.”</span><span style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; {SMALL}; {MUT}"><span>Only 1 word matched</span><span aria-hidden="true">·</span>{seal_(p, "Checked, good until 23 January")}</span></span>{far(p)}</a></div>'
+    closest = f'<div style="margin-top: 26px"><h3 style="margin: 0 0 8px; {SMALL}; font-weight: 600; {MUT}">Closest by words</h3><a href="FindHits.dc.html" style="display: flex; align-items: flex-start; gap: 12px; padding: 13px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)"><span style="flex: none; display: flex; padding-top: 2px">{p.ic("docs", 18, MUT)}</span><span style="flex: 1; min-width: 0; line-height: 1.45"><span style="display: flex; align-items: baseline; gap: 8px"><span style="font-size: 15px; font-weight: 700">Refunds</span><span style="{SMALL}; {MUT}">under After 14 days</span></span><span style="display: block; margin: 3px 0 5px; {SMALL}; {MUT}">“If the item arrived broken, we still refund the card in full and pay for return {hitword("[shipping]")}.”</span><span style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; {SMALL}; {MUT}"><span>Only 1 word matched</span><span aria-hidden="true">·</span>{seal_(p, "Checked, good until January 23")}</span></span>{far(p)}</a></div>'
     center = f'<div style="flex: 1; display: flex; justify-content: center; padding: 104px 40px 0"><div style="width: 540px; max-width: 100%"><span style="display: flex; margin: 0 0 12px -2px">{p.ic("search", 32, "color: var(--acc)")}</span><h2 style="margin: 0; font-size: 24px; line-height: 1.25; font-weight: 700">Nothing fits.</h2><p style="margin: 8px 0 0; font-size: 15px; line-height: 1.55; {MUT}">No page, issue, decision or comment answers “{q}”.</p>{closest}<div style="margin-top: 20px; display: flex; align-items: center; gap: 10px"><button style="{SEC}">{p.ic("write", 16)}New issue called “{q}”</button></div></div></div>'
     return page("Search finds nothing that fits", p, sidebar(p, "search") + main(searchbar(p, q) + center), mode=mode)
 
@@ -115,14 +115,14 @@ def FindNothing(mode="Light"):
 def FindWordsOnly(mode="Light"):
     p = Page()
     dot = '<span aria-hidden="true">·</span>'
-    notice = f'<div role="status" style="flex: none; display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 6px 18px; border-bottom: 1px solid var(--line); background: var(--well); --ko: var(--well)">{p.ic("away", 17, MUT)}<span style="flex: 1"><strong>By words only.</strong> The Mac is still reading {TEXTS} texts.</span>{gauge(38, "78px")}<a href="FindingReady.dc.html" style="{LINK}; {SMALL}">Finding settings</a></div>'
+    notice = f'<div role="status" style="flex: none; display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 6px 18px; border-bottom: 1px solid var(--line); background: var(--well); --ko: var(--well)">{p.ic("away", 17, MUT)}<span style="flex: 1"><strong>By words only for now.</strong> 96 of {TEXTS} pages are read.</span>{gauge(23, "78px")}<a href="FindingReady.dc.html" style="{LINK}; {SMALL}">Finding settings</a></div>'
     r1 = hitrow(p, p.st("progress", 18), "NON-41, [Give money back] on canceled orders", "",
                 "“Let support [give money back] from the order page within 14 days, without asking Fred.”",
                 f'{why_tag("Same words", True)} {dot} <span>Merino</span> {dot} <span>Yesterday</span>', on=True)
     r2 = hitrow(p, p.ic("comment", 18, MUT), "olive-tern on NON-41", "",
-                "“If you [give money back] to the card, please send a receipt by email too.”",
+                "“When you [give money back], please email the customer a receipt too.”",
                 f'{why_tag("Same words")} {dot} <span>2 days ago</span>', outside=True, more_line="9 more from the same author")
-    wait_note = f'<p style="margin: 16px 18px 0; {SMALL}; line-height: 1.5; {MUT}">Pages that say the same in other words, such as “Refunds”, appear once your Mac finishes reading.</p>'
+    wait_note = f'<p style="margin: 16px 18px 0; {SMALL}; line-height: 1.5; {MUT}">Pages that say it in other words, such as “Refunds”, appear as soon as they are read.</p>'
     left = f'<section aria-label="Search hits" style="flex: 0 0 486px; min-height: 0; overflow: hidden; border-right: 1px solid var(--line)"><ul role="listbox" aria-label="Hits" style="{UL}">{r1}{r2}</ul>{wait_note}</section>'
     crumb = f'<div style="flex: none; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 20px; border-bottom: 1px solid var(--line); {SMALL}"><span style="{MUT}">Shop guides</span><span style="display: flex; {MUT}">{p.ic("chevron", 12)}</span><span style="{B}">NON-41</span><span style="flex: 1"></span><button style="{SEC}; height: 28px; padding: 0 10px; {SMALL}">Open issue</button></div>'
     matched = f'<div style="margin: 14px -16px; padding: 13px 16px; border-radius: 9px; background: var(--soft); --ko: var(--soft); box-shadow: inset 3px 0 0 var(--acc)"><span style="display: block; margin-bottom: 4px; {SMALL}; font-weight: 600; color: var(--acc)">Same words</span><p style="margin: 0; font-size: 15px; line-height: 1.55">Let support {hitword("[give money back]")} from the order page within 14 days, without asking Fred. After 14 days, follow the Refunds page.</p></div>'
@@ -134,14 +134,14 @@ def FindWordsOnly(mode="Light"):
 # ------------------------------------------------ 4. Map of pages in Docs
 # depth, name, first sentence, checked label, checked color, how many point here, branch state ("open", "closed", ""), folded count
 PAGES = [
- (0, "How claims work", "A claim means one agent is on an issue and nobody else should touch it.", "Good until 23 January", "--done", 7, "open", 0),
- (1, "When a claim ends", "A claim ends after 30 quiet minutes, and its notes stay on the issue.", "Good until 23 January", "--done", 4, "", 0),
+ (0, "How claims work", "A claim means one agent is on an issue and nobody else should touch it.", "Good until January 23", "--done", 7, "open", 0),
+ (1, "When a claim ends", "A claim ends after 30 quiet minutes, and its notes stay on the issue.", "Good until January 23", "--done", 4, "", 0),
  (1, "What counts as quiet", "Any save, comment or hook call resets the 30-minute timer.", "Not checked", "--mut", 2, "", 0),
- (0, "Shop guides", "How support answers questions about orders, returns and billing.", "Good until 23 January", "--done", 5, "open", 0),
- (1, "Refunds", "Customers can ask for their money back within 14 days of delivery.", "Good until 23 January", "--done", 6, "", 0),
- (1, "Writing a good brief", "Every agent reads the goal, linked pages and done lines first.", "Due since 3 March", "--prog", 4, "", 0),
+ (0, "Shop guides", "How support answers questions about orders, returns and billing.", "Good until January 23", "--done", 5, "open", 0),
+ (1, "Refunds", "Customers can ask for their money back within 14 days of delivery.", "Good until January 23", "--done", 6, "", 0),
+ (1, "Writing a good brief", "Every agent reads the goal, linked pages and done lines first.", "Due since December 3", "--prog", 4, "", 0),
  (0, "Linear import", "Notes and mappings for bringing a team over from Linear.", "Not checked", "--mut", 3, "closed", 14),
- (0, "Trackers we looked at", "What Linear, Jira and GitHub issues do well, and what we skip.", "Due since 12 February", "--prog", 1, "", 0),
+ (0, "Trackers we looked at", "What Linear, Jira and GitHub issues do well, and what we skip.", "Due since November 28", "--prog", 1, "", 0),
  (0, "Release checklist", "(no text yet)", "Not checked", "--mut", 0, "", 0),
 ]
 assert len(PAGES) + sum(r[7] for r in PAGES) == 23 and sum(r[4] == "--prog" for r in PAGES) == 2
@@ -166,9 +166,9 @@ def DocsMap(mode="Light"):
 
 # ------------------------------------------------ 5. An agent's briefing with "Pages that fit"
 FIT_PAGES = [
- ("How claims work", "If two agents want the same thing", "Linked to NON-14", "Your page", "Checked, good until 23 January", "--done"),
- ("When a claim ends", "After 30 quiet minutes", "Means nearly the same", "Your page", "Checked, good until 23 January", "--done"),
- ("Writing a good brief", "Keeping notes for the next agent", "Same words", "Distaff", "Due since 3 March", "--prog"),
+ ("How claims work", "If two agents want the same thing", "Linked to NON-14", "Your page", "Checked, good until January 23", "--done"),
+ ("When a claim ends", "After 30 quiet minutes", "Means nearly the same", "Your page", "Checked, good until January 23", "--done"),
+ ("Writing a good brief", "Keeping notes for the next agent", "Same words", "Distaff", "Due since December 3", "--prog"),
 ]
 def BriefWithPages(mode="Light"):
     p = Page()
@@ -210,7 +210,7 @@ def FindingBefore(mode="Light"):
     p = Page()
     one = setrow("Finding", f'<span style="margin-right: -6px">{switch(True, "On")}</span>',
                  "When off, search works only by words, as before: no map and no pages in briefings.", True)
-    facts = f'<dl style="margin: 12px 0 15px; padding: 11px 15px; border-radius: 9px; background: var(--well); --ko: var(--well); display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 5px 14px; line-height: 1.45"><dt style="{MUT}">From</dt><dd style="margin: 0"><strong>Apple</strong>, fetched once by macOS</dd><dt style="{MUT}">How much</dt><dd style="margin: 0"><strong>About 110 MB</strong>, kept on this Mac</dd><dt style="{MUT}">Cost</dt><dd style="margin: 0"><strong>Free.</strong> Nothing of yours leaves this Mac.</dd></dl>'
+    facts = f'<dl style="margin: 12px 0 15px; padding: 11px 15px; border-radius: 9px; background: var(--well); --ko: var(--well); display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 5px 14px; line-height: 1.45"><dt style="{MUT}">Model</dt><dd style="margin: 0"><strong>EmbeddingGemma 2</strong>, a free model from Google</dd><dt style="{MUT}">How much</dt><dd style="margin: 0"><strong>About 310 MB</strong>, kept on this Mac</dd><dt style="{MUT}">Cost</dt><dd style="margin: 0"><strong>Free.</strong> Nothing of yours leaves this Mac.</dd></dl>'
     ready_card = f'<section aria-label="Find by meaning" style="margin-top: 16px; padding: 16px 18px 17px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)"><div style="display: flex; align-items: center; gap: 8px"><h2 style="margin: 0; font-size: 16px; font-weight: 700">{named("Find by meaning", "By meaning")}</h2><span style="{SMALL}; {MUT}">Not ready yet</span></div>{facts}<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px"><button style="{PRIM}">Get it ready</button><button style="{SEC}">Use an engine on this Mac…</button></div><p style="margin: 11px 0 0; {SMALL}; line-height: 1.45; {MUT}">Nothing is fetched until you press “Get it ready”. Search by words and the maps work already.</p></section>'
     more = f'<div style="margin-top: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)">{fold(p, "More options", 13, "When it runs, briefings, maps and code. You don’t need these.")}</div>'
     body = column(intro("Find pages, issues, decisions and code by words, by meaning and by a map.") + card([one], "Finding") + ready_card + more, wide=780, pad=26)
@@ -220,25 +220,25 @@ def FindingReady(small=False, mode="Light"):
     p = Page()
     r = lambda label, on, *xs: rad(p, label, on, *xs, pad=8 if small else 9)
     fl = lambda on, name: flip(on, name).replace("height: 32px", "height: 26px")
-    top_ = f'<div style="display: flex; align-items: center; gap: 12px; min-height: 34px; margin-bottom: {9 if small else 8}px">{p.st("done", 20)}<span style="flex: 1; min-width: 0; font-size: {14 if small else 15}px"><strong>Ready.</strong> {TEXTS} texts read, 1.8 MB on this Mac.</span><button style="{SEC}; height: 30px; {SMALL}">Make it all anew</button></div>'
+    top_ = f'<div style="display: flex; align-items: center; gap: 12px; min-height: 34px; margin-bottom: {9 if small else 8}px">{p.st("done", 20)}<span style="flex: 1; min-width: 0; font-size: {14 if small else 15}px"><strong>Ready.</strong> {TEXTS} pages read. The search index takes 1.8 MB.</span><button style="{SEC}; height: 30px; {SMALL}">Make it all anew</button></div>'
     in_sight = [
-     setrow("Finding", r("Finding", "On", "On", "Only by words, as before"), "", True, True, small),
+     setrow("Finding", r("Finding", "On", "On", "Only by words"), "", True, True, small),
      setrow(named("Find by meaning", "By meaning"), r("Find by meaning", "On", "On", "Off"), "", False, True, small),
-     setrow("Who works out the meaning", r("Who works out the meaning", "What the Mac brings", "What the Mac brings", "An engine on this Mac"), "", False, True, small),
+     setrow("Who works out the meaning", r("Who works out the meaning", "EmbeddingGemma 2", "EmbeddingGemma 2", "An engine on this Mac"), "", False, True, small),
     ]
     folded_rows = [
      setrow("When", r("When", "When not busy", "When not busy", "Only on power", "Only when I press"), "Until then new texts are found by words only.", False, True, small),
-     setrow("Memory for it", r("Memory for it", "1 GB", "1 GB", "… GB", "As much as it takes"), "Builds and models share it.", False, True, small),
-     setrow(named("How long a question waits", "How long a question waits"), r("How long a question waits", "0.3 sec", "0.3 sec", "… sec", "As long as it takes"), "", False, True, small),
+     setrow("Memory for it", r("Memory for it", "1 GB", "1 GB", "As much as it takes", "Other…"), "Builds and models share it.", False, True, small),
+     setrow(named("How long a question waits", "How long a question waits"), r("How long a question waits", "0.3 sec", "0.3 sec", "As long as it takes", "Other…"), "", False, True, small),
      setrow(named("The map of the pages", "The map"), fl(True, "The map of the pages"), "", False, True, small),
-     setrow("Pages in a briefing", r("Pages in a briefing", "Up to 5", "Up to 5", "…", "All that fit", "Only linked", "None"), "Each one costs a little with every start.", False, True, small),
+     setrow("Pages in a briefing", r("Pages in a briefing", "Up to 5", "Up to 5", "All that fit", "Only linked", "None", "Other…"), "Each one costs a little with every start.", False, True, small),
      setrow("What of them", r("What of them", "Name, heading and why", "Name, heading and why", "The passage, too"), "", False, True, small),
-     setrow("Hits for an agent", r("Hits for an agent", "8", "8", "…", "All"), "Each one costs a little with every start.", False, True, small),
-     setrow("Hits by one author from outside", r("Hits by one author from outside", "2, and how many more", "2, and how many more", "…", "All"), "Somebody can then fill an answer with their own words.", False, True, small),
-     setrow("Size of a map", r("Size of a map", "6 KB", "6 KB", "… KB", "All of it"), "Each one costs a little.", False, True, small),
+     setrow("Hits for an agent", r("Hits for an agent", "8", "8", "All", "Other…"), "Each one costs a little with every start.", False, True, small),
+     setrow("Hits by one author from outside", r("Hits by one author from outside", "2, and how many more", "2, and how many more", "All", "Other…"), "Somebody can then fill an answer with their own words.", False, True, small),
+     setrow("Size of a map", r("Size of a map", "6 KB", "6 KB", "All of it", "Other…"), "Each one costs a little.", False, True, small),
      setrow(named("The map of a repository", "The map"), fl(True, "The map of a repository"), "", False, True, small),
-     setrow(named("Files that are slow to read", "Files that are slow to read"), r("Files that are slow to read", "After 2 sec, named", "After 2 sec, named", "… sec", "Never left out"), "", False, True, small),
-     setrow("Lines about the code in a briefing", r("Lines about the code in a briefing", "10", "10", "…", "All", "None"), "Each one costs a little with every start.", False, True, small),
+     setrow(named("Files that are slow to read", "Files that are slow to read"), r("Files that are slow to read", "After 2 sec, named", "After 2 sec, named", "Never left out", "Other…"), "", False, True, small),
+     setrow("Lines about the code in a briefing", r("Lines about the code in a briefing", "10", "10", "All", "None", "Other…"), "Each one costs a little with every start.", False, True, small),
      setrow(named("Code by meaning", "Code by meaning"), r("Code by meaning", "Off", "Off", "On, per folder or repository"), "The first time can take a while.", False, True, small),
     ]
     fold_line = fold(p, "More options", len(folded_rows), "You don’t need these. Everything works without them.", open_=True).replace("min-height: 43px", "min-height: 34px")
@@ -251,19 +251,19 @@ def FindingReady(small=False, mode="Light"):
 
 def FindingTrouble(mode="Light"):
     p = Page()
-    alert = f'<section role="alert" style="display: flex; gap: 14px; padding: 16px 18px 17px; border: 1px solid var(--stuck); border-radius: 10px; background: var(--card); --ko: var(--card)">{p.st("stuck", 22)}<div style="flex: 1; min-width: 0; line-height: 1.5"><h2 style="margin: 0; font-size: 16px; font-weight: 700">Find by meaning and the code map are off</h2><p style="margin: 5px 0 0; font-size: 15px">Nonlinear runs that work inside a closed-off helper so a strange file can’t reach your Mac or the internet. This Mac didn’t let Nonlinear shut that helper in, so those parts stay off.</p><p style="margin: 7px 0 0; font-size: 15px"><strong>Search by words and the map of your pages go on as usual.</strong></p><div style="display: flex; gap: 9px; margin-top: 13px"><button style="{PRIM}">Try again</button><button style="{SEC}">Copy details</button></div></div></section>'
+    alert = f'<section role="alert" style="display: flex; gap: 14px; padding: 16px 18px 17px; border: 1px solid var(--stuck); border-radius: 10px; background: var(--card); --ko: var(--card)">{p.st("stuck", 22)}<div style="flex: 1; min-width: 0; line-height: 1.5"><h2 style="margin: 0; font-size: 16px; font-weight: 700">Search by meaning is off</h2><p style="margin: 5px 0 0; font-size: 15px">This Mac didn’t let Nonlinear shut the search model in, so it can’t read your pages safely.</p><p style="margin: 7px 0 0; font-size: 15px"><strong>The code map still works.</strong></p><div style="display: flex; gap: 9px; margin-top: 13px"><button style="{PRIM}">Try again</button><button style="{SEC}">Copy details</button></div></div></section>'
     def st_row(i, ok, title, state, sub):
         c = "--mut" if ok else "--stuck"
         return f'<li style="display: flex; align-items: flex-start; gap: 12px; padding: 12px 16px 13px{"; border-top: 1px solid var(--line)" if i else ""}"><span style="flex: none; display: flex; padding-top: 2px">{p.st("done" if ok else "stuck", 18)}</span><span style="flex: 1; min-width: 0; line-height: 1.4"><span style="{B}">{title}</span><span style="display: block; {SMALL}; {MUT}">{sub}</span></span><span style="flex: none; {SMALL}; font-weight: {500 if ok else 600}; color: var({c}); white-space: nowrap">{state}</span></li>'
     rows = [
      st_row(0, True, "Search by words", "Works as usual", "Issues, pages, decisions, comments and code."),
      st_row(1, True, "The map of the pages", "Works as usual", "Made directly from your pages."),
-     st_row(2, False, "Find by meaning", "Off", "Needs the closed-off helper to read texts safely."),
-     st_row(3, False, "The map of the code", "Off", "Needs the closed-off helper to read code files safely."),
+     st_row(2, False, "Find by meaning", "Off", "The search model can’t be shut in."),
+     st_row(3, True, "The map of the code", "Works as usual", "Made directly from your code files."),
     ]
     more = f'<div style="margin-top: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)">{fold(p, "More options", 13, "Your settings stay as you left them. You don’t need these.")}</div>'
     body = column(alert + f'<h3 style="margin: 22px 0 9px; font-size: 15px; font-weight: 700">What works right now</h3>' + card(rows, "What works right now") + more, wide=780, pad=26)
-    return page("Finding, when the helper can’t be shut in", p, findprefs(p, body), mode=mode)
+    return page("Finding, when the model can’t be shut in", p, findprefs(p, body), mode=mode)
 
 # ------------------------------------------------ 9. Switch at a folder
 def FolderFound(mode="Light"):
@@ -402,8 +402,8 @@ FD = [
   ("FindingReady", "Finding, ready with all options", FindingReady, False),
   ("FindingReadyDark", "Finding, ready with all options, dark", lambda: FindingReady(mode="Dark"), False),
   ("FindingReadySmall", "Finding, ready with all options, small window", lambda: FindingReady(True), True),
-  ("FindingTrouble", "Finding, when the helper can’t be shut in", FindingTrouble, False),
-  ("FindingTroubleDark", "Finding, when the helper can’t be shut in, dark", lambda: FindingTrouble("Dark"), False)],
+  ("FindingTrouble", "Finding, when the model can’t be shut in", FindingTrouble, False),
+  ("FindingTroubleDark", "Finding, when the model can’t be shut in, dark", lambda: FindingTrouble("Dark"), False)],
  [("FolderFound", "Switch at a folder, beside May agents see it?", FolderFound, False),
   ("FolderFoundDark", "Switch at a folder, dark", lambda: FolderFound("Dark"), False),
   ("RepoMapSwitch", "At a repository: The map and Code by meaning", RepoMapSwitch, False),

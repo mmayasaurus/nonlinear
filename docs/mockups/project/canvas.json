@@ -4750,7 +4750,7 @@
    "y": 49050,
    "w": 1440,
    "h": 900,
-   "title": "Finding, when the helper can\u2019t be shut in",
+   "title": "Finding, when the model can\u2019t be shut in",
    "page": "later",
    "expand": "fill",
    "is_interactive": true
@@ -4760,7 +4760,7 @@
    "y": 49050,
    "w": 1440,
    "h": 900,
-   "title": "Finding, when the helper can\u2019t be shut in, dark",
+   "title": "Finding, when the model can\u2019t be shut in, dark",
    "page": "later",
    "expand": "fill"
   },

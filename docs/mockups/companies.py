@@ -939,7 +939,7 @@ def AccountsMany(small=False, mode="Light"):
         row_(p.st("done", 18), "ChatGPT", f'<span style="{MUT}">Signed in with ChatGPT · Included in your plan</span>',
              "If you let apps use credits in ChatGPT, this can go on with them when your plan is used up.", href="ChatGptAccount.dc.html"),
         row_(p.ic("key", 18, MUT), "OpenAI, work", f'<span style="{B}">API key</span> <span style="{MUT}">· Always real money</span>',
-             "$46.20 of $50 this month · New month on 1 January", href="KeyNoLimit.dc.html"),
+             "$46.20 of $50 this month · New month on January 1", href="KeyNoLimit.dc.html"),
         row_(p.st("done", 18), GEMINI, ok, faces=face(GEMINI)),
         row_(p.ic("key", 18, MUT), GLM, f'<span style="{MUT}">Uses the key of your GLM plan</span>',
              "If you bought a Credits Pack, Z.ai uses it when your plan is used up.", faces=face(GLM)),
