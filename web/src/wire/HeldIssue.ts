@@ -19,4 +19,8 @@ crew: string,
 /**
  * It is claimed to check the work, not to do it.
  */
-check: boolean, };
+check: boolean, 
+/**
+ * When that claim began. With `crew` this is the `Had` that says which claim was shown.
+ */
+since: number, };

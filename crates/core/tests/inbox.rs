@@ -200,7 +200,9 @@ fn the_owners_own_changes_write_no_line() {
         .unwrap();
     b.store.done(&own(), first, "Done by hand.").unwrap();
     b.store.claim(&a.ctx(), second, false, &[]).unwrap();
-    b.store.end_claim(&own(), second, None).unwrap();
+    b.store
+        .end_claim(&own(), second, None, b.shown(second).as_ref())
+        .unwrap();
     b.store.set_status(&own(), second, "done").unwrap();
     assert_eq!(lines(&b, EVERYTHING), []);
 
@@ -1473,7 +1475,10 @@ fn a_line_from_a_restored_team_stays_unread_after_a_move() {
     let page = b.store.inbox(HAPPENED, None, 50).unwrap();
     assert!(page.lines.is_empty());
     put_back(&b, TrashKind::Team, "TST");
-    b.store.move_to_team(&owner_ctx(), &[id], "OTH").unwrap();
+    let ids = [id];
+    b.store
+        .move_to_team(&owner_ctx(), &ids, "OTH", &b.shown_all(&ids))
+        .unwrap();
     stays_unread(&b, lines(&b, HAPPENED)[0].id, page.at);
 }
 
@@ -1573,7 +1578,13 @@ fn only_work_that_still_needs_the_owners_check_is_worth_a_notice() {
     finishes(&b, &a, &id, "Built.");
     let worth = || b.store.worth_a_notice(0, 1).unwrap();
     assert_eq!(worth()[0].kind, InboxKind::NeedsYourCheck);
-    b.store.move_to_team(&owner_ctx(), &[id], "OTH").unwrap();
+    assert!(row(&b, &id).flags.contains(&Flag::NeedsYourCheck));
+    let ids = [id];
+    b.store
+        .move_to_team(&owner_ctx(), &ids, "OTH", &b.shown_all(&ids))
+        .unwrap();
+    assert!(!row(&b, "OTH-1").flags.contains(&Flag::NeedsYourCheck));
+    assert_eq!(lines(&b, EVERYTHING)[0].issue.as_deref(), Some("OTH-1"));
     assert_eq!(numbers(&b).0, 0);
     assert!(worth().is_empty());
     assert!(

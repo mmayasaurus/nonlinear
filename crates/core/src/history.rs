@@ -16,6 +16,7 @@ use crate::error::given_back;
 use crate::history_fields::{comment_is_outside, field_words};
 use crate::issues::{OUTSIDE, breaks_line, find_issue};
 use crate::label_names::in_group;
+use crate::pulls::about_a_pull;
 use crate::sizes::at_once;
 use crate::undo_rules::Verdict;
 use crate::views::{Text, file_is_outside, shown};
@@ -40,6 +41,17 @@ impl Store {
         before: Option<i64>,
         limit: u32,
     ) -> Result<Vec<HistoryLine>, CoreError> {
+        self.history_at(issue, before, limit)
+            .map(|(lines, _)| lines)
+    }
+
+    /// The newest event in the same snapshot, even for the history of just one issue.
+    pub fn history_at(
+        &self,
+        issue: Option<&str>,
+        before: Option<i64>,
+        limit: u32,
+    ) -> Result<(Vec<HistoryLine>, crate::Newest), CoreError> {
         at_once(limit as usize, "lines of the history")?;
         self.read(|conn| {
             let before = before.unwrap_or(i64::MAX);
@@ -49,7 +61,7 @@ impl Store {
                            LEFT JOIN issues ON issues.id = issue_id
                            LEFT JOIN teams ON teams.id = team_id";
             let last = "ORDER BY events.id DESC LIMIT";
-            match issue {
+            let history = match issue {
                 Some(issue) => {
                     let issue = find_issue(conn, issue)?.id;
                     let sql = format!("{columns} WHERE issue_id = ?1 AND events.id < ?2 {last} ?3");
@@ -59,7 +71,8 @@ impl Store {
                     let sql = format!("{columns} WHERE events.id < ?1 {last} ?2");
                     lines(conn, &sql, params![before, limit])
                 }
-            }
+            }?;
+            Ok((history, crate::changes::newest(conn)?))
         })
     }
 }
@@ -104,7 +117,7 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
             after: after.map(|text| given_back(&text)),
             can_undo: verdict
                 .as_ref()
-                .is_some_and(|verdict| verdict.why_not(event).is_none()),
+                .is_some_and(|verdict| verdict.is_offered(event)),
             undone: verdict.is_some_and(|verdict| verdict.undone),
         });
     }
@@ -148,6 +161,8 @@ fn trashed_words(
             false,
         ),
         "crew" => (id.map(|id| name_of(conn, id)).transpose()?, false),
+        // By its number alone. Its name is made of the owner's words.
+        "chat" => (id.map(chat_number), false),
         _ => return Ok(None),
     };
     let nothing = (None, false);
@@ -203,10 +218,13 @@ fn words(
         }
         "account.add" | "project.add" | "status.add" | "crew.add" => text("name"),
         "hooks.add" | "hooks.take_away" => text("place"),
-        "issue.status" => text("status").map(|status| match stuck(side) {
-            Some(why) => format!("{status}, stuck: {why}"),
-            None => status,
+        "issue.status" => text("status").map(|status| match (stuck(side), number("pull")) {
+            (Some(why), _) => format!("{status}, stuck: {why}"),
+            (None, Some(pull)) => format!("{status}, because of pull request {pull}"),
+            (None, None) => status,
         }),
+        "pull.change" | "pull.new" => about_a_pull(conn, side)?,
+        "repo.name" => text("name"),
         // The level that applied, which isn't always one of its own.
         "issue.proof_level" => text("proof_level"),
         "issue.relate" | "issue.unrelate" => relation(side),
@@ -278,10 +296,19 @@ fn words(
             1 => "1 reply older than 7 days".into(),
             _ => format!("{replies} replies older than 7 days"),
         }),
-        "pref.set" => text("pref"),
         "inbox.read" => number("lines").map(|lines| match lines {
             1 => "1 line of the inbox".into(),
             _ => format!("{lines} lines of the inbox"),
+        }),
+        "draft.set" | "pref.set" => text("pref"),
+        "owner.name" => text("name"),
+        // Before it the one that went, and after it the one that everything has instead.
+        "label.join" | "label.unjoin" => {
+            label_names(conn, &json!([number("label").or(number("into"))]))?
+        }
+        "tokens.count" => side["on"].as_bool().map(|on| match on {
+            true => "Tokens are counted".into(),
+            false => "Tokens aren't counted".into(),
         }),
         "trash.empty" => removed_words(side),
         "trash.finished" => number("files").map(|_| {
@@ -294,11 +321,32 @@ fn words(
             };
             format!("Nothing of it is left{but}")
         }),
+        // ---- Chats with AI models: which one, and never a word of it. ----
+        "chat.again" | "chat.model" | "chat.name" | "chat.new" | "chat.say" | "chat.tune" => {
+            number("chat").map(chat_number)
+        }
+        "chat.answer" => number("chat").map(|chat| {
+            let how = match side["state"].as_str() {
+                Some("whole") => "the answer is there",
+                Some("failed") => "the answer ended with a fault",
+                _ => "the answer stopped before its end",
+            };
+            format!("{}: {how}", chat_number(chat))
+        }),
+        // Which model stays out: its name can be anything.
+        "tuning.usual" => side
+            .as_object()
+            .map(|_| "How new chats with a model are set".into()),
         // A column that was numbered again has only numbers in it. Anything else is
         // newer than this program.
         _ => None,
     };
     Ok((ours, false))
+}
+
+/// What the history calls a chat.
+fn chat_number(chat: i64) -> String {
+    format!("Chat number {chat}")
 }
 
 /// What was asked. Nonlinear's own notices can name files of several issues, and their
@@ -401,7 +449,10 @@ pub(crate) fn relation(side: &Value) -> Option<String> {
 
 /// Labels by their names of today, also those in the trash.
 pub(crate) fn label_names(conn: &Connection, labels: &Value) -> Result<Option<String>, CoreError> {
-    let mut statement = conn.prepare("SELECT grp, name FROM labels WHERE id = ?1")?;
+    let mut statement = conn.prepare(
+        "SELECT grp, iif(emptied_at IS NULL, name, 'a label that was removed for good')
+         FROM labels WHERE id = ?1",
+    )?;
     let mut names = Vec::new();
     for id in labels.as_array().into_iter().flatten() {
         let label = statement
@@ -422,6 +473,7 @@ fn ending(reason: &str, said: Option<String>) -> String {
         "owner" => "The owner ended it",
         "moved" => "The owner gave the issue to someone else",
         "finished" => "It was done",
+        "merged" => "A pull request was merged",
         "waiting" => "Took something else while this waited for an answer",
         "checked" => "The check was over",
         "new status" => "It was given another status",

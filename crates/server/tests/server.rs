@@ -190,10 +190,12 @@ fn owner_ops() -> Vec<OwnerOp> {
         OwnerOp::EndClaim {
             id: id(),
             move_to: None,
+            had: None,
         },
         OwnerOp::MarkDone {
             id: id(),
             text: "Done.".into(),
+            had: None,
         },
         OwnerOp::SetSecondBackupFolder { folder: None },
         OwnerOp::BackUpNow,
@@ -225,10 +227,12 @@ fn owner_ops() -> Vec<OwnerOp> {
             from: 7,
             status: 2,
             after: None,
+            had: None,
         },
         OwnerOp::MoveToTeam {
             ids: vec![id()],
             team: "TST".into(),
+            had: BTreeMap::new(),
         },
         OwnerOp::Undo {
             event: 1_000_000,
@@ -241,6 +245,36 @@ fn owner_ops() -> Vec<OwnerOp> {
             id: "1".into(),
             at: 1,
         }]),
+        OwnerOp::CallOwner {
+            name: Some("Skipper".into()),
+        },
+        OwnerOp::JoinLabels {
+            from: 1,
+            into: 2,
+            seen: None,
+        },
+        OwnerOp::FileIssue {
+            issue: NewIssue {
+                team: Some("TST".into()),
+                title: "For the window".into(),
+                description: String::new(),
+                kind: None,
+                area: None,
+                priority: 0,
+                project: None,
+                parent: None,
+                labels: Vec::new(),
+                done_means: Vec::new(),
+                touches: Vec::new(),
+                outside: false,
+                status: None,
+                owners: Vec::new(),
+                due_on: None,
+                files: Vec::new(),
+            },
+            anyway: true,
+            blocked_by: Vec::new(),
+        },
         OwnerOp::MarkRead(ReadLines::All { page_at: 1 }),
     ]
 }
@@ -267,7 +301,10 @@ fn owner_place(op: &OwnerOp) -> usize {
         OwnerOp::Trash(_) => 15,
         OwnerOp::PutBack(_) => 16,
         OwnerOp::EmptyTrash(_) => 17,
-        OwnerOp::MarkRead(_) => 18,
+        OwnerOp::CallOwner { .. } => 18,
+        OwnerOp::JoinLabels { .. } => 19,
+        OwnerOp::FileIssue { .. } => 20,
+        OwnerOp::MarkRead(_) => 21,
     }
 }
 
@@ -321,6 +358,10 @@ fn agent_ops() -> Vec<(Op, bool)> {
         done_means: Vec::new(),
         touches: Vec::new(),
         outside: false,
+        status: None,
+        owners: Vec::new(),
+        due_on: None,
+        files: Vec::new(),
     };
     let handoff = NewHandoff {
         tried: text(),
@@ -453,6 +494,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         ),
         (
             Op::Done {
+                had: None,
                 id: id(),
                 text: text(),
             },
@@ -460,6 +502,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         ),
         (
             Op::Check {
+                had: None,
                 id: id(),
                 pass: true,
                 text: text(),
@@ -596,6 +639,15 @@ async fn the_read_only_key_can_read_but_not_change() {
     assert_eq!(s.one::<i64>("SELECT count(*) FROM events"), before);
 }
 
+async fn finish_claimed(s: &Server, id: &str) {
+    let claim = s.store.view_issue(id).unwrap().claim.unwrap();
+    let had = json!({ "crew": claim.crew, "since": claim.since });
+    let done = json!({ "id": id, "text": "Fine.", "had": had });
+    s.call(&s.owner(), json!({ "owner": { "mark_done": done } }))
+        .await
+        .ok();
+}
+
 /// An answer can get lost on its way, and then the same request comes again. If that is
 /// refused, whoever sent it has to know whether the first one changed anything.
 #[tokio::test]
@@ -616,8 +668,7 @@ async fn a_refusal_says_when_no_earlier_try_was_done() {
     let claim = json!({ "claim": { "id": other } });
     let request = Uuid::new_v4();
     let first = s.repeat(&a, request, claim.clone()).await.ok();
-    let mark_done = json!({ "owner": { "mark_done": { "id": other, "text": "Fine." } } });
-    s.call(&s.owner(), mark_done).await.ok();
+    finish_claimed(&s, &other).await;
     assert_eq!(s.repeat(&a, request, claim).await.ok(), first);
     // Under its number something else is refused, and that says nothing about the first.
     let comment = json!({ "comment": { "id": other, "body": "Hm." } });
@@ -649,8 +700,7 @@ async fn forgetting_a_reply_does_not_mean_the_claim_was_never_made() {
     let claim = json!({ "claim": { "id": id } });
     let request = Uuid::new_v4();
     let first = s.repeat(&a, request, claim.clone()).await.ok();
-    let done = json!({ "owner": { "mark_done": { "id": id, "text": "Fine." } } });
-    s.call(&s.owner(), done).await.ok();
+    finish_claimed(&s, &id).await;
     s.clock.advance(7 * 24 * 60 * MINUTE);
     s.store.forget_old_replies().unwrap();
     assert_eq!(s.repeat(&a, request, claim.clone()).await.ok(), first);
@@ -730,6 +780,8 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
         }
         let expected = match op {
             OwnerOp::Answer { .. } | OwnerOp::RejectReport { .. } | OwnerOp::Undo { .. } => 404,
+            // There is one label only.
+            OwnerOp::JoinLabels { .. } => 404,
             // Nobody has it, and it is done already.
             OwnerOp::EndClaim { .. } | OwnerOp::MarkDone { .. } => 400,
             _ => 200,
@@ -2510,7 +2562,7 @@ async fn a_call_that_comes_after_the_last_step_hears_that_it_stops() {
     let id = s.issue("one").await;
     let a = s.agent("agent-a").await;
     s.call(&a, json!({ "sign_on": {} })).await.ok();
-    s.store.stop_saving();
+    s.store.stop_saving().unwrap();
     let comment = json!({ "comment": { "id": id, "body": "Hello." } });
     let team = json!({ "owner": { "add_team": { "prefix": "NEW", "name": "New" } } });
     for (who, op) in [
@@ -2765,14 +2817,15 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
     assert_eq!(one.key_of("agent-m"), key);
     // And what is the window's own.
     for op in window_ops("word") {
+        let expected = match op {
+            // There are no two labels to join, and the window hears that as the owner would.
+            WindowOp::BeforeJoin { .. } => 404,
+            // Nobody has seen the file that this one is about.
+            WindowOp::ChangeHooks { .. } => 409,
+            _ => 200,
+        };
         let op = json!({ "window": op });
         let answer = one.call(&window, op.clone()).await;
-        // Nobody has seen the file that this one is about.
-        let expected = if op["window"].get("change_hooks").is_some() {
-            409
-        } else {
-            200
-        };
         assert_eq!(answer.status, expected, "{op}: {}", answer.body);
         two.call(&owner, op).await.refused(403);
     }
@@ -2929,12 +2982,18 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
         let changes = matches!(
             op,
             WindowOp::SetPref { .. }
+                | WindowOp::SetDraft { .. }
                 | WindowOp::AddAccount(_)
                 | WindowOp::ChangeHooks { .. }
                 | WindowOp::SignIn { .. }
                 | WindowOp::AtLogin { on: Some(_) }
                 | WindowOp::AskForNotices
         );
+        // Looking at what a join would do is looking, also where there are no labels.
+        let expected = match op {
+            WindowOp::BeforeJoin { .. } => 404,
+            _ => 200,
+        };
         let answer = s.call(&window, json!({ "window": op })).await;
         if matches!(op, WindowOp::HookChange { .. }) {
             // Nor does it look into the settings of anybody's programs.
@@ -2942,7 +3001,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
         } else if changes {
             assert!(answer.refused(403).starts_with(only), "{op:?}");
         } else {
-            assert_eq!(answer.status, 200, "{op:?}: {}", answer.body);
+            assert_eq!(answer.status, expected, "{op:?}: {}", answer.body);
         }
     }
     // Neither does it change by itself, however long it is open.

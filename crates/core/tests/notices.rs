@@ -352,7 +352,7 @@ fn about(claim: i64) -> NoticeNews {
 fn an_agent_hears_once_that_the_owner_gave_it_an_issue() {
     let (b, a, z) = two();
     b.store
-        .end_claim(&owner_ctx(), "TST-1", Some(a.id))
+        .end_claim(&owner_ctx(), "TST-1", Some(a.id), b.shown("TST-1").as_ref())
         .unwrap();
     let notice = due(&b, &a).unwrap();
     assert_eq!(
@@ -384,7 +384,11 @@ fn an_agent_hears_once_that_the_owner_gave_it_an_issue() {
 #[test]
 fn an_issue_that_was_given_and_taken_away_unheard_is_no_news() {
     let (b, a, z) = two();
-    let give = |to| b.store.end_claim(&owner_ctx(), "TST-1", to).unwrap();
+    let give = |to| {
+        b.store
+            .end_claim(&owner_ctx(), "TST-1", to, b.shown("TST-1").as_ref())
+            .unwrap()
+    };
     give(Some(a.id));
     give(None);
     assert_eq!(due(&b, &a), None);
@@ -407,7 +411,11 @@ fn an_issue_that_was_given_and_taken_away_unheard_is_no_news() {
 fn an_agent_that_did_something_on_an_issue_that_it_was_given_hears_that_it_lost_it() {
     let (b, a, _) = two();
     b.issue("two");
-    let give = |to| b.store.end_claim(&owner_ctx(), "TST-1", to).unwrap();
+    let give = |to| {
+        b.store
+            .end_claim(&owner_ctx(), "TST-1", to, b.shown("TST-1").as_ref())
+            .unwrap()
+    };
     // What it said there before that shows nothing, and neither does work somewhere else.
     b.store.comment(&a.ctx(), "TST-1", "An idea.").unwrap();
     give(Some(a.id));
@@ -429,7 +437,11 @@ fn an_agent_that_did_something_on_an_issue_that_it_was_given_hears_that_it_lost_
 #[test]
 fn an_agent_that_was_told_of_an_issue_hears_that_it_lost_it_though_nothing_was_confirmed() {
     let (b, a, z) = two();
-    let give = |to| b.store.end_claim(&owner_ctx(), "TST-1", to).unwrap();
+    let give = |to| {
+        b.store
+            .end_claim(&owner_ctx(), "TST-1", to, b.shown("TST-1").as_ref())
+            .unwrap()
+    };
     let sent = |agent: &Agent| b.store.notice_to_send(agent.id, None).unwrap();
     give(Some(a.id));
     assert_eq!(sent(&z), None);
@@ -477,12 +489,18 @@ fn the_title_of_an_issue_that_was_given_stands_on_lines_of_its_own() {
         done_means: Vec::new(),
         touches: Vec::new(),
         outside: true,
+        status: None,
+        owners: Vec::new(),
+        due_on: None,
+        files: Vec::new(),
     };
     let odd = b.store.create_issue(&owner_ctx(), new, true).unwrap();
     let id = ask(&b, &a, "TST-1", "Which one?");
     owner_says(&b, id, "Blue");
     for issue in ["TST-1", &odd] {
-        b.store.end_claim(&owner_ctx(), issue, Some(a.id)).unwrap();
+        b.store
+            .end_claim(&owner_ctx(), issue, Some(a.id), b.shown(issue).as_ref())
+            .unwrap();
     }
     assert_eq!(
         due(&b, &a).unwrap().line,
@@ -606,7 +624,9 @@ fn an_agent_hears_once_that_somebody_else_ended_its_claim() {
     assert_eq!(due(&b, &a), None);
 
     claims(&b, &a, "TST-1");
-    b.store.end_claim(&owner_ctx(), "TST-1", None).unwrap();
+    b.store
+        .end_claim(&owner_ctx(), "TST-1", None, b.shown("TST-1").as_ref())
+        .unwrap();
     let notice = due(&b, &a).unwrap();
     assert_eq!(
         notice.line,
@@ -626,7 +646,7 @@ fn an_agent_hears_once_that_somebody_else_ended_its_claim() {
     // Given to somebody else: one hears that it lost the issue, the other that it has it.
     claims(&b, &a, "TST-2");
     b.store
-        .end_claim(&owner_ctx(), "TST-2", Some(z.id))
+        .end_claim(&owner_ctx(), "TST-2", Some(z.id), b.shown("TST-2").as_ref())
         .unwrap();
     let lost = hears(&b, &a).unwrap();
     assert!(
@@ -650,7 +670,7 @@ fn an_agent_hears_once_that_somebody_else_ended_its_claim() {
         id: "TST-3".into(),
     };
     let held = ToTrash {
-        held_by: Some("agent-a".into()),
+        held_by: b.shown("TST-3"),
         ..ToTrash::from(issue)
     };
     b.store.trash_all(&owner_ctx(), &[held]).unwrap();
@@ -662,7 +682,9 @@ fn an_agent_hears_once_that_somebody_else_ended_its_claim() {
 
     // An agent that has the issue again knows how it went.
     claims(&b, &a, "TST-1");
-    b.store.end_claim(&owner_ctx(), "TST-1", None).unwrap();
+    b.store
+        .end_claim(&owner_ctx(), "TST-1", None, b.shown("TST-1").as_ref())
+        .unwrap();
     claims(&b, &a, "TST-1");
     assert_eq!(due(&b, &a), None);
     // Nothing was heard from it for too long: it hears that when it is back.
@@ -681,7 +703,9 @@ fn an_agent_hears_once_that_somebody_else_ended_its_claim() {
 fn a_lost_claim_that_a_refusal_tells_of_is_told_with_that_answer() {
     let (b, a, _) = two();
     claims(&b, &a, "TST-1");
-    b.store.end_claim(&owner_ctx(), "TST-1", None).unwrap();
+    b.store
+        .end_claim(&owner_ctx(), "TST-1", None, b.shown("TST-1").as_ref())
+        .unwrap();
     let refused = b.store.unclaim(&a.ctx(), "TST-1", None).unwrap_err();
     let refused = refused.to_string();
     assert!(
@@ -705,9 +729,11 @@ fn a_lost_claim_that_a_refusal_tells_of_is_told_with_that_answer() {
     // Other news in the same answer keep their words.
     b.issue("two");
     claims(&b, &a, "TST-2");
-    b.store.end_claim(&owner_ctx(), "TST-2", None).unwrap();
     b.store
-        .end_claim(&owner_ctx(), "TST-1", Some(a.id))
+        .end_claim(&owner_ctx(), "TST-2", None, b.shown("TST-2").as_ref())
+        .unwrap();
+    b.store
+        .end_claim(&owner_ctx(), "TST-1", Some(a.id), b.shown("TST-1").as_ref())
         .unwrap();
     let refused = b.store.unclaim(&a.ctx(), "TST-2", None).unwrap_err();
     let both = b.store.notice_after(a.id, Some(&refused.to_string()));
@@ -752,7 +778,9 @@ fn a_notice_is_never_about_more_than_a_hundred_of_a_kind() {
     let ids: Vec<String> = (0..104).map(|at| b.issue(&format!("Issue {at}"))).collect();
     let all = 1 + ids.len();
     for id in ["TST-1".to_owned()].iter().chain(&ids) {
-        b.store.end_claim(&owner_ctx(), id, Some(a.id)).unwrap();
+        b.store
+            .end_claim(&owner_ctx(), id, Some(a.id), b.shown(id).as_ref())
+            .unwrap();
     }
     let hears_of = |b: &Bench| {
         let notice = due(b, &a).unwrap();
@@ -768,10 +796,14 @@ fn a_notice_is_never_about_more_than_a_hundred_of_a_kind() {
     b.store.comment(&owner_ctx(), "TST-1", "A word.").unwrap();
     assert_eq!((hears_of(&b), hears_of(&b)), (100, all - 100));
     for id in &ids {
-        b.store.end_claim(&owner_ctx(), id, None).unwrap();
+        b.store
+            .end_claim(&owner_ctx(), id, None, b.shown(id).as_ref())
+            .unwrap();
         b.store.comment(&owner_ctx(), "TST-1", "One more.").unwrap();
     }
-    b.store.end_claim(&owner_ctx(), "TST-1", None).unwrap();
+    b.store
+        .end_claim(&owner_ctx(), "TST-1", None, b.shown("TST-1").as_ref())
+        .unwrap();
     assert_eq!((hears_of(&b), hears_of(&b)), (100, all - 100));
     assert_eq!(due(&b, &a), None);
 }
@@ -790,7 +822,12 @@ fn an_agent_hears_that_the_owner_finished_the_issue_that_it_works_on() {
     let (b, a, z) = two();
     claims(&b, &a, "TST-1");
     b.store
-        .done(&owner_ctx(), "TST-1", "I did it by hand: zyrkon.")
+        .mark_done(
+            &owner_ctx(),
+            "TST-1",
+            "I did it by hand: zyrkon.",
+            b.shown("TST-1").as_ref(),
+        )
         .unwrap();
     assert_eq!(
         hears(&b, &a).unwrap(),
@@ -841,7 +878,13 @@ fn a_checker_hears_that_the_owner_sent_the_work_back() {
     let (b, a, z) = two();
     in_a_check(&b, &a, &z, "TST-1");
     b.store
-        .check(&owner_ctx(), "TST-1", false, "No: zyrkon is red.")
+        .check_as_shown(
+            &owner_ctx(),
+            "TST-1",
+            false,
+            "No: zyrkon is red.",
+            b.shown("TST-1").as_ref(),
+        )
         .unwrap();
     assert_eq!(
         hears(&b, &z).unwrap(),
@@ -869,7 +912,13 @@ fn a_checker_hears_that_the_owner_accepted_the_work() {
     let (b, a, z) = two();
     in_a_check(&b, &a, &z, "TST-1");
     b.store
-        .check(&owner_ctx(), "TST-1", true, "Accepted: zyrkon.")
+        .check_as_shown(
+            &owner_ctx(),
+            "TST-1",
+            true,
+            "Accepted: zyrkon.",
+            b.shown("TST-1").as_ref(),
+        )
         .unwrap();
     assert_eq!(
         hears(&b, &z).unwrap(),
@@ -902,7 +951,11 @@ fn a_checker_hears_that_the_owner_canceled_what_it_checks() {
 fn a_loss_waits_until_the_agent_hears_that_it_has_the_issue_again() {
     let (b, a, _) = two();
     claims(&b, &a, "TST-1");
-    let give = |to| b.store.end_claim(&owner_ctx(), "TST-1", to).unwrap();
+    let give = |to| {
+        b.store
+            .end_claim(&owner_ctx(), "TST-1", to, b.shown("TST-1").as_ref())
+            .unwrap()
+    };
     give(None);
     let first = due(&b, &a).unwrap();
     give(Some(a.id));
@@ -929,7 +982,9 @@ fn only_the_assignments_noted_as_sent_go_in_the_answer() {
     let (b, a, _) = two();
     b.issue("two");
     for id in ["TST-1", "TST-2"] {
-        b.store.end_claim(&owner_ctx(), id, Some(a.id)).unwrap();
+        b.store
+            .end_claim(&owner_ctx(), id, Some(a.id), b.shown(id).as_ref())
+            .unwrap();
     }
     // Let the second assignment become due just as the first is noted.
     b.store

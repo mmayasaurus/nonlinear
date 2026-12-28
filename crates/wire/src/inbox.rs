@@ -28,7 +28,7 @@ pub enum InboxKind {
     SentBack,
     /// An agent finished an issue.
     Finished,
-    /// A pull request was merged. Nothing writes this one yet.
+    /// A pull request was merged into the repository's main branch.
     PullMerged,
     /// Something that this version doesn't know, because a later one wrote it. Who did it,
     /// where and when is known all the same, and it stands in the Inbox like the rest.

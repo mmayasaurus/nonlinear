@@ -77,7 +77,7 @@ pub(crate) async fn save(
     // kept, whatever comes of saying so.
     let _ = seen_at(app, caller, Needs::Works, headers).await;
     let saved = serde_json::to_value(Saved { sha, size }).map_err(CoreError::from)?;
-    Ok(Good::Answer(saved))
+    Ok(Good::Answer(saved, None))
 }
 
 /// Passes on what arrives, piece by piece, and says when that was all. Without

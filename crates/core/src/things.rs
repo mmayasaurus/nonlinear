@@ -220,10 +220,12 @@ pub(crate) fn begin(words: &str) -> String {
     first.chain(letters).collect()
 }
 
-/// Whether two values say the same. `2` and `2.0` do.
+/// Whether two values say the same to somebody who looks at them. `2` and `2.0` do. So do an
+/// empty text and none: a field shows what isn't there as an empty text.
 pub(crate) fn same(one: &Value, other: &Value) -> bool {
+    let nothing = |value: &Value| value.is_null() || value.as_str() == Some("");
     match (one.as_f64(), other.as_f64()) {
         (Some(one), Some(other)) => one == other,
-        _ => one == other,
+        _ => one == other || nothing(one) && nothing(other),
     }
 }

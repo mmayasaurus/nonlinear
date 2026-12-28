@@ -5,6 +5,7 @@ import type { IconName } from '../icons/icons.ts'
 import { AnyWords } from './any-words.tsx'
 import { Lead, MayBeOff } from './button.tsx'
 import { useOff, type CanBeOff } from './off.tsx'
+import './press.ts'
 import './choices.css'
 
 interface CardChoice<K extends string> {
@@ -164,16 +165,19 @@ interface AnswerProps extends CanBeOff {
   pick?: string
   onPress: () => void
   isDisabled?: boolean
+  /** An answer is on its way. It keeps the focus, and can't be pressed again. */
+  isPending?: boolean
 }
 
 /** An answer to a question. One press gives it. */
-export function Answer({ children, note, icon, pick, onPress, isDisabled, off }: AnswerProps) {
+export function Answer({ children, note, icon, pick, onPress, isDisabled, isPending, off }: AnswerProps) {
   return (
     <MayBeOff
       className="choice choice-answer"
       data-pick={pick ? true : undefined}
       onPress={onPress}
       isDisabled={isDisabled}
+      isPending={isPending}
       off={off}
     >
       <Lead icon={icon} size={20} />

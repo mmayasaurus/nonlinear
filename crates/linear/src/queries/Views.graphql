@@ -1,0 +1,46 @@
+query Views($first: Int!, $after: String) {
+  customViews(first: $first, after: $after, includeArchived: true) {
+    nodes {
+      id createdAt updatedAt archivedAt
+      name description color icon modelName shared slugId filterData projectFilterData
+      initiativeFilterData feedItemFilterData filterTimezone team { id } creator { id } owner { id }
+      viewPreferencesValues {
+        layout viewOrdering viewOrderingDirection groupOrderingMode closedIssuesOrderedByRecency
+        columnOrderBoard columnOrderList hiddenColumns hiddenGroupsList hiddenRows
+        issueGrouping issueGroupingLabelGroupId issueSubGrouping issueSubGroupingLabelGroupId issueNesting
+        showArchivedItems showCompletedIssues showParents showSubIssues showSubTeamIssues
+        showEmptyGroups showEmptyGroupsBoard showEmptyGroupsList showEmptySubGroups
+        showEmptySubGroupsBoard showEmptySubGroupsList showTriageIssues openInSplitView
+        fieldAssignee fieldCustomerCount fieldCustomerRevenue fieldCycle fieldDateArchived fieldDateCreated
+        fieldDateMyActivity fieldDateUpdated fieldDueDate fieldEstimate fieldId fieldLabels fieldLinkCount
+        fieldMilestone fieldPreviewLinks fieldPriority fieldProject fieldPullRequests fieldRelease
+        fieldSentryIssues fieldSla fieldStatus fieldTimeInCurrentStatus fieldUserPresence
+        projectLayout projectViewOrdering projectGrouping projectGroupingDateResolution
+        projectGroupingLabelGroupId projectSubGrouping projectSubGroupingLabelGroupId
+        projectLabelGroupColumns { id active }
+        projectShowEmptyGroups projectShowEmptyGroupsBoard projectShowEmptyGroupsList projectShowEmptyGroupsTimeline
+        projectShowEmptySubGroups projectShowEmptySubGroupsBoard projectShowEmptySubGroupsList projectShowEmptySubGroupsTimeline
+        showCompletedProjects showOnlyLeadTeamProjects showSubTeamProjects showSubInitiativeProjects
+        projectFieldActivity projectFieldCustomerCount projectFieldCustomerRevenue projectFieldDateCompleted
+        projectFieldDateCreated projectFieldDateUpdated projectFieldDescription projectFieldDescriptionBoard
+        projectFieldHealth projectFieldHealthTimeline projectFieldId projectFieldInitiatives projectFieldIssues
+        projectFieldLabels projectFieldLead projectFieldLeadTimeline projectFieldMembers projectFieldMembersBoard
+        projectFieldMembersList projectFieldMembersTimeline projectFieldMilestone projectFieldMilestoneTimeline
+        projectFieldPredictions projectFieldPredictionsTimeline projectFieldPriority projectFieldRelations
+        projectFieldRelationsTimeline projectFieldRoadmaps projectFieldRoadmapsBoard projectFieldRoadmapsList
+        projectFieldRoadmapsTimeline projectFieldRolloutStage projectFieldStartDate projectFieldStatus
+        projectFieldStatusTimeline projectFieldTargetDate projectFieldTeams projectFieldTeamsBoard
+        projectFieldTeamsList projectFieldTeamsTimeline
+        timelineChronologyShowCycleTeamIds timelineChronologyShowWeekNumbers timelineShowProjectsAside timelineZoomScale
+        initiativesViewOrdering initiativeGrouping initiativeGroupingLabelGroupId
+        initiativeLabelGroupColumns { id active }
+        showNestedInitiatives showTeamInitiatives initiativeFieldActivity initiativeFieldDateCompleted
+        initiativeFieldDateCreated initiativeFieldDateUpdated initiativeFieldDescription initiativeFieldHealth
+        initiativeFieldId initiativeFieldInitiativeHealth initiativeFieldLabels initiativeFieldLeadTeam
+        initiativeFieldOwner initiativeFieldPriority initiativeFieldProjects initiativeFieldStartDate
+        initiativeFieldStatus initiativeFieldTargetDate initiativeFieldTeams
+      }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}

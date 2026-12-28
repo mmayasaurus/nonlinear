@@ -21,6 +21,7 @@ use crate::edit_events::Said;
 use crate::error::about_path;
 use crate::issues::{issue_name, no_hidden_words};
 use crate::keys::{key_hash, new_key, same_hash};
+use crate::owner_name::{not_the_owners, owner_name};
 use crate::sizes::TEAMS;
 use crate::store::{SYSTEM, newest_event};
 use crate::teams::team_id;
@@ -64,7 +65,7 @@ pub(crate) struct Session {
     /// If `non run` named it, the own name of the program that was last at work in it.
     /// A command can name it too.
     pub program_run: Option<String>,
-    /// When that program first named itself or its hooks last said something.
+    /// When that program last named itself in a command or a hook.
     /// Nothing once it has said that the program ended.
     pub program_heard: Option<Ms>,
     cleared_at: Option<Ms>,
@@ -181,8 +182,7 @@ impl Session {
             && matches!((self.program(), &spot.program_run), (Some(a), Some(b)) if a != b)
     }
 
-    /// In a run that `non run` named, the program that is at work in it, as far as its
-    /// hooks say so.
+    /// In a run that `non run` named, the program last heard from until it ends.
     pub(crate) fn program(&self) -> Option<&str> {
         self.program_heard.and(self.program_run.as_deref())
     }
@@ -345,11 +345,21 @@ impl Store {
             teams: Vec::new(),
             teams_in_trash: Vec::new(),
             session: None,
+            owner_name: None,
+        };
+        // Everybody hears what the owner is called.
+        let nobody = |role| {
+            self.read(|conn| {
+                Ok(Me {
+                    owner_name: owner_name(conn)?,
+                    ..nobody(role)
+                })
+            })
         };
         let id = match ctx.actor {
             Actor::Crew(id) => id,
-            Actor::Owner | Actor::System => return Ok(nobody(Role::Owner)),
-            Actor::ReadOnly => return Ok(nobody(Role::ReadOnly)),
+            Actor::Owner | Actor::System => return nobody(Role::Owner),
+            Actor::ReadOnly => return nobody(Role::ReadOnly),
         };
         self.read(|conn| {
             let (name, family) =
@@ -380,6 +390,7 @@ impl Store {
                 teams: teams(conn, id, false)?,
                 teams_in_trash: teams(conn, id, true)?,
                 session,
+                owner_name: owner_name(conn)?,
             })
         })
     }
@@ -442,9 +453,23 @@ impl Store {
         let Some(session) = self.find_session(crew, from)? else {
             return Ok(None);
         };
-        // A script can sign on before the program it starts names itself.
-        let names_program =
-            |s: &Session| run.is_some() && from.program_run.is_some() && s.program_run.is_none();
+        // Only a command that names the program says it is still there. It may
+        // have ended or given way to another program since we looked.
+        if from.program_run.is_some() && session.program() == from.program_run.as_deref() {
+            self.without_history(|tx| {
+                tx.conn.execute(
+                    "UPDATE sessions SET program_heard = ?1 WHERE id = ?2 AND ended_at IS NULL
+                     AND external_id = ?3 AND program_run = ?4 AND program_heard IS NOT NULL",
+                    params![tx.now, session.id, run, from.program_run],
+                )?;
+                Ok(())
+            })?;
+        }
+        // A script can sign on before its program names itself. After a program
+        // ends, a different one can name itself in the same way.
+        let names_program = |s: &Session| {
+            run.is_some() && from.program_run.is_some() && s.program_run != from.program_run
+        };
         if (session.external_id.is_some() && !names_program(&session))
             || (run.is_none() && session.run_ended_at.is_none())
         {
@@ -715,6 +740,7 @@ pub(crate) fn set_name(tx: &Tx, id: i64, name: &str) -> Result<(), CoreError> {
 /// The form names are compared in, refused if someone else has it. Those who are
 /// retired keep their names.
 fn free_name_key(conn: &Connection, name: &str, own: Option<i64>) -> Result<String, CoreError> {
+    not_the_owners(conn, name)?;
     let key = name_key(name);
     let holder: Option<(i64, String, bool)> = conn
         .query_row(
@@ -995,8 +1021,10 @@ pub(crate) fn shares_its_run(tx: &Tx, crew: i64, at: &Spot) -> Result<(), CoreEr
     // That tells us which end to listen for, but not that it has working hooks.
     if let Some(program) = &at.program_run {
         tx.conn.execute(
-            "UPDATE sessions SET program_run = ?1, program_heard = ?2
-             WHERE crew_id = ?3 AND external_id = ?4 AND ended_at IS NULL AND program_run IS NULL",
+            "UPDATE sessions SET program_run = ?1, program_heard = ?2,
+                 run_before = iif(run_before = ?1, NULL, run_before)
+             WHERE crew_id = ?3 AND external_id = ?4 AND ended_at IS NULL
+               AND (program_run IS NOT ?1 OR program_heard IS NOT NULL)",
             params![program, tx.now, crew, run],
         )?;
     }

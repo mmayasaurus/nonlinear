@@ -74,7 +74,7 @@ impl Ready {
             failed.hint = failed.hint.take().or_else(|| to_leave_it_empty(&failed));
             // Somebody was quicker, in the moment since it was looked up.
             let of_a_text = [json!(Field::Title), json!(Field::Description)];
-            if !of_a_text.contains(&failed.detail["field"]) {
+            if !failed.nothing_done || !of_a_text.contains(&failed.detail["field"]) {
                 return failed;
             }
             if let Ok(now) = self.look_up(id) {

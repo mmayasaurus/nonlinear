@@ -317,7 +317,8 @@ const LINES: &str = "
         substr(a.question, 1, ?1),
         iif(l.kind = 'reported' AND e.kind = 'ask.report' AND json_valid(e.after),
             substr(e.after ->> 'answer', 1, ?1), NULL),
-        i.title, coalesce(i.outside, 0)
+        i.title, coalesce(i.outside, 0),
+        iif(l.kind = 'pull_merged' AND json_valid(e.after), e.after ->> 'number', NULL)
     FROM inbox l
     LEFT JOIN issues i ON i.id = l.issue_id
     LEFT JOIN teams t ON t.id = i.team_id
@@ -369,7 +370,7 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
         by,
         outside: outside && text.is_some(),
         text: text.filter(|text| !text.is_empty()).map(beginning),
-        pull: None,
+        pull: r.get(18)?,
         count: r.get(5)?,
         read_at: r.get(6)?,
         done_at: r.get(7)?,

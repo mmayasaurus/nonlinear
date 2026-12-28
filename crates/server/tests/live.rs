@@ -92,7 +92,7 @@ fn a_stream_says_where_it_is_at_once_also_if_nothing_changed() {
     let at = newest(&s.store);
     let mut following = s.follow(at);
     let nothing = json!({
-        "at": at, "issues": [], "parts": AT_THE_START, "too_many": false,
+        "at": at, "issues": [], "parts": AT_THE_START, "drafts": [], "too_many": false,
     });
     assert_eq!(following.changes(), nothing);
     assert!(is_quiet(&mut following));
@@ -264,7 +264,9 @@ fn a_finished_backup_is_told_without_an_event() {
     s.clock.advance(61_000);
     let back_up = json!({ "owner": "back_up_now" });
     s.window(&back_up).ok();
-    let told = json!({ "at": at, "issues": [], "parts": ["backups"], "too_many": false });
+    let told = json!({
+        "at": at, "issues": [], "parts": ["backups"], "drafts": [], "too_many": false,
+    });
     assert_eq!(following.changes(), told);
     // A page that wasn't there hears it when it comes back, and so does whoever asks.
     assert_eq!(s.follow(at).changes(), told);

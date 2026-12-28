@@ -386,7 +386,10 @@ fn a_refusal_says_which_command_helps() {
     a.does(&["claim", &id]);
     b.does(&["sign-on"]);
     let crew = b.ok(&["whoami"])["crew"].clone();
-    team.owner(json!({ "owner": { "end_claim": { "id": id, "move_to": crew } } }));
+    // And had seen who has it.
+    let had = team.shown(&id);
+    let end = json!({ "id": id, "move_to": crew, "had": had });
+    team.owner(json!({ "owner": { "end_claim": end } }));
     let why = a.fails(2, &["done", &id, "It works"]);
     assert!(why.contains("non next"), "{why}");
     // What it wrote is on no issue, and it can still say it there.
@@ -423,7 +426,9 @@ fn an_agent_whose_issue_went_into_the_trash_is_told_to_do_something_else() {
     let a = team.agent("agent-a");
     let id = team.issue("One");
     a.does(&["claim", &id]);
-    let one = json!({ "kind": "issue", "id": id, "held_by": "agent-a" });
+    // The owner saw who has it, and since when.
+    let held_by = team.shown(&id);
+    let one = json!({ "kind": "issue", "id": id, "held_by": held_by });
     let events = team.owner(json!({ "owner": { "trash": [one] } }));
     // Nobody can comment on it there either.
     for (words, more) in [
@@ -455,9 +460,9 @@ fn an_agent_that_should_stop_isnt_told_how_to_claim_it() {
     let a = team.agent("agent-a");
     let (done, gone) = (team.issue("One"), team.issue("Two"));
     a.does(&["claim", &done, &gone]);
-    team.owner(json!({ "owner": { "mark_done": { "id": done, "text": "Seen." } } }));
+    team.owner(json!({ "owner": { "mark_done": { "id": done, "text": "Seen.", "had": team.shown(&done) } } }));
     team.owner(json!({ "owner": { "add_team": { "prefix": "OTH", "name": "Other" } } }));
-    team.owner(json!({ "owner": { "move_to_team": { "ids": [gone], "team": "OTH" } } }));
+    team.owner(json!({ "owner": { "move_to_team": { "ids": [gone], "team": "OTH", "had": { &gone: team.shown(&gone) } } } }));
     for (id, why) in [
         (&done, "the owner finished it."),
         (
@@ -478,7 +483,9 @@ fn an_agent_hears_once_to_ask_the_owner_first_when_its_claim_ends() {
     let a = team.agent("agent-a");
     let id = team.issue("One");
     a.does(&["claim", &id]);
-    team.owner(json!({ "owner": { "end_claim": { "id": id, "move_to": null } } }));
+    team.owner(
+        json!({ "owner": { "end_claim": { "id": id, "move_to": null, "had": team.shown(&id) } } }),
+    );
 
     let said = a.does(&["mine"]);
     assert_eq!(said.matches("the owner ended it").count(), 1, "{said}");
@@ -505,7 +512,8 @@ fn an_agent_whose_claim_the_owner_ended_is_told_to_ask_first() {
     let a = team.agent("agent-a");
     let id = team.issue("One");
     a.does(&["claim", &id]);
-    team.owner(json!({ "owner": { "end_claim": { "id": id, "move_to": null } } }));
+    let end = json!({ "id": id, "move_to": null, "had": team.shown(&id) });
+    team.owner(json!({ "owner": { "end_claim": end } }));
     let ended = "Your claim on TST-1 ended less than a minute ago: the owner ended it. Nobody \
                  has it now. To go on, ask the owner first.";
     // Its report can still go on the issue, which needs no claim.
@@ -572,7 +580,8 @@ fn an_agent_whose_issue_the_owner_finished_hears_it_when_it_comments() {
     let a = team.agent("agent-a");
     let id = team.issue("One");
     a.does(&["claim", &id]);
-    team.owner(json!({ "owner": { "mark_done": { "id": id, "text": "It is fine." } } }));
+    let done = json!({ "id": id, "text": "It is fine.", "had": team.shown(&id) });
+    team.owner(json!({ "owner": { "mark_done": done } }));
     let said = a.does(&["comment", &id, "Half of it."]);
     assert_eq!(
         last(&said),
@@ -599,7 +608,7 @@ fn an_agent_that_was_retired_is_told_to_stand_down() {
     let name = nonlinear_wire::name_key(&team.real("agent-a"));
     let crew = team.server.store.crew_keys_by_name().unwrap();
     let (crew, _) = crew.into_iter().find(|(_, key)| *key == name).unwrap();
-    let it = json!({ "kind": "crew", "id": crew.to_string() });
+    let it = json!({ "kind": "crew", "id": crew.to_string(), "had": { &id: team.shown(&id) } });
     team.owner(json!({ "owner": { "trash": [it] } }));
     let stand_down = "\"agent-a\" was retired by the owner. STAND DOWN: stop working. If that is \
                       a mistake, tell the owner; they can bring \"agent-a\" back.\n";
@@ -622,6 +631,7 @@ fn an_agent_that_was_retired_is_told_to_stand_down() {
     let said = unknown.fails(1, &["--agent", "agent-x", "next"]);
     assert!(said.contains("Check how it is spelled"), "{said}");
     // Once the owner has brought it back, it goes on.
+    let it = json!({ "kind": "crew", "id": crew.to_string() });
     team.owner(json!({ "owner": { "put_back": [it] } }));
     a.does(&["sign-on"]);
     a.does(&["claim", &id]);
@@ -857,7 +867,7 @@ fn a_refused_attachment_doesnt_tell_the_agent_about_an_assignment() {
     a.does(&["sign-on"]);
     let crew = a.ok(&["whoami"])["crew"].clone();
     let give = |to: Value| {
-        team.owner(json!({ "owner": { "end_claim": { "id": given, "move_to": to } } }));
+        team.owner(json!({ "owner": { "end_claim": { "id": given, "move_to": to, "had": team.shown(&given) } } }));
     };
     give(crew);
     let outside = team.server.folder(&team.real("outside TST")).join("file");
@@ -893,7 +903,7 @@ fn a_file_goes_there_and_back() {
     b.does(&["sign-on"]);
     let crew = b.ok(&["whoami"])["crew"].clone();
     let given = team.issue("Another");
-    team.owner(json!({ "owner": { "end_claim": { "id": given, "move_to": crew } } }));
+    team.owner(json!({ "owner": { "end_claim": { "id": given, "move_to": crew, "had": team.shown(&given) } } }));
     let why = b.fails(1, &["save", &number, "--to", "missing/copy.png"]);
     assert!(why.contains("The owner gave you TST-2."), "{why}");
     a.does(&[
@@ -1110,7 +1120,8 @@ fn a_checker_cant_claim_the_work_after_the_owner_accepts_it() {
     a.does(&["claim", &id]);
     a.does(&["done", &id, "Built."]);
     b.does(&["claim", &id]);
-    team.owner(json!({ "check": { "id": id, "pass": true, "text": "Accepted." } }));
+    let had = team.shown(&id);
+    team.owner(json!({ "check": { "id": id, "had": had, "pass": true, "text": "Accepted." } }));
     let why = b.fails(2, &["unclaim", &id]);
     assert!(why.contains("Nobody has to check it now."), "{why}");
     assert!(!why.contains("non claim"), "{why}");

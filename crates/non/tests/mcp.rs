@@ -628,7 +628,9 @@ fn a_refusal_that_tells_of_a_lost_claim_says_it_once() {
     let a = team.agent("agent-a");
     let id = team.issue("One");
     a.does(&["claim", &id]);
-    team.owner(json!({ "owner": { "end_claim": { "id": id, "move_to": null } } }));
+    team.owner(
+        json!({ "owner": { "end_claim": { "id": id, "move_to": null, "had": team.shown(&id) } } }),
+    );
     let mut mcp = Mcp::start(&a);
     let given = json!({ "id": id, "text": "It works", "folder": here(&a) });
     let refused = mcp.fails("done", given);
@@ -1437,7 +1439,7 @@ fn in_non_run_a_name_from_before_clearing_never_leads_to_taking_over() {
     let given = team.issue("Three");
     let current = a.with("CLAUDE_CODE_SESSION_ID", second.name);
     let crew = current.ok(&["whoami"])["crew"].clone();
-    team.owner(json!({ "owner": { "end_claim": { "id": given, "move_to": crew } } }));
+    team.owner(json!({ "owner": { "end_claim": { "id": given, "move_to": crew, "had": team.shown(&given) } } }));
     for (tool, given) in [
         (
             "comment",
@@ -1449,7 +1451,7 @@ fn in_non_run_a_name_from_before_clearing_never_leads_to_taking_over() {
         assert!(said.contains("which conversation"), "{said}");
         assert!(!said.contains("take-over"), "{said}");
     }
-    team.owner(json!({ "owner": { "end_claim": { "id": given, "move_to": null } } }));
+    team.owner(json!({ "owner": { "end_claim": { "id": given, "move_to": null, "had": team.shown(&given) } } }));
     let said = current.does(&["whoami"]);
     assert!(!said.contains("Your claim on TST-3"), "{said}");
     assert_eq!(who_has(&team, &other), json!(null));

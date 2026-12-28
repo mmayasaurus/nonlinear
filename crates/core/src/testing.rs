@@ -2,6 +2,7 @@
 //! controls.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -13,8 +14,8 @@ use uuid::Uuid;
 
 use crate::edit::{Purpose, edit_in};
 use crate::{
-    Actor, Clock, CoreError, Ctx, Edit, Home, Ms, NewCrew, NewIssue, ShownInTrash, SignOn, Spot,
-    Store, TrashId, Tx,
+    Actor, Clock, CoreError, Ctx, Edit, Had, Home, Ms, NewCrew, NewIssue, Rows, ShownInTrash,
+    SignOn, Spot, Store, TrashId, Tx,
 };
 
 /// A clock that moves only when told to.
@@ -119,10 +120,31 @@ impl Bench {
             done_means: Vec::new(),
             touches: Vec::new(),
             outside: false,
+            status: None,
+            owners: Vec::new(),
+            due_on: None,
+            files: Vec::new(),
         };
         self.store
             .create_issue(&owner_ctx(), new, true)
             .expect("an issue")
+    }
+
+    /// Who has an issue, as its card shows it: what the owner sends along with a change that
+    /// ends the claim.
+    pub fn shown(&self, id: &str) -> Option<Had> {
+        let page = self.store.rows(Rows::These(vec![id.into()])).ok()?;
+        let claim = page.rows.first()?.claim.clone()?;
+        Some(Had {
+            crew: claim.crew,
+            since: claim.since,
+        })
+    }
+
+    /// The same for several issues, by their IDs. Those that nobody has are left out.
+    pub fn shown_all(&self, ids: &[String]) -> BTreeMap<String, Had> {
+        let shown = |id: &String| Some((id.clone(), self.shown(id)?));
+        ids.iter().filter_map(shown).collect()
     }
 
     /// Time passes in 30-second steps, with the housekeeping running.
@@ -185,7 +207,7 @@ fn fill(tx: &Tx, issues: i64) -> Result<(), CoreError> {
     let (description, comment) = (WORDS.repeat(50), WORDS.repeat(10));
     let team = "(SELECT id FROM teams WHERE prefix = 'TST')";
     let crew = "(SELECT min(id) FROM crew) + i % 10";
-    let rows: [(i64, &str, String); 15] = [
+    let rows: [(i64, &str, String); 19] = [
         (
             12,
             "labels(id, team_id, grp, pick_one, name)",
@@ -268,6 +290,26 @@ fn fill(tx: &Tx, issues: i64) -> Result<(), CoreError> {
                 "i / 2 + 1, 'work', {crew}, (SELECT id FROM sessions WHERE crew_id = {crew}),
                  {now} - 2, {now} - 1, {now} - 1, {now}, {now} - 1, 'unclaimed'"
             ),
+        ),
+        (
+            1,
+            "repos(id, github_id, name)",
+            "1, 5, 'somebody/something'".into(),
+        ),
+        (1, "repo_teams", format!("{team}, 1, 0")),
+        // The second of each two is about the same issue.
+        (
+            all * 2,
+            "pull_requests(id, repo_id, number, title, branch, state, into_default, commit_id,
+                 updated_at)",
+            "i + 1, 1, i + 1, 'A title of a pull request', 'tst-' || (i / 2 + 1),
+             iif(i % 3, 'merged', 'open'), 1, printf('%040x', i), i"
+                .into(),
+        ),
+        (
+            all * 2,
+            "issue_pulls(issue_id, pull_id)",
+            "i / 2 + 1, i + 1".into(),
         ),
         // One issue in progress and one that needs a check, in every 50.
         (

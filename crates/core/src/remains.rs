@@ -17,15 +17,18 @@ use crate::before_start::{COPIES, has_a_copy, is_explained};
 const FILES: &str = "files";
 /// Where copies of them are for other programs.
 pub const FOR_OTHERS: &str = "copies";
+/// Where each chat with an AI model has an empty folder of its own, for its program to run in.
+const CHATS: &str = "chats";
 /// How the name of every copy begins that was made before an upgrade.
 pub(crate) const BEFORE_UPGRADE: &str = "before-upgrade";
 
 /// Everything in a data folder that Nonlinear only makes once it has a database, but for the
 /// copies from before an upgrade. A test in the server looks at what a real one makes. So whoever
 /// adds something new there finds out that it belongs here.
-const ONCE_THERE_IS_ONE: [&str; 8] = [
+const ONCE_THERE_IS_ONE: [&str; 9] = [
     FILES,
     FOR_OTHERS,
+    CHATS,
     BACKUPS,
     COPIES,
     CREW_FILE,

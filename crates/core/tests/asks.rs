@@ -305,7 +305,7 @@ fn a_claim_that_is_already_mine_or_moved_lets_nothing_go() {
     assert_eq!(claim(&b, &a, "TST-3"), Vec::<String>::new());
     assert!(held(&b, "TST-1"));
     b.store
-        .end_claim(&owner_ctx(), "TST-5", Some(a.id))
+        .end_claim(&owner_ctx(), "TST-5", Some(a.id), b.shown("TST-5").as_ref())
         .unwrap();
     assert!(held(&b, "TST-1") && held(&b, "TST-5"));
 }

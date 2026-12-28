@@ -1,0 +1,30 @@
+{"id": "n01", "kind": "with a name", "ask": "any_of_every", "right": [{"file": "crates/core/src/search.rs", "name": "any_of_every"}]}
+{"id": "n02", "kind": "with a name", "ask": "where is branch_name made", "right": [{"file": "crates/core/src/views.rs", "name": "branch_name"}]}
+{"id": "n03", "kind": "with a name", "ask": "end_quiet", "right": [{"file": "crates/core/src/claims.rs", "name": "end_quiet"}]}
+{"id": "n04", "kind": "with a name", "ask": "struct HookChange", "right": [{"file": "crates/wire/src/crew.rs", "name": "HookChange"}]}
+{"id": "n05", "kind": "with a name", "ask": "needed_on_each room", "right": [{"file": "crates/core/src/room.rs", "name": "needed_on_each"}]}
+{"id": "n06", "kind": "with a name", "ask": "take_away_old", "right": [{"file": "crates/core/src/before_start.rs", "name": "take_away_old"}]}
+{"id": "n07", "kind": "with a name", "ask": "take_away_if_empty copies", "right": [{"file": "crates/server/src/copies.rs", "name": "take_away_if_empty"}]}
+{"id": "n08", "kind": "with a name", "ask": "what does refresh_comment do", "right": [{"file": "crates/core/src/search.rs", "name": "refresh_comment"}]}
+{"id": "n09", "kind": "with a name", "ask": "hidden_in", "right": [{"file": "crates/wire/src/text.rs", "name": "hidden_in"}]}
+{"id": "n10", "kind": "with a name", "ask": "finished_by_the_retired", "right": [{"file": "crates/core/src/changes.rs", "name": "finished_by_the_retired"}]}
+{"id": "n11", "kind": "with a name", "ask": "enum Caller", "right": [{"file": "crates/server/src/auth.rs", "name": "Caller"}]}
+{"id": "n12", "kind": "with a name", "ask": "choose_folder", "right": [{"file": "crates/app/src/outside.rs", "name": "choose_folder"}]}
+{"id": "n13", "kind": "with a name", "ask": "ready_to_take claims", "right": [{"file": "crates/core/src/claims.rs", "name": "ready_to_take"}]}
+{"id": "n14", "kind": "with a name", "ask": "tie_again", "right": [{"file": "crates/core/src/relations.rs", "name": "tie_again"}]}
+{"id": "n15", "kind": "with a name", "ask": "new_window desk", "right": [{"file": "crates/server/src/desk.rs", "name": "new_window"}]}
+{"id": "m01", "kind": "without a name", "ask": "turn a title into something git can use for a branch", "right": [{"file": "crates/core/src/views.rs", "name": "branch_name"}]}
+{"id": "m02", "kind": "without a name", "ask": "release tickets whose worker has been silent for too long", "right": [{"file": "crates/core/src/claims.rs", "name": "end_quiet"}]}
+{"id": "m03", "kind": "without a name", "ask": "detect invisible unicode characters in a text", "right": [{"file": "crates/wire/src/text.rs", "name": "hidden_in"}, {"file": "crates/wire/src/text.rs", "name": "is_invisible"}]}
+{"id": "m04", "kind": "without a name", "ask": "limit how many clients can be connected at the same time", "right": [{"file": "crates/server/src/listen.rs", "name": "Few"}]}
+{"id": "m05", "kind": "without a name", "ask": "shorten a sentence without cutting an emoji in half", "right": [{"file": "crates/app/src/words.rs", "name": "shorter"}]}
+{"id": "m06", "kind": "without a name", "ask": "is there enough free disk space to copy the database", "right": [{"file": "crates/core/src/room.rs", "name": "needed_on_each"}, {"file": "crates/core/src/room.rs", "name": "free_space"}]}
+{"id": "m07", "kind": "without a name", "ask": "tell whose key a request came with, the owner's or an agent's", "right": [{"file": "crates/server/src/auth.rs", "name": "Caller"}]}
+{"id": "m08", "kind": "without a name", "ask": "put a card at the first position of its column", "right": [{"file": "crates/core/src/board.rs", "name": "top_of"}]}
+{"id": "m09", "kind": "without a name", "ask": "look up a team by its letters ignoring upper and lower case", "right": [{"file": "crates/core/src/teams.rs", "name": "team_id"}]}
+{"id": "m10", "kind": "without a name", "ask": "pick the best excerpt of a long document to show under a hit", "right": [{"file": "crates/core/src/snippets.rs", "name": "of_pieces"}, {"file": "crates/core/src/snippets.rs", "name": "snippet"}]}
+{"id": "m11", "kind": "without a name", "ask": "ask the user for permission to show notifications", "right": [{"file": "crates/app/src/notices.rs", "name": "ask"}]}
+{"id": "m12", "kind": "without a name", "ask": "escape a value so that it fits into an HTTP header", "right": [{"file": "crates/non/src/output.rs", "name": "ascii"}]}
+{"id": "m13", "kind": "without a name", "ask": "link two tickets so that one is a duplicate of the other", "right": [{"file": "crates/core/src/relations.rs", "name": "relate"}]}
+{"id": "m14", "kind": "without a name", "ask": "count how many of other people's hooks change their position in the settings", "right": [{"file": "crates/server/src/splice.rs", "name": "moves"}]}
+{"id": "m15", "kind": "without a name", "ask": "precise modification time of a file", "right": [{"file": "crates/core/src/files.rs", "name": "written"}]}

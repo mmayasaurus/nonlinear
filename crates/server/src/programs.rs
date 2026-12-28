@@ -132,6 +132,12 @@ impl Places {
         Some(places)
     }
 
+    /// Where GitHub's own program can be. It isn't started from here: see `gh.rs`.
+    pub fn gh(&self) -> Vec<PathBuf> {
+        let folders = self.search.iter();
+        folders.map(|folder| folder.join("gh")).collect()
+    }
+
     /// The first program by this name, if it can be started.
     fn find(&self, name: &str) -> Option<PathBuf> {
         let can_run = |file: &PathBuf| {
@@ -149,7 +155,7 @@ impl Places {
     }
 
     /// The settings folder of a program's usual sign-in, if it isn't the one in the home folder.
-    fn usual_folder(&self, program: AiProgram) -> Option<&Path> {
+    pub(crate) fn usual_folder(&self, program: AiProgram) -> Option<&Path> {
         match program {
             AiProgram::Claude => self.claude.as_deref(),
             AiProgram::Codex => self.codex.as_deref(),

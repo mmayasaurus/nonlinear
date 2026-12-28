@@ -239,6 +239,16 @@ impl Team {
         serde_json::from_str(&self.plain(&done.to_string())).unwrap()
     }
 
+    /// Who the owner sees on an issue before ending its claim.
+    pub fn shown(&self, id: &str) -> Value {
+        let issue = self.owner(json!({ "view": { "id": id } }));
+        let claim = &issue["claim"];
+        if claim.is_null() {
+            return Value::Null;
+        }
+        json!({ "crew": claim["crew"], "since": claim["since"] })
+    }
+
     /// Adds an agent that works in this team only, in a folder of its own. Its model
     /// family has the same name.
     pub fn agent(&self, name: &str) -> Agent<'_> {

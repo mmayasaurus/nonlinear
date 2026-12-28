@@ -315,16 +315,31 @@ impl App {
     }
 
     /// Takes the key out of a page that nobody has taken it from, for calls of the test.
+    /// The key that the page has taken. A build for tries notes it down for us.
     fn key(&self, window: &str) -> String {
-        let key = self.js(window, "window.keptKey ??= window.givenKey");
+        let key = self.js(window, "window.keptKey");
         key.as_str().expect("a key").to_owned()
     }
 
     /// A call of the page to the server.
     fn call(&self, window: &str, op: &Value) -> Value {
+        let answer = self.ask(window, op);
+        assert!(answer["value"].is_object(), "{answer}");
+        answer["value"].clone()
+    }
+
+    /// Asks for something, so that the app notices that its data folder is gone. The page may
+    /// have asked for something itself just before. Then nobody is there to answer any more.
+    fn notices(&self, window: &str) {
+        let answer = self.ask(window, &json!({ "window": "basics" }));
+        assert_ne!(answer["value"]["status"], 200, "{answer}");
+    }
+
+    /// `value` is what came back, and `error` why nothing did.
+    fn ask(&self, window: &str, op: &Value) -> Value {
         self.key(window);
         let op = op.to_string();
-        let answer = self.js_later(
+        self.js_later(
             window,
             &format!(
                 "const answer = await fetch('/v1/call', {{
@@ -335,9 +350,7 @@ impl App {
                         place: {{ program: 'window', folder: '/' }}, op: {op} }}) }});
                   return {{ status: answer.status, body: await answer.json() }}"
             ),
-        );
-        assert!(answer["value"].is_object(), "{answer}");
-        answer["value"].clone()
+        )
     }
 
     /// The question that comes next, when it is on the screen.
@@ -569,18 +582,45 @@ fn the_page_gets_the_key_once_for_each_load_and_it_works() {
     let page = app.page();
     let key = app.key(&page);
     assert!(key.starts_with("nlw_") && key.len() > 40, "{}", key.len());
-    // Whoever comes later finds nothing.
+    // It was the page itself that took it. Whoever comes later finds nothing.
+    assert_eq!(app.js(&page, "window.taken.givenKey"), 1);
     assert_eq!(app.js(&page, "String(window.givenKey)"), "undefined");
     assert_eq!(app.js(&page, "'givenKey' in window"), false);
+    // With it the page gets all that it needs, and shows itself.
+    let shows_itself = || {
+        until("all of the page", || {
+            let there = "document.querySelector('main:not([aria-busy])') !== null";
+            app.js(&page, there).as_bool().filter(|there| *there)
+        });
+        let words = app.text(&page);
+        assert!(!words.contains("Open the app"), "{words}");
+    };
+    shows_itself();
+    // It has worn the owner's look from the start: see crates/server/src/look.rs.
+    let first = app.js(
+        &page,
+        "performance.getEntriesByName(location.origin + '/assets/first-look.js').length",
+    );
+    assert_eq!(first, 1);
+    let side = "matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'";
+    let look = app.js(&page, "JSON.stringify(document.documentElement.dataset)");
+    let look: Value = serde_json::from_str(look.as_str().unwrap()).unwrap();
+    let side = app.js(&page, side);
+    let theme = format!("fleece-{}", side.as_str().unwrap());
+    assert_eq!(
+        look,
+        json!({ "theme": theme, "mode": "mac", "font": "atkinson" })
+    );
     let basics = app.call(&page, &json!({ "window": "basics" }));
     assert_eq!(basics["status"], 200, "{basics}");
     assert_eq!(basics["body"]["ok"]["copy"], "test");
     // It is there again after the page was loaded again, and in no address or store.
-    app.js(&page, "location.reload()");
+    app.js(&page, "window.old = true; location.reload()");
     until("the page again", || {
-        (app.js(&page, "typeof window.keptKey") == "undefined").then_some(())
+        (app.js(&page, "typeof window.old") == "undefined").then_some(())
     });
     app.loaded(&page);
+    shows_itself();
     let stored = app.js(
         &page,
         "location.href + document.cookie + JSON.stringify(localStorage) + JSON.stringify(sessionStorage)",
@@ -638,7 +678,9 @@ fn no_frame_gets_the_key() {
             || seen["value"] == json!(["undefined", "closed"]),
         "{seen}"
     );
-    assert_eq!(app.js(&page, "typeof window.givenKey"), "string");
+    // Nor has a frame taken it away from the page.
+    assert_eq!(app.js(&page, "window.taken.givenKey"), 1);
+    assert_eq!(app.js(&page, "typeof window.keptKey"), "string");
 }
 
 /// The Mac itself says it, so this has the Mac read another setting for this one start. Whatever
@@ -658,8 +700,10 @@ fn the_page_gets_the_region_as_it_gets_the_key() {
     ] {
         let app = with(set);
         let page = app.page();
-        let take = || app.js(&page, "String(window.givenRegion)");
-        assert_eq!(take(), region, "{set}");
+        // The page took it, as it takes the key.
+        let taken = || app.js(&page, "String(window.keptRegion)");
+        assert_eq!(taken(), region, "{set}");
+        assert_eq!(app.js(&page, "window.taken.givenRegion"), 1);
         // Whoever comes later finds nothing.
         assert_eq!(app.js(&page, "'givenRegion' in window"), false);
         if region != "AT" {
@@ -678,10 +722,11 @@ fn the_page_gets_the_region_as_it_gets_the_key() {
              return typeof frame.contentWindow.givenRegion",
         );
         assert_eq!(seen["value"], "undefined", "{seen}");
-        assert_eq!(take(), "AT");
+        assert_eq!(taken(), "AT");
+        assert_eq!(app.js(&page, "window.taken.givenRegion"), 1);
         // Nor does the page about a problem.
         fs::rename(mac.data(), mac.dir.path().join("away")).unwrap();
-        app.call(&page, &json!({ "window": "basics" }));
+        app.notices(&page);
         let problem = app.window("problem-");
         app.loaded(&problem);
         assert_eq!(app.js(&problem, "'givenRegion' in window"), false);
@@ -692,7 +737,8 @@ fn the_page_gets_the_region_as_it_gets_the_key() {
         let app = with(set);
         let page = app.page();
         assert_eq!(app.js(&page, "'givenRegion' in window"), false, "{set}");
-        assert_eq!(app.js(&page, "typeof window.givenKey"), "string");
+        assert_eq!(app.js(&page, "window.taken.givenRegion"), 0, "{set}");
+        assert_eq!(app.js(&page, "typeof window.keptKey"), "string");
     }
 }
 
@@ -1095,7 +1141,7 @@ fn a_page_has_no_entrance_to_the_app() {
         windows.push(app.window("licenses"));
     }
     fs::rename(mac.data(), mac.dir.path().join("away")).unwrap();
-    app.call(&page, &json!({ "window": "basics" }));
+    app.notices(&page);
     windows.push(app.window("problem-"));
     for window in &windows {
         app.loaded(window);
@@ -1241,8 +1287,9 @@ fn a_window_that_fills_the_screen_leaves_it_before_it_hides() {
     );
 }
 
-/// Leaving the full screen takes a moment, and the window hides after that. Whoever brings it back
-/// meanwhile wants to see it.
+/// The page is asked first, then leaving the full screen takes a moment, and the window hides
+/// after that. Whoever brings it back meanwhile wants to see it. If that was before the page had
+/// answered, the window stays as it is, on the full screen.
 #[test]
 fn a_window_that_is_wanted_again_meanwhile_doesnt_hide() {
     let mac = Mac::new();
@@ -1260,10 +1307,15 @@ fn a_window_that_is_wanted_again_meanwhile_doesnt_hide() {
         } else {
             app.does("dock_click");
         }
-        until("no full screen", || (full() == false).then_some(()));
-        // The movement is over long before that.
+        // The page's answer and the Mac's movement are over long before that, whichever
+        // came first.
         thread::sleep(Duration::from_secs(3));
         assert_eq!(app.windows()[&page]["visible"], true, "{way}");
+        // And it stays so: nothing that began before hides it later.
+        thread::sleep(Duration::from_secs(2));
+        assert_eq!(app.windows()[&page]["visible"], true, "{way}");
+        app.send(json!({ "do": "full_screen", "window": page, "on": false }));
+        until("no full screen", || (full() == false).then_some(()));
     }
 }
 
@@ -1751,8 +1803,7 @@ fn a_folder_that_goes_away_stops_it_and_says_so() {
     let away = mac.dir.path().join("away");
     fs::rename(mac.data(), &away).unwrap();
     // Anything that the page asks for notices it.
-    let answer = app.call(&page, &json!({ "window": "basics" }));
-    assert_ne!(answer["status"], 200, "{answer}");
+    app.notices(&page);
     let problem = app.window("problem-");
     app.loaded(&problem);
     let shown = app.js(&problem, "document.body.innerText");
@@ -1804,7 +1855,7 @@ fn a_folder_that_goes_away_stops_it_and_says_so() {
     assert!(app.is_running());
     // `Quit` on the page about a problem ends it.
     fs::rename(mac.data(), &away).unwrap();
-    app.call(&new, &json!({ "window": "basics" }));
+    app.notices(&new);
     let problem = app.window("problem-");
     app.loaded(&problem);
     app.js(
@@ -1826,7 +1877,7 @@ fn trying_again_waits_for_what_the_old_server_still_does() {
     assert_eq!(hold(true), true);
     let away = mac.dir.path().join("away");
     fs::rename(mac.data(), &away).unwrap();
-    app.call(&page, &json!({ "window": "basics" }));
+    app.notices(&page);
     let first = app.window("problem-");
     app.loaded(&first);
     fs::rename(&away, mac.data()).unwrap();
@@ -1894,7 +1945,7 @@ fn trying_again_without_the_log_says_that_work_may_be_missing() {
     assert_eq!(app.send(json!({ "hold_the_store": true })), true);
     let (away, aside) = (mac.dir.path().join("away"), mac.dir.path().join("aside"));
     fs::rename(mac.data(), &away).unwrap();
-    app.call(&page, &json!({ "window": "basics" }));
+    app.notices(&page);
     let problem = app.window("problem-");
     app.loaded(&problem);
     fs::create_dir(&aside).unwrap();
@@ -1929,7 +1980,7 @@ fn quitting_waits_for_what_the_old_server_still_does() {
     assert_eq!(app.send(json!({ "hold_the_store": true })), true);
     let away = mac.dir.path().join("away");
     fs::rename(mac.data(), &away).unwrap();
-    app.call(&page, &json!({ "window": "basics" }));
+    app.notices(&page);
     let problem = app.window("problem-");
     app.loaded(&problem);
     fs::rename(&away, mac.data()).unwrap();
@@ -1955,7 +2006,7 @@ fn quitting_while_it_tries_again_waits_as_well() {
         assert_eq!(app.send(json!({ "hold_the_store": true })), true);
         let away = mac.dir.path().join("away");
         fs::rename(mac.data(), &away).unwrap();
-        app.call(&page, &json!({ "window": "basics" }));
+        app.notices(&page);
         let problem = app.window("problem-");
         app.loaded(&problem);
         fs::rename(&away, mac.data()).unwrap();
@@ -2033,7 +2084,7 @@ fn a_disk_that_takes_long_holds_nobody_up() {
     app.send(json!({ "do": "slow_disk", "ms": 8000 }));
     let away = mac.dir.path().join("away");
     fs::rename(mac.data(), &away).unwrap();
-    app.call(&page, &json!({ "window": "basics" }));
+    app.notices(&page);
     fs::rename(&away, mac.data()).unwrap();
     // It has stopped, and asks for its folder now. The red button works all the same.
     app.with(&page, "red");
@@ -2075,7 +2126,7 @@ fn trying_again_while_the_data_is_away_begins_nothing_new() {
             }
         };
         move_it(&data, away);
-        app.call(&page, &json!({ "window": "basics" }));
+        app.notices(&page);
         let mut problem = app.window("problem-");
         app.loaded(&problem);
         // As often as somebody presses it.
@@ -3443,7 +3494,7 @@ fn the_number_goes_away_when_nonlinear_has_stopped() {
     shows("4");
     let away = mac.dir.path().join("away");
     fs::rename(mac.data(), &away).unwrap();
-    app.call(&page, &json!({ "window": "basics" }));
+    app.notices(&page);
     let problem = app.window("problem-");
     app.loaded(&problem);
     shows("");
@@ -3492,7 +3543,7 @@ fn a_copy_for_tests_says_so_wherever_it_shows_itself() {
         app.press("Keep it open");
         let away = mac.dir.path().join("away");
         fs::rename(mac.data(), &away).unwrap();
-        app.call(&page, &json!({ "window": "basics" }));
+        app.notices(&page);
         let problem = app.window("problem-");
         app.loaded(&problem);
         let shown = app.js(&problem, "document.body.innerText");
@@ -3713,4 +3764,276 @@ fn how_long_a_start_takes_with_5000_issues() {
     // The times are for whoever reads them: a second can't be promised in a debug build, or on
     // a busy Mac. This only notices a start that hangs.
     assert!(all[2] < Duration::from_secs(20), "{all:?}");
+}
+
+/// Has a page answer the app in the place of its own store, with what the test says, and note
+/// what it was told. Nothing can be changed in our page yet, so nothing in it is ever unsaved.
+/// When the app ends all the same, the page saves one thing more, as a store does with its drafts.
+fn answers(app: &App, window: &str, says: &str) {
+    app.key(window);
+    let set = app.js(
+        window,
+        &format!(
+            "window.says = {};
+             window.hows ??= [];
+             window.listens ??= addEventListener('nonlinear:leaving', (event) => {{
+               event.stopImmediatePropagation();
+               window.hows.push(event.detail.how);
+               if (window.soon) setTimeout(() => {{ window.says = 'done' }}, window.soon);
+               window.soon = 0;
+               event.detail.state = window.says;
+               if (event.detail.how !== 'last') return;
+               window.last ??= fetch('/v1/call', {{
+                 method: 'POST',
+                 headers: {{ Authorization: 'Bearer ' + window.keptKey,
+                            'Content-Type': 'application/json' }},
+                 body: JSON.stringify({{ request_id: crypto.randomUUID(),
+                   place: {{ program: 'window', folder: '/' }},
+                   op: {{ window: {{ set_pref: {{ key: 'at the end', value: 1 }} }} }} }}) }})
+                 .then(() => {{ window.says = 'done' }});
+               event.detail.state = window.says === 'done' ? 'done' : 'saving';
+             }}, true) ?? 1;
+             1",
+            json!(says)
+        ),
+    );
+    assert_eq!(set, 1, "{set}");
+}
+
+/// What the page was told, one after the other.
+fn hows(app: &App, window: &str) -> String {
+    let all = app.js(window, "(window.hows ?? []).join(' ')");
+    all.as_str().expect("a text").to_owned()
+}
+
+/// A page is asked before its window goes: see `src/leaving.rs`. What was typed a moment ago,
+/// or was refused at that moment, would be gone with the window, and nobody would know.
+#[test]
+fn a_window_only_closes_when_its_page_says_that_all_is_saved() {
+    let mac = Mac::new();
+    let app = mac.start();
+    let page = app.page();
+    let new = json!({ "window": { "new_window": { "address": "/" } } });
+    assert_eq!(app.call(&page, &new)["status"], 200);
+    app.loaded("more-0");
+    // Something in it wasn't saved: it stays where it is.
+    answers(&app, "more-0", "needs_you");
+    app.red("more-0");
+    until("the page to be asked", || {
+        (hows(&app, "more-0") == "begin").then_some(())
+    });
+    thread::sleep(A_MOMENT);
+    assert_eq!(app.windows()["more-0"]["visible"], true);
+    assert_eq!(hows(&app, "more-0"), "begin");
+    // Something is on its way and doesn't get there: the page hears that its window stays.
+    answers(&app, "more-0", "saving");
+    app.red("more-0");
+    until("the page to hear that it stays", || {
+        hows(&app, "more-0").ends_with("ask stayed").then_some(())
+    });
+    assert_eq!(app.windows()["more-0"]["visible"], true);
+    // It gets there while the app waits: now the window goes.
+    app.js("more-0", "window.hows = []; 1");
+    app.red("more-0");
+    until("the page to be asked again", || {
+        hows(&app, "more-0").ends_with("ask").then_some(())
+    });
+    answers(&app, "more-0", "done");
+    until("a closed window", || {
+        app.windows().get("more-0").is_none().then_some(())
+    });
+    // The first window only hides, and it is asked all the same: a no that nobody sees is as bad.
+    answers(&app, &page, "needs_you");
+    app.red(&page);
+    until("the first page to be asked", || {
+        (hows(&app, &page) == "begin").then_some(())
+    });
+    thread::sleep(A_MOMENT);
+    assert_eq!(app.windows()[&page]["visible"], true);
+    answers(&app, &page, "done");
+    app.red(&page);
+    until("a hidden window", || {
+        (app.windows()[&page]["visible"] == false).then_some(())
+    });
+}
+
+/// What a page saves when it hears that its window is to go gets to the server, because the
+/// window waits for it. Nothing that a page saves when it is thrown away does.
+#[test]
+fn what_a_page_saves_while_its_window_closes_gets_there() {
+    let mac = Mac::new();
+    let app = mac.start();
+    let page = app.page();
+    let new = json!({ "window": { "new_window": { "address": "/issues/TST-1" } } });
+    assert_eq!(app.call(&page, &new)["status"], 200);
+    app.loaded("more-0");
+    app.key("more-0");
+    app.js(
+        "more-0",
+        "addEventListener('nonlinear:leaving', (event) => {
+           event.stopImmediatePropagation();
+           window.saved ??= fetch('/v1/call', { method: 'POST',
+             headers: { Authorization: 'Bearer ' + window.keptKey, 'Content-Type': 'application/json' },
+             body: JSON.stringify({ request_id: crypto.randomUUID(),
+               place: { program: 'window', folder: '/' },
+               op: { window: { set_pref: { key: 'at the end', value: 1 } } } }) })
+             .then(() => { window.isSaved = true });
+           event.detail.state = window.isSaved ? 'done' : 'saving';
+         }, true); 1",
+    );
+    app.red("more-0");
+    until("a closed window", || {
+        app.windows().get("more-0").is_none().then_some(())
+    });
+    let basics = app.call(&page, &json!({ "window": "basics" }));
+    assert_eq!(basics["body"]["ok"]["prefs"]["at the end"], 1, "{basics}");
+}
+
+/// A page that has stopped can't show what it has, so its window must not stay for good.
+#[test]
+fn a_window_whose_page_says_nothing_closes_at_the_second_try() {
+    let mac = Mac::new();
+    let app = mac.start();
+    let page = app.page();
+    let new = json!({ "window": { "new_window": { "address": "/" } } });
+    assert_eq!(app.call(&page, &new)["status"], 200);
+    app.loaded("more-0");
+    // Nothing that the app can read.
+    answers(&app, "more-0", "later");
+    app.red("more-0");
+    // It asks for two seconds, and then lets it be.
+    let asked = || hows(&app, "more-0").len();
+    until("the app to stop asking", || {
+        let before = asked();
+        thread::sleep(A_MOMENT);
+        (before > 0 && asked() == before).then_some(())
+    });
+    assert_eq!(app.windows()["more-0"]["visible"], true);
+    app.red("more-0");
+    until("a closed window", || {
+        app.windows().get("more-0").is_none().then_some(())
+    });
+}
+
+/// A page that was busy once has something unsaved much later. Its window is asked again then,
+/// and doesn't go on the word of an old silence.
+#[test]
+fn a_window_whose_page_said_nothing_once_is_asked_again_at_the_next_try() {
+    let mac = Mac::new();
+    let app = mac.start();
+    let page = app.page();
+    let new = json!({ "window": { "new_window": { "address": "/" } } });
+    assert_eq!(app.call(&page, &new)["status"], 200);
+    app.loaded("more-0");
+    let asked = || hows(&app, "more-0").len();
+    let stops_asking = || {
+        until("the app to stop asking", || {
+            let before = asked();
+            thread::sleep(A_MOMENT);
+            (before > 0 && asked() == before).then_some(())
+        });
+    };
+    // The page is busy for a moment: nothing that the app can read.
+    answers(&app, "more-0", "later");
+    app.red("more-0");
+    stops_asking();
+    assert_eq!(app.windows()["more-0"]["visible"], true);
+    // The owner goes on working in it, and by now something in it isn't saved.
+    answers(&app, "more-0", "needs_you");
+    let before = asked();
+    app.red("more-0");
+    until("the page to be asked, or its window to be gone", || {
+        (app.windows().get("more-0").is_none() || asked() > before).then_some(())
+    });
+    thread::sleep(A_MOMENT);
+    assert!(
+        app.windows().get("more-0").is_some(),
+        "the window was closed without its page being asked again"
+    );
+    assert!(asked() > before, "the page wasn't asked again");
+    // Silent once more: that is once in a row, so the window stays. At the next try it goes.
+    answers(&app, "more-0", "later");
+    app.red("more-0");
+    stops_asking();
+    assert_eq!(app.windows()["more-0"]["visible"], true);
+    app.red("more-0");
+    until("a closed window", || {
+        app.windows().get("more-0").is_none().then_some(())
+    });
+}
+
+/// The Mac must be able to shut down, and the owner to get out.
+#[test]
+fn quitting_asks_the_pages_first_and_a_second_quit_right_after_goes_through() {
+    let mac = Mac::new();
+    let mut app = mac.start();
+    let page = app.page();
+    // The window is hidden, and something in it isn't saved.
+    app.red(&page);
+    until("a hidden window", || {
+        (app.windows()[&page]["visible"] == false).then_some(())
+    });
+    answers(&app, &page, "needs_you");
+    app.tell(&json!({ "do": "quit" }));
+    until("the page to be asked", || {
+        (hows(&app, &page) == "begin").then_some(())
+    });
+    // It comes back, so that somebody sees why.
+    until("the window", || {
+        (app.windows()[&page]["visible"] == true).then_some(())
+    });
+    thread::sleep(A_MOMENT);
+    assert!(app.is_running());
+    assert!(is_reached(&mac.data()));
+    // Once more: the page is told to keep what it can, and the app waits for that.
+    app.tell(&json!({ "do": "quit" }));
+    assert!(app.ended().success());
+    assert!(!mac.data().join("server.json").exists());
+    let app = mac.start();
+    let page = app.page();
+    let basics = app.call(&page, &json!({ "window": "basics" }));
+    assert_eq!(basics["body"]["ok"]["prefs"]["at the end"], 1, "{basics}");
+}
+
+/// The owner saves what held the first Quit up, and changes something else. That is on its
+/// way at the second Quit, and gets the same moment as at any Quit.
+#[test]
+fn a_second_quit_right_after_asks_once_more_and_waits_for_what_is_on_its_way() {
+    let mac = Mac::new();
+    let mut app = mac.start();
+    let page = app.page();
+    answers(&app, &page, "needs_you");
+    app.tell(&json!({ "do": "quit" }));
+    until("the page to be asked", || {
+        (hows(&app, &page) == "begin").then_some(())
+    });
+    thread::sleep(A_MOMENT);
+    assert!(app.is_running());
+    // Half a second after it is asked the next time, all of it is there.
+    answers(&app, &page, "saving");
+    app.js(&page, "window.soon = 500; 1");
+    app.tell(&json!({ "do": "quit" }));
+    assert!(app.ended().success());
+    // The page was never told to keep what it can in a hurry: nothing was left to keep.
+    let app = mac.start();
+    let page = app.page();
+    let basics = app.call(&page, &json!({ "window": "basics" }));
+    assert_eq!(
+        basics["body"]["ok"]["prefs"].get("at the end"),
+        None,
+        "{basics}"
+    );
+}
+
+#[test]
+fn quitting_waits_a_moment_for_what_a_page_still_saves() {
+    let mac = Mac::new();
+    let mut app = mac.start();
+    let page = app.page();
+    answers(&app, &page, "saving");
+    // A third of a second after it is asked, it is there.
+    app.js(&page, "window.soon = 300; 1");
+    app.tell(&json!({ "do": "quit" }));
+    assert!(app.ended().success());
+    assert!(!mac.data().join("server.json").exists());
 }

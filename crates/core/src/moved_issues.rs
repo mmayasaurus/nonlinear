@@ -1,16 +1,25 @@
 //! Moving issues to another team. Each gets a number of the new team, and the ID it had
 //! goes on meaning it: nothing else ever gets that number.
 
+use std::collections::BTreeMap;
+
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::board::{above, place_before, top_of};
-use crate::claims::{end_by_a_move, end_in_another_team, status_kind, team_prefix};
+use crate::claims::{
+    end_by_a_move, end_in_another_team, ends_in_another_team, status_kind, team_prefix, was_shown,
+};
 use crate::edit::now;
 use crate::edit_events::name_of;
+use crate::edit_issue::set_proof_level;
 use crate::issues::{Found, find_issue, issue_name, touch};
 use crate::label_names::in_group;
-use crate::labels::{Labels, On, Worn, put_on, take_off, those_that_show};
+use crate::labels::{
+    Labels, On, Worn, one_shows, own_level, own_looks, owner_comes_along, put_on, take_off,
+    those_that_show,
+};
+use crate::prefs::take_drafts_along;
 use crate::retired::owned_by_somebody_here;
 use crate::sizes::changed_at_once;
 use crate::store::newest_event;
@@ -19,18 +28,26 @@ use crate::teams::{finishes, first_status, status_numbered, team_id};
 use crate::things::Thing;
 use crate::undo::{Event, value_words};
 use crate::undo_rules::events_of_step;
-use crate::{Actor, ChangedSince, CoreError, Ctx, Field, MovedIssue, MovedToTeam, Store, Tx, What};
+use crate::{
+    Actor, ChangedSince, CoreError, Ctx, Field, Had, MovedIssue, MovedToTeam, Ms, Store, Tx, What,
+};
 
 impl Store {
     /// Moves issues to the team with this prefix, all of them or none, and says what each
     /// is called there and what stayed behind. One that is there already stays as it is
     /// and isn't in the answer. That also has the numbers of the events that can be taken
     /// back. Owner only.
+    ///
+    /// The claim on an issue ends if its agent may not work in that team. `had` says who had
+    /// each of the issues when they were shown to the owner, by the IDs in `ids`. If an issue
+    /// whose claim would end has somebody else by now, or the same agent with a later claim,
+    /// nothing is moved, and the refusal says who has it, as for a move by hand.
     pub fn move_to_team(
         &self,
         ctx: &Ctx,
         ids: &[String],
         team: &str,
+        had: &BTreeMap<String, Had>,
     ) -> Result<MovedToTeam, CoreError> {
         // Checked here because a repeated request never reaches the change.
         if ctx.actor != Actor::Owner {
@@ -41,7 +58,7 @@ impl Store {
             ));
         }
         changed_at_once(ids.len())?;
-        self.write(ctx, "move_to_team", &(ids, team), |tx| {
+        self.write(ctx, "move_to_team", &(ids, team, had), |tx| {
             let since = newest_event(tx.conn)?;
             let team = team_id(tx.conn, team)?;
             let mut moved = Vec::new();
@@ -49,7 +66,9 @@ impl Store {
                 // One that is named twice is there by the second time.
                 let issue = find_issue(tx.conn, id)?;
                 if issue.team != team {
-                    moved.push(move_one(tx, &issue, team)?);
+                    let one = move_one(tx, &issue, team, had.get(id))
+                        .map_err(|error| crate::edit::asked_as(error, &What::Issue(id.clone())))?;
+                    moved.push(one);
                 }
             }
             Ok(MovedToTeam {
@@ -97,18 +116,23 @@ fn number_in(tx: &Tx, issue: &Found, team: i64) -> Result<(i64, String), CoreErr
     Ok((number, format!("{prefix}-{number}")))
 }
 
-fn move_one(tx: &Tx, issue: &Found, team: i64) -> Result<MovedIssue, CoreError> {
+fn move_one(tx: &Tx, issue: &Found, team: i64, had: Option<&Had>) -> Result<MovedIssue, CoreError> {
+    // Before anything is written: the owner ends no claim that they weren't shown.
+    if let Some(claim) = ends_in_another_team(tx.conn, issue.id, team)? {
+        was_shown(tx.conn, &claim, had)?;
+    }
     let (number, id) = number_in(tx, issue, team)?;
     // Before the move: whoever loses it began under the old ID.
     end_in_another_team(tx, issue, team, &id)?;
 
-    let (kind, left_project): (String, Option<String>) = tx.conn.query_row(
-        "SELECT statuses.kind, projects.name
-         FROM issues JOIN statuses ON statuses.id = status_id
-         LEFT JOIN projects ON projects.id = project_id WHERE issues.id = ?1",
-        [issue.id],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )?;
+    let (kind, left_project, finished_at): (String, Option<String>, Option<Ms>) =
+        tx.conn.query_row(
+            "SELECT statuses.kind, projects.name, finished_at
+             FROM issues JOIN statuses ON statuses.id = status_id
+             LEFT JOIN projects ON projects.id = project_id WHERE issues.id = ?1",
+            [issue.id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
     let there = first_status(tx.conn, team, &kind)?;
     let labels = take_labels(tx, issue, team)?;
     let place = Place {
@@ -116,6 +140,8 @@ fn move_one(tx: &Tx, issue: &Found, team: i64) -> Result<MovedIssue, CoreError> 
         number,
         id: &id,
         status: there.id,
+        // It is of the same kind, so nothing was finished by this or opened again.
+        finished_at,
         order: top_of(tx.conn, there.id)?,
         project: None,
     };
@@ -136,6 +162,7 @@ struct Place<'a> {
     number: i64,
     id: &'a str,
     status: i64,
+    finished_at: Option<Ms>,
     order: f64,
     project: Option<i64>,
 }
@@ -143,17 +170,26 @@ struct Place<'a> {
 /// Puts an issue there, and says so in the history. Its labels are changed already: those
 /// that it had and those that it has.
 fn put_there(tx: &Tx, issue: &Found, to: &Place, [had, has]: [&[i64]; 2]) -> Result<(), CoreError> {
-    let (status, order, project): (i64, f64, Option<i64>) = tx.conn.query_row(
-        "SELECT status_id, board_order, project_id FROM issues WHERE id = ?1",
-        [issue.id],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-    )?;
+    let (status, order, project, finished_at): (i64, f64, Option<i64>, Option<Ms>) =
+        tx.conn.query_row(
+            "SELECT status_id, board_order, project_id, finished_at FROM issues WHERE id = ?1",
+            [issue.id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )?;
     let was_below = above(tx.conn, issue.id)?;
+    // That stays as it is. It says what the label for the owner's own look had brought.
+    let own_level = own_level(tx.conn, issue.id)?;
     tx.conn.execute(
         "UPDATE issues SET team_id = ?1, number = ?2, status_id = ?3, board_order = ?4,
-             project_id = ?5 WHERE id = ?6",
+             project_id = ?5, finished_at = ?6 WHERE id = ?7",
         params![
-            to.team, to.number, to.status, to.order, to.project, issue.id
+            to.team,
+            to.number,
+            to.status,
+            to.order,
+            to.project,
+            to.finished_at,
+            issue.id
         ],
     )?;
     tx.conn.execute(
@@ -161,17 +197,22 @@ fn put_there(tx: &Tx, issue: &Found, to: &Place, [had, has]: [&[i64]; 2]) -> Res
         params![issue.name, issue.id],
     )?;
     touch(tx, issue.id)?;
+    // What the owner has begun to write for it goes along, there and back.
+    take_drafts_along(tx, &issue.name, to.id)?;
     // All that is needed to put it back.
     tx.event(
         "issue.team",
         Some(issue.id),
         json!({
-            "issue": issue.name, "team": issue.team, "status": status, "order": order,
-            "above": was_below, "project": project, "labels": had,
+            "issue": issue.name, "team": issue.team, "status": status,
+            "finished_at": finished_at, "order": order,
+            "above": was_below, "project": project, "labels": had, "own_level": own_level,
         }),
         json!({
-            "issue": to.id, "team": to.team, "status": to.status, "order": to.order,
+            "issue": to.id, "team": to.team, "status": to.status,
+            "finished_at": to.finished_at, "order": to.order,
             "above": above(tx.conn, issue.id)?, "project": to.project, "labels": has,
+            "own_level": own_level,
         }),
     )
 }
@@ -210,7 +251,7 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
     }
     let status = then["status"].as_i64().unwrap_or_default();
     let status = status_numbered(conn, status)?;
-    let over = changed_there(conn, &issue, then, since)?;
+    let mut over = changed_there(conn, &issue, then, since)?;
 
     let (number, id) = number_in(tx, &issue, team)?;
     // Whoever had it before it was moved had it in that team.
@@ -218,20 +259,44 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
         end_in_another_team(tx, &issue, team, &id)?;
     }
     end_by_a_move(tx, issue.id, &status)?;
-    if finishes(&status_kind(conn, issue.id)?) && !finishes(&status.kind) {
+    let kind = status_kind(conn, issue.id)?;
+    if finishes(&kind) && !finishes(&status.kind) {
         owned_by_somebody_here(tx, issue.id)?;
     }
+    // Whoever finished it once more in the other team did that at another time, and nobody is
+    // asked about it. So that stays, unless the owner is asked about its status.
+    let is_asked = over.iter().any(|one| one.field == Some(Field::Status));
+    let can_stay = !is_asked && kind == status.kind;
+    let finished_at = finishes(&status.kind)
+        .then(|| when_finished(tx, issue.id, event, can_stay))
+        .transpose()?;
     let order = then["order"].as_f64().unwrap_or_default();
     let place = Place {
         team,
         number,
         id: &id,
         status: status.id,
+        finished_at,
         order: place_before(tx, issue.id, event.id, status.id, order)?,
         project,
     };
     let had = numbers(&then["labels"]);
+    let looks = own_looks(conn, issue.id)?;
     let labels = put_back_labels(tx, &issue, team, &had)?;
+    let level = level_of_the_label(conn, issue.id, &looks, event)?;
+    if let Some([now, back]) = &level {
+        let words = |level| value_words(conn, Field::ProofLevel, level);
+        over.push(ChangedSince {
+            what: issue.name.clone(),
+            field: Some(Field::ProofLevel),
+            called: Field::ProofLevel.called().into(),
+            now: words(now)?,
+            back: words(back)?,
+            by: None,
+            at: None,
+            also: None,
+        });
+    }
     if finishes(&status.kind) {
         // A finished issue isn't stuck. That has an event of its own, so that whoever takes this
         // back has the reason again. It comes first, because on the way there the issue has to
@@ -239,11 +304,10 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
         set_stuck(tx, issue.id, None)?;
     }
     put_there(tx, &issue, &place, [&labels.before, &labels.after])?;
-    // It may have been finished there, or taken up again.
-    conn.execute(
-        "UPDATE issues SET finished_at = iif(?1, coalesce(finished_at, ?2), NULL) WHERE id = ?3",
-        params![finishes(&status.kind), tx.now, issue.id],
-    )?;
+    // In an event of its own, so that whoever takes this back has the other level again.
+    if let Some([_, back]) = &level {
+        set_proof_level(tx, issue.id, back)?;
+    }
     Ok(Moving {
         event: event.id,
         moved: MovedIssue {
@@ -255,6 +319,47 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
         },
         over,
     })
+}
+
+/// When an issue was finished that goes back to a finished status: the time that it had before
+/// this event. Or the one that it has by now, if it got another one since the event and that
+/// `can_stay`. The history of an older move doesn't have the time. Then it is the one that it
+/// has by now, or this moment if it is open.
+fn when_finished(tx: &Tx, issue: i64, event: &Event, can_stay: bool) -> Result<Ms, CoreError> {
+    let sql = "SELECT finished_at FROM issues WHERE id = ?1";
+    let now: Option<Ms> = tx.conn.query_row(sql, [issue], |r| r.get(0))?;
+    let [then, since] = [&event.before, &event.after].map(|side| side["finished_at"].as_i64());
+    let at = if can_stay && now != since {
+        now
+    } else {
+        then.or(now)
+    };
+    Ok(at.unwrap_or(tx.now))
+}
+
+/// What becomes of an issue's own level when the label for the owner's own look has just come
+/// back with a move, or gone: the one that it has, and the one that it gets. Nothing if it stays.
+/// `had` are the ones that it had until now. If they were all in the trash, nobody saw one, so the
+/// first one that shows counts as one that comes.
+fn level_of_the_label(
+    conn: &Connection,
+    issue: i64,
+    had: &[Worn],
+    event: &Event,
+) -> Result<Option<[Value; 2]>, CoreError> {
+    let has = own_looks(conn, issue)?;
+    let shows_again = !one_shows(had) && one_shows(&has);
+    let now = json!(own_level(conn, issue)?);
+    let back = match (!had.is_empty() && !shows_again, !has.is_empty()) {
+        (false, true) if owner_comes_along(conn, issue, event, &has)? => json!("owner"),
+        // It came with the label, or the issue would have had it then.
+        (true, false) if now == "owner" => match event.before.get("own_level") {
+            Some(level) => level.clone(),
+            None => return Ok(None),
+        },
+        _ => return Ok(None),
+    };
+    Ok((now != back).then_some([now, back]))
 }
 
 /// Whether somebody has an issue who had it when this event happened.
@@ -293,6 +398,9 @@ fn changed_there(
         return Ok(vec![one(None, "team", Some(now), Some(back))]);
     }
     let its = Thing::find(conn, &What::Issue(issue.name.clone()))?;
+    let back = status_numbered(conn, then["status"].as_i64().unwrap_or_default())?;
+    // Going back would make something else of it: open, or finished in another way.
+    let turns = status_kind(conn, issue.id)? != back.kind;
     let mut over = Vec::new();
     for field in [Field::Status, Field::Project, Field::Labels] {
         let name = name_of(field);
@@ -304,7 +412,14 @@ fn changed_there(
             Field::Labels => json!(those_that_show(conn, &numbers(&since[&name]))?),
             _ => since[&name].clone(),
         };
-        if *is != was {
+        // Somebody gave it the same status once more, at another time. A move from before the
+        // history kept that time can't say so.
+        let once_more = turns
+            && field == Field::Status
+            && since
+                .get("finished_at")
+                .is_some_and(|at| at.as_i64() != now["finished_at"].as_i64());
+        if *is != was || once_more {
             let words = |value: &Value| value_words(conn, field, value);
             let (now, back) = (words(&now)?, words(&then[&name])?);
             over.push(one(Some(field), field.called(), now, back));

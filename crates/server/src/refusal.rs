@@ -96,12 +96,28 @@ impl From<CoreError> for Refusal {
                 detail,
                 nothing_done: false,
             },
-            // Nobody has to stand down. Whoever asked looks at what is there, and decides.
-            CoreError::Changed { what, field, now } => Refusal {
+            // Another window was first. Whoever asked puts both texts together.
+            CoreError::OtherDraft { key, now } => Refusal {
                 status: StatusCode::CONFLICT,
                 stand_down: None,
                 message: words,
-                detail: json!({ "what": what, "field": field, "now": now }),
+                detail: json!({ "draft": key, "now": now }),
+                nothing_done: false,
+            },
+            // Nobody has to stand down. Whoever asked looks at what is there, and decides.
+            // `changed` says which thing of the call it was, as the call named it. Not to be
+            // taken for the list of the same name that an undo is refused with: that one has
+            // no `field`.
+            CoreError::Changed {
+                what,
+                field,
+                now,
+                asked,
+            } => Refusal {
+                status: StatusCode::CONFLICT,
+                stand_down: None,
+                message: words,
+                detail: json!({ "what": what, "field": field, "now": now, "changed": asked }),
                 nothing_done: false,
             },
             CoreError::ChangedSince { changed, shown } => Refusal {
@@ -122,6 +138,10 @@ impl From<CoreError> for Refusal {
             CoreError::Invalid(message) | CoreError::CantUse { message, .. } => {
                 Refusal::invalid(message)
             }
+            CoreError::AlreadyDone(message) => Refusal {
+                detail: json!({ "done": true }),
+                ..Refusal::invalid(message)
+            },
             CoreError::Forbidden(message) => Refusal::forbidden(message),
             // The same as at the door, which they had passed.
             CoreError::UnknownKey => unknown_key(Source::Program),

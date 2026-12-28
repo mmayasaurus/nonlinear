@@ -146,13 +146,14 @@ def CrewMove(small=False):
 # ------------------------------------------------ When a Claude account is nearly used up: the setting
 def setting(p, itself, small=False):
     """`itself`: they move by themselves. At first Nonlinear only suggests."""
-    risk = '<span style="display: block; margin-top: 5px; color: var(--ink)">Anthropic’s rules don’t clearly say whether a program may do this. So there is some risk for your accounts.</span>'
+    from company import companyrule  # here, because that file draws on this one
     lead = lambda ic: p.ic(ic, 22, "color: var(--acc)")
     first = choice(p, lead("waiting"), "Suggest who could move, and wait for my yes", "You find the suggestion at that account, here and under Usage and stats.", not itself)
-    then = choice(p, lead("start"), "Move them by itself", "Only to an account that has room. Your Inbox tells you each time, and you can undo it." + risk, itself)
+    then = choice(p, lead("start"), "Move them by itself", "Only to an account that has room. Your Inbox tells you each time, and you can undo it.", itself)
+    rule = f'<div style="margin: -3px 0 2px; padding: 0 16px 0 52px">{companyrule(p, "Anthropic", itself, small=False)}</div>' if itself else ""  # under the choice and not in it: a link can't stand inside a button
     one = lambda a: f'<label style="display: flex; align-items: center; gap: 11px; min-height: {30 if small else 34}px; font-size: 15px; font-weight: 500">{realtick(p, True, size=18)}{a}</label>'
     where = f'<fieldset style="margin: {10 if small else 14}px 0 0; padding: 0 0 0 18px; border: 0; border-left: 2px solid var(--line)"><legend style="float: left; width: 100%; margin-bottom: 3px; padding: 0; font-size: 15px; font-weight: 700">Agents may be moved here</legend><div style="clear: both">{one(ONE)}{one(TWO)}</div><p style="margin: 3px 0 0; {MUT}">An account without a tick is left alone.</p></fieldset>' if itself else ""
-    return f'<section aria-label="When a Claude account is nearly used up" style="margin-top: {22 if small else 28}px"><h2 style="margin: 0; font-size: 17px; line-height: 1.3; font-weight: 700">When a Claude account is nearly used up</h2><p style="margin: 3px 0 {10 if small else 13}px"><span style="{MUT}">That is when {NEARLY}% of one of its limits is used.</span> Codex and Gemini agents are only ever moved by you.</p><div role="group" style="display: flex; flex-direction: column; gap: 8px">{first}{then}</div>{where}</section>'
+    return f'<section aria-label="When a Claude account is nearly used up" style="margin-top: {22 if small else 28}px"><h2 style="margin: 0; font-size: 17px; line-height: 1.3; font-weight: 700">When a Claude account is nearly used up</h2><p style="margin: 3px 0 {10 if small else 13}px"><span style="{MUT}">That is when {NEARLY}% of one of its limits is used.</span> Every company where you have two accounts has this choice.</p><div role="group" style="display: flex; flex-direction: column; gap: 8px">{first}{then}{rule}</div>{where}</section>'
 def AccountsSuggest():
     """As it is at first. The suggestion that it speaks of stands at Claude, account 1."""
     p = Page()

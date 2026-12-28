@@ -476,7 +476,7 @@ fn an_issue_with_another_id_is_the_last_line() {
     let both = json!({ "field": "teams", "from": ["TST"], "to": ["TST", "OTH"] });
     let who = json!({ "crew": a.ok(&["whoami"])["crew"] });
     team.owner(json!({ "edit": [{ "what": who, "changes": [both] }] }));
-    team.owner(json!({ "owner": { "move_to_team": { "ids": [id], "team": "OTH" } } }));
+    team.owner(json!({ "owner": { "move_to_team": { "ids": [id], "team": "OTH", "had": { &id: team.shown(&id) } } } }));
     const LINE: &str = "TST-1 is OTH-1 now.";
     assert!(!b.does(&["areas"]).contains(LINE));
     let out = a.does(&["comment", &id, "Half of it is done."]);

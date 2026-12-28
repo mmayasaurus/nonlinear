@@ -91,6 +91,10 @@ fn issue_of(b: &Bench, kind: &str, done_means: &[&str]) -> String {
         done_means: done_means.iter().map(|line| (*line).into()).collect(),
         touches: vec!["src".into()],
         outside: false,
+        status: None,
+        owners: Vec::new(),
+        due_on: None,
+        files: Vec::new(),
     };
     b.store.create_issue(&owner_ctx(), new, true).unwrap()
 }
@@ -1030,7 +1034,9 @@ fn the_owner_fails_anyones_check() {
     let (b, id, a, z) = two();
     work(&b, &id, &a);
     b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
-    b.store.check(&owner_ctx(), &id, false, "Not yet.").unwrap();
+    b.store
+        .check_as_shown(&owner_ctx(), &id, false, "Not yet.", b.shown(&id).as_ref())
+        .unwrap();
     let v = view(&b, &id);
     assert_eq!(v.status_kind, "todo");
     assert_eq!(v.claim, None);
@@ -2154,7 +2160,9 @@ fn a_claim_that_somebody_else_finished_or_checked_was_lost() {
     assert_eq!(hears(&a), None);
     // Another agent checks it, and the owner gives the verdict in its place.
     b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
-    b.store.check(&owner_ctx(), &id, false, "No").unwrap();
+    b.store
+        .check_as_shown(&owner_ctx(), &id, false, "No", b.shown(&id).as_ref())
+        .unwrap();
     assert_eq!(last_reason(&b).as_deref(), Some("checked"));
     assert_eq!(ended_by(&b).as_deref(), Some("owner"));
     let said = hears(&z).unwrap();
@@ -2173,7 +2181,9 @@ fn a_claim_that_somebody_else_finished_or_checked_was_lost() {
     assert_eq!(hears(&z), None);
     // The owner finishes what an agent is at work on.
     b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
-    b.store.done(&owner_ctx(), &id, "It is fine.").unwrap();
+    b.store
+        .mark_done(&owner_ctx(), &id, "It is fine.", b.shown(&id).as_ref())
+        .unwrap();
     assert_eq!(last_reason(&b).as_deref(), Some("finished"));
     assert_eq!(ended_by(&b).as_deref(), Some("owner"));
     assert_eq!(

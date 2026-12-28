@@ -1,0 +1,9 @@
+query InitiativeUpdates($first: Int!, $after: String) {
+  initiativeUpdates(first: $first, after: $after, includeArchived: true) {
+    nodes {
+      id createdAt updatedAt archivedAt commentCount isDiffHidden isStale slugId
+      body reactionData health diff diffMarkdown editedAt url initiative { id } user { id }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}
