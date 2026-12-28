@@ -106,7 +106,7 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 
 ## Agents and automation
 
-Four of Linear's AI features use Linear's credits: the cloud agent, automations, the review agent and questions about the code. The others are part of its plan. Its Workbench, a beta that has to be turned on, can also run Codex and Claude Code on your own computer and your own plan. So running on your own plan doesn't set us apart by itself any more. Here nothing uses credits.
+Four of Linear's AI features use Linear's credits: the cloud agent, automations, the review agent and questions about the code. The others are part of its plan. Its Workbench, a beta that has to be turned on, can also run Codex and Claude Code on your own computer and your own plan. So running on your own plan doesn't set us apart by itself any more. Here nothing uses credits, unless you put in an API key of your own and choose what runs on it. Nothing is locked because of a company's rule. Where a choice can cost you an account, one sentence says so when you pick it.
 
 | Feature | Stage |
 |---|---|
@@ -121,7 +121,7 @@ Four of Linear's AI features use Linear's credits: the cloud agent, automations,
 | Opening an issue in your own coding tool, with the prompt filled in and your own words around it; copying it as a prompt; a link or a script of your own | Not planned yet. 1b has a text to paste, and `non start` (3) makes the branch and the folder |
 | The next message waits in line while an agent works | Not planned yet |
 | Following, steering and starting an agent from the phone | Who is at work 2, writing to the orchestrator 6a, stopping a goal 6b, changes and notes on them 11a. Other chats: not planned yet, named for later in 12. Starting one: the plan for 6 recommends against it |
-| Cloud coding agent, coding environments | 6b on the Mac; cloud agents 10 |
+| Cloud coding agent, coding environments | 6b on the Mac; cloud agents 10, also started from here if you put in an API key of Anthropic, OpenAI or Google |
 | Secrets for a project's tests, browser testing | Not planned yet, named for later in 6 |
 | An agent that repairs its own pull request: failed checks, conflicts, comments | 6b, inside a goal |
 | Signed commits by agents | Not planned yet |
@@ -229,7 +229,7 @@ What people have built on top of Linear. The Raycast extension's store page show
 | Whiteboard planning (Miro, Spreo) | On the canvas | 8 |
 | Notes pinned to a spot of a design (Marker.io, Midge, Figma) | On the canvas, answered by the agent that drew it | 8 |
 | Meeting notes into issues (Circleback, Fireflies, Tactiq) | Paste or drop notes in the orchestrator's chat | 6a |
-| Handing issues to coding agents (Cursor, Devin, Factory and many more) | The crew itself | 1a and 6b |
+| Handing issues to coding agents (Cursor, Devin, Factory and many more) | The crew itself, on accounts of Claude, Codex, Gemini and GLM. OpenRouter with all its models, Kimi, Grok, Muse, DeepSeek and any other service are planned, and keys for all of them | 1a and 6b; the others after 1b |
 | A board that starts an agent for each issue, in a folder of its own, and again after an error (Symphony by OpenAI, Cyrus, OpenSwarm) | The orchestrator and its goals | 6b |
 | The rules for agents and the settings as one file in the repository (Symphony) | Not decided | Not planned yet |
 | Many coding agents beside each other, each in its own worktree, with issues handed over (Emdash) | The workbench and the chats | 11 and 12b |

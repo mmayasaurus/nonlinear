@@ -18,7 +18,10 @@ Each stage ends with something the owner can use. The order in the design still 
 | 9: [planning](2026-12-26-stage-9a-planning.md), [automation and reports](2026-12-26-stage-9b-automation-and-reports.md), [code review](2026-12-26-stage-9c-code-review.md), [customers and requests](2026-12-26-stage-9d-customers-and-requests.md), [connections](2026-12-26-stage-9e-connections.md), [people and security](2026-12-26-stage-9f-people-and-security.md), [at the same time](2026-12-27-stage-9g-at-the-same-time.md) | planned. 9f and 9g were one plan at first. 9f has its log with 9e, then sharing between people who each have a Nonlinear, then people without one, then a company's sign-in. 9g comes after the second of these; for one person with two devices it can come right after 2 and 7 |
 | [10, cloud agents](2026-12-26-stage-10-cloud-agents.md) | planned |
 | [11, the workbench](2026-12-26-stage-11-the-workbench.md) | drawn and approved, planned; its first part can come right after stage 3 |
-| [12, chats](2026-12-26-stage-12-chats.md) | drawn and approved, planned. Its first part comes right after 1b and doesn't wait for 1c; the second needs a yes of its own |
+| [12, chats](2026-12-26-stage-12-chats.md) | drawn and approved, planned. Its first part comes right after 1b and doesn't wait for 1c; the second needs a yes of its own. How long conversations are kept is a task at the end of the first |
+| [API keys, and agents in the cloud](2026-12-27-api-keys-and-cloud-agents.md), added on 2026-12-27 | planned, not drawn yet. Part A (keys, on this Mac) comes after 12b; part B (the company's cloud) is the second half of stage 10. Both need a yes of their own |
+| [OpenRouter and other services](2026-12-27-openrouter-and-other-services.md), added on 2026-12-27 | planned, not drawn yet. The best one to begin with: its trial costs nothing |
+| [More AI programs](2026-12-27-more-ai-programs.md): Kimi, Grok, Muse, GLM and DeepSeek beside Claude, Codex and Gemini, added on 2026-12-27 | planned, not drawn yet. Its first task needs nothing of the rest: Grok also runs the hooks that are in Claude Code. Each program can be used before its trial with a real account, and says so. Where an account is at risk by a company's own words stands there too, in one table, and so do "Sign in with ChatGPT" (chats on the plan without Codex, after a trial of one answer) and the choice whether agents may sign in for you |
 | [Where it runs](2026-12-27-where-it-runs.md), added on 2026-12-27 | planned and decided. How things get to the phone and to other people: Cloudflare, Supabase, a server of one's own, straight to the Mac; later a home on a server |
 | [Where work is saved](2026-12-27-where-work-is-saved.md), added on 2026-12-27 | planned and decided. Places in a cloud, backups there, a copy in one's own database |
 
@@ -44,6 +47,10 @@ lane F     "Where it runs" 1 to 3 ▸ 2, the phone, with "Where it runs" 4 betwe
 lane H     "Where work is saved": 10a and 10 after 1b;  11 after 1b's 17 and 2's 5;  then 11b ▸ 11c ▸ 11d ▸ 11e;  12 after 9e
            (only the walks of 11, 11d and 12 wait for 2's 10b)
 lane G     11a, watching agents work, after 3 ▸ 11b, working by hand ▸ 11d, knowing the code
+lane I     API keys, part A, after 12b (6b can use it) ▸ part B, after 3; doesn't wait for 10
+lane J     more AI programs: the table and the form, after 1b's 16 ▸ one program after the other; in chats after 12a and 12b; on a key after I's part A
+           beside them: agents sign in for you ▸ Sign in with ChatGPT, whose trial can come now and whose chats come with 12a
+lane K     OpenRouter first, after I's tasks 3 to 5 (limits, Keychain): sign in, list, chats after 12a ▸ the first company at I's meter ▸ work in projects after 12b ▸ another service
 later      5 ▸ 6a, and the canvas, second part;  7;  9a to 9f beside each other;  10
 ```
 
