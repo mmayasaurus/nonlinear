@@ -3,8 +3,9 @@
 // with `useKept`. It is kept as long as the window is open, and nowhere else.
 
 export interface Place {
-  /** How far each thing with a `data-place` was scrolled, by that name. */
-  scrolled: Map<string, { top: number; left: number }>
+  /** How far each thing with a `data-place` was scrolled, by that name, and how far it was from
+      its end (`rest`). */
+  scrolled: Map<string, { top: number; left: number; rest: number }>
   /** What had the focus: the `data-key` of a line, and the `data-place` that it was in. */
   focus?: { place: string | undefined; key: string } | undefined
   /** What a screen keeps by itself, by name. */

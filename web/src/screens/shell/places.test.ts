@@ -2,9 +2,9 @@ import { expect, test } from 'vitest'
 import { moveOn, placeOf } from './places.ts'
 
 test('an entry of the history keeps what it was told, and another one has its own', () => {
-  placeOf('a').scrolled.set('list', { top: 300, left: 0 })
+  placeOf('a').scrolled.set('list', { top: 300, left: 0, rest: 40 })
   placeOf('a').own.set('folded', ['Done'])
-  expect(placeOf('a').scrolled.get('list')).toEqual({ top: 300, left: 0 })
+  expect(placeOf('a').scrolled.get('list')).toEqual({ top: 300, left: 0, rest: 40 })
   expect(placeOf('b').scrolled.size).toBe(0)
   expect(placeOf('a').own.get('folded')).toEqual(['Done'])
 })

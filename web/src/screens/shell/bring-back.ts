@@ -31,6 +31,8 @@ export function bringBack(frame: HTMLElement, entry: string): () => void {
   let hasFocus = focus === undefined
   /** For so many looks in a row everything was in its place. */
   let still = 0
+  /** While it looks further up in a list: puts that back to where it stood. */
+  let putBack: (() => void) | undefined
 
   const lists = () =>
     [...scrolled].map(([name, { top, left }]) => {
@@ -41,6 +43,13 @@ export function bringBack(frame: HTMLElement, entry: string): () => void {
         go: () => box?.scrollTo(left, top),
       }
     })
+  const boxOfFocus = () => (focus?.place === undefined ? null : frame.querySelector(`[data-place="${CSS.escape(focus.place)}"]`))
+  /** The list with the line stands where it stood, or at its end if it is too short for that. */
+  const isAsFar = () => {
+    const box = boxOfFocus()
+    const kept = scrolled.get(focus?.place ?? '')
+    return box !== null && Math.abs(box.scrollTop - Math.min(kept?.top ?? 0, box.scrollHeight - box.clientHeight)) <= 1
+  }
   const lineNow = () => focus && findFocus(focus, frame)
   /** Something in the screen has the focus, and not only the screen as a whole. */
   const isTaken = () => document.activeElement !== frame && frame.contains(document.activeElement)
@@ -57,6 +66,7 @@ export function bringBack(frame: HTMLElement, entry: string): () => void {
     const { target } = event
     if (target !== document.body && !(target instanceof Node && frame.contains(target))) return
     stop()
+    putBack?.()
     if (document.activeElement === document.body) frame.focus()
   }
 
@@ -73,7 +83,7 @@ export function bringBack(frame: HTMLElement, entry: string): () => void {
     couldReach = canReach
     // Only once the lists are where they were, and have heard of it: a list that gets the focus
     // in a line brings that line into sight, by where it believes it is.
-    if (isThere && !hasFocus) {
+    if ((isThere || isAsFar()) && !hasFocus) {
       const line = lineNow()
       // Later somebody can be elsewhere in the window, and stays there.
       if (line && (!isLate || document.activeElement === frame || document.activeElement === document.body)) line.focus({ preventScroll: true })
@@ -98,30 +108,42 @@ export function bringBack(frame: HTMLElement, entry: string): () => void {
     }
     if (isLate) then()
     else {
-      const box = focus?.place === undefined ? null : frame.querySelector(`[data-place="${CSS.escape(focus.place)}"]`)
-      seek(box, box?.scrollTop ?? 0, canReach ? 0 : PAGES, then)
+      const box = boxOfFocus()
+      const stood = box?.scrollTop ?? 0
+      const kept = scrolled.get(focus?.place ?? '')
+      // A list that got shorter stands at its end now. A line that was in sight is above that by
+      // no more than the list was from its end before.
+      seek(box, stood, !canReach && kept && kept.top - stood > 1 ? kept.rest : 0, PAGES, then)
     }
   }
 
   /** Gives the focus to the line although its list doesn't stand where it stood. If others made
-      the list shorter, the line is further up now, and a long list draws it only there. If it
-      isn't found, the list stays where it is, and the focus is on the screen. */
-  const seek = (box: Element | null, stood: number, pages: number, then: () => void) => {
+      the list shorter, the line can be further up now, by `up` pixels at most, and a long list
+      draws it only there. If it isn't found, the list stays where it is, and the focus is on the
+      screen. */
+  const seek = (box: Element | null, stood: number, up: number, pages: number, then: () => void) => {
+    putBack = undefined
     const line = hasFocus || isTaken() ? undefined : lineNow()
     if (line) {
       line.focus()
       hasFocus = true
-    } else if (!hasFocus && !isTaken() && box && box.scrollTop > 0 && pages > 0) {
-      box.scrollTop -= box.clientHeight * 0.9
+    } else if (!hasFocus && !isTaken() && box && box.scrollTop > 0 && up > 0 && pages > 0) {
+      putBack = () => {
+        box.scrollTop = stood
+      }
+      const step = Math.min(up, box.clientHeight * 0.9)
+      box.scrollTop -= step
       // It hears of that and draws its lines, one picture after the other.
       next = requestAnimationFrame(() => {
         next = requestAnimationFrame(() => {
-          seek(box, stood, pages - 1, then)
+          seek(box, stood, up - step, pages - 1, then)
         })
       })
       return
     } else {
       if (box) box.scrollTop = stood
+      // The line got the focus while the list went to its end, and can be above that now.
+      if (hasFocus && up > 0) lineNow()?.scrollIntoView({ block: 'nearest' })
       if (!frame.contains(document.activeElement)) frame.focus()
     }
     then()

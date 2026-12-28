@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
-import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectWellMade, looks, picture, test } from './nonlinear.ts'
+import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectWellMade, looks, picture, test, type Nonlinear } from './nonlinear.ts'
 
 // The window around every screen, tried with screens that are made up:
 // src/screens/shell/made-up/screens.tsx. "My issues" and "Usage and stats" have no screen
@@ -356,6 +356,164 @@ test('a list whose lines come late is where it was once they are there, unless s
     expect(await focused(page), does).not.toBe('line 60')
     await scrollTo(page, 1_800)
   }
+})
+
+/** Others put these into the trash while the page of an issue is open. Goes on once the window has
+    heard of it. */
+async function trashMeanwhile(page: Page, nonlinear: Nonlinear, ids: readonly string[]) {
+  const there = page.getByRole('status', { name: 'How many issues there are' })
+  const before = Number(await there.textContent())
+  const { rows } = await nonlinear.call({ window: { rows: { current: { team: 'TST' } } } })
+  await nonlinear.call({ owner: { trash: ids.map((id) => ({ kind: 'issue' as const, id, held_by: rows.find((one) => one.id === id)?.claim?.crew ?? null })) } })
+  const isOpen = ids.some((id) => path(page) === `/issue/${id}`)
+  if (isOpen) await expect(page.getByRole('heading', { name: /^There is no issue / })).toBeVisible()
+  else await expect(there).toHaveText(String(before - ids.length))
+}
+const issuesFrom = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, at) => `TST-${String(first + at)}`)
+const line = (page: Page, id: string) => page.getByRole('row', { name: new RegExp(`^${id} `) })
+/** The page of an issue, opened by its line while the list stands at its end, or so many pixels
+    above that. */
+async function openAtTheEnd(page: Page, id: string, above = 0) {
+  await page.locator('[data-place]').evaluate((box, rest) => {
+    box.scrollTo(0, box.scrollHeight - box.clientHeight - rest)
+  }, above)
+  await line(page, id).focus()
+  await expect.poll(() => toTheEnd(page)).toBe(above)
+  await keys(page, 'Enter')
+  await expect(heading(page, id)).toBeVisible()
+}
+const toTheEnd = (page: Page) => page.locator('[data-place]').evaluate((box) => Math.round(box.scrollHeight - box.clientHeight - box.scrollTop))
+/** Notes from now on how far up a list goes after it was further down, in pixels. With `press`
+    somebody presses a key at the first of those moves. */
+const noteWayUp = (page: Page, press = false) =>
+  page.evaluate((isPressed) => {
+    let lowest = 0
+    let isDone = !isPressed
+    document.documentElement.dataset['up'] = '0'
+    document.addEventListener('scroll', ({ target }) => {
+      if (!(target instanceof HTMLElement) || target.dataset['place'] === undefined) return
+      lowest = Math.max(lowest, target.scrollTop)
+      const up = Math.round(lowest - target.scrollTop)
+      document.documentElement.dataset['up'] = String(Math.max(up, Number(document.documentElement.dataset['up'])))
+      if (up < 50 || isDone) return
+      isDone = true
+      document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', bubbles: true }))
+    }, true)
+  }, press)
+const wayUp = (page: Page) => page.evaluate(() => Number(document.documentElement.dataset['up']))
+
+test('whoever stood at the end of a list that lost a line has the focus at once, and a key goes on from there', async ({ nonlinear, openWindow }) => {
+  // The server says no when it is asked for an issue in the trash.
+  const page = await openWindow({ ...shell, path: '/team/TST/issues', mayComplain: true })
+  await expect(page.getByRole('row').first()).toBeVisible()
+  await openAtTheEnd(page, 'TST-55')
+  await trashMeanwhile(page, nonlinear, ['TST-2'])
+  await keys(page, 'Meta+[')
+  await expect(line(page, 'TST-55')).toBeVisible()
+  // Long before the window stops trying to bring the list to where it was.
+  await pictures(page, 10)
+  expect(await focused(page)).toBe('TST-55')
+  await keys(page, 'ArrowDown')
+  await expect.poll(() => focused(page)).toBe('TST-56')
+  expect(await toTheEnd(page)).toBe(0)
+})
+
+test('if the opened issue itself is gone from the end of a list, the list doesn’t jump', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/team/TST/issues', mayComplain: true })
+  await expect(page.getByRole('row').first()).toBeVisible()
+  await openAtTheEnd(page, 'TST-55')
+  await trashMeanwhile(page, nonlinear, ['TST-55'])
+  await noteWayUp(page)
+  await keys(page, 'Meta+[')
+  await expect(line(page, 'TST-56')).toBeVisible()
+  await longAfter(page)
+  expect(await focused(page)).toBe('the screen')
+  expect(await toTheEnd(page)).toBe(0)
+  expect(await wayUp(page), 'how far up the list went').toBe(0)
+})
+
+test('whoever comes back to a list that lost half of itself has the focus at once if their line is in sight', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/team/TST/issues', mayComplain: true })
+  await expect(page.getByRole('row').first()).toBeVisible()
+  // Those above and below it: it is in sight at the end of what is left, and has the focus at once.
+  await openAtTheEnd(page, 'TST-45')
+  await trashMeanwhile(page, nonlinear, [...issuesFrom(2, 16), ...issuesFrom(46, 60)])
+  await keys(page, 'Meta+[')
+  await expect(line(page, 'TST-45')).toBeVisible()
+  await pictures(page, 10)
+  expect(await focused(page)).toBe('TST-45')
+  await expect(line(page, 'TST-45')).toBeInViewport({ ratio: 1 })
+  expect(await toTheEnd(page)).toBe(0)
+})
+
+test('whoever stood a little above the end of a list that lost a few lines has the focus on their line, in sight', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/team/TST/issues', mayComplain: true })
+  await expect(page.getByRole('row').first()).toBeVisible()
+  // The opened line is the uppermost in sight each time. The list can only stand at its end then,
+  // and the line is a little above what is in sight there: once it isn't drawn, and once it is.
+  for (const [id, above, gone] of [['TST-37', 96, issuesFrom(2, 6)], ['TST-36', 132, issuesFrom(7, 16)]] as const) {
+    await openAtTheEnd(page, id, above)
+    await trashMeanwhile(page, nonlinear, gone)
+    await keys(page, 'Meta+[')
+    await expect.poll(() => focused(page)).toBe(id)
+    await longAfter(page)
+    expect(await focused(page)).toBe(id)
+    await expect(line(page, id)).toBeInViewport({ ratio: 1 })
+    // The look is over, so a key goes on from there and moves nothing else.
+    await keys(page, 'ArrowDown')
+    await expect.poll(() => focused(page)).not.toBe(id)
+    await pictures(page, 5)
+    await expect(line(page, id)).toBeInViewport({ ratio: 1 })
+  }
+})
+
+test('a place that was in another view holds up nothing in the view that is there', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/team/TST/issues', mayComplain: true })
+  await expect(page.getByRole('row').first()).toBeVisible()
+  // As a screen has it whose list and board have a place each.
+  const rename = (from: string, to: string) =>
+    page.locator(`[data-place=${from}]`).evaluate((box, name) => {
+      box.setAttribute('data-place', name)
+    }, to)
+  await rename('issues', 'board')
+  await scrollTo(page, 500)
+  await pictures(page, 3)
+  await rename('board', 'issues')
+  await scrollTo(page, 1_000)
+  await line(page, 'TST-36').focus()
+  await keys(page, 'Enter')
+  await expect(heading(page, 'TST-36')).toBeVisible()
+  await keys(page, 'Meta+[')
+  await expect(line(page, 'TST-36')).toBeVisible()
+  await pictures(page, 10)
+  expect(await focused(page)).toBe('TST-36')
+  expect(await scrolled(page)).toBe(1_000)
+
+  await keys(page, 'Enter')
+  await expect(heading(page, 'TST-36')).toBeVisible()
+  await trashMeanwhile(page, nonlinear, ['TST-36'])
+  await noteWayUp(page)
+  await keys(page, 'Meta+[')
+  await expect(line(page, 'TST-37')).toBeVisible()
+  await longAfter(page)
+  expect(await focused(page)).toBe('the screen')
+  expect(await scrolled(page)).toBe(1_000)
+  expect(await wayUp(page), 'how far up the list went').toBe(0)
+})
+
+test('a key pressed while the window looks for the line leaves the list where it stood', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/team/TST/issues', mayComplain: true })
+  await expect(page.getByRole('row').first()).toBeVisible()
+  await openAtTheEnd(page, 'TST-36', 200)
+  // Many lines, and that one too: so it looks further up, and doesn't find it.
+  await trashMeanwhile(page, nonlinear, [...issuesFrom(2, 20), 'TST-36'])
+  await noteWayUp(page, true)
+  await keys(page, 'Meta+[')
+  await expect(line(page, 'TST-56')).toBeVisible()
+  await expect.poll(() => wayUp(page), 'how far up the window looked').toBeGreaterThan(50)
+  await pictures(page, 10)
+  expect(await toTheEnd(page)).toBe(0)
+  expect(await focused(page)).toBe('the screen')
 })
 
 test('whoever comes back to a list that others made shorter has the focus on their line, or on the screen if it is gone', async ({ nonlinear, openWindow }) => {

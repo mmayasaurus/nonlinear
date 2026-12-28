@@ -268,7 +268,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
               onScrollCapture={({ target }) => {
                 if (!(target instanceof HTMLElement) || target.dataset['place'] === undefined) return
                 const place = placeOf(below.entry)
-                if (place.isBroughtBack !== true) place.scrolled.set(target.dataset['place'], { top: target.scrollTop, left: target.scrollLeft })
+                const { scrollTop: top, scrollLeft: left } = target
+                if (place.isBroughtBack !== true) place.scrolled.set(target.dataset['place'], { top, left, rest: target.scrollHeight - target.clientHeight - top })
               }}
               onFocusCapture={({ target, currentTarget }) => {
                 if (target !== currentTarget) placeOf(below.entry).focus = nameOfFocus(target, currentTarget)
