@@ -792,6 +792,7 @@ fn a_refusal_gives_back_no_more_than_300_characters() {
             folder,
             worktree,
             session,
+            program_run: None,
         };
         Spot::look_up(&place).map(drop)
     };

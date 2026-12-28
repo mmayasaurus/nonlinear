@@ -105,3 +105,19 @@ fn a_time_is_said_as_it_was_here_and_with_its_year_if_that_is_another() {
     let here = here("2026-12-31T23:59:00Z", "UTC");
     assert_eq!(here.on(Ms::MAX), "at an unknown time");
 }
+
+/// The day is that of whoever reads it, not the one in UTC.
+#[test]
+fn a_time_from_today_is_said_as_one() {
+    let here = here("2026-12-26T23:30:00Z", "Europe/Vienna");
+    for (time, words) in [
+        ("2026-12-26T23:05:00Z", "today at 00:05"),
+        ("2026-12-26T22:59:00Z", "26 December at 23:59"),
+        ("2025-12-27T09:00:00Z", "27 December 2025 at 10:00"),
+        // From a clock that was wrong.
+        ("2026-12-28T09:00:00Z", "28 December at 10:00"),
+    ] {
+        assert_eq!(here.from(at(time)), words, "{time}");
+    }
+    assert_eq!(here.from(Ms::MAX), "an unknown time");
+}

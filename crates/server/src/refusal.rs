@@ -101,7 +101,9 @@ impl From<CoreError> for Refusal {
                 detail: json!({ "what": what, "field": field, "now": now }),
             },
             CoreError::NotFound(message) => Refusal::new(StatusCode::NOT_FOUND, message),
-            CoreError::Invalid(message) => Refusal::invalid(message),
+            CoreError::Invalid(message) | CoreError::CantUse { message, .. } => {
+                Refusal::invalid(message)
+            }
             CoreError::Forbidden(message) => Refusal::forbidden(message),
             CoreError::Internal(message) => {
                 Refusal::new(StatusCode::INTERNAL_SERVER_ERROR, message)

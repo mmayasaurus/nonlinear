@@ -30,6 +30,7 @@ fn place() -> Place {
         folder: "/work/é".into(),
         worktree: None,
         session: None,
+        program_run: None,
     }
 }
 
@@ -42,6 +43,18 @@ fn client(home: &Path) -> Client {
     let signed_in = client.sign_in(Some("Agent-A"), LONG).unwrap();
     assert_eq!(signed_in, SignedIn::Crew);
     client
+}
+
+/// Tries something again, with more time each time, until it comes out as it should. On a
+/// busy computer even the server of a test can answer too late. Only a broken test tries
+/// for so long that this gives up.
+fn in_the_end(what: &str, mut is_so: impl FnMut(Duration) -> bool) {
+    let since = Instant::now();
+    let mut wait = SHORT;
+    while !is_so(wait) {
+        assert!(since.elapsed() < Duration::from_secs(60), "never: {what}");
+        wait += SHORT;
+    }
 }
 
 fn calls(seen: &[Seen]) -> Vec<Value> {
@@ -118,14 +131,19 @@ fn no_key_goes_to_somebody_who_isnt_the_server() {
         json!({ "name": "nonlinear", "version": "0.1.0", "pid": 1, "proof": "00".repeat(32) }),
     ] {
         let fake = Fake::without_proof(home.path(), move |_| Answer::Json(200, answer.clone()));
-        let mut client = Client::new(home.path().into());
-        let refused = client.sign_in(Some("agent-a"), SHORT);
-        assert!(
-            matches!(refused, Err(ClientError::NotRunning)),
-            "{refused:?}"
-        );
+        // It looks again for as long as it is to wait, and never takes that one for it.
+        in_the_end("a second look", |wait| {
+            let before = fake.seen().len();
+            let mut client = Client::new(home.path().into());
+            let refused = client.sign_in(Some("agent-a"), wait);
+            assert!(
+                matches!(refused, Err(ClientError::NotRunning)),
+                "{refused:?}"
+            );
+            fake.seen().len() > before + 1
+        });
         let seen = fake.seen();
-        assert!(seen.len() > 1 && seen.iter().all(Seen::is_health));
+        assert!(seen.iter().all(Seen::is_health));
         assert!(
             seen.iter()
                 .all(|seen| seen.header("authorization").is_none())
@@ -282,9 +300,12 @@ fn a_server_that_goes_away_says_whether_a_call_was_on_its_way() {
 
     // The server is there each time, and each time the connection breaks.
     let _fake = Fake::on(home.path(), |_| Answer::HangUp);
-    let lost = client(home.path()).call(&place(), view(), SHORT);
-    let expected = matches!(lost, Err(ClientError::Lost { running: true }));
-    assert!(expected, "{lost:?}");
+    in_the_end("it is there and the call is lost", |wait| {
+        match client(home.path()).call(&place(), view(), wait) {
+            Err(ClientError::Lost { running }) => running,
+            other => panic!("{other:?}"),
+        }
+    });
 }
 
 #[test]
