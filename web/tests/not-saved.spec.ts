@@ -480,12 +480,14 @@ test('a choice that can’t be read any more is said once, and the window is the
   const page = await openWindow({ shows: 'dev', mayComplain: true, path: '/' })
   await here(page)
   // The server leaves such a one out and names it. Here the test names one for it.
+  let named = 0
   await page.route('**/v1/call', async (route) => {
     if (!JSON.stringify(route.request().postDataJSON()).includes('"window":"basics"')) return route.fallback()
     const answer = await route.fetch()
     const said = (await answer.json()) as { ok: { unread: string[] } }
     said.ok.unread = ['list.height']
     await route.fulfill({ response: answer, json: said })
+    named += 1
   })
   await page.reload()
   await here(page)
@@ -496,10 +498,15 @@ test('a choice that can’t be read any more is said once, and the window is the
   await expect(page.getByRole('row').first()).toBeVisible()
   // It stays until somebody has read it, and isn't said a second time when the basics come anew.
   await said.getByRole('button', { name: 'Close' }).click()
+  await expect(said).toHaveCount(0)
+  const before = named
   await page.evaluate(() => {
     ;(window as unknown as { store: Store }).store.setPref('other', 1)
   })
   await expect.poll(() => page.evaluate(() => (window as unknown as { store: Store }).store.pref('other'))).toBe(1)
+  await expect.poll(() => named).toBeGreaterThan(before)
+  // An answer that is still on its way when the test ends would count as a fault.
+  await page.unrouteAll({ behavior: 'wait' })
   await expect(said).toHaveCount(0)
 })
 
