@@ -18,45 +18,6 @@
     }
   }
 
-  .usage-top {
-    flex: none;
-    display: flex;
-    align-items: center;
-    gap: 18px;
-    min-height: 56px;
-    padding: 12px 18px;
-    border-bottom: 1px solid var(--line);
-
-    h1 {
-      font-size: 17px;
-      white-space: nowrap;
-    }
-
-    nav {
-      display: flex;
-      gap: 2px;
-    }
-  }
-
-  .usage-tab {
-    display: inline-flex;
-    align-items: center;
-    height: 30px;
-    padding: 0 11px;
-    border-radius: 7px;
-    color: var(--mut);
-    font-weight: 500;
-
-    &[data-hovered] {
-      color: var(--ink);
-    }
-    &[data-current] {
-      background: var(--sel);
-      color: var(--ink);
-      font-weight: 600;
-    }
-  }
-
   .usage-body {
     flex: 1;
     min-height: 0;

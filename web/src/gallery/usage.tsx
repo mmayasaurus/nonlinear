@@ -1,11 +1,12 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { use, useEffect, useState, type ReactNode } from 'react'
+import { dayAt } from '../parts/days.ts'
 import { TextLink } from '../parts/link.tsx'
-import { toast, Toasts } from '../parts/toast.tsx'
+import { Toasts } from '../parts/toast.tsx'
 import { usualLook, useLook } from '../theme/look.ts'
 import type { Agent, Behind, NotCounting, PlanAccount, Span, Tokens, WorkStats } from '../screens/usage-and-files.ts'
 import { Usage } from '../screens/usage/usage.tsx'
 import { UsageWork } from '../screens/usage/work.tsx'
-import { todayIs } from '../screens/usage/days.ts'
+import { called, ServerAway } from './called.ts'
 import { fileStates } from './files.tsx'
 import './usage.css'
 
@@ -27,7 +28,7 @@ const clock = (days: number, hour: number, minute = 0) => {
   return at.getTime()
 }
 const START = Date.now()
-const dayBefore = (i: number) => todayIs(clock(-i, 12))
+const dayBefore = (i: number) => dayAt(clock(-i, 12))
 
 const limit = (name: string, used: number, full_again: number | null, runs_out: number | null = null) => ({ name, used, full_again, runs_out })
 const plan = (id: string, name: string, program: string, agents: Agent[], limits: ReturnType<typeof limit>[]): PlanAccount => ({
@@ -129,26 +130,26 @@ const long: Tokens = {
   days: Array.from({ length: 1096 }, (_, i) => ({ day: dayBefore(1095 - i), tokens: i % 90 < 14 ? null : ((i * 7919) % 900) * K })),
 }
 
-const say = (text: string) => { toast({ text }) }
-
 function Plans({ of, with: counted }: { of: PlanAccount[]; with: Tokens | NotCounting | null }) {
   const [span, setSpan] = useState<Span>('30')
   const [now, setNow] = useState(counted)
+  const off = use(ServerAway)
   return (
     <Usage
       accounts={of}
       askedAt={START - 2 * MINUTE}
       asking={[]}
-      onAsk={(account) => { say(account === undefined ? 'Asked all of them again' : `Asked account ${account} again`) }}
+      onAsk={(account) => { called('onAsk', account) }}
       accountsHref="#accounts"
       plansHref="/gallery.html?only=usage&show=Usage"
       workHref="/gallery.html?only=usage&show=UsageWork"
-      onShowIssues={(issues, title) => { say(`${title}: ${issues.join(', ')}`) }}
+      onShowIssues={(issues, title) => { called('onShowIssues', `${title}: ${issues.join(', ')}`) }}
       issueHref={(id) => `#${id}`}
       tokens={now}
       span={span}
       onSpan={setSpan}
-      onCount={() => { setNow(tokens) }}
+      onCount={() => { called('onCount'); setNow(tokens) }}
+      off={off}
     />
   )
 }
@@ -165,7 +166,7 @@ function Work({ of, waiting }: { of: WorkStats | null; waiting: number }) {
       waitingHref="#waiting"
       plansHref="/gallery.html?only=usage&show=Usage"
       workHref="/gallery.html?only=usage&show=UsageWork"
-      onShowIssues={(issues, title) => { say(`${title}: ${issues.join(', ')}`) }}
+      onShowIssues={(issues, title) => { called('onShowIssues', `${title}: ${issues.join(', ')}`) }}
     />
   )
 }
@@ -208,7 +209,9 @@ export function Screens() {
   }
   return (
     <div className="gallery-window">
-      <main tabIndex={-1}>{state}</main>
+      <ServerAway value={asked.has('off') ? 'Not while Nonlinear doesn’t answer' : undefined}>
+        <main tabIndex={-1}>{state}</main>
+      </ServerAway>
       <Toasts />
     </div>
   )

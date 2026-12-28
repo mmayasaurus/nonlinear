@@ -1,21 +1,10 @@
 import { expect, test, type Page } from '@playwright/test'
 import { expectNoBarriers } from './gallery.ts'
+import { button, openScreen as open, said } from './usage-and-files.ts'
 
 // The files of an issue, with the made-up ones of the gallery. The picture, the sound and the
 // film are real, and WebKit shows and plays them.
 
-async function open(page: Page, show: string, look: Record<string, string> = {}) {
-  const said: string[] = []
-  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
-  page.on('pageerror', (error) => said.push(`error: ${error.message}`))
-  const query = new URLSearchParams({ only: 'usage', show, ...look })
-  await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}`)
-  await expect(page.getByRole('main')).toBeVisible()
-  await page.evaluate(() => document.fonts.ready)
-  return said
-}
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
-const said = (page: Page) => page.locator('.toasts')
 const about = (page: Page) => page.locator('.file-about')
 
 const states = [
@@ -60,7 +49,7 @@ test('files are dropped anywhere on the page, several at once', async ({ page })
   await expect(over).toContainText('Let go, and 1 file goes on TST-14')
   await drag(page, ['a.png', 'b.csv'], 'dragover', 'drop')
   await expect(over).toHaveCount(0)
-  await expect(said(page)).toContainText('Attached a.png, b.csv')
+  await expect(said(page)).toContainText('onAttach a.png, b.csv')
 })
 
 test('a text that is dragged isn’t taken for a file', async ({ page }) => {
@@ -80,7 +69,7 @@ test('pasted pictures get names of their own', async ({ page }) => {
     data.items.add(new File(['x'], 'image.png', { type: 'image/png' }))
     document.body.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }))
   })
-  await expect(said(page)).toContainText(/Attached Pasted \d{4}-\d\d-\d\d at \d\d\.\d\d\.\d\d\.png/)
+  await expect(said(page)).toContainText(/onAttach Pasted \d{4}-\d\d-\d\d at \d\d\.\d\d\.\d\d\.png/)
 })
 
 test('files are chosen, several at once', async ({ page }) => {
@@ -91,7 +80,7 @@ test('files are chosen, several at once', async ({ page }) => {
   const asks = await chooser
   expect(asks.isMultiple()).toBe(true)
   await asks.setFiles([{ name: 'one.txt', mimeType: 'text/plain', buffer: Buffer.from('1') }, { name: 'two.txt', mimeType: 'text/plain', buffer: Buffer.from('2') }])
-  await expect(said(page)).toContainText('Attached one.txt, two.txt')
+  await expect(said(page)).toContainText('onAttach one.txt, two.txt')
 })
 
 test('while Nonlinear doesn’t answer nothing can be attached, and it says why', async ({ page }) => {
@@ -140,10 +129,10 @@ test('an older version says so, and leads to the newest', async ({ page }) => {
   await open(page, 'FileText')
   await expect(page.locator('.file-note')).toContainText('This is version 1. Version 2 is newer.')
   await expect(page.locator('.file-proves')).toContainText('Version 2 is the proof for')
-  await expect(page.getByRole('link', { name: /Version 1/ })).toHaveAttribute('aria-current', 'true')
+  await expect(page.getByRole('link', { name: /Version 1/ })).toHaveAttribute('aria-current', 'page')
   await page.getByRole('link', { name: 'Show the newest' }).click()
   await expect(page.locator('.file-note')).toHaveCount(0)
-  await expect(page.getByRole('link', { name: /Version 2/ })).toHaveAttribute('aria-current', 'true')
+  await expect(page.getByRole('link', { name: /Version 2/ })).toHaveAttribute('aria-current', 'page')
 })
 
 test('a text has the number of each line, and only its words are copied', async ({ page }) => {
@@ -253,12 +242,12 @@ test('what can’t be played here says so, and offers only what works', async ({
   await open(page, 'FilmBig')
   await expect(page.locator('.file-instead')).toContainText('It has 340 MB, and here a film can have 200 MB at most. The Mac’s own player can show it.')
   await button(page, 'Open it').click()
-  await expect(said(page)).toContainText('Open')
+  await expect(said(page)).toContainText('onOpen')
 })
 
 test('a proof that is in the trash says so, and can be put back', async ({ page }) => {
   await open(page, 'FileTrashed')
   await expect(page.locator('.proof-gone')).toContainText('Shown by agent-b, 6 min ago, with a file that is in the trash')
   await page.getByRole('button', { name: /^Put it back/ }).click()
-  await expect(said(page)).toContainText('Put back')
+  await expect(said(page)).toContainText('onPutBack')
 })

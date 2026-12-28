@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Button } from 'react-aria-components/Button'
+import { MayBeOff } from '../../parts/button.tsx'
 import type { Behind } from '../usage-and-files.ts'
 import { capital } from './words.ts'
 
@@ -42,12 +42,13 @@ export function Count({ behind, what, onShowIssues, children }: CountProps) {
   const words = children ?? count.toLocaleString('en-US')
   if (issues.length === 0) return words
   return (
-    <Button
+    <MayBeOff
+      again
       className="count"
       aria-label={`${count.toLocaleString('en-US')} ${what}, show the issues`}
       onPress={() => { onShowIssues([...issues], capital(what)) }}
     >
       {words}
-    </Button>
+    </MayBeOff>
   )
 }

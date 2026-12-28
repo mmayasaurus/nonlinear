@@ -1,5 +1,5 @@
 import { Portrait } from '../../icons/portraits.tsx'
-import { agoShort, useClock, when } from '../../parts/ago.tsx'
+import { Ago, useClock, when, When } from '../../parts/ago.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { endingOf, fileKind } from './kinds.ts'
 
@@ -21,7 +21,8 @@ export function Face({ author, owner, faceOf, size }: { author: string; owner: s
 
 /** "9 min ago", "yesterday", "Tuesday", "December 19". */
 export function Since({ at }: { at: number }) {
-  return <time dateTime={new Date(at).toISOString()}>{useClock((now) => (when(at, now, 'day') === 'Today' ? agoShort(at, now) : when(at, now, 'on')))}</time>
+  const isToday = useClock((now) => when(at, now, 'day') === 'Today')
+  return isToday ? <Ago at={at} short /> : <When at={at} form="on" />
 }
 
 export function fileIcon(name: string): IconName {

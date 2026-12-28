@@ -86,6 +86,9 @@ export function DayChart({ label, bars, height, top, lines = [], say, named, up,
           className="day-chart-plot"
           role="slider"
           tabIndex={0}
+          // A press on a bar opens its issues, so it is guarded like a button. It stays the same
+          // thing whatever it says: its words change with each day that is pointed at.
+          {...(onPick && { 'data-takes-press': true, 'data-again': true })}
           aria-label={label}
           aria-valuemin={1}
           aria-valuemax={bars.length}

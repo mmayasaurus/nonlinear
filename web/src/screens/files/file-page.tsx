@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from 'react'
 import { FileTrigger } from 'react-aria-components/FileTrigger'
-import { Link } from 'react-aria-components/Link'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { StatusMark } from '../../icons/marks.tsx'
@@ -150,13 +149,13 @@ function Beside({ issue, file, version, versionHref, proves, owner, faceOf, onAd
         <ul>
           {versions.map((one) => (
             <li key={one.version}>
-              <Link className="file-version" href={versionHref(one.version)} {...(one.version === version && { 'aria-current': 'true' as const })}>
+              <Leads className="file-version" href={versionHref(one.version)} current={one.version === version}>
                 <Face author={one.author} owner={owner} faceOf={faceOf} size={26} />
                 <span>
                   <strong>Version {one.version}</strong>
                   <small>{whoIs(one.author)}, <Since at={one.at} />, <span className="file-size">{plainSize(one.size)}</span></small>
                 </span>
-              </Link>
+              </Leads>
             </li>
           ))}
         </ul>

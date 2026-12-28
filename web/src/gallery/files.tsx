@@ -1,6 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { use, useEffect, useState, type ReactNode } from 'react'
 import { MenuItem } from '../parts/menu.tsx'
-import { toast } from '../parts/toast.tsx'
 import { DropFiles } from '../screens/files/drop.tsx'
 import { FilePage, type FilePageProps } from '../screens/files/file-page.tsx'
 import { Files } from '../screens/files/files.tsx'
@@ -8,6 +7,7 @@ import { MOST } from '../screens/files/kinds.ts'
 import { ProofInTrash } from '../screens/files/trashed.tsx'
 import type { FileContent, Going } from '../screens/usage-and-files.ts'
 import type { FileView } from '../wire/FileView.ts'
+import { called, ServerAway } from './called.ts'
 import film from './film.mp4?url'
 
 // The files of an issue, with made-up ones. The picture, the sound and the film are real, so
@@ -18,7 +18,6 @@ const MB = 1024 * KB
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const now = Date.now()
-const say = (text: string) => { toast({ text }) }
 const faces: Record<string, string> = { 'agent-b': 'sheep-white', 'agent-c': 'sheep-brown', 'agent-e': 'skein-yellow' }
 
 let next = 1
@@ -38,10 +37,11 @@ const goingNow: Going[] = [
   { key: '4', name: 'whole-afternoon.mov', size: 620 * MB, state: 'too_big' },
 ]
 
-function OnAnIssue({ files, going: first, trashed = false, off }: { files: FileView[]; going: Going[]; trashed?: boolean; off?: string }) {
+function OnAnIssue({ files, going: first, trashed = false, off: given }: { files: FileView[]; going: Going[]; trashed?: boolean; off?: string }) {
+  const off = use(ServerAway) ?? given
   const [going, setGoing] = useState(first)
   const attach = (chosen: File[]) => {
-    say(`Attached ${chosen.map(({ name }) => name).join(', ')}`)
+    called('onAttach', chosen.map(({ name }) => name).join(', '))
     setGoing(chosen.map(({ name, size }, i) => ({ key: `new ${String(i)}`, name, size, state: size > MOST ? 'too_big' : 'attached' })))
   }
   const without = (key: string) => { setGoing(going.filter((one) => one.key !== key)) }
@@ -53,7 +53,7 @@ function OnAnIssue({ files, going: first, trashed = false, off }: { files: FileV
           <ul>
             <ProofInTrash
               line={{ id: 2, text: 'A claim is saved even if the app closes mid-way', met_at: now - 6 * MINUTE, proof: null, by: 'agent-b', attachment: null }}
-              onPutBack={() => { say('Put back') }}
+              onPutBack={() => { called('onPutBack') }}
               off={off}
             />
           </ul>
@@ -65,6 +65,7 @@ function OnAnIssue({ files, going: first, trashed = false, off }: { files: FileV
 }
 
 function OneFile({ of, ...more }: { of: FileView; content: FileContent } & Partial<FilePageProps>) {
+  const off = use(ServerAway)
   const [version, setVersion] = useState(more.version ?? of.versions[0]?.version ?? 1)
   useEffect(() => {
     const go = () => { setVersion(Number(/version-(\d+)/.exec(window.location.hash)?.[1] ?? version)) }
@@ -80,11 +81,12 @@ function OneFile({ of, ...more }: { of: FileView; content: FileContent } & Parti
       proves={[]}
       owner="Owner"
       faceOf={(name) => faces[name]}
-      onSave={() => { say('Save as…') }}
-      onOpen={() => { say('Open') }}
-      onShowInFinder={() => { say('Show in Finder') }}
-      onAddVersion={({ name }) => { say(`Added ${name} as a new version`) }}
-      more={<MenuItem icon="trash" onAction={() => { say('In the trash') }}>Put it in the trash</MenuItem>}
+      onSave={() => { called('onSave') }}
+      onOpen={() => { called('onOpen') }}
+      onShowInFinder={() => { called('onShowInFinder') }}
+      onAddVersion={({ name }) => { called('onAddVersion', name) }}
+      more={<MenuItem icon="trash" onAction={() => { called('In the trash') }}>Put it in the trash</MenuItem>}
+      off={off}
       {...more}
       version={version}
     />

@@ -1,26 +1,19 @@
 import { expect, test, type Page } from '@playwright/test'
 import { expectNoBarriers } from './gallery.ts'
+import { button, openScreen, said } from './usage-and-files.ts'
 
 // "Usage and stats", with the made-up numbers of the gallery. It is always 2:46 PM on
 // December 26 here, or the words for times would be others each day.
 
 /** Opens one screen as big as the window, and gives back what the page complains about. */
 async function open(page: Page, show: string, look: Record<string, string> = {}) {
-  const said: string[] = []
-  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
-  page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   await page.clock.setFixedTime(new Date(2026, 11, 26, 14, 46))
-  const query = new URLSearchParams({ only: 'usage', show, ...look })
-  await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}`)
+  const complaints = await openScreen(page, show, look)
   await expect(page.getByRole('heading', { name: 'Usage and stats' })).toBeVisible()
-  await page.evaluate(() => document.fonts.ready)
-  return said
+  return complaints
 }
 const plans = (page: Page) => page.getByRole('region', { name: 'How full your plans are' })
 const tokens = (page: Page) => page.getByRole('region', { name: 'Tokens' })
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
-/** The words of a toast. */
-const said = (page: Page) => page.locator('.toasts')
 
 const large = { width: 1440, height: 900 }
 const small = { width: 960, height: 640 }
@@ -66,7 +59,7 @@ test('an account without an answer says what to do, and never shows a number as 
   await expect(second.locator('.limit')).toHaveCount(0)
   await expect(second.getByRole('link', { name: 'Look at AI accounts' })).toBeVisible()
   await button(page, 'Ask again: Claude, account 2').click()
-  await expect(said(page)).toContainText('Asked account 2 again')
+  await expect(said(page)).toContainText('onAsk 2')
   await expect(tokens(page)).toContainText('Only Codex is paid for that way now. The rest is in your plans.')
 
   await open(page, 'UsageOdd')
