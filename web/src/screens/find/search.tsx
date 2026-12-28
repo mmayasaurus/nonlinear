@@ -12,6 +12,7 @@ import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { Found } from '../../parts/found.tsx'
 import { Keys } from '../../parts/keys.tsx'
+import { useVirtualLines } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { Title } from '../../parts/title.tsx'
@@ -56,12 +57,15 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
   // the mark is theirs, and nothing moves it.
   const [comesBack] = useState(marked)
   const isBack = useRef(false)
+  const lines = useVirtualLines(`${choice}\n${words}`, (key) => groups.some((group) => group.hits.some((one) => one.key === key)))
   return (
     <div
       className="search"
+      {...lines}
       // React Aria sends this to the line that it marks. The focus itself stays where one types.
-      onFocusCapture={({ target }) => {
-        const key = target.closest<HTMLElement>('[role=option]')?.dataset['key']
+      onFocusCapture={(event) => {
+        lines.onFocusCapture(event)
+        const key = event.target.closest<HTMLElement>('[role=option]')?.dataset['key']
         if (key !== undefined) onMark?.(key)
       }}
     >

@@ -438,6 +438,25 @@ test('a form that the server says no to stays as it is, and can be sent again', 
   await expect(name).toHaveValue('agent-m')
 })
 
+test('words typed while saving an agent go on from what was saved, even after another window changes it', async ({ page }) => {
+  await open(page, 'crew', { wait: '1' })
+  await choose(page, 'agent-a', 'Change it')
+  const good = dialog(page).getByRole('textbox', { name: 'Good at' })
+  await good.fill('Quiet work')
+  await good.press('Enter')
+  await good.fill('Quiet work and more')
+  await answer(page)
+  await expect(dialog(page)).toHaveCount(0)
+  await tell(page, 'gallery-strengths', 'agent-a')
+  await expect(row(page, 'agent-a')).toContainText('Whatever comes')
+  await choose(page, 'agent-a', 'Go on writing')
+  await expect(good).toHaveValue('Quiet work and more')
+  await good.press('Enter')
+  expect((await did(page)).at(-1)).toEqual(['change', [{ field: 'strengths', from: 'Quiet work', to: 'Quiet work and more' }]])
+  await tell(page, 'gallery-changed', 'Whatever comes')
+  await expect(page.getByRole('alertdialog')).toContainText('It was “Quiet work” when you began.')
+})
+
 test('changing an agent asks only for what was changed here, and says so if somebody else was faster', async ({ page }) => {
   await page.clock.install()
   // A page that doesn't drop the last answer when its window closes or sends again. The form has to know by itself

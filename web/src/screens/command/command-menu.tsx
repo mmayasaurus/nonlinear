@@ -9,6 +9,7 @@ import { Dialog } from '../../parts/dialog.tsx'
 import { Found } from '../../parts/found.tsx'
 import { MOVES } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
+import { useVirtualLines } from '../../parts/lines.ts'
 import { MenuItem, MenuLines, MenuSection } from '../../parts/menu.tsx'
 import { hasWords } from '../../parts/plain.ts'
 import { isByWheel, MOVED } from '../../parts/press.ts'
@@ -140,6 +141,7 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
         ]
   const sections = arrange(stillTrue(opened, groups), issues, words, more)
   const lineOf = (id: string) => sections.flatMap(({ lines }) => lines).find((line) => line.id === id)
+  const marks = useVirtualLines(typed, (key) => lineOf(key) !== undefined)
   // Until somebody goes somewhere, the first line is the one that Enter does, also when the
   // issues come a moment later and another line is the first. After that the mark stays
   // where it was put.
@@ -185,6 +187,9 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
       className="command"
       {...around}
       onKeyDownCapture={(event) => {
+        // Only the automatic mark follows a new first line. A chosen line that goes
+        // leaves no mark until somebody chooses again.
+        if (!went) marks.onKeyDownCapture(event)
         const { key, target } = event
         // Where one types they are for the words. React Aria would go to the first or the last
         // line. If the keys are in the list itself, they lead there.
@@ -198,10 +203,11 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
         slidAt.current = pointer.current
         setWent(true)
       }}
-      onFocusCapture={({ target }) => {
+      onFocusCapture={(event) => {
         // React Aria sends this to the line that it marks. The focus itself stays where it is
         // typed.
-        const line = lineAt(target)
+        marks.onFocusCapture(event)
+        const line = lineAt(event.target)
         if (line !== undefined) chosen.current = isLed.current ? line : undefined
       }}
       onClickCapture={({ nativeEvent, target }) => {

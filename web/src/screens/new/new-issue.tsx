@@ -24,6 +24,7 @@ import { Switch } from '../../parts/tick.tsx'
 import { Title } from '../../parts/title.tsx'
 import type { Basics } from '../../wire/Basics.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import { pickedLabels } from '../issues/edits.ts'
 import { Refused } from '../said/refused.tsx'
 import { crewOf, intoTeam, isEmpty, oneLine, pastedLines, YOU, type DraftLine, type IssueDraft } from './draft.ts'
 import { Drafts } from './drafts.tsx'
@@ -59,7 +60,8 @@ export interface NewIssueProps {
   filed?: { id: string; hasOwner: boolean } | undefined
   another: boolean
   onAnother: (another: boolean) => void
-  /** Files `draft` as it stands. Say at once that it is on its way, with `creating`: until
+  /** Files the draft as shown, with only the last choice of each pick-one group.
+      Say at once that it is on its way, with `creating`: until
       the answer nothing else can be created.
 
       Whoever types on meanwhile must lose nothing, and what was sent must not change under
@@ -76,7 +78,7 @@ export interface NewIssueProps {
       nobody but the caller knows. So end `creating` then as well, and leave the draft where it
       is. The fields can be written in again, and everything that was typed still stands there.
       Whether it was filed after all is for the caller to find out before it is sent again. */
-  onCreate: () => void
+  onCreate: (draft: IssueDraft) => void
   /** The `id` of the draft that is being filed, until the server answers. */
   creating?: string | undefined
   /** Why the open draft wasn't filed, in the server's words, until somebody writes on. */
@@ -132,9 +134,9 @@ export function NewIssue(props: NewIssueProps) {
     now.current.wasClosedHere = true
     props.onClose()
   }
-  const onCreate = () => {
+  const onCreate = (draft: IssueDraft) => {
     now.current.hasSent = true
-    props.onCreate()
+    props.onCreate(draft)
   }
   // If the answer comes at once, this still fades in, and stays on the page until that is over.
   // What stands in it is the next draft already, and the rest of a word isn't meant for that.
@@ -162,9 +164,10 @@ export function NewIssue(props: NewIssueProps) {
 }
 
 function Writing({
-  draft, onChange, basics, kept, drafts, onOpenDraft, onThrowAway, onPutBack, onForget, alike, onOpenIssue, filed,
+  draft: given, onChange, basics, kept, drafts, onOpenDraft, onThrowAway, onPutBack, onForget, alike, onOpenIssue, filed,
   another, onAnother, onCreate, creating, refused, unsure, onAttach, more, off, closedHere,
 }: NewIssueProps & { closedHere: () => boolean }) {
+  const draft = { ...given, labels: pickedLabels(basics.labels, given.labels) }
   const box = useGoesAway<HTMLDivElement>(undefined, closedHere)
   const title = useRef<HTMLTextAreaElement>(null)
   const text = useRef<HTMLTextAreaElement>(null)
@@ -199,7 +202,7 @@ function Writing({
 
   const create = () => {
     if (off !== undefined || isCreating) return
-    if (hasTitle) onCreate()
+    if (hasTitle) onCreate(draft)
     else goTo(title.current)
   }
   /** Before a button in here takes the Enter for itself. What opens over it, such as a list to
@@ -630,7 +633,7 @@ function Picks({ draft, set, basics, more }: PicksProps) {
           .map(({ id, name, color, group }) => ({ id, name, icon: <LabelDot color={color} />, ...(group !== null && { group }) }))}
         value={draft.labels}
         onChange={(labels) => {
-          set({ labels })
+          set({ labels: pickedLabels(basics.labels, labels, draft.labels) })
         }}
       />
       <Picker

@@ -97,7 +97,7 @@ The object that holds the boxes is already counted as awake all day in stage 2 (
 | 3. Which team does a cloud agent see? | One, whose words wouldn't hurt if a stranger read them. A public project is ideal | None is chosen beforehand. You have to pick |
 | 4. How long does a ticket live? | Seven days. Then you make a new one, which takes a minute. Any other time, or no end, is there | Seven days |
 | 5. May it write facts into the shared brain, or check others' work? | Facts wait for a yes. Checking: not at first | As recommended |
-| 6. May it start by itself at night? | Yes, after its first stay had your yes. A line in the inbox tells you | As recommended |
+| 6. ~~May it start by itself at night?~~ | Answered on 2026-12-28: yes, at any hour after its first stay had your yes, with a line in the inbox. Nothing rests at night unless you turn on "Quiet hours" under "More options" ([More AI programs](2026-12-27-more-ai-programs.md)) | |
 
 # What can be set
 

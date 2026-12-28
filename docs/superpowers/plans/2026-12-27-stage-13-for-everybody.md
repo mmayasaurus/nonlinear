@@ -90,7 +90,7 @@ Only those. The approved drawings of later stages (Phones, own colors and fonts,
 | Team: General, Statuses, Labels, GitHub | One name, or one list each | Nothing | Nothing |
 | Team: Proof | Who has to look, for each type of work · agents check each other | Nothing | Nothing. It has six lines to set, although it counts as two rows. You said yes to it as it is |
 | A project's settings | Name · what it is for · state · from, to · who leads it | Mark · priority · labels · what the one who leads it is called here | **"More options (4)"** |
-| Crew and accounts: AI accounts | The accounts · what happens when a Claude account is nearly used up | Nothing | Nothing |
+| Crew and accounts: AI accounts | The accounts with their allowances · what happens when an allowance is nearly used up | Nothing | Nothing |
 | Crew and accounts: Hooks | The programs, each with its hook | Nothing | Nothing |
 | An agent's form | Name · face · which account | What it is good at · which teams | **"More options (2)"** |
 | Usage and stats | Whether tokens are counted | Nothing | Nothing |
@@ -160,7 +160,7 @@ Read on 2026-12-27. The addresses are at the end.
 - An older version can't read a database that a newer one has changed. So going back means the backup from before.
 - Apple writes the name of the membership into the app.
 - There is no computer of ours that could take a report by itself. That is why none is sent.
-- The app needs macOS 14, because the way in which a hidden window stays awake isn't there before (`docs/notes/window-trial.md`). Windows and Linux: the Dock, the notices, the Keychain and the window are made for the Mac.
+- The app needs macOS 14, because the way in which a hidden window stays awake isn't there before (`docs/notes/window-trial.md`). Windows and Linux: the Dock, the notices, the Keychain and the window are made for the Mac. A Windows version is stage 15, after this one.
 - The words of a key are in no file that Nonlinear writes. The Keychain holds them, and Nonlinear never shows one again. A setup file has an empty place with the company's name there.
 
 ## The attacks first
@@ -709,7 +709,7 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 | **How work is done** | | Who checks what is finished, who does what, a way of working | Rules, instructions, "What should be different?" | | |
 | **Tools and skills** | | What the accounts have already, "Bring them all in", one sign-in for all agents | Each tool by itself | | One for each tool |
 | **Models on this Mac** | | What fits this Mac, how big it is, getting one | Everything there is to set | One question to it, without the internet | The program that runs it, and the model |
-| **Finding things** | | Find by meaning, how many pages are done. "Get it ready" only if the owner chose (a) | "More options" always offers an engine on this Mac. How much agents get, where it works, code by meaning (off at first) | Ask in other words while the rest of the pages are being read | Choose an engine and set up EmbeddingGemma 2. In (a) show both sizes, sources and licenses before the press ([Finding things](2026-12-27-finding-things.md), Task 4) |
+| **Finding things** | | Find by meaning, "Get it ready", how many pages are done | "More options" offers an engine already on this Mac. How much agents get, where it works, code by meaning (off at first) | Ask in other words while the rest of the pages are being read | "Get it ready" (show both sizes, sources and licenses before the press), or choose an engine on this Mac and set up EmbeddingGemma 2 ([Finding things](2026-12-27-finding-things.md), Task 4) |
 | **What it tells you** | | The three notices, quiet hours | All kinds, following | A notice on the Mac | |
 | **What the Mac asks** | | Each question of the Mac's that hasn't come yet: why, and what happens with a no. It is one list of what stands before each question anyway, at the place where it comes | | | |
 | **Your phone** | | Connect one | How much goes along | A notice on the phone | The phone, Cloudflare and the other ways |

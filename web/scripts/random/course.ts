@@ -1144,6 +1144,7 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
       const issue = world.agentCreates()
       const win = open()
       const retry = open()
+      const past = open()
       const { store, net } = win
       await calm(6, 250)
       store.write(issue, 'comment', 'Backup draft')
@@ -1186,8 +1187,25 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
       await calm(6, 250)
       await changed
       if (!store.unsaved().some(({ state }) => state === 'changed')) breaks('threw', 'No title conflict before the backup.')
+      // The middle answer carries the first one's words until the last one comes back.
+      const answer = (text: string) => ({ owner: { answer: { ask: 1, answer: text } } })
+      const dropped = (name: string) => past.store.unsaved().find(({ op }) => callName(op) === name)?.drop()
+      past.store.call(answer('My words')).catch(() => undefined)
+      const sentAnswer = world.flights.find((one) => one.net === past.net && isWrite(one))
+      if (!sentAnswer) throw new Error('The answer never went.')
+      world.fault(sentAnswer, false)
+      await settle()
+      const oldest = dropped('answer')
+      past.store.call(answer('My words, updated')).catch(() => undefined)
+      past.store.call(answer('Yes')).catch(() => undefined)
       world.kill(() => false)
       await advance(2500)
+      const newest = dropped('answer')
+      const what = { issue }
+      past.store.edit([{ what, changes: [{ field: 'priority', from: 0, to: 2 }] }]).catch(() => undefined)
+      const single = dropped('edit')
+      const changes: Change[] = [{ field: 'priority', from: 0, to: 3 }, { field: 'title', from: 'Before', to: 'My new title' }]
+      past.store.edit([{ what, changes }]).catch(() => undefined)
       const choose = (pass: boolean) => ({ check: { id: issue, pass, text: '' } })
       retry.store.call(choose(false)).catch(() => undefined)
       const backFirst = retry.store.unsaved().find(({ op }) => callName(op) === 'check')?.drop()
@@ -1201,6 +1219,18 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
       world.start({ backup })
       await calm(22, 500)
       await earlierPriority
+      if (which < 0.5) newest?.()
+      oldest?.()
+      if (which >= 0.5) newest?.()
+      const both = choice < 0.5 ? dropped('edit') : undefined
+      single?.()
+      both?.()
+      const left = past.store.unsaved().map(({ op }) => op)
+      if (!same(left.filter((op) => callName(op) === 'answer'), [answer('Yes')]) || !left.some((op) => textOf(prefOf(op)?.value)?.includes('My words'))) {
+        breaks('lost', 'Undo lost the last answer or the words of the first.')
+      }
+      const edits = left.filter((op) => callName(op) === 'edit')
+      if (!same(edits, [{ edit: [{ what, changes }] }])) breaks('replaced choice', 'Undo must keep only the two-field edit and its title.')
       retry.store.unsaved().find(({ op }) => same(op, once))?.again()
       await calm(5, 250)
       if (world.data.comments.filter(({ body }) => body === once.comment.body).length !== 1 || retry.store.unsaved().some(({ op }) => same(op, once))) {
