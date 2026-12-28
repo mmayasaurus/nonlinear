@@ -315,9 +315,9 @@ function Line({ line, crew, today, off, hrefOf, useField, edit, onTrash }: All &
     // Checking it once more on another day is a new check.
     if (off !== undefined || (field === 'check_again_on' && one.now === to)) return
     const from = one.now
-    one.sent(to)
-    // The window says what wasn't saved, and why. The line shows what is there again.
-    edit([{ what, changes: [{ field, from, to }] }]).catch(one.failed)
+    const over = one.sent(to)
+    // If the server says no, the window says so and why, and the line shows what is there.
+    edit([{ what, changes: [{ field, from, to }] }]).then(over, over)
   }
   if (isOpen) {
     return (

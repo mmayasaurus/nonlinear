@@ -42,10 +42,10 @@ test('the number leaves out what needs no answer', () => {
 test('who finished an issue is whoever said so last, and what a check or a proof left is no finish', () => {
   // Finished, accepted by the owner, opened again, shown, and finished once more.
   const again = issue('TST-6', [said('resolution', 20), said('proof', 30), said('proof', 35), said('resolution', 40), said('comment', 50)])
-  expect(finished(again)).toEqual({ by: 'agent-b', said: 'At 40', at: 40, outside: false })
+  expect(finished(again)).toEqual({ by: 'agent-b', said: 'At 40', at: 40, finishedAt: 40, outside: false })
   // What the owner's Accept left behind says nothing about the work that waits now.
-  expect(finished(issue('TST-6', [said('proof', 30)]))).toEqual({ by: null, said: '', at: 99, outside: false })
-  expect(finished(issue('TST-6', []))).toEqual({ by: null, said: '', at: 99, outside: false })
+  expect(finished(issue('TST-6', [said('proof', 30)]))).toEqual({ by: null, said: '', at: 99, finishedAt: 0, outside: false })
+  expect(finished(issue('TST-6', []))).toEqual({ by: null, said: '', at: 99, finishedAt: 0, outside: false })
 })
 
 test('a notice is what happened, and then what to do', () => {
@@ -70,4 +70,13 @@ test('after an answer the next one that waits comes: the one below, else the nea
   // An answered one is among those that are over by then, at the end.
   expect(nextWaiting(order, 'ask-4')).toBe('check-TST-6')
   expect(nextWaiting(sorted.over, 'ask-4')).toBeUndefined()
+})
+
+test('a check whose issue says nothing about its finish keeps one name, whatever else changes on the issue', () => {
+  // The words of a check go by `finishedAt`. If that moved with every change, they would
+  // leave their field while somebody writes.
+  const [before, after] = [issue('TST-6', []), { ...issue('TST-6', []), updated_at: 120 }]
+  expect(finished(before).finishedAt).toBe(finished(after).finishedAt)
+  expect(finished(after).at).toBe(120)
+  expect(finished(issue('TST-6', [said('resolution', 40)])).finishedAt).toBe(40)
 })

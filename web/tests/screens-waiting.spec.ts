@@ -119,6 +119,34 @@ test('an agent that didn’t say what the answer was can’t have a sentence of 
   await expect(page.locator('.passed-on')).toContainText('Only for an hour')
 })
 
+test('a button that is pressed by keyboard never leaves the focus on nothing', async ({ page }) => {
+  const enter = async (name: string) => {
+    await button(page, name).focus()
+    await page.keyboard.press('Enter')
+  }
+  await open(page, 'WaitingSaid')
+  await enter('Yes, I said that')
+  await expect(page.locator('.passed-on')).toContainText('You answered')
+  // Nothing waits below it, so the nearest one above has the focus.
+  await expect(option(page, /Undo anything/)).toBeFocused()
+  // One button that changes its words keeps the focus.
+  await enter('Answer it again')
+  await expect(button(page, 'Leave it as it is')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(button(page, 'Answer it again')).toBeFocused()
+
+  await open(page, 'WaitingNotice')
+  await enter('Close it for now')
+  await expect(page.getByRole('option', { name: 'From Nonlinear' })).toHaveCount(0)
+  await expect(option(page, /agent-b/)).toBeFocused()
+
+  // What is open again waits again, so its own line has the focus.
+  await open(page, 'WaitingSaid')
+  await enter('That’s not what I said')
+  await expect(field(page, 'Your answer')).toBeVisible()
+  await expect(option(page, /OK to remove 3 finished worktrees/)).toBeFocused()
+})
+
 test('with the keyboard alone: to the list, along it, and an answer in own words that is sent once', async ({ page }) => {
   await open(page, 'WaitingAsk', { slow: WHILE })
   for (let i = 0; i < 6 && !(await option(page, /agent-b/).evaluate((one) => one === document.activeElement)); i++) await page.keyboard.press('Tab')
@@ -729,12 +757,15 @@ test('each setting of a project is saved at once, a text when its field is left,
     /name/, /color/, /color/,
     edit(what, 'state', 'started', 'paused'),
     edit(what, 'priority', 3, 1),
-    edit(what, 'labels', null, { add: [2], remove: [] }),
+    // Screens and Database are of one group that takes one label: the other one goes with it.
+    edit(what, 'labels', null, { add: [2], remove: [1] }),
     edit(what, 'labels', null, { add: [3], remove: [] }),
     edit(what, 'lead', 'agent-e', 'agent-b'),
   ])
   await expect(notSaved(page)).toHaveCount(0)
   await expect(status).toHaveText('Everything is saved')
+  await expect(button(page, /Label/)).toContainText('Database')
+  await expect(button(page, /Label/)).not.toContainText('Screens')
   await button(page, 'Put this project in the trash…').click()
   await expect(page.locator('.toasts')).toContainText('This would open: the question before the trash')
 })

@@ -5,18 +5,21 @@ import { useState } from 'react'
     would name what stood there before both, and the server would ask about a change of the
     owner's own, or one of the two would be lost.
 
-    `now` is what counts at this moment. `sent(to)` right where a choice is sent, `failed()` if
-    the server says no: then what is there shows again. */
+    `now` is what counts at this moment. `sent(to)` right where a choice is sent. It gives back
+    what to call when the server has answered, with a yes or a no: from then on the page shows
+    what is there, also if the server made something else of it than was picked. A later
+    choice that is still on its way stays. */
 export function useGoesOn<V>(shown: V, isSame: (a: V, b: V) => boolean = Object.is) {
   const [last, setLast] = useState<{ to: V } | null>(null)
   if (last && isSame(last.to, shown)) setLast(null)
   return {
     now: last ? last.to : shown,
     sent: (to: V) => {
-      setLast({ to })
-    },
-    failed: () => {
-      setLast(null)
+      const mine = { to }
+      setLast(mine)
+      return () => {
+        setLast((still) => (still === mine ? null : still))
+      }
     },
   }
 }

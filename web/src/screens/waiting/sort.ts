@@ -58,11 +58,14 @@ export function waitingSince(asks: readonly AskView[], checks: readonly IssueVie
     comment of the kind `resolution`, each time that it is finished. So the last one is about
     the work that waits for a check now. A comment of the kind `proof` is none: that is what
     showing something leaves, and what an earlier check of the owner's left. */
-export function finished(issue: Pick<IssueView, 'comments' | 'updated_at'>): { by: string | null; said: string; at: number; outside: boolean } {
+export function finished(issue: Pick<IssueView, 'comments' | 'updated_at'>): { by: string | null; said: string; at: number; finishedAt: number; outside: boolean } {
   const last = issue.comments.findLast(({ kind }) => kind === 'resolution')
+  // `finishedAt` names the check, and the words that are written about it. An issue that
+  // doesn't say when it was finished has one name for as long as that is so: the time of
+  // its last change would move with every comment, and take the words out of their field.
   return last
-    ? { by: last.author, said: last.body, at: last.at, outside: last.outside }
-    : { by: null, said: '', at: issue.updated_at, outside: false }
+    ? { by: last.author, said: last.body, at: last.at, finishedAt: last.at, outside: last.outside }
+    : { by: null, said: '', at: issue.updated_at, finishedAt: 0, outside: false }
 }
 
 /** The answer that the core writes down when an agent passes one on without saying it. */

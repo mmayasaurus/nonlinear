@@ -69,30 +69,35 @@ function Inside({ project, crew, labels, today, onTrash, off, useField, edit, us
   const lead = useGoesOn(project.lead)
   const has = useGoesOn<readonly number[]>(project.labels, sameList)
   const days = useGoesOn<Range>({ from: project.starts_on, to: project.due_on }, sameDays)
-  const send = (changes: Change[], failed: () => void) => {
-    // The window says what wasn't saved, and why. The page shows what is there again.
-    edit([{ what, changes }]).catch(failed)
+  const send = (changes: Change[], over: () => void) => {
+    // If the server says no, the window says so and why, and the page shows what is there.
+    edit([{ what, changes }]).then(over, over)
   }
-  const pick = <V extends string | number | null>(one: { now: V; sent: (to: V) => void; failed: () => void }, field: Change['field'], to: V) => {
+  const pick = <V extends string | number | null>(one: { now: V; sent: (to: V) => () => void }, field: Change['field'], to: V) => {
     if (off !== undefined || one.now === to) return
     const from = one.now
-    one.sent(to)
-    send([{ field, from, to }], one.failed)
+    send([{ field, from, to }], one.sent(to))
   }
   const pickLabels = (to: readonly number[]) => {
-    const [add, remove] = [to.filter((id) => !has.now.includes(id)), has.now.filter((id) => !to.includes(id))]
+    const add = to.filter((id) => !has.now.includes(id))
+    // Of a group that takes one label, the server keeps the one that came last. So the others
+    // of that group go in the same change, and the page shows what will be there.
+    const ofOne = add.flatMap((id) => {
+      const label = labels.find((one) => one.id === id)
+      return label?.pick_one && label.group !== null ? [label.group] : []
+    })
+    const pushed = has.now.filter((id) => !add.includes(id) && labels.some((one) => one.id === id && one.group !== null && ofOne.includes(one.group)))
+    const remove = [...new Set([...has.now.filter((id) => !to.includes(id)), ...pushed])]
     if (off !== undefined || add.length + remove.length === 0) return
-    has.sent(to)
     // Only what changes: so two who add a label at once both keep theirs.
-    send([{ field: 'labels', from: null, to: { add, remove } }], has.failed)
+    send([{ field: 'labels', from: null, to: { add, remove } }], has.sent([...has.now.filter((id) => !remove.includes(id)), ...add]))
   }
   const pickDays = (to: Range) => {
     const changes: Change[] = []
     if (to.from !== days.now.from) changes.push({ field: 'starts_on', from: days.now.from, to: to.from })
     if (to.to !== days.now.to) changes.push({ field: 'due_on', from: days.now.to, to: to.to })
     if (changes.length === 0 || off !== undefined) return
-    days.sent(to)
-    send(changes, days.failed)
+    send(changes, days.sent(to))
   }
   const isSaving = unsaved.some((one) => one.state === 'saving')
   const says = isSaving ? 'Saving…' : unsaved.length > 0 || [name, goal, shownName].some(({ isWritten }) => isWritten) ? 'Not everything is saved' : 'Everything is saved'
