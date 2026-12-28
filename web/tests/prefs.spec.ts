@@ -58,6 +58,19 @@ async function pointAtEnd(page: Page, name: string, end: 'left' | 'right') {
 /** Two presses of one hand, this far apart in milliseconds. The server takes less and more. */
 const gaps = [30, 300, 700, 1400]
 
+/** Lets whatever is opening or closing finish. A window that is on its way out still counts as
+    visible, so every check that something stays open waits for this first. */
+async function settled(page: Page) {
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((one) => one.effect?.getComputedTiming().endTime !== Infinity)
+        .map((one) => one.finished.catch(() => undefined)),
+    ),
+  )
+}
+
 /** Nothing of this kind was asked for. It looks at once: a toast goes away by itself, so whoever
     waits for that sees nothing wrong. */
 async function expectNotSaid(page: Page, words: string | RegExp) {
@@ -257,6 +270,7 @@ test('the Mac isn’t asked before a yes, and each answer of both windows does w
   await open(page, 'TellMeOff')
   const off = page.getByRole('dialog', { name: 'Your Mac doesn’t show them yet' })
   await off.getByRole('button', { name: 'Open the Mac’s settings' }).click()
+  await settled(page)
   await expect(off).toBeVisible()
   await off.getByRole('button', { name: 'Leave it off' }).click()
   await expect(off).toHaveCount(0)
@@ -275,9 +289,13 @@ test('going back says what is lost and what is kept, and nothing can stop or rep
   await expect(ask).toContainText('You can come back. Nonlinear first makes a backup of how it is now.')
   await expect(ask).toContainText('“Nonlinear before December 26”')
   await expect(ask).toContainText('7 agents are working now. Their claims end, and Nonlinear tells them why.')
-  // A press beside it is no answer, and Esc is a no.
+  // A press beside it is no answer, and Esc is a no. A window that is still coming up takes
+  // no press beside it anyway, so this waits until it is there.
+  await settled(page)
+  await page.mouse.move(40, 300)
   await page.mouse.click(8, 8)
   await page.clock.runFor(50)
+  await settled(page)
   await expect(ask).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(ask).toHaveCount(0)
@@ -292,6 +310,7 @@ test('going back says what is lost and what is kept, and nothing can stop or rep
   await expect(going).toBeFocused()
   await page.keyboard.press('Enter')
   await page.keyboard.press('Escape')
+  await settled(page)
   await expect(ask.getByRole('button', { name: 'Cancel' })).toBeDisabled()
   await expect(ask).toBeVisible()
   expect(await asked(page)).toEqual(['go back {"issues":2,"comments":9,"others":31}'])
@@ -593,6 +612,7 @@ test('the question before an undo makes sense for a claim and for "stuck", and i
   await page.keyboard.press('Enter')
   await page.keyboard.press('Enter')
   await page.keyboard.press('Escape')
+  await settled(page)
   await expect(many).toBeVisible()
   await expect(many.getByRole('button', { name: 'Keep what’s there' })).toBeDisabled()
   expect(await asked(page)).toEqual(['put back mark-1'])
@@ -667,7 +687,9 @@ test('emptying the trash stays as it is while it removes, sends nothing while no
   await expect(empty).toContainText('What was in files stays in the backup folder for as long as that is there.')
   await word.fill('remove')
   // A press beside it is no answer.
+  await settled(page)
   await page.mouse.click(8, 8)
+  await settled(page)
   await expect(empty).toBeVisible()
   const go = empty.getByRole('button', { name: 'Remove 2 things for good' })
   await go.focus()
@@ -677,9 +699,11 @@ test('emptying the trash stays as it is while it removes, sends nothing while no
   await expect(empty.getByRole('button', { name: 'Removing…' })).toBeVisible()
   await page.keyboard.press('Enter')
   await page.keyboard.press('Escape')
+  await settled(page)
   await expect(empty.getByRole('button', { name: 'Cancel' })).toBeDisabled()
   await tick(/^TST-16/)
   await expect(empty.getByRole('checkbox', { checked: true })).toHaveCount(2)
+  await settled(page)
   await expect(empty).toBeVisible()
   expect(await asked(page)).toEqual([`remove file 3, label 4 [${String(-208 * 60_000)},${String(-4 * 24 * 60 * 60_000)}]`])
 
@@ -977,6 +1001,7 @@ test('a second press closes no question again, sends nothing twice, and ticks no
   for (const gap of [30, 200, 500]) {
     await pointAt(page, button(page, 'Go back to this backup…'))
     await twice(page, gap)
+    await settled(page)
     await expect(back, `${String(gap)} ms apart`).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(back).toHaveCount(0)
