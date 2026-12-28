@@ -31,7 +31,8 @@ export interface IssueDraft {
 /** One line in the list of drafts. */
 export interface DraftLine {
   id: string
-  savedAt: number
+  /** `null`: just now, and the server hasn't said yet when it got it. */
+  savedAt: number | null
   /** '' if it has none yet. */
   title: string
   /** How its text begins, for one without a title. */
@@ -39,7 +40,7 @@ export interface DraftLine {
   /** The name of its project. */
   project?: string | undefined
   /** It is no issue, but the owner's text for one, which wasn't taken. */
-  lost?: { issue: string; keptBy: string } | undefined
+  lost?: { issue: string; keptBy?: string | undefined } | undefined
   /** It was sent, and the server didn't file it: why, in the server's own words. */
   refused?: string | undefined
 }

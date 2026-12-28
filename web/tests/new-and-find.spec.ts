@@ -405,8 +405,13 @@ test('everything that is picked, pasted or attached is kept, and goes to the ser
 
   // One file is taken off, and the other stays. After the last one the keyboard is at "Attach".
   const attach = newIssue(page).getByRole('button', { name: 'Attach' })
-  await attach.click()
-  await attach.click()
+  /** What the Mac's window to choose files gives back. */
+  const choose = async (...names: string[]) => {
+    const chooser = page.waitForEvent('filechooser')
+    await attach.click()
+    await (await chooser).setFiles(names.map((name) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(name) })))
+  }
+  await choose('notes.txt', 'more.txt')
   const files = newIssue(page).getByRole('list', { name: 'Files' }).getByRole('listitem')
   await expect(files).toHaveCount(2)
   await files.first().getByRole('button').focus()
@@ -426,7 +431,7 @@ test('everything that is picked, pasted or attached is kept, and goes to the ser
   await expect(newIssue(page).getByRole('button', { name: /Priority/ })).toContainText('High')
   await expect(newIssue(page).getByRole('button', { name: /Owner/ })).not.toContainText('agent-b')
   await expect(files).toHaveCount(0)
-  await attach.click()
+  await choose('notes.txt')
   await files.getByRole('button').focus()
   await page.keyboard.press('Enter')
   await expect(files).toHaveCount(0)

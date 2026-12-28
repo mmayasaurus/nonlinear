@@ -327,8 +327,8 @@ export function NewAndFind() {
         onAnother={setAnother}
         onCreate={create}
         creating={creating}
-        onAttach={() => {
-          drafts.change({ ...drafts.draft, files: [...drafts.draft.files, { sha: crypto.randomUUID(), name: 'notes.txt' }] })
+        onAttach={(files) => {
+          drafts.change({ ...drafts.draft, files: [...drafts.draft.files, ...files.map(({ name }) => ({ sha: crypto.randomUUID(), name }))] })
         }}
         more={<MenuItem icon="shape">Type</MenuItem>}
         off={off}
