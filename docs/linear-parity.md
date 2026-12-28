@@ -29,7 +29,8 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 | Earlier versions of a description, to look at and take back | 1b, change by change in the history |
 | Time in each status: sort by it, filter by it, "in review for more than 7 days" | Not planned yet, named for later in 4 |
 | Reminders on an issue, a document or a project. It stays in sight, while snooze hides it | Not planned yet, named for later in 4 |
-| Comment threads that can be settled, comments on a piece of the description | Not planned yet |
+| Comment threads that can be settled | 5 |
+| Comments on a piece of the description | Not planned yet |
 | An issue made out of a comment | 5 |
 | An issue that is named in a text becomes "related" by itself | Not planned yet |
 | Many issues from one pasted list | Not planned yet. 6a makes issues out of pasted notes |
@@ -65,7 +66,7 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 | Desktop app | 1b |
 | Mobile app | 2 |
 | Working without internet | 2 |
-| Preferences and profile | 1b |
+| Preferences and profile | 1b, with name, username and picture. A page for each person and each agent, with who can see each part: 9f |
 | Underlined links, Enter sends a comment | Not planned yet |
 | Emoji of your own | Not planned yet, named for later in 4 |
 

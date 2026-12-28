@@ -172,11 +172,11 @@ docs/notes/           stage-5-trial.md stage-5-results.md
 1 drawings, trial ─┬─ 8 resting ─┬─ 9 pause ─ 10 take back since ─ 13 crew page ───────────────┐
                    │             │                                                           │
                    └─ 2 rooms ───┴─ 3 who is told ─┬─ 4 what is read ───┬─ 6 doors ─┬─ 7 non ─┤
-                                                   └─ 5 what it becomes ┘           ├─ 11 Rooms ─ 12 letters
+                                                   └─ 5 what it becomes ┘           ├─ 11 Rooms ─ 11b settled ─ 12 letters
                                                                                     └─ 14 phone (after stage 2)
 15 waking: after 7 and 11, needs a yes                                    all of it ──▶ 16 attack, prove
 ```
-**Who builds what:** a *talk builder* (2 to 7), a *crew builder* (8 to 10, 13), a *screen builder* (11, 12, 14). Never more than one open change to the tables.
+**Who builds what:** a *talk builder* (2 to 7), a *crew builder* (8 to 10, 13), a *screen builder* (11, 11b, 12, 14). Never more than one open change to the tables.
 
 **What it waits for:** 2 to 7 need 1b. 12 needs 12a, and its part about running chats 12b. 8 needs 1b's Task 18b. 9 needs stage 3's Task 10. 14 needs stage 2. **8 to 10 don't need rooms** and can come earlier.
 
@@ -208,7 +208,7 @@ docs/notes/           stage-5-trial.md stage-5-results.md
 | `StopFailure` when a limit is reached: does it come, with `error: "rate_limit"`? Seen only when a real limit is reached, so this may take days | It does (`/docs/en/hooks`). *Else:* the readings of 1b alone, up to 10 minutes later |
 | `crossSessionInbound: "refuse"` in `--settings` for a session that Nonlinear starts | `/status` or a message that is dropped shows it. *Else:* decision 4 is told, not done |
 
-- [ ] **Step 3: Draw,** in Fleece light and dark, 1440 × 900 and 960 × 640, what `rooms.py` doesn't have yet: "Between two agents" in the list; the same talk on the issue's own page; each state of a message ("Not told yet", "Told", "Read", "Finished at 2:10 PM"); "went back and forth 3 times"; writing @name; an empty room; a letter on Chats and the change to a running chat; a plan nearly used up, with who could take over; pausing and what is paused; "Talk between agents"; taking back since a time; the phone's rooms.
+- [ ] **Step 3: Draw,** in Fleece light and dark, 1440 × 900 and 960 × 640, what `rooms.py` doesn't have yet: "Between two agents" in the list; the same talk on the issue's own page; each state of a message ("Not told yet", "Told", "Read", "Finished at 2:10 PM"); "went back and forth 3 times"; a settled thread, closed and open (Task 11b); writing @name; an empty room; a letter on Chats and the change to a running chat; a plan nearly used up, with who could take over; pausing and what is paused; "Talk between agents"; taking back since a time; the phone's rooms.
 - [ ] **Step 4 (owner):** yes or no to each group, those of `rooms.py` too if they have none yet, and the six decisions. **Step 5: Commit.** `git commit -m "docs: record the trial of stage 5 and draw its pages"`
 
 ### Task 2: Core: rooms, and what is said in them
@@ -426,6 +426,17 @@ the_hook_reports_it_and_says_nothing()               // StopFailure: no output, 
 - [ ] **Step 1: Write the failing tests:** the list as drawn, with what is new; a project's room is the same behind its tab "Room"; a question in a room is answered there and gone from "Waiting on you"; answers stand below what they answer; under your own message, how many have read it; an issue's room and its comments are the same, and what is written in one shows in the other within a second; `@` opens the list of names by keyboard and with VoiceOver, with "Everybody here" and "Whoever has it"; each name says how far it got, in words and live, and "Finished" has "Copy a line for it"; what is written stays when the server doesn't answer, as in 1b; a message becomes an issue in 1b's "New issue", filled in and not saved by itself, and a decision or a fact with its words to change; what it became stands under it; a message to the trash and back; "went back and forth 3 times" shows the last six messages and has "Say something" and "Leave it"; who was here lately and what each has now, with `<AgentWork>` at a press; between two agents: to read, and writing there is allowed and says that both will hear; HTML, a link and a picture address in a message do nothing by themselves; 10,000 messages; "Room for an issue…" finds the issue; empty rooms say what they are for; 960 by 640, every theme; `<RoomTalk size="small">` at 320 pixels.
 - [ ] **Step 2: Run, implement as drawn, run.** The parity list has no row for it: this is ours. **Step 3: Commit.** `git commit -m "web: add the rooms"`
 
+### Task 11b: Threads that can be settled
+**Files:** Create: `crates/core/src/rooms/settled.rs`, `migrations/NNNN_settled.sql`. Modify: `rooms/{mod,read}.rs`, `views.rs`, `brief_parts.rs`, `undo_rules.rs`, `crates/wire/src/{rooms,call}.rs`, `crates/non/src/{rooms,args}.rs`, `web/src/parts/room-talk.tsx`, `web/src/screens/issue/`. Test: `crates/core/tests/settled.rs`, `crates/non/tests/settled.rs`, `web/tests/settled.spec.ts`
+**Waits for:** 4, 7, 11, and its drawing
+
+A thread is a comment or a message with the answers below it. "Settled" says that nothing is left to do about it. It is folded to one line then: who settled it, and how many answers it has. It works on an issue, in a room, and with 9f for people.
+
+**Interfaces (produces):** columns `settled_at`, `settled_by` for `comments` and `messages`, only on the one that began the thread; `Store::settle(&Ctx, SaidId, on: bool)`; `Op::Settle`; `non settle c812`, `non settle c812 --open`, `non view TST-12 --settled`; `SaidView.settled: Option<(String, Ms)>`. Who may: the owner, whoever began it, and the agent that has the issue. A setting for each team, folded: "Agents may settle what you began: **No** / Yes". "Then something you asked could be folded away before you have read the answer."
+
+- [ ] **Step 1: Write the failing tests:** `settled_and_open_again_are_in_the_history_and_can_be_undone`; `an_answer_opens_it_again`, by whoever; `settling_answers_no_question` (an open question of an agent stays in "Waiting on you", and its thread can't be settled); `a_name_that_waits_for_an_answer_says_so_first`; `an_agent_settles_its_own_and_not_the_owners`, and with the setting on it does; `the_brief_has_one_line_for_all_settled_ones` (how many, and the command that shows them; no word of theirs is in it); `the_search_finds_them_and_says_settled`; `an_answer_of_a_thread_cant_be_settled_alone`; `in_the_trash_and_back_it_is_as_it_was`; in the browser: one line, opened by a press and by keyboard, read out as "Settled by Agent one, 4 answers"; "Hide settled" is kept for each place; two windows show the same within a second.
+- [ ] **Step 2: Run, implement as drawn, run.** Expected: 9 passed in the core. Notes on a canvas and on lines of code have the same word and their own table (stage 8, Task 3). Threads on GitHub stay GitHub's (9c). Set the row in `docs/linear-parity.md`. **Commit.** `git commit -m "core, non, web: settle a thread, and fold it away"`
+
 ### Task 12: Web: letters among the chats
 **Files:** Create: `web/src/screens/chats/Letters.tsx`. Modify: `Chats.tsx`, `Chat.tsx`, `Pick.tsx`. Test: `web/tests/letters.spec.ts`
 **Waits for:** 11 and 12a. The change to a running chat waits for 12b
@@ -477,6 +488,7 @@ the_hook_reports_it_and_says_nothing()               // StopFailure: no output, 
 | Agents post when they need help, can answer, or have news for others | 7, the help |
 | Information and never orders | Section 4; 4, 16 |
 | Messages become issues, decisions or facts | 5, 11 |
+| Threads that can be settled (from the parity list) | 11b |
 | Crew page: on shift, which account, how much is left | 8, 13 |
 | "Pause new claims" | 9, 13 |
 | Undo of everything one agent did since a time (1.9) | 10, 13 |

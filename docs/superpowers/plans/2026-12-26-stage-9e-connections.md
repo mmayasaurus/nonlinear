@@ -374,7 +374,7 @@ Store::take_back(&self, ctx: &Ctx, import: i64) -> Result<TakenBack, CoreError>;
 ```rust
 pub enum Kind { Key, Password, Address, Folder, OtherWork, Crew, OwnWord }
 pub struct Found { pub from: usize, pub to: usize, pub kind: Kind, pub why: String }                 // `why` never has the found text in it
-pub enum Thing { Issue(i64), Project(i64), Page(i64), File(i64), Canvas(i64), Room(i64), Chat(i64), Guide(i64), Report(i64), View(i64), Goal(i64) }  // what can be given out. 9f shares the same. The last four come with 9c, 9b, 4 and 6; each of them says there what goes along
+pub enum Thing { Issue(i64), Project(i64), Page(i64), File(i64), Canvas(i64), Room(i64), Chat(i64), Guide(i64), Report(i64), View(i64), Goal(i64) }  // what can be given out. 9f shares the same. The last four come with 9c, 9b, 4 and 6; each of them says there what goes along. 9f adds `Repository`, `Agent` and `Mine`, a part of one's own profile. None of the three can be sent as a copy
 pub struct Going { pub things: BTreeSet<Thing>, pub to: Option<i64> }                                // what goes along; `to`: a log of 9f. "Other work" is what not everybody who gets this may see
 Store::own_words(&self, going: &Going) -> Result<OwnWords, CoreError>;                               // folders, crew, names and titles, and marks of the sentences of everything else
 pub fn look_through(text: &str, own: &OwnWords) -> Vec<Found>;                                       // pure
