@@ -535,13 +535,14 @@ test('retiring asks first and says what becomes of its issues, and it can come b
   await expect(dialog(page)).toContainText('agent-a is working on TST-14. It goes back to To do')
   await expect(dialog(page)).toContainText('TST-35 loses its owner.')
   await expect(dialog(page)).toContainText('You can bring it back at any time. Its issues don’t come back with it.')
-  // It still has the same issue, but something else becomes of it. A key that was on its way
-  // then doesn't count.
+  // It still has the same issue, but something else becomes of it. A key that was down already
+  // when that changed doesn't count when it comes up.
   await button(page, 'Retire agent-a').focus()
   await meanwhile(page, async () => {
+    await page.keyboard.down('Enter')
     await tell(page, 'gallery-review', 'agent-a')
-    await page.keyboard.press('Enter')
     await expect(dialog(page)).toContainText('agent-a has TST-14. That one stays where it is')
+    await page.keyboard.up('Enter')
     expect(await did(page)).toEqual([])
   })
   // "Cancel" retires nobody.
@@ -563,8 +564,8 @@ test('retiring asks first and says what becomes of its issues, and it can come b
   await button(page, 'Retire agent-b').focus()
   await meanwhile(page, async () => {
     await tell(page, 'gallery-pass')
-    await page.keyboard.press('Enter')
     await expect(dialog(page)).toContainText('It also has TST-14.')
+    await page.keyboard.press('Enter')
     expect(await did(page)).toEqual([])
   })
   await page.keyboard.press('Enter')
@@ -579,6 +580,9 @@ test('retiring asks first and says what becomes of its issues, and it can come b
 
   await choose(page, 'agent-g', 'Retire…')
   await expect(dialog(page)).toContainText('agent-g has no issue now, so none goes back to To do.')
+  // The menu that opened the question still closes behind it. If its line went meanwhile, it
+  // would give the focus to the list. Nobody presses that fast.
+  await expect(page.locator('.pop')).toHaveCount(0)
   await press(page, 'Retire agent-g')
   // The focus is on the next line, and a second Enter isn't for that one.
   await meanwhile(page, async () => {
@@ -887,8 +891,21 @@ test('the question about hooks shows only the lines of the place that it asks ab
   await pointAt(page, yes)
   await yes.focus()
   await meanwhile(page, async () => {
+    // The key was down already when the other lines came. Then the same with the pointer.
+    await page.keyboard.down('Enter')
+    await tell(page, 'gallery-lines', 'codex@~/other/hooks.json')
+    await expect(dialog(page).locator('.hooks-file')).toContainText('~/other/hooks.json')
+    await page.keyboard.up('Enter')
+    expect(await didOnly(page, 'add')).toEqual([])
+  })
+  await page.clock.runFor(1500)
+  await meanwhile(page, async () => {
+    await page.mouse.down()
     await tell(page, 'gallery-lines', 'codex@~/elsewhere/hooks.json')
     await expect(dialog(page).locator('.hooks-file')).toContainText('~/elsewhere/hooks.json')
+    await page.mouse.up()
+    expect(await didOnly(page, 'add')).toEqual([])
+    // And these begin before anybody can have read them.
     await page.keyboard.press('Enter')
     await page.mouse.down()
     await page.mouse.up()
@@ -916,7 +933,8 @@ test('the question about hooks shows only the lines of the place that it asks ab
 
   // Taking them away again: the answer to "add" says nothing about that.
   await rested(page)
-  await press(page, 'Add the four lines')
+  // VoiceOver presses without a key and without a pointer.
+  await yes.evaluate((one) => { (one as HTMLElement).click() })
   await answer(page)
   await expect(line(page, 'Codex, in Terminal')).toContainText('No sign from Codex yet')
   await rested(page)

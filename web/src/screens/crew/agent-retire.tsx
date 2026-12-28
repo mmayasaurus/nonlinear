@@ -37,7 +37,7 @@ export function AgentRetire({ crew, work, refused, isSaving = false, off, onReti
   const { back, stays, checks, owns, seen } = becomes
   const { name } = crew
   // The issues that the question names, and what becomes of each.
-  useRestsForNewWords(JSON.stringify(becomes))
+  const { begins, isStill } = useRestsForNewWords(JSON.stringify(becomes))
   // Once it is retired, the focus stands on the line of another agent. A second Enter that
   // was meant for this question isn't for that one.
   const said = useRef(false)
@@ -69,7 +69,9 @@ export function AgentRetire({ crew, work, refused, isSaving = false, off, onReti
             look="primary"
             isPending={isSaving}
             off={off}
+            onPressStart={begins}
             onPress={() => {
+              if (!isStill()) return
               said.current = true
               onRetire(seen)
             }}

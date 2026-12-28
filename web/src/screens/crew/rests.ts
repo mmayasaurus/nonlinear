@@ -18,13 +18,22 @@ export function useRestsWhenItChanges(what: string) {
 /** For a question whose yes is about what it shows, as the issues of an agent or the lines of a
     file: when that changes, the same button means something else. So a press or a key that was
     on its way then doesn't count, because nobody has read the new words. `shown` says all that
-    the yes is about. */
+    the yes is about.
+
+    A key acts when it comes up, and it may have been down already when the words changed. So
+    the button of the yes gets `onPressStart={begins}`, and does nothing unless `isStill()`. */
 export function useRestsForNewWords(shown: string) {
   const before = useRef(shown)
+  const pressedOn = useRef<string>(undefined)
   useLayoutEffect(() => {
     if (before.current === shown) return
     before.current = shown
     restPresses()
     restKeys()
   }, [shown])
+  return {
+    begins: () => { pressedOn.current = shown },
+    /** Whether the words are those that stood there when the press began. */
+    isStill: () => pressedOn.current === shown,
+  }
 }

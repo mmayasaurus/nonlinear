@@ -38,7 +38,7 @@ export interface HooksChangeProps {
     what they do. */
 export function HooksChange({ does, place, change: given, refused, isSaving = false, off, onYes, onLookAgain, onClose }: HooksChangeProps) {
   const change = given?.place === place.id && given.does === does ? given : null
-  useRestsForNewWords(JSON.stringify(change))
+  const { begins, isStill } = useRestsForNewWords(JSON.stringify(change))
   const hasNo = refused !== undefined && !isSaving
   // While it is being saved nobody would hear whether it worked.
   const close = () => {
@@ -73,8 +73,9 @@ export function HooksChange({ does, place, change: given, refused, isSaving = fa
               isDisabled={count === 0}
               isPending={isSaving}
               off={off}
+              onPressStart={begins}
               onPress={() => {
-                if (change) onYes(place, change)
+                if (change && isStill()) onYes(place, change)
               }}
             >
               {change === null ? 'One moment' : count === 0 ? 'Nothing to do' : `${isAdd ? 'Add' : 'Take away'} ${theLines}`}
