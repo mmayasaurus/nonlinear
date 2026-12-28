@@ -523,7 +523,10 @@ function Second({ cloud: first }: { cloud: 'on' | 'unknown' }) {
       cloud={cloud}
       folder={folder}
       onChooseFolder={() => {
-        setFolder({ path: '/Volumes/Copies/Nonlinear', isSameDisk: true })
+        // The Mac's window is open for so long.
+        server(() => {
+          setFolder({ path: '/Volumes/Copies/Nonlinear', isSameDisk: true })
+        })
       }}
       onGo={goesOn}
       onLater={leaves}

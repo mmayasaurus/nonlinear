@@ -570,6 +570,9 @@ test('an undo that takes back more than its line says so, and asks first with th
   await ask.getByRole('button', { name: 'Undo all 20' }).focus()
   await page.evaluate(() => window.dispatchEvent(new Event('undone-elsewhere')))
   await expect(ask).toHaveCount(0)
+  // The keys rest: what somebody was about to press was meant for the question.
+  const isHeld = await page.evaluate(() => !document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', bubbles: true, cancelable: true })))
+  expect(isHeld).toBe(true)
   await page.keyboard.press('Enter')
   await page.clock.runFor(50)
   await expect(page.getByText('agent-a took these 20 changes back already.')).toBeVisible()
@@ -1029,6 +1032,16 @@ test('a second folder is what was picked: chosen before it is used, warned about
   await expect(cloud).toBeEnabled()
   await button(page, 'Use this folder').press('Enter')
   expect(await asked(page)).toEqual(['go {"folder":"/Volumes/Copies/Nonlinear"}'])
+
+  // It is on again while the Mac's window is open, before anybody has picked a folder there.
+  await openStill(page, 'StartBackup', { wait: '200' })
+  await page.evaluate(() => window.dispatchEvent(new Event('cloud-off')))
+  await button(page, 'Choose a folder…').press('Enter')
+  await page.evaluate(() => window.dispatchEvent(new Event('cloud-on')))
+  await expect(cloud).toBeEnabled()
+  await page.clock.runFor(210)
+  await expect(other).toBeChecked()
+  await expect(button(page, 'Use this folder')).toBeVisible()
 })
 
 test('the first agent is the one that was put together: its name, its face, its AI, and the link for non only if wanted', async ({ page }) => {
