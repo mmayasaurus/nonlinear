@@ -11,9 +11,11 @@ workspace = true
 # It has to run on Linux too, and it calls nobody. So nothing of the Mac belongs here, and
 # nothing that can open a connection by itself.
 [dependencies]
+hyper = { workspace = true }
+hyper-util = { workspace = true }
 nonlinear-wire = { path = "../wire" }
 axum = { workspace = true }
 http-body-util = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }

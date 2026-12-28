@@ -32,6 +32,8 @@ fn now_is(phone: &KeyHash) -> PlaceNow {
             hash: phone.clone(),
             may: May::Both,
             most: None,
+            first: None,
+            person: None,
         }],
         until: None,
         app_at: None,
@@ -344,4 +346,61 @@ fn a_door_taken_away_between_checks_cant_start_looking() {
     let _looking = t.boxes.looks(&t.place, &t.phone, true);
     let down = t.boxes.exchange(&t.home, Up::default(), 1).unwrap();
     assert!(down.looking.is_empty());
+}
+
+#[test]
+fn twenty_in_any_second_and_the_pace_doubles_at_half_a_day() {
+    use crate::rooms::Live;
+    use nonlinear_wire::carry::News;
+    let mut live = Live::default();
+    live.limits.per_day = Some(40);
+    let people: Vec<_> = (0..26).map(|_| PlaceId::random().unwrap()).collect();
+    for (i, person) in people.iter().enumerate() {
+        let ms = match i {
+            0..=1 => 100,
+            2..=3 => 200,
+            4..=5 => 300,
+            6..=9 => 500,
+            10..=24 => 1250,
+            _ => 2500,
+        };
+        assert_eq!(
+            live.send(person, None, 100),
+            News::Pace {
+                ms: if i >= 19 { ms * 2 } else { ms },
+                accepted: i < 20
+            }
+        );
+    }
+    assert!(matches!(
+        live.send(&people[0], None, 1099),
+        News::Pace {
+            accepted: false,
+            ..
+        }
+    ));
+    assert!(matches!(
+        live.send(&people[1], None, 1100),
+        News::Pace { accepted: true, .. }
+    ));
+    assert_eq!(live.today(1101).values().sum::<u64>(), 21);
+    assert!(live.today(86400000).is_empty());
+}
+
+#[test]
+fn a_reader_can_only_send_a_look_once_a_second() {
+    use crate::rooms::Live;
+    use nonlinear_wire::carry::News;
+    let person = PlaceId::random().unwrap();
+    let mut live = Live::default();
+    assert_eq!(
+        live.send(&person, Some(1.0), 100),
+        News::Pace {
+            ms: 1000,
+            accepted: true
+        }
+    );
+    assert_eq!(live.send(&person, Some(1.0), 1099), News::Wait { ms: 1000 });
+    assert!(!live.admits(&person, 2098));
+    assert!(live.admits(&person, 2099));
 }

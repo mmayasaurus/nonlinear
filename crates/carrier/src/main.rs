@@ -33,6 +33,12 @@ fn say(what: &str) {
 
 fn run() -> Result<(), String> {
     let mut settings = Settings::new(homes()?);
+    settings.limits.lines = limit("CARRIER_LINES", settings.limits.lines)?;
+    settings.patience = limit("CARRIER_PATIENCE", settings.patience.map(|d| d.as_secs()))?
+        .map(std::time::Duration::from_secs);
+    settings.queue = limit("CARRIER_QUEUE", Some(settings.queue as u64))?
+        .and_then(|n| usize::try_from(n).ok())
+        .ok_or("Give CARRIER_QUEUE a size. A slow reader needs a bounded queue.")?;
     if let Some(folder) = env::var_os("CARRIER_APP") {
         let files = AppFiles::read(Path::new(&folder)).map_err(|error| {
             format!("The phone's app in CARRIER_APP can't be read. Details: {error}")
@@ -81,4 +87,17 @@ fn homes() -> Result<Vec<KeyHash>, String> {
         return Err("There is no fingerprint in the file in CARRIER_HOMES.".into());
     }
     Ok(homes)
+}
+
+fn limit(name: &str, default: Option<u64>) -> Result<Option<u64>, String> {
+    match env::var(name) {
+        Err(env::VarError::NotPresent) => Ok(default),
+        Ok(value) if value == "none" => Ok(None),
+        value => value
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .filter(|n| *n > 0 && *n <= nonlinear_wire::carry::NUMBER_MOST)
+            .map(Some)
+            .ok_or_else(|| format!("Set {name} to a positive whole number.")),
+    }
 }

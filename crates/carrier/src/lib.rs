@@ -5,6 +5,8 @@
 mod boxes;
 mod door;
 mod files;
+mod logs;
+mod rooms;
 
 use std::future::Future;
 use std::io;
@@ -20,6 +22,10 @@ pub struct Settings {
     /// The fingerprints of the homes that may use it. Nobody becomes one later.
     pub homes: Vec<KeyHash>,
     pub limits: CarrierLimits,
+    /// Room messages waiting to go out on one socket. A full queue ends that line.
+    pub queue: usize,
+    /// How long the first message or a blocked write may take. None means no end.
+    pub patience: Option<std::time::Duration>,
     /// How many requests with a good key a day has. `None`: no end.
     pub requests_a_day: Option<u64>,
     /// The phone's app, if it is handed out here.
@@ -40,6 +46,8 @@ impl Settings {
                 stored: Some(256 * 1024 * 1024),
                 allowance: Vec::new(),
             },
+            queue: 32,
+            patience: Some(std::time::Duration::from_secs(10)),
             requests_a_day: None,
             app: None,
         }
@@ -52,10 +60,19 @@ pub async fn serve(
     settings: Settings,
     stop: impl Future<Output = ()>,
 ) -> io::Result<()> {
+    if settings.queue == 0 || settings.queue > tokio::sync::Semaphore::MAX_PERMITS {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Choose a queue size that fits in memory.",
+        ));
+    }
     let app = Arc::new(door::App::new(settings));
-    let router = Router::new().fallback(door::door).with_state(app);
-    tokio::select! {
+    let router = Router::new().fallback(door::door).with_state(app.clone());
+    let result = tokio::select! {
         ended = async { axum::serve(listener, router).await } => ended,
         () = stop => Ok(()),
-    }
+    };
+    // An upgraded connection lives outside the HTTP server.
+    app.stopped.send_replace(true);
+    result
 }

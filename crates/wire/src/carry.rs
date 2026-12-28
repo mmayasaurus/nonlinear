@@ -145,6 +145,16 @@ pub struct About {
     /// Only the home sees how many calls came through each place today.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub requests_today: BTreeMap<PlaceId, u64>,
+    #[serde(default)]
+    pub numbered: bool,
+    #[serde(default)]
+    pub measured: bool,
+    /// The home needs its current choices before changing them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live: Option<LiveLimits>,
+    /// Room bundles by opaque person id. Only their home sees this.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub live_today: BTreeMap<PlaceId, u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -227,6 +237,12 @@ pub struct DoorHash {
     /// How many messages a second an open line of theirs may send. `None`: no end.
     #[serde(default)]
     pub most: Option<f32>,
+    /// First mark this door can read in a log, inclusive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first: Option<Mark>,
+    /// The home gives all of one person's room doors the same random name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub person: Option<PlaceId>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -351,6 +367,8 @@ pub struct MailMark {
 /// What the home sends in one exchange.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Up {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live: Option<LiveLimits>,
     #[serde(default)]
     pub taken: Vec<MailMark>,
     /// Release just these frames. A gap is not an acknowledgement.
@@ -470,4 +488,77 @@ pub fn unbundle<T: DeserializeOwned>(mut all: &[u8]) -> Option<(T, Vec<Frame>)> 
         frames.push(Frame(part.to_vec()));
     }
     all.is_empty().then_some((first, frames))
+}
+
+pub mod socket;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AtDoor {
+    pub place: PlaceId,
+    #[serde(with = "line_key")]
+    pub key: DoorKey,
+    #[serde(default)]
+    pub after: Mark,
+    #[serde(default)]
+    pub looking: bool,
+}
+
+// Only the first message of a line may write a door key into JSON.
+mod line_key {
+    use super::*;
+    pub fn serialize<S: serde::Serializer>(key: &DoorKey, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(key.as_str())
+    }
+    pub fn deserialize<'de, D: serde::Deserializer<'de>>(d: D) -> Result<DoorKey, D::Error> {
+        DoorKey::try_from(String::deserialize(d)?).map_err(serde::de::Error::custom)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LiveLimits {
+    pub per_second: Option<u64>,
+    pub per_day: Option<u64>,
+    pub person_day: Option<u64>,
+}
+impl Default for LiveLimits {
+    fn default() -> Self {
+        Self {
+            per_second: Some(20),
+            per_day: Some(2_000_000),
+            person_day: Some(100_000),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Say {
+    /// For a carrier without numbered rooms. The same question keeps its number.
+    First {
+        place: PlaceId,
+        id: PlaceId,
+    },
+    Looking {
+        place: PlaceId,
+        yes: bool,
+    },
+    Mail,
+    Live,
+    Look,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum News {
+    First(u64),
+    UsedUp { until: Ms },
+    Open,
+    Step,
+    Looking,
+    Posted(Taken),
+    Full,
+    Live { number: Option<u64>, look: bool },
+    Pace { ms: u64, accepted: bool },
+    Wait { ms: u64 },
 }

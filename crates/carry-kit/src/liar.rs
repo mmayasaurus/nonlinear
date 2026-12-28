@@ -13,6 +13,7 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::Response;
 use http_body_util::BodyExt;
+use hyper_util::rt::TokioIo;
 use nonlinear_server::carry::{Asking, Carrier, CarryError};
 use nonlinear_wire::carry::{
     About, CARRY_HEADER, DoorKey, Down, Frame, Frames, Mark, PlaceId, PlaceNow, Taken, Up, bundle,
@@ -168,6 +169,14 @@ pub struct Lying<C> {
 }
 
 impl<C: Carrier> Carrier for Lying<C> {
+    fn line(
+        &self,
+        doors: &[nonlinear_wire::carry::AtDoor],
+        origin: Option<&str>,
+    ) -> Result<Box<dyn nonlinear_server::carry::Line>, CarryError> {
+        self.carrier.line(doors, origin)
+    }
+
     fn about(&self, key: &DoorKey) -> Result<About, CarryError> {
         self.carrier.about(key)
     }
@@ -248,8 +257,11 @@ pub async fn stand_before(
 }
 
 async fn through(State(before): State<Arc<Before>>, request: Request) -> Response {
-    let (parts, body) = request.into_parts();
     let done = async {
+        if request.method() == Method::GET && request.uri().path() == "/v1/line" {
+            return before.line(request).await;
+        }
+        let (parts, body) = request.into_parts();
         let body = http_body_util::Limited::new(body, BODY).collect().await;
         let body = body.ok()?.to_bytes();
         let path = parts.uri.path_and_query()?.to_string();
@@ -264,6 +276,40 @@ async fn through(State(before): State<Arc<Before>>, request: Request) -> Respons
 }
 
 impl Before {
+    // The short calls can still lie about stored frames. Pass the upgraded
+    // socket through unchanged, including Origin and the first message.
+    async fn line(&self, mut request: Request) -> Option<Response> {
+        let host = self
+            .address
+            .strip_prefix("http://")?
+            .parse::<axum::http::uri::Authority>()
+            .ok()?;
+        let stream = tokio::net::TcpStream::connect((
+            host.host().trim_matches(['[', ']']),
+            host.port_u16().unwrap_or(80),
+        ))
+        .await
+        .ok()?;
+        let (mut send, conn) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
+            .await
+            .ok()?;
+        task::spawn(conn.with_upgrades());
+        let client = hyper::upgrade::on(&mut request);
+        let mut reply = send.send_request(request).await.ok()?;
+        if reply.status() == StatusCode::SWITCHING_PROTOCOLS {
+            let server = hyper::upgrade::on(&mut reply);
+            task::spawn(async move {
+                if let (Ok(a), Ok(b)) = tokio::join!(client, server) {
+                    // Either side can hang up at any time.
+                    let _ =
+                        tokio::io::copy_bidirectional(&mut TokioIo::new(a), &mut TokioIo::new(b))
+                            .await;
+                }
+            });
+        }
+        Some(reply.map(Body::new))
+    }
+
     fn pass_on(
         &self,
         method: &Method,

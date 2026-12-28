@@ -18,7 +18,16 @@ CARRIER_HOMES=homes CARRIER_PORT=8080 cargo run -p nonlinear-carrier
 `CARRIER_HOMES` can name a file with several fingerprints, one per line. With no `CARRIER_PORT`
 or with 0, the system picks a port. The program prints the address. It listens on 127.0.0.1
 and forgets everything when it stops. Set `CARRIER_APP` to the folder with the phone's app to
-hand it out too.
+hand it out too. These settings also work in the Rust program.
+
+| Setting | At first | What it controls |
+|---|---|---|
+| `CARRIER_LINES` | `none` | Open lines per home. Set a number to leave room for other homes |
+| `CARRIER_QUEUE` | 32 | Room messages waiting for one reader. Choose a positive number. An unbounded queue would let one reader fill memory |
+| `CARRIER_PATIENCE` | 10 | Seconds for the first message or one blocked write. Use `none` for no end. A quiet open line can always sleep |
+
+The same choices in `Settings` are `limits.lines`, `queue` and `patience`. The home sets its live
+limits in an exchange. See “Rooms” below.
 
 Then run the kit in the first shell. Use the address the carrier printed.
 
@@ -29,19 +38,20 @@ CARRY_KIT_HOME="$KEY" cargo run -p nonlinear-carry-kit -- http://127.0.0.1:8080
 It passes when each line says "ok" or "not looked at". What it doesn't look at isn't promised. It
 looks at more if you tell it more: `--again <command>` stops your carrier hard and starts it again,
 `--app <folder>` has the files that you hand out, and `--use-up-the-day` lets it use up what is
-left of a day. Use a test home with empty boxes. The kit opens places and closes them again.
+left of a day. Use a test home with empty boxes. The kit temporarily changes its live limits
+and puts them back. The kit opens places and closes them again.
 One stays closed with a last frame for up to a minute.
 
 The kit samples delays like 50 ms and checks that a last frame stays for more than five seconds.
-It can't rule out smaller differences or wait 30 days in real time. It doesn't check logs or fill
+It can't rule out smaller differences or wait 30 days in real time. It doesn't inspect a program’s files or fill
 all of `stored`. It skips limits too large to try, and tests pages with HTTP requests.
 Some checks need room for several frames at once. The kit says when it leaves them out.
 
 ## The words
 
 - **Home:** the Nonlinear that has the board. It alone opens and closes places.
-- **Place:** where pieces lie. This page has one kind, the **box**. A box is between the home and
-  the few who have a door to it, usually one phone.
+- **Place:** a box, log or room. A box carries mail both ways. A log is written once by the
+  home and read by many. A room passes on live messages and keeps no copy.
 - **Frame:** one sealed piece with a small open head. A carrier keeps and gives it byte for byte as
   it came.
 - **Door key:** 32 random bytes, written as 64 letters from `0-9a-f`. It lets somebody put frames
@@ -73,7 +83,7 @@ Read the body before every refusal, including 400, 404, 413, 429 and 507. Throw 
 remains, up to the largest body allowed (four times `piece` plus 1,048,576 bytes). Beyond that
 the connection may close. Otherwise the sender might never hear the refusal.
 
-**The key** comes in the header `Authorization: Bearer <64 letters>`, never in an address.
+**The key** for HTTP calls comes in the header `Authorization: Bearer <64 letters>`, never in an address. A line takes its keys in the first message only.
 
 **The 404 that everybody gets.** Its body is empty. It is the answer to: no key, a wrong key, the
 key of another place, a key that may not do this, a place that isn't there, an address or a method
@@ -104,7 +114,7 @@ and stores nothing.
 - `v` is 1. The head has at most 1000 bytes. It can hold more fields. Keep them with the frame.
 - `mailbox`: the place that it belongs to.
 - `way`: `to_phone` goes from the home to those at the doors. `to_mac` goes to the home. `to_all` is
-  for a log, and a box refuses it.
+  for a log or a live room. A box refuses it.
 - `series` (0 or more) and `n` (1 or more) are its mark. In a place, two frames that go the same way
   never have the same mark.
 - `piece`: `[2, 5]` is the second piece of five. All pieces of one whole have the same `series`, and
@@ -141,17 +151,19 @@ With the home's key, or with the key of any door. The answer is JSON:
 
 ```json
 { "speaks": [1], "program": "my-carrier", "version": "0.1",
-  "parts": ["box", "wait"], "requests_today": { "<place>": 17 },
+  "parts": ["box", "wait", "log", "line", "room"], "numbered": true, "measured": true,
+  "requests_today": { "<place>": 17 }, "live_today": { "<person>": 2 },
+  "live": { "per_second": 20, "per_day": 2000000, "person_day": 100000 },
   "limits": { "piece": 614400, "frames": 4096, "waiting": 6291456, "places": 1000, "lines": null, "stored": null,
     "allowance": [{ "of": "requests", "most": 100000, "used": 1200, "ends_at": 1798416000000 }] } }
 ```
 
-- `parts`: `box` has to be there. `wait` and `app` are explained below. `log`, `line` and `room` come
-  in a later version of this page, so leave them out.
+- `parts`: `box` has to be there. The other parts are optional. A room needs a line.
+  Without a log, use a box per reader. Without a line, ask with `after`. Without a room,
+  send changes as mail. `numbered` and `measured` describe rooms. Missing means false.
 - `piece`: the most bytes of one frame, head and all. `waiting`: the most bytes of mail to the home
   that may wait in one place. Frames to the phone count only towards `stored`.
-  `places` counts all places of one home, even closed places with a last frame. `lines`: open lines, `null`
-  for now. `stored`: the most bytes of everything of one home.
+  `places` counts all places of one home, even closed places with a last frame. `lines`: open lines per home. `stored`: the most bytes of everything of one home.
 - `allowance`: what a day or a month has, if it has an end. `of` is `requests`, `rows`, `messages` or
   `out` (bytes that go out). `used` is `null` if you don't know. Without an allowance,
   send an empty list (`"allowance": []`), never `null`.
@@ -161,8 +173,13 @@ up for everybody. Only the home sees `requests_today`, one count per place of it
 A missing place or field means zero. Count calls through each door, including a door's
 `about` at every place where the key fits. The home's calls count towards the day too.
 If the home's key is also a door key, its `about` needn't count at the place.
-The Rust carrier counts it for the home alone.
-Strangers don't count.
+The Rust carrier counts it for the home alone. Opening a line counts once for the day
+and once at each named place. Each mail or change of looking counts at its place.
+Live bundles have their own count. Strangers don't count.
+
+Only the home gets `live` (its current live limits) and `live_today` (accepted room bundles by
+person across all its rooms since midnight UTC). Omit both for a door. Set every allowance's
+`used` to `null` for a door, even one that may write.
 
 Once the day runs out, wait until it ends. But where you can, still let the home call
 `about`, `PUT` and `DELETE` and count them as usual. That way it can find the busy place
@@ -183,7 +200,7 @@ Keep all waiting frames and marks. The body has at most 1,048,576 bytes. Within 
 no limit on doors. An empty list, the home's fingerprint and repeated fingerprints are allowed.
 Any matching permission counts. Omitted `until` and `app_at` mean `null`.
 
-- `may` is `take`, `put` or `both`. `most` is for open lines. Pass over it.
+- `may` is `take`, `put` or `both`. `most` is for rooms. See below.
 - `until`: the place goes by itself at that moment, with all that is in it. A time already past works too.
 - `app_at`: see "A page from another address".
 - 400: a `kind` that you don't have, another `kind` than before, an `app_at` that is no address, or
@@ -191,7 +208,8 @@ Any matching permission counts. Omitted `until` and `app_at` mean `null`.
 
 ### `DELETE /v1/place/{place}` (home)
 
-Closes the place. The body is empty, or one frame `to_phone`, which is then the last one. The
+Closes the place. The body is empty, or one last frame, `to_phone` for a box or
+`to_all` for a log. A room takes no last frame. Closing ends its lines. The
 answer is 204, also if the place is gone or closed already: the home asks again when an answer got
 lost. Another home's place gets the 404. A bad last frame gets 400 and an oversized one 413.
 A bad last frame for a missing place gets 400 too. A valid one gets 204 and creates nothing.
@@ -225,7 +243,7 @@ Do it in this order:
    mail stays however long it takes. Both lists default to empty. Ignore unknown places and
    those of another home. Use a series of 0 or more in both lists. For a negative series,
    a carrier may answer 400 or ignore that mark, as the Rust carrier does.
-2. **The frames** of the bundle, each by itself. In a box they go `to_phone`. One that can't be
+2. **The frames** of the bundle, each by itself. In a box they go `to_phone`, in a log `to_all`. Rooms take none. One that can't be
    taken holds up none of the others. It goes into `not_taken`.
 3. **The answer,** with the mail of all its places that isn't taken yet, for each place in the order
    of the marks. What came after the last answer and what came before it look the same: mail is
@@ -256,13 +274,13 @@ got lost. For mail, ignore marks through `taken` too. Only above it can a mark r
 `send_again` come back. Neither list changes any frame to the phone.
 
 **`fresh`.** The home marks all pieces of a whole with it. When **all** its pieces are there, each
-of them marked `fresh`, let go of every frame `to_phone` in that place with a lower mark than its
+of them marked `fresh`, let go of every frame from the home in that place with a lower mark than its
 first piece. Not before: until then somebody may still need the old ones. A refused piece doesn't count. Ignore a late frame
 below that first mark. In mail, pass over `fresh`.
 
 ### `GET /v1/place/{place}/after/{series}/{n}` (a door that may take)
 
-A bundle with the frames `to_phone` that have a higher mark than this one, in the order of their
+A bundle with the frames from the home that have a higher mark than this one, in the order of their
 marks. Everything from the beginning is `after/0/0`. They stay there after that.
 Write each number in the path as `0` or decimal digits without a sign or leading zeros.
 Any other shape gets the 404.
@@ -290,6 +308,129 @@ home confirms it inside a sealed message.
 - 400: no frame, for another place, or another way. 413: more than `piece`. 507: this place has
   too little of `waiting` left for this frame, or everything is full. A closed place gets the 404
   even for a frame above `piece`.
+
+## Logs
+
+Open with `"kind":"log"`. Only the home writes, through `exchange`. Refuse a door's
+`POST` with the usual 404, even for `both`. A reader needs `take` or `both`.
+Add `"first":{"series":7,"n":3}` to a door to let it begin **at** that mark.
+Without it, begin at the start. With repeated grants use the earliest permitted mark.
+Apply this before counting frames or computing `more`, including for a last frame.
+On an open log the caller's `after` is exclusive. Give only what passes both tests.
+A closed log ignores `after` as a closed box does. The door's starting mark still applies.
+For a log, `home_at` is `null`. Activity at another place says nothing here.
+
+Keep one copy of each mark. Reading adds no row, changes no mark and takes nothing
+from another reader. The same rules for repeats, storage and complete `fresh` wholes
+apply as in a box. A reader keeps its own last applied mark. A door alone never
+makes it safe to give somebody old text. The home seals the right history for them.
+
+## Open lines
+
+Upgrade **GET `/v1/line`** to WebSocket version 13 with the usual response headers
+for `carry/1`. No query, key, cookie or subprotocol is needed. Send no place or key
+in the address or headers. The first message is a JSON **text** array, at most
+1,048,576 bytes. Use a distinct place for each entry, all of one home.
+
+```json
+[{"place":"<log>","key":"<door key>","after":{"series":7,"n":3},"looking":true},
+ {"place":"<box>","key":"<door key>"},{"place":"<room>","key":"<door key>"}]
+```
+
+Check the entire list before admitting anything. An empty list fails. Each key must
+fit its own open place. A browser sends `Origin`. It must be your own address or the
+exact `app_at` of **every** place. A native client sends none. A refused list gets
+one close with code 1008 and no reason. Treat a missing place, a wrong key, expired
+access and a key still waiting to return alike. Avoid revealing which check failed
+by the time it takes. Rust waits until at least 50 ms from reading a refused list.
+Only after checking access can you answer `"full"` if the home has no line left.
+
+Every message after the list is a **binary WebSocket message** with one bundle.
+The table gives its JSON part. Only rows that say “frame” carry a second part,
+one unchanged frame. Keep the carrier's replies on a line to the fields in this table.
+The receiver rejects extra fields such as other people's counts. For a send to the
+carrier the JSON and lengths together may
+use up to 1,024 bytes beside `piece`. The place comes from the frame's `mailbox`.
+
+| Who sends | JSON | What it means |
+|---|---|---|
+| Carrier | `"open"` | All doors admitted. Listen for both stored and new steps now |
+| Carrier | `"step"` | One frame from a box or log the line may read |
+| Device | `{"looking":{"place":"<place>","yes":true}}` | Begin looking, or use false to end it. Needs take |
+| Carrier | `"looking"` | That change was made. The home sees the place in `looking` while any line looks |
+| Device | `"mail"` | One `to_mac` frame to a box with put |
+| Carrier | `{"posted":"new"}` or `{"posted":"before"}` | Same as putting mail over HTTP. Keep the piece until the home confirms it |
+| Carrier | `"full"` or `{"used_up":{"until":1798416000000}}` | No room, or the day ended. Keep the unsent work and try again later |
+
+`looking` defaults to false and `after` to zero. Subscribe before reading. Send each
+visible step once in mark order, taking turns across places. In an open log, number
+from 1 in each new series. Wait at a gap within a series until it is filled or a
+complete new whole replaces it. A door's first mark may begin later. HTTP `after`
+still gives all available marks in order, including after a gap. Advance a saved
+mark only through what was applied. After a break send that mark in the next list.
+The carrier keeps no reader position after the line ends.
+
+Let an idle line sleep. A revoked door must end the **whole** line within one second,
+including a blocked write. Expiry, closure, a changed grant or a changed page address
+also end it. End a malformed or unauthorized send without naming a place. Keep no
+unbounded queue. If a reader falls behind, end its line. Never wait for a socket
+while holding the places. Bytes already sent cannot be called back.
+
+## Rooms
+
+Open with `"kind":"room"`. No HTTP `after`, mail, steps or replay. The home can add
+`"person":"<random place-shaped id>"` to every door of one person, across rooms
+and devices. Without it, use that door's fingerprint. A repeated fingerprint in
+one room must have the same person and `most`. These are opaque labels, never names.
+
+| Who sends | JSON | What it means |
+|---|---|---|
+| Device | `"live"` or `"look"` | One sealed `to_all` frame. Live needs put. A look needs take and can only carry presence |
+| Carrier | `{"pace":{"ms":100,"accepted":true}}` | Only to the sender. Wait this long before sending again. If false, keep the bundle and retry then |
+| Carrier | `{"live":{"number":17,"look":false}}` | The frame, to each current reader including the sender if it may read |
+| Carrier | `{"wait":{"ms":1000}}` | End the line. Wait this long before reconnecting |
+
+A numbered carrier assigns one increasing number per accepted bundle, from 1 in
+each room. All readers get the same order. Keep the counter and no history.
+A pace comes before the sender's own copy. No line hears a count, timestamp,
+other room, change of membership or another person's pace. Check signatures and
+rights at both ends. A carrier cannot tell what is in a look. Keep work locally
+and send it as mail too. Live delivery gives no receipt for saved work.
+
+The home may set these limits in the first part of an exchange. Omit `live` to
+leave them alone. Inside it a missing field takes its default below. Each accepts
+a positive whole number or `null` for no limit. Changing limits resets no counts.
+
+```json
+{"live":{"per_second":20,"per_day":2000000,"person_day":100000}}
+```
+
+- `per_second` counts accepted bundles in any rolling second across all rooms of a
+  home. If full, answer with the next pace and `accepted:false`. Give no number.
+- `per_day` and `person_day` count accepted bundles until midnight UTC. At half of
+  the home's live day, double the interval. At the end, wait until midnight.
+- Count people who send, across all their lines and reconnects. Keep a sender active
+  for a second or through their next turn, whichever is longer. At 20 per second
+  the intervals for up to 2, 4, 6, 10 and 25 senders are 100, 200, 300, 500 and
+  1,250 ms. Beyond 25, double with each doubling of the group. Scale by 20 divided
+  by `per_second`, rounding up. With no ceiling omit that step.
+- A door's `most` is a further ceiling in bundles per second, or `null` for none.
+  A look always waits at least a second. Use the longer interval. A pace of zero
+  means the next send can go at once. Sending early closes the line and bars that
+  person for one second, then two, then four and so on. A new line never resets it.
+
+**Without numbers** (`numbered:false`), live messages have `number:null`. Before
+a choice needing an order, send `{"first":{"place":"<room>","id":"<random id>"}}`.
+Expect `{"first":17}`. One question at a time per door. Retrying the same id gives
+the same number. A new question gets a higher one. Carry that number inside the
+sealed message. Never wait for a missing turn. **Without measurement**
+(`measured:false`), no pace comes. The home measures instead. While it sleeps
+senders pace themselves locally. That cannot restrain a changed client.
+
+The Cloudflare program must keep all places of a home in one object. On sleep
+preserve each socket's grants and last sent marks, room counters and live budgets.
+Recheck access on waking before any delivery. Keep the sealed logs and mail
+through restarts. The in-memory Rust carrier loses them on a process stop.
 
 ## The part `wait`
 

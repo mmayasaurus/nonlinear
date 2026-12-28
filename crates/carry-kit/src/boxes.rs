@@ -76,8 +76,6 @@ pub(crate) fn without_a_key_with_a_wrong_one_and_with_anothers_the_answer_is_the
         &Some("no-store"),
     )?;
 
-    // A single slow answer says nothing. Look for a large difference every time,
-    // alternating which place is asked about first.
     let timed = |name: &PlaceId| {
         let path = place(name.as_str()) + "/after/0/0";
         let start = Instant::now();
@@ -90,20 +88,7 @@ pub(crate) fn without_a_key_with_a_wrong_one_and_with_anothers_the_answer_is_the
         same("a stranger", &got.status, &404)?;
         Ok::<_, Stop>(start.elapsed())
     };
-    for i in 0..8 {
-        let (here, away) = if i % 2 == 0 {
-            (timed(&one.name)?, timed(&nowhere)?)
-        } else {
-            let away = timed(&nowhere)?;
-            (timed(&one.name)?, away)
-        };
-        if here.abs_diff(away) < Duration::from_millis(35) {
-            break;
-        }
-        if i == 7 {
-            return wrong("a stranger can tell the places apart by how long the answer takes");
-        }
-    }
+    same_time(&one.name, &nowhere, timed)?;
     let mut asked = Vec::new();
     for name in [one.name.as_str(), nowhere.as_str(), "a", ""] {
         asked.push(("GET", place(name) + "/after/0/0"));
@@ -846,5 +831,28 @@ pub(crate) fn a_box_takes_no_frame_to_all_and_a_log_no_other(kit: &Kit) -> Seen 
         return not_looked_at("the long head is larger than a piece");
     }
     Ok(())
-    // A log and its frames come with that part.
+}
+
+// A single slow answer says nothing. Look for a large difference every time,
+// alternating which place is asked about first.
+pub(crate) fn same_time<T>(
+    here: &T,
+    away: &T,
+    timed: impl Fn(&T) -> Result<Duration, Stop>,
+) -> Seen {
+    for i in 0..8 {
+        let (here, away) = if i % 2 == 0 {
+            (timed(here)?, timed(away)?)
+        } else {
+            let away = timed(away)?;
+            (timed(here)?, away)
+        };
+        if here.abs_diff(away) < Duration::from_millis(35) {
+            break;
+        }
+        if i == 7 {
+            return wrong("a stranger can tell the places apart by the time it takes to answer");
+        }
+    }
+    Ok(())
 }

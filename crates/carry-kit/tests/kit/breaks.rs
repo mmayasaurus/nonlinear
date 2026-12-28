@@ -34,6 +34,8 @@ enum Fault {
     SlowSend,
     LateSend,
     WakeOne,
+    LeakCount,
+    SlowMissing,
 }
 
 struct Broken {
@@ -45,11 +47,41 @@ struct Broken {
 }
 
 impl Carrier for Broken {
+    fn line(
+        &self,
+        doors: &[nonlinear_wire::carry::AtDoor],
+        origin: Option<&str>,
+    ) -> Result<Box<dyn nonlinear_server::carry::Line>, CarryError> {
+        if self.fault == Fault::SlowMissing
+            && doors.iter().any(|door| {
+                !self
+                    .marks
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|m| m.place == door.place)
+            })
+        {
+            thread::sleep(Duration::from_millis(70));
+        }
+        self.carrier.line(doors, origin)
+    }
+
     fn about(&self, key: &DoorKey) -> Result<About, CarryError> {
-        self.carrier.about(key)
+        let mut about = self.carrier.about(key)?;
+        if self.fault == Fault::LeakCount {
+            about.live_today.insert(PlaceId::random().unwrap(), 1);
+        }
+        Ok(about)
     }
 
     fn place(&self, home: &DoorKey, place: &PlaceId, now: &PlaceNow) -> Result<(), CarryError> {
+        if self.fault == Fault::SlowMissing {
+            self.marks.lock().unwrap().push(MailMark {
+                place: place.clone(),
+                mark: Mark::default(),
+            });
+        }
         self.carrier.place(home, place, now)
     }
 
@@ -317,4 +349,19 @@ fn a_phone_can_get_just_one_step_at_a_time() {
     ] {
         assert_eq!(try_fault(Fault::OneStep, name), Ok(()), "{name}");
     }
+}
+
+#[test]
+fn the_kit_catches_a_count_at_another_door() {
+    let result = try_fault(Fault::LeakCount, "a_line_hears_nothing_from_another_room");
+    assert!(matches!(result,Err(Stop::Wrong(why)) if why.contains("counts")));
+}
+
+#[test]
+fn the_kit_catches_a_slower_refusal_for_a_missing_place() {
+    let result = try_fault(
+        Fault::SlowMissing,
+        "the_first_message_must_fit_every_door_and_origin",
+    );
+    assert!(matches!(result,Err(Stop::Wrong(why)) if why.contains("time")));
 }

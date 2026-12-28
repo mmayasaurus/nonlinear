@@ -125,3 +125,49 @@ fn mail_to_send_again_is_not_taken() {
         words["send_again"]
     );
 }
+
+#[test]
+fn websocket_messages_are_bounded_masked_and_survive_a_split() {
+    use nonlinear_wire::carry::socket::*;
+    assert_eq!(
+        accept("dGhlIHNhbXBsZSBub25jZQ==").as_deref(),
+        Some("s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
+    );
+    for size in [0, 1, 125, 126, 65535, 65536] {
+        let data = vec![13; size];
+        let wire = packet(2, &data, true).unwrap();
+        let mut reader = Reader::default();
+        reader.bytes.extend_from_slice(&wire[..wire.len() - 1]);
+        assert_eq!(reader.next(true, size).unwrap(), None);
+        reader.bytes.push(wire[wire.len() - 1]);
+        assert_eq!(reader.next(true, size).unwrap(), Some((2, data)));
+        reader.bytes = wire;
+        assert!(reader.next(false, size).is_err());
+    }
+    let mut reader = Reader::default();
+    reader.bytes = vec![2, 1, 3, 137, 0, 128, 2, 4, 5];
+    assert_eq!(reader.next(false, 3).unwrap(), Some((9, vec![])));
+    assert_eq!(reader.next(false, 3).unwrap(), Some((2, vec![3, 4, 5])));
+    for bad in [
+        vec![130, 127, 0, 0, 0, 1, 0, 0, 0, 0],
+        vec![130, 126, 0, 1],
+        vec![130, 4],
+        vec![128, 0],
+        vec![9, 0],
+        vec![194, 0],
+        vec![2, 2, 3, 4, 128, 2],
+    ] {
+        let mut reader = Reader::default();
+        reader.bytes = bad;
+        assert!(reader.next(false, 3).is_err());
+    }
+}
+
+#[test]
+fn a_pace_that_names_somebody_else_is_not_a_pace() {
+    use nonlinear_wire::carry::News;
+    for field in ["sending", "room", "at", "count"] {
+        let bytes = serde_json::json!({"pace":{"ms":200,"accepted":true,field:5}});
+        assert!(serde_json::from_value::<News>(bytes).is_err());
+    }
+}

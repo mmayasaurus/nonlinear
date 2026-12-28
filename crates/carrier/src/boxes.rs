@@ -2,7 +2,7 @@
 //! nothing of the network, and is told what time it is.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::ops::Bound::{Excluded, Unbounded};
+use std::ops::Bound::Unbounded;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
@@ -12,6 +12,10 @@ use nonlinear_wire::carry::{
     PlaceId, PlaceKind, PlaceNow, Taken, Up, Way, WhyNot,
 };
 use tokio::sync::watch;
+
+use crate::logs;
+#[path = "lines.rs"]
+pub(crate) mod lines;
 
 #[cfg(test)]
 #[path = "boxes_tests.rs"]
@@ -79,6 +83,8 @@ impl Lane {
 struct Place {
     home: KeyHash,
     now: PlaceNow,
+    /// Last room number. The message itself is never kept here.
+    number: u64,
     /// To the home.
     mail: Lane,
     /// From the home.
@@ -115,6 +121,7 @@ struct Home {
     at: Option<Ms>,
     // Counting every frame again for each new one holds up all the other homes.
     stored: u64,
+    live: crate::rooms::Live,
 }
 
 pub(crate) struct Boxes {
@@ -124,6 +131,8 @@ pub(crate) struct Boxes {
     /// Where the last answer for each home left off.
     last: HashMap<KeyHash, PlaceId>,
     pub limits: CarrierLimits,
+    lines: BTreeMap<u64, lines::Listener>,
+    next_line: u64,
 }
 
 impl Boxes {
@@ -135,16 +144,19 @@ impl Boxes {
                 .collect(),
             places: BTreeMap::new(),
             last: HashMap::new(),
+            lines: BTreeMap::new(),
+            next_line: 0,
             limits,
         }
     }
 
     /// Lets go of the places whose time is over.
     pub(crate) fn sweep(&mut self, now: Ms) {
-        self.places.retain(|_, place| {
+        self.places.retain(|name, place| {
             if !place.is_over(now) {
                 return true;
             }
+            self.lines.retain(|_, l| !l.doors.contains_key(name));
             if let Some(home) = self.homes.get_mut(&place.home) {
                 home.stored -= place.bytes();
             }
@@ -211,7 +223,9 @@ impl Boxes {
             place,
             if may == May::Put { May::put } else { May::take },
         )?;
-        if may == May::Put && there.closed.is_some() {
+        if there.now.kind == PlaceKind::Room
+            || (may == May::Put && (there.closed.is_some() || there.now.kind != PlaceKind::Box))
+        {
             return Err(No::Nobody);
         }
         Ok(())
@@ -227,8 +241,31 @@ impl Boxes {
         name: PlaceId,
         as_it_is: PlaceNow,
     ) -> Result<(), No> {
-        if as_it_is.kind != PlaceKind::Box {
-            return Err(No::Misfit("This carrier has only boxes."));
+        if as_it_is.kind == PlaceKind::Room
+            && as_it_is
+                .doors
+                .iter()
+                .any(|d| d.most.is_some_and(|n| !n.is_finite() || n <= 0.0))
+        {
+            return Err(No::Misfit("Give a positive pace or leave it open."));
+        }
+        if as_it_is.kind == PlaceKind::Room {
+            let mut seen = HashMap::new();
+            for door in &as_it_is.doors {
+                let rule = (&door.person, door.most);
+                if seen.insert(&door.hash, rule).is_some_and(|old| old != rule) {
+                    return Err(No::Misfit("Use one person and one pace for each door."));
+                }
+            }
+        }
+        if as_it_is.doors.iter().any(|d| {
+            d.first.is_some_and(|m| {
+                m.series < 0
+                    || m.series as u64 > nonlinear_wire::carry::NUMBER_MOST
+                    || m.n > nonlinear_wire::carry::NUMBER_MOST
+            })
+        }) {
+            return Err(No::Misfit("Give the door a valid starting mark."));
         }
         if as_it_is.app_at.as_deref().is_some_and(|at| !is_origin(at)) {
             return Err(No::Misfit(
@@ -242,6 +279,11 @@ impl Boxes {
             if place.closed.is_some() {
                 return Err(No::Misfit("This place was closed. Open another one."));
             }
+            if place.now.kind != as_it_is.kind {
+                return Err(No::Misfit("Open another place for a different kind."));
+            }
+            self.lines
+                .retain(|_, line| line.still_fits(&name, &place.now, &as_it_is));
             place.now = as_it_is;
             place.looking.retain(|key, _| {
                 place
@@ -261,6 +303,7 @@ impl Boxes {
         let place = Place {
             home: home.clone(),
             now: as_it_is,
+            number: 0,
             mail: Lane::default(),
             down: Lane::default(),
             closed: None,
@@ -283,7 +326,9 @@ impl Boxes {
             if let Some(most) = self.is_too_big(last) {
                 return Err(No::TooBig(most));
             }
-            if !fits(last, name, Way::ToPhone) {
+            if !last.head().is_some_and(|h| {
+                h.mailbox == name.as_str() && matches!(h.way, Way::ToPhone | Way::ToAll)
+            }) {
                 return Err(No::Misfit("The last frame doesn't belong to this place."));
             }
         }
@@ -296,12 +341,18 @@ impl Boxes {
         if place.closed.is_some() {
             return Ok(());
         }
+        if let Some(last) = &last
+            && last.head().map(|h| h.way) != logs::direction(place.now.kind)
+        {
+            return Err(No::Misfit("The last frame goes the wrong way."));
+        }
         let home = self.homes.get_mut(home).ok_or(No::Nobody)?;
         let stored = home.stored - place.bytes() + last.as_ref().map_or(0, Frame::len);
         if self.limits.stored.is_some_and(|most| stored > most) {
             return Err(No::Full);
         }
         home.stored = stored;
+        self.lines.retain(|_, line| !line.doors.contains_key(name));
         match last {
             None => drop(self.places.remove(name)),
             Some(last) => {
@@ -316,7 +367,7 @@ impl Boxes {
     /// Everything is looked at first, and the frame is kept after that or not at all.
     pub(crate) fn put(&mut self, key: &KeyHash, name: &PlaceId, frame: Frame) -> Result<Taken, No> {
         let place = self.door(key, name, May::put)?;
-        if place.closed.is_some() {
+        if place.closed.is_some() || place.now.kind != PlaceKind::Box {
             return Err(No::Nobody);
         }
         let head = frame.head().filter(|_| fits(&frame, name, Way::ToMac));
@@ -352,7 +403,7 @@ impl Boxes {
         let place = there
             .filter(|place| place.home == *home && place.closed.is_none())
             .ok_or(WhyNot::NoPlace)?;
-        if head.way != Way::ToPhone {
+        if Some(head.way) != logs::direction(place.now.kind) {
             return Err(WhyNot::Misfit);
         }
         if place.down.has_had(Mark::from(&head)) {
@@ -376,6 +427,11 @@ impl Boxes {
             lane.let_go_before(first, &mut home.stored);
         }
         place.changed.send_replace(());
+        for line in self.lines.values() {
+            if line.doors.get(&name).is_some_and(|d| d.may.take()) {
+                line.changed.notify_one();
+            }
+        }
         Ok(())
     }
 
@@ -387,7 +443,18 @@ impl Boxes {
         if let Some(most) = self.limits.together().filter(|&most| sent > most) {
             return Err(No::TooBig(most));
         }
-        let stored = &mut self.homes.get_mut(home).ok_or(No::Nobody)?.stored;
+        let owner = self.homes.get_mut(home).ok_or(No::Nobody)?;
+        if let Some(limits) = up.live {
+            if [limits.per_second, limits.per_day, limits.person_day]
+                .into_iter()
+                .flatten()
+                .any(|n| n == 0 || n > nonlinear_wire::carry::NUMBER_MOST)
+            {
+                return Err(No::Misfit("Give positive limits or leave them open."));
+            }
+            owner.live.limits = limits;
+        }
+        let stored = &mut owner.stored;
         for taken in up.taken {
             let place = self.places.get_mut(&taken.place);
             if let Some(place) = place.filter(|place| place.home == *home) {
@@ -451,10 +518,14 @@ impl Boxes {
         Ok(Down {
             now,
             looking: theirs()
-                .filter(|(_, place)| {
-                    place.looking.values().any(|at| {
-                        Arc::strong_count(at) > 1 || at.load(Ordering::Relaxed) + LOOKED_AT > now
-                    })
+                .filter(|(name, place)| {
+                    self.lines
+                        .values()
+                        .any(|line| line.doors.get(*name).is_some_and(|d| d.looking))
+                        || place.looking.values().any(|at| {
+                            Arc::strong_count(at) > 1
+                                || at.load(Ordering::Relaxed) + LOOKED_AT > now
+                        })
                 })
                 .map(|(name, _)| name.clone())
                 .collect(),
@@ -491,12 +562,28 @@ impl Boxes {
         now: Ms,
     ) -> Result<(Frames, watch::Receiver<()>), No> {
         let place = self.door(key, name, May::take)?;
-        let home_at = self.homes.get(&place.home).and_then(|home| home.at);
+        if place.now.kind == PlaceKind::Room {
+            return Err(No::Nobody);
+        }
+        let home_at = self
+            .homes
+            .get(&place.home)
+            .filter(|_| place.now.kind == PlaceKind::Box)
+            .and_then(|home| home.at);
         let changed = place.changed.subscribe();
         let (frames, more) = match &place.closed {
-            Some((_, last)) => (vec![last.clone()], false),
+            Some((_, last)) => {
+                let floor = logs::start(&place.now, key, Mark::default());
+                let visible = last.head().is_some_and(|h| {
+                    std::ops::RangeBounds::contains(&(floor, Unbounded), &Mark::from(&h))
+                });
+                (visible.then(|| last.clone()).into_iter().collect(), false)
+            }
             None => {
-                let after = place.down.frames.range((Excluded(from), Unbounded));
+                let after = place
+                    .down
+                    .frames
+                    .range((logs::start(&place.now, key, from), Unbounded));
                 self.as_many_as_fit(after.map(|(_, frame)| frame))
             }
         };

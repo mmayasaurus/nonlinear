@@ -138,6 +138,18 @@ passes! {
     many_small_frames_all_come,
     everybody_who_waits_hears_of_a_frame,
     half_a_frame_is_never_kept,
+    a_log_begins_at_each_door_and_only_the_home_writes,
+    one_line_carries_the_log_mail_and_what_is_open,
+    a_line_wakes_after_twenty_breaks,
+    the_first_message_must_fit_every_door_and_origin,
+    a_room_remembers_no_messages_and_gives_everybody_one_order,
+    two_doors_of_one_person_share_the_pace_and_the_wait,
+    a_slow_reader_cannot_hold_up_a_room,
+    a_room_only_lets_a_reader_send_a_look,
+    an_expiring_door_ends_a_sleeping_line,
+    an_open_log_waits_for_a_gap_and_starts_at_its_door,
+    a_line_hears_nothing_from_another_room,
+    all_rooms_share_one_second_and_each_person_keeps_their_day,
     it_keeps_to_the_limits_that_it_names,
     the_app_comes_byte_for_byte_with_the_right_headers,
     a_page_from_the_named_address_gets_through_and_from_any_other_gets_the_404,
@@ -274,7 +286,10 @@ fn the_programs_work_together_and_a_carrier_that_forgets_is_found_out() {
             second
         });
         let (fine, said) = kit(&["--again", &again]);
-        assert!(!fine && said.contains("1 of 24 are wrong"), "{said}");
+        assert!(
+            !fine && said.contains(&format!("1 of {} are wrong", CHECKS.len())),
+            "{said}"
+        );
         assert!(said.contains("WRONG          what was taken in"), "{said}");
         restart.join().unwrap()
     });
@@ -358,6 +373,8 @@ fn one_door_doesnt_stop_another_from_looking() {
             hash: key.hash(),
             may: May::Take,
             most: None,
+            first: None,
+            person: None,
         })
         .to_vec();
     carrier
@@ -408,6 +425,8 @@ fn our_home_can_find_and_shut_a_busy_door_after_the_day_runs_out() {
                 hash: key.hash(),
                 may: May::Both,
                 most: None,
+                first: None,
+                person: None,
             })
             .to_vec(),
         until: None,
@@ -603,4 +622,321 @@ fn the_day_can_end_while_checking_a_full_place() {
     );
     assert!(matches!(seen, Err(Stop::NotLookedAt(_))), "{seen:?}");
     assert_eq!(ours.try_with(&carrier, &ours.address, A_DAY), Ok(()));
+}
+
+#[test]
+fn a_log_keeps_one_copy_for_a_hundred_readers() {
+    use nonlinear_server::carry::Asking;
+    use nonlinear_wire::carry::*;
+    let ours = Ours::with_limits(None, |s| s.limits.stored = Some(512));
+    let carrier = over_http(&ours.address);
+    let name = PlaceId::random().unwrap();
+    let keys: Vec<_> = (0..100).map(|_| DoorKey::random().unwrap()).collect();
+    let doors: Vec<_> = keys
+        .iter()
+        .map(|key| serde_json::json!({"hash":key.hash(),"may":"take"}))
+        .collect();
+    let log = serde_json::from_value(serde_json::json!({"kind":"log","doors":doors})).unwrap();
+    carrier.place(&ours.home, &name, &log).unwrap();
+    let frame = Frame::new(
+        &Head {
+            v: 1,
+            mailbox: name.as_str().into(),
+            way: Way::ToAll,
+            series: 1,
+            n: 1,
+            piece: (1, 1),
+            fresh: false,
+        },
+        &[1; 300],
+    )
+    .unwrap();
+    let up = Up {
+        frames: vec![frame.clone(), frame.clone()],
+        ..Default::default()
+    };
+    assert!(
+        carrier
+            .exchange(&ours.home, &up)
+            .unwrap()
+            .not_taken
+            .is_empty()
+    );
+    for key in keys {
+        let got = carrier
+            .after(&key, &name, Mark::default(), &Asking::default())
+            .unwrap();
+        assert_eq!(got.frames, std::slice::from_ref(&frame));
+    }
+}
+
+#[test]
+fn a_door_never_hears_how_much_of_the_day_others_used() {
+    let ours = Ours::with_a_day(Some(100));
+    let carrier = over_http(&ours.address);
+    let key = DoorKey::random().unwrap();
+    let place = serde_json::from_value(
+        serde_json::json!({"kind":"box","doors":[{"hash":key.hash(),"may":"take"}]}),
+    )
+    .unwrap();
+    carrier
+        .place(
+            &ours.home,
+            &nonlinear_wire::carry::PlaceId::random().unwrap(),
+            &place,
+        )
+        .unwrap();
+    assert_eq!(carrier.about(&key).unwrap().limits.allowance[0].used, None);
+}
+
+#[test]
+fn the_line_opens_before_any_place_or_key_is_sent() {
+    use std::io::Write;
+    let ours = Ours::new();
+    let host = ours.address.strip_prefix("http://").unwrap();
+    let mut stream = std::net::TcpStream::connect(host).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    write!(stream,"GET /v1/line HTTP/1.1\r\nHost: {host}\r\nConnection: keep-alive, Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n").unwrap();
+    let mut lines = BufReader::new(stream).lines().map(Result::unwrap);
+    assert!(lines.next().unwrap().starts_with("HTTP/1.1 101 "));
+    assert!(
+        lines
+            .take_while(|s| !s.is_empty())
+            .any(|s| s.eq_ignore_ascii_case("sec-websocket-accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo="))
+    );
+}
+
+#[test]
+fn a_line_doesnt_drop_mail_while_steps_are_coming() {
+    use nonlinear_wire::carry::*;
+    let ours = Ours::new();
+    let carrier = over_http(&ours.address);
+    let key = DoorKey::random().unwrap();
+    let place = PlaceId::random().unwrap();
+    let now = serde_json::from_value(
+        serde_json::json!({"kind":"box","doors":[{"hash":key.hash(),"may":"both"}]}),
+    )
+    .unwrap();
+    carrier.place(&ours.home, &place, &now).unwrap();
+    let frame = |way, n| {
+        Frame::new(
+            &Head {
+                mailbox: place.as_str().into(),
+                way,
+                v: 1,
+                series: 1,
+                n,
+                piece: (1, 1),
+                fresh: false,
+            },
+            if way == Way::ToMac {
+                &[3; 32]
+            } else {
+                &[3; 8192]
+            },
+        )
+        .unwrap()
+    };
+    let frames = (1..=200).map(|n| frame(Way::ToPhone, n)).collect();
+    carrier
+        .exchange(
+            &ours.home,
+            &Up {
+                frames,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let mut line = carrier
+        .line(
+            &[AtDoor {
+                key,
+                place: place.clone(),
+                looking: false,
+                after: Mark::default(),
+            }],
+            None,
+        )
+        .unwrap();
+    for n in 1..=100 {
+        line.send(&Say::Mail, Some(&frame(Way::ToMac, n))).unwrap();
+    }
+    let mut receipts = 0;
+    let mut steps = 0;
+    while let Some((news, _)) = line.receive(Duration::from_millis(500)).unwrap() {
+        match news {
+            News::Posted(Taken::New) => receipts += 1,
+            News::Step => steps += 1,
+            _ => panic!(),
+        }
+        if receipts + steps == 300 {
+            break;
+        }
+    }
+    assert_eq!((receipts, steps), (100, 200));
+}
+
+#[test]
+fn opening_lines_and_sending_mail_cannot_bypass_the_day() {
+    use nonlinear_wire::carry::*;
+    let ours = Ours::with_a_day(Some(3));
+    let carrier = over_http(&ours.address);
+    let key = DoorKey::random().unwrap();
+    let place = PlaceId::random().unwrap();
+    let info = serde_json::from_value(
+        serde_json::json!({"kind":"box","doors":[{"hash":key.hash(),"may":"both"}]}),
+    )
+    .unwrap();
+    carrier.place(&ours.home, &place, &info).unwrap();
+    let door = AtDoor {
+        place: place.clone(),
+        key,
+        after: Mark::default(),
+        looking: false,
+    };
+    let mut line = carrier.line(std::slice::from_ref(&door), None).unwrap();
+    for n in 1..=2 {
+        let mail = Frame::new(
+            &Head {
+                mailbox: place.as_str().into(),
+                way: Way::ToMac,
+                v: 1,
+                n,
+                series: 0,
+                piece: (1, 1),
+                fresh: false,
+            },
+            &[1],
+        )
+        .unwrap();
+        line.send(&Say::Mail, Some(&mail)).unwrap();
+        let got = line.receive(Duration::from_secs(1));
+        if n == 1 {
+            assert_eq!(got, Ok(Some((News::Posted(Taken::New), vec![]))));
+        } else {
+            assert!(
+                matches!(got, Err(nonlinear_server::carry::CarryError::UsedUp { .. })),
+                "{got:?}"
+            );
+        }
+    }
+    assert!(matches!(
+        carrier.line(&[door], None),
+        Err(nonlinear_server::carry::CarryError::UsedUp { .. })
+    ));
+    assert_eq!(carrier.about(&ours.home).unwrap().requests_today[&place], 2);
+}
+
+#[test]
+fn a_room_door_cannot_have_two_people_or_two_paces() {
+    use nonlinear_wire::carry::*;
+    let ours = Ours::new();
+    let carrier = over_http(&ours.address);
+    let key = DoorKey::random().unwrap();
+    let place = PlaceId::random().unwrap();
+    let now=serde_json::from_value(serde_json::json!({"kind":"room","doors":[{"hash":key.hash(),"may":"take","most":null},{"hash":key.hash(),"may":"both","most":1,"person":PlaceId::random().unwrap()}]})).unwrap();
+    assert!(matches!(
+        carrier.place(&ours.home, &place, &now),
+        Err(nonlinear_server::carry::CarryError::Refused(_))
+    ));
+}
+
+#[test]
+fn the_program_takes_line_limits_from_the_owner() {
+    let folder = TempDir::new().unwrap();
+    let home = DoorKey::random().unwrap();
+    fs::write(folder.path().join("homes"), home.hash().as_str()).unwrap();
+    for (setting, want) in [("2", Some(2)), ("none", None)] {
+        let mut child = Stopped(
+            Command::new(env!("CARGO_BIN_EXE_kit-carrier"))
+                .env_clear()
+                .env("CARRIER_HOMES", folder.path().join("homes"))
+                .env("CARRIER_LINES", setting)
+                .env("CARRIER_QUEUE", "4")
+                .env("CARRIER_PATIENCE", "none")
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let line = BufReader::new(child.0.stderr.take().unwrap())
+            .lines()
+            .next()
+            .unwrap()
+            .unwrap();
+        let at = line
+            .split("listening on ")
+            .nth(1)
+            .expect(&line)
+            .split(". ")
+            .next()
+            .unwrap();
+        let carrier = over_http(&format!("http://{at}"));
+        assert_eq!(carrier.about(&home).unwrap().limits.lines, want);
+    }
+}
+
+#[test]
+fn room_checks_allow_for_small_pieces() {
+    for (piece, stored) in [(180, 65536), (512, 2560)] {
+        let ours = Ours::with_limits(None, |s| {
+            s.limits.piece = Some(piece);
+            s.limits.stored = Some(stored);
+        });
+        let carrier = over_http(&ours.address);
+        if piece >= 512 {
+            ours.try_with(
+                &carrier,
+                &ours.address,
+                "a_closed_place_gives_only_its_last_frame",
+            )
+            .unwrap();
+        }
+        let mut faults = Vec::new();
+        for name in [
+            "a_log_begins_at_each_door_and_only_the_home_writes",
+            "a_room_remembers_no_messages_and_gives_everybody_one_order",
+            "a_line_hears_nothing_from_another_room",
+            "two_doors_of_one_person_share_the_pace_and_the_wait",
+        ] {
+            if let Err(Stop::Wrong(why)) = ours.try_with(&carrier, &ours.address, name) {
+                faults.push((name, why));
+            }
+        }
+        assert!(faults.is_empty(), "{faults:?}");
+    }
+}
+
+#[test]
+fn stopping_the_carrier_ends_a_sleeping_line() {
+    use nonlinear_wire::carry::*;
+    let runtime = Runtime::new().unwrap();
+    let (listener, at) = listen(&runtime);
+    let home = DoorKey::random().unwrap();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let server = runtime.spawn(serve(listener, Settings::new(vec![home.hash()]), async {
+        let _ = stopped.await;
+    }));
+    let carrier = over_http(&format!("http://{at}"));
+    let key = DoorKey::random().unwrap();
+    let place = PlaceId::random().unwrap();
+    let info = serde_json::from_value(
+        serde_json::json!({"kind":"box","doors":[{"hash":key.hash(),"may":"take"}]}),
+    )
+    .unwrap();
+    carrier.place(&home, &place, &info).unwrap();
+    let door = AtDoor {
+        place,
+        key,
+        after: Mark::default(),
+        looking: false,
+    };
+    let mut line = carrier.line(&[door], None).unwrap();
+    stop.send(()).unwrap();
+    runtime.block_on(server).unwrap().unwrap();
+    assert_eq!(
+        line.receive(Duration::from_secs(1)),
+        Err(nonlinear_server::carry::CarryError::NotThere)
+    );
 }

@@ -4,6 +4,8 @@
 mod boxes;
 mod liar;
 mod limits;
+mod lines;
+mod logs;
 mod marks;
 mod pages;
 mod raw;
@@ -94,6 +96,18 @@ checks! {
     marks::many_small_frames_all_come,
     marks::everybody_who_waits_hears_of_a_frame,
     marks::half_a_frame_is_never_kept,
+    logs::a_log_begins_at_each_door_and_only_the_home_writes,
+    lines::one_line_carries_the_log_mail_and_what_is_open,
+    lines::a_line_wakes_after_twenty_breaks,
+    lines::the_first_message_must_fit_every_door_and_origin,
+    lines::a_room_remembers_no_messages_and_gives_everybody_one_order,
+    lines::two_doors_of_one_person_share_the_pace_and_the_wait,
+    lines::a_slow_reader_cannot_hold_up_a_room,
+    lines::a_room_only_lets_a_reader_send_a_look,
+    lines::an_expiring_door_ends_a_sleeping_line,
+    lines::an_open_log_waits_for_a_gap_and_starts_at_its_door,
+    lines::a_line_hears_nothing_from_another_room,
+    lines::all_rooms_share_one_second_and_each_person_keeps_their_day,
     limits::it_keeps_to_the_limits_that_it_names,
     pages::the_app_comes_byte_for_byte_with_the_right_headers,
     pages::a_page_from_the_named_address_gets_through_and_from_any_other_gets_the_404,
@@ -161,12 +175,17 @@ impl<'a> Kit<'a> {
 
     /// Opens a place with one door.
     pub(crate) fn open(&self, may: May) -> Result<Opened<'_>, Stop> {
+        self.open_kind(PlaceKind::Box, may)
+    }
+
+    pub(crate) fn open_kind(&self, kind: PlaceKind, may: May) -> Result<Opened<'_>, Stop> {
         let opened = Opened {
             kit: self,
             name: PlaceId::random()?,
             key: DoorKey::random()?,
         };
-        let as_it_is = as_it_is(&[(&opened.key, may)]);
+        let mut as_it_is = as_it_is(&[(&opened.key, may)]);
+        as_it_is.kind = kind;
         self.carrier.place(&self.home, &opened.name, &as_it_is)?;
         Ok(opened)
     }
@@ -198,6 +217,8 @@ pub(crate) fn as_it_is(doors: &[(&DoorKey, May)]) -> PlaceNow {
         hash: key.hash(),
         may: *may,
         most: None,
+        first: None,
+        person: None,
     });
     PlaceNow {
         kind: PlaceKind::Box,

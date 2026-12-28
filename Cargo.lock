@@ -2435,6 +2435,8 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "http-body-util",
+ "hyper",
+ "hyper-util",
  "nonlinear-wire",
  "serde",
  "serde_json",
@@ -2448,6 +2450,8 @@ dependencies = [
  "axum",
  "clap",
  "http-body-util",
+ "hyper",
+ "hyper-util",
  "nonlinear-carrier",
  "nonlinear-server",
  "nonlinear-wire",
@@ -2523,6 +2527,7 @@ dependencies = [
  "axum",
  "futures-util",
  "http-body-util",
+ "httparse",
  "jiff",
  "nix",
  "nonlinear-core",
@@ -2548,6 +2553,7 @@ dependencies = [
 name = "nonlinear-wire"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "rand",
  "serde",
  "serde_json",
