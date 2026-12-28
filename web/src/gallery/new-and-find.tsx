@@ -381,6 +381,9 @@ export function NewAndFind() {
           />
         </div>
       )}
+      {/* This part is the last one. Without room below it, its buttons can't come up from
+          under the messages at the bottom of the window. */}
+      <div style={{ height: 260 }} />
     </Part>
   )
 }
