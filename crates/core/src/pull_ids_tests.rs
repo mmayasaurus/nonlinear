@@ -212,6 +212,11 @@ fn whatever_way_somebody_writes_it_a_description_counts() {
         ),
         ("behind a picture", "![a](https://a.b/c.png)\nFixes TST-1"),
         (
+            "behind one with a stroke in it",
+            "![a \\[b](/c) Fixes TST-1",
+        ),
+        ("behind one with two at its end", "![a\\\\](/c) Fixes TST-1"),
+        (
             "behind a link that isn't one",
             "See [the plan](The plan.md). Fixes TST-1",
         ),
@@ -397,6 +402,10 @@ fn a_description_only_counts_where_it_is_in_sight() {
         ),
         ("the same with brackets", "![a [b] Fixes TST-1](/c)"),
         ("a stroke before one of them", "![a\\] Fixes TST-1](/c)"),
+        (
+            "two strokes before one that begins",
+            "![a \\\\[b] Fixes TST-1](/c)",
+        ),
         ("a picture from elsewhere", "![Fixes TST-1][a]\n\n[a]: /b"),
         ("the picture of a link", "[![Fixes TST-1](/a)](/b)"),
         ("its name on two lines", "![a\nFixes TST-1](/b)"),

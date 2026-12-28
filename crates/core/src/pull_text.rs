@@ -223,7 +223,9 @@ impl<'a> Reader<'a> {
                 }
                 '<' => self.sign()?,
                 '[' => {
-                    if self.picture > 0 || self.text[..self.at].ends_with('!') {
+                    if self.is_behind_a_stroke() {
+                        self.say("[");
+                    } else if self.picture > 0 || self.text[..self.at].ends_with('!') {
                         // The page shows the picture instead of what it is called.
                         self.say(GAP);
                         self.picture += 1;
@@ -233,7 +235,7 @@ impl<'a> Reader<'a> {
                     self.at += 1;
                 }
                 ']' => {
-                    if !self.text[..self.at].ends_with('\\') {
+                    if !self.is_behind_a_stroke() {
                         self.picture = self.picture.saturating_sub(1);
                     }
                     self.behind_the_words()?;
@@ -248,6 +250,12 @@ impl<'a> Reader<'a> {
             }
         }
         Some(())
+    }
+
+    /// Whether a backslash makes just a sign of what comes next. Two of them are one of their own.
+    fn is_behind_a_stroke(&self) -> bool {
+        let before = &self.text[..self.at];
+        (before.len() - before.trim_end_matches('\\').len()) % 2 == 1
     }
 
     /// Goes behind a block of code.
