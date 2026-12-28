@@ -403,10 +403,23 @@ fn what_the_page_about_the_crew_gets_looks_like_this() {
     let account = json!({
         "id": null, "label": "Claude", "program": "claude", "family": "Claude",
         "signed_in": "plan", "installed": true, "version": "2.1.354", "own_folder": false,
-        "own_key": false, "guide": null,
+        "sign_out_warning": null, "own_key": false, "guide": null, "held": "The program is still open.",
+        "at_work": [{ "id": 1, "name": "agent-a", "on_shift": false }],
     });
     let read: AccountView = from_value(account.clone()).unwrap();
     assert_eq!(to_value(&read).unwrap(), account);
+    // As the page names them: the usual sign-in, and one with a number.
+    let which = json!({ "program": "codex", "id": null });
+    let moves = json!([{ "crew": 1, "account": { "program": "claude", "id": 7 } }]);
+    for call in [
+        json!({ "add_account": { "program": "codex", "label": "", "own_key": false, "usual": true } }),
+        json!({ "rename_account": { "account": which, "label": "Mine" } }),
+        json!({ "remove_account": { "account": which, "moves": moves } }),
+        json!({ "move_crew": { "crew": [1, 2], "account": which } }),
+    ] {
+        let read: WindowOp = from_value(call.clone()).unwrap();
+        assert_eq!(to_value(&read).unwrap(), call);
+    }
 
     let place = json!({
         "id": "codex-app", "name": "Codex, the app", "program": "codex", "in": "app",
@@ -653,7 +666,7 @@ fn the_trash_and_an_undo_look_like_this() {
     assert!(from_value::<ShownInTrash>(unseen).is_err());
 
     same::<Undone>(json!([{
-        "events": [7, 8],
+        "events": [7, 8], "needs_account": [],
         "message": "TST-1 is back in In progress.",
         "over": [{
             "what": "TST-1", "field": "status", "called": "status", "now": "Done",

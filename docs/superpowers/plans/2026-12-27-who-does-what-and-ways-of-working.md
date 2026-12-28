@@ -68,7 +68,7 @@ If round 1 finds nothing important, rounds 2 and 3 don't happen. You can turn th
 | An agent changes ways, rules, instructions, jobs or commands, or takes a less strict way | "What agents may change": one agent, a project, or all | "An agent can then make its own work easier to finish." |
 | Somebody reviews or checks their own work | Reviews: "What protects you", under the rules. Checks: the team, "Proof" | "Whoever built it often misses the same thing twice." |
 | An agent's message wakes another one | "Talk between agents", on the crew page | "Two agents can keep each other awake until both plans are used up." |
-| Work is done and nobody looked | The team, "Proof": "Nobody" | "'Done' then only means that an agent said so." |
+| Work is done and nobody looked | The team, "Proof", under "Who checks": "Nobody has to check" *(updated on 2026-12-28 in [One page, several plans](2026-12-28-one-page-several-plans.md): three proof levels stay, and "Nobody has to check" is a choice under "Who checks", not a fourth level)* | "'Done' then only means that an agent said so." |
 | Several agents are on one issue | The team: others join the one that has it | "Two agents can do the same work twice, or write over each other." |
 | Something is pushed to GitHub by force | "What protects you", for each project | "It can wipe out what others have saved there." |
 | An API key is used, or there is no limit in dollars | The project, and the key | "Then it costs as much as the agents use, until you stop it." |
@@ -644,6 +644,8 @@ an_agent_gets_the_new_text_with_what_still_fits()     // through `put_together`:
 
 ### Task 34: Web: the page "Instructions"
 
+*(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): once Crew and accounts switches to the grouped left list, `Instructions` sits behind a `Rules | Instructions` switch on the `Rules` page under **Crew**, keeping the left list at nine pages, waiting for the owner.)*
+
 **Files:** Create: `web/src/screens/instructions/{Instructions,Edit,Revise,Gets}.tsx`, `web/pane/Instead.tsx`. Modify: the tabs of "Crew and accounts", an agent's page, `JobWho.tsx`, the project's page, `docs/linear-parity.md`. Test: `web/tests/instructions.spec.ts`, `web/tests/pane-instructions.spec.ts`
 
 **Waits for:** Tasks 30 and 33.
@@ -817,6 +819,8 @@ whoever_helped_had_a_part_in_it()                     // and is no reviewer, no 
 - [ ] **Step 3: Run, implement, run.** Expected: 11 for handing on, 9 for the helper. `for_run(Works, ..)` gets this one entry, and stage 6's sentence "nothing that starts" gets "but a helper that can only answer". **Step 4: Commit.** `git commit -m "server, non: hand questions on, and offer work with a button"`
 
 ### Task 41: Web: the page "Who does what"
+
+*(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): `Who does what` sits under **Crew** in Crew and accounts' grouped left list once it passes six sections, waiting for the owner. It is also the single place for **Helpers of agents**: a switch `Agents may start helpers of their own` (`Off` / `On`) with a number that can also be `No limit`; Project settings and `Plan > Permissions` only link here.)*
 
 **Files:** Create: `web/src/screens/who/{Jobs,JobWho,MainAgent}.tsx`. Modify: `TurnOn.tsx`, the tabs of "Crew and accounts", `Said.tsx`, `Offer.tsx`, the issue's page, `Why.tsx`. Test: `web/tests/who.spec.ts`
 

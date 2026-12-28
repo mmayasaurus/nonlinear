@@ -1085,8 +1085,8 @@ fn everything_was_done_once(changes: &[Change], look: &Look, kept: &Kept) {
         let Change { number, kind, .. } = change;
         let words = match (kind, &change.came) {
             (Kind::Claim, Came::Yes(claim)) => claim["claim"].to_string(),
-            (Kind::Undo, Came::Yes(undone)) => undone["events"][0].to_string(),
-            (Kind::Trash | Kind::PutBack, Came::Yes(events)) => events[0].to_string(),
+            (Kind::Undo | Kind::PutBack, Came::Yes(back)) => back["events"][0].to_string(),
+            (Kind::Trash, Came::Yes(events)) => events[0].to_string(),
             // Nobody was told a number, so it is one of those that are left at the end.
             (kind, came) if kind.has_only_a_number() => {
                 if matches!(came, Came::Unsure) {

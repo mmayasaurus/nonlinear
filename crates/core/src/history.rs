@@ -216,7 +216,8 @@ fn words(
             };
             return Ok((said, outside));
         }
-        "account.add" | "project.add" | "status.add" | "crew.add" => text("name"),
+        "account.add" | "account.remove" | "account.rename" | "project.add" | "status.add"
+        | "crew.add" => text("name"),
         "hooks.add" | "hooks.take_away" => text("place"),
         "issue.status" => text("status").map(|status| match (stuck(side), number("pull")) {
             (Some(why), _) => format!("{status}, stuck: {why}"),

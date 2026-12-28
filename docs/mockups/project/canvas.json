@@ -5991,9 +5991,450 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "OwnModels.dc.html": {
+   "x": 0,
+   "y": 76170,
+   "w": 1440,
+   "h": 900,
+   "title": "Your own models",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "OwnModelsDark.dc.html": {
+   "x": 1520,
+   "y": 76170,
+   "w": 1440,
+   "h": 900,
+   "title": "Your own models, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "OwnModelsSmall.dc.html": {
+   "x": 3040,
+   "y": 76170,
+   "w": 960,
+   "h": 640,
+   "title": "Your own models, small window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "OwnModelsEmpty.dc.html": {
+   "x": 4080,
+   "y": 76170,
+   "w": 1440,
+   "h": 900,
+   "title": "Your own models: nothing there yet",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "EngineAdd.dc.html": {
+   "x": 5600,
+   "y": 76170,
+   "w": 1440,
+   "h": 900,
+   "title": "Adding a model on this Mac: what shall run it?",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LmStudioWhere.dc.html": {
+   "x": 7120,
+   "y": 76170,
+   "w": 1440,
+   "h": 900,
+   "title": "Adding LM Studio: where do its models run?",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ComputerAdd.dc.html": {
+   "x": 0,
+   "y": 77300,
+   "w": 1440,
+   "h": 900,
+   "title": "Adding a computer",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ComputerAddress.dc.html": {
+   "x": 1520,
+   "y": 77300,
+   "w": 1440,
+   "h": 900,
+   "title": "Adding a computer: what the address brings, in six states",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ComputerAddressDark.dc.html": {
+   "x": 3040,
+   "y": 77300,
+   "w": 1440,
+   "h": 900,
+   "title": "Adding a computer: six kinds of address, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "ComputerAddressSmall.dc.html": {
+   "x": 4560,
+   "y": 77300,
+   "w": 960,
+   "h": 640,
+   "title": "Adding a computer: six kinds of address, small window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ComputerYes.dc.html": {
+   "x": 5600,
+   "y": 77300,
+   "w": 1440,
+   "h": 900,
+   "title": "Confirmed in the Mac\u2019s own window: five forms",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ComputerYesDark.dc.html": {
+   "x": 7120,
+   "y": 77300,
+   "w": 1440,
+   "h": 900,
+   "title": "Confirmed in the Mac\u2019s own window: five forms, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "ComputerHome.dc.html": {
+   "x": 0,
+   "y": 78430,
+   "w": 1440,
+   "h": 900,
+   "title": "Before the Mac asks for the home network",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ComputerFound.dc.html": {
+   "x": 1520,
+   "y": 78430,
+   "w": 1440,
+   "h": 900,
+   "title": "Models found on a computer",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ComputerTrouble.dc.html": {
+   "x": 3040,
+   "y": 78430,
+   "w": 1440,
+   "h": 900,
+   "title": "Trouble on another computer",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "EngineCare.dc.html": {
+   "x": 4560,
+   "y": 78430,
+   "w": 1440,
+   "h": 900,
+   "title": "What needs care on this Mac",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "OllamaCloud.dc.html": {
+   "x": 0,
+   "y": 79560,
+   "w": 1440,
+   "h": 900,
+   "title": "Ollama\u2019s cloud models: before and after showing them",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ProgramAdd.dc.html": {
+   "x": 1520,
+   "y": 79560,
+   "w": 1440,
+   "h": 900,
+   "title": "Adding another program that Nonlinear doesn\u2019t know",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatNewOwn.dc.html": {
+   "x": 3040,
+   "y": 79560,
+   "w": 1440,
+   "h": 900,
+   "title": "A new chat, with your own models by computer",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatTunesOwn.dc.html": {
+   "x": 4560,
+   "y": 79560,
+   "w": 1440,
+   "h": 900,
+   "title": "Tuning your own models, by where they run",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatElsewhere.dc.html": {
+   "x": 0,
+   "y": 80690,
+   "w": 1440,
+   "h": 900,
+   "title": "A chat with a model elsewhere, and when gpu-box doesn\u2019t answer",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatElsewhereDark.dc.html": {
+   "x": 1520,
+   "y": 80690,
+   "w": 1440,
+   "h": 900,
+   "title": "A chat with a model elsewhere, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "ChatElsewhereSmall.dc.html": {
+   "x": 3040,
+   "y": 80690,
+   "w": 960,
+   "h": 640,
+   "title": "A chat with a model elsewhere, small window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatBigOwn.dc.html": {
+   "x": 4080,
+   "y": 80690,
+   "w": 1440,
+   "h": 900,
+   "title": "Before a big model starts on this Mac",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "OwnLine.dc.html": {
+   "x": 5600,
+   "y": 80690,
+   "w": 1440,
+   "h": 900,
+   "title": "Waiting in line for a computer",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AgentRunsOnOwn.dc.html": {
+   "x": 0,
+   "y": 81820,
+   "w": 1440,
+   "h": 900,
+   "title": "Runs on: choosing one of your own models",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AgentRunsOnOwnDark.dc.html": {
+   "x": 1520,
+   "y": 81820,
+   "w": 1440,
+   "h": 900,
+   "title": "Runs on: choosing one of your own models, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "AgentRunsOnOwnSmall.dc.html": {
+   "x": 3040,
+   "y": 81820,
+   "w": 960,
+   "h": 640,
+   "title": "Runs on: choosing one of your own models, small window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "NobodyChecked.dc.html": {
+   "x": 4080,
+   "y": 81820,
+   "w": 1440,
+   "h": 900,
+   "title": "At an issue: nobody checked this",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "HelperMoves.dc.html": {
+   "x": 0,
+   "y": 82950,
+   "w": 1440,
+   "h": 900,
+   "title": "Moving the helper to another computer",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AgentMayAsk.dc.html": {
+   "x": 1520,
+   "y": 82950,
+   "w": 1440,
+   "h": 900,
+   "title": "At an agent: may ask your own models for help",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "HelperAsked.dc.html": {
+   "x": 3040,
+   "y": 82950,
+   "w": 1440,
+   "h": 900,
+   "title": "When an agent asks a helper: folded and open",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "OwnUsage.dc.html": {
+   "x": 4560,
+   "y": 82950,
+   "w": 1440,
+   "h": 900,
+   "title": "Usage and stats: your own models",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "OwnUsageDark.dc.html": {
+   "x": 6080,
+   "y": 82950,
+   "w": 1440,
+   "h": 900,
+   "title": "Usage and stats: your own models, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "ChatsBringIn.dc.html": {
+   "x": 0,
+   "y": 84080,
+   "w": 1440,
+   "h": 900,
+   "title": "Bring in old conversations",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatsBringInDark.dc.html": {
+   "x": 1520,
+   "y": 84080,
+   "w": 1440,
+   "h": 900,
+   "title": "Bring in old conversations, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "ChatsBringClaude.dc.html": {
+   "x": 3040,
+   "y": 84080,
+   "w": 1440,
+   "h": 900,
+   "title": "Bring in from Claude: steps, drop zone and one missing file",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatsBringMac.dc.html": {
+   "x": 4560,
+   "y": 84080,
+   "w": 1440,
+   "h": 900,
+   "title": "Old conversations found on this Mac",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatsBringChoose.dc.html": {
+   "x": 0,
+   "y": 85210,
+   "w": 1440,
+   "h": 900,
+   "title": "Choose conversations to bring in",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatsBringChooseDark.dc.html": {
+   "x": 1520,
+   "y": 85210,
+   "w": 1440,
+   "h": 900,
+   "title": "Choose conversations to bring in, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "ChatsBringChooseSmall.dc.html": {
+   "x": 3040,
+   "y": 85210,
+   "w": 960,
+   "h": 640,
+   "title": "Choose conversations to bring in, small window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatBrought.dc.html": {
+   "x": 4080,
+   "y": 85210,
+   "w": 1440,
+   "h": 900,
+   "title": "A brought-in conversation, with Go on from here",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatBroughtDark.dc.html": {
+   "x": 5600,
+   "y": 85210,
+   "w": 1440,
+   "h": 900,
+   "title": "A brought-in conversation, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "ChatBroughtSmall.dc.html": {
+   "x": 7120,
+   "y": 85210,
+   "w": 960,
+   "h": 640,
+   "title": "A brought-in conversation, small window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatsNoneBring.dc.html": {
+   "x": 8160,
+   "y": 85210,
+   "w": 1440,
+   "h": 900,
+   "title": "Chats, empty: start or bring in",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "CanvasAll.dc.html": {
    "x": 0,
-   "y": 76400,
+   "y": 86570,
    "w": 1440,
    "h": 900,
    "title": "All canvases of a project",
@@ -6003,7 +6444,7 @@
   },
   "CanvasEmpty.dc.html": {
    "x": 1520,
-   "y": 76400,
+   "y": 86570,
    "w": 1440,
    "h": 900,
    "title": "An empty canvas, and how one begins",
@@ -6013,7 +6454,7 @@
   },
   "CanvasSketch.dc.html": {
    "x": 3040,
-   "y": 76400,
+   "y": 86570,
    "w": 1440,
    "h": 900,
    "title": "A sketch by hand, and the screen made from it",
@@ -6023,7 +6464,7 @@
   },
   "CanvasMark.dc.html": {
    "x": 0,
-   "y": 77530,
+   "y": 87700,
    "w": 1440,
    "h": 900,
    "title": "Marking a spot, an area and a part, and writing the note",
@@ -6033,7 +6474,7 @@
   },
   "CanvasThread.dc.html": {
    "x": 1520,
-   "y": 77530,
+   "y": 87700,
    "w": 1440,
    "h": 900,
    "title": "The answer to a note, while the screen changes",
@@ -6043,7 +6484,7 @@
   },
   "CanvasMarkDark.dc.html": {
    "x": 3040,
-   "y": 77530,
+   "y": 87700,
    "w": 1440,
    "h": 900,
    "title": "Marking, dark",
@@ -6052,7 +6493,7 @@
   },
   "CanvasWait.dc.html": {
    "x": 4560,
-   "y": 77530,
+   "y": 87700,
    "w": 960,
    "h": 640,
    "title": "An agent waits for the next note, smallest window",
@@ -6062,7 +6503,7 @@
   },
   "CanvasTalk.dc.html": {
    "x": 0,
-   "y": 78660,
+   "y": 88830,
    "w": 1440,
    "h": 900,
    "title": "Talking beside the canvas, with the agent\u2019s work",
@@ -6072,7 +6513,7 @@
   },
   "CanvasTwo.dc.html": {
    "x": 1520,
-   "y": 78660,
+   "y": 88830,
    "w": 1440,
    "h": 900,
    "title": "Two agents at once",
@@ -6082,7 +6523,7 @@
   },
   "CanvasTalkSmall.dc.html": {
    "x": 3040,
-   "y": 78660,
+   "y": 88830,
    "w": 960,
    "h": 640,
    "title": "Talking beside the canvas, smallest window",
@@ -6092,7 +6533,7 @@
   },
   "CanvasVersions.dc.html": {
    "x": 0,
-   "y": 79790,
+   "y": 89960,
    "w": 1440,
    "h": 900,
    "title": "Several versions, and picking one",
@@ -6102,7 +6543,7 @@
   },
   "CanvasChanged.dc.html": {
    "x": 1520,
-   "y": 79790,
+   "y": 89960,
    "w": 1440,
    "h": 900,
    "title": "What changed between two versions",
@@ -6112,7 +6553,7 @@
   },
   "CanvasIssues.dc.html": {
    "x": 3040,
-   "y": 79790,
+   "y": 89960,
    "w": 1440,
    "h": 900,
    "title": "Turn into issues",
@@ -6122,7 +6563,7 @@
   },
   "CanvasTry.dc.html": {
    "x": 4560,
-   "y": 79790,
+   "y": 89960,
    "w": 1440,
    "h": 900,
    "title": "Try it, in a window of its own",
@@ -6132,7 +6573,7 @@
   },
   "CanvasVersionsDark.dc.html": {
    "x": 6080,
-   "y": 79790,
+   "y": 89960,
    "w": 1440,
    "h": 900,
    "title": "Several versions, dark",
@@ -6141,7 +6582,7 @@
   },
   "CanvasGuess.dc.html": {
    "x": 0,
-   "y": 80920,
+   "y": 91090,
    "w": 1440,
    "h": 900,
    "title": "A note that isn\u2019t sure of its place",
@@ -6151,7 +6592,7 @@
   },
   "CanvasLost.dc.html": {
    "x": 1520,
-   "y": 80920,
+   "y": 91090,
    "w": 1440,
    "h": 900,
    "title": "A note that lost its place",
@@ -6161,7 +6602,7 @@
   },
   "CanvasPlace.dc.html": {
    "x": 3040,
-   "y": 80920,
+   "y": 91090,
    "w": 960,
    "h": 640,
    "title": "Putting a note elsewhere, smallest window",
@@ -6171,7 +6612,7 @@
   },
   "CanvasList.dc.html": {
    "x": 0,
-   "y": 82050,
+   "y": 92220,
    "w": 1440,
    "h": 900,
    "title": "The list of all things, for the keyboard and VoiceOver",
@@ -6181,7 +6622,7 @@
   },
   "CanvasIssue.dc.html": {
    "x": 1520,
-   "y": 82050,
+   "y": 92220,
    "w": 1440,
    "h": 900,
    "title": "A canvas on the page of an issue",
@@ -6191,7 +6632,7 @@
   },
   "CanvasListSmall.dc.html": {
    "x": 3040,
-   "y": 82050,
+   "y": 92220,
    "w": 960,
    "h": 640,
    "title": "The list of all things, smallest window",
@@ -6201,7 +6642,7 @@
   },
   "CanvasNoAnswer.dc.html": {
    "x": 0,
-   "y": 83180,
+   "y": 93350,
    "w": 1440,
    "h": 900,
    "title": "A canvas while Nonlinear doesn\u2019t answer",
@@ -6211,7 +6652,7 @@
   },
   "CanvasNoAnswerDark.dc.html": {
    "x": 1520,
-   "y": 83180,
+   "y": 93350,
    "w": 1440,
    "h": 900,
    "title": "A canvas while Nonlinear doesn\u2019t answer, dark",
@@ -6220,7 +6661,7 @@
   },
   "CanvasNoAnswerClose.dc.html": {
    "x": 3040,
-   "y": 83180,
+   "y": 93350,
    "w": 960,
    "h": 640,
    "title": "Closing the window before it is saved, smallest window",
@@ -6230,7 +6671,7 @@
   },
   "Code.dc.html": {
    "x": 0,
-   "y": 84540,
+   "y": 94710,
    "w": 1440,
    "h": 900,
    "title": "The code of an issue, live while an agent works",
@@ -6240,7 +6681,7 @@
   },
   "CodeBeside.dc.html": {
    "x": 1520,
-   "y": 84540,
+   "y": 94710,
    "w": 1440,
    "h": 900,
    "title": "One changed file: old and new beside each other",
@@ -6250,7 +6691,7 @@
   },
   "CodeBelow.dc.html": {
    "x": 3040,
-   "y": 84540,
+   "y": 94710,
    "w": 1440,
    "h": 900,
    "title": "One changed file: one below the other",
@@ -6260,7 +6701,7 @@
   },
   "CodeDark.dc.html": {
    "x": 4560,
-   "y": 84540,
+   "y": 94710,
    "w": 1440,
    "h": 900,
    "title": "The code of an issue, dark",
@@ -6269,7 +6710,7 @@
   },
   "CodeSmall.dc.html": {
    "x": 6080,
-   "y": 84540,
+   "y": 94710,
    "w": 960,
    "h": 640,
    "title": "The code of an issue, smallest window",
@@ -6279,7 +6720,7 @@
   },
   "CodeNote.dc.html": {
    "x": 0,
-   "y": 85670,
+   "y": 95840,
    "w": 1440,
    "h": 900,
    "title": "Marking lines and writing a note",
@@ -6289,7 +6730,7 @@
   },
   "CodeNotes.dc.html": {
    "x": 1520,
-   "y": 85670,
+   "y": 95840,
    "w": 1440,
    "h": 900,
    "title": "The agent\u2019s answer, right at the lines",
@@ -6299,7 +6740,7 @@
   },
   "CodeAgents.dc.html": {
    "x": 3040,
-   "y": 85670,
+   "y": 95840,
    "w": 1440,
    "h": 900,
    "title": "Several agents at work, beside each other",
@@ -6309,7 +6750,7 @@
   },
   "CodeChat.dc.html": {
    "x": 4560,
-   "y": 85670,
+   "y": 95840,
    "w": 1440,
    "h": 900,
    "title": "A chat beside the code, with the agent\u2019s issues and pull requests",
@@ -6319,7 +6760,7 @@
   },
   "CodeEdit.dc.html": {
    "x": 0,
-   "y": 86800,
+   "y": 96970,
    "w": 1440,
    "h": 900,
    "title": "Writing by hand, while an agent writes in the same file",
@@ -6329,7 +6770,7 @@
   },
   "CodeBoth.dc.html": {
    "x": 1520,
-   "y": 86800,
+   "y": 96970,
    "w": 1440,
    "h": 900,
    "title": "You both changed the same lines",
@@ -6339,7 +6780,7 @@
   },
   "CodeGone.dc.html": {
    "x": 3040,
-   "y": 86800,
+   "y": 96970,
    "w": 1440,
    "h": 900,
    "title": "An agent\u2019s write took your lines out",
@@ -6349,7 +6790,7 @@
   },
   "CodeFind.dc.html": {
    "x": 0,
-   "y": 87930,
+   "y": 98100,
    "w": 1440,
    "h": 900,
    "title": "Finding a file or a word",
@@ -6359,7 +6800,7 @@
   },
   "CodeError.dc.html": {
    "x": 1520,
-   "y": 87930,
+   "y": 98100,
    "w": 1440,
    "h": 900,
    "title": "An error, with its explanation",
@@ -6369,7 +6810,7 @@
   },
   "CodeTerminal.dc.html": {
    "x": 0,
-   "y": 89060,
+   "y": 99230,
    "w": 1440,
    "h": 900,
    "title": "The terminal below",
@@ -6379,7 +6820,7 @@
   },
   "CodeApp.dc.html": {
    "x": 1520,
-   "y": 89060,
+   "y": 99230,
    "w": 1440,
    "h": 900,
    "title": "The running app beside the code",
@@ -6389,7 +6830,7 @@
   },
   "CodeTests.dc.html": {
    "x": 3040,
-   "y": 89060,
+   "y": 99230,
    "w": 1440,
    "h": 900,
    "title": "Tests that ran, in plain words",
@@ -6399,7 +6840,7 @@
   },
   "ShowMe.dc.html": {
    "x": 0,
-   "y": 90190,
+   "y": 100360,
    "w": 1440,
    "h": 900,
    "title": "Show me what changed: in words and pictures",
@@ -6409,7 +6850,7 @@
   },
   "ShowMeDark.dc.html": {
    "x": 1520,
-   "y": 90190,
+   "y": 100360,
    "w": 1440,
    "h": 900,
    "title": "Show me what changed, dark",
@@ -6418,7 +6859,7 @@
   },
   "ShowMeSmall.dc.html": {
    "x": 3040,
-   "y": 90190,
+   "y": 100360,
    "w": 960,
    "h": 640,
    "title": "Show me what changed, smallest window",
@@ -6428,7 +6869,7 @@
   },
   "AskLook.dc.html": {
    "x": 0,
-   "y": 91320,
+   "y": 101490,
    "w": 1440,
    "h": 900,
    "title": "Before a command that only reads",
@@ -6438,7 +6879,7 @@
   },
   "AskSend.dc.html": {
    "x": 1520,
-   "y": 91320,
+   "y": 101490,
    "w": 1440,
    "h": 900,
    "title": "Before a command that sends something out",
@@ -6448,7 +6889,7 @@
   },
   "AskUnknown.dc.html": {
    "x": 3040,
-   "y": 91320,
+   "y": 101490,
    "w": 1440,
    "h": 900,
    "title": "Before a command that Nonlinear can\u2019t explain",
@@ -6458,7 +6899,7 @@
   },
   "AskChanged.dc.html": {
    "x": 4560,
-   "y": 91320,
+   "y": 101490,
    "w": 1440,
    "h": 900,
    "title": "A command that isn\u2019t what it was",
@@ -6468,7 +6909,7 @@
   },
   "AskSendDark.dc.html": {
    "x": 6080,
-   "y": 91320,
+   "y": 101490,
    "w": 1440,
    "h": 900,
    "title": "Before a command that sends something out, dark",
@@ -6477,7 +6918,7 @@
   },
   "AskSendSmall.dc.html": {
    "x": 7600,
-   "y": 91320,
+   "y": 101490,
    "w": 960,
    "h": 640,
    "title": "The part that sends is ticked, smallest window",
@@ -6487,7 +6928,7 @@
   },
   "CodeMain.dc.html": {
    "x": 0,
-   "y": 92450,
+   "y": 102620,
    "w": 1440,
    "h": 900,
    "title": "The main copy, which can only be read",
@@ -6497,7 +6938,7 @@
   },
   "CodeReview.dc.html": {
    "x": 1520,
-   "y": 92450,
+   "y": 102620,
    "w": 1440,
    "h": 900,
    "title": "Reviewing a pull request, with the talks from GitHub",
@@ -6507,7 +6948,7 @@
   },
   "CodeReviewSend.dc.html": {
    "x": 3040,
-   "y": 92450,
+   "y": 102620,
    "w": 1440,
    "h": 900,
    "title": "Before a review is sent",
@@ -7605,6 +8046,51 @@
   "OpenRouterKeyMore.dc.html",
   "PlacesMore.dc.html",
   "ProfileMineMore.dc.html",
+  "OwnModels.dc.html",
+  "OwnModelsDark.dc.html",
+  "OwnModelsSmall.dc.html",
+  "OwnModelsEmpty.dc.html",
+  "EngineAdd.dc.html",
+  "LmStudioWhere.dc.html",
+  "ComputerAdd.dc.html",
+  "ComputerAddress.dc.html",
+  "ComputerAddressDark.dc.html",
+  "ComputerAddressSmall.dc.html",
+  "ComputerYes.dc.html",
+  "ComputerYesDark.dc.html",
+  "ComputerHome.dc.html",
+  "ComputerFound.dc.html",
+  "ComputerTrouble.dc.html",
+  "EngineCare.dc.html",
+  "OllamaCloud.dc.html",
+  "ProgramAdd.dc.html",
+  "ChatNewOwn.dc.html",
+  "ChatTunesOwn.dc.html",
+  "ChatElsewhere.dc.html",
+  "ChatElsewhereDark.dc.html",
+  "ChatElsewhereSmall.dc.html",
+  "ChatBigOwn.dc.html",
+  "OwnLine.dc.html",
+  "AgentRunsOnOwn.dc.html",
+  "AgentRunsOnOwnDark.dc.html",
+  "AgentRunsOnOwnSmall.dc.html",
+  "NobodyChecked.dc.html",
+  "HelperMoves.dc.html",
+  "AgentMayAsk.dc.html",
+  "HelperAsked.dc.html",
+  "OwnUsage.dc.html",
+  "OwnUsageDark.dc.html",
+  "ChatsBringIn.dc.html",
+  "ChatsBringInDark.dc.html",
+  "ChatsBringClaude.dc.html",
+  "ChatsBringMac.dc.html",
+  "ChatsBringChoose.dc.html",
+  "ChatsBringChooseDark.dc.html",
+  "ChatsBringChooseSmall.dc.html",
+  "ChatBrought.dc.html",
+  "ChatBroughtDark.dc.html",
+  "ChatBroughtSmall.dc.html",
+  "ChatsNoneBring.dc.html",
   "CanvasAll.dc.html",
   "CanvasEmpty.dc.html",
   "CanvasSketch.dc.html",

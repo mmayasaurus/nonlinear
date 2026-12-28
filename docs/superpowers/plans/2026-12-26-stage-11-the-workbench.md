@@ -382,6 +382,7 @@ The conversations themselves are built in [stage 12](2026-12-26-stage-12-chats.m
 ### Task 15: A chat beside the code
 
 **Files:** Modify: `web/src/screens/code/Code.tsx`, `web/src/screens/chats/Work.tsx`. Test: `web/tests/chat-code.spec.ts`
+*(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): model and effort stand beside the text box in `CodeChat`, while the chat head holds only the name, the agent and what it is working on.)*
 - [ ] **Step 1: Write the failing tests:** pressing an issue in a chat opens its Code tab beside the conversation instead of leaving it; the chat of whoever has the issue opens beside its code, and "New chat" there begins one in that worktree, in the pane; a marked piece of code goes along with a message, with its file and lines; the same chat stands in one place only.
 - [ ] **Step 2: Implement. Step 3: Commit.** `git commit -m "web: put a chat beside the code it is about"`
 
