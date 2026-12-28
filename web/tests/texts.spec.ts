@@ -1,5 +1,4 @@
 import { devices, expect, test, type Page } from '@playwright/test'
-import { SHARE } from '../src/parts/share.ts'
 import { isCI, MOST, openGallery } from './gallery.ts'
 import { letters, lettersIn, oddTexts, words } from './texts.ts'
 
@@ -67,10 +66,10 @@ async function expectSoon(page: Page, name: string, texts: string[], width?: num
   expect(await measure(page, texts, width, title), name).toBeLessThan(MOST)
 }
 
-/** All texts together get one share. If even the layout fits in it, there is nothing to
-    compare. Otherwise show one more of the same kind on this computer, at this width.
-    Allow for laying out the texts that wait. Giving each its own share would take about
-    twenty times as long as one. */
+/** All texts together get one share, and nobody waits longer than MOST for them. A Mac that is
+    slower than that is measured by itself: one more text of the same kind is shown alone, at
+    this width. Giving each its own share would take about twenty times as long as one. A quick
+    text alone says nothing about the share, so what is below MOST isn't compared. */
 async function expectTogetherSoon(page: Page, name: string, texts: string[], one: string, width?: number) {
   // Show the whole set first, before even the single text can warm the font cache.
   // Allow for a busy Mac, but a later quick round can't excuse a long first wait.
@@ -84,7 +83,7 @@ async function expectTogetherSoon(page: Page, name: string, texts: string[], one
     // A pause can make either side look slower. Compare the quickest of each.
     alone = Math.min(alone, single)
     took = Math.min(took, together)
-    if (took < SHARE) return
+    if (took < MOST) return
   }
   const what = `${name}: ${String(took)} ms together, ${String(alone)} ms for one alone`
   expect(took, what).toBeLessThan(5 * alone)
