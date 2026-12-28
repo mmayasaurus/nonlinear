@@ -1,3 +1,4 @@
+import { ProjectIssues, TeamIssues } from './issues/screen.tsx'
 import type { Line } from './shell/screen.ts'
 
 // Every screen of the window, in one list: its address, its name, where its entry stands in the
@@ -19,7 +20,7 @@ export const screens: readonly Line[] = [
   { address: '/mine', name: 'My issues', place: 'news', icon: 'person', key: 'mine' },
 
   // The team that the window shows, and its projects.
-  { address: '/team/:team/issues', name: 'All issues', place: 'team', icon: 'mine', key: 'all' },
+  { address: '/team/:team/issues', name: 'All issues', place: 'team', icon: 'mine', key: 'all', screen: TeamIssues },
   {
     address: '/team/:team/settings/:page?',
     is: 'team-settings',
@@ -31,7 +32,9 @@ export const screens: readonly Line[] = [
     address: '/project/:project/:page?',
     name: ({ project }) => project?.name ?? 'A project',
     place: 'project',
-    pages: { issues: 'Issues', brain: 'Shared brain' },
+    // The shared brain is a second page here, `brain: 'Shared brain'`, once it is built.
+    pages: { issues: 'Issues' },
+    screen: ProjectIssues,
   },
   { address: '/project/:project/settings', name: ({ project }) => `Settings of ${project?.name ?? 'a project'}` },
   { address: '/projects/new', is: 'new-project', name: 'Add a project', over: true, makes: true },

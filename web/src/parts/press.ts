@@ -317,6 +317,23 @@ export function wasPressedOn(line: string): boolean {
   return wasLately() && pressed?.line === line
 }
 
+/** Something was dragged, and nothing was pressed since. */
+let isAfterDrag = false
+
+/** WebKit hears no end of a press that turned into a drag. So it takes the next one for a second
+    button of the same press, and tells nobody that it begins: there is a `mousedown` and no
+    `pointerdown`, and the first press after each drag would do nothing. Seen in WebKit 27.2. Here
+    it is told. */
+function onMouseDown(event: MouseEvent) {
+  if (!isAfterDrag) return
+  isAfterDrag = false
+  const { clientX, clientY, screenX, screenY, button, buttons, detail, metaKey, shiftKey, ctrlKey, altKey } = event
+  event.target?.dispatchEvent(new PointerEvent('pointerdown', {
+    bubbles: true, cancelable: true, composed: true, view: window, pointerId: 1, pointerType: 'mouse', isPrimary: true,
+    clientX, clientY, screenX, screenY, button, buttons, detail, metaKey, shiftKey, ctrlKey, altKey,
+  }))
+}
+
 const ON = Symbol.for('nonlinear.press')
 
 function watch() {
@@ -330,6 +347,11 @@ function watch() {
   window.addEventListener('pointermove', onPointer, { ...always, passive: true })
   window.addEventListener('wheel', () => (wheeled = performance.now()), { ...always, passive: true })
   window.addEventListener('pointerdown', onDown, always)
+  window.addEventListener('pointerdown', () => (isAfterDrag = false), { ...always, passive: true })
+  // Also `drop`: what was dragged can be gone by the end of it, and then nobody hears that.
+  for (const kind of ['dragend', 'drop']) window.addEventListener(kind, () => (isAfterDrag = true), { ...always, passive: true })
+  // Before the line that keeps the rest of a press back.
+  window.addEventListener('mousedown', onMouseDown, always)
   // Before the line below, which lets the end of a press through that isn't held back.
   window.addEventListener('pointerup', onUp, always)
   for (const kind of ['mousedown', 'pointerup', 'mouseup', 'click', 'dblclick']) window.addEventListener(kind, onRest, always)

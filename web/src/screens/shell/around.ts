@@ -17,6 +17,8 @@ export interface AroundAScreen {
   entry: string
   /** Takes the keys for a screen, and gives back what lets go of them. */
   takeKeys: (keys: ScreenKeys) => () => void
+  /** Whether a line of the list of screens has its screen: by its address, such as `/new`. */
+  isBuilt: (address: string) => boolean
 }
 
 export const Around = createContext<AroundAScreen | undefined>(undefined)
@@ -25,6 +27,18 @@ function useAround(): AroundAScreen {
   const around = use(Around)
   if (!around) throw new Error('This needs the window around it: only a screen in the list of screens can use it.')
   return around
+}
+
+/** Says whether another screen is there yet, by its address in ../all.ts. A link to one that isn't
+    built would lead nowhere, so a screen shows no such link. It shows by itself once that line has
+    its screen.
+
+    ```tsx
+    const isBuilt = useIsBuilt()
+    const history = isBuilt('/issue/:issue/history') ? addressOf('/issue/:issue/history', { issue }) : null
+    ``` */
+export function useIsBuilt(): (address: string) => boolean {
+  return useAround().isBuilt
 }
 
 /** Something that a screen keeps for as long as its entry of the history is there: which

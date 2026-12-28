@@ -195,11 +195,12 @@ export interface Known {
     - `screen`: this one, with what it is given.
     - `elsewhere`: the same thing has another address, and that one is the right one.
     - `nowhere`: nothing is there. `why` says what is missing, and `named` what the address
-      called it. `nothing`: the window has no screen at all. */
+      called it. `nothing`: the window has no screen at all. `no team`: every screen there is needs
+      a team, and there is none. `screen` is the one that makes a team, if it is there. */
 export type Leads =
   | { to: 'screen'; screen: Built; at: At; parts: Readonly<Record<string, string>> }
   | { to: 'elsewhere'; address: string }
-  | { to: 'nowhere'; why: 'address' | 'team' | 'project' | 'issue' | 'page' | 'nothing'; named?: string; screen?: Built }
+  | { to: 'nowhere'; why: 'address' | 'team' | 'project' | 'issue' | 'page' | 'nothing' | 'no team'; named?: string; screen?: Built }
 
 /** The address of a screen: `addressOf('/issue/:issue', { issue: 'TST-14' })`. A part that can
     be left out, and isn't named, is left out. */

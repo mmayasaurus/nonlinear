@@ -641,6 +641,23 @@ What the window does for a screen, and what the screen does itself:
   beside an entry** is its `useCount`.
 - Try it with `openWindow({ shows: 'shell' })`: made-up screens, in `./shell/made-up/`.
 
+**Where the real data comes in.** Each folder of screens has a `screen.tsx`, such as
+`web/src/screens/issues/screen.tsx`, and that is what `all.ts` brings in: one component for each
+line. It takes `ScreenProps`, reads with the hooks of the store, and gives the built component its
+props. The built component asks for nothing by itself, so the gallery can still show it with
+made-up data. `web/tests/real.spec.ts` tries the real ones, in the window, on a real server.
+
+- **A way to a screen that isn't built yet** shows nowhere: `useIsBuilt()('/new')` says whether it
+  is, and the prop for it is optional. It comes by itself once that line has its screen.
+- **After a change:** `useUndoing()` from `./shell/undoing.tsx`. `changed(text, events)` says it with
+  an "Undo", for whatever doesn't show where it was pressed. `undo(event, together)` is for a line
+  of the history, and asks first if it takes back more than that line says. `noted(events)` is for a
+  change that shows by itself: ⌘Z takes it back too.
+- **A bar with buttons at the bottom:** `useBelowToasts(ref)`, or messages lie on top of it.
+- **To copy a text that has to be asked for:** `copyLater` from `web/src/screens/copying.ts`. WebKit
+  lets a page write to the clipboard only in the moment of the press.
+- **To put issues in another team:** `<MovingTeam rows={…} onClose={…} />` from `./team/moving.tsx`.
+
 ## The look of the window
 
 - The parts that every screen is made of are in `web/src/parts/`, the icons, marks
