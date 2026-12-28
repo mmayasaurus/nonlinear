@@ -191,12 +191,12 @@ WAYS = [("Quick", "Docs and chores", ["Build", "Your commands", "Pull request", 
         ("Usual", "Bugs, and everything else", ["Build", "Your commands", "1 adversarial review", "Pull request", "Check that it works", "Merge"], "About 1 more run"),
         ("Careful", "Features, and anything marked “Look closer” or “Be careful”", ["Plan", "Build", "Your commands", "3 adversarial reviews", "Second opinion", "5 more steps"], "About 4 more runs")]
 RULES = [("At most 400 changed lines in a pull request", True), ("At most 4 agents at once", True), ("Ask me before you add a package", False), ("Write so that somebody new understands it", False)]
-# Rules of our own that are on at first. Each is a setting, with one plain sentence on what can go wrong without it. None of them is locked:
+# Rules of our own, as they are at first: three are on, and one is off. Each is a setting with one plain sentence, and none of them is locked:
 # what nobody can turn off is only what the Mac or a company doesn't let anybody do, and that is said where it comes up.
-ATFIRST = [("One agent for each issue", "Without it, two agents can change the same thing at the same time."),
-           ("Nobody accepts proof of their own work", "Without it, an agent can call its own work done."),
-           ("Whoever reviews it didn’t build it", "Whoever built it often misses the same thing twice."),
-           ("Nothing on GitHub is overwritten by force", "Force can wipe out what others have saved there. Each project can have its own.")]
+ATFIRST = [("Nobody accepts proof of their own work", "Without it, an agent can call its own work done.", True),
+           ("Whoever reviews it didn’t build it", "Whoever built it often misses the same thing twice.", True),
+           ("Nothing on GitHub is overwritten by force", "Force can wipe out what others have saved there. Each project can have its own.", True),
+           ("Several agents on one issue", "One has the issue and the others join it. Only the one that has it finishes it. Each team can have its own.", False)]
 def sure(p, yes):
     """The two kinds of rules, told apart by a mark and by words."""
     ic, c, t = ("seal", "--done", "Nonlinear makes sure") if yes else ("comment", "--mut", "Every agent is told")
@@ -207,13 +207,13 @@ def wayrow(p, way, first):
     words = then.join(f'<span style="white-space: nowrap; {MUT if "more steps" in s else ""}">{s}</span>' for s in steps)
     return f'<li style="{"" if first else "border-top: 1px solid var(--line)"}"><a {"href=\"Way.dc.html\"" if name == "Careful" else "role=\"link\" tabindex=\"0\""} style="display: flex; align-items: center; gap: 14px; padding: 12px 16px 13px"><span style="flex: 1; min-width: 0; line-height: 1.45"><span style="display: flex; align-items: baseline; gap: 10px"><span style="font-size: 15px; font-weight: 700">{name}</span><span style="{MUT}">{which}</span></span><span style="display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; margin-top: 3px">{words}</span></span><span style="flex: none; {SMALL}; {MUT}">{more}</span>{far(p)}</a></li>'
 def waysbody(p, rules_=RULES, offers={}, first="", more=False, up=0):
-    """`offers`: what is offered below a rule. `first`: the box on top, with its answers. `more`: the rules that are on at first are open."""
+    """`offers`: what is offered below a rule. `first`: the box on top, with its answers. `more`: the rules that are set at first are open."""
     ways = card([wayrow(p, w, i == 0) for i, w in enumerate(WAYS)] + [adding(p, "Add a way")], "Ways of working")
     dots = lambda t: f'<button aria-label="More about “{t}”" style="flex: none; width: 28px; height: 28px; margin-right: -6px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; {MUT}">{p.ic("more", 17)}</button>'
     rules = card([f'<li style="{"" if i == 0 else "border-top: 1px solid var(--line)"}"><div style="display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 0 14px 0 16px"><span style="flex: 1; min-width: 0; font-weight: 500">{t}</span>{sure(p, yes)}{dots(t)}</div>{offers.get(t, "")}</li>' for i, (t, yes) in enumerate(rules_)] + [adding(p, "Add a rule")], "Rules for everybody")
     honest = f'<p style="margin: 9px 0 0; {SMALL}; line-height: 1.5; {MUT}">What Nonlinear makes sure of is checked before the work goes on. What agents are told, they mostly follow, but nobody can promise it.</p>'
-    fixed = f'<section style="margin-top: 8px"><h2 style="margin: 0; font-size: inherit; font-weight: inherit">{fold(p, "More options", len(ATFIRST), "Rules that are on at first. You don’t need these.", open_=more, pad=2)}</h2>'
-    if more: fixed += f'<ul style="{UL}; padding-left: 25px">{"".join(f"<li style=\"display: flex; align-items: center; gap: 14px; min-height: 46px; border-top: 1px solid var(--line)\"><span style=\"flex: 1; min-width: 0; line-height: 1.4\"><span style=\"font-weight: 500\">{t}</span><span style=\"display: block; {SMALL}; {MUT}\">{why}</span></span><span style=\"flex: none; margin-right: -6px\">{flip(True, t)}</span></li>" for t, why in ATFIRST)}</ul>'
+    fixed = f'<section style="margin-top: 8px"><h2 style="margin: 0; font-size: inherit; font-weight: inherit">{fold(p, "More options", len(ATFIRST), "Rules that are set at first. You don’t need these.", open_=more, pad=2)}</h2>'
+    if more: fixed += f'<ul style="{UL}; padding-left: 25px">{"".join(f"<li style=\"display: flex; align-items: center; gap: 14px; min-height: 46px; border-top: 1px solid var(--line)\"><span style=\"flex: 1; min-width: 0; line-height: 1.4\"><span style=\"font-weight: 500\">{t}</span><span style=\"display: block; {SMALL}; {MUT}\">{why}</span></span><span style=\"flex: none; margin-right: -6px\">{flip(on, t)}</span></li>" for t, why, on in ATFIRST)}</ul>'
     body = (first or wishbox(p, "", "Three reviews before every pull request")) + intro("The steps that each piece of work goes through, from before anybody starts until after it is merged.") + ways + f'<h2 style="margin: 22px 0 9px; font-size: 15px; font-weight: 700">Rules for everybody</h2>' + rules + honest + fixed + "</section>"
     return column(body, up=up)
 def Ways(more=False):

@@ -313,7 +313,7 @@ def inroom(p):
         more = f'<span style="display: block; {SMALL}; {MUT}">{ELSEWHERE}</span>' if elsewhere else ""
         return f'<li style="display: flex; gap: 10px">{p.av(n, 30)}<span style="flex: 1; min-width: 0; line-height: 1.35"><span style="{B}">{n}</span> <span style="{SMALL}; {MUT}">{AV[n][0]}</span><span style="display: block; {SMALL}"><span style="{MUT}">Yours.</span> <span style="color: var({c}); {"" if c == "--mut" else B}">{does}</span></span><span style="display: flex; align-items: baseline; gap: 8px; {SMALL}"><span style="flex: 1; min-width: 0">Everybody can talk to it</span>{change}</span>{more}</span></li>'
     people = one("Fred", "It is your room") + one("Nora", "Here now") + one("Tomas", "Here now")
-    other = f'<li style="display: flex; gap: 10px">{theirs(p, 30)}<span style="flex: 1; min-width: 0; line-height: 1.35"><span style="{B}">{THEIRS[0]}</span><span style="display: block; {SMALL}; {MUT}">{THEIRS[2]}’s. On {THEIRS[2]}’s Mac and plan</span><span style="display: block; {SMALL}">Everybody can talk to it</span></span></li>'
+    other = f'<li style="display: flex; gap: 10px">{theirs(p, 30)}<span style="flex: 1; min-width: 0; line-height: 1.35"><span style="{B}">{THEIRS[0]}</span><span style="display: block; {SMALL}; {MUT}">{THEIRS[2]}’s. Matching labels</span><span style="display: block; {SMALL}">Everybody can talk to it</span></span></li>'
     h = lambda t: f'<h2 style="margin: 0 0 10px; font-size: 14px; font-weight: 700">{t}</h2>'
     lst = lambda rows, gap=11: f'<ul style="{UL}; display: flex; flex-direction: column; gap: {gap}px">{rows}</ul>'
     add = f'<a href="RoomAdd.dc.html" style="{SEC}; align-self: flex-start">{p.ic("plus", 16)}Add somebody</a>'
