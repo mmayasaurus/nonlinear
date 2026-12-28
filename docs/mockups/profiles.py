@@ -72,9 +72,9 @@ def sees(p, thing, who, n=""):
     return f'<button aria-haspopup="listbox" aria-label="Who can see {thing}: {who}{", " + n if n else ""}. Change" style="flex: none; display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 9px 0 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); --ko: var(--card); {SMALL}; font-weight: 500; white-space: nowrap">{p.ic("person" if who == WHO[0] else "crew", 15, MUT)}{who}{count}{DOWN(p, 11)}</button>'
 
 TABS = [("you", "You", "ProfileMine.dc.html"), ("general", "General", "Preferences.dc.html"), ("look", "Appearance", "PreferencesLook.dc.html"), ("backups", "Backups", "Backups.dc.html"),
-        ("people", "People", "People.dc.html"), ("sees", "Who can see what", "WhoSeesWhat.dc.html")]
+        ("places", "Places", "Places.dc.html"), ("people", "People", "People.dc.html"), ("sees", "Who can see what", "WhoSeesWhat.dc.html")]
 def prefs(p, on, body, right=""):
-    """Preferences, with "You" in front and "Who can see what" at the end."""
+    """Preferences, with "You" in front, "Places" after the backups, and "Who can see what" at the end."""
     return sidebar(p, "prefs") + main(pagehead("Preferences", on, TABS, right) + body)
 
 # ------------------------------------------------ One's own profile
