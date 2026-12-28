@@ -13,12 +13,12 @@
 **In plain words, for the owner:** you get the Appearance page you were shown. You can change any color, and Nonlinear tells you if something gets hard to read and can fix it for you. Each part of the app can have its own font, also one you add yourself. You can see your issues on a calendar, in a table, on a timeline, and on a map that shows what waits for what. You can keep views you like, add fields of your own, and put an issue away until a date. From any app on your Mac, one key combination opens a small window where you write down a new issue or find an old one.
 
 ## Held against the code on 2026-12-26
-Read: `web/src/{theme,icons,parts}` and `web/tests/look.spec.ts` as they are on the branch of 1b's Task 8a, the pages of Preferences, the list and board, the core with undo and trash, and the app. None of that was merged when this was written, so look again before starting.
+Read: `web/src/{theme,icons,parts}` and `web/tests/look.spec.ts` as they are on the branch of 1b's Task 8a, the pages of Preferences, the list and board, the core with undo and trash, and the app. None of that was merged when this was written, so look again before starting. For Tasks 7a and 7b that was done on 2026-12-28, and the two rows about a theme and about contrast, and the tasks themselves, say how it is now.
 
 | What | How it is now | What this stage has to open up |
 |---|---|---|
-| **A theme** | Two blocks in `theme/themes.css`, `[data-theme='<id>-light']` and `-dark`, each with all 17 colors and `color-scheme`; one line in `themes` in `palettes.ts`. `<html data-theme>` wears it. Nothing counts on there being eight blocks | A new built-in theme needs only that. Own colors have no block: they go onto `<html>` as style properties (Task 8b) |
-| **Contrast** | `contrast` and `mixed` in `theme/contrast.ts`. The rules stand inside of `themes.test.ts`: 42 pairs at 4.5 to 1, 24 at 3 to 1, and 4 for mixed colors (bars in charts, grips) | The rules come out of the test into `theme/rules.ts`, so that the test, the page and "Fix it for me" go by one list (Task 7a). The 38 pairs of this plan's first version are out of date |
+| **A theme** | Two blocks in `theme/themes.css`, `[data-theme='<id>-light']` and `-dark`, each with all 17 colors and `color-scheme`; one line in `themes` in `palettes.ts`. `<html data-theme>` wears it. Nothing in the page counts on there being eight blocks. The server writes `data-theme` into the page before anything runs, and only names that it knows: `THEMES` in `crates/server/src/look.rs` | A new built-in theme needs all three: two blocks, one line, and its id in `look.rs` at the same place in the list. `web/scripts/look.test.ts` fails if one is forgotten. Own colors have no block: they go onto `<html>` as style properties (Task 8b) |
+| **Contrast** | `contrast` and `mixed` in `theme/contrast.ts`. The rules stand inside of `themes.test.ts`: 42 pairs at 4.5 to 1, 24 at 3 to 1, and 4 for mixed colors (bars in charts, grips), 70 in all. Counted again on 2026-12-28: the same | The rules come out of the test into `theme/rules.ts`, so that the test, the page and "Fix it for me" go by one list (Task 7a). The 38 pairs of this plan's first version are out of date |
 | **A font** | The seven jobs are there as `--font-app`, `-head`, `-side`, `-list`, `-docs`, `-button`, `-code` in `theme/fonts.css`. Only the font of the whole app can be chosen (`fonts` in `fonts.ts`, `data-font`). A file is only fetched once a letter is drawn with it | Choosing for each job. **No screen uses `--font-list` yet**, so "Issue lists and cards" would change nothing. Atkinson Hyperlegible Mono ships and can't be chosen anywhere (Task 8b) |
 | **An icon** | One path for each of 56 icons in `icons/icons.ts`, drawn by `Icon`. The three layers of the drawing (`body`, `det`, `line` in `kit.py`) were joined into one | Stamp and Yarn need the layers apart (Task 8a). `--ko` is set by all parts with a ground of their own |
 | **The look** | `Look { theme, mode, font }`, `worn` and `useLook` in `theme/look.ts`. It comes from the preferences and is given back whole by `PreferencesLook`, where the row height is beside it | It grows by icons, fonts and own colors. `look.ts` is changed, not created |
@@ -96,7 +96,7 @@ Read: `web/src/{theme,icons,parts}` and `web/tests/look.spec.ts` as they are on 
 Each has a recommendation, and what happens if nothing is said.
 
 1. **The drawings,** in five groups: Appearance (colors, fonts, icons); calendar and table; timeline and map; saved views and tabs; the menu bar and the small window. Each is built only after your yes.
-2. **How many themes?** There are four. Two more are drawn: Marigold (warm paper, plum and brass) and Sea Glass (green water and coral). Recommended: take both, and say a word or two for two more, such as "autumn forest" or "night sky", so that there are eight. Later ones are cheap: a theme is one small list of colors for each side. *If you say nothing: the two that are drawn.*
+2. **How many themes?** Answered: six. To the four come the two that are drawn, Marigold (warm paper, plum and brass) and Sea Glass (green water and coral), and no more for now. A later one is cheap: a theme is one small list of colors for each side.
 3. **One thing to save, or two?** "Save as a look" keeps colors, fonts, icons and row height together. "From these colors" would keep only the colors, as a theme of your own. Recommended: only looks. One thing to understand instead of two. *If you say nothing: only looks.*
 4. **Should what you color get its dark side by itself?** Recommended: yes. You color one side, Nonlinear works out the other one in the same colors, and you can change it. *If you say nothing: yes.*
 5. **May a color stay hard to read if you want it so?** Recommended: yes. Nonlinear warns you and offers to mend it, and never forbids it. The warning itself can always be read, and the Mac's menu has "Use the built-in look". *If you say nothing: yes.*
@@ -135,7 +135,7 @@ crates/core/src/      snooze.rs own_fields.rs views_saved.rs view_filter.rs favo
 crates/core/src/migrations/  NNNN_plans.sql NNNN_looks.sql NNNN_own_fields.sql NNNN_views.sql
 crates/server/src/    tabs.rs   (pages.rs: the look comes with the page)
 crates/app/src/       hotkey.rs quick.rs waiting_menu.rs        crates/non/src/  own_fields.rs
-web/src/theme/        rules.ts derive.ts fix.ts own-fonts.ts    changed: look.ts fonts.ts palettes.ts themes.css
+web/src/theme/        rules.ts blocks.ts derive.ts fix.ts own-fonts.ts    changed: look.ts fonts.ts palettes.ts themes.css
 web/src/icons/        ink.tsx (one drawing, three inks)         changed: icons.ts icon.tsx
 web/src/screens/      appearance/ table/ calendar/ timeline/ map/ views/ fields/ tabs/ quick/
 web/src/screens/issues/cases.json   one list of filter cases, read by Rust and by TypeScript
@@ -298,22 +298,25 @@ The look that is on stays a preference: `SetLook` checks it and keeps it under t
 - [ ] **Step 5: Commit.** `git commit -m "core, server: keep looks and the owner's fonts"`
 
 ### Task 7a: Web: one list of rules, and more themes
-**Files:** Create: `web/src/theme/rules.ts`. Modify: `web/src/theme/{themes.test,palettes,themes}.{ts,css}`, and for each new theme `docs/mockups/kit.py`.
+**Files:** Create: `web/src/theme/{rules,blocks}.ts`. Modify: `web/src/theme/{themes.test.ts,palettes.ts,themes.css}`, and for each new theme `THEMES` in `crates/server/src/look.rs` and `docs/mockups/kit.py`.
 **Interfaces — Produces:**
 ```ts
-type Rule = { what: string, needs: 4.5 | 3, text: Color, on: Color, share?: number, over?: Color }   // share: only this much of `text` over the color `over`
+type Colors = Record<Color, string>                                 // all 17, in palettes.ts
+type Rule = { what: string, needs: 4.5 | 3, text: Color, on: Color, share?: number, onShare?: number, over?: Color }
+// share: only this much of `text` over the color `over`. onShare: only this much of `on` over it
 const rules: readonly Rule[]
 const under: (colors: Colors) => { rule: Rule, has: number }[]      // never rounded
+const blocksIn: (sheet: string) => Map<string, Colors>              // the blocks of themes.css by their names, "fleece-light"
 ```
-What `themes.test.ts` asks for today, moved and not changed: 42 rules at 4.5, 24 at 3, and the four with mixed colors. The strength of the grip is read from `icons.css` in the test, so the test holds that `rules.ts` has the same number.
-- [ ] **Step 1:** The test goes by `rules.ts`, and says exactly what it said before: change one color in each of the eight blocks by hand, and the same names come out as before the move.
-- [ ] **Step 2: Rules for what this stage draws:** words on a bar that is 16% of a mark's color over the page (calendar), and the bar's own color on the page (timeline, 12%, with a mark or an edge that has 3 to 1). They are drawn in `yours.py`.
-- [ ] **Step 3: Marigold and Sea Glass,** after the owner's yes: two blocks each in `themes.css`, one line in `palettes.ts`, from `MORE` in `docs/mockups/yours.py` (its color `merg` is `--check` here). The tests for all themes and the pages of Preferences take them up by themselves. Then the two that the owner names.
-- [ ] **Step 4: Commit.** `git commit -m "web: one list of what has to be readable, and two more themes"`
+What `themes.test.ts` asks for today, moved and not changed: 42 rules at 4.5, 24 at 3, and the four with mixed colors. The strength of the grip is read from `icons.css` in the test, so the test holds that `rules.ts` has the same number. **`onShare` is new here (2026-12-28):** in three of five kinds of mixed rules the ground is what is mixed (a bar on its own track, words on a bar, the edge of a bar), and `share` can only say it of the text. Turned around, a rule would name the ground as the text, and `fix` goes by `text` when it looks for what to move.
+- [x] **Step 1:** The test goes by `rules.ts`, and says exactly what it said before: change one color in each of the eight blocks by hand, and the same names come out as before the move.
+- [x] **Step 2: Rules for what this stage draws:** words on a bar that is 16% of a mark's color over the page, and the mark in front of them (calendar), and the edge of a bar whose inside is 12% of the same color (timeline), at 3 to 1. They are drawn in `yours.py`. Which colors a bar can have is `pickedColors` in `icons/marks.tsx`: seven, with `acc` and `mut` and without `ask`. The test holds that `rules.ts` has the same seven.
+- [x] **Step 3: Marigold and Sea Glass.** The owner has said yes to these two, and to no more. Two blocks each in `themes.css`, one line in `palettes.ts`, one name in `look.rs`, from `MORE` in `docs/mockups/yours.py` (its color `merg` is `--check` here). The tests for all themes and the gallery take them up by themselves: 7 browser tests more for each side, in `look.spec.ts`, `issues.spec.ts` and `shared.spec.ts`.
+- [x] **Step 4: Commit.** `git commit -m "web: one list of what has to be readable, and two more themes"`
 
 ### Task 7b: Web: own colors that can be read
 **Files:** Create: `web/src/theme/{derive,fix}.ts`. Modify: `web/package.json` (colorjs.io `0.7.1`). Test: `web/src/theme/{derive,fix}.test.ts`
-**Interfaces — Produces:** `derive(base: Colors, own: Own): Colors` (all 17); `otherSide(base: Colors, own: Own): Own` (a dark side from a light one, or the other way round); `fix(base: Colors, own: Own): { own: Own, moved: Color[], surfaces: boolean }`. Pure functions. `base` is the block of a built-in theme for that side. It is read from `themes.css` once, so that no color stands in two places.
+**Interfaces — Produces:** `type Own = Partial<Colors>` (what was changed on one side, the `Colors` of Task 6); `derive(base: Colors, own: Own): Colors` (all 17); `otherSide(base: Colors, own: Own): Own` (a dark side from a light one, or the other way round); `fix(base: Colors, own: Own): { own: Own, moved: Color[], surfaces: boolean }`; `changed(own: Own, color: Color, to: string): Own` (somebody picks a color: what was worked out from the old one goes away, see below); `isDark(page: string): boolean`. Pure functions. `base` is the block of a built-in theme for the side that comes out. So `otherSide` gets the block of the *other* side: the hues come from `own`, and how light each color is from there. The blocks are read with `blocksIn` of Task 7a, so that no color stands in two places. In the page the sheet comes from `import sheet from './themes.css?raw'` (Task 8b); a test holds that this gives the same as the file.
 
 **The colors that nobody chooses are worked out** by the rules of `vals()` in `more.py`, but only those that hang on a changed one, so that a small change of the accent doesn't move the cards:
 
@@ -324,33 +327,41 @@ What `themes.test.ts` asks for today, moved and not changed: 42 rules at 4.5, 24
 | `sel` | `side`, `ink` | 10% of the text over the sidebar |
 | `mut` | `ink`, `panel` | 26% of the page over the text |
 | `soft` | `panel`, `acc` | 13% of the accent over the page |
-| `onacc` | `acc` | `#000000` or `#ffffff`, whichever reads better. The drawing's `#14181c` leaves an accent such as `#7a7a7a` with no readable text |
+| `onacc` | `acc` | `#000000` or `#ffffff`, whichever reads better (`wordsOn` in `derive.ts`). The drawing's `#14181c` leaves an accent such as `#7a7a7a` with no readable text |
 | `ask` | `acc` | the same |
 
-`fix` may also have to move one that is worked out (`mut`, `card`, `well`). Then it stands in `own` beside the nine and wins over the table. As soon as somebody changes a color that it hangs on, it goes away again, or old cards would stay behind on a new page.
+`fix` may also have to move one that is worked out (`mut`, `card`, `well`). Then it stands in `own` beside the nine and wins over the table. As soon as somebody changes a color that it hangs on, it goes away again, or old cards would stay behind on a new page. `changed` does that, so the page sets a color with it and never by hand.
 
-Light or dark goes by the page's own lightness, not by the name of the side: `color-scheme` follows it, or a white page on the "dark" side gets dark scroll bars.
+Light or dark goes by the page's own lightness, not by the name of the side: `color-scheme` follows it, or a white page on the "dark" side gets dark scroll bars. `isDark` says it: dark is a page on which white reads better than black, so a luminance below 0.179. (The drawing has 0.2.)
 
 **How `fix` works,** because it isn't obvious:
-1. List the rules that aren't kept, measured on the rounded `#rrggbb`.
-2. For each *text* or *mark* in the list, and no other: keep its hue, and take the lightness nearest to the present one, up or down in steps of 0.005 in OKLCH, at which all its rules are kept. Lower its strength (chroma) only as far as the screen's colors need.
-3. If one finds none, the surfaces lie too far apart, or the page is too near the middle between black and white. Mix every other surface, also the derived ones, a tenth of the way toward `--panel` (and all the way when rounding would stop it), and go back to 2. From the sixth round on, `--panel` itself also moves by 0.01 in lightness, away from a luminance of 0.18.
+1. Work out all 17 colors, and list the rules that aren't kept, measured on the rounded `#rrggbb`. If there are none, nothing changes.
+2. For each *text* or *mark* in the list, and no other: keep its hue, and take the lightness nearest to the present one, up or down in steps of 0.005 in OKLCH, at which all its rules are kept. Lower its strength (chroma) only as far as the screen's colors need. Two things go along: `ask` with `acc`, if they were one color (then both move as soon as one of them can't be read), and the words on a button, which turn black or white if they have to.
+3. If one finds none, the surfaces lie too far apart, or the page is too near the middle between black and white. Move `--side` one tenth of the way toward `--panel`, work the derived surfaces out from that, a tenth weaker, and do 2 again **from the colors of the beginning**, then two tenths, and so on up to nine. Not ten: with the same color everywhere nobody sees where a card ends.
+4. If nine tenths aren't enough, `--panel` itself moves by 0.01 in lightness, away from the middle, and 3 begins again, with the fewest steps of both kinds together.
+5. If `ink` or `acc` has moved, work out anew what hangs on them, and do 2 to 4 again beside that, until they stay (six times at most). From the second time on no background moves only for that: rather a derived one stays as it is, almost the color that would come out. **A derived surface never keeps the color that it got from a text nobody could read.** A chosen row on a dark page with dark text is the page itself, and no rule notices that: the rules only ask whether words on it can be read.
+6. Say in `own` only what is different from what `derive` gives by itself. `--line` never is, unless somebody chose it: no rule asks anything of it, so it is always worked out. `surfaces` says whether 3 or 4 *had* to move a background. One that only followed the text or the accent stands in `moved`, but doesn't count.
 
-*What is known about it:* a throwaway script tried it on 2026-12-26 with 3,000 random sets and all 256 grays as page, light and dark, and every set came out readable. (A simpler rule, which moved only lightness and never the page, failed for 23 of 400 sets.) **But that was with the 38 pairs of then.** The list has grown since, and one rule is stricter than it looks: a gray bar in a chart is 70% of `mut` over the page, and a `mut` that just reaches 4.5 on white gives a bar of about 2.6, where 3 is needed. So the first step is to try it again with the list of 7a. An answer exists for every page: once all surfaces are the page's color, black or white reaches 4.5 on any gray.
-- [ ] **Step 1: Write the failing tests:**
+*What is known about it (2026-12-28, with the 91 rules of 7a):* the way of this plan's first version was tried first, word for word: mend, then all backgrounds a tenth, then mend again from where it stands, and from the sixth round on the page too. It still works: all of 2,000 random sets and all 256 grays as page, light and dark, came out readable. But it took up to 21 rounds, and for one set in twenty about half a second or longer, 1.4 seconds at most. And it never goes back: what an early round has moved stays moved, and from the sixth round on the page moves whether that helps or not. In 400 sets it moved the page 127 times, the way above 62 times. So the way was changed. With it 20,000 random sets came out readable, and fixing them twice changed nothing. In WebKit one fix takes 2 milliseconds mostly, and 17 for the hardest of 1,000.
+
+*Three things to know.* A gray page between about `#606060` and `#888888` can't stay as it is: quiet bars in charts and words on a bar find no color there. It moves by at most 0.1. A white page beside a black sidebar gets a gray sidebar (`#808080`), because `ink` is the text on both. Everything can be read there, but the marks get so dark that red, green and violet look almost alike: the backgrounds move only as far as it takes for some answer to exist. If somebody minds that on the page of Task 8c, let them move a few tenths further. And 44 of 11,380 colors that were chosen by hand and could be read moved all the same, by a little (0.034 in lightness at most): what lies behind them had followed another color and got a little stronger, such as the bar of a mark or the quiet ground of the accent.
+- [x] **Step 1: Write the failing tests:**
 ```ts
 "the built-in palettes keep every rule, and fix changes nothing in them"
-"any colors at all come out readable"                      // 2,000 random sets for the 9 colors: under(...) is empty; one fix takes under 50 ms
-"a readable color that was chosen by hand stays exactly as it was"
-"a fixed color keeps its hue"                              // within 3 degrees, if enough color is left to have one
+"any colors at all come out readable"                      // 2,000 random sets: all 9 colors, some of them, all 17. under(...) is empty; one fix takes under 50 ms of work for the processor
+"a readable color that was chosen by hand moves only if nobody could read it any more"   // it stays exactly as it was, but for about 4 in 1,000: a text on the bar of a mark that got darker, for example
+"a fixed color keeps its hue"                              // within 3 degrees, if enough color is left to have one: 40 of 255 between its strongest and its weakest part
 "a white page beside a black sidebar"  "every gray as page"  "text in the color of the page"   // `surfaces` says whether a background moved
+"it says that a background had to move only if one had to"  // also where text and grounds would follow each other to and fro
+"one accent stays one color, also if it can’t be read in one of its two places only"   // with an own `--well`: "waiting on you" is words there and needs 4.5, the accent only a mark
 "4.499 is not enough"                                      // never rounded
 "fixing twice is fixing once"
+"what is worked out follows the text and the accent"       // dark on dark, light on light, both the same: lines, the chosen row and quiet grounds can still be seen
 "light and dark never touch each other"
 "a changed accent moves only what hangs on it"
-"the other side has the same colors, and is readable"      // 500 random light sides: each hue within 3 degrees, under(...) empty
+"the other side has the same colors, and is readable"      // 500 random light sides and 500 dark ones: each hue within 3 degrees, under(...) empty
 ```
-- [ ] **Step 2: Implement, run, commit.** `git commit -m "web: check that own colors can be read, and mend them"`
+- [x] **Step 2: Implement, run, commit.** `git commit -m "web: check that own colors can be read, and mend them"`
 
 ### Task 8a: Web: three icon sets
 **Files:** Create: `web/src/icons/ink.tsx`. Modify: `web/src/icons/{icons.ts,icon.tsx,marks.test.tsx}`, `web/src/gallery/`. Test: `web/src/icons/ink.test.tsx`
