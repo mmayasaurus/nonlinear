@@ -1,6 +1,8 @@
 import { Mine } from './mine/live.tsx'
 import { NewProject, Project, SettingsOfProject } from './project/live.tsx'
 import type { Line } from './shell/screen.ts'
+import { WaitingOnYou } from './waiting/live.tsx'
+import { useHowManyWait } from './waiting/what-waits.ts'
 
 // Every screen of the window, in one list: its address, its name, where its entry stands in the
 // sidebar, the key that leads to it, and the screen itself.
@@ -16,7 +18,7 @@ export const screens: readonly Line[] = [
   { address: '/new', name: 'New issue', place: 'head', icon: 'write', key: 'new', over: true, makes: true },
 
   // What needs the owner, and what happened.
-  { address: '/waiting', name: 'Waiting on you', place: 'news', icon: 'waiting', key: 'waiting' },
+  { address: '/waiting', name: 'Waiting on you', place: 'news', icon: 'waiting', key: 'waiting', useCount: useHowManyWait, loud: true, screen: WaitingOnYou },
   { address: '/inbox', name: 'Inbox', place: 'news', icon: 'inbox', key: 'inbox' },
   { address: '/mine', name: 'My issues', place: 'news', icon: 'person', key: 'mine', screen: Mine },
 

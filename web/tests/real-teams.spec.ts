@@ -297,6 +297,153 @@ test.describe('the shared brain', () => {
   })
 })
 
+test.describe('Waiting on you', () => {
+  const list = (page: Page) => page.getByRole('listbox', { name: 'What waits for you' })
+  const opened = (page: Page) => page.getByRole('region', { name: 'What is open' })
+  const number = (page: Page) => page.getByRole('link', { name: /^Waiting on you/ }).locator('.side-count')
+  const ask = (agent: Asks, issue: string, question: string, choices: string[] = []) =>
+    agent.call({ ask: { issue, question, choices, pick: choices[0] ?? null, reason: null, meanwhile: null } })
+  const answerOf = async (nonlinear: Nonlinear, issue: string, id: number) => (await nonlinear.call({ view: { id: issue } })).asks.find((one) => one.id === id)
+  // A new copy begins with a notice of Nonlinear's own. Only one test is about that.
+  test.beforeEach(async ({ nonlinear }, { title }) => {
+    if (title.includes('notice')) return
+    for (const { id } of await nonlinear.call('ask_list')) await nonlinear.call({ owner: { answer: { ask: id, answer: 'You closed it.' } } })
+  })
+  /** Work that only the owner can accept. */
+  async function toCheck(nonlinear: Nonlinear, agent: Asks, title: string) {
+    const id = await file(nonlinear.call, title, { labels: ['I want to see it'], done_means: ['It is blue'] })
+    await agent.call({ claim: { id, anyway: false, with: [] } })
+    await agent.call({ prove: { id, line: 1, text: 'I held it to the light.', attachment: null } })
+    await agent.call({ done: { id, text: 'It is dyed.' } })
+    return id
+  }
+
+  test('a notice of Nonlinear’s own has its advice and no field, and one press closes it', async ({ nonlinear, openWindow }) => {
+    const page = await openWindow({ path: '/waiting' })
+    await expect(number(page)).toHaveText('1')
+    await expect(opened(page)).toContainText('There\'s no second backup folder yet')
+    await expect(opened(page).getByRole('textbox')).toHaveCount(0)
+    await expect(button(page, 'Choose a folder…')).toBeVisible()
+    await button(page, 'Close it for now').click()
+    await expect(page.getByText('Nothing waits for you')).toBeVisible()
+    expect(await nonlinear.call('ask_list')).toEqual([])
+  })
+
+  test('a question is answered by a press and by keys, and the number goes down in every window', async ({ nonlinear, openWindow }) => {
+    const agent = await nonlinear.asAgent('agent-a')
+    const issue = await file(nonlinear.call, 'Dye the wool')
+    const page = await openWindow({ path: '/waiting' })
+    await expect(page.getByText('Nothing waits for you')).toBeVisible()
+    await expect(number(page)).toHaveCount(0)
+    const first = await ask(agent, issue, 'Blue or green?', ['Blue', 'Green'])
+    await expect(number(page)).toHaveText('1')
+    await expect(opened(page)).toContainText('Blue or green?')
+    const other = await openWindow({ path: '/waiting' })
+    await expect(opened(other)).toContainText('Blue or green?')
+    await away(page)
+    await opened(page).getByRole('button', { name: /^Green/ }).click()
+    await expect.poll(async () => (await answerOf(nonlinear, issue, first))?.answer).toBe('Green')
+    // Both windows say that it is over, and what was said.
+    for (const one of [page, other]) {
+      await expect(opened(one)).toContainText('You answered')
+      await expect(opened(one)).toContainText('Green')
+      await expect(number(one)).toHaveCount(0)
+    }
+    const second = await ask(agent, issue, 'How long?')
+    await list(page).getByRole('option', { name: /How long/ }).click()
+    await opened(page).getByRole('textbox').fill('One hour.')
+    await page.keyboard.press('Meta+Enter')
+    await expect.poll(async () => (await answerOf(nonlinear, issue, second))?.answer).toBe('One hour.')
+  })
+
+  test('a draft stays with its question over a reload, and when it is answered elsewhere it says so', async ({ nonlinear, openWindow }) => {
+    const agent = await nonlinear.asAgent('agent-a')
+    const issue = await file(nonlinear.call, 'Dye the wool')
+    const [first, second] = [await ask(agent, issue, 'Blue or green?'), await ask(agent, issue, 'How long?')]
+    const page = await openWindow({ path: `/waiting?open=ask-${String(first)}`, mayComplain: true })
+    await expect(opened(page)).toContainText('Blue or green?')
+    await opened(page).getByRole('textbox').fill('Rather a dark b')
+    await expect.poll(async () => JSON.stringify(await nonlinear.call({ window: 'drafts' }))).toContain('Rather a dark b')
+    await page.reload()
+    await expect(opened(page).getByRole('textbox')).toHaveValue('Rather a dark b')
+    // The other question has a field of its own, with nothing in it.
+    await list(page).getByRole('option', { name: /How long/ }).click()
+    await expect(opened(page)).toContainText('How long?')
+    await expect(opened(page).getByRole('textbox')).toHaveValue('')
+    await expect(page.getByText('You were writing')).toHaveCount(0)
+    // The agent heard the answer in chat, and passes it on.
+    await agent.call({ ask_answered: { issue: String(first), answer: 'Blue, please.' } })
+    await expect(page.getByText('You were writing')).toBeVisible()
+    await expect(page.getByText('Rather a dark b')).toBeVisible()
+    await expect(opened(page)).toContainText('How long?')
+    await list(page).getByRole('option', { name: /Blue or green/ }).click()
+    await expect(opened(page)).toContainText('agent-a passed on an answer of yours')
+    await opened(page).getByRole('button', { name: 'That’s not what I said' }).click()
+    // It is open again, and its words are in its field.
+    await expect(opened(page).getByRole('textbox')).toHaveValue('Rather a dark b')
+    expect((await answerOf(nonlinear, issue, second))?.answer).toBeNull()
+    await expect(number(page)).toHaveText('2')
+  })
+
+  test('an answer that is refused stays with its words, and the no comes to its own question', async ({ nonlinear, openWindow }) => {
+    const agent = await nonlinear.asAgent('agent-a')
+    const issue = await file(nonlinear.call, 'Dye the wool')
+    const [first, second] = [await ask(agent, issue, 'Blue or green?'), await ask(agent, issue, 'How long?')]
+    const page = await openWindow({ path: `/waiting?open=ask-${String(first)}`, mayComplain: true })
+    const refuse = await refuseLate(page, '"answer":{"ask"', 'The test said no.')
+    await opened(page).getByRole('textbox').fill('Blue.')
+    await page.keyboard.press('Meta+Enter')
+    await list(page).getByRole('option', { name: /How long/ }).click()
+    refuse()
+    // Whoever looks at something else hears it at the edge, and not at the question that is open.
+    await expect(button(page, 'Look at it')).toBeVisible()
+    await expect(opened(page)).not.toContainText('The test said no.')
+    await list(page).getByRole('option', { name: /Blue or green/ }).click()
+    await expect(opened(page).getByRole('textbox')).toHaveValue('Blue.')
+    await opened(page).getByRole('textbox').focus()
+    await page.keyboard.press('Meta+Enter')
+    await expect.poll(async () => (await answerOf(nonlinear, issue, first))?.answer).toBe('Blue.')
+    expect((await answerOf(nonlinear, issue, second))?.answer).toBeNull()
+  })
+
+  test('work is accepted without words and sent back with them', async ({ nonlinear, openWindow }) => {
+    const agent = await nonlinear.asAgent('agent-a')
+    const [good, bad] = [await toCheck(nonlinear, agent, 'Dye the wool'), await toCheck(nonlinear, agent, 'Card the fleece')]
+    const page = await openWindow({ path: `/waiting?open=check-${good}` })
+    await expect(number(page)).toHaveText('2')
+    await expect(opened(page)).toContainText('agent-a finished this')
+    await expect(opened(page)).toContainText('I held it to the light.')
+    await button(page, 'Accept').click()
+    await expect.poll(async () => (await nonlinear.call({ view: { id: good } })).status_kind).toBe('done')
+    await expect(number(page)).toHaveText('1')
+    await list(page).getByRole('option', { name: /Card the fleece/ }).click()
+    await expect(opened(page)).toContainText('Card the fleece')
+    await opened(page).getByRole('button', { name: /Send (it )?back/ }).click()
+    await page.keyboard.type('It is green.')
+    await opened(page).getByRole('button', { name: 'Send it back' }).click()
+    await expect.poll(async () => (await nonlinear.call({ view: { id: bad } })).status_kind).not.toBe('needs_check')
+    expect(JSON.stringify((await nonlinear.call({ view: { id: bad } })).comments)).toContain('It is green.')
+    await expect(number(page)).toHaveCount(0)
+  })
+
+  test('the server is gone while an answer is written, and has it after it is back', async ({ nonlinear, openWindow }) => {
+    const agent = await nonlinear.asAgent('agent-a')
+    const issue = await file(nonlinear.call, 'Dye the wool')
+    const first = await ask(agent, issue, 'Blue or green?')
+    const page = await openWindow({ path: '/waiting', mayComplain: true })
+    await opened(page).getByRole('textbox').fill('Bl')
+    await nonlinear.kill()
+    await expect(page.getByText(/doesn’t answer/).first()).toBeVisible()
+    await opened(page).getByRole('textbox').fill('Blue.')
+    await nonlinear.startAgain()
+    await expect(page.getByText(/doesn’t answer/)).toHaveCount(0)
+    await expect(opened(page).getByRole('textbox')).toHaveValue('Blue.')
+    await opened(page).getByRole('textbox').focus()
+    await page.keyboard.press('Meta+Enter')
+    await expect.poll(async () => (await answerOf(nonlinear, issue, first))?.answer).toBe('Blue.')
+  })
+})
+
 /** Who has an issue now, as a window would say it. */
 async function hadOf(nonlinear: Nonlinear, id: string) {
   const { claim } = await nonlinear.call({ view: { id } })
