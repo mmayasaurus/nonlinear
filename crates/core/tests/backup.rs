@@ -3444,7 +3444,13 @@ fn an_agent_can_claim_an_issue_in_a_restored_copy() {
     restore_into(&made.dir, &home).unwrap();
 
     let store = open(&home);
-    let crew = store.crew_for_key(&agent.key).unwrap().unwrap();
+    // The key from before the backup opens nothing. The server makes new ones for everybody.
+    assert_eq!(store.crew_for_key(&agent.key).unwrap(), None);
+    let Actor::Crew(crew) = agent.ctx().actor else {
+        unreachable!()
+    };
+    let (_, key) = store.issue_keys(&[crew]).unwrap().remove(0);
+    assert_eq!(store.crew_for_key(&key).unwrap(), Some(crew));
     let mut ctx = Ctx {
         actor: Actor::Crew(crew),
         session: None,

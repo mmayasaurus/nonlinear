@@ -817,8 +817,9 @@ fn attaches_a_file(place: &Place, issue: &str) {
 #[test]
 fn attached_files_that_are_gone_are_beside_the_backups() {
     says(
-        "If you took nonlinear.db from a backup, and an attached file is missing after that, look \
-         into the folder \"backups\": the folder \"files\" in there has the attached files.",
+        "If you took nonlinear.db from a backup, a notice in Nonlinear says from when the last \
+         thing in it is. No agent has an issue any more then, and each one signs on again before \
+         it goes on. If an attached file is missing after that, look into the folder \"backups\": the folder \"files\" in there has the attached files.",
     );
     says("whose name begins with nonlinear-backup-");
     let place = Place::new();
@@ -961,6 +962,9 @@ fn a_backup_in_a_new_folder_has_everything_that_was_in_it() {
     let asks = server.asks();
     let says_so = |ask: &String| ask.starts_with("There's no second backup folder yet");
     assert!(asks.iter().any(says_so), "{asks:?}");
+    says("a notice in Nonlinear says from when the last thing in it is.");
+    let from_when = "put back from a backup. The last thing in it is from ";
+    assert!(asks.iter().any(|ask| ask.contains(from_when)), "{asks:?}");
     server.stops();
     let home = Home::open(&new.data).unwrap();
     let store = Store::open(home, Arc::new(SystemClock)).unwrap();

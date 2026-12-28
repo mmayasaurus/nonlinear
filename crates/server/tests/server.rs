@@ -372,7 +372,7 @@ fn owner_ops() -> Vec<OwnerOp> {
         OwnerOp::EmptyTrash(vec![ShownInTrash {
             kind: TrashKind::Fact,
             id: "1".into(),
-            at: 1,
+            event: 1,
         }]),
         OwnerOp::CallOwner {
             name: Some("Skipper".into()),
@@ -903,13 +903,13 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
     }
     for mut op in owner_ops() {
         if let OwnerOp::EmptyTrash(these) = &mut op {
-            // Since when it is there, the list says.
+            // Which line of the history put it there, the list says.
             let items = s.store.trashed().unwrap().items;
-            these[0].at = items
+            these[0].event = items
                 .iter()
                 .find(|item| item.kind == these[0].kind)
                 .unwrap()
-                .at;
+                .event;
         }
         let expected = match op {
             OwnerOp::Answer { .. } | OwnerOp::RejectReport { .. } | OwnerOp::Undo { .. } => 404,
@@ -1238,6 +1238,63 @@ async fn it_listens_on_this_mac_only() {
     assert!(error.contains("NONLINEAR_PORT"), "{error}");
 }
 
+/// The server on another folder.
+fn opens(s: &Server, dir: TempDir, home: &std::path::Path) -> Server {
+    let clock = Arc::new(TestClock::new());
+    let store = Arc::new(Store::open(Home::open(home).unwrap(), clock.clone()).unwrap());
+    let settings = nonlinear_server::Settings {
+        log: s.lines.log(),
+        ..Default::default()
+    };
+    let app = nonlinear_server::App::new(Arc::clone(&store), PORT, settings);
+    let app = Arc::new(app.unwrap());
+    Server {
+        router: Arc::clone(&app).router(),
+        app,
+        store,
+        clock,
+        lines: s.lines.clone(),
+        dir,
+    }
+}
+
+/// Only the database is put back by hand, and the file with the keys of that day is still
+/// beside it, or came back too. Somebody who was retired since has a key in there. No key from
+/// before opens anything, and everybody in the crew has a new one.
+#[tokio::test]
+async fn an_old_key_opens_nothing_after_a_backup_was_put_back_by_hand() {
+    let s = Server::new();
+    let (a, b) = (s.agent("agent-a").await, s.agent("agent-b").await);
+    let snapshot = s.store.back_up().unwrap();
+    let new = TempDir::new().unwrap();
+    let home = new.path().join("by-hand");
+    fs::create_dir(&home).unwrap();
+    for (from, name) in [
+        (snapshot.dir.join("nonlinear.db"), "nonlinear.db"),
+        (s.file("keys.json"), "keys.json"),
+    ] {
+        fs::copy(from, home.join(name)).unwrap();
+    }
+    let back = opens(&s, new, &home);
+    for old in [&a, &b] {
+        back.call(old, json!("whoami")).await.refused(401);
+    }
+    for (name, old) in [("agent-a", &a.key), ("agent-b", &b.key)] {
+        let new = back.key_of(name);
+        assert_ne!(&new, old);
+        let answer = back
+            .call(
+                &Agent {
+                    key: new,
+                    ..a.clone()
+                },
+                json!("whoami"),
+            )
+            .await;
+        assert_eq!(answer.status, 200, "{name}: {}", answer.body);
+    }
+}
+
 #[tokio::test]
 async fn a_restored_copy_gives_agents_new_keys() {
     let s = Server::new();
@@ -1263,22 +1320,7 @@ async fn a_restored_copy_gives_agents_new_keys() {
         assert!(!database.windows(key.len()).any(|there| there == key));
     }
 
-    let clock = Arc::new(TestClock::new());
-    let store = Arc::new(Store::open(Home::open(&home).unwrap(), clock.clone()).unwrap());
-    let settings = nonlinear_server::Settings {
-        log: s.lines.log(),
-        ..Default::default()
-    };
-    let app = nonlinear_server::App::new(Arc::clone(&store), PORT, settings);
-    let app = Arc::new(app.unwrap());
-    let restored = Server {
-        router: Arc::clone(&app).router(),
-        app,
-        store,
-        clock,
-        lines: s.lines.clone(),
-        dir: new,
-    };
+    let restored = opens(&s, new, &home);
     for old in [&a, &b] {
         restored.call(old, json!("whoami")).await.refused(401);
     }

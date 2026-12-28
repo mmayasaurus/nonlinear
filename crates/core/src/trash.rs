@@ -25,8 +25,8 @@ use crate::undo::Event;
 use crate::undo_ends::came_in_since;
 use crate::undo_rules::{events_of_step, original_step};
 use crate::{
-    Actor, ChangedSince, CoreError, Ctx, HeldIssue, Ms, Store, ToTrash, TrashId, TrashKind, Tx,
-    brain, given_back, retired,
+    Actor, ChangedSince, CoreError, Ctx, HeldIssue, Store, ToTrash, TrashId, TrashKind, Tx, brain,
+    given_back, retired,
 };
 
 impl Store {

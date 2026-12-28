@@ -1383,6 +1383,20 @@ pub(crate) fn end_all(tx: &Tx, crew: i64) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// Ends every session there is, because this database was put back from a backup. Whoever had
+/// one then works somewhere else by now, or not at all.
+pub(crate) fn end_everybodys(tx: &Tx) -> Result<(), CoreError> {
+    let sessions = tx
+        .conn
+        .prepare("SELECT id FROM sessions WHERE ended_at IS NULL ORDER BY id")?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<Vec<String>, _>>()?;
+    for session in sessions {
+        end(tx, &session, "session.end", Ending::WentBack)?;
+    }
+    Ok(())
+}
+
 /// Ends a session and its claims. `kind` says why in the history, and `ending`
 /// says it for the claims.
 fn end(tx: &Tx, id: &str, kind: &str, ending: Ending) -> Result<(), CoreError> {

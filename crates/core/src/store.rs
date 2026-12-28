@@ -28,7 +28,7 @@ use crate::remains::BEFORE_UPGRADE;
 use crate::undo_rules::GONE;
 use crate::{
     Actor, CantUse, Clock, CoreError, Ctx, Found, Home, Limits, Moved, Ms, before_start, claims,
-    crew, files, guarded, shape,
+    crew, files, guarded, put_back, shape,
 };
 
 pub(crate) const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
@@ -190,7 +190,7 @@ impl Store {
             if found.is_none() {
                 found = Some(before_start::look(&home, migrations, clock.now())?);
             }
-            let mut writer = open_database(&home, migrations)?;
+            let mut writer = open_database(&home, migrations, clock.now())?;
             let allowed = Arc::clone(&may_commit);
             // Returning true turns the commit into a rollback.
             writer.commit_hook(Some(move || !allowed.load(Ordering::SeqCst)))?;
@@ -895,7 +895,7 @@ pub(crate) fn newest_event(conn: &Connection) -> rusqlite::Result<i64> {
 /// takes it away then. If the start is refused, that may be a newer version's database,
 /// or not even the one that the log belongs to, and then the newest work would be gone
 /// for good.
-fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError> {
+fn open_database(home: &Home, migrations: &[M], now: Ms) -> Result<Connection, CoreError> {
     let database = home.database()?;
     let mut how = OpenFlags::default();
     if let Err(why) = home.may_begin() {
@@ -930,6 +930,9 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
     let checked = migrations.iter().cloned().map(M::foreign_key_check);
     Migrations::from_iter(checked).to_latest(&mut conn)?;
     shape::note(&conn, migrations)?;
+    if version > 0 {
+        put_back::note(&mut conn, now)?;
+    }
 
     let journal: String =
         conn.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))?;

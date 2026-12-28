@@ -151,7 +151,6 @@ fn goes_back(p: &mut Place, to: &Snapshot) {
 /// Restored into a folder of its own, or copied into the place of the database as the text
 /// beside the copies says: the first start does the same.
 #[test]
-#[ignore = "not mended yet"]
 fn a_backup_that_was_put_back_by_hand_says_so_and_gives_nobody_a_claim_back() {
     for by_hand in [false, true] {
         let p = place();
@@ -197,7 +196,6 @@ fn a_backup_that_was_put_back_by_hand_says_so_and_gives_nobody_a_claim_back() {
 
 /// Stopped before the owner was told. The next start still knows.
 #[test]
-#[ignore = "not mended yet"]
 fn a_start_that_is_cut_off_forgets_nothing_of_it() {
     let p = place();
     let (snapshot, ..) = worked(&p);
@@ -236,7 +234,6 @@ fn a_usual_start_says_nothing_of_it() {
 /// The numbers of the database that is replaced are read before it goes. What was filed after
 /// the backup keeps its ID for itself: it stands in branches and in notes.
 #[test]
-#[ignore = "not mended yet"]
 fn new_numbers_begin_above_those_that_were_given_out() {
     let mut p = place();
     let (snapshot, a, _) = worked(&p);
@@ -262,7 +259,6 @@ fn new_numbers_begin_above_those_that_were_given_out() {
 /// The notice says who is in the crew again although they were retired since, and that what
 /// was removed for good is back.
 #[test]
-#[ignore = "not mended yet"]
 fn the_notice_says_what_the_backup_brought_back() {
     let mut p = place();
     let (snapshot, a, key) = worked(&p);

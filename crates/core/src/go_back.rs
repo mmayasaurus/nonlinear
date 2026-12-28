@@ -8,7 +8,8 @@
 //! 2. The chosen backup is copied into a new folder beside the data folder, whose name begins
 //!    with `.restoring-`, and checked. Its note is published in one step before the database
 //!    is copied. Each file gets a line in that note as it is made. The data folder is as it was.
-//! 3. Every claim in that copy is ended, with a handoff that says why. Unfinished answers
+//! 3. The numbers in that copy go on above those that were given out until now. Every claim and
+//!    every session in it is ended, each claim with a handoff that says why. Unfinished answers
 //!    are stopped and chats let go of the program's copies. An earlier mark for GitHub
 //!    goes. Only the copy changes.
 //! 4. The server stops, and the copy and the data folder change places in one step, which the
@@ -54,9 +55,10 @@ use crate::error::about_path;
 use crate::home::is_same;
 use crate::left_out::{AsItIs, NAMED, Untold, carry_over, words_for_the_owner};
 use crate::made_here::Held;
+use crate::put_back::{self, Again, Replaced, words_about};
 use crate::restore::{BUILD, Extra, build_beside};
 use crate::store::{NoChanges, SYSTEM, sync_folder, word_in};
-use crate::{CoreError, Home, Ms, Snapshot, Store};
+use crate::{CoreError, Home, Ms, Snapshot, Store, crew};
 
 /// How long a requested backup waits for the disk.
 pub const WAIT_FOR_BACKUP: Duration = Duration::from_secs(25);
@@ -112,6 +114,15 @@ struct Note {
     /// How many more of them there are.
     #[serde(default)]
     more: u32,
+    /// Who was retired after the backup and is in the crew again. Five at most.
+    #[serde(default)]
+    crew_again: Vec<String>,
+    /// How many more of them there are.
+    #[serde(default)]
+    more_crew_again: u32,
+    /// Something is there again that was removed from the trash for good after the backup.
+    #[serde(default)]
+    removed_again: bool,
     /// When the backup of how it was just before was made. None if there couldn't be one,
     /// because the database was damaged.
     #[serde(default)]
@@ -442,6 +453,9 @@ impl Store {
             aside: aside.clone(),
             untold: Vec::new(),
             more: 0,
+            crew_again: Vec::new(),
+            more_crew_again: 0,
+            removed_again: false,
             of_now: backed_up.as_ref().map(|made| made.at),
             unsaved_answers,
             second: backed_up
@@ -489,7 +503,7 @@ impl Store {
         };
         save(&copy, &note).map_err(|e| given_up(unsaved(e), &note))?;
         at(Step::Copied);
-        let (ended, untold, check_accounts, left_folders) = self
+        let (ended, untold, again, check_accounts, left_folders) = self
             .end_claims_in(&copy, found.at, &current)
             .map_err(|why| given_up(why, &note))?;
         // Opening the copy may have made an upgrade backup and added it to the note.
@@ -505,6 +519,10 @@ impl Store {
         let more = untold.len().saturating_sub(NAMED);
         note.more = u32::try_from(more).unwrap_or(u32::MAX);
         note.untold = untold.into_iter().take(NAMED).collect();
+        let more = again.crew.len().saturating_sub(NAMED);
+        note.more_crew_again = u32::try_from(more).unwrap_or(u32::MAX);
+        note.crew_again = again.crew.into_iter().take(NAMED).collect();
+        note.removed_again = again.removed;
         note.check_accounts = check_accounts;
         note.left_folders = left_folders;
         note.backups_stayed = !has_the_backups;
@@ -575,7 +593,7 @@ impl Store {
         copy: &Path,
         to: Ms,
         current: &AsItIs,
-    ) -> Result<(usize, Vec<Untold>, bool, bool), CoreError> {
+    ) -> Result<(usize, Vec<Untold>, Again, bool, bool), CoreError> {
         let note = format!(
             "Nonlinear went back to a backup from {}, in which this claim was still open. What \
              was done on the issue after that backup isn't here any more. Look at what is there \
@@ -609,8 +627,17 @@ impl Store {
             }
             _ => true,
         };
+        // As late as this, because Nonlinear's own notes still get numbers during the pause.
+        let replaced = self.read(|conn| Ok(Replaced::read(conn)));
+        let replaced = replaced.unwrap_or_default();
+        let again = opened.without_history(|tx| {
+            put_back::is_told_otherwise(tx)?;
+            replaced.numbers_go_on(tx)?;
+            replaced.back_again(tx)
+        })?;
         let (ended, untold) = opened.write(&SYSTEM, "go_back", &to, |tx| {
             let ended = end_all_after_going_back(tx, &note)?;
+            crew::end_everybodys(tx)?;
             let carried = carry_over(tx, current, to)?;
             Ok((ended + carried.ended, carried.untold))
         })?;
@@ -661,7 +688,7 @@ impl Store {
             )));
         }
         sync_folder(copy).map_err(|error| CoreError::Internal(disk_words_for(copy, &error)))?;
-        Ok((ended, untold, check_accounts, left_folders))
+        Ok((ended, untold, again, check_accounts, left_folders))
     }
 
     /// For whoever has just opened the store, before anybody can reach it. If Nonlinear went
@@ -688,6 +715,7 @@ impl Store {
             .collect();
         let now = self.now();
         self.write(&SYSTEM, "after_going_back", &(), |tx| {
+            put_back::settle(tx)?;
             // A stop can leave both the mark in the database and the note on disk.
             // Tell once, even if we stop again before the note goes.
             if let Some(backup) = Lacking::of(tx.conn)?.pending {
@@ -1343,9 +1371,10 @@ fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
             )
         }
     };
+    let again = words_about(&note.crew_again, note.more_crew_again, note.removed_again);
     if !is_original(&went.kept_as, note) {
         return format!(
-            "{}{answers}{accounts}{folders}{unchecked} {MISSING_BEFORE} Its name just after the change was \"{BUILD}{}\". \
+            "{}{answers}{again}{accounts}{folders}{unchecked} {MISSING_BEFORE} Its name just after the change was \"{BUILD}{}\". \
              The Finder hides names that begin with a dot.{}",
             WENT_BACK.what,
             note.ending,
@@ -1412,7 +1441,7 @@ fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
         "{}{answers} It is as it was {} now. Everything as it was before that is in the folder \"{name}\", \
          beside Nonlinear's data folder, and nothing in it was changed.{hidden} What was done \
          after the backup is only in there. Every claim that was open in the backup was ended, \
-         with a note for whoever had it.{}{accounts}{folders}{missing} {undo}{missing_now}{unchecked} {} The folder is here:",
+         with a note for whoever had it.{}{again}{accounts}{folders}{missing} {undo}{missing_now}{unchecked} {} The folder is here:",
         WENT_BACK.what,
         on_when(went.to, now),
         words_for_the_owner(&note.untold, note.more),

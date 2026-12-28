@@ -52,13 +52,20 @@ Read these before you change anything. The project owner is "the owner".
   for a moment, the data folder from before has such a name. After a change
   there, run `GO_BACK_STOPS=300 cargo test -p nonlinear-core --test go_back`,
   which stops a real process hard that often.
+- **A backup is from another day.** A database that is put back, in Nonlinear or by hand,
+  starts without open claims and sessions and without a key that works, and the owner hears it:
+  `crates/core/src/put_back.rs`. Whoever keeps something else in the database that is only true
+  on the day it was saved ends it there too. When Nonlinear itself goes back, the numbers go on
+  above those that were given out, so a new table whose numbers stand in other places has
+  `AUTOINCREMENT`.
 - **Exit codes:** 0 worked, 1 error, 2 stand down.
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
   an `events` row. Five exceptions, because they would bury the real history:
   "last heard from" times, readings of usage (how much of an AI plan is used,
   and tokens by day), when the newest second copy of a backup was made,
   what the program notes for itself (which second copy is under way after
-  going back, which files were sent, how far the emptying of the trash has
+  going back, which files were sent, that its database was put back from a
+  backup until the owner is told, which table files built it, how far the emptying of the trash has
   come, that the name of a folder goes with that once its agent has left,
   what is left of a removed account’s folder, what it knows of a repository
   on GitHub that nobody is shown, such as the newest commit of a pull

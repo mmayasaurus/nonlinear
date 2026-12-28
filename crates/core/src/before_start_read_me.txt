@@ -96,8 +96,11 @@ what you lost, leave everything as it is.
    it is there. If it is, you're done. If Nonlinear sent you here, what came
    after that is gone, and no older folder has it.
 
-If you took nonlinear.db from a backup, and an attached file is missing after
-that, look into the folder "backups": the folder "files" in there has the
+If you took nonlinear.db from a backup, a notice in Nonlinear says from when
+the last thing in it is. No agent has an issue any more then, and each one
+signs on again before it goes on.
+
+If an attached file is missing after that, look into the folder "backups": the folder "files" in there has the
 attached files. It has the files of chats too. If you took it from a second
 backup folder, the folder "files" is beside the backups there too, in the
 folder whose name begins with nonlinear-backup-. Stop Nonlinear. Move the
