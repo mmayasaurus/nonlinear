@@ -667,3 +667,28 @@ fn a_repeated_change_gets_its_saved_reply_during_the_pause() {
     s.desk.ready_to_go_back().unwrap().give_up();
     assert_eq!(send().ok(), first);
 }
+
+#[test]
+fn the_new_server_copies_the_backup_of_now_to_the_second_folder() {
+    let mut s = open();
+    let disk = tempfile::TempDir::new().unwrap();
+    s.store
+        .set_second_backup_folder(&owner_ctx(), Some(disk.path()))
+        .unwrap();
+    let second = s.store.second_folder().unwrap().unwrap().own;
+    let snapshot = worked(&s);
+    s.clock.advance(61000);
+    let ready = s.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+    let now = ready.backed_up.as_ref().unwrap();
+    let name = now.dir.file_name().unwrap();
+    let original = fs::read(now.dir.join("nonlinear.db")).unwrap();
+    let other = second.join(name).join("nonlinear.db");
+    assert!(!other.exists());
+    s.stop();
+    let dir = s.leave();
+    go_back(ready, Home::open(&dir.path().join("data")).unwrap()).unwrap();
+    let desk = Arc::new(StandIn::default());
+    let _again = Open::at(dir, "data", CopyKind::Test, desk.clone(), desk, |_| ());
+    until("the backup of now on the other disk", || other.is_file());
+    assert!(fs::read(other).unwrap() == original);
+}

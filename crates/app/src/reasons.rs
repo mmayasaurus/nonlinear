@@ -541,13 +541,17 @@ pub fn after_a_refusal(error: &CoreError, at: &Place, had_one: bool, anew: bool)
         Start::Gone(what) => gone(&what, at, When::AtTheStart),
         _ => why(error, at, When::AtTheStart),
     };
-    if let Some(name) = nonlinear_core::folder_before_restore(at.folder)
-        && !problem
-            .words
-            .contains("went back to a backup just before this")
+    if !problem
+        .words
+        .contains("went back to a backup just before this")
     {
+        let place = match nonlinear_core::folder_before_restore(at.folder) {
+            Ok(None) => return problem,
+            Ok(Some(name)) => format!("The folder “{name}” beside the data folder has everything from before."),
+            Err(_) => "The folder with everything from before isn’t where it was. Look for it in the Finder. Keep both folders if another one has taken its place.".into(),
+        };
         problem.words.push_str(&format!(
-            " Nonlinear went back to a backup just before this. The folder “{name}” beside the data folder has everything from before."
+            " Nonlinear went back to a backup just before this. {place}"
         ));
     }
     problem
@@ -856,3 +860,11 @@ pub fn still_finishing() -> Problem {
 #[cfg(test)]
 #[path = "reasons_tests.rs"]
 mod reasons_tests;
+
+pub fn after_failed_exchange(running: bool) -> &'static str {
+    if running {
+        "Nonlinear has started again as it was."
+    } else {
+        "Nonlinear couldn’t start again. Follow the steps in its window."
+    }
+}

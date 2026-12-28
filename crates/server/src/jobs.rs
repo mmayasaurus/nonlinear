@@ -333,11 +333,13 @@ pub(crate) fn say_if_it_went_back(app: &App) {
     let log = &app.settings.log;
     let name = "saying whether Nonlinear went back to a backup";
     attempt(app, name, true, |store| {
-        if store.after_going_back()?.is_some() {
-            log.line(
-                "Nonlinear went back to a backup before this start. The folder with everything \
-                 from before is beside the data folder, and the owner is told its name",
-            );
+        if let Some(went) = store.after_going_back()? {
+            log.line("Nonlinear went back to a backup before this start. The owner was told.");
+            if let Some((snapshot, folder)) = went.second {
+                drop(backup_job(&app.store, log, &app.live, move |store| {
+                    store.copy_after_going_back(snapshot, &folder)
+                }));
+            }
         }
         Ok(())
     });
@@ -427,12 +429,21 @@ pub(crate) fn back_up(
     log: &Log,
     live: &Arc<Live>,
 ) -> Receiver<Result<Snapshot, CoreError>> {
+    backup_job(store, log, live, Store::back_up)
+}
+
+fn backup_job(
+    store: &Arc<Store>,
+    log: &Log,
+    live: &Arc<Live>,
+    make: impl FnOnce(&Store) -> Result<Snapshot, CoreError> + Send + 'static,
+) -> Receiver<Result<Snapshot, CoreError>> {
     let (done, made) = mpsc::channel();
     let work = {
         let (store, log, done) = (Arc::clone(store), log.clone(), done.clone());
         let live = Arc::clone(live);
         move || {
-            let made = catch_unwind(AssertUnwindSafe(|| store.back_up()));
+            let made = catch_unwind(AssertUnwindSafe(|| make(&store)));
             let crashed = made.is_err();
             let made = made.unwrap_or_else(|_| {
                 let mut said =

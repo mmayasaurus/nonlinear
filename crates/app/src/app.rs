@@ -174,7 +174,7 @@ pub fn run() -> ExitCode {
             let center = Arc::clone(&outside) as _;
             let to = (Arc::clone(&outside) as _, center);
             let me = Nonlinear::set_up(app, given, to, setup_log, turn)?;
-            me.start(!at_login, false);
+            me.start(!at_login, false, None);
             #[cfg(feature = "trial")]
             crate::trial::listen(
                 app,
@@ -403,7 +403,7 @@ impl Nonlinear {
     /// Starts the server, if it doesn't run. The first window follows when it answers. It is made
     /// in any case. If it isn't `in_sight`, it is as after a click on the red button. `anew` says
     /// that the owner has been asked, and wants an empty database although there was another.
-    fn start(self: &Arc<Self>, in_sight: bool, anew: bool) {
+    fn start(self: &Arc<Self>, in_sight: bool, anew: bool, failed_exchange: Option<String>) {
         let Some(number) = self.life().start(in_sight) else {
             return;
         };
@@ -426,6 +426,18 @@ impl Nonlinear {
             // to see that it is gone.
             me.show_at(&address, in_sight || is_new);
             me.end_the_turn();
+            if let Some(why) = failed_exchange {
+                let running = {
+                    let life = me.life();
+                    life.number == number && matches!(life.now, Now::Running(_))
+                };
+                let restart = reasons::after_failed_exchange(running);
+                me.log.line("didn't go back to the backup");
+                me.say(
+                    "Nonlinear didn’t go back to the backup",
+                    format!("{why}\n\n{restart}"),
+                );
+            }
             if is_new {
                 me.offer_the_link(false);
             }
@@ -794,31 +806,26 @@ impl Nonlinear {
         let went = self.change_places(ready, stopped);
         // The windows of the server that has stopped show what is no longer so.
         self.on_main(move |me| me.close_the_windows_of(number));
-        self.start(true, false);
-        if let Err(why) = went {
-            self.log
-                .line("didn't go back to the backup, and started again as it was");
-            self.say("Nonlinear didn’t go back to the backup", why);
-        }
+        self.start(true, false, went.err());
     }
 
     /// Puts the copy that is ready in the place of the data folder, once nothing of the
     /// server holds that any more. In words for the owner, if nothing came of it.
     fn change_places(&self, ready: GoingBack, stopped: bool) -> Result<(), String> {
-        const UNCHANGED: &str = "Nothing was changed, and Nonlinear has started again as it was.";
+        let unchanged = "Nothing was changed.";
         let held = stopped.then(|| self.hold.take(TO_LET_GO)).flatten();
         let (Some(held), Ok(given)) = (held, &self.given) else {
             ready.give_up();
             return Err(format!(
                 "Nonlinear didn’t stop in time, so it couldn’t go back to the backup. \
-                 {UNCHANGED} Try again."
+                 {unchanged} Try again."
             ));
         };
         let went = match given.data.open() {
             Ok(home) => nonlinear_core::go_back(ready, home).map_err(|why| why.to_string()),
             Err(why) => {
                 ready.give_up();
-                Err(format!("{why}\n\n{UNCHANGED}"))
+                Err(format!("{why}\n\n{unchanged}"))
             }
         };
         // Only now may the next start have the folder.
@@ -1028,7 +1035,7 @@ impl Nonlinear {
             return;
         }
         match way {
-            WayOut::TryAgain => self.start(true, false),
+            WayOut::TryAgain => self.start(true, false, None),
             WayOut::BeginAnew => {
                 let me = Arc::clone(self);
                 thread::spawn(move || {
@@ -1038,7 +1045,7 @@ impl Nonlinear {
                     if me.ask(question) == Some(Answer::Second)
                         && me.is_offered(number, WayOut::BeginAnew)
                     {
-                        me.start(true, true);
+                        me.start(true, true, None);
                     }
                 });
             }

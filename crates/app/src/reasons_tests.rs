@@ -1120,4 +1120,20 @@ fn a_refused_restart_names_the_folder_from_before() {
         "{words}"
     );
     holds(&problem);
+    fs::rename(&went.kept_as, folder.with_file_name("moved")).unwrap();
+    fs::create_dir(&went.kept_as).unwrap();
+    let problem = after_a_refusal(&error, &at(&folder, &what_remains(&folder)), true, false);
+    let words = problem.all_words();
+    assert!(
+        words.contains("went back") && words.contains("isn’t where it was"),
+        "{words}"
+    );
+    assert!(!words.contains(name));
+    holds(&problem);
+}
+
+#[test]
+fn only_a_working_restart_says_it_started_again() {
+    assert!(!super::after_failed_exchange(false).contains("started again"));
+    assert!(super::after_failed_exchange(true).contains("started again as it was"));
 }
