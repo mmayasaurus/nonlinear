@@ -72,11 +72,18 @@ export interface Writing extends Drafting {
   onLeave: (place: Place) => void
 }
 
+/** Whether something is on its way there. What is kept on this Mac until the server answers is
+    on its way too, as the store has it. */
+export function isOnItsWay({ saving }: Pick<Writing, 'saving'>, place: Place): boolean {
+  const state = saving[place]?.state
+  return state === 'saving' || state === 'only_here'
+}
+
 /** What a part with a form of its own is told about its place. What is kept on this Mac until
     the server answers is on its way too, as the store has it: nothing is sent a second time. */
 export function sendingOf({ saving }: Pick<Writing, 'saving'>, place: Place): Sending {
   const now = saving[place]
-  return { isSaving: now?.state === 'saving' || now?.state === 'only_here', refused: now?.state === 'refused' ? now.says : undefined }
+  return { isSaving: isOnItsWay({ saving }, place), refused: now?.state === 'refused' ? now.says : undefined }
 }
 
 /** The place of a check, by when its work was finished: `check 1766000000000`. It is the

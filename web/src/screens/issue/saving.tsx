@@ -4,19 +4,26 @@ import { Button } from '../../parts/button.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { AllOff } from '../../parts/off.tsx'
-import { newLineOf, type Place, type Saving, type Writing } from './props.ts'
+import { newLineOf, type Place, type Writing } from './props.ts'
+
+/** What a note says. */
+type Says = { state: 'saving' | 'saved' } | { state: 'only_here'; says?: string } | { state: 'refused'; says: string }
 
 /** What a draft says of itself while nothing was sent: where its words are. */
-function draftOnly({ states }: Writing, place: Place): Saving {
+function draftOnly({ states }: Writing, place: Place): Says {
   const kept = states?.[place]
   if (kept?.state === 'only_here' || kept?.state === 'refused') return { state: 'only_here', says: kept.says }
   if (kept) return { state: 'only_here', says: 'Not saved yet. Your words are kept as a draft.' }
   return { state: 'only_here' }
 }
 
-/** What there is to say about a place. A draft that nobody speaks of isn't saved. */
-export function savingOf(writing: Writing, place: Place): Saving | undefined {
-  return writing.saving[place] ?? (writing.drafts[place] ? draftOnly(writing, place) : undefined)
+/** What there is to say about a place. A draft that nobody speaks of isn't saved. While
+    somebody is writing there, that is nothing to speak of yet. */
+function savingOf(writing: Writing, place: Place, isWriting: boolean): Says | undefined {
+  const { saving: { [place]: now }, drafts: { [place]: draft } } = writing
+  // "Saved" was about the words before these.
+  if (now && !(now.state === 'saved' && draft)) return now
+  return draft && !isWriting ? draftOnly(writing, place) : undefined
 }
 
 interface NoteProps {
@@ -35,7 +42,7 @@ interface NoteProps {
 /** Says how far a change has come, right below it. Nothing that isn't saved is ever quiet. */
 export function SavingNote({ place, writing, isWriting = false, onSave, onAgain, onGoOn }: NoteProps) {
   const off = use(AllOff)
-  const now = isWriting ? writing.saving[place] : savingOf(writing, place)
+  const now = savingOf(writing, place, isWriting)
   const isMine = writing.drafts[place] !== undefined
   const note = useRef<HTMLDivElement>(null)
   // The place for the words is always there, or VoiceOver wouldn't read them when they come.
@@ -105,6 +112,13 @@ export function between(place: string): string {
   if (place === 'touches') return '\n'
   // These are one line each.
   return place === 'title' || place.startsWith('line ') || newLineOf(place) !== null ? ' ' : '\n\n'
+}
+
+/** Nothing is written in a field any more, or just what stood there before. Then a no from the
+    server is about nothing either: there is nothing to try again. */
+export function forget(writing: Writing, place: Place) {
+  writing.throwAway(place)
+  if (writing.saving[place]?.state === 'refused') writing.onLeave(place)
 }
 
 function Drop({ place, writing }: { place: Place; writing: Writing }) {

@@ -1,4 +1,4 @@
-import { use, useLayoutEffect, useRef, useState, type FocusEvent, type RefObject } from 'react'
+import { use, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { Ago } from '../../parts/ago.tsx'
@@ -16,10 +16,10 @@ import { Ask } from '../../parts/popup.tsx'
 import type { DoneMeans } from '../../wire/DoneMeans.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import { called } from './happened.ts'
-import { useAfterMenu, useInPlace } from './in-place.tsx'
+import { useAfterMenu, useInPlace, useLeaving } from './in-place.tsx'
 import { Attach, Goes, Part, quotedText, useNeighbor, useOwnDoing } from './pieces.tsx'
-import { newLine, newLineOf, placeOf, type MeansChange, type Place, type To, type Writing } from './props.ts'
-import { SavingNote } from './saving.tsx'
+import { isOnItsWay, newLine, newLineOf, placeOf, type MeansChange, type Place, type To, type Writing } from './props.ts'
+import { forget, SavingNote } from './saving.tsx'
 
 interface MeansProps {
   issue: IssueView
@@ -34,8 +34,12 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
   const off = use(AllOff)
   /** The field that "Add a line" opened, by its place. */
   const [entry, setEntry] = useState<Place | null>(null)
-  /** The lines that were sent from here. The page is told how far they are a moment later. */
+  /** The new line whose field has the focus. It stays, also while nothing stands in it. */
+  const [held, setHeld] = useState<Place | null>(null)
+  /** The lines that were sent from here just now. The page is told how far they are a moment
+      later, and from then on goes by that: a place is used again. */
   const [sent, setSent] = useState<readonly Place[]>([])
+  if (sent.some((place) => writing.saving[place])) setSent(sent.filter((place) => !writing.saving[place]))
   const met = lines.filter(({ met_at }) => met_at !== null).length
   const isAtWork = met > 0 && !['needs_check', 'done', 'canceled', 'duplicate'].includes(kind)
   // A line can go while somebody writes in it: the next one gets the focus, and the keys rest.
@@ -48,17 +52,24 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
   // Each new line has a place of its own until the server has it. So one can be on its way,
   // or refused, while the next one is written, and none of them is lost.
   const kept = Object.keys(writing.drafts).filter((name) => newLineOf(name) !== null)
-  const places = [...new Set(entry === null ? kept : [...kept, entry])].sort((a, b) => (newLineOf(a) ?? 0) - (newLineOf(b) ?? 0))
-  const isComing = (place: Place) => {
-    const state = writing.saving[place]?.state
-    return state === 'saving' || state === 'only_here' || (sent.includes(place) && state !== 'refused' && place !== entry)
-  }
+  const places = [...new Set([...kept, entry, held].filter((place) => place !== null))].sort((a, b) => (newLineOf(a) ?? 0) - (newLineOf(b) ?? 0))
+  const isComing = (place: Place) => isOnItsWay(writing, place) || (sent.includes(place) && place !== entry)
+  // It is a line of the list now, and no field any more.
+  if (held !== null && isComing(held)) setHeld(null)
   /** The first place that nothing stands in. */
   const free = (but?: Place) => {
     for (let count = 1; ; count++) {
       const place = newLine(count)
-      if (place !== but && !writing.drafts[place] && !writing.saving[place]) return place
+      if (place !== but && place !== held && !writing.drafts[place] && !writing.saving[place]) return place
     }
+  }
+  const without = (place: Place) => (now: readonly Place[]) => now.filter((one) => one !== place)
+  /** Its field is closed. What stands in it stays, and an empty one goes. */
+  const close = (place: Place) => {
+    const isIt = (now: Place | null) => (now === place ? null : now)
+    setEntry(isIt)
+    setHeld(isIt)
+    if ((writing.drafts[place]?.text ?? '').trim() === '') forget(writing, place)
   }
   /** Sends the line of a place. `false`: there was nothing to send, or it can't be sent now. */
   const add = (place: Place) => {
@@ -67,7 +78,7 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
     onMeans({ do: 'add', text: text.trim(), place }, () => {
       writing.putAway(place, text)
     })
-    setSent((now) => [...now.filter((one) => one !== place), place])
+    setSent((now) => [...without(place)(now), place])
     return true
   }
   return (
@@ -88,7 +99,9 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
           size="small"
           icon="plus"
           onPress={() => {
-            setEntry(free())
+            const place = free()
+            setEntry(place)
+            setSent(without(place))
           }}
         >
           Add a line
@@ -136,14 +149,18 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
                   // The next one can be written at once.
                   if (place === entry) setEntry(free(place))
                 }}
-                onLeave={() => {
-                  add(place)
-                  if (place === entry) setEntry(null)
+                onHold={() => {
+                  setHeld(place)
+                }}
+                onLeave={(isTyped) => {
+                  // Whoever only looks at a line sends nothing.
+                  if (!isTyped || !add(place)) setSent(without(place))
+                  close(place)
                 }}
                 onClose={() => {
                   // Before the field goes, so that the focus is never nowhere.
                   adds.current?.focus()
-                  if (place === entry) setEntry(null)
+                  close(place)
                 }}
               />
             ),
@@ -515,33 +532,43 @@ interface NewLineProps {
   isNew: boolean
   /** Enter. */
   onAdd: () => void
-  /** The field is left. */
-  onLeave: () => void
+  /** The field has the focus. */
+  onHold: () => void
+  /** The field is left. `isTyped`: something was written in it since the last Enter. */
+  onLeave: (isTyped: boolean) => void
   onClose: () => void
 }
 
 /** A line that the server doesn't have: in a field, with its words. */
-function NewLine({ place, writing, isNew, onAdd, onLeave, onClose }: NewLineProps) {
+function NewLine({ place, writing, isNew, onAdd, onHold, onLeave, onClose }: NewLineProps) {
   const draft = writing.drafts[place]?.text ?? ''
   const [isIn, setIn] = useState(false)
   /** Esc leaves the field without sending what is in it. */
   const isClosing = useRef(false)
+  const isTyped = useRef(false)
+  const add = () => {
+    isTyped.current = false
+    onAdd()
+  }
+  const onBlur = useLeaving(() => {
+    setIn(false)
+    if (isClosing.current) isClosing.current = false
+    else onLeave(isTyped.current)
+  })
   return (
     <li
       data-key={place}
       className="issue-line issue-line-new"
-      onFocus={() => {
-        setIn(true)
+      onFocus={({ target }) => {
+        // Only the field. What the note offers has to stay while one of its buttons is pressed.
+        const isField = target instanceof HTMLInputElement
+        setIn(isField)
+        if (isField) onHold()
       }}
-      onBlur={({ currentTarget, relatedTarget, target }: FocusEvent) => {
-        if (document.activeElement === target || currentTarget.contains(relatedTarget)) return
-        setIn(false)
-        if (isClosing.current) isClosing.current = false
-        else if (target instanceof HTMLInputElement) onLeave()
-      }}
+      onBlur={onBlur}
       onKeyDown={(event) => {
         if (!(event.target instanceof HTMLInputElement)) return
-        if (event.key === 'Enter') onAdd()
+        if (event.key === 'Enter') add()
         else if (event.key === 'Escape') {
           isClosing.current = true
           onClose()
@@ -562,11 +589,12 @@ function NewLine({ place, writing, isNew, onAdd, onLeave, onClose }: NewLineProp
           autoFocus={isNew}
           value={draft}
           onChange={(now) => {
-            if (now === '') writing.throwAway(place)
+            isTyped.current = true
+            if (now === '') forget(writing, place)
             else writing.write(place, now)
           }}
         />
-        <SavingNote place={place} writing={writing} isWriting={isIn && writing.saving[place]?.state !== 'refused'} onSave={onAdd} onAgain={onAdd} />
+        <SavingNote place={place} writing={writing} isWriting={isIn && writing.saving[place]?.state !== 'refused'} onSave={add} onAgain={add} />
       </div>
     </li>
   )

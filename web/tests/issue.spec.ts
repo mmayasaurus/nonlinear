@@ -91,6 +91,11 @@ const refuse = (page: Page) =>
   page.evaluate(() => {
     window.madeUp.refuse()
   })
+/** "Saved" goes, as it does after a moment. */
+const quiet = (page: Page) =>
+  page.evaluate(() => {
+    window.madeUp.quiet()
+  })
 /** One press as a hand does it: it takes a moment, and the page can move meanwhile. */
 const handPress = async (page: Page, one: Locator) => {
   await pointAt(page, one)
@@ -202,6 +207,8 @@ test.describe('its texts', () => {
     // A title is one line, whatever is pasted. Going to another program isn't leaving the field.
     await page.keyboard.press('Enter')
     await field(page, 'Title').fill('One\ntwo')
+    // "Saved" was about the words before these.
+    await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toHaveCount(0)
     await expect(field(page, 'Title')).toHaveValue('One two')
     await field(page, 'Title').evaluate((at) => at.dispatchEvent(new FocusEvent('focusout', { bubbles: true })))
     await expect(field(page, 'Title')).toBeFocused()
@@ -623,6 +630,71 @@ test.describe('Done means', () => {
     await expect.poll(() => drafts(page), SOON).toEqual({})
     const add = (text: string, place: string) => ['means', { do: 'add', text, place }]
     await expectCalls(page, add('It holds for 300', 'new line'), add('And for 400', 'new line 2'), add('And for 400', 'new line 2'))
+  })
+
+  test('a new line that was refused is mended in its field, and a kept one can always be changed and saved', async ({ page }) => {
+    await open(page, 'page', { save: 'saving' })
+    const means = part(page, 'Done means')
+    const fields = field(page, 'A new line of Done means')
+    const elsewhere = part(page, 'Activity').getByRole('heading', { name: 'Activity' })
+    const add = (text: string) => ['means', { do: 'add', text, place: 'new line' }]
+    await button(page, 'Add a line').click()
+    await page.keyboard.type('BAD')
+    await page.keyboard.press('Enter')
+    await elsewhere.click()
+    await expect(fields).toHaveCount(0)
+    await refuse(page)
+    // Who only looks at it sends nothing.
+    await fields.click()
+    await elsewhere.click()
+    await expectCalls(page, add('BAD'))
+    // The field stays while it is empty and has the focus, also after a pause.
+    await page.mouse.move(5, 5)
+    await fields.click()
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Backspace')
+    await expect.poll(() => drafts(page), SOON).toEqual({})
+    await expect(fields).toBeFocused()
+    // The no was about those words.
+    await expect(means.getByRole('status').filter({ hasText: 'Not saved' })).toHaveCount(0)
+    await page.keyboard.type('better words')
+    await expect(fields).toHaveValue('better words')
+    await page.keyboard.press('Enter')
+    await expectCalls(page, add('BAD'), add('better words'))
+    await lands(page)
+    await quiet(page)
+    await expect(means).toContainText('of 4 shown to work')
+
+    // The same place once more, left by Esc: its words stay in a field, and can be saved.
+    await button(page, 'Add a line').click()
+    await page.keyboard.type('LATER WORDS')
+    await page.keyboard.press('Escape')
+    await expect(fields).toHaveValue('LATER WORDS')
+    await expect(means.getByRole('button', { name: 'Save it' })).toBeVisible()
+    // An empty one goes when it is left.
+    await fields.click()
+    await page.keyboard.press('Meta+a')
+    await page.keyboard.press('Backspace')
+    await expect(fields).toBeFocused()
+    await elsewhere.click()
+    await expect(fields).toHaveCount(0)
+    // Left while the server is away.
+    await page.mouse.move(5, 5)
+    await button(page, 'Add a line').click()
+    await page.keyboard.type('While it is away')
+    await away(page)
+    await elsewhere.click()
+    await expect(fields).toHaveValue('While it is away')
+    await away(page, null)
+    // Refused, thrown away, and brought back.
+    await page.mouse.move(5, 5)
+    await means.getByRole('button', { name: 'Save it' }).click()
+    await expect(fields).toHaveCount(0)
+    await refuse(page)
+    await means.getByRole('button', { name: 'Throw mine away' }).click()
+    await expect(fields).toHaveCount(0)
+    await button(page, 'Undo that').click()
+    await expect(fields).toHaveValue('While it is away')
+    await expect(means.getByRole('button', { name: 'Save it' })).toBeVisible()
   })
 
   test('a line that was shown to work asks whether that still counts', async ({ page }) => {
