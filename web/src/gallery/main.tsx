@@ -10,6 +10,7 @@ import { Issues } from './issues.tsx'
 import { Lines } from './lines.tsx'
 import { PrefsScreens } from './prefs.tsx'
 import { Presses } from './presses.tsx'
+import { isScreen, OneScreen } from './screens-waiting.tsx'
 import { Shared } from './shared.tsx'
 import { Screens as UsageAndFiles } from './usage.tsx'
 
@@ -38,6 +39,8 @@ createRoot(root).render(
       <CrewScreens />
     ) : only === 'usage' ? (
       <UsageAndFiles />
+    ) : isScreen(only) ? (
+      <OneScreen name={only} />
     ) : (
       <Gallery />
     )}

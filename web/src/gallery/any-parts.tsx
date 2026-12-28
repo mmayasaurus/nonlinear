@@ -14,6 +14,7 @@ import { PageHead } from '../parts/page-head.tsx'
 import { Picker, type PickerChoice } from '../parts/picker.tsx'
 import { Ask, Popup } from '../parts/popup.tsx'
 import { Question, type QuestionProps } from '../parts/question.tsx'
+import { Refused } from '../parts/refused.tsx'
 import { Segments } from '../parts/segments.tsx'
 import { Settings, SettingsLine } from '../parts/settings.tsx'
 import { Chip, Switch, Tick } from '../parts/tick.tsx'
@@ -131,6 +132,7 @@ const question = (ask: Partial<AskView>, more: Partial<QuestionProps> = {}) => (
     ask={{ ...asked, ...ask }}
     writing={{ drafts: {}, write: nothing, putAway: nothing, throwAway: nothing }}
     sending={{ isSaving: false, refused: undefined }}
+    onItsWay={undefined}
     onAnswer={nothing}
     {...more}
   />
@@ -141,6 +143,7 @@ const verdict = (refused: string | undefined, names = {}) => (
     finishedAt={1_766_000_000_000}
     writing={{ drafts: {}, write: nothing, putAway: nothing, throwAway: nothing }}
     sending={{ isSaving: false, refused }}
+    onItsWay={undefined}
     names={names}
     onAccept={nothing}
     onSendBack={nothing}
@@ -243,6 +246,8 @@ export const places: Record<string, Words> = {
   'Question, the answer so far': (text) => question({}, { was: text }),
   'Question, about': (text) => question({}, { about: text }),
   'Question, why it was not sent': (text) => question({}, { sending: { isSaving: false, refused: text } }),
+  'Question, own words on their way': (text) => question({}, { onItsWay: { answer: text } }),
+  'Refused': (text) => <Refused>{text}</Refused>,
   'Settings, what it is for': (text) => settings(<SettingsLine name="One" />, { intro: text }),
   'Settings, foot': (text) => settings(<SettingsLine name="One" />, { foot: text }),
   'SettingsLine, name': (text) => settings(<SettingsLine name={text} />),
