@@ -1,4 +1,4 @@
-import { use, useState } from 'react'
+import { use, useRef, useState } from 'react'
 import { whileAway } from '../../parts/away.ts'
 import type { PickedColor } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -58,14 +58,17 @@ function Making({ team, crew, onClose, isThere, off, useSend, useUnsaved, useDra
   // The server has it, and the window is still there. Until then nothing is made twice.
   const [isTaken, setTaken] = useState(false)
   const [isLooking, setLooking] = useState(false)
+  /** What became of it, if the server said yes and it isn't simply there. */
+  const [found, setFound] = useState<{ what: string; why: string }>()
+  /** The number under which somebody asked for it more than once. */
+  const askedAgain = useRef<string>(undefined)
   const project: NewProject = { team, name: name.trim(), goal: goal.trim(), color, state: null, priority: 0, lead: lead === '' ? null : lead, starts_on: null, due_on: null }
   const op: Op = { owner: { add_project: project } }
   // Also if it was sent before this window went and came back.
   const isBusy = isOnItsWay(useUnsaved(), op) || sending.isSaving || isLooking || isTaken
-  /** Another word makes it another project, also if it is the same again in the end. */
   const write = (which: string, text: string) => {
     letGoOfNo(sending)
-    notesOfThisWindow('projects').drop(team)
+    setFound(undefined)
     writing.write(which, text)
   }
   const make = () => {
@@ -77,6 +80,8 @@ function Making({ team, crew, onClose, isThere, off, useSend, useUnsaved, useDra
     const before = notes.all()[team]
     const isRepeat = before !== undefined && same(before.texts, texts)
     const { request, op: its } = isRepeat ? before : { request: crypto.randomUUID(), op }
+    if (isRepeat) askedAgain.current = request
+    setFound(undefined)
     // Before it goes: the page can be loaded anew at any moment.
     notes.put(team, { request, op: its, texts })
     const isMade = () => {
@@ -96,7 +101,7 @@ function Making({ team, crew, onClose, isThere, off, useSend, useUnsaved, useDra
         return
       }
       // The same number brings the same answer, however long ago that was. The project can be in the
-      // trash by now, and then it is made anew.
+      // trash by now. Then it is made anew if somebody asked for it again, and else it stays there.
       setLooking(true)
       isThere(made)
         .then(
@@ -105,12 +110,18 @@ function Making({ team, crew, onClose, isThere, off, useSend, useUnsaved, useDra
               isMade()
               return
             }
+            if (askedAgain.current !== request) {
+              notes.drop(team)
+              setFound({ what: `${name.trim()} is in the trash.`, why: '' })
+              return
+            }
             const next = crypto.randomUUID()
             notes.put(team, { request: next, op: its, texts })
             sending.send(its, isMade, { request: next, isRepeat: false })
           },
-          () => {
-            // Nobody knows. The words and the number stay, and the next press finds out.
+          (why: unknown) => {
+            // The words and the number stay.
+            setFound({ what: 'Nonlinear can’t tell yet whether it was made.', why: `${why instanceof Error ? why.message : String(why)} Press “Make it” again to find out. It is never made twice.` })
           },
         )
         .finally(() => {
@@ -191,7 +202,7 @@ function Making({ team, crew, onClose, isThere, off, useSend, useUnsaved, useDra
             <p className="opened-note">You can leave this empty.</p>
           </div>
         </div>
-        <Refused what="Not made." isKept>{sending.refused}</Refused>
+        <Refused what={found?.what ?? 'Not made.'} isKept>{found?.why ?? sending.refused}</Refused>
       </div>
     </Dialog>
   )

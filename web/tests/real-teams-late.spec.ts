@@ -292,9 +292,88 @@ test.describe('what was sent once isn’t sent again', () => {
     }
   })
 
-  test('a project: whoever changed the draft since then means a new one, also with the same words', async ({ nonlinear, openWindow }) => {
+  test('a project that goes into the trash before the yes for it is here stays there', async ({ nonlinear, openWindow }) => {
     const of = await openWindow({ path: '/projects/new', mayComplain: true })
     const sent = calls(of, 'add_project')
+    // Once the window is closed by then, and once it still stands there.
+    for (const isClosed of [true, false]) {
+      const held = await hold(of, 'add_project', { reach: true })
+      const before = sent.length
+      await field(of, 'Name').fill('Night shift')
+      await isKept(nonlinear, 'Night shift')
+      await of.keyboard.press('Enter')
+      await held.isHeld()
+      if (isClosed) {
+        await of.keyboard.press('Escape')
+        await expect(dialog(of)).toHaveCount(0)
+      }
+      await expect(of.locator('.side').getByText('Night shift')).toHaveCount(1)
+      await nonlinear.call({ owner: { trash: [{ kind: 'project', id: String((await basics(nonlinear)).projects[0]?.id) }] } })
+      await expect(of.locator('.side').getByText('Night shift')).toHaveCount(0)
+      const looked = of.waitForResponse((response) => (response.request().postData() ?? '').includes('"window":"basics"'))
+      held.go('on')
+      await looked
+      if (isClosed) {
+        await away(of)
+        await of.getByRole('link', { name: 'Add a project' }).click()
+      } else await expect(dialog(of)).toContainText('Night shift is in the trash. What you wrote is still here.')
+      await expect(field(of, 'Name')).toHaveValue('Night shift')
+      await expect(button(of, 'Make it')).toBeEnabled()
+      expect(await projects(nonlinear)).toEqual([])
+      expect(sent).toHaveLength(before + 1)
+      await allIsSaved(of)
+    }
+    // Whoever wants another one of the same words gets it, under a new number.
+    await field(of, 'Name').press('Enter')
+    await expect(dialog(of)).toHaveCount(0)
+    expect(await projects(nonlinear)).toEqual(['Night shift'])
+    expect(new Set(sent).size).toBe(3)
+  })
+
+  test('a project: a letter that was written and taken away again makes no second one', async ({ nonlinear, openWindow }) => {
+    const of = await openWindow({ path: '/projects/new', mayComplain: true })
+    await breaks(of, 'add_project')
+    await field(of, 'Name').fill('Night shift')
+    await of.keyboard.press('Enter')
+    await expect(dialog(of)).toContainText('It broke.')
+    await expect.poll(() => projects(nonlinear)).toEqual(['Night shift'])
+    await of.keyboard.type('s')
+    await expect(field(of, 'Name')).toHaveValue('Night shifts')
+    await of.keyboard.press('Backspace')
+    await expect(field(of, 'Name')).toHaveValue('Night shift')
+    await of.keyboard.press('Enter')
+    await expect(dialog(of)).toHaveCount(0)
+    expect(await projects(nonlinear)).toEqual(['Night shift'])
+    await allIsSaved(of)
+  })
+
+  test('a project: if nobody can say whether it is there, the window says so, and the next Enter finds out', async ({ nonlinear, openWindow }) => {
+    const of = await openWindow({ path: '/projects/new', mayComplain: true })
+    const held = await hold(of, 'add_project', { reach: true })
+    await field(of, 'Name').fill('Night shift')
+    await of.keyboard.press('Enter')
+    await held.isHeld()
+    let isBroken = true
+    await of.route('**/v1/call', async (route) => {
+      if (!isBroken || !(route.request().postData() ?? '').includes('"window":"basics"')) return route.fallback()
+      await route.fulfill({ status: 500, json: { stand_down: null, message: 'It broke.', detail: null, notice: null } })
+    })
+    held.go('on')
+    const says = dialog(of).getByText('Nonlinear can’t tell yet whether it was made.')
+    await expect(says).toBeVisible()
+    await expect(dialog(of)).toContainText('It broke. Press “Make it” again to find out. It is never made twice. What you wrote is still here.')
+    isBroken = false
+    await expect(async () => {
+      await field(of, 'Name').press('Enter')
+      await expect(dialog(of)).toHaveCount(0, { timeout: 2_000 })
+    }).toPass()
+    expect(await projects(nonlinear)).toEqual(['Night shift'])
+    await expect.poll(() => drafts(nonlinear)).not.toContain('Night shift')
+    await allIsSaved(of)
+  })
+
+  test('a project: the same words once more in an emptied draft, after the first one went into the trash', async ({ nonlinear, openWindow }) => {
+    const of = await openWindow({ path: '/projects/new', mayComplain: true })
     const held = await hold(of, 'add_project', { reach: true })
     await field(of, 'Name').fill('Night shift')
     await isKept(nonlinear, 'Night shift')
@@ -303,7 +382,6 @@ test.describe('what was sent once isn’t sent again', () => {
     await expect.poll(() => projects(nonlinear)).toEqual(['Night shift'])
     await of.reload()
     await expect(field(of, 'Name')).toHaveValue('Night shift')
-    const old = new Set(sent)
     await field(of, 'Name').fill('')
     await of.keyboard.press('Escape')
     await expect(dialog(of)).toHaveCount(0)
@@ -314,10 +392,6 @@ test.describe('what was sent once isn’t sent again', () => {
     await of.keyboard.press('Enter')
     await expect(dialog(of)).toHaveCount(0)
     expect(await projects(nonlinear)).toEqual(['Night shift'])
-    // At once under a new number, and not only after the old one.
-    expect(sent.filter((one) => !old.has(one))).toHaveLength(1)
-    expect(old.has(sent.at(-1) ?? '')).toBe(false)
-    expect(sent.at(-2)).toBe([...old].at(-1))
   })
 
   test('a project: other words after the page was loaded anew are another project', async ({ nonlinear, openWindow }) => {
