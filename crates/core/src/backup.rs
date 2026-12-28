@@ -14,14 +14,15 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::backup_files::{Lacking, tell_of_files};
 use crate::backup_keep::{
     BACKUPS, no_longer_needed, snapshots_in, take_away_emptied, take_away_old, time_and_number,
+    waits_for_the_clock,
 };
 use crate::backup_known::SECOND_COPIED;
 use crate::backup_let_go::{BackupFolder, LetGo, Meddle, take_back};
 use crate::backup_make::{DATABASE, Made, Order, copy_file, is_sound, make};
 use crate::backup_needs::Known;
 use crate::backup_notices::{
-    self as notices, DAMAGED, DAY, FAILED, NO_SECOND, NOT_COPIED, UNREACHABLE, no_longer_applies,
-    raise, told_otherwise, works_again,
+    self as notices, DAMAGED, DAY, FAILED, JUMPED, NO_SECOND, NOT_COPIED, UNREACHABLE,
+    no_longer_applies, raise, told_otherwise, works_again,
 };
 use crate::backup_second::{Choice, explain, kept_choice};
 use crate::error::{ToGoBackTo, about_path, damaged, is_damaged};
@@ -762,7 +763,14 @@ impl Store {
         choice: Option<&Choice>,
         second: Second,
     ) -> Result<(), CoreError> {
+        let there = snapshots_in(&self.backups()).unwrap_or_default();
+        let times: Vec<Ms> = there.iter().map(|snapshot| snapshot.at).collect();
         let told = self.write(&SYSTEM, "backup.told", &(), |tx| {
+            if waits_for_the_clock(&times, now) {
+                raise(tx, &JUMPED, &JUMPED.text())?;
+            } else {
+                no_longer_applies(tx, &JUMPED)?;
+            }
             // Another choice has closed what was open about the one before. What
             // came of that concerns nobody any more, and the next backup speaks
             // for the new one.

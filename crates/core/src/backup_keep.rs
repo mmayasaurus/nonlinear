@@ -52,6 +52,10 @@ const DAY: Ms = 24 * HOUR;
 /// the snapshot from just before it, not the newest one of that hour.
 const YOUNG: Ms = 2 * DAY;
 
+/// So far apart are two backups only if none was made for longer than any month has days, or
+/// if the clock was wrong.
+const JUMP: Ms = 32 * DAY;
+
 /// Which hour, day or month a time is in, as a number that grows with time.
 type Part = fn(Ms) -> Option<i64>;
 
@@ -113,13 +117,41 @@ pub(crate) fn time_and_number(snapshot: &Snapshot) -> (Ms, u32) {
 ///
 /// A time later than `now` comes from a clock that was wrong. It isn't counted,
 /// and it stays.
+///
+/// Nothing goes while the newest backups are more than a month after the ones before and
+/// don't cover two days yet: the clock can be the one that is wrong at this moment, and then
+/// those before only seem to be old.
 pub fn no_longer_needed(all: &[Ms], now: Ms) -> Vec<Ms> {
+    if has_just_jumped(all, now) {
+        return Vec::new();
+    }
+    too_many(all, now)
+}
+
+/// Whether old backups would go at this moment if the newest ones weren't so far from them.
+pub(crate) fn waits_for_the_clock(all: &[Ms], now: Ms) -> bool {
+    has_just_jumped(all, now) && !too_many(all, now).is_empty()
+}
+
+fn has_just_jumped(all: &[Ms], now: Ms) -> bool {
+    let left = counted(all, now);
+    let after = left.windows(2).find(|two| two[0] - two[1] > JUMP);
+    after.is_some_and(|two| left[0] - two[0] < YOUNG)
+}
+
+/// The times that count, the newest first.
+fn counted(all: &[Ms], now: Ms) -> Vec<Ms> {
     // A time that no calendar has is as wrong as a later one.
     let counts = |at: &Ms| *at <= now && month(*at).is_some();
     let mut left: Vec<Ms> = all.iter().copied().filter(counts).collect();
     left.sort_unstable_by_key(|at| Reverse(*at));
     left.dedup();
+    left
+}
 
+/// What is more than each of the stages keeps.
+fn too_many(all: &[Ms], now: Ms) -> Vec<Ms> {
+    let mut left = counted(all, now);
     let mut gone = Vec::new();
     for (many, part) in STAGES {
         let mut kept = 0;

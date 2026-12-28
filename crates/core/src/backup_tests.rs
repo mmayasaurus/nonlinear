@@ -317,9 +317,9 @@ fn old_backups_in_a_folder_that_was_swapped_are_left_alone() {
     let b = Bench::new();
     let made = b.store.back_up().unwrap();
     // Two of the same hour, and only the newer one of them stays.
-    let old = Path::new("backups/2020-01-01T10-10-00Z");
+    let old = Path::new("backups/2023-10-20T10-10-00Z");
     let plant = |dir: &Path| {
-        for one in [old, Path::new("backups/2020-01-01T10-50-00Z")] {
+        for one in [old, Path::new("backups/2023-10-20T10-50-00Z")] {
             fs::create_dir_all(dir.join(one)).unwrap();
             fs::write(dir.join(one).join(DATABASE), "an old one").unwrap();
         }

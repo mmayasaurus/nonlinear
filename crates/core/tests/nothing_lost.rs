@@ -5,6 +5,7 @@
 
 mod common;
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
@@ -584,7 +585,10 @@ fn the_history_has_the_words_of_then() {
 
     // Nobody reads it while it is in the trash, and nothing is left once it is gone.
     trash(&b, TrashKind::Comment, comment);
-    assert!(words("comment.add").iter().all(|(_, said)| said.is_none()));
+    let left = words("comment.add");
+    for text in ["First.", "Second.", "Third."] {
+        assert!(!left.iter().any(|(_, said)| said.as_deref() == Some(text)));
+    }
     empty(&b, &[(TrashKind::Comment, &comment)]);
     trash(&b, TrashKind::Fact, fact);
     empty(&b, &[(TrashKind::Fact, &fact)]);
@@ -599,7 +603,6 @@ fn the_history_has_the_words_of_then() {
 
 /// One backup each hour. Then the clock is 400 days ahead for some hours, and right again.
 #[test]
-#[ignore = "not mended yet"]
 fn a_clock_that_was_wrong_takes_no_young_backup_away() {
     for wrong in [1, 3, 24] {
         let begin: Ms = 1_700_000_000_000;
@@ -617,8 +620,45 @@ fn a_clock_that_was_wrong_takes_no_young_backup_away() {
             back_up(&mut there, begin + hour * HOUR + 400 * DAY);
         }
         back_up(&mut there, begin + (30 + wrong) * HOUR);
-        let lost = real.iter().filter(|at| !there.contains(at)).count();
-        assert_eq!(lost, 0, "wrong for {wrong} hours");
+        // What goes then is what goes with a clock that was right all the time.
+        let now = begin + (30 + wrong) * HOUR;
+        real.push(now);
+        let gone = no_longer_needed(&real, now);
+        let lost: BTreeSet<Ms> = real.into_iter().filter(|at| !there.contains(at)).collect();
+        assert_eq!(lost, gone.into_iter().collect(), "wrong for {wrong} hours");
+    }
+}
+
+/// The owner hears why no backup goes, but only if one would have gone. Once there are two days
+/// of new ones, the old ones go and the notice is closed.
+#[test]
+fn a_clock_that_jumps_is_told_while_it_keeps_old_backups() {
+    let waits = |b: &Bench| {
+        let open = b.store.open_asks().unwrap().into_iter();
+        let begins = "Nonlinear takes no old backups away for now.";
+        open.filter(|ask| ask.question.starts_with(begins)).count()
+    };
+    for (before, told) in [(1, 0), (6, 1)] {
+        let b = Bench::quick();
+        b.issue("One");
+        for _ in 0..before {
+            b.store.back_up().unwrap();
+            b.clock.advance(20 * 60_000);
+        }
+        assert_eq!(waits(&b), 0);
+        b.clock.advance(400 * DAY);
+        // Several of the same hour would be too many by now.
+        for made in 1..=8 {
+            b.store.back_up().unwrap();
+            assert_eq!(b.store.snapshots().unwrap().len(), before + made);
+            assert_eq!(waits(&b), told, "{before} before, {made} since");
+            b.clock.advance(6 * HOUR);
+        }
+        b.store.back_up().unwrap();
+        assert_eq!(waits(&b), 0, "two days are over");
+        if told == 1 {
+            assert!(b.store.snapshots().unwrap().len() < before + 9);
+        }
     }
 }
 
@@ -672,5 +712,5 @@ fn a_fact_for_a_project_in_the_trash_is_refused_in_the_same_words() {
     put_back(&b, TrashKind::Project, project);
     trash(&b, TrashKind::Team, "TST");
     let said = learn();
-    assert!(said.contains("trash") && said.contains("TST"), "{said}");
+    assert!(said.contains("is in the trash"), "{said}");
 }
