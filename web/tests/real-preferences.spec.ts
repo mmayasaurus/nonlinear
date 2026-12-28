@@ -476,12 +476,22 @@ test.describe('Preferences', () => {
   })
 
   for (const { name: called, ...look } of looks) {
-    test(`it is well made: ${called}`, async ({ openWindow }, testInfo) => {
-      for (const at of ['/preferences', '/preferences/look']) {
+    test(`it is well made: ${called}`, async ({ nonlinear, openWindow }, testInfo) => {
+      for (const at of ['/preferences/look', '/preferences']) {
         const page = await openWindow({ path: at, ...look })
         await expect(heading(page, 'Preferences')).toBeVisible()
         await expectWellMade(page)
         await picture(page, testInfo.outputPath(`${at.replaceAll('/', '-')}.png`))
+        if (at !== '/preferences') continue
+        await name(page).pressSequentially('Sam')
+        await nonlinear.call({ owner: { call_owner: { name: 'Kim' } } })
+        await aMoment(page)
+        await name(page).press('Enter')
+        await expect(page.getByRole('alertdialog')).toBeVisible()
+        await expectNoBarriers(page)
+        await expectNothingCutOff(page)
+        await expectBigEnough(page, '[role=alertdialog]')
+        await picture(page, testInfo.outputPath('name-changed.png'))
       }
     })
   }
@@ -932,8 +942,10 @@ test.describe('the trash', () => {
     })
     for (const { name: called, ...look } of looks) {
       test(`it is well made: ${called}`, async ({ nonlinear, openWindow }, testInfo) => {
+        const comment = await nonlinear.call({ comment: { id: 'TST-1', body: 'It takes a day.' } })
+        await nonlinear.call({ owner: { trash: [{ kind: 'comment', id: String(comment) }] } })
         for (const id of ['TST-1', 'TST-2', 'TST-3', 'TST-4', 'TST-5', 'TST-6']) await throwAway(nonlinear, id).catch(() => undefined)
-        const page = await openWindow({ path: '/trash', ...look })
+        const page = await openWindow({ path: '/trash', mayComplain: true, ...look })
         await expect(lines(page).first()).toBeVisible()
         await expectWellMade(page)
         await picture(page, testInfo.outputPath('trash.png'))
@@ -944,6 +956,18 @@ test.describe('the trash', () => {
         await expectNothingCutOff(page)
         await expectBigEnough(page, '[role=dialog]')
         await picture(page, testInfo.outputPath('trash-empty.png'))
+        await ask(page).getByRole('checkbox', { name: /^TST-1,/ }).press('Space')
+        await expect(ask(page).getByRole('status')).toContainText('goes only together with it.')
+        await expectNoBarriers(page)
+        await expectNothingCutOff(page)
+        await picture(page, testInfo.outputPath('trash-along.png'))
+        await page.keyboard.press('Escape')
+        await expect(ask(page)).toHaveCount(0)
+        await page.route('**/v1/call', (route) => (inside(route).name === 'put_back' ? route.fulfill(refusal('Its team is in the trash. Put that back first, and then this one.')) : route.fallback()))
+        for (const id of ['TST-1', 'TST-2']) await page.getByRole('button', { name: new RegExp(`^Put back ${id},`) }).press('Enter')
+        await expect(page.locator('.thrown-error')).toHaveCount(2)
+        await expectWellMade(page)
+        await picture(page, testInfo.outputPath('trash-refused.png'))
       })
     }
   })
@@ -1261,6 +1285,7 @@ test.describe('the first start', () => {
     test(`it is well made: ${called}`, async ({ nonlinear, openWindow }, testInfo) => {
       await fresh(nonlinear)
       const page = await openWindow(look)
+      await nonlinear.call({ window: { set_pref: { key: 'welcome.later.backup', value: true } } })
       for (const [step, title] of [['you', 'Welcome to Nonlinear'], ['team', 'Your first team'], ['backup', 'A second backup folder'], ['agent', 'Your first agent']] as const) {
         await nonlinear.call({ window: { set_pref: { key: 'welcome.step', value: step } } })
         await expect(heading(page, title)).toBeVisible()

@@ -85,7 +85,7 @@ export function History({
   const whose = given ?? picked
   // The line whose undo takes back more than itself, and whether it is asked about now. The
   // question stays on the page when it closes: only so the focus finds its way back.
-  const [asking, setAsking] = useState<{ event: number; isOpen: boolean } | null>(null)
+  const [asking, setAsking] = useState<{ event: number; goes: GoesWith; isOpen: boolean } | null>(null)
   const shown = lines.filter((line) => isOf(whose, line))
   const days = useDays(shown)
   const goesWith = goingBack(lines, issueOf !== undefined)
@@ -158,7 +158,7 @@ export function History({
                     ownerName={ownerName}
                     face={faceOf(line.by)}
                     statusKind={statusKind}
-                    onUndo={goesWithOthers(goesWith(line)) ? ({ event }) => { setAsking({ event, isOpen: true }) } : onUndo}
+                    onUndo={goesWithOthers(goesWith(line)) ? ({ event }) => { setAsking({ event, goes: goesWith(line), isOpen: true }) } : onUndo}
                     isUndoing={undoing.includes(line.event)}
                     off={off}
                   />
@@ -190,12 +190,14 @@ export function History({
           ))}
         </div>
       </Scroller>
-      {asked && (
+      {asking && asked && (
         <UndoAll
-          isOpen={asking?.isOpen === true}
+          isOpen={asking.isOpen}
           line={asked}
-          goes={goesWith(asked)}
-          issues={asking?.isOpen !== true ? undefined : togetherOf ? togetherOf(asked) : issuesHere(asked, lines, issueOf)}
+          // Once it is taken back nothing goes with it any more. The question still says what it
+          // was about while it closes.
+          goes={asked.undone ? asking.goes : goesWith(asked)}
+          issues={!asking.isOpen ? undefined : togetherOf ? togetherOf(asked) : issuesHere(asked, lines, issueOf)}
           isWhole={togetherOf !== undefined || isAllHere(asked, lines, goesWith)}
           isOfOne={togetherOf === undefined && issueOf === undefined}
           onClose={close}
