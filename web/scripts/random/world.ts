@@ -47,6 +47,8 @@ interface Data {
   levels: Map<string, string | null>
   files: Map<string, string[]>
   lines: Map<string, IssueView['done_means']>
+  answers: Map<number, string>
+  checks: Map<string, boolean>
   comments: Comment[]
   prefs: Record<string, JsonValue>
   drafts: Map<string, { key: string; value: JsonValue; at: number }>
@@ -66,6 +68,8 @@ const copyOf = (data: Data): Data => ({
   levels: new Map(data.levels),
   files: new Map(data.files),
   lines: new Map(data.lines),
+  answers: new Map(data.answers),
+  checks: new Map(data.checks),
   comments: [...data.comments],
   prefs: { ...data.prefs },
   drafts: new Map(data.drafts),
@@ -133,7 +137,7 @@ export class World {
   constructor(issues: number) {
     this.data = {
       events: [], rows: new Map(), descriptions: new Map(), levels: new Map(), files: new Map(), lines: new Map(), comments: [], prefs: {}, drafts: new Map(),
-      replies: new Map(), nextIssue: 1, issueOf: new Map(), idOf: new Map(),
+      answers: new Map(), checks: new Map(), replies: new Map(), nextIssue: 1, issueOf: new Map(), idOf: new Map(),
     }
     for (let i = 0; i < issues; i++) this.agentCreates()
   }
@@ -434,6 +438,19 @@ export class World {
     if (typeof op !== 'object') return null
     if ('edit' in op) return this.edit(op.edit)
     if ('edit_issue' in op) return this.edit([{ what: { issue: op.edit_issue.id }, changes: op.edit_issue.changes }])
+    if ('owner' in op && typeof op.owner === 'object' && 'answer' in op.owner) {
+      const { ask, answer } = op.owner.answer
+      this.data.answers.set(ask, answer)
+      this.#event('ask.answer', null, 'asks')
+      return null
+    }
+    if ('check' in op) {
+      const { id, pass } = op.check
+      if (this.data.checks.has(id)) throw this.#no(400, `${id} isn't waiting for a check.`)
+      this.data.checks.set(id, pass)
+      this.#event(pass ? 'check.pass' : 'check.fail', id, null)
+      return pass ? 'done' : 'sent_back'
+    }
     if ('comment' in op) {
       const id = this.idNow(op.comment.id) ?? op.comment.id
       const { body } = op.comment
