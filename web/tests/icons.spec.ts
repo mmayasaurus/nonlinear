@@ -108,7 +108,13 @@ test('the same for what opens over the page, and for what is pointed at', async 
     await expect(page.locator(inside).locator(stamped).first()).toBeVisible()
     expect((await grounds(page)).wrong, inside).toEqual([])
   }
-  await page.getByRole('button', { name: 'Search', exact: true }).first().hover()
+  // Held down by the keyboard, without a pointer near it.
+  const search = page.getByRole('button', { name: 'Search', exact: true }).first()
+  await search.focus()
+  await page.keyboard.down('Space')
+  await expectRight('.icon-button[data-pressed]:not([data-hovered])')
+  await page.keyboard.up('Space')
+  await search.hover()
   await expectRight('.icon-button[data-hovered]')
 
   await enter(page, 'Filter')
