@@ -321,7 +321,7 @@ fn what_the_page_about_the_crew_gets_looks_like_this() {
     let account = json!({
         "id": null, "label": "Claude", "program": "claude", "family": "Claude",
         "signed_in": "plan", "installed": true, "version": "2.1.354", "own_folder": false,
-        "own_key": false, "guide": null, "held": "The program is still open.",
+        "sign_out_warning": null, "own_key": false, "guide": null, "held": "The program is still open.",
         "at_work": [{ "id": 1, "name": "agent-a", "on_shift": false }],
     });
     let read: AccountView = from_value(account.clone()).unwrap();

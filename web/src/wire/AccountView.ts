@@ -51,4 +51,8 @@ at_work: Array<AtWorkOn>,
  * The same in words, as removing it would refuse: who is still at work, and who has
  * finished and left the program open. `null` if it can be removed.
  */
-held: string | null, };
+held: string | null, 
+/**
+ * Show this before asking whether to remove the account.
+ */
+sign_out_warning: string | null, };

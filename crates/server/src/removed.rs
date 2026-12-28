@@ -15,7 +15,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nonlinear_core::{Ctx, RemovedAccount};
-use nonlinear_wire::{AccountMove, AccountRemoved, WhichAccount};
+use nonlinear_wire::{AccountMove, AccountRemoved, AiProgram, WhichAccount};
 
 use crate::accounts::NOT_HERE;
 use crate::desk::Desk;
@@ -47,7 +47,20 @@ pub(crate) fn from_the_list(
 /// request only hears what is left.
 pub(crate) fn clear_away(app: &App, which: WhichAccount) -> AccountRemoved {
     let left = which.id.and_then(|_| Leaving::of(app)?.go(which, false));
-    AccountRemoved { left }
+    AccountRemoved {
+        left,
+        sign_out_warning: sign_out_warning(which),
+    }
+}
+
+// A copy can share the same sign-in as a link. We never read either file to find out.
+pub(crate) fn sign_out_warning(which: WhichAccount) -> Option<String> {
+    (which.program == AiProgram::Codex && which.id.is_some()).then(|| {
+        "When Codex signs out, it asks OpenAI to end the sign-in. If this account's auth.json is \
+         a link to or a copy of the one for your usual sign-in, you may have to sign in there \
+         again."
+            .into()
+    })
 }
 
 /// Goes on with what is left from before this start.
@@ -116,7 +129,6 @@ impl<'a> Leaving<'a> {
         let place = as_read(self.places, &path);
         // A disk that is away for a moment has taken nothing away for good.
         if !self.places.accounts.is_dir() {
-            self.tried(&mut it);
             return Some(away(&place));
         }
         if is_gone(&path) {
@@ -135,7 +147,6 @@ impl<'a> Leaving<'a> {
             self.log(
                 "there is something else in the place of the folder of an account that was removed",
             );
-            self.tried(&mut it);
             return Some(something_else(&place));
         }
         if left.tried && !at_start {

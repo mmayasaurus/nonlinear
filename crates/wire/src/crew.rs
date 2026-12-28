@@ -110,6 +110,8 @@ pub struct AccountMove {
 pub struct AccountRemoved {
     /// What is still there of it and where, in whole sentences. `null` if all went well.
     pub left: Option<String>,
+    /// What signing out can mean for the usual sign-in, even if all went well.
+    pub sign_out_warning: Option<String>,
 }
 
 /// Somebody of the crew, only by name.
@@ -173,6 +175,8 @@ pub struct AccountView {
     /// The same in words, as removing it would refuse: who is still at work, and who has
     /// finished and left the program open. `null` if it can be removed.
     pub held: Option<String>,
+    /// Show this before asking whether to remove the account.
+    pub sign_out_warning: Option<String>,
 }
 
 /// What `WindowOp::Accounts` answers.

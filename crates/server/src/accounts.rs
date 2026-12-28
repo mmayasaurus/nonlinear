@@ -10,13 +10,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nonlinear_core::{Account, CoreError, Ctx, Store, held_words};
-use nonlinear_wire::{
-    AccountView, Accounts, AtWorkOn, NewAccount, RunsOn, SignInTo, SignedIn, WhichAccount,
-};
+use nonlinear_wire::{AccountView, Accounts, AtWorkOn, NewAccount, RunsOn, SignInTo, WhichAccount};
 use uuid::Uuid;
 
 use crate::door::App;
-use crate::programs::{Places, Program, guide_of, is_own_folder, look_at_all};
+use crate::programs::{LINK, Places, Program, guide_of, is_own_folder, look_at_all};
 use crate::refusal::Refusal;
 
 /// In a copy that isn't the one that is used every day.
@@ -115,9 +113,14 @@ pub(crate) fn ask(app: &App, since: Instant) -> Result<Accounts, CoreError> {
     let (asked, asked_at) = (Instant::now(), app.store.now());
     let accounts = app.store.accounts()?;
     let programs = match &app.settings.places {
-        _ if going.is_some() => accounts.iter().map(|_| not_asked(LATER)).collect(),
-        Some(places) => look_at_all(places, &accounts, &app.asked.stop),
-        None => accounts.iter().map(|_| not_asked(NOT_HERE)).collect(),
+        Some(places) if going.is_none() => look_at_all(places, &accounts, &app.asked.stop),
+        places => {
+            let why = if going.is_some() { LATER } else { NOT_HERE };
+            accounts
+                .iter()
+                .map(|one| Program::not_asked(places.as_ref(), one.program, why))
+                .collect()
+        }
     };
     // Last, because the programs can have taken their time.
     let runs = app.store.at_work_on()?;
@@ -134,20 +137,12 @@ pub(crate) fn ask(app: &App, since: Instant) -> Result<Accounts, CoreError> {
     Ok(answer)
 }
 
-fn not_asked(why: &str) -> Program {
-    Program {
-        name: "",
-        path: None,
-        version: None,
-        signed_in: SignedIn::Unknown(why.into()),
-    }
-}
-
 fn view((account, program): (Account, Program), runs: &[(WhichAccount, AtWorkOn)]) -> AccountView {
     let its = runs.iter().filter(|(on, _)| *on == account.which());
     let its: Vec<AtWorkOn> = its.map(|(_, who)| who.clone()).collect();
     AccountView {
         held: held_words(&its),
+        sign_out_warning: crate::removed::sign_out_warning(account.which()),
         at_work: its,
         family: account.family().into(),
         guide: guide_of(&account).map(Into::into),
@@ -256,9 +251,10 @@ fn own_folder(places: Option<&Places>, account: &Account) -> Result<Option<PathB
         return Ok(None);
     }
     let folder = places.and_then(|places| places.folder_of(account));
-    match folder.filter(|folder| is_own_folder(folder)) {
-        Some(folder) => Ok(Some(folder)),
-        None => Err(Refusal::invalid(format!(
+    match folder {
+        Some(folder) if is_own_folder(&folder) => Ok(Some(folder)),
+        Some(folder) if folder.is_symlink() => Err(Refusal::invalid(LINK)),
+        _ => Err(Refusal::invalid(format!(
             "The folder of the account \"{}\" isn't there, so its sign-in isn't either. The owner \
              has to put it back, or choose another account for this agent.",
             account.label

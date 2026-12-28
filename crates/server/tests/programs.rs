@@ -29,6 +29,8 @@ fn server(change: impl FnOnce(&mut Places)) -> Open {
     })
 }
 
+const LINK: &str = "There is a link in the place of this account's folder. Nonlinear doesn't go through it. Put the folder itself back.";
+
 /// How the account with this name is signed in.
 fn signed_in(s: &Open, label: &str) -> SignedIn {
     let all = accounts(s).accounts.into_iter();
@@ -426,8 +428,9 @@ fn the_own_sign_in_opens_for_the_folder_of_the_account() {
     );
     assert!(!folder.exists());
     std::os::unix::fs::symlink(folder.with_extension("away"), folder).unwrap();
-    sign_in("claude", json!(id)).refused(400);
-    assert!(matches!(signed_in(&s, "$(id)"), SignedIn::Unknown(_)));
+    let status = signed_in(&s, "$(id)");
+    assert_eq!(status, SignedIn::Unknown(LINK.into()));
+    assert_eq!(sign_in("claude", json!(id)).refused(400), LINK);
 }
 
 #[test]
@@ -474,7 +477,7 @@ fn an_agent_hears_which_account_it_runs_on_and_nothing_of_others() {
     let why = runs_on(json!("Second")).refused(400);
     assert!(why.contains("\"Second\" isn't there"), "{why}");
     std::os::unix::fs::symlink(folder.with_extension("away"), &folder).unwrap();
-    runs_on(json!("Second")).refused(400);
+    assert_eq!(runs_on(json!("Second")).refused(400), LINK);
     let sessions: i64 = common::one(store, "SELECT count(*) FROM sessions");
     assert_eq!(sessions, 0);
 }

@@ -8,4 +8,8 @@ export type AccountRemoved = {
 /**
  * What is still there of it and where, in whole sentences. `null` if all went well.
  */
-left: string | null, };
+left: string | null, 
+/**
+ * What signing out can mean for the usual sign-in, even if all went well.
+ */
+sign_out_warning: string | null, };

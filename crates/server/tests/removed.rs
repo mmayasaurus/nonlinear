@@ -156,7 +156,7 @@ fn an_account_that_is_removed_signs_out_first_and_then_goes_to_the_trash() {
     assert!(folder.is_dir() && logouts(&s).is_empty());
 
     let removed = s.asks(&remove(second, &[agent])).ok();
-    assert_eq!(removed, json!({ "left": null }));
+    assert_eq!(removed, json!({ "left": null, "sign_out_warning": null }));
     assert!(is_in_the_trash(&s, &folder));
     // All of it was still in its place when its program signed out, and that looked for no
     // sign-in outside of it.
@@ -199,6 +199,45 @@ esac"#,
     assert_eq!(asked_the_mac(&s), 2);
     let trash = fs::read_dir(s.dir.path().join("Trash")).unwrap();
     assert_eq!(trash.count(), 2);
+}
+
+#[test]
+fn a_shared_codex_sign_in_is_explained_before_and_after_removal() {
+    let s = with_trash();
+    program(
+        &s,
+        "codex",
+        r#"if [ "$1" = login ]; then echo 'Not logged in' >&2; exit 1; fi"#,
+    );
+    let id = add(&s, "Second", "codex", false);
+    let account = WhichAccount {
+        program: AiProgram::Codex,
+        id: Some(id),
+    };
+    let folder = s.store.accounts().unwrap().pop().unwrap().folder.unwrap();
+    let usual = s.dir.path().join("usual");
+    fs::write(&usual, "a test sign-in").unwrap();
+    std::os::unix::fs::symlink(
+        &usual,
+        places(s.dir.path()).accounts.join(folder).join("auth.json"),
+    )
+    .unwrap();
+    let before = s.asks(&json!("accounts")).ok();
+    let after = s.asks(&remove(account, &[])).ok();
+    let all = before["accounts"].as_array().unwrap();
+    for one in all.iter().filter(|one| one["id"].is_null()) {
+        assert!(one["sign_out_warning"].is_null());
+    }
+    for answer in [all.last().unwrap(), &after] {
+        let warning = answer["sign_out_warning"].as_str().unwrap_or_default();
+        assert!(
+            warning.contains("OpenAI")
+                && warning.contains("auth.json")
+                && warning.contains("usual sign-in"),
+            "{warning}"
+        );
+    }
+    assert_eq!(fs::read_to_string(usual).unwrap(), "a test sign-in");
 }
 
 /// Its folder isn't Nonlinear's, and neither is its sign-in.
@@ -362,7 +401,7 @@ if [ "$1" = logout ]; then mv "$CODEX_HOME/signed-in" "$CODEX_HOME/signed-out"; 
         assert_eq!(asked_the_mac(&s), 0);
         assert!(folder.is_symlink());
         assert!(
-            s.store.removed_accounts().unwrap()[0]
+            !s.store.removed_accounts().unwrap()[0]
                 .left
                 .as_ref()
                 .unwrap()
@@ -408,7 +447,7 @@ fn an_absent_disk_is_tried_again_at_the_next_start() {
         "{left}"
     );
     assert!(
-        s.store.removed_accounts().unwrap()[0]
+        !s.store.removed_accounts().unwrap()[0]
             .left
             .as_ref()
             .unwrap()
@@ -416,9 +455,20 @@ fn an_absent_disk_is_tried_again_at_the_next_start() {
     );
     assert!(logouts(&s).is_empty());
     fs::rename(away, accounts).unwrap();
+    signs_out(&s, "exit 1");
     let s = again(s, true);
-    until("the disk to be back", || nothing_is_left(&s));
-    assert_eq!(logouts(&s).len(), 1);
+    until("the first failed sign-out", || {
+        s.store.removed_accounts().unwrap()[0]
+            .left
+            .as_ref()
+            .is_some_and(|left| left.tried)
+    });
+    assert!(folder.is_dir());
+    assert_eq!(asked_the_mac(&s), 0);
+    signs_out(&s, WORKS);
+    let s = again(s, true);
+    until("the second sign-out", || nothing_is_left(&s));
+    assert_eq!(logouts(&s).len(), 2);
     assert!(is_in_the_trash(&s, &folder));
 }
 
@@ -472,6 +522,27 @@ fn a_start_goes_on_with_what_was_cut_off() {
     assert!(is_in_the_trash(&s, &folder));
     assert_eq!(logouts(&s).len(), 1);
     assert!(!gone.exists());
+}
+
+#[test]
+fn the_first_look_during_removal_says_which_programs_are_installed() {
+    let s = with_trash();
+    let (second, _) = add_used(&s, "Second");
+    s.store.remove_account(&owner_ctx(), second, &[]).unwrap();
+    signs_out(&s, "exec sleep 600");
+    let mut s = again(s, true);
+    until("sign-out to begin", || !logouts(&s).is_empty());
+    let during = accounts(&s);
+    s.stop();
+    assert_eq!(during.going, Some(second));
+    for one in during.accounts {
+        assert_eq!(one.installed, one.program == AiProgram::Claude);
+        assert_eq!(one.version, None);
+        assert!(matches!(
+            one.signed_in,
+            nonlinear_wire::SignedIn::Unknown(_)
+        ));
+    }
 }
 
 /// A program that hangs doesn't outlive the server, and the next start begins anew.

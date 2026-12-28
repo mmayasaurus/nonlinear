@@ -45,6 +45,9 @@ const AT_ONCE: usize = 4;
 pub(crate) const GONE: &str = "The folder of this account isn't there any more. Put it back, or add the account again under \
      another name.";
 
+pub(crate) const LINK: &str = "There is a link in the place of this account's folder. Nonlinear doesn't go through it. \
+     Put the folder itself back.";
+
 /// The page of the maker of GLM that says where the key of its plan goes.
 const GUIDE: &str = "https://docs.z.ai/devpack/tool/claude";
 
@@ -218,6 +221,11 @@ pub fn look(places: &Places, account: &Account, stop: &AtomicBool) -> Program {
 const BROKEN: &str = "Asking it failed because of a mistake in Nonlinear.";
 
 impl Program {
+    pub(crate) fn not_asked(places: Option<&Places>, program: AiProgram, why: &str) -> Program {
+        let path = places.and_then(|places| places.find(command_of(program).0));
+        Program::nobody_can_tell(program, path, why.into())
+    }
+
     fn nobody_can_tell(program: AiProgram, path: Option<PathBuf>, why: String) -> Program {
         Program {
             name: name_of(program),
@@ -318,9 +326,11 @@ fn signed_in(places: &Places, account: &Account, path: &Path, stop: &AtomicBool)
     let name = name_of(account.program);
     let folder = places.folder_of(account);
     let unknown = |why: String| SignedIn::Unknown(why);
-    if folder.as_ref().is_some_and(|folder| !is_own_folder(folder)) {
-        // The program would make a new one, without the sign-in.
-        return unknown(GONE.into());
+    if let Some(folder) = &folder
+        && !is_own_folder(folder)
+    {
+        // The program would make a new one, or follow a link to another sign-in.
+        return unknown(if folder.is_symlink() { LINK } else { GONE }.into());
     }
     if account.own_key {
         return unknown(format!(
