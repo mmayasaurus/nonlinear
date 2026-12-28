@@ -22,11 +22,11 @@
 **The layout: one issue, one screen, calm.** The issue page gets a second tab, "Code". It has a narrow list of changed files on the left and one file in the middle. Nothing else is open. Notes, room or conversation open on the right, one at a time. The command pane opens at the bottom, the running app takes the right side. So there are never more than three areas and the command pane, and what you closed stays closed. "Open in…" hands the folder to your other editor.
 
 ### How it works
-1. **Which folder.** That of the issue's claim (`claims.folder` from stage 3, else the session's worktree). Several agents, several folders: a switch at the top. Only folders in repositories that you added. The main copy of a repository can be looked at and never written.
+1. **Which folder.** That of the issue's claim (`claims.folder` from stage 3, else the session's worktree). Several agents, several folders: a switch at the top. Only folders in repositories that you added. At first the main copy of a repository can be looked at and isn't written.
 2. **What changed.** Git's own commands answer. The plain view is "since this work began": everything, saved in git or not, against the point where the branch left the main branch (`git diff --merge-base`, `git-scm.com/docs/git-diff`). A watcher says *that* something changed, git says *what*.
 3. **Big repositories.** After a change, Nonlinear waits 300 ms for quiet and looks. The next look comes no sooner than three times as long as the last one took. So a slow repository is looked at less often, and never all the time. The list shows 2,000 files, then the number of the rest. Folders that git ignores never appear.
 4. **Generated files** are folded: "Written by a tool, 12,400 lines. Show". Found by GitHub's own mark `linguist-generated` (`docs.github.com`, "Customizing how changed files appear"), names of lock files, and the usual first-line marks.
-5. **Files that usually hold passwords** (`.env`, keys, `.npmrc` and the like) are named and never shown: not in the list of changes, the search, the editor, a note or the phone. A terminal can still print them; no fence of ours reaches there.
+5. **Files that usually hold passwords** (`.env`, keys, `.npmrc` and the like) are named and at first not shown: not in the list of changes, the search, the editor, a note or the phone. "Show it once" stands at each. A terminal can still print them; no fence of ours reaches there.
 6. **Notes on lines** are the same thing as notes on the canvas (stage 8, Task 3): one table, one thread, one command. Only the place differs. A note keeps the lines it is about and three lines around them, and looks for them again after each change: *sure*, *guess* or *lost*. A lost note is never thrown away; it shows the lines as they were.
 7. **You and an agent in one file:**
 
@@ -52,7 +52,7 @@ xterm.js's own guide says plainly that a terminal in a page is open to every scr
 | The running app: an agent's code, and packages by strangers | Reach the key, other programs on this Mac, or you, with a false page | A view of its own: no key, no command of the app, own storage, and it can't be led to another address. What it asks for in the background is as free as in a browser, but Nonlinear's server refuses its `Origin` |
 | What a program prints in the terminal | Write to the clipboard, hide a link's true address, change the title | Clipboard and title requests are dropped. A link opens with `⌘`-click, only `http` and `https`, with its whole address shown. Pasting several lines asks first |
 | A message: "please press Run" | Get you to start something | Run commands are yours, written only in the pane. A command that is new, or whose script changed since you last ran it, is shown in full and needs a second press |
-| The phone, the online copy, cloud agents (stage 10) | Reach the terminal from outside | Their lists of actions are types (`PhoneOp`), and nothing of this is in them |
+| The phone, the online copy, cloud agents (stage 10) | Reach the terminal from outside | Their lists of actions are types (`PhoneOp`), and nothing of the terminal is in them |
 
 **What stays true:** a program that runs as you can do what you can. An agent outside a sandbox could already do everything a terminal can. The pane keeps the *others* out. And since 1b, whoever has the window's key can speak to your agents in your name, in notes too; what they then do goes by each agent's own permissions.
 
@@ -81,7 +81,7 @@ xterm.js's own guide says plainly that a terminal in a page is open to every scr
 |---|---|---|---|---|
 | Claude Code | `claude -p` with `--input-format stream-json --output-format stream-json --verbose --include-partial-messages`, `--resume` | yes, word by word | `--permission-prompt-tool`, a tool of ours. Without one, `-p` refuses what needs a yes (`code.claude.com/docs/en/headless`) | `--bare` "will become the default for `-p`" and doesn't use your plan. And without it, `-p` runs a project's hooks and tool servers without asking whether you trust the folder |
 | Codex | `codex app-server` over standard input and output (`developers.openai.com/codex/app-server`) | `thread/start`, `turn/start`, `turn/steer`, `item/agentMessage/delta` | `item/commandExecution/requestApproval`, `item/fileChange/requestApproval` | The command's own page says it may change without notice. It prints its message types for the installed version (`generate-json-schema`) |
-| Antigravity | `agy acp --process-per-session` (`antigravity.google/docs/ide/extensions/acp`) | ACP version 1 | `session/request_permission`: Allow, Deny | Google's terms allow a third party's window around the unmodified program, by this very way. It keeps one Google sign-in for the whole Mac (its issue 1610 is open), so **one account only**. Google's answers differ on agents that are driven by other agents (issues 1493 and 2065), so only your own words go in |
+| Antigravity | `agy acp --process-per-session` (`antigravity.google/docs/ide/extensions/acp`) | ACP version 1 | `session/request_permission`: Allow, Deny | Google's terms allow a third party's window around the unmodified program, by this very way. It keeps one Google sign-in for the whole Mac (its issue 1610 is open), so **one account only**. Google's answers differ on agents that are driven by other agents (issues 1493 and 2065), so at first only your own words go in ("Works by itself" at the account) |
 | GLM | Claude Code with an account folder of its own (1b, Task 16) | as Claude | as Claude | Its plan is only for tools on its maker's list. Claude Code is on it; what a window around it means, the page doesn't say (`docs.z.ai/devpack/faq`) |
 | Others with ACP | the same code as Antigravity | yes | yes | When you ask for one |
 
@@ -92,10 +92,24 @@ xterm.js's own guide says plainly that a terminal in a page is open to every scr
 ### What it won't do
 - No debugger (stopping a program line by line), no extensions, no themes from VS Code, no remote machines. "Open in…" is for those.
 - It can't show what an agent *thinks* in the Claude app, only what it changes. Talk with such a session stays there.
-- It commits, pushes and merges nothing by itself. Agents do that, or you in the terminal.
+- By itself it commits, pushes and merges nothing outside of goals. Agents do that, or you in the terminal.
 - Nothing from the terminal is saved or shown to agents, unless you press "Send to the issue".
-- It never changes to another of your accounts by itself when a limit is reached. Google's answer in issue 1493 of its program rules that out, and so do OpenAI's terms for sign-in in other apps (3.1).
-- On the phone: no terminal, no Run, no editing.
+- At first it doesn't change to another of your accounts by itself when a limit is reached. "Move them by itself" is a choice at each company's accounts, with its sentence ([More AI programs](2026-12-27-more-ai-programs.md)). Only between two accounts that signed in with ChatGPT isn't it there, for the reason that stands in that plan.
+- On the phone: no terminal, no Run, no editing. They aren't built here. What a phone may do is set at each phone (stage 2), and a terminal there would be a task of its own.
+
+### What can be set
+
+The first choice is in bold. Rights are in sight, on or off; the rest is folded under "More options".
+
+| Setting | Choices | What can go wrong | Where, and which task |
+|---|---|---|---|
+| Write in the main copy too | **No** / Yes, for each repository | "You and an agent can then be in each other's way, and nothing keeps the change apart from finished work." | Team, GitHub, at the repository, folded. Task 9: "Save" compares before it writes there too |
+| Files that Nonlinear hides | **Our names, with yours beside them.** Each can be taken out, for each repository | "What is in there stands on your screen then. A model only gets it if you say that too." | The same place, folded. Task 3 |
+| May models get such a file? | **No** / this one, once / those that I took out | "Its words go to that model's company." | The same place, in sight. Task 3; 9c asks it |
+| The running app may be at | **This Mac's own address** / another address that I type | "Whatever answers there runs in a window of Nonlinear, without any key." | At the Run command, folded. Task 12 |
+| How long a command may run without a word | **No end** / a time | | At the command, folded. Task 12 |
+
+"Show it once" at a hidden file is saved nowhere.
 
 ## What only the owner can decide
 1. **The drawings** (Task 1), as for every screen. Nothing is built before your yes.
@@ -118,8 +132,9 @@ xterm.js's own guide says plainly that a terminal in a page is open to every scr
 
 ## Global Constraints
 Those of 1b, 3 and 8, and:
-- **Whatever starts a program is a command of the app, for the page `pane` only.** It is never an `Op`, `OwnerOp`, `WindowOp` or `PhoneOp`. A test goes through all four lists. The one exception is `open_in`: it hands a folder to the editor that the owner picked, and can name neither.
-- **Every path goes through the fence,** a type that only the core can make. No function takes a bare path of a repository.
+- **Whatever starts a program is a command of the app, for the page `pane` only.** It is never an `Op`, `OwnerOp`, `WindowOp` or `PhoneOp`. A test goes through all four lists. The exceptions are `open_in`, which hands a folder to the editor that the owner picked, and can name neither; and the three entries for a phone at the level "Also allow and start agents" (stage 2, "What can be set").
+- **No limit of our own stops the owner** (design 2.1, rule 12). The settings stand under "What can be set", and the task named there tests each choice beside the tests that it lists.
+- **Every path goes through the fence,** a type that only the core can make. No function takes a bare path of a repository. The fence is what reads the settings about hidden files and the main copy. So whatever goes through Nonlinear keeps to them: a page, a note, a search, a call of an agent. A terminal, and an agent that runs commands outside of a sandbox, can read what you can; no fence of ours reaches there (point 5 above).
 - **Our own page's policy gets no looser.** CodeMirror makes a `<style>` in a normal page, which 1b's `style-src 'self'` stops. In a shadow root (a sealed part of a page) it hands over its styles in another way (`adoptedStyleSheets`, by `style-mod`'s source), which the policy should allow; Task 1 tries it. So the editor lives in one. xterm.js always makes a `<style>`; the pane has its own policy for that.
 - **Oldest git:** 2.36, as in stage 3. Every call has `GIT_OPTIONAL_LOCKS=0`, `--no-ext-diff`, `--no-textconv` and `-c core.fsmonitor=false`: that setting can name a program, and git would run it.
 - **No downloads.** A language server or an agent's program that isn't there is said, with its maker's page. **No text of the terminal** in the database, the logs or a backup.
@@ -191,23 +206,24 @@ Lane G in `README.md`. 11a needs stages 1b and 3. If stage 8's Task 3 isn't merg
 pub enum For { Look, Write }   pub struct Fenced { /* private */ }                     // only `fence` makes one; every function that opens a file takes one
 pub enum Not { OtherFolder, MainCopy, Hidden, StartsPrograms, Outside, Git, Link }      // Hidden: usually holds passwords
 impl Store { pub fn fence(&self, folder: &Path, path: &str, what: For) -> Result<Fenced, Not>; }
-pub fn holds_passwords(path: &str, first: &[u8]) -> bool;   pub fn starts_programs(path: &str) -> bool;      // both pure
+pub fn holds_passwords(path: &str, first: &[u8], hides: &Hides) -> bool;   pub fn starts_programs(path: &str) -> bool;      // both pure
 PinnedTo::Lines { /* added to stage 8's PinnedTo */ repo: Option<String>, clone: i64, branch: String, path: String, side: Side, from: u32, to: u32, quote: Quote, seen: Option<Quote>, commit: String }
 pub enum Side { Before, Now }   pub struct Quote { pub lines: String, pub above: String, pub below: String }   // three lines each; `lines` at most 200
 pub fn find_lines(first: &Quote, seen: Option<&Quote>, text: &str, near: u32) -> (Option<(u32, u32)>, Found);      // pure
 impl Store { pub fn lines_moved(&self, clone: i64, branch: &str, path: &str, now: Option<&str>, renamed_to: Option<&str>) -> Result<Vec<i64>, CoreError>; }
 ```
 
-**Hidden:** `.env` and `.env.*` except `.example`, `.sample`, `.template`; `*.pem *.key *.p12 *.pfx *.jks *.keystore *.kdbx *.tfstate*`; `id_rsa* id_ecdsa* id_ed25519*`; `.npmrc .netrc .pypirc .git-credentials credentials credentials.json secrets.* service-account*.json`; anything under `.ssh .aws .gnupg`; any file with `PRIVATE KEY-----` in its first 4 KB. The owner can add names for a repository, and can't take these away. **Starts programs:** `.claude/ .codex/ .agents/ .gemini/ .cursor/ .vscode/ .husky/ .githooks/`, `.mcp.json .envrc .gitattributes .gitmodules lefthook.yml .pre-commit-config.yaml`.
+**Hidden:** `.env` and `.env.*` except `.example`, `.sample`, `.template`; `*.pem *.key *.p12 *.pfx *.jks *.keystore *.kdbx *.tfstate*`; `id_rsa* id_ecdsa* id_ed25519*`; `.npmrc .netrc .pypirc .git-credentials credentials credentials.json secrets.* service-account*.json`; anything under `.ssh .aws .gnupg`; any file with `PRIVATE KEY-----` in its first 4 KB. The owner can add names for a repository, and take any of these away (`holds_passwords` gets the list that counts there). **Starts programs:** `.claude/ .codex/ .agents/ .gemini/ .cursor/ .vscode/ .husky/ .githooks/`, `.mcp.json .envrc .gitattributes .gitmodules lefthook.yml .pre-commit-config.yaml`.
 
 **Finding lines again.** The first rule that fits wins. (1) The quoted lines stand in the text once: *sure*. (2) Several times: the place where the most of the lines above and below fit, then the nearest to the old one; *sure* if all six fit, else *guess*. (3) Not at all: the piece, between half and twice as long, that is most like it by `similar`'s ratio, at least 0.6: *guess*. (4) Else *lost*. It begins with the note's **first** words each time and tries the last seen ones only if those give *lost*, so small errors never add up.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 only_folders_of_added_repositories_open()        // another folder, `..`, an absolute path, a link that leads out, a link put there after the check
-the_main_copy_can_be_looked_at_and_not_written() // also through a second path to it
+the_main_copy_can_be_looked_at_and_not_written() // also through a second path to it; with "Yes" for this repository it can, and in another one still not
 nothing_under_git_opens()                        // `.git` as folder and as file, `.GIT`, and with an accent that the Mac folds away
 password_files_open_for_nobody()                 // table of 60 names, in subfolders, in capitals; and a key inside `notes.txt`
+a_name_that_the_owner_took_out_opens_and_no_other() // for this repository only; a name added there hides at once; a model gets it only with the second yes
 the_example_file_is_shown()   a_file_that_starts_programs_says_so()
 a_note_stays_on_its_lines()                      // table of 40 pairs of texts: moved, lines added above, reworded, doubled, removed, brought back
 a_doubled_function_isnt_taken_for_sure()   a_lost_note_shows_its_old_lines_and_is_found_when_they_return()
@@ -305,7 +321,7 @@ versions_leave_only_through_the_trash()
 
 ### Task 10: Web: the editor
 **Files:** Create: `web/src/screens/code/{Editor,Both}.tsx`. Modify: `editor.ts`. Test: `web/tests/editor.spec.ts`
-- [ ] **Step 1: Write the failing tests:** what an agent writes comes in while I type, and my words and my place stay (200 rounds); you both changed this: three choices for each place, and the file is written only after the last one; undo takes back my typing and never the agent's lines (their change is marked `addToHistory: false`); ⌘S saves and says so; closing with unsaved text keeps a draft and says so; a draft is offered after a crash, with what changed since; your lines are gone: put them back; earlier versions, side by side, and back; only text that can be saved can be typed in (not the main copy, not a file over 1 MB, not another encoding); search and replace in a file, go to line, several places at once, fold, comment out; with the keyboard alone, and Tab leaves the editor after Esc.
+- [ ] **Step 1: Write the failing tests:** what an agent writes comes in while I type, and my words and my place stay (200 rounds); you both changed this: three choices for each place, and the file is written only after the last one; undo takes back my typing and never the agent's lines (their change is marked `addToHistory: false`); ⌘S saves and says so; closing with unsaved text keeps a draft and says so; a draft is offered after a crash, with what changed since; your lines are gone: put them back; earlier versions, side by side, and back; only text that can be saved can be typed in (at first not the main copy; not another encoding; a file over 1 MB after "This can get slow"); search and replace in a file, go to line, several places at once, fold, comment out; with the keyboard alone, and Tab leaves the editor after Esc.
 - [ ] **Step 2: Implement** with CodeMirror's own pieces. Languages from `@codemirror/language-data`, built into the app and loaded when needed. **Step 3: Commit.** `git commit -m "web: edit code beside an agent"`
 
 ### Task 11: App: the command pane and the terminal
@@ -343,9 +359,11 @@ nothing_typed_or_printed_is_written_anywhere()   // marker word: database, logs,
 **Files:** Create: `crates/core/src/code/commands.rs`, `crates/app/src/{runs,app_view}.rs`. Modify: `web/pane/`, `Code.tsx`, `NNNN_code.sql`. Test: `crates/app/src/{runs,app_view}_tests.rs`, `web/tests/run.spec.ts`
 **Interfaces — Produces:** table `run_commands(id AUTOINCREMENT, clone_id, kind CHECK(kind IN ('run','test','other')), name, command, subfolder, last_meaning, trashed_at)`; `suggest(folder) -> Vec<Suggestion>` from `package.json` (`dev`, `start`, `test`), `Cargo.toml`, `Makefile`, `justfile`, `pyproject.toml`; `Desk::show_app(&self, at: Option<AppAt>)`.
 - [ ] **Step 1: Write the failing tests:** a suggestion is never run, only offered; a command is written and changed only in the pane, and an `OwnerOp` that tries doesn't exist; "npm run dev" shows what stands behind it in `package.json`, and after an agent changed that line, Run asks again with old and new; a command without a folder of its own runs at the top of the worktree; Run and Test have a mark for running, passed and failed, with words, on the Code screen too; "Send to the issue" puts the last 200 lines on it as a file, after they are shown; two worktrees run at once, and the second one's taken port is said, in plain words.
-- [ ] **Step 2: Write the failing tests for the view:** it opens the first address of this Mac that the program printed, after a press; only `http`, only `localhost`, `127.0.0.1` or `[::1]`, only that port, and never Nonlinear's; a page in it that goes elsewhere is stopped, and the address offered for the browser; new windows and downloads are refused; every address of Nonlinear's server refuses its `Origin`; it finds no key, no command of the app and no other view's storage; two worktrees' apps don't share a sign-in; "Reload", three widths (phone, tablet, all), "Open in the browser", "Forget what it stored"; it stops with a word when the program ends. **Step 3: Implement.** The view is `WebviewUrl::External` with `profile_identifier` made from the folder, no script of ours, and is in no capability. 1b's `frame-src` stays as stage 8 left it. **Step 4: Commit.** `git commit -m "app: run and test a project, and show the running app beside its code"`
+- [ ] **Step 2: Write the failing tests for the view:** it opens the first address of this Mac that the program printed, after a press; at first only `http`, only `localhost`, `127.0.0.1` or `[::1]`, only that port, and never Nonlinear's; an address that the owner typed beside it, exactly that one; a page in it that goes elsewhere is stopped, and the address offered for the browser; new windows and downloads are refused; every address of Nonlinear's server refuses its `Origin`; it finds no key, no command of the app and no other view's storage; two worktrees' apps don't share a sign-in; "Reload", three widths (phone, tablet, all), "Open in the browser", "Forget what it stored"; it stops with a word when the program ends. **Step 3: Implement.** The view is `WebviewUrl::External` with `profile_identifier` made from the folder, no script of ours, and is in no capability. 1b's `frame-src` stays as stage 8 left it. **Step 4: Commit.** `git commit -m "app: run and test a project, and show the running app beside its code"`
 
 ### Task 13: Search over all files
+This one finds text in files, for the owner. Agents get the same search, what each file makes and who uses it, and code by meaning with [Finding things](2026-12-27-finding-things.md), part B.
+
 **Files:** Create: `crates/server/src/code/find.rs`, `web/src/screens/code/Find.tsx`. Test: `crates/server/tests/find.rs`, `web/tests/find.spec.ts`
 **Interfaces — Produces:** `WindowOp::CodeFind { folder: u32, words: String, pattern: bool, case: bool, only: Option<String> }`, answered as a stream of `Hit { path, line, text, at: Vec<(u32, u32)> }`.
 - [ ] **Step 1: Write the failing tests:** the first hits within 200 ms and all within 2 seconds in 50,000 files; a new search ends the old one; at most 2,000 hits, and it says so; ignored files, `.git`, files of other kinds and files over 5 MB are left out; password files are never opened (the marker word); a broken pattern is explained; a line of 1 MB is cut around the hit; by file name too (`⌘P`), with the changed ones first; each hit opens its line.
@@ -391,4 +409,4 @@ A language server is a program that knows a language and tells an editor about e
 - [ ] **Step 2: Implement, commit.** `git commit -m "web: review pull requests with GitHub's threads"` The parity row "Reading and reviewing changes in the app, review queue" is done with this. Guided reviews, a review agent, stacked pull requests, and merging from the phone stay in 9c.
 
 ## What this plan leaves for later
-**Together with somebody else, after 9g:** looking at the running app, as pictures over the live room, only while a bar says "Person B is watching". Typing in one's terminal is a task of its own with an attack and a yes, off: "Whoever types there can do on this Mac everything that you can." A debugger and extensions. Marking a spot in the *running* app, as on the canvas (its notes could take it: one more `PinnedTo`). An agent that uses the running app by itself, and pictures of it as proof (6b). Orchestrators that start conversations (6b; Google's own answers on that differ, so ask again then). Programs of agents in the cloud (10). Asking the whole code a question (6a). Committing and pushing with buttons. Editing on the phone. A shared look for terminal colors (4).
+**Together with somebody else, after 9g:** looking at the running app, as pictures over the live room, only while a bar says "Person B is watching". Typing in one's terminal is a task of its own with an attack and a yes, off: "Whoever types there can do on this Mac everything that you can." A debugger and extensions. Marking a spot in the *running* app, as on the canvas (its notes could take it: one more `PinnedTo`). An agent that uses the running app by itself, and pictures of it as proof (6b). Orchestrators that start conversations (6b; Google's own answers on that differ, so ask again then). Programs of agents in the cloud (10). Asking the whole code a question (6a, with the tools of [Finding things](2026-12-27-finding-things.md)). Committing and pushing with buttons. Editing on the phone. A shared look for terminal colors (4).

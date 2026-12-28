@@ -1004,7 +1004,7 @@ Each in light and dark, at 1440 × 900 and 960 × 640. The second half has its o
 
 ## Sentences that have to change elsewhere
 
-Others are at work on these files, so they are listed here and not changed. Nothing of it is true before Task 13 has its yes: until then the new sentences say "planned".
+**Since 2026-12-27 the rows for the design, the README, and stages 2, 3, 6, 7, 8, 9d, 9e, 10 and 13 stand in those files.** They are kept here because they say why. The rows for 1b wait: its pages are being built.
 
 | File | Place | What it should say |
 |---|---|---|
