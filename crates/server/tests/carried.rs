@@ -573,6 +573,43 @@ async fn taking_and_letting_go() {
     }
 }
 
+/// An answer said that the owner gave it an issue, and its word that it heard so never
+/// came. It may know of it all the same, so it is told that it lost it. An agent that
+/// asked for nothing in between never knew, and hears nothing.
+#[tokio::test]
+async fn an_agent_that_was_told_of_an_issue_is_told_that_it_lost_it() {
+    let s = Server::new();
+    let (first, second) = (
+        create(&s, plain("One")).await,
+        create(&s, plain("Two")).await,
+    );
+    let a = s.agent("agent-a").await;
+    let _: String = ask(&s, &a, sign_on()).await;
+    let gives = async |id: &String, move_to| {
+        let id = id.clone();
+        let () = owner(&s, OwnerOp::EndClaim { id, move_to }).await;
+    };
+    let hears = async || -> String {
+        let told = s.call(&a, json!("whoami")).await.body["notice"]["line"].clone();
+        told.as_str().unwrap_or_default().to_owned()
+    };
+    gives(&second, Some(1)).await;
+    gives(&second, None).await;
+    assert_eq!(hears().await, "");
+    gives(&first, Some(1)).await;
+    let given = hears().await;
+    assert!(
+        given.starts_with(&format!("The owner gave you {first}.")),
+        "{given}"
+    );
+    gives(&first, None).await;
+    let lost = hears().await;
+    assert!(
+        lost.starts_with(&format!("Your claim on {first} ended")),
+        "{lost}"
+    );
+}
+
 #[tokio::test]
 async fn what_is_said_on_an_issue() {
     let s = Server::new();

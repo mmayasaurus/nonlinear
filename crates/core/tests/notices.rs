@@ -401,6 +401,65 @@ fn an_issue_that_was_given_and_taken_away_unheard_is_no_news() {
     assert!(lost.starts_with("Your claim on TST-1 ended"), "{lost}");
 }
 
+/// Word of the issue that it was given never came back as heard. But whoever has done
+/// something on the issue since then has it, so losing it is news.
+#[test]
+fn an_agent_that_did_something_on_an_issue_that_it_was_given_hears_that_it_lost_it() {
+    let (b, a, _) = two();
+    b.issue("two");
+    let give = |to| b.store.end_claim(&owner_ctx(), "TST-1", to).unwrap();
+    // What it said there before that shows nothing, and neither does work somewhere else.
+    b.store.comment(&a.ctx(), "TST-1", "An idea.").unwrap();
+    give(Some(a.id));
+    b.store.comment(&a.ctx(), "TST-2", "Another one.").unwrap();
+    give(None);
+    assert_eq!(due(&b, &a), None);
+
+    give(Some(a.id));
+    b.store.comment(&a.ctx(), "TST-1", "I'm at it.").unwrap();
+    give(None);
+    let lost = hears(&b, &a).unwrap();
+    assert!(lost.starts_with("Your claim on TST-1 ended"), "{lost}");
+    assert_eq!(due(&b, &a), None);
+}
+
+/// An answer told the agent that it was given an issue, and nobody said that it was heard:
+/// the agent's word got lost on its way, or the agent stopped. It may know, so losing the
+/// issue is news.
+#[test]
+fn an_agent_that_was_told_of_an_issue_hears_that_it_lost_it_though_nothing_was_confirmed() {
+    let (b, a, z) = two();
+    let give = |to| b.store.end_claim(&owner_ctx(), "TST-1", to).unwrap();
+    let sent = |agent: &Agent| b.store.notice_to_send(agent.id, None).unwrap();
+    give(Some(a.id));
+    assert_eq!(sent(&z), None);
+    let first = sent(&a).unwrap();
+    assert!(first.line.starts_with("The owner gave you TST-1."));
+    // Not confirmed, so it comes again until it is. Nothing of that is in the history.
+    let before = history(&b);
+    assert_eq!(sent(&a), Some(first.clone()));
+    assert_eq!(due(&b, &a), Some(first.clone()));
+    assert_eq!(history(&b), before);
+    give(None);
+    let lost = sent(&a).unwrap();
+    assert!(
+        lost.line.starts_with("Your claim on TST-1 ended"),
+        "{}",
+        lost.line
+    );
+    // The late word about the first notice doesn't mark the second one.
+    mark(&b, &a, &first);
+    assert_eq!(due(&b, &a), Some(lost.clone()));
+    mark(&b, &a, &lost);
+    assert_eq!(due(&b, &a), None);
+
+    // One that was sent and is confirmed is told no more, as before.
+    give(Some(a.id));
+    let notice = sent(&a).unwrap();
+    mark(&b, &a, &notice);
+    assert_eq!(due(&b, &a), None);
+}
+
 /// A title is never part of a sentence, and one from outside is marked.
 #[test]
 fn the_title_of_an_issue_that_was_given_stands_on_lines_of_its_own() {

@@ -389,7 +389,7 @@ impl App {
         let (app, said) = (Arc::clone(self), said.map(str::to_owned));
         let look = move || {
             app.store.still_here(Actor::Crew(crew))?;
-            app.store.notice_after(crew, said.as_deref())
+            app.store.notice_to_send(crew, said.as_deref())
         };
         blocking(look).await.ok()?.ok()?
     }

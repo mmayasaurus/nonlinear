@@ -32,9 +32,10 @@ Read these before you change anything. The project owner is "the owner".
   "last heard from" times, with when a brief last held a line of the shared brain
   and whose brief it was, readings of usage (how much of an AI plan is used,
   and tokens by day), and what the program notes for itself: which files were
-  sent, how far the emptying of the trash has come, and that the name of a folder
-  goes with that once its agent has left. They are saved in such a transaction
-  too. Nobody decides them, so there is nothing to undo.
+  sent, how far the emptying of the trash has come, that the name of a folder
+  goes with that once its agent has left, and that an answer told an agent of an
+  issue that it was given. They are saved in such a transaction too. Nobody decides
+  them, so there is nothing to undo.
 - **What the owner is told** is a line in `inbox`, written by `inbox::tell` in the
   same change as the event that it is about. A line keeps no words: who did it and
   what was said are read from that event each time. What the owner does makes no

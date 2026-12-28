@@ -90,7 +90,8 @@ CREATE TABLE claims(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT N
   told_event INTEGER,                                         -- the last move to another team that its agent has heard of
   told_comment INTEGER,                                       -- and the last comment of the owner's
   given INTEGER,                                              -- nothing if its agent took the issue itself. If the owner
-                                                              -- gave it: 0 until the agent has heard so, then 1
+                                                              -- gave it: 0 at first, 2 once an answer said so to the
+                                                              -- agent, and 1 once the agent has said that it heard it
   end_untold INTEGER) STRICT;                                 -- 1 from when it was lost until its agent has heard so
 CREATE UNIQUE INDEX one_live_claim ON claims(issue_id) WHERE ended_at IS NULL;
 -- What every write, tick and sign looks up. Without what has ended, it stays quick as that piles up.

@@ -76,6 +76,54 @@ impl Store {
         }))
     }
 
+    /// The same for an answer that is sent now. If it says that the owner gave the agent an
+    /// issue, that is noted: nobody may ever say that it was heard, but from now on the
+    /// agent can know of the issue, and so it has to hear if it loses it.
+    pub fn notice_to_send(
+        &self,
+        crew: i64,
+        said: Option<&str>,
+    ) -> Result<Option<Notice>, CoreError> {
+        let Some(notice) = self.notice_after(crew, said)? else {
+            return Ok(None);
+        };
+        let given: Vec<i64> = notice
+            .news
+            .iter()
+            .filter(|about| about.given)
+            .map(|about| about.claim)
+            .collect();
+        if given.is_empty() {
+            return Ok(Some(notice));
+        }
+        let given = serde_json::to_string(&given)?;
+        // Not each time that it is said again, because this waits for the disk.
+        let noted = self.read(|conn| {
+            let sql = "SELECT NOT EXISTS(SELECT 1 FROM claims
+                 WHERE id IN (SELECT value FROM json_each(?1)) AND given = 0)";
+            Ok(conn.query_row(sql, [&given], |r| r.get(0))?)
+        })?;
+        if noted {
+            return Ok(Some(notice));
+        }
+        // A note of Nonlinear's own, and nothing that anybody did.
+        let note = self.without_history(|tx| {
+            tx.conn.execute(
+                "UPDATE claims SET given = 2 WHERE given = 0 AND ended_at IS NULL
+                     AND id IN (SELECT value FROM json_each(?1))",
+                [&given],
+            )?;
+            Ok(())
+        });
+        match note {
+            // The owner can have taken one away before that was noted. So it is looked up
+            // once more, and only what is noted now is said.
+            Ok(()) => self.notice_after(crew, said),
+            // What it was given is worth more than the note.
+            Err(_) => Ok(Some(notice)),
+        }
+    }
+
     /// Marks a notice as heard. A question that has changed since the notice was
     /// made stays due, and so does one that someone else asked.
     pub fn told(&self, crew: i64, notice: &Notice) -> Result<(), CoreError> {
@@ -153,7 +201,7 @@ impl Store {
                     continue;
                 };
                 tx.conn.execute(
-                    "UPDATE claims SET given = iif(?2 AND given = 0, 1, given),
+                    "UPDATE claims SET given = iif(?2 AND given <> 1, 1, given),
                          end_untold = iif(?3, NULL, end_untold),
                          told_comment = max(coalesce(told_comment, 0), coalesce((
                              SELECT max(comments.id) FROM comments
@@ -212,7 +260,7 @@ fn of_claims(
     let mut statement = conn.prepare(&format!(
         "SELECT claims.id, t.prefix || '-' || i.number, i.title, i.outside
          FROM claims JOIN issues i ON i.id = claims.issue_id JOIN teams t ON t.id = i.team_id
-         WHERE claims.crew_id = ?1 AND claims.ended_at IS NULL AND claims.given = 0 AND {there}
+         WHERE claims.crew_id = ?1 AND claims.ended_at IS NULL AND claims.given <> 1 AND {there}
          ORDER BY claims.id"
     ))?;
     let mut rows = statement.query([crew])?;
@@ -288,7 +336,7 @@ fn unheard_of(conn: &Connection, crew: i64, about: &NoticeNews) -> Result<Option
     let sql = format!(
         "SELECT claims.issue_id FROM claims
          WHERE claims.id = ?1 AND claims.crew_id = ?2 AND (
-             (?3 AND claims.given = 0 AND claims.ended_at IS NULL)
+             (?3 AND claims.given <> 1 AND claims.ended_at IS NULL)
              OR (?4 AND claims.end_untold = 1)
              OR EXISTS(SELECT 1 FROM comments WHERE {UNHEARD_COMMENT} AND comments.id <= ?5))"
     );

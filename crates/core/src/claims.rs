@@ -1147,14 +1147,23 @@ fn end_with(
         Actor::System | Actor::ReadOnly => ending.whose() == Whose::Own,
     };
     let untold = (!own).then_some(1);
-    // An agent that hasn't heard yet that it was given the issue never knew that it had
-    // it. So it is told nothing about losing it either.
+    // An agent that nobody has told yet that it was given the issue never knew that it had
+    // it. So it is told nothing about losing it either. One that has done something on the
+    // issue since then has it, whatever it was told.
     tx.conn.execute(
         "UPDATE claims SET ended_at = ?1, end_reason = ?2,
              ended_event = (SELECT coalesce(max(id), 0) FROM events),
-             end_untold = iif(given = 0, NULL, ?4)
+             end_untold = iif(given = 0 AND NOT EXISTS(
+                 SELECT 1 FROM events WHERE events.issue_id = claims.issue_id
+                     AND events.id > claims.after_event AND events.actor = ?5), NULL, ?4)
          WHERE id = ?3",
-        params![tx.now, ending.reason(), claim.id, untold],
+        params![
+            tx.now,
+            ending.reason(),
+            claim.id,
+            untold,
+            Actor::Crew(claim.crew).author()?
+        ],
     )?;
     // A check leaves the work as it was, so it has nothing to hand on but words.
     let hands_on = ending != Ending::Finished && (!claim.check || words.is_some());
