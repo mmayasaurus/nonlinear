@@ -1160,15 +1160,16 @@ impl Work<'_, '_> {
     /// its words are there once from each. Gives back what the second one did there.
     fn said_twice(&self, draft: &Draft, left_out: &BTreeSet<Deed>, texts: [&str; 3]) -> Vec<Deed> {
         let there = draft.there.iter().map(|&at| &draft.chain.nodes[at]);
-        // What the first one wrote, and what is only there because a change of the second one's
-        // was left out.
+        // What the first one wrote, and what is still there though the second one changed it.
+        let stayed = |change: usize| {
+            self.verdicts[change] == Verdict::Clash || left_out.contains(&Deed::Change(change))
+        };
         let of_first =
             there.clone().filter(
                 |node| match node.first.map(|now| self.by_first.origins[now]) {
                     Some(Origin::New | Origin::Changed(_)) => true,
                     Some(Origin::Same(was) | Origin::Moved(was)) => {
-                        matches!(self.by_second.fates[was],
-                        Fate::Changed(change) if left_out.contains(&Deed::Change(change)))
+                        matches!(self.by_second.fates[was], Fate::Changed(change) if stayed(change))
                     }
                     None => false,
                 },

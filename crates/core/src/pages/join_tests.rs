@@ -454,6 +454,63 @@ fn a_paragraph_made_two_and_two_made_one() {
     );
 }
 
+/// Nobody can tell that these halves are from one paragraph, so they are found by their words.
+#[test]
+fn a_half_is_never_there_twice() {
+    let twice = |joined: &Joined, words: &str| joined.text.matches(words).count() > 1;
+    let base = "Agents ask before they start and nobody ever waits for an answer.\n";
+    let first = "Agents ask before they start and nobody ever waits for a quick answer.\n";
+    let second = "Agents ask before anything that costs money or takes long.\n\n\
+                  After that they start and nobody ever waits for an answer.\n";
+    for (first, second) in [(first, second), (second, first)] {
+        let joined = join(base, first, second);
+        assert!(!twice(&joined, "Agents ask before"), "{joined:?}");
+        assert!(!twice(&joined, "nobody ever waits"), "{joined:?}");
+        assert!(!joined.places.is_empty());
+    }
+    // One half was put far away, and what stood beside it was taken out by the first one.
+    let base = "<div>\nold\n</div>\n\nEverybody waits for an answer here.\n\n\
+                a\n\nb\n\nc\n\nd\n\nThese are the last words.\n";
+    let first = base.replace("<div>\nold\n</div>\n\n", "");
+    let second = "```\ncode\n```\n\na\n\nb\n\nc\n\nd\n\n\
+                  These are the last words. Everybody waits for an answer here.\n";
+    let joined = join(base, &first, second);
+    assert!(!twice(&joined, "Everybody waits"), "{joined:?}");
+    assert!(!joined.places.is_empty());
+}
+
+#[test]
+fn a_table_and_the_properties_stay_whole() {
+    // The first one wrote everything anew, and the middle of that is in its table.
+    joins(
+        "one\n\ntwo\n",
+        "eins\n\n| h |\n|---|\n| 1 |\n| 2 |\n",
+        "one\n\nnew\n\ntwo\n",
+        "eins\n\n| h |\n|---|\n| 1 |\n| 2 |\n\nnew\n",
+    );
+    // Properties didn't come in the stead of the heading that went.
+    joins(
+        "## a\n",
+        "## n\n\n## a\n",
+        "---\np: 1\n---\n",
+        "---\np: 1\n---\n\n## n\n",
+    );
+    // Nor did a new row in the stead of what stood below the table.
+    joins(
+        "| h |\n|---|\n| 1 |\n\nbelow\n",
+        "| h |\n|---|\n| 1 |\n\nn\n\nbelow\n",
+        "| h |\n|---|\n| 1 |\n| 2 |\n",
+        "| h |\n|---|\n| 1 |\n| 2 |\n\nn\n",
+    );
+    // A row with the words of a paragraph isn't that paragraph, or it would leave its table.
+    joins(
+        "x\n\na b c d\n",
+        "x\n\nn\n\na b c d\n",
+        "x\n\n| h |\n|---|\n| 1 |\n| a b c d e |\n",
+        "x\n\nn\n\n| h |\n|---|\n| 1 |\n| a b c d e |\n",
+    );
+}
+
 #[test]
 fn the_same_words_as_something_else_are_a_change() {
     // Under a paragraph it is code, and under a point it is a point.
