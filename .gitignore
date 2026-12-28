@@ -18,6 +18,7 @@ docs/mockups/static/
 /web/dist-phone/
 /web/test-results/
 /web/playwright-report/
+/web/.vitest/
 /web/*.tsbuildinfo
 
 # What building the app makes

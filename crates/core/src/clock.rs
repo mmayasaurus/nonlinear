@@ -1,11 +1,22 @@
 //! Time, and how long things may stay quiet.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::LazyLock;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use rustix::time::{ClockId, clock_gettime};
 
 use crate::Ms;
 
 pub trait Clock: Send + Sync {
     fn now(&self) -> Ms;
+
+    /// Two clocks that nobody can set. On the Mac only the second counts sleep.
+    fn elapsed(&self) -> (Ms, Ms) {
+        static START: LazyLock<Instant> = LazyLock::new(Instant::now);
+        let awake = Ms::try_from(START.elapsed().as_millis()).unwrap_or(Ms::MAX);
+        let all = clock_gettime(ClockId::Monotonic);
+        (awake, all.tv_sec * 1000 + all.tv_nsec / 1_000_000)
+    }
 }
 
 /// The computer's own clock.

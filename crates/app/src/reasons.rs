@@ -474,8 +474,8 @@ fn moved_out(names: &[String]) -> String {
 }
 
 /// How somebody goes on without the database that they had, as far as there is something to go on
-/// from. Nothing puts it back for them yet. The core says the same in its own words, in
-/// `go_on_from`.
+/// from. The app can go back to a backup while it runs, but this is read when it doesn't, so
+/// it is the way by hand. The core says the same in its own words, in `go_on_from`.
 fn by_hand(remains: &Remains) -> Option<String> {
     if is_sent_to_the_text(remains) {
         // The text says itself what has to be moved out first.
@@ -537,10 +537,24 @@ pub fn why(error: &CoreError, at: &Place, when: When) -> Problem {
 /// The core has refused a start that the first look let through. What it saw may have gone away in
 /// the moment after that, and then this says more than the core could.
 pub fn after_a_refusal(error: &CoreError, at: &Place, had_one: bool, anew: bool) -> Problem {
-    match look(at.folder, had_one, anew) {
+    let mut problem = match look(at.folder, had_one, anew) {
         Start::Gone(what) => gone(&what, at, When::AtTheStart),
         _ => why(error, at, When::AtTheStart),
+    };
+    if !problem
+        .words
+        .contains("went back to a backup just before this")
+    {
+        let place = match nonlinear_core::folder_before_restore(at.folder) {
+            Ok(None) => return problem,
+            Ok(Some(name)) => format!("The folder “{name}” beside the data folder has everything from before."),
+            Err(_) => "The folder with everything from before isn’t where it was. Look for it in the Finder. Keep both folders if another one has taken its place.".into(),
+        };
+        problem.words.push_str(&format!(
+            " Nonlinear went back to a backup just before this. {place}"
+        ));
     }
+    problem
 }
 
 /// The server ended by itself. A disk that was pulled out has a name, and that says more than that
@@ -846,3 +860,11 @@ pub fn still_finishing() -> Problem {
 #[cfg(test)]
 #[path = "reasons_tests.rs"]
 mod reasons_tests;
+
+pub fn after_failed_exchange(running: bool) -> &'static str {
+    if running {
+        "Nonlinear has started again as it was."
+    } else {
+        "Nonlinear couldn’t start again. Follow the steps in its window."
+    }
+}

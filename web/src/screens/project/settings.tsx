@@ -9,6 +9,7 @@ import { useGoesAway } from '../../parts/hanging.ts'
 import { Picker } from '../../parts/picker.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { Settings, SettingsLine } from '../../parts/settings.tsx'
+import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { Change } from '../../wire/Change.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { LabelView } from '../../wire/LabelView.ts'
@@ -110,6 +111,12 @@ function Inside({ project, crew, labels, today, onTrash, off, useField, edit, us
       }
     >
       <div ref={box} className="project-settings">
+        <YouWereWriting
+          drafts={shownName.isWritten ? { shown_name: { from: project.shown_name ?? '', text: shownName.value } } : {}}
+          gone={() => hasName ? null : 'a name for the lead of this project'}
+          write={(_, text) => { shownName.onChange(text) }}
+          throwAway={shownName.reset}
+        />
         <Settings label={`Settings of ${project.name}`}>
           <SettingsLine name="Name">
             <Text label="Name" writing={name} must="A project needs a name. Until it has one, the old one stays." width={300} off={off} isSaving={isSaving} />

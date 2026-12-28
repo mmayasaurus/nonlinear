@@ -23,6 +23,7 @@ use crate::edit_events::Said;
 use crate::error::about_path;
 use crate::issues::{issue_name, no_hidden_words};
 use crate::keys::{key_hash, new_key, same_hash};
+use crate::left_out::is_in_the_crew_again;
 use crate::owner_name::{not_the_owners, owner_name};
 use crate::sizes::TEAMS;
 use crate::store::{SYSTEM, newest_event};
@@ -463,7 +464,7 @@ impl Store {
             if on.wrapped {
                 let account = match &at.settings {
                     Some(SettingsOf::Folder(folder)) => {
-                        let account = accounts::key_for_folder(tx.conn, folder)?;
+                        let account = accounts::key_for_folder(tx.conn, folder)?.flatten();
                         let gone = "That account is no longer listed. Try again.";
                         Some(account.ok_or_else(|| CoreError::Invalid(gone.into()))?)
                     }
@@ -774,6 +775,7 @@ pub(crate) fn set_name(tx: &Tx, id: i64, name: &str) -> Result<(), CoreError> {
         "UPDATE crew SET name = ?1, name_key = ?2 WHERE id = ?3",
         params![name, key, id],
     )?;
+    is_in_the_crew_again(tx, &key)?;
     Said::of("crew", id)
         .field(Field::Name, json!(old), json!(name))
         .save(tx, "crew.rename")
@@ -850,6 +852,8 @@ fn insert_crew(
         ],
     )?;
     let id = tx.conn.last_insert_rowid();
+    // Whoever had this name and was left out when Nonlinear went back to a backup.
+    is_in_the_crew_again(tx, &name_key)?;
     for prefix in teams {
         let team = team_id(tx.conn, prefix)?;
         tx.conn.execute(
@@ -1016,13 +1020,14 @@ pub(crate) fn come_on_shift(
     let goes_on = |session: &&Session| session.may_be_run(at, tx.now) && !takes_from(session);
     // A hook reads the same settings as its program, so it knows better than the crew's list.
     let named = if on.hooked {
-        let in_folder = match &at.settings {
-            Some(SettingsOf::Folder(folder)) => accounts::key_for_folder(tx.conn, folder)?,
-            _ => None,
-        };
-        // A folder of no account is where the owner has the usual sign-in.
-        let usual = || Some(AiProgram::from_command(&on.program)?.word().to_owned());
-        in_folder.or_else(|| at.settings.as_ref().and_then(|_| usual()))
+        let usual = || AiProgram::from_command(&on.program).map(|p| p.word().to_owned());
+        match &at.settings {
+            Some(SettingsOf::Folder(folder)) => {
+                accounts::key_for_folder(tx.conn, folder)?.or_else(|| usual().map(Some))
+            }
+            Some(SettingsOf::Usual) => usual().map(Some),
+            None => None,
+        }
     } else {
         None
     };
@@ -1169,7 +1174,7 @@ fn is_on_its_account(
     crew: i64,
     session: &Session,
     at: &Spot,
-    named: Option<String>,
+    named: Option<Option<String>>,
     wrapped: bool,
 ) -> Result<(), CoreError> {
     // A command can be the first word from a program left in the background.
@@ -1197,13 +1202,13 @@ fn account_of_run(
     tx: &Tx,
     crew: i64,
     run: Option<&str>,
-    named: Option<String>,
+    named: Option<Option<String>>,
 ) -> Result<Option<String>, CoreError> {
     if let Some(account) = launched_on(tx, run)? {
         return Ok(account);
     }
-    if named.is_some() {
-        return Ok(named);
+    if let Some(account) = named {
+        return Ok(account);
     }
     accounts::key_of(tx.conn, crew)
 }
