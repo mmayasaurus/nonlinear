@@ -80,8 +80,8 @@ jobs:
         run: |
           npm run build
           cargo test --package nonlinear-server --features pages --locked --test pages
-      - run: npx playwright install --with-deps webkit
-        id: webkit
+      - id: webkit
+        run: ../scripts/install-webkit.sh
       # Cut look.spec by itself so its long tests spread across all eight computers.
       - run: npm run e2e -- look.spec --shard="${{ matrix.shard }}/8"
       - if: ${{ !cancelled() && steps.webkit.outcome == 'success' }}

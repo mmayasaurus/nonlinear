@@ -24,7 +24,9 @@ import type { JsonValue } from './wire/serde_json/JsonValue.ts'
     all that is left to say. */
 const isOnlySaid = ({ state, op }: Unsaved) => state === 'refused' && !changesBlockers(op) && writtenIn(op).length === 0
 
-const OPEN_OVERLAY = '.veil:not([data-exiting]), .popup:not([data-exiting]), .pop:not([data-exiting])'
+// React Aria puts `data-exiting` on `.veil` (ModalOverlay) and `.pop` (Popover).
+// Every `.popup` Dialog lives inside a `.pop` Popover and never gets `data-exiting` itself.
+const OPEN_OVERLAY = '.veil:not([data-exiting]), .pop:not([data-exiting])'
 
 /** Somebody writes, or answers something. A question that came up now would take the keys away
     from them. */

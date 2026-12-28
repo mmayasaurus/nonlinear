@@ -1141,6 +1141,90 @@ if ! grep -qF "scripts/rust-part.sh --check" "$ci"; then
   fail "ci.yml must run scripts/rust-part.sh --check in guards"
 fi
 
+# --- install-webkit.sh
+
+for wf in "$root/.github/workflows/ci.yml" "$root/.github/workflows/try.yml"; do
+  if ! grep -qF '../scripts/install-webkit.sh' "$wf"; then
+    status=1; out="$wf"
+    fail "$wf must call ../scripts/install-webkit.sh"
+  fi
+  if grep -qF 'npx playwright install' "$wf"; then
+    status=1; out="$wf"
+    fail "$wf must not duplicate npx playwright install"
+  fi
+done
+
+if [ ! -x "$scripts/install-webkit.sh" ]; then
+  status=1; out="missing"
+  fail "scripts/install-webkit.sh must exist and be executable"
+else
+  webkit_dir="$tmp/webkit"
+  mkdir -p "$webkit_dir"
+
+  # Succeeds on the first try.
+  cat >"$webkit_dir/ok.sh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >"$WEBKIT_ARGS"
+EOF
+  chmod +x "$webkit_dir/ok.sh"
+  status=0
+  out="$(WEBKIT_ARGS="$webkit_dir/args" INSTALL_WEBKIT_CMD="$webkit_dir/ok.sh" \
+    INSTALL_WEBKIT_SECONDS=30 INSTALL_WEBKIT_WAIT=0 RUNNER_OS=Linux \
+    /bin/bash "$scripts/install-webkit.sh" 2>&1)" || status=$?
+  expect "install-webkit.sh succeeds on try 1" 0
+  [ "$(cat "$webkit_dir/args")" = "install --with-deps webkit" ] ||
+    fail "install-webkit.sh on Linux must pass --with-deps"
+
+  # On macOS it omits --with-deps and works without GNU timeout on PATH.
+  status=0
+  out="$(PATH=/usr/bin:/bin WEBKIT_ARGS="$webkit_dir/args-mac" INSTALL_WEBKIT_CMD="$webkit_dir/ok.sh" \
+    INSTALL_WEBKIT_SECONDS=30 INSTALL_WEBKIT_WAIT=0 RUNNER_OS=macOS \
+    /bin/bash "$scripts/install-webkit.sh" 2>&1)" || status=$?
+  expect "install-webkit.sh succeeds on macOS without timeout" 0
+  [ "$(cat "$webkit_dir/args-mac")" = "install webkit" ] ||
+    fail "install-webkit.sh on macOS must omit --with-deps"
+
+  # Succeeds on try 2 after try 1 hangs past the per-try limit (fallback timer path).
+  cat >"$webkit_dir/flaky.sh" <<'EOF'
+#!/usr/bin/env bash
+n=0
+[ -f "$WEBKIT_COUNT" ] && n="$(cat "$WEBKIT_COUNT")"
+n=$((n + 1))
+printf '%s\n' "$n" >"$WEBKIT_COUNT"
+if [ "$n" -eq 1 ]; then
+  sleep 30
+fi
+EOF
+  chmod +x "$webkit_dir/flaky.sh"
+  rm -f "$webkit_dir/count"
+  status=0
+  out="$(PATH=/usr/bin:/bin WEBKIT_COUNT="$webkit_dir/count" INSTALL_WEBKIT_CMD="$webkit_dir/flaky.sh" \
+    INSTALL_WEBKIT_SECONDS=2 INSTALL_WEBKIT_GRACE=1 INSTALL_WEBKIT_WAIT=0 RUNNER_OS=macOS \
+    /bin/bash "$scripts/install-webkit.sh" 2>&1)" || status=$?
+  [ "$status" -eq 0 ] || fail "install-webkit.sh must retry after a timeout and succeed"
+  [ "$(cat "$webkit_dir/count")" = "2" ] || fail "install-webkit.sh should have succeeded on try 2"
+
+  # After 3 failing tries it fails with a plain sentence blaming the download.
+  cat >"$webkit_dir/fail.sh" <<'EOF'
+#!/usr/bin/env bash
+n=0
+[ -f "$WEBKIT_COUNT" ] && n="$(cat "$WEBKIT_COUNT")"
+n=$((n + 1))
+printf '%s\n' "$n" >"$WEBKIT_COUNT"
+exit 1
+EOF
+  chmod +x "$webkit_dir/fail.sh"
+  rm -f "$webkit_dir/count-fail"
+  status=0
+  out="$(WEBKIT_COUNT="$webkit_dir/count-fail" INSTALL_WEBKIT_CMD="$webkit_dir/fail.sh" \
+    INSTALL_WEBKIT_SECONDS=30 INSTALL_WEBKIT_WAIT=0 RUNNER_OS=Linux \
+    /bin/bash "$scripts/install-webkit.sh" 2>&1)" || status=$?
+  [ "$status" -eq 1 ] || fail "install-webkit.sh must exit 1 after 3 failed tries"
+  [ "$(cat "$webkit_dir/count-fail")" = "3" ] || fail "install-webkit.sh must try 3 times"
+  grep -qF "download failed" <<<"$out" ||
+    fail "install-webkit.sh must say in plain words that the download failed"
+fi
+
 if [ "$failures" -ne 0 ]; then
   echo "$failures guard test(s) failed."
   exit 1
