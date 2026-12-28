@@ -3,8 +3,8 @@ import { draftAfter, type Draft } from '../parts/drafts.ts'
 import { LinksProvider } from '../parts/link.tsx'
 import { answerDraft } from '../parts/question.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
-import { IssuePage } from '../screens/issue/issue-page.tsx'
-import { placeOf, type IssuePageProps, type MeansChange, type Place, type Saving, type TwoTexts } from '../screens/issue/props.ts'
+import { checkedSince, IssuePage } from '../screens/issue/issue-page.tsx'
+import { checkPlace, placeOf, type IssuePageProps, type MeansChange, type Place, type Saving, type TwoTexts } from '../screens/issue/props.ts'
 import { usualLook, useLook, type Look } from '../theme/look.ts'
 import type { Change } from '../wire/Change.ts'
 import type { Flag } from '../wire/Flag.ts'
@@ -238,11 +238,11 @@ function One({ onLook }: { onLook: (look: Look) => void }) {
     },
     onAccept: (text, then) => {
       note('accept', text)
-      does('check', () => ({ status: 'Done', status_kind: 'done', finished_at: Date.now() }), then)
+      does(checkPlace(checkedSince(issue)), () => ({ status: 'Done', status_kind: 'done', finished_at: Date.now() }), then)
     },
     onSendBack: (text, then) => {
       note('send back', text)
-      does('check', () => ({ status: 'To do', status_kind: 'todo' }), then)
+      does(checkPlace(checkedSince(issue)), () => ({ status: 'To do', status_kind: 'todo' }), then)
     },
     onComment: (body, then) => {
       note('comment', body)

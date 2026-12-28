@@ -328,6 +328,12 @@ interface TouchesProps {
   onChange: (from: string[], now: string[], then: () => void) => void
 }
 
+/** Whoever opens the list wants to add to it, so the caret stands behind the last path. One
+    and the same function, or it would move the caret with each letter. */
+function caretAtEnd(field: HTMLTextAreaElement | null) {
+  field?.setSelectionRange(field.value.length, field.value.length)
+}
+
 const paths = (text: string) => text.split('\n').map((path) => path.trim()).filter((path) => path !== '')
 
 /** Its files, one on each line. It is saved with the button, because a small window closes
@@ -377,6 +383,7 @@ function Touches({ touches, writing, isOpen, onOpenChange, onChange }: TouchesPr
           label="One path on each line"
           lines={4}
           autoFocus
+          inputRef={caretAtEnd}
           value={text}
           hint="Agents see it when two issues change the same files."
           onChange={(now) => {

@@ -309,7 +309,8 @@ test.describe('its texts', () => {
     await expect.poll(async () => (await calls(page)).slice(2)).toEqual([['comment', 'First']])
 
     // An answer: a choice sends only the choice, and words beside it are not lost. While it
-    // is on its way, nothing more is sent.
+    // is on its way, nothing more is sent. Kept on this Mac counts as on its way too.
+    await answers(page, 'only_here')
     await field(page, 'Or say it your way').fill('Ask by date')
     await button(page, /^Keep trying/).click()
     await field(page, 'Or say it your way').press('Meta+Enter')
@@ -415,6 +416,12 @@ test.describe('its texts', () => {
     await expect(button(page, 'Go on writing what is missing')).toHaveText('Go on writing')
     await button(page, 'Go on writing what is missing').click()
     await expect(field(page, 'What is missing?')).toHaveValue('The card still shows it')
+    // The no was about that check. When the work is finished anew, it doesn't stand at the next.
+    await page.evaluate(() => {
+      window.madeUp.change(({ comments }) => ({ comments: [...comments, { id: 50, author: 'agent-a', kind: 'resolution', body: 'Once more.', outside: false, at: Date.now(), attachment: null }] }))
+    })
+    await expect(button(page, 'Send back…')).toBeVisible()
+    await expect(page.locator('.verdict')).not.toContainText('Not sent.')
 
     // A comment that is changed.
     await shows(page, 'page')
@@ -808,6 +815,17 @@ test.describe('at the right', () => {
     await expect(field(page, 'One path on each line')).toHaveValue(`${first}\n${second}\nweb/new.ts`)
     await button(page, 'Save').click()
     await expectCalls(page, ['edit', { field: 'touches', from: [first, second], to: [first, second, 'web/new.ts'] }])
+    // The server says no: the paths stay, and are there again when the page comes back.
+    await answers(page, 'refused')
+    await page.mouse.move(5, 5)
+    await value.click()
+    await page.keyboard.type('\nweb/more.ts')
+    await button(page, 'Save').click()
+    await expect(fact.getByRole('status')).toContainText('Not saved. agent-a changed the priority')
+    await shows(page, null)
+    await shows(page, 'page')
+    await value.click()
+    await expect(field(page, 'One path on each line')).toHaveValue(`${first}\n${second}\nweb/new.ts\nweb/more.ts`)
   })
 
   test('a day is picked, or taken away', async ({ page }) => {

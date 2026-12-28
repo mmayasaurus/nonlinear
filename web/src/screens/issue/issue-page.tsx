@@ -24,7 +24,7 @@ import { TextInPlace, TitleInPlace } from './in-place.tsx'
 import { Means } from './means.tsx'
 import { IssueMenu } from './menu.tsx'
 import { Attach, Face, Part, quotedText, type People } from './pieces.tsx'
-import { newest, sendingOf, type IssuePageProps, type To, type TwoTexts, type Writing } from './props.ts'
+import { checkPlace, newest, sendingOf, type IssuePageProps, type To, type TwoTexts, type Writing } from './props.ts'
 import { forgetThrown, SavingNote } from './saving.tsx'
 import { BelongsTo, FirstTies, Ties } from './ties.tsx'
 import { Why } from './why.tsx'
@@ -196,7 +196,7 @@ function OneIssue(props: IssuePageProps) {
                   issue={issue}
                   finishedAt={finishedAt}
                   writing={writing}
-                  sending={sendingOf(writing, 'check')}
+                  sending={sendingOf(writing, checkPlace(finishedAt))}
                   off={off}
                   names={{ todo: nameOf('todo'), done: nameOf('done') }}
                   onAccept={props.onAccept}
@@ -233,7 +233,7 @@ const nothing = () => undefined
 /** Which check it is: when the work was finished that waits for a check now. The drafts of a
     check go by it, so that words about one piece of work never stand at the next. An issue
     that was put there by hand has nobody's last words: then it is the issue as a whole. */
-function checkedSince(issue: IssueView): number {
+export function checkedSince(issue: IssueView): number {
   return finishedBy(issue)?.at ?? issue.created_at
 }
 

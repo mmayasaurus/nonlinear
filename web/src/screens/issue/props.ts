@@ -15,8 +15,8 @@ import type { StatusView } from '../../wire/StatusView.ts'
     saved yet is a draft with the same name, among the drafts of the issue.
 
     A field of the issue has its own name: `title`, `description`, `status`. Then there are
-    `comment` for a new one, `claim`, `ties`, `files`, `trash` and `check`, and by number
-    `line 3`, `tick 3`, `comment 3` and `answer 3`. A new line of "Done means" is `new line`,
+    `comment` for a new one, `claim`, `ties`, `files` and `trash`, and by number `line 3`,
+    `tick 3`, `comment 3` and `answer 3`. A check is `checkPlace(checkedSince(issue))`. A new line of "Done means" is `new line`,
     and the next one that is written while that is on its way is `new line 2`. */
 export type Place = string
 
@@ -70,10 +70,18 @@ export interface Writing extends Drafting {
   onLeave: (place: Place) => void
 }
 
-/** What a part with a form of its own is told about its place. */
+/** What a part with a form of its own is told about its place. What is kept on this Mac until
+    the server answers is on its way too, as the store has it: nothing is sent a second time. */
 export function sendingOf({ saving }: Pick<Writing, 'saving'>, place: Place): Sending {
   const now = saving[place]
-  return { isSaving: now?.state === 'saving', refused: now?.state === 'refused' ? now.says : undefined }
+  return { isSaving: now?.state === 'saving' || now?.state === 'only_here', refused: now?.state === 'refused' ? now.says : undefined }
+}
+
+/** The place of a check, by when its work was finished: `check 1766000000000`. It is the
+    name of the draft of what was seen too. The no of the server to one check never stands at
+    the next one of the same issue. */
+export function checkPlace(finishedAt: number): Place {
+  return `check ${String(finishedAt)}`
 }
 
 /** What there is to choose from. All of it is in `Basics`, but the areas. */
