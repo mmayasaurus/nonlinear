@@ -1,0 +1,234 @@
+import { expect, test, type Page } from '@playwright/test'
+import { asked, expectForFingers, expectInSight, expectMadeForAPhone, looks, open, tap } from './phone.ts'
+
+// "Waiting on you" on the phone, with made-up things that wait.
+
+const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true })
+const heading = (page: Page, name: string) => page.getByRole('heading', { level: 1, name, exact: true })
+const KEEP = 'Should answered questions stay in the inbox for a day?'
+const IMPORT = 'The import failed three times. Keep trying, or hand it over?'
+
+for (const { name, ...look } of looks) {
+  for (const show of ['PhoneWaits', 'PhoneAsk', 'PhoneCheck', 'PhoneSaid', 'PhoneWaitsNotice']) {
+    test(`${show}, ${name}: it can be read, pressed and reached`, async ({ page }) => {
+      const said = await open(page, show, look)
+      await expectMadeForAPhone(page, look)
+      expect(said).toEqual([])
+    })
+  }
+}
+
+test('the list says what waits, for how long, and from whom', async ({ page }) => {
+  await open(page, 'PhoneWaits')
+  await expect(page.locator('.phone')).toMatchAriaSnapshot(`
+    - main:
+      - heading "Waiting on you" [level=1]
+      - link "Settings of this phone"
+      - heading "To answer 3" [level=2]
+      - list:
+        - listitem:
+          - link "agent-d, TST-15 8 min Should answered questions stay in the inbox for a day?"
+        - listitem:
+          - link "agent-b, TST-21 25 min The import failed three times. Keep trying, or hand it over?"
+        - listitem:
+          - 'link "agent-h, TST-9 1 hr Which pencil line do you like: thin or medium?"'
+      - heading "To check 1" [level=2]
+      - list:
+        - listitem:
+          - link /agent-a, TST-6 .* Undo anything an agent did/
+      - heading "Passed on for you 1" [level=2]
+      - list:
+        - listitem:
+          - link "agent-a, TST-6 20 min OK to remove 3 finished worktrees?"
+      - link "Go through all 4"
+      - status
+    - navigation "Main":
+      - list:
+        - listitem:
+          - link "Waiting 4"
+        - listitem:
+          - link "Inbox Something new"
+        - listitem:
+          - link "Issues"
+        - listitem:
+          - link "Crew"
+  `)
+  await expect(page.getByRole('link', { name: 'Waiting 4' })).toHaveAttribute('aria-current', 'page')
+})
+
+test('nothing waits: it says so, and there is nothing to go through', async ({ page }) => {
+  await open(page, 'PhoneWaitsNothing')
+  await expect(page.getByRole('heading', { name: 'Nothing waits for you' })).toBeVisible()
+  await expect(page.getByRole('link', { name: /Go through/ })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Waiting', exact: true })).toBeVisible()
+})
+
+test('a question is answered by a choice, with the advice first', async ({ page }) => {
+  await open(page, 'PhoneAsk', {}, {}, 'thing/ask-15')
+  await expect(page.locator('.low button').first()).toHaveAccessibleName(/^Keep them for a day\s*agent-d’s pick$/)
+  await tap(page, button(page, 'Remove them right away'))
+  expect(await asked(page)).toEqual(['answer 15 Remove them right away'])
+})
+
+test('a question is answered in own words, over several lines, and only the button sends', async ({ page }) => {
+  await open(page, 'PhoneAsk')
+  const own = page.getByRole('textbox', { name: 'Or say it your way' })
+  await expect(button(page, 'Send')).toBeDisabled()
+  await own.fill('Keep them for two days.')
+  await own.press('Enter')
+  await own.pressSequentially('Then remove them.')
+  expect(await asked(page)).toEqual([])
+  await tap(page, button(page, 'Send'))
+  expect(await asked(page)).toEqual(['answer 15 Keep them for two days.\nThen remove them.'])
+})
+
+test('words that were begun are still there after looking at something else', async ({ page }) => {
+  await open(page, 'PhoneAsk', {}, {}, 'thing/ask-15')
+  await page.getByRole('textbox').fill('I am not sure')
+  await tap(page, page.getByRole('link', { name: 'Waiting' }))
+  await tap(page, page.getByRole('link', { name: /TST-15/ }))
+  await expect(page.getByRole('textbox')).toHaveValue('I am not sure')
+})
+
+test('“Go through all” goes from one to the next, and ends in words', async ({ page }) => {
+  await page.clock.install()
+  await open(page, 'PhoneWaits')
+  await tap(page, page.getByRole('link', { name: 'Go through all 4' }))
+  await expect(heading(page, KEEP)).toBeVisible()
+  await expect(page.getByText('1 of 4')).toBeVisible()
+  await tap(page, button(page, /^Keep them for a day/))
+  // The answer waits five seconds, and the next question is there already.
+  await expect(heading(page, IMPORT)).toBeVisible()
+  await expect(page.getByText('Goes to agent-d in 5 seconds')).toBeVisible()
+  await tap(page, page.getByRole('link', { name: 'Later' }))
+  await expect(page.getByText('3 of 4')).toBeVisible()
+  await tap(page, page.getByRole('link', { name: 'Later' }))
+  await expect(heading(page, 'Undo anything an agent did')).toBeVisible()
+  // There is nothing after the last one.
+  await expect(page.getByRole('link', { name: 'Later' })).toHaveCount(0)
+  await tap(page, button(page, 'Accept'))
+  await expect(heading(page, 'That was all of it')).toBeVisible()
+  await expect(page.getByText('2 things wait until later. They stay where they are.')).toBeVisible()
+  await tap(page, page.getByRole('link', { name: 'Back to them' }))
+  await expect(page.getByRole('link', { name: 'Go through all 2' })).toBeVisible()
+  expect(await asked(page)).toEqual(['answer 15 Keep them for a day', 'check TST-6 true Accepted.'])
+})
+
+test('an answer can be taken back from the next question, and not once its seconds are over', async ({ page }) => {
+  await page.clock.install()
+  await open(page, 'PhoneAsk')
+  await tap(page, button(page, /^Keep them for a day/))
+  await tap(page, button(page, 'Take back: Keep them for a day'))
+  await expect(heading(page, KEEP)).toBeVisible()
+  expect(await asked(page)).toEqual(['answer 15 Keep them for a day', 'takeBack 15'])
+  await tap(page, button(page, /^Keep them for a day/))
+  await expect(heading(page, IMPORT)).toBeVisible()
+  await page.clock.runFor(5000)
+  await expect(button(page, /Take back/)).toHaveCount(0)
+})
+
+test('a check shows its proof, and Accept accepts it', async ({ page }) => {
+  await open(page, 'PhoneCheck')
+  await expect(page.getByText('agent-a finished this')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Done means' })).toBeVisible()
+  await expect(page.getByText('See the film above')).toBeVisible()
+  await expect(page.getByText('With a picture, both-values.png')).toBeVisible()
+  await tap(page, button(page, /^Play undo-on-the-board.mov/))
+  await expect(page.locator('video[aria-label="undo-on-the-board.mov"]')).toBeVisible()
+  await tap(page, button(page, /^Show both-values.png/))
+  await expect(page.getByRole('img', { name: 'both-values.png' })).toBeVisible()
+  await expectForFingers(page)
+  await tap(page, button(page, 'Accept'))
+  expect(await asked(page)).toEqual(['fetch undo-on-the-board.mov', 'fetch both-values.png', 'check TST-6 true Accepted.'])
+})
+
+test('while the Mac sleeps a proof says when it comes, and all else can be done', async ({ page }) => {
+  await open(page, 'PhoneCheck', {}, { mac: 'asleep' })
+  await expect(page.getByText('Comes when your Mac is back')).toHaveCount(2)
+  await expect(button(page, /^Play undo-on-the-board.mov/)).toHaveCount(0)
+  await tap(page, button(page, 'Accept'))
+  expect(await asked(page)).toEqual(['check TST-6 true Accepted.'])
+})
+
+test('sending back needs words, and “Cancel” keeps them', async ({ page }) => {
+  await open(page, 'PhoneCheck')
+  await tap(page, button(page, 'Send back'))
+  const sheet = page.getByRole('dialog', { name: 'What is missing?' })
+  await expect(sheet.getByRole('textbox', { name: 'What is missing?' })).toBeFocused()
+  await expect(sheet.getByRole('button', { name: 'Send it back' })).toBeDisabled()
+  await sheet.getByRole('textbox').fill('The card still shows the label.')
+  await tap(page, sheet.getByRole('button', { name: 'Cancel' }))
+  await expect(sheet).toHaveCount(0)
+  await tap(page, button(page, 'Go on writing'))
+  await expect(sheet.getByRole('textbox')).toHaveValue('The card still shows the label.')
+  await tap(page, sheet.getByRole('button', { name: 'Send it back' }))
+  await expect(sheet).toHaveCount(0)
+  expect(await asked(page)).toEqual(['check TST-6 false The card still shows the label.'])
+})
+
+for (const size of ['usual', 'least'] as const) {
+  test(`the keyboard covers nothing that is written or pressed, ${size}`, async ({ page }) => {
+    const covered = size === 'usual' ? 292 : 260
+    await open(page, 'PhoneCheck', { size }, { keyboard: '1' })
+    await tap(page, button(page, 'Send back'))
+    const sheet = page.getByRole('dialog', { name: 'What is missing?' })
+    await sheet.getByRole('textbox').fill('One\nTwo\nThree\nFour\nFive\nSix')
+    await expectInSight(page, { size }, covered)
+    await open(page, 'PhoneAsk', { size }, { keyboard: '1' })
+    await page.getByRole('textbox').click()
+    const box = await page.locator('.field-box').boundingBox()
+    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual((size === 'usual' ? 844 : 568) - covered)
+  })
+}
+
+test('an accept that comes too late accepts nothing, and shows what is there now', async ({ page }) => {
+  await open(page, 'PhoneCheck', {}, { late: '1' })
+  await tap(page, button(page, 'Accept'))
+  await expect(page.getByText('Nothing was accepted.')).toBeVisible()
+  await expect(page.getByText(/You had seen/)).toBeVisible()
+  await expect(button(page, 'Accept')).toBeVisible()
+})
+
+test('“That’s not what I said” opens the question again, and it is answered right there', async ({ page }) => {
+  await page.clock.install()
+  await open(page, 'PhoneSaid')
+  await expect(page.getByText('agent-a passed on your answer')).toBeVisible()
+  await expect(page.getByText('“Yes, remove them.”')).toBeVisible()
+  await tap(page, button(page, 'That’s not what I said'))
+  await expect(page.getByText('agent-a is told that you didn’t say that. The question is open again.')).toBeVisible()
+  await tap(page, button(page, 'No, keep them'))
+  expect(await asked(page)).toEqual(['notMine 6', 'answer 6 No, keep them'])
+})
+
+test('an answer that was passed on can be made one’s own', async ({ page }) => {
+  await open(page, 'PhoneSaid')
+  await tap(page, button(page, 'Yes, I said that'))
+  expect(await asked(page)).toEqual(['mine 6'])
+})
+
+test('of an answer without its words nobody can say yes to anything', async ({ page }) => {
+  await open(page, 'PhoneSaidNothing')
+  await expect(button(page, 'Yes, I said that')).toHaveCount(0)
+  await page.getByRole('textbox', { name: 'What you answered' }).fill('Only the merged ones')
+  await tap(page, button(page, 'Send'))
+  expect(await asked(page)).toEqual(['answer 7 Only the merged ones'])
+})
+
+test('a no of the Mac stands where the answer was given, and the words stay', async ({ page }) => {
+  await open(page, 'PhoneAsk', {}, { refuse: '1' })
+  await page.getByRole('textbox').fill('Keep them')
+  await tap(page, button(page, 'Send'))
+  await expect(page.getByText('Somebody has just put this issue in the trash.')).toBeVisible()
+  await expect(page.getByRole('textbox')).toHaveValue('Keep them')
+})
+
+test('what was answered while the Mac sleeps is on its way, and can’t be answered twice', async ({ page }) => {
+  await open(page, 'PhoneAsleep')
+  const way = page.locator('.group').filter({ has: page.getByRole('heading', { name: 'On its way 1' }) })
+  await expect(way).toContainText('You: “Keep them for a day”')
+  await expect(way).toContainText('Waiting for your Mac')
+  await expect(page.getByRole('link', { name: 'Go through all 3' })).toBeVisible()
+  await tap(page, way.getByRole('link'))
+  await expect(heading(page, KEEP)).toBeVisible()
+  await expect(page.getByRole('textbox')).toHaveCount(0)
+})

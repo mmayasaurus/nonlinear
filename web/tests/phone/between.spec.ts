@@ -1,0 +1,120 @@
+import { expect, test, type Page } from '@playwright/test'
+import { asked, expectMadeForAPhone, looks, open, tap } from './phone.ts'
+
+// What stands between the phone and the Mac: asleep, no internet, used up, both values, gone.
+
+const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true })
+const band = (page: Page) => page.locator('.band')
+
+for (const { name, ...look } of looks) {
+  test(`${name}: the bars, what comes up from them, both values and the end`, async ({ page }) => {
+    const said: string[] = []
+    for (const show of ['PhoneAsleep', 'PhoneOffline', 'PhoneUsedUp', 'PhoneRefused']) {
+      await test.step(show, async () => {
+        said.push(...(await open(page, show, look)))
+        await expectMadeForAPhone(page, look)
+        await tap(page, band(page))
+        await expect(page.getByRole('dialog')).toBeVisible()
+        await expectMadeForAPhone(page, look, '.sheet-frame')
+      })
+    }
+    said.push(...(await open(page, 'PhoneBoth', look)))
+    await expect(page.getByRole('alertdialog')).toBeVisible()
+    await expectMadeForAPhone(page, look, '.sheet-frame')
+    said.push(...(await open(page, 'PhoneGone', look)))
+    await expectMadeForAPhone(page, look)
+    expect(said).toEqual([])
+  })
+}
+
+test('the Mac sleeps: since when, what works, what comes later, and what waits', async ({ page }) => {
+  await open(page, 'PhoneAsleep')
+  await expect(band(page)).toContainText(/Your Mac was last here (yesterday )?at \d+:\d\d [AP]M/)
+  await expect(band(page)).toContainText('2 things wait for it')
+  await tap(page, band(page))
+  const sheet = page.getByRole('dialog', { name: 'Your Mac is asleep, or not online' })
+  await expect(sheet).toContainText('While it sleeps, your agents don’t work either.')
+  await expect(sheet).toMatchAriaSnapshot(`
+    - dialog "Your Mac is asleep, or not online":
+      - heading "Your Mac is asleep, or not online" [level=2]
+      - paragraph
+      - heading "Works as always" [level=3]
+      - list:
+        - listitem: Read, answer, accept, send back
+        - listitem: Write, change and create issues
+      - heading "Comes later" [level=3]
+      - list:
+        - listitem: News from your agents
+        - listitem: Pictures you haven’t opened here yet
+      - heading "2 things wait to be taken" [level=3]
+      - list:
+        - listitem:
+          - strong: Your answer to agent-d
+        - listitem:
+          - strong: Your comment
+      - paragraph: It takes them by itself when it is back. You can close the app.
+      - button "Close"
+  `)
+  // It was sent, so nobody knows whether it arrived.
+  await expect(sheet.getByText(/^Sent (yesterday )?at/)).toHaveCount(2)
+  await expect(sheet.getByRole('button', { name: /Take back/ })).toHaveCount(0)
+  await tap(page, button(page, 'Close'))
+  await expect(sheet).toHaveCount(0)
+})
+
+test('no internet: what waits can be taken back, because no send was tried', async ({ page }) => {
+  await open(page, 'PhoneOffline')
+  await expect(band(page)).toContainText('No internet')
+  await expect(band(page)).toContainText(/As of .*\. 2 things wait to be sent/)
+  await tap(page, band(page))
+  await tap(page, button(page, 'Take back: A new issue'))
+  await expect(page.getByRole('heading', { name: '1 thing waits to be sent' })).toBeVisible()
+  await expect(page.getByRole('dialog')).toContainText('It goes out when the internet is back and Nonlinear is open. Nothing is sent twice.')
+  expect(await asked(page)).toEqual(['takeBack w3'])
+})
+
+test('the allowance is used up: until when, and that nothing is lost', async ({ page }) => {
+  await open(page, 'PhoneUsedUp')
+  await expect(band(page)).toContainText(/Nothing new until \d+(:\d\d)? [AP]M/)
+  await expect(band(page)).toContainText('Today’s free allowance is used up')
+  await tap(page, band(page))
+  await expect(page.getByRole('dialog')).toContainText('It costs nothing, and nothing is lost.')
+})
+
+test('while the Mac is there no bar says anything', async ({ page }) => {
+  await open(page, 'PhoneWaits')
+  await expect(band(page)).toHaveCount(0)
+})
+
+test('a no of the Mac is said with its reason, and can be tried again or let go', async ({ page }) => {
+  await open(page, 'PhoneRefused')
+  await expect(band(page)).toContainText('Your Mac didn’t take 1 thing')
+  await expect(page.getByText('Your answer to agent-d wasn’t taken')).toBeVisible()
+  await tap(page, band(page))
+  await expect(page.getByRole('dialog')).toContainText('agent-d is retired, so nobody reads this any more.')
+  await tap(page, button(page, /^Try again/))
+  await tap(page, button(page, /^Let it go/))
+  expect(await asked(page)).toEqual(['again', 'letGo'])
+})
+
+test('two changed the same thing: neither goes without a word', async ({ page }) => {
+  await open(page, 'PhoneBoth')
+  const ask = page.getByRole('alertdialog', { name: 'agent-a changed the priority before your change came in' })
+  await expect(ask).toContainText('You changed it at 3:20 PM, without internet. Which one counts?')
+  await tap(page, ask.getByRole('button', { name: /^Keep High/ }))
+  expect(await asked(page)).toEqual(['both theirs'])
+  await open(page, 'PhoneBoth')
+  await tap(page, button(page, 'Later'))
+  expect(await asked(page)).toEqual(['both later'])
+})
+
+test('a phone that was canceled says so, and how it comes back', async ({ page }) => {
+  await open(page, 'PhoneGone')
+  await expect(page.getByRole('main')).toMatchAriaSnapshot(`
+    - main:
+      - heading "This phone was canceled on your Mac" [level=1]
+      - paragraph: Everything that Nonlinear kept here is gone. Your Mac still has all of it.
+      - paragraph: "Is it your phone, and you want it back? Pair it again: on your Mac, Preferences, Phones, Add a phone."
+      - link "Pair it again"
+  `)
+})

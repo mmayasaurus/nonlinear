@@ -1,0 +1,183 @@
+import { expect, test, type Page } from '@playwright/test'
+import { asked, expectInSight, expectMadeForAPhone, looks, open, tap } from './phone.ts'
+
+// One issue on the phone: its fields, its talk and its menu.
+
+const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name })
+const menu = (page: Page) => button(page, 'What you can do with it')
+
+for (const { name, ...look } of looks) {
+  test(`${name}: every kind of issue can be read, pressed and reached`, async ({ page }) => {
+    test.slow() // axe looks at six pages
+    const said: string[] = []
+    for (const show of ['PhoneIssue', 'PhoneIssueWaits', 'PhoneIssueStuck', 'PhoneIssueCheck', 'PhoneIssueOutside']) {
+      await test.step(show, async () => {
+        said.push(...(await open(page, show, look)))
+        await expectMadeForAPhone(page, look)
+      })
+    }
+    expect(said).toEqual([])
+  })
+  test(`${name}: every page of its menu can be read, pressed and reached`, async ({ page }) => {
+    test.slow()
+    const said = await open(page, 'PhoneIssue', look)
+    await tap(page, menu(page))
+    await expectMadeForAPhone(page, look, '.sheet-frame')
+    for (const line of [/^Status/, /^Priority/, /^Due/, /^Labels/, /^Tell me about it/, /^End agent-a’s claim/, /^Put it in the trash/]) {
+      await test.step(String(line), async () => {
+        await open(page, 'PhoneIssue', look)
+        await tap(page, menu(page))
+        await tap(page, page.locator('.sheet').getByRole('button', { name: line }))
+        await expectMadeForAPhone(page, look, '.sheet-frame')
+      })
+    }
+    expect(said).toEqual([])
+  })
+}
+
+test('what it is, who has it, and what “done” means', async ({ page }) => {
+  await open(page, 'PhoneIssue')
+  await expect(page.getByRole('heading', { level: 1, name: 'Two agents can’t claim the same issue' })).toBeVisible()
+  await expect(page.getByText('agent-a is working on it')).toBeVisible()
+  await expect(page.getByText(/^for 12 min, last heard 2 min ago$/)).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Done means 2 of 3 shown' })).toBeVisible()
+  await expect(page.getByText('Shown by agent-a, 9 min ago')).toBeVisible()
+  await expect(page.getByText('Not shown yet', { exact: true })).toBeVisible()
+})
+
+test('its talk: a handoff, what was done, a film, and your own words at the right', async ({ page }) => {
+  await open(page, 'PhoneIssue')
+  const talk = page.locator('.talk')
+  await expect(talk).toContainText('left a handoff')
+  await expect(talk).toContainText('Works: Letting the database refuse the second claim.')
+  await expect(talk).toContainText('agent-a claimed it')
+  await expect(talk.locator('li[data-mine]')).toContainText('Good. Show me the 200 at once before you finish.')
+  await tap(page, talk.getByRole('button', { name: /^Play app-closes-mid-claim.mov/ }))
+  await expect(talk.locator('video')).toBeVisible()
+})
+
+test('further down its title stands above what scrolls', async ({ page }) => {
+  await open(page, 'PhoneIssue')
+  await expect(page.locator('.title-above')).toHaveCount(0)
+  await page.getByRole('heading', { name: 'Talk and history' }).scrollIntoViewIfNeeded()
+  await page.locator('.talk li').last().scrollIntoViewIfNeeded()
+  await expect(page.locator('.title-above')).toHaveText('Two agents can’t claim the same issue')
+})
+
+test('a comment goes out, waits for the Mac, and can be taken back', async ({ page }) => {
+  await open(page, 'PhoneIssue', {}, { mac: 'offline' })
+  const own = page.getByRole('textbox', { name: 'Write to agent-a' })
+  await own.fill('Try it with 500, too.')
+  await tap(page, button(page, 'Send'))
+  await expect(own).toHaveValue('')
+  const mine = page.locator('.talk li[data-mine]').last()
+  await expect(mine).toContainText('Try it with 500, too.')
+  await expect(mine).toContainText('Your comment waits to be sent')
+  await tap(page, mine.getByRole('button', { name: /^Take back/ }))
+  await expect(page.locator('.talk')).not.toContainText('Try it with 500, too.')
+})
+
+test('a comment that the Mac refuses says why, and the words stay', async ({ page }) => {
+  await open(page, 'PhoneIssue', {}, { refuse: '1' })
+  await page.getByRole('textbox').fill('Hello')
+  await tap(page, button(page, 'Send'))
+  await expect(page.getByText('Somebody has just put this issue in the trash.')).toBeVisible()
+  await expect(page.getByRole('textbox')).toHaveValue('Hello')
+})
+
+test('a value is changed where it stands, and in the menu', async ({ page }) => {
+  await open(page, 'PhoneIssue')
+  await tap(page, button(page, 'Priority: Urgent'))
+  await expect(page.getByRole('option', { name: 'Urgent' })).toHaveAttribute('aria-selected', 'true')
+  await tap(page, page.getByRole('option', { name: 'High' }))
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(button(page, 'Priority: High')).toBeVisible()
+  await tap(page, menu(page))
+  await tap(page, button(page, /^Status/))
+  // Back to the menu, and not out of it.
+  await tap(page, button(page, 'TST-14'))
+  await tap(page, button(page, /^Status/))
+  await tap(page, page.getByRole('option', { name: 'To do' }))
+  await expect(button(page, 'Status: To do')).toBeVisible()
+  expect(await asked(page)).toEqual(['change TST-14 {"is":"priority","to":2}', 'change TST-14 {"is":"status","to":2}'])
+})
+
+test('a day by one press, any other day, and none', async ({ page }) => {
+  await open(page, 'PhoneIssue')
+  const due = async () => {
+    await tap(page, menu(page))
+    await tap(page, button(page, /^Due/))
+  }
+  await due()
+  await page.getByLabel('Another day').fill('2027-03-04')
+  await tap(page, button(page, 'Due March 4'))
+  await due()
+  await tap(page, page.getByRole('option', { name: 'No date' }))
+  expect(await asked(page)).toEqual(['change TST-14 {"is":"due","to":"2027-03-04"}', 'change TST-14 {"is":"due","to":null}'])
+})
+
+test('several labels, and of a group only one', async ({ page }) => {
+  await open(page, 'PhoneIssue')
+  await tap(page, menu(page))
+  await tap(page, button(page, /^Labels/))
+  await expect(page.getByRole('option', { name: 'Database' })).toHaveAttribute('aria-selected', 'true')
+  await tap(page, page.getByRole('option', { name: 'Small' }))
+  await tap(page, page.getByRole('option', { name: 'Big' }))
+  await expect(page.getByRole('option', { name: 'Small' })).toHaveAttribute('aria-selected', 'false')
+  await tap(page, button(page, 'Done'))
+  expect((await asked(page)).at(-1)).toBe('change TST-14 {"is":"labels","to":[1,4]}')
+})
+
+test('how much one hears of it', async ({ page }) => {
+  await open(page, 'PhoneIssue')
+  await tap(page, menu(page))
+  await tap(page, button(page, /^Tell me about it/))
+  await expect(page.getByText('Questions to you and checks still come through.')).toBeVisible()
+  await tap(page, page.getByRole('option', { name: 'Nothing' }))
+  expect(await asked(page)).toEqual(['change TST-14 {"is":"tell","to":"nothing"}'])
+})
+
+test('ending a claim and the trash are asked about first, and “no” does nothing', async ({ page }) => {
+  await open(page, 'PhoneIssue')
+  await tap(page, menu(page))
+  await tap(page, button(page, 'End agent-a’s claim…'))
+  const ask = page.getByRole('alertdialog')
+  await expect(ask).toContainText('The issue goes back to To do, and what agent-a found out stays with it. agent-a is told at its next step.')
+  await tap(page, button(page, 'Leave it'))
+  await expect(ask).toHaveCount(0)
+  await tap(page, menu(page))
+  await tap(page, button(page, 'Put it in the trash'))
+  await expect(ask).toContainText('On your Mac you can take it out of the trash again.')
+  await tap(page, button(page, 'Keep it'))
+  expect(await asked(page)).toEqual([])
+  await tap(page, menu(page))
+  await tap(page, button(page, 'End agent-a’s claim…'))
+  await tap(page, button(page, 'End the claim'))
+  await expect(page.getByText('Nobody has it')).toBeVisible()
+  expect((await asked(page))[0]).toMatch(/^change TST-14 {"is":"end_claim","whose":"agent-a","since":\d+}$/)
+})
+
+test('what waits for you there leads to where it is answered', async ({ page }) => {
+  await open(page, 'PhoneIssueStuck')
+  await expect(page.locator('.holds')).toContainText('It stops after the first page every time.')
+  await tap(page, page.getByRole('link', { name: 'agent-c asks you something Answer' }))
+  await open(page, 'PhoneIssueCheck')
+  await tap(page, page.getByRole('link', { name: 'It needs your check Look' }))
+  await expect(button(page, 'Accept')).toBeVisible()
+})
+
+test('a text from outside keeps its mark, and what it orders stays text', async ({ page }) => {
+  await open(page, 'PhoneIssueOutside')
+  await expect(page.locator('.one > .outside-mark')).toHaveText('From outside')
+  await expect(page.locator('.talk')).toContainText('From outside')
+})
+
+test('the keyboard covers nothing that is written', async ({ page }) => {
+  for (const size of ['usual', 'least'] as const) {
+    await open(page, 'PhoneIssue', { size }, { keyboard: '1' })
+    await page.getByRole('textbox').click()
+    const box = await page.locator('.field-box').boundingBox()
+    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(size === 'usual' ? 844 - 292 : 568 - 260)
+    await expectInSight(page, { size }, size === 'usual' ? 292 : 260)
+  }
+})

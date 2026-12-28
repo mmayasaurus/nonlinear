@@ -1,0 +1,130 @@
+import { expect, type Locator, type Page } from '@playwright/test'
+import { expectNoBarriers, sayHeld } from '../gallery.ts'
+import { expectNothingCutOff } from '../well-made.ts'
+
+// What the tests of all the phone's screens share. The screens stand in the gallery, with made-up
+// data: `gallery.html?only=phone&show=PhoneAsk`.
+
+/** The two sizes of an iPhone that count, and what its own bars take of them. */
+export const sizes = {
+  usual: { width: 390, height: 844, top: 54, bottom: 34 },
+  least: { width: 320, height: 568, top: 20, bottom: 0 },
+} as const
+type Size = keyof typeof sizes
+
+export interface Look {
+  size?: Size
+  mode?: 'light' | 'dark'
+  theme?: string
+  font?: string
+  /** `large`: the end of the iPhone's usual slider. `largest`: that of its Accessibility. */
+  text?: 'large' | 'largest'
+}
+
+/** Each screen is looked at in all of these. */
+export const looks: (Look & { name: string })[] = [
+  { name: 'light', size: 'usual', mode: 'light' },
+  { name: 'dark', size: 'usual', mode: 'dark', theme: 'black-sheep' },
+  { name: 'the smallest iPhone', size: 'least', mode: 'light', font: 'lexend' },
+  { name: 'the smallest iPhone, dark, large letters', size: 'least', mode: 'dark', text: 'large' },
+  { name: 'large letters', size: 'usual', mode: 'light', text: 'large' },
+  { name: 'the largest letters', size: 'usual', mode: 'light', text: 'largest' },
+]
+
+/** Opens one page of the phone, and gives back everything that the browser complains about. */
+export async function open(page: Page, show: string, { size = 'usual', mode = 'light', theme = 'fleece', font, text }: Look = {}, more: Record<string, string> = {}, at = ''): Promise<string[]> {
+  const said: string[] = []
+  await sayHeld(page)
+  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('pageerror', (error) => said.push(`error: ${error.message}`))
+  const { width, height } = sizes[size]
+  await page.setViewportSize({ width, height })
+  const query = new URLSearchParams({ only: 'phone', show, mode, theme, ...(size === 'least' && { size }), ...(font && { font }), ...(text && { text }), ...more })
+  await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}${at === '' ? '' : `#${at}`}`)
+  await expect(page.locator('.phone')).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  // What scrolls says so once it has been measured with these letters.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 0)))))
+  return said
+}
+
+/** What the pages asked for, the oldest first. */
+export const asked = (page: Page) => page.evaluate(() => (window as unknown as { called?: string[] }).called ?? [])
+
+/** A press that comes from somewhere else, as a thumb does. What has just come up under a finger
+    that stays where it is takes no press, see src/parts/press.ts. */
+export async function tap(page: Page, one: Locator) {
+  await page.mouse.move(2, 2)
+  await one.click()
+}
+
+/** Everything that can be pressed has 44 by 44 pixels, and a press on the edge of those lands on
+    it. Links within a text that somebody wrote may be as low as their line. */
+export async function expectForFingers(page: Page) {
+  const small = await page.evaluate(() => {
+    const found: string[] = []
+    // What lies behind a sheet can't be pressed as long as that is there.
+    const within = document.querySelector('.sheet-frame') ?? document.querySelector('.phone')
+    const all = within?.querySelectorAll<HTMLElement>(':is(button, a, input, textarea, video, [role=link], [role=button], [role=tab], [role=radio], [role=switch], [role=checkbox])')
+    for (const one of all ?? []) {
+      // React Aria puts a button of one pixel into each sheet, for VoiceOver alone.
+      if (one.matches('button[aria-label=Dismiss]')) continue
+      if (one.closest('.markdown, [aria-hidden=true], [hidden]') || !one.checkVisibility({ visibilityProperty: true })) continue
+      // The box around a field is what a finger aims at, and so is the label of a switch.
+      const target = one.closest<HTMLElement>('.field-box, label') ?? one
+      if (one.matches('input') && target === one && one.getBoundingClientRect().width <= 1) continue
+      target.scrollIntoView({ block: 'center' })
+      const { x, y, width, height } = target.getBoundingClientRect()
+      const says = `${String(Math.round(width))} by ${String(Math.round(height))}: ${one.outerHTML.slice(0, 160)}`
+      if (width < 43.9 || height < 43.9) { found.push(says); continue }
+      const [middleX, middleY] = [x + width / 2, y + height / 2]
+      for (const [dx, dy] of [[-21, 0], [21, 0], [0, -21], [0, 21]] as const) {
+        const hit = document.elementFromPoint(middleX + dx, middleY + dy)
+        if (!hit || !(target.contains(hit) || hit.contains(target))) { found.push(`something lies over it, ${says}`); break }
+      }
+    }
+    return found
+  })
+  expect(small).toEqual([])
+}
+
+/** No words and nothing to press stand under the notch, behind the home bar or beside the
+    screen. What scrolls is brought up first: nothing may be out of reach. */
+export async function expectInSight(page: Page, { size = 'usual' }: Look = {}, keyboard = 0) {
+  const { width, height, top, bottom } = sizes[size]
+  const outside = await page.evaluate(({ width, height, top, below }) => {
+    const found: string[] = []
+    const within = document.querySelector('.sheet-frame') ?? document.querySelector('.phone')
+    for (const one of within?.querySelectorAll<HTMLElement>('*') ?? []) {
+      if (one.closest('.unseen, [aria-hidden=true], [hidden], svg *') || !one.checkVisibility({ visibilityProperty: true })) continue
+      const hasWords = [...one.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? '').trim() !== '')
+      if (!hasWords && !one.matches('button, a, input, textarea, img, video')) continue
+      one.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      const own = one.getBoundingClientRect()
+      const range = document.createRange()
+      range.selectNodeContents(one)
+      const words = hasWords ? range.getBoundingClientRect() : own
+      // The box of the letters is higher than their line, where the lines stand close.
+      const [top_, bottom] = getComputedStyle(one).display === 'inline' ? [words.top, words.bottom] : [Math.max(own.top, words.top), Math.min(own.bottom, words.bottom)]
+      const box = { left: words.left, right: words.right, top: top_, bottom, width: words.width, height: bottom - top_ }
+      if (box.width <= 1 || box.height <= 1) continue
+      // More than what fits can only be read by scrolling, so its beginning counts.
+      const isTall = box.height > height - top - below
+      if (box.left < -1 || box.right > width + 1 || box.top < top - 1 && !isTall || (!isTall && box.bottom > height - below + 1)) {
+        found.push(`${[box.left, box.top, box.right, box.bottom].map(Math.round).join(', ')}: ${one.outerHTML.slice(0, 140)}`)
+      }
+    }
+    return found
+  }, { width, height, top, below: keyboard > 0 ? keyboard : bottom })
+  expect(outside).toEqual([])
+}
+
+/** All of it, for one page. `inside`: what lies over the page, such as a sheet. */
+export async function expectMadeForAPhone(page: Page, look: Look, inside?: string) {
+  // The iPhone's own bars are only drawn, and axe can't tell that nothing of ours is under them.
+  await page.evaluate(() => { for (const one of document.querySelectorAll<HTMLElement>('.phone-frame > [aria-hidden]')) one.hidden = true })
+  await expectNoBarriers(page, inside)
+  await expectNothingCutOff(page)
+  await expectForFingers(page)
+  await expectInSight(page, look)
+}
