@@ -42,6 +42,11 @@ pub(crate) const CLAUDE_STARTED_IN: &str = "CLAUDE_PROJECT_DIR";
 /// environment scrub removes").
 const SCRUB: &str = "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB";
 
+/// Grok Build also runs the hooks that are set up in Claude Code, and names what has happened
+/// in this variable (docs.grok.com/build/features/hooks). A program that such a hook starts
+/// has it too.
+const GROK_EVENT: &str = "GROK_HOOK_EVENT";
+
 /// How often it is said that an agent uses tools.
 const EVERY: Duration = Duration::from_secs(20);
 
@@ -99,6 +104,10 @@ struct Event {
     background_tasks: Value,
     /// Only if it is about a helper that the agent started in its own program.
     agent_id: Value,
+    /// What Grok Build calls the event. Beside it stands the same event, and most of the
+    /// rest, as Claude Code writes them. Claude Code and Codex have no such field.
+    #[serde(rename = "hookEventName")]
+    groks_event_name: Value,
 }
 
 /// What is made of it.
@@ -155,6 +164,13 @@ impl Event {
         }
     }
 
+    /// Whether a session of Grok Build says it, which is none of Claude Code or Codex. The
+    /// variable alone doesn't show that: whoever was started in such a session can have it.
+    fn is_from_grok(&self, variable: impl Fn(&str) -> Option<OsString>) -> bool {
+        let is_set = variable(GROK_EVENT).is_some_and(|event| !event.is_empty());
+        is_set && self.groks_event_name.is_string()
+    }
+
     fn waits(&self) -> bool {
         let tasks = self.background_tasks.as_array();
         tasks.is_some_and(|tasks| !tasks.is_empty())
@@ -174,6 +190,9 @@ impl Event {
 fn work(program: Option<Program>, most: Duration) -> Option<()> {
     let event = Event::read(io::stdin().lock());
     let (event, program) = (event?, program?);
+    if event.is_from_grok(|name| env::var_os(name)) {
+        return None;
+    }
     let Said { report, heard } = event.said()?;
     // The name that this place says, if it says one, and the folder that says it.
     let folder = event.folder()?;

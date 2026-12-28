@@ -62,7 +62,7 @@ ACP is the Agent Client Protocol, one shared way for an app to talk with an agen
 - **Kimi's plan is for a person who is there.** Moonshot's guidelines say "personal interactive use only", and that "scripted batch execution" goes beyond it. So at first a Kimi plan does only what you start and follow. You can change that for each account. When you do, one sentence says that Kimi can suspend an account for it.
 - **Muse sends more than one expects.** With a plan, "Contributor mode" is on from the start: Meta may train its models with prompts, code and files, and you get more use for it. In Nonlinear it is a choice for each account, off at first.
 - **A second Muse account waits for a trial.** `XDG_CONFIG_HOME` also moves the settings of `git` and `gh` for everything that Muse starts, and Muse seems to keep its sign-in in the Mac's Keychain. Until both were tried: one account.
-- **Grok runs Claude Code's hooks, on from the start.** By its own page it reads `~/.claude/settings.json`, where ours are, and trusts that file always. So whoever has our hooks in Claude Code and also uses Grok has them run there too, under Claude's name. Task 1 sees to that first, because it needs nothing of the rest.
+- **Grok runs Claude Code's hooks, on from the start.** By its own page it reads `.claude/settings.json` too, and by the guide in its repository it always trusts the one in `~/.claude`, where ours are. So whoever has our hooks in Claude Code and also uses Grok has them run there too, under Claude's name. Task 1 sees to that first, because it needs nothing of the rest.
 - **ZCode can't be started without its window** by any way that Z.ai documents. That is a fact about the program, so GLM works in Claude Code and Codex. **DeepSeek's Harness** has such a way, takes a key and another address, and calls itself a preview with changes that break things. It is offered with that sentence.
 
 ## How it works
@@ -442,12 +442,24 @@ the owner's trial (now) ─ 8b Sign in with ChatGPT, after 3 and the Keychain; i
 ---
 
 ### Task 1: A Grok session isn't one of Claude
-**Files:** Modify: `crates/non/src/hook.rs`. Test: `crates/non/tests/hooks.rs`
+**Files:** Modify: `crates/non/src/hook.rs`. Test: `crates/non/tests/hook.rs`, `crates/non/src/hook_tests.rs`
 
-It can come before everything else: it concerns any Mac with Grok Build and our hooks in Claude Code. This is from Grok's page and wasn't tried. Grok gives each hook the variables `GROK_HOOK_EVENT` and `GROK_SESSION_ID`, and on standard input `hookEventName` and `sessionId`, which Claude Code writes as `hook_event_name` and `session_id`. Grok sends `hook_event_name` too, so that one doesn't tell them apart.
+It can come before everything else: it concerns any Mac with Grok Build and our hooks in Claude Code. None of it was tried with a real Grok. Read again on 2026-12-28, for Grok in Terminal:
 
-- [ ] **Step 1: Write the failing tests:** `non hook --program claude` with `GROK_HOOK_EVENT` in its environment signs nobody on, reports nothing, prints nothing, exits 0 within the same time as always; the same for `--program codex`; without that variable all is as before; a Claude session that was started from inside a Grok session still has that variable and is heard, because `hookEventName` isn't on its standard input.
-- [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "non: don't take a Grok session for one of Claude"`
+| What each hook gets | From where we know it |
+|---|---|
+| The variables `GROK_HOOK_EVENT`, `GROK_HOOK_NAME`, `GROK_SESSION_ID` and `GROK_WORKSPACE_ROOT` | Grok's page |
+| On standard input `hookEventName`, `sessionId`, `cwd`, `workspaceRoot`, and for a tool `toolName` and `toolInput` | Grok's page |
+| `hook_event_name` as well, with the word that Claude Code has for the event, such as `SessionStart`. `hookEventName` has Grok's own, `session_start` | The guide in Grok's repository. The page doesn't say it |
+| `CLAUDE_PROJECT_DIR`, always | The same guide. The page doesn't say it |
+| `session_id`, `transcript_path`, `tool_name` and most of the others once more as Claude Code writes them | Only the source, `xai-grok-hooks/src/event.rs` |
+
+So Grok looks like Claude Code in all that our hook goes by. What Claude Code doesn't have is the variable and `hookEventName`, and only both together show a Grok session.
+
+**Not settled: the Agents Window,** Grok's app with a window of its own. By its page it runs Claude Code's hooks too, on from the start. It gives them other signs: the variable `CURSOR_VERSION`, and `cursor_version` on standard input. It names neither `GROK_HOOK_EVENT` nor `hookEventName`, so this task doesn't notice it. It writes `session_id` at the start and the end of a session, and `hook_event_name`. How it spells the event for a hook of Claude Code isn't written there. Its own names are like `sessionStart`: with that one it wouldn't be signed on as Claude, with `SessionStart` it would. The same check would do for it, with those two signs. By their names the Cursor editor may give them too. So whoever builds it reads Cursor's page first.
+
+- [x] **Step 1: Write the failing tests:** `non hook --program claude` with `GROK_HOOK_EVENT` in its environment signs nobody on, reports nothing, prints nothing, exits 0 within the same time as always; the same for `--program codex`; without that variable all is as before; a Claude session that was started from inside a Grok session still has that variable and is heard, because `hookEventName` isn't on its standard input.
+- [x] **Step 2: Run, implement, run. Commit.** `git commit -m "non: don't take a Grok session for one of Claude"`
 
 ### Task 2: One table, and nothing looks different
 **Files:** Create: `crates/wire/src/programs.rs`, `crates/server/src/programs/answers.rs`, and `NNNN_company_and_pays.sql` if the accounts have a table by then. Modify: every file named under "Today it is in". Test: `crates/wire/tests/programs.rs`, and all tests that are there
@@ -570,7 +582,7 @@ Each is a pull request of its own, with the same steps. What differs is in the t
 | | |
 |---|---|
 | Taken out | `XAI_API_KEY`, `GROK_XAI_API_BASE_URL`, `GROK_MODELS_BASE_URL`, `GROK_MODELS_LIST_URL`, `GROK_CLI_CHAT_PROXY_BASE_URL`; before the folder: `GROK_AUTH_PROVIDER_COMMAND` |
-| In its folder | The scanning of Claude's, Codex's and Cursor's hooks off (`[compat.…] hooks = false`), so that ours comes once |
+| In its folder | The scanning of Claude's and Cursor's hooks off (`[compat.claude]` and `[compat.cursor]`, `hooks = false`), so that ours comes once. Codex's hooks it doesn't read: by its guide that switch does nothing yet |
 | Hooks | A file of our own in `hooks/`. The page names `~/.grok/hooks/` and doesn't say whether `GROK_HOME` moves it |
 | Extra tests | An account with the sign-in that is on the Mac: nothing starts before "Start anyway", asked once, also when no key is there, because we can't know it; with a folder of ours it isn't asked. A model of another company is used only after the owner turned those on for this account, because each request costs credit (money); its line says so |
 
@@ -661,6 +673,7 @@ Pages of the companies and their own repositories only. No account, no key, no p
 
 - **Kimi:** `moonshotai.github.io/kimi-code/en/` with `reference/kimi-command`, `reference/kimi-acp`, `reference/slash-commands`, `configuration/providers`, `configuration/data-locations`, `customization/hooks`, `customization/ides`, `guides/sessions`; `www.kimi.com/code/docs/en/` with `kimi-code-cli/configuration/config-files.html`, `kimi-code-cli/configuration/env-vars.html` and **`kimi-code/community-guidelines.html`** (interactive use); `www.kimi.com/en/help/kimi-code/benefits` (Extra Usage).
 - **Grok:** `docs.grok.com/build/` with `overview`, `cli/reference`, `cli/headless-scripting`, `features/hooks`, `settings/reference`, `enterprise`; `github.com/xai-org/grok-build`, folder `crates/codegen/xai-grok-pager/docs/user-guide`; `grok.com/help/account-and-billing/overages`. The rules: `x.ai/legal/acceptable-use-policy` and `x.ai/legal/terms-of-service`, read on 2026-12-27 through a search service, in parts. Read them once more in full before Task 5.
+  *For Task 1, read on 2026-12-28:* `docs.grok.com/build/features/hooks` (`docs.x.ai` leads there), `docs.grok.com/build/agents-window/hooks` and `docs.grok.com/build/agents-window/reference/third-party-hooks`, none of which has a date; and in the repository, at commit `2bdd1d6a` of 2026-09-29, chapters 05 and 10 of the user guide, and `event.rs`, `config.rs` and `runner/command.rs` in `crates/codegen/xai-grok-hooks/src`.
 - **Muse:** `dev.meta.ai/docs/muse-code/` with `auth`, `subscriptions` (Contributor mode), `configuration`, `extending`, `permissions`, `cloud-providers`; `changelog` in parts; `dev.meta.ai/legal/terms-of-service`; `meta-models.github.io/muse-code-sdk/1.5/guides/` with `editors-acp` and `extend/hooks`.
 - **GLM:** `docs.z.ai/devpack/` with `overview`, `faq`, `usage-policy`, `credits-pack`, `notice/api-key-management`, `tool/claude`, `tool/codex`; `docs.z.ai/legal-agreement/subscription-terms`; `zcode.z.ai/en/docs/` with `install`, `configuration`, `hooks`, `qa`, `usage-stats`; `zcode.z.ai/en/terms`; `github.com/zai-org/feedback/issues/286`.
 - **DeepSeek:** `api-docs.deepseek.com/quick_start/agent_integrations/codex` and `/claude_code`; `github.com/deepseek-ai/deepseek-harness` with `docs/cli-help.md`, `packages/bundle/headless/README.md` (how it takes a key, and that saved sign-ins are left aside), `packages/account/deepseek-account/README.md` (its sign-in) and `packages/llm/llm-deepseek/README.md` (another address).
