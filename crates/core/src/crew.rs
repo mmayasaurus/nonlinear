@@ -669,6 +669,7 @@ pub(crate) fn set_name(tx: &Tx, id: i64, name: &str) -> Result<(), CoreError> {
         "UPDATE crew SET name = ?1, name_key = ?2 WHERE id = ?3",
         params![name, key, id],
     )?;
+    is_in_the_crew_again(tx, &key)?;
     Said::of("crew", id)
         .field(Field::Name, json!(old), json!(name))
         .save(tx, "crew.rename")

@@ -257,8 +257,8 @@ fn after_nonlinear_went_back_to_a_backup_each_agent_hears_what_became_of_it() {
         );
         assert!(
             said.ends_with(
-                "You were added to the crew after that backup was made, so you aren't in the \
-                 crew now. Ask the owner to add you again.\n"
+                "That backup's crew doesn't have you, so you aren't in the crew now. Ask the \
+                 owner to add you again.\n"
             ),
             "{said}"
         );

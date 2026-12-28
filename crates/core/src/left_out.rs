@@ -1,8 +1,8 @@
 //! Who was at work when Nonlinear went back to a backup, and whom the backup doesn't have.
 //!
 //! A backup knows nothing of what came after it. But the agents are still there: one has a
-//! claim that the backup doesn't have, another was added to the crew after it. Each has to
-//! hear what happened. So the last step before the change reads from the data folder as it
+//! claim that the backup doesn't have, another was added to the crew after it, or is retired
+//! in it and was put back since. Each has to hear what happened. So the last step before the change reads from the data folder as it
 //! is who has which issue and who is in the crew, and writes into the copy what the copy
 //! can hold: an ended claim for an agent and an issue that it knows, and the names of the
 //! crew that it lacks. The rest goes to the owner in the notice.
@@ -132,8 +132,8 @@ fn note_who_is_left_out(tx: &Tx, crew: &[(String, String)], to: Ms) -> Result<()
     }
     keep(tx, &left_out)?;
     let words = format!(
-        "Nonlinear went back to this backup. These were added to the crew after it was made, so \
-         they aren't in the crew now: {}.",
+        "Nonlinear went back to this backup. Its crew doesn't have these, who were in the crew \
+         until then: {}.",
         new.join(", ")
     );
     tx.event("note", None, Value::Null, Value::String(words))?;
@@ -141,7 +141,7 @@ fn note_who_is_left_out(tx: &Tx, crew: &[(String, String)], to: Ms) -> Result<()
 }
 
 /// Somebody of this name is in the crew now, so nobody of that name is left out any more.
-/// For the change that adds them.
+/// For the change that adds them, puts them back, or gives somebody the name.
 pub(crate) fn is_in_the_crew_again(tx: &Tx, key: &str) -> Result<(), CoreError> {
     let all = kept(tx.conn, tx.now)?;
     let left: Vec<LeftOut> = all.iter().filter(|one| one.key != key).cloned().collect();
@@ -184,19 +184,19 @@ fn keep(tx: &Tx, left_out: &[LeftOut]) -> Result<(), CoreError> {
 
 impl Store {
     /// What somebody has to hear whose name the crew doesn't have, if that is because
-    /// Nonlinear went back to a backup from before they were added. Nothing for everybody
-    /// else. "Nobody has this name, check how it is spelled" is wrong for them.
+    /// Nonlinear went back to a backup whose crew doesn't have them: it is from before they
+    /// were added, or they are retired in it. Nothing for everybody else. "Nobody has this
+    /// name, check how it is spelled" is wrong for them.
     ///
-    /// Until somebody of that name is added, and for 30 days at most.
+    /// Until somebody of that name is in the crew again, and for 30 days at most.
     pub fn left_out_by_going_back(&self, name: &str) -> Result<Option<String>, CoreError> {
         let (key, now) = (name_key(name), self.now());
         self.read(|conn| {
             let all = kept(conn, now)?;
             Ok(all.iter().find(|one| one.key == key).map(|one| {
                 format!(
-                    "Nonlinear went back to a backup from {}. You were added to the crew after \
-                     that backup was made, so you aren't in the crew now. Ask the owner to add you \
-                     again.",
+                    "Nonlinear went back to a backup from {}. That backup's crew doesn't have \
+                     you, so you aren't in the crew now. Ask the owner to add you again.",
                     from_when(one.to, now)
                 )
             }))

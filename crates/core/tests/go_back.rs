@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_core::{
     Actor, Clock, CoreError, Ctx, Home, NewCrew, NewIssue, NotInIt, SignOn, Snapshot, Step, Store,
-    SystemClock, go_back, go_back_with, take_away_leftover, take_away_leftover_with,
+    SystemClock, TrashKind, go_back, go_back_with, take_away_leftover, take_away_leftover_with,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -1252,8 +1252,8 @@ fn an_agent_that_the_backup_doesnt_have_hears_that_it_went_back() {
     );
     assert!(
         said.ends_with(
-            "You were added to the crew after that backup was made, so you aren't in the crew \
-             now. Ask the owner to add you again."
+            "That backup's crew doesn't have you, so you aren't in the crew now. Ask the owner \
+             to add you again."
         ),
         "{said}"
     );
@@ -1264,7 +1264,7 @@ fn an_agent_that_the_backup_doesnt_have_hears_that_it_went_back() {
     // The history says who they are.
     let noted: String = one(
         &p.store,
-        "SELECT after FROM events WHERE kind = 'note' AND after LIKE '%added to the crew%'",
+        "SELECT after FROM events WHERE kind = 'note' AND after LIKE '%in the crew until then%'",
     );
     assert!(
         noted.contains("Agent B") && noted.contains("agent-d"),
@@ -1280,6 +1280,62 @@ fn an_agent_that_the_backup_doesnt_have_hears_that_it_went_back() {
     assert!(p.store.left_out_by_going_back("agent-d").unwrap().is_some());
     p.clock.advance(120_000);
     assert_eq!(p.store.left_out_by_going_back("agent-d").unwrap(), None);
+}
+
+fn crew_id(ctx: &Ctx) -> String {
+    match ctx.actor {
+        Actor::Crew(id) => id.to_string(),
+        _ => panic!("not somebody of the crew: {ctx:?}"),
+    }
+}
+
+/// Somebody who is retired in the backup and was put back after it isn't in the crew after
+/// going back either. They hear it, in words that are true for them too. That is over when
+/// the owner puts them back, and when somebody else gets a name that was left out.
+#[test]
+fn somebody_who_is_retired_in_the_backup_hears_it_until_they_are_put_back() {
+    let mut p = place();
+    issue(&p.store, "one");
+    let a = crew_id(&agent(&p.store, p.top.path(), "agent-a"));
+    let b = crew_id(&agent(&p.store, p.top.path(), "agent-b"));
+    let c = crew_id(&agent(&p.store, p.top.path(), "agent-c"));
+    let owner = owner_ctx;
+    for retired in [&a, &b] {
+        p.store.trash(&owner(), TrashKind::Crew, retired).unwrap();
+    }
+    let snapshot = p.store.back_up().unwrap();
+    for back in [&a, &b] {
+        p.store.put_back(&owner(), TrashKind::Crew, back).unwrap();
+    }
+    agent(&p.store, p.top.path(), "agent-e");
+    p.clock.advance(61_000);
+
+    goes_back(&mut p, &snapshot);
+    let said = |name: &str| p.store.left_out_by_going_back(name).unwrap();
+    for name in ["agent-a", "agent-b", "agent-e"] {
+        let said = said(name).unwrap();
+        assert!(
+            said.ends_with(
+                "That backup's crew doesn't have you, so you aren't in the crew now. Ask the \
+                 owner to add you again."
+            ),
+            "{said}"
+        );
+        assert!(!said.contains("added to the crew after"), "{said}");
+    }
+
+    // The owner puts one back from the trash: that one is in the crew again.
+    p.store.put_back(&owner(), TrashKind::Crew, &a).unwrap();
+    assert_eq!(said("agent-a"), None);
+    assert!(said("agent-b").is_some());
+    // Retired once more, it is retired and nothing else.
+    p.store.trash(&owner(), TrashKind::Crew, &a).unwrap();
+    assert_eq!(said("agent-a"), None);
+    // Somebody else gets a name that was left out: nobody of that name is left out.
+    let c: i64 = c.parse().unwrap();
+    p.store.rename_crew(&owner(), c, "agent-e").unwrap();
+    assert_eq!(said("agent-e"), None);
+    assert!(said("agent-b").is_some());
 }
 
 /// When each backup in the list was made, newest first.

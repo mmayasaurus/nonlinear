@@ -1,7 +1,7 @@
 //! Retiring somebody and bringing them back. Nothing of what they did changes: their name
 //! stays on all of it.
 
-use rusqlite::{Connection, Params, params};
+use rusqlite::{Connection, OptionalExtension, Params, params};
 use serde_json::json;
 
 use crate::claims::holding;
@@ -10,6 +10,7 @@ use crate::edit::now;
 use crate::edit_events::Said;
 use crate::edit_rules::Kind;
 use crate::issues::{issue_name, touch};
+use crate::left_out::is_in_the_crew_again;
 use crate::store::newest_event;
 use crate::teams::open_condition;
 use crate::things::Thing;
@@ -42,6 +43,12 @@ pub(crate) fn retire(tx: &Tx, crew: i64) -> Result<(), CoreError> {
 pub(crate) fn bring_back(tx: &Tx, crew: i64) -> Result<(), CoreError> {
     tx.conn
         .execute("UPDATE crew SET trashed_at = NULL WHERE id = ?1", [crew])?;
+    // If Nonlinear went back to a backup that has them as retired, that is over now.
+    let key = "SELECT name_key FROM crew WHERE id = ?1";
+    let key: Option<String> = tx.conn.query_row(key, [crew], |r| r.get(0)).optional()?;
+    if let Some(key) = key {
+        is_in_the_crew_again(tx, &key)?;
+    }
     Said::of("crew", crew).save(tx, "crew.bring_back")
 }
 
