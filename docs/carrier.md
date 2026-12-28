@@ -33,7 +33,7 @@ left of a day. Use a test home with empty boxes. The kit opens places and closes
 One stays closed with a last frame for up to a minute.
 
 The kit samples delays like 50 ms and checks that a last frame stays for more than five seconds.
-It can't rule out smaller differences or wait for weeks. It doesn't check logs or fill
+It can't rule out smaller differences or wait 30 days in real time. It doesn't check logs or fill
 all of `stored`. It skips limits too large to try, and tests pages with HTTP requests.
 Some checks need room for several frames at once. The kit says when it leaves them out.
 
@@ -185,7 +185,6 @@ Any matching permission counts. Omitted `until` and `app_at` mean `null`.
 
 - `may` is `take`, `put` or `both`. `most` is for open lines. Pass over it.
 - `until`: the place goes by itself at that moment, with all that is in it. A time already past works too.
-  Your clock counts, and the home reads it from `now`.
 - `app_at`: see "A page from another address".
 - 400: a `kind` that you don't have, another `kind` than before, an `app_at` that is no address, or
   a place closed with a last frame. 507: one place too many. The place of another home gets the 404.
@@ -199,14 +198,12 @@ A bad last frame for a missing place gets 400 too. A valid one gets 204 and crea
 If replacing the contents of an open place with the last frame would exceed `stored`,
 answer 507 and leave the place as it was.
 
-If the place was closed before with a frame, another frame changes nothing. A call without one takes
-the place away.
+If the place was closed before with a frame, nothing changes, whatever comes now.
 
 - Without a frame, the place is gone and may be opened again.
 - With one, everything else in it goes, and the doors stay for taking. Whoever asks gets this
-  one frame, **whatever mark they ask from**. It takes no mail and can't be opened again as long
-  as it is there. It goes at its `until`, or when the home takes it away. Without an `until` that can
-  be years: a lost phone may ask late. It counts towards `places` and `stored`.
+  one frame, **whatever mark they ask from**. It takes no mail and can't be opened again. It is gone
+  after 30 days, or at its `until` if that comes first.
 
 ### `POST /v1/exchange` (home)
 
