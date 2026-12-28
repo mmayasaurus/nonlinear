@@ -76,6 +76,21 @@ for (const { name, least, ...where } of pages) {
   })
 }
 
+for (const layout of ['list', 'board']) {
+  test(`the same while issues are chosen, and while somebody searches: ${layout}`, async ({ page }) => {
+    const said = await openGallery(page, { ...look, only: 'issues', layout })
+    await page.locator('[data-issue="TST-21"]').focus()
+    await page.keyboard.press('x')
+    await expect(page.getByRole('toolbar')).toBeVisible()
+    expect((await grounds(page)).wrong).toEqual([])
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Meta+f')
+    await expect(page.getByRole('searchbox', { name: 'Search in this view' })).toBeVisible()
+    expect((await grounds(page)).wrong).toEqual([])
+    expect(said).toEqual([])
+  })
+}
+
 test('the same for what opens over the page, and for what is pointed at', async ({ page }) => {
   const said = await openGallery(page, look)
   let count = 0

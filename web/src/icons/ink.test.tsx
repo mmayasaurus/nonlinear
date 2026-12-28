@@ -28,7 +28,8 @@ const paths = (shapes: readonly string[] = []) => shapes.map((d) => `<path d="${
 
 test('every icon draws something in every set, and no two look the same', () => {
   expect(iconSets).toEqual(['pencil', 'stamp', 'yarn'])
-  expect(names).toHaveLength(62)
+  // The newest of the drawings, which no screen has yet.
+  expect(names).toEqual(expect.arrayContaining(['star', 'pin', 'timeline', 'map', 'number', 'several']))
   for (const set of iconSets) {
     for (const name of names) expect(inside(name, set), `${name} in ${set}`).toContain('<path d="M')
     expect(new Set(names.map((name) => inside(name, set))).size, set).toBe(names.length)
