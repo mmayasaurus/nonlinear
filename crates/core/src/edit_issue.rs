@@ -14,7 +14,9 @@ use crate::issues::{
     issue_name, proof_level, same_issue, touch,
 };
 use crate::label_names::own_look;
-use crate::labels::{Labels, On, Worn, one_shows, own_level, own_looks, shown_now};
+use crate::labels::{
+    Labels, On, Worn, changed_in_trash, level_since, one_shows, own_level, own_looks, shown_now,
+};
 use crate::lines::{as_seen as lines_as_seen, as_wanted as lines_as_wanted, lines_now, set_lines};
 use crate::people::{Person, person};
 use crate::projects::in_this_team;
@@ -127,7 +129,12 @@ pub(crate) fn as_seen(
             }
             Ok(true)
         }
-        Field::ProofLevel if stays_for_the_owner(tx, issue.id, to, purpose)? => Ok(true),
+        // Count later choices, including one in the same step. Read through
+        // this undo too, since it may already have taken that choice back.
+        Field::ProofLevel if let Purpose::TakeBack { event, .. } = purpose => Ok(there(to)?
+            || there(from)?
+                && !level_since(conn, issue.id, event, i64::MAX)?
+                    .is_some_and(|change| change.chosen)),
         // Two who change different ones don't undo each other.
         Field::Owners => Ok(true),
         Field::Labels => labels(tx, issue)?.as_seen(change, purpose),
@@ -187,7 +194,6 @@ pub(crate) fn set(
         Field::Priority => ("priority", to.clone()),
         Field::Estimate => ("estimate", to.clone()),
         Field::DueOn => ("due_on", to.clone()),
-        Field::ProofLevel if stays_for_the_owner(tx, issue.id, to, purpose)? => return Ok(()),
         Field::ProofLevel => return set_proof_level(tx, issue.id, to),
         Field::Project => {
             if let Some(project) = to.as_i64() {
@@ -266,32 +272,48 @@ pub(crate) fn set_proof_level(tx: &Tx, issue: i64, to: &Value) -> Result<(), Cor
         .save(tx, "issue.proof_level")
 }
 
-/// Whether an issue keeps the owner's level although what gave it that is taken back, because a
-/// label for the owner's own look is on that didn't come with the same step. One in the trash
-/// doesn't count.
-///
-/// That goes by how it was when this line was written, and not by when the label came on: if one
-/// was there to see before that step, somebody had chosen the other level beside it, and gets
-/// that back.
+/// A label that will show after the undo needs the owner's level, even if
+/// the label and the level go back on separate lines. A choice made beside
+/// a visible label before the step is the exception.
 pub(crate) fn stays_for_the_owner(
-    tx: &Tx,
+    conn: &Connection,
     issue: i64,
-    to: &Value,
-    purpose: Purpose,
+    event: &Event,
 ) -> Result<bool, CoreError> {
-    let Purpose::TakeBack { event, .. } = purpose else {
-        return Ok(false);
-    };
-    if to == "owner" || own_level(tx.conn, issue)?.as_deref() != Some("owner") {
+    if event.before["own_look"] == true {
         return Ok(false);
     }
-    let looks = own_looks(tx.conn, issue)?;
-    let came = came_in_this_step(tx.conn, issue, event)?;
+    // The label may already have been hidden by the time this step
+    // replaced a choice made while it still showed.
+    if level_since(conn, issue, 0, event.id)?
+        .is_some_and(|change| change.chosen && change.beside_label)
+    {
+        return Ok(false);
+    }
+    // The level can go back before the move or edit that took a hidden
+    // label off. By now the label may be out of the trash again.
+    let mut statement = conn.prepare(
+        "SELECT made.id, labels.id, labels.grp, labels.name
+         FROM events it JOIN events made ON made.issue_id = ?1 AND made.step = it.step
+         JOIN json_each(coalesce(made.before -> 'fields' -> 'labels' -> 'add',
+                                 made.before -> 'labels')) old JOIN labels ON labels.id = old.value
+         WHERE it.id = ?2 AND made.kind IN ('issue.team', 'issue.label')
+           AND labels.trashed_at IS NULL",
+    )?;
+    let mut rows = statement.query([issue, event.id])?;
+    while let Some(row) = rows.next()? {
+        let (group, name): (Option<String>, String) = (row.get(2)?, row.get(3)?);
+        if own_look(group.as_deref(), &name)
+            && changed_in_trash(conn, issue, row.get(1)?, row.get(0)?)?
+        {
+            return Ok(true);
+        }
+    }
+    let looks = own_looks(conn, issue)?;
+    let came = came_in_this_step(conn, issue, event.id)?;
     // Those that come off again with the same step don't count.
     let mut looks = looks.iter().filter(|look| look.shows);
-    let stays = looks.any(|look| !came.contains(&look.id));
-    let was_there = Event::read(tx.conn, event)?.before["own_look"] == true;
-    Ok(stays && !was_there)
+    Ok(looks.any(|look| !came.contains(&look.id)))
 }
 
 /// Whether one of these labels for the owner's own look was there to see before this step.

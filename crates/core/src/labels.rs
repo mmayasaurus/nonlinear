@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::edit::Purpose;
@@ -16,7 +16,8 @@ use crate::sizes::LABELS;
 use crate::things::begin;
 use crate::trash::Binned;
 use crate::undo::Event;
-use crate::{Actor, Change, CoreError, Field, TrashKind, Tx, given_back};
+use crate::views::shown;
+use crate::{Actor, Change, ChangedSince, CoreError, Field, Ms, TrashKind, Tx, given_back};
 
 /// The labels that a team's issues can have, and those that one issue or project has.
 /// Read once for however many labels it is given.
@@ -175,14 +176,132 @@ pub(crate) fn own_level(conn: &Connection, issue: i64) -> Result<Option<String>,
     Ok(conn.query_row(sql, [issue], |r| r.get(0))?)
 }
 
+/// When the label went into the trash, if it was still there at this point.
+pub(crate) fn in_trash_since(
+    conn: &Connection,
+    label: i64,
+    before: i64,
+) -> Result<Option<(i64, i64)>, CoreError> {
+    let sql = "SELECT id, step FROM events WHERE kind = 'label.trash'
+               AND id = (SELECT max(id) FROM events WHERE id < ?2
+                   AND kind IN ('label.trash', 'label.put_back') AND after ->> 'label' = ?1)";
+    Ok(conn
+        .query_row(sql, [label, before], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?)
+}
+
+pub(crate) struct LevelChange {
+    pub step: i64,
+    pub beside_label: bool,
+    pub chosen: bool,
+    by: String,
+    at: Ms,
+}
+
+impl LevelChange {
+    pub(crate) fn question(
+        self,
+        conn: &Connection,
+        issue: i64,
+        now: Option<String>,
+        back: Option<String>,
+    ) -> Result<ChangedSince, CoreError> {
+        Ok(ChangedSince {
+            what: issue_name(conn, issue)?,
+            field: Some(Field::ProofLevel),
+            called: Field::ProofLevel.called().into(),
+            now,
+            back,
+            by: Some(shown(conn, self.by)?),
+            at: Some(self.at),
+            also: None,
+        })
+    }
+}
+
+/// Follow an undo back to the choice it restored. A move or a label can
+/// bring a level on the way back without having changed it on the way there.
+pub(crate) fn level_since(
+    conn: &Connection,
+    issue: i64,
+    after: i64,
+    mut before: i64,
+) -> Result<Option<LevelChange>, CoreError> {
+    let mut statement = conn.prepare_cached(
+        "SELECT it.step, it.actor, it.at, it.op IS 'edit' AND it.after ->> 'own_look' IS 1,
+                original.id, original.before ->> 'own_look' IS 1,
+                it.op IS 'edit' AND it.kind = 'issue.proof_level'
+         FROM events it LEFT JOIN events original ON original.id = (
+             SELECT min(id) FROM events WHERE issue_id = ?1 AND id >= it.undoes
+               AND step = it.undoes AND before -> 'fields' -> 'proof_level' IS NOT NULL)
+         WHERE it.id = (SELECT max(id) FROM events WHERE issue_id = ?1
+             AND id > ?2 AND id < ?3 AND after -> 'fields' -> 'proof_level' IS NOT NULL)",
+    )?;
+    let mut beside_label = false;
+    loop {
+        let mut rows = statement.query([issue, after, before])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+        // Go back to the first level change for this issue. A label can
+        // have come off earlier in the same step.
+        beside_label |= row.get::<_, bool>(5)?;
+        if let Some(first) = row.get::<_, Option<i64>>(4)?
+            && first > after
+            && first < before
+        {
+            before = first;
+            continue;
+        }
+        return Ok(Some(LevelChange {
+            step: row.get(0)?,
+            by: row.get(1)?,
+            at: row.get(2)?,
+            beside_label: beside_label || row.get(3)?,
+            chosen: row.get(6)?,
+        }));
+    }
+}
+
+pub(crate) fn changed_in_trash(
+    conn: &Connection,
+    issue: i64,
+    label: i64,
+    before: i64,
+) -> Result<bool, CoreError> {
+    let Some((gone, _)) = in_trash_since(conn, label, before)? else {
+        return Ok(false);
+    };
+    Ok(level_since(conn, issue, gone, before)?.is_some_and(|change| !change.beside_label))
+}
+
 /// Whether the owner's level has to come with that label when an undo puts it on again.
-/// `before` is what the history kept from when it was on: if somebody had chosen another level
+/// The history says what the level was when it was on. If somebody chose another level
 /// beside the label, it is as they left it. If the history didn't keep that yet, it comes, or an
 /// agent could pass what the owner wants to see.
-pub(crate) fn owner_comes_along(before: &Value) -> bool {
-    let changed = before["fields"].get(name_of(Field::ProofLevel));
-    let level = changed.or(before.get("own_level"));
-    level.is_none_or(|level| level == "owner")
+pub(crate) fn owner_comes_along(
+    conn: &Connection,
+    issue: i64,
+    event: &Event,
+    worn: &[Worn],
+) -> Result<bool, CoreError> {
+    let changed = event.before["fields"].get(name_of(Field::ProofLevel));
+    let level = changed.or(event.before.get("own_level"));
+    // A later level replaces the one in the history. Keep it only if it
+    // was chosen beside another visible label.
+    if let Some(change) = level_since(conn, issue, event.id, i64::MAX)? {
+        return Ok(!change.beside_label);
+    }
+    if level.is_none_or(|level| level == "owner") {
+        return Ok(true);
+    }
+    for label in worn {
+        if label.shows && label.is_own_look() && changed_in_trash(conn, issue, label.id, event.id)?
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Whether the step of this event has changed the issue's level by a line of its own. Then it
@@ -524,12 +643,16 @@ impl Labels {
         let was_there = one_was_there(tx, issue.id, &own_looks(tx.conn, issue.id)?)?;
         let added = self.do_swap(tx, On::Issue(issue.id), issue.team, &swap)?;
         let mut said = note_swap(Said::of_issue(issue.id), &added, &swap.off);
-        let all_gone = one_goes && !self.worn.iter().any(Worn::is_own_look);
+        let is_there = self
+            .worn
+            .iter()
+            .any(|worn| worn.shows && worn.is_own_look());
+        let all_gone = one_goes && !is_there;
         let own = own_level(tx.conn, issue.id)?;
         let level = match (own.as_deref(), purpose) {
             (own, Purpose::TakeBack { event, .. }) => {
-                let before = Event::read(tx.conn, event)?.before;
-                let along = comes && owner_comes_along(&before);
+                let line = Event::read(tx.conn, event)?;
+                let along = comes && owner_comes_along(tx.conn, issue.id, &line, &self.worn)?;
                 if along && !level_has_its_own_line(tx.conn, event)? {
                     Some("owner")
                 } else {
@@ -549,7 +672,6 @@ impl Labels {
                 params![level, issue.id],
             )?;
             // As with a change of the level itself, for whoever takes this back.
-            let is_there = one_shows(&own_looks(tx.conn, issue.id)?);
             said = said
                 .note("own_look", json!(was_there), json!(is_there))
                 .field(Field::ProofLevel, json!(own), json!(level));

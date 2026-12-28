@@ -18,7 +18,7 @@ use crate::claims::holder;
 use crate::crew_settings::teams_in_words;
 use crate::edit::{Purpose, Since, edit_in, now};
 use crate::edit_events::name_of;
-use crate::edit_issue::stays_for_the_owner;
+use crate::edit_issue::{set_proof_level, stays_for_the_owner};
 use crate::edit_rules::{Kind, changed_by};
 use crate::error::{given_back, losing_words, nobody_changed};
 use crate::history::{label_names, one, relation};
@@ -26,7 +26,7 @@ use crate::history_fields::field_words;
 use crate::issues::{is_there, issue_name};
 use crate::label_join::{current_join, held_up_by, lies_in_the_trash, turned_around, worn_again};
 use crate::label_names::OWNER_CHECKS;
-use crate::labels::{one_shows, own_looks};
+use crate::labels::{level_since, one_shows, own_level, own_looks};
 use crate::moved_issues::{Moving, move_back};
 use crate::owner_name::called_again;
 use crate::relations::tie_again;
@@ -132,16 +132,22 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
         };
         match way {
             Way::Edit(kind) => {
-                let back = way_back(tx.conn, *kind, &event)?;
+                let mut back = way_back(tx.conn, *kind, &event)?;
                 let level = back
                     .changes
-                    .iter()
+                    .iter_mut()
                     .find(|one| one.field == Field::ProofLevel);
                 if let (Some(level), Some(issue)) = (level, event.issue)
-                    && !said.level_stays.contains(&issue)
-                    && stays_for_the_owner(tx, issue, &level.to, purpose)?
+                    && level.to != "owner"
+                    && stays_for_the_owner(tx.conn, issue, &event)?
                 {
-                    said.level_stays.push(issue);
+                    // Compare and ask about the level the issue will actually get.
+                    level.to = json!("owner");
+                    if !said.level_stays.contains(&issue)
+                        && own_level(tx.conn, issue)?.as_deref() == Some("owner")
+                    {
+                        said.level_stays.push(issue);
+                    }
                 }
                 let before = newest_event(tx.conn)?;
                 edit_in(tx, slice::from_ref(&back), purpose)?;
@@ -183,6 +189,27 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 let issue = issue.map(|issue| issue_name(tx.conn, issue)).transpose()?;
                 said.also.push((issue, so));
                 went_too.extend(more);
+            }
+            // Only a return that set the level can take it away again.
+            // Someone may since have chosen that same level by hand.
+            Way::None if event.kind == "issue.proof_level" => {
+                let field = name_of(Field::ProofLevel);
+                if event.after["fields"][&field] == "owner"
+                    && let Some(issue) = event.issue
+                    && own_level(tx.conn, issue)?.as_deref() == Some("owner")
+                    && !one_shows(&own_looks(tx.conn, issue)?)
+                {
+                    let back = &event.before["fields"][&field];
+                    if let Some(change) = level_since(tx.conn, issue, event.id, at + 1)? {
+                        went_too.push(change.question(
+                            tx.conn,
+                            issue,
+                            Some("owner".into()),
+                            value_words(tx.conn, Field::ProofLevel, back)?,
+                        )?);
+                    }
+                    set_proof_level(tx, issue, back)?;
+                }
             }
             // Whoever had it doesn't have it again. For who was retired that is said already.
             Way::None => {
