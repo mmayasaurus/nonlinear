@@ -181,7 +181,6 @@
     display: grid;
     place-items: center;
     width: 100%;
-    max-height: 60cqh;
     border: 1px solid var(--line);
     border-radius: 14px;
     background: var(--well);
@@ -189,6 +188,7 @@
 
     &:is(img, video) {
       display: block;
+      max-height: 60cqh;
       object-fit: contain;
     }
     &:not(img, video) {
@@ -247,6 +247,9 @@
     border-radius: 12px;
     line-height: 1.45;
 
+    input {
+      height: 48px;
+    }
     textarea {
       min-height: 6.5rem;
       padding: 12px 0;

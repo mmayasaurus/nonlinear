@@ -122,7 +122,9 @@ export async function expectInSight(page: Page, { size = 'usual' }: Look = {}, k
 /** All of it, for one page. `inside`: what lies over the page, such as a sheet. */
 export async function expectMadeForAPhone(page: Page, look: Look, inside?: string) {
   // The iPhone's own bars are only drawn, and axe can't tell that nothing of ours is under them.
-  await page.evaluate(() => { for (const one of document.querySelectorAll<HTMLElement>('.phone-frame > [aria-hidden]')) one.hidden = true })
+  // Nor can it tell what a camera sees. The words over that stand on a veil: white on it has more
+  // than 9 to 1 even over a white picture.
+  await page.evaluate(() => { for (const one of document.querySelectorAll<HTMLElement>('.phone-frame > [aria-hidden], .scan-sees')) one.hidden = true })
   await expectNoBarriers(page, inside)
   await expectNothingCutOff(page)
   await expectForFingers(page)

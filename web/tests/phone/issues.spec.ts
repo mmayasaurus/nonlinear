@@ -21,7 +21,7 @@ for (const { name, ...look } of looks) {
 
 test('what is stuck stands first, then the statuses in their order', async ({ page }) => {
   await open(page, 'PhoneList')
-  await expect(page.locator('.phone-issues h2')).toHaveText([/^Stuck 1/, /^To do/, /^In progress/, /^In review/, /^Needs a check/, /^Done/].sort(() => 0))
+  await expect(page.locator('.phone-issues h2')).toHaveText([/^Stuck 1$/, /^In progress 3$/, /^In review 2$/, /^Needs a check 3$/, /^To do 1$/, /^Done \d$/])
   await expect(group(page, /^Stuck/).getByRole('link')).toHaveAccessibleName(/Bring issues over from another tracker TST-21, stuck/)
   await expect(group(page, /^In progress/)).toContainText('TST-14, working, 12 min')
   await expect(group(page, /^In progress/)).toContainText('TST-15, waiting on you')

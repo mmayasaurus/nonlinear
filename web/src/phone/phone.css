@@ -86,6 +86,8 @@
     &:last-child,
     &:has(+ [role='status']:empty:last-child) {
       padding-bottom: calc(14px + var(--edge-bottom));
+      /* What the keys lead to comes to stand above it as well. */
+      scroll-padding-bottom: calc(4px + var(--edge-bottom));
     }
     .phone:has(.tabs) > .phone-screen > & {
       padding-bottom: 14px;
@@ -120,6 +122,9 @@
   }
 
   .back {
+    /* The letters of a big title below reach above their own line. The press is the link's. */
+    position: relative;
+    z-index: 1;
     flex: none;
     display: flex;
     align-items: center;
@@ -246,21 +251,24 @@
     font-weight: 700;
     --ko: var(--stuck);
   }
+  /* Beside each other as long as both have room for their words, and else one below the other. */
   .low-two {
-    display: grid;
-    grid-template-columns: minmax(max-content, 1fr) minmax(max-content, 1fr);
+    display: flex;
+    flex-wrap: wrap;
     gap: 10px;
 
     .big {
-      padding-inline: 6px;
+      flex: 1 1 0;
+      padding-inline: 10px;
+    }
+    .big-words {
+      min-width: max-content;
+    }
+    &:not(.low-two-one-bigger) .big {
       font-size: 0.94rem;
     }
-    &.low-two-one-bigger {
-      grid-template-columns: minmax(max-content, 1fr) minmax(max-content, 1.35fr);
-
-      .big {
-        font-size: 1rem;
-      }
+    &.low-two-one-bigger .big:last-child {
+      flex-grow: 1.35;
     }
   }
 
@@ -576,7 +584,7 @@
     background: var(--line);
   }
   .sheet-back {
-    margin: -8px 0 -14px -8px;
+    margin: -8px 0 -5px -8px;
   }
   .sheet-head {
     flex: none;
@@ -589,7 +597,8 @@
       min-width: 0;
     }
     > .say {
-      margin: -7px -8px -7px 0;
+      margin: -7px 0;
+      padding-right: 0;
     }
   }
   .sheet-title {
@@ -746,6 +755,9 @@
       max-height: none;
       overflow: visible;
     }
+    .scan > .scan-view {
+      flex: none;
+    }
     .sheet {
       overflow-y: auto;
     }
@@ -777,9 +789,29 @@
     }
   }
   @container phone (width < 15rem) {
-    .low-two,
-    .low-two.low-two-one-bigger {
-      grid-template-columns: 1fr;
+    /* What is chosen now stands below the name of it, so that no word has to break. */
+    .line {
+      flex-wrap: wrap;
+      row-gap: 0;
+    }
+    .line-now {
+      order: 1;
+      flex-basis: 100%;
+      padding-left: 37px;
+      text-align: left;
+    }
+    .low-two .big {
+      flex-basis: 100%;
+    }
+    .low-two .big-words {
+      min-width: 0;
+    }
+    .find-line {
+      flex-wrap: wrap;
+
+      > .search-box {
+        flex-basis: 100%;
+      }
     }
   }
   /* The smallest iPhone: what is around gets narrower, and nothing that is pressed does. */

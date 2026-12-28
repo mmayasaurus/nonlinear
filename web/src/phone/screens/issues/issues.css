@@ -141,7 +141,8 @@
     font-weight: 500;
 
     input {
-      min-width: 9rem;
+      min-width: min(9rem, 100%);
+      max-width: 100%;
       min-height: 44px;
       padding: 0 12px;
       border: 1px solid var(--line);

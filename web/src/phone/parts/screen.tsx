@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { Portrait } from '../../icons/portraits.tsx'
@@ -26,8 +26,16 @@ interface ScreenProps {
 /** One screen: what stands at the top, what can be scrolled, and what there is to press. With
     very big letters there is no room for that. Then all of it scrolls. */
 export function Screen({ label, head, low, isLowPlain = false, isWide = false, end, children }: ScreenProps) {
+  // With very big letters the page itself scrolls. Then the Tab key has to reach it.
+  const [scrolls, setScrolls] = useState(false)
+  const watch = useCallback((page: HTMLElement | null) => {
+    if (!page) return
+    const sizes = new ResizeObserver(() => { setScrolls(getComputedStyle(page).overflowY === 'auto' && page.scrollHeight > page.clientHeight) })
+    for (const one of [page, ...page.children]) sizes.observe(one)
+    return () => { sizes.disconnect() }
+  }, [])
   return (
-    <main className="phone-screen" tabIndex={-1}>
+    <main ref={watch} className="phone-screen" tabIndex={scrolls ? 0 : -1}>
       {head}
       <Scroller label={label} className={isWide ? 'screen-goes-on screen-wide' : 'screen-goes-on'}>{children}</Scroller>
       {low !== undefined && <div className={isLowPlain ? 'low low-plain' : 'low'}>{low}</div>}

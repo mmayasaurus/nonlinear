@@ -57,12 +57,9 @@
     align-items: center;
     gap: 8px;
   }
-  .one-line {
+  .row-words > .news-about > .news-title {
     flex: 1;
     min-width: 0;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
   }
   .news-new {
     flex: none;

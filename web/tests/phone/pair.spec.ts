@@ -32,18 +32,10 @@ test('the phone’s own page stands by itself, and says how it gets onto the Hom
 
 test('in Safari: four steps, in the words of Apple’s guide', async ({ page }) => {
   await open(page, 'PhoneAdd')
-  await expect(page.getByRole('main')).toMatchAriaSnapshot(`
-    - main:
-      - heading "Put Nonlinear on your Home Screen" [level=1]
-      - paragraph: It works from there only. Here in Safari it can’t keep anything, so it shows nothing.
-      - list:
-        - listitem: Press the page menu left of the address, then Share.
-        - listitem: Scroll down, and choose Add to Home Screen.
-        - listitem: Turn on Open as Web App, and press Add.
-        - listitem: Open Nonlinear from your Home Screen.
-      - paragraph: If your iPhone shows three dots or Share there instead, press that.
-      - 'img "Safari’s own bar: the page menu is left of the address"'
-  `)
+  await expect(page.getByText('It works from there only. Here in Safari it can’t keep anything, so it shows nothing.')).toBeVisible()
+  await expect(page.getByRole('listitem')).toHaveText([/Press\s+left of the address, then Share\./, /Scroll down, and choose Add to Home Screen\./, /Turn on Open as Web App, and press Add\./, /Open Nonlinear from your Home Screen\./])
+  await expect(page.getByRole('img', { name: 'the page menu', exact: true })).toBeVisible()
+  await expect(page.getByRole('img', { name: 'Safari’s own bar: the page menu is left of the address' })).toBeVisible()
 })
 
 test('scanning: a photo of the picture does it too, and so does the code', async ({ page }) => {

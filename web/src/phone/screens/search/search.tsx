@@ -44,7 +44,7 @@ export function Search({ to, cancel, typed, onType, found, crew, days }: SearchP
       label="Search"
       head={
         <header className="search-head">
-          <h1 role="status">{words === '' ? 'Search' : isSearching ? 'Searching…' : `${isMore ? 'More than ' : ''}${String(hits.length)} found`}</h1>
+          <div role="status"><h1>{words === '' ? 'Search' : isSearching ? 'Searching…' : `${isMore ? 'More than ' : ''}${String(hits.length)} found`}</h1></div>
           {hits.length > 0 && <Small>Newest first</Small>}
         </header>
       }

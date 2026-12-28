@@ -5,6 +5,7 @@ import { Portrait } from '../../../icons/portraits.tsx'
 import { Lasting, useClock, When } from '../../../parts/ago.tsx'
 import { Empty } from '../../../parts/empty.tsx'
 import { Leads } from '../../../parts/link.tsx'
+import { Title } from '../../../parts/title.tsx'
 import { Words } from '../../../parts/long-words.tsx'
 import type { PullSaid } from '../../../screens/crew/types.ts'
 import { doingNow } from '../../../screens/crew/words.ts'
@@ -85,7 +86,7 @@ function Member({ one, href, saidOf }: { one: CrewMember; href: string } & Pick<
         {row && (
           <span className="member-line">
             <StatusMark kind={row.flags.includes('stuck') ? 'stuck' : row.status_kind} size={20} silent />
-            <span className="one-line"><Words>{`${row.id}, ${row.title}`}</Words></span>
+            <span className="member-words"><Title lines={1}>{`${row.id}, ${row.title}`}</Title></span>
           </span>
         )}
         {pull && <PullLine pull={pull} said={saidOf?.(pull)} />}
@@ -99,7 +100,7 @@ function PullLine({ pull, said }: { pull: PullMark; said: PullSaid | undefined }
   return (
     <span className="member-line small">
       <span className="member-pull"><Icon name="pr" size={18} color={pull.state === 'merged' ? 'done' : pull.state === 'open' ? 'rev' : 'mut'} /></span>
-      <span className="one-line">Pull request {pull.number}, <span data-loud={color !== 'mut' || undefined} style={{ color: `var(--${color})` }}>{says}</span></span>
+      <span className="member-words">Pull request {pull.number}, <span data-loud={color !== 'mut' || undefined} style={{ color: `var(--${color})` }}>{says}</span></span>
     </span>
   )
 }

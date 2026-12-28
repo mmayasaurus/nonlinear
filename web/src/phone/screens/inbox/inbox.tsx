@@ -4,6 +4,7 @@ import { Icon } from '../../../icons/icon.tsx'
 import { FlagMark, StatusMark } from '../../../icons/marks.tsx'
 import { When } from '../../../parts/ago.tsx'
 import { Empty } from '../../../parts/empty.tsx'
+import { Title } from '../../../parts/title.tsx'
 import { Words } from '../../../parts/long-words.tsx'
 import type { Around } from '../../around.ts'
 import { Round } from '../../parts/press.tsx'
@@ -76,7 +77,7 @@ function News({ one, title, href, onRead }: { one: NewsLine; title: string | und
           <span className="row-when"><When at={one.at} /></span>
         </span>
         <span className="news-about small">
-          <span className="one-line"><Words>{title === undefined ? one.issue : `${one.issue}, ${title}`}</Words></span>
+          <span className="news-title"><Title lines={1}>{title === undefined ? one.issue : `${one.issue}, ${title}`}</Title></span>
           {isNew && <span className="news-new" role="img" aria-label="New" />}
         </span>
       </span>

@@ -35,7 +35,7 @@ interface PickProps {
 export function Pick({ label, choices, value, several = false, onPick }: PickProps) {
   const groups = [...new Set(choices.map(({ group }) => group))]
   const line = ({ id, name, icon, note, right }: Choice) => (
-    <ListBoxItem key={id} id={id} textValue={name} className="line pick-line" aria-label={right === undefined ? name : `${name}, ${String(right)}`}>
+    <ListBoxItem key={id} id={id} textValue={name} className="line pick-line">
       {({ isSelected }) => (
         <>
           <Lead icon={icon} size={22} />

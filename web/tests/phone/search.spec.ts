@@ -10,7 +10,7 @@ for (const { name, ...look } of looks) {
   test(`${name}: it can be read, pressed and reached`, async ({ page }) => {
     const said = await open(page, 'PhoneSearch', look, { typed: 'undo' })
     await expectMadeForAPhone(page, look)
-    said.push(...(await open(page, 'PhoneSearch', look, { typed: 'nothing like it' })))
+    said.push(...(await open(page, 'PhoneSearch', look, { typed: 'zzz' })))
     await expectMadeForAPhone(page, look)
     expect(said).toEqual([])
   })

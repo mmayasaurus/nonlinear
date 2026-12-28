@@ -4,6 +4,7 @@ import { asked, expectInSight, expectMadeForAPhone, looks, open, tap } from './p
 // One issue on the phone: its fields, its talk and its menu.
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name })
+const inSheet = (page: Page, name: string | RegExp) => page.locator('.sheet').getByRole('button', { name })
 const menu = (page: Page) => button(page, 'What you can do with it')
 
 for (const { name, ...look } of looks) {
@@ -93,10 +94,10 @@ test('a value is changed where it stands, and in the menu', async ({ page }) => 
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(button(page, 'Priority: High')).toBeVisible()
   await tap(page, menu(page))
-  await tap(page, button(page, /^Status/))
+  await tap(page, inSheet(page, /^Status/))
   // Back to the menu, and not out of it.
-  await tap(page, button(page, 'TST-14'))
-  await tap(page, button(page, /^Status/))
+  await tap(page, inSheet(page, 'TST-14'))
+  await tap(page, inSheet(page, /^Status/))
   await tap(page, page.getByRole('option', { name: 'To do' }))
   await expect(button(page, 'Status: To do')).toBeVisible()
   expect(await asked(page)).toEqual(['change TST-14 {"is":"priority","to":2}', 'change TST-14 {"is":"status","to":2}'])
@@ -106,7 +107,7 @@ test('a day by one press, any other day, and none', async ({ page }) => {
   await open(page, 'PhoneIssue')
   const due = async () => {
     await tap(page, menu(page))
-    await tap(page, button(page, /^Due/))
+    await tap(page, inSheet(page, /^Due/))
   }
   await due()
   await page.getByLabel('Another day').fill('2027-03-04')
@@ -119,7 +120,7 @@ test('a day by one press, any other day, and none', async ({ page }) => {
 test('several labels, and of a group only one', async ({ page }) => {
   await open(page, 'PhoneIssue')
   await tap(page, menu(page))
-  await tap(page, button(page, /^Labels/))
+  await tap(page, inSheet(page, /^Labels/))
   await expect(page.getByRole('option', { name: 'Database' })).toHaveAttribute('aria-selected', 'true')
   await tap(page, page.getByRole('option', { name: 'Small' }))
   await tap(page, page.getByRole('option', { name: 'Big' }))
@@ -131,7 +132,7 @@ test('several labels, and of a group only one', async ({ page }) => {
 test('how much one hears of it', async ({ page }) => {
   await open(page, 'PhoneIssue')
   await tap(page, menu(page))
-  await tap(page, button(page, /^Tell me about it/))
+  await tap(page, inSheet(page, /^Tell me about it/))
   await expect(page.getByText('Questions to you and checks still come through.')).toBeVisible()
   await tap(page, page.getByRole('option', { name: 'Nothing' }))
   expect(await asked(page)).toEqual(['change TST-14 {"is":"tell","to":"nothing"}'])
@@ -140,18 +141,18 @@ test('how much one hears of it', async ({ page }) => {
 test('ending a claim and the trash are asked about first, and “no” does nothing', async ({ page }) => {
   await open(page, 'PhoneIssue')
   await tap(page, menu(page))
-  await tap(page, button(page, 'End agent-a’s claim…'))
+  await tap(page, inSheet(page, 'End agent-a’s claim…'))
   const ask = page.getByRole('alertdialog')
   await expect(ask).toContainText('The issue goes back to To do, and what agent-a found out stays with it. agent-a is told at its next step.')
   await tap(page, button(page, 'Leave it'))
   await expect(ask).toHaveCount(0)
   await tap(page, menu(page))
-  await tap(page, button(page, 'Put it in the trash'))
+  await tap(page, inSheet(page, 'Put it in the trash'))
   await expect(ask).toContainText('On your Mac you can take it out of the trash again.')
   await tap(page, button(page, 'Keep it'))
   expect(await asked(page)).toEqual([])
   await tap(page, menu(page))
-  await tap(page, button(page, 'End agent-a’s claim…'))
+  await tap(page, inSheet(page, 'End agent-a’s claim…'))
   await tap(page, button(page, 'End the claim'))
   await expect(page.getByText('Nobody has it')).toBeVisible()
   expect((await asked(page))[0]).toMatch(/^change TST-14 {"is":"end_claim","whose":"agent-a","since":\d+}$/)

@@ -9,7 +9,9 @@
     display: flex;
     flex-direction: column;
     gap: 14px;
-    margin-inline: -4px;
+  }
+  .phone-screen .screen-goes-on:has(> div > .settings-of-phone) {
+    padding-inline: 16px;
   }
   .settings-me {
     display: flex;
@@ -112,6 +114,17 @@
 
       > span {
         margin-left: 23px;
+      }
+    }
+  }
+
+  @container phone (width < 15rem) {
+    .settings-me {
+      flex-wrap: wrap;
+
+      > span {
+        order: 1;
+        flex-basis: 100%;
       }
     }
   }

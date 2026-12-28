@@ -31,6 +31,10 @@
       font-size: 0.88rem;
     }
   }
+  .member-words {
+    flex: 1;
+    min-width: 0;
+  }
   .member-pull {
     flex: none;
     display: grid;
