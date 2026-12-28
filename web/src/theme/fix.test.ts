@@ -2,6 +2,7 @@ import { cpuUsage } from 'node:process'
 import { inspect } from 'node:util'
 import { OKLCH, sRGB, to } from 'colorjs.io/fn'
 import { describe, expect, test, vi } from 'vitest'
+import { atMost } from '../../scripts/slower.ts'
 import { blocksIn } from './blocks.ts'
 import { contrast, partsOf } from './contrast.ts'
 import { changed, chosen, derive, isDark, type Own } from './derive.ts'
@@ -445,10 +446,10 @@ test('one fix takes less than 50 milliseconds', () => {
   const hardest = [...fixed].sort((a, b) => b.took - a.took).slice(0, 20)
   for (const { name, base, was } of hardest) {
     let quickest = Infinity
-    for (let i = 0; i < 100 && quickest >= 50; i++) {
+    for (let i = 0; i < 100 && quickest >= atMost(50); i++) {
       quickest = Math.min(quickest, worked(() => fix(base, was)))
     }
-    expect(quickest, said({ name, own: was })).toBeLessThan(50)
+    expect(quickest, said({ name, own: was })).toBeLessThan(atMost(50))
   }
 })
 

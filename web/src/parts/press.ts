@@ -19,7 +19,7 @@
 // beginning of each, in `detail`. press.spec.ts fails if one of the three stops being so.
 
 /** In pixels. A hand that presses twice moves less, and one that aims anew moves more. */
-const MOVED = 10
+export const MOVED = 10
 /** In milliseconds. Long enough to see what is there now. */
 const SEEN = 1500
 /** A finger gives no click count on the way down. Count nearby taps this many ms apart. */
@@ -118,6 +118,11 @@ function apart(a: Place, b: Place): number {
   return Math.hypot(a.x - b.x, a.y - b.y)
 }
 
+/** Whether what scrolls now is moved by the hand, and not by the page. */
+export function isByWheel(): boolean {
+  return performance.now() - wheeled < WHEELED
+}
+
 /** From now on this is what lies under the pointer. If it becomes something else while it
     stays the same element, that is noticed too. */
 function see(now: Under) {
@@ -155,8 +160,7 @@ function onPointer(event: PointerEvent) {
     return
   }
   // Whoever turns the wheel moves the page under the pointer by hand, and looks at it.
-  const byWheel = performance.now() - wheeled < WHEELED
-  if (byWheel) see(now)
+  if (isByWheel()) see(now)
   // WebKit says by itself that something else lies there now.
   else if (!hasMoved) comeUp(now)
   // A hand is never quite still. Either the pointer went over an edge by a little, or what

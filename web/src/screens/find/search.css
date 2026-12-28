@@ -1,0 +1,217 @@
+@layer screens {
+  .search {
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    background: var(--panel);
+    --ko: var(--panel);
+  }
+
+  .search-line {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 56px;
+    padding: 0 14px 0 18px;
+    border-bottom: 1px solid var(--line);
+
+    > .mark {
+      color: var(--mut);
+    }
+    input {
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      font-size: 17px;
+      font-weight: 500;
+      outline: none;
+
+      &::-webkit-search-cancel-button {
+        display: none;
+      }
+    }
+  }
+
+  .search-kinds {
+    flex: none;
+    padding: 10px 14px;
+    overflow-x: auto;
+
+    /* On a page of their own they stand free. */
+    .segments {
+      padding: 0;
+      background: none;
+      --ko: inherit;
+    }
+    .segment {
+      height: 30px;
+      padding: 0 11px;
+      border-radius: 7px;
+      font-weight: 500;
+
+      &[data-selected] {
+        background: var(--sel);
+        box-shadow: none;
+        font-weight: 600;
+      }
+    }
+  }
+
+  .search-hits {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    outline: none;
+  }
+
+  .search-group {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    height: 34px;
+    padding: 0 18px;
+    background: var(--well);
+    font-weight: 600;
+
+    span {
+      color: var(--mut);
+      font-weight: 400;
+    }
+  }
+
+  .search-hit {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    min-height: 58px;
+    padding: 8px 18px;
+    border-bottom: 1px solid var(--line);
+    cursor: default;
+    outline: none;
+
+    &[data-hovered],
+    &[data-focused] {
+      background: var(--sel);
+      --ko: var(--sel);
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+  }
+
+  /* On the mark of the line, only the sign of a flag keeps its color: the word has to be
+     read. The part sets its color itself, so this has to go before that. */
+  .search-hit:is([data-hovered], [data-focused]) .flag {
+    color: var(--ink) !important;
+  }
+
+  /* While it is searching and what was found before still stands there. */
+  .search-looking,
+  .search-more {
+    margin: 0;
+    padding: 8px 18px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .search-lead {
+    align-self: flex-start;
+    display: flex;
+    padding-top: 2px;
+  }
+  .search-lead > .mark:not([role='img']) {
+    color: var(--mut);
+  }
+
+  .search-words {
+    flex: 1;
+    min-width: 0;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  .search-title,
+  .search-where {
+    display: block;
+  }
+  .search-title {
+    font-weight: 600;
+  }
+  .search-where {
+    color: var(--mut);
+    font-size: 13px;
+    /* Two lines of it say where it was found. The rest is in the issue. */
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+
+    .found {
+      color: var(--ink);
+    }
+  }
+
+  .search-who {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 98px;
+    font-size: 13px;
+
+    /* A long name ends with "…", and doesn't run over the time. */
+    > span {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  .search-when {
+    flex: none;
+    width: 74px;
+    color: var(--mut);
+    font-size: 13px;
+    text-align: right;
+  }
+
+  .search-nothing {
+    flex: 1;
+    display: flex;
+    justify-content: center;
+    padding: 150px 40px 40px;
+    overflow: auto;
+
+    > p {
+      color: var(--mut);
+    }
+  }
+
+  /* The smallest window: the face without its name, and lines a bit lower. */
+  @container (max-width: 800px) {
+    .search-group {
+      height: 31px;
+    }
+    .search-hit {
+      min-height: 53px;
+      padding-block: 5px;
+    }
+    .search-who {
+      justify-content: flex-end;
+      width: 20px;
+
+      > span {
+        display: none;
+      }
+    }
+    .search-nothing {
+      padding-top: 84px;
+    }
+  }
+}

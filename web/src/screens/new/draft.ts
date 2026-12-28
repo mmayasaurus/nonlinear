@@ -1,0 +1,127 @@
+import type { Priority } from '../../icons/marks.tsx'
+import type { CrewView } from '../../wire/CrewView.ts'
+import type { LabelView } from '../../wire/LabelView.ts'
+import type { NewIssue } from '../../wire/NewIssue.ts'
+import type { TeamView } from '../../wire/TeamView.ts'
+import { isLimited } from '../crew/agent-draft.ts'
+import { pickedLabels } from '../issues/edits.ts'
+
+/** What was written and not filed yet. The window keeps it as it is, spaces and all. */
+export interface IssueDraft {
+  /** The end of its key in the preferences: `draft.<id>`. */
+  id: string
+  /** The team's prefix. */
+  team: string
+  title: string
+  description: string
+  /** Each line has an `id` of its own, so that the keyboard stays in it. */
+  doneMeans: readonly { id: string; text: string }[]
+  /** The number of a `ProjectView`. */
+  project: number | null
+  /** The number of a `StatusView`. None is what the server takes by itself. */
+  status: number | null
+  priority: Priority
+  /** The numbers of `LabelView`s. */
+  labels: readonly number[]
+  /** As in `IssueRow`: crew by name, and `owner`. */
+  owners: readonly string[]
+  dueOn: string | null
+  /** Sent already, see `Saved`. */
+  files: readonly { sha: string; name: string }[]
+}
+
+/** One line in the list of drafts. */
+export interface DraftLine {
+  id: string
+  savedAt: number
+  /** '' if it has none yet. */
+  title: string
+  /** How its text begins, for one without a title. */
+  begins?: string | undefined
+  /** The name of its project. */
+  project?: string | undefined
+  /** It is no issue, but the owner's text for one, which wasn't taken. */
+  lost?: { issue: string; keptBy: string } | undefined
+  /** It was sent, and the server didn't file it: why, in the server's own words. */
+  refused?: string | undefined
+}
+
+/** A new one, where the last issue was filed and as urgent as that was. "Create another" is
+    for several of a kind. */
+export function emptyDraft(id: string, { team, project, priority = 0 }: { team: string; project: number | null; priority?: Priority }): IssueDraft {
+  // Only these three: `last` may be the whole draft that was sent.
+  return { id, team, project, priority, title: '', description: '', doneMeans: [], status: null, labels: [], owners: [], dueOn: null, files: [] }
+}
+
+/** `owner` in the lists of the server: whoever sits here. */
+export const YOU = 'owner'
+
+/** Who can own an issue of this team: crew that works in every team, or in this one. */
+export function crewOf<C extends Pick<CrewView, 'teams' | 'teams_in_trash'>>(crew: readonly C[], team: string): C[] {
+  return crew.filter((one) => !isLimited(one) || one.teams.includes(team))
+}
+
+/** Nothing in it would have to be written again. Then it needn't be kept. */
+export function isEmpty({ title, description, doneMeans, files }: IssueDraft): boolean {
+  return [title, description, ...doneMeans.map(({ text }) => text)].every((text) => text.trim() === '') && files.length === 0
+}
+
+/** The same draft in another team. A project belongs to one team. A label may belong to all of
+    them, and a status has the same kind there. An owner who doesn't work in that team is
+    taken off: the list there doesn't have them, so nobody could. */
+export function intoTeam(
+  draft: IssueDraft,
+  team: string,
+  { teams, labels, crew }: { teams: readonly TeamView[]; labels: readonly LabelView[]; crew: readonly Pick<CrewView, 'name' | 'teams' | 'teams_in_trash'>[] },
+): IssueDraft {
+  if (team === draft.team) return draft
+  const statusesOf = (prefix: string) => teams.find((one) => one.prefix === prefix)?.statuses ?? []
+  const kind = statusesOf(draft.team).find(({ id }) => id === draft.status)?.kind
+  return {
+    ...draft,
+    team,
+    project: null,
+    status: statusesOf(team).find((one) => one.kind === kind)?.id ?? null,
+    labels: draft.labels.filter((id) => labels.some((one) => one.id === id && (one.team === null || one.team === team))),
+    owners: draft.owners.filter((name) => name === YOU || crewOf(crew, team).some((one) => one.name === name)),
+  }
+}
+
+/** As the server takes it. All of it goes with this one call: nothing has to follow. */
+export function toNewIssue(draft: IssueDraft, labels: readonly LabelView[]): NewIssue {
+  const picked = pickedLabels(labels, draft.labels)
+  return {
+    team: draft.team,
+    title: draft.title.trim(),
+    description: draft.description,
+    kind: null,
+    area: null,
+    priority: draft.priority,
+    project: draft.project,
+    parent: null,
+    labels: labels
+      .filter(({ id }) => picked.includes(id))
+      .map(({ group, name }) => (group === null ? name : `${group} › ${name}`)),
+    done_means: draft.doneMeans.map(({ text }) => text.trim()).filter((text) => text !== ''),
+    touches: [],
+    outside: false,
+    status: draft.status,
+    owners: [...draft.owners],
+    due_on: draft.dueOn,
+    files: draft.files.map(({ name, sha }) => ({ name, sha })),
+  }
+}
+
+/** What is pasted into a line of "Done means", as lines: a list is what people paste there. The
+    sign of a list before a line goes: "- ", "* ", "1. " or "[ ] ". */
+export function pastedLines(pasted: string): string[] {
+  return pasted
+    .split(/\r\n|\r|\n/)
+    .map((line) => line.replace(/^\s*(?:[-*•]\s+|\d+[.)]\s+)?(?:\[[ xX]?\]\s+)?/, '').trim())
+    .filter((line) => line !== '')
+}
+
+/** A title has no second line. What is pasted may have. */
+export function oneLine(text: string): string {
+  return text.replace(/\s*[\r\n]+\s*/g, ' ')
+}

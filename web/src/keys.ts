@@ -1,0 +1,229 @@
+// Every shortcut of the window, in one list. What a key does, the list on the screen and the
+// keys in the command menu all come from here, so they can't say different things.
+
+/** A key counts in one of these. `go` is what comes after G. */
+type Area = 'anywhere' | 'go' | 'list' | 'moving' | 'issue'
+
+/** Where the keyboard is. `list`: at an issue in a list or on the board, or some are selected.
+    `moving`: a card is picked up. `issue`: the page of an issue. `dialog`: a dialog, a menu or
+    anything else is open over the page. `page`: anywhere else. */
+export type Where = 'page' | 'list' | 'moving' | 'issue' | 'dialog'
+
+/** Which areas count there. Behind a dialog nothing does: it has keys of its own. */
+export const areas: Record<Where, readonly Area[]> = {
+  page: ['anywhere'],
+  list: ['anywhere', 'list', 'issue'],
+  moving: ['moving'],
+  issue: ['anywhere', 'issue'],
+  dialog: [],
+}
+
+interface Binding<Id extends string> {
+  id: Id
+  area: Area
+  /** It counts there too. */
+  also?: Area
+  /** Each does the same: `C`, `⌘K`, `↑`, `Enter`, `Space`, `Esc`. */
+  keys: readonly string[]
+  /** It counts while somebody types, too. */
+  typing?: true
+  /** It goes on while the key is held down. */
+  held?: true
+}
+
+interface Line<Id extends string> {
+  words: string
+  does: readonly Binding<Id>[]
+}
+
+interface Group<Id extends string> {
+  title: string
+  /** On the screen: the left column or the right one. */
+  side: 'left' | 'right'
+  lines: readonly Line<Id>[]
+}
+
+const all = [
+  {
+    title: 'Anywhere',
+    side: 'left',
+    lines: [
+      { words: 'Do something, or find an issue', does: [{ id: 'command', area: 'anywhere', keys: ['⌘K'], typing: true }] },
+      { words: 'New issue', does: [{ id: 'new', area: 'anywhere', keys: ['C'] }] },
+      { words: 'Search everything', does: [{ id: 'search', area: 'anywhere', keys: ['/'] }] },
+      // While somebody types, this is the field's own: it takes back what was typed.
+      { words: 'Undo the last change', does: [{ id: 'undo', area: 'anywhere', keys: ['⌘Z'] }] },
+      { words: 'Show this list', does: [{ id: 'shortcuts', area: 'anywhere', keys: ['?'] }] },
+      { words: 'Close, or go back', does: [{ id: 'back', area: 'anywhere', also: 'moving', keys: ['Esc'], typing: true }] },
+    ],
+  },
+  {
+    title: 'Go to: press G, then',
+    side: 'left',
+    lines: [
+      { words: 'Waiting on you', does: [{ id: 'waiting', area: 'go', keys: ['W'] }] },
+      { words: 'Inbox', does: [{ id: 'inbox', area: 'go', keys: ['I'] }] },
+      { words: 'My issues', does: [{ id: 'mine', area: 'go', keys: ['M'] }] },
+      { words: 'All issues', does: [{ id: 'all', area: 'go', keys: ['A'] }] },
+      { words: 'Crew and accounts', does: [{ id: 'crew', area: 'go', keys: ['C'] }] },
+    ],
+  },
+  {
+    title: 'In a list and on the board',
+    side: 'right',
+    lines: [
+      {
+        words: 'Up and down',
+        does: [
+          { id: 'up', area: 'list', keys: ['↑', 'K'], held: true },
+          { id: 'down', area: 'list', keys: ['↓', 'J'], held: true },
+        ],
+      },
+      { words: 'Open it', does: [{ id: 'open', area: 'list', keys: ['Enter'] }] },
+      { words: 'Select it', does: [{ id: 'select', area: 'list', keys: ['X'] }] },
+      { words: 'Select all', does: [{ id: 'select-all', area: 'list', keys: ['⌘A'] }] },
+      { words: 'Pick a card up, and put it down', does: [{ id: 'pick-up', area: 'list', also: 'moving', keys: ['Space'] }] },
+      {
+        words: 'Move the card you picked up',
+        does: [
+          { id: 'move-left', area: 'moving', keys: ['←'], held: true },
+          { id: 'move-up', area: 'moving', keys: ['↑'], held: true },
+          { id: 'move-down', area: 'moving', keys: ['↓'], held: true },
+          { id: 'move-right', area: 'moving', keys: ['→'], held: true },
+        ],
+      },
+    ],
+  },
+  {
+    title: 'On an issue, or on those you selected',
+    side: 'right',
+    lines: [
+      { words: 'Status', does: [{ id: 'status', area: 'issue', keys: ['S'] }] },
+      { words: 'Priority', does: [{ id: 'priority', area: 'issue', keys: ['P'] }] },
+      { words: 'Label', does: [{ id: 'label', area: 'issue', keys: ['L'] }] },
+      { words: 'Owner', does: [{ id: 'owner', area: 'issue', keys: ['A'] }] },
+      { words: 'Send, or create', does: [{ id: 'send', area: 'issue', keys: ['⌘Enter'], typing: true }] },
+    ],
+  },
+] as const satisfies readonly Group<string>[]
+
+/** What a shortcut does. */
+export type Does = (typeof all)[number]['lines'][number]['does'][number]['id']
+
+/** The list as it stands on the screen. */
+export const keyGroups: readonly Group<Does>[] = all
+
+const bindings = keyGroups.flatMap(({ lines }) => lines.flatMap(({ does }) => does))
+
+/** These are the Mac's, the menu's of the app or the web view's. None may become ours. ⌘Z and
+    ⌘A are in that menu too, for texts. They are ours only where nobody types. */
+export const taken: readonly string[] = [
+  '⌘Q', '⌘W', '⌘H', '⌥⌘H', '⌘M', '⌘C', '⌘X', '⌘V', '⇧⌘Z', '⌘,', '⌘`', '⌘Tab', '⌘Space', '⌃⌘F', '⌃⌘Space',
+  '⌘N', '⌘T', '⌘O', '⌘S', '⌘P', '⌘F', '⌘G', '⌘R', '⌘L', '⌘[', '⌘]', '⌘+', '⌘-', '⌘0', '⌘.', '⌘?',
+]
+
+/** How long G waits for its letter, in milliseconds. */
+export const LINGERS = 1_500
+const GO = 'G'
+
+/** As much of a `KeyboardEvent` as counts here. A key that an input method takes never gets
+    this far: `parts/composing.ts` holds it at the window. */
+export type KeyPress = Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'repeat'>
+
+export interface Situation {
+  where: Where
+  /** The keyboard is in something to write in. */
+  isTyping: boolean
+  /** When G was pressed, if it was the key before this one. What `readKey` gave back. */
+  begun: number | undefined
+  /** On the same clock as `begun`. */
+  now: number
+}
+
+export interface KeyRead {
+  does?: Does
+  /** To hand in with the next key. */
+  begun?: number | undefined
+  /** It came after G, so it belongs to G and to nobody else. If it leads nowhere it is used up
+      all the same: whoever meant to go somewhere doesn't want to change an issue. */
+  took?: true
+}
+
+const caps: Record<string, string> = {
+  ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', ' ': 'Space', Escape: 'Esc',
+}
+const onlyHeld = new Set(['Shift', 'Meta', 'Alt', 'Control', 'CapsLock', 'Fn'])
+
+/** The Latin letter that a key has by its place on the keyboard: `KeyK` is K. */
+const placed = /^Key([A-Z])$/
+
+/** What a key says. A keyboard for Russian, Hebrew or Thai gives a letter that no shortcut has,
+    also with ⌘. Then the place of the key counts, as it does in the menus of the Mac. A
+    keyboard that gives Latin letters in other places, such as a French one, counts by its
+    letters. */
+function said({ key, code }: KeyPress): string {
+  const isOther = key.length === 1 && /\p{L}/u.test(key) && !/[a-z]/i.test(key.normalize('NFD'))
+  return (isOther && placed.exec(code)?.[1]) || key
+}
+
+/** A key as the list writes it: `⌘K`. With Shift, a letter is another key. A sign such as `?`
+    is what it is, because it needs Shift on some keyboards and not on others. */
+function written(press: KeyPress): string {
+  const { metaKey, ctrlKey, altKey, shiftKey } = press
+  const key = said(press)
+  const isSign = key.length === 1 && key !== ' ' && key.toLowerCase() === key.toUpperCase()
+  const cap = caps[key] ?? (key.length === 1 ? key.toUpperCase() : key)
+  return [ctrlKey && '⌃', altKey && '⌥', shiftKey && !isSign && '⇧', metaKey && '⌘', cap].filter(Boolean).join('')
+}
+
+/** What a key means there. Nothing if it isn't ours: then it has to go on to whoever it was
+    meant for. If it `does` or `took` something, call `preventDefault`, or the letter is
+    written into what opens. */
+export function readKey(press: KeyPress, { where, isTyping, begun, now }: Situation): KeyRead {
+  // Tab always goes on through the page, also right after G.
+  if (press.key === 'Tab') return {}
+  const counts = areas[where]
+  const mayGo = !isTyping && counts.includes('anywhere')
+  if (onlyHeld.has(press.key)) return mayGo ? { begun } : {}
+
+  const key = written(press)
+  if (mayGo && key === GO) return { begun: now }
+  if (mayGo && begun !== undefined && now - begun <= LINGERS && !press.metaKey) {
+    const place = bindings.find(({ area, keys }) => area === 'go' && keys.includes(key))
+    if (place) return { does: place.id, took: true }
+    // Only a letter or a sign is used up, and Esc, which takes the G back. An arrow, F5 or a
+    // key with ⌃ or ⌥ was never meant as the second half, and does what it always does.
+    const isLetter = press.key.length === 1 && press.key !== ' ' && !press.ctrlKey && !press.altKey
+    if (isLetter || press.key === 'Escape') return { took: true }
+  }
+  const found = bindings.find(
+    ({ area, also, keys }) => (counts.includes(area) || (also && counts.includes(also))) && keys.includes(key),
+  )
+  if (!found || (isTyping && !found.typing) || (press.repeat && !found.held)) return {}
+  return { does: found.id }
+}
+
+/** Whether it is the key for this, for a dialog with keys of its own: "Create issue" in
+    `NewIssue`. */
+export function isKeyFor(id: Does, press: KeyPress): boolean {
+  const key = written(press)
+  return !press.repeat && bindings.some((one) => one.id === id && one.keys.includes(key))
+}
+
+/** `⌘K` as two caps. */
+const apart = (key: string) => (key.startsWith('⌘') ? ['⌘', key.slice(1)] : [key])
+
+/** The caps at the end of a line of the list: first one way to do it, then the other. */
+export function capsOfLine({ does }: Line<Does>): string[] {
+  const most = Math.max(...does.map(({ keys }) => keys.length))
+  return Array.from({ length: most }, (_, i) => does.flatMap(({ keys }) => keys.slice(i, i + 1)))
+    .flat()
+    .flatMap(apart)
+}
+
+/** The caps for one thing to do, for the command menu and beside a button: `G` `W`. */
+export function capsFor(id: Does): string[] {
+  const { area, keys: [first] } = bindings.find((one) => one.id === id) ?? { keys: [] as const }
+  if (first === undefined) return []
+  return area === 'go' ? [GO, ...apart(first)] : apart(first)
+}
