@@ -1548,9 +1548,10 @@ fn if_the_backups_cant_come_along_nonlinear_goes_back_without_them() {
     p.store.after_going_back().unwrap();
     assert_eq!(titles(&p.store), "one");
     assert_eq!(listed(&p.store), [] as [i64; 0]);
-    assert!(notices(&p.store).iter().any(|words| words.starts_with(
-        "The backup made just before going back wasn't copied to the second folder."
-    ) && words.contains("folder from before")));
+    assert!(notices(&p.store).iter().any(|words| {
+        words.starts_with("The backup made just before going back")
+            && words.contains("folder from before")
+    }));
     let told = the_notice(&p.store);
     assert!(
         told.contains("Your earlier backups couldn't be brought along. They are in that folder"),
@@ -2154,13 +2155,10 @@ fn the_one_that_goes_back() {
     let stop = env::var("GO_BACK_STOP").unwrap();
     let at = |step: Step| {
         let step = format!("{step:?}");
-        fs::write(top.join("steps").join(&step), "").unwrap();
         if step == stop {
-            // Until it is stopped from outside.
-            loop {
-                thread::sleep(Duration::from_secs(1));
-            }
+            wait_for_stop(&top, &stop);
         }
+        fs::write(top.join("steps").join(&step), "").unwrap();
     };
     let store = open_with(&top, Arc::new(SystemClock));
     let ready = store.get_ready_to_go_back_with(&to, at).unwrap();
@@ -2168,7 +2166,59 @@ fn the_one_that_goes_back() {
     drop(store);
     let home = Home::open(&top.join("data")).unwrap();
     go_back_with(ready, home, at).unwrap();
+    if stop.starts_with("second-") {
+        let store = open_with(&top, Arc::new(SystemClock));
+        if stop == "second-note" {
+            let here = top.clone();
+            store.when_changed(Box::new(move |_| wait_for_stop(&here, "second-note")));
+        }
+        let (now, folder) = store.after_going_back().unwrap().unwrap().second.unwrap();
+        if stop == "second-start" {
+            wait_for_stop(&top, &stop);
+        }
+        if stop.contains("failure") {
+            fs::rename(&folder, top.join("moved")).unwrap();
+        }
+        if stop == "second-refused" {
+            store.set_second_backup_folder(&owner_ctx(), None).unwrap();
+        }
+        if stop.starts_with("second-saving") || stop == "second-success" {
+            // The database on the other disk has its name, or the failed
+            // copy's notice has been written, but the change hasn't committed.
+            let here = top.clone();
+            let name = stop.clone();
+            // For success let the time of the copy commit. No later change
+            // should be needed to know it worked.
+            let mut let_first_through = stop == "second-success";
+            store
+                .with_writer(|conn| {
+                    Ok(conn.commit_hook(Some(move || {
+                        if !let_first_through {
+                            wait_for_stop(&here, &name);
+                        }
+                        let_first_through = false;
+                        false
+                    }))?)
+                })
+                .unwrap();
+        }
+        let result = store.copy_after_going_back_with(now, &folder, |partial| {
+            if stop == "second-writing" {
+                assert!(partial.join("nonlinear.db").is_file());
+                wait_for_stop(&top, &stop);
+            }
+        });
+        assert_eq!(result.is_err(), stop == "second-refused");
+        wait_for_stop(&top, &stop);
+    }
     fs::write(top.join("steps/Done"), "").unwrap();
+}
+
+fn wait_for_stop(top: &Path, step: &str) -> ! {
+    fs::write(top.join("steps").join(step), "").unwrap();
+    loop {
+        thread::sleep(Duration::from_secs(1));
+    }
 }
 
 /// A data folder with work in it, and a backup to go back to. Nothing has it open.
@@ -2458,6 +2508,227 @@ fn going_back_leaves_the_second_copy_for_the_next_start() {
     assert!(!text.contains("second folder"), "{text}");
 }
 
+fn with_second(p: &Place) -> PathBuf {
+    let disk = p.top.path().join("disk");
+    fs::create_dir(&disk).unwrap();
+    p.store
+        .set_second_backup_folder(&owner_ctx(), Some(&disk))
+        .unwrap();
+    disk
+}
+
+fn deferred(p: &mut Place, to: &Snapshot) -> (Snapshot, PathBuf) {
+    p.clock.advance(61_000);
+    let ready = p.store.get_ready_to_go_back(&to.dir).unwrap();
+    p.close();
+    go_back(ready, Home::open(&p.data).unwrap()).unwrap();
+    p.again();
+    p.store.after_going_back().unwrap().unwrap().second.unwrap()
+}
+
+fn missed(store: &Store) -> Vec<String> {
+    notices(store)
+        .into_iter()
+        .filter(|text| text.contains("just before going back"))
+        .collect()
+}
+
+#[test]
+fn deferred_copy_stopped_before_the_note_goes_is_not_sent_again() {
+    stop_second("second-note");
+}
+
+#[test]
+fn deferred_copy_stopped_before_the_thread_starts_is_reported() {
+    stop_second("second-start");
+}
+
+#[test]
+fn deferred_copy_stopped_while_writing_is_reported() {
+    stop_second("second-writing");
+}
+
+#[test]
+fn deferred_copy_stopped_before_saving_success_is_reported() {
+    stop_second("second-saving-success");
+}
+
+#[test]
+fn deferred_copy_stopped_before_saving_failure_is_reported() {
+    stop_second("second-saving-failure");
+}
+
+#[test]
+fn deferred_copy_stopped_after_the_result_is_not_reported_again() {
+    for step in ["second-success", "second-failure", "second-refused"] {
+        stop_second(step);
+    }
+}
+
+fn stop_second(step: &str) {
+    let mut p = place();
+    with_second(&p);
+    let to = p.store.back_up().unwrap();
+    fs::create_dir(p.top.path().join("steps")).unwrap();
+    p.close();
+    stop_at(p.top.path(), &to, step);
+    for _ in 0..2 {
+        p.again();
+        let went = p.store.after_going_back().unwrap();
+        assert!(went.and_then(|w| w.second).is_none(), "{step}: sent twice");
+        let said = missed(&p.store);
+        if step == "second-success" {
+            assert!(said.is_empty(), "{step}: {said:?}");
+        } else {
+            assert_eq!(said.len(), 1, "{step}: {said:?}");
+            let interrupted = !matches!(step, "second-failure" | "second-refused");
+            assert_eq!(said[0].contains("stopped"), interrupted, "{step}: {said:?}");
+        }
+        p.close();
+    }
+}
+
+#[test]
+fn deferred_copy_is_told_again_after_the_first_notice_was_closed() {
+    twice_without_the_disk(true);
+}
+
+#[test]
+fn deferred_copy_leaves_the_first_notice_open() {
+    twice_without_the_disk(false);
+}
+
+fn twice_without_the_disk(close: bool) {
+    let mut p = place();
+    let disk = with_second(&p);
+    let first = p.store.back_up().unwrap();
+    fs::rename(disk, p.top.path().join("away")).unwrap();
+    let (now, folder) = deferred(&mut p, &first);
+    let at = now.at;
+    p.store.copy_after_going_back(now, &folder).unwrap();
+    let first = missed(&p.store);
+    assert_eq!(first.len(), 1, "{first:?}");
+    if close {
+        let ask = p
+            .store
+            .open_asks()
+            .unwrap()
+            .into_iter()
+            .find(|a| a.question == first[0])
+            .unwrap();
+        p.store.answer(&owner_ctx(), ask.id, "I know").unwrap();
+    }
+    // Restore a backup that includes the first notice and any answer to it.
+    p.clock.advance(61_000);
+    let next = p.store.back_up().unwrap();
+    let (now, folder) = deferred(&mut p, &next);
+    let later = now.at;
+    p.store.copy_after_going_back(now, &folder).unwrap();
+    let open = missed(&p.store);
+    assert_eq!(open.len(), if close { 1 } else { 2 }, "{open:?}");
+    assert_eq!(open.contains(&first[0]), !close);
+    for time in [at, later] {
+        let when = jiff::Timestamp::from_millisecond(time)
+            .unwrap()
+            .to_zoned_datetime(jiff::tz::TimeZone::system())
+            .strftime("%H:%M")
+            .to_string();
+        let text = if time == at {
+            &first[0]
+        } else {
+            open.iter().find(|t| **t != first[0]).unwrap()
+        };
+        assert!(text.contains(&when), "{text}");
+    }
+}
+
+#[test]
+fn deferred_copy_distinguishes_two_backups_from_the_same_second() {
+    let mut p = place();
+    let disk = with_second(&p);
+    let to = p.store.back_up().unwrap();
+    fs::rename(disk, p.top.path().join("away")).unwrap();
+    let (one, folder) = deferred(&mut p, &to);
+    p.store.copy_after_going_back(one.clone(), &folder).unwrap();
+    let next = p.store.back_up().unwrap();
+    p.clock.advance(-61_000);
+    let (two, folder) = deferred(&mut p, &next);
+    assert_eq!(one.at, two.at);
+    assert_ne!(one.dir, two.dir);
+    p.store.copy_after_going_back(two, &folder).unwrap();
+    let said = missed(&p.store);
+    assert_eq!(said.len(), 2);
+    assert_ne!(said[0], said[1]);
+}
+
+#[test]
+fn deferred_copy_in_an_older_backup_does_not_mean_a_stop() {
+    let mut p = place();
+    with_second(&p);
+    let to = p.store.back_up().unwrap();
+    let (one, folder) = deferred(&mut p, &to);
+    p.clock.advance(61_000);
+    let during = p.store.back_up().unwrap();
+    p.store.copy_after_going_back(one, &folder).unwrap();
+    let (two, folder) = deferred(&mut p, &during);
+    p.store.copy_after_going_back(two, &folder).unwrap();
+    assert!(missed(&p.store).is_empty(), "{:?}", missed(&p.store));
+}
+
+#[test]
+fn deferred_copy_failure_outlasts_the_folder_trouble() {
+    let mut p = place();
+    let disk = with_second(&p);
+    let folder = p.store.second_folder().unwrap().unwrap().own;
+    let moved = disk.join("moved");
+    fs::rename(&folder, &moved).unwrap();
+    p.store.back_up().unwrap();
+    p.clock.advance(61_000);
+    let to = p.store.back_up().unwrap();
+    let (now, folder) = deferred(&mut p, &to);
+    let trouble = "The second backup folder can't be reached.";
+    assert!(notices(&p.store).iter().any(|s| s.starts_with(trouble)));
+    p.store.copy_after_going_back(now, &folder).unwrap();
+    fs::rename(moved, folder).unwrap();
+    p.clock.advance(3_600_000);
+    p.store.back_up().unwrap();
+    assert!(!notices(&p.store).iter().any(|s| s.starts_with(trouble)));
+    assert_eq!(missed(&p.store).len(), 1, "{:?}", notices(&p.store));
+}
+
+#[test]
+fn deferred_copy_says_how_many_files_the_database_arrived_without() {
+    for (count, words) in [(1, "1 file was missing"), (2, "2 files were missing")] {
+        let mut p = place();
+        with_second(&p);
+        let id = issue(&p.store, "one");
+        let to = p.store.back_up().unwrap();
+        for n in 0..count {
+            let name = format!("later-{n}.txt");
+            let (sha, _) = p.store.save_blob(&owner_ctx(), name.as_bytes()).unwrap();
+            p.store.attach(&owner_ctx(), &id, &name, &sha).unwrap();
+        }
+        let (now, folder) = deferred(&mut p, &to);
+        let db = folder
+            .join(now.dir.file_name().unwrap())
+            .join("nonlinear.db");
+        fs::rename(p.data.join("backups/files"), p.top.path().join("aside")).unwrap();
+        p.store.copy_after_going_back(now, &folder).unwrap();
+        assert!(db.is_file());
+        let all = missed(&p.store);
+        assert_eq!(all.len(), 1, "{:?}", notices(&p.store));
+        assert!(
+            all[0].contains(words) && all[0].contains("database"),
+            "{all:?}"
+        );
+        assert!(!all[0].contains("wasn't copied"));
+        p.close();
+        p.again();
+        assert!(p.store.after_going_back().unwrap().is_none());
+        assert_eq!(missed(&p.store), all);
+    }
+}
+
 #[test]
 fn the_owner_hears_when_the_second_folder_changed() {
     missed_second_copy(true);
@@ -2485,7 +2756,7 @@ fn missed_second_copy(changed: bool) {
     go_back(ready, Home::open(&p.data).unwrap()).unwrap();
     p.again();
     let (now, second) = p.store.after_going_back().unwrap().unwrap().second.unwrap();
-    let warning = "The backup made just before going back wasn't copied to the second folder.";
+    let warning = "The backup made just before going back";
     assert!(!notices(&p.store).iter().any(|text| text.contains(warning)));
     let why = if changed {
         "changed"
@@ -2498,7 +2769,9 @@ fn missed_second_copy(changed: bool) {
     let all = notices(&p.store);
     assert_eq!(
         all.iter()
-            .filter(|text| text.contains(warning) && text.contains(why))
+            .filter(|text| text.contains(warning)
+                && text.contains("wasn't copied to the second folder")
+                && text.contains(why))
             .count(),
         1,
         "{all:?}"

@@ -90,6 +90,16 @@ fn read_name(name: &str) -> Option<(Ms, u32)> {
     same.then_some((at, number))
 }
 
+/// The time alone can't tell two backups from the same second apart.
+pub(crate) fn time_and_number(snapshot: &Snapshot) -> (Ms, u32) {
+    snapshot
+        .dir
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(read_name)
+        .unwrap_or((snapshot.at, 1))
+}
+
 /// The times of the snapshots that no longer need to be kept.
 ///
 /// What stays is the newest of each of the 24 newest hours. Of what is older

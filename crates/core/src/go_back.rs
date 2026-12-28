@@ -37,8 +37,10 @@ use rustix::fs::{CWD, RenameFlags, renameat_with};
 use rustix::io::Errno;
 use serde::{Deserialize, Serialize};
 
+use crate::backup_files::Lacking;
+use crate::backup_keep::time_and_number;
 use crate::backup_make::{Checked, DATABASE, random_ending};
-use crate::backup_notices::{About, no_longer_applies, raise};
+use crate::backup_notices::{self as notices, About, no_longer_applies, raise};
 use crate::backup_opened::{
     LONGEST, Made, is_plain_file, is_real_folder, take_file, take_what_nonlinear_put,
 };
@@ -539,13 +541,16 @@ impl Store {
             let carried = carry_over(tx, current, to)?;
             Ok((ended + carried.ended, carried.untold))
         })?;
+        // A backup taken while the other disk was busy can still have that
+        // run's mark. Only the new start can leave a mark for this copy.
+        opened.without_history(|tx| Lacking::set_pending(tx, None))?;
         // Keep the last known time only if the same folder is still chosen.
         if let Ok(Some(second)) = self.second_folder()
             && let Some(at) = second.last_copy
             && let Ok(choice) = self.second_choice()
             && choice.folder.as_ref() == Some(&second.own)
         {
-            opened.note_second_copy(&choice, at)?;
+            opened.note_second_copy(&choice, at, false)?;
         }
         opened.start_worked()?;
         opened.fold_in_the_log()?;
@@ -573,7 +578,7 @@ impl Store {
         // If the folder from before can't get its name, the owner is told the one that it
         // has, and the next start tries again.
         let is_named = matches!(finished, Some((_, true)));
-        let went = finished.map(|(went, _)| went);
+        let mut went = finished.map(|(went, _)| went);
         let left = self.left_by_going_back();
         let unheard: Vec<_> = left
             .iter()
@@ -584,14 +589,31 @@ impl Store {
             .collect();
         let now = self.now();
         self.write(&SYSTEM, "after_going_back", &(), |tx| {
-            if let (Some(went), Some(note)) = (&went, &note) {
+            // A stop can leave both the mark in the database and the note on disk.
+            // Tell once, even if we stop again before the note goes.
+            if let Some(backup) = Lacking::of(tx.conn)?.pending {
+                notices::second_notice(
+                    tx,
+                    backup,
+                    "Nonlinear stopped before it could confirm the copy. Check the second folder.",
+                )?;
+            }
+            if let (Some(went), Some(note)) = (&mut went, &note) {
                 let text = went_back_words(went, note, now);
                 raise(tx, &WENT_BACK, &text)?;
-                if note.backups_stayed && note.second.is_some() {
-                    crate::backup_notices::missed_second(
-                        tx,
-                        "The backups couldn't come along. Look for them in the folder from before.",
-                    )?;
+                if let Some((snapshot, _)) = &note.second {
+                    let (at, number) = time_and_number(snapshot);
+                    if notices::is_told(tx, &notices::second_about(number), at)? {
+                        went.second = None;
+                    } else if note.backups_stayed {
+                        notices::missed_second(
+                            tx,
+                            (at, number),
+                            "The backups couldn't come along. Look for them in the folder from before.",
+                        )?;
+                    } else {
+                        Lacking::set_pending(tx, Some((at, number)))?;
+                    }
                 }
                 if is_named {
                     remember_from_before(tx, went, note)?;

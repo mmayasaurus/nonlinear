@@ -368,10 +368,10 @@ fn only_a_newer_copy_of_the_current_choice_moves_the_clock() {
     choose(&b, disk.path());
     let current = b.store.second_choice().unwrap();
     let latest = || b.store.second_folder().unwrap().unwrap().last_copy;
-    b.store.note_second_copy(&current, 20).unwrap();
-    b.store.note_second_copy(&current, 10).unwrap();
+    b.store.note_second_copy(&current, 20, false).unwrap();
+    b.store.note_second_copy(&current, 10, false).unwrap();
     assert_eq!(latest(), Some(20));
-    b.store.note_second_copy(&old, 30).unwrap();
+    b.store.note_second_copy(&old, 30, false).unwrap();
     assert_eq!(latest(), Some(20));
 }
 

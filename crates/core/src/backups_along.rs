@@ -94,8 +94,8 @@ pub(crate) fn bring_backups(from: &Path, copy: &Path, made: &mut Made) -> io::Re
     sync_folder(copy)
 }
 
-/// Copies one plain file to a place where nothing is yet, and has it on the disk. A link is
-/// never followed.
+/// Refuses a link at either end when checked. Another process of the same user
+/// could still put a link there before fs::copy opens the path.
 fn copy_plain(from: &Path, to: &Path, coming: &Path, made: &mut Made) -> io::Result<()> {
     if !is_plain_file(from) {
         return Err(io::Error::other("it isn't a plain file"));

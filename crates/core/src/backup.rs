@@ -13,7 +13,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::backup_files::{Lacking, tell_of_files};
 use crate::backup_keep::{
-    BACKUPS, no_longer_needed, snapshots_in, take_away_emptied, take_away_old,
+    BACKUPS, no_longer_needed, snapshots_in, take_away_emptied, take_away_old, time_and_number,
 };
 use crate::backup_known::SECOND_COPIED;
 use crate::backup_make::{DATABASE, Made, Order, copy_file, is_sound, make};
@@ -227,9 +227,28 @@ impl Store {
         snapshot: Snapshot,
         folder: &Path,
     ) -> Result<Snapshot, CoreError> {
+        self.copy_after_in_steps(snapshot, folder, &|_| ())
+    }
+
+    #[cfg(feature = "testing")]
+    pub fn copy_after_going_back_with(
+        &self,
+        snapshot: Snapshot,
+        folder: &Path,
+        written: impl Fn(&Path),
+    ) -> Result<Snapshot, CoreError> {
+        self.copy_after_in_steps(snapshot, folder, &written)
+    }
+
+    fn copy_after_in_steps(
+        &self,
+        snapshot: Snapshot,
+        folder: &Path,
+        written: &dyn Fn(&Path),
+    ) -> Result<Snapshot, CoreError> {
         let refused = |why, advice| {
             self.write(&SYSTEM, "backup.told", &(), |tx| {
-                notices::missed_second(tx, advice)
+                notices::missed_second(tx, time_and_number(&snapshot), advice)
             })?;
             Err(why)
         };
@@ -264,7 +283,7 @@ impl Store {
             missing: BTreeSet::new(),
         };
         drop(checked);
-        self.copy_to_choice(&first, None, first.snapshot.at, &|_| (), choice)?;
+        self.copy_to_choice(&first, None, first.snapshot.at, written, choice)?;
         Ok(first.snapshot)
     }
 
@@ -343,7 +362,8 @@ impl Store {
                 return self.write(&SYSTEM, "backup.told", &(), |tx| {
                     notices::missed_second(
                         tx,
-                        "Nonlinear is going back again. Check the backups on this Mac.",
+                        time_and_number(&first.snapshot),
+                        "Nonlinear is going back again.",
                     )
                 });
             }
@@ -359,7 +379,9 @@ impl Store {
             return Ok(());
         }
         if let Second::Copied(made) = &second {
-            let _ = self.note_second_copy(&choice, made.snapshot.at);
+            // A partial copy keeps the mark until its notice is saved.
+            let finished = number.is_none() && made.missing.is_empty();
+            let _ = self.note_second_copy(&choice, made.snapshot.at, finished);
         }
         if let Some(place) = &place {
             // Before it is told, or another backup could say that it's late after
@@ -375,8 +397,16 @@ impl Store {
     /// look. It is a reading, like a sign of life: nobody decided it, there is nothing to
     /// undo, and an entry for each hour would bury the history. If it can't be saved, the
     /// next copy notes its own time.
-    pub(crate) fn note_second_copy(&self, choice: &Choice, at: Ms) -> Result<(), CoreError> {
+    pub(crate) fn note_second_copy(
+        &self,
+        choice: &Choice,
+        at: Ms,
+        finished: bool,
+    ) -> Result<(), CoreError> {
         self.without_history(|tx| {
+            if finished {
+                Lacking::set_pending(tx, None)?;
+            }
             if kept_choice(tx.conn)? != choice.kept {
                 return Ok(());
             }
@@ -567,34 +597,46 @@ impl Store {
                 tell_of_files(tx, &first.missing, missing_there)?;
             }
             if number.is_none() {
-                // This particular backup won't be sent again by the next hourly backup.
+                let backup = time_and_number(&first.snapshot);
                 match &second {
                     Second::Busy(_) => {
                         return notices::missed_second(
                             tx,
-                            "Another copy was still running. Check the backups on this Mac.",
+                            backup,
+                            "Another copy was still running.",
                         );
                     }
                     Second::Away => {
                         return notices::missed_second(
                             tx,
-                            "Check that the disk is connected. Keep the backup on this Mac.",
+                            backup,
+                            "Check that the disk is connected.",
                         );
                     }
                     Second::Failed(_) if concerns => {
-                        let text = format!(
-                            "{} {} {}",
-                            UNREACHABLE.what,
-                            notices::MISSED_SECOND,
-                            UNREACHABLE.advice
-                        );
-                        return raise(tx, &UNREACHABLE, &text);
+                        notices::missed_second(
+                            tx,
+                            backup,
+                            "Check the disk and the space left on it.",
+                        )?;
                     }
                     Second::Failed(_) | Second::NotChosen => {
                         return notices::missed_second(
                             tx,
+                            backup,
                             "The second folder changed. Check where backups go.",
                         );
+                    }
+                    Second::Copied(made) if !made.missing.is_empty() => {
+                        let files = match made.missing.len() {
+                            1 => "1 file was missing".into(),
+                            n => format!("{n} files were missing"),
+                        };
+                        notices::second_notice(
+                            tx,
+                            backup,
+                            &format!("The database reached the second folder, but {files}."),
+                        )?;
                     }
                     Second::Copied(_) => {}
                 }
