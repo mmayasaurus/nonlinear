@@ -161,6 +161,31 @@ fn the_first_start_after_going_back_leaves_removed_folders_alone() {
 }
 
 #[test]
+fn a_repeated_add_never_makes_an_account_folder_again() {
+    let s = with_trash();
+    let backup = s.store.back_up().unwrap();
+    let change = json!({"add_account":{"program":"claude","label":"Second","own_key":false}});
+    let body = s.call_as_json(&json!({"window":change}));
+    let send = || s.page_sends("POST /v1/call", &body);
+    let first = send().ok();
+    let accounts = places(s.dir.path()).accounts;
+    fs::rename(&accounts, s.dir.path().join("elsewhere")).unwrap();
+
+    let ready = s.store.get_ready_to_go_back(&backup.dir).unwrap();
+    assert_eq!(send().ok(), first);
+    assert!(!accounts.exists());
+    assert_eq!(s.asks(&change).status, 503);
+    let mut other: Value = serde_json::from_slice(&body).unwrap();
+    other["op"]["window"]["add_account"]["label"] = json!("Third");
+    s.page_sends("POST /v1/call", &serde_json::to_vec(&other).unwrap())
+        .refused(400);
+    assert!(!accounts.exists());
+    ready.give_up();
+    assert_eq!(send().ok(), first);
+    assert!(!accounts.exists());
+}
+
+#[test]
 fn a_repeated_rename_gets_its_saved_reply_during_the_pause() {
     repeat_during_pause(json!({"rename_account":{"account":CLAUDE,"label":"First"}}));
 }

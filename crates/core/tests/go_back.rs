@@ -1140,6 +1140,15 @@ fn the_notice(store: &Store) -> String {
 
 #[test]
 fn undoing_a_restore_never_resumes_an_old_account_removal() {
+    undo_removal(true);
+}
+
+#[test]
+fn history_after_restore_mentions_no_sign_in_for_a_signed_out_account() {
+    undo_removal(false);
+}
+
+fn undo_removal(signed_in: bool) {
     use nonlinear_core::{AiProgram, NewAccount, WhichAccount};
     let mut p = place();
     let new = NewAccount {
@@ -1159,6 +1168,7 @@ fn undoing_a_restore_never_resumes_an_old_account_removal() {
     p.store.remove_account(&owner_ctx(), account, &[]).unwrap();
     let mut removed = p.store.removed_accounts().unwrap().remove(0);
     removed.left.as_mut().unwrap().tried = true;
+    removed.signed_in = signed_in;
     p.store.note_what_became(&removed).unwrap();
 
     goes_back(&mut p, &first);
@@ -1190,6 +1200,7 @@ fn undoing_a_restore_never_resumes_an_old_account_removal() {
         .unwrap_err()
         .to_string();
     assert!(why.contains("left the folder alone"), "{why}");
+    assert_eq!(why.contains("sign-in"), signed_in, "{why}");
 }
 
 #[test]

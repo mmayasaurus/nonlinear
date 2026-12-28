@@ -8,8 +8,9 @@
 //! changes the crew in the same step, those who are retired too.
 
 use std::iter;
+use std::path::{Path, PathBuf};
 
-use nonlinear_wire::name_key;
+use nonlinear_wire::{ACCOUNTS_FOLDER, name_key};
 use rusqlite::{Connection, OptionalExtension, named_params, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -101,7 +102,9 @@ impl Account {
         let Some((program, number)) = name.split_once('-') else {
             return false;
         };
-        AiProgram::ALL.iter().any(|one| one.word() == program)
+        AiProgram::ALL
+            .iter()
+            .any(|one| one.word() == program && one.folder_variable().is_some())
             && uuid::Uuid::try_parse(number).is_ok_and(|id| id.simple().to_string() == number)
     }
 
@@ -480,16 +483,26 @@ fn key(which: WhichAccount) -> String {
 }
 
 /// A folder keeps its unique name through a rename or a move. Check it while the
-/// session takes its hold, so removal can't come between the two.
+/// session takes its hold, so removal can't come between the two. None means a
+/// personal folder. Some(None) is ours but the backup may predate the account.
 pub(crate) fn key_for_folder(
     conn: &Connection,
-    folder: &std::path::Path,
-) -> Result<Option<String>, CoreError> {
-    let name = folder.file_name().and_then(|name| name.to_str());
+    folder: &Path,
+) -> Result<Option<Option<String>>, CoreError> {
+    let Some(name) = folder.file_name().and_then(|name| name.to_str()) else {
+        return Ok(None);
+    };
+    if !Account::is_folder_name(name)
+        || !folder
+            .parent()
+            .is_some_and(|parent| parent.ends_with(PathBuf::from_iter(ACCOUNTS_FOLDER)))
+    {
+        return Ok(None);
+    }
     let account = all(conn)?
         .into_iter()
-        .find(|one| name.is_some() && one.folder.as_deref() == name);
-    Ok(account.map(|one| key(one.which())))
+        .find(|one| one.folder.as_deref() == Some(name));
+    Ok(Some(account.map(|one| key(one.which()))))
 }
 
 /// The account that one of the crew has now, as a session notes it when a run begins.
@@ -887,9 +900,13 @@ pub(crate) fn why_it_stays(conn: &Connection, id: Option<i64>) -> Result<&'stati
     let gone = Kept::read(conn)?.removed;
     let gone = gone.into_iter().find(|one| one.id == id);
     Ok(match gone {
-        Some(it) if it.left_alone => {
+        Some(it) if it.left_alone && it.signed_in => {
             "The end of an account can't be taken back. Nonlinear left the folder alone when it \
              went back to a backup. Look in \"Nonlinear Accounts\" for the folder and its sign-in."
+        }
+        Some(it) if it.left_alone => {
+            "The end of an account can't be taken back. Nonlinear left the folder alone when it \
+             went back to a backup. Look in \"Nonlinear Accounts\" for the folder."
         }
         Some(it) if it.left.is_some() && it.signed_in => {
             "The end of an account can't be taken back. Its program still has to sign out and its \

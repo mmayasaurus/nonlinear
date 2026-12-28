@@ -464,7 +464,7 @@ impl Store {
             if on.wrapped {
                 let account = match &at.settings {
                     Some(SettingsOf::Folder(folder)) => {
-                        let account = accounts::key_for_folder(tx.conn, folder)?;
+                        let account = accounts::key_for_folder(tx.conn, folder)?.flatten();
                         let gone = "That account is no longer listed. Try again.";
                         Some(account.ok_or_else(|| CoreError::Invalid(gone.into()))?)
                     }
@@ -1023,17 +1023,7 @@ pub(crate) fn come_on_shift(
         let usual = || AiProgram::from_command(&on.program).map(|p| p.word().to_owned());
         match &at.settings {
             Some(SettingsOf::Folder(folder)) => {
-                let key = accounts::key_for_folder(tx.conn, folder)?;
-                // An account added after the backup can still have a program running.
-                let ours = folder
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .is_some_and(crate::Account::is_folder_name);
-                if key.is_some() || ours {
-                    Some(key)
-                } else {
-                    usual().map(Some)
-                }
+                accounts::key_for_folder(tx.conn, folder)?.or_else(|| usual().map(Some))
             }
             Some(SettingsOf::Usual) => usual().map(Some),
             None => None,
