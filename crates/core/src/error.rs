@@ -203,6 +203,13 @@ const DAMAGED: &str = "The database file is damaged, so nothing was saved. Stop 
                        data folder, keep them, and put a copy of nonlinear.db from that backup in \
                        their place.";
 
+/// The word for names in the Keychain isn't one that Nonlinear makes. The keys are still there,
+/// but only the right word finds them.
+pub(crate) const WRONG_WORD: &str = "Nonlinear can't find its keys in the Mac's Keychain, because \
+     the word for that in the database was changed. No key was read or kept. To put it right, stop \
+     Nonlinear, move every file whose name begins with nonlinear.db out of its data folder, keep \
+     them, and put a copy of nonlinear.db from a backup from before that in their place.";
+
 /// The live database is no longer in order.
 pub(crate) fn damaged() -> CoreError {
     CoreError::Internal(DAMAGED.into())

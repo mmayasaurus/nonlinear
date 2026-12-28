@@ -1,14 +1,21 @@
 //! The Mac's Keychain, with a stand-in for the Mac itself. Only the last test asks the real one,
 //! and only for whoever builds it for that.
 
+use std::env;
+use std::process::Command;
+use std::sync::mpsc::Sender;
+use std::thread::JoinHandle;
+
+use tempfile::TempDir;
+
 use super::*;
 
 const WORD: &str = "0123456789abcdef0123456789abcdef";
 const OTHER: &str = "fedcba9876543210fedcba9876543210";
 /// For what has to come at some time, however busy the Mac is.
 const LONG: Duration = Duration::from_secs(60);
-/// For what never comes.
-const SHORT: Duration = Duration::from_millis(50);
+/// For what never comes. Long enough to begin in time on a busy Mac.
+const SHORT: Duration = Duration::from_secs(1);
 
 fn key(words: &str) -> Secret {
     Secret::new(words.into())
@@ -37,6 +44,27 @@ fn with(safe: &Keychain, patience: Duration) -> Keychain {
     Keychain {
         turn: Arc::clone(&safe.turn),
         ..over(Arc::clone(&safe.items), WORD, patience)
+    }
+}
+
+/// Takes the turn, and has it until it is told to let go.
+fn hold(safe: &Keychain) -> (Sender<()>, JoinHandle<Result<(), NoSafe>>) {
+    let safe = with(safe, LONG);
+    let ((begun, begins), (say, answer)) = (channel(), channel());
+    let held = move |_: &dyn Safe, _: &str| {
+        begun.send(()).unwrap();
+        answer.recv_timeout(LONG).map_err(|_| NoSafe::Silent)
+    };
+    let held = thread::spawn(move || safe.ask("held", held));
+    begins.recv_timeout(LONG).unwrap();
+    (say, held)
+}
+
+fn until(so: impl Fn() -> bool) {
+    let since = Instant::now();
+    while !so() {
+        assert!(since.elapsed() < LONG, "waited too long");
+        thread::sleep(Duration::from_millis(1));
     }
 }
 
@@ -84,11 +112,127 @@ fn another_data_folder_never_reaches_these_keys() {
 #[test]
 fn only_the_everyday_folder_gets_the_real_keychain() {
     // Making one asks the Mac nothing.
-    let real = chosen(true, || Ok(WORD.into())).unwrap();
-    assert_eq!(format!("{real:?}"), "Keychain");
-    let test = chosen(false, || panic!("nobody needs its word")).unwrap();
-    assert_eq!(format!("{test:?}"), "InMemory");
-    assert_eq!(PATIENCE, Duration::from_secs(10));
+    let quiet = Log::new(|_| ());
+    let made = real(true, Ok(()), &quiet, || Ok(WORD.into()));
+    let made = made.unwrap().unwrap();
+    assert_eq!(format!("{made:?}"), "Keychain");
+    // With this database's word in every name, and 10 seconds for each call.
+    assert_eq!(made.word, WORD);
+    assert_eq!(made.patience, Duration::from_secs(10));
+    assert_eq!(format!("{:?}", made.items), "Mac");
+    let test = real(false, Ok(()), &quiet, || panic!("nobody needs its word"));
+    assert!(test.unwrap().is_none());
+}
+
+/// Whoever tries out a finished app gives it a home of its own.
+#[test]
+fn with_an_invented_home_the_everyday_keys_are_in_memory_too() {
+    const WHOSE: &str = "NONLINEAR_TEST_WHOSE_HOME";
+    if let Ok(whose) = env::var(WHOSE) {
+        // Started again, with this home.
+        assert_eq!(at_home().is_ok(), whose == "the account's", "{whose}");
+        return;
+    }
+    let account = home_by_account().unwrap();
+    let invented = TempDir::new().unwrap();
+    let invented = invented.path();
+    for (whose, home) in [("the account's", &*account), ("invented", invented)] {
+        let test = "with_an_invented_home_the_everyday_keys_are_in_memory_too";
+        let ran = Command::new(env::current_exe().unwrap())
+            .args(["--exact", &format!("safe::safe_tests::{test}")])
+            .env("HOME", home)
+            .env(WHOSE, whose)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&ran.stdout);
+        assert!(ran.status.success() && said.contains("1 passed"), "{said}");
+    }
+
+    let lines = Arc::new(Mutex::new(Vec::new()));
+    let log = {
+        let lines = Arc::clone(&lines);
+        Log::new(move |line| lock(&lines).push(line.to_owned()))
+    };
+    for (account, why) in [(Some(&*account), "HOME"), (None, "didn't say")] {
+        let at_home = is_at_home(Some(invented), account);
+        let none = real(true, at_home, &log, || panic!("nobody needs its word"));
+        assert!(none.unwrap().is_none());
+        let line = lock(&lines).pop().unwrap();
+        assert!(line.contains("memory") && line.contains(why), "{line}");
+        // No folder in it.
+        assert!(!line.contains('/'), "{line}");
+    }
+}
+
+/// Waiting for the one before and the call itself have 10 seconds together, not each.
+#[test]
+fn waiting_for_a_turn_is_part_of_the_patience() {
+    let patience = Duration::from_secs(2);
+    let safe = Arc::new(keychain(patience));
+    let (say, first) = hold(&safe);
+    let ((asks, asked), (say_second, answer_second)) = (channel(), channel());
+    let second = {
+        let safe = Arc::clone(&safe);
+        thread::spawn(move || {
+            asks.send(Instant::now()).unwrap();
+            safe.ask("a", move |_, _| {
+                answer_second.recv_timeout(LONG).map_err(|_| NoSafe::Silent)
+            })
+        })
+    };
+    let since: Instant = asked.recv_timeout(LONG).unwrap();
+    // Half of its patience goes by while it waits for its turn.
+    thread::sleep((since + patience / 2).saturating_duration_since(Instant::now()));
+    say.send(()).unwrap();
+    assert_eq!(first.join().unwrap(), Ok(()));
+    // The Mac answers it when more than its patience is over, but less than waiting and
+    // a whole patience for the call would be.
+    thread::sleep((since + patience * 5 / 4).saturating_duration_since(Instant::now()));
+    let _ = say_second.send(());
+    assert!(second.join().unwrap().is_err());
+}
+
+#[test]
+fn only_so_many_wait_and_the_next_one_is_told_at_once() {
+    let safe = keychain(LONG);
+    let (say, held) = hold(&safe);
+    let waiting: Vec<_> = (0..32)
+        .map(|n| {
+            let safe = with(&safe, LONG);
+            thread::spawn(move || safe.put(&n.to_string(), &key("one")))
+        })
+        .collect();
+    until(|| lock(&safe.turn.line).waiting == 32);
+    let since = Instant::now();
+    assert_eq!(safe.put("late", &key("one")), Err(NoSafe::NotDone));
+    assert!(since.elapsed() < LONG / 2);
+    say.send(()).unwrap();
+    assert_eq!(held.join().unwrap(), Ok(()));
+    for one in waiting {
+        assert_eq!(one.join().unwrap(), Ok(()));
+    }
+    assert_eq!(lock(&safe.turn.line).waiting, 0);
+    assert_eq!(has(&safe, "31").as_deref(), Some("one"));
+    assert_eq!(has(&safe, "late"), None);
+}
+
+/// Else it could be done and called `Silent`, though nothing was wrong.
+#[test]
+fn what_would_begin_with_hardly_any_time_left_does_not_begin() {
+    let patience = Duration::from_secs(4);
+    let safe = keychain(LONG);
+    let (say, held) = hold(&safe);
+    let last = {
+        let safe = with(&safe, patience);
+        thread::spawn(move || safe.put("a", &key("one")))
+    };
+    until(|| lock(&safe.turn.line).waiting == 1);
+    // It still waits, but less than the tenth that is needed is left.
+    thread::sleep(patience * 19 / 20);
+    say.send(()).unwrap();
+    assert_eq!(held.join().unwrap(), Ok(()));
+    assert_eq!(last.join().unwrap(), Err(NoSafe::NotDone));
+    assert_eq!(has(&safe, "a"), None);
 }
 
 #[test]
@@ -99,8 +243,12 @@ fn a_keychain_that_says_no_is_told_in_words() {
         (-25308, NoSafe::Locked),
         (-25315, NoSafe::Locked),
         (-25320, NoSafe::Locked),
-        (-25307, NoSafe::NotThere),
+        (-61, NoSafe::NotThere),
+        (-25291, NoSafe::NotThere),
         (-25292, NoSafe::NotThere),
+        (-25294, NoSafe::NotThere),
+        (-25295, NoSafe::NotThere),
+        (-25307, NoSafe::NotThere),
         (-34018, NoSafe::Failed(Some(-34018))),
     ];
     for (code, expected) in told {
@@ -108,14 +256,16 @@ fn a_keychain_that_says_no_is_told_in_words() {
         assert_eq!(answer, Err(expected), "{code}");
     }
     let all = told.map(|(_, no)| no);
-    for no in all
-        .into_iter()
-        .chain([NoSafe::Silent, NoSafe::Failed(None)])
-    {
+    let ours = [NoSafe::Silent, NoSafe::NotDone, NoSafe::Failed(None)];
+    for no in all.into_iter().chain(ours) {
         let words = no.to_string();
         assert!(words.contains("Keychain"), "{words}");
         assert!(words.to_lowercase().contains("try again"), "{words}");
     }
+    // A mistake of our own isn't blamed on the Mac.
+    let ours = NoSafe::Failed(None).to_string();
+    assert!(ours.contains("inside Nonlinear"), "{ours}");
+    assert!(NoSafe::NotDone.to_string().contains("wasn't done"));
 }
 
 /// The Mac asks its owner first, and nobody answers until the test does.
@@ -131,16 +281,12 @@ fn nobody_waits_longer_than_their_patience() {
     // Until that ends, nothing else is even tried, not even by somebody with more patience.
     // It wouldn't be known in which order they are done later.
     let patient = with(&safe, LONG);
-    assert_eq!(patient.take_away("a"), Err(NoSafe::Silent));
-    assert_eq!(patient.get("a").err(), Some(NoSafe::Silent));
+    assert_eq!(patient.take_away("a"), Err(NoSafe::NotDone));
+    assert_eq!(patient.get("a").err(), Some(NoSafe::NotDone));
 
     // Somebody says yes after all. Then it is done, and the next one gets its turn.
     say.send(()).unwrap();
-    let since = Instant::now();
-    while *lock(&safe.turn.now) != Now::Free {
-        assert!(since.elapsed() < LONG);
-        thread::yield_now();
-    }
+    until(|| lock(&safe.turn.line).now == Now::Free);
     assert_eq!(has(&patient, "a").as_deref(), Some("late"));
 }
 
@@ -160,7 +306,7 @@ fn a_call_waits_for_the_one_before_it() {
     begins.recv_timeout(LONG).unwrap();
     let hasty = with(&safe, SHORT);
     // It gives up before the first one does, and is never done.
-    assert_eq!(hasty.put("a", &key("two")), Err(NoSafe::Silent));
+    assert_eq!(hasty.put("a", &key("two")), Err(NoSafe::NotDone));
     say.send(()).unwrap();
     // If it didn't wait, there would be nothing yet.
     assert_eq!(has(&*safe, "a").as_deref(), Some("one"));

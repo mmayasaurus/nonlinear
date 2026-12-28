@@ -15,12 +15,12 @@ const WORD: &str = "SELECT value FROM settings WHERE key = 'safe.word'";
 #[tokio::test]
 async fn a_folder_for_tests_keeps_its_keys_in_memory() {
     let s = Server::new();
-    let safe = safe_for(&s.store).unwrap();
+    let safe = safe_for(&s.store, &s.lines.log()).unwrap();
     assert_eq!(format!("{safe:?}"), "InMemory");
     safe.put("a", &Secret::new(b"one".to_vec())).unwrap();
     assert_eq!(safe.get("a").ok().flatten().unwrap().open(), b"one");
     // Each one that is made is empty: nothing was kept anywhere.
-    let another = safe_for(&s.store).unwrap();
+    let another = safe_for(&s.store, &s.lines.log()).unwrap();
     assert!(another.get("a").is_ok_and(|found| found.is_none()));
 }
 
@@ -40,13 +40,39 @@ async fn each_database_has_a_word_of_its_own_and_keeps_it() {
     assert_eq!(there, word);
 }
 
+/// A database can be older than its word.
+#[tokio::test]
+async fn a_word_that_is_missing_is_made_and_a_wrong_one_is_refused() {
+    let s = Server::new();
+    let word = s.store.word_for_names().unwrap();
+    let set = |sql: &str| {
+        let conn = rusqlite::Connection::open(s.file("nonlinear.db")).unwrap();
+        conn.execute_batch(sql).unwrap();
+    };
+    set("UPDATE settings SET key = 'before' WHERE key = 'safe.word'");
+    let new = s.store.word_for_names().unwrap();
+    assert!(new.len() == 32 && new != word, "{new}");
+    assert_eq!(s.store.word_for_names().unwrap(), new);
+
+    for wrong in ["", "0123", &"g".repeat(32), &"0".repeat(33)] {
+        set(&format!(
+            "UPDATE settings SET value = '{wrong}' WHERE key = 'safe.word'"
+        ));
+        let words = s.store.word_for_names().unwrap_err().to_string();
+        let to_do = words.contains("stop Nonlinear") && words.contains("backup");
+        assert!(to_do, "{words}");
+    }
+}
+
 /// Looks for a key in all that is left behind: the log, every file, and what is printed.
 #[tokio::test]
 async fn a_key_is_in_no_log_error_file_or_debug_print() {
     let marker = "a-key-that-nobody-has-7c1f";
     let name = "the-name-of-that-key";
     let s = Server::new();
-    let safe = safe_for(&s.store).unwrap();
+    let safe = safe_for(&s.store, &s.lines.log()).unwrap();
+    // Before anything is put in: a real one would keep it in the owner's Keychain.
+    assert_eq!(format!("{safe:?}"), "InMemory");
     safe.put(name, &Secret::new(marker.into())).unwrap();
     s.issue("Something that is written down").await;
     s.lines.log().line(format!("{safe:?} {safe:#?}"));

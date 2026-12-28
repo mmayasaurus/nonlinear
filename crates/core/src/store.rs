@@ -20,7 +20,7 @@ use sha2::{Digest, Sha256};
 use crate::backup::Running;
 use crate::backup_make::DATABASE;
 use crate::changes::News;
-use crate::error::{about_path, disk_words, name_folder, while_reading};
+use crate::error::{WRONG_WORD, about_path, disk_words, name_folder, while_reading};
 use crate::home::LOG;
 use crate::remains::BEFORE_UPGRADE;
 use crate::undo_rules::GONE;
@@ -201,9 +201,30 @@ impl Store {
 
     /// The random word that this database was made with. It goes into the names of what is kept
     /// for it outside of its folder, so that another database never finds that. It is no secret.
+    ///
+    /// One from before there was such a word gets it now.
     pub fn word_for_names(&self) -> Result<String, CoreError> {
-        let sql = "SELECT value FROM settings WHERE key = 'safe.word'";
-        self.read(|conn| Ok(conn.query_row(sql, [], |row| row.get(0))?))
+        let look = |conn: &Connection| -> rusqlite::Result<Option<String>> {
+            let sql = "SELECT value FROM settings WHERE key = 'safe.word'";
+            conn.query_row(sql, [], |row| row.get(0)).optional()
+        };
+        let there = self.read(|conn| Ok(look(conn)?))?;
+        let word = match there {
+            Some(word) => word,
+            None => self.without_history(|tx| {
+                tx.conn.execute(
+                    "INSERT OR IGNORE INTO settings
+                     VALUES('safe.word', lower(hex(randomblob(16))))",
+                    [],
+                )?;
+                Ok(look(tx.conn)?.unwrap_or_default())
+            })?,
+        };
+        // With any other one, two databases could share their names.
+        if word.len() != 32 || !word.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(CoreError::Internal(WRONG_WORD.into()));
+        }
+        Ok(word)
     }
 
     /// Whether the data folder is still where it was when it was opened, and the

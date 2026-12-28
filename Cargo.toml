@@ -40,7 +40,7 @@ nix = { version = "0.31", default-features = false, features = ["event", "signal
 # have open, and what disk a folder is on.
 rustix = { version = "1.1", features = ["fs", "process"] }
 # The Mac's Keychain, by the calls that Apple recommends (SecItem).
-security-framework = "3.7"
+security-framework = { version = "3.7", default-features = false }
 # Overwrites a key in memory once nobody needs it any more.
 zeroize = "1.9"
 # The window's files, inside the program. In a debug build too, so that both hand out the

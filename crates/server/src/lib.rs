@@ -54,7 +54,7 @@ pub use listen::{STRANGE, listen};
 pub use log::{Log, quiet_crashes};
 pub use program::run;
 pub use programs::{Places, Program, look, look_at_all};
-pub use safe::{InMemory, Keychain, NoSafe, Safe, Secret, safe_for};
+pub use safe::{InMemory, NoSafe, Safe, Secret, safe_for};
 pub use watch::{Watches, Watching};
 pub use window::Window;
 

@@ -24,15 +24,16 @@ Read these before you change anything. The project owner is "the owner".
   changes what a start does or keeps, or how Nonlinear is stopped, changes it
   too, and `crates/server/tests/read_me.rs`, which does what it says. Nobody can
   restore a backup but by hand yet, so no message says to. Once the app can,
-  change `go_on_from` and `DAMAGED` in `error.rs`, `damaged` in
+  change `go_on_from`, `DAMAGED` and `WRONG_WORD` in `error.rs`, `damaged` in
   `backup_notices.rs`, and the text.
 - **Exit codes:** 0 worked, 1 error, 2 stand down.
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
   an `events` row. Three exceptions, because they would bury the real history:
   "last heard from" times, readings of usage (how much of an AI plan is used,
   and tokens by day), and what the program notes for itself: which files were
-  sent, how far the emptying of the trash has come, and that the name of a folder
-  goes with that once its agent has left. They are saved in such a transaction
+  sent, how far the emptying of the trash has come, that the name of a folder
+  goes with that once its agent has left, and the word for names in the Keychain if
+  a database has none. They are saved in such a transaction
   too. Nobody decides them, so there is nothing to undo.
 - **No secrets** in the repository, logs or database. Keys are stored only as
   SHA-256 hashes.
@@ -122,20 +123,27 @@ beside them for the hooks. It refuses your real home folder. If you changed some
 A key or a sign-in for something outside of Nonlinear is kept by `crates/server/src/safe.rs`, and
 nowhere else: in no file, database, log, answer or message.
 
-- `safe_for(&store)` gives the place: the Mac's Keychain for the owner's own data, and memory for
-  every other folder. Make one when the server starts, and share it. No test needs to choose.
+- `safe_for(&store, &log)` gives the place: the Mac's Keychain for the owner's own data, and memory
+  for every other folder. Make one when the server starts, and share it. Never choose the place
+  for keys yourself, only `safe_for` does. A test that starts its server twice hands the same
+  `InMemory` to both, or the keys are gone with the first one.
 - A key is a `Secret` from the moment it arrives. Hand `open()` straight to whoever needs the
   bytes. What you copy from there isn't overwritten.
-- A name is for a thing and its number, such as `key.3`. Other programs may be able to read the
-  names, so put no person, address or project into one.
+- Name an item by a random word that its row keeps, such as `key.` and 16 hex letters. Not by the
+  row's number: numbers come again after a backup is put back, and the word of the database stays
+  the same. Never take an item for yours because it is there: put first. Other programs may be
+  able to read the names, so put no person, address or project into one.
 - Each call can take 10 seconds, because the Mac may ask the owner. Use `spawn_blocking`, and
   hold neither the database nor anything else that others wait for.
+- Ask for several keys one after another, never at once. And never rely on the order of two calls
+  that run at the same time.
 - After `NoSafe::Silent` nobody knows whether it was done. Do the same again, or ask with `get`.
-  The words of a `NoSafe` are for the owner: show them as they are.
+  After `NoSafe::NotDone` it certainly wasn't. The words of a `NoSafe` are for the owner: show them
+  as they are.
 - Never ask the real Keychain in a test, and never run `security`. The one test that does is
   `the_real_keychain`, and only the owner runs it.
-- A finished app that is tried out with another `HOME` counts as the owner's own, so it uses the
-  Keychain, too. It finds none of the everyday keys there, but what it puts in stays.
+- A finished app that is tried out with a `HOME` that isn't the account's own keeps its keys in
+  memory, and says so in the log. The same if the Mac doesn't say which one that is.
 
 ## The owner's AI programs
 
