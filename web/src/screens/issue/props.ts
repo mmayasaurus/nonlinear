@@ -1,6 +1,6 @@
+import type { Drafting, Sending } from '../../parts/drafts.ts'
 import type { Change } from '../../wire/Change.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
-import type { Field } from '../../wire/Field.ts'
 import type { FileView } from '../../wire/FileView.ts'
 import type { Flag } from '../../wire/Flag.ts'
 import type { HistoryLine } from '../../wire/HistoryLine.ts'
@@ -11,24 +11,29 @@ import type { Link } from '../../wire/Link.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { StatusView } from '../../wire/StatusView.ts'
 
-/** What on the page can be written, chosen or pressed, by a name of its own. */
-export type Place =
-  | Field
-  | 'comment'
-  | 'check'
-  | 'send back'
-  | 'claim'
-  | 'ties'
-  | 'files'
-  | 'trash'
-  | 'new line'
-  | `${Numbered} ${number}`
+/** The name of a place on the page where something is changed. What is written there and not
+    saved yet is a draft with the same name, among the drafts of the issue.
 
-type Numbered = 'line' | 'tick' | 'comment' | 'answer'
+    A field of the issue has its own name: `title`, `description`, `status`. Then there are
+    `comment` for a new one, `claim`, `ties`, `files`, `trash` and `check`, and by number
+    `line 3`, `tick 3`, `comment 3` and `answer 3`. A new line of "Done means" is `new line`,
+    and the next one that is written while that is on its way is `new line 2`. */
+export type Place = string
 
-/** The place of one line, one comment or one question. */
-export function placeOf<K extends Numbered>(kind: K, id: number): `${K} ${number}` {
-  return `${kind} ${String(id)}` as `${K} ${number}`
+/** The place of one line or one comment. A question has `answerDraft` of the parts. */
+export function placeOf(kind: 'line' | 'tick' | 'comment', id: number): Place {
+  return `${kind} ${String(id)}`
+}
+
+/** The place of a new line of "Done means", counted from 1. */
+export function newLine(count: number): Place {
+  return count === 1 ? 'new line' : `new line ${String(count)}`
+}
+
+/** Which new line a place is, counted from 1. Nothing for any other place. */
+export function newLineOf(place: Place): number | null {
+  const found = /^new line(?: (\d+))?$/.exec(place)
+  return found ? Number(found[1] ?? 1) : null
 }
 
 /** How far the last change of a place has come. Without one nothing is on its way. */
@@ -38,27 +43,37 @@ export type Saving =
   | { state: 'saved' }
   /** The server doesn't have it yet. `says`: where it is kept and what happens next. */
   | { state: 'only_here'; says?: string }
-  /** `says`: the server's own sentence. What was written stays in `drafts`. */
+  /** `says`: the server's own sentence. What was written is still a draft. */
   | { state: 'refused'; says: string }
 
-/** What somebody has written and the server doesn't have yet. */
-export interface Draft {
-  /** What stood there when the writing began. A change says it as its `from`. */
-  from: string
-  text: string
+/** Whatever isn't saved, of this issue and of no other. The page keeps none of it by itself,
+    so nothing is lost if it closes.
+
+    The drafts are what `useDrafts(issue.id)` of the store gives, handed on as they are. A
+    draft goes only in the `then` of the call that sent it, and only if its text is still the
+    one that was sent: the page calls `putAway(name, sent)` there. Whoever has written on
+    meanwhile keeps that as a draft, with what was sent as its new `from` (`draftAfter` in
+    `web/src/parts/drafts.ts` is that rule). So every function of the page that sends
+    something written takes a `then`, and that has to be called once the server has it, and
+    not before. */
+export interface Writing extends Drafting {
+  /** Keeps what somebody writes over a text that is there, such as the title. `shown` is what
+      stood there when the first letter came. The draft keeps it as its `from`, and a change
+      says it as its `from`, so that the server can tell if somebody else changed the text
+      meanwhile. The store has it as `write(about, name, text, shown)`. */
+  writeOver: (name: string, text: string, shown: string) => void
+  /** How far the last change of each place has come. */
+  saving: Readonly<Partial<Record<Place, Saving>>>
+  /** "Try again", after a refusal: sends the same once more. */
+  onAgain: (place: Place) => void
+  /** Nothing is to be said about this place any more: what was refused there is given up. */
+  onLeave: (place: Place) => void
 }
 
-/** Whatever isn't saved, for the whole page. The page keeps none of it by itself, so nothing
-    is lost if it closes. */
-export interface Writing {
-  drafts: Partial<Record<Place, Draft>>
-  /** With each letter. `null`: there is nothing to keep any more. */
-  onDraft: (place: Place, draft: Draft | null) => void
-  saving: Partial<Record<Place, Saving>>
-  /** "Try again", after a refusal. */
-  onAgain: (place: Place) => void
-  /** "Throw mine away": the draft goes, and so does what `saving` says. */
-  onDrop: (place: Place) => void
+/** What a part with a form of its own is told about its place. */
+export function sendingOf({ saving }: Pick<Writing, 'saving'>, place: Place): Sending {
+  const now = saving[place]
+  return { isSaving: now?.state === 'saving', refused: now?.state === 'refused' ? now.says : undefined }
 }
 
 /** What there is to choose from. All of it is in `Basics`, but the areas. */
@@ -93,7 +108,8 @@ export interface To {
 
 /** What somebody does with the lines of "Done means". */
 export type MeansChange =
-  | { do: 'add'; text: string }
+  /** `place`: where it stands until the server has it, such as `new line 2`. */
+  | { do: 'add'; text: string; place: Place }
   /** `stillMet`: whether what was shown still counts. `null`: nothing was shown. */
   | { do: 'reword'; id: number; from: string; text: string; stillMet: boolean | null }
   /** To this place, counted from 0. */
@@ -141,16 +157,16 @@ export interface IssuePageProps {
   found: readonly FoundIssue[] | null
   two?: TwoTexts | null
 
-  /** One field of the issue, as `Edit` takes it. */
-  onEdit: (change: Change) => void
-  onMeans: (change: MeansChange) => void
-  onAnswer: (ask: number, answer: string) => void
+  /** One field of the issue, as `Edit` takes it. `then`: see `Writing`. */
+  onEdit: (change: Change, then: () => void) => void
+  onMeans: (change: MeansChange, then: () => void) => void
+  onAnswer: (ask: number, answer: string, then: () => void) => void
   onNotStuck: () => void
-  /** `text` may be empty. */
-  onAccept: (text: string) => void
-  onSendBack: (text: string) => void
-  onComment: (text: string) => void
-  onEditComment: (id: number, from: string, to: string) => void
+  /** Without words of the owner's the text is "Accepted.", because the server asks for one. */
+  onAccept: (text: string, then: () => void) => void
+  onSendBack: (text: string, then: () => void) => void
+  onComment: (text: string, then: () => void) => void
+  onEditComment: (id: number, from: string, to: string, then: () => void) => void
   onTrashComment: (id: number) => void
   onEndClaim: () => void
   /** The name of somebody of the crew. */

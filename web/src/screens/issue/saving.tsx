@@ -5,11 +5,17 @@ import { Words } from '../../parts/long-words.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import type { Place, Saving, Writing } from './props.ts'
 
-const ONLY_HERE = 'Not saved yet. It is only in this window.'
+/** What a draft says of itself while nothing was sent: where its words are. */
+function draftOnly({ states }: Writing, place: Place): Saving {
+  const kept = states?.[place]
+  if (kept?.state === 'only_here' || kept?.state === 'refused') return { state: 'only_here', says: kept.says }
+  if (kept) return { state: 'only_here', says: 'Not saved yet. Your words are kept as a draft.' }
+  return { state: 'only_here' }
+}
 
 /** What there is to say about a place. A draft that nobody speaks of isn't saved. */
-export function savingOf({ saving, drafts }: Writing, place: Place): Saving | undefined {
-  return saving[place] ?? (drafts[place] ? { state: 'only_here' } : undefined)
+export function savingOf(writing: Writing, place: Place): Saving | undefined {
+  return writing.saving[place] ?? (writing.drafts[place] ? draftOnly(writing, place) : undefined)
 }
 
 interface NoteProps {
@@ -19,10 +25,12 @@ interface NoteProps {
   isWriting?: boolean
   /** Saves what is only here. Without it the server gets it by itself. */
   onSave?: (() => void) | undefined
+  /** "Try again" does this, where the words can have changed since. Else the same is sent. */
+  onAgain?: (() => void) | undefined
 }
 
 /** Says how far a change has come, right below it. Nothing that isn't saved is ever quiet. */
-export function SavingNote({ place, writing, isWriting = false, onSave }: NoteProps) {
+export function SavingNote({ place, writing, isWriting = false, onSave, onAgain }: NoteProps) {
   const off = use(AllOff)
   const now = isWriting ? writing.saving[place] : savingOf(writing, place)
   const isMine = writing.drafts[place] !== undefined
@@ -40,7 +48,7 @@ export function SavingNote({ place, writing, isWriting = false, onSave }: NotePr
         <>
           <span>
             <Icon name="mac" size={14} />
-            <Words>{now.says ?? ONLY_HERE}</Words>
+            <Words>{now.says ?? 'Not saved yet. It is only in this window.'}</Words>
           </span>
           {isMine && !isWriting && (
             <>
@@ -65,7 +73,8 @@ export function SavingNote({ place, writing, isWriting = false, onSave }: NotePr
           <Button
             look="text"
             onPress={() => {
-              writing.onAgain(place)
+              if (onAgain) onAgain()
+              else writing.onAgain(place)
             }}
           >
             Try again
@@ -82,7 +91,8 @@ function Drop({ place, writing }: { place: Place; writing: Writing }) {
     <Button
       look="text"
       onPress={() => {
-        writing.onDrop(place)
+        writing.throwAway(place)
+        writing.onLeave(place)
       }}
     >
       {writing.drafts[place] ? 'Throw mine away' : 'Leave it as it was'}

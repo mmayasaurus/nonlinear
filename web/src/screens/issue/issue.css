@@ -275,14 +275,6 @@
     gap: 12px;
     margin: -15px 0 -4px;
   }
-  .issue-only-you {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    color: var(--check);
-    font-size: 13px;
-    font-weight: 600;
-  }
   .issue-last-words {
     display: flex;
     flex-direction: column;
@@ -638,69 +630,18 @@
     margin-top: 15px;
   }
 
-  /* ---- A question, reasons, what you say about finished work ---- */
-  .issue-question {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
+  /* ---- A question, in its box ---- */
+  .issue-page > .question {
     max-width: 760px;
     padding: 16px 18px;
     border-radius: 10px;
     background: var(--well);
-    overflow-wrap: anywhere;
     --ko: var(--well);
 
-    h2 {
-      font-size: 19px;
-      line-height: 1.3;
-    }
     .markdown {
       max-width: 62ch;
       font-size: 15px;
       line-height: 1.55;
-    }
-  }
-  .issue-question-who {
-    display: flex;
-    align-items: center;
-    gap: 11px;
-    line-height: 1.35;
-
-    .issue-note {
-      display: block;
-      line-height: inherit;
-    }
-  }
-  .issue-question-choices {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
-    gap: 9px;
-  }
-  .issue-question-choices > .choice {
-    align-items: flex-start;
-  }
-  .issue-verdict {
-    display: flex;
-    flex-direction: column;
-    gap: 11px;
-    max-width: 720px;
-  }
-  .issue-verdict-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-
-    > .field,
-    > p {
-      flex: 1;
-      min-width: 0;
-    }
-    .button-large {
-      padding: 0 13px;
-      font-size: 14px;
-    }
-    input:placeholder-shown {
-      text-overflow: ellipsis;
     }
   }
 
@@ -864,15 +805,12 @@
         width: 72px;
       }
     }
-    .issue-question {
+    .issue-page > .question {
       padding: 14px 15px;
 
       h2 {
         font-size: 17px;
       }
-    }
-    .issue-question-choices {
-      grid-template-columns: 1fr;
     }
   }
 }

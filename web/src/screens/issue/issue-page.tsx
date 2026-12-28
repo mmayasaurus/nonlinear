@@ -6,7 +6,10 @@ import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { AllOff } from '../../parts/off.tsx'
+import { answerDraft, askOfDraft, Question } from '../../parts/question.tsx'
 import { toast } from '../../parts/toast.tsx'
+import { OnlyYou, Verdict } from '../../parts/verdict.tsx'
+import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { FileView } from '../../wire/FileView.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import { Activity, OneFile } from './activity.tsx'
@@ -17,11 +20,9 @@ import { TextInPlace, TitleInPlace } from './in-place.tsx'
 import { Means } from './means.tsx'
 import { IssueMenu } from './menu.tsx'
 import { Attach, Face, Part, quotedText, type People } from './pieces.tsx'
-import { newest, type IssuePageProps, type To, type TwoTexts, type Writing } from './props.ts'
-import { Question } from './question.tsx'
+import { newest, sendingOf, type IssuePageProps, type To, type TwoTexts, type Writing } from './props.ts'
 import { SavingNote } from './saving.tsx'
 import { BelongsTo, FirstTies, Ties } from './ties.tsx'
-import { OnlyYou, Verdict } from './verdict.tsx'
 import { Why } from './why.tsx'
 import './issue.css'
 
@@ -35,9 +36,17 @@ export function IssuePage(props: IssuePageProps) {
   const project = choices.projects.find(({ id }) => id === issue.project)
   const open = issue.asks.filter(({ answer }) => answer === null)
   const waitsForYou = issue.status_kind === 'needs_check' && issue.owner_accepts && issue.claim === null
+  const finishedAt = checkedSince(issue)
+  const nameOf = (kind: string) => choices.statuses.find((status) => status.kind === kind)?.name
+  /** Where a draft was written, if that place isn't on the page any more. */
+  const gone = (name: string) => {
+    const ask = askOfDraft(name)
+    if (ask !== null && !open.some(({ id }) => id === ask)) return 'an answer to a question that is answered now'
+    return null
+  }
   const isFlagged = flags.includes('flagged')
   const flag = (isOn: boolean) => {
-    onEdit({ field: 'flagged', from: isFlagged, to: isOn })
+    onEdit({ field: 'flagged', from: isFlagged, to: isOn }, () => undefined)
   }
 
   const { found, onSearch, onTie, onUntie, onAddSubIssue } = props
@@ -106,14 +115,25 @@ export function IssuePage(props: IssuePageProps) {
                   title={issue.title}
                   outside={issue.outside}
                   writing={writing}
-                  onSave={(from, now) => {
-                    onEdit({ field: 'title', from, to: now })
+                  onSave={(from, now, then) => {
+                    onEdit({ field: 'title', from, to: now }, then)
                   }}
                 />
                 {waitsForYou && <OnlyYou issue={issue} />}
               </div>
               {open.map((ask) => (
-                <Question key={ask.id} ask={ask} people={people} writing={writing} onAnswer={props.onAnswer} />
+                <Question
+                  key={ask.id}
+                  ask={ask}
+                  face={<Face of={ask.crew ?? 'system'} people={people} size={32} />}
+                  kept={issue.project === null ? 'team' : 'project'}
+                  writing={writing}
+                  sending={sendingOf(writing, answerDraft(ask.id))}
+                  off={off}
+                  onAnswer={(answer, then) => {
+                    props.onAnswer(ask.id, answer, then)
+                  }}
+                />
               ))}
               <Why
                 issue={issue}
@@ -133,8 +153,8 @@ export function IssuePage(props: IssuePageProps) {
                 writing={writing}
                 none="Say what it is about"
                 foot={<Attach onAttach={attach} />}
-                onSave={(from, now) => {
-                  onEdit({ field: 'description', from, to: now })
+                onSave={(from, now, then) => {
+                  onEdit({ field: 'description', from, to: now }, then)
                 }}
               />
               {waitsForYou && <LastWords issue={issue} />}
@@ -142,6 +162,7 @@ export function IssuePage(props: IssuePageProps) {
               <Ties {...ties} />
               <Files files={issue.attachments} to={to} writing={writing} onAttach={attach} />
               <FirstTies {...ties} />
+              <YouWereWriting {...writing} gone={gone} />
               <Activity
                 days={days}
                 isMore={props.isMoreHistory ?? false}
@@ -156,7 +177,16 @@ export function IssuePage(props: IssuePageProps) {
             </article>
             {waitsForYou && (
               <div className="issue-foot">
-                <Verdict writing={writing} onAccept={props.onAccept} onSendBack={props.onSendBack} />
+                <Verdict
+                  issue={issue}
+                  finishedAt={finishedAt}
+                  writing={writing}
+                  sending={sendingOf(writing, 'check')}
+                  off={off}
+                  names={{ todo: nameOf('todo'), done: nameOf('done') }}
+                  onAccept={props.onAccept}
+                  onSendBack={props.onSendBack}
+                />
               </div>
             )}
           </div>
@@ -169,6 +199,13 @@ export function IssuePage(props: IssuePageProps) {
       {props.two && <Two two={props.two} people={people} onTwo={props.onTwo} />}
     </AllOff>
   )
+}
+
+/** Which check it is: when the work was finished that waits for a check now. The drafts of a
+    check go by it, so that words about one piece of work never stand at the next. An issue
+    that was put there by hand has nobody's last words: then it is the issue as a whole. */
+function checkedSince(issue: IssueView): number {
+  return finishedBy(issue)?.at ?? issue.created_at
 }
 
 /** Whether its title is out of sight above. Then the head of the page says it. */

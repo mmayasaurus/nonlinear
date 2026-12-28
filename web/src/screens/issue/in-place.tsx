@@ -6,11 +6,13 @@ import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { AllOff } from '../../parts/off.tsx'
-import type { Draft, Place, Writing } from './props.ts'
+import type { Draft } from '../../parts/drafts.ts'
+import type { Place, Writing } from './props.ts'
 import { SavingNote } from './saving.tsx'
 
-/** `false`: it can't be left like that, and the field stays. */
-type Save = (draft: Draft) => unknown
+/** `false`: it can't be left like that, and the field stays. `then` is for the call that sends
+    it: the draft goes with it, unless somebody has written on meanwhile. */
+type Save = (draft: Draft, then: () => void) => unknown
 
 /** A text that is changed where it stands. It is saved when its field is left, and kept as a
     draft with each letter before that. */
@@ -33,10 +35,14 @@ export function useInPlace(place: Place, text: string, writing: Writing, onSave:
     }
   }, [isWriting])
 
+  const send = (sent: Draft) =>
+    onSave(sent, () => {
+      writing.putAway(place, sent.text)
+    })
   const leave = () => {
-    if (draft && draft.text === draft.from) writing.onDraft(place, null)
+    if (draft && draft.text === draft.from) writing.throwAway(place)
     // While nothing can be saved, the draft stays, and the note says so.
-    else if (draft && off === undefined && onSave(draft) === false) return
+    else if (draft && off === undefined && send(draft) === false) return
     setWriting(false)
   }
   return {
@@ -50,9 +56,9 @@ export function useInPlace(place: Place, text: string, writing: Writing, onSave:
     stop: () => {
       setWriting(false)
     },
-    save: draft && (() => onSave(draft)),
+    save: draft && (() => send(draft)),
     onChange: (now: string) => {
-      writing.onDraft(place, { from: draft?.from ?? text, text: now })
+      writing.writeOver(place, now, text)
     },
     /** For what is around the field. */
     around: {
@@ -93,15 +99,15 @@ interface TitleProps {
   title: string
   outside: boolean
   writing: Writing
-  onSave: (from: string, to: string) => void
+  onSave: (from: string, to: string, then: () => void) => void
 }
 
 const oneLine = (text: string) => text.replace(/\s*[\r\n]+\s*/g, ' ')
 
 export function TitleInPlace({ title, outside, writing, onSave }: TitleProps) {
-  const { back, field, ...it } = useInPlace('title', title, writing, ({ from, text }) => {
+  const { back, field, ...it } = useInPlace('title', title, writing, ({ from, text }, then) => {
     if (text.trim() === '') return false
-    onSave(from, text.trim())
+    onSave(from, text.trim(), then)
     return true
   })
   const isEmpty = it.shown.trim() === ''
@@ -131,7 +137,7 @@ export function TitleInPlace({ title, outside, writing, onSave }: TitleProps) {
             <Button
               look="text"
               onPress={() => {
-                writing.onDraft('title', null)
+                writing.throwAway('title')
                 it.stop()
               }}
             >
@@ -159,7 +165,7 @@ interface TextProps {
   text: string
   outside: boolean
   writing: Writing
-  onSave: (from: string, to: string) => void
+  onSave: (from: string, to: string, then: () => void) => void
   /** What it says while there is no text. */
   none?: string
   /** What stands in its foot while somebody writes. */
@@ -171,8 +177,8 @@ interface TextProps {
 
 export function TextInPlace({ place, label, text, outside, writing, onSave, none, foot, comment }: TextProps) {
   const [isPreview, setPreview] = useState(false)
-  const { back, field, ...it } = useInPlace(place, text, writing, ({ from, text: now }) => {
-    onSave(from, now)
+  const { back, field, ...it } = useInPlace(place, text, writing, ({ from, text: now }, then) => {
+    onSave(from, now, then)
   })
   const start = () => {
     setPreview(false)

@@ -291,7 +291,7 @@ test.describe('what it needs from you', () => {
 
   test('or in words of your own, and then why it is stuck goes too', async ({ page }) => {
     await open(page, 'stuck')
-    await field(page, 'Your answer').fill('Ask by date')
+    await field(page, 'Or say it your way').fill('Ask by date')
     await page.keyboard.press('Meta+Enter')
     await button(page, 'It isn’t stuck any more').click()
     await expectCalls(page, ['answer', 2, 'Ask by date'], ['not stuck'])
@@ -302,15 +302,15 @@ test.describe('what it needs from you', () => {
 
   test('a question that is answered elsewhere takes no words along', async ({ page }) => {
     await open(page, 'stuck')
-    await field(page, 'Your answer').fill('Ask by da')
+    await field(page, 'Or say it your way').fill('Ask by da')
     await page.evaluate(() => window.dispatchEvent(new Event('gallery-answer-passed-on')))
     await expect(part(page, 'agent-c is asking')).toHaveCount(0)
     await expect(page.getByRole('main')).toBeFocused()
-    const asked = page.locator('.issue-said').filter({ hasText: 'agent-b passed on an answer of yours' })
-    await expect(asked).toContainText('You were writing: “Ask by da”')
-    await expect(asked.getByRole('status')).toContainText('Not saved yet')
-    await asked.getByRole('button', { name: 'Throw mine away' }).click()
-    await expect(asked).not.toContainText('Ask by da')
+    const lost = part(page, 'You were writing')
+    await expect(lost).toContainText('an answer to a question that is answered now')
+    await expect(lost).toContainText('Ask by da')
+    await lost.getByRole('button', { name: 'Throw mine away' }).click()
+    await expect(lost).toHaveCount(0)
     await expectCalls(page)
   })
 
@@ -318,7 +318,7 @@ test.describe('what it needs from you', () => {
     await open(page, 'check')
     await expect(part(page, 'agent-a did this')).toContainText('It waits for you')
     await button(page, 'Accept').click()
-    await expectCalls(page, ['accept', ''])
+    await expectCalls(page, ['accept', 'Accepted.'])
     await expect(button(page, 'Accept')).toHaveCount(0)
   })
 

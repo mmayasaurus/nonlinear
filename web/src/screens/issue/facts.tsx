@@ -15,8 +15,11 @@ import type { Field } from '../../wire/Field.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { LabelView } from '../../wire/LabelView.ts'
 import { Face, type People } from './pieces.tsx'
-import type { Choices, To, Writing } from './props.ts'
+import type { Choices, Place, To, Writing } from './props.ts'
 import { SavingNote } from './saving.tsx'
+
+/** For a change that has no words to put away. */
+const nothing = () => undefined
 
 interface FactsProps {
   issue: IssueView
@@ -25,7 +28,7 @@ interface FactsProps {
   spent: string | null
   to: To
   writing: Writing
-  onEdit: (change: Change) => void
+  onEdit: (change: Change, then: () => void) => void
 }
 
 /** "Nobody", "None" and so on are choices too, with a name that no other one has. */
@@ -48,7 +51,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
   const shown = statuses.filter((one) => !one.hidden || one === status)
   const own = labels.filter((label) => issue.labels.includes(inGroup(label))).map(({ id }) => id)
   const edit = (field: Field, from: Change['from'], now: Change['to']) => {
-    if (from !== now) onEdit({ field, from, to: now })
+    if (from !== now) onEdit({ field, from, to: now }, nothing)
   }
   /** A text that is one of a few, or nothing. */
   const words = (field: 'type' | 'area', label: string, all: readonly string[]) => {
@@ -111,7 +114,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
           choices={owners}
           value={issue.owners}
           onChange={(now) => {
-            onEdit({ field: 'owners', from: null, to: onAndOff(issue.owners, now) })
+            onEdit({ field: 'owners', from: null, to: onAndOff(issue.owners, now) }, nothing)
           }}
         />
       </Fact>
@@ -131,7 +134,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
           }))}
           value={own}
           onChange={(now) => {
-            onEdit({ field: 'labels', from: null, to: onAndOff(own, now) })
+            onEdit({ field: 'labels', from: null, to: onAndOff(own, now) }, nothing)
           }}
           foot={
             <>
@@ -191,8 +194,8 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
         <Touches
           touches={issue.touches}
           writing={writing}
-          onChange={(now) => {
-            onEdit({ field: 'touches', from: issue.touches, to: now })
+          onChange={(now, then) => {
+            onEdit({ field: 'touches', from: issue.touches, to: now }, then)
           }}
         />
       </Fact>
@@ -210,7 +213,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
 
 interface FactProps {
   name: string
-  place: Field
+  place: Place
   writing: Writing
   /** Somebody outside wrote the value. */
   outside?: boolean
@@ -251,7 +254,7 @@ function Due({ issue: { due_on: on, finished_at: finished }, onChange }: { issue
 
 /** Its files, one on each line. It is saved with the button, because a small window closes
     more easily than a page. */
-function Touches({ touches, writing, onChange }: { touches: readonly string[]; writing: Writing; onChange: (now: string[]) => void }) {
+function Touches({ touches, writing, onChange }: { touches: readonly string[]; writing: Writing; onChange: (now: string[], then: () => void) => void }) {
   const [isOpen, setOpen] = useState(false)
   const from = touches.join('\n')
   const text = writing.drafts.touches?.text ?? from
@@ -285,7 +288,8 @@ function Touches({ touches, writing, onChange }: { touches: readonly string[]; w
                 value={text}
                 hint="Agents see it when two issues change the same files."
                 onChange={(now) => {
-                  writing.onDraft('touches', now === from ? null : { from, text: now })
+                  if (now === from) writing.throwAway('touches')
+                  else writing.writeOver('touches', now, from)
                 }}
               />
             </div>
@@ -294,7 +298,9 @@ function Touches({ touches, writing, onChange }: { touches: readonly string[]; w
                 look="primary"
                 isDisabled={text === from}
                 onPress={() => {
-                  onChange(text.split('\n').map((path) => path.trim()).filter((path) => path !== ''))
+                  onChange(text.split('\n').map((path) => path.trim()).filter((path) => path !== ''), () => {
+                    writing.putAway('touches', text)
+                  })
                   close()
                 }}
               >
@@ -303,7 +309,7 @@ function Touches({ touches, writing, onChange }: { touches: readonly string[]; w
               <Button
                 look="quiet"
                 onPress={() => {
-                  writing.onDraft('touches', null)
+                  writing.throwAway('touches')
                   close()
                 }}
               >

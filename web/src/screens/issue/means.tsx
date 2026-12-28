@@ -21,7 +21,7 @@ interface MeansProps {
   issue: IssueView
   to: To
   writing: Writing
-  onMeans: (change: MeansChange) => void
+  onMeans: (change: MeansChange, then: () => void) => void
 }
 
 /** What has to be so for the issue to be done, line by line, each with what shows it. */
@@ -67,7 +67,7 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
           writing={writing}
           isNew={isAdding}
           onAdd={(text) => {
-            onMeans({ do: 'add', text })
+            onMeans({ do: 'add', text, place: 'new line' }, nothing)
           }}
           onClose={() => {
             setAdding(false)
@@ -98,17 +98,20 @@ function Line({ line, at, last, issue, to, writing, onMeans }: LineProps) {
   const [isTicking, setTicking] = useState(false)
   /** Its new words wait for an answer: does what was shown still count? */
   const [asks, setAsks] = useState(false)
-  const { back, field, ...it } = useInPlace(place, text, writing, (draft) => {
+  const { back, field, ...it } = useInPlace(place, text, writing, (draft, then) => {
     const now = draft.text.trim()
     if (now === '') return false
-    if (metAt === null) onMeans({ do: 'reword', id, from: draft.from, text: now, stillMet: null })
+    if (metAt === null) onMeans({ do: 'reword', id, from: draft.from, text: now, stillMet: null }, then)
     else setAsks(true)
     return true
   })
   const { begin, onFocus } = useAfterMenu(it.start)
   const reword = (stillMet: boolean) => {
     setAsks(false)
-    onMeans({ do: 'reword', id, from: writing.drafts[place]?.from ?? text, text: it.shown.trim(), stillMet })
+    const sent = it.shown
+    onMeans({ do: 'reword', id, from: writing.drafts[place]?.from ?? text, text: sent.trim(), stillMet }, () => {
+      writing.putAway(place, sent)
+    })
   }
   const isEmpty = it.shown.trim() === ''
   const words = <Words>{it.shown}</Words>
@@ -164,7 +167,7 @@ function Line({ line, at, last, issue, to, writing, onMeans }: LineProps) {
           <MenuItem
             icon={<Turned by={-90} />}
             onAction={() => {
-              onMeans({ do: 'move', id, to: at - 1 })
+              onMeans({ do: 'move', id, to: at - 1 }, nothing)
             }}
           >
             Move it up
@@ -174,7 +177,7 @@ function Line({ line, at, last, issue, to, writing, onMeans }: LineProps) {
           <MenuItem
             icon={<Turned by={90} />}
             onAction={() => {
-              onMeans({ do: 'move', id, to: at + 1 })
+              onMeans({ do: 'move', id, to: at + 1 }, nothing)
             }}
           >
             Move it down
@@ -184,7 +187,7 @@ function Line({ line, at, last, issue, to, writing, onMeans }: LineProps) {
           <MenuItem
             icon="undo"
             onAction={() => {
-              onMeans({ do: 'untick', id })
+              onMeans({ do: 'untick', id }, nothing)
             }}
           >
             It has to be shown again
@@ -194,7 +197,7 @@ function Line({ line, at, last, issue, to, writing, onMeans }: LineProps) {
         <MenuItem
           icon="close"
           onAction={() => {
-            onMeans({ do: 'take_away', id })
+            onMeans({ do: 'take_away', id }, nothing)
           }}
         >
           Take it away
@@ -217,7 +220,7 @@ function Line({ line, at, last, issue, to, writing, onMeans }: LineProps) {
             <Button
               look="quiet"
               onPress={() => {
-                writing.onDraft(place, null)
+                writing.throwAway(place)
                 setAsks(false)
               }}
             >
@@ -239,6 +242,9 @@ function Turned({ by }: { by: number }) {
     </span>
   )
 }
+
+/** For a change that has no words to put away. */
+const nothing = () => undefined
 
 const showedBy = ({ by }: DoneMeans) => (by === null ? 'was' : by === 'owner' ? 'you' : by)
 
@@ -311,7 +317,8 @@ function Show({
               autoFocus
               value={draft}
               onChange={(now) => {
-                writing.onDraft(place, now === '' ? null : { from: '', text: now })
+                if (now === '') writing.throwAway(place)
+                else writing.write(place, now)
               }}
             />
             <Attach
@@ -333,7 +340,9 @@ function Show({
               look="primary"
               isDisabled={draft.trim() === '' && !file}
               onPress={() => {
-                onMeans({ do: 'show', id, line: at + 1, text: draft.trim(), file })
+                onMeans({ do: 'show', id, line: at + 1, text: draft.trim(), file }, () => {
+                  writing.putAway(place, draft)
+                })
                 close()
               }}
             >
@@ -341,7 +350,7 @@ function Show({
             </Button>
             <Button
               onPress={() => {
-                onMeans({ do: 'tick', id })
+                onMeans({ do: 'tick', id }, nothing)
                 close()
               }}
             >
@@ -362,7 +371,7 @@ function NewLine({ writing, isNew, onAdd, onClose }: { writing: Writing; isNew: 
   const add = () => {
     if (draft.trim() === '') return
     onAdd(draft.trim())
-    writing.onDraft('new line', null)
+    writing.throwAway('new line')
   }
   return (
     <div
@@ -393,7 +402,8 @@ function NewLine({ writing, isNew, onAdd, onClose }: { writing: Writing; isNew: 
           autoFocus={isNew}
           value={draft}
           onChange={(now) => {
-            writing.onDraft('new line', now === '' ? null : { from: '', text: now })
+            if (now === '') writing.throwAway('new line')
+            else writing.write('new line', now)
           }}
         />
         <SavingNote place="new line" writing={writing} isWriting={isNew} onSave={add} />

@@ -95,7 +95,7 @@ function One({ one, people, to, writing, onEditComment, onTrashComment }: OnePro
       </div>
     </li>
   )
-  if (one.is === 'ask') return said(askTitle(one.ask), <Asked ask={one.ask} people={people} writing={writing} />)
+  if (one.is === 'ask') return said(askTitle(one.ask), <Asked ask={one.ask} people={people} />)
   if (one.is === 'handoff') return said(one.title, <Left handoff={one.handoff} />)
   const { comment, title } = one
   return said(
@@ -110,11 +110,8 @@ function askTitle({ crew, reported_by: teller }: AskView): string {
   return `${called(crew ?? 'system')} asked you`
 }
 
-function Asked({ ask, people, writing }: { ask: AskView; people: People; writing: Writing }) {
+function Asked({ ask, people }: { ask: AskView; people: People }) {
   const { question, answer, answered_at: at, reported_by: teller } = ask
-  const place = placeOf('answer', ask.id)
-  // It was answered while you were writing. Your words are still there.
-  const late = answer === null ? undefined : writing.drafts[place]?.text
   return (
     <div className="issue-well">
       <p>
@@ -139,14 +136,6 @@ function Asked({ ask, people, writing }: { ask: AskView; people: People; writing
             )}
           </span>
         </div>
-      )}
-      {late !== undefined && (
-        <>
-          <p>
-            You were writing: <Words>{`“${late}”`}</Words>
-          </p>
-          <SavingNote place={place} writing={writing} />
-        </>
       )}
     </div>
   )
@@ -200,8 +189,8 @@ function Comment({ comment, to, writing, onEditComment, onTrashComment }: Commen
         text={body}
         outside={outside}
         writing={writing}
-        onSave={(from, now) => {
-          onEditComment(id, from, now)
+        onSave={(from, now, then) => {
+          onEditComment(id, from, now, then)
         }}
         comment={{
           isMine,
@@ -247,7 +236,9 @@ function Say({ writing, onComment, onAttach }: Pick<ActivityProps, 'writing' | '
   const isSaving = writing.saving.comment?.state === 'saving'
   const send = () => {
     if (draft.trim() === '' || isSaving) return
-    onComment(draft.trim())
+    onComment(draft.trim(), () => {
+      writing.putAway('comment', draft)
+    })
     // The button turns itself off when the field is empty again.
     field.current?.focus()
   }
@@ -268,7 +259,8 @@ function Say({ writing, onComment, onAttach }: Pick<ActivityProps, 'writing' | '
         inputRef={field}
         value={draft}
         onChange={(now) => {
-          writing.onDraft('comment', now === '' ? null : { from: '', text: now })
+          if (now === '') writing.throwAway('comment')
+          else writing.write('comment', now)
         }}
         end={
           <>
