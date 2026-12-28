@@ -1,100 +1,139 @@
-import { useState } from 'react'
+import { use, useState } from 'react'
+import type { PickedColor } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
+import { textOf, type Drafting } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
+import { AllOff } from '../../parts/off.tsx'
+import { Words } from '../../parts/long-words.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { NewProject } from '../../wire/NewProject.ts'
-import { Problem, useSending, type Drafts } from '../panes/sending.tsx'
+import { aboutOf, type FromStore } from '../panes/store.ts'
 import { LeadPick, markColors, MarkPick } from './pieces.tsx'
 
-export interface ProjectNewProps extends Drafts {
+export interface ProjectNewProps extends Pick<FromStore, 'useSend' | 'useDrafts'> {
   /** The prefix of the team that gets it. */
   team: string
   crew: readonly CrewView[]
   isOpen: boolean
   onClose: () => void
-  onMake: (project: NewProject) => Promise<void>
   off?: string | undefined
 }
 
-/** The small window that makes a project. Its name and what it is for are drafts: only "Cancel"
-    throws them away, and Esc doesn't. */
-export function ProjectNew(props: ProjectNewProps) {
-  // What was chosen for the last one doesn't count for the next.
-  return props.isOpen ? <Making {...props} /> : null
+/** The names of what somebody chose for a new project, among the drafts of its team. */
+const NAME = 'new project name'
+const GOAL = 'new project goal'
+const MARK = 'new project mark'
+const LEAD = 'new project lead'
+
+/** Whether somebody began a project for this team and didn't make it. Then the button that
+    opens the small window says "Go on writing". */
+export function isMakingProject(ofTeam: Pick<Drafting, 'drafts'>): boolean {
+  return [NAME, GOAL, MARK, LEAD].some((name) => textOf(ofTeam, name).trim() !== '')
 }
 
-function Making({ team, crew, onClose, onMake, drafts, onDraft, off }: ProjectNewProps) {
-  const [nameKey, goalKey] = [`new-project-name-${team}`, `new-project-goal-${team}`]
-  const [name, goal] = [drafts[nameKey] ?? '', drafts[goalKey] ?? '']
-  const [color, setColor] = useState<string>(markColors[0] ?? 'mut')
-  const [lead, setLead] = useState<string | null>(null)
-  const { send, stateOf } = useSending()
-  const { isSending, problem } = stateOf('make')
-  const putAway = () => {
-    onDraft(nameKey, null)
-    onDraft(goalKey, null)
-    onClose()
-  }
+/** The small window that makes a project. Everything in it is a draft of its team: its name,
+    what it is for, its mark and who leads it. "Cancel" and Esc keep all of it. */
+export function ProjectNew(props: ProjectNewProps) {
+  // Another team begins anew: nothing of the one before is carried over.
+  return props.isOpen ? <Making key={props.team} {...props} /> : null
+}
+
+function Making({ team, crew, onClose, off, useSend, useDrafts }: ProjectNewProps) {
+  const writing = useDrafts(aboutOf({ team }))
+  const sending = useSend()
+  const allOff = use(AllOff)
+  const [name, goal, mark, lead] = [NAME, GOAL, MARK, LEAD].map((one) => textOf(writing, one)) as [string, string, string, string]
+  const color = markColors.find((one) => one === mark) ?? markColors[0] ?? null
+  // The server has it, and the window is still there. Until then nothing is made twice.
+  const [isTaken, setTaken] = useState(false)
+  const isBusy = sending.isSaving || isTaken
   const make = () => {
-    if (off !== undefined || name.trim() === '') return
-    const project = { team, name: name.trim(), goal: goal.trim(), color, state: null, priority: 0, lead, starts_on: null, due_on: null }
-    send('make', () => onMake(project), putAway)
+    if (off !== undefined || allOff !== undefined || isBusy || name.trim() === '') return
+    const project: NewProject = { team, name: name.trim(), goal: goal.trim(), color, state: null, priority: 0, lead: lead === '' ? null : lead, starts_on: null, due_on: null }
+    sending.send({ owner: { add_project: project } }, () => {
+      setTaken(true)
+      // Each one goes only if it still says what was sent.
+      for (const [one, sent] of [[NAME, name], [GOAL, goal], [MARK, mark], [LEAD, lead]] as const) writing.putAway(one, sent)
+      onClose()
+    })
   }
   return (
     <Dialog
       title="Make a project"
       isOpen
-      onClose={onClose}
+      // While it is being made, the window stays: it closes when the project is there.
+      onClose={() => {
+        if (!isBusy) onClose()
+      }}
       width={560}
       note="Everything else is in its settings."
       actions={
         <>
-          <Button isDisabled={isSending} onPress={putAway}>Cancel</Button>
-          <Button look="primary" isDisabled={name.trim() === ''} isPending={isSending} off={off} onPress={make}>Make it</Button>
+          <Button isDisabled={isBusy} onPress={onClose}>Cancel</Button>
+          <Button look="primary" isDisabled={name.trim() === ''} isPending={isBusy} off={off} onPress={make}>Make it</Button>
         </>
       }
     >
       <div className="project-new">
-        <Field
-          label="Name"
-          autoFocus
-          value={name}
-          isReadOnly={isSending}
-          onChange={(text) => {
-            onDraft(nameKey, text)
-          }}
+        <div
           onKeyDown={(event) => {
-            if (event.key === 'Enter') make()
-            else event.continuePropagation()
+            if (event.key !== 'Enter') return
+            event.preventDefault()
+            make()
           }}
-        />
-        <Field
-          label="What it is for"
-          lines={1}
-          hint="Every agent reads this before it starts."
-          value={goal}
-          isReadOnly={isSending}
-          onChange={(text) => {
-            onDraft(goalKey, text)
-          }}
+        >
+          <Field
+            label="Name"
+            autoFocus
+            value={name}
+            onChange={(text) => {
+              writing.write(NAME, text)
+            }}
+          />
+        </div>
+        <div
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && event.metaKey) make()
-            else event.continuePropagation()
+            if (event.key !== 'Enter' || !event.metaKey) return
+            event.preventDefault()
+            make()
           }}
-        />
+        >
+          <Field
+            label="What it is for"
+            lines={1}
+            hint="Every agent reads this before it starts."
+            value={goal}
+            onChange={(text) => {
+              writing.write(GOAL, text)
+            }}
+          />
+        </div>
         <div className="project-new-two">
           <div>
             <p className="project-label">Mark</p>
-            <MarkPick value={color} onChange={setColor} />
+            <MarkPick
+              value={color}
+              onChange={(to: PickedColor) => {
+                writing.write(MARK, to)
+              }}
+            />
           </div>
           <div>
             <p className="project-label">Who leads it</p>
-            <LeadPick crew={crew} value={lead} onChange={setLead} />
+            <LeadPick
+              crew={crew}
+              value={lead === '' ? null : lead}
+              onChange={(to) => {
+                writing.write(LEAD, to ?? '')
+              }}
+            />
             <p className="opened-note">You can leave this empty.</p>
           </div>
         </div>
-        <Problem kept>{problem}</Problem>
+        <p className="pane-refused" role="status">
+          {sending.refused !== undefined && <><strong>Not made.</strong> <Words>{sending.refused}</Words> What you wrote is still here.</>}
+        </p>
       </div>
     </Dialog>
   )

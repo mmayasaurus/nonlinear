@@ -3,6 +3,7 @@ import { Header } from 'react-aria-components/Header'
 import { ListBox, ListBoxItem, ListBoxSection } from 'react-aria-components/ListBox'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
+import { PageHead } from '../../parts/page-head.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import './panes.css'
 
@@ -20,11 +21,10 @@ export function Screen({ title, sub, right, children }: ScreenProps) {
   return (
     <div className="screen">
       <div className="screen-inside">
-        <header className="screen-head">
-          <h1><Words>{title}</Words></h1>
-          {sub && <p>{sub}</p>}
-          {right && <div className="screen-right">{right}</div>}
-        </header>
+        <PageHead title={title}>
+          {sub && <p className="screen-sub">{sub}</p>}
+          {right}
+        </PageHead>
         {children}
       </div>
     </div>
@@ -132,9 +132,10 @@ export function Panes({ children }: { children: ReactNode }) {
 }
 
 interface OpenedProps {
-  face: ReactNode
-  /** Who it comes from: "agent-a is asking". */
-  who: ReactNode
+  /** Who it comes from, with a portrait: "agent-a passed on an answer of yours". A question
+      and its box say that themselves. */
+  face?: ReactNode
+  who?: ReactNode
   /** Which issue it is about, as a link. */
   about?: ReactNode
   children: ReactNode
@@ -148,13 +149,15 @@ export function Opened({ face, who, about, children, foot }: OpenedProps) {
     <section className="opened" aria-label="What is open">
       <Scroller label="What is open" className="opened-scroll">
         <article className="opened-text">
-          <div className="opened-who">
-            {face}
-            <div>
-              <div className="opened-name">{who}</div>
-              {about}
+          {who !== undefined && (
+            <div className="opened-who">
+              {face}
+              <div>
+                <div className="opened-name">{who}</div>
+                {about}
+              </div>
             </div>
-          </div>
+          )}
           {children}
         </article>
       </Scroller>

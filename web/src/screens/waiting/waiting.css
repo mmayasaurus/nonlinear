@@ -54,83 +54,6 @@
     }
   }
 
-  .ways {
-    display: flex;
-    flex-direction: column;
-    gap: 9px;
-    max-width: 640px;
-  }
-
-  .way {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    padding: 14px 16px;
-    border: 1px solid var(--line);
-    border-radius: 9px;
-    background: var(--card);
-    text-align: left;
-    cursor: default;
-    overflow-wrap: anywhere;
-    --ko: var(--card);
-
-    &[data-hovered] {
-      border-color: var(--mut);
-    }
-    &[data-pressed] {
-      background: var(--well);
-      --ko: var(--well);
-    }
-  }
-  .way-best {
-    border-color: var(--acc);
-    background: var(--soft);
-    --ko: var(--soft);
-
-    &[data-hovered] {
-      border-color: var(--acc);
-      box-shadow: 0 0 0 1px var(--acc);
-    }
-  }
-
-  .way-answer {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
-    font-size: 15px;
-    font-weight: 700;
-  }
-  .way-pick {
-    flex: none;
-    max-width: 45%;
-    color: var(--acc);
-    font-size: 13px;
-    font-weight: 600;
-  }
-  .way-why {
-    color: var(--mut);
-    white-space: pre-line;
-
-    .way-best & {
-      color: var(--ink);
-    }
-  }
-
-  .advice {
-    max-width: 62ch;
-    font-size: 15px;
-    line-height: 1.55;
-  }
-
-  .only-you {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    color: var(--check);
-    font-size: 13px;
-    font-weight: 600;
-  }
-
   .means {
     max-width: 660px;
 
@@ -220,32 +143,6 @@
     }
   }
 
-  .verdict {
-    display: flex;
-    flex-direction: column;
-    gap: 9px;
-  }
-  .verdict-back {
-    display: flex;
-    flex-direction: column;
-    gap: 11px;
-
-    textarea {
-      min-height: 64px;
-    }
-  }
-  .verdict-acts {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-
-    > .field,
-    > p {
-      flex: 1;
-      min-width: 0;
-    }
-  }
-
   .passed-on {
     max-width: 640px;
     padding: 14px 18px 15px;
@@ -261,17 +158,6 @@
     .markdown {
       font-size: 17px;
       line-height: 1.45;
-    }
-  }
-
-  .not-sent {
-    max-width: 640px;
-    padding: 12px 16px 14px;
-    border: 1px dashed var(--mut);
-    border-radius: 9px;
-
-    .markdown {
-      margin-top: 4px;
     }
   }
 }

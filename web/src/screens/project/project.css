@@ -1,5 +1,5 @@
 @layer screens {
-  .project-name {
+  .project-screen .page-head h1 {
     min-width: 0;
 
     .button {
@@ -22,34 +22,6 @@
   .project-caret {
     display: flex;
     transform: rotate(90deg);
-  }
-
-  .project-tabs {
-    display: flex;
-    gap: 2px;
-  }
-
-  .project-tab {
-    display: inline-flex;
-    align-items: center;
-    height: 30px;
-    padding: 0 11px;
-    border-radius: 7px;
-    color: var(--mut);
-    font-weight: 500;
-    cursor: default;
-
-    &[data-hovered] {
-      background: var(--well);
-      --ko: var(--well);
-    }
-  }
-  .project-tab-here,
-  .project-tab-here[data-hovered] {
-    background: var(--sel);
-    color: var(--ink);
-    font-weight: 600;
-    --ko: var(--sel);
   }
 
   .project-faces {
@@ -110,22 +82,18 @@
     font-weight: 600;
   }
 
-  .settings {
+  /* The lines are the shared part for settings. This is only what stands in them. */
+  .project-settings {
     flex: 1;
+    display: flex;
+    flex-direction: column;
     min-height: 0;
-    padding: 26px 40px;
-    overflow: auto;
-    outline-offset: -2px;
 
-    @container screen (max-width: 860px) {
-      padding: 8px 24px;
+    .settings-words > :not(h2) {
+      margin-top: 7px;
     }
   }
-  .settings-lines {
-    max-width: 780px;
-    margin: 0 auto;
-  }
-  .settings-saved {
+  .project-saved {
     display: flex;
     align-items: center;
     gap: 7px;
@@ -133,47 +101,28 @@
     color: var(--mut);
     font-size: 13px;
   }
-  .settings-line {
-    display: flex;
-    align-items: flex-start;
-    gap: 20px;
-    padding: 13px 0;
-
-    @container screen (max-width: 860px) {
-      padding: 9px 0;
-    }
-
-    & + & {
-      border-top: 1px solid var(--line);
-    }
-    h2 {
-      flex: none;
-      width: 150px;
-      padding-top: 7px;
-      font-family: var(--font-app);
-      font-size: 14px;
-      font-weight: 600;
-    }
-    > div {
-      flex: 1;
-      min-width: 0;
-    }
-    .problem,
-    .opened-note {
-      margin-top: 6px;
-    }
-  }
-  .settings-row {
+  .project-set-row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
   }
-  .settings-word {
+  .project-set-word {
     color: var(--mut);
   }
-  .settings-days {
+  .project-set-days {
     width: 200px;
     text-align: left;
+  }
+  .project-set-text {
+    min-width: 0;
+  }
+  .project-set-unsaved {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 5px;
+    color: var(--mut);
+    font-size: 13px;
   }
 }

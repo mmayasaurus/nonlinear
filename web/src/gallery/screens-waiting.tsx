@@ -1,5 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { createContext, use, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import { Button } from '../parts/button.tsx'
+import { dayAt } from '../parts/days.ts'
 import { LinksProvider, TextLink } from '../parts/link.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { Brain } from '../screens/brain/brain.tsx'
@@ -8,7 +9,8 @@ import { Inbox } from '../screens/inbox/inbox.tsx'
 import type { InboxLine } from '../screens/inbox/lines.ts'
 import { groupMine } from '../screens/mine/group.ts'
 import { MyIssues } from '../screens/mine/mine.tsx'
-import { ProjectNew } from '../screens/project/new.tsx'
+import { aboutOf } from '../screens/panes/store.ts'
+import { isMakingProject, ProjectNew } from '../screens/project/new.tsx'
 import { ProjectSettings } from '../screens/project/settings.tsx'
 import { ProjectScreen } from '../screens/project/top.tsx'
 import { TeamSwitch } from '../screens/team/switch.tsx'
@@ -19,18 +21,23 @@ import type { CrewView } from '../wire/CrewView.ts'
 import type { LabelView } from '../wire/LabelView.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
+import type { Op } from '../wire/Op.ts'
 import type { ProjectView } from '../wire/ProjectView.ts'
 import type { TeamView } from '../wire/TeamView.ts'
+import { changed, madeUp, type MadeUp, type Takes } from './made-up-store.ts'
 import { Part, Row } from './part.tsx'
 import './screens-waiting.css'
 
 // "Waiting on you" and what belongs to it, as whole screens with made-up things:
-// `gallery.html?only=WaitingAsk`, with `&mode=dark`, `&away`, `&slow` or `&fails` if that is to be seen.
+// `gallery.html?only=WaitingAsk`, with `&mode=dark`, `&away`, `&slow` or `&fails` if that is to
+// be seen. At the left stands what was sent, and what the window would say isn't saved. A test
+// says what an agent does meanwhile with the event `gallery-do`, such as `passed-on`.
 
 const MIN = 60_000
 const HOUR = 60 * MIN
 const DAY = 24 * HOUR
 const now = Date.now()
+const today = dayAt(now)
 const asked = new URLSearchParams(window.location.search)
 const off = asked.has('away') ? 'Not while Nonlinear doesn’t answer' : undefined
 
@@ -109,57 +116,96 @@ const check: IssueView = {
   }],
 }
 
-/** Drafts and changes as the window will have them. The server takes a moment. */
-function useMadeUp() {
-  const [drafts, setDrafts] = useState<Record<string, string>>({})
-  const takes = () => {
-    if (off !== undefined) toast({ text: 'This was sent, although nothing answers' })
-    return new Promise<void>((done, fail) => {
-      setTimeout(() => {
-        if (asked.has('fails')) fail(new Error('Nonlinear isn’t running. Try again in a moment.'))
-        else done()
-      }, asked.has('slow') ? 1500 : 120)
-    })
-  }
-  return {
-    takes,
-    off,
-    drafts,
-    onDraft: (key: string, text: string | null) => {
-      setDrafts((all) => {
-        const others = Object.entries(all).filter(([one]) => one !== key)
-        return Object.fromEntries(text === null ? others : [...others, [key, text]])
-      })
-    },
-  }
+/** The store that is made up, one for a page, and whether something else is looked at now. */
+const Made = createContext<{ store: MadeUp; isElsewhere: boolean } | null>(null)
+
+/** The store of the page, with a server that does this with what it gets. */
+function useMade(takes: Takes) {
+  const made = use(Made)
+  if (!made) throw new Error('A screen of the gallery needs its made-up store around it.')
+  const { store } = made
+  useLayoutEffect(() => {
+    store.serve(takes)
+  })
+  return made
+}
+
+/** What an agent does meanwhile, by its name, as a test says it. */
+function useAgent(does: Record<string, () => void>) {
+  const made = use(Made)
+  useEffect(() => {
+    const hear = (event: Event) => {
+      const what = (event as CustomEvent<string>).detail
+      if (what === 'fails') made?.store.fail(true)
+      else if (what === 'works') made?.store.fail(false)
+      else does[what]?.()
+    }
+    window.addEventListener('gallery-do', hear)
+    return () => {
+      window.removeEventListener('gallery-do', hear)
+    }
+  })
+}
+
+const elsewhere = <p className="one-screen-alone">Something else is looked at meanwhile.</p>
+const inner = (op: Op, kind: string): Record<string, unknown> | undefined => {
+  const from = typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' ? op.owner : op
+  return typeof from === 'object' && kind in from ? (from as Record<string, Record<string, unknown>>)[kind] : undefined
 }
 
 function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[]; checks?: IssueView[]; open: string | null }) {
   const [all, setAll] = useState(from)
   const [checks, setChecks] = useState(first)
   const [open, setOpen] = useState(opened)
-  const { takes, ...made } = useMadeUp()
   const change = (id: number, more: Partial<AskView>) => {
     setAll((before) => before.map((one) => (one.id === id ? { ...one, ...more } : one)))
   }
-  // An agent passes an answer on, or asks something new, while the owner is writing here.
-  useEffect(() => {
-    const passed = () => {
-      change(15, { answer: 'Keep them.', answered_at: Date.now(), reported_by: 'agent-b' })
+  const { store, isElsewhere } = useMade((op) => {
+    const answer = inner(op, 'answer') as { ask: number; answer: string } | undefined
+    const reject = inner(op, 'reject_report') as { ask: number } | undefined
+    const verdict = inner(op, 'check') as { id: string } | undefined
+    const one = all.find(({ id }) => id === (answer ?? reject)?.ask)
+    if (answer) {
+      if (!one) return `There is no question ${String(answer.ask)}.`
+      change(answer.ask, { answer: answer.answer, answered_at: Date.now(), reported_by: null })
+    } else if (reject) {
+      if (!one || one.reported_by === null) return `Nobody passed on an answer to question ${String(reject.ask)}.`
+      change(reject.ask, { answer: null, answered_at: null, reported_by: null, reopened_at: Date.now() })
+    } else if (verdict) {
+      if (!checks.some(({ id }) => id === verdict.id)) return `${verdict.id} isn’t waiting for a check.`
+      setChecks((before) => before.filter(({ id }) => id !== verdict.id))
     }
-    const another = () => {
+    return undefined
+  })
+  // What agents do while the owner is here.
+  useAgent({
+    'passed-on': () => {
+      change(15, { answer: 'Keep them for a day', answered_at: Date.now(), reported_by: 'agent-b' })
+    },
+    'passed-on-no-words': () => {
+      change(15, { answer: 'Answered in chat', answered_at: Date.now(), reported_by: 'agent-b' })
+    },
+    another: () => {
       setAll((before) => [ask(50, { issue: 'TST-3', crew: 'agent-e', question: 'Every night, or every hour?', asked_at: Date.now() }), ...before])
-    }
-    window.addEventListener('gallery-passed-on', passed)
-    window.addEventListener('gallery-another', another)
-    return () => {
-      window.removeEventListener('gallery-passed-on', passed)
-      window.removeEventListener('gallery-another', another)
-    }
-  }, [])
+    },
+    'ask-gone': () => {
+      setAll((before) => before.filter(({ id }) => id !== 15))
+    },
+    'check-over': () => {
+      setChecks([])
+    },
+    'check-anew': () => {
+      const again = { id: 2, author: 'agent-a', kind: 'resolution', outside: false, at: Date.now(), attachment: null, body: 'Now with the claims too.' }
+      // One of its lines was changed since, so nobody has shown that one.
+      const lines = check.done_means.map((line) => (line.id === 3 ? { ...line, met_at: null, by: null, attachment: null } : line))
+      setChecks([{ ...check, done_means: lines, comments: [...check.comments, again] }])
+    },
+  })
+  if (isElsewhere) return elsewhere
   return (
     <Waiting
-      {...made}
+      {...store}
+      off={off}
       asks={all}
       checks={checks}
       crew={crew}
@@ -167,24 +213,6 @@ function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[
       about={about}
       open={open}
       onOpen={setOpen}
-      onAnswer={async (id, answer) => {
-        await takes()
-        change(id, { answer, answered_at: Date.now(), reported_by: null })
-        toast({ text: `The answer was: ${answer}` })
-      }}
-      onReject={async (id) => {
-        await takes()
-        change(id, { answer: null, answered_at: null, reported_by: null, reopened_at: Date.now() })
-      }}
-      onCheck={async (id, pass, text) => {
-        await takes()
-        setChecks((before) => before.filter((one) => one.id !== id))
-        toast({ text: `${pass ? 'Accepted' : 'Sent back'}: ${text}` })
-      }}
-      onCloseNotice={async (id) => {
-        await takes()
-        change(id, { answer: 'You closed it.', answered_at: Date.now() })
-      }}
       helpWith={() => ({
         actions: (
           <>
@@ -221,16 +249,16 @@ const has = (name: string) => ({ crew: name, kind: 'work', since: now - HOUR, la
 const late = dayOf(now - 2 * DAY)
 const finishedAt = (at: number) => ({ status_kind: 'done', finished_at: at })
 const rows: IssueRow[] = [
-  row(18, 'Answer a question from the lock screen', { owners: ['Sam'], project: 2, priority: 2 }),
-  row(26, 'A calendar that shows due dates and night shifts', { owners: ['Sam'], project: 3, updated_at: now - DAY }),
+  row(18, 'Answer a question from the lock screen', { owners: ['Fred'], project: 2, priority: 2 }),
+  row(26, 'A calendar that shows due dates and night shifts', { owners: ['Fred'], project: 3, updated_at: now - DAY }),
   row(21, 'Bring issues over from another tracker', { status_kind: 'progress', priority: 2, claim: has('agent-c'), due_on: late, flags: ['stuck', 'waiting_on_you', 'flagged'] }),
   row(17, 'Claims expire when an agent goes quiet', { priority: 2, flags: ['flagged'] }),
   row(37, 'Drag a card between columns with the keyboard'),
   row(23, 'Show pull request checks on the card', { due_on: late }),
   row(12, 'Drag a card between columns', { status_kind: 'review', claim: has('agent-b') }),
   row(9, 'Draw the pencil icon set', { status_kind: 'review', priority: 4, flags: ['waiting_on_you', 'needs_owner'], updated_at: now - DAY }),
-  row(30, 'Keep a claim while files change', { owners: ['Sam'], ...finishedAt(now - 3 * HOUR) }),
-  row(32, 'Save a full copy first', { owners: ['Sam'], priority: 2, ...finishedAt(now - 4 * HOUR) }),
+  row(30, 'Keep a claim while files change', { owners: ['Fred'], ...finishedAt(now - 3 * HOUR) }),
+  row(32, 'Save a full copy first', { owners: ['Fred'], priority: 2, ...finishedAt(now - 4 * HOUR) }),
 ]
 const others = [
   row(3, 'Copy the database off the Mac every night'), row(6, 'Undo anything an agent did'), row(22, 'Draw a mark for each priority', finishedAt(now)),
@@ -256,23 +284,37 @@ const happened: InboxLine[] = [
 function InboxNow({ from }: { from: InboxLine[] }) {
   const [lines, setLines] = useState(from)
   const [open, setOpen] = useState<number | null>(null)
-  const { takes, ...made } = useMadeUp()
+  const [isClaimed, setClaimed] = useState(true)
+  const { store, isElsewhere } = useMade(() => undefined)
+  useAgent({
+    'line-gone': () => {
+      setLines((all) => all.filter(({ id }) => id !== 12))
+    },
+    'claim-ends': () => {
+      setClaimed(false)
+    },
+    'new-line': () => {
+      setLines((all) => [...all, news(100 + all.length, 'finished', 24, 0, { by: 'agent-a', at: Date.now() })])
+    },
+  })
+  if (isElsewhere) return elsewhere
   return (
     <Inbox
-      {...made}
+      {...store}
+      off={off}
       lines={lines}
       since={now - 192 * MIN}
       crew={crew}
-      row={rowOf}
+      row={(id) => {
+        const one = rowOf(id)
+        return one && id === 'TST-21' && !isClaimed ? { ...one, claim: null } : one
+      }}
       hrefOf={(id) => `#${id}`}
+      today={today}
       open={open}
       onOpen={setOpen}
       onRead={(read) => {
-        setLines((all) => all.map((one) => (read === 'all' || read.includes(one.id) ? { ...one, read_at: Date.now() } : one)))
-      }}
-      onWrite={async (issue, text) => {
-        await takes()
-        toast({ text: `Written on ${issue}: ${text}` })
+        setLines((all) => all.map((one) => (read.includes(one.id) ? { ...one, read_at: Date.now() } : one)))
       }}
       onGive={(issue) => {
         toast({ text: `This would ask who gets ${issue}` })
@@ -282,7 +324,7 @@ function InboxNow({ from }: { from: InboxLine[] }) {
   )
 }
 
-const mine = groupMine(rows, { you: 'Sam', isFiled: () => true, now })
+const mine = groupMine(rows, { you: 'Fred', isFiled: () => true, now })
 const soon = (what: string) => () => {
   toast({ text: `This would open: ${what}` })
 }
@@ -305,14 +347,43 @@ const facts: BrainLine[] = [
   fact(6, 'learned', 'GitHub answers 5,000 requests an hour, and then none until the next hour.', { author: 'agent-c', source: 'TST-23', ...used('agent-e', 17 * 24 * 60), check_again_on: dayOf(now - DAY), at: now - 20 * DAY }),
 ]
 
+const other: ProjectView = { ...project(3, 'Look and feel', 'check'), agreement: 'Of the other project. Keep it calm.' }
+
 function BrainNow() {
   const [lines, setLines] = useState(facts)
   const [one, setOne] = useState(claims)
-  const { takes, ...made } = useMadeUp()
-  const change = async (id: number, more: Partial<BrainLine>) => {
-    await takes()
-    setLines((all) => all.map((line) => (line.id === id ? { ...line, ...more } : line)))
-  }
+  const { store, isElsewhere } = useMade((op) => {
+    const learn = inner(op, 'learn') as { kind: BrainLine['kind']; text: string } | undefined
+    if (learn) setLines((all) => [...all, fact(100 + all.length, learn.kind, learn.text, { at: Date.now() })])
+    if (typeof op !== 'object' || !('edit' in op)) return undefined
+    for (const { what, changes } of op.edit) {
+      if ('project' in what) {
+        const next = changed(one, changes, 'this project')
+        if (typeof next === 'string') return next
+        setOne(next)
+      } else if ('fact' in what) {
+        const line = lines.find(({ id }) => id === what.fact)
+        if (!line) return 'This line isn’t there any more.'
+        const next = changed({ ...line, checked_by: line.checked_at === null ? null : (line.checked_by ?? 'owner') }, changes, 'this line')
+        if (typeof next === 'string') return next
+        const isChecked = changes.some(({ field }) => field === 'checked_by')
+        setLines((all) => all.map((each) => (each.id === line.id ? { ...next, checked_by: null, ...(isChecked && { checked_at: Date.now(), check_again_on: null }) } : each)))
+      }
+    }
+    return undefined
+  })
+  useAgent({
+    'other-project': () => {
+      setOne(other)
+      setLines([fact(50, 'rule', 'A rule of the other project.')])
+    },
+    'agent-changes': () => {
+      setOne((before) => ({ ...before, agreement: 'New words of agent-a, all of them.' }))
+    },
+    'line-gone': () => {
+      setLines((all) => all.filter(({ id }) => id !== 4))
+    },
+  })
   return (
     <ProjectScreen
       project={one}
@@ -325,29 +396,23 @@ function BrainNow() {
       onNew={soon('New issue')}
       off={off}
     >
-      <Brain
-        {...made}
-        project={one}
-        lines={lines}
-        crew={crew}
-        hrefOf={(id) => `#${id}`}
-        onAgreement={async (agreement) => {
-          await takes()
-          setOne((before) => ({ ...before, agreement }))
-        }}
-        onAdd={async (kind, text) => {
-          await takes()
-          setLines((all) => [...all, fact(100 + all.length, kind, text, { at: Date.now() })])
-        }}
-        onChange={(id, text) => change(id, { text })}
-        onChecked={(id) => change(id, { checked_at: Date.now(), checked_by: null, check_again_on: null })}
-        onCheckAgain={(id, day) => change(id, { check_again_on: day })}
-        onTrash={async (id) => {
-          await takes()
-          setLines((all) => all.filter((line) => line.id !== id))
-          toast({ text: 'It is in the trash.' })
-        }}
-      />
+      {isElsewhere ? elsewhere : (
+        <Brain
+          {...store}
+          off={off}
+          project={one}
+          lines={lines}
+          crew={crew}
+          hrefOf={(id) => `#${id}`}
+          today={today}
+          onTrash={(id) =>
+            store.ask(`trash fact ${String(id)}`, () => {
+              setLines((all) => all.filter((line) => line.id !== id))
+              return undefined
+            })
+          }
+        />
+      )}
     </ProjectScreen>
   )
 }
@@ -366,18 +431,32 @@ const looks: ProjectView = {
 
 function SettingsNow() {
   const [one, setOne] = useState(looks)
-  const { takes, ...made } = useMadeUp()
+  const { store, isElsewhere } = useMade((op) => {
+    if (typeof op !== 'object' || !('edit' in op)) return undefined
+    for (const { changes } of op.edit) {
+      const next = changed({ ...one, shown_name: one.shown_name ?? '' }, changes, 'this project')
+      if (typeof next === 'string') return next
+      setOne(next)
+    }
+    return undefined
+  })
+  useAgent({
+    'other-project': () => {
+      setOne({ ...claims, starts_on: '2026-11-02', due_on: '2026-11-20' })
+    },
+    'agent-changes': () => {
+      setOne((before) => ({ ...before, goal: 'New words of agent-a, all of them.' }))
+    },
+  })
+  if (isElsewhere) return elsewhere
   return (
     <ProjectSettings
-      {...made}
+      {...store}
+      off={off}
       project={one}
       crew={crew.map((somebody) => ({ ...somebody, id: somebody.id + 1 }))}
       labels={labels}
-      onChange={async (changes) => {
-        await takes()
-        setOne((before) => ({ ...before, ...Object.fromEntries(changes.map(({ field, to }) => [field, to])) }))
-        toast({ text: changes.map(({ field, to }) => `${field}: ${JSON.stringify(to)}`).join(', ') })
-      }}
+      today="2026-12-27"
       onTrash={soon('the question before the trash')}
     />
   )
@@ -385,21 +464,18 @@ function SettingsNow() {
 
 function NewNow() {
   const [isOpen, setOpen] = useState(true)
-  const { takes, ...made } = useMadeUp()
+  const [team, setTeam] = useState('TST')
+  const { store } = useMade(() => undefined)
+  const ofTeam = store.useDrafts(aboutOf({ team }))
+  useAgent({
+    'other-team': () => {
+      setTeam('WEB')
+    },
+  })
   return (
     <div className="one-screen-alone">
-      <Button onPress={() => { setOpen(true) }}>Make a project</Button>
-      <ProjectNew
-        {...made}
-        team="TST"
-        crew={crew}
-        isOpen={isOpen}
-        onClose={() => { setOpen(false) }}
-        onMake={async (made) => {
-          await takes()
-          toast({ text: `Made: ${JSON.stringify([made.name, made.goal, made.color, made.lead])}` })
-        }}
-      />
+      <Button onPress={() => { setOpen(true) }}>{isMakingProject(ofTeam) ? 'Go on writing the project' : 'Make a project'}</Button>
+      <ProjectNew {...store} off={off} team={team} crew={crew} isOpen={isOpen} onClose={() => { setOpen(false) }} />
     </div>
   )
 }
@@ -423,6 +499,7 @@ function SwitchNow() {
 
 /** What stands where the sidebar is. */
 const beside: Record<string, () => ReactNode> = { TeamSwitch: () => <SwitchNow /> }
+const known = { teams, projects, labels, crew }
 const screens: Record<string, () => ReactNode> = {
   WaitingAsk: () => <WaitingNow from={asks} checks={[check]} open={null} />,
   WaitingCheck: () => <WaitingNow from={asks} checks={[check]} open="check-TST-6" />,
@@ -431,7 +508,7 @@ const screens: Record<string, () => ReactNode> = {
   WaitingEmpty: () => <WaitingNow from={[]} open={null} />,
   Inbox: () => <InboxNow from={happened} />,
   InboxEmpty: () => <InboxNow from={[]} />,
-  MyIssues: () => <MyIssues {...mine} crew={crew} projects={projects} hrefOf={(id) => `#${id}`} onNew={soon('New issue')} off={off} />,
+  MyIssues: () => <MyIssues {...mine} known={known} today={today} hrefOf={(id) => `#${id}`} onNew={soon('New issue')} onEdit={(edits) => { toast({ text: JSON.stringify(edits) }) }} off={off} />,
   BrainPage: () => <BrainNow />,
   TeamSwitch: () => <h1 className="one-screen-alone">The team is at the top left</h1>,
   ProjectNew: () => <NewNow />,
@@ -445,14 +522,20 @@ export function OneScreen({ name }: { name: string }) {
     mode: asked.get('mode') === 'dark' ? 'dark' : 'light',
     font: usualLook.font,
   })
+  const [store] = useState(madeUp)
+  const [isElsewhere, setElsewhere] = useState(false)
   return (
     <LinksProvider openLink={say} issue={() => undefined}>
       <div className="one-screen">
         <nav aria-label="Where the sidebar is">
           {beside[name]?.()}
           <TextLink href="/gallery.html">Back to the gallery</TextLink>
+          <Button size="small" again onPress={() => { setElsewhere(!isElsewhere) }}>{isElsewhere ? 'Come back' : 'Look at something else'}</Button>
+          <Said store={store} />
         </nav>
-        <main tabIndex={-1}>{screens[name]?.()}</main>
+        <Made value={{ store, isElsewhere }}>
+          <main tabIndex={-1}>{screens[name]?.()}</main>
+        </Made>
       </div>
       <Toasts />
     </LinksProvider>
@@ -460,6 +543,27 @@ export function OneScreen({ name }: { name: string }) {
 }
 const say = (address: string) => {
   toast({ text: `This would open ${address}` })
+}
+
+/** What was sent, and what the window would say isn't saved. */
+function Said({ store }: { store: MadeUp }) {
+  const sent = store.useSent()
+  const unsaved = store.useNotSaved()
+  return (
+    <div className="one-screen-said">
+      <ol aria-label="What was sent">
+        {/* They only ever get more, so each stays where it is. */}
+        {sent.map((what, i) => <li key={i}>{what}</li>)}
+      </ol>
+      <ul aria-label="What isn’t saved">
+        {unsaved.filter(({ state }) => state !== 'saving').map(({ key, says, again }) => (
+          <li key={key}>
+            {says} <Button size="small" onPress={again}>Try again</Button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
 }
 
 export const isScreen = (name: string | null): name is string => name !== null && Object.hasOwn(screens, name)

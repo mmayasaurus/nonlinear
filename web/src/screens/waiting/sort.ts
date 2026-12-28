@@ -65,17 +65,6 @@ export function finished(issue: Pick<IssueView, 'comments' | 'updated_at'>): { b
     : { by: null, said: '', at: issue.updated_at, outside: false }
 }
 
-/** A choice: what is answered with it is its first line, and the rest explains it. */
-export function choiceOf(text: string): { answer: string; explained: string } {
-  const [answer = '', ...rest] = text.trim().split(/\r?\n/)
-  return { answer: answer.trim(), explained: rest.join('\n').trim() }
-}
-
-/** Whether the agent would take this choice. Only the first lines count. */
-export function isPick(choice: string, pick: string | null): boolean {
-  return pick !== null && choiceOf(choice).answer === choiceOf(pick).answer
-}
-
 /** A notice in two parts: what happened, which is its first sentence, and what to do. */
 export function noticeOf(text: string): { what: string; advice: string } {
   const end = /[.!?](?=\s)/.exec(text)

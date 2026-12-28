@@ -1,32 +1,30 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { colorName, LabelDot, pickedColors, priorities, PriorityMark, priorityName } from '../../icons/marks.tsx'
 import { Day } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { DayRange } from '../../parts/day-pick.tsx'
 import { Field } from '../../parts/field.tsx'
+import { useGoesAway } from '../../parts/hanging.ts'
 import { Picker } from '../../parts/picker.tsx'
-import { Scroller } from '../../parts/scroller.tsx'
 import { Segments } from '../../parts/segments.tsx'
+import { Settings, SettingsLine } from '../../parts/settings.tsx'
+import type { Change } from '../../wire/Change.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { LabelView } from '../../wire/LabelView.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
+import { useGoesOn } from '../panes/goes-on.ts'
 import { Screen } from '../panes/panes.tsx'
-import { Problem, useSending, type Drafts } from '../panes/sending.tsx'
+import type { FromStore, Writing } from '../panes/store.ts'
 import { LeadPick, MarkPick } from './pieces.tsx'
 
-type Changed = 'name' | 'goal' | 'color' | 'state' | 'priority' | 'labels' | 'starts_on' | 'due_on' | 'lead' | 'shown_name'
-/** One field: what stood there, and what should. As `Change` in `web/src/wire/`, but typed. The
-    labels are all that it has now, by their numbers. */
-export type ProjectChange = { [F in Changed]: { field: F; from: ProjectView[F]; to: ProjectView[F] } }[Changed]
-
-export interface ProjectSettingsProps extends Drafts {
+export interface ProjectSettingsProps extends Pick<FromStore, 'useField' | 'edit' | 'useUnsaved'> {
   project: ProjectView
   crew: readonly CrewView[]
   /** Those of its team, and those of every team. */
   labels: readonly LabelView[]
-  /** Several at once belong together: a beginning and an end. */
-  onChange: (changes: ProjectChange[]) => Promise<void>
+  /** Like "2026-12-26". Only for tests and pictures. */
+  today?: string | undefined
   /** Asks first. */
   onTrash: () => void
   off?: string | undefined
@@ -45,125 +43,104 @@ const states = [
   { id: 'canceled', name: 'Canceled' },
 ] as const
 
-const rows = ['name', 'goal', 'color', 'state', 'priority', 'labels', 'days', 'lead', 'shown_name'] as const
-type Row = (typeof rows)[number]
+const sameDays = (a: Range, b: Range) => a.from === b.from && a.to === b.to
+const sameList = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((one) => b.includes(one))
 
-/** A project's settings. Each change is saved at once, and a text when its field is left. */
-export function ProjectSettings({ project, crew, labels, onChange, onTrash, off, drafts, onDraft }: ProjectSettingsProps) {
-  const { send, stateOf } = useSending()
-  const keyOf = (row: Row) => `project-${String(project.id)}-${row}`
-  // The end is chosen right after the beginning, maybe before the server has that one.
-  const [picked, setPicked] = useState<Range | null>(null)
-  const days = picked ?? { from: project.starts_on, to: project.due_on }
-  const pickDays = (now: Range) => {
-    const changes: ProjectChange[] = []
-    if (now.from !== days.from) changes.push({ field: 'starts_on', from: days.from, to: now.from })
-    if (now.to !== days.to) changes.push({ field: 'due_on', from: days.to, to: now.to })
+/** A project's settings. What somebody picks is saved at once. A text is saved when its field
+    is left, or with Enter, and says what stood there when the writing began. What the server
+    doesn't take, the window says by itself. */
+export function ProjectSettings(props: ProjectSettingsProps) {
+  // Another project begins anew: nothing is carried over, not an open field and not what was typed.
+  return <Inside key={props.project.id} {...props} />
+}
+
+function Inside({ project, crew, labels, today, onTrash, off, useField, edit, useUnsaved }: ProjectSettingsProps) {
+  const what = { project: project.id }
+  const unsaved = useUnsaved(what)
+  // If the project goes while somebody writes here, the page has the focus, and the keys rest.
+  const box = useGoesAway<HTMLDivElement>()
+  const name = useField(what, 'name', project.name)
+  const goal = useField(what, 'goal', project.goal)
+  const shownName = useField(what, 'shown_name', project.shown_name ?? '')
+  // A second choice right after the first goes on from what was sent, not from what shows.
+  const color = useGoesOn(project.color)
+  const state = useGoesOn(project.state)
+  const priority = useGoesOn(project.priority)
+  const lead = useGoesOn(project.lead)
+  const has = useGoesOn<readonly number[]>(project.labels, sameList)
+  const days = useGoesOn<Range>({ from: project.starts_on, to: project.due_on }, sameDays)
+  const send = (changes: Change[], failed: () => void) => {
+    // The window says what wasn't saved, and why. The page shows what is there again.
+    edit([{ what, changes }]).catch(failed)
+  }
+  const pick = <V extends string | number | null>(one: { now: V; sent: (to: V) => void; failed: () => void }, field: Change['field'], to: V) => {
+    if (off !== undefined || one.now === to) return
+    const from = one.now
+    one.sent(to)
+    send([{ field, from, to }], one.failed)
+  }
+  const pickLabels = (to: readonly number[]) => {
+    const [add, remove] = [to.filter((id) => !has.now.includes(id)), has.now.filter((id) => !to.includes(id))]
+    if (off !== undefined || add.length + remove.length === 0) return
+    has.sent(to)
+    // Only what changes: so two who add a label at once both keep theirs.
+    send([{ field: 'labels', from: null, to: { add, remove } }], has.failed)
+  }
+  const pickDays = (to: Range) => {
+    const changes: Change[] = []
+    if (to.from !== days.now.from) changes.push({ field: 'starts_on', from: days.now.from, to: to.from })
+    if (to.to !== days.now.to) changes.push({ field: 'due_on', from: days.now.to, to: to.to })
     if (changes.length === 0 || off !== undefined) return
-    setPicked(now)
-    const known = () => {
-      setPicked((last) => (last === now ? null : last))
-    }
-    send(keyOf('days'), () => onChange(changes).finally(known), undefined, true)
+    days.sent(to)
+    send(changes, days.failed)
   }
-  const change = (row: Row, ...changes: ProjectChange[]) => {
-    if (off === undefined) send(keyOf(row), () => onChange(changes), undefined, true)
-  }
-  const says = rows.some((row) => stateOf(keyOf(row)).isSending)
-    ? 'Saving…'
-    : rows.some((row) => stateOf(keyOf(row)).problem !== undefined || drafts[keyOf(row)] !== undefined)
-      ? 'Not everything is saved'
-      : 'Everything is saved'
-  const isSaved = says === 'Everything is saved'
-  const color = pickedColors.find((one) => one === project.color)
-
-  /** A text that is saved when its field is left, or with Enter. Until then it is a draft. */
-  const text = (field: 'name' | 'goal' | 'shown_name', label: string, more: { placeholder?: string; width?: number }) => {
-    const key = keyOf(field)
-    const saved = project[field] ?? ''
-    const now = drafts[key] ?? saved
-    const isMissing = field === 'name' && now.trim() === ''
-    const save = () => {
-      if (drafts[key] === undefined || isMissing || off !== undefined) return
-      const to = now.trim()
-      if (to === saved) {
-        onDraft(key, null)
-        return
-      }
-      const changes: ProjectChange =
-        field === 'shown_name' ? { field, from: project.shown_name, to: to === '' ? null : to } : { field, from: saved, to }
-      send(key, () => onChange([changes]), () => {
-        onDraft(key, null)
-      })
-    }
-    return (
-      <Field
-        label={label}
-        hideLabel
-        look="medium"
-        {...more}
-        value={now}
-        off={off}
-        isReadOnly={stateOf(key).isSending}
-        error={isMissing ? 'A project needs a name. Until it has one, the old one stays.' : undefined}
-        onChange={(typed) => {
-          onDraft(key, typed)
-        }}
-        onBlur={save}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') save()
-          else event.continuePropagation()
-        }}
-      />
-    )
-  }
-  const line = (name: string, inside: ReactNode, ...of: Row[]) => (
-    <Line name={name} problems={of.map((row) => ({ row, problem: stateOf(keyOf(row)).problem }))}>{inside}</Line>
-  )
+  const isSaving = unsaved.some((one) => one.state === 'saving')
+  const says = isSaving ? 'Saving…' : unsaved.length > 0 || [name, goal, shownName].some(({ isWritten }) => isWritten) ? 'Not everything is saved' : 'Everything is saved'
+  const mark = pickedColors.find((one) => one === color.now)
+  const hasName = project.orchestrator !== null && lead.now === project.orchestrator
 
   return (
     <Screen
       title={`Settings of ${project.name}`}
       right={
-        <p role="status" className="settings-saved">
-          {isSaved && <Icon name="check" size={15} />}
+        <p role="status" className="project-saved">
+          {says === 'Everything is saved' && <Icon name="check" size={15} />}
           {says}
         </p>
       }
     >
-      <Scroller label="Settings" className="settings">
-        <div className="settings-lines">
-          {line('Name', text('name', 'Name', { width: 300 }), 'name')}
-          {line('What it is for', text('goal', 'What it is for', {}), 'goal')}
-          {line(
-            'Mark',
-            <div className="settings-row">
-              <MarkPick value={project.color} off={off} onChange={(to) => { change('color', { field: 'color', from: project.color, to }) }} />
-              <span className="settings-word">{color ? colorName(color) : 'None yet'}</span>
-            </div>,
-            'color',
-          )}
-          {line(
-            'State',
+      <div ref={box} className="project-settings">
+        <Settings label={`Settings of ${project.name}`}>
+          <SettingsLine name="Name">
+            <Text label="Name" writing={name} must="A project needs a name. Until it has one, the old one stays." width={300} off={off} isSaving={isSaving} />
+          </SettingsLine>
+          <SettingsLine name="What it is for">
+            <Text label="What it is for" writing={goal} off={off} isSaving={isSaving} />
+          </SettingsLine>
+          <SettingsLine name="Mark">
+            <div className="project-set-row">
+              <MarkPick value={color.now} off={off} onChange={(to) => { pick<string | null>(color, 'color', to) }} />
+              <span className="project-set-word">{mark ? colorName(mark) : 'None yet'}</span>
+            </div>
+          </SettingsLine>
+          <SettingsLine name="State">
             <Segments
               label="State"
               choices={states}
-              value={states.find(({ id }) => id === project.state)?.id ?? 'planned'}
+              value={states.find(({ id }) => id === state.now)?.id ?? 'planned'}
               off={off}
-              onChange={(to) => { change('state', { field: 'state', from: project.state, to }) }}
-            />,
-            'state',
-          )}
-          {line(
-            'Priority, labels',
-            <div className="settings-row">
+              onChange={(to) => { pick<string>(state, 'state', to) }}
+            />
+          </SettingsLine>
+          <SettingsLine name="Priority, labels">
+            <div className="project-set-row">
               <Picker
                 label="Priority"
                 none="No priority"
                 off={off}
                 choices={priorities.map((level) => ({ id: level, name: priorityName(level), icon: <PriorityMark level={level} size={14} silent /> }))}
-                value={priorities.find((level) => level === project.priority) ?? 0}
-                onChange={(to) => { change('priority', { field: 'priority', from: project.priority, to }) }}
+                value={priorities.find((level) => level === priority.now) ?? 0}
+                onChange={(to) => { pick<number>(priority, 'priority', to) }}
               />
               <Picker
                 label="Labels"
@@ -173,62 +150,101 @@ export function ProjectSettings({ project, crew, labels, onChange, onTrash, off,
                 search="Find a label"
                 nothing="There is no such label. A team’s labels are made in its settings."
                 off={off}
-                choices={labels.map(({ id, name, group, color: of }) => ({ id, name, icon: <LabelDot color={of} />, ...(group !== null && { group }) }))}
-                value={project.labels}
-                onChange={(to) => { change('labels', { field: 'labels', from: project.labels, to: to.toSorted((a, b) => a - b) }) }}
+                choices={labels.map(({ id, name: of, group, color: dot }) => ({ id, name: of, icon: <LabelDot color={dot} />, ...(group !== null && { group }) }))}
+                value={[...has.now]}
+                onChange={pickLabels}
               />
-            </div>,
-            'priority', 'labels',
-          )}
-          {line(
-            'From, to',
+            </div>
+          </SettingsLine>
+          <SettingsLine name="From, to">
             <DayRange
               label="From, to"
-              {...days}
+              {...days.now}
+              today={today}
               onChange={pickDays}
               // It has a width of its own, so what hangs on it stays where it is while the words change.
               button={
                 <Button icon="calendar" size="medium" off={off}>
                   <span className="unseen">From, to: </span>
-                  <span className="settings-days"><Days {...days} /></span>
+                  <span className="project-set-days"><Days {...days.now} /></span>
                 </Button>
               }
-            />,
-            'days',
-          )}
-          {line(
-            'Who leads it',
-            <>
-              <div className="settings-row">
-                <LeadPick crew={crew} value={project.lead} off={off} onChange={(to) => { change('lead', { field: 'lead', from: project.lead, to }) }} />
-                {project.lead !== null && project.lead === project.orchestrator && (
-                  <>
-                    <span className="settings-word">called here</span>
-                    {text('shown_name', 'What it is called here', { placeholder: project.lead, width: 190 })}
-                  </>
-                )}
-              </div>
-              {project.lead !== null && project.lead === project.orchestrator && (
-                <p className="opened-note">It can have a name that is used only in this project. If this is empty, it keeps its own.</p>
+            />
+          </SettingsLine>
+          <SettingsLine name="Who leads it">
+            <div className="project-set-row">
+              {/* Whom to ask. Who gives out its work is another choice, and isn't made here. */}
+              <LeadPick crew={crew} value={lead.now} off={off} onChange={(to) => { pick<string | null>(lead, 'lead', to) }} />
+              {hasName && (
+                <>
+                  <span className="project-set-word">called here</span>
+                  <Text label="What it is called here" writing={shownName} placeholder={project.orchestrator ?? ''} width={190} off={off} isSaving={isSaving} />
+                </>
               )}
-            </>,
-            'lead', 'shown_name',
-          )}
-          {line('Trash', <Button icon="trash" off={off} onPress={onTrash}>Put this project in the trash…</Button>)}
-        </div>
-      </Scroller>
+            </div>
+            {hasName && <p className="opened-note">It can have a name that is used only in this project. If this is empty, it keeps its own.</p>}
+          </SettingsLine>
+          <SettingsLine name="Trash">
+            <div className="project-set-row">
+              <Button icon="trash" off={off} onPress={onTrash}>Put this project in the trash…</Button>
+            </div>
+          </SettingsLine>
+        </Settings>
+      </div>
     </Screen>
   )
 }
 
-function Line({ name, problems, children }: { name: string; problems: { row: Row; problem: string | undefined }[]; children: ReactNode }) {
+interface TextProps {
+  label: string
+  writing: Writing
+  /** Why it can't be empty. Without it, it can. */
+  must?: string
+  placeholder?: string
+  width?: number
+  off: string | undefined
+  /** Something of this project is on its way. */
+  isSaving: boolean
+}
+
+/** A text that is saved when its field is left, or with Enter. Until the server has it, it is
+    a draft. One that was left half written says so, with the way to save it. */
+function Text({ label, writing, must, placeholder, width, off, isSaving }: TextProps) {
+  const [isIn, setIn] = useState(false)
+  const isMissing = must !== undefined && writing.value.trim() === ''
   return (
-    <div className="settings-line">
-      <h2>{name}</h2>
-      <div>
-        {children}
-        {problems.map(({ row, problem }) => <Problem key={row}>{problem}</Problem>)}
-      </div>
+    <div
+      className="project-set-text"
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter') return
+        event.preventDefault()
+        if (!isMissing && off === undefined) writing.saveShown()
+      }}
+    >
+      <Field
+        label={label}
+        hideLabel
+        look="medium"
+        {...(placeholder !== undefined && { placeholder })}
+        {...(width !== undefined && { width })}
+        value={writing.value}
+        off={off}
+        error={isMissing ? must : undefined}
+        onChange={writing.onChange}
+        onFocus={() => {
+          setIn(true)
+        }}
+        onBlur={() => {
+          setIn(false)
+          if (!isMissing && off === undefined) writing.saveTyped()
+        }}
+      />
+      {writing.isWritten && !isIn && !isMissing && !isSaving && (
+        <p className="project-set-unsaved">
+          This isn’t saved yet.
+          <Button look="text" size="small" off={off} onPress={writing.saveShown}>Save it</Button>
+        </p>
+      )}
     </div>
   )
 }

@@ -1,178 +1,195 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Ago, Day, When } from '../../parts/ago.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { DayPick } from '../../parts/day-pick.tsx'
-import { useToday } from './today.ts'
+import { textOf } from '../../parts/drafts.ts'
 import { Empty } from '../../parts/empty.tsx'
 import { Field } from '../../parts/field.tsx'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { useNextLine } from '../../parts/lines.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
+import { AllOff } from '../../parts/off.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
+import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
-import { Problem, useSending, type Drafts } from '../panes/sending.tsx'
+import { useGoesOn } from '../panes/goes-on.ts'
+import { aboutOf, type FromStore } from '../panes/store.ts'
 import { linesOf, shortText, type BrainLine } from './line.ts'
 import './brain.css'
 
-export interface BrainProps extends Drafts {
+export interface BrainProps extends Pick<FromStore, 'useSend' | 'useDrafts' | 'useField' | 'useAllDrafts' | 'write' | 'edit'> {
   /** `agreement` of it is "How to work here". */
   project: ProjectView
   lines: readonly BrainLine[]
   crew: readonly CrewView[]
   hrefOf: (issue: string) => string
-  /** The text that stood there when the owner began goes along, so that nothing that somebody
-      else changed meanwhile is written over without a word. */
-  onAgreement: (text: string, before: string) => Promise<void>
-  onAdd: (kind: 'rule' | 'decision', text: string) => Promise<void>
-  onChange: (line: number, text: string, before: string) => Promise<void>
-  /** "I checked it: still right." */
-  onChecked: (line: number) => Promise<void>
-  /** `null` takes the day away. */
-  onCheckAgain: (line: number, day: string | null) => Promise<void>
-  onTrash: (line: number) => Promise<void>
+  /** Like "2026-12-26": for what is due for a new check. */
+  today: string
+  /** Puts a line in the trash. It fails with the server's words if the server says no.
+      Without it the menu of a line doesn't offer that. */
+  onTrash?: (line: number) => Promise<unknown>
   off?: string | undefined
 }
 
 /** The page "Shared brain" of a project, below the project's head: how to work here, what is
-    settled, and what agents have learned. */
+    settled, and what agents have learned.
+
+    Words that somebody writes are drafts of the store. A text of something that is there, such
+    as "How to work here" or the words of a line, is a field of the store: it says what stood
+    there when the writing began, so nothing that somebody else changed meanwhile is written
+    over without a question. */
 export function Brain(props: BrainProps) {
+  // Another project begins anew: nothing is carried over, not an open field and not what was typed.
+  return <Inside key={props.project.id} {...props} />
+}
+
+function Inside(props: BrainProps) {
   const { lines } = props
-  const sending = useSending()
   const [rules, decisions, learned] = (['rule', 'decision', 'learned'] as const).map((kind) => linesOf(lines, kind))
-  const all = { ...props, ...sending }
+  // If the project goes while somebody writes here, the page has the focus, and the keys rest.
+  const box = useGoesAway<HTMLDivElement>()
   return (
-    <Scroller label="Shared brain" className="brain">
-      <div className="brain-columns">
-        <section>
-          <div className="brain-head"><h2>How to work here</h2></div>
-          <p className="brain-sub">Every agent reads this before it starts.</p>
-          <Agreement {...all} />
-          <Adding {...all} kind="rule" head={<h3>Rules</h3>} words="Add a rule" does="Every agent has it in its next brief." />
-          <Lines {...all} lines={rules ?? []} nothing="There is no rule yet. A rule is for every issue of this project." />
-        </section>
-        <section>
-          <Adding
-            {...all}
-            kind="decision"
-            head={<h2>Decisions</h2>}
-            words="Add one"
-            does="Agents get it in the brief of an issue that it fits."
-            sub="Settled, so that nobody asks again."
-          />
-          <Lines {...all} lines={decisions ?? []} nothing="Nothing is settled yet. Each answer that you give an agent is kept here." />
-        </section>
-        <section>
-          <div className="brain-head"><h2>What agents have learned</h2></div>
-          <p className="brain-sub">Written by one, used by all.</p>
-          <Lines {...all} lines={learned ?? []} nothing="Nobody has written anything down yet." />
-        </section>
-      </div>
-    </Scroller>
+    <div ref={box} className="brain-around">
+      <Scroller label="Shared brain" className="brain">
+        <Lost {...props} />
+        <div className="brain-columns">
+          <section>
+            <div className="brain-head"><h2>How to work here</h2></div>
+            <p className="brain-sub">Every agent reads this before it starts.</p>
+            <Agreement {...props} />
+            <Adding {...props} kind="rule" head={<h3>Rules</h3>} words="Add a rule" does="Every agent has it in its next brief." />
+            <Lines {...props} lines={rules ?? []} nothing="There is no rule yet. A rule is for every issue of this project." />
+          </section>
+          <section>
+            <Adding
+              {...props}
+              kind="decision"
+              head={<h2>Decisions</h2>}
+              words="Add one"
+              does="Agents get it in the brief of an issue that it fits."
+              sub="Settled, so that nobody asks again."
+            />
+            <Lines {...props} lines={decisions ?? []} nothing="Nothing is settled yet. Each answer that you give an agent is kept here." />
+          </section>
+          <section>
+            <div className="brain-head"><h2>What agents have learned</h2></div>
+            <p className="brain-sub">Written by one, used by all.</p>
+            <Lines {...props} lines={learned ?? []} nothing="Nobody has written anything down yet." />
+          </section>
+        </div>
+      </Scroller>
+    </div>
   )
 }
 
-type All = Omit<BrainProps, 'lines'> & ReturnType<typeof useSending>
+type All = Omit<BrainProps, 'lines'>
 
-/** Gives the focus back to a button when the field that it opened is gone. */
-function useBack(isOpen: boolean) {
-  const button = useRef<HTMLButtonElement>(null)
-  const was = useRef(isOpen)
-  useEffect(() => {
-    if (was.current && !isOpen && document.activeElement === document.body) button.current?.focus()
-    was.current = isOpen
-  }, [isOpen])
-  return button
+/** New words for a line that was taken away while they were written: an answer that is taken
+    back takes its decision along. Only for lines that were here during this visit. */
+function Lost({ lines, useAllDrafts, write }: BrainProps) {
+  const all = useAllDrafts()
+  const now = new Set(lines.map(({ id }) => aboutOf({ fact: id })))
+  const [had, setHad] = useState<ReadonlySet<string>>(now)
+  if ([...now].some((one) => !had.has(one))) setHad(new Set([...had, ...now]))
+  const drafts = Object.fromEntries(all.filter(({ about, name }) => name === 'text' && had.has(about)).map(({ about, from, text }) => [about, { from, text }]))
+  return (
+    <YouWereWriting
+      drafts={drafts}
+      gone={(about) => (now.has(about) ? null : 'new words for a line that was taken away since')}
+      write={(about, text) => {
+        write(about, 'text', text)
+      }}
+      throwAway={(about) => {
+        write(about, 'text', null)
+      }}
+    />
+  )
 }
 
-interface WritingProps extends Pick<All, 'drafts' | 'onDraft' | 'off' | 'send' | 'stateOf'> {
+interface WritingProps {
   label: string
-  /** Of the draft. */
-  of: string
-  /** What stands there now. */
-  before: string
+  value: string
+  onChange: (text: string) => void
   lines: number
   press: string
   /** What happens when it is saved. */
   does: string
-  onSave: (text: string) => Promise<void>
-  onEnd: () => void
+  /** Why it can't be saved as it is. Nothing if it can. */
+  why?: string | undefined
+  isSame: boolean
+  isSaving?: boolean
+  refused?: string | undefined
+  onSave: () => void
+  /** Closes it. What was written stays a draft. */
+  onCancel: () => void
+  returnTo: ReturnTo
+  off: string | undefined
 }
 
-/** A text while it is written. Until it is saved or canceled it is a draft. */
-function Writing({ label, of, before, lines, press, does, onSave, onEnd, drafts, onDraft, off, send, stateOf }: WritingProps) {
-  const text = drafts[of] ?? before
-  const { isSending, problem } = stateOf(of)
-  const isSame = text.trim() === before.trim() || text.trim() === ''
+/** A text while it is written. "Cancel" and Esc keep it as a draft, and the button that opens
+    it again says so. The field takes letters while something is on its way. */
+function Writing({ label, value, onChange, lines, press, does, why, isSame, isSaving = false, refused, onSave, onCancel, returnTo, off }: WritingProps) {
+  const box = useGoesAway<HTMLDivElement>(returnTo, () => true)
   const save = () => {
-    if (isSame || off !== undefined) return
-    send(of, () => onSave(text.trim()), () => {
-      onDraft(of, null)
-      onEnd()
-    })
+    if (!isSame && why === undefined && off === undefined && !isSaving) onSave()
   }
   return (
-    <div className="brain-writing">
-      <Field
-        label={label}
-        hideLabel
-        lines={lines}
-        look="medium"
-        autoFocus
-        value={text}
-        isReadOnly={isSending}
-        onChange={(now) => {
-          onDraft(of, now)
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' && event.metaKey) save()
-          else event.continuePropagation()
-        }}
-      />
-      <Problem kept>{problem}</Problem>
+    <div
+      ref={box}
+      className="brain-writing"
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' && event.metaKey) save()
+        else if (event.key === 'Escape') onCancel()
+        else return
+        event.preventDefault()
+        event.stopPropagation()
+      }}
+    >
+      <Field label={label} hideLabel lines={lines} look="medium" autoFocus value={value} onChange={onChange} error={why} />
+      <p className="pane-refused" role="status">
+        {refused !== undefined && <><strong>Not saved.</strong> <Words>{refused}</Words> What you wrote is still here.</>}
+      </p>
       <div className="brain-writing-acts">
         <p>{does}</p>
-        <Button
-          size="small"
-          isDisabled={isSending}
-          onPress={() => {
-            onDraft(of, null)
-            onEnd()
-          }}
-        >
-          Cancel
-        </Button>
-        <Button size="small" look="primary" isDisabled={isSame} isPending={isSending} off={off} onPress={save}>{press}</Button>
+        <Button size="small" onPress={onCancel}>Cancel</Button>
+        <Button size="small" look="primary" isDisabled={isSame || why !== undefined} isPending={isSaving} off={off} keys="⌘ Enter" onPress={save}>{press}</Button>
       </div>
     </div>
   )
 }
 
-function Agreement(all: All) {
-  const { project, drafts, off, onAgreement } = all
-  const of = `agreement-${String(project.id)}`
-  const [before, setBefore] = useState(drafts[of] === undefined ? null : project.agreement)
-  const button = useBack(before !== null)
+function Agreement({ project, off, useField }: All) {
+  const writing = useField({ project: project.id }, 'agreement', project.agreement)
+  const [isOpen, setOpen] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
   const open = () => {
-    setBefore(project.agreement)
+    setOpen(true)
   }
-  if (before !== null) {
+  if (isOpen) {
     return (
       <Writing
-        {...all}
         label="How to work here"
-        of={of}
-        before={before}
+        value={writing.value}
+        onChange={writing.onChange}
         lines={4}
         press="Save"
         does="The next brief has the new words."
-        onSave={(text) => onAgreement(text, before)}
-        onEnd={() => {
-          setBefore(null)
+        isSame={writing.value.trim() === project.agreement.trim()}
+        onSave={() => {
+          writing.saveShown()
+          setOpen(false)
         }}
+        onCancel={() => {
+          setOpen(false)
+        }}
+        returnTo={() => button.current}
+        off={off}
       />
     )
   }
@@ -184,6 +201,7 @@ function Agreement(all: All) {
         // With the keyboard there is the button below.
         <div
           className="agreement"
+          data-takes-press
           onClick={(event) => {
             const isOther = event.target instanceof Element && event.target.closest('a, button')
             if (off === undefined && !isOther && getSelection()?.isCollapsed !== false) open()
@@ -194,9 +212,9 @@ function Agreement(all: All) {
       )}
       <p className="brain-hint">
         <Button ref={button} look="text" size="small" off={off} onPress={open}>
-          {project.agreement.trim() === '' ? 'Write it' : 'Change it'}
+          {writing.isWritten ? 'Go on writing' : project.agreement.trim() === '' ? 'Write it' : 'Change it'}
         </Button>
-        The next brief has the new words.
+        {writing.isWritten ? 'What you wrote isn’t saved yet.' : 'The next brief has the new words.'}
       </p>
     </>
   )
@@ -210,10 +228,13 @@ interface AddingProps extends All {
   does: string
 }
 
-function Adding({ kind, head, sub, words, does, ...all }: AddingProps) {
-  const of = `new-${kind}-${String(all.project.id)}`
-  const [isOpen, setOpen] = useState(all.drafts[of] !== undefined)
-  const button = useBack(isOpen)
+function Adding({ kind, head, sub, words, does, project, off, useSend, useDrafts }: AddingProps) {
+  const name = `new ${kind}`
+  const writing = useDrafts(aboutOf({ project: project.id }))
+  const sending = useSend()
+  const text = textOf(writing, name)
+  const [isOpen, setOpen] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
   return (
     <>
       <div className="brain-head">
@@ -223,28 +244,40 @@ function Adding({ kind, head, sub, words, does, ...all }: AddingProps) {
           look="quiet"
           size="small"
           icon="plus"
-          off={all.off}
+          off={off}
+          label={text === '' ? undefined : `Go on writing: ${words.toLowerCase()}`}
           onPress={() => {
             setOpen(true)
           }}
         >
-          {words}
+          {text === '' ? words : 'Go on writing'}
         </Button>
       </div>
       {sub && <p className="brain-sub">{sub}</p>}
       {isOpen && (
         <Writing
-          {...all}
           label={words}
-          of={of}
-          before=""
+          value={text}
+          onChange={(now) => {
+            writing.write(name, now)
+          }}
           lines={2}
           press="Add it"
           does={does}
-          onSave={(text) => all.onAdd(kind, text)}
-          onEnd={() => {
+          isSame={text.trim() === ''}
+          isSaving={sending.isSaving}
+          refused={sending.refused}
+          onSave={() => {
+            sending.send({ learn: { kind, text: text.trim(), source: null, project: project.id } }, () => {
+              writing.putAway(name, text)
+              setOpen(false)
+            })
+          }}
+          onCancel={() => {
             setOpen(false)
           }}
+          returnTo={() => button.current}
+          off={off}
         />
       )}
     </>
@@ -252,9 +285,10 @@ function Adding({ kind, head, sub, words, does, ...all }: AddingProps) {
 }
 
 function Lines({ lines, nothing, ...all }: All & { lines: readonly BrainLine[]; nothing: string }) {
+  const list = useNextLine()
   if (lines.length === 0) return <p className="brain-nothing">{nothing}</p>
   return (
-    <ul className="brain-lines">
+    <ul ref={list} className="brain-lines">
       {lines.map((line) => <Line key={line.id} {...all} line={line} />)}
     </ul>
   )
@@ -262,45 +296,67 @@ function Lines({ lines, nothing, ...all }: All & { lines: readonly BrainLine[]; 
 
 const kinds: Record<BrainLine['kind'], string> = { rule: 'This rule', decision: 'This decision', learned: 'What was learned' }
 
-function Line({ line, ...all }: All & { line: BrainLine }) {
-  const { crew, drafts, off, send, stateOf, onChange, onChecked, onCheckAgain, onTrash } = all
-  const of = `brain-${String(line.id)}`
-  const [before, setBefore] = useState(drafts[of] === undefined ? null : line.text)
+/** Who checked a line, as an edit names it: a name, `owner`, or nobody. */
+const checkedBy = (line: BrainLine) => (line.checked_at === null ? null : (line.checked_by ?? 'owner'))
+
+function Line({ line, crew, today, off, hrefOf, useField, edit, onTrash }: All & { line: BrainLine }) {
+  const what = { fact: line.id }
+  const writing = useField(what, 'text', line.text)
+  const [isOpen, setOpen] = useState(false)
   const [isPicking, setPicking] = useState(false)
-  const button = useBack(before !== null)
+  const [refused, setRefused] = useState<string>()
+  const button = useRef<HTMLButtonElement>(null)
   const more = useRef<HTMLSpanElement>(null)
-  // The words that are being written have a draft of this key, and a problem of their own.
-  const act = `act-${of}`
-  const { problem } = stateOf(act)
-  if (before !== null) {
+  // A second change right after the first goes on from what was sent, not from what shows.
+  const checked = useGoesOn(checkedBy(line))
+  const again = useGoesOn(line.check_again_on)
+  const change = (field: 'checked_by' | 'check_again_on', to: string | null) => {
+    const one = field === 'checked_by' ? checked : again
+    // Checking it once more on another day is a new check.
+    if (off !== undefined || (field === 'check_again_on' && one.now === to)) return
+    const from = one.now
+    one.sent(to)
+    // The window says what wasn't saved, and why. The line shows what is there again.
+    edit([{ what, changes: [{ field, from, to }] }]).catch(one.failed)
+  }
+  if (isOpen) {
     return (
-      <li>
+      <li data-key={line.id}>
         <Writing
-          {...all}
           label={kinds[line.kind]}
-          of={of}
-          before={before}
+          value={writing.value}
+          onChange={writing.onChange}
           lines={2}
           press="Save"
           does="Briefs have the new words from now on."
-          onSave={(text) => onChange(line.id, text, before)}
-          onEnd={() => {
-            setBefore(null)
+          why={writing.value.trim() === '' ? 'A line needs words. To take it away, put it in the trash.' : undefined}
+          isSame={writing.value.trim() === line.text.trim()}
+          onSave={() => {
+            writing.saveShown()
+            setOpen(false)
           }}
+          onCancel={() => {
+            setOpen(false)
+          }}
+          returnTo={() => button.current}
+          off={off}
         />
       </li>
     )
   }
   return (
-    <li>
+    <li data-key={line.id} tabIndex={-1}>
       {line.kind === 'learned' && line.author !== null && (
         <Portrait name={line.author} face={crew.find(({ name }) => name === line.author)?.portrait} size={28} silent />
       )}
       <div className="brain-line">
         <div className={line.kind === 'learned' ? 'brain-text' : 'brain-text brain-text-ours'}><Markdown text={shortText(line)} /></div>
-        <div className="brain-by"><By line={line} hrefOf={all.hrefOf} /></div>
-        <Checked line={line} />
-        <Problem>{problem}</Problem>
+        <div className="brain-by"><By line={line} hrefOf={hrefOf} /></div>
+        <Checked line={line} today={today} />
+        {writing.isWritten && <p className="brain-state">You wrote new words for it. They aren’t saved yet.</p>}
+        <p className="pane-refused" role="status">
+          {refused !== undefined && <><strong>It is still here.</strong> <Words>{refused}</Words></>}
+        </p>
       </div>
       <span ref={more} className="brain-more">
         <Menu
@@ -308,26 +364,45 @@ function Line({ line, ...all }: All & { line: BrainLine }) {
           width={252}
           button={<IconButton ref={button} icon="more" label={`More about: ${shortText(line).slice(0, 60)}`} size={26} iconSize={17} />}
         >
-          <MenuItem icon="write" off={off} onAction={() => { setBefore(line.text) }}>Change its words</MenuItem>
-          <MenuItem icon="check" off={off} onAction={() => { send(act, () => onChecked(line.id)) }}>I checked it: still right</MenuItem>
+          <MenuItem icon="write" off={off} onAction={() => { setOpen(true) }}>{writing.isWritten ? 'Go on writing its words' : 'Change its words'}</MenuItem>
+          <MenuItem icon="check" off={off} onAction={() => { change('checked_by', 'owner') }}>I checked it: still right</MenuItem>
           <MenuItem icon="calendar" off={off} onAction={() => { setPicking(true) }}>Check it again by…</MenuItem>
           {line.asked && <MenuItem icon="waiting" href={line.asked.href}>Show the question</MenuItem>}
-          <MenuRule />
-          <MenuItem icon="trash" off={off} onAction={() => { send(act, () => onTrash(line.id)) }}>Put it in the trash</MenuItem>
+          {onTrash && (
+            <>
+              <MenuRule />
+              <MenuItem
+                icon="trash"
+                off={off}
+                onAction={() => {
+                  setRefused(undefined)
+                  onTrash(line.id).catch((why: unknown) => {
+                    setRefused(why instanceof Error ? why.message : String(why))
+                  })
+                }}
+              >
+                Put it in the trash
+              </MenuItem>
+            </>
+          )}
         </Menu>
-        <DayPick
-          label="Check it again by"
-          anchor={more}
-          side="bottom end"
-          isOpen={isPicking}
-          onOpenChange={setPicking}
-          returnTo={() => button.current}
-          value={line.check_again_on}
-          onChange={(day) => {
-            setPicking(false)
-            send(act, () => onCheckAgain(line.id, day))
-          }}
-        />
+        {/* What hangs on a line without a button is off as what is around it. */}
+        <AllOff value={off}>
+          <DayPick
+            label="Check it again by"
+            anchor={more}
+            side="bottom end"
+            isOpen={isPicking}
+            onOpenChange={setPicking}
+            returnTo={() => button.current}
+            value={again.now}
+            today={today}
+            onChange={(day) => {
+              setPicking(false)
+              change('check_again_on', day)
+            }}
+          />
+        </AllOff>
       </span>
     </li>
   )
@@ -347,8 +422,7 @@ function By({ line, hrefOf }: { line: BrainLine; hrefOf: BrainProps['hrefOf'] })
   )
 }
 
-function Checked({ line }: { line: BrainLine }) {
-  const today = useToday()
+function Checked({ line, today }: { line: BrainLine; today: string }) {
   const day = line.check_again_on
   const isDue = day !== null && day <= today
   return (

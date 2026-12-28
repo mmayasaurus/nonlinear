@@ -1,17 +1,15 @@
-import type { ReactElement, ReactNode } from 'react'
-import { Header } from 'react-aria-components/Header'
-import { ListBox, ListBoxItem, ListBoxSection } from 'react-aria-components/ListBox'
+import { useMemo, type ReactElement, type ReactNode } from 'react'
+import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { Icon } from '../../icons/icon.tsx'
-import { Flag, PriorityMark, ProjectMark, StatusMark } from '../../icons/marks.tsx'
-import { Portrait } from '../../icons/portraits.tsx'
-import { daysOver, Overdue, useClock, When } from '../../parts/ago.tsx'
+import { StatusMark } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
-import { Words } from '../../parts/long-words.tsx'
-import type { CrewView } from '../../wire/CrewView.ts'
+import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
-import type { ProjectView } from '../../wire/ProjectView.ts'
-import { flagsToShow } from '../panes/flags.ts'
+import { Look, RowInside } from '../issues/row.tsx'
+import type { Known } from '../issues/view.ts'
+import { rowSaid } from '../issues/words.tsx'
+import '../issues/issues.css'
 import { Quiet, Screen } from '../panes/panes.tsx'
 import './mine.css'
 
@@ -21,25 +19,44 @@ export interface MyIssuesProps {
   flagged: readonly IssueRow[]
   filed: readonly IssueRow[]
   done: readonly IssueRow[]
-  crew: readonly CrewView[]
-  projects: readonly ProjectView[]
+  /** The teams, projects, labels and crew that a row names. */
+  known: Known
+  /** Like "2026-12-26": for what is overdue. */
+  today: string
   hrefOf: (issue: string) => string
   onNew: () => void
+  /** For the flag of a row, as in every list of issues. */
+  onEdit: (edits: Edit[]) => void
   /** The bar with the ways to look at it, the filter and the display menu. */
   bar?: ReactNode
   off?: string | undefined
 }
 
-/** "My issues": what the owner owns, flagged or filed. */
-export function MyIssues({ own, flagged, filed, done, crew, projects, hrefOf, onNew, bar, off }: MyIssuesProps) {
-  const groups: { key: string; name: string; mark: ReactElement; rows: readonly IssueRow[] }[] = [
-    { key: 'own', name: 'You own', mark: <Icon name="person" size={17} />, rows: own },
-    { key: 'flagged', name: 'Flagged by you', mark: <Icon name="flag" size={17} />, rows: flagged },
-    { key: 'filed', name: 'Filed by you', mark: <Icon name="write" size={17} />, rows: filed },
-    { key: 'done', name: 'Done in the last 2 weeks', mark: <StatusMark kind="done" silent />, rows: done },
-  ].filter(({ rows }) => rows.length > 0)
+interface Head {
+  key: string
+  name: string
+  mark: ReactElement
+  count: number
+}
+
+const show = ['priority', 'number', 'who'] as const
+
+/** "My issues": what the owner owns, flagged or filed. The rows are those of every list of
+    issues. The heads of the groups are lines of the same list, so an issue that goes to
+    another group stays the same line, and keeps the focus. */
+export function MyIssues({ own, flagged, filed, done, known, today, hrefOf, onNew, onEdit, bar, off }: MyIssuesProps) {
+  const lines = useMemo(
+    () =>
+      [
+        { key: 'own', name: 'You own', mark: <Icon name="person" size={17} />, rows: own },
+        { key: 'flagged', name: 'Flagged by you', mark: <Icon name="flag" size={17} />, rows: flagged },
+        { key: 'filed', name: 'Filed by you', mark: <Icon name="write" size={17} />, rows: filed },
+        { key: 'done', name: 'Done in the last 2 weeks', mark: <StatusMark kind="done" silent />, rows: done },
+      ].flatMap(({ rows, ...head }): (Head | IssueRow)[] => (rows.length === 0 ? [] : [{ ...head, count: rows.length }, ...rows])),
+    [own, flagged, filed, done],
+  )
   const make = <Button look="primary" icon="plus" off={off} onPress={onNew}>New issue</Button>
-  if (groups.length === 0) {
+  if (lines.length === 0) {
     return (
       <Screen title="My issues" sub="What you own, flagged or filed" right={make}>
         <Quiet>
@@ -53,53 +70,23 @@ export function MyIssues({ own, flagged, filed, done, crew, projects, hrefOf, on
   return (
     <Screen title="My issues" sub="What you own, flagged or filed" right={make}>
       {bar}
-      <ListBox aria-label="My issues" className="mine" selectionMode="none">
-        {groups.map(({ key, name, mark, rows }) => (
-          <ListBoxSection key={key} id={key}>
-            <Header className="mine-group">{mark}{name}<span>{rows.length}</span></Header>
-            {rows.map((row) => (
-              <ListBoxItem key={row.id} id={row.id} href={hrefOf(row.id)} className="mine-row" textValue={`${row.id}, ${row.title}`}>
-                <Row row={row} crew={crew} project={projects.find(({ id }) => id === row.project)} />
-              </ListBoxItem>
-            ))}
-          </ListBoxSection>
-        ))}
-      </ListBox>
+      <Look value={{ known, today, show, showsProject: true, onEdit, off, isChoosing: false }}>
+        <GridList aria-label="My issues" className="mine" selectionMode="none" items={lines} dependencies={[known, today]}>
+          {(line) =>
+            'count' in line ? (
+              <GridListItem id={`group ${line.key}`} isDisabled textValue={`${line.name}, ${String(line.count)}`} className="issue-group">
+                {line.mark}
+                <span className="issue-group-title">{line.name}</span> <span className="issue-group-count">{line.count}</span>{' '}
+                <span className="unseen">{line.count === 1 ? 'issue' : 'issues'}</span>
+              </GridListItem>
+            ) : (
+              <GridListItem id={line.id} href={hrefOf(line.id)} textValue={rowSaid(line, known, today)} className="issue-row" data-issue={line.id}>
+                <RowInside row={line} isChosen={false} />
+              </GridListItem>
+            )
+          }
+        </GridList>
+      </Look>
     </Screen>
-  )
-}
-
-function Row({ row, crew, project }: { row: IssueRow; crew: readonly CrewView[]; project: ProjectView | undefined }) {
-  const who = row.claim?.crew
-  return (
-    <>
-      <PriorityMark level={row.priority} />
-      <span className="mine-id">{row.id}</span>
-      <StatusMark kind={row.status_kind} />
-      <span className="mine-title"><Words>{row.title}</Words></span>
-      <Flags row={row} />
-      <span className="mine-project">{project && <><ProjectMark color={project.color} size={15} /><span><Words>{project.name}</Words></span></>}</span>
-      <span className="mine-who">
-        {who !== undefined && <><Portrait name={who} face={crew.find(({ name }) => name === who)?.portrait} size={20} /><span aria-hidden="true"><Words>{who}</Words></span></>}
-      </span>
-      <span className="mine-when"><When at={row.finished_at ?? row.updated_at} form="day" /></span>
-    </>
-  )
-}
-
-/** Two of them, and in a small window one. The rest is a number. */
-function Flags({ row }: { row: IssueRow }) {
-  const isLate = useClock((now) => row.due_on !== null && row.finished_at === null && daysOver(row.due_on, now) > 0)
-  const all = flagsToShow(row, isLate)
-  if (all.length === 0) return null
-  return (
-    <span className="mine-flags">
-      {all.slice(0, 2).map(({ kind, words }) => (
-        <Flag key={kind} kind={kind}>{kind === 'overdue' && row.due_on !== null ? <Overdue on={row.due_on} /> : words}</Flag>
-      ))}
-      {all.length > 1 && <span className={all.length > 2 ? 'mine-more' : 'mine-more mine-more-small'}>
-        <span className="mine-more-wide">+{all.length - 2}</span><span className="mine-more-narrow">+{all.length - 1}</span>
-      </span>}
-    </span>
   )
 }

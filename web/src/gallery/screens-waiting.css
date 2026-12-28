@@ -32,4 +32,23 @@
     padding: 18px;
     font-size: 17px;
   }
+
+  /* What was sent and what isn't saved, for whoever tries a screen out. */
+  .one-screen-said {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    font-size: 12px;
+    line-height: 1.35;
+    overflow: auto;
+    overflow-wrap: anywhere;
+
+    li + li {
+      margin-top: 6px;
+    }
+    ul {
+      margin-top: 10px;
+      color: var(--stuck);
+    }
+  }
 }

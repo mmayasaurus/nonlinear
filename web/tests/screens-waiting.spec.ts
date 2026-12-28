@@ -1,11 +1,20 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers, palettes } from './gallery.ts'
+import { expectNoBarriers, heldIn, palettes, pointAt, press } from './gallery.ts'
 
 const all = ['WaitingAsk', 'WaitingCheck', 'WaitingSaid', 'WaitingNotice', 'WaitingEmpty', 'Inbox', 'InboxEmpty', 'MyIssues', 'BrainPage', 'TeamSwitch', 'ProjectNew', 'ProjectSettings']
+/** The screens with the most colors on them: these are looked at in every palette. */
+const colorful = ['WaitingCheck', 'Inbox', 'BrainPage', 'ProjectSettings']
 
-/** Opens one of the screens alone, and gives back everything that the page complains about. */
+/** Opens one of the screens alone, and gives back everything that the page says. A press that
+    was held back is said too: see src/parts/press.ts. */
 async function open(page: Page, only: string, look: Record<string, string> = {}): Promise<string[]> {
   const said: string[] = []
+  await page.addInitScript(() => {
+    window.addEventListener('nonlinear-press-held', (event) => {
+      const { why, on } = (event as CustomEvent<{ why: string; on: string }>).detail
+      console.info(`A press was held back (${why}): ${on}`)
+    })
+  })
   page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   const query = new URLSearchParams({ only, ...look })
@@ -18,15 +27,27 @@ async function open(page: Page, only: string, look: Record<string, string> = {})
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true })
 const field = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true })
 const option = (page: Page, name: RegExp) => page.getByRole('option', { name })
-const toast = (page: Page, text: string) => expect(page.locator('.toasts').getByText(text, { exact: true })).toBeVisible()
 const title = (page: Page, name: string) => expect(page.getByRole('heading', { level: 2, name, exact: true })).toBeVisible()
+/** Everything that went to the server, in its order. */
+const sent = (page: Page) => page.getByRole('list', { name: 'What was sent' }).getByRole('listitem')
+/** What the window would say isn't saved. */
+const notSaved = (page: Page) => page.getByRole('list', { name: 'What isn’t saved' }).getByRole('listitem')
+const lost = (page: Page) => page.getByRole('region', { name: 'You were writing' })
+/** Something that an agent or the server does meanwhile. */
+const meanwhile = (page: Page, what: string) => page.evaluate((does) => window.dispatchEvent(new CustomEvent('gallery-do', { detail: does })), what)
+const answer = (ask: number, words: string) => JSON.stringify({ owner: { answer: { ask, answer: words } } })
+const verdict = (pass: boolean, text: string) => JSON.stringify({ check: { id: 'TST-6', pass, text } })
+const edit = (what: object, field: string, from: unknown, to: unknown) => JSON.stringify({ edit: [{ what, changes: [{ field, from, to }] }] })
 
 const question = 'Should answered questions stay in the inbox for a day?'
+const own = 'Or say it your way'
 
 for (const { theme, mode } of palettes) {
-  test(`${theme}, ${mode}: every screen can be read, and has nothing to complain about`, async ({ page }) => {
+  // Every screen in the usual theme, and those with the most colors in every other one.
+  const screens = theme === palettes[0]?.theme ? all : colorful
+  test(`${theme}, ${mode}: the screens can be read, and have nothing to complain about`, async ({ page }) => {
     test.slow()
-    for (const only of all) {
+    for (const only of screens) {
       const said = await open(page, only, { theme, mode })
       await expectNoBarriers(page)
       expect(said, only).toEqual([])
@@ -38,135 +59,191 @@ for (const { theme, mode } of palettes) {
   })
 }
 
-test('a choice is answered with its first line, and the pick is marked', async ({ page }) => {
+test('a choice is answered with its first line, the pick is marked, and what was passed on isn’t in the number', async ({ page }) => {
   await open(page, 'WaitingAsk')
   await expect(page.getByText('4 things, the oldest since yesterday')).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Passed on for you' }).getByRole('option')).toHaveCount(1)
   const pick = button(page, /^Keep them for a day/)
-  await expect(pick).toContainText('agent-b’s pick')
+  await expect(pick).toContainText('Agent-b’s pick')
   await expect(button(page, /^Remove them right away/)).not.toContainText('pick')
+  // Words beside a choice aren't sent with it, and stay.
+  await field(page, own).fill('Only for an hour')
   await pick.click()
-  await toast(page, 'The answer was: Keep them for a day')
+  await expect(sent(page)).toHaveText([answer(15, 'Keep them for a day')])
   // It stays open and is over now, and one thing less waits.
   await title(page, question)
   await expect(page.getByText('3 things, the oldest since yesterday')).toBeVisible()
   await expect(page.locator('.opened').getByText('Keep them for a day')).toBeVisible()
   await expect(page.locator('.opened').getByRole('textbox')).toHaveCount(0)
+  await expect(lost(page)).toContainText('Only for an hour')
+  await expect(lost(page)).toContainText(`as an answer to “${question}”, which is over`)
+
+  // An answer that an agent passed on can be taken back, and then the question waits again.
+  await option(page, /OK to remove 3 finished worktrees/).click()
+  await button(page, 'That’s not what I said').click()
+  await expect(field(page, 'Your answer')).toBeVisible()
+  await expect(sent(page)).toHaveText([answer(15, 'Keep them for a day'), JSON.stringify({ owner: { reject_report: { ask: 6 } } })])
+  await expect(page.getByText('4 things, the oldest since yesterday')).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Passed on for you' })).toHaveCount(0)
 })
 
-test('with the keyboard alone: to the list, along it, an answer in own words, and on to the next', async ({ page }) => {
-  await open(page, 'WaitingAsk')
-  await page.keyboard.press('Tab')
-  await page.keyboard.press('Tab')
+test('“Yes, I said that” sends the same words as the owner’s own answer', async ({ page }) => {
+  await open(page, 'WaitingSaid')
+  await button(page, 'Yes, I said that').click()
+  await expect(sent(page)).toHaveText([answer(6, 'Yes, remove them.')])
+  await expect(page.getByText('You answered')).toBeVisible()
+})
+
+test('with the keyboard alone: to the list, along it, and an answer in own words that is sent once', async ({ page }) => {
+  await open(page, 'WaitingAsk', { slow: '300' })
+  for (let i = 0; i < 6 && !(await option(page, /agent-b/).evaluate((one) => one === document.activeElement)); i++) await page.keyboard.press('Tab')
   await expect(option(page, /agent-b/)).toBeFocused()
   await page.keyboard.press('ArrowDown')
   await title(page, 'The import failed three times. Keep trying, or hand it over?')
-  await expect(page.locator('.way')).toHaveCount(0)
+  await expect(page.locator('.choice')).toHaveCount(0)
   await page.keyboard.press('Tab')
   await page.keyboard.press('Tab')
   await expect(field(page, 'Your answer')).toBeFocused()
   await page.keyboard.type('Hand it over,')
   await page.keyboard.press('Enter')
   await page.keyboard.type('and write down why.')
-  // The second press comes while the first one is on its way.
+  // The second press comes while the first one is on its way. What is typed then is a new draft.
   await page.keyboard.press('Meta+Enter')
   await page.keyboard.press('Meta+Enter')
-  await expect(page.locator('.toasts').getByText(/^The answer was: Hand it over/)).toHaveCount(1)
-  // The field is gone. The line has the focus, and the arrow keys go on from there.
-  await expect(option(page, /agent-c/)).toBeFocused()
+  await page.keyboard.type(' And tell me.')
   await expect(option(page, /agent-c/)).toContainText('You: “Hand it over')
+  await expect(sent(page)).toHaveText([answer(21, 'Hand it over,\nand write down why.')])
+  await expect(lost(page)).toContainText('Hand it over,and write down why. And tell me.')
 })
 
-test('what is being written stays while something else is looked at', async ({ page }) => {
+test('what is being written stays: beside another thing, on another page, and when the server says no', async ({ page }) => {
   await open(page, 'WaitingAsk')
   await expect(button(page, 'Answer')).toBeDisabled()
-  await field(page, 'Or say it your way').fill('Only for an hour')
+  await field(page, own).fill('Only for an hour')
   await option(page, /Undo anything/).click()
   await field(page, 'What you saw').fill('It works')
+  await button(page, 'Look at something else').click()
+  await button(page, 'Come back').click()
+  await expect(field(page, 'What you saw')).toHaveValue('It works')
   await option(page, new RegExp(question.slice(0, 20))).click()
-  await expect(field(page, 'Or say it your way')).toHaveValue('Only for an hour')
+  await expect(field(page, own)).toHaveValue('Only for an hour')
+
+  await meanwhile(page, 'fails')
+  await button(page, 'Answer').click()
+  const said = page.locator('.question-said')
+  await expect(said).toHaveText('Not sent. Nonlinear isn’t running. Try again in a moment. What you wrote is still here.')
+  await expect(field(page, own)).toHaveValue('Only for an hour')
+  await expect(field(page, own)).toBeEditable()
+  // The no of one question never stands at another one, or at a check.
+  await option(page, /The import failed/).click()
+  await expect(said).toHaveText('')
   await option(page, /Undo anything/).click()
+  await button(page, 'Accept').click()
+  await expect(page.locator('.verdict-said')).toContainText('Not sent. Nonlinear isn’t running.')
   await expect(field(page, 'What you saw')).toHaveValue('It works')
 })
 
-test('what doesn’t get there stays, and says why', async ({ page }) => {
-  await open(page, 'WaitingAsk', { fails: '' })
-  await field(page, 'Or say it your way').fill('Only for an hour')
-  await button(page, 'Answer').click()
-  const problem = page.getByRole('alert')
-  await expect(problem).toHaveText('Nonlinear isn’t running. Try again in a moment. Your text is still here.')
-  await expect(field(page, 'Or say it your way')).toHaveValue('Only for an hour')
-  await expect(field(page, 'Or say it your way')).toBeEditable()
-  // It is still said after a look at something else.
-  await option(page, /Undo anything/).click()
-  await expect(problem).toHaveCount(0)
-  await option(page, new RegExp(question.slice(0, 20))).click()
-  await expect(problem).toBeVisible()
-})
-
-test('an answer comes from an agent while one is written here: the words are kept, and the keys do nothing else', async ({ page }) => {
-  await open(page, 'WaitingAsk')
-  await field(page, 'Or say it your way').click()
+test('an answer comes from an agent while one is written here: the words are kept, and neither keys nor a resting pointer do anything else', async ({ page }) => {
+  const said = await open(page, 'WaitingAsk')
+  const reject = JSON.stringify({ owner: { reject_report: { ask: 15 } } })
+  await field(page, own).click()
   await page.keyboard.type('Only for an h')
-  await page.evaluate(() => window.dispatchEvent(new Event('gallery-passed-on')))
-  // The line has the focus now. Without a pause these letters would lead to another one.
-  await page.keyboard.type('agent-c')
-  await expect(option(page, /agent-b/)).toBeFocused()
-  await title(page, question)
+  await meanwhile(page, 'passed-on')
   await expect(page.getByText('agent-b passed on an answer of yours')).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Not sent' })).toContainText('Only for an h')
-  await button(page, 'That’s not what I said').click()
-  await expect(field(page, 'Or say it your way')).toHaveValue('Only for an h')
+  // Without a pause these letters would lead to another line of the list.
+  await page.keyboard.type('agent-c')
+  await title(page, question)
+  await expect(lost(page)).toContainText('Only for an h')
+  // Two presses on the same button are one, and the answers that come up then take none.
+  const yes = await pointAt(page, button(page, 'Yes, I said that'))
+  await button(page, 'That’s not what I said').dblclick()
+  await expect(field(page, own)).toHaveValue('Only for an h')
+  await expect(sent(page)).toHaveText([reject])
+  await expect(lost(page)).toHaveCount(0)
+
+  // The pointer rests where "Yes, I said that" comes up when the agent passes it on again. A
+  // press there would make the agent's words the owner's own. It does nothing.
+  await page.mouse.move(yes.x, yes.y)
+  await meanwhile(page, 'passed-on')
+  await expect(button(page, 'Yes, I said that')).toBeVisible()
+  await press(page)
+  await press(page)
+  await expect(sent(page)).toHaveText([reject])
+  expect(heldIn(said)).toContainEqual(expect.stringContaining('Yes, I said that'))
+  // Once the pointer has moved, it is the owner's press.
+  await page.mouse.move(yes.x + 14, yes.y)
+  await press(page)
+  await expect(sent(page)).toHaveText([reject, answer(15, 'Keep them for a day')])
 })
 
-test('a new question at the top leaves what is open where it is', async ({ page }) => {
+test('a new question at the top leaves what is open where it is, and one that goes away leaves its words', async ({ page }) => {
   await open(page, 'WaitingAsk')
-  await field(page, 'Or say it your way').click()
+  await field(page, own).click()
   await page.keyboard.type('Only for ')
-  await page.evaluate(() => window.dispatchEvent(new Event('gallery-another')))
+  await meanwhile(page, 'another')
   await expect(page.getByText('5 things, the oldest since yesterday')).toBeVisible()
   await page.keyboard.type('an hour')
   await title(page, question)
-  await expect(field(page, 'Or say it your way')).toHaveValue('Only for an hour')
-})
-
-test('an answer that was passed on isn’t in the number, and can be taken back', async ({ page }) => {
-  await open(page, 'WaitingSaid')
-  await expect(page.getByRole('group', { name: 'Passed on for you' }).getByRole('option')).toHaveCount(1)
-  await expect(page.getByText('4 things, the oldest since yesterday')).toBeVisible()
-  await button(page, 'That’s not what I said').click()
-  await expect(field(page, 'Your answer')).toBeVisible()
-  await expect(page.getByText('5 things, the oldest since yesterday')).toBeVisible()
-  await expect(page.getByRole('group', { name: 'Passed on for you' })).toHaveCount(0)
-})
-
-test('accepting needs no words, and says what it does', async ({ page }) => {
-  await open(page, 'WaitingCheck')
-  await expect(page.getByText('Accept puts it in Done, with or without words from you.')).toBeVisible()
-  await expect(page.getByText('Only you can accept it')).toBeVisible()
-  await button(page, 'Accept').click()
-  await toast(page, 'Accepted: Accepted.')
+  await expect(field(page, own)).toHaveValue('Only for an hour')
+  // Its issue goes into the trash. The words are still on the page.
+  await meanwhile(page, 'ask-gone')
   await expect(page.getByText('This doesn’t wait for you any more.')).toBeVisible()
-  // Its line is gone too, so the first one has the focus. It isn't opened by that.
-  await expect(page.getByRole('option').first()).toBeFocused()
+  await expect(lost(page)).toContainText('Only for an hour')
+  await expect(lost(page)).toContainText('as an answer to a question about TST-15 that isn’t here any more')
+  await expect(page.locator('body')).not.toBeFocused()
 })
 
-test('sending back needs words, and takes along what is written already', async ({ page }) => {
+test('accepting needs no words, takes the owner’s along, and says what it does', async ({ page }) => {
   await open(page, 'WaitingCheck')
-  await field(page, 'What you saw').fill('The card still shows it')
+  await expect(page.getByText('agent-a finished this')).toBeVisible()
+  await expect(page.locator('.opened')).toContainText('Every change in the history has an Undo now.')
+  await expect(page.getByText('Accept puts it in Done, with or without words from you.')).toBeVisible()
+  await expect(page.getByText('Only you can accept it: that was chosen for this issue')).toBeVisible()
+  await button(page, 'Accept').click()
+  await expect(sent(page)).toHaveText([verdict(true, 'Accepted.')])
+  await expect(page.getByText('This doesn’t wait for you any more.')).toBeVisible()
+  await expect(page.locator('body')).not.toBeFocused()
+
+  // The same issue is finished once more, with a line that nobody showed.
+  await meanwhile(page, 'check-anew')
+  await option(page, /Undo anything/).click()
+  await expect(page.locator('.opened')).toContainText('Now with the claims too.')
+  await expect(page.getByText('2 of 3 lines were shown. Accepting counts the other one too.')).toBeVisible()
+  await field(page, 'What you saw').fill('The undo works on both')
+  await button(page, 'Accept').click()
+  await expect(sent(page)).toHaveText([verdict(true, 'Accepted.'), verdict(true, 'The undo works on both')])
+  await expect(lost(page)).toHaveCount(0)
+})
+
+test('sending back needs words, Cancel keeps them, and words about one check never stand at the next', async ({ page }) => {
+  await open(page, 'WaitingCheck')
+  await field(page, 'What you saw').fill('It looks right')
   await button(page, 'Send back…').click()
   const missing = field(page, 'What is missing?')
   await expect(missing).toBeFocused()
-  await expect(missing).toHaveValue('The card still shows it')
   await expect(page.getByText('It goes back to To do with these words, for whoever takes it next.')).toBeVisible()
   await missing.fill('  ')
   await expect(button(page, 'Send it back')).toBeDisabled()
   await missing.fill('The card still shows it.')
   await page.keyboard.press('Escape')
-  await expect(button(page, 'Send back…')).toBeFocused()
-  await page.keyboard.press('Enter')
-  await expect(missing).toHaveValue('The card still shows it.')
+  // What was seen is back in its own field, and the reason waits behind its button.
+  await expect(field(page, 'What you saw')).toHaveValue('It looks right')
+  await expect(button(page, 'Go on writing what is missing')).toBeFocused()
+  // Somebody else checks it meanwhile. Both texts are still on the page.
+  await meanwhile(page, 'check-over')
+  await expect(lost(page)).toContainText('The card still shows it.')
+  await expect(lost(page)).toContainText('what is missing, at a check of TST-6 that is over')
+  await expect(lost(page)).toContainText('It looks right')
+  // It is finished anew. The old words don't stand there, and don't go out with it.
+  await meanwhile(page, 'check-anew')
+  await option(page, /Undo anything/).click()
+  await expect(field(page, 'What you saw')).toHaveValue('')
+  await button(page, 'Send back…').click()
+  await expect(missing).toHaveValue('')
+  await missing.fill('The claims are missing.')
   await button(page, 'Send it back').click()
-  await toast(page, 'Sent back: The card still shows it.')
+  await expect(sent(page)).toHaveText([verdict(false, 'The claims are missing.')])
+  await expect(lost(page)).toContainText('The card still shows it.')
 })
 
 test('a notice of Nonlinear itself has advice and no field, and what closed by itself isn’t the owner’s answer', async ({ page }) => {
@@ -183,18 +260,30 @@ test('a notice of Nonlinear itself has advice and no field, and what closed by i
   await option(page, /second backup/).click()
   await button(page, 'Close it for now').click()
   await expect(page.getByRole('group', { name: 'From Nonlinear' })).toHaveCount(0)
+  await expect(sent(page)).toHaveText([answer(40, 'You closed it.')])
 })
 
 test('while Nonlinear doesn’t answer, words can be written and nothing is sent', async ({ page }) => {
   await open(page, 'WaitingAsk', { away: '' })
-  await field(page, 'Or say it your way').fill('Only for an hour')
+  await field(page, own).fill('Only for an hour')
   await page.keyboard.press('Meta+Enter')
   // Playwright itself wouldn't press what says that it is off.
   await button(page, 'Answer').click({ force: true })
   await button(page, /^Keep them for a day/).click({ force: true })
   await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
-  await expect(page.locator('.toasts').getByText('This was sent, although nothing answers')).toHaveCount(0)
-  await expect(field(page, 'Or say it your way')).toHaveValue('Only for an hour')
+  await option(page, /Undo anything/).click()
+  await field(page, 'What you saw').fill('It works')
+  await button(page, 'Accept').click({ force: true })
+  await button(page, 'Send back…').click()
+  await field(page, 'What is missing?').fill('The card')
+  await page.keyboard.press('Meta+Enter')
+  await button(page, 'Send it back').click({ force: true })
+  await option(page, /OK to remove 3 finished worktrees/).click()
+  await button(page, 'Yes, I said that').click({ force: true })
+  await button(page, 'That’s not what I said').click({ force: true })
+  await expect(sent(page)).toHaveCount(0)
+  await option(page, new RegExp(question.slice(0, 20))).click()
+  await expect(field(page, own)).toHaveValue('Only for an hour')
 })
 
 test('the Inbox has what may need a look first, and nothing that waits for an answer', async ({ page }) => {
@@ -219,35 +308,60 @@ test('the Inbox has what may need a look first, and nothing that waits for an an
   await expect(list.getByRole('option').first()).toContainText('agent-c is stuck')
 })
 
-test('writing to an agent from the Inbox says where it goes', async ({ page }) => {
-  await open(page, 'Inbox')
+test('a comment from the Inbox says where it goes, is sent once, and stays if its line or the server goes', async ({ page }) => {
+  await open(page, 'Inbox', { slow: '300' })
   await expect(page.getByText('agent-c reads it at its next step. It is kept on the issue as a comment.')).toBeVisible()
-  await field(page, 'Write to agent-c').fill('Try one page only.')
-  await button(page, 'Send').click()
-  await toast(page, 'Written on TST-21: Try one page only.')
-  await expect(field(page, 'Write to agent-c')).toHaveValue('')
+  const write = field(page, 'Write to agent-c')
+  await write.click()
+  await page.keyboard.type('Try one page only.')
+  await page.keyboard.press('Tab')
+  await expect(button(page, 'Send')).toBeFocused()
+  await page.keyboard.press('Enter')
+  // The field takes letters while it is on its way, and they are a new draft.
+  await expect(write).toBeFocused()
+  await page.keyboard.type(' Then stop.')
+  await page.keyboard.press('Meta+Enter')
+  await expect(sent(page)).toHaveText([JSON.stringify({ comment: { id: 'TST-21', body: 'Try one page only.' } })])
+  await expect(write).toHaveValue('Try one page only. Then stop.')
+  await expect(write).toBeFocused()
+
+  await meanwhile(page, 'fails')
+  await page.keyboard.press('Meta+Enter')
+  await expect(page.locator('.pane-refused')).toContainText('Not sent. Nonlinear isn’t running.')
+  await expect(write).toHaveValue('Try one page only. Then stop.')
+  // The line goes while the owner writes. The words are on the page, and the keys rest.
+  await meanwhile(page, 'line-gone')
+  await page.keyboard.type('cs')
+  await expect(lost(page)).toContainText('Try one page only. Then stop.')
+  await expect(lost(page)).toContainText('a comment on TST-21, whose line isn’t here any more')
+  await expect(page.locator('body')).not.toBeFocused()
 })
 
 test('My issues has each issue once, and Enter opens one', async ({ page }) => {
   await open(page, 'MyIssues')
+  const list = page.getByRole('grid', { name: 'My issues' })
+  await expect(list.getByRole('row')).toHaveCount(14)
   for (const [name, count] of [['You own', 2], ['Flagged by you', 2], ['Filed by you', 4], ['Done in the last 2 weeks', 2]] as const) {
-    await expect(page.getByRole('group', { name }).getByRole('option'), name).toHaveCount(count)
+    await expect(list.getByRole('row', { name: new RegExp(`^${name}, ${String(count)}`) }), name).toHaveCount(1)
   }
-  await option(page, /TST-18/).focus()
+  await list.getByRole('row', { name: /TST-18/ }).focus()
+  // The head of a group is no line to stop at.
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/#TST-21$/)
 })
 
-test('how to work here is changed in its place, by mouse and by keyboard', async ({ page }) => {
+test('how to work here is changed in its place, Cancel keeps the words, and nothing of an agent’s is written over', async ({ page }) => {
   await open(page, 'BrainPage')
+  const was = 'No two agents ever do the same work, and the owner can always see who has what. Write in plain English. If you need a technical word, explain it.'
   await page.locator('.agreement').click()
   const text = field(page, 'How to work here')
   await expect(text).toBeFocused()
   await expect(button(page, 'Save')).toBeDisabled()
   await text.fill('Write in plain English.')
   await button(page, 'Save').click()
+  await expect(sent(page)).toHaveText([edit({ project: 1 }, 'agreement', was, 'Write in plain English.')])
   await expect(page.locator('.agreement')).toHaveText('Write in plain English.')
   await expect(button(page, 'Change it')).toBeFocused()
   await page.keyboard.press('Enter')
@@ -255,40 +369,84 @@ test('how to work here is changed in its place, by mouse and by keyboard', async
   await text.fill('Something else')
   await button(page, 'Cancel').click()
   await expect(page.locator('.agreement')).toHaveText('Write in plain English.')
+  await expect(button(page, 'Go on writing')).toBeFocused()
+
+  // On another page meanwhile, an agent changes it. What the owner began with is still said.
+  await button(page, 'Look at something else').click()
+  await meanwhile(page, 'agent-changes')
+  await button(page, 'Come back').click()
+  await button(page, 'Go on writing').click()
+  await expect(text).toHaveValue('Something else')
+  await page.keyboard.press('Meta+Enter')
+  await expect(sent(page).last()).toHaveText(edit({ project: 1 }, 'agreement', 'Write in plain English.', 'Something else'))
+  await expect(notSaved(page)).toContainText(['Somebody changed the agreement of this project meanwhile.'])
+  await expect(page.locator('.agreement')).toHaveText('New words of agent-a, all of them.')
+  await expect(button(page, 'Go on writing')).toBeVisible()
 })
 
-test('a rule is added, a decision leads to its question, is checked, and goes to the trash', async ({ page }) => {
-  await open(page, 'BrainPage')
+test('a rule and a decision are added as what they are, a line is checked, and one goes to the trash', async ({ page }) => {
+  await open(page, 'BrainPage', { slow: '250' })
   await button(page, 'Add a rule').click()
   await field(page, 'Add a rule').fill('Never ask twice.')
+  await button(page, 'Cancel').click()
+  await button(page, 'Go on writing: add a rule').click()
+  await expect(field(page, 'Add a rule')).toHaveValue('Never ask twice.')
   await button(page, 'Add it').click()
   await expect(page.locator('.brain-lines').first().getByRole('listitem').first()).toContainText('Never ask twice.')
+  await button(page, 'Add one').click()
+  await field(page, 'Add one').fill('Only one undo at a time.')
+  await page.keyboard.press('Meta+Enter')
+  const learn = (kind: string, words: string) => JSON.stringify({ learn: { kind, text: words, source: null, project: 1 } })
+  await expect(sent(page)).toHaveText([learn('rule', 'Never ask twice.'), learn('decision', 'Only one undo at a time.')])
 
-  const line = page.getByRole('listitem').filter({ hasText: 'Undo covers one agent' })
+  const line = page.locator('.brain-lines').getByRole('listitem').filter({ hasText: 'Undo covers one agent' })
   await expect(line).not.toContainText('Everyone at once?')
+  await expect(line).toContainText('Not used yet')
+  await expect(page.getByText('Due for a new check since yesterday')).toBeVisible()
   await expect(line.getByRole('link', { name: 'asked by agent-a' })).toHaveAttribute('href', '#ask-3')
   const more = line.getByRole('button', { name: /^More about/ })
   await more.click()
   await expect(page.getByRole('menuitem', { name: 'Show the question' })).toBeVisible()
   await page.getByRole('menuitem', { name: 'I checked it: still right' }).click()
-  await expect(line).toContainText('Checked by you, today')
-
+  // Right after it, before the server has the first: both go out, and neither is dropped.
   await more.click()
   await page.getByRole('menuitem', { name: 'Check it again by…' }).click()
-  await page.getByRole('textbox', { name: 'Type a day' }).fill('tomorrow')
+  await page.getByRole('textbox', { name: 'Type a day' }).fill('2026-12-31')
   await page.keyboard.press('Enter')
-  await expect(line).toContainText('Check again by tomorrow')
   await expect(more).toBeFocused()
+  await expect(sent(page)).toHaveText([/learn/, /learn/, edit({ fact: 4 }, 'checked_by', null, 'owner'), edit({ fact: 4 }, 'check_again_on', null, '2026-12-31')])
 
+  await more.click()
+  await page.getByRole('menuitem', { name: 'Change its words' }).click()
+  await field(page, 'This decision').fill('Undo covers one agent at a time')
+  await page.keyboard.press('Meta+Enter')
+  await expect(sent(page).last()).toContainText('"field":"text","from":"Undo covers one agent at a time, never everyone')
   await more.click()
   await page.getByRole('menuitem', { name: 'Put it in the trash' }).click()
   await expect(line).toHaveCount(0)
+  await expect(sent(page).last()).toHaveText('trash fact 4')
+  // The next line has the focus, and not the page as a whole.
+  await expect(page.locator('.brain-lines').getByRole('listitem').filter({ hasText: 'It stays on the Mac' })).toBeFocused()
 })
 
-test('what is due for a new check says so, and a line nobody used does too', async ({ page }) => {
+test('another project takes nothing over from the one before, and the day window sends nothing while Nonlinear is away', async ({ page }) => {
   await open(page, 'BrainPage')
-  await expect(page.getByText('Due for a new check since yesterday')).toBeVisible()
-  await expect(page.getByRole('listitem').filter({ hasText: 'Undo covers' })).toContainText('Not used yet')
+  await button(page, 'Add a rule').click()
+  await page.keyboard.type('Never change the ')
+  await meanwhile(page, 'other-project')
+  await page.keyboard.type('database by hand')
+  await expect(page.getByRole('textbox')).toHaveCount(0)
+  await expect(page.locator('.agreement')).toHaveText('Of the other project. Keep it calm.')
+  await expect(page.locator('body')).not.toBeFocused()
+  await expect(sent(page)).toHaveCount(0)
+
+  await open(page, 'BrainPage', { away: '' })
+  const line = page.locator('.brain-lines').getByRole('listitem').filter({ hasText: 'Undo covers one agent' })
+  await line.getByRole('button', { name: /^More about/ }).click()
+  await page.getByRole('menuitem', { name: 'Check it again by…' }).click({ force: true })
+  await page.getByRole('menuitem', { name: 'I checked it: still right' }).click({ force: true })
+  await expect(page.getByRole('textbox', { name: 'Type a day' })).toHaveCount(0)
+  await expect(sent(page)).toHaveCount(0)
 })
 
 test('the menu at the team leads to another one, and says what waits there', async ({ page }) => {
@@ -299,60 +457,95 @@ test('the menu at the team leads to another one, and says what waits there', asy
   await expect(page.getByRole('menuitemradio', { name: /Recipe book/ })).not.toContainText('wait')
   await expect(page.getByRole('menuitemradio', { name: /^TST/ })).toHaveAttribute('aria-checked', 'true')
   await expectNoBarriers(page, '.pop')
+  await page.getByRole('menuitem', { name: 'Add a team' }).click()
+  await expect(page.locator('.toasts')).toContainText('This would open: Add a team')
+  await button(page, 'Test, go to another team').click()
   await website.click()
   await expect(button(page, 'Website, go to another team')).toBeVisible()
 })
 
-test('a project is made, and what is written stays unless somebody cancels', async ({ page }) => {
-  await open(page, 'ProjectNew')
+test('a project is made with all that was chosen, and Esc and Cancel keep it', async ({ page }) => {
+  await open(page, 'ProjectNew', { slow: '300' })
   await expect(field(page, 'Name')).toBeFocused()
   await expect(button(page, 'Make it')).toBeDisabled()
   await page.keyboard.type('Night shift')
-  await page.keyboard.press('Escape')
-  await button(page, 'Make a project').click()
-  await expect(field(page, 'Name')).toHaveValue('Night shift')
-  await field(page, 'What it is for').fill('In the morning I see what they did.')
   await page.getByRole('radio', { name: 'Moss' }).click()
   await page.getByRole('dialog').getByRole('button', { name: /Who leads it/ }).click()
   await page.getByRole('option', { name: 'agent-b' }).click()
-  await button(page, 'Make it').click()
-  await toast(page, 'Made: ["Night shift","In the morning I see what they did.","done","agent-b"]')
-  await button(page, 'Make a project').click()
-  await expect(field(page, 'Name')).toHaveValue('')
-  await field(page, 'Name').fill('Something')
+  // The menu has closed, and its button has the focus again.
+  await expect(page.getByRole('dialog').getByRole('button', { name: /Who leads it/ })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await button(page, 'Go on writing the project').click()
+  await expect(field(page, 'Name')).toHaveValue('Night shift')
+  await expect(page.getByRole('radio', { name: 'Moss' })).toBeChecked()
+  await field(page, 'What it is for').fill('In the morning I see what they did.')
   await button(page, 'Cancel').click()
+  await button(page, 'Go on writing the project').click()
+  await expect(field(page, 'What it is for')).toHaveValue('In the morning I see what they did.')
+  // The Enter that takes a word of an input method doesn't make the project.
+  await field(page, 'Name').focus()
+  await field(page, 'Name').dispatchEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true })
+  await expect(sent(page)).toHaveCount(0)
+  await page.keyboard.press('Enter')
+  // While it is being made the window stays, whatever is pressed.
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  const made = { team: 'TST', name: 'Night shift', goal: 'In the morning I see what they did.', color: 'done', state: null, priority: 0, lead: 'agent-b', starts_on: null, due_on: null }
+  await expect(sent(page)).toHaveText([JSON.stringify({ owner: { add_project: made } })])
   await button(page, 'Make a project').click()
   await expect(field(page, 'Name')).toHaveValue('')
 })
 
-test('each setting of a project is saved at once, and a text when its field is left', async ({ page }) => {
-  await open(page, 'ProjectSettings')
-  const status = page.locator('.settings-saved')
+test('each setting of a project is saved at once, a text when its field is left, and each says what stood there', async ({ page }) => {
+  await open(page, 'ProjectSettings', { slow: '250' })
+  const what = { project: 3 }
+  const status = page.locator('.project-saved')
   await expect(status).toHaveText('Everything is saved')
   const name = field(page, 'Name')
   await name.fill('Look')
   await expect(status).toHaveText('Not everything is saved')
   await page.keyboard.press('Tab')
-  await toast(page, 'name: "Look"')
+  await expect(sent(page)).toHaveText([edit(what, 'name', 'Look and feel', 'Look')])
   await expect(status).toHaveText('Everything is saved')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings of Look')
   // Without a name it isn't saved.
   await name.fill('')
   await page.keyboard.press('Tab')
   await expect(page.getByText('A project needs a name. Until it has one, the old one stays.')).toBeVisible()
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings of Look')
   await name.fill('Look')
   await page.keyboard.press('Enter')
   await expect(status).toHaveText('Everything is saved')
+  await expect(sent(page)).toHaveCount(1)
 
-  await page.getByRole('radio', { name: 'Paused' }).click()
-  await toast(page, 'state: "paused"')
-  // The last of two counts, also while the first one is on its way.
+  // Two right after each other: the second one goes on from the first, not from what shows.
   await page.getByRole('radio', { name: 'Moss' }).click()
   await page.getByRole('radio', { name: 'Rust' }).click()
-  await toast(page, 'color: "stuck"')
-  await expect(page.locator('.settings-word').first()).toHaveText('Rust')
-
+  await expect(sent(page)).toHaveText([/name/, edit(what, 'color', 'check', 'done'), edit(what, 'color', 'done', 'stuck')])
+  await expect(page.locator('.project-set-word').first()).toHaveText('Rust')
+  await page.getByRole('radio', { name: 'Paused' }).click()
+  await button(page, /Priority/).click()
+  await page.getByRole('option', { name: 'Urgent' }).click()
+  // Labels name only what is put on and taken off, so neither of two is lost.
+  await button(page, /Label/).click()
+  await page.getByRole('option', { name: 'Database' }).click()
+  await page.getByRole('option', { name: 'Old idea' }).click()
+  await page.keyboard.press('Escape')
+  // Whom to ask is one choice. Who gives out its work is another, and isn't made here.
+  await button(page, /Who leads it/).click()
+  await page.getByRole('option', { name: 'agent-b' }).click()
+  await expect(sent(page)).toHaveText([
+    /name/, /color/, /color/,
+    edit(what, 'state', 'started', 'paused'),
+    edit(what, 'priority', 3, 1),
+    edit(what, 'labels', null, { add: [2], remove: [] }),
+    edit(what, 'labels', null, { add: [3], remove: [] }),
+    edit(what, 'lead', 'agent-e', 'agent-b'),
+  ])
+  await expect(notSaved(page)).toHaveCount(0)
+  await expect(status).toHaveText('Everything is saved')
+  await button(page, 'Put this project in the trash…').click()
+  await expect(page.locator('.toasts')).toContainText('This would open: the question before the trash')
 })
 
 test('the end of a project can be chosen before the server has its beginning', async ({ page }) => {
@@ -360,22 +553,39 @@ test('the end of a project can be chosen before the server has its beginning', a
   await button(page, /From, to/).click()
   await page.getByRole('textbox', { name: 'From', exact: true }).fill('2026-12-03')
   await page.keyboard.press('Enter')
-  await expect(page.locator('.settings-days')).toHaveText('December 3, no end yet')
-  // Now, and not only once it is gone again: the server hasn't answered yet.
-  expect(await page.locator('.toasts').getByText(/starts_on/).count()).toBe(0)
+  await expect(page.locator('.project-set-days')).toHaveText('December 3, no end yet')
   await page.getByRole('textbox', { name: 'To', exact: true }).fill('2026-12-30')
   await page.keyboard.press('Enter')
-  await toast(page, 'due_on: "2026-12-30"')
   await expect(button(page, /From, to/)).toContainText('December 3 to December 30')
+  await expect(sent(page)).toHaveText([edit({ project: 3 }, 'starts_on', '2026-12-01', '2026-12-03'), edit({ project: 3 }, 'due_on', null, '2026-12-30')])
 })
 
-test('a setting that can’t be saved says why, and the text stays', async ({ page }) => {
-  await open(page, 'ProjectSettings', { fails: '' })
-  await field(page, 'Name').fill('Look')
+test('a setting that isn’t saved says so with a way to save it, and another project takes nothing over', async ({ page }) => {
+  await open(page, 'ProjectSettings')
+  await meanwhile(page, 'fails')
+  const goal = field(page, 'What it is for')
+  await goal.fill('Calm to look at.')
   await page.keyboard.press('Tab')
-  await expect(page.getByRole('alert')).toHaveText(/^Nonlinear isn’t running/)
-  await expect(field(page, 'Name')).toHaveValue('Look')
-  await expect(page.locator('.settings-saved')).toHaveText('Not everything is saved')
+  await expect(notSaved(page)).toContainText(['Nonlinear isn’t running. Try again in a moment.'])
+  await expect(goal).toHaveValue('Calm to look at.')
+  await expect(page.locator('.project-saved')).toHaveText('Not everything is saved')
+  await meanwhile(page, 'works')
+  // An agent changes it meanwhile. The owner's change says what it began with, so the server can ask.
+  await meanwhile(page, 'agent-changes')
+  await button(page, 'Save it').click()
+  await expect(sent(page).last()).toHaveText(edit({ project: 3 }, 'goal', 'It is pleasant to look at all day, in light and in dark.', 'Calm to look at.'))
+  await expect(notSaved(page).last()).toContainText('Somebody changed the goal of this project meanwhile.')
+
+  const name = field(page, 'Name')
+  await name.click()
+  await page.keyboard.type(' all')
+  await meanwhile(page, 'other-project')
+  await page.keyboard.type(' of it')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings of Claims and status')
+  await expect(name).toHaveValue('Claims and status')
+  await expect(name).not.toBeFocused()
+  await expect(page.locator('.project-set-days')).toHaveText('November 2 to November 20')
+  await expect(sent(page).filter({ hasText: '"project":1' })).toHaveCount(0)
 })
 
 test('in the smallest window nothing is cut off, and all can be pressed', async ({ page }) => {
@@ -390,7 +600,8 @@ test('in the smallest window nothing is cut off, and all can be pressed', async 
         const style = getComputedStyle(one)
         const isWide = one.scrollWidth > one.clientWidth + 1 && one.clientWidth > 1 && style.overflowX !== 'visible' && style.textOverflow !== 'ellipsis'
         if (isWide) found.push(`cut: ${one.className} ${one.innerText.slice(0, 60)}`)
-        if (!one.matches('button, a, [role=link], input, textarea') || !one.checkVisibility()) continue
+        // A row of issues is the list screen's, and that one's own tests measure it.
+        if (!one.matches('button, a, [role=link], input, textarea') || !one.checkVisibility() || one.closest('.issue-row')) continue
         const { width, height } = (one.closest('.field-box') ?? one).getBoundingClientRect()
         if (width < 24 || height < 23.5) found.push(`small: ${String(width)} by ${String(height)} ${one.outerHTML.slice(0, 80)}`)
       }

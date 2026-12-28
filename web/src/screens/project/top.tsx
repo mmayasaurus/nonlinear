@@ -2,9 +2,9 @@ import type { ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
-import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
+import { PageHead } from '../../parts/page-head.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import '../panes/panes.css'
@@ -33,10 +33,13 @@ export function ProjectScreen(props: ProjectScreenProps) {
     { id: 'brain', name: 'Shared brain', href: brainHref },
   ] as const
   return (
-    <div className="screen">
+    <div className="screen project-screen">
       <div className="screen-inside">
-        <header className="screen-head">
-          <h1 className="project-name">
+        <PageHead
+          label="Pages of this project"
+          tabs={tabs}
+          page={tab}
+          title={
             <Menu
               label={project.name}
               side="bottom start"
@@ -53,23 +56,13 @@ export function ProjectScreen(props: ProjectScreenProps) {
               <MenuRule />
               <MenuItem icon="trash" off={off} onAction={onTrash}>Put it in the trash…</MenuItem>
             </Menu>
-          </h1>
-          <nav className="project-tabs" aria-label="Pages of this project">
-            {tabs.map(({ id, name, href }) => (
-              // The part for links doesn't take `aria-current`, so the words say it.
-              <Leads key={id} href={href} className={id === tab ? 'project-tab project-tab-here' : 'project-tab'}>
-                {name}
-                {id === tab && <span className="unseen">, open now</span>}
-              </Leads>
-            ))}
-          </nav>
-          <div className="screen-right">
-            <span className="project-faces">
-              {crew.slice(0, 5).map(({ id, name, portrait }) => <Portrait key={id} name={name} face={portrait} size={24} />)}
-            </span>
-            <Button look="primary" icon="plus" off={off} onPress={onNew}>New issue</Button>
-          </div>
-        </header>
+          }
+        >
+          <span className="project-faces">
+            {crew.slice(0, 5).map(({ id, name, portrait }) => <Portrait key={id} name={name} face={portrait} size={24} />)}
+          </span>
+          <Button look="primary" icon="plus" off={off} onPress={onNew}>New issue</Button>
+        </PageHead>
         {children}
       </div>
     </div>

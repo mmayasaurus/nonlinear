@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import type { AskView } from '../../wire/AskView.ts'
 import type { CommentView } from '../../wire/CommentView.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
-import { choiceOf, countWaiting, finished, isPick, noticeOf, sortWaiting, waitingSince } from './sort.ts'
+import { countWaiting, finished, noticeOf, sortWaiting, waitingSince } from './sort.ts'
 
 const ask = (id: number, more: Partial<AskView> = {}): AskView => ({
   id, issue: 'TST-1', crew: 'agent-a', question: 'Which one?', choices: [], pick: null, reason: null, meanwhile: null,
@@ -46,15 +46,6 @@ test('who finished an issue is whoever said so last, and what a check or a proof
   // What the owner's Accept left behind says nothing about the work that waits now.
   expect(finished(issue('TST-6', [said('proof', 30)]))).toEqual({ by: null, said: '', at: 99, outside: false })
   expect(finished(issue('TST-6', []))).toEqual({ by: null, said: '', at: 99, outside: false })
-})
-
-test('a choice is answered with its first line only', () => {
-  expect(choiceOf('Keep them\nFor a day.\nThen gone.')).toEqual({ answer: 'Keep them', explained: 'For a day.\nThen gone.' })
-  expect(choiceOf(' Thin ')).toEqual({ answer: 'Thin', explained: '' })
-  expect(isPick('Keep them\nFor a day.', 'Keep them')).toBe(true)
-  expect(isPick('Keep them\nFor a day.', 'Keep them\nFor two days.')).toBe(true)
-  expect(isPick('Keep them', 'Keep')).toBe(false)
-  expect(isPick('Keep them', null)).toBe(false)
 })
 
 test('a notice is what happened, and then what to do', () => {
