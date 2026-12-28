@@ -15,6 +15,7 @@
 //!   promise. Of a page that hasn't loaded, nothing ever comes back. So the app asks again until
 //!   the page is done.
 
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
@@ -68,9 +69,17 @@ pub fn script(how: How) -> String {
 
 /// What a page said, from the JSON that the web view gives. Nothing if it can't be read.
 pub fn said(answer: &str) -> Option<Said> {
+    // A page without a store, such as the licenses, can close.
     match answer {
-        // Nobody listened, so there is nothing in it that could be saved.
-        "\"done\"" | "\"none\"" => Some(Said::Done),
+        "\"none\"" => Some(Said::Done),
+        _ => from_store(answer),
+    }
+}
+
+/// Going back asks only our working pages. One without a listener may still be loading.
+pub fn from_store(answer: &str) -> Option<Said> {
+    match answer {
+        "\"done\"" => Some(Said::Done),
         "\"saving\"" => Some(Said::Saving),
         "\"needs_you\"" => Some(Said::NeedsYou),
         _ => None,
@@ -97,9 +106,49 @@ pub fn all(answers: impl IntoIterator<Item = Option<Said>>) -> All {
     together
 }
 
+/// Which pages may stay silent when we ask again after preparing the backup.
+pub fn before_going_back(
+    said: &BTreeMap<String, Option<Said>>,
+    silent: &mut BTreeMap<String, HeldUp>,
+    allowed: &[String],
+    now: Instant,
+) -> Result<Vec<String>, String> {
+    // A page that needs somebody ends the wait early. Only a full wait counts.
+    let waited = all(said.values().copied()) != All::NeedsYou;
+    let mut quiet = Vec::new();
+    let mut unanswered = false;
+    let mut unsaved = false;
+    for (label, answer) in said {
+        match answer {
+            Some(answer) => {
+                silent.remove(label);
+                unsaved |= *answer != Said::Done;
+            }
+            None if !waited => {}
+            None if allowed.contains(label) || silent_twice(silent, label, true, now) => {
+                quiet.push(label.clone());
+            }
+            None => unanswered = true,
+        }
+    }
+    if unsaved {
+        return Err(
+            "Something in a window isn't saved yet. Check that window and try again.".into(),
+        );
+    }
+    if unanswered {
+        return Err(
+            "A window didn't answer. Check it before trying again. If you try again \
+                    within a minute, Nonlinear can go back without its answer."
+                .into(),
+        );
+    }
+    Ok(quiet)
+}
+
 /// A reply from the page ends a run of silences.
 pub fn silent_twice(
-    silent: &mut std::collections::BTreeMap<String, HeldUp>,
+    silent: &mut BTreeMap<String, HeldUp>,
     label: &str,
     quiet: bool,
     now: Instant,

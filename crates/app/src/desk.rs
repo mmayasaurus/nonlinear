@@ -8,7 +8,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use nonlinear_server::{Desk, MacNotice, Told};
+use nonlinear_core::GoingBack;
+use nonlinear_server::{Desk, MacNotice, Opened, Told};
 use nonlinear_wire::{
     AiProgram, MacShows, SignInTo, before_the_folder, for_a_shell, is_readable_line,
 };
@@ -26,6 +27,16 @@ pub trait Front: Send + Sync {
     fn waiting(&self, waiting: u32);
     /// The owner is asked first, if there is a reason.
     fn quit(&self);
+    /// Opens a window on a copy of a backup, which another server of this app shows. When
+    /// that window is gone, `closed` in there is called.
+    fn look_inside(&self, copy: Opened) -> Result<(), String>;
+    /// Closes the window on the copy at this port.
+    fn close_copy(&self, port: u16);
+    /// Asks the pages while they can still save.
+    fn before_going_back(&self) -> Result<Vec<String>, String>;
+    /// Stops the server, puts the copy of a backup that is ready in the place of the data
+    /// folder, and starts again. Only begins that, and comes back at once.
+    fn go_back(&self, ready: GoingBack, silent: Vec<String>) -> Result<(), String>;
 }
 
 pub struct Mac {
@@ -233,6 +244,22 @@ impl Desk for Mac {
 
     fn quit(&self) {
         self.front.quit();
+    }
+
+    fn look_inside(&self, copy: Opened) -> Result<(), String> {
+        self.front.look_inside(copy)
+    }
+
+    fn close_copy(&self, port: u16) {
+        self.front.close_copy(port);
+    }
+
+    fn before_going_back(&self) -> Result<Vec<String>, String> {
+        self.front.before_going_back()
+    }
+
+    fn go_back(&self, ready: GoingBack, silent: Vec<String>) -> Result<(), String> {
+        self.front.go_back(ready, silent)
     }
 }
 

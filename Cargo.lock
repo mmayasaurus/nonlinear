@@ -2497,6 +2497,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "tungstenite",
 ]
 
 [[package]]
@@ -2601,6 +2602,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-tungstenite",
+ "tokio-util",
  "tower",
  "unicode-normalization",
  "ureq",

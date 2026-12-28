@@ -15,28 +15,50 @@ Read these before you change anything. The project owner is "the owner".
 - **Never lose work.** Nothing is deleted. `trashed_at` hides it. Only the
   owner empties the trash. By itself the program takes away only copies that it
   made (old backups, copies of attached files that nobody changed, and those in
-  `before-start/` beyond the newest 20), and files that somebody sent and nobody
-  attached for a day.
+  `before-start/` beyond the newest 20), files that somebody sent and nobody
+  attached for a day, and what a backup folder keeps of an attached file once no
+  backup, no other copy of the database and the database itself needs it any
+  more. That is set aside in the backup folder first, in `set-aside`, and goes a
+  day later, together with the `._` file that the Mac puts beside it on some
+  disks. Every start also clears what was left unfinished in `before-start/`. `crates/core/src/backup_let_go.rs` is the only code that does it,
+  and `crates/core/src/backup_needs.rs` says what is needed. Whoever keeps a
+  copy of the database in a new place, or lets a database name a file in a new
+  way, changes that file too.
 - **Never refuse a folder that nobody changed,** whatever moment the last run
   was stopped at. `crates/core/src/before_start.rs` decides that.
 - **Keep the text for people true.** `crates/core/src/before_start_read_me.txt`
   says what to do by hand after a file of the database was swapped. Whoever
   changes what a start does or keeps, or how Nonlinear is stopped, changes it
-  too, and `crates/server/tests/read_me.rs`, which does what it says. Nobody can
-  restore a backup but by hand yet, so no message says to. Once the app can,
-  change `go_on_from`, `DAMAGED` and `WRONG_WORD` in `error.rs`, `damaged` in
-  `backup_notices.rs`, and the text.
+  too, and `crates/server/tests/read_me.rs`, which does what it says. The app can
+  go back to a backup while it runs, but no page offers that yet. So no message
+  names a screen for it, and all of them still say the way by hand. Whoever
+  wires that page changes what is read while Nonlinear runs, so that it names
+  the app's way first and keeps the way by hand below it. Change `DAMAGED` and
+  `WRONG_WORD` in `error.rs`, `damaged` in `backup_notices.rs`, and the text, with a test that
+  ties the words to the labels on the page. What is said when a start is
+  refused stays by hand, since there is no window then: `go_on_from` in
+  `error.rs`, and `by_hand` in the app's `reasons.rs`.
+- **Going back to a backup never removes anything, and never leaves less than a
+  whole data folder.** `crates/core/src/go_back.rs` says at its top what is on
+  the disk after each step. A folder whose name begins with `.restoring-` is
+  only ever taken away if it has the note in it that names that very folder:
+  for a moment, the data folder from before has such a name. After a change
+  there, run `GO_BACK_STOPS=300 cargo test -p nonlinear-core --test go_back`,
+  which stops a real process hard that often.
 - **Exit codes:** 0 worked, 1 error, 2 stand down.
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
-  an `events` row. Four exceptions, because they would bury the real history:
+  an `events` row. Five exceptions, because they would bury the real history:
   "last heard from" times, readings of usage (how much of an AI plan is used,
-  and tokens by day), what the program notes for itself (which files were
-  sent, how far the emptying of the trash has come, that the name of a folder
-  goes with that once its agent has left, what is left of a removed
-  account’s folder, what it knows of a repository on
-  GitHub that nobody is shown, such as the newest commit of a pull request, the
-  word for names in the Keychain if a database has none, that it took a message
-  of a chat to send it, and what an AI program calls its own copy of a chat), and
+  and tokens by day), when the newest second copy of a backup was made,
+  what the program notes for itself (which second copy is under way after
+  going back, which files were sent, how far the emptying of the trash has
+  come, that the name of a folder goes with that once its agent has left,
+  what is left of a removed account’s folder, what it knows of a repository
+  on GitHub that nobody is shown, such as the newest commit of a pull
+  request, how far back a change on GitHub can move
+  an issue after going back, the word for names in the Keychain if a database
+  has none, that it took a message of a chat to send it, and what an AI
+  program calls its own copy of a chat), and
   the words of an answer in a chat as they come, at most twice a second for all
   chats together, with a line of Nonlinear's own in a chat. The owner's message
   has an `events` row, and so has the end of each answer. They are saved in such a
@@ -272,7 +294,8 @@ their names: if you add or rename one of them, do the same in the job `page` in
   `crates/server/tests/left.rs` starts a real one and fails until that is done.
 - What the owner reads when Nonlinear can't start is in `src/reasons.rs`. A new reason why the core
   refuses a data folder needs a kind in `CantUse` and a page there, with steps for the Finder and
-  no command. Once the app can put a backup back, change `by_hand` there too.
+  no command. Such a page is shown when there is no server, so nobody can go back to a backup
+  from it yet: `by_hand` there stays the way by hand.
 - Every window is made by `build` in `src/windows.rs`, and no page can call the app. It has no
   Tauri commands and no permissions. A page asks the server, and the server asks the app
   through `Desk`. `tests/rules.rs` checks that. When the app needs to know something of a page,
@@ -312,8 +335,14 @@ runs a small script in the page (`crates/app/src/leaving.js`). The store answers
 front, as does one still saving after two seconds. If a page says nothing at all twice in a
 row within a minute, the window closes on the second try. A second Quit within a minute goes
 through in any case: the pages are asked once more, and then put what still isn't saved into
-drafts. `crates/app/src/leaving.rs`
-says what was looked up about this in tao, Tauri and AppKit. A screen has nothing to do for it.
+drafts.
+
+Going back to a backup asks every page that can save, including hidden ones, before preparing
+the copy and again before stopping the server. Windows looking into a backup don't count.
+If anything isn't saved, the windows stay open and can save again. Only a page that stays
+silent on a second try within a minute can be passed over. It is asked again before the
+server stops, and if it answers, its answer counts. `crates/app/src/leaving.rs` says what was
+looked up about this in tao, Tauri and AppKit. A screen has nothing to do for it.
 
 Nothing that a page saves in `pagehide` gets to the server when the app throws a window away.
 That was tried. So nothing may wait for `pagehide` to be saved in the app.
@@ -649,6 +678,10 @@ the pull request what changed in it: a rule that was loosened looks the same as 
 - The server writes the owner's theme and font into `<html>`, so that no other colors flash up
   first. It writes only names that it knows. So a new theme or font goes into
   `crates/server/src/look.rs` too, and a test says so if you forget it.
+- What has to be readable on what is one list, `web/src/theme/rules.ts`. The tests of the
+  themes go by it, and so does what mends a person's own colors. If you put words or marks on a
+  ground where none stood before, or mix two colors, add a rule there. Otherwise nobody
+  notices when they can't be read in another theme.
 - For something to press or to write in, take one of the parts. WebKit's Tab key
   passes by a plain `<button>` and `<a>`. `check` refuses those too.
 - Put a new part into the gallery, `web/src/gallery/`. The tests in

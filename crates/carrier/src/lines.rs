@@ -93,7 +93,7 @@ pub(super) struct Access {
 
 pub(super) struct Listener {
     home: KeyHash,
-    turns: BTreeMap<PlaceId, Ms>,
+    turns: BTreeMap<(PlaceId, bool), Ms>,
     pub doors: BTreeMap<PlaceId, Access>,
     pub changed: Arc<Notify>,
     out: mpsc::Sender<Message>,
@@ -366,10 +366,15 @@ impl Boxes {
             ms = ms.max(home.live.limits.look_ms.unwrap_or(0));
         }
         let person = person(door)?;
-        let turn = line.turns.entry(person.clone()).or_default();
-        let result = home
-            .live
-            .send(&person, &name, turn, ms, crate::rooms::elapsed(), now());
+        let turn = line.turns.entry((person.clone(), look)).or_default();
+        let result = home.live.send(
+            &person,
+            &name,
+            turn,
+            (look, ms),
+            crate::rooms::elapsed(),
+            now(),
+        );
         if matches!(result, News::Pace { accepted: true, .. }) {
             if place.number == NUMBER_MOST {
                 return Err(No::Full);
@@ -427,7 +432,8 @@ async fn run(
     progress: Progress,
 ) -> io::Result<()> {
     let patience = app.settings.patience;
-    let first = match patience {
+    progress.heard.send_replace(Some(Instant::now()));
+    let first = match patience.into_iter().chain(app.settings.message).min() {
         Some(d) => timeout(d, read(&mut stream))
             .await
             .map_err(io::Error::other)??,
@@ -485,13 +491,10 @@ async fn run(
     };
     let (mut writer, mut reader) = stream.split();
     let (receipts, mut replies) = mpsc::channel(app.settings.queue);
-    let heard = tokio::sync::watch::Sender::new(Some(Instant::now()));
-    progress.read.send_replace(None);
+    progress.heard.send_replace(Some(Instant::now()));
     let incoming = async {
         while let Some(packet) = reader.next().await {
             let packet = packet.map_err(io::Error::other)?;
-            heard.send_replace(Some(Instant::now()));
-            progress.read.send_replace(None);
             if matches!(packet, Message::Ping(_) | Message::Pong(_)) {
                 continue;
             }
@@ -565,7 +568,8 @@ async fn run(
         biased;
         _ = stop => Ok(()),
         () = end => Ok(()),
-        () = stalled(&heard, app.settings.quiet) => Ok(()),
+        () = stalled(&progress.heard, app.settings.quiet) => Ok(()),
+        () = stalled(&progress.began, app.settings.message) => Ok(()),
         () = stalled(&progress.read, patience) => Ok(()),
         () = stalled(&progress.wrote, app.settings.slow) => Ok(()),
         result = incoming => result,

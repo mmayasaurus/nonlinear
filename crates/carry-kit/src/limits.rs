@@ -20,8 +20,40 @@ pub(crate) fn of_size(head: &Head, bytes: u64) -> Result<nonlinear_wire::carry::
     )
 }
 
+pub(crate) fn a_removed_closed_box_gives_back_its_bytes(kit: &Kit) -> Seen {
+    let limits = kit.carrier.about(&kit.home)?.limits;
+    let Some(stored) = limits.stored.filter(|n| (500..=FILL_MOST).contains(n)) else {
+        return not_looked_at("choose stored between 500 bytes and 64 MiB");
+    };
+    let piece = limits.piece.unwrap_or(stored).min(stored);
+    if piece < 400 || stored.div_ceil(piece) > REQUESTS_MOST {
+        return not_looked_at("the pieces are too small to fill the store");
+    }
+    let one = kit.open(May::Both)?;
+    let last = of_size(&one.head(Way::ToPhone, 1, 1), piece.min(stored * 4 / 5))?;
+    kit.carrier.empty(&kit.home, &one.name, Some(&last))?;
+    kit.carrier.empty(&kit.home, &one.name, None)?;
+
+    let next = kit.open(May::Both)?;
+    let count = stored.div_ceil(piece);
+    // Spread the bytes evenly so even the last piece has room for its head.
+    for n in 1..=count {
+        let size = stored / count + u64::from(n <= stored % count);
+        let frame = of_size(&next.head(Way::ToPhone, 1, n), size)?;
+        let down = kit.exchange(Up {
+            frames: vec![frame],
+            ..Default::default()
+        })?;
+        same("space after removal", &down.not_taken, &vec![])?;
+    }
+    Ok(())
+}
+
 pub(crate) fn it_keeps_to_the_limits_that_it_names(kit: &Kit) -> Seen {
     let limits = kit.carrier.about(&kit.home)?.limits;
+    if limits.allowance.len() > nonlinear_wire::carry::ALLOWANCES_MOST {
+        return wrong("give at most 100 allowances in about");
+    }
     let room = limits.stored.unwrap_or(u64::MAX);
     let batch = limits.frame_limit().min(4);
     let put = |one: &Opened, n, bytes| {

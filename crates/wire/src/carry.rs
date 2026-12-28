@@ -18,6 +18,26 @@ pub const CARRY: u32 = 1;
 /// The header of every answer. It lists the versions that the carrier speaks, such as `1, 2`.
 /// An answer without it is from something else that sits at that address.
 pub const CARRY_HEADER: &str = "nonlinear";
+/// Seconds allowed for one message, sent with the WebSocket upgrade.
+pub const MESSAGE_HEADER: &str = "nonlinear-message";
+pub const MESSAGE_SECONDS: u64 = 3600;
+/// Largest piece in bytes, for the wait while mail goes out.
+pub const PIECE_HEADER: &str = "nonlinear-piece";
+pub const PIECE_BYTES: u64 = 600 * 1024;
+pub const ALLOWANCES_MOST: usize = 100;
+
+/// An unlimited upload still ends on a socket error.
+pub fn message_time(value: &str) -> Option<std::time::Duration> {
+    if value == "none" {
+        return Some(std::time::Duration::MAX);
+    }
+    value
+        .parse::<u64>()
+        .ok()
+        .filter(|n| (1..=NUMBER_MOST).contains(n))
+        .map(std::time::Duration::from_secs)
+}
+
 /// The largest answer a client reads, also the safe size for a line without a piece limit.
 pub const ANSWER_MOST: u64 = 64 * 1024 * 1024;
 /// The longest open head, in bytes.

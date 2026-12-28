@@ -18,7 +18,8 @@ fn failed<T>(_: T) -> Stop {
 }
 
 fn connect(kit: &Kit) -> Result<Socket, Stop> {
-    if !kit.has(CarrierPart::Line)? {
+    let about = kit.carrier.about(&kit.home)?;
+    if !about.parts.contains(&CarrierPart::Line) {
         return not_looked_at("it has no lines");
     }
     let host = kit.web()?.host;
@@ -38,6 +39,36 @@ fn connect(kit: &Kit) -> Result<Socket, Stop> {
             .is_none_or(|h| h != "no-store")
     {
         return wrong("the upgrade is missing the carrier headers");
+    }
+    let mut times = reply
+        .headers()
+        .get_all(nonlinear_wire::carry::MESSAGE_HEADER)
+        .iter();
+    if times
+        .next()
+        .and_then(|h| h.to_str().ok())
+        .and_then(nonlinear_wire::carry::message_time)
+        .is_none()
+        || times.next().is_some()
+    {
+        return wrong("the upgrade needs one message time in seconds or none");
+    }
+    let piece = about
+        .limits
+        .piece
+        .unwrap_or(nonlinear_wire::carry::ANSWER_MOST);
+    let mut sizes = reply
+        .headers()
+        .get_all(nonlinear_wire::carry::PIECE_HEADER)
+        .iter();
+    if sizes
+        .next()
+        .and_then(|h| h.to_str().ok())
+        .and_then(|s| s.parse().ok())
+        != Some(piece)
+        || sizes.next().is_some()
+    {
+        return wrong("the upgrade needs the largest piece in bytes");
     }
     Ok(socket)
 }
@@ -194,6 +225,7 @@ pub(crate) fn a_refusal_gives_no_reason(kit: &Kit) -> Seen {
     missing.place = PlaceId::random()?;
     let mut wrong_key = at(&one);
     wrong_key.key = nonlinear_wire::carry::DoorKey::random()?;
+    let before = kit.exchange(Default::default())?.strangers;
     for ask in [vec![], vec![wrong_key], vec![missing]] {
         let mut socket = connect(kit)?;
         socket
@@ -203,6 +235,14 @@ pub(crate) fn a_refusal_gives_no_reason(kit: &Kit) -> Seen {
         {
             return wrong("a refusal must close with 1008 and no reason");
         }
+    }
+    if kit
+        .exchange(Default::default())?
+        .strangers
+        .saturating_sub(before)
+        < 3
+    {
+        return wrong("a refused line was missing from strangers");
     }
     Ok(())
 }

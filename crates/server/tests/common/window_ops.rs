@@ -104,6 +104,27 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             value: json!({ "from": word, "text": word }),
         },
         WindowOp::BeforeJoin { from: 1, into: 2 },
+        WindowOp::LookInside {
+            backup: format!("/{word}").into(),
+        },
+        WindowOp::KeptInCopies,
+        WindowOp::CloseCopy,
+        WindowOp::AskToGoBack,
+        WindowOp::Backups,
+        WindowOp::LookAtFolder {
+            folder: format!("/{word}").into(),
+        },
+        WindowOp::ShowBackups,
+        WindowOp::ShowFromBefore {
+            name: word.to_owned(),
+        },
+        WindowOp::TakeAwayLeftover,
+        WindowOp::BeforeGoingBack {
+            backup: format!("/{word}").into(),
+        },
+        WindowOp::GoBack {
+            backup: format!("/{word}").into(),
+        },
         WindowOp::RenameAccount {
             account: SECOND,
             label: format!("Another {word}"),
@@ -161,9 +182,20 @@ pub fn window_place(op: &WindowOp) -> usize {
         WindowOp::DraftsNamed { .. } => 30,
         WindowOp::SetDraft { .. } => 31,
         WindowOp::BeforeJoin { .. } => 32,
-        WindowOp::RenameAccount { .. } => 33,
-        WindowOp::MoveCrew { .. } => 34,
-        WindowOp::RemoveAccount { .. } => 35,
+        WindowOp::LookInside { .. } => 33,
+        WindowOp::KeptInCopies => 34,
+        WindowOp::CloseCopy => 35,
+        WindowOp::AskToGoBack => 36,
+        WindowOp::Backups => 37,
+        WindowOp::LookAtFolder { .. } => 38,
+        WindowOp::ShowBackups => 39,
+        WindowOp::ShowFromBefore { .. } => 40,
+        WindowOp::TakeAwayLeftover => 41,
+        WindowOp::BeforeGoingBack { .. } => 42,
+        WindowOp::GoBack { .. } => 43,
+        WindowOp::RenameAccount { .. } => 44,
+        WindowOp::MoveCrew { .. } => 45,
+        WindowOp::RemoveAccount { .. } => 46,
     }
 }
 

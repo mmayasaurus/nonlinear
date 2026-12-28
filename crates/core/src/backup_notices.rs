@@ -3,9 +3,12 @@
 //! closed it, it stays away for a while, but only until that trouble is over: the
 //! next one is new.
 
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use rusqlite::params;
 
-use crate::asks::{add_notice, close_notice, notice_over};
+use crate::asks::{add_notice, add_notice_of, close_notice, notice_over};
+use crate::backup_files::Lacking;
 use crate::error::{ToGoBackTo, go_on_from};
 use crate::{CoreError, Ms, Tx};
 
@@ -47,6 +50,54 @@ pub(crate) const UNREACHABLE: About = About {
              Mac still work.",
     quiet: Some(DAY),
 };
+
+// A dismissal lasts until a copy works or another place is chosen. A fault on
+// a disk that is there has different advice and still needs to be heard.
+pub(crate) const AWAY: About = About {
+    advice: "Check the disk and connect it again, or choose another folder. The backups on this Mac still work.",
+    quiet: None,
+    ..UNREACHABLE
+};
+
+/// A later copy can fix the folder, but it won't copy this backup again.
+pub(crate) fn second_about(number: u32) -> String {
+    let which = if number == 1 {
+        String::new()
+    } else {
+        format!(" (folder ending in -{number})")
+    };
+    format!("The backup made just before going back{which} is from")
+}
+
+pub(crate) fn missed_second(tx: &Tx, backup: (Ms, u32), advice: &str) -> Result<(), CoreError> {
+    second_notice(
+        tx,
+        backup,
+        &format!("It wasn't copied to the second folder. {advice}"),
+    )
+}
+
+pub(crate) fn second_notice(
+    tx: &Tx,
+    (at, number): (Ms, u32),
+    outcome: &str,
+) -> Result<(), CoreError> {
+    Lacking::set_pending(tx, None)?;
+    let about = second_about(number);
+    if is_told(tx, &about, at)? {
+        return Ok(());
+    }
+    // This notice can stay open for days, so don't say "today".
+    let when = Timestamp::from_millisecond(at)
+        .map(|time| {
+            time.to_zoned_datetime(TimeZone::system())
+                .strftime("%-d %B %Y at %H:%M:%S")
+                .to_string()
+        })
+        .unwrap_or_else(|_| "an unknown time".into());
+    let text = format!("{about} {when}. {outcome} Keep the backup on this Mac.");
+    add_notice_of(tx, &text, at)
+}
 
 pub(crate) const NO_SECOND: About = About {
     what: "There's no second backup folder yet, so your backups are only on this Mac.",
@@ -121,7 +172,9 @@ pub(crate) fn damaged(there: ToGoBackTo) -> String {
 pub(crate) fn raise(tx: &Tx, about: &About, text: &str) -> Result<(), CoreError> {
     let mut told = false;
     for (id, open) in notices(tx, about, OPEN)? {
-        if open == text {
+        // One open warning already covers the second folder, even if a disk
+        // that was missing now answers but still cannot take a copy.
+        if open == text || about.what == UNREACHABLE.what {
             told = true;
         } else {
             close_notice(tx, id, "This no longer applies.")?;
@@ -165,12 +218,12 @@ pub(crate) fn told_anew(tx: &Tx, about: &About) -> Result<Vec<Ms>, CoreError> {
 }
 
 /// Whether there is a notice about this from that time already, whatever has become of it.
-pub(crate) fn is_told(tx: &Tx, about: &About, at: Ms) -> Result<bool, CoreError> {
+pub(crate) fn is_told(tx: &Tx, what: &str, at: Ms) -> Result<bool, CoreError> {
     Ok(tx.conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM asks
              WHERE issue_id IS NULL AND crew_id IS NULL
                AND substr(question, 1, length(?1)) = ?1 AND asked_at = ?2)",
-        params![about.what, at],
+        params![what, at],
         |r| r.get(0),
     )?)
 }

@@ -17,6 +17,7 @@ docs/mockups/static/
 /web/dist/
 /web/test-results/
 /web/playwright-report/
+/web/.vitest/
 /web/*.tsbuildinfo
 
 # The online copy's packages and local state

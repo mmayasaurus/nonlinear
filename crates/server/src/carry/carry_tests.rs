@@ -6,6 +6,7 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::thread;
 
+use nonlinear_core::{Clock, SystemClock};
 use nonlinear_wire::carry::{Allowance, CarrierLimits, Of};
 
 use super::*;
@@ -75,7 +76,7 @@ fn the_carriers_day_counts_even_when_the_mac_is_an_hour_out() {
         used.count(Of::Out, 10, &limits, &reply);
         let filled = used.fill_in(&limits);
         assert_eq!(filled.allowance[0].used, Some(1));
-        assert_eq!(filled.allowance[1].used, Some(0));
+        assert_eq!(filled.allowance[1].used, Some(10));
     }
 }
 
@@ -106,7 +107,7 @@ fn without_an_end_or_with_nobody_there_nothing_is_slowed_down() {
         Duration::ZERO
     );
     let over = step_every(5, 4096, Some(0.5), &month(None), &reply_at(NOW + MONTH));
-    assert_eq!(over, Duration::ZERO);
+    assert_eq!(over, Duration::from_secs(5));
 }
 
 #[test]
@@ -128,7 +129,7 @@ fn we_count_only_where_the_carrier_doesnt_and_anew_each_month() {
 }
 
 /// What comes of an address where this is said to everything.
-fn call(answer: &'static str) -> (CarryError, Vec<String>) {
+fn answering(answer: String) -> (OverHttp, thread::JoinHandle<Vec<String>>) {
     let there = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", there.local_addr().unwrap());
     let said = thread::spawn(move || {
@@ -151,6 +152,11 @@ fn call(answer: &'static str) -> (CarryError, Vec<String>) {
             .collect()
     });
     let carrier = OverHttp::new(&address, Some(PATIENCE)).unwrap();
+    (carrier, said)
+}
+
+fn call(answer: &'static str) -> (CarryError, Vec<String>) {
+    let (carrier, said) = answering(answer.into());
     let error = carrier.about(&DoorKey::random().unwrap()).unwrap_err();
     (error, said.join().unwrap())
 }
@@ -231,12 +237,12 @@ fn a_day_and_a_month_can_end_together() {
 }
 
 #[test]
-fn a_date_long_past_never_slows_a_step() {
+fn even_the_oldest_end_leaves_time_between_checks() {
     let mut limits = month(None);
     for allowance in &mut limits.allowance {
         allowance.ends_at = Ms::MIN;
     }
-    assert_eq!(every(1, &limits), 0.0);
+    assert_eq!(every(1, &limits), 5.0);
 }
 
 #[test]
@@ -332,4 +338,132 @@ async fn a_line_never_holds_up_a_short_call() {
     end.send(()).unwrap();
     task.await.unwrap().unwrap();
     assert_eq!(result.unwrap(), Ok(()));
+}
+
+#[test]
+fn the_end_of_a_day_never_starts_a_busy_loop() {
+    let end = NOW + MONTH;
+    for now in [end, end + 86_400_000, Ms::MAX, 0, end - 86_400_000] {
+        for used in [Some(500_000), Some(1_000_000)] {
+            let wait = step_every(5, 4096, Some(0.5), &month(used), &reply_at(now));
+            assert!(
+                wait > Duration::ZERO && wait <= Duration::from_secs(3600),
+                "{now}: {wait:?}"
+            );
+            if now >= end {
+                assert_eq!(wait, Duration::from_secs(5));
+            }
+        }
+    }
+}
+
+#[test]
+fn one_wrong_now_cannot_spend_a_day_twice() {
+    let mut limits = month(None);
+    let mut used = Used::default();
+    let end = SystemClock.now() + 1000;
+    limits.allowance[0].ends_at = end;
+    used.count(Of::Messages, 60_000, &limits, &reply_at(end - 1));
+    for now in [end + 86_400_000, end - 1, end, 0, Ms::MAX, end - 86_400_000] {
+        used.count(Of::Messages, 1, &limits, &reply_at(now));
+    }
+    assert_eq!(used.fill_in(&limits).allowance[0].used, Some(60_006));
+}
+
+fn about_with(limits: &CarrierLimits) -> OverHttp {
+    let body = serde_json::json!({
+        "speaks":[1], "program":"test", "version":"1", "parts":[], "limits":limits
+    })
+    .to_string();
+    answering(format!(
+        "HTTP/1.1 200 OK\r\nnonlinear: 1\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    ))
+    .0
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_day_ahead_for_both_now_and_about_keeps_the_count() {
+    check_wrong_day(86_400_000, 60_000, 3600).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_day_back_in_about_keeps_the_count() {
+    check_wrong_day(-86_400_000, 40_000, 5).await;
+}
+
+async fn check_wrong_day(offset: Ms, count: u64, seconds: u64) {
+    let home = DoorKey::random().unwrap();
+    let now = SystemClock.now();
+    let mut today = month(None);
+    today.allowance.truncate(1);
+    today.allowance[0].ends_at = now + 7_200_000;
+    let mut wrong = today.clone();
+    wrong.allowance[0].ends_at += offset;
+    let mut used = Used::default();
+    let mut limits = today.clone();
+    used.count(Of::Messages, count, &limits, &reply_at(now));
+    let when = if offset > 0 {
+        now + offset
+    } else {
+        today.allowance[0].ends_at
+    };
+    used.refresh(&about_with(&wrong), &home, &mut limits, &reply_at(when))
+        .unwrap();
+    assert_eq!(limits, wrong);
+    used.count(Of::Messages, 1, &limits, &reply_at(now));
+    assert_eq!(used.fill_in(&today).allowance[0].used, Some(count));
+    tokio::time::advance(Duration::from_secs(seconds)).await;
+    used.refresh(&about_with(&today), &home, &mut limits, &reply_at(now))
+        .unwrap();
+    assert_eq!(limits, today);
+    used.count(Of::Messages, 1, &limits, &reply_at(now));
+    assert_eq!(used.fill_in(&limits).allowance[0].used, Some(count + 1));
+}
+
+#[tokio::test(start_paused = true)]
+async fn about_is_checked_hourly_even_without_an_end() {
+    let mut used = Used::default();
+    let home = DoorKey::random().unwrap();
+    let mut empty = CarrierLimits::default();
+    let carrier = about_with(&month(None));
+    let reply = reply_at(0);
+    used.refresh(&carrier, &home, &mut empty, &reply).unwrap();
+    tokio::time::advance(Duration::from_secs(3599)).await;
+    used.refresh(&carrier, &home, &mut empty, &reply).unwrap();
+    assert!(empty.allowance.is_empty());
+    tokio::time::advance(Duration::from_secs(1)).await;
+    used.refresh(&carrier, &home, &mut empty, &reply).unwrap();
+    assert_eq!(empty, month(None));
+}
+
+#[test]
+fn a_day_is_forgotten_only_when_both_clocks_are_a_day_past_it() {
+    let mut limits = month(None);
+    let end = SystemClock.now() - 86_401_000;
+    limits.allowance[0].ends_at = end;
+    let mut used = Used::default();
+    used.count(Of::Messages, 1, &limits, &reply_at(end + 86_399_999));
+    assert_eq!(used.fill_in(&limits).allowance[0].used, Some(1));
+    used.count(Of::Messages, 1, &limits, &reply_at(end + 86_400_000));
+    assert_eq!(used.fill_in(&limits).allowance[0].used, Some(0));
+}
+
+#[test]
+fn too_many_allowances_keep_the_previous_limits() {
+    let home = DoorKey::random().unwrap();
+    let mut limits = month(None);
+    let before = limits.clone();
+    let mut new = limits.clone();
+    new.allowance.resize(100, limits.allowance[0].clone());
+    assert_eq!(about_with(&new).about(&home).unwrap().limits, new);
+    new.allowance.push(limits.allowance[0].clone());
+    let result = Used::default().refresh(
+        &about_with(&new),
+        &home,
+        &mut limits,
+        &reply_at(NOW + MONTH),
+    );
+    assert!(matches!(result, Err(CarryError::NotACarrier(_))));
+    assert_eq!(limits, before);
 }

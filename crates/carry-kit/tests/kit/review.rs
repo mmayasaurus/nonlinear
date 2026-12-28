@@ -619,3 +619,86 @@ fn a_malformed_pace_is_not_a_new_kind() {
         Err(CarryError::NotThere)
     );
 }
+
+#[test]
+fn the_home_asks_about_once_when_two_allowances_end_together() {
+    let ours = Ours::with_a_day(Some(100));
+    let carrier = over_http(&ours.address);
+    let mut limits = carrier.about(&ours.home).unwrap().limits;
+    let end = limits.allowance[0].ends_at;
+    limits.allowance.push(limits.allowance[0].clone());
+    let mut used = nonlinear_server::carry::Used::default();
+    for now in [end - 1, end, end + 1, i64::MAX] {
+        let reply = Down {
+            now,
+            ..Default::default()
+        };
+        used.refresh(&carrier, &ours.home, &mut limits, &reply)
+            .unwrap();
+        if now < end {
+            assert_eq!(limits.allowance.len(), 2);
+        } else {
+            assert_eq!(limits.allowance.len(), 1);
+        }
+    }
+    let after = carrier.about(&ours.home).unwrap().limits;
+    assert_eq!(after.allowance[0].used, Some(3));
+}
+
+#[test]
+fn a_frame_header_with_the_upgrade_ends_the_line() {
+    use tungstenite::client::IntoClientRequest;
+    use tungstenite::protocol::frame::{
+        FrameHeader,
+        coding::{Data, OpCode},
+    };
+    let ours = Ours::new();
+    let host = ours.address.strip_prefix("http://").unwrap();
+    let mut stream = TcpStream::connect(host).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(1)))
+        .unwrap();
+    let request = format!("ws://{host}/v1/line")
+        .into_client_request()
+        .unwrap();
+    let (mut packet, _) = tungstenite::handshake::client::generate_request(request).unwrap();
+    FrameHeader {
+        opcode: OpCode::Data(Data::Text),
+        mask: Some([1, 2, 3, 4]),
+        ..FrameHeader::default()
+    }
+    .format(512 * 1024, &mut packet)
+    .unwrap();
+    stream.write_all(&packet).unwrap();
+    assert!(asked(&mut stream).starts_with("HTTP/1.1 101"));
+    let end = stream.read(&mut [0]);
+    assert!(
+        matches!(end, Ok(0)) || end.is_err_and(|e| e.kind() == std::io::ErrorKind::ConnectionReset)
+    );
+}
+
+#[test]
+fn an_unreadable_message_time_still_opens_the_line() {
+    for value in [
+        "0",
+        "-1",
+        "",
+        "None",
+        "3600s",
+        "3600.0",
+        "3600, 3600",
+        "9007199254740992",
+        "1\r\nnonlinear-message: 1",
+    ] {
+        let c = lying(move |mut s| {
+            let reply = hello(&mut s).replace(
+                "nonlinear: 1",
+                &format!("nonlinear: 1\r\nnonlinear-message: {value}"),
+            );
+            s.write_all(reply.as_bytes()).unwrap();
+            say(&mut s, &News::Open);
+            let _ = s.read_to_end(&mut Vec::new());
+        });
+        assert!(c.line(&[], None).is_ok(), "{value}");
+    }
+}
