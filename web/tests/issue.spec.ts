@@ -1009,15 +1009,8 @@ const noteKeys = (page: Page) =>
   })
 const reached = (page: Page) => page.evaluate(() => (window as unknown as { reached: string[] }).reached.splice(0))
 
-test('another issue takes nothing along: not a question, not an open field, not what is typed', async ({ page }) => {
+test('another issue takes nothing along: not an open field, not what is typed, not a question', async ({ page }) => {
   await open(page)
-  await button(page, 'End claim').click()
-  await expect(page.getByRole('dialog', { name: /End agent-a’s claim/ })).toBeVisible()
-  await shows(page, 'stuck')
-  await expect(page.getByRole('heading', { name: 'Bring issues over from the old tracker' })).toBeVisible()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-
-  await shows(page, 'page')
   await button(page, old).click()
   await page.keyboard.type(' twice')
   await noteKeys(page)
@@ -1033,6 +1026,15 @@ test('another issue takes nothing along: not a question, not an open field, not 
   await shows(page, 'page')
   await expect(button(page, `${old} twice`)).toBeVisible()
   await expect(page.locator('.issue-title-place').getByRole('status')).toContainText('Not saved yet')
+
+  // A question about the claim of one issue never stands at another one.
+  await page.mouse.move(5, 5)
+  await button(page, 'End claim').click()
+  await expect(page.getByRole('dialog', { name: /End agent-a’s claim/ })).toBeVisible()
+  await shows(page, 'stuck')
+  await expect(page.getByRole('heading', { name: 'Bring issues over from the old tracker' })).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expectCalls(page)
 })
 
 test('after something is done by the keys, the focus stays near it', async ({ page }) => {
