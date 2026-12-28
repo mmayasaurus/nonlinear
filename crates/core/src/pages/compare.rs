@@ -596,6 +596,12 @@ impl Compared {
             if !self.is_open(a.part) || self.origins[b.part] != Origin::New {
                 continue;
             }
+            // Looked at as a whole, the two are no pair. For a short word, that is the end of it:
+            // it can be another one.
+            let is_short = a.words.len().min(b.words.len()) < ENOUGH && a.name.is_none();
+            if is_short && a.stretch == b.stretch && stretches[a.stretch].is_aligned {
+                continue;
+            }
             self.pair(a.part, b.part, true);
             if a.stretch == b.stretch && !stretches[a.stretch].is_aligned {
                 in_place

@@ -810,6 +810,22 @@ fn two_that_change_places_arent_taken_for_each_other() {
     assert_eq!(joined.places.len(), 1);
 }
 
+/// The second one's ticked box at the top can be the one that was at the end, or another one. The
+/// first one ticked the one at the end. So somebody has to look, and both boxes are there.
+#[test]
+fn a_short_box_that_is_ticked_elsewhere_is_asked_about() {
+    let long = "- [ ] close the windows\n";
+    let boxes = "- [ ] open\n- [ ] done\n- [ ] open\n";
+    let base = format!("{long}{boxes}- [ ] done\n");
+    let first = format!("{long}{boxes}- [x] done\n");
+    let second = format!("{long}- [x] done\n{boxes}");
+    let joined = join(&base, &first, &second);
+    assert_eq!(joined.text.matches("- [x] done").count(), 2, "{joined:?}");
+    assert_eq!(joined.places.len(), 1, "{joined:?}");
+    let joined = join(&base, &second, &first);
+    assert_eq!(joined.places.len(), 1, "{joined:?}");
+}
+
 /// Both ticked it, and one of them also moved it to the top.
 #[test]
 fn a_move_counts_though_both_changed_the_same() {

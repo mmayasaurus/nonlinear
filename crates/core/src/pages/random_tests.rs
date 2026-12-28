@@ -562,24 +562,22 @@ fn stories(base: &[Short], side: &[Short]) -> Vec<Story> {
     }
 }
 
-/// The same story, but lines that are gone here and there with the same words were moved: only
-/// those that are once in both texts, or also those that others are equal to.
-fn with_moves(base: &[Short], side: &[Short], story: &Story, only_once: bool) -> Story {
+/// The same story, but lines that are gone here and there with the same words, once in both
+/// texts, were moved.
+fn with_moves(base: &[Short], side: &[Short], story: &Story) -> Story {
     let once = |lines: &[Short], words: &str| {
         let mut all = (0..lines.len()).filter(|&at| lines[at].0 == words);
         all.next().filter(|_| all.next().is_none())
     };
     let mut story = story.clone();
     for (at, was) in base.iter().enumerate() {
-        if story[at].is_some() || only_once && once(base, &was.0).is_none() {
-            continue;
+        if story[at].is_none()
+            && once(base, &was.0).is_some()
+            && let Some(now) = once(side, &was.0)
+            && !story.contains(&Some(now))
+        {
+            story[at] = Some(now);
         }
-        let now = if only_once {
-            once(side, &was.0).filter(|&now| !story.contains(&Some(now)))
-        } else {
-            (0..side.len()).find(|&now| side[now].0 == was.0 && !story.contains(&Some(now)))
-        };
-        story[at] = now;
     }
     story
 }
@@ -692,11 +690,8 @@ fn every_page_without_a_place_has_a_story() {
         let joined = join(&texts[0], &texts[1], &texts[2]);
         let all_stories = |side: &[Short]| -> Vec<Story> {
             let told = stories(&base, side).into_iter();
-            told.flat_map(|story| {
-                let moved = [true, false].map(|once| with_moves(&base, side, &story, once));
-                moved.into_iter().chain([story])
-            })
-            .collect()
+            told.flat_map(|story| [with_moves(&base, side, &story), story])
+                .collect()
         };
         let (by_first, by_second) = (all_stories(first), all_stories(second));
         if !joined.places.is_empty() {
