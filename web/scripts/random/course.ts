@@ -477,7 +477,7 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
           if (says !== undefined) win.shownAtClose.set(one.token, says)
         }
         win.closedHere = win.store.standing().is === 'here'
-        win.closedAt = clock.now()
+        win.closedAt = clock.passed()
         say(`${win.name} closes, ${win.store.standing().is}, with ${String(win.store.unsaved().length)} not saved`)
         win.store.close()
         win.isOpen = false

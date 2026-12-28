@@ -9,6 +9,8 @@ interface Timer {
 
 const realImmediate = globalThis.setImmediate
 let now = 1_800_000_000_000
+/** The time that has gone by, whatever the clock was set to meanwhile. */
+let passed = 0
 let last = 0
 const timers = new Map<number, Timer>()
 
@@ -45,11 +47,13 @@ export async function advance(ms: number) {
     for (const one of timers) if (one[1].at <= end && (!next || one[1].at < next[1].at)) next = one
     if (!next) break
     const [id, timer] = next
+    passed += Math.max(0, timer.at - now)
     now = Math.max(now, timer.at)
     if (timer.every === undefined) timers.delete(id)
     else timer.at = now + timer.every
     timer.run()
   }
+  passed += Math.max(0, end - now)
   now = end
   await settle()
 }
@@ -61,4 +65,4 @@ export function jump(ms: number) {
   for (const timer of timers.values()) timer.at += ms
 }
 
-export const clock = { now: () => now, timers: () => timers.size }
+export const clock = { now: () => now, passed: () => passed, timers: () => timers.size }
