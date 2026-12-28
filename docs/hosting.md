@@ -20,15 +20,12 @@ What Nonlinear can reach today, only when you choose it:
   `github.com`. Nobody asks `gh` until you link a repository or open the page
   about GitHub. After that each linked repository is looked at about once a
   minute.
-- **Your own AI programs:** when you check accounts, sign in from the app, or
-  start work with `non run`, Nonlinear starts your local `claude`, `codex`, or
-  `agy` command (with paid API keys taken out of its environment). Those
-  programs talk to their own services.
+- **Your own AI programs:** when you check accounts, sign in, start work with
+  `non run`, or remove an account, Nonlinear starts your local `claude`,
+  `codex`, or `agy`. Signing in happens in Terminal. If removing was cut off,
+  the next start finishes it. Those programs talk to their own services.
 - **Links you click:** pressing a link in the window (such as a GitHub pull
   request or a setup guide) opens it in your browser.
-
-How much of your AI plans is used is read from the session files those programs
-already keep on this Mac, with no network call.
 
 Web addresses in the built programs are listed with their reason in
 [addresses.txt](addresses.txt), and a check looks for new ones. What it can't

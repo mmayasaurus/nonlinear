@@ -79,8 +79,9 @@ scripts/check-addresses.sh PROGRAM…
 ```
 
 `check-addresses.sh` checks built programs, `web/dist`, `crates/app/pages`, and (with
-`--source`) our source folders against `docs/addresses.txt`. A host name without `http` in
-front may not be found in a compiled program, so write its line anyway.
+`--source`) our source folders against `docs/addresses.txt`. Pass `--all` when giving it
+everything at once to print lines in `docs/addresses.txt` that no file uses any more. A host
+name without `http` in front may not be found in a compiled program, so write its line anyway.
 
 A script that a test or the server starts, such as one in the place of git, is written with
 `stand_in`, and the path of a program that was just built comes from `built`. Both are in

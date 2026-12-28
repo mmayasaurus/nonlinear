@@ -1031,6 +1031,9 @@ addr_repo() {
   if [ -f "$scripts/check-addresses.sh" ]; then
     cp "$scripts/check-addresses.sh" "$repo/scripts/"
   fi
+  if [ -f "$scripts/tlds-alpha-by-domain.txt" ]; then
+    cp "$scripts/tlds-alpha-by-domain.txt" "$repo/scripts/"
+  fi
   cat >"$repo/docs/addresses.txt" <<'LIST'
 # Made-up list for tests
 http://127.0.0.1:* | local server on this computer
@@ -1408,6 +1411,82 @@ printf '// see //ignored-comment.com/x\nconst o = e.dev + t.app + n.io + r.co;\n
 check_addr "${all_targets[@]}"
 expect "JS comments and short property accesses do not false-positive" 0
 
+# N2: full IANA TLD list catches uncommon real TLDs in binaries, and refuses a missing TLD file.
+for url in \
+  "https://dns.google/dns-query" \
+  "https://aka.ms/x" \
+  "https://pki.goog/x" \
+  "https://a.b.engineering/x"
+do
+  addr_repo
+  printf '\x00%s\x00' "$url" >>"$repo/bin/server"
+  check_addr "${all_targets[@]}"
+  expect "full IANA TLD list catches $url" 1 "bin/server: $url"
+done
+
+addr_repo
+rm -f "$repo/scripts/tlds-alpha-by-domain.txt"
+check_addr "${all_targets[@]}"
+expect "missing IANA TLD list is an error" 2 "Cannot read the TLD list: scripts/tlds-alpha-by-domain.txt"
+
+# Minor 1 & Minor 2: one word with .app, JS module specifiers after from/import/require,
+# and web/src/.../made-up are not flagged in --source; real URLs and non-import strings still are.
+addr_repo
+mkdir -p "$repo/crates/app/src" "$repo/web/src/screens/shell/made-up"
+cat >"$repo/crates/app/src/lib.rs" <<'RS'
+fn msg() {
+    let _ = "Quit Nonlinear.app first";
+    let _ = "Terminal.app";
+}
+RS
+cat >"$repo/web/src/main.ts" <<'TS'
+import Color from 'colorjs.io/fn';
+export { x } from "pkg.dev/sub";
+const a = import('colorjs.io/fn');
+const b = require("colorjs.io/fn");
+const c = t("settings.app");
+TS
+printf 'export const demo = "https://example.com/a-page";\n' \
+  >"$repo/web/src/screens/shell/made-up/screens.tsx"
+check_addr --source crates/app/src web/src
+expect "single-word .app, JS imports, and made-up folder pass in --source" 0
+
+addr_repo
+mkdir -p "$repo/web/src"
+printf 'const m = import("https://evil.com/x.js");\n' >"$repo/web/src/main.ts"
+check_addr --source web/src
+expect "URL inside dynamic import() is still caught" 1 "web/src/main.ts: https://evil.com/x.js"
+
+addr_repo
+mkdir -p "$repo/web/src"
+printf 'import x from "https://evil.com/x.js";\n' >"$repo/web/src/main.ts"
+check_addr --source web/src
+expect "URL after from is still caught" 1 "web/src/main.ts: https://evil.com/x.js"
+
+addr_repo
+mkdir -p "$repo/web/src"
+printf 'const host = "colorjs.io/fn";\n' >"$repo/web/src/main.ts"
+check_addr --source web/src
+expect "non-import quoted bare host is still caught" 1 "web/src/main.ts: colorjs.io"
+
+addr_repo
+mkdir -p "$repo/crates/app/src"
+printf 'fn leak() { let _ = "https://nonlinear.app/x"; }\n' >"$repo/crates/app/src/lib.rs"
+check_addr --source crates/app/src
+expect "scheme URL with .app is still caught" 1 "crates/app/src/lib.rs: https://nonlinear.app/x"
+
+# Minor 3: --skip skips test-only crate folders while crates/*/src catches new crates.
+addr_repo
+mkdir -p "$repo/crates/carry-kit/src" "$repo/crates/newcrate/src"
+printf 'const TEST: &str = "https://app.example.net";\n' >"$repo/crates/carry-kit/src/lib.rs"
+printf 'const OK: &str = "https://allowed.example/ok";\n' >"$repo/crates/newcrate/src/lib.rs"
+check_addr --skip crates/carry-kit/src --source crates/carry-kit/src crates/newcrate/src
+expect "--skip skips test-only crate folder" 0
+printf 'const LEAK: &str = "https://new-crate-leak.example/x";\n' >>"$repo/crates/newcrate/src/lib.rs"
+check_addr --skip crates/carry-kit/src --source crates/carry-kit/src crates/newcrate/src
+expect "new crate beside skipped crate is still checked" 1 \
+  "crates/newcrate/src/lib.rs: https://new-crate-leak.example/x"
+
 # Minor 2: empty file and unreadable subfolder inside a target are refused (exit 2).
 addr_repo
 : >"$repo/bin/empty-file"
@@ -1458,7 +1537,7 @@ expect "missing address list is an error" 2 "Cannot read the address list: docs/
 # Missing, empty, or unreadable targets are errors, never a silent yes.
 addr_repo
 check_addr
-expect "no targets given is an error" 2 "Usage: check-addresses.sh [--list FILE] [--all] [PROGRAM_OR_FOLDER...] [--source SOURCE_FILE_OR_FOLDER...]"
+expect "no targets given is an error" 2 "Usage: check-addresses.sh [--list FILE] [--all] [--skip PATH]... [PROGRAM_OR_FOLDER...] [--source SOURCE_FILE_OR_FOLDER...]"
 
 addr_repo
 check_addr no-such-program

@@ -1,11 +1,19 @@
 //! In-process server configured as the Mac app starts it (`crates/app/src/running.rs` and
 //! `given.rs`), with stand-in scripts for `gh`, `claude`, `codex`, `agy`, `git`, `open`, and
 //! `curl`. Moves `TestClock` forward by hours and then by days so hourly backups, daily
-//! cleanups, file watching, and the GitHub poller all run many rounds, and checks that no
-//! external program was started and no link or sign-in was asked of the Mac.
+//! cleanups, file watching, and the GitHub poller all run many rounds.
+//!
+//! `app_server_calls_nobody_across_hours_and_days` re-runs itself in a child process watched
+//! by macOS's `sandbox-exec` (sharing `common/watched.rs` with `crates/proof`), with a local
+//! proxy in its environment and trap scripts first on `PATH`, so daily calls via `ureq`, plain
+//! sockets, DNS lookups, or `Command::new("curl")` by name are caught too. If the server
+//! starts a grandchild by an absolute path and that grandchild bypasses the proxy, macOS kills
+//! only that grandchild.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
+#[path = "common/watched.rs"]
+mod watched;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -26,11 +34,12 @@ use tempfile::TempDir;
 use tokio::runtime::Runtime;
 use tokio::sync::oneshot;
 
+use watched::{Proxy, TRAP_COMMANDS, Traps, command};
+
 const HOUR: Ms = 60 * 60 * 1_000;
 const DAY: Ms = 24 * HOUR;
 const LIMIT: Duration = Duration::from_secs(15);
-
-const STAND_INS: [&str; 7] = ["gh", "claude", "codex", "agy", "git", "open", "curl"];
+const WATCHED_ENV: &str = "NONLINEAR_CALLS_NOBODY_WATCHED";
 
 struct StandIns {
     bin: PathBuf,
@@ -42,7 +51,7 @@ impl StandIns {
         let bin = home.join(".local/bin");
         let log = home.join("calls.log");
         fs::create_dir_all(&bin).unwrap();
-        for name in STAND_INS {
+        for name in TRAP_COMMANDS {
             let script = if name == "gh" {
                 format!(
                     "printf '%s %s\\n' '{name}' \"$*\" >> '{}'\n\
@@ -200,6 +209,40 @@ impl Drop for RunningAppServer {
 
 #[test]
 fn app_server_calls_nobody_across_hours_and_days() {
+    if std::env::var_os(WATCHED_ENV).is_none() {
+        let proxy = Proxy::start();
+        let traps = Traps::new();
+        let exe = std::env::current_exe().unwrap();
+        let mut cmd = command(&exe);
+        cmd.args([
+            "--exact",
+            "app_server_calls_nobody_across_hours_and_days",
+            "--nocapture",
+        ])
+        .env(WATCHED_ENV, "1")
+        .env("PATH", traps.path_env());
+        proxy.apply(&mut cmd);
+        let output = cmd.output().unwrap();
+        assert_eq!(
+            proxy.seen(),
+            Vec::<String>::new(),
+            "unexpected outbound call through proxy"
+        );
+        assert_eq!(
+            traps.seen(),
+            Vec::<String>::new(),
+            "a program was started by its name"
+        );
+        assert!(
+            output.status.success(),
+            "watched run failed ({}):\nstdout:\n{}\nstderr:\n{}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
+        return;
+    }
+
     let server = RunningAppServer::start();
 
     // First round runs at startup and produces the initial backup.

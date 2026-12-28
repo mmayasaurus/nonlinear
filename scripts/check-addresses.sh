@@ -2,8 +2,8 @@
 # Checks built programs, web assets, and source files for web addresses and bare
 # host names that are not listed in docs/addresses.txt with a reason.
 #
-#   scripts/check-addresses.sh [--list FILE] [--all] [PROGRAM_OR_FOLDER...] \
-#     [--source SOURCE_FILE_OR_FOLDER...]
+#   scripts/check-addresses.sh [--list FILE] [--all] [--skip PATH]... \
+#     [PROGRAM_OR_FOLDER...] [--source SOURCE_FILE_OR_FOLDER...]
 #
 # Exit codes:
 #   0  every found address is listed (with --all, unused list entries print as hints)
@@ -18,16 +18,16 @@
 #     data inside JS chunks or binaries.
 #   - Addresses assembled at run time from pieces without a scheme or host, or
 #     short strings inlined into CPU instructions.
-#   - In compiled binaries, scheme URLs whose host ends in an uncommon top-level
-#     domain outside the IANA list below (in --source mode, unknown domain-like
-#     top-level domains still count).
+#   - Bare IP addresses without a port (such as `("203.0.113.9", 443)`).
 #   - In compiled binaries, bare host names that have no boundary around them
 #     because the compiler packed adjacent Rust string literals back to back
 #     (for example `--hostnamegithub.comapi` or `third_partyclaude.aioauth_token`),
 #     or bare host names with fewer than three letters before the dot, or names
 #     that look like code fields, file names, or reverse-DNS identifiers.
-#     --source mode checks quoted strings in our own source files to cover bare
-#     host names before the compiler packs them.
+#   - In --source mode, bare host names without a scheme whose ending is outside
+#     the short bare-host list below (for example `"crash.makers.me"` or
+#     `"crash.makers.co.uk"`), single-word `.app` names (such as `"Terminal.app"`),
+#     and non-URL package names behind `from`, `import(...)`, or `require(...)`.
 #   - Addresses supplied at run time by users, environment variables, or files.
 exec python3 -I -X utf8 - "$0" "$@" <<'PY'
 import hashlib
@@ -36,8 +36,8 @@ import re
 import sys
 
 USAGE = (
-    "Usage: check-addresses.sh [--list FILE] [--all] [PROGRAM_OR_FOLDER...] "
-    "[--source SOURCE_FILE_OR_FOLDER...]"
+    "Usage: check-addresses.sh [--list FILE] [--all] [--skip PATH]... "
+    "[PROGRAM_OR_FOLDER...] [--source SOURCE_FILE_OR_FOLDER...]"
 )
 
 # Fixed Brotli static dictionary shipped by brotli-decompressor (brought in by
@@ -48,7 +48,6 @@ BROTLI_DICT_SHA256 = (
     "20e42eb1b511c21806d4d227d07e5dd06877d8ce7b3a817f378f313653f35c70"
 )
 
-# Allowed ASCII bytes inside a scanned URL.
 URL_BYTES = frozenset(
     b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
     b"0123456789._~:/?#[]@!$&'()*+,;=%{}-"
@@ -63,9 +62,8 @@ HOST_BOUNDARY_BEFORE = frozenset(
 SCHEMES = (b"https", b"http", b"wss", b"ws")
 EMBEDDED_SCHEME_RE = re.compile(r"(?i)(?=(?:https?|wss?)://)")
 
-# Trailing adjacent capitalized English word glued directly after a lowercase TLD
-# in an unpacked binary string table or TrueType font name table (for example
-# `https://www.jetbrains.comThis` or `https://app.example.This`).
+# Trailing capitalized word glued directly after a lowercase TLD in a binary
+# string table or TrueType font name table (`https://www.jetbrains.comThis`).
 GLUED_TLD_RE = re.compile(
     r"^((?:https?|wss?)://[^/?#:@]+\.(?:com|org|net|edu|gov|io|dev|app|ai|example))\.?[A-Z][a-z]{2,}$"
 )
@@ -74,44 +72,11 @@ GLUED_TLD_RE = re.compile(
 RESERVED_TLDS = frozenset(
     {"arpa", "example", "invalid", "local", "localhost", "onion", "test"}
 )
-
-# Curated list of real top-level domains from the IANA Root Zone Database
-# (https://data.iana.org/TLD/tlds-alpha-by-domain.txt, checked 2026-12-28).
-# Used to filter scheme URLs in compiled binaries so adjacent code/file text
-# like `http://keys.json` or `http://bearersrc.len()` is ignored. In --source
-# mode, unknown domain-like TLDs still count.
-REAL_TLDS = frozenset(
-    {
-        # Classic and common gTLDs
-        "academy", "aero", "agency", "api", "app", "art", "bank", "best", "biz",
-        "blog", "bot", "box", "build", "care", "center", "chat", "click", "cloud",
-        "club", "codes", "com", "community", "company", "coop", "data", "day", "design",
-        "dev", "digital", "docs", "domains", "earth", "eco", "edu", "email",
-        "finance", "foundation", "free", "fun", "game", "games", "global", "gov",
-        "group", "guide", "health", "help", "host", "inc", "info", "institute",
-        "int", "jobs", "land", "law", "life", "link", "live", "llc", "ltd",
-        "media", "mil", "mobi", "money", "museum", "music", "name", "net",
-        "network", "new", "news", "now", "one", "online", "org", "page",
-        "partners", "pay", "play", "plus", "pro", "run", "safe", "school",
-        "security", "services", "shop", "site", "social", "software", "solutions",
-        "space", "store", "studio", "support", "systems", "team", "tech", "tel",
-        "today", "tools", "top", "travel", "trust", "ventures", "video", "vip",
-        "wiki", "win", "works", "world", "xyz", "zone",
-        # Country-code TLDs
-        "ac", "ae", "ai", "am", "ar", "at", "au", "bd", "be", "bg", "br", "by",
-        "ca", "cc", "ch", "cl", "cn", "co", "cr", "cx", "cz", "de", "dk", "ec",
-        "ee", "eg", "es", "eu", "fi", "fm", "fr", "gg", "gl", "gr", "hk", "hr",
-        "hu", "id", "ie", "il", "im", "in", "io", "is", "it", "jp", "ke", "kr",
-        "kz", "la", "li", "lk", "lt", "lu", "lv", "ly", "ma", "me", "mx", "my",
-        "ng", "nl", "no", "nu", "nz", "pa", "pe", "ph", "pk", "pl", "pr", "pt",
-        "pw", "ro", "rs", "ru", "sa", "se", "sg", "sh", "si", "sk", "so", "su",
-        "th", "to", "tr", "tv", "tw", "ua", "uk", "us", "uy", "vc", "vn", "ws",
-        "za",
-    }
-)
+# Loaded from tlds-alpha-by-domain.txt beside this script (full IANA list).
+REAL_TLDS = frozenset()
 
 # Longer TLDs that may have adjacent .rodata letters glued right after them when
-# a string literal ended without a trailing `/` (for example `http://dummy.testcalled`).
+# a string literal ended without a trailing `/` (`http://dummy.testcalled`).
 GLUED_TAIL_TLDS = frozenset(
     {"app", "cloud", "com", "dev", "edu", "example", "gov", "invalid", "local", "net", "org", "test"}
 )
@@ -135,7 +100,6 @@ TWO_LABEL_PUBLIC_SUFFIXES = frozenset(
     }
 )
 
-# Bare host names (without a scheme). Anchored on `.TLD` for speed.
 BARE_TLDS_BINARY = (
     rb"com|org|net|edu|gov|ai|cloud|example"
     rb"|workers\.dev|pages\.dev|supabase\.co|github\.io|linear\.app|tauri\.app"
@@ -144,16 +108,10 @@ BARE_TLD_BINARY_RE = re.compile(
     rb"\.(?:" + BARE_TLDS_BINARY + rb")(?![A-Za-z0-9_-]|\.[A-Za-z0-9])",
     re.IGNORECASE,
 )
-
-# In quoted strings (web assets and --source mode), also catch .dev/.app/.io/.co.
-BARE_TLDS_QUOTED = BARE_TLDS_BINARY + rb"|dev|app|io|co"
 BARE_TLD_QUOTED_RE = re.compile(
-    rb"\.(?:" + BARE_TLDS_QUOTED + rb")(?![A-Za-z0-9_-]|\.[A-Za-z0-9])",
+    rb"\.(?:" + BARE_TLDS_BINARY + rb"|dev|app|io|co)(?![A-Za-z0-9_-]|\.[A-Za-z0-9])",
     re.IGNORECASE,
 )
-
-# Host pattern for re-scanning what a `*` wildcard swallowed (even when glued
-# directly onto preceding text with no boundary).
 TAIL_HOST_RE = re.compile(
     r"(?:[A-Za-z0-9-]+\.)+(?:com|org|net|edu|gov|ai|cloud|example|dev|app|io|co)"
     r"(?![A-Za-z0-9_-]|\.[A-Za-z0-9])",
@@ -167,57 +125,27 @@ IP_PORT_TEXT_RE = re.compile(
     r"(?<![0-9.])(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}):(\d{1,5})(?![0-9])"
 )
 IPV4_RE = re.compile(r"^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$")
-
-# Scheme-relative URLs like `"//cdn.host.com/x"` or `url(//cdn.host.com/x)` or `src=//cdn.host.com/x`.
 SCHEME_REL_RE = re.compile(
     r"""(?:^|["'`(=])(//[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%{}-]+)"""
 )
+FROM_POS_RE = re.compile(r"(?<![A-Za-z0-9_$.])from$")
+IMPORT_CALL_RE = re.compile(r"(?<![A-Za-z0-9_$.])(?:import|require)$")
 
 REVERSE_DNS_PREFIX = ("com.", "org.", "net.", "io.", "gov.", "edu.")
-
 API_GITHUB_FORBIDDEN_PREFIXES = (
-    "repos/",
-    "repositories/",
-    "orgs/",
-    "users/",
-    "gists/",
-    "graphql",
-    "search/",
-    "app/",
-    "applications/",
-    "notifications",
-    "feeds",
-    "events",
-    "meta",
-    "octocat",
-    "zen",
-    "markdown",
-    "licenses",
-    "gitignore",
-    "codes_of_conduct",
-    "emojis",
-    "advisories",
+    "repos/", "repositories/", "orgs/", "users/", "gists/", "graphql",
+    "search/", "app/", "applications/", "notifications", "feeds", "events",
+    "meta", "octocat", "zen", "markdown", "licenses", "gitignore",
+    "codes_of_conduct", "emojis", "advisories",
 )
 
 WEB_ASSET_EXTS = frozenset({".js", ".mjs", ".cjs", ".html", ".htm", ".css", ".svg"})
 JS_TS_EXTS = frozenset({".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"})
-
 SOURCE_SKIP_DIRS = frozenset(
     {
-        ".git",
-        "binaries",
-        "dist",
-        "gallery",
-        "gen",
-        "icons",
-        "licenses",
-        "node_modules",
-        "playwright-report",
-        "stand_in",
-        "target",
-        "test-results",
-        "tests",
-        "wire",
+        ".git", "binaries", "dist", "gallery", "gen", "icons", "licenses",
+        "made-up", "node_modules", "playwright-report", "stand_in", "target",
+        "test-results", "tests", "wire",
     }
 )
 
@@ -226,25 +154,39 @@ class Problem(Exception):
     status = 2
 
 
+def load_tlds(script_path):
+    path = os.path.join(
+        os.path.dirname(os.path.abspath(script_path)), "tlds-alpha-by-domain.txt"
+    )
+    label = display_label(path)
+    if not os.path.isfile(path):
+        raise Problem(f"Cannot read the TLD list: {label}")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            tlds = {
+                line.strip().lower()
+                for line in handle
+                if line.strip() and not line.lstrip().startswith("#")
+            }
+    except OSError:
+        raise Problem(f"Cannot read the TLD list: {label}")
+    if not tlds:
+        raise Problem(f"Cannot read the TLD list: {label}")
+    return frozenset(tlds)
+
+
 def is_valid_ipv4(text):
     m = IPV4_RE.match(text)
     if not m:
         return False
-    for part in m.groups():
-        if len(part) > 1 and part.startswith("0"):
-            return False
-        if int(part) > 255:
-            return False
-    return True
+    return all(
+        not (len(part) > 1 and part.startswith("0")) and int(part) <= 255
+        for part in m.groups()
+    )
 
 
 def is_valid_ip_port(ip, port_str):
-    if not is_valid_ipv4(ip):
-        return False
-    if port_str.startswith("0"):
-        return False
-    port = int(port_str)
-    return 1 <= port <= 65535
+    return is_valid_ipv4(ip) and not port_str.startswith("0") and 1 <= int(port_str) <= 65535
 
 
 def has_three_letters_before_dot(host):
@@ -252,36 +194,28 @@ def has_three_letters_before_dot(host):
     if len(labels) < 2:
         return False
     before = labels[:-1]
-    total = sum(1 for lbl in before for ch in lbl if ch.isalpha())
-    return total >= 3 and any(sum(1 for ch in lbl if ch.isalpha()) >= 3 for lbl in before)
+    return any(sum(1 for ch in lbl if ch.isalpha()) >= 3 for lbl in before)
 
 
 def is_valid_dns_label(lbl, allow_placeholder=False):
     if not lbl or len(lbl) > 63:
         return False
-    if allow_placeholder and ("{" in lbl and "}" in lbl):
-        cleaned = re.sub(r"\$\{[^}]*\}|\{[^}]*\}", "x", lbl)
-        if not cleaned or cleaned.startswith("-") or cleaned.endswith("-"):
-            return False
-        return all(ch.isalnum() or ch == "-" for ch in cleaned)
-    if lbl.startswith("-") or lbl.endswith("-"):
-        return False
-    return all(ch.isalnum() or ch == "-" for ch in lbl)
+    if allow_placeholder and "{" in lbl and "}" in lbl:
+        lbl = re.sub(r"\$\{[^}]*\}|\{[^}]*\}", "x", lbl)
+    return bool(lbl) and not lbl.startswith("-") and not lbl.endswith("-") and all(
+        ch.isalnum() or ch == "-" for ch in lbl
+    )
 
 
 def is_allowed_tld(tld, source_mode=False):
     low = tld.lower()
     if low in RESERVED_TLDS or low in REAL_TLDS:
         return True
-    if low.startswith("xn--") and len(low) >= 6 and all(ch.isalnum() or ch == "-" for ch in low):
-        return True
     if source_mode:
         return 2 <= len(low) <= 24 and low.isalpha()
-    if low.isalpha():
-        for glued in GLUED_TAIL_TLDS:
-            if len(low) > len(glued) and low.startswith(glued):
-                return True
-    return False
+    return low.isalpha() and any(
+        len(low) > len(glued) and low.startswith(glued) for glued in GLUED_TAIL_TLDS
+    )
 
 
 def strip_brotli_dictionary(data):
@@ -310,18 +244,16 @@ def strip_brotli_dictionary(data):
 
 def is_forbidden_api_github_tail(tail):
     low = tail.lstrip("/").lower()
-    if not low:
-        return False
-    if "releases" in low or "/repos/" in low:
-        return True
-    return low.startswith(API_GITHUB_FORBIDDEN_PREFIXES)
+    return bool(low) and (
+        "releases" in low
+        or "/repos/" in low
+        or low.startswith(API_GITHUB_FORBIDDEN_PREFIXES)
+    )
 
 
 def tail_has_hidden_address(piece):
-    if "://" in piece:
-        for url in split_embedded_urls(piece, source_mode=False):
-            if url:
-                return True
+    if "://" in piece and split_embedded_urls(piece, source_mode=False):
+        return True
     for m in IP_PORT_TEXT_RE.finditer(piece):
         ip, port_str = m.group(1), m.group(2)
         if is_valid_ip_port(ip, port_str) and ip not in ("127.0.0.1", "0.0.0.0"):
@@ -368,19 +300,19 @@ class Rule:
 
 
 def glob_to_regex(text, wildcard_re):
-    parts = text.split("*")
-    return f"({wildcard_re})".join(re.escape(part) for part in parts)
+    return f"({wildcard_re})".join(re.escape(part) for part in text.split("*"))
 
 
 def is_trailing_glued_tld_host(host):
     """True for narrow binary-glue patterns like `dummy.test*`."""
     if host.count("*") != 1 or not host.endswith("*"):
         return False
-    base = host[:-1]
-    labels = base.lower().split(".")
-    if len(labels) < 2 or any(not is_valid_dns_label(lbl) for lbl in labels):
-        return False
-    return labels[-1] in RESERVED_TLDS or labels[-1] in REAL_TLDS
+    labels = host[:-1].lower().split(".")
+    return (
+        len(labels) >= 2
+        and all(is_valid_dns_label(lbl) for lbl in labels)
+        and (labels[-1] in RESERVED_TLDS or labels[-1] in REAL_TLDS)
+    )
 
 
 def validate_host_pattern(host, list_label, line_no, raw, allow_trailing_glue=False):
@@ -417,21 +349,16 @@ def compile_rule(entry, list_label, line_no):
             norm_prefix = "//"
         if not rest:
             raise Problem(f"{list_label}:{line_no}: pattern is too broad: {entry}")
-        sep = len(rest)
-        for ch in ("/", "?", "#"):
-            idx = rest.find(ch)
-            if idx != -1 and idx < sep:
-                sep = idx
+        sep = min((rest.find(ch) for ch in ("/", "?", "#") if ch in rest), default=len(rest))
         authority, tail = rest[:sep], rest[sep:]
         if authority.startswith("["):
             end_bracket = authority.find("]")
             if end_bracket == -1:
                 raise Problem(f"{list_label}:{line_no}: missing or invalid address")
-            host = authority[: end_bracket + 1]
-            port = authority[end_bracket + 1 :]
+            host, port = authority[: end_bracket + 1], authority[end_bracket + 1 :]
         elif ":" in authority:
-            host, port = authority.split(":", 1)
-            port = ":" + port
+            host, port_part = authority.split(":", 1)
+            port = ":" + port_part
         else:
             host, port = authority, ""
 
@@ -441,17 +368,15 @@ def compile_rule(entry, list_label, line_no):
         )
 
         if trailing_glue:
-            base = host[:-1]
-            host_re = "(?i:" + re.escape(base) + r")([^./@:?#\s]*(?:/[^\s]*)?)"
+            host_re = "(?i:" + re.escape(host[:-1]) + r")([^./@:?#\s]*(?:/[^\s]*)?)"
             port_re = ""
             tail_re = ""
         else:
             host_re = "(?i:" + glob_to_regex(host, r"[^/@:?#\s]+") + ")"
             if port:
-                if tail:
-                    port_re = glob_to_regex(port, r"[^/@:?#\s]*")
-                else:
-                    port_re = glob_to_regex(port, r"[^/@:?#\s]*(?:/[^\s]*)?")
+                port_re = glob_to_regex(
+                    port, r"[^/@:?#\s]*" if tail else r"[^/@:?#\s]*(?:/[^\s]*)?"
+                )
             else:
                 port_re = ""
             tail_re = glob_to_regex(tail, r"[^\s]*") if tail else ""
@@ -459,7 +384,6 @@ def compile_rule(entry, list_label, line_no):
         norm = norm_prefix + host.lower() + port + tail
         return Rule(entry, "url", regex, line_no, host.lower(), has_star), ("url", norm)
 
-    # Bare IPv4 with port (e.g. 203.0.113.9:443 or 203.0.113.9:*)
     if ":" in entry and "/" not in entry and "@" not in entry:
         ip, port = entry.split(":", 1)
         if not is_valid_ipv4(ip) or not port:
@@ -496,9 +420,7 @@ def load_list(path, label):
             raise Problem(
                 f"{label}:{line_no}: missing reason (write: <address> | <reason>)"
             )
-        left, right = stripped.split("|", 1)
-        entry = left.strip()
-        reason = right.strip()
+        entry, reason = (part.strip() for part in stripped.split("|", 1))
         if not reason or not any(ch.isalnum() for ch in reason):
             raise Problem(
                 f"{label}:{line_no}: missing reason (write: <address> | <reason>)"
@@ -513,11 +435,10 @@ def load_list(path, label):
 
 def cut_unbalanced(url):
     """Stop at the first unmatched closing bracket such as `)` in font tables."""
-    opens = {"(": ")", "[": "]", "{": "}"}
     closes = {")": "(", "]": "[", "}": "{"}
     counts = {"(": 0, "[": 0, "{": 0}
     for i, ch in enumerate(url):
-        if ch in opens:
+        if ch in counts:
             counts[ch] += 1
         elif ch in closes:
             opener = closes[ch]
@@ -528,15 +449,11 @@ def cut_unbalanced(url):
 
 
 def trim_url(url):
-    url = cut_unbalanced(url)
-    while url and url[-1] in ".,;:'\"":
-        url = url[:-1]
+    url = cut_unbalanced(url).rstrip(".,;:'\"")
     if url.endswith(":"):
         url = url[:-1]
     glued = GLUED_TLD_RE.match(url)
-    if glued:
-        url = glued.group(1)
-    return url
+    return glued.group(1) if glued else url
 
 
 def normalize_url(url):
@@ -558,14 +475,8 @@ def has_real_host(url, source_mode=False):
         return False
     if not after:
         return False
-    sep = len(after)
-    for ch in ("/", "?", "#"):
-        idx = after.find(ch)
-        if idx != -1 and idx < sep:
-            sep = idx
-    authority = after[:sep]
-    # Strip optional userinfo so `@evil.com` is checked by its real host.
-    host_port = authority.rsplit("@", 1)[-1]
+    sep = min((after.find(ch) for ch in ("/", "?", "#") if ch in after), default=len(after))
+    host_port = after[:sep].rsplit("@", 1)[-1]
     if not host_port:
         return False
     if host_port.startswith("["):
@@ -573,9 +484,7 @@ def has_real_host(url, source_mode=False):
         return end != -1 and ":" in host_port[1:end]
     if ":" in host_port:
         host, port = host_port.split(":", 1)
-        if not host:
-            return False
-        if port and not (port[0].isdigit() or port[0] in ("{", "$")):
+        if not host or (port and not (port[0].isdigit() or port[0] in ("{", "$"))):
             return False
     else:
         host = host_port
@@ -583,38 +492,20 @@ def has_real_host(url, source_mode=False):
     low = host.lower()
     if low == "localhost" or is_valid_ipv4(low):
         return True
-
-    # Leading wildcard / dot / template placeholder (e.g. `*.ingest.makers.com`,
-    # `.ingest.makers.com`, `{region}.ingest.makers.com`, `${r}.host.com`).
     if low.startswith("*."):
-        labels = low[2:].split(".")
-        if len(labels) < 2:
-            return False
-        return all(is_valid_dns_label(lbl, allow_placeholder=True) for lbl in labels[:-1]) and is_allowed_tld(
-            labels[-1], source_mode=source_mode
-        )
-    if low.startswith("."):
-        labels = low[1:].split(".")
-        if len(labels) < 2:
-            return False
-        return all(is_valid_dns_label(lbl, allow_placeholder=True) for lbl in labels[:-1]) and is_allowed_tld(
-            labels[-1], source_mode=source_mode
-        )
-
-    if "." not in low:
-        return False
+        low = low[2:]
+    elif low.startswith("."):
+        low = low[1:]
     labels = low.split(".")
-    if len(labels) < 2:
-        return False
-    if not all(is_valid_dns_label(lbl, allow_placeholder=True) for lbl in labels[:-1]):
-        return False
-    return is_allowed_tld(labels[-1], source_mode=source_mode)
+    return (
+        len(labels) >= 2
+        and all(is_valid_dns_label(lbl, allow_placeholder=True) for lbl in labels[:-1])
+        and is_allowed_tld(labels[-1], source_mode=source_mode)
+    )
 
 
 def split_embedded_urls(text, source_mode=False):
     starts = [m.start() for m in EMBEDDED_SCHEME_RE.finditer(text)]
-    if not starts:
-        return []
     out = []
     for i, start in enumerate(starts):
         end = starts[i + 1] if i + 1 < len(starts) else len(text)
@@ -627,8 +518,7 @@ def split_embedded_urls(text, source_mode=False):
 def match_scheme_before(data, sep_pos, step, pad_before):
     """Check if http/https/ws/wss appears immediately before `://` (step=1 or 2)."""
     for scheme in SCHEMES:
-        span = len(scheme) * step
-        start = sep_pos - span
+        start = sep_pos - len(scheme) * step
         if start < 0:
             continue
         ok = True
@@ -638,10 +528,9 @@ def match_scheme_before(data, sep_pos, step, pad_before):
                 if data[pos] != 0 or (data[pos + 1] | 0x20) != byte:
                     ok = False
                     break
-            else:
-                if (data[pos] | 0x20) != byte or (step == 2 and data[pos + 1] != 0):
-                    ok = False
-                    break
+            elif (data[pos] | 0x20) != byte or (step == 2 and data[pos + 1] != 0):
+                ok = False
+                break
         if ok:
             return start
     return None
@@ -713,17 +602,13 @@ def scan_wide_urls(data, found, marker, pad_before):
         cur = start
         while cur + 1 < n:
             hi, lo = data[cur], data[cur + 1]
-            byte = lo if pad_before else hi
-            zero = hi if pad_before else lo
-            if zero != 0:
-                break
-            if cur >= end and byte not in URL_BYTES:
+            byte, zero = (lo, hi) if pad_before else (hi, lo)
+            if zero != 0 or (cur >= end and byte not in URL_BYTES):
                 break
             chars.append(chr(byte))
             cur += 2
         if cur > end:
-            raw = "".join(chars)
-            for url in split_embedded_urls(raw, source_mode=False):
+            for url in split_embedded_urls("".join(chars), source_mode=False):
                 found.add(("url", url))
         pos = max(cur, sep + 6)
 
@@ -742,17 +627,11 @@ def scan_ip_ports(data, found, url_spans):
         start, end = m.start(), m.end()
         while span_idx < span_count and url_spans[span_idx][1] <= start:
             span_idx += 1
-        if (
-            span_idx < span_count
-            and url_spans[span_idx][0] <= start
-            and end <= url_spans[span_idx][1]
-        ):
+        if span_idx < span_count and url_spans[span_idx][0] <= start and end <= url_spans[span_idx][1]:
             continue
         ip = m.group(1).decode("ascii", "ignore")
         port_str = m.group(2).decode("ascii", "ignore")
-        if ip in ("127.0.0.1", "0.0.0.0"):
-            continue
-        if is_valid_ip_port(ip, port_str):
+        if ip not in ("127.0.0.1", "0.0.0.0") and is_valid_ip_port(ip, port_str):
             found.add(("host", f"{ip}:{port_str}"))
 
 
@@ -766,29 +645,18 @@ def scan_bare_hosts(data, found, url_spans, extended_tlds=False, binary_mode=Tru
         limit = max(0, end - 253)
         while start > limit and data[start - 1] in HOST_BYTES:
             start -= 1
-        if start == tld_start:
-            continue
-        if start > 0 and data[start - 1] in HOST_BOUNDARY_BEFORE:
+        if start == tld_start or (start > 0 and data[start - 1] in HOST_BOUNDARY_BEFORE):
             continue
         while span_idx < span_count and url_spans[span_idx][1] <= start:
             span_idx += 1
-        if (
-            span_idx < span_count
-            and url_spans[span_idx][0] <= start
-            and end <= url_spans[span_idx][1]
-        ):
+        if span_idx < span_count and url_spans[span_idx][0] <= start and end <= url_spans[span_idx][1]:
             continue
-        host = data[start:end].decode("ascii", "ignore")
-        # A split format string in .rodata can leave `.ingest.makers.com/v1`.
-        if host.startswith("."):
-            host = host[1:]
+        host = data[start:end].decode("ascii", "ignore").lstrip(".")
         low = host.lower()
-        # Skip macOS app bundle paths such as `Nonlinear.app/Contents/MacOS/non`.
-        if low.endswith(".app") and data[end : end + 10] == b"/Contents/":
-            continue
         labels = low.split(".")
         if (
             len(labels) < 2
+            or (labels[-1] == "app" and len(labels) == 2)
             or any(not is_valid_dns_label(lbl) for lbl in labels)
             or low.startswith(REVERSE_DNS_PREFIX)
             or not has_three_letters_before_dot(host)
@@ -799,7 +667,35 @@ def scan_bare_hosts(data, found, url_spans, extended_tlds=False, binary_mode=Tru
         found.add(("host", host))
 
 
-def extract_js_quoted_strings(text):
+def skip_block_comment(text, i, nested=False):
+    n = len(text)
+    if not nested:
+        end = text.find("*/", i + 2)
+        return n if end == -1 else end + 2
+    depth = 1
+    i += 2
+    while i + 1 < n and depth > 0:
+        if text[i] == "/" and text[i + 1] == "*":
+            depth += 1
+            i += 2
+        elif text[i] == "*" and text[i + 1] == "/":
+            depth -= 1
+            i += 2
+        else:
+            i += 1
+    return i
+
+
+def is_module_specifier_pos(text, quote_pos):
+    before = text[:quote_pos].rstrip()
+    if FROM_POS_RE.search(before):
+        return True
+    if before.endswith("("):
+        return IMPORT_CALL_RE.search(before[:-1].rstrip()) is not None
+    return False
+
+
+def extract_js_quoted_strings(text, skip_imports=False):
     """Extract string and template literal contents from JS/TS/CSS/HTML text."""
     out = []
     n = len(text)
@@ -813,14 +709,10 @@ def extract_js_quoted_strings(text):
             i = n if nl == -1 else nl + 1
             continue
         if ch == "/" and i + 1 < n and text[i + 1] == "*":
-            end = text.find("*/", i + 2)
-            i = n if end == -1 else end + 2
+            i = skip_block_comment(text, i)
             continue
         if ch == "/" and (not prev_sig or prev_sig in regex_prev):
-            # Skip simple JS regex literal so `/` containing `'` doesn't start a string.
-            j = i + 1
-            in_class = False
-            closed = False
+            j, in_class, closed = i + 1, False, False
             while j < n and text[j] != "\n":
                 c = text[j]
                 if c == "\\":
@@ -831,19 +723,15 @@ def extract_js_quoted_strings(text):
                 elif c == "]":
                     in_class = False
                 elif c == "/" and not in_class:
-                    closed = True
-                    j += 1
+                    closed, j = True, j + 1
                     break
                 j += 1
             if closed:
-                prev_sig = "/"
-                i = j
+                prev_sig, i = "/", j
                 continue
-        if ch in ('"', "'"):
-            quote = ch
-            j = i + 1
-            buf = []
-            closed = False
+        if ch in ('"', "'", "`"):
+            quote, multiline = ch, ch == "`"
+            j, buf, closed = i + 1, [], False
             while j < n:
                 c = text[j]
                 if c == "\\":
@@ -852,43 +740,23 @@ def extract_js_quoted_strings(text):
                         j += 2
                         continue
                     break
-                if c == "\n":
+                if not multiline and c == "\n":
                     break
                 if c == quote:
-                    closed = True
-                    j += 1
+                    closed, j = True, j + 1
                     break
                 buf.append(c)
                 j += 1
             if closed:
-                out.append("".join(buf))
-                prev_sig = quote
-                i = j
-            else:
-                i += 1
-            continue
-        if ch == "`":
-            j = i + 1
-            buf = []
-            closed = False
-            while j < n:
-                c = text[j]
-                if c == "\\":
-                    if j + 1 < n:
-                        buf.append(text[j + 1])
-                        j += 2
-                        continue
-                    break
-                if c == "`":
-                    closed = True
-                    j += 1
-                    break
-                buf.append(c)
-                j += 1
-            if closed:
-                out.append("".join(buf))
-                prev_sig = "`"
-                i = j
+                val = "".join(buf)
+                if not (
+                    skip_imports
+                    and is_module_specifier_pos(text, i)
+                    and "://" not in val
+                    and not val.startswith("//")
+                ):
+                    out.append(val)
+                prev_sig, i = quote, j
             else:
                 i += 1
             continue
@@ -909,10 +777,7 @@ def strip_rust_cfg_test(text):
             out.append(text[i:])
             break
         out.append(text[i:idx])
-        # Advance past the annotated item (either `;` or matching `{ ... }`).
-        j = idx + len("#[cfg(test)]")
-        depth = 0
-        saw_brace = False
+        j, depth, saw_brace = idx + len("#[cfg(test)]"), 0, False
         while j < n:
             ch = text[j]
             if ch == "/" and j + 1 < n and text[j + 1] == "/":
@@ -920,28 +785,18 @@ def strip_rust_cfg_test(text):
                 j = n if nl == -1 else nl + 1
                 continue
             if ch == "/" and j + 1 < n and text[j + 1] == "*":
-                bdepth = 1
-                j += 2
-                while j + 1 < n and bdepth > 0:
-                    if text[j] == "/" and text[j + 1] == "*":
-                        bdepth += 1
-                        j += 2
-                    elif text[j] == "*" and text[j + 1] == "/":
-                        bdepth -= 1
-                        j += 2
-                    else:
-                        j += 1
+                j = skip_block_comment(text, j, nested=True)
                 continue
             if ch == '"':
                 j += 1
                 while j < n:
                     if text[j] == "\\":
                         j += 2
-                        continue
-                    if text[j] == '"':
+                    elif text[j] == '"':
                         j += 1
                         break
-                    j += 1
+                    else:
+                        j += 1
                 continue
             if ch == "{":
                 depth += 1
@@ -973,39 +828,21 @@ def extract_rust_quoted_strings(text):
             i = n if nl == -1 else nl + 1
             continue
         if ch == "/" and i + 1 < n and text[i + 1] == "*":
-            depth = 1
-            i += 2
-            while i + 1 < n and depth > 0:
-                if text[i] == "/" and text[i + 1] == "*":
-                    depth += 1
-                    i += 2
-                elif text[i] == "*" and text[i + 1] == "/":
-                    depth -= 1
-                    i += 2
-                else:
-                    i += 1
+            i = skip_block_comment(text, i, nested=True)
             continue
-        # Raw string: r"...", r#"..."#, br#"..."#, cr#"..."#
-        if ch in ("r", "b", "c"):
-            prev = text[i - 1] if i > 0 else " "
-            if not (prev.isalnum() or prev == "_"):
-                j = i
-                if ch in ("b", "c") and j + 1 < n and text[j + 1] == "r":
-                    j += 1
-                if text[j] == "r":
-                    k = j + 1
-                    hashes = 0
-                    while k < n and text[k] == "#":
-                        hashes += 1
-                        k += 1
-                    if k < n and text[k] == '"':
-                        closing = '"' + "#" * hashes
-                        end = text.find(closing, k + 1)
-                        if end != -1:
-                            out.append(text[k + 1 : end])
-                            i = end + len(closing)
-                            continue
-        # Character literal like `'"'` so it doesn't open a string.
+        if ch in ("r", "b", "c") and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
+            j = i + 1 if ch in ("b", "c") and i + 1 < n and text[i + 1] == "r" else i
+            if text[j] == "r":
+                k = j + 1
+                while k < n and text[k] == "#":
+                    k += 1
+                if k < n and text[k] == '"':
+                    closing = '"' + "#" * (k - j - 1)
+                    end = text.find(closing, k + 1)
+                    if end != -1:
+                        out.append(text[k + 1 : end])
+                        i = end + len(closing)
+                        continue
         if ch == "'":
             if i + 2 < n and text[i + 1] != "\\" and text[i + 2] == "'":
                 i += 3
@@ -1016,19 +853,17 @@ def extract_rust_quoted_strings(text):
             i += 1
             continue
         if ch == '"':
-            j = i + 1
-            buf = []
+            j, buf = i + 1, []
             while j < n:
                 c = text[j]
                 if c == "\\":
                     if j + 1 < n:
-                        nxt = text[j + 1]
-                        if nxt == "\n":
+                        if text[j + 1] == "\n":
                             j += 2
                             while j < n and text[j] in " \t":
                                 j += 1
                             continue
-                        buf.append(nxt)
+                        buf.append(text[j + 1])
                         j += 2
                         continue
                     break
@@ -1058,8 +893,7 @@ def extract_built_findings(path, data):
     data = strip_brotli_dictionary(data)
     found = set()
     url_spans = []
-    ext = os.path.splitext(path)[1].lower()
-    is_web = ext in WEB_ASSET_EXTS
+    is_web = os.path.splitext(path)[1].lower() in WEB_ASSET_EXTS
     scan_ascii_urls(data, found, url_spans, source_mode=False)
     scan_wide_urls(data, found, b":\x00/\x00/\x00", pad_before=False)
     scan_wide_urls(data, found, b"\x00:\x00/\x00/", pad_before=True)
@@ -1083,9 +917,8 @@ def extract_source_findings(path, data):
     if ext == ".rs":
         strings = extract_rust_quoted_strings(text)
     elif ext in JS_TS_EXTS:
-        strings = extract_js_quoted_strings(text)
+        strings = extract_js_quoted_strings(text, skip_imports=True)
     else:
-        # Shell or config files: strip full-line `#` comments, then scan quoted strings.
         cleaned = "\n".join(
             line for line in text.splitlines() if not line.lstrip().startswith("#")
         )
@@ -1097,20 +930,20 @@ def extract_source_findings(path, data):
 
 def is_skipped_source_file(name):
     low = name.lower()
-    if low == "testing.rs" or low.endswith("_tests.rs") or low.endswith("_test.rs"):
-        return True
-    for marker in (".test.", ".spec."):
-        if marker in low:
-            return True
-    return False
+    return (
+        low == "testing.rs"
+        or low.endswith(("_tests.rs", "_test.rs"))
+        or ".test." in low
+        or ".spec." in low
+    )
 
 
-def collect_files(target_specs):
+def collect_files(target_specs, skip_paths):
     files = []
     for mode, target in target_specs:
-        if os.path.islink(target) and not os.path.exists(target):
-            raise Problem(f"Cannot read target: {target}")
-        if not os.path.exists(target):
+        if os.path.normpath(target) in skip_paths:
+            continue
+        if (os.path.islink(target) and not os.path.exists(target)) or not os.path.exists(target):
             raise Problem(f"Cannot read target: {target}")
         if os.path.isfile(target):
             try:
@@ -1124,14 +957,15 @@ def collect_files(target_specs):
             found_any = False
 
             def on_walk_error(err):
-                bad = err.filename or target
-                raise Problem(f"Cannot read target: {bad}")
+                raise Problem(f"Cannot read target: {err.filename or target}")
 
             for dirpath, dirnames, filenames in os.walk(target, onerror=on_walk_error):
-                if mode == "source":
-                    dirnames[:] = sorted(d for d in dirnames if d not in SOURCE_SKIP_DIRS)
-                else:
-                    dirnames.sort()
+                dirnames[:] = sorted(
+                    d
+                    for d in dirnames
+                    if os.path.normpath(os.path.join(dirpath, d)) not in skip_paths
+                    and (mode != "source" or d not in SOURCE_SKIP_DIRS)
+                )
                 in_pages_dir = os.path.basename(os.path.normpath(dirpath)) == "pages"
                 for name in sorted(filenames):
                     if in_pages_dir and name == "licenses.html":
@@ -1139,6 +973,8 @@ def collect_files(target_specs):
                     if mode == "source" and is_skipped_source_file(name):
                         continue
                     path = os.path.join(dirpath, name)
+                    if os.path.normpath(path) in skip_paths:
+                        continue
                     if os.path.islink(path) and not os.path.exists(path):
                         continue
                     if os.path.isfile(path):
@@ -1162,10 +998,12 @@ def display_label(path):
 
 
 def main(argv):
+    global REAL_TLDS
     script_path = argv[0]
     args = list(argv[1:])
     list_path = None
     show_unused = False
+    skip_paths = set()
     mode = "built"
     target_specs = []
     while args:
@@ -1174,6 +1012,10 @@ def main(argv):
             if not args:
                 raise Problem(USAGE)
             list_path = args.pop(0)
+        elif arg == "--skip":
+            if not args:
+                raise Problem(USAGE)
+            skip_paths.add(os.path.normpath(args.pop(0)))
         elif arg == "--all":
             show_unused = True
         elif arg == "--source":
@@ -1190,12 +1032,13 @@ def main(argv):
     if not target_specs:
         raise Problem(USAGE)
 
+    REAL_TLDS = load_tlds(script_path)
     if list_path is None:
         repo_root = os.path.dirname(os.path.dirname(os.path.abspath(script_path)))
         list_path = os.path.join(repo_root, "docs", "addresses.txt")
     list_label = display_label(list_path)
     rules = load_list(list_path, list_label)
-    files = collect_files(target_specs)
+    files = collect_files(target_specs, skip_paths)
 
     unlisted = []
     for file_mode, path in files:
@@ -1204,10 +1047,11 @@ def main(argv):
                 data = handle.read()
         except OSError:
             raise Problem(f"Cannot read target: {path}")
-        if file_mode == "source":
-            findings = extract_source_findings(path, data)
-        else:
-            findings = extract_built_findings(path, data)
+        findings = (
+            extract_source_findings(path, data)
+            if file_mode == "source"
+            else extract_built_findings(path, data)
+        )
         for kind, value in findings:
             matched = False
             for rule in rules:

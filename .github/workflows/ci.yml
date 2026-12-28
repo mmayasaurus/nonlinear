@@ -46,7 +46,10 @@ jobs:
       # The real list stays off GitHub. The pre-push hook checks it locally.
       - run: scripts/check-private.sh
       - run: scripts/test-guards.sh
-      - run: scripts/check-addresses.sh crates/app/pages --source crates/core/src crates/wire/src crates/server/src crates/non/src crates/carrier/src crates/app/src web/src
+      # Scans crates/app/pages (skipping generated licenses.html) and quoted strings across all
+      # crate sources and web/src. carry-kit is a carrier test harness with .example URLs; linear
+      # is not wired into the app yet.
+      - run: scripts/check-addresses.sh crates/app/pages --skip crates/carry-kit/src --skip crates/linear/src --source crates/*/src web/src
 
   checks:
     needs: guards
