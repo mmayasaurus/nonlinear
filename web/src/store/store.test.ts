@@ -5770,3 +5770,122 @@ test('Undo after a backup puts the words into the list at once, and asks nothing
   expect(store.leave('begin')).toBe('needs_you')
   expect(server.names()).not.toContain('view')
 })
+
+test('a newer name for the owner shows, also while the accounts are asked for again and again', async () => {
+  const server = one()
+  const store = await open(server)
+  server.answers['call_owner'] = () => {
+    server.changePart('crew', { owner_name: 'Mine' })
+    return [1]
+  }
+  server.byHand.add('accounts')
+  store.watch({ window: 'accounts' }, { parts: ['crew'] })
+  await store.call({ owner: { call_owner: { name: 'Mine' } } })
+  await until('my name', () => store.basics()?.owner_name === 'Mine')
+  server.changePart('crew', { owner_name: 'Newer' })
+  await until('the newer one', () => store.basics()?.owner_name === 'Newer')
+  expect(server.held).toHaveLength(1)
+})
+
+test('a page with a slow question that is left and opened again never has two of them on their way', async () => {
+  const server = one()
+  const store = await open(server)
+  const op = { window: 'accounts' } as const
+  server.byHand.add('accounts')
+  for (const owner_name of ['A', 'B', 'C', 'D', 'E', 'F']) {
+    const leave = store.watch(op, { parts: ['crew'] })
+    await until('it to be asked', () => server.held.length > 0)
+    leave()
+    // Nobody waits for it any more, and the connection is free.
+    expect(server.held).toHaveLength(0)
+    server.changePart('crew', { owner_name })
+    await until('the name', () => store.basics()?.owner_name === owner_name)
+    expect(server.held).toHaveLength(0)
+  }
+  store.watch(op, { parts: ['crew'] })
+  // Left and opened again in one breath.
+  store.watch(op, { parts: ['crew'] })()
+  await until('it to be asked', () => server.held.length === 1)
+  held(server).answer(7)
+  await until('the answer', () => store.answered(op).answer === 7)
+})
+
+test('a page that is left and opened again in one breath gets its answer', async () => {
+  const server = one()
+  const store = await open(server)
+  const op = { window: 'accounts' } as const
+  server.byHand.add('accounts')
+  store.watch(op, { parts: ['crew'] })()
+  store.watch(op, { parts: ['crew'] })
+  await until('it to be asked', () => server.held.length === 1)
+  held(server).answer(7)
+  await until('the answer', () => store.answered(op).answer === 7)
+})
+
+test('many slow questions at once leave a connection for what somebody types, and each gets its turn', async () => {
+  const server = one()
+  const store = await open(server)
+  const folders = ['/a', '/b', '/c', '/d', '/e']
+  const op = (folder: string) => ({ window: { look_at_folder: { folder } } }) as const
+  server.byHand.add('look_at_folder').add('github')
+  for (const folder of folders) store.watch(op(folder), { parts: ['backups'] })
+  const called = Array.from({ length: 5 }, () => outcome(store.call({ window: 'github' })))
+  // The browser has six connections for all windows together, and each window needs one for its news.
+  await until('the first ones', () => server.held.length === 3)
+  await settled()
+  expect(server.held.map(({ name }) => name).sort()).toEqual(['github', 'github', 'look_at_folder'])
+  expect(await outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))).toBe('kept')
+  for (let i = 0; i < 10; i++) {
+    await until('the next one', () => server.held.length > 0)
+    held(server).answer(1)
+  }
+  expect(await Promise.all(called)).toEqual(Array.from({ length: 5 }, () => 'kept'))
+  await until('all of them', () => folders.every((folder) => store.answered(op(folder)).answer === 1))
+})
+
+test('whoever asks something slow once hears after the usual time, and not after the long one', async () => {
+  const server = one()
+  const store = await open(server, { answer: 15, others: 60_000 })
+  server.byHand.add('github')
+  expect(await outcome(store.call({ window: 'github' }))).toEqual(new Lost(words.away))
+  expect(server.names().filter((name) => name === 'github')).toHaveLength(2)
+})
+
+test.each([
+  'accounts', 'github', 'repos_to_choose', 'mac_shows', 'backups', 'kept_in_copies',
+  { look_at_folder: { folder: '/a' } }, { before_going_back: { backup: '/b' } },
+] as const)('nothing else waits for %j', async (op) => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add(typeof op === 'string' ? op : Object.keys(op).join())
+  store.watch({ window: op }, { parts: ['crew'] })
+  await until('it to be asked', () => server.held.length === 1)
+  // Now it is asked with everything else.
+  held(server).answer(1)
+  server.changePart('crew', { owner_name: 'Sam' })
+  await until('it to be asked again', () => server.held.length === 1)
+  await until('the name', () => store.basics()?.owner_name === 'Sam')
+})
+
+test('a slow question that ends only after the next connection has begun is asked there', async () => {
+  const server = one()
+  const { call } = server
+  const breaks: (() => void)[] = []
+  // The browser may say late that a request was ended.
+  server.call = (one, until) => (JSON.stringify(one.op).includes('accounts') && breaks.length === 0
+    ? new Promise((_, broken) => { breaks.push(() => { broken(new Lost('ended')) }) })
+    : call(one, until))
+  server.answers['accounts'] = () => 3
+  const store = await open(server)
+  const op = { window: 'accounts' } as const
+  store.watch(op, { parts: ['crew'] })
+  await until('it to be asked', () => breaks.length === 1)
+  const opened = countsStreams(server)
+  server.cut()
+  await until('the next connection', () => opened() === 1 && server.streams === 1)
+  server.change('TST-1', { title: 'Another' })
+  await until('its news', () => store.row('TST-1')?.title === 'Another')
+  for (const end of breaks) end()
+  await until('the answer', () => store.answered(op).answer === 3)
+  expect(store.answered(op).problem).toBeUndefined()
+})

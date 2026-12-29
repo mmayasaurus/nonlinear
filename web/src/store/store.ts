@@ -22,6 +22,7 @@ import { asksOthers, kindOf, takesItsTime, type AnswerTo, type Look } from './ca
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { Line, type Before, type Unsaved } from './line.ts'
 import { asDraft, bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKey, isKeptIn, issuesOf, keeps, moreOf, prefOf, statusSeen, textOf } from './ops.ts'
+import { Turns } from './turns.ts'
 import { byTeamAndNumber, isView, nothingSeen, see, viewSeen, type Seen, type SharedBasics, type There } from './seen.ts'
 import { plain, same, thingOf } from './shown.ts'
 import { words } from './words.ts'
@@ -126,6 +127,8 @@ interface Asked {
   /** One for which the server asks others: it is on its way, and once more after that. */
   underWay?: Promise<void>
   next?: Promise<void>
+  /** Nobody waits for it any more. */
+  end?: () => void
   seen: Answered<JsonValue>
   /** What `seen` was made of. To compare long texts with every letter that somebody types
       would take too long. */
@@ -138,7 +141,7 @@ const nothingMade = { basics: undefined, onTop: [], said: nothingYet }
 export interface Patience {
   /** How long an answer may take. */
   answer: number
-  /** The same if the server asks others for it. For a list of repositories it asks GitHub ten
+  /** The same if the server asks others for it, and a screen goes on watching. For a list of repositories it asks GitHub ten
       times, and each of those can take 20 seconds. */
   others: number
   /** The server gives a sign of life every 15 seconds. After this long without one, the
@@ -253,6 +256,11 @@ export class Store {
   #draftsSaid: readonly DraftView[] = []
   readonly #asked = new Map<string, Asked>()
   #asks = 0
+  /** The turns of what the server asks others for: what screens watch, and what somebody asks
+      once. WebKit has six connections to one address for all windows together, and each window
+      needs one for its news and one for what is typed. */
+  readonly #watched = new Turns(1)
+  readonly #called = new Turns(2)
   /** Drafts that are being typed right now. */
   readonly #typing = new Map<string, { value: JsonValue; timer: ReturnType<typeof setTimeout> }>()
   /** The last words typed here, by draft, since the field was
@@ -736,9 +744,9 @@ export class Store {
   }
 
   #hasOld(): boolean {
-    for (const [key, { isOld, watchers }] of this.#asked) if (isOld && watchers.size === 0) this.#asked.delete(key)
+    for (const [key, { isOld, watchers, underWay }] of this.#asked) if (isOld && watchers.size === 0 && !underWay) this.#asked.delete(key)
     const { all, basics, drafts, named, issues } = this.#old
-    return all || basics || drafts || this.#old.parts || named.size > 0 || issues.size > 0 || [...this.#asked.values()].some(({ isOld }) => isOld)
+    return all || basics || drafts || this.#old.parts || named.size > 0 || issues.size > 0 || [...this.#asked.values()].some(isWanted)
   }
 
   async #loadOnce(): Promise<boolean> {
@@ -746,7 +754,7 @@ export class Store {
     const keys = [...this.#old.named]
     // More names than the server takes at once: then all of them.
     const drafts = this.#old.drafts || all || keys.length > AT_ONCE
-    const old = [...this.#asked.values()].filter(({ isOld }) => isOld)
+    const old = [...this.#asked.values()].filter(isWanted)
     const asked = old.filter(({ op }) => !asksOthers(op))
     this.#old = { all: false, basics: false, drafts: false, parts: false, named: new Set(), issues: new Set() }
     for (const one of old) {
@@ -808,8 +816,10 @@ export class Store {
       const issues = issuesOf(op)
       const part = moreOf(op)
       const parts = part && part !== 'basics' ? [part] : []
-      return failed.some((one) => (part === 'asks' && isView(one.op)) ||
-        goesBy(one, (id) => issues.some((issue) => this.#calledNow(issue) === this.#calledNow(id)), issues.length > 0, parts))
+      // What comes with everything else doesn't wait for a slow answer: that would hide newer news.
+      const isShown = part !== undefined && part !== 'basics' && basicParts.has(part)
+      return failed.some((one) => !(isShown && asksOthers(one.op)) && ((part === 'asks' && isView(one.op)) ||
+        goesBy(one, (id) => issues.some((issue) => this.#calledNow(issue) === this.#calledNow(id)), issues.length > 0, parts)))
     })
     if (drafts || keys.length > 0) this.#takeAlong()
     this.#draw()
@@ -842,10 +852,19 @@ export class Store {
     const giveUp = () => {
       until.abort()
     }
-    const timer = takesItsTime(op) ? undefined : setTimeout(giveUp, asksOthers(op) ? this.#patience.others : this.#patience.answer)
+    const isSlow = asksOthers(op)
+    // Whoever watches something slow ends it when they go (`ends`). Whoever asks once waits for it.
+    const timer = takesItsTime(op) ? undefined : setTimeout(giveUp, isSlow && ends ? this.#patience.others : this.#patience.answer)
     // `ends`: whoever asked doesn't want the answer after that.
     if (ends?.aborted === true) giveUp()
     ends?.addEventListener('abort', giveUp, { once: true })
+    const turns = ends ? this.#watched : this.#called
+    if (isSlow && !turns.take()) {
+      await turns.wait(until.signal).catch((why: unknown) => {
+        clearTimeout(timer)
+        throw why
+      })
+    }
     // What an answer says about the ID of an issue is no older than its call. Only a move that
     // was sent before can have been answered long ago: then nobody knows how old it is.
     const asked = this.#moves.has(id) ? undefined : ++this.#moments
@@ -859,6 +878,7 @@ export class Store {
       this.#namesNow(op, reply.ok, asked)
       return reply
     } finally {
+      if (isSlow) turns.end()
       clearTimeout(timer)
       ends?.removeEventListener('abort', giveUp)
     }
@@ -872,7 +892,8 @@ export class Store {
     const key = JSON.stringify(op)
     const known = this.#asked.get(key)
     const asked: Asked = known ?? { op, said: nothingYet, watchers: new Set(), isOld: false, asked: 0, tries: 0, seen: nothingYet, madeOf: nothingMade }
-    if (!known || (asked.watchers.size === 0 && asked.retry !== undefined)) {
+    const isLeft = asked.retry !== undefined || (asksOthers(op) && (asked.isOld || asked.underWay !== undefined))
+    if (!known || (asked.watchers.size === 0 && isLeft)) {
       this.#asked.set(key, asked)
       this.#ask(asked).then(
         () => {
@@ -892,6 +913,7 @@ export class Store {
     for (const [old] of unwatched.slice(0, Math.max(0, unwatched.length - KEPT))) this.#asked.delete(old)
     return () => {
       asked.watchers.delete(mine)
+      if (asked.watchers.size === 0) asked.end?.()
       if (asked.watchers.size === 0 && asked.retry !== undefined) {
         clearTimeout(asked.retry)
         this.#old.parts = true
@@ -905,17 +927,29 @@ export class Store {
   async #ask(asked: Asked, until?: AbortSignal): Promise<void> {
     if (!asksOthers(asked.op)) return this.#askNow(asked, until)
     if (asked.underWay) {
-      const next = () => {
+      const next = async () => {
         delete asked.next
-        return this.#ask(asked)
+        if (asked.watchers.size > 0) await this.#ask(asked)
       }
       return (asked.next ??= asked.underWay.then(next, next))
     }
-    asked.underWay = this.#askNow(asked, until ?? this.#stream?.signal).finally(() => { delete asked.underWay })
+    asked.isOld = false
+    const stream = until ?? this.#stream?.signal
+    const ends = new AbortController()
+    const end = () => { ends.abort() }
+    if (stream?.aborted === true) end()
+    stream?.addEventListener('abort', end, { once: true })
+    asked.end = end
+    asked.underWay = this.#askNow(asked, ends.signal).finally(() => {
+      stream?.removeEventListener('abort', end)
+      delete asked.end
+      delete asked.underWay
+    })
     await asked.underWay
-    if (asked.isOld) return
     // What was saved meanwhile may have waited in the line for this answer.
-    this.#old.parts = true
+    if (!asked.isOld) this.#old.parts = true
+    // The next stream may be here already, and have asked for everything else.
+    else if (this.#stream?.signal === stream) return
     this.#reloadSoon()
   }
 
@@ -933,9 +967,8 @@ export class Store {
       if (!(no instanceof Refused) || no.status === 401) throw no
       if (asked.asked !== number || this.#closed) return
       if (no !== why && until?.aborted === true) {
-        // The stream that it was asked on is over. The next one asks it with everything else.
+        // Its stream is over, and the next one asks it with everything else. Or nobody watches it.
         asked.isOld = true
-        if (this.#stream?.signal !== until) this.#reloadSoon()
         return
       }
       if (no.status >= 500 || no.status === 408) {
@@ -1739,6 +1772,9 @@ const isSameList = (some: readonly Op[], others: readonly Op[]) =>
   some.length === others.length && some.every((one, i) => one === others[i])
 
 const isCurrent = ({ finished_at }: IssueRow, now: number) => finished_at === null || finished_at >= now - LINGERS
+
+/** Somebody looks at it, and it has to be asked for anew. */
+const isWanted = ({ isOld, watchers }: Asked) => isOld && watchers.size > 0
 
 const basicParts: ReadonlySet<Part> = new Set<Part>(['teams', 'projects', 'labels', 'crew', 'prefs'])
 
