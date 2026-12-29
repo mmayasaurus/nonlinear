@@ -466,6 +466,8 @@ test('another file in the same place begins anew', async ({ page }) => {
 })
 
 test('a proof that is in the trash says so, and can be put back', async ({ page }) => {
+  // Right after midnight, six minutes ago is yesterday.
+  await page.clock.setFixedTime(new Date(2026, 11, 26, 14, 46, 5))
   await open(page, 'FileTrashed')
   await expect(page.locator('.proof-gone')).toContainText('Shown by agent-b, 6 min ago, with a file that is in the trash')
   await page.getByRole('button', { name: /^Put it back/ }).focus()
@@ -478,6 +480,8 @@ test('a proof that is in the trash says so, and can be put back', async ({ page 
 })
 
 test('a proof that was removed for good says so, and nothing offers to put it back', async ({ page }) => {
+  // Right after midnight, six minutes ago is yesterday.
+  await page.clock.setFixedTime(new Date(2026, 11, 26, 14, 46, 5))
   await open(page, 'FileRemoved')
   await expect(page.locator('.proof-gone')).toContainText('Shown by agent-b, 6 min ago, with a file that was removed for good')
   // The line stays met: that it was shown is still so.

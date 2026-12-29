@@ -4,6 +4,7 @@ import type { Color } from '../theme/palettes.ts'
 import type { Flag as FlagOfRow } from '../wire/Flag.ts'
 import { Icon, said } from './icon.tsx'
 import type { IconName } from './icons.ts'
+import { IconsProvider } from './ink.tsx'
 import './icons.css'
 
 interface MarkProps {
@@ -139,7 +140,12 @@ export function StatusMark({ kind, name, size = 18, silent = false }: StatusMark
   const look = statusLook(kind)
   const label = silent ? undefined : (name ?? look.name)
   if (look.icon) {
-    return <Icon name={look.icon} size={size} color={look.color} label={label} />
+    // As every status, it looks the same whatever set of icons is on.
+    return (
+      <IconsProvider set="pencil">
+        <Icon name={look.icon} size={size} color={look.color} label={label} />
+      </IconsProvider>
+    )
   }
   return (
     <Mark size={size} color={look.color} label={label}>

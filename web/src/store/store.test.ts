@@ -2297,6 +2297,23 @@ test('a change that is on its way for long is said too, and so is what waits beh
   expect(server.rows.get('TST-1')).toMatchObject({ title: 'Mine', priority: 1 })
 })
 
+test('that is said also if the clock only gets there while the page is drawn', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  const store = await open(server, { slow: 20 })
+  server.byHand.add('edit')
+  vi.useFakeTimers()
+  store.edit(edit('TST-1', 'title', 'As it was', 'Mine')).catch(() => undefined)
+  // A timer can be early by a part of a millisecond, and by the clock that is a whole one.
+  vi.setSystemTime(Date.now() - 1)
+  const seen: string[] = []
+  store.subscribe(() => {
+    seen.push(...store.unsaved().map(({ state }) => state))
+    if (seen.length === 1) vi.setSystemTime(Date.now() + 1)
+  })
+  await vi.advanceTimersByTimeAsync(25)
+  expect(seen.at(-1)).toBe('only_here')
+})
+
 const heldEdits = (server: Listed): Held[] => server.held.filter(({ name }) => name === 'edit')
 
 test('whoever closes the window is asked first: the line goes on in its order, and only a window with nothing unsaved is done', async () => {
