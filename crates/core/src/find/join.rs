@@ -76,16 +76,21 @@ pub fn join(
             *why = Why::Both;
         }
     }
+    // The words that were asked for stand in these. Meaning may have found them, too.
+    let front = exact.iter().map(|&at| Found {
+        at,
+        why: match votes.get(&at) {
+            Some((_, _, Why::Meaning | Why::Both)) => Why::Both,
+            _ => Why::Words,
+        },
+    });
+    let front = front.collect::<Vec<_>>();
     let mut joined: Vec<_> = votes.into_iter().collect();
     joined.sort_unstable_by(|(a, (sa, wa, _)), (b, (sb, wb, _))| {
         sb.total_cmp(sa).then(wa.cmp(wb)).then(a.cmp(b))
     });
 
     let mut shown = HashSet::new();
-    let front = exact.iter().map(|&at| Found {
-        at,
-        why: Why::Words,
-    });
     let middle = joined
         .into_iter()
         .map(|(at, (_, _, why))| Found { at, why });
@@ -94,6 +99,7 @@ pub fn join(
         why: if h.all { Why::Words } else { Why::SomeWords },
     });
     front
+        .into_iter()
         .chain(middle)
         .chain(rest)
         .filter(|hit| shown.insert(hit.at))

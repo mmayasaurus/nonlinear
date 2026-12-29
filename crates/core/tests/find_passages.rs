@@ -17,11 +17,15 @@ fn cut(text: &str, words: usize) -> Vec<Passage> {
 }
 
 fn whole(text: &str, words: usize) {
+    if text.trim().is_empty() {
+        assert!(cut(text, words).is_empty());
+        return;
+    }
     let mut end = 0;
     for p in cut(text, words) {
         assert_eq!(p.at.from as usize, end);
         end = p.at.to as usize;
-        assert!(!p.text.is_empty());
+        assert!(!p.text.trim().is_empty());
         assert_eq!(p.text, text[p.at.from as usize..end]);
         let mut hash = Sha256::new();
         hash.update(Sha256::digest("Book"));
@@ -359,7 +363,9 @@ fn exact_ones_stand_first_whatever_meaning_says() {
         Size::All,
         60,
     );
-    assert_eq!(hits.iter().map(|f| f.at.id).collect::<Vec<_>>(), [2, 3, 1]);
+    // The second one means nearly the same, too. The third one doesn't.
+    let hits = hits.iter().map(|f| (f.at.id, f.why)).collect::<Vec<_>>();
+    assert_eq!(hits, [(2, Why::Both), (3, Why::Words), (1, Why::Both)]);
 }
 
 #[test]
@@ -483,7 +489,7 @@ for q in cut.questions("questions.jsonl"):
     }
     println!("All words {all}, any word {any}, nothing fits {none}");
     assert_eq!((all, any), (15, 19));
-    assert!(none >= 9);
+    assert_eq!(none, 10);
 }
 
 #[test]
@@ -791,5 +797,12 @@ fn an_issue_with_only_a_title_has_a_place() {
         "title: Giving money back | text: "
     );
     assert!(cut("", 300).is_empty());
+    for blank in [" ", " \n", "\n\n\t\n"] {
+        assert!(cut(blank, 300).is_empty(), "{blank:?}");
+        // An issue without words is still found by its name.
+        let one = passages(Kind::Issue, 1, 2, "A name", blank, 300);
+        assert_eq!((one.len(), &*one[0].text), (1, ""), "{blank:?}");
+        assert_eq!((one[0].at.from, one[0].at.to), (0, 0));
+    }
     assert!(passages(Kind::Issue, 1, 2, "", "", 300).is_empty());
 }

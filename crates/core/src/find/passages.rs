@@ -122,6 +122,8 @@ pub fn passages(
     if u32::try_from(text.len()).is_err() {
         return Vec::new();
     }
+    // Only spaces and empty lines are no text.
+    let text = if text.trim().is_empty() { "" } else { text };
     let limit = if words == 0 {
         usize::MAX
     } else {
