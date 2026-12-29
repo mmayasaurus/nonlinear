@@ -8,13 +8,13 @@ import { Empty } from '../../../parts/empty.tsx'
 import { Found } from '../../../parts/found.tsx'
 import { Leads } from '../../../parts/link.tsx'
 import { Title } from '../../../parts/title.tsx'
-import { nameOf, whatShows, type Found as FoundHits, type SearchHit } from '../../../screens/find/hits.ts'
+import { inGroups, nameOf, whatShows, type Found as FoundHits, type SearchHit } from '../../../screens/find/hits.ts'
 import { FlagInside } from '../issues/says.tsx'
 import { flagKind } from '../../../icons/marks.tsx'
 import type { PhoneLinks } from '../../around.ts'
 import { Face, type Faces } from '../../parts/crew-face.tsx'
 import { Round, Say } from '../../parts/press.tsx'
-import { Screen, Small } from '../../parts/screen.tsx'
+import { Rows, Screen, Small } from '../../parts/screen.tsx'
 import '../waiting/waiting.css'
 import './search.css'
 
@@ -37,7 +37,8 @@ export function Search({ to, cancel, typed, onType, found, crew, days }: SearchP
   const { hits, isSearching, isNothing, isMore } = whatShows(found, typed)
   const field = useRef<HTMLInputElement>(null)
   useEffect(() => { field.current?.focus() }, [])
-  const newest = hits.toSorted((a, b) => (atOf(b) ?? 0) - (atOf(a) ?? 0))
+  // Only for its keys, which stay the same when other hits come and go: the phone has one list.
+  const newest = inGroups(hits, 'all').flatMap((group) => group.hits).toSorted((a, b) => (atOf(b.hit) ?? 0) - (atOf(a.hit) ?? 0))
   const words = typed.trim()
   return (
     <Screen
@@ -60,9 +61,7 @@ export function Search({ to, cancel, typed, onType, found, crew, days }: SearchP
         </div>
       }
     >
-      <ul className="rows">
-        {newest.map((hit, i) => <li key={`${hit.kind} ${hit.id} ${String(hit.at ?? '')} ${String(i)}`}><Hit hit={hit} words={words} crew={crew} href={to.issue(hit.id)} /></li>)}
-      </ul>
+      {newest.length > 0 && <Rows>{newest.map(({ key, hit }) => <li key={key} data-key={key}><Hit hit={hit} words={words} crew={crew} href={to.issue(hit.id)} /></li>)}</Rows>}
       {isNothing && <Empty title={`Nothing found for “${words}”`}>Check how it is spelled, or try one word less.</Empty>}
       <div className="well far">
         <Small>This phone holds all open work, and {days === null ? 'everything that was finished' : `what was finished in the last ${String(days)} days`}. {days === null ? 'Long texts are whole on your Mac only.' : 'Older things are on your Mac.'}</Small>

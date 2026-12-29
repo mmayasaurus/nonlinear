@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectInSight, expectMadeForAPhone, looks, open, tap } from './phone.ts'
+import { expectInSight, expectMadeForAPhone, expectOnPage, looks, meanwhile, open, tap } from './phone.ts'
 
 // Search on the phone: only in what it holds, and it says so.
 
@@ -47,4 +47,26 @@ test('the keyboard covers nothing', async ({ page }) => {
     await open(page, 'PhoneSearch', { size }, { keyboard: '1', typed: 'undo' })
     await expectInSight(page, { size }, size === 'usual' ? 292 : 260)
   }
+})
+
+test('a hit keeps the focus while others come and go, and then hands it on', async ({ page }) => {
+  await open(page, 'PhoneSearch', {}, { typed: 'undo' })
+  const lines = page.locator('.rows > li')
+  await expect(lines).toHaveCount(3)
+  const comment = page.getByRole('link', { name: /each undo tried/ })
+  await comment.focus()
+  await meanwhile(page, 'finds another')
+  await expect(lines).toHaveCount(4)
+  await expect(comment).toBeFocused()
+  for (const left of [3, 2]) {
+    await meanwhile(page, 'loses the newest')
+    await expect(lines).toHaveCount(left)
+    await expect(comment).toBeFocused()
+  }
+  await meanwhile(page, 'loses the newest')
+  await expect(lines).toHaveCount(1)
+  await expect(lines).toBeFocused()
+  await meanwhile(page, 'loses the newest')
+  await expect(page.getByText('Nothing found for “undo”')).toBeVisible()
+  await expectOnPage(page)
 })
