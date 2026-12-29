@@ -330,7 +330,7 @@ test('more than 500 in one piece: the chain and two steps around it, "31 more" d
   await expect(note(page)).toContainText('Longest chain, 11 steps')
   await expect(note(page)).toContainText('512 issues hang together here. You see the longest chain, and two steps around it.')
   await expect(page.getByText('96 more issues wait for nothing')).toBeVisible()
-  await expect(box(page, 'OTH-12')).toContainText('Team Other team')
+  await expect(box(page, 'OTH-12')).toContainText('Team Website')
   const more = page.getByRole('button', { name: '31 more that hang on TST-16, draw them' })
   await more.click()
   await expect(more).toHaveCount(0)
@@ -465,6 +465,46 @@ test('1,000 lines among 5,000 issues are drawn quickly, and the window never sta
   // The best of four: a busy computer makes some of them slow, and never all.
   expect(Math.min(...next.map(({ drawn }) => drawn))).toBeLessThan(1_000)
   expect(await page.locator('.map-box').count()).toBeLessThan(80)
+})
+
+test('a map with thousands of boxes moves smoothly', async ({ page }) => {
+  await open(page, { rows: '5000', lines: '3000' })
+  const frames = await page.evaluate(async () => {
+    const pane = document.querySelector('.react-flow__pane')
+    const took: number[] = []
+    let last = performance.now()
+    for (let i = 0; i < 90; i++) {
+      pane?.dispatchEvent(new WheelEvent('wheel', { deltaX: 12, deltaY: 60, bubbles: true, cancelable: true }))
+      await new Promise(requestAnimationFrame)
+      const now = performance.now()
+      took.push(now - last)
+      last = now
+    }
+    return took.sort((one, other) => one - other)
+  })
+  const at = (share: number) => Math.round(frames[Math.floor(frames.length * share)] ?? 0)
+  console.log(`    a picture took ${String(at(0.5))} ms, 95 of 100 at most ${String(at(0.95))}, the slowest ${String(at(0.999))}`)
+  // The one in the middle: a busy computer makes some of them slow, and never half of them.
+  expect(at(0.5)).toBeLessThan(32)
+  await expect(page.locator('.map-box').first()).toBeAttached()
+  expect(await page.locator('.map-box').count()).toBeLessThan(80)
+})
+
+test('only the last question counts, however quickly they come', async ({ page }) => {
+  await open(page, { rows: '5000', lines: '3000' })
+  const steps = await note(page).locator('h2').textContent()
+  await page.evaluate(() => {
+    const [steps, days] = document.querySelectorAll<HTMLElement>('.map-longest [role=radio]')
+    for (const one of [days, steps, days, steps, days, steps]) one?.click()
+  })
+  await expect(page.locator('.map-ground[aria-busy=true]')).toHaveCount(0)
+  await expect(note(page).locator('h2')).toHaveText(steps ?? '')
+  await page.evaluate(() => {
+    const [steps, days] = document.querySelectorAll<HTMLElement>('.map-longest [role=radio]')
+    for (const one of [days, steps, days]) one?.click()
+  })
+  await expect(page.locator('.map-ground[aria-busy=true]')).toHaveCount(0)
+  await expect(note(page).locator('h2')).toHaveText(/ days$/)
 })
 
 for (const [name, size, more] of [

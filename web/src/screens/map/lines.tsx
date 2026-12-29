@@ -1,6 +1,6 @@
 import { BaseEdge, type ConnectionLineComponentProps, type Edge, type EdgeProps } from '@xyflow/react'
 import { HEAD, pathOf } from './path.ts'
-import type { Point } from './places.ts'
+import { HIGH, WIDE, type Point } from './places.ts'
 
 export type LineEdge = Edge<{
   isChain: boolean
@@ -23,11 +23,13 @@ export function Line({ sourceX, sourceY, targetX, targetY, data }: EdgeProps<Lin
 }
 
 /** While somebody draws it: from the box to the pointer. */
-export function LineDrawn({ fromX, fromY, toX, toY, toNode }: ConnectionLineComponentProps) {
-  const end = toNode ? { x: toNode.internals.positionAbsolute.x, y: toNode.internals.positionAbsolute.y + (toNode.height ?? 0) / 2 } : { x: toX, y: toY }
+export function LineDrawn({ fromNode, toX, toY, toNode }: ConnectionLineComponentProps) {
+  const { x, y } = fromNode.internals.positionAbsolute
+  const from = { x: x + WIDE, y: y + HIGH / 2 }
+  const end = toNode ? { x: toNode.internals.positionAbsolute.x, y: toNode.internals.positionAbsolute.y + HIGH / 2 } : { x: toX, y: toY }
   return (
     <g className="map-line" data-look="picked">
-      <path className="react-flow__edge-path" d={pathOf({ x: fromX, y: fromY }, end)} />
+      <path className="react-flow__edge-path" d={pathOf(from, end)} />
       <Head {...end} />
     </g>
   )

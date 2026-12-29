@@ -28,12 +28,12 @@ test('a box says in words what it waits for and what it holds up', () => {
   const said = (id: string) => {
     const [one, box] = [linkedRows.find((its) => its.id === id), map.boxes.find((its) => its.id === id)]
     const [waits, holds] = [map.ties.filter(({ to }) => to === id).map(({ from }) => from), map.ties.filter(({ from }) => from === id).map(({ to }) => to)]
-    return one && box && boxSaid(one, { box, steps: map.chain.ids.length, isInCircle: false, team: one.team === 'TST' ? null : 'Other team', waits, holds }, known, today)
+    return one && box && boxSaid(one, { box, steps: map.chain.ids.length, isInCircle: false, team: one.team === 'TST' ? null : 'Website', waits, holds }, known, today)
   }
   expect(said('TST-35')).toBe('TST-35, Compare both sides and list anything missing, To do, High priority, step 4 of 5 of the longest chain, waits for OTH-12 and TST-34, holds up TST-36')
   expect(said('TST-14')).toContain('holds up TST-17')
   expect(said('TST-14')).not.toContain('waits for')
-  expect(said('OTH-12')).toContain('team Other team, not in this view, holds up TST-35')
+  expect(said('OTH-12')).toContain('team Website, not in this view, holds up TST-35')
 })
 
 test('a line says who will wait for whom, and a circle who is in it', () => {

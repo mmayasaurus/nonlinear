@@ -1,28 +1,39 @@
-import { WIDE, type Point } from './places.ts'
+import { BELOW, HIGH, WIDE, type Point } from './places.ts'
 
 /** How long the head of an arrow is. */
 export const HEAD = 10
 /** How far a line that leads back to the left goes out to the side first. */
-const OUT = 60
+const OUT = 34
+/** Halfway into the gap over a box. */
+const OVER = HIGH / 2 + BELOW / 2
 
 /** A line as SVG draws it: from the right side of one box to the left side of another, and straight
-    through the columns that it passes. In a circle one line leads back to the left. */
+    through the columns that it passes. In a circle one line leads back to the left: it goes over
+    the two boxes, because behind them nobody would see it. */
 export function pathOf(from: Point, to: Point, by: readonly Point[] = []): string {
-  const isBack = to.x < from.x
-  const way = isBack ? -1 : 1
-  let path = `M${String(from.x)} ${String(from.y)}`
-  let at = from
-  /** `out` and `into`: to which side it leaves the last point, and from which it comes to the next. */
-  const curve = (next: Point, out: number, into: number) => {
-    const bend = isBack ? OUT : Math.max(0, next.x - at.x) / 2
-    path += `C${String(at.x + out * bend)} ${String(at.y)} ${String(next.x - into * bend)} ${String(next.y)} ${String(next.x)} ${String(next.y)}`
-    at = next
+  const end = { x: to.x - HEAD, y: to.y }
+  const said = ({ x, y }: Point) => `${String(x)} ${String(y)}`
+  /** From where to where, and to which side it bends there: 1 is to the right. */
+  const curve = (a: Point, b: Point, out: number, into: number, bend: number) =>
+    `C${said({ x: a.x + out * bend, y: a.y })} ${said({ x: b.x - into * bend, y: b.y })} ${said(b)}`
+  if (to.x >= from.x) {
+    let path = `M${said(from)}`
+    let at = from
+    for (const { x, y } of by) {
+      const next = { x: x - WIDE / 2, y }
+      path += `${curve(at, next, 1, 1, (next.x - at.x) / 2)}H${String(x + WIDE / 2)}`
+      at = { x: x + WIDE / 2, y }
+    }
+    return path + curve(at, end, 1, 1, Math.max(0, end.x - at.x) / 2)
   }
-  by.forEach(({ x, y }, i) => {
-    curve({ x: x - (way * WIDE) / 2, y }, i === 0 ? 1 : way, way)
-    at = { x: x + (way * WIDE) / 2, y }
-    path += `H${String(at.x)}`
-  })
-  curve({ x: to.x - HEAD, y: to.y }, by.length === 0 ? 1 : way, 1)
-  return path
+  // Out to the right and over its own box, through the columns between, over the other box, down.
+  const over = { x: from.x, y: from.y - OVER }
+  let at = { x: Math.max(from.x - WIDE, to.x + WIDE), y: over.y }
+  let path = `M${said(from)}${curve(from, over, 1, -1, OUT)}H${String(at.x)}`
+  for (const { x, y } of [...by, { x: to.x + WIDE / 2, y: to.y - OVER }]) {
+    const next = { x: x + WIDE / 2, y }
+    path += `${curve(at, next, -1, -1, Math.max(0, at.x - next.x) / 2)}H${String(x - WIDE / 2)}`
+    at = { x: x - WIDE / 2, y }
+  }
+  return path + curve(at, end, -1, 1, OUT)
 }

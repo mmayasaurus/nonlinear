@@ -10,7 +10,7 @@ export const today = '2026-12-26'
 
 const [team] = usuallyKnown.teams
 /** A second team, for the one issue that isn't of this one. */
-export const known: Known = { ...usuallyKnown, teams: team ? [team, { ...team, id: 2, prefix: 'OTH', name: 'Other team' }] : [] }
+export const known: Known = { ...usuallyKnown, teams: team ? [team, { ...team, id: 2, prefix: 'OTH', name: 'Website' }] : [] }
 
 /** Noon there, in the time zone of whoever looks. */
 const at = (day: string) => new Date(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10)), 12).getTime()
