@@ -207,18 +207,20 @@ export function SnoozeBar({ snoozed: { until }, isGoing, onWake, onChange, retur
         <strong>Snoozed {words}</strong>
         <span>{time === '' ? 'It comes back when you wake it' : `It comes back at ${time}`}, or as soon as something happens on it.</span>
       </p>
-      <Button
-        ref={changeRef}
-        isPending={isGoing}
-        onPress={({ target }) => {
-          onChange(target as HTMLElement)
-        }}
-      >
-        Change…
-      </Button>
-      <Button look="primary" isPending={isGoing} onPress={onWake}>
-        Wake it
-      </Button>
+      <div className="snooze-bar-does">
+        <Button
+          ref={changeRef}
+          isPending={isGoing}
+          onPress={({ target }) => {
+            onChange(target as HTMLElement)
+          }}
+        >
+          Change…
+        </Button>
+        <Button look="primary" isPending={isGoing} onPress={onWake}>
+          Wake it
+        </Button>
+      </div>
     </div>
   )
 }

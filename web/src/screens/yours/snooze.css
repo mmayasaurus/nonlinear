@@ -19,11 +19,18 @@
     align-items: center;
     gap: 10px 8px;
     max-width: 720px;
+    margin-bottom: 5px;
     padding: 11px 11px 11px 15px;
     border-radius: 10px;
     background: var(--well);
     --ko: var(--well);
 
+    /* If there is no room beside the words, both go below them, and not one alone. */
+    .snooze-bar-does {
+      display: flex;
+      gap: 8px;
+      margin-left: auto;
+    }
     > p {
       flex: 1 1 240px;
       min-width: 0;
