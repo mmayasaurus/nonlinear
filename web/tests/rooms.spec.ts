@@ -801,8 +801,9 @@ test('whoever scrolls up while the texts still grow isn’t taken back to the en
   await scrolls(page).evaluate((box) => { box.scrollTop = box.scrollHeight })
   await page.evaluate(() => new Promise((done) => setTimeout(done, 100)))
   await scrolls(page).evaluate((box) => {
-    window.dispatchEvent(new CustomEvent('gallery-do', { detail: 'agent-writes' }))
+    window.addEventListener('scroll', (event) => { event.stopPropagation() }, true)
     box.scrollTop -= 400
+    window.dispatchEvent(new CustomEvent('gallery-do', { detail: 'agent-writes' }))
   })
   await expect(lines(page).last()).toContainText('Something new from agent-b.')
   await page.evaluate(() => new Promise((done) => setTimeout(done, 200)))

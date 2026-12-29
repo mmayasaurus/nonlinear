@@ -59,7 +59,6 @@ export function useAtEnd({ hasNewest, last, wrote, onEnd, onMoved }: AtEnd) {
     }
     const grown = new ResizeObserver(() => {
       if (sizeOf(at) === size.current) return
-      lookUp(at)
       if (isAtEnd.current) at.scrollTop = at.scrollHeight
       size.current = sizeOf(at)
       top.current = at.scrollTop
