@@ -5,6 +5,7 @@ import type { TeamView } from '../../wire/TeamView.ts'
 import { hadOf } from '../../store/ops.ts'
 import { useGo } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
+import { useUndoing } from '../shell/undoing.tsx'
 import { MoveTeam, movedInWords } from './move-team.tsx'
 
 /** Moves these issues to another team, for whatever screen shows them. `rows`: as they are now,
@@ -14,7 +15,8 @@ export function MovingTeam({ rows, onClose }: { rows: readonly IssueRow[]; onClo
   const all = useRows()
   const go = useGo()
   const off = useNotNow()
-  const { send, isSaving, refused, forget } = useSend()
+  const undoing = useUndoing()
+  const { send, isSaving, refused, forget } = useSend(undoing.sent)
   const close = () => {
     forget()
     onClose()
@@ -27,6 +29,7 @@ export function MovingTeam({ rows, onClose }: { rows: readonly IssueRow[]; onClo
     send({ owner: { move_to_team: { ids: rows.map(({ id }) => id), team: prefix, had } } }, (moved) => {
       onClose()
       if (!moved) return
+      undoing.noted(moved.events, moved.issues.map(({ to }) => to))
       const [first, second] = moved.issues
       toast({
         ...movedInWords(moved, name),

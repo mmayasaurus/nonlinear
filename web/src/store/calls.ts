@@ -85,8 +85,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   create: string
   edit: number[]
   edit_issue: number[]
-  relate: null
-  unrelate: null
+  relate: number[]
+  unrelate: number[]
   resolve: null
   done: Outcome
   learn: number

@@ -8,6 +8,7 @@ import { useAnswer, useDrafts, useNotNow, useStore } from '../../store/hooks.tsx
 import { placeInWords } from '../issue/gone.ts'
 import { whoName } from '../issues/words.tsx'
 import { Head } from './head.tsx'
+import { useUndoing } from './undoing.tsx'
 
 interface GoneIssueProps {
   id: string
@@ -22,6 +23,7 @@ interface GoneIssueProps {
     still a draft, and no page shows its fields, so it stands here. */
 export function GoneIssue({ id, says, home }: GoneIssueProps) {
   const store = useStore()
+  const undoing = useUndoing()
   const off = useNotNow()
   const { answer: trash } = useAnswer({ window: 'trash' }, { parts: ['trash'] })
   // The server names it as it was called last, and that can be another ID than the one asked for.
@@ -36,8 +38,10 @@ export function GoneIssue({ id, says, home }: GoneIssueProps) {
     setGoing(true)
     const { key, answer } = store.send({ owner: { put_back: [{ kind: 'issue', id: it }] } })
     call.current = key
+    undoing.sent(answer)
     answer.then(
-      () => {
+      ({ events }) => {
+        undoing.noted(events, [it])
         // Its page stands here again by itself.
         setGoing(false)
       },

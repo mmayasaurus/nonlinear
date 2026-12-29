@@ -569,6 +569,75 @@ test.describe('the page of an issue', () => {
     await expect(heading(second, 'Dye the wool')).toBeVisible()
   })
 
+  test('⌘Z takes back what it was tied to, that it was put back and that it went to another team, before anything older', async ({ nonlinear, openWindow }) => {
+    await nonlinear.call({ owner: { add_team: { prefix: 'WEB', name: 'Website' } } })
+    const other = await file(nonlinear.call, 'Card the fleece')
+    const { id, page } = await opened({ nonlinear, openWindow }, {}, true)
+    await fact(page, 'priority').getByRole('button').click()
+    await page.getByRole('option', { name: 'High' }).click()
+    await has(nonlinear, id).toBe({ priority: 2 })
+    const tie = async (how: string) => {
+      await button(page, /^(Tie it to another issue|Add another)$/).click()
+      await page.mouse.move(3, 3)
+      await page.getByRole('menuitem', { name: how }).click()
+      await page.keyboard.type('fleece')
+      await page.getByRole('menuitem', { name: /Card the fleece/ }).click()
+    }
+    await tie('Is blocked by')
+    await has(nonlinear, id).toBe({ blocked_by: [other] })
+    // It shows on this page, so nothing is asked.
+    await undo(page)
+    await has(nonlinear, id).toBe({ blocked_by: [], priority: 2 })
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
+
+    // Taken off, and back on.
+    await tie('Is blocked by')
+    await has(nonlinear, id).toBe({ blocked_by: [other] })
+    await button(page, `More about the tie to ${other}`).click()
+    await page.mouse.move(3, 3)
+    await page.getByRole('menuitem', { name: 'Take it away' }).click()
+    await has(nonlinear, id).toBe({ blocked_by: [] })
+    await undo(page)
+    await has(nonlinear, id).toBe({ blocked_by: [other], priority: 2 })
+    await undo(page)
+    await has(nonlinear, id).toBe({ blocked_by: [], priority: 2 })
+
+    // What it belongs to, and what belongs to it: that is a change of the other issue.
+    await tie('Belongs to')
+    await has(nonlinear, id).toBe({ parent: other })
+    await undo(page)
+    await has(nonlinear, id).toBe({ parent: null, priority: 2 })
+    await nonlinear.call({ edit: [{ what: { issue: other }, changes: [{ field: 'parent', from: null, to: id }] }] })
+    await button(page, `More about the tie to ${other}`).click()
+    await page.mouse.move(6, 6)
+    await page.getByRole('menuitem', { name: 'Take it away' }).click()
+    await has(nonlinear, other).toBe({ parent: null })
+    await undo(page)
+    await has(nonlinear, other).toBe({ parent: id })
+    await has(nonlinear, id).toBe({ priority: 2 })
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
+
+    // Somebody else put it in the trash, and it is put back here.
+    await nonlinear.call({ owner: { trash: [{ kind: 'issue', id, held_by: null }] } })
+    await button(page, 'Put it back').click()
+    await expect(heading(page, 'Dye the wool')).toBeVisible()
+    await undo(page)
+    await expect(page.getByRole('heading', { name: `${id} is in the trash` })).toBeVisible()
+    await button(page, 'Put it back').click()
+    await expect(heading(page, 'Dye the wool')).toBeVisible()
+
+    await button(page, `More about ${id}`).click()
+    await page.mouse.move(3, 3)
+    await page.getByRole('menuitem', { name: 'Move it to another team…' }).click()
+    await button(page, 'Move it to Website').click()
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/issue/WEB-1')
+    await expect(heading(page, 'Dye the wool')).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await undo(page)
+    await expect.poll(() => new URL(page.url()).pathname).toBe(`/issue/${id}`)
+    await has(nonlinear, id).toBe({ priority: 2 })
+  })
+
   test('two windows show the same, and an agent who changes the title meanwhile loses nothing and wipes nothing', async ({ nonlinear, openWindow }) => {
     const { id, page } = await opened({ nonlinear, openWindow }, {}, true)
     const second = await openWindow({ path: `/issue/${id}` })

@@ -734,10 +734,13 @@ made-up data. `web/tests/real.spec.ts` tries the real ones, in the window, on a 
   it with an "Undo", for whatever doesn't show where it was pressed. `undo(event, together)` is for a
   line of the history, and asks first if it takes back more than that line says.
   `noted(events, issues, text)` is for a change that shows by itself: ⌘Z takes it back too. `text`
-  says what was changed if it is no issue. Settings take `useNotedEdit` and `useNotedField` from
-  `./shell/noted.ts` instead of the store's, which do that. Give
+  says what was changed if it is no issue. Settings and the shared brain take `useNotedEdit` and
+  `useNotedField` from `./shell/noted.ts` instead of the store's, which do that. Give
   `sent(answer)` each of these calls at once, so that ⌘Z waits for it and doesn't take back the
-  change before. ⌘Z never touches a change that this window didn't make.
+  change before. A form does that with `useSend(undoing.sent)`. For something new, which can't be
+  taken back, there is `isNew`, and `useNotedNew` for a form: ⌘Z says so then. ⌘Z never touches a
+  change that this window didn't make. `./shell/tells.test.ts` finds a change that a screen sends and
+  tells nobody of, if the core can take it back.
 - **An issue that goes to another team** gets another ID and is the same issue. Its screen goes on,
   with the field that somebody types in. So a `key` for an issue is `useSameIssue(id)` and never the
   ID, and what you note about an issue goes by `store.calledNow(id)`. A screen gets the new ID as a

@@ -58,7 +58,9 @@ export function Mine() {
     },
   )
   const onEdit = (edits: Edit[]) => {
-    store.edit(edits).then(
+    const answer = store.edit(edits)
+    undoing.sent(answer)
+    answer.then(
       (events) => {
         undoing.changed(`${nameOfChange({ edit: edits }, known)} was changed.`, events, edits.flatMap(({ what }) => ('issue' in what ? [what.issue] : [])))
       },

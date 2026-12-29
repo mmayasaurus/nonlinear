@@ -149,7 +149,7 @@ async function find(store: Store, words: string): Promise<readonly FoundIssue[]>
 
 /** The call that ties two issues, or takes that away. The other way round is the same tie, seen
     from the other issue. */
-function tie(id: string, kind: TieKind | 'duplicated_by', other: string, does: 'relate' | 'unrelate'): Op {
+function tie(id: string, kind: TieKind | 'duplicated_by', other: string, does: 'relate' | 'unrelate') {
   const [from, name, to] =
     kind === 'blocked_by' ? [other, 'blocks', id]
     : kind === 'duplicated_by' ? [other, 'duplicate', id]
@@ -218,8 +218,12 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const check = (pass: boolean, text: string, then: () => void) => {
     send(checkPlace(checkedSince(issue)), text, { check: { id, had, pass, text } }, then)
   }
+  /** It shows on this page, whichever of the two issues it is a change of. */
+  const changeTie = (op: Extract<Op, { edit: unknown } | { relate: unknown } | { unrelate: unknown }>) => {
+    undoing.sent(send('ties', null, op, saved(nothing)).answer)
+  }
   const parentOf = (child: string, from: string | null, to: string | null) => {
-    send('ties', null, { edit: [{ what: { issue: child }, changes: [{ field: 'parent', from, to }] }] })
+    changeTie({ edit: [{ what: { issue: child }, changes: [{ field: 'parent', from, to }] }] })
   }
   const attach = async (file: File) => {
     if (file.size > MOST) throw new Error(tooBig(file.size))
@@ -296,12 +300,12 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
         onSearch={setTyped}
         onTie={(kind, other) => {
           if (kind === 'parent') parentOf(id, issue.parent, other)
-          else send('ties', null, tie(id, kind, other, 'relate'))
+          else changeTie(tie(id, kind, other, 'relate'))
         }}
         onUntie={({ kind, issue: other }: Link) => {
           if (kind === 'parent') parentOf(id, other, null)
           else if (kind === 'child') parentOf(other, id, null)
-          else send('ties', null, tie(id, kind as TieKind | 'duplicated_by', other, 'unrelate'))
+          else changeTie(tie(id, kind as TieKind | 'duplicated_by', other, 'unrelate'))
         }}
         onMoveTeam={teams.length > 1 ? () => { setMoving(true) } : undefined}
         onCopyMarkdown={() => {

@@ -182,7 +182,7 @@ function Joining({ label, others, issuesOf, onClose, returnTo }: { label: LabelV
   const [chosen, setChosen] = useState<number | null>(null)
   const off = useNotNow()
   const undoing = useUndoing()
-  const { send, isSaving, refused, forget } = useSend()
+  const { send, isSaving, refused, forget } = useSend(undoing.sent)
   const into = others.find(({ id }) => id === chosen)
   const isStill = useStillSays('')
   const all = {

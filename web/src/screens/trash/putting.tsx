@@ -28,7 +28,7 @@ export function PuttingInTrash({ what, name, onClose, onGone, returnTo }: Puttin
   const hasPage = useIsBuilt()('/issue/:issue')
   // Any issue can come into it or be claimed in it while the question is open.
   const { answer, problem } = useAnswer({ window: { before_trash: what } }, { anyIssue: true, parts: ['projects', 'teams', 'labels', 'brain', 'crew'] })
-  const { send, isSaving, refused } = useSend()
+  const { send, isSaving, refused } = useSend(undoing.sent)
   // Once it is there the server has no such thing any more. The question stands as it was until
   // the yes is here.
   const isStill = useStillSays('')
