@@ -67,7 +67,7 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 | Mobile app | 2 |
 | Working without internet | 2 |
 | Preferences and profile | 1b, with name, username and picture. A page for each person and each agent, with who can see each part: 9f |
-| Underlined links, Enter sends a comment | Links are underlined for everybody, 1b. Enter: 9h, Task 9 |
+| Underlined links, Enter sends a comment | Links are underlined for everybody, 1b, without a switch, because color alone doesn't reach everybody. Enter: 9h, Task 9 |
 | Emoji of your own | 9h, Task 15 |
 
 ## Planning
@@ -183,7 +183,7 @@ Four of Linear's AI features use Linear's credits: the cloud agent, automations,
 | Signing in to the MCP server through a company's own service | Not needed on your own Mac: `non mcp` has a key for each agent, and nobody signs in. For a company with a home on a server: 9h, Task 37 |
 | API keys, public API, webhooks | 9e |
 | Export: everything, a list as a table file (CSV), an issue as PDF | 9e. Backups 1a. Beyond Linear: one project, page or chat as a locked file for another Nonlinear, 9e |
-| Importers: Linear, GitHub Issues, Jira, Asana, Shortcut, command line | Linear 1c, the rest 9e, as a page in the window. No command is planned for it |
+| Importers: Linear, GitHub Issues, Jira, Asana, Shortcut, command line | Linear 1c, the rest 9e, as a page in the window, also the files of Trello, Pivotal Tracker and GitLab. No command is planned for it |
 
 ## Connections to other services
 
@@ -192,7 +192,7 @@ Four of Linear's AI features use Linear's credits: the cloud agent, automations,
 | GitHub, including company versions | 3; company versions 9e, Task 15c |
 | GitLab, Origin | GitLab 9e. Origin later in 9e, because it is still a beta that may change |
 | Slack, Discord, Microsoft Teams | 9e |
-| A Slack channel for each project, an agent that takes requests in Slack | Notices for each project, then issues from a message: 9e, Tasks 7 and 15. A channel made for each project, and asking there: 9h, Task 36, off at first |
+| A Slack channel for each project, an agent that takes requests in Slack | Notices for each project, then issues from a message, then an agent that takes requests: 9e, Tasks 7 and 15. A channel made for each project, and questions there: 9h, Task 36, off at first. **Left out:** starting an agent on code from there, because what comes from outside starts nothing |
 | Figma, Notion, Google Sheets, Airbyte, Zapier | 9e |
 | Sentry, Jira | 9e |
 | Zendesk, Intercom, Front, Salesforce, Gong | 9e |
