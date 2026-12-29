@@ -2,11 +2,12 @@
 // so that the window around them can be tried before a real one is built.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
-import { ListLayout, Virtualizer } from 'react-aria-components/Virtualizer'
+import { Virtualizer } from 'react-aria-components/Virtualizer'
 import { Button } from '../../../parts/button.tsx'
 import { Dialog } from '../../../parts/dialog.tsx'
 import { Field } from '../../../parts/field.tsx'
 import { TextLink } from '../../../parts/link.tsx'
+import { ListLayout } from '../../../parts/list-layout.ts'
 import { Words } from '../../../parts/long-words.tsx'
 import { Segments } from '../../../parts/segments.tsx'
 import { toast } from '../../../parts/toast.tsx'

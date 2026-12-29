@@ -2075,6 +2075,82 @@ test('the bar for several covers no row, and the one with the focus stays in sig
   }
 })
 
+/** Where the keyboard is in its list or column, counted from 1, and how many lines that has. */
+const place = (page: Page) =>
+  page.evaluate(() => {
+    const has = document.activeElement
+    return { at: Number(has?.getAttribute('aria-rowindex')), of: Number(has?.closest('[role=grid]')?.getAttribute('aria-rowcount')) }
+  })
+/** Scrolls there as somebody does it, bit by bit, and gives the focus to the last one in sight. */
+const goDown = (page: Page, list: Locator, share: number) =>
+  list.evaluate(async (one, to) => {
+    const picture = () => new Promise(requestAnimationFrame)
+    for (let step = 1; step <= 12; step++) {
+      one.scrollTop = ((one.scrollHeight - one.clientHeight) * to * step) / 12
+      await picture()
+      await picture()
+    }
+    const { bottom } = one.getBoundingClientRect()
+    const seen = [...one.querySelectorAll<HTMLElement>('[data-issue]')].filter((it) => it.getBoundingClientRect().bottom <= bottom)
+    seen.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).at(-1)?.focus()
+  }, share).then(() => pictures(page))
+
+for (const layout of ['list', 'board']) {
+  // A list of React Aria took itself for wholly laid out from about three quarters on. What came
+  // below that was never drawn, and couldn't get the focus. See `src/parts/list-layout.ts`.
+  test(`far down in a long ${layout}, End leads to the last one`, async ({ page }) => {
+    await open(page, { layout, rows: '200' })
+    await goDown(page, page.locator(layout === 'list' ? '.issue-list' : '.issue-cards').first(), 0.8)
+    const { at, of } = await place(page)
+    expect(at).toBeGreaterThan(0)
+    expect(at).toBeLessThan(of - 1)
+    await page.keyboard.press('End')
+    await expect.poll(() => place(page)).toEqual({ at: of, of })
+    await pictures(page)
+    expect(await place(page)).toEqual({ at: of, of })
+  })
+
+  test(`far down in a long ${layout}, arrows that come faster than the pictures lose nothing`, async ({ page }) => {
+    await open(page, { layout, rows: '200' })
+    await goDown(page, page.locator(layout === 'list' ? '.issue-list' : '.issue-cards').first(), 0.7)
+    const { at, of } = await place(page)
+    expect(at).toBeGreaterThan(0)
+    expect(at).toBeLessThan(of - 3)
+    // All between two pictures, so that the list can't scroll after them. A slow computer does the same.
+    const end = await page.evaluate(async (last) => {
+      const now = () => Number(document.activeElement?.getAttribute('aria-rowindex'))
+      for (let before = 0; now() > before && now() < last; ) {
+        before = now()
+        document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', bubbles: true, cancelable: true }))
+        // React draws what a key changes right after it, before anything else.
+        for (let turn = 0; turn < 20; turn++) await Promise.resolve()
+      }
+      return now()
+    }, of)
+    expect(end).toBe(of)
+    await pictures(page)
+    expect(await place(page)).toEqual({ at: of, of })
+  })
+}
+
+for (const [layout, rows] of [['list', '22'], ['board', '62']] as const) {
+  test(`at the end of a short ${layout} that got lower, Home leads to the first one`, async ({ page }) => {
+    await page.setViewportSize({ width: 1194, height: 826 })
+    await open(page, { layout, rows })
+    const list = page.locator(layout === 'list' ? '.issue-list' : '.issue-cards').first()
+    const first = Number(await list.locator('[data-issue]').first().getAttribute('aria-rowindex'))
+    await goDown(page, list, 1)
+    // The bar takes some of the room.
+    await page.keyboard.press('x')
+    await expect(bar(page)).toBeVisible()
+    await pictures(page)
+    const { at, of } = await place(page)
+    expect(at).toBeGreaterThan(first)
+    await page.keyboard.press('Home')
+    await expect.poll(() => place(page)).toEqual({ at: first, of })
+  })
+}
+
 test('a press doesn’t move the list, also on a row that is cut by its edge', async ({ page }) => {
   await open(page, { rows: '200' })
   const list = page.locator('.issue-list')
