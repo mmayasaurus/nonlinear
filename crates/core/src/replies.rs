@@ -65,6 +65,9 @@ impl Store {
     /// the answer goes. A window can be away for longer than a week.
     pub fn forget_old_replies(&self) -> Result<(), CoreError> {
         self.write(&SYSTEM, "forget_old_replies", &(), |tx| {
+            if self.is_going_back() {
+                return Ok(());
+            }
             let gone = tx.conn.execute(
                 "UPDATE requests SET reply = NULL, input_hash = NULL, op = NULL
                       WHERE at < ?1 AND reply IS NOT NULL",

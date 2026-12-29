@@ -28,11 +28,10 @@ const seen = (page: Page) => page.waitForTimeout(500)
 const inOrder = (its: Locator) => its.locator('[data-issue]').evaluateAll((all) => all.map((one) => (one as HTMLElement).dataset['issue']))
 
 test.describe('the list and the board', () => {
-  test('the window opens on the issues of the last team, and what is filed shows there by itself', async ({ nonlinear, openWindow }) => {
-    const page = await openWindow()
+  test('the issues of a team show, and what is filed comes by itself', async ({ nonlinear, openWindow }) => {
+    const page = await openWindow({ path: '/team/TST/issues' })
     await expect(heading(page, 'All issues')).toBeVisible()
     await expect(page.getByText('Nothing here yet')).toBeVisible()
-    expect(new URL(page.url()).pathname).toBe('/team/TST/issues')
     const agent = await nonlinear.asAgent('agent-a')
     const [first, second] = [await file(agent.call, 'Dye the wool'), await file(nonlinear.call, 'Card the fleece')]
     await expect(row(page, first)).toContainText('Dye the wool')
@@ -52,7 +51,7 @@ test.describe('the list and the board', () => {
   test('status, priority, owner and labels change by keys and by mouse, and one press takes each back', async ({ nonlinear, openWindow }) => {
     await nonlinear.call({ owner: { add_label_to_team: { team: null, group: null, name: 'Urgent wool', color: null } as never } })
     const { first, second } = await two(nonlinear)
-    const page = await openWindow()
+    const page = await openWindow({ path: '/team/TST/issues' })
     await expect(row(page, second)).toBeVisible()
     await seen(page)
     await row(page, first).focus()
@@ -179,7 +178,7 @@ test.describe('the list and the board', () => {
 
   test('two windows have two views, a new one begins with the last, and coming back leads to the same line', async ({ nonlinear, openWindow }) => {
     const { first, second } = await two(nonlinear)
-    const [one, other] = [await openWindow(), await openWindow()]
+    const [one, other] = [await openWindow({ path: '/team/TST/issues' }), await openWindow({ path: '/team/TST/issues' })]
     await expect(row(one, first)).toBeVisible()
     await expect(row(other, first)).toBeVisible()
     await one.getByRole('button', { name: 'Display' }).click()
@@ -192,7 +191,7 @@ test.describe('the list and the board', () => {
     await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).prefs).toHaveProperty(['view.team-1', 'groupBy'], 'priority')
     // The other window keeps its own.
     await expect(other.locator('.issue-group')).toContainText(['To do'])
-    const third = await openWindow()
+    const third = await openWindow({ path: '/team/TST/issues' })
     await expect(third.locator('.issue-group')).toContainText(['No priority'])
 
     await seen(one)
@@ -209,7 +208,7 @@ test.describe('the list and the board', () => {
     const last = new Date(year, month - 1, day, 23, 59, 30)
     const id = await file(nonlinear.call, 'Dye the wool', { due_on: '2027-02-10' })
     // A page that is loaded anew ends the connection that it had.
-    const page = await openWindow({ mayComplain: true })
+    const page = await openWindow({ path: '/team/TST/issues', mayComplain: true })
     await page.clock.install({ time: last })
     await page.reload()
     await expect(row(page, id)).toBeVisible()
@@ -220,7 +219,7 @@ test.describe('the list and the board', () => {
 
   test('the trash says what is about to happen, and brings it back', async ({ nonlinear, openWindow }) => {
     const { first, second } = await two(nonlinear)
-    const page = await openWindow()
+    const page = await openWindow({ path: '/team/TST/issues' })
     await row(page, first).click({ modifiers: ['Meta'] })
     await page.getByRole('toolbar').getByRole('button', { name: 'Trash' }).click()
     await page.getByRole('button', { name: 'Put in the trash' }).click()
@@ -233,7 +232,7 @@ test.describe('the list and the board', () => {
   test('issues move to another team with a new number, and it is said what stays behind', async ({ nonlinear, openWindow }) => {
     await nonlinear.call({ owner: { add_team: { prefix: 'WEB', name: 'Website' } } })
     const { first } = await two(nonlinear)
-    const page = await openWindow()
+    const page = await openWindow({ path: '/team/TST/issues' })
     await row(page, first).click({ modifiers: ['Meta'] })
     await page.getByRole('toolbar').getByRole('button', { name: 'More' }).click()
     await page.getByRole('menuitem', { name: 'Move it to another team…' }).click()
@@ -246,7 +245,7 @@ test.describe('the list and the board', () => {
 
   test('what the server refuses is said, and shows as it was', async ({ nonlinear, openWindow }) => {
     const { first } = await two(nonlinear)
-    const page = await openWindow({ mayComplain: true })
+    const page = await openWindow({ path: '/team/TST/issues', mayComplain: true })
     await expect(row(page, first)).toBeVisible()
     await seen(page)
     await row(page, first).focus()
@@ -296,7 +295,7 @@ test.describe('the page of an issue', () => {
   test('⌘Z asks before it takes back what isn’t on the page, or not all of it', async ({ nonlinear, openWindow }) => {
     const { first, second } = await two(nonlinear)
     const third = await file(nonlinear.call, 'Spin the yarn')
-    const page = await openWindow()
+    const page = await openWindow({ path: '/team/TST/issues' })
     const changes = async (ids: string[], name: string) => {
       for (const id of ids) await row(page, id).click({ modifiers: ['Meta'] })
       await page.getByRole('toolbar').getByRole('button', { name: /^Priority/ }).click()

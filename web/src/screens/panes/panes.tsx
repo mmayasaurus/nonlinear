@@ -115,6 +115,7 @@ export function PaneList({ label, groups, open, onOpen, onPress, isOwn = nobodyH
           {...lettersAreShortcuts}
           aria-label={label}
           className="pane-list"
+          data-place="pane-list"
           items={lines}
           selectionMode="single"
           selectionBehavior="replace"
@@ -178,7 +179,7 @@ interface OpenedProps {
 export function Opened({ face, who, about, children, foot }: OpenedProps) {
   return (
     <section className="opened" aria-label="What is open">
-      <Scroller label="What is open" className="opened-scroll">
+      <Scroller label="What is open" className="opened-scroll" place="opened">
         <article className="opened-text">
           {who !== undefined && (
             <div className="opened-who">

@@ -2468,6 +2468,50 @@ test('a window that goes before anything is loaded opens no stream after that', 
   expect(server.names().filter((name) => name === 'basics')).toHaveLength(1)
 })
 
+test('a comment that was sent leaves only the words written after it', async () => {
+  const store = await open(one())
+  store.write('TST-2', 'comment', 'First.\n\nSecond.')
+  store.putAway('TST-2', 'comment', 'First.')
+  expect(store.drafts('TST-2').drafts['comment']?.text).toBe('Second.')
+})
+
+test('a line of the shared brain keeps its project across windows and saves as the text field', async () => {
+  const server = one()
+  const first = await open(server)
+  first.write('fact-4', 'text.1', 'New words', 'Old words')
+  first.saveDrafts()
+  await until('the words to be saved', () => draftOn(server, 'draft.fact-4.text.1') === 'New words')
+  const next = await open(server)
+  expect(next.allDrafts()).toMatchObject([{ about: 'fact-4', name: 'text.1', from: 'Old words', text: 'New words' }])
+  server.byHand.add('edit')
+  const saved = next.saveField({ fact: 4 }, 'text', 'shown', 'text.1')
+  expect(saved).toBeDefined()
+  await until('the edit', () => server.held.length > 0)
+  expect(server.sent.at(-1)?.op).toEqual({ edit: [{ what: { fact: 4 }, changes: [{ field: 'text', from: 'Old words', to: 'New words' }] }] })
+  held(server).answer([1])
+  await saved
+  expect(next.allDrafts()).toEqual([])
+})
+
+test('a line that counts in two projects saves the words of the project where somebody saves', async () => {
+  const server = one()
+  const store = await open(server)
+  store.write('fact-4', 'text.1', 'From the first', 'Old words')
+  store.write('fact-4', 'text.2', 'From the second', 'Old words')
+  server.byHand.add('edit')
+  const saved = store.saveField({ fact: 4 }, 'text', 'shown', 'text.2')
+  await until('the edit', () => server.held.length > 0)
+  expect(server.sent.at(-1)?.op).toEqual({ edit: [{ what: { fact: 4 }, changes: [{ field: 'text', from: 'Old words', to: 'From the second' }] }] })
+  // Somebody writes on before the answer comes. Only those words stand on what was saved.
+  store.write('fact-4', 'text.2', 'From the second, and more', 'Old words')
+  held(server).answer([1])
+  await saved
+  expect(store.drafts('fact-4').drafts).toEqual({
+    'text.1': { from: 'Old words', text: 'From the first' },
+    'text.2': { from: 'From the second', text: 'From the second, and more' },
+  })
+})
+
 test('a draft is put away by the text that was sent, so what somebody wrote since stays', async () => {
   const server = one()
   const store = await open(server)
@@ -3998,6 +4042,17 @@ test.each([
   await until('the new list', () => store.unsaved().length === 0)
 })
 
+test('new words for a line of the shared brain have it asked for again at once, and not first when the change is told', async () => {
+  const server = one()
+  const store = await open(server)
+  server.answers = { brain: () => ({ lines: [], more: false }), edit: () => [1] }
+  const brain = { window: { brain: { project: 1, before: null, limit: 10 } } }
+  store.watch(brain, { parts: ['brain'] })
+  await until('the lines', () => !!store.answered(brain).answer)
+  await store.edit([{ what: { fact: 7 }, changes: [{ field: 'text', from: 'Old.', to: 'New.' }] }])
+  await until('the lines once more', () => server.names().filter((name) => name === 'brain').length === 2)
+})
+
 test('Undo cannot bring a refused setting back after the last choice loaded', async () => {
   const server = one()
   const store = await open(server)
@@ -5478,4 +5533,53 @@ test('after an uncertain change a conflict on the hook file gives no proof about
   held(server).refuse(409, 'The file changed.')
   await until('the conflict', () => store.unsaved()[0]?.says === 'The file changed.')
   expect(store.unsaved()[0]?.mayBeDone).toBe(true)
+})
+
+test('after going back, a new edit starts with the draft that is there in the backup', async () => {
+  const server = one()
+  const key = 'draft.TST-1.comment'
+  server.drafts.set(key, { key, value: { from: '', text: 'Later' }, at: 5 })
+  const store = await open(server)
+  server.goAway()
+  await until('away', () => store.standing().is === 'away')
+  store.write('TST-1', 'comment', 'Only here')
+  store.saveDrafts()
+  server.comeBack('two', { rows: [row('TST-1')], at: 40 })
+  server.drafts.set(key, { key, value: { from: '', text: 'Earlier' }, at: 2 })
+  await until('back', () => store.standing().is === 'here')
+  expect(server.names()).not.toContain('set_draft')
+  const held = store.unsaved().find(({ says }) => says === words.otherData)
+  expect(held?.canDrop).toBe(true)
+  held?.drop()
+  expect(store.drafts('TST-1').drafts['comment']?.text).toBe('Earlier')
+  store.write('TST-1', 'comment', 'Earlier and more')
+  store.saveDrafts()
+  await until('the new edit', () => server.names().includes('set_draft'))
+  expect(server.sent.find(({ op }) => JSON.stringify(op).includes('set_draft'))?.op).toEqual({
+    window: { set_draft: { key, there: 'Earlier', value: { from: '', text: 'Earlier and more' } } },
+  })
+})
+
+test('after going back a field shows the draft of the backup, and the words from before stay in the list', async () => {
+  const server = one()
+  const key = 'draft.TST-1.comment'
+  server.drafts.set(key, { key, value: { from: '', text: 'Later' }, at: 5 })
+  const store = await open(server)
+  server.goAway()
+  await until('away', () => store.standing().is === 'away')
+  store.write('TST-1', 'comment', 'Only here')
+  server.comeBack('two', { rows: [row('TST-1')], at: 40 })
+  server.drafts.set(key, { key, value: { from: '', text: 'Earlier' }, at: 2 })
+  await until('back', () => store.standing().is === 'here')
+  // Whoever goes on writing sees what the backup had, so nothing is written over unseen.
+  expect(store.drafts('TST-1').drafts['comment']?.text).toBe('Earlier')
+  store.write('TST-1', 'comment', 'Earlier and more')
+  store.saveDrafts()
+  await until('the draft there', () => draftOn(server, key) === 'Earlier and more')
+  expect(server.sent.filter(({ op }) => JSON.stringify(op).includes('set_draft'))).toMatchObject([
+    { op: { window: { set_draft: { key, there: 'Earlier' } } } },
+  ])
+  expect(store.unsaved()).toMatchObject([
+    { op: { window: { set_draft: { key, value: { text: 'Only here' } } } }, state: 'only_here', says: words.otherData },
+  ])
 })

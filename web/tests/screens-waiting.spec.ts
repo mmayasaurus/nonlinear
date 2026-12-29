@@ -698,24 +698,29 @@ test('a comment from the Inbox says where it goes, is sent once, and stays if it
   // The field takes letters while it is on its way, and they are a new draft.
   await expect(write).toBeFocused()
   await page.keyboard.type(' Then stop.')
-  await page.keyboard.press('Meta+Enter')
+  await option(page, /agent-d sent it back/).click()
+  await option(page, /agent-c is stuck/).click()
+  await expect(write).toHaveValue('Try one page only. Then stop.')
+  await expect(working(page)).toHaveCount(1)
+  await write.press('Meta+Enter')
   await expect(sent(page)).toHaveText([JSON.stringify({ comment: { id: 'TST-21', body: 'Try one page only.' } })])
   // The answer comes, and takes only what it was for: the new words are still there.
   await meanwhile(page, 'answers')
   await expect(working(page)).toHaveCount(0)
-  await expect(write).toHaveValue('Try one page only. Then stop.')
+  await expect(write).toHaveValue(' Then stop.')
   await expect(write).toBeFocused()
   // Another line is looked at while the next one is on its way. It doesn't go out again.
   await meanwhile(page, 'holds')
   await page.keyboard.press('Meta+Enter')
   await option(page, /agent-d sent it back/).click()
   await option(page, /agent-c is stuck/).click()
-  await expect(write).toHaveValue('Try one page only. Then stop.')
+  await expect(write).toHaveValue(' Then stop.')
   await expect(working(page)).toHaveCount(1)
   await write.press('Meta+Enter')
   await meanwhile(page, 'answers')
   await expect(write).toHaveValue('')
   await expect(sent(page)).toHaveCount(2)
+  await expect(sent(page).last()).toHaveText(JSON.stringify({ comment: { id: 'TST-21', body: 'Then stop.' } }))
   await write.click()
   await page.keyboard.type('Try one page only. Then stop.')
 
@@ -911,6 +916,13 @@ test('a field stays open for whoever writes on while its words are on their way'
   await expect(working(page)).toHaveCount(1)
   await rule.press('Meta+Enter')
   await expect(sent(page)).toHaveCount(4)
+  // Not with other words either: the first ones would be there twice.
+  await rule.press('End')
+  await page.keyboard.type('s')
+  await expect(working(page)).toHaveCount(1)
+  await page.keyboard.press('Meta+Enter')
+  await expect(sent(page)).toHaveCount(4)
+  await page.keyboard.press('Backspace')
   await meanwhile(page, 'answers')
 
   // It closes while somebody types, because they took back what they had written on. The next
@@ -979,12 +991,20 @@ test('another project takes nothing over from the one before, and the day window
   await expect(lost(page)).toContainText('Undo covers everybody')
   await expect(lost(page)).toContainText('new words for a line that was taken away since')
   await expect(page.locator('body')).not.toBeFocused()
+  await lookAway(page)
+  await expect(lost(page)).toContainText('Undo covers everybody')
+  await expect(button(page, 'Copy it')).toBeVisible()
+  await button(page, 'Throw mine away').click()
+  await expect(lost(page)).toHaveCount(0)
+  await button(page, 'Undo that').click()
+  await expect(lost(page)).toContainText('Undo covers everybody')
   await button(page, 'Add a rule').click()
   await page.keyboard.type('Never change the ')
   await meanwhile(page, 'other-project')
   await page.keyboard.type('database by hand')
   await expect(page.getByRole('textbox')).toHaveCount(0)
   await expect(page.locator('.agreement')).toHaveText('Of the other project. Keep it calm.')
+  await expect(lost(page)).toHaveCount(0)
   await expect(page.locator('body')).not.toBeFocused()
   await expect(sent(page)).toHaveCount(0)
   await button(page, 'Look and feel').click()
@@ -1061,11 +1081,9 @@ test('a project is made with all that was chosen, and Esc and Cancel keep it', a
   await expect(field(page, 'Name')).toHaveValue('Night shift')
   await meanwhile(page, 'works')
   await page.keyboard.press('Enter')
-  // While it is being made the window stays, whatever is pressed.
-  await page.keyboard.press('Escape')
-  await expect(page.getByRole('dialog')).toBeVisible()
-  await expect(sent(page)).toHaveCount(2)
+  // It may be closed while it is being made. That goes on, and nothing is made twice.
   await page.keyboard.press('Enter')
+  await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   const made = { team: 'TST', name: 'Night shift', goal: 'In the morning I see what they did.', color: 'done', state: null, priority: 0, lead: 'agent-b', starts_on: null, due_on: null }
   await expect(sent(page)).toHaveText([JSON.stringify({ owner: { add_project: made } }), JSON.stringify({ owner: { add_project: made } })])
@@ -1120,8 +1138,9 @@ test('each setting of a project is saved at once, a text when its field is left,
     edit(what, 'state', 'started', 'paused'),
     edit(what, 'priority', 3, 1),
     // Screens and Database are of one group that takes one label: the other one goes with it.
-    edit(what, 'labels', null, { add: [2], remove: [1] }),
-    edit(what, 'labels', null, { add: [3], remove: [] }),
+    // What was shown goes along, so that the server can ask if another one came meanwhile.
+    edit(what, 'labels', { add: [1], remove: [] }, { add: [2], remove: [1] }),
+    edit(what, 'labels', { add: [2], remove: [] }, { add: [3], remove: [] }),
     edit(what, 'lead', 'agent-e', 'agent-b'),
   ])
   await expect(notSaved(page)).toHaveCount(0)
@@ -1155,6 +1174,25 @@ test('the end of a project can be chosen before the server has its beginning', a
   await page.keyboard.press('Enter')
   await expect(button(page, /From, to/)).toContainText('December 3 to December 30')
   await expect(sent(page)).toHaveText([edit({ project: 3 }, 'starts_on', '2026-12-01', '2026-12-03'), edit({ project: 3 }, 'due_on', null, '2026-12-30')])
+})
+
+test('when the lead goes, its name can still be copied or put away after another visit', async ({ page }) => {
+  await open(page, 'ProjectSettings')
+  const name = field(page, 'What it is called here')
+  await name.fill('A local name')
+  await expect(lost(page)).toHaveCount(0)
+  await meanwhile(page, 'lead-gone')
+  await expect(name).toHaveCount(0)
+  await expect(lost(page)).toContainText('A local name')
+  await lookAway(page)
+  await expect(lost(page)).toContainText('A local name')
+  await expect(button(page, 'Copy it')).toBeVisible()
+  await button(page, 'Throw mine away').click()
+  await expect(lost(page)).toHaveCount(0)
+  await button(page, 'Undo that').click()
+  await expect(lost(page)).toContainText('A local name')
+  await meanwhile(page, 'other-project')
+  await expect(lost(page)).toHaveCount(0)
 })
 
 test('a setting that isn’t saved says so with a way to save it, and another project takes nothing over', async ({ page }) => {

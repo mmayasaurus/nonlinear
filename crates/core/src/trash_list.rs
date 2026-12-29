@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use rusqlite::{Connection, OptionalExtension, Row};
 
 use crate::backup_keep::{all_gone_by, snapshots_in};
+use crate::backup_let_go::ASIDE_FOR;
 use crate::backup_second::is_there;
 use crate::before_start::how_many;
 use crate::chats::copy_with;
@@ -20,6 +21,8 @@ use crate::trash::{Binned, in_events, table};
 use crate::views::shown;
 use crate::{BeforeTrash, CoreError, DecisionStays, Holds, Ms, Store, Trash, TrashItem, TrashKind};
 
+/// Backups are made each hour.
+const HOUR: Ms = 60 * 60_000;
 /// How much is shown of a text that has no title.
 const BEGINNING: usize = 120;
 
@@ -49,6 +52,7 @@ impl Store {
                 other_copies: u32::try_from(other_copies).unwrap_or(u32::MAX),
                 unfinished: is_unfinished(conn)?,
                 files_that_stay: files_that_stay(conn, self.dir())?,
+                files_may_stay_longer: self.files_may_stay_longer(),
             })
         })
     }
@@ -65,9 +69,12 @@ impl Store {
         self.other_copies() > 0 || self.backups_made().map_or(true, is_from_before)
     }
 
-    /// The day on which the last backup goes that is there now.
+    /// When the last of it is gone that the backups have which are there now: the day on
+    /// which the last of them goes, and then the time for which a file that no backup needs
+    /// any more is set aside, until the backup of the hour after that takes it away.
     fn in_backups_until(&self) -> Result<Option<Ms>, CoreError> {
-        Ok(all_gone_by(&self.backups_made()?, self.now()))
+        let last = all_gone_by(&self.backups_made()?, self.now());
+        Ok(last.map(|gone| gone + ASIDE_FOR + HOUR))
     }
 
     /// When each backup was made that is there now. Those in a second folder count if its disk

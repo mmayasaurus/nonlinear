@@ -1368,8 +1368,9 @@ test.describe('at the right', () => {
       ['edit', { field: 'priority', from: 1, to: 2 }],
       ['edit', { field: 'status', from: 3, to: 4 }],
       ['edit', { field: 'type', from: 'Bug', to: null }],
-      ['edit', { field: 'labels', from: null, to: { add: [3], remove: [] } }],
-      ['edit', { field: 'labels', from: null, to: { add: [4], remove: [3] } }],
+      // What was shown goes along, so that the server can ask if another one came meanwhile.
+      ['edit', { field: 'labels', from: { add: [1], remove: [] }, to: { add: [3], remove: [] } }],
+      ['edit', { field: 'labels', from: { add: [1, 3], remove: [] }, to: { add: [4], remove: [3] } }],
     )
     await expect(button(page, 'Database and 1 more Labels')).toBeVisible()
 
@@ -2033,6 +2034,38 @@ test('the menu of the issue, and files that are dropped on the page', async ({ p
   })
   await page.locator('.issue-page').dispatchEvent('drop', { dataTransfer: data })
   await expect.poll(async () => (await calls(page)).at(-1)).toEqual(['attach', ['numbers.csv', 'image.png']])
+})
+
+test('a folder that is dropped on the page isn’t attached, and the files beside it are', async ({ page }) => {
+  // The web view tells a folder from a file. Nothing made by hand is one, so here a folder is
+  // what is called so.
+  await page.addInitScript(() => {
+    const real = Object.getOwnPropertyDescriptor(DataTransferItem.prototype, 'webkitGetAsEntry')?.value as (this: DataTransferItem) => FileSystemEntry | null
+    DataTransferItem.prototype.webkitGetAsEntry = function (this: DataTransferItem) {
+      return this.getAsFile()?.name === 'A folder' ? ({ isDirectory: true } as FileSystemEntry) : real.call(this)
+    }
+  })
+  await open(page)
+  const drop = async (...names: string[]) => {
+    const data = await page.evaluateHandle((names) => {
+      const all = new DataTransfer()
+      for (const name of names) all.items.add(new File(['x'], name))
+      return all
+    }, names)
+    await page.locator('.issue-page').dispatchEvent('drop', { dataTransfer: data })
+  }
+  const said = page.getByText('A folder can’t be attached')
+  await drop('A folder')
+  await expect(said).toHaveCount(1)
+  await expectCalls(page)
+  await drop('A folder', 'notes.txt')
+  await expect(said).toHaveCount(2)
+  await expectCalls(page, ['attach', ['notes.txt']])
+  // One that is pasted is told apart too.
+  expect(await paste(page, ['A folder', 'image.png'], '.issue')).toBe(false)
+  await expect(said).toHaveCount(3)
+  await expect.poll(async () => (await calls(page)).length, SOON).toBe(2)
+  expect((await calls(page)).at(-1)).toEqual(['attach', [expect.stringMatching(/^Pasted .*\.png$/)]])
 })
 
 test('what somebody outside wrote is marked, each line of it', async ({ page }) => {

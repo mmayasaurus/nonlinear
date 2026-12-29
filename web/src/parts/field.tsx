@@ -81,6 +81,15 @@ export function Field({
         rest.onChange?.(text)
       }}
       {...whileOff}
+      // Whoever goes into a field that is off, or leaves it, does that for the screen too.
+      onFocus={(event) => {
+        rest.onFocus?.(event)
+        whileOff.onFocus?.(event)
+      }}
+      onBlur={(event) => {
+        rest.onBlur?.(event)
+        whileOff.onBlur?.()
+      }}
       {...(isOff && { isReadOnly: true, 'aria-describedby': describedBy })}
       aria-label={hideLabel ? label : undefined}
       isInvalid={Boolean(error)}

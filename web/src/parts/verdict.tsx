@@ -4,7 +4,7 @@ import { Icon } from '../icons/icon.tsx'
 import type { DoneMeans } from '../wire/DoneMeans.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import { Button } from './button.tsx'
-import { textOf, type Drafting, type Sending } from './drafts.ts'
+import { letGoOfNo, textOf, type Drafting, type Sending } from './drafts.ts'
 import { Field } from './field.tsx'
 import { useGoesAway, type ReturnTo, useSentIt } from './hanging.ts'
 import { Words } from './long-words.tsx'
@@ -161,6 +161,7 @@ function Said({ issue, finishedAt, writing, sending, onItsWay, onAccept, onSendB
           value={lacks}
           onChange={(now) => {
             sentIt.typed()
+            letGoOfNo(sending)
             writing.write(missing, now)
           }}
         />
@@ -192,6 +193,7 @@ function Said({ issue, finishedAt, writing, sending, onItsWay, onAccept, onSendB
           value={seen}
           onChange={(now) => {
             sentIt.typed()
+            letGoOfNo(sending)
             writing.write(saw, now)
           }}
         />

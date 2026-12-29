@@ -34,6 +34,10 @@ function ForLinks({ children }: { children: ReactNode }) {
 /** Whoever goes to where they are makes no step: one step back has to lead away. */
 const isHere = (address: string) => address === window.location.pathname + window.location.search
 
+/** Whether the window is at this address now, or at one below it: `/project/3` also for its
+    settings. For what happens long after a press, when somebody may be somewhere else. */
+export const isAt = (address: string) => `${window.location.pathname}/`.startsWith(`${address}/`)
+
 /** In its plain form the router goes at once, and gives nothing back. It would give a promise
     if it had loaders to wait for, and it has none here. */
 function settle(going: void | Promise<void>) {

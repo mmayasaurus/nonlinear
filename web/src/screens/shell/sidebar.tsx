@@ -49,6 +49,9 @@ export function Sidebar({ built, teams, team, onTeam, projects, rows, here, widt
   const ofProject = built.find((line) => line.place === 'project')
   // Where the projects will be, as long as the team has none.
   const firstProject = team !== undefined && projects.length === 0 ? built.find(({ is }) => is === 'new-project') : undefined
+  const makesProject = team !== undefined ? built.find(({ is }) => is === 'new-project') : undefined
+  // The menu of the teams isn't there without one, so this is the way to the first.
+  const firstTeam = team === undefined ? built.find(({ is }) => is === 'new-team') : undefined
   const isHere = (line: Built) => here?.line === line
   const places = [...entries('news'), ...(team === undefined ? [] : entries('team'))]
   return (
@@ -69,6 +72,16 @@ export function Sidebar({ built, teams, team, onTeam, projects, rows, here, widt
             </Link>
           ))}
         </div>
+        {firstTeam && (
+          <ul className="side-group">
+            <li>
+              <Link className="side-entry" href={addressOf(firstTeam.address)}>
+                <Icon name="plus" />
+                <span className="side-name">Add a team</span>
+              </Link>
+            </li>
+          </ul>
+        )}
         {places.length > 0 && (
           <ul className="side-group">
             {places.map((line) => (
@@ -78,7 +91,14 @@ export function Sidebar({ built, teams, team, onTeam, projects, rows, here, widt
         )}
         {((ofProject && projects.length > 0) || firstProject) && (
           <section className="side-group" aria-labelledby="side-projects">
-            <h2 id="side-projects" className="side-label">Projects</h2>
+            <div className="side-label-line">
+              <h2 id="side-projects" className="side-label">Projects</h2>
+              {makesProject && !firstProject && (
+                <Link className="icon-button side-more" href={addressOf(makesProject.address)} aria-label="Make a project">
+                  <Icon name="plus" size={15} />
+                </Link>
+              )}
+            </div>
             <ul className="side-group">
               {firstProject && (
                 <li>

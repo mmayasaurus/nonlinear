@@ -379,6 +379,7 @@ Commands: `non search "…" [--words] [--limit 20]`; `non map [NAME] [--all]`. A
 ### Task 7: The screens
 
 **Files:** Create: `web/src/screens/finding/Finding.tsx`, `web/src/screens/docs/Map.tsx`. Modify: the search and `⌘K` of 1b, stage 13's table (`SETTINGS`, `Chapter::Finding`), `stories/`. Test: `web/tests/finding.spec.ts`
+*(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): `Finding` sits under **This Mac** in Preferences' grouped left list once Preferences passes six sections, waiting for the owner; the repository switches sit on A repository's page.)*
 
 - [ ] **Step 1: Write the failing tests:** as drawn: why a hit is there, "Some of the words" below the join, the warning in (b) before a choice, "Nothing fits", "By words only" with its reason; a press opens the paragraph and marks it. `the_engine_walk_is_always_under_more_options` covers "More options". `get_it_ready_shows_both_sizes_sources_and_licenses` covers "Get it ready", stopping, trying again and removing both downloads. `progress_counts_finished_pages` shows how many of all pages are done on "Finding", what still works, and hits from finished passages before the last page is done. Try every row of "What can be set", with its sentence only where the table has one, and explanations of words only behind the little "i"; "Make it all anew"; the one switch; the map by keyboard and with VoiceOver; the smallest window.
 - [ ] **Step 2: Implement, commit.** `git commit -m "web: show what was found and why, and the map of the pages"`

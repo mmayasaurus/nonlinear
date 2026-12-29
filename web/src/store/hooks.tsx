@@ -159,15 +159,17 @@ export interface Writing {
     field shows from the server, at every draw. The store notes it at the first letter, and the
     edit expects to find that. So what somebody else changes while the owner types comes up as a
     question, and is never written over. What is written is a draft until the server has it. */
-export function useField(what: What, field: Field, shown: string): Writing {
+export function useField(what: What, field: Field, shown: string, draftName: string = field): Writing {
   const store = useStore()
   const about = draftAbout(what)
   const { drafts, states } = useSeen((from) => from.drafts(about))
   const named = JSON.stringify(what)
-  const [draft, state] = [drafts[field], states[field]]
+  // Keep an older draft at its original place until it is sent.
+  const name = drafts[field] ? field : draftName
+  const [draft, state] = [drafts[name], states[name]]
   return useMemo(() => {
     const save = (which: 'typed' | 'shown') => () => {
-      store.saveField(JSON.parse(named) as What, field, which)?.catch(() => {
+      store.saveField(JSON.parse(named) as What, field, which, name)?.catch(() => {
         // The window says that it isn't saved, and why. The text is still in the field.
       })
     }
@@ -176,15 +178,15 @@ export function useField(what: What, field: Field, shown: string): Writing {
       isWritten: draft !== undefined,
       state,
       onChange: (text) => {
-        store.write(about, field, text, shown)
+        store.write(about, name, text, shown)
       },
       saveTyped: save('typed'),
       saveShown: save('shown'),
       reset: () => {
-        store.write(about, field, null)
+        store.write(about, name, null)
       },
     }
-  }, [store, about, named, field, shown, draft, state])
+  }, [store, about, named, field, name, shown, draft, state])
 }
 
 /** Every draft there is, for a list of them. The one that was saved last comes first. */
@@ -216,8 +218,11 @@ export function useUnshown(): readonly Unsaved[] {
 
 export interface Sending {
   /** Sends it. `then` comes once the server has it, also if the form is gone by then. While one
-      is on its way a second one does nothing: Enter twice is one thing, not two. */
-  send: <O extends Op>(op: O, then?: (answer: AnswerTo<O> | undefined) => void) => void
+      is on its way a second one does nothing: Enter twice is one thing, not two. `as`: the number
+      of the request, for a form that has to know it when it is gone itself. With `isRepeat` it
+      went out under this number before, and takes the place of the one that waits in the list of
+      what isn't saved. */
+  send: <O extends Op>(op: O, then?: (answer: AnswerTo<O> | undefined) => void, as?: { request: string; isRepeat: boolean }) => void
   isSaving: boolean
   /** Why the server said no, in its own words. */
   refused: string | undefined
@@ -257,7 +262,7 @@ export function useSend(): Sending {
     isSaving: sent?.retry ? retrying : sent !== undefined && sent.refused === undefined,
     refused,
     forget,
-    send: (op, then) => {
+    send: (op, then, as) => {
       if (isOnItsWay.current) return
       // Only the owner in Not saved can take an earlier change along or let it go.
       if (one?.before !== undefined && same(one.op, op)) return
@@ -277,7 +282,8 @@ export function useSend(): Sending {
       forget()
       // `then` goes with the change and not with its first answer: after a no somebody can
       // still save it again from the list, when this form is long gone.
-      const { key: number, answer } = store.send(op, then)
+      if (as?.isRepeat) for (const other of store.unsaved()) if (other.before === undefined && other.needsYou && same(other.op, op)) other.drop()
+      const { key: number, answer } = store.send(op, then, as)
       const mine = { key: number }
       setSent(mine)
       // The form may have let go of it by then, or have sent another.

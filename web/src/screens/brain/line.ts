@@ -1,4 +1,6 @@
-// The core has no type for a line of the shared brain yet. This is what the page needs of one.
+import type { FactView } from '../../wire/FactView.ts'
+
+/** What the page needs of a line of the shared brain. `lineOf` makes it of what the server says. */
 export interface BrainLine {
   id: number
   kind: 'rule' | 'decision' | 'learned'
@@ -6,10 +8,11 @@ export interface BrainLine {
   /** Who wrote it. `null` is the owner. */
   author: string | null
   at: number
-  /** The issue that it comes from. */
+  /** Where it comes from: the ID of an issue, or the words of whoever wrote it down. */
   source: string | null
   /** The question whose answer it is, and who asked. */
-  asked: { by: string; href: string } | null
+  /** Without an address the question can't be shown: its issue is in the trash, for example. */
+  asked: { by: string; href?: string | undefined } | null
   checked_at: number | null
   /** Who checked it. `null` is the owner, if `checked_at` says when. */
   checked_by: string | null
@@ -17,6 +20,21 @@ export interface BrainLine {
   check_again_on: string | null
   last_used_at: number | null
   last_used_by: string | null
+}
+
+const orOwner = (name: string | null) => (name === 'owner' ? null : name)
+const isKind = (kind: string): kind is BrainLine['kind'] => kind === 'rule' || kind === 'decision' || kind === 'learned'
+
+/** Nothing for a kind that this version doesn't know. `hrefOf`: the page of an issue. */
+export function lineOf({ kind, author, asked, checked_by, ...fact }: FactView, hrefOf: (issue: string) => string | undefined): BrainLine | undefined {
+  if (!isKind(kind)) return undefined
+  return {
+    ...fact,
+    kind,
+    author: orOwner(author),
+    checked_by: orOwner(checked_by),
+    asked: asked && { by: asked.by ?? 'an agent', href: asked.issue === null ? undefined : hrefOf(asked.issue) },
+  }
 }
 
 /** The lines of one kind, the newest first. */

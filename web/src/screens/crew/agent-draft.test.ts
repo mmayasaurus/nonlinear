@@ -5,7 +5,7 @@ import type { AccountView } from '../../wire/AccountView.ts'
 
 const account = (label: string, some: Partial<AccountView> = {}): AccountView => ({
   id: null, label, program: 'claude', family: 'Claude', signed_in: 'plan', installed: true, version: '2.1.354', own_folder: false, own_key: false,
-  guide: null, ...some,
+  guide: null, at_work: [], held: null, sign_out_warning: null, ...some,
 })
 const paid = account('Codex', { program: 'codex', family: 'Codex', signed_in: 'paid_key' })
 const out = account('Gemini', { program: 'antigravity', family: 'Gemini', signed_in: 'no' })
