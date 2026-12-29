@@ -18,6 +18,8 @@
 // long as the pointer is on it. And WebKit counts the mouse presses of a double one at the very
 // beginning of each, in `detail`. press.spec.ts fails if one of the three stops being so.
 
+import { onlyHeld } from '../keys.ts'
+
 /** In pixels. A hand that presses twice moves less, and one that aims anew moves more. */
 export const MOVED = 10
 /** In milliseconds. Long enough to see what is there now. */
@@ -76,8 +78,12 @@ let came: { at: number; place: Place | undefined } | undefined
 let wheeled = -Infinity
 /** The next picture that a turn of the wheel waits for, until the page has been drawn twice. */
 let turning: number | undefined
-/** What the wheel scrolls hasn't come to its end yet. */
-let isRolling = false
+/** Where the wheel was turned, and all that lies around it. One of these rolls. Nothing once
+    that has come to its end. */
+let turnedAt: readonly EventTarget[] = []
+/** The one of them that has rolled since. One turn of a trackpad sends many wheel events, and
+    after the last of them nothing may be left to scroll. */
+let rolled: EventTarget | undefined
 /** The press that is held back now, until its click. */
 let isHeld = false
 /** What the press that is on now began on, if it wasn't held back. */
@@ -129,9 +135,9 @@ export function isByWheel(): boolean {
 
 /** A page hears that it was scrolled right before its next picture, and on a slow Mac that can come
     later than `WHEELED`. WebKit scrolls beside the page, so it can also be the picture after that. */
-function onWheel() {
+function onWheel(event: WheelEvent) {
   wheeled = performance.now()
-  isRolling = true
+  turnedAt = event.composedPath()
   if (turning !== undefined) return
   turning = requestAnimationFrame(() => {
     turning = requestAnimationFrame(() => {
@@ -143,16 +149,24 @@ function onWheel() {
 }
 
 /** One turn of the wheel can roll on over many pictures. As long as it does, it is the hand.
-    WebKit says once when it has come to its end. What scrolls after that is the page. In the
-    first two pictures such an end can still be that of a scroll from before the turn. */
-function onRolled({ type }: Event) {
-  if (type === 'scroll' && isRolling && isByWheel()) wheeled = performance.now()
-  if (type === 'scrollend' && turning === undefined) isRolling = false
+    WebKit says once when it has come to its end. What scrolls after that is the page, and so is
+    what scrolls elsewhere. An end without a scroll belongs to one from before the turn. */
+function onRolled({ type, target }: Event) {
+  if (!target || !turnedAt.includes(target)) return
+  if (type === 'scroll') {
+    rolled = target
+    if (isByWheel()) wheeled = performance.now()
+  } else if (rolled === target) {
+    turnedAt = []
+    rolled = undefined
+  }
 }
 
-/** After a key, the page scrolls by the key. While the window is hidden nothing is drawn, so the
-    pictures after a turn would only come when it is shown again. The wheel itself begins anew. */
-function endTurn() {
+/** After a key, the page scrolls by the key. One that is only held belongs to the next press.
+    While the window is hidden nothing is drawn, so the pictures after a turn would only come when
+    it is shown again. The wheel itself begins anew. */
+function endTurn(event: Event) {
+  if (event instanceof KeyboardEvent && onlyHeld.has(event.key)) return
   if (turning !== undefined) cancelAnimationFrame(turning)
   turning = undefined
   wheeled = -Infinity

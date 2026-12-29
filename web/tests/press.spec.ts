@@ -333,18 +333,28 @@ test.describe('after the wheel', () => {
   const turns = (page: Page) => page.evaluate(() => document.body.dispatchEvent(new WheelEvent('wheel', { bubbles: true })))
   const held = ['came up: That’s not what I saidThe question is open again.']
   /** Something that scrolls, away from the pointer. It counts what it says. */
-  async function rolls(page: Page) {
-    await page.evaluate(() => {
+  async function rolls(page: Page, id = 'rolls') {
+    await page.evaluate((id) => {
       const box = document.body.appendChild(document.createElement('div'))
-      box.id = 'rolls'
-      box.style.cssText = 'position: fixed; right: 0; bottom: 0; width: 100px; height: 100px; overflow: auto'
+      box.id = id
+      box.style.cssText = `position: fixed; right: ${String(document.querySelectorAll('[data-rolls]').length * 100)}px; bottom: 0; width: 100px; height: 100px; overflow: auto`
+      box.dataset['rolls'] = ''
       box.appendChild(document.createElement('div')).style.height = '2000px'
       let [scrolls, ends] = [0, 0]
       box.addEventListener('scroll', () => { box.dataset['scrolls'] = String(++scrolls) })
       box.addEventListener('scrollend', () => { box.dataset['ends'] = String(++ends) })
-    })
-    return page.locator('#rolls')
+    }, id)
+    return page.locator(`#${id}`)
   }
+  /** One turn says once that it has come to its end, after its last scroll. Where a test takes
+      one step after the other, each of them would. So only so many ends are heard. */
+  const hearsEnds = (page: Page, many: number) =>
+    page.addInitScript((many) => {
+      let ends = 0
+      window.addEventListener('scrollend', (event) => {
+        if ((event.target as Element).id === 'rolls' && ++ends > many) event.stopImmediatePropagation()
+      }, true)
+    }, many)
 
   test('a key ends the turn, however long the page scrolls by keys after it', async ({ page }) => {
     const said = await openStill(page, { only: 'press' })
@@ -360,17 +370,49 @@ test.describe('after the wheel', () => {
     expect(heldIn(said)).toEqual(held)
   })
 
-  test('a turn is over when its scroll has come to its end, however often the page scrolls by itself after it', async ({ page }) => {
+  test('keys that are only held don’t end the turn: a press with ⌘ or Shift is a press on what the wheel brought', async ({ page }) => {
+    for (const key of ['Shift', 'Meta', 'Alt', 'Control', 'CapsLock']) {
+      const said = await openStill(page, { only: 'press' })
+      await pointAt(page, button(page, 'Remove them right away The folder is empty at once.'))
+      await turns(page)
+      await page.keyboard.press(key)
+      await pressWhatComesUp(page)
+      await expect(pressed(page), key).toHaveText(['that is not what I said'])
+      expect(heldIn(said), key).toEqual([])
+    }
+  })
+
+  test('a turn is over when its scroll has come to its end, however long the page scrolls by itself after it', async ({ page }) => {
     const said = await openStill(page, { only: 'press' })
     const box = await rolls(page)
     await pointAt(page, box)
     await page.mouse.wheel(0, 50)
     await expect(box).toHaveAttribute('data-ends', '1')
     await pointAt(page, button(page, 'Remove them right away The folder is empty at once.'))
+    // It scrolls smoothly, so it hasn't come to its end yet.
     for (let i = 0; i < 6; i++) {
       await page.clock.runFor(100)
-      await box.evaluate((box) => { box.scrollTop += 17 })
-      await expect(box).toHaveAttribute('data-ends', String(i + 2))
+      await box.evaluate((box) => box.dispatchEvent(new Event('scroll')))
+    }
+    await pressWhatComesUp(page)
+    await expect(pressed(page)).toHaveCount(0)
+    expect(heldIn(said)).toEqual(held)
+  })
+
+  test('a turn is over at its end also if the wheel says something once more after the last scroll', async ({ page }) => {
+    const said = await openStill(page, { only: 'press' })
+    const box = await rolls(page)
+    await pointAt(page, button(page, 'Remove them right away The folder is empty at once.'))
+    await box.evaluate((box) => {
+      const wheel = () => box.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))
+      wheel()
+      box.addEventListener('scroll', wheel, { once: true })
+      box.scrollTop += 17
+    })
+    await expect(box).toHaveAttribute('data-ends', '1')
+    for (let i = 0; i < 6; i++) {
+      await page.clock.runFor(100)
+      await box.evaluate((box) => box.dispatchEvent(new Event('scroll')))
     }
     await pressWhatComesUp(page)
     await expect(pressed(page)).toHaveCount(0)
@@ -378,20 +420,13 @@ test.describe('after the wheel', () => {
   })
 
   test('a turn goes on although a scroll from before it comes to its end only now', async ({ page }) => {
-    // One turn says once that it has come to its end, after its last scroll. Here each step would,
-    // so only the first end is heard: the one of the scroll before the turn.
-    await page.addInitScript(() => {
-      let ends = 0
-      window.addEventListener('scrollend', (event) => {
-        if ((event.target as Element).id === 'rolls' && ++ends > 1) event.stopImmediatePropagation()
-      }, true)
-    })
+    await hearsEnds(page, 1)
     const said = await openStill(page, { only: 'press' })
     const box = await rolls(page)
     await pointAt(page, button(page, 'Remove them right away The folder is empty at once.'))
     await box.evaluate((box) => {
+      box.addEventListener('scroll', () => box.dispatchEvent(new WheelEvent('wheel', { bubbles: true })), { once: true })
       box.scrollTop += 17
-      box.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))
     })
     await expect(box).toHaveAttribute('data-ends', '1')
     for (let i = 0; i < 6; i++) {
@@ -402,6 +437,39 @@ test.describe('after the wheel', () => {
     await pressWhatComesUp(page)
     await expect(pressed(page)).toHaveText(['that is not what I said'])
     expect(heldIn(said)).toEqual([])
+  })
+
+  test('a turn goes on although another list comes to its end meanwhile', async ({ page }) => {
+    await hearsEnds(page, 0)
+    const said = await openStill(page, { only: 'press' })
+    const [box, other] = [await rolls(page), await rolls(page, 'other')]
+    await pointAt(page, button(page, 'Remove them right away The folder is empty at once.'))
+    await box.evaluate((box) => box.dispatchEvent(new WheelEvent('wheel', { bubbles: true })))
+    for (let i = 0; i < 6; i++) {
+      await page.clock.runFor(100)
+      await box.evaluate((box) => { box.scrollTop += 17 })
+      await expect(box).toHaveAttribute('data-scrolls', String(i + 1))
+      await other.evaluate((other) => { other.scrollTop += 17 })
+      await expect(other).toHaveAttribute('data-ends', String(i + 1))
+    }
+    await pressWhatComesUp(page)
+    await expect(pressed(page)).toHaveText(['that is not what I said'])
+    expect(heldIn(said)).toEqual([])
+  })
+
+  test('a turn doesn’t go on because another list scrolls', async ({ page }) => {
+    const said = await openStill(page, { only: 'press' })
+    const [box, other] = [await rolls(page), await rolls(page, 'other')]
+    await pointAt(page, button(page, 'Remove them right away The folder is empty at once.'))
+    // Where the wheel was turned there was nothing left to scroll.
+    await box.evaluate((box) => box.dispatchEvent(new WheelEvent('wheel', { bubbles: true })))
+    for (let i = 0; i < 6; i++) {
+      await page.clock.runFor(100)
+      await other.evaluate((other) => other.dispatchEvent(new Event('scroll')))
+    }
+    await pressWhatComesUp(page)
+    await expect(pressed(page)).toHaveCount(0)
+    expect(heldIn(said)).toEqual(held)
   })
 
   test('a turn that was cut off by hiding the window is over when it is shown again', async ({ page }) => {
