@@ -347,6 +347,22 @@ jobs:
       - run: rustup toolchain install
       - run: npm ci && npm run build
         working-directory: web
+      # Stage a minimal Licenses page so `a_page_has_no_entrance_to_the_app` exercises the real
+      # Licenses window (without `<details>`, so `whole.rs` still rejects it for a release app).
+      - run: |
+          cat > crates/app/pages/licenses.html <<'HTML'
+          <!doctype html>
+          <html lang="en">
+            <head>
+              <meta charset="utf-8" />
+              <title>Licenses</title>
+              <link rel="stylesheet" href="page.css" />
+            </head>
+            <body>
+              <main><h1>What is inside</h1></main>
+            </body>
+          </html>
+          HTML
       - run: cargo test --package nonlinear-app --features trial,pages --locked --test tries --no-run
       # Whether this Mac opens a window at all isn't up to the code. If it doesn't, that is a
       # warning, and the tries don't run. Once one has opened, a try that fails is a failure.
