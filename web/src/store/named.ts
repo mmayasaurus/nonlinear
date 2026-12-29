@@ -117,7 +117,6 @@ const calls: Record<string, (id: string) => string> = {
   'chat go_on': () => 'Letting a model go on',
   'chat ask_again': () => 'Asking a model again',
   remove_account: () => 'Removing an account',
-  empty_trash: () => 'Emptying the trash',
   end_claim: (id) => `The end of the work on ${id}`,
   mark_done: (id) => `The word that ${id} is done`,
   set_second_backup_folder: () => 'The second folder for backups',
