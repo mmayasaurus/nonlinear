@@ -499,6 +499,7 @@ pub enum Company { Anthropic, OpenAi, Google, Moonshot, XAi, Meta, ZAi, DeepSeek
 pub enum Pays { SignIn, PlanKey, ApiKey }                             // Task 8b adds AppsOwnSignIn
 pub enum ProgramId { Known(AiProgram), Own(i64) }                    // what an account, a reading and a run name. `Own`: one that the owner added
 pub enum CompanyId { Known(Company), Other(i64) }                    // `Other`: another service. Both are only made in the plan for OpenRouter, Task 6
+pub enum AccountRef { Usual(AiProgram), Added(i64) }                 // `Usual`: the sign-in that was on the Mac. It is in the list without a number of its own (`AccountView.id` is `None`)
 pub struct Facts {
     pub word: &'static str, pub name: &'static str, pub command: &'static str, pub company: Company, pub family: &'static str,
     pub who: Option<&'static [&'static str]>,                         // None: no way to ask
@@ -539,7 +540,7 @@ pub struct ChoiceView { pub choice: Choice, pub set: Set, pub at_first: Set, pub
 pub struct WayView { pub set: Set, pub means: Option<&'static str>, pub risk: Option<RiskView> }         // `RiskView`: sentence, company, address. No day, and no entry with No
 OwnerOp::QuietHours { on: Option<QuietHours>, seen: Option<Ms> }                      // `None` (Off) at first. `QuietHours { from_to: (u16, u16), for_whom: QuietFor }`: minutes after midnight on this Mac (11 PM to 7 AM filled in), for all accounts or for some
 pub fn by_itself(works: Set, quiet: Option<(u16, u16)>, now: Ms, zone: &Zone) -> ByItself   // pure. `quiet` is `Some` only when quiet hours are on for this account. enum ByItself { Yes, No, NotBefore(Ms) }: what the plan for who does what asks
-pub enum AccountOrKey { Account(AccountRef), Key(i64) }                    // `AccountRef` stands in Task 3b
+pub enum AccountOrKey { Account(AccountRef), Key(i64) }                    // `AccountRef` stands in Task 2
 OwnerOp::Choose { of: AccountOrKey, choice: Choice, set: Set, seen: Option<Ms> }            // the only way to change a choice, of an account or a key; one line in the history, with an undo
 ```
 `SignsInForMe` and `OtherThings` stand in this list only so that the table can name them. They are kept and changed by Task 3b alone, because GitHub and connected tools have them too, and `Choose` refuses them. It refuses `ByShareLink`, too: that one belongs to a single link in stage 12's Task 9b, which takes its sentence from here by `risk`. `MovesByItself` and its suggestion are built with the accounts of 1b. This task gives them their entries and the place where the choice is kept.
@@ -569,7 +570,6 @@ OwnerOp::Choose { of: AccountOrKey, choice: Choice, set: Set, seen: Option<Ms> }
 
 **Interfaces. Produces:**
 ```rust
-pub enum AccountRef { Usual(AiProgram), Added(i64) }                   // `Usual`: the sign-in that was on the Mac. It is in the list without a number of its own (`AccountView.id` is `None`)
 pub enum SignInOf { Ai(AccountRef), GitHub(i64), Tool(i64) }           // not stage 2's `Connected`, which says what a walk has connected
 pub enum SignInFor { SignedOut, OtherThings }
 pub enum MaySignIn { AskMe, Yes, No }                                  // `AskMe` where nothing was chosen

@@ -580,7 +580,7 @@ a_round_can_be_asked_for_and_taken_by_somebody_on_shift()     // `non next` offe
 they_can_be_done_afterwards()                          // then: "Reviewed after it was opened: 3 rounds", and it can be clean
 merged_too_early_waits_for_a_check()                   // also at the level "checks are enough", and not when "Who checks" is "Nobody has to check"; one line in the Inbox; what a later round finds becomes issues
 reviews_begin_by_themselves_only_where_it_is_on()      // the pane alone turns it on; the 11th of a day waits, and at 80 % none, as long as those are the numbers
-held_back_only_where_the_owner_turned_it_on()          // `mine_too`: "Not yet: adversarial review, 3 rounds. Ask for one with `non next step --ask`." for `gh pr create`, `gh pr merge` and each `Checked` that a command or a file can break, in each program's own form; `non pr` exits 2 with the same words; off, for another team, or once the steps are done: nothing is held
+held_back_only_where_the_owner_turned_it_on()          // `mine_too`: "Not yet: adversarial review, 3 rounds. Ask for one with `non next step --ask`." for `gh pr create`, `gh pr merge`, `non merge`, the call `merge-async` and each `Checked` that a command or a file can break, in each program's own form; `non pr` exits 2 with the same words; off, for another team, or once the steps are done: nothing is held
 a_hook_without_an_answer_holds_nothing()               // the server gone, or slower than 2 s; the page names the programs that can't take it, and says for Muse Code "Not tried yet"
 a_joined_agent_hears_the_steps_and_who_finishes()      // "agent-a has it and finishes it."
 with_nonlinear_closed_the_usual_message_and_nothing_else()

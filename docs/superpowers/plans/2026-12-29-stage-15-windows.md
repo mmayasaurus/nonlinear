@@ -120,10 +120,13 @@ Claude Code starts a hook directly if its entry has `args`. Then nothing is quot
 | Command menu | ⌘K | `Ctrl+K` | Edge's own search in its address bar. May a page take it: Task 1. In the app it is ours |
 | Undo, select all, send | ⌘Z, ⌘A, ⌘Enter | `Ctrl+Z`, `Ctrl+A`, `Ctrl+Enter` | Nothing in the way outside a field |
 | Search in what is shown | ⌘F | `Ctrl+F` | Edge's search. Off in the app |
-| Back, forward | ⌘[ and ⌘] | `Alt+←` and `Alt+→` | Edge's own. Off in the app |
+| Back, forward | ⌘[ and ⌘] | `Alt+←` and `Alt+→`, also while a card or a bar has the focus | Edge's own. Off in the app |
+| Move a card (9h, Task 7) | ⌥ and an arrow | `Shift+Alt` and an arrow | `Alt` and an arrow is Back and Forward everywhere on Windows |
+| Move a bar on the timeline by a day, or only its end (stage 4, Task 12) | ⌥ and an arrow, ⇧⌥ and an arrow | `Shift+Alt` and an arrow, `Ctrl+Shift` and an arrow | The same reason. `Ctrl+Alt` is AltGr, so it isn't used |
+| Tabs (stage 4, Task 14) | ⌘T, ⌘W, ⇧⌘T, ⌃Tab, ⌘1 to ⌘9 | `Ctrl+T`, `Ctrl+W`, `Ctrl+Shift+T`, `Ctrl+Tab`, `Ctrl+1` to `Ctrl+9`, from the app's menu | In Edge they stay Edge's, which has tabs of its own. There no page of ours shows them |
 | Another window, choose a row | ⌘ and a press | `Ctrl` and a press | On a Mac `Ctrl` and a press is the other button. `popup.tsx` and `in-place.tsx` go by that, and mustn't on Windows |
 
-In the app the browser's own keys are off (`browser_accelerator_keys(false)`): search, print, reload, zoom, back and forward. In Edge `/` opens the search if `Ctrl+K` can't be had. `takenOnWindows` lists what stays Windows' and Edge's: `Alt+F4`, `Alt+Tab`, `Ctrl+W/Q/N/T/R/P/S/O/L/H/J/U`, `Ctrl+Shift+T/I/Z`, `F5`, `F12`, `Ctrl++`, `Ctrl+-`, `Ctrl+0`, `Ctrl+C/X/V/Y`. A letter with AltGr comes as Ctrl and Alt, and is never a key of ours.
+In the app the browser's own keys are off (`browser_accelerator_keys(false)`): search, print, reload, zoom, back and forward. In Edge `/` opens the search if `Ctrl+K` can't be had. `takenOnWindows` lists what stays Windows' and Edge's, but for those that the app's menu gives to Tabs: `Alt+F4`, `Alt+Tab`, `Ctrl+W/Q/N/T/R/P/S/O/L/H/J/U`, `Ctrl+Shift+T/I/Z`, `F5`, `F12`, `Ctrl++`, `Ctrl+-`, `Ctrl+0`, `Ctrl+C/X/V/Y`. A letter with AltGr comes as Ctrl and Alt, and is never a key of ours.
 
 ### Tests on GitHub's Windows computers
 
@@ -173,7 +176,7 @@ Task 1. **G** is GitHub's computer, **PC** the owner's.
 | 6 | **G, PC:** Do ten InPrivate windows each keep a line open to the server? Does a hidden window go on? | A folder of its own for each window (`data_directory`). Microsoft's flag `disable-background-timer-throttling`, else a lock that the page holds (what Tauri names) |
 | 7 | **G:** Can a page make Windows look up a name? By `preconnect`, `dns-prefetch`, a link that a script presses. And WebRTC, also from a frame made just now, where our script may come too late. First without a wall, then with a proxy that leads nowhere (`proxy-server`, `proxy-bypass-list`) and WebRTC bound to it, then with a rule for names | The strongest that held. If none does, it stands in `docs/security/windows.md`, and the owner decides |
 | 8 | **G, PC:** Is the way from the page to the app shut if `IsWebMessageEnabled` is off before our page loads? | Each window begins empty, is shut, and only then gets its page |
-| 9 | **PC:** May a page in Edge take `Ctrl+K`, `Ctrl+F`, `Alt+←`? Do they reach the page in WebView2 with the browser's keys off? | `/` in Edge; the event `AcceleratorKeyPressed` in the app |
+| 9 | **PC:** May a page in Edge take `Ctrl+K`, `Ctrl+F`, `Alt+←`, `Shift+Alt+←`? Do they reach the page in WebView2 with the browser's keys off? Does `Shift+Alt` with an arrow change the language of the keyboard? | `/` in Edge; the event `AcceleratorKeyPressed` in the app |
 | 10 | **G:** Does a WebView2 window open there? | `win-page` warns and stays green |
 | 11 | **PC:** Does a notice come from an installed app without a signature, does a press reach us, can it be taken away? | The number in the tray and the page alone |
 | 12 | **PC:** Does a folder come back whole from the Recycle Bin? What if it is too big for it, or on a disk without one? | It stays where it is, and the page says so. Never deleted |
@@ -318,7 +321,7 @@ pub fn finish_a_swap(data: &Path) -> Result<bool, CoreError>;       // first thi
 
 **How:** The value `mac` for the font in `look.rs` stays in the database; what is shown is "Your PC's own font".
 
-- [ ] **Step 1: Write the failing tests:** `ctrl_does_on_windows_what_command_does_on_a_mac` (and ⌘ does nothing there; the caps say `Ctrl` `K`; none of ours is in `takenOnWindows`); `alt_and_an_arrow_go_back_and_forward`; `ctrl_and_a_press_chooses_and_opens_no_menu`; `altgr_is_no_key_of_ours`; `no_screen_knows_a_key_by_itself` (a search over `web/src/`); each screen in the three `looks` with `expectWellMade`, as Windows, in Chromium; `no_sentence_for_windows_names_a_mac` (all sentences of the server and the page, as Windows), and as the Mac not one of them has changed.
+- [ ] **Step 1: Write the failing tests:** `ctrl_does_on_windows_what_command_does_on_a_mac` (and ⌘ does nothing there; the caps say `Ctrl` `K`; none of ours is in `takenOnWindows` but the keys of Tabs, and those only in the app); `alt_and_an_arrow_go_back_and_forward`, also from a card; `shift_alt_and_an_arrow_move_a_card`, and on a Mac ⌥ and an arrow still does; `ctrl_and_a_press_chooses_and_opens_no_menu`; `altgr_is_no_key_of_ours`; `no_screen_knows_a_key_by_itself` (a search over `web/src/`); each screen in the three `looks` with `expectWellMade`, as Windows, in Chromium; `no_sentence_for_windows_names_a_mac` (all sentences of the server and the page, as Windows), and as the Mac not one of them has changed.
 - [ ] **Step 2: Run, implement, run,** `ways.spec` too. **Commit.** `git commit -m "web, core, server: the keys and words of Windows"`
 
 ### Task 8: Every test on Windows
@@ -367,7 +370,7 @@ pub fn finish_a_swap(data: &Path) -> Result<bool, CoreError>;       // first thi
 - [ ] **Step 3 (owner): On the PC, about two hours.** Ticked once seen.
   - [ ] **First start:** download it. "Windows protected your PC", "More info", "Run anyway". Then one window.
   - [ ] **Window and tray:** make an issue, press X, start it again from the Start menu: the same window, and no second one. Quit in the tray, start it, the issue is there.
-  - [ ] **Keys:** `Ctrl+K`, `Ctrl+Z`, `Ctrl+Enter`, `Ctrl+F`, `Alt+←`, `Ctrl` and a press on a row and on a link.
+  - [ ] **Keys:** `Ctrl+K`, `Ctrl+Z`, `Ctrl+Enter`, `Ctrl+F`, `Alt+←`, `Shift+Alt+←` on a card, `Ctrl` and a press on a row and on a link.
   - [ ] **Files:** attach a PDF and a `.bat`. Open, show in File Explorer, save as (not into Nonlinear's own folder). Windows asks before it runs the `.bat`.
   - [ ] **Going back:** back up, change something, go back. "Nonlinear before …" lies beside the data folder.
   - [ ] **AI programs:** let agents find `non`, add the hooks, start one with `non run`. Sign in to a second account and remove it: its folder is in the Recycle Bin.

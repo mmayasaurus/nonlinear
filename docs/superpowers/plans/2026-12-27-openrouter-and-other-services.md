@@ -101,7 +101,7 @@ What OpenRouter says stands in the table of [More AI programs](2026-12-27-more-a
 
 **A limit that is held exactly needs a highest price.** What is held, for a chat too, is the dearest price among the hosts that may answer, with `overrides` for a very long question, and it goes along as `max_price`, so that no dearer host can.
 
-**"Too much at once" passes by itself** (429, or `openrouter_in_flight_budget` as the reason). The same request goes again after the time in `Retry-After`; without one after 5 seconds, then each time after twice as long. The page says that it waits, with "Stop". After a minute in all, or at once if the time named is longer, OpenRouter's own answer is passed on. The minute is a setting, with "Never give up". "Stop", or a program that hangs up, ends the wait, and nothing goes out afterwards. All tries share one hold, and it is let go if OpenRouter refused every one of them.
+**"Too much at once" passes by itself** (429, or `openrouter_in_flight_budget` as the reason), by the rule of [stage 12](2026-12-26-stage-12-chats.md), Task 5d (`again::after`): again after the time in `Retry-After`, else after 5 seconds and then twice as long each time, for a minute in all, which is a setting with "Never give up". Then OpenRouter's own answer is passed on. A program that hangs up ends the wait as "Stop" does. All tries share one hold, and it is let go if OpenRouter refused every one of them.
 
 ### Another service, and another program
 
@@ -199,7 +199,7 @@ docs/notes/programs/openrouter.md       the trial
 
 ### Task 2: Sign in, and what is left
 **Files:** Create: `crates/server/src/keys/openrouter.rs`, the walk `openrouter`. Modify: the tables of companies and of what they say. Test: `crates/server/tests/openrouter.rs`
-**Needs:** Tasks 4 and 5 of the plan for keys (rows, limits, `Secret`), with `Safe` from stage 12's Task 5a; Tasks 2 and 3 of More AI programs.
+**Needs:** Tasks 4 and 5 of the plan for keys (rows, limits, the field for a key); Tasks 2 and 3 of More AI programs. `Safe` and `Secret` are there (`crates/server/src/safe.rs`).
 
 **Interfaces. Produces:** `openrouter::begin(limit: Limit, ends: KeyEnds, name: &str) -> Url`; `enum KeyEnds { Never, Hour, Day, Days7, Days30, Days90, Days180, Year }`; `openrouter::back(query) -> Result<KeyId, SignIn>`; `openrouter::code(typed: &str) -> Result<KeyId, SignIn>`; `enum SignIn { TooLate, Refused, NotOurs, NoInternet }`; `openrouter::left(key) -> OpenRouterLeft { today, month, limit: Limit, limit_anew: Option<Ms>, ends_at: Option<Ms>, balance: Option<Micros>, allowances: KnownAllowances }`, `None` for what nobody told, using stage 1b's `Allowance`, `AllowanceHolds` and `KnownAllowances` (Task 18b: one allowance for the key's money limit or balance with `AllowanceHolds::Together` and `costs_money: true`, and one for free models today with `ForModels::Free`, `AllowanceHolds::Together`, `AllowanceLeft::Requests` and `costs_money: false`); `Company::OpenRouter`, `Choice::WhichHosts`.
 

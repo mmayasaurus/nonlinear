@@ -186,7 +186,7 @@ Read on 2026-12-26.
 | Who runs the plan | **Claude's teams or workflows:** ready, but one company only, no yes of yours in between, and gone with the session. **Symphony:** made for Codex, and for trying until it is done. **Our own small driver,** as you decided on 2026-12-24 ("its own small way of starting agents"), with the rules of both | Our own |
 | The orchestrator's memory | **One long conversation:** knows everything, but it is shortened now and then, and Claude's page warns that a "don't" can get lost in that (`/permission-modes`). A text by a stranger also stays in it. **A new, short one for each thinking turn,** with a page of facts from the database. The chat with you is a conversation of its own and reads the log | The second |
 | Before the yes | **Real issues with a mark "draft"**, or **only a plan** | Only a plan |
-| Who merges | **The worker,** as today: it would need GitHub's sign-in. **The driver** by a rule | The driver, with `gh pr merge --merge --match-head-commit` (`cli.github.com/manual/gh_pr_merge`), so that only the commit that was checked goes in |
+| Who merges | **The worker,** as today: it would need GitHub's sign-in. **The driver** by a rule | The driver, by the same call as everybody (`merge-async`, in `crates/wire/src/merge.rs` of stage 3's Task 5), with the commit that was checked, so that only that one goes in |
 | How free a worker is | **Asks for everything:** four agents, hundreds of questions, and nothing happens at night. **Skips all permissions:** nobody is asked before something is gone or sent out. **Free inside its own copy, asks for the rest** | The third, if you say yes (decision 1). The other two are there as choices |
 
 ### What it won't do
@@ -665,7 +665,7 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
 
 **Waits for:** Task 14, and Task 18 for "proven".
 
-**Interfaces — Consumes:** `Store::ready(repo, number) -> Ready` of stage 3. **Produces:** table `merges(piece_id, repo, number, commit, asked_at, how)`; `may_merge(piece) -> Result<Commit, NotYet>`; `gh pr merge <number> --repo <repo> --merge --match-head-commit <commit>`, always with that commit; `--squash` in place of `--merge` where the team's choice of stage 3 says so, and `--admin` or the branch's removal only by the two settings of "What can be set"; `Op::AnswerThread { thread, says, closes: bool }` for `RunKind::Works`, through GitHub's `addPullRequestReviewThreadReply` and `resolveReviewThread` (stage 11, Task 20, uses the same two for the owner).
+**Interfaces — Consumes:** `Store::ready(repo, number) -> Ready`, and `ask_to_merge`, `read_answer` and `branch_can_go` from `crates/wire/src/merge.rs`, all of stage 3. **Produces:** table `merges(piece_id, repo, number, commit, asked_at, how)`; `may_merge(piece) -> Result<Commit, NotYet>`; the call goes out by `gh api`, always with that commit; `squash` in place of `merge` where the team's choice of stage 3 says so, `bypass_rules` only by its setting of "What can be set", and the branch only by the other one: it goes afterwards by a call of its own, if `branch_can_go`; `Op::AnswerThread { thread, says, closes: bool }` for `RunKind::Works`, through GitHub's `addPullRequestReviewThreadReply` and `resolveReviewThread` (stage 11, Task 20, uses the same two for the owner).
 
 - [ ] **Step 1: Write the failing tests:**
   - each of these alone holds it back, with its reason: not `Clean`, not known, a verdict for another commit, a newer comment that nobody has read, a line of "Done means" without proof, level "owner" without the owner (or, with 9f, the person to whom the owner passed this check), another pull request that this piece needs, a repository that isn't in the yes, a line of "Done means", a type or a level of proof that asks for less than at the yes (then only a press in the pane), a branch that this run didn't push, a file that starts programs by itself (unless "Merge them too"), a stop or a pause;
@@ -675,7 +675,8 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
   - a push between the check and the merge: GitHub refuses, and nothing is merged;
   - the answer gets lost: GitHub is asked whether it is merged, before anything is tried again; "in the queue" isn't "merged";
   - the main branch's checks fail after it: no more merges there, a thinking turn, a word to the owner. Nothing is taken back by itself;
-  - as it is at first `--admin`, `--auto`, `--squash`, `--rebase`, `--delete-branch` are in no command, and a test reads the list; each setting brings its own word and no other one, and `--auto` never comes, because Nonlinear merges the commit that it looked at;
+  - as it is at first no call has `bypass_rules`, `squash` or `rebase`, none takes a branch away, and none is `gh pr merge`; a test reads the list. Each setting brings its own word and no other one. A merge that waits for checks at GitHub is never asked for, because Nonlinear merges the commit that it looked at;
+  - with "Goes" the branch goes only after GitHub said "merged", and stays while another piece or pull request builds on it, with the reason;
   - the issue then becomes Done by stage 3's rules, not by the driver.
 - [ ] **Step 2: Run, implement, run. Step 3: One real merge** in the throwaway repository. **Step 4: Commit.** `git commit -m "server: merge what is clean and proven, one at a time"`
 

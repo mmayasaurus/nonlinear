@@ -296,13 +296,10 @@ a_question_gets_one_finding_and_its_lines()   a_second_look_gets_the_open_ones_a
 
 ### Task 7: Chains: core, GitHub and `non`
 
-**Files:** Create: `crates/core/src/review/chains.rs`, `NNNN_chains.sql`, `crates/wire/src/merge.rs`, `crates/non/src/merge.rs`. Modify: `look.graphql`, `pulls.rs`, `ready.rs`, `merged.rs`, `crates/non/src/{start,pull,show,args,mcp}.rs`, `help.txt`. Test: `crates/core/tests/chains.rs`, `crates/non/tests/{chains,merge}.rs`
-**Interfaces. Produces:** columns `pull_requests.stack_number`, `stack_place`, `stack_base`; `chain_of(&self, pull: PullRef) -> Result<Vec<InChain>, CoreError>`, the lowest first, with `InChain { pull, place, how: Native | ByBranch, in_line: bool, ready }`; `Why::{Below(Vec<u32>), ChainNotInLine}`; `non start TST-13 --on TST-12`; `non merge [33]`; and in `merge.rs`, pure, for everybody who merges:
-```rust
-pub fn ask_to_merge(repo: &str, number: u32, commit: &str, how: &str, past_rules: bool) -> (String, String);      // PUT /repos/{repo}/pulls/{number}/merge-async with `sha`, `merge_method`, `merge_action: "default"`; `bypass_rules` only by stage 6's setting, and for the lowest of a chain
-pub enum MergeSays { Waits { uuid: String }, Merged, InTheQueue, Refused(String) }      pub fn read_answer(status: u16, body: &str) -> Result<MergeSays, String>;
-```
-**One way to merge.** `mergePullRequest`, the older REST call and so `gh pr merge` refuse what is in GitHub's own chains. `merge-async` takes them, and everything else, also into a merge queue. It answers at once with a number (202, or 409 with that of the one under way), and `GET …/merge-async/{uuid}` says for 24 hours what became of it, the repository's rules included. Stage 6's driver and Task 10 use the same two functions.
+**Files:** Create: `crates/core/src/review/chains.rs`, `NNNN_chains.sql`. Modify: `look.graphql`, `pulls.rs`, `ready.rs`, `merged.rs`, stage 3's `crates/wire/src/merge.rs`, `crates/non/src/{start,pull,merge,show,args,mcp}.rs`, `help.txt`. Test: `crates/core/tests/chains.rs`, `crates/non/tests/{chains,merge}.rs`
+**Interfaces. Produces:** columns `pull_requests.stack_number`, `stack_place`, `stack_base`; `chain_of(&self, pull: PullRef) -> Result<Vec<InChain>, CoreError>`, the lowest first, with `InChain { pull, place, how: Native | ByBranch, in_line: bool, ready }`; `Why::{Below(Vec<u32>), ChainNotInLine}`; `non start TST-13 --on TST-12`. **Consumes:** `non merge`, `ask_to_merge`, `read_answer` and `branch_can_go` of stage 3's Task 5. In a chain `bypass_rules` counts only for the lowest one.
+
+**One way to merge.** `mergePullRequest`, the older REST call and so `gh pr merge` refuse what is in GitHub's own chains. `merge-async` takes them, and everything else, also into a merge queue, and says what became of it, the repository's rules included. So stage 3 has it from the start. Stage 6's driver and Task 10 use the same functions.
 
 - [ ] **Step 1: Write the failing tests for the core:**
 ```rust
@@ -320,7 +317,7 @@ its_change_is_what_it_adds()                     // the files of the second, and
 the_question_still_costs_one_point()             // `stack`, `stackEntry { position }` and `compare` are no lists
 ```
 - [ ] **Step 2: For `non start` and `non pr`:** `start --on` begins the branch at the other's branch and says so; it needs that one's branch on GitHub or here; `pr` takes that branch as `--base`; if the one below was merged meanwhile, the base is the main branch; it prints the chain; a changed lower branch: "TST-12 changed. Bring your branch up to date before you go on"; a branch that GitHub moved: "GitHub moved the branch of TST-13 when 31 was merged. Commit what you have, then run `git pull --rebase`. Don't push by force." Each once for each change, and nothing is rebased by us. Tested in real repositories: a commit that wasn't pushed is there once, and nothing that was merged comes back. `gh stack` is an extra that we neither need nor install; an agent that has it can close a gap with it.
-- [ ] **Step 3: For `non merge`,** which runs `gh api` in the agent's own shell, with the stand-in: only what is `Clean` and what the team's rule lets this agent merge, else exit 2 with the reason; it looks for 2 minutes, then "GitHub is still merging. `non merge 33` looks again"; merged, in the queue, or refused in GitHub's words, and then every member is looked at again, because the lower ones can be in; a push in between: refused; the branch stays, because this call can't take it away. Stage 3's line "Merge it: …" names `non merge 33` for whatever is in GitHub's own chain.
+- [ ] **Step 3: For `non merge` in a chain,** with the stand-in: before it asks, it names each one that goes along; after any answer, also a refusal, every member is looked at again, because the lower ones can be in; with "Goes" the branch of the lowest one stays as long as the next one still goes into it.
 - [ ] **Step 4: Implement, run.** Expected: 12 in the core. **Commit.** `git commit -m "core, server, non: know, judge and merge pull requests that build on each other"`
 
 ### Task 7b: Web: the chain (after 11d)
