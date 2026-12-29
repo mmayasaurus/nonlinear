@@ -1,4 +1,4 @@
-# Stage 1c: the practice copy from Linear Implementation Plan
+# Stage 1c: "Practice", with a copy from Linear. Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -12,7 +12,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 2.9, 2.12 (1c), 2.14 and 2.15. Read it with this plan, and `docs/superpowers/plans/2026-12-26-stage-1b-the-window.md`, whose Tasks 3, 4, 14 and 17 it builds on.
 
-**In plain words, for the owner:** you make a key in Linear that can only read, paste it into Nonlinear, and choose a team. Nonlinear copies everything into a separate practice board with its own colored bar. Your agents can look at it but can't touch it, unless you let them, and Linear itself is never changed. At the end you get a report: how many issues, comments and files are in Linear, how many arrived, and anything that is missing. Every practice run is a rehearsal for the day you really move.
+**In plain words, for the owner:** you make a key in Linear that can only read, paste it into Nonlinear, and choose a team. Nonlinear copies everything into a separate practice board with its own colored bar. Your agents can look at it but can't touch it, unless you let them, and Linear itself is never changed. At the end you get a report: how many issues, comments and files are in Linear, how many arrived, and anything that is missing. Every trial run is a rehearsal for the day you really move.
 
 ## Decided by the owner
 
@@ -25,7 +25,7 @@ What keeps to that: only the owner's own data is copied, with the owner's own ke
 Those of 1b, and:
 
 - **Nothing is ever written to Linear.** Every request is a `query`. A test looks through every request that the program can make, and refuses any other kind.
-- **The key** is typed into the app's window by the owner, goes into the Mac's Keychain and nowhere else: not into a log, a file, the database, a preference or a message. No agent ever sees it, and no agent asks for it.
+- **The key** is typed by the owner into the Mac's own window for a secret (`Desk::ask_secret`), goes into the Mac's Keychain and nowhere else: not into a log, a file, the database, a preference or a message. No agent ever sees it, and no agent asks for it.
 - **The copy is never mixed with the real work.** Its own folder, its own database, its own port, its own window and bar.
 - **No real data in the repository:** not in tests, notes, pull requests or pictures. Tests use invented records. Notes give numbers only.
 - **What can't be shown is kept,** whole, and named in the report. Nothing is dropped without a line.
@@ -45,7 +45,7 @@ Those of 1b, and:
 
 ## Decisions made in this plan
 
-- **Raw first.** Every record is kept as the JSON that came, in a table `linear_raw` of the same database that it is translated into, also on the day of the real move. Each page that is kept is one change with one event, `import.page`, with the kind and the number of records in it and nothing else. Cycles, milestones, documents, initiatives, templates, views and customers aren't shown before their stage, but they are there.
+- **Raw first.** Every record is kept as the JSON that came, in a table `import_raw` of the same database that it is translated into, also on the day of the real move. Each page that is kept is one change with one event, `import.page`, with the kind and the number of records in it and nothing else. Cycles, milestones, documents, initiatives, templates, views and customers aren't shown before their stage, but they are there.
 - **People stay people.** The import never adds crew and never guesses. The owner says "this person is me" and, if they want, "this one is agent X". Everybody else stays a name on what they wrote. In Linear an author is a user, somebody outside (`ExternalUser`), a program (`ActorBot`), or nobody any more, if the account was deleted. A program often has no number, so it goes by its kind and name.
 - **A new practice copy knows the crew.** Its database starts empty, so before the first page is fetched it gets the crew's names, families and portraits, the owner's name and the look of the window from the board that it was started from. No claims, no work, no keys.
 - **A project can have several teams, here and there.** It stays one project. The first copied team that it names leads it (`projects.team_id`), and the others stand in `project_teams`, which the core makes before the last task of 1b. An issue may be in a project of any of its teams, and in no other one. If that table isn't there yet when this is built, Task 3 makes it: the table, and `in_this_team` in `crates/core/src/projects.rs`, which today knows only the team that leads.
@@ -56,7 +56,7 @@ Those of 1b, and:
 - **An "attachment" in Linear is a link.** Links get a small table of their own and show on the issue page. Real files are in the texts, at `uploads.linear.app`. They are fetched and become Nonlinear's files.
 - **Archived issues come too, and Linear's trash doesn't,** but it is counted. What is in Linear's trash is archived as well, and says `trashed: true`. Linear keeps it for 30 days. Its numbers count for the next number, because Linear may still bring such an issue back.
 - **At first agents look with `non --practice`.** It reads and changes nothing, whoever they are. It goes with the key that can only look, whoever types it, and the copy makes no keys for the crew at all. So `list`, `areas`, `view`, `comments`, `search` and `brief` work in it. `next` and `mine` don't: they are for an agent on shift, and nobody can sign on there. The server refuses everybody but its own window as well. `non` sends no name along: an agent's name usually comes from its environment, and the copy knows no such key.
-- **"Agents may work in it, too": No** / Yes, in the settings of the practice copy, always in sight: "What they do there is gone when you copy again, and one may take it for the real board." With "Yes" the copy makes keys for the crew, `non --practice` also changes things and signs on there, and every answer begins with "Practice copy". It is chosen again after each new copy, and "No" ends the keys at once.
+- **"Agents may work in it, too": No** / Yes, in the settings of the practice copy, always in sight: "What they do there is gone when you copy again, and one may take it for the real board." With "Yes" the copy makes keys for the crew, `non --practice` also changes things and signs on there, and every answer begins with "Practice". It is chosen again after each new copy, and "No" ends the keys at once.
 - **Where it is:** a folder beside the data folder, with its name and " Practice" behind it, so `Nonlinear Practice` beside `Nonlinear`. One function in `crates/wire` says where, for the app and for `non`.
 - **Running it again starts from nothing,** in a folder " Practice, unfinished" beside it. The one before stays until the new one is complete, and goes to the Mac's trash after a yes. The swap closes the old one's server first: a server whose folder moves ends by itself and says that something is wrong.
 - **It makes no backups of its own and never asks for a second backup folder.** It can always be made anew.
@@ -69,7 +69,7 @@ crates/linear/src/             everything that knows Linear; nothing else does
   key.rs                        `Secret` and `Keys`, which the server hands in; one in memory for tests
   ask.rs                        one request: limits, waiting, trying again
   queries/*.graphql             one file for each kind of record
-  fetch.rs                      all pages of everything, into linear_raw
+  fetch.rs                      all pages of everything, into import_raw
   files.rs                      files behind links to uploads.linear.app
   translate.rs people.rs text.rs   raw records into Nonlinear's own
   report.rs                     both sides, counted
@@ -191,10 +191,11 @@ A list that has more is followed for that issue alone, 100 at a time. 5,000 issu
 **Where the tables go:** the first lines of `0001_init.sql` decide. While they say that nothing is released yet, the tables go into that file, and only one open task at a time may change it. Once 1b's Task 20 has closed it, they go into a new file with the next free number, and that is then the first real upgrade. The practice copy is always a new database, so for 1c itself both are the same.
 
 ```sql
-CREATE TABLE linear_raw(kind TEXT NOT NULL, id TEXT NOT NULL, json TEXT NOT NULL, fetched_at INTEGER NOT NULL, PRIMARY KEY(kind, id)) STRICT;
+CREATE TABLE import_raw(source TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL, json TEXT NOT NULL, fetched_at INTEGER NOT NULL,
+  PRIMARY KEY(source, kind, id)) STRICT;                      -- source: 'linear' here. 9e's other trackers and files use the same two tables
 CREATE TABLE linear_marks(kind TEXT NOT NULL, of TEXT NOT NULL DEFAULT '', cursor TEXT, done INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(kind, of)) STRICT;
-CREATE TABLE imported_ids(kind TEXT NOT NULL, theirs TEXT NOT NULL, team_id INTEGER NOT NULL REFERENCES teams, ours INTEGER NOT NULL,
-  PRIMARY KEY(kind, theirs, team_id)) STRICT;                 -- team_id: what is there once for each team, such as a label. A project of several teams has the one that leads
+CREATE TABLE imported_ids(source TEXT NOT NULL, kind TEXT NOT NULL, theirs TEXT NOT NULL, team_id INTEGER NOT NULL REFERENCES teams, ours INTEGER NOT NULL,
+  PRIMARY KEY(source, kind, theirs, team_id)) STRICT;                 -- team_id: what is there once for each team, such as a label. A project of several teams has the one that leads
 CREATE INDEX imported_from ON imported_ids(kind, ours);
 CREATE TABLE imported_history(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENCES issues, at INTEGER NOT NULL,
   who TEXT NOT NULL, what TEXT NOT NULL, before TEXT, after TEXT, outside INTEGER NOT NULL DEFAULT 1, theirs TEXT NOT NULL) STRICT;
@@ -273,9 +274,11 @@ no_text_is_changed_but_links_and_mentions()          // proptest: everything els
 
 **What is there already:** `CopyKind::Practice { since }` in `crates/wire/src/rows.rs`. It gets no owner's key (`keyring.rs`). Everything else still treats it like the everyday board: agents get keys that can change things, and it makes backups each hour.
 
-**Interfaces — Produces:** `wire::practice_folder(data: &Path) -> PathBuf`, with `CopyKind::Practice { since }`; `WindowOp::{LinearKey(KeyOp), PracticeLook, PracticeStart { teams }, PracticeChoose(Choices), PracticeProgress, PracticeStop, PracticeOpen, PracticeThrowAway}`: the choices can only be made once the raw records are there, so the copy waits for them in between; `Desk::put_in_trash(&self, path: &Path) -> Result<(), String>`; `non --practice <reading command>`. The key comes in a type of its own, whose `Debug` says "a key" and nothing more.
+**There is one "Practice",** in this window and this database, and what it is filled with is a choice: a copy from Linear, or made-up issues (stage 13, Task 11). Filling it anew asks first, because what was tried out in it is gone then. The bar on top says "Practice" and which of the two it is.
 
-- [ ] **Step 1: Write the failing tests:** the owner can try things in it, and agents can't change anything at first, whatever key they have; with "Agents may work in it, too" they can, each under its own name and only in the copy, and not a second after it says "No"; `non --practice claim` exits 1 with "This is the practice copy. Work on the real board: leave out --practice."; both run at once and never mix (the same issue ID in both, changed in one); a new run leaves the old copy usable until it is complete; closing the app during a run and opening it again goes on; the real folder's backups don't hold the copy; a full disk stops the run with its words, and the copy so far stays; the key field gives its text to the Keychain only (look for it in files, logs, database, preferences and every answer, also after a call that can't be read); a build for tests can't reach the everyday key in the Keychain; the copy's own window can't start another copy; it makes no backup and asks for no second folder.
+**Interfaces — Produces:** `wire::practice_folder(data: &Path) -> PathBuf`, with `CopyKind::Practice { since, filled: PracticeFrom }` and `enum PracticeFrom { Linear, MadeUp }`; `WindowOp::{AskLinearKey, ForgetLinearKey, PracticeLook, PracticeStart { teams }, PracticeChoose(Choices), PracticeProgress, PracticeStop, PracticeOpen, PracticeThrowAway}`: the choices can only be made once the raw records are there, so the copy waits for them in between; `Desk::put_in_trash(&self, path: &Path) -> Result<(), String>`; `non --practice <reading command>`. No call takes the key: `AskLinearKey` opens `Desk::ask_secret`, which is written down in Task 5 of the [plan for API keys](2026-12-27-api-keys-and-cloud-agents.md). This task needs it first, so it is made here, as it is written there: the Mac's own window with its field for passwords, and `Secret`, which can't be printed.
+
+- [ ] **Step 1: Write the failing tests:** the owner can try things in it, and agents can't change anything at first, whatever key they have; with "Agents may work in it, too" they can, each under its own name and only in the copy, and not a second after it says "No"; `non --practice claim` exits 1 with "This is the practice copy. Work on the real board: leave out --practice."; both run at once and never mix (the same issue ID in both, changed in one); a new run leaves the old copy usable until it is complete; closing the app during a run and opening it again goes on; the real folder's backups don't hold the copy; a full disk stops the run with its words, and the copy so far stays; the Mac's window for the key gives its text to the Keychain only (look for it in files, logs, database, preferences and every answer, also after a call that can't be read); a build for tests can't reach the everyday key in the Keychain; the copy's own window can't start another copy; it makes no backup by itself and asks for no second folder.
 - [ ] **Step 2: Implement** with `look::open` from 1b.
 - [ ] **Step 3: Commit.** `git commit -m "server, non: give the practice copy a place of its own"`
 
@@ -302,7 +305,7 @@ no_text_is_changed_but_links_and_mentions()          // proptest: everything els
 | Step | Looked at by | Most likely goes wrong, and what to try first |
 |---|---|---|
 | 1. Make a key at Linear: Settings, Account, Security & Access. Only the right to read | You say so | Personal keys are turned off in this workspace. Whoever runs it can allow them |
-| 2. Paste it into the field that the app draws | Linear says whose it is, and that a change with it is refused | It may write, too. The page says so and asks for one that only reads, or "Use it anyway" |
+| 2. "Paste the key…" opens the Mac's own window for it | Linear says whose it is, and that a change with it is refused | It may write, too. The page says so and asks for one that only reads, or "Use it anyway" |
 | 3. Choose the teams | The list has them, with how many issues each has | A team is missing, because the key was made for some teams only. Make one for all, or choose it there |
 | 4. Say who is who, and what statuses mean | The choices, filled in with a suggestion | |
 | 5. Nothing to do: the copy, then both sides are counted | The report | The hour's allowance at Linear is used up. It goes on by itself, and the page says when |
@@ -310,7 +313,7 @@ no_text_is_changed_but_links_and_mentions()          // proptest: everything els
 **Taking it away** ("Forget the key") takes the key out of the Keychain. The practice copy stays until it is thrown away, and at Linear the key stays until it is removed there, with the button to that page.
 
 - [ ] **Step 1: Draw it,** and get the owner's yes. Drawn and approved is only the bar (`BarPractice`). Not drawn: where it is found in Preferences or the menu, the key, the teams, the choices with suggestions, progress with what is happening and how long it may take, the report, "Compare 20", "Run again".
-- [ ] **Step 2: Write the failing browser tests** against the stand-in: the whole way with the keyboard; the key field never shows or gives back what was typed, and "Forget the key" takes it out of the Keychain; a run that is interrupted; running again warns that whatever was tried out will be lost; **Compare 20** picks 20 issues by chance, shows each in the copy with a link that opens it in Linear in the browser, and keeps "Right" or "Wrong" with a note.
+- [ ] **Step 2: Write the failing browser tests** against the stand-in: the whole way with the keyboard; the page has no field for the key and never gets back what was typed, and "Forget the key" takes it out of the Keychain; a run that is interrupted; running again warns that whatever was tried out will be lost; **Compare 20** picks 20 issues by chance, shows each in the copy with a link that opens it in Linear in the browser, and keeps "Right" or "Wrong" with a note.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4 (owner): The first real run,** one team. An agent may read the counts in the report. It doesn't copy issue texts into the repository, a pull request or a message.
 - [ ] **Step 5 (owner): Compare 20.** Each "Wrong" becomes an issue, is fixed in the translation, and the translation runs again from the raw records, without asking Linear.
@@ -324,7 +327,7 @@ no_text_is_changed_but_links_and_mentions()          // proptest: everything els
 
 ## What this plan leaves for later
 
-The real move, for each team, after stage 3: pausing claims, copying once more into the real database with this same code, turning running work into claims, open questions, and the old command. Showing cycles, milestones, documents and the rest, which stage 7 and 9 read from `linear_raw` without asking Linear again. Importers for other trackers (9e), which get a `Raw` and a translation of their own.
+The real move, for each team, after stage 3: pausing claims, copying once more into the real database with this same code, turning running work into claims, open questions, and the old command. Showing cycles, milestones, documents and the rest, which stage 7 and 9 read from `import_raw` without asking Linear again. Importers for other trackers (9e), which use the same tables, with a `Raw` and a translation of their own.
 
 ## Sources
 
