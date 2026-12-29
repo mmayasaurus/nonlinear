@@ -59,13 +59,16 @@ test('Stamp fills the body, cuts the marks out of it, and has thick lines with s
   }
 })
 
-test('three icons have something of their own in Stamp, or its thick lines would close what makes them', () => {
+test('four icons have something of their own in Stamp, or its thick lines would close what makes them', () => {
   const own = names.filter((name) => layersOf(name).over ?? layersOf(name).inStamp)
-  expect(own).toEqual(['clip', 'mock', 'nobody'])
-  // The line of the paper clip is thinner, and the pieces of the dashed square end flat.
+  expect(own).toEqual(['clip', 'mock', 'nobody', 'triage'])
+  // The lines of the paper clip and of Triage's arrows are thinner, and the pieces of the dashed square end flat.
   const line = '<g fill="none" stroke="currentColor"'
   expect(inside('clip', 'stamp')).toBe(
     `${line} stroke-width="2" stroke-linecap="round" stroke-linejoin="miter">${paths(layersOf('clip').line)}</g>`,
+  )
+  expect(inside('triage', 'stamp')).toBe(
+    `${line} stroke-width="2" stroke-linecap="round" stroke-linejoin="miter">${paths(layersOf('triage').line)}</g>`,
   )
   expect(inside('nobody', 'stamp')).toBe(
     `${line} stroke-width="2.9" stroke-linecap="butt" stroke-linejoin="miter">${paths(layersOf('nobody').line)}</g>`,
