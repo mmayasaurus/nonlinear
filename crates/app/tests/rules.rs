@@ -157,8 +157,27 @@ for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) delete wind
     assert!(windows.contains(script), "{windows}");
 }
 
-/// The script above does the same as the last of these, so no try would notice if one of the two
-/// went. A later macOS may keep only one.
+/// A try can leave out a wall, to see what another one holds alone. In every other app all of them
+/// stand, and no try would notice if they didn't.
+#[test]
+fn only_a_try_leaves_out_a_wall() {
+    let always = "
+pub fn stands(_wall: &str) -> bool {
+    #[cfg(feature = \"trial\")]
+    return crate::trial::has(_wall);
+    #[cfg(not(feature = \"trial\"))]
+    true
+}
+";
+    assert!(sources()["mac.rs"].contains(always));
+    assert_eq!(with("trial::has").values().sum::<usize>(), 1);
+    // The script, and in mac.rs the list and the switches.
+    let asked = [("mac.rs".to_owned(), 2), ("windows.rs".to_owned(), 1)];
+    assert_eq!(with("stands(\""), BTreeMap::from(asked));
+}
+
+/// The script above does the same as the last of these, and a later macOS may keep only one. The
+/// try `a_page_cant_call_another_computer` looks at each of them alone.
 #[test]
 fn what_could_carry_something_out_is_off() {
     let list = "const SWITCHED_OFF: [&str; 4] = [

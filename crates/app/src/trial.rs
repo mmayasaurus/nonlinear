@@ -596,7 +596,7 @@ fn obey(app: &AppHandle, order: &Value) -> Value {
         }
         "real_last_input" => {
             let got = mac::last_input(&nonlinear_server::Log::new(|_| {}));
-            json!((got != Duration::MAX).then(|| got.as_secs_f64()))
+            json!((got != Duration::MAX).then_some(got.as_secs_f64()))
         }
         "slow_disk" => {
             DISK.store(order["ms"].as_u64().unwrap_or(0), Ordering::Relaxed);

@@ -327,7 +327,7 @@ pub fn clock_time(at: Ms) -> String {
 }
 
 /// Always, except in a try that wants to see what another wall holds alone.
-fn stands(_wall: &str) -> bool {
+pub fn stands(_wall: &str) -> bool {
     #[cfg(feature = "trial")]
     return crate::trial::has(_wall);
     #[cfg(not(feature = "trial"))]

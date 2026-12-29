@@ -140,14 +140,6 @@ pub fn has_licenses(app: &AppHandle) -> bool {
     app.asset_resolver().get(LICENSES.into()).is_some()
 }
 
-/// Always, except in a try that wants to see what another wall holds alone.
-fn with_script() -> bool {
-    #[cfg(feature = "trial")]
-    return crate::trial::has("script");
-    #[cfg(not(feature = "trial"))]
-    true
-}
-
 /// Makes a window. It isn't in sight yet: whoever asked for it shows it when it is in its
 /// place.
 pub fn build(
@@ -171,7 +163,7 @@ pub fn build(
         .disable_drag_drop_handler()
         // In the main frame only.
         .initialization_script(shows.script());
-    if with_script() {
+    if mac::stands("script") {
         window = window.initialization_script_for_all_frames(NO_CALLS_ELSEWHERE);
     }
     let window = window
