@@ -625,6 +625,22 @@ fn what_every_answer_looks_up_stays_quick_on_an_issue_with_many_comments() {
     owner_comments(&b, "TST-1", "One more.");
     let one_more = work(1);
     assert!(
+    // Comments elsewhere that are newer than the last one heard: only the index of an issue's
+    // own comments passes them by.
+    b.issue("elsewhere");
+    b.store
+        .write(&owner_ctx(), "seed", &(), |tx| {
+            tx.conn.execute(
+                "WITH RECURSIVE n(at) AS (SELECT 1 UNION ALL SELECT at + 1 FROM n WHERE at < 100000)
+                 INSERT INTO comments(issue_id, author, body, at)
+                 SELECT (SELECT max(id) FROM issues), 'owner', 'Elsewhere.', at FROM n",
+                [],
+            )?;
+            tx.event("comment.add", Some(1), Value::Null, Value::Null)
+        })
+        .unwrap();
+    let none = work(0);
+    assert!(none < 5_000, "read the comments of another issue: {none}");
         one_more < 5_000,
         "scanned too much with one new comment: {one_more}"
     );
