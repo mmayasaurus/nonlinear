@@ -35,6 +35,8 @@ pub(crate) struct InFile {
     pub name: String,
     pub folder: PathBuf,
     repo: Option<PathBuf>,
+    #[serde(default)]
+    repo_unknown: bool,
 }
 
 impl InFile {
@@ -57,12 +59,12 @@ impl InFile {
         };
         let folder = file.parent()?;
         static LOOKING: Mutex<Vec<Arc<PathBuf>>> = Mutex::new(Vec::new());
-        let repo =
-            begin(folder, &LOOKING).and_then(|top| within(most, move || lookup(&top)).flatten());
+        let found = begin(folder, &LOOKING).and_then(|top| within(most, move || lookup(&top)));
         Some(InFile {
             name: named.name.clone(),
             folder: folder.into(),
-            repo,
+            repo_unknown: found.is_none(),
+            repo: found.flatten(),
         })
     }
 
@@ -82,6 +84,7 @@ impl InFile {
             name: self.name.clone(),
             folder: self.folder.clone(),
             repo: self.repo.clone(),
+            repo_unknown: self.repo_unknown,
         };
         let reply = client.call(place, op, Duration::ZERO)?;
         // Whatever this doesn't know is no yes.

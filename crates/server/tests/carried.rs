@@ -882,6 +882,7 @@ async fn whether_a_name_in_a_folder_counts() {
         name: name.into(),
         folder: folder.clone(),
         repo: Some(folder.join(".git")),
+        repo_unknown: false,
     };
     let counts = async |who: &Agent| -> NameCounts { ask(&s, who, name_in("agent-a")).await };
     let folders =
@@ -962,6 +963,58 @@ async fn whether_a_name_in_a_folder_counts() {
     assert_eq!(said, [("agent-b", None), ("agent-a", Some(false))]);
     let open: Vec<AskView> = ask(&s, &window, Op::AskList).await;
     assert_eq!(open, []);
+}
+
+#[tokio::test]
+async fn when_the_repository_is_unknown_only_a_no_carries_over() {
+    for (on, usual) in [(false, "yes"), (true, "asked")] {
+        for elsewhere in [None, Some(true), Some(false)] {
+            let (s, window, _) = with_a_window(CopyKind::Test);
+            s.agent("agent-a").await;
+            let turn = |on| Op::Window(WindowOp::AskAboutFolders { on });
+            let () = ask(&s, &window, turn(true)).await;
+            let there = s.folder("there");
+            let reader = s.reader();
+            if let Some(counts) = elsewhere {
+                let op = json!({"name_in_folder": {
+                    "name": "agent-a", "folder": there, "repo": there.join(".git")
+                }});
+                assert_eq!(s.call(&reader, op).await.ok(), "asked");
+                let id = s.store.name_folders().unwrap().folders[0].id;
+                let say = WindowOp::AnswerNameFolder { id, counts };
+                let () = ask(&s, &window, Op::Window(say)).await;
+            }
+            let () = ask(&s, &window, turn(on)).await;
+            let here = s.folder("here");
+            let op = json!({"name_in_folder": {
+                "name": "AGENT-A", "folder": here, "repo_unknown": true
+            }});
+            let answer = s.call(&reader.at(&here), op).await.ok();
+            let expected = if elsewhere == Some(false) {
+                "no"
+            } else {
+                usual
+            };
+            assert_eq!(answer, expected, "asking: {on}, elsewhere: {elsewhere:?}");
+            let folders = s.store.name_folders().unwrap().folders;
+            let new = folders.iter().find(|f| Path::new(&f.folder) == here);
+            assert_eq!(new.is_some(), expected == "asked");
+            assert!(new.is_none_or(|f| f.repo.is_none()));
+            // An older program can leave the field out. A known other repository
+            // and a folder outside any repository both stand on their own.
+            let other = s.folder("other");
+            for (folder, repo) in [
+                (s.folder("plain"), None),
+                (other.clone(), Some(other.join(".git"))),
+            ] {
+                let op = json!({"name_in_folder": {
+                    "name": "agent-a", "folder": folder, "repo": repo
+                }});
+                let answer = s.call(&reader.at(&folder), op).await.ok();
+                assert_eq!(answer, usual);
+            }
+        }
+    }
 }
 
 /// The key that only looks is enough to ask: whoever was retired has no other.

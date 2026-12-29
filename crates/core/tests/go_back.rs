@@ -1119,7 +1119,7 @@ fn name_counts(p: &Place, folder: &str) -> NameCounts {
         settings: None,
     };
     p.store
-        .name_in_folder("agent-a", Path::new(folder), None, &from)
+        .name_in_folder("agent-a", Path::new(folder), None, false, &from)
         .unwrap()
 }
 

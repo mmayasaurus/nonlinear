@@ -4,9 +4,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use super::{InFile, begin, look_for, repository_at};
+use crate::client::Client;
+use crate::fake::{Answer, Fake};
 use crate::identity::{Named, Source};
 use crate::place::place_tests::{folder, git, repository};
 
@@ -136,6 +139,31 @@ fn a_slow_repository_leaves_the_question_for_the_folder_alone() {
     })
     .unwrap();
     assert_eq!(again.repo, None);
+    // Both calls must tell the server that git could still say which repository it is.
+    let home = TempDir::new().unwrap();
+    fs::write(home.path().join("read.key"), "read").unwrap();
+    let fake = Fake::on(home.path(), |_| Answer::ok(json!("no")));
+    let mut client = Client::new(home.path().into());
+    client.sign_in(None, Duration::from_secs(60)).unwrap();
+    let place = crate::place::of_a_hook(home.path(), "test", "run-1").unwrap();
+    let plain = InFile::of(&Named {
+        name: "agent-a".into(),
+        source: Source::File(home.path().join(".fleet-agent")),
+    })
+    .unwrap();
+    for found in [file, again, plain] {
+        found.counts(&mut client, &place).unwrap();
+    }
+    let sent: Vec<_> = fake
+        .asked()
+        .iter()
+        .map(|seen| {
+            let op = &seen.json()["op"]["name_in_folder"];
+            assert!(op["repo"].is_null());
+            op["repo_unknown"].clone()
+        })
+        .collect();
+    assert_eq!(sent, [json!(true), json!(true), Value::Null]);
     drop(release);
 }
 

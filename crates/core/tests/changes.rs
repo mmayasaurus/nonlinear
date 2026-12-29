@@ -1185,7 +1185,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     );
     let asked = b
         .store
-        .name_in_folder("agent-b", Path::new("/work"), None, &nobody);
+        .name_in_folder("agent-b", Path::new("/work"), None, false, &nobody);
     assert_eq!(asked.unwrap(), NameCounts::Asked);
     let folder = b.store.name_folders().unwrap().folders.remove(0).id;
     for (counts, before, after) in [

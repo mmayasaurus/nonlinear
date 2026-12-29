@@ -46,6 +46,7 @@ struct Asked<'a> {
     name: &'a str,
     folder: &'a str,
     repo: Option<&'a str>,
+    repo_unknown: bool,
     from: Spot,
 }
 
@@ -62,18 +63,21 @@ enum Known {
 impl Store {
     /// Whether the name counts that stands in the file of a folder, for whoever asks from there.
     /// If nobody has said so yet, this asks the owner. `folder` and `repo` are where they really
-    /// are: whoever asks has looked.
+    /// are. If the look didn't finish, only the folder can be asked about.
     pub fn name_in_folder(
         &self,
         name: &str,
         folder: &Path,
         repo: Option<&Path>,
+        repo_unknown: bool,
         from: &Place,
     ) -> Result<NameCounts, CoreError> {
+        let repo = repo.filter(|_| !repo_unknown);
         let asked = Asked {
             name,
             folder: whole_path(folder)?,
             repo: repo.map(whole_path).transpose()?,
+            repo_unknown,
             from: Spot::as_said(from),
         };
         let limits = self.limits();
@@ -86,7 +90,7 @@ impl Store {
             return Ok(says);
         }
         // By Nonlinear itself: nobody is signed on who could ask.
-        let input = (name, folder, repo);
+        let input = (name, folder, repo, repo_unknown);
         let says = self.write(&SYSTEM, "name_in_folder", &input, |tx| {
             // What Nonlinear notes by itself is saved even while it goes back to a backup, and
             // the question would be gone after that.
@@ -287,6 +291,18 @@ fn look_up(conn: &Connection, asked: &Asked, now: Ms) -> Result<Known, CoreError
     };
     if is_them {
         return says(NameCounts::Yes);
+    }
+    // This could be a worktree of any repository the owner said no to. A slow
+    // disk mustn't turn that no into a yes, even when asking is off.
+    if asked.repo_unknown
+        && conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM name_folders
+             WHERE name_key = ?1 AND repo IS NOT NULL AND counts = 0)",
+            [&key],
+            |r| r.get::<_, bool>(0),
+        )?
+    {
+        return says(NameCounts::No);
     }
     // There can be several, if a folder was asked about before it was in the repository. An answer
     // comes before a question, and what was said of the folder itself before the rest.

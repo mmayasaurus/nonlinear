@@ -48,7 +48,9 @@ fn counts(b: &Bench, name: &str, folder: &Path) -> NameCounts {
 
 fn in_repo(b: &Bench, name: &str, folder: &Path, repo: Option<&Path>) -> NameCounts {
     let from = from(folder, Some("run-new"));
-    b.store.name_in_folder(name, folder, repo, &from).unwrap()
+    b.store
+        .name_in_folder(name, folder, repo, false, &from)
+        .unwrap()
 }
 
 /// The only question that is open.
@@ -147,7 +149,9 @@ fn the_owner_is_asked_about_a_new_folder_once() {
     b.clock.advance(MINUTE);
     for run in [None, Some("run-new"), Some("run-2")] {
         let from = from(&there, run);
-        let again = b.store.name_in_folder("Agent-A", &there, None, &from);
+        let again = b
+            .store
+            .name_in_folder("Agent-A", &there, None, false, &from);
         assert_eq!(again.unwrap(), NameCounts::Asked);
     }
     assert_eq!((question(&b), newest_event(&b)), (ask.clone(), at));
@@ -305,6 +309,40 @@ fn all_worktrees_of_a_repository_go_by_one_answer() {
 }
 
 #[test]
+fn a_missing_repository_never_shares_the_folders_own_answer() {
+    let (b, _) = bench();
+    let here = folder(&b, "here");
+    let unknown = || {
+        let from = from(&here, Some("run-new"));
+        b.store
+            .name_in_folder("agent-a", &here, None, true, &from)
+            .unwrap()
+    };
+    // A no for a folder alone doesn't count anywhere else.
+    assert_eq!(
+        counts(&b, "agent-a", &folder(&b, "plain")),
+        NameCounts::Asked
+    );
+    answer(&b, "No");
+    assert_eq!(unknown(), NameCounts::Asked);
+    assert_eq!(question(&b).folder.unwrap().repo, None);
+    answer(&b, YES);
+    assert_eq!(unknown(), NameCounts::Yes);
+
+    let repo = folder(&b, "repo/.git");
+    let tree = folder(&b, "tree");
+    assert_eq!(
+        in_repo(&b, "agent-a", &tree, Some(&repo)),
+        NameCounts::Asked
+    );
+    answer(&b, "No");
+    let before = folders(&b);
+    assert_eq!(unknown(), NameCounts::No);
+    assert_eq!(folders(&b), before);
+    assert_eq!(counts(&b, "agent-a", &here), NameCounts::Yes);
+}
+
+#[test]
 fn what_was_said_of_the_folder_itself_comes_first() {
     let (b, _) = bench();
     let (there, tree, repo) = (
@@ -349,7 +387,9 @@ fn whoever_is_on_shift_there_already_is_not_asked_about() {
     signs_on(&b, &a, &there, Some("run-1"));
     let asks = |name: &str, folder: &Path, run: Option<&str>| {
         let from = from(folder, run);
-        b.store.name_in_folder(name, folder, None, &from).unwrap()
+        b.store
+            .name_in_folder(name, folder, None, false, &from)
+            .unwrap()
     };
     // Its hooks, a command that somebody types, and its run in another folder with that name.
     assert_eq!(asks("agent-a", &there, Some("run-1")), NameCounts::Yes);
@@ -416,7 +456,7 @@ fn a_run_that_waits_to_get_its_place_back_is_not_asked_about() {
     let asks = |run| {
         let from = from(&there, Some(run));
         b.store
-            .name_in_folder("agent-a", &there, None, &from)
+            .name_in_folder("agent-a", &there, None, false, &from)
             .unwrap()
     };
     assert_eq!(asks("run-1"), NameCounts::Yes);
@@ -460,7 +500,9 @@ fn a_command_with_a_name_of_its_own_is_no_yes_to_the_file() {
         .claim(&ctx, &b.issue("An issue"), false, &[])
         .unwrap();
     let from = from(&there, None);
-    let its = b.store.name_in_folder("agent-a", &there, None, &from);
+    let its = b
+        .store
+        .name_in_folder("agent-a", &there, None, false, &from);
     assert_eq!(its.unwrap(), NameCounts::Yes);
 }
 
@@ -584,7 +626,7 @@ fn whoever_was_on_shift_when_they_were_retired_still_has_to_stop() {
     let asks = |run| {
         let from = from(&there, Some(run));
         b.store
-            .name_in_folder("agent-a", &there, None, &from)
+            .name_in_folder("agent-a", &there, None, false, &from)
             .unwrap()
     };
     assert_eq!(asks("run-1"), NameCounts::Yes);
@@ -619,7 +661,9 @@ fn a_path_that_hides_something_is_refused() {
     for odd in ["there", "", "/a\nb", "/a\u{200b}b", &long] {
         let (odd, fine) = (Path::new(odd), &*there);
         for (folder, repo) in [(odd, None), (fine, Some(odd))] {
-            let refused = b.store.name_in_folder("agent-a", folder, repo, &from);
+            let refused = b
+                .store
+                .name_in_folder("agent-a", folder, repo, false, &from);
             invalid(refused);
         }
     }

@@ -736,6 +736,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
                 name: "agent-b".into(),
                 folder: "/work/new".into(),
                 repo: Some("/work/repo/.git".into()),
+                repo_unknown: false,
             },
             true,
         ),

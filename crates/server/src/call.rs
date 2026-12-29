@@ -662,9 +662,18 @@ impl Asked<'_> {
             Op::NameInFolder { .. } if self.app.is_only_looked_at() => {
                 value(Ok(NameCounts::NotNow))
             }
-            Op::NameInFolder { name, folder, repo } => {
-                value(store.name_in_folder(&name, &folder, repo.as_deref(), self.place))
-            }
+            Op::NameInFolder {
+                name,
+                folder,
+                repo,
+                repo_unknown,
+            } => value(store.name_in_folder(
+                &name,
+                &folder,
+                repo.as_deref(),
+                repo_unknown,
+                self.place,
+            )),
             Op::SignOn {
                 hooked,
                 wrapped,

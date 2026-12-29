@@ -7,11 +7,8 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use super::{Client, ClientError, SignedIn};
+use crate::fake::{self, Answer, Fake, Seen};
 use crate::from_where::{Attachable, look};
-use fake::{Answer, Fake, Seen};
-
-#[path = "../tests/common/fake.rs"]
-mod fake;
 
 const SHORT: Duration = Duration::from_millis(600);
 const LONG: Duration = Duration::from_secs(5);

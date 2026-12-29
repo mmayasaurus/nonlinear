@@ -31,6 +31,9 @@ fn a_call_reads_as_it_is_written() {
         json!({ "owner": "back_up_now" }),
         json!({ "name_in_folder": { "name": "agent-a", "folder": "/work/new" } }),
         json!({ "name_in_folder": {
+            "name": "agent-a", "folder": "/work/new", "repo_unknown": true,
+        } }),
+        json!({ "name_in_folder": {
             "name": "agent-a", "folder": "/work/new", "repo": "/work/repo/.git",
         } }),
         json!({ "window": "name_folders" }),
