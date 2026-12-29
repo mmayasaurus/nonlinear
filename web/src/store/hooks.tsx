@@ -242,12 +242,12 @@ export function useSend(): Sending {
     setSent(undefined)
   }
   return {
-    isSaving: sent?.retry ? retrying : sent !== undefined && sent.refused === undefined,
-    refused,
-    forget,
     changed: () => {
       if (refused !== undefined && !(one?.mayBeDone && one.before === undefined)) forget()
     },
+    isSaving: sent?.retry ? retrying : sent !== undefined && sent.refused === undefined,
+    refused,
+    forget,
     send: (op, then) => {
       if (isOnItsWay.current) return
       // Only the owner in Not saved can take an earlier change along or let it go.
