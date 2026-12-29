@@ -119,8 +119,8 @@ function around(place: Place, chats: readonly number[]): Place {
 function besides(place: Place, part: Place, chat: number, side: Side): Place {
   const along = side === 'left' || side === 'right' ? 'across' : 'down'
   const isFirst = side === 'left' || side === 'above'
-  // Beside one it gets half of its room, and beside several a third.
-  const share = isSplit(part) ? 1 / 3 : 1 / 2
+  // As much as each of those that stand there in one row, or half beside anything else.
+  const share = isSplit(part) && part.along === along ? 1 / (part.parts.length + 1) : 1 / 2
   const both = [{ is: part, share: 1 - share }, { is: chat, share }]
   const next = split(along, isFirst ? both.reverse() : both) ?? chat
   const inside = (here: Place): Place => {

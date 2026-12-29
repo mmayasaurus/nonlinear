@@ -116,7 +116,7 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
             <h2 className="chat-name">
               <Title lines={1}>{name}</Title>
             </h2>
-            {place !== undefined && <span className="chat-place">· <Words>{place}</Words>{isAway && ' · No answer'}</span>}
+            {place !== undefined && <span className="chat-place" data-away={isAway || undefined}>· <Words>{place}</Words>{isAway && ' · No answer'}</span>}
           </>
         )}
         <span className="chat-panes">

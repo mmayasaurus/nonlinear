@@ -406,6 +406,13 @@
     padding: 2px 9px;
   }
 
+  /* The line below the text box says where it runs, too. */
+  @container chat (width < 400px) {
+    .chat-place:not([data-away]) {
+      display: none;
+    }
+  }
+
   @container chat (width < 480px) {
     .chat-head {
       padding-left: 12px;

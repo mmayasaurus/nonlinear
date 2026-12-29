@@ -85,7 +85,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
     () => (lifted && liftedChat !== undefined ? viewOf(floatAt(liftedChat, lifted)(page), known, least, liftedChat) : still),
     // The box is a new one each time, with the same numbers.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [still, page, known, least, liftedChat, lifted?.left, lifted?.top],
+    [still, page, known, least, liftedChat, lifted?.left, lifted?.top, lifted?.width, lifted?.height],
   )
   const news = useNews(list.chats, view.rects)
 
@@ -128,7 +128,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
   const onHead = (chat: number) => (event: PointerEvent<HTMLElement>) => {
     const target = event.target as HTMLElement
     if (!event.currentTarget.contains(target) || !target.closest('.chat-head') || target.closest('button, input, textarea, [data-takes-press]')) return
-    begin(chat, event, false)
+    begin(chat, event, 'head')
   }
 
   const stands = (chat: number) => {
@@ -147,17 +147,24 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
         onMouseDown={(event) => {
           // Whoever writes in another chat goes on there after moving this one.
           const target = event.target as HTMLElement
-          if (target.closest('.chat-head') && !target.closest('button, input, textarea')) event.preventDefault()
+          if (target.closest('.chat-head, .chat-grip') && !target.closest('button, input, textarea')) event.preventDefault()
         }}
       >
         {children(chat, {
           isNow: chat === now && view.rects.size > 1,
           panes: isFloat || isFilled
             ? <IconButton icon="beside" label="Put it back beside the others" size={28} onPress={() => { act(chat, dockAgain(chat)) }} />
-            : view.rects.size > 1 && <IconButton icon="fills" label="Fill the page" size={28} onPress={() => { act(chat, fillPage(chat)) }} />,
-          putAway: <IconButton icon="close" iconSize={14} label="Put away, it stays in the tabs" size={28} onPress={() => { goesAway(chat, putAway(chat), false) }} />,
+            // Where there is little room, the menu beside it has it.
+            : view.rects.size > 1 && (view.rects.get(chat)?.width ?? 0) >= 400 && <IconButton icon="fills" label="Fill the page" size={28} onPress={() => { act(chat, fillPage(chat)) }} />,
+          putAway: <IconButton icon="close" label="Put away, it stays in the tabs" size={28} onPress={() => { goesAway(chat, putAway(chat), false) }} />,
           moves: things.stands.map(asItem),
         })}
+        {/* "Arrange" makes it bigger and smaller by the keyboard. */}
+        {isFloat && (
+          <span className="chat-grip" aria-hidden="true" onPointerDown={(event) => { begin(chat, event, 'corner') }}>
+            <Icon name="grip" size={16} />
+          </span>
+        )}
       </div>
     )
   }
@@ -175,7 +182,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
             carried={carried?.chat}
             onPress={press}
             onClose={(chat) => { goesAway(chat, closeTab(chat), true) }}
-            onHold={(chat, event) => { begin(chat, event, true) }}
+            onHold={(chat, event) => { begin(chat, event, 'tab') }}
           />
         }
         arrange={now !== null && <Arrange chat={now} around={around} />}

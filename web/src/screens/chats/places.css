@@ -94,7 +94,22 @@
     inset: -5px;
   }
 
+  .chat-grip {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    display: grid;
+    place-items: end;
+    width: 24px;
+    height: 24px;
+    padding: 0 3px 3px 0;
+    color: var(--mut);
+    cursor: nwse-resize;
+    touch-action: none;
+  }
+
   .chat-stand {
+    position: relative;
     display: flex;
     height: 100%;
 

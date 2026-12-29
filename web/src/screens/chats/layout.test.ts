@@ -142,6 +142,15 @@ test('six stand at 1440 by 900; at 960 by 640 two stand beside each other and th
   expect(see(six).rects.size).toBe(6)
 })
 
+test('one more beside all of them gets as much room as each of the others', () => {
+  const [one, two, last] = [1, 2, 3].map((chat) => see(putAt(3, { side: 'right', of: [1, 2] })(after(bringUp(1, null), beside(2, { side: 'right', of: [1] })))).rects.get(chat)?.width ?? 0)
+  expect(one).toBeCloseTo(two ?? 0)
+  expect(last).toBeCloseTo(two ?? 0)
+  // Beside a column it is one of two.
+  const column = after(bringUp(1, null), beside(2, { side: 'below', of: [1] }))
+  expect(see(putAt(3, { side: 'right', of: [1, 2] })(column)).lines.find(({ along }) => along === 'across')?.at).toBeCloseTo(0.5)
+})
+
 test('no chat is narrower than 320 pixels', () => {
   const wide = setLine([1], [2, 3], 0.01)(three)
   expect(see(wide).rects.get(1)?.width).toBe(320)

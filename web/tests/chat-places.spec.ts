@@ -377,6 +377,22 @@ test('a floating chat gets another size at its edge, and that is kept', async ({
   await stands(page, [RUNS], ({ width }) => width > 315, 'wide enough')
 })
 
+test('the grip in the corner of a floating chat makes it bigger both ways', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  const said = await open(page, 'many', { kept: JSON.stringify({
+    v: 1, tabs: [5, 1], places: 5, floats: [{ chat: 1, left: 100, top: 100, width: 400, height: 400 }], windows: [], fills: null, now: 1, last: [],
+  }) })
+  await stands(page, [SECOND], ({ height }) => height > 0 && height < 500, 'it floats')
+  await line(page, SECOND).focus()
+  const before = await boxOf(page, SECOND)
+  await carry(page, page.locator('.chat-grip'), page.getByRole('main'), { x: 0.7, y: 0.9 })
+  await page.mouse.up()
+  await stands(page, [SECOND], (box) => box.width > before.width + 200 && box.height > before.height + 200 && Math.abs(box.x - before.x) < 1 && Math.abs(box.y - before.y) < 1, 'bigger, at the same place')
+  await expect(line(page, SECOND)).toBeFocused()
+  expect(((await kept(page)) as { floats: { width: number }[] }).floats[0]?.width).toBeGreaterThan(600)
+  expect(said).toEqual([])
+})
+
 // ---------------------------------------------------------------- What is kept
 
 test('the page looks the same after a restart', async ({ page }) => {

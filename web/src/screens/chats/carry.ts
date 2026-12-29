@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useState, type RefObject } from 'react'
-import { leaves, targetHere, type Box, type Room, type TargetHere, type View } from './layout.ts'
+import { LEAST, leaves, targetHere, type Box, type Room, type TargetHere, type View } from './layout.ts'
 
 // Moving a chat with the pointer: by its head or by its tab. It ends in the same changes as the
 // commands. Dockview's own drag can only begin at its own tabs, and the page has none of those.
@@ -42,8 +42,10 @@ interface Begun {
   y: number
   /** Of one that floats: where it stood. */
   from: Box | undefined
-  isTab: boolean
+  /** By its tab, by its head, or by the grip in the corner of one that floats. */
+  by: Grip
 }
+type Grip = 'tab' | 'head' | 'corner'
 
 /** What a press begins, and what is carried just now. */
 export function useCarry({ view, room, places, tabs, onDrop }: Carrying) {
@@ -51,13 +53,14 @@ export function useCarry({ view, room, places, tabs, onDrop }: Carrying) {
   const [carried, setCarried] = useState<Carried | null>(null)
 
   const landsAt = (one: Begun, x: number, y: number, isShift: boolean): Lands | undefined => {
+    const { from } = one
+    if (from && one.by === 'corner') return { at: 'float', box: { ...from, width: Math.max(from.width + x - one.x, LEAST.width), height: Math.max(from.height + y - one.y, LEAST.height) } }
     const page = places()?.getBoundingClientRect()
     const row = tabs.current?.getBoundingClientRect()
     if (!page || !room) return undefined
-    if (row && y < row.bottom && y > row.top && x > row.left && x < row.right) return one.isTab ? undefined : { at: 'tabs' }
+    if (row && y < row.bottom && y > row.top && x > row.left && x < row.right) return one.by === 'tab' ? undefined : { at: 'tabs' }
     const [left, top] = [x - page.left, y - page.top]
     if (left < 0 || top < 0 || left > room.width || top > room.height) return undefined
-    const { from } = one
     // One that floats goes on floating, and with Shift it lands. One that stands does it the
     // other way round.
     if (from ? !isShift : isShift) {
@@ -69,7 +72,7 @@ export function useCarry({ view, room, places, tabs, onDrop }: Carrying) {
     if (!begun) return
     const { clientX: x, clientY: y } = event
     if (!carried && Math.hypot(x - begun.x, y - begun.y) < FAR) return
-    setCarried({ chat: begun.chat, x, y, isFloat: begun.from !== undefined && !event.shiftKey, lands: landsAt(begun, x, y, event.shiftKey) })
+    setCarried({ chat: begun.chat, x, y, isFloat: begun.from !== undefined && (begun.by === 'corner' || !event.shiftKey), lands: landsAt(begun, x, y, event.shiftKey) })
   })
   const end = useEffectEvent((isDone: boolean) => {
     if (isDone && carried?.lands) onDrop(carried.chat, carried.lands)
@@ -102,10 +105,10 @@ export function useCarry({ view, room, places, tabs, onDrop }: Carrying) {
 
   return {
     carried,
-    begin: (chat: number, event: { clientX: number; clientY: number; button: number }, isTab: boolean) => {
+    begin: (chat: number, event: { clientX: number; clientY: number; button: number }, by: Grip) => {
       if (event.button !== 0) return
       const isFloat = view.page.floats.some((one) => one.chat === chat)
-      setBegun({ chat, x: event.clientX, y: event.clientY, from: isFloat && !isTab ? view.rects.get(chat) : undefined, isTab })
+      setBegun({ chat, x: event.clientX, y: event.clientY, from: isFloat && by !== 'tab' ? view.rects.get(chat) : undefined, by })
     },
   }
 }
