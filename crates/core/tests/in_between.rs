@@ -1185,6 +1185,46 @@ fn taken_off_by_hand_before_retirement_leaves_no_gift_to_undo() {
 }
 
 #[test]
+fn taking_back_a_gift_after_a_hand_edit_skips_the_later_history() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let [came, _] = two_who_came_back(&b);
+    let owners = |to| set(&b, &id, Field::Owners, json!(null), to).unwrap()[0];
+    let gift = owners(add(json!(["agent-a"])));
+    owners(json!({"add": ["agent-b"], "remove": ["agent-a"]}));
+    seed(
+        &b,
+        "later",
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10000)
+         INSERT INTO events(at, actor, kind, before, after)
+         SELECT i, 'owner', 'later', '{}', '{}' FROM n",
+    );
+    undo(&b, came).unwrap();
+
+    let instructions = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&instructions);
+    b.store
+        .with_writer(|c| {
+            c.progress_handler(
+                1,
+                Some(move || {
+                    count.fetch_add(1, Ordering::Relaxed);
+                    false
+                }),
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    assert!(undo(&b, gift).unwrap().events.is_empty());
+    // Even one instruction per unrelated event would be too many.
+    let used = instructions.load(Ordering::Relaxed);
+    assert!(used < 10_000, "SQLite ran {used} instructions");
+}
+
+#[test]
 fn an_old_gift_to_a_co_owner_can_be_done_again_while_somebody_is_away() {
     let b = Bench::quick();
     let id = b.issue("One");

@@ -231,6 +231,7 @@ pub(crate) fn bring_back_again(
 
 /// Whether the last change about this agent on this issue took it off because it left.
 /// Before the mark, the retirement itself was recorded later in the same step.
+/// A step's lines are consecutive, so the first line outside it ends the search.
 pub(crate) fn left_with_it(
     conn: &Connection,
     issue: i64,
@@ -245,9 +246,10 @@ pub(crate) fn left_with_it(
                  ORDER BY id DESC LIMIT 1
              ) it
              WHERE EXISTS(SELECT 1 FROM json_each(it.after, '$.fields.owners.remove') WHERE value = ?2)
-               AND ({} OR EXISTS(
-                   SELECT 1 FROM events WHERE id > it.id AND step = it.step
-                     AND kind = 'crew.retire' AND after ->> 'crew' = ?2)))",
+               AND ({} OR it.step = (
+                   SELECT step FROM events WHERE id > it.id
+                     AND (step IS NOT it.step OR (kind = 'crew.retire' AND after ->> 'crew' = ?2))
+                   ORDER BY id LIMIT 1)))",
         automatic_removal(),
     );
     Ok(conn.query_row(&sql, params![issue, crew], |r| r.get(0))?)
