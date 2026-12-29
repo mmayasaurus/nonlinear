@@ -904,6 +904,27 @@ test.describe('a page that needs a fresh look', () => {
     await expect(page.getByRole('textbox', { name: 'Name of this page' })).toHaveCount(0)
     await expect(page.getByRole('region', { name: 'You were writing' })).toContainText('I read')
   })
+
+  test('words that were thrown away can be had back also when the page goes meanwhile', async ({ page }) => {
+    await open(page, { page: '4' })
+    await how(page).focus()
+    await page.keyboard.type('I read')
+    await meanwhile(page, 'checks-4')
+    const written = page.getByRole('region', { name: 'You were writing' })
+    await expect(written).toContainText('I read')
+    await button(page, 'Throw mine away').click()
+    await expect(written).toHaveCount(0)
+    await meanwhile(page, 'open-goes')
+    await expect(title(page, 'This page isn’t there any more')).toBeVisible()
+    await button(page, 'Undo that').click()
+    await expect(written).toContainText('I read')
+    // Whoever goes to another page has no Undo there: it would write into a page that nobody sees.
+    await button(page, 'Throw mine away').click()
+    await expect(button(page, 'Undo that')).toBeVisible()
+    await line(page, 'How claims work').click()
+    await expect(title(page, 'How claims work')).toBeVisible()
+    await expect(button(page, 'Undo that')).toHaveCount(0)
+  })
 })
 
 test.describe('only me', () => {

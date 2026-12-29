@@ -998,6 +998,39 @@ test.describe('a table', () => {
     await expect(lost(page)).toContainText('28')
   })
 
+  test('an open field stays in its row when a save makes the row above it the same', async ({ page }) => {
+    await open(page, { open: COSTS })
+    // The first row becomes what the second one says, cell by cell.
+    for (const column of [0, 1, 2, 3, 4]) {
+      const words = (await cell(page, 1, column).textContent()) ?? ''
+      await cell(page, 0, column).click()
+      if (words === '') await page.keyboard.press('Backspace')
+      else {
+        await page.keyboard.type(words)
+        await page.keyboard.press('Enter')
+      }
+      await expect(cell(page, 0, column)).toHaveText(words)
+    }
+    await meanwhile(page, 'holds')
+    await page.keyboard.press(save)
+    await expect(sent(page)).toHaveCount(1)
+    await cell(page, 1, 1).dblclick()
+    const field = page.getByRole('textbox', { name: /^How much, / })
+    await expect(field).toBeFocused()
+    const below = await field.boundingBox()
+    await meanwhile(page, 'answers')
+    await expect(page.locator('.file-frame-state')).toHaveText('')
+    await expect(field).toBeFocused()
+    expect((await field.boundingBox())?.y).toBe(below?.y)
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.type('77')
+    await page.keyboard.press('Enter')
+    await expect(cell(page, 1, 1)).toHaveText('77')
+    await expect(cell(page, 0, 1)).not.toHaveText('77')
+    await page.keyboard.press(save)
+    await expect(sent(page).last()).toHaveText(`{"change_table":{"path":"${COSTS}","changes":[{"row":1,"column":1,"to":"77"}]}}`)
+  })
+
   test('saving a row so that it matches an earlier one still keeps later edits on that row', async ({ page }) => {
     await open(page, { open: COSTS })
     await cell(page, 1, 0).click()

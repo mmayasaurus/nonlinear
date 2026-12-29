@@ -7,7 +7,7 @@ import { useLines } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Title } from '../../parts/title.tsx'
 import type { CellChange } from './made-of.ts'
-import { isSame, linesOf, placed, placeOf, rowAt, unsaved, type Rows } from './rows.ts'
+import { isSame, linesOf, placed, placeOf, rowAt, unsaved, writtenIn, type Rows } from './rows.ts'
 
 const HIGH = 34
 /** The first column names a row, and React Aria calls its cells by another role. */
@@ -47,20 +47,23 @@ export function Grid({ name, heading, rows, changes: all, onChanges, off }: Grid
   const [lines, setLines] = useState(() => linesOf(rows))
   /** The number of the row that is being written in, before the table became another one. */
   const [rowBefore, setRowBefore] = useState(0)
-  if (lines.rows !== rows) {
-    if (at !== null) setRowBefore(lines.ids.indexOf(at.line))
-    setLines(linesOf(rows, lines))
-  }
   // While somebody writes, the table is drawn from all but their own change: with each letter only
   // their cell has other words, and a long table would take its time.
   const others = at === null ? all : all.filter(({ id }) => id !== at.id)
   const [changes, setChanges] = useState(others)
+  if (lines.rows !== rows) {
+    const own = at === null ? null : { row: lines.ids.indexOf(at.line), column: at.column }
+    if (own) setRowBefore(own.row)
+    // The changes are still those of the table as it was. Whatever was saved of them is gone from `all`.
+    setLines(linesOf(rows, lines, writtenIn(lines.rows, changes, own)))
+  }
   if (changes.length !== others.length || changes.some((one, i) => !isSame(one, others[i]))) setChanges(others)
   const mine = at === null ? undefined : all.find(({ id }) => id === at.id)
   const row = at === null ? -1 : lines.ids.indexOf(at.line)
-  /** Somebody else took the row away that is being written in, or changed it. What was typed is one of
-      the changes that ask, and nobody can go on writing it here. */
-  const isLost = at !== null && lines.rows === rows && (row < 0 || (mine !== undefined && placeOf(rows, mine.row) === null))
+  /** Somebody else took the row away that is being written in, or changed it, or the change stands in
+      another row than the field. What was typed is one of the changes, and nobody can go on writing
+      it here. */
+  const isLost = at !== null && lines.rows === rows && (row < 0 || (mine !== undefined && placeOf(rows, mine.row) !== row))
   /** The cell that stands there now, once one was closed for that. */
   const [closed, setClosed] = useState<{ cell: string } | null>(null)
   if (isLost) {

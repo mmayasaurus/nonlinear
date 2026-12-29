@@ -52,6 +52,9 @@ export interface ArticleProps extends Omit<OpenPage, 'page'>, PageChanges {
   isAboutOpen: boolean
   onAbout: (isOpen: boolean) => void
   onVersions: () => void
+  /** For whoever shows something else in its place once the page is gone: what the `useThrowAway`
+      there gave. The Undo stays then. */
+  drop?: (name: string) => void
   /** Shows the list again, where there is no room for it beside the page. */
   onList?: () => void
   /** Where a page of this name is, for `[[How claims work]]`. */
@@ -73,7 +76,7 @@ const none = {}
 /** One page: its name, whose it is, how far it can be trusted, and then only the text. Give it the
     `key` of its page: nothing is carried over to another one. */
 export function Article(props: ArticleProps) {
-  const { page, name, text, isSaving, about, writing, isNew, onSeen, isAboutOpen, onAbout, onVersions, onList, pages, crew, ownerName, faceOf, returnTo, note, off, textOff = off } = props
+  const { page, name, text, isSaving, about, writing, isNew, onSeen, isAboutOpen, onAbout, onVersions, drop, onList, pages, crew, ownerName, faceOf, returnTo, note, off, textOff = off } = props
   const { id, owner, checked, here, beside, left_out: leftOut, needs_work: needsWork } = page
   const what = note ? 'note' : 'page'
   // Only what is still there: the owner can have written in one of the places since.
@@ -241,6 +244,7 @@ export function Article(props: ArticleProps) {
               drafts={writing.drafts}
               write={writing.write}
               throwAway={writing.throwAway}
+              drop={drop}
               gone={(where) => (due === null && (where === 'how' || where === 'wrong') ? `about this ${what}, before somebody else checked it` : null)}
             />
             {leftOut && (

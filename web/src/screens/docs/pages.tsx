@@ -3,6 +3,7 @@ import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { toast } from '../../parts/toast.tsx'
+import { useThrowAway } from '../../parts/thrown-away.ts'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { Panes, Quiet, useStaysOpen } from '../panes/panes.tsx'
 import { useSending } from '../panes/sending.tsx'
@@ -247,28 +248,34 @@ interface OpenedProps extends PagesProps {
 function Opened({ id, linked, onGo, usePage, onVersions, ...props }: OpenedProps) {
   const opened = usePage(id, props.isAboutOpen)
   const { page, name, text, writing } = opened
+  const fieldOf = (where: string) => (where === 'name' ? name : where === 'text' ? text : undefined)
+  /** Everything that is written here and nowhere else, once the page has gone. */
+  const written = {
+    ...writing.drafts,
+    ...Object.fromEntries(Object.entries({ name, text }).flatMap(([where, one]) => (one.isWritten ? [[where, { from: '', text: one.value }]] : []))),
+  }
+  const write = (where: string, words: string) => {
+    const field = fieldOf(where)
+    if (field) field.onChange(words)
+    else writing.write(where, words)
+  }
+  const throwAway = (where: string) => {
+    const field = fieldOf(where)
+    if (field) field.reset()
+    else writing.throwAway(where)
+  }
+  // Here, and not in the page: its Undo stays when somebody else puts the page in the trash.
+  const drop = useThrowAway({ drafts: written, write, throwAway })
   if (page === undefined) return <p className="docs-waits" aria-busy="true">Opening the page…</p>
   if (page === null) {
-    const written = {
-      ...writing.drafts,
-      ...Object.fromEntries(Object.entries({ name, text }).flatMap(([where, one]) => (one.isWritten ? [[where, { from: '', text: one.value }]] : []))),
-    }
-    const of = (where: string) => (where === 'name' ? name : where === 'text' ? text : undefined)
     return (
       <div className="docs-gone">
         <YouWereWriting
           drafts={written}
           gone={(where) => (where === 'name' ? 'the name of a page that isn’t there any more' : where === 'text' ? 'in a page that isn’t there any more' : 'about a page that isn’t there any more')}
-          write={(where, words) => {
-            const field = of(where)
-            if (field) field.onChange(words)
-            else writing.write(where, words)
-          }}
-          throwAway={(where) => {
-            const field = of(where)
-            if (field) field.reset()
-            else writing.throwAway(where)
-          }}
+          write={write}
+          throwAway={throwAway}
+          drop={drop}
         />
         <Quiet>
           <Empty icon="file" color="mut" title="This page isn’t there any more">
@@ -284,6 +291,7 @@ function Opened({ id, linked, onGo, usePage, onVersions, ...props }: OpenedProps
       {...opened}
       page={page}
       pages={linked}
+      drop={drop}
       onVersions={() => {
         onVersions(true)
       }}

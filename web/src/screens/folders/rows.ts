@@ -117,19 +117,71 @@ export interface Lines {
   next: number
 }
 
+/** What somebody here has written into the table as it was: the number of the row, then of the column.
+    `null`: they are writing in it, so anything may stand there now. */
+export type Written = ReadonlyMap<number, ReadonlyMap<number, string | null>>
+
+/** `changes`: those of this table. `own`: the cell that somebody is writing in. */
+export function writtenIn(rows: Rows, changes: readonly CellChange[], own: { row: number; column: number } | null): Written {
+  const written = new Map<number, Map<number, string | null>>()
+  const put = (row: number, column: number, to: string | null) => {
+    const its = written.get(row)
+    if (its) its.set(column, to)
+    else written.set(row, new Map([[column, to]]))
+  }
+  for (const { row, column, to } of placed(rows, changes).cells.values()) put(row, column, to)
+  if (own && own.row >= 0) put(own.row, own.column, null)
+  return written
+}
+
+/** The rows that stand where they stood, if there are as many as before: those that say the same, and
+    those in which only that is another word now that somebody here wrote. Two rows can be alike once
+    one was saved, so what is in them doesn't say which one is which. */
+function stayed(rows: Rows, before: Rows, written: Written): (number | null)[] {
+  const from: (number | null)[] = rows.map(() => null)
+  if (rows.length !== before.length) return from
+  const [now, old] = [knownIn(rows).keys, knownIn(before).keys]
+  /** Whether all is as it was but for what was written here. `isAny`: and that may be anything now,
+      as for somebody who wrote on after the save had begun. */
+  const isSaved = (i: number, isAny: boolean) => {
+    const its = written.get(i)
+    const [one, other] = [rows[i] ?? [], before[i] ?? []]
+    return its !== undefined && Array.from({ length: Math.max(one.length, other.length) }, (_, column) => column).every((column) => {
+      const cell = one[column] ?? ''
+      const to = its.get(column)
+      return cell === (other[column] ?? '') || to === null || cell === to || (isAny && to !== undefined)
+    })
+  }
+  const left = new Set<string>()
+  for (const [i, key] of now.entries()) {
+    if (key === old[i] || isSaved(i, false)) from[i] = i
+    else left.add(key)
+  }
+  // A row that stands somewhere else as it was is no row that was written in here.
+  for (const i of written.keys()) if (i < rows.length && from[i] === null && !left.has(old[i] ?? '') && isSaved(i, true)) from[i] = i
+  return from
+}
+
 /** The lines of a table once it has changed. A row that is still there keeps its line, wherever it
     stands now. So does one that was changed where it stood. Whatever has the focus in it stays. */
-export function linesOf(rows: Rows, before?: Lines): Lines {
+export function linesOf(rows: Rows, before?: Lines, written: Written = new Map()): Lines {
   if (!before) return { rows, ids: rows.map((_, i) => i), next: rows.length }
   const { keys } = knownIn(rows)
   const { places } = knownIn(before.rows)
+  const stands = stayed(rows, before.rows, written)
+  const used = new Set(stands)
   const taken = new Map<string, number>()
-  const from = keys.map((key) => {
-    const nth = taken.get(key) ?? 0
+  const from = keys.map((key, i) => {
+    const same = stands[i] ?? null
+    if (same !== null) return same
+    const its = places.get(key) ?? []
+    let nth = taken.get(key) ?? 0
+    while (nth < its.length && used.has(its[nth] ?? null)) nth++
     taken.set(key, nth + 1)
-    return places.get(key)?.[nth] ?? null
+    const old = its[nth] ?? null
+    used.add(old)
+    return old
   })
-  const used = new Set(from)
   let { next } = before
   let last = -1
   const ids = from.map((old) => {

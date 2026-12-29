@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { CellChange } from './made-of.ts'
-import { afterSaving, bringBackChanges, isSame, linesOf, placed, placeOf, rowAt, unsaved, type Rows } from './rows.ts'
+import { afterSaving, bringBackChanges, isSame, linesOf, placed, placeOf, rowAt, unsaved, writtenIn, type Rows } from './rows.ts'
 
 const rows: Rows = [['a', '1'], ['b', '2'], ['a', '1'], ['c', '3']]
 const change = (id: number, row: number, column: number, to: string, of = rows): CellChange => ({ id, row: rowAt(of, row), column, to })
@@ -97,6 +97,32 @@ test('a line of the screen stays with its row, also with one that was changed wh
   const second = linesOf([['new', '0'], ['a', '1'], ['b', '!'], ['a', '1'], ['c', '3']], first)
   expect(second.ids).toEqual([4, 0, 1, 2, 3])
   expect(linesOf([['a', '1'], ['b', '!'], ['c', '3']], second).ids).toEqual([0, 1, 3])
+})
+
+test('a row that was saved keeps its line, also if it is like another one now or was like one before', () => {
+  const after = (was: Rows, now: Rows, changes: readonly CellChange[], own: { row: number; column: number } | null = null) =>
+    linesOf(now, linesOf(was), writtenIn(was, changes, own)).ids
+  const two: Rows = [['B', '2'], ['A', '1']]
+  const toA = [change(1, 0, 0, 'A', two), change(2, 0, 1, '1', two)]
+  expect(after(two, [['A', '1'], ['A', '1']], toA)).toEqual([0, 1])
+  const alike: Rows = [['A', '1'], ['A', '1']]
+  expect(after(alike, [['B', '1'], ['A', '1']], [change(1, 0, 0, 'B', alike)])).toEqual([0, 1])
+  // Each has what the other one had.
+  const swapped = [change(1, 0, 0, 'A', two), change(2, 0, 1, '1', two), change(3, 1, 0, 'B', two), change(4, 1, 1, '2', two)]
+  expect(after(two, [['A', '1'], ['B', '2']], swapped)).toEqual([0, 1])
+  // Somebody wrote on in a cell while it was being saved, or is still in it.
+  expect(after(two, [['A', '2'], ['A', '1']], [change(1, 0, 0, 'AB', two)])).toEqual([0, 1])
+  expect(after(two, [['A', '2'], ['A', '1']], [], { row: 0, column: 0 })).toEqual([0, 1])
+})
+
+test('a row that another program moved takes its line along, whatever is written in it', () => {
+  const two: Rows = [['B'], ['A'], ['C']]
+  const moved = (changes: readonly CellChange[], own: { row: number; column: number } | null = null) =>
+    linesOf([['A'], ['B'], ['C']], linesOf(two), writtenIn(two, changes, own)).ids
+  expect(moved([])).toEqual([1, 0, 2])
+  expect(moved([change(1, 0, 0, 'x', two)])).toEqual([1, 0, 2])
+  // One more above, and two that are alike.
+  expect(linesOf([['new'], ['A'], ['A']], linesOf([['A'], ['A']]), writtenIn([['A'], ['A']], [change(1, 0, 0, 'x', [['A'], ['A']])], null)).ids).toEqual([2, 0, 1])
 })
 
 test('a change of a row that has one more cell now is another change', () => {
