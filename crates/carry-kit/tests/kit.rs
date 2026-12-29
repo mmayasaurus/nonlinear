@@ -139,6 +139,7 @@ passes! {
     the_doors_as_they_are_now_shut_out_whoever_isnt_among_them,
     a_request_that_waits_ends_with_the_first_frame,
     nothing_it_answers_says_what_kind_of_piece_it_was,
+    a_quiet_time_forgets_no_count_and_no_look,
     a_mark_is_its_series_and_its_number,
     only_the_named_marks_are_let_go,
     a_place_keeps_its_marks_until_it_is_closed,
@@ -640,6 +641,8 @@ fn the_new_checks_respect_small_boxes_and_short_answers() {
 mod breaks;
 #[path = "kit/sockets.rs"]
 mod sockets;
+#[path = "kit/strangers.rs"]
+mod strangers;
 
 #[test]
 fn a_missing_place_name_passes_through_the_liar() {
@@ -1030,6 +1033,11 @@ fn the_program_takes_line_limits_from_the_owner() {
                 .env("CARRIER_SLOW", "none")
                 .env("CARRIER_QUIET", "none")
                 .env("CARRIER_PATIENCE", "none")
+                .env("CARRIER_STRANGERS", setting)
+                .env(
+                    "CARRIER_STRANGER_BYTES",
+                    if setting == "none" { "none" } else { "65536" },
+                )
                 .stderr(Stdio::piped())
                 .spawn()
                 .unwrap(),
@@ -1140,3 +1148,48 @@ mod review;
 
 #[path = "kit/line_breaks.rs"]
 mod line_breaks;
+
+#[test]
+fn the_kit_accepts_a_version_list_and_refuses_other_versions() {
+    let ours = Ours::new();
+    let proxy = |value: Option<&str>| {
+        let liar = Arc::new(Liar::new(&[], 0.0, 1).with_nonlinear(value));
+        let (listener, at) = listen(&ours.runtime);
+        let before = ours.address.clone();
+        ours.runtime
+            .spawn(async move { stand_before(listener, &before, liar).await });
+        format!("http://{at}")
+    };
+
+    let mut failures = Vec::new();
+    for value in ["1, 2", "2, 1"] {
+        let address = proxy(Some(value));
+        let carrier = over_http(&address);
+        for check in [
+            "without_a_key_with_a_wrong_one_and_with_anothers_the_answer_is_the_same",
+            "here_and_close_are_answered",
+            "a_page_from_the_named_address_gets_through_and_from_any_other_gets_the_404",
+        ] {
+            if let Err(seen) = ours.try_with(&carrier, &address, check) {
+                failures.push((value, check, seen));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:?}");
+
+    // Use the honest carrier for setup calls so `boxes` and `sockets` directly inspect the header.
+    let honest = over_http(&ours.address);
+    for value in [Some("2"), Some("11"), Some(""), Some("1, two"), None] {
+        let address = proxy(value);
+        for check in [
+            "without_a_key_with_a_wrong_one_and_with_anothers_the_answer_is_the_same",
+            "here_and_close_are_answered",
+        ] {
+            let seen = ours.try_with(&honest, &address, check);
+            assert!(
+                matches!(seen, Err(Stop::Wrong(_))),
+                "{value:?}: {check} -> {seen:?}"
+            );
+        }
+    }
+}

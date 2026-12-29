@@ -1,0 +1,73 @@
+import { existsSync, globSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { expect, test } from 'vitest'
+import { answerDraft } from '../src/parts/question.tsx'
+import { checkDrafts } from '../src/parts/verdict.tsx'
+import { aboutAgent, commentOn } from '../src/phone/screens/crew/drafts.ts'
+import { agentDraft, WRITTEN } from '../src/screens/crew/agent-draft.ts'
+import { newLine, placeOf } from '../src/screens/issue/props.ts'
+import { emptyDraft } from '../src/screens/new/draft.ts'
+import { aboutOf } from '../src/screens/panes/store.ts'
+import { ABOUT, NAME } from '../src/screens/preferences/owners-name.ts'
+import { filing } from '../src/store/listed.ts'
+import { DRAFT, draftAbout, draftsOf } from '../src/store/ops.ts'
+import type { What } from '../src/wire/What.ts'
+
+const core = join(import.meta.dirname, '../../crates/core/src/prefs.rs')
+const src = join(import.meta.dirname, '../src')
+
+const writtenFields = (code: string) => Array.from(code.matchAll(/\bwrite\('([^']+)'[),]/g), ([, field = '']) => field)
+
+test('both a field setter and a direct draft write name their field', () => {
+  expect(writtenFields("write('team')\ndrafts.write('note', text)")).toEqual(['team', 'note'])
+})
+
+test.skipIf(!existsSync(core))('the core tries the draft names of the window, gallery and phone before emptying the trash', () => {
+  const forms = readFileSync(core, 'utf8').split('fn what_the_window_and_phone_keep_each_draft_with()')[1]?.split('];')[0] ?? ''
+  const names = [...forms.matchAll(/"(draft\.[^"]+)"/g)].map(([, name = '']) => name)
+  const hasDrafts = (about: string) => {
+    expect(names.some((name) => name.startsWith(`${DRAFT}${about}.`)), about).toBe(true)
+  }
+  const check = (about: string, field: string) => { expect(names).toContain(`${DRAFT}${about}.${field}`) }
+
+  // Fixed names like Welcome are easy to miss: they don't come from a What.
+  for (const file of globSync('**/*.{ts,tsx}', { cwd: src, exclude: ['**/*.test.*', 'wire/**'] })) {
+    const code = readFileSync(join(src, file), 'utf8')
+    const calls = [...code.matchAll(/(?<!`)\buseDrafts\(([^)\n]+)\)/g)]
+    for (const [i, call] of calls.entries()) {
+      const arg = call[1] ?? ''
+      // A declaration, the issue itself, or one of the builders exercised below.
+      if (arg.includes(': string') || ['id', 'line.issue', 'issue.id', 'of'].includes(arg)
+        || /^(aboutOf\(|aboutAgent\(|ask\.issue \?\? )/.test(arg)) continue
+      const about = arg === 'ABOUT'
+        ? /const (?:ABOUT|\[ABOUT, NAME\]) = \[?'([^']+)'/.exec(code)?.[1]
+        : /^'([^']+)'$/.exec(arg)?.[1]
+      if (!about) throw new Error(`Check what the drafts in ${file} belong to: useDrafts(${arg})`)
+      hasDrafts(about)
+      // Several screens in one file can each have their own write.
+      for (const field of writtenFields(code.slice(call.index, calls[i + 1]?.index))) check(about, field)
+    }
+  }
+  check(ABOUT, NAME)
+  const issue = 'TST-1'
+  const things: What[] = [{ issue }, { team: 'TST' }, { project: 2 }, { status: 1 }, { fact: 3 }, { label: 4 }, { crew: 4 }, { comment: 1 }]
+  for (const what of things) {
+    const about = draftAbout(what)
+    expect(aboutOf(what)).toBe(about)
+    hasDrafts(about)
+  }
+  check(aboutAgent(4), commentOn(issue))
+  check('ask-8', answerDraft(8))
+  for (const field of [
+    placeOf('line', 3), placeOf('tick', 3), placeOf('comment', 1), newLine(1), newLine(2), answerDraft(3), ...Object.values(checkDrafts(30)),
+  ]) check(issue, field)
+  for (const part of WRITTEN) {
+    check('crew', agentDraft(4, part))
+    check('crew', agentDraft(undefined, part))
+  }
+  check('crew', agentDraft(4, 'was'))
+  expect(names).toContain(DRAFT + emptyDraft('d1', { team: 'TST', project: null }).id)
+  for (const op of [filing, { owner: { call_owner: { name: 'A name' } } }]) {
+    for (const { about, name } of draftsOf(op)) check(about, name)
+  }
+})

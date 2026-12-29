@@ -229,9 +229,10 @@ fn in_a_terminal_it_says_what_it_is_for() {
     terminal.stdout(Stdio::piped()).stderr(Stdio::piped());
     // What ends the input in a terminal.
     let said = run(terminal, Some(b"\x04"));
-    if said.err.contains("openpty: Operation not permitted")
-        || said.err.contains("failed to create pseudo-terminal")
-    {
+    let refused = said.err.contains("openpty: Operation not permitted")
+        || said.err.contains("failed to create pseudo-terminal");
+    assert!(!refused || std::env::var_os("CI").is_none(), "{said:?}");
+    if refused {
         eprintln!("SKIPPED: nothing gets a terminal here. Run this outside of the sandbox.");
         return;
     }
@@ -532,7 +533,15 @@ fn without_a_name_it_reads_and_says_how_to_get_one() {
     let id = team.issue("One");
     let nobody = team.nobody();
     let mut mcp = Mcp::start(&nobody);
-    assert!(mcp.does("view", json!({ "id": id })).contains("One"));
+    for read in ["view", "brief"] {
+        let said = mcp.does(read, json!({ "id": id }));
+        assert!(
+            said.contains("One") && said.contains("which agent"),
+            "{said}"
+        );
+        let typed = nobody.does(&[read, &id]);
+        assert!(typed.contains("which agent"), "{typed}");
+    }
     let given = json!({ "id": id, "text": "Hello", "folder": here(&nobody) });
     let said = mcp.fails("comment", given);
     assert!(
@@ -560,6 +569,53 @@ fn without_a_name_it_reads_and_says_how_to_get_one() {
         typed.contains("- the environment variable NONLINEAR_AGENT"),
         "{typed}"
     );
+}
+
+#[test]
+fn a_tool_that_cannot_tell_who_reads_gives_a_command_that_works() {
+    let team = Team::new();
+    let id = team.issue("One");
+    let a = team.agent("agent-a");
+    fs::write(a.folder.join(".fleet-agent"), team.real("agent-a")).unwrap();
+    let reader = team
+        .nobody()
+        .at(&a.folder)
+        .with("CLAUDE_CODE_SESSION_ID", "run-1");
+    let mut mcp = Mcp::start(&reader);
+    for read in ["view", "brief"] {
+        let said = mcp.does(read, json!({ "id": id, "folder": here(&reader) }));
+        let line = format!("non {read} {id}");
+        assert!(said.contains("This reading won't count"), "{said}");
+        assert!(said.lines().any(|word| word == line), "{said}");
+        assert!(
+            !said.contains(".fleet-agent") && !said.contains("in `folder`"),
+            "{said}"
+        );
+        let answer = reader.types(&line);
+        assert!(
+            answer.contains("One") && !answer.contains("won't count"),
+            "{answer}"
+        );
+    }
+}
+
+#[test]
+fn a_tool_reports_a_wrong_name_in_the_file_just_once() {
+    let team = Team::new();
+    let id = team.issue("One");
+    let nobody = team.nobody();
+    fs::write(nobody.folder.join(".fleet-agent"), team.real("agent-b")).unwrap();
+    let mut mcp = Mcp::start(&nobody);
+    for read in ["view", "brief"] {
+        let said = mcp.does(read, json!({ "id": id, "folder": here(&nobody) }));
+        assert!(said.contains("Nobody in the crew has this name"), "{said}");
+        assert!(said.contains("This reading won't count"), "{said}");
+        assert_eq!(said.matches(".fleet-agent").count(), 1, "{said}");
+        assert!(
+            !said.contains("which agent") && !said.contains("in `folder`"),
+            "{said}"
+        );
+    }
 }
 
 #[test]

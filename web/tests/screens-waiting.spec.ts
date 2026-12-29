@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { expectNoBarriers, heldIn, palettes, pointAt, press, typeBehind, until } from './gallery.ts'
+import { isOnlySlow } from './said.ts'
 
 const all = ['WaitingAsk', 'WaitingCheck', 'WaitingGone', 'WaitingLines', 'WaitingSaid', 'WaitingNotice', 'WaitingEmpty', 'Inbox', 'InboxEmpty', 'MyIssues', 'BrainPage', 'TeamSwitch', 'ProjectNew', 'ProjectSettings']
 /** The screens with the most colors on them: these are looked at in every palette. */
@@ -15,7 +16,7 @@ async function open(page: Page, only: string, look: Record<string, string> = {})
       console.info(`A press was held back (${why}): ${on}`)
     })
   })
-  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('console', (message) => { if (!isOnlySlow(message)) said.push(`${message.type()}: ${message.text()}`) })
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   const query = new URLSearchParams({ only, ...look })
   await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}`)
@@ -1198,6 +1199,27 @@ test('when the lead goes, its name can still be copied or put away after another
   await expect(lost(page)).toContainText('A local name')
   await meanwhile(page, 'other-project')
   await expect(lost(page)).toHaveCount(0)
+})
+
+test('what a project is for keeps its lines: Enter begins a new one, and leaving or ⌘Enter saves', async ({ page }) => {
+  await open(page, 'ProjectSettings')
+  const goal = field(page, 'What it is for')
+  await goal.fill('Read the plan first.\nThen ask.')
+  await expect(goal).toHaveValue('Read the plan first.\nThen ask.')
+  await goal.press('Meta+ArrowDown')
+  await goal.press('Enter')
+  await page.keyboard.type('Then begin.')
+  await expect(sent(page)).toHaveCount(0)
+  await goal.press('Meta+Enter')
+  const [first, second] = ['Read the plan first.\nThen ask.\nThen begin.', 'Read the plan first.\nThen ask.\nThen begin!']
+  await expect(sent(page).last()).toHaveText(edit({ project: 3 }, 'goal', 'It is pleasant to look at all day, in light and in dark.', first))
+  // One letter that is mended later joins nothing together.
+  await expect(goal).toHaveValue(first)
+  await goal.press('Meta+ArrowDown')
+  await goal.press('Backspace')
+  await page.keyboard.type('!')
+  await page.keyboard.press('Tab')
+  await expect(sent(page).last()).toHaveText(edit({ project: 3 }, 'goal', first, second))
 })
 
 test('a setting that isn’t saved says so with a way to save it, and another project takes nothing over', async ({ page }) => {

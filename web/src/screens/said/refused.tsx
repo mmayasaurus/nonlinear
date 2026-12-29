@@ -16,7 +16,7 @@ export function Refused({ what, children }: RefusedProps) {
     <p className="refused-box" role="alert">
       <StatusMark kind="stuck" silent />
       <span>
-        {what !== undefined && <strong>{what} </strong>}
+        {what !== undefined && <><strong><Words>{what}</Words></strong>{' '}</>}
         <Words>{children}</Words>
       </span>
     </p>

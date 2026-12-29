@@ -1,12 +1,13 @@
 import { expect, test, type Page } from '@playwright/test'
 import { expectNoBarriers, heldIn, palettes, pointAt, twice, until } from './gallery.ts'
+import { isOnlySlow } from './said.ts'
 
 // "Crew and accounts" with made-up agents and no server: `gallery.html?only=crew`. Everything
 // is done with the keys alone, unless a test is about the pointer.
 
 async function open(page: Page, hash: string, look: Record<string, string> = {}): Promise<string[]> {
   const said: string[] = []
-  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('console', (message) => { if (!isOnlySlow(message)) said.push(`${message.type()}: ${message.text()}`) })
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   const query = new URLSearchParams({ only: 'crew', mode: 'light', ...look })
   // Another place after the # alone wouldn't load it anew.

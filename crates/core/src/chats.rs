@@ -162,31 +162,36 @@ impl Store {
         })
     }
 
-    /// Sets how the model of a chat thinks and answers, and what the owner tells it about
-    /// the chat as a whole. It counts from the next message on.
+    /// Changes how the model of a chat thinks and answers, and what the owner tells it about
+    /// the chat as a whole. It counts from the next message on. Only what is named changes:
+    /// whoever asks may not know yet what somebody else set. `null` takes a setting back to
+    /// its usual, and without instructions those stay.
     pub fn chat_tune(
         &self,
         ctx: &Ctx,
         chat: i64,
-        tuning: &Tuning,
-        instructions: &str,
+        change: &Tuning,
+        instructions: Option<&str>,
     ) -> Result<(), CoreError> {
         owner_only(ctx)?;
         let checked = at_most(
             INSTRUCTIONS,
-            instructions,
+            instructions.unwrap_or_default(),
             "The instructions of a chat",
             "Make them shorter.",
-        )
-        .and_then(|()| as_text(tuning));
+        );
         let check = self.before_pause();
-        self.write(ctx, "chat_tune", &(chat, tuning, instructions), |tx| {
+        self.write(ctx, "chat_tune", &(chat, change, instructions), |tx| {
             check()?;
-            let text = checked?;
+            checked?;
             let was = there(tx.conn, chat)?;
-            if from_text(&was.tuning) == *tuning && was.instructions == instructions {
+            let before = from_text(&was.tuning);
+            let tuning = before.changed(change);
+            let instructions = instructions.unwrap_or(&was.instructions);
+            if before == tuning && was.instructions == instructions {
                 return Ok(());
             }
+            let text = as_text(&tuning)?;
             tx.conn.execute(
                 "UPDATE chats SET tuning = ?1, instructions = ?2 WHERE id = ?3",
                 params![text, instructions, chat],

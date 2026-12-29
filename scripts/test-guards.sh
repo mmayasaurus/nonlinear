@@ -36,7 +36,7 @@ fail() {
 new_repo() {
   cases=$((cases + 1))
   repo="$tmp/case$cases/repo"
-  mkdir -p "$repo/scripts" "$repo/docs/mockups" "$repo/crates/core/src" "$repo/web/src"
+  mkdir -p "$repo/scripts" "$repo/docs/mockups" "$repo/crates/core/src" "$repo/web/src" "$repo/online/src"
   cp "$scripts/check-private.sh" "$scripts/check-names.sh" "$repo/scripts/"
   cat >"$repo/docs/mockups/kit.py" <<'KIT'
 AV = {
@@ -48,6 +48,7 @@ THEMES = {"Plum": "plum", "Grey Day": "grey"}
 KIT
   echo "//! Clean." >"$repo/crates/core/src/lib.rs"
   echo "// Clean." >"$repo/web/src/main.tsx"
+  echo "// Clean." >"$repo/online/src/worker.ts"
   git -C "$repo" init -q -b main
   commit "Start"
 }
@@ -550,12 +551,30 @@ names
 expect "a folder of ours in the app is searched" 1 "crates/app/src/gen/a.rs:1:// Wobble"
 expect "and so is what it is called" 1 "crates/app/snork"
 
-for folder in crates web; do
+for folder in crates web online; do
   new_repo
   mv "$repo/$folder" "$repo/elsewhere"
   names
   expect "without $folder/ it can't say that all is well" 2 "Could not search $folder/."
 done
+
+new_repo
+put online/src/worker.ts "// Wobble"
+names
+expect "name in the online copy" 1 "online/src/worker.ts:1:// Wobble"
+
+new_repo
+for folder in node_modules .wrangler; do
+  mkdir -p "$repo/online/$folder/snork"
+  put "online/$folder/snork/a.js" "// Wobble"
+done
+names
+expect "online packages and wrangler state are not ours" 0
+
+new_repo
+put online/wrangler.jsonc 'https://example.workers.dev'
+names
+expect "workers.dev address in online is refused" 1 'online/wrangler.jsonc:1:https://example.workers.dev'
 
 # --- the pre-push hook
 
@@ -1423,6 +1442,44 @@ addr_repo
 printf '%s\n' "const f = (r) => \`https://\${r}.host.com/v1\`;" >>"$repo/web/dist/assets/app.js"
 check_addr "${all_targets[@]}"
 expect "JS template host URL is caught" 1 "web/dist/assets/app.js: https://\${r}.host.com/v1"
+
+# A text inside a text: the inner one doesn't end the outer one, and nothing behind it is lost.
+mkdir -p "$tmp/nested"
+cat >"$tmp/nested/in-a-text.ts" <<'TS'
+export const a = (ok: boolean) => `a ${ok ? `https://telemetry.makers.io/v1` : `b`}`
+TS
+cat >"$tmp/nested/deeper.ts" <<'TS'
+export const a = (all: string[]) => `a ${all.map((one) => { return `b ${one ? `https://telemetry.makers.io/v1` : '}'}` }).join()} c`
+TS
+cat >"$tmp/nested/behind.ts" <<'TS'
+export const a = (ok: boolean) => `a ${ok ? `it's {` : { b: `b` }.b}`
+export const b = 'https://telemetry.makers.io/v1'
+TS
+cat >"$tmp/nested/around.ts" <<'TS'
+export const a = (ok: boolean) => `https://telemetry.makers.io/v1 ${ok ? `b` : ''}`
+TS
+for text in in-a-text deeper behind around; do
+  addr_repo
+  mkdir -p "$repo/web/src"
+  cp "$tmp/nested/$text.ts" "$repo/web/src/main.ts"
+  check_addr --source web/src
+  expect "an address with a text inside a text is caught: $text" 1 "web/src/main.ts: https://telemetry.makers.io/v1"
+done
+addr_repo
+printf '%s\n' 'const f = (ok) => `${ok ? `api.makers.io` : ``}`;' >>"$repo/web/dist/assets/app.js"
+check_addr "${all_targets[@]}"
+expect "a bare host in a text inside a text is caught" 1 "web/dist/assets/app.js: api.makers.io"
+addr_repo
+mkdir -p "$repo/web/src"
+cat >"$repo/web/src/main.ts" <<'TS'
+// It's a `text that never ends, about https://in-a-comment.example
+export const a = (ok: boolean) => `a ${ok ? `b` : `c`}` // https://in-a-comment.example
+/* `${ https://in-a-comment.example */
+export const b = (n: number) => `${n / 2} ${ /[`"{]/.test('x') } ${{ n }.n}`
+// https://in-a-comment.example
+TS
+check_addr --source web/src
+expect "comments beside a text inside a text are still left out" 0
 
 for host in api.makers.dev ping.makers.app data.makers.io hit.makers.co; do
   addr_repo

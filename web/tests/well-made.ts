@@ -69,10 +69,14 @@ export async function expectNothingCutOff(page: Page, what?: string) {
         if (hasWords && one.checkVisibility() && little > 1) found.push(`${String(little)} pixels too little room for its text: ${one.outerHTML.slice(0, 160)}`)
       }
       if (one.closest('select, input, textarea')) continue
+      // The thumb of a slider stands out at the ends of its track, and there is room for that.
+      if (one.closest('.slider-track')) continue
       const out = outside(one)
       if (out !== undefined) found.push(out)
       // React Aria puts what only VoiceOver reads into boxes of one pixel.
       if (one.clientWidth <= 1) continue
+      // The map is moved and not scrolled: there is always more of it than its frame shows.
+      if (one.matches('.react-flow, .react-flow__renderer, .react-flow__pane')) continue
       const { overflowX, overflowY } = getComputedStyle(one)
       const [wide, high] = [one.scrollWidth - one.clientWidth, one.scrollHeight - one.clientHeight]
       if (wide > 1 && overflowX !== 'auto' && overflowX !== 'scroll') {
@@ -101,7 +105,8 @@ export async function expectBigEnough(page: Page, inside = 'body'): Promise<numb
     )) {
       // Links within a line of text may be as low as the line.
       if (one.closest('.markdown p, .markdown li')) continue
-      const target = one.closest('label') ?? one
+      // Of a slider the thumb is what a hand drags. The field in it is only for the keys.
+      const target = one.closest('label, .slider-thumb') ?? one
       // What only the keyboard reaches isn't in sight until it has the focus, and counts then.
       if (target.closest('[aria-hidden=true], [hidden], .unseen:not(:focus-within)') || !target.checkVisibility()) continue
       target.scrollIntoView({ block: 'center' })

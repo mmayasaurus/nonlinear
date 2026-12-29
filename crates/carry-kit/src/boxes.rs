@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 
 use nonlinear_server::carry::{Asking, CarryError};
 use nonlinear_wire::carry::{
-    CarrierLimits, CarrierPart, DoorKey, Frame, Frames, Mark, May, NotTaken, PlaceId, Taken, Up,
-    Way, WhyNot, unbundle,
+    CARRY, CARRY_HEADER, CarrierLimits, CarrierPart, DoorKey, Frame, Frames, Mark, May, NotTaken,
+    PlaceId, Taken, Up, Way, WhyNot, unbundle,
 };
 use serde_json::Value;
 
@@ -120,11 +120,17 @@ pub(crate) fn without_a_key_with_a_wrong_one_and_with_anothers_the_answer_is_the
     let first = first.ok_or(Stop::Wrong("nothing was asked".into()))?;
     same("its status", &first.status, &404)?;
     same("its body", &first.body, &vec![])?;
-    same(
-        "the header nonlinear",
-        &first.header("nonlinear"),
-        &Some("1"),
-    )?;
+    let nonlinear = first
+        .headers
+        .iter()
+        .filter(|(name, _)| name == CARRY_HEADER)
+        .map(|(_, value)| value.as_str());
+    if !crate::raw::speaks_carry(nonlinear) {
+        return wrong(format!(
+            "the header {CARRY_HEADER}: got {:?}, and it doesn't include {CARRY}",
+            first.header(CARRY_HEADER)
+        ));
+    }
     let kept = first.header("cache-control");
     same("the header cache-control", &kept, &Some("no-store"))
 }
@@ -906,6 +912,54 @@ pub(crate) fn same_time<T>(
         }
     }
     wrong("a stranger can tell the places apart by the time it takes to answer")
+}
+
+/// Longer than the ten seconds after which some services let a program sleep.
+const QUIET: Duration = Duration::from_secs(13);
+
+pub(crate) fn a_quiet_time_forgets_no_count_and_no_look(kit: &Kit) -> Seen {
+    let one = kit.open(May::Both)?;
+    let stranger = DoorKey::random()?;
+    let ask = |key: &DoorKey, looking| {
+        let how = Asking {
+            looking,
+            ..Asking::default()
+        };
+        kit.carrier.after(key, &one.name, Mark::default(), &how)
+    };
+    let counted = || {
+        let down = kit.exchange(Up::default())?;
+        let today = kit.carrier.about(&kit.home)?.requests_today;
+        let calls = today.get(&one.name).copied().unwrap_or(0);
+        Ok::<_, Stop>((down.strangers, calls, down.now.div_euclid(86_400_000)))
+    };
+    // The first save may come at once, so let some calls follow it.
+    for _ in 0..3 {
+        refused("a wrong key", ask(&stranger, false), &NOT_OURS)?;
+        ask(&one.key, false)?;
+    }
+    let before = counted()?;
+    ask(&one.key, true)?;
+    thread::sleep(QUIET);
+    if !kit.exchange(Up::default())?.looking.contains(&one.name) {
+        return wrong("after 13 quiet seconds it forgot who was looking");
+    }
+    let now = counted()?;
+    if now.0 < before.0 {
+        return wrong(format!(
+            "after 13 quiet seconds strangers went from {} to {}",
+            before.0, now.0
+        ));
+    }
+    // The look counts too. At midnight the count begins anew.
+    if now.2 == before.2 && now.1 < before.1 + 1 {
+        return wrong(format!(
+            "after 13 quiet seconds requests_today was {}, and not {}",
+            now.1,
+            before.1 + 1
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

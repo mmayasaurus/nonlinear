@@ -63,8 +63,8 @@ Read these before you change anything. The project owner is "the owner".
   on GitHub that nobody is shown, such as the newest commit of a pull
   request, how far back a change on GitHub can move
   an issue after going back, the word for names in the Keychain if a database
-  has none, that it took a message of a chat to send it, and what an AI
-  program calls its own copy of a chat), and
+  has none, that it took a message of a chat to send it, what an AI
+  program calls its own copy of a chat, and which model answers there), and
   the words of an answer in a chat as they come, at most twice a second for all
   chats together, with a line of Nonlinear's own in a chat. The owner's message
   has an `events` row, and so has the end of each answer. They are saved in such a
@@ -197,6 +197,22 @@ for three minutes and then fails.
 
 For the types alone use `npm run types`. `npx tsc` looks at nothing here, and
 says nothing about that.
+
+If you changed something under `online/`, also run these there. `npm ci` comes first.
+`online/.node-version` says which Node.
+
+```sh
+npm run style
+npm run types
+npm test
+npm run licenses
+```
+
+`npm test` starts `workerd` on `127.0.0.1`, so run it outside a command sandbox. It sets
+`CLOUDFLARE_CF_FETCH_ENABLED=false` so nothing contacts Cloudflare. `npm run licenses`
+uses `web/scripts/licenses.ts` and expects `web/node_modules` installed. To run
+`carry-kit` against local `wrangler dev` on this Mac, run `online/test/kit.sh` from the
+repository root (outside a command sandbox too). Nothing asks for a Cloudflare account.
 
 The server hands out the page from `web/dist` only if it was built with it:
 `npm run build` in `web/` first, then `cargo build -p nonlinear-server --features pages`.
@@ -422,10 +438,10 @@ way. Don't add Node's types to `web/tsconfig.page.json`.
   in a TypeScript file. `url()` and `new URL()` don't take a file of a package with
   `?inline`. `licenses` refuses both, because it can't see what comes in that way.
 - A known hole in a package fails the job `holes` in `.github/workflows/ci.yml`. For the window
-  that is `npm run holes`, which asks npm's registry. Take a version without the hole. If there is
-  none yet and it can't hurt us, let it through by its number, with the reason and a day after
-  which it counts again: in `web/known-holes.json` as
-  `{ "id": "GHSA-…", "reason": "…", "until": "2027-02-28" }`, for Rust in `deny.toml`.
+  and for `online/` that is `npm run holes`, which asks npm's registry. Take a version without the
+  hole. If there is none yet and it can't hurt us, let it through by its number, with the reason
+  and a day after which it counts again: in `web/known-holes.json` or `online/known-holes.json`
+  as `{ "id": "GHSA-…", "reason": "…", "until": "2027-02-28" }`, for Rust in `deny.toml`.
 - `licenses` can't see what was copied into `web/` by hand. Look at its license
   yourself. If you copied something into a file of ours, such as numbers from a list, put
   the license into a folder of its own, as in `web/unicode/LICENSE.txt`, and name it like
@@ -522,7 +538,8 @@ however long the server is away. If the server says no, it breaks with a `Refuse
   const number = await store.call({ comment: { id: 'TST-14', body } })
   ```
 - `useSend`: for forms and buttons. The callback runs once saved, even after the form goes.
-  It gets `undefined` if the answer expired. `forget` cancels after a no. A second `send` does
+  It gets `undefined` if the answer expired. `forget` cancels after a no. Call `changed` when
+  something else is written or ticked: the no goes, but not if it may have been done. A second `send` does
   nothing while saving. After a fault the same call keeps its number. If it changed, show
   `refused` before sending again. Two `call`s are two things.
   ```tsx
@@ -616,6 +633,9 @@ else wrote meanwhile may be written over without a question.
   ```tsx
   <Button off={useNotNow()} onPress={save}>Save</Button>
   ```
+- `useWhichData`, and `store.whichData()`: another number once the owner has gone back to a backup.
+  The number of an event means something else there. So whoever keeps one for later, as an "Undo"
+  does, keeps this number beside it, and sends nothing if it is another one by then.
 - `useStanding`: `here`, `away` with the time of what is on the screen, or `over`: Nonlinear was
   started again, and this window can never save anything more. `store.tryNow()` is for "Try now".
   ```tsx
@@ -689,6 +709,8 @@ halves: `npm run e2e -- --shard=1/2`, then `npx playwright test --shard=2/2`. Fo
 
 A new kind of call needs a line in `web/src/store/calls.ts`: what it answers, and whether it may
 be sent again when its answer got lost. It doesn't compile without one.
+If the server asks somebody else for the answer, such as another program, GitHub, the Mac or a
+disk, it also goes into `askOthers` there. Then nothing else in the window waits for it.
 
 **After a change to the store,** also run the random courses by hand. They break it in ways that
 nobody writes a test for: answers that come late or get lost, a server that comes back with a
@@ -982,6 +1004,13 @@ When you build a screen:
   picture or two after somebody closed a menu, nothing has the focus. A key in that
   moment is lost, so the keys rest then as well. They don't rest whenever nothing has the
   focus, as after the page opens: a key is for the whole window then.
+- **The map of what waits for what** (`web/src/screens/map/`) draws only what is in sight, so what
+  a key leads to may not be on the page yet. `goTo` draws it, `reveal` moves the map to it, and
+  then it gets the focus. `docs/notes/map-trial.md` says what React Flow and dagre can do and what
+  not, and which test to look at when one of them gets a new version.
+- **Work beside the page:** `web/src/screens/map/use-map.ts` is the one file that may start a
+  worker. What runs in there has no `document`. So it takes nothing from `web/src/icons/` or
+  `web/src/parts/` that draws, not even through another file: `finishes.ts` stands alone for that.
 - **"Nobody"** is a choice with an `id` of its own, in both directions: it comes out of
   `onChange`, and `value` needs it too, not `null`.
 - **Times:** from `web/src/parts/ago.tsx`, and `useClock` for anything else that

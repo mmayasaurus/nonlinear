@@ -8,8 +8,11 @@ import { NameChanged } from './name-changed.tsx'
 import { ABOUT, NAME, useOwnersName } from './owners-name.ts'
 
 let store: Store
+let notNow: string | undefined
 beforeEach(() => {
   store = new Store(new Listed([]))
+  notNow = undefined
+  vi.spyOn(store, 'notNow').mockImplementation(() => notNow)
 })
 afterEach(() => { store.close() })
 
@@ -74,6 +77,28 @@ test('leaving still saves what was typed here while the previous name was on its
   renderToStaticMarkup(<Field />)
 })
 
+test('whoever goes back to an earlier name while a later one is on its way keeps it in the field', () => {
+  const sent = vi.spyOn(store, 'send')
+  function Field() {
+    const { writing, leave } = useOwnersName(true)
+    writing.onChange('First')
+    writing.saveShown()
+    writing.onChange('Second')
+    writing.saveShown()
+    writing.onChange('First')
+    sent.mock.calls[0]?.[1]?.(undefined)
+    expect(store.drafts(ABOUT).drafts[NAME]?.text).toBe('First')
+    sent.mock.calls[1]?.[1]?.(undefined)
+    expect(store.drafts(ABOUT).drafts[NAME]).toEqual({ text: 'First', from: 'Second' })
+    // It was typed here, so leaving the field saves it.
+    store.unsaved()[0]?.drop()
+    leave()
+    expect(sent).toHaveBeenLastCalledWith({ owner: { call_owner: { name: 'First', from: 'Second' } } }, expect.any(Function))
+    return null
+  }
+  renderToStaticMarkup(<Field />)
+})
+
 for (const [text, from] of [['More', ''], ['Here', 'Changed']] as const) {
   test(`leaving the field or the page skips a replacement draft, but Enter sends it (${text})`, () => {
     const sent = vi.spyOn(store, 'send')
@@ -92,3 +117,23 @@ for (const [text, from] of [['More', ''], ['Here', 'Changed']] as const) {
     renderToStaticMarkup(<Field />)
   })
 }
+
+test('while nothing can be changed no name is sent, and it is still what was typed here afterwards', () => {
+  const sent = vi.spyOn(store, 'send')
+  function Field() {
+    const { writing, leave, save } = useOwnersName(true)
+    writing.onChange('Here')
+    notNow = 'Not while Nonlinear doesn’t answer'
+    writing.saveShown()
+    writing.saveTyped()
+    leave()
+    save(() => { throw new Error('It isn’t saved.') })
+    expect(sent).not.toHaveBeenCalled()
+    expect(store.drafts(ABOUT).drafts[NAME]).toEqual({ text: 'Here', from: '' })
+    notNow = undefined
+    leave()
+    expect(sent).toHaveBeenCalledExactlyOnceWith({ owner: { call_owner: { name: 'Here', from: null } } }, expect.any(Function))
+    return null
+  }
+  renderToStaticMarkup(<Field />)
+})

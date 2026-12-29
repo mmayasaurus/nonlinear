@@ -928,13 +928,14 @@ fn every_yes_is_in_the_database_itself_once_it_has_stopped() {
         assert_eq!(s.call(&create).status, 200);
         let over = Arc::new(AtomicBool::new(false));
         let at_work: Vec<_> = (0..4)
-            .map(|_| {
+            .map(|writer| {
                 let (store, over) = (Arc::clone(&s.store), Arc::clone(&over));
                 thread::spawn(move || {
-                    let mut yes = 0;
+                    let mut yes = Vec::new();
                     while !over.load(Ordering::SeqCst) {
-                        match store.comment(&owner_ctx(), "TST-1", "Hello.") {
-                            Ok(_) => yes += 1,
+                        let body = format!("Comment {} from {writer}", yes.len());
+                        match store.comment(&owner_ctx(), "TST-1", &body) {
+                            Ok(id) => yes.push((id, body)),
                             Err(CoreError::Stopping) => break,
                             Err(error) => panic!("{error}"),
                         }
@@ -948,19 +949,27 @@ fn every_yes_is_in_the_database_itself_once_it_has_stopped() {
             let come: i64 = common::one(&s.store, count);
             usize::try_from(come).unwrap()
         });
-        s.stop().unwrap();
-        let log = fs::metadata(s.store.dir().join("nonlinear.db-wal")).unwrap();
-        over.store(true, Ordering::SeqCst);
-        let yes: i64 = at_work.into_iter().map(|one| one.join().unwrap()).sum();
-        assert_eq!(log.len(), 0, "{turn}: something was saved after that");
         let place = TempDir::new().unwrap();
         let alone = place.path().join("nonlinear.db");
+        s.stop().unwrap();
+        over.store(true, Ordering::SeqCst);
+        // A reader of the newest work can keep the log from being emptied.
+        // Copy just the database as soon as the server stops, before the store closes.
         fs::copy(s.store.dir().join("nonlinear.db"), &alone).unwrap();
-        let there: i64 = Connection::open(&alone)
-            .unwrap()
-            .query_row(count, [], |row| row.get(0))
+        let mut yes: Vec<_> = at_work
+            .into_iter()
+            .flat_map(|one| one.join().unwrap())
+            .collect();
+        yes.sort_unstable();
+        let db = Connection::open(&alone).unwrap();
+        let mut comments = db
+            .prepare("SELECT id, body FROM comments ORDER BY id")
             .unwrap();
-        assert_eq!(there, yes, "{turn}");
+        let rows = comments
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap();
+        let there: Vec<(i64, String)> = rows.collect::<Result<_, _>>().unwrap();
+        assert_eq!(there, yes, "{turn}: {:?}", s.lines.all());
     }
 }
 

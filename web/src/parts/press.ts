@@ -42,6 +42,8 @@ const TAKES =
   'button, a[href], summary, label, [role=button], [role=link], [role^=menuitem], [role=option], [role=radio], [role=checkbox], [role=switch], [role=tab], [role=row], [data-takes-press]'
 /** Where a line can be one of many, and its words change by themselves: a time, for example. */
 const LINES = '[role=row], [role=option]'
+/** A box of the map: its `data-key` says which issue it is, whatever an agent calls that. */
+const BOX = '.map-box'
 /** The ground around a dialog, and around a sheet of the phone. A press on it closes the dialog,
     so it takes a press too. */
 const VEIL = '.veil, .veil-of-phone'
@@ -148,7 +150,7 @@ export function lineOf(one: Element | null | undefined): string | null {
     are no words, as on a button that is an icon. Elsewhere such a name also says how things
     are, "selected" for example, and that makes nothing another thing. */
 function wordsOf(one: Element): string {
-  if (one.matches(LINES) || one.matches(VEIL)) return ''
+  if (one.matches(LINES) || one.matches(BOX) || one.matches(VEIL)) return ''
   return (one.textContent.trim() || (one.getAttribute('aria-label') ?? '')).slice(0, 200)
 }
 
