@@ -722,10 +722,16 @@ test.describe('after the wheel over a long list', () => {
       const list = page.locator(box).first()
       const first = await lineAt(list, at)
       expect(first).not.toBe('')
+      await page.evaluate(() => {
+        window.addEventListener('pointerover', ({ target }) => {
+          document.body.dataset['over'] = target instanceof Element ? target.closest<HTMLElement>('[data-key]')?.dataset['key'] : ''
+        }, true)
+      })
       await takesAway(page, first)
       await expect.poll(async () => { await page.clock.runFor(16); return lineAt(list, at) }).not.toBe(first)
       const came = await lineAt(list, at)
-      await expect(page.locator(`[data-key="${came}"]:hover`)).toHaveCount(1)
+      // The page has heard of it before the wheel turns.
+      await expect(page.locator('body')).toHaveAttribute('data-over', came)
       const rest = await turnOver(page, box, by, at)
       if (takes) expect(['', came]).not.toContain(rest.line)
       else expect(rest.line).toBe(came)
