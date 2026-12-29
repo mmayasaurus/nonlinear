@@ -94,13 +94,14 @@ fn try_to_join(
             second: Vec::new(),
         });
     }
-    let sides = Sides::of(cut_all(texts));
+    let mut sides = Sides::of(cut_all(texts));
     if first == base {
         return Ok(only_second(
             &sides,
             &with_ends(second, only_line_end(first)),
         ));
     }
+    sides.order_lists();
     let work = Work::new(&sides, [first, base, second]);
     let mut left_out = BTreeSet::new();
     // Where something was wrong at first. What comes later comes from leaving things out.
@@ -128,11 +129,25 @@ fn try_to_join(
             });
             wrong = deeds.collect();
         }
-        if without.is_none() && !found.is_empty() {
+        // Skipping a move leaves the old words in place, with nothing
+        // to show where they went. Ask about the two stretches together.
+        let count = found.len();
+        for &deed in &wrong {
+            if let Deed::Part(now) = deed
+                && matches!(work.by_second.origins[now], Origin::Moved(_))
+            {
+                found.push(Wrong::OfSecond(now));
+            }
+        }
+        let moved = found.len() != count;
+        if moved || without.is_none() && !found.is_empty() {
             let stretches = Stretches::of(&sides, posts);
             let here = stretches.around(&found, &again);
             let compared = [&work.by_first, &work.by_second];
             without = Some((!here.is_empty()).then(|| stretches.set_aside(here, compared)));
+        }
+        if moved {
+            break;
         }
         let before = left_out.len();
         left_out.extend(wrong);
@@ -197,6 +212,8 @@ pub(super) struct Sides<'t> {
     pub second: Side<'t>,
     /// The same number for the same words, with the tick.
     pub keys: [Vec<u32>; 3],
+    /// Headings that the second one moved with their lists.
+    pub moved: HashSet<usize>,
 }
 
 impl<'t> Sides<'t> {
@@ -208,6 +225,102 @@ impl<'t> Sides<'t> {
             first,
             second,
             keys,
+            moved: HashSet::new(),
+        }
+    }
+
+    // Compare the lists under their own headings, even if one side
+    // put the sections in a different order. Otherwise an addition
+    // on the other side can be left behind when its heading moves.
+    fn order_lists(&mut self) {
+        let headings = |side: &Side, keys: &[u32]| {
+            side.parts
+                .iter()
+                .enumerate()
+                .filter_map(|(at, part)| {
+                    matches!(part.kind, PieceKind::Heading(_)).then_some((keys[at], at))
+                })
+                .collect::<Vec<_>>()
+        };
+        let [base, first, second] = [(&self.base, 0), (&self.first, 1), (&self.second, 2)]
+            .map(|(side, i)| headings(side, &self.keys[i]));
+        let order = |list: &[(u32, usize)]| list.iter().map(|&(key, _)| key).collect::<Vec<_>>();
+        let [old, a, b] = [&base, &first, &second].map(|list| order(list));
+        if old.len() < 2
+            || old.len() != a.len()
+            || old.len() != b.len()
+            || (old == a && old == b)
+            || (old != a && old != b && a != b)
+        {
+            return;
+        }
+        let wanted = if a == old { &b } else { &a };
+        let rank: HashMap<_, _> = wanted
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(i, key)| (key, i))
+            .collect();
+        if rank.len() != old.len()
+            || old.iter().copied().collect::<HashSet<_>>().len() != old.len()
+            || !old.iter().all(|key| rank.contains_key(key))
+        {
+            return;
+        }
+        // A heading inside prose can move by itself. Only put whole
+        // sections in order where the headings separate lists.
+        for (i, &(key, start)) in base.iter().enumerate() {
+            let end = base.get(i + 1).map_or(self.base.parts.len(), |h| h.1);
+            if rank[&key] != i
+                && self.base.parts[start + 1..end]
+                    .iter()
+                    .any(|part| !matches!(part.kind, PieceKind::Item { .. }))
+            {
+                return;
+            }
+        }
+        if a == old {
+            let pairs: Vec<_> = old.iter().enumerate().map(|(i, k)| (i, rank[k])).collect();
+            self.moved.extend(second.iter().map(|&(_, at)| at));
+            for (_, i) in super::compare::in_order(&pairs) {
+                self.moved.remove(&second[i].1);
+            }
+        }
+        for (i, (side, heads)) in [
+            (&mut self.base, base),
+            (&mut self.first, first),
+            (&mut self.second, second),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if order(&heads) == *wanted {
+                continue;
+            }
+            let mut sections: Vec<_> = heads
+                .iter()
+                .enumerate()
+                .map(|(i, &(key, from))| {
+                    let end = heads.get(i + 1).map_or(side.parts.len(), |h| h.1);
+                    (rank[&key], from..end)
+                })
+                .collect();
+            sections.sort_by_key(|s| s.0);
+            let mut to = heads[0].1;
+            let prior = side.clone();
+            let keys = self.keys[i].clone();
+            for ((_, range), (_, at)) in sections.into_iter().zip(heads) {
+                // The gap at the beginning of the page stays there.
+                side.gaps[to] = prior.gaps[at];
+                for from in range {
+                    if !matches!(prior.parts[from].kind, PieceKind::Heading(_)) {
+                        side.gaps[to] = prior.gaps[from];
+                    }
+                    side.parts[to] = prior.parts[from].clone();
+                    self.keys[i][to] = keys[from];
+                    to += 1;
+                }
+            }
         }
     }
 }

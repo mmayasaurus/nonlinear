@@ -7,7 +7,7 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
-use super::compare::{Part, Side, plain_ends, says, says_enough, tick};
+use super::compare::{Part, Side, label, plain_ends, same_box, says, says_enough, tick};
 use super::join::{Joined, LONG};
 use super::pieces::PieceKind;
 use super::words::words_of;
@@ -54,8 +54,8 @@ pub(super) fn look<'t>(sides: [&Side<'t>; 3], joined: &Joined, now: &Side<'t>) -
     let named = Named::of(&four, joined);
     let known = four.known_by_place(&still, &named);
     let mut wrong = four.miscounted(&still, &named, &known);
-    wrong.extend(four.doubled_points());
-    wrong.extend(four.out_of_order(&still));
+    wrong.extend(four.doubled_points(joined, &named));
+    wrong.extend(four.out_of_order(&still, &named));
     wrong.extend(four.out_of_place(&still, &named));
     wrong
 }
@@ -157,16 +157,13 @@ impl<'s, 't> Four<'s, 't> {
                 if !self.other_ticks(key).is_empty() {
                     // Whoever ticked it can't also have written the new words.
                     // Use each tick once, saving the ones we joined for last.
-                    let other = if first > base && second <= base {
-                        SECOND
-                    } else if second > base && first <= base {
-                        FIRST
-                    } else {
-                        0
-                    };
-                    for writer in [other, 0] {
+                    for (writer, extra) in [
+                        (SECOND, first.saturating_sub(base + shared)),
+                        (FIRST, second.saturating_sub(base + shared)),
+                        (0, missing),
+                    ] {
                         let left = &mut new_ticks[writer][usize::from(ticked)];
-                        let used = missing.min(*left);
+                        let used = missing.min(extra).min(*left);
                         *left -= used;
                         missing -= used;
                     }
@@ -189,17 +186,15 @@ impl<'s, 't> Four<'s, 't> {
         wrong
     }
 
-    /// A word alone can't say which point got a tick. But if it belongs
-    /// to just one point in each text, two copies are a reason to ask.
-    fn doubled_points(&self) -> Vec<Wrong> {
-        let mut words = HashMap::new();
-        for ((label, _), &key) in &self.numbers {
-            let part = self.part(key);
-            if !matches!(part.kind, PieceKind::Item { .. }) {
+    /// Where each label or word occurs. Several uses in one point count once.
+    fn points(&self, by_word: bool) -> HashMap<&str, [Option<usize>; TEXTS]> {
+        let mut points = HashMap::new();
+        for ((words, _), &key) in &self.numbers {
+            if !matches!(self.part(key).kind, PieceKind::Item { .. }) {
                 continue;
             }
-            for word in words_of(super::compare::without_number(label, part.kind)) {
-                let at = words.entry(word).or_insert([None; TEXTS]);
+            let mut add = |word| {
+                let at = points.entry(word).or_insert([None; TEXTS]);
                 for (text, positions) in self.places[key].iter().enumerate() {
                     for &pos in positions {
                         if at[text] != Some(pos) {
@@ -207,13 +202,61 @@ impl<'s, 't> Four<'s, 't> {
                         }
                     }
                 }
+            };
+            let words = label(words);
+            if by_word {
+                words_of(words).for_each(add);
+            } else {
+                add(words);
             }
         }
+        points
+    }
+
+    /// A word alone can't say which point got a tick. But if it belongs
+    /// to just one point in each text, two copies are a reason to ask.
+    fn doubled_points(&self, joined: &Joined, named: &Named) -> Vec<Wrong> {
+        let boxes = self.samples.iter().any(|p| tick(p.kind).is_some());
+        if !boxes && named.removed.is_empty() {
+            return Vec::new();
+        }
+        let settled: HashMap<_, _> = joined
+            .places
+            .iter()
+            .filter_map(|p| {
+                Some((
+                    p.was.as_deref()?,
+                    (p.first.as_deref()?, p.second.as_deref()?),
+                ))
+            })
+            .collect();
         let mut wrong = Vec::new();
-        for positions in words.into_values() {
+        for (word, positions) in self.points(true) {
             if let [Some(was), Some(first), Some(second), Some(usize::MAX)] = positions
                 && ![was, first, second].contains(&usize::MAX)
             {
+                let old = &self.sides[BASE].parts[was];
+                // A disputed removal can leave the old point beside its
+                // rewrite elsewhere, even in a list with no boxes.
+                if !boxes && !named.removed.contains(old.words) {
+                    continue;
+                }
+                // If the point itself is accounted for without this word,
+                // two new points can use it independently.
+                let accounts_for = |part: &Part| {
+                    matches!(part.kind, PieceKind::Item { .. })
+                        && !words_of(part.words).any(|w| w == word)
+                        && same_box(old, part)
+                };
+                if self.sides[NOW].parts.iter().any(accounts_for)
+                    || settled.get(old.words).is_some_and(|&(a, b)| {
+                        [a,b].iter().any(|words| {
+                            matches!(Side::of(words).parts.as_slice(), [part] if accounts_for(part))
+                        })
+                    })
+                {
+                    continue;
+                }
                 wrong.push(Wrong::OfSecond(second));
             }
         }
@@ -289,7 +332,7 @@ impl<'s, 't> Four<'s, 't> {
     }
 
     /// No two stand in an order that neither side had.
-    fn out_of_order(&self, still: &Still) -> Vec<Wrong> {
+    fn out_of_order(&self, still: &Still, named: &Named) -> Vec<Wrong> {
         // Where more was moved than stayed, nobody can say which of them stayed.
         let in_order = still.moved <= still.of[BASE].len();
         let mut wrong = Vec::new();
@@ -301,28 +344,8 @@ impl<'s, 't> Four<'s, 't> {
         if !wrong.is_empty() {
             return wrong;
         }
-        // Even if both moved many points, a new one belongs under
-        // the heading where it was written, if that heading stayed.
-        let sections = self.parts.each_ref().map(|parts| {
-            let mut heading = None;
-            parts
-                .iter()
-                .map(|&key| {
-                    match self.part(key).kind {
-                        PieceKind::Heading(_) => {
-                            heading = self.places[key]
-                                .iter()
-                                .all(|at| at.len() == 1)
-                                .then_some(key)
-                        }
-                        PieceKind::Item { .. } => {}
-                        _ => heading = None,
-                    }
-                    heading
-                })
-                .collect::<Vec<_>>()
-        });
-        for (key, at) in self.places.iter().enumerate() {
+        wrong.extend(self.misplaced_points(named));
+        for at in &self.places {
             // Something new that is there once stands between the same two as where it was
             // written.
             let writer = match [BASE, FIRST, SECOND, NOW].map(|text| at[text].len()) {
@@ -332,18 +355,130 @@ impl<'s, 't> Four<'s, 't> {
             };
             let (was, now) = (at[writer][0], at[NOW][0]);
             let gap = still.gap(writer, was);
-            let crossed = matches!(self.part(key).kind, PieceKind::Item { .. })
-                && sections[writer][was].is_some()
-                && sections[NOW][now].is_some()
-                && sections[writer][was] != sections[NOW][now]
-                && self.other_ticks(key).is_empty();
-            if crossed
-                || in_order
-                    && gap != still.gap(NOW, now)
-                    && self.hangs_on_still(still, writer, was, gap)
+            if in_order
+                && gap != still.gap(NOW, now)
+                && self.hangs_on_still(still, writer, was, gap)
             {
                 wrong.push(Wrong::There(now));
             }
+        }
+        wrong
+    }
+
+    /// A point keeps the heading it was added or moved to. Its tick and
+    /// even the box itself can have changed on the other side.
+    fn misplaced_points(&self, named: &Named) -> Vec<Wrong> {
+        let titles = self.parts.each_ref().map(|parts| {
+            parts
+                .iter()
+                .copied()
+                .filter(|&key| matches!(self.part(key).kind, PieceKind::Heading(_)))
+                .collect::<Vec<_>>()
+        });
+        if titles[BASE].is_empty() {
+            return Vec::new();
+        }
+        // A disputed title still separates two lists if the headings
+        // stayed in order and the levels agree.
+        let parallel = titles.iter().all(|list| {
+            list.len() == titles[BASE].len()
+                && list.iter().zip(&titles[BASE]).all(|(&key, &old)| {
+                    key == old
+                        || self.part(key).kind == self.part(old).kind
+                            && self.places[key][BASE].is_empty()
+                })
+        });
+        let sections = self.parts.each_ref().map(|parts| {
+            let mut order = titles[BASE].iter();
+            let mut heading = None;
+            parts
+                .iter()
+                .map(|&key| {
+                    match self.part(key).kind {
+                        PieceKind::Heading(_) => {
+                            heading = if parallel {
+                                order.next().copied()
+                            } else {
+                                self.places[key]
+                                    .iter()
+                                    .all(|at| at.len() == 1)
+                                    .then_some(key)
+                            };
+                        }
+                        PieceKind::Item { .. } => {}
+                        _ => heading = None,
+                    }
+                    heading
+                })
+                .collect::<Vec<_>>()
+        });
+        let mut wrong = Vec::new();
+        let mut moved = Vec::new();
+        let mut crossed = Vec::new();
+        for at in self.points(false).into_values() {
+            if at.contains(&Some(usize::MAX)) {
+                continue;
+            }
+            for (writer, counts) in [(FIRST, &named.first), (SECOND, &named.second)] {
+                let Some(pos) = at[writer] else { continue };
+                let Some(to) = sections[writer][pos] else {
+                    continue;
+                };
+                let key = self.parts[writer][pos];
+                if counts[key] > 0 {
+                    continue;
+                }
+                let there = at[NOW].and_then(|now| sections[NOW][now]);
+                // Outside a list under a common heading we only know
+                // the surrounding pieces, checked in out_of_order.
+                if at[NOW].is_some() && there.is_none() {
+                    continue;
+                }
+                if let Some(was) = at[BASE] {
+                    if let Some(from) = sections[BASE][was]
+                        && from != to
+                        && there != Some(to)
+                    {
+                        if at[NOW].is_none() && at[FIRST + SECOND - writer].is_none() {
+                            moved.push((writer, pos, from, to));
+                        } else if writer == FIRST {
+                            wrong.push(Wrong::OfFirst(pos));
+                        } else {
+                            wrong.push(Wrong::OfSecond(pos));
+                        }
+                    }
+                } else if at[FIRST + SECOND - writer].is_none()
+                    && let Some(now) = at[NOW]
+                    && there != Some(to)
+                {
+                    crossed.push((writer, now, to, there));
+                }
+            }
+        }
+        // New wording in the old section follows the other side's move.
+        // Count that move once, and only if the old label is gone.
+        moved.sort_unstable();
+        crossed.sort_unstable();
+        for (writer, now, from, to) in crossed {
+            let words = &self.sides[NOW].parts[now];
+            let pair = moved.iter().position(|&(side, pos, a, b)| {
+                side != writer
+                    && a == from
+                    && Some(b) == to
+                    && same_box(&self.sides[side].parts[pos], words)
+            });
+            if let Some(i) = pair {
+                moved.swap_remove(i);
+            } else {
+                wrong.push(Wrong::There(now));
+            }
+        }
+        for (side, pos, _, _) in moved {
+            wrong.push(if side == FIRST {
+                Wrong::OfFirst(pos)
+            } else {
+                Wrong::OfSecond(pos)
+            });
         }
         wrong
     }

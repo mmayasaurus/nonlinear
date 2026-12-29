@@ -125,6 +125,13 @@ fn mark_at(words: &str) -> usize {
     words.len() - words.trim_start_matches([' ', '\t', '>']).len()
 }
 
+/// A box and a plain point can have the same label.
+pub(super) fn label(words: &str) -> &str {
+    let from = number_at(words).map_or(mark_at(words), |n| n.end) + 1;
+    let label = words.get(from..).unwrap_or_default().trim_start();
+    label.strip_prefix("[ ] ").unwrap_or(label)
+}
+
 /// How many quotes a part lies in.
 pub(super) fn quotes(words: &str) -> usize {
     words[..mark_at(words)].matches('>').count()
@@ -272,11 +279,19 @@ pub(super) fn compare(old: &Side, old_keys: &[u32], new: &Side, new_keys: &[u32]
         (was, now) = (stretch.went.end, stretch.came.end);
     }
     let mut known = Known::of([old, new], [old_keys, new_keys]);
-    known.boxes([old, new], &all);
+    known.boxes([old, new], &mut all, &stretches);
     for stretch in &mut stretches {
         stretch.is_aligned = all.align(old, new, [old_keys, new_keys], &firm, &known, stretch);
     }
     stretches.push(end);
+    // Where the words stayed, the alignment already answered which
+    // of two similar boxes it was. A tick alone leaves the words intact.
+    all.unsure.retain(|&was| match all.fates[was] {
+        Fate::Same(_) | Fate::Moved(_) => false,
+        Fate::Changed(i) => all.changes.get(i).is_none_or(|c| {
+            !c.is_one_for_one() || says(&old.parts[was]) != says(&new.parts[c.now[0]])
+        }),
+    });
     all.move_known(&known, [old_keys, new_keys]);
     all.find_moved(old, new, old_keys, new_keys);
     all.find_alike(old, new, &stretches);
@@ -311,11 +326,29 @@ fn stretches(
     let (a, b) = (headings(old, old_keys), headings(new, new_keys));
     let mut stretches = Vec::new();
     let (mut from, mut to) = (0, 0);
-    if a.iter().any(|&(at, _)| firm.old(at) == 0.0)
-        && a.iter().map(|h| h.1).eq(b.iter().map(|h| h.1))
+    // A rewritten heading can still separate the lists. Don't pair it
+    // by position if its words survived somewhere else.
+    if a.len() == b.len()
+        && a.iter().zip(&b).any(|(&(i, x), &(_, y))| {
+            firm.old(i) == 0.0
+                || x != y
+                    && old
+                        .parts
+                        .get(i + 1)
+                        .is_some_and(|p| matches!(p.kind, PieceKind::Item { .. }))
+        })
+        && a.iter().zip(&b).all(|(&(i, x), &(j, y))| {
+            x == y
+                || old.parts[i].kind == new.parts[j].kind
+                    && !firm.is_in_both[x as usize]
+                    && !firm.is_in_both[y as usize]
+        })
     {
-        for ((i, _), (j, _)) in a.into_iter().zip(b) {
+        for ((i, x), (j, y)) in a.into_iter().zip(b) {
             stretch_between(&mut stretches, old_keys, new_keys, firm, from..i, to..j);
+            if x != y {
+                stretch_between(&mut stretches, old_keys, new_keys, firm, i..i + 1, j..j + 1);
+            }
             (from, to) = (i + 1, j + 1);
         }
     }
@@ -419,13 +452,15 @@ impl Firm {
                 })
                 .collect()
         };
-        let old: Vec<f32> = firm(old, old_keys);
+        let weights: Vec<f32> = firm(old, old_keys);
         let mut is_in_both = vec![false; len];
-        for (&key, &firm) in old_keys.iter().zip(&old) {
-            is_in_both[key as usize] = firm > 0.0 && counts[key as usize] == [1, 1];
+        for (i, &key) in old_keys.iter().enumerate() {
+            is_in_both[key as usize] = (weights[i] > 0.0
+                || matches!(old.parts[i].kind, PieceKind::Heading(_)))
+                && counts[key as usize] == [1, 1];
         }
         Firm {
-            old,
+            old: weights,
             new: firm(new, new_keys),
             is_in_both,
         }
@@ -605,7 +640,7 @@ impl Known {
 
     /// Look at all points together. A box may now be a plain point with the same
     /// words. Reserve only pairs, so nothing here can tie two sections together.
-    fn boxes(&mut self, sides: [&Side; 2], all: &Compared) {
+    fn boxes(&mut self, sides: [&Side; 2], all: &mut Compared, stretches: &[Stretch]) {
         if !sides
             .iter()
             .any(|side| side.parts.iter().any(|part| tick(part.kind).is_some()))
@@ -623,11 +658,7 @@ impl Known {
         let once = |points: &[Look]| {
             let mut once = HashMap::new();
             for point in points {
-                let words = &point.says;
-                let from = number_at(words).map_or(mark_at(words), |n| n.end) + 1;
-                let label = words.get(from..).unwrap_or_default().trim_start();
-                let label = label.strip_prefix("[ ] ").unwrap_or(label);
-                once.entry(number_of(label))
+                once.entry(number_of(label(&point.says)))
                     .and_modify(|one| *one = None)
                     .or_insert(Some(point.part));
             }
@@ -651,10 +682,16 @@ impl Known {
         }
         went.retain(|a| all.is_open(a.part) && !self.old.contains_key(&a.part));
         came.retain(|b| all.origins[b.part] == Origin::New && !self.new.contains(&b.part));
+        for point in &mut went {
+            point.stretch = stretches.partition_point(|s| s.went.end <= point.part);
+        }
+        for point in &mut came {
+            point.stretch = stretches.partition_point(|s| s.came.end <= point.part);
+        }
         let mut pairs = candidates(&went, &came);
         pairs.retain(|pair| {
             let (a, b) = (&went[pair.was], &came[pair.now]);
-            has_box(a.part, b.part) && a.shared_words(b) >= 2
+            a.stretch == b.stretch && has_box(a.part, b.part) && a.shared_words(b) >= 2
         });
         // Leave close calls on either side to the comparison in order.
         let mut old = vec![[0.0_f32; 2]; went.len()];
@@ -665,13 +702,25 @@ impl Known {
                 best[0] = best[0].max(pair.alike);
             }
         }
+        // A close second isn't a rival if it fits another box better.
+        // Check both ways: two old boxes may also claim one new line.
+        let rival = |score: f32, [best, next]: [f32; 2]| score <= next && score + 0.1 >= best;
+        let mut disputed = HashSet::new();
+        for &Pair { was, now, alike } in &pairs {
+            if alike >= new[now][0] && rival(alike, old[was]) {
+                all.unsure.insert(went[was].part);
+            }
+            if alike >= old[was][0] && rival(alike, new[now]) {
+                disputed.insert(now);
+            }
+        }
         for Pair { was, now, alike } in pairs {
             let (a, b) = (went[was].part, came[now].part);
             if alike > old[was][1] + 0.1 && alike > new[now][1] + 0.1 {
                 self.old.insert(a, b);
                 self.new.insert(b);
-            } else if alike + 0.1 >= old[was][0] {
-                self.unsure.insert(a);
+            } else if disputed.contains(&now) && alike + 0.1 >= new[now][0] {
+                all.unsure.insert(a);
             }
         }
     }

@@ -2644,11 +2644,10 @@ fn a_point_without_its_box_cant_take_a_word_from_another_section() {
     let changed = base.replace("[ ] check the build", "check build") + "- [ ] the\n";
     let both = [join(base, &ticked, &changed), join(base, &changed, &ticked)];
     for joined in &both {
-        let place = joined
-            .places
-            .iter()
-            .find(|place| place.was.as_deref() == Some("- [ ] check the build"))
-            .unwrap();
+        assert_eq!(joined.places.len(), 1, "{both:?}");
+        assert!(joined.text.ends_with("- [ ] the\n"), "{both:?}");
+        let place = &joined.places[0];
+        assert_eq!(place.was.as_deref(), Some("- [ ] check the build"));
         assert!(
             [place.first.as_deref(), place.second.as_deref()].contains(&Some("- check build")),
             "{both:?}"
@@ -2669,5 +2668,237 @@ fn a_new_point_stays_under_its_heading_when_its_neighbour_moves() {
             lines.collect::<Vec<_>>(),
             ["# Now", "- [ ] one", "- [ ] two", "## Later", "- [ ] new"]
         );
+    }
+}
+
+#[test]
+fn a_reworded_box_follows_the_move_across_a_heading() {
+    let base = "# Now\n- [ ] check the server\n# Later\n- [ ] write release notes\n";
+    let words = base.replace("the server", "the production server");
+    let moved = "# Now\n# Later\n- [ ] write release notes\n- [ ] check the server\n";
+    let want = moved.replace("the server", "the production server");
+    let both = [join(base, &words, moved), join(base, moved, &words)];
+    for joined in &both {
+        assert!(joined.places.is_empty(), "{both:?}");
+        assert_eq!(joined.text, want, "{both:?}");
+    }
+}
+
+#[test]
+fn a_rejected_move_leaves_a_question() {
+    let base = "# Now\n- [ ] check the server\n# Later\n- [ ] write release notes\n";
+    let words = base.replace("write release notes", "write new release notes");
+    let moved = "# Now\n# Later\n- [ ] write release notes\n- [ ] check the server\n";
+    let mut both = Vec::new();
+    for (first, second) in [(words.as_str(), moved), (moved, words.as_str())] {
+        both.push(join_if(base, first, second, |_, joined, _| {
+            if joined.text.ends_with("check the server\n") && joined.text.contains("new release") {
+                vec![Wrong::There(3)]
+            } else {
+                Vec::new()
+            }
+        }));
+    }
+    for joined in &both {
+        assert!(!joined.places.is_empty(), "{both:?}");
+    }
+}
+
+#[test]
+fn plain_points_sharing_a_word_are_not_one_box_twice() {
+    let base = "- fix the bug\n- deploy app\n";
+    let changed = "- fix bug\n- deploy app\n";
+    let a = format!("{changed}- read the manual\n");
+    let b = format!("{changed}- write the notes\n");
+    let both = [join(base, &a, &b), join(base, &b, &a)];
+    for joined in &both {
+        assert!(joined.places.is_empty(), "{both:?}");
+        for line in ["- read the manual", "- write the notes"] {
+            assert_eq!(joined.text.matches(line).count(), 1, "{both:?}");
+        }
+    }
+}
+
+#[test]
+fn equal_boxes_between_other_changes_still_stand_where_they_were() {
+    let base = "- [ ] a\n- [ ] buy milk\n- [ ] b\n- [ ] buy milk\n- [ ] c\n";
+    let changed = base.replacen("milk", "milk today", 1);
+    let others = "- [ ] a1\n- [ ] buy milk\n- [ ] b1\n- [ ] buy milk\n- [ ] c1\n";
+    let want = others.replacen("milk", "milk today", 1);
+    let both = [join(base, &changed, others), join(base, others, &changed)];
+    for joined in &both {
+        assert_eq!(joined.text, want, "{both:?}");
+        assert!(joined.places.is_empty(), "{both:?}");
+    }
+}
+
+#[test]
+fn equal_boxes_under_different_headings_keep_their_ticks() {
+    let base = "## A\n- [ ] run the tests\n## B\n- [ ] run the tests\n";
+    let changed = base.replacen("tests", "tests today", 1);
+    let ticked = base.replace("[ ]", "[x]");
+    let both = [join(base, &changed, &ticked), join(base, &ticked, &changed)];
+    for joined in &both {
+        assert_eq!(joined.text, changed.replace("[ ]", "[x]"), "{both:?}");
+        assert!(joined.places.is_empty(), "{both:?}");
+    }
+}
+
+#[test]
+fn two_similar_tasks_each_have_a_better_match() {
+    let base = "- [ ] check the full list of changes today for the server\n- [ ] check the full list of changes today for the client\n";
+    let changed = base.replace("today", "tomorrow");
+    let ticked = base.replacen("[ ]", "[x]", 1);
+    let both = [join(base, &changed, &ticked), join(base, &ticked, &changed)];
+    for joined in &both {
+        assert_eq!(joined.text, changed.replacen("[ ]", "[x]", 1), "{both:?}");
+        assert!(joined.places.is_empty(), "{both:?}");
+    }
+}
+
+#[test]
+fn a_new_box_below_a_heading_both_changed_stays_there() {
+    let base = "# Now\n- [ ] one\n## Later\n- [ ] two\n";
+    let a = "# Now\n- [ ] one\n- [ ] two\n## Later (a)\n";
+    let b = "# Now\n- [ ] one\n## Later (b)\n- [ ] two\n- [ ] new\n";
+    let both = [join(base, a, b), join(base, b, a)];
+    for joined in &both {
+        assert_eq!(joined.places.len(), 1, "{both:?}");
+        assert_eq!(joined.places[0].was.as_deref(), Some("## Later"));
+        let (before, after) = joined.text.split_once("## Later").unwrap();
+        assert!(
+            before.contains("- [ ] two") && after.contains("- [ ] new"),
+            "{both:?}"
+        );
+    }
+}
+
+#[test]
+fn a_new_box_below_a_moved_heading_stays_there() {
+    for end in ["", "\nA note at the end.\n"] {
+        let base = format!("# Now\n- [ ] one\n## Later\n- [ ] two\n# End\n{end}");
+        let a = format!("## Later\n# Now\n- [ ] two\n- [ ] one\n# End\n{end}");
+        let b = base.replace("# End", "- [ ] new\n# End");
+        let want = a.replace("# Now", "- [ ] new\n# Now");
+        let both = [join(&base, &a, &b), join(&base, &b, &a)];
+        for joined in &both {
+            assert!(joined.places.is_empty(), "{both:?}");
+            let lines = joined.text.lines().filter(|line| !line.is_empty());
+            assert!(
+                lines.eq(want.lines().filter(|line| !line.is_empty())),
+                "{both:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_long_twin_under_another_heading_isnt_a_hook_for_the_next_box() {
+    let base = "# Now\n- [ ] one\n## Later\n- [ ] two\n";
+    let long = "- [ ] write down all the changes since we last checked the list together\n";
+    let first = base.replace("## Later", &format!("{long}## Later"));
+    let second = format!("{base}{long}- [ ] new\n");
+    let both = [join(base, &first, &second), join(base, &second, &first)];
+    for joined in &both {
+        assert!(joined.places.is_empty(), "{both:?}");
+        assert_eq!(joined.text.matches(long).count(), 1, "{both:?}");
+        let (_, later) = joined.text.split_once("## Later").unwrap();
+        assert!(later.contains("- [ ] new"), "{both:?}");
+    }
+}
+
+#[test]
+fn both_tick_and_one_rewords_the_second_equal_box() {
+    let base = "- [ ] a\n- [ ] a\n";
+    let a = "- [x] a\n- [x] a\n";
+    let b = "- [x] a\n- [x] a 2\n";
+    let both = [join(base, a, b), join(base, b, a)];
+    for joined in &both {
+        assert_eq!(joined.text, b, "{both:?}");
+        assert!(joined.places.is_empty(), "{both:?}");
+    }
+}
+
+#[test]
+fn both_tick_and_each_rewords_a_different_equal_box() {
+    let base = "## A\n- [ ] a\n## B\n- [ ] a\n";
+    let a = "## A\n- [x] a\n## B\n- [x] a 2\n";
+    let b = "## A\n- [x] a 1\n## B\n- [x] a\n";
+    let both = [join(base, a, b), join(base, b, a)];
+    for joined in &both {
+        assert_eq!(
+            joined.text, "## A\n- [x] a 1\n## B\n- [x] a 2\n",
+            "{both:?}"
+        );
+        assert!(joined.places.is_empty(), "{both:?}");
+    }
+}
+
+#[test]
+fn an_unrelated_box_doesnt_turn_a_shared_word_into_a_question() {
+    let base = "- [ ] publish\n- fix the bug\n- deploy app\n";
+    let changed = base.replace("the bug", "bug");
+    let a = format!("{changed}- read the manual\n");
+    let b = format!("{changed}- write the notes\n");
+    let both = [join(base, &a, &b), join(base, &b, &a)];
+    for result in &both {
+        assert!(result.places.is_empty(), "{both:?}");
+    }
+}
+
+#[test]
+fn two_boxes_that_both_fit_one_revision_leave_the_tick_in_question() {
+    let base = "- [ ] check the complete list before the build\n- [ ] check the complete list before the build today\n";
+    let ticked = base.replacen("[ ]", "[x]", 1);
+    let changed = "- [ ] check the complete list before the build again\n";
+    let both = [join(base, &ticked, changed), join(base, changed, &ticked)];
+    for result in &both {
+        assert!(!result.places.is_empty(), "{both:?}");
+        assert!(
+            !result
+                .text
+                .contains("[x] check the complete list before the build again"),
+            "{both:?}"
+        );
+    }
+}
+
+#[test]
+fn a_new_heading_doesnt_pull_a_point_out_of_its_list() {
+    let base = "First paragraph here.\n\nAnother paragraph here.\n\n- one point here\n";
+    let a = base.replace("First", "First changed");
+    let b = base.replace("Another", "## More words here\n\nAnother") + "- another point here\n";
+    let both = [join(base, &a, &b), join(base, &b, &a)];
+    for result in &both {
+        assert_eq!(result.text, b.replace("First", "First changed"), "{both:?}");
+        assert!(result.places.is_empty(), "{both:?}");
+    }
+}
+
+#[test]
+fn a_plain_point_both_reworded_is_not_two_points() {
+    let base = "# A\n## B\n# C\n## D\n- one box\n- write the notes\n";
+    let a = base.replace("notes", "notes today");
+    let b = "# A\n- later notes\n## B\n# C\n## D\n- one box\n";
+    let both = [join(base, &a, b), join(base, b, &a)];
+    for result in &both {
+        assert_eq!(result.text.matches("notes").count(), 1, "{both:?}");
+    }
+}
+
+#[test]
+fn a_long_heading_that_both_reworded_still_separates_the_lists() {
+    let base = "# Things for today\n- [ ] one\n## Things for later\n- [ ] two\n";
+    let a = "# Things for today\n- [ ] one\n- [ ] two\n## Things for next week\n";
+    let b = "# Things for today\n- [ ] one\n## Things for next month\n- [ ] two\n- [ ] new\n";
+    let both = [join(base, a, b), join(base, b, a)];
+    for result in &both {
+        assert_eq!(result.places.len(), 1, "{both:?}");
+        let (before, after) = result.text.split_once("## Things").unwrap();
+        assert!(
+            before.contains("- [ ] two") && after.contains("- [ ] new"),
+            "{both:?}"
+        );
+        assert_eq!(result.text.matches("## Things").count(), 1, "{both:?}");
     }
 }

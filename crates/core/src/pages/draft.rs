@@ -292,7 +292,9 @@ impl<'a, 't> Work<'a, 't> {
         for (was, fate) in self.by_second.fates.iter().enumerate() {
             if let Fate::Same(now) = *fate {
                 of_second[now] = Some(chain.of_base[was]);
-                chain.nodes[chain.of_base[was]].second = Some(now);
+                let node = &mut chain.nodes[chain.of_base[was]];
+                node.second = Some(now);
+                node.from_second |= self.sides.moved.contains(&now);
             }
         }
         for (i, change) in self.by_second.changes.iter().enumerate() {
@@ -395,11 +397,18 @@ impl<'a, 't> Work<'a, 't> {
         // A new point follows its neighbour only as far as the heading.
         // Remember the last place in this section in case that neighbour moved.
         let mut section = vec![START; chain.nodes.len()];
+        // A heading that both rewrote still heads the same list.
+        for (now, &at) in of_second.iter().enumerate() {
+            if let Some(at) = at
+                && matches!(self.sides.second.parts[now].kind, PieceKind::Heading(_))
+            {
+                section[at] = at;
+            }
+        }
         let mut heading = START;
         for at in chain.in_order() {
             let node = &chain.nodes[at];
-            if node.is_there && node.second.is_some() && matches!(node.kind, PieceKind::Heading(_))
-            {
+            if node.is_there && section[at] == at && matches!(node.kind, PieceKind::Heading(_)) {
                 heading = at;
             }
             section[at] = heading;
@@ -442,30 +451,37 @@ impl<'a, 't> Work<'a, 't> {
                         let twin = chain.of_first[twin];
                         chain.nodes[twin].second = Some(now);
                         last = twin;
-                        here = last;
-                        continue;
+                    } else {
+                        let other = self.other_value(chain, &node);
+                        if other.is_some() || is_left_out {
+                            let part = &self.sides.second.parts[now];
+                            ask(
+                                places,
+                                DraftPlace {
+                                    node: other,
+                                    was: None,
+                                    first: other
+                                        .map(|at| chain.nodes[at].words.clone().into_owned()),
+                                    second: Some(part.words.to_owned()),
+                                },
+                            );
+                            continue;
+                        }
+                        let before = chain.spot(last, &node);
+                        twins.know(last, &node);
+                        last = chain.put_behind(before, node);
                     }
-                    let other = self.other_value(chain, &node);
-                    if other.is_some() || is_left_out {
-                        let part = &self.sides.second.parts[now];
-                        ask(
-                            places,
-                            DraftPlace {
-                                node: other,
-                                was: None,
-                                first: other.map(|at| chain.nodes[at].words.clone().into_owned()),
-                                second: Some(part.words.to_owned()),
-                            },
-                        );
-                        continue;
-                    }
-                    let before = chain.spot(last, &node);
-                    twins.know(last, &node);
-                    last = chain.put_behind(before, node);
                 }
             }
             if matches!(kind, PieceKind::Heading(_)) {
-                heading = section.get(last).copied().filter(|&at| at == last);
+                let node = &chain.nodes[last];
+                // Only a heading shared with the first text can tell us
+                // that a neighbour crossed it.
+                heading = (*origin != Origin::New
+                    && node.is_there
+                    && matches!(node.kind, PieceKind::Heading(_)))
+                .then_some(last);
+                here = last;
             }
             if section.get(last).is_none_or(|&at| Some(at) == heading) {
                 here = last;
