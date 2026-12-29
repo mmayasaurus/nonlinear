@@ -244,6 +244,35 @@ fn a_group_allows_as_many_labels_as_in_the_first_team() {
 }
 
 #[test]
+fn what_says_that_a_group_allows_one_is_a_label_of_the_first_team_itself() {
+    let b = Bench::quick();
+    label(&b, Some("TST"), "Size", "Big");
+    b.store
+        .add_team_like(&owner_ctx(), "OTH", "Other", "TST")
+        .unwrap();
+    let of = |team: Option<&str>, name: &str| {
+        let labels = basics(&b).labels;
+        let one = labels
+            .iter()
+            .find(|l| l.team.as_deref() == team && l.name == name);
+        one.unwrap().id
+    };
+    let other = What::Label(of(Some("OTH"), "Big"));
+    change_it(&b, other, Field::PickOne, json!(true), json!(false)).unwrap();
+    label(&b, None, "Size", "Big");
+    label(&b, None, "Size", "Small");
+    // Younger than those of every team, and each of its names is there for every team.
+    label(&b, Some("TST"), "Size", "Tiny");
+    label(&b, None, "Size", "Tiny");
+    trash(&b, TrashKind::Label, of(Some("TST"), "Big"));
+    copy(&b);
+    let labels = basics(&b).labels;
+    let own = labels.iter().filter(|l| l.team.as_deref() == Some("TSU"));
+    let own: Vec<_> = own.map(|l| (l.name.as_str(), l.pick_one)).collect();
+    assert_eq!(own, [("Tiny", true)]);
+}
+
+#[test]
 fn the_first_team_doesnt_change() {
     let b = Bench::quick();
     label(&b, Some("TST"), "Size", "Small");

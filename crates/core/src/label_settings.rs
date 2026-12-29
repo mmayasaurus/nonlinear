@@ -81,7 +81,9 @@ pub(crate) fn copy_labels(tx: &Tx, source: i64, team: i64) -> Result<usize, Core
         }
         let is_in = |id: &&i64| of_source.is_in(**id, group);
         let one = missing.iter().find(is_in).copied();
-        let own = || of_source.known.values().filter(is_in).min().copied();
+        // One of the team itself: only that can say something else than those of every team.
+        let own = |id: &&i64| !shared.known.values().any(|one| one == *id) && is_in(id);
+        let own = || of_source.known.values().filter(own).min().copied();
         say_so.extend(one.or_else(own));
     }
     missing.extend(&say_so);
