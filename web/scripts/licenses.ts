@@ -31,21 +31,29 @@ interface Lock {
 /** A file that can't be used. The message says which one, and what to do. */
 class Unusable extends Error {}
 
+export interface CheckOptions {
+  parts?: string[]
+}
+
 /** What is wrong, one sentence for each. Nothing if all is well. */
-export function check(folder: string): string[] {
+export function check(folder: string, options?: CheckOptions): string[] {
   try {
-    return look(folder)
+    return look(folder, options)
   } catch (error) {
     if (error instanceof Unusable) return [error.message]
     throw error
   }
 }
 
-function look(folder: string): string[] {
+function look(folder: string, options?: CheckOptions): string[] {
   const compare = 'Compare it with the last version that worked: `git diff`.'
   const { ships, tools } = read(folder, 'licenses.json', isRules, compare)
   const { packages } = read(folder, 'package-lock.json', isLock, compare)
-  const parts = read(folder, 'dist/.vite/parts.json', isParts, 'Run `npm run build`.')
+  const parts =
+    options?.parts ?? read(folder, 'dist/.vite/parts.json', isParts, 'Run `npm run build`.')
+  if (!isParts(parts)) {
+    throw new Unusable('No shipped file was named, so nothing was looked at. Name at least one.')
+  }
 
   const problems = [...broughtIn(folder, parts), ...inPage(packages, parts)]
   const needed = new Set<string>()

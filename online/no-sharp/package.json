@@ -1,0 +1,8 @@
+{
+  "name": "sharp",
+  "version": "0.35.5",
+  "private": true,
+  "description": "An empty package of ours in the place of sharp, whose picture library is LGPL. It has the version that miniflare asks for.",
+  "license": "MIT",
+  "main": "index.js"
+}
