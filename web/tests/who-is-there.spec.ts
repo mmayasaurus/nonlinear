@@ -52,6 +52,23 @@ const choose = async (page: Page, id: number, name: string) => {
   await expect(dialog(page)).toBeVisible()
 }
 
+/** The page behind a window is free so many milliseconds after it has closed. */
+async function freeLater(page: Page, late: number) {
+  // So it is on a slow computer: React Aria gives the focus back in the next picture, and frees the
+  // page in an effect that can come after it.
+  await page.addInitScript((late) => {
+    const real = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'inert')
+    Object.defineProperty(HTMLElement.prototype, 'inert', {
+      configurable: true,
+      get(this: HTMLElement) { return real?.get?.call(this) as boolean },
+      set(this: HTMLElement, now: boolean) {
+        if (now) real?.set?.call(this, true)
+        else setTimeout(() => { real?.set?.call(this, false) }, late)
+      },
+    })
+  }, late)
+}
+
 /** All that holds for every screen. Of a window that is open only that counts. */
 async function wellMade(page: Page) {
   if (await dialog(page).count() === 0) return expectWellMade(page)
@@ -295,25 +312,58 @@ test.describe('pausing', () => {
   })
 
   test('the focus comes back also if the page behind the window is free only a moment later', async ({ page }) => {
-    // So it is on a slow computer: React Aria gives the focus back in the next picture, and frees the
-    // page in an effect that can come after it.
-    await page.addInitScript(() => {
-      const real = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'inert')
-      Object.defineProperty(HTMLElement.prototype, 'inert', {
-        configurable: true,
-        get(this: HTMLElement) { return real?.get?.call(this) as boolean },
-        set(this: HTMLElement, now: boolean) {
-          if (now) real?.set?.call(this, true)
-          else setTimeout(() => { real?.set?.call(this, false) }, 100)
-        },
-      })
-    })
+    await freeLater(page, 100)
     await open(page, 'board', { paused: '1' })
     await enter(page, 'Another time…')
     await pick(page, 'For 1 hour')
     await enter(page, 'Pause until 3:55 PM')
     await expect(dialog(page)).toHaveCount(0)
     await expect(button(page, 'Another time…')).toBeFocused()
+  })
+
+  test('if what has to get the focus back is gone by then, the page has it', async ({ page }) => {
+    await freeLater(page, 1500)
+    await open(page, 'board', { paused: '1' })
+    await enter(page, 'Another time…')
+    await button(page, 'Cancel').focus()
+    await page.keyboard.press('Enter')
+    await expect(dialog(page)).toHaveCount(0)
+    // The bar goes with its button, before the page is free.
+    await meanwhile(page, 'pause-ends')
+    await expect(button(page, 'Another time…')).toHaveCount(0)
+    await expect(page.locator('main')).toBeFocused()
+  })
+
+  test('a key that was meant for this evening never pauses until tomorrow', async ({ page }) => {
+    await open(page, 'who', {}, new Date(2026, 11, 29, 17, 59, 30))
+    await button(page, 'Pause…').click()
+    const until = dialog(page).getByRole('button', { name: /^Pause until/ })
+    await expect(until).toHaveText('Pause until 6:00 PM')
+    await until.focus()
+    // The evening comes while the key is down.
+    await page.keyboard.down('Enter')
+    await page.clock.runFor(31_000)
+    await expect(until).toHaveText('Pause until tomorrow at 9:00 AM')
+    await page.keyboard.up('Enter')
+    await expect(sent(page)).toHaveCount(0)
+    await rested(page)
+    await page.keyboard.press('Enter')
+    await expect(sent(page)).toHaveText([JSON.stringify({ pause: 'all', until: at(9, 0, 30) })])
+  })
+
+  test('the second half of a double press sends nothing again after a quick no', async ({ page }) => {
+    await open(page, 'who', { fails: '1' })
+    await button(page, 'Pause…').click()
+    await page.clock.runFor(1600)
+    const until = dialog(page).getByRole('button', { name: /^Pause until/ })
+    const spot = await until.boundingBox()
+    await page.mouse.move((spot?.x ?? 0) + 20, (spot?.y ?? 0) + 10)
+    await page.mouse.down({ clickCount: 1 })
+    await page.mouse.up({ clickCount: 1 })
+    await expect(dialog(page).getByRole('alert')).toBeVisible()
+    await page.mouse.down({ clickCount: 2 })
+    await page.mouse.up({ clickCount: 2 })
+    await expect(sent(page)).toHaveCount(1)
   })
 
   test('the bar on a board says until when, and what comes later is read out', async ({ page }) => {
@@ -457,6 +507,49 @@ test.describe('taking back', () => {
     await expect(page.locator('.take-back')).toBeFocused()
   })
 
+  test('since when: the button says the day that was chosen, and nothing looks while Nonlinear is away', async ({ page }) => {
+    await open(page)
+    await takeBack(page)
+    await page.clock.runFor(1600)
+    await page.getByRole('button', { name: /Since when/ }).click()
+    await page.getByRole('option', { name: 'Another time…' }).click()
+    await button(page, /change the day/).click()
+    await page.keyboard.type('December 28, 2026')
+    await page.keyboard.press('Enter')
+    await page.getByRole('textbox', { name: 'Time' }).fill('10:20 am')
+    await expect(button(page, 'Yesterday, change the day')).toBeVisible()
+    await rested(page)
+    await enter(page, 'Look since then')
+    await expect(sent(page).last()).toHaveText(JSON.stringify({ look: 'agent-a', since: at(10, 20, 28) }))
+    await expect(page.getByRole('button', { name: /Since when/ })).toContainText('Yesterday, 10:20 AM')
+    await expect(button(page, 'Take back 5 changes')).toBeEnabled()
+    await page.clock.runFor(1600)
+    await page.getByRole('button', { name: /Since when/ }).click()
+    await page.getByRole('option', { name: 'Another time…' }).click()
+    await page.getByRole('textbox', { name: 'Time' }).fill('9 am')
+    const looked = await sent(page).count()
+    await meanwhile(page, 'away')
+    await enter(page, 'Look since then')
+    await expect(page.getByRole('textbox', { name: 'Time' })).toHaveValue('9 am')
+    await expect(sent(page)).toHaveCount(looked)
+    await expect(dialog(page)).toContainText('Goes back, 5')
+  })
+
+  test('two quick presses take back once, also after a quick no', async ({ page }) => {
+    await open(page)
+    await takeBack(page)
+    await meanwhile(page, 'fails')
+    await page.clock.runFor(1600)
+    const spot = await button(page, 'Take back 5 changes').boundingBox()
+    await page.mouse.move((spot?.x ?? 0) + 20, (spot?.y ?? 0) + 10)
+    await page.mouse.down({ clickCount: 1 })
+    await page.mouse.up({ clickCount: 1 })
+    await expect(dialog(page).getByRole('alert')).toBeVisible()
+    await page.mouse.down({ clickCount: 2 })
+    await page.mouse.up({ clickCount: 2 })
+    await expect(back(page)).toHaveCount(1)
+  })
+
   test('a no stays in the window', async ({ page }) => {
     await open(page)
     await takeBack(page)
@@ -533,6 +626,29 @@ test('the second half of a double press never sends a second time, nor presses w
 })
 
 test.describe('talk between agents', () => {
+  test('“More options” shows a press that was held back as it shows the focus: inside of its line', async ({ page }) => {
+    await open(page, 'talk')
+    const ring = () => button(page, /^More options/).evaluate((one) => {
+      const { outlineWidth, outlineStyle, outlineOffset } = getComputedStyle(one)
+      return [outlineWidth, outlineStyle, outlineOffset]
+    })
+    await button(page, /^More options/).evaluate((one) => { one.setAttribute('data-press-held', '') })
+    expect(await ring()).toEqual(['2px', 'solid', '-2px'])
+  })
+
+  test('a number of one’s own waits while Nonlinear is away', async ({ page }) => {
+    await open(page, 'talk')
+    await button(page, /More options/).click()
+    await page.getByRole('button', { name: /How often in an hour|an hour/ }).first().click()
+    await page.getByRole('option', { name: 'Another number…' }).click()
+    const number = page.getByRole('textbox')
+    await number.fill('7')
+    await meanwhile(page, 'away')
+    await number.press('Enter')
+    await expect(sent(page)).toHaveCount(0)
+    await expect(number).toHaveValue('7')
+  })
+
   test('a step is chosen by keyboard, and its numbers come with it', async ({ page }) => {
     await open(page)
     await expect(page.getByRole('region', { name: 'Talk between agents' })).toContainText('A little · It uses their plans')

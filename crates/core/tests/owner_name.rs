@@ -350,3 +350,42 @@ fn a_name_that_somebody_of_the_crew_has_by_now_doesnt_come_back() {
     );
     assert_eq!(called(&b), None);
 }
+
+/// "They had no name when I wrote this" is another request than "whatever they were called".
+#[test]
+fn no_name_before_is_another_request_than_whatever_was_before() {
+    for (first, then) in [(None, Some(None)), (Some(None), None)] {
+        let b = Bench::quick();
+        let ctx = owner_ctx();
+        let call = |from| b.store.call_owner(&ctx, Some(NAME), from);
+        let events = call(first).unwrap();
+        // The same once more gets its first answer. The other one isn't the same.
+        assert_eq!(call(first).unwrap(), events);
+        assert!(
+            matches!(call(then), Err(CoreError::Invalid(_))),
+            "{first:?} {then:?}"
+        );
+    }
+}
+
+/// A window can go on from what was written there, and that had spaces around it.
+#[test]
+fn spaces_around_the_name_before_make_it_no_other_name() {
+    let b = Bench::quick();
+    call(&b, Some(NAME)).unwrap();
+    let from = format!(" {NAME}  ");
+    let ctx = owner_ctx();
+    let changed = b
+        .store
+        .call_owner(&ctx, Some("Captain"), Some(Some(&from)))
+        .unwrap();
+    assert_eq!((changed.len(), called(&b).as_deref()), (1, Some("Captain")));
+    // Another name before is still another one.
+    let refused = b
+        .store
+        .call_owner(&owner_ctx(), Some(NAME), Some(Some(&from)));
+    assert!(
+        matches!(refused, Err(CoreError::Changed { .. })),
+        "{refused:?}"
+    );
+}

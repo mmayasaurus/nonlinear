@@ -23,6 +23,7 @@ import { flagsOf } from '../issues/flags.ts'
 import { Opened, PaneList, Panes, Quiet, Quote, Screen, useStaysOpen, type PaneGroup, type PaneListRef } from '../panes/panes.tsx'
 import type { FromStore } from '../panes/store.ts'
 import type { CircleView } from '../rooms/made-of.ts'
+import { useSentOnce } from '../rooms/taken.ts'
 import { circleSaid, circleWhy, roomKey, saidKey, writerOf } from '../rooms/words.ts'
 import { sayInbox, sortInbox, type InboxKind, type InboxLine } from './lines.ts'
 import './inbox.css'
@@ -53,7 +54,7 @@ export interface InboxProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
   /** Where the room is in which two agents went back and forth. */
   roomHref?: (circle: CircleView) => string
   /** "Leave it", at such a line: it is fine as it is. */
-  onLeaveCircle?: (circle: CircleView) => void
+  onLeaveCircle?: (circle: CircleView, then: () => void) => void
   /** How far that has come, by `roomKey` of the room, also if it was sent before somebody looked at
       another line and came back. */
   leaving?: Readonly<Record<string, Sending>>
@@ -272,8 +273,8 @@ function Shown({ line, crew, row: rowOf, hrefOf, today, onGive, off, useSend, us
     owner can do: a word in their room, or nothing. */
 function Circle({ circle, crew, row: rowOf, hrefOf, roomHref, onLeaveCircle, leaving, off, returnTo }: InboxProps & { circle: CircleView; returnTo: ReturnTo }) {
   const { isSaving, refused } = leaving?.[roomKey(circle.room)] ?? { isSaving: false, refused: undefined }
-  const sentIt = useSentIt(isSaving)
-  const acts = useGoesAway<HTMLDivElement>(returnTo, sentIt.isOwn)
+  const { isBusy, isOwn: isTheirs, send } = useSentOnce({ isSaving })
+  const acts = useGoesAway<HTMLDivElement>(returnTo, isTheirs)
   const issue = typeof circle.room === 'object' && 'issue' in circle.room ? circle.room.issue : undefined
   const title = issue === undefined ? undefined : rowOf(issue)?.title
   const faceOf = (one: string) => crew.find(({ name }) => name === one)?.portrait
@@ -302,7 +303,7 @@ function Circle({ circle, crew, row: rowOf, hrefOf, roomHref, onLeaveCircle, lea
       <div ref={acts} className="news-write">
         <div className="opened-acts">
           {roomHref && <Button look="primary" icon="comment" href={roomHref(circle)}>Say something</Button>}
-          {onLeaveCircle && <Button isPending={isSaving} off={off} onPress={() => { sentIt.sent(); onLeaveCircle(circle) }}>Leave it</Button>}
+          {onLeaveCircle && <Button isPending={isBusy} off={off} onPress={() => { send((then) => { onLeaveCircle(circle, then) }) }}>Leave it</Button>}
         </div>
         <Refused what="Not left.">{refused}</Refused>
         <p className="opened-note">A word from you, and they hear of each other again.</p>

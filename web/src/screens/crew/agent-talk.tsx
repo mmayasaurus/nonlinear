@@ -129,7 +129,8 @@ function NumberOf({ line: { name, usual, say, none, ask, unit, most }, value, on
   const typed = typedNumber(text, most)
   const offered = value === null || usual.includes(value) ? usual : [...usual, value].sort((a, b) => a - b)
   const save = (close: () => void) => {
-    if (typed === undefined) return
+    // A key sends as little as the button does.
+    if (typed === undefined || off !== undefined) return
     if (typed !== value) onChange(typed)
     setText('')
     close()

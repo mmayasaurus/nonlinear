@@ -30,7 +30,7 @@ export interface Read {
     way, the lines that were there stay. As long as nothing is new it gives the same object. */
 export function reader(answered: (part: Part) => Answered<HistoryLine[]>) {
   let last: { of: string; used: readonly unknown[]; read: Read } | undefined
-  return (issue: string | null, by: HistoryBy, count: number): Read => {
+  return (issue: string | null, by: HistoryBy, count: number, data: number): Read => {
     const parts: Part[] = []
     const lines: HistoryLine[] = []
     const used: unknown[] = [count]
@@ -51,7 +51,7 @@ export function reader(answered: (part: Part) => Answered<HistoryLine[]>) {
       lines.push(...said.answer.slice(0, some))
       hasMore = said.answer.length > some
     }
-    const of = JSON.stringify([issue, by])
+    const of = JSON.stringify([issue, by, data])
     const before = last?.of === of ? last : undefined
     if (before && before.used.length === used.length && before.used.every((one, i) => one === used[i])) return before.read
     const at = moments.includes(undefined) ? undefined : Math.min(...(moments as number[]))

@@ -99,6 +99,21 @@ test('less than 6 pixels is a press, and opens the issue', async ({ page }) => {
   expect(await page.evaluate(() => window.plan.opened)).toEqual(['TST-15', 'TST-28'])
 })
 
+test('a press that slips by less than 6 pixels doesn’t look like a move', async ({ page }) => {
+  await open(page)
+  const [it, words] = [bar(page, 'TST-15'), beside(page, 'TST-15')]
+  const [was, said] = [await it.boundingBox(), await words.textContent()]
+  // A day is 10 pixels wide, so 5 of them would round up to one.
+  await hold(page, it, 5)
+  expect(await it.boundingBox()).toEqual(was)
+  await expect(words).toHaveText(said ?? '')
+  await page.mouse.move((was?.x ?? 0) + (was?.width ?? 0) / 2 + 10, (was?.y ?? 0) + (was?.height ?? 0) / 2)
+  await expect(words).not.toHaveText(said ?? '')
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  expect(await sent(page)).toEqual([])
+})
+
 test('⌥ and an arrow move it by a day, with ⇧ only its end, and VoiceOver hears where it is now', async ({ page }) => {
   await open(page)
   await expect(line(page, 'TST-15')).toHaveAttribute('aria-label', /December 23 to 28$/)
@@ -504,6 +519,13 @@ test('a folded project says that some of its issues are late', async ({ page }) 
   await line(page, 'project 1').getByText('Claims and status').click()
   await expect(beside(page, 'project 1')).toHaveText('1 issue is late, until January 3, 21% done')
   await expect(line(page, 'project 1')).toHaveAttribute('aria-label', /, 1 of them late, folded$/)
+  // Also one that is over: its issues can be open still.
+  await agent(page, { project: 1 }, 'state', 'completed')
+  await expect(beside(page, 'project 1')).toHaveText('1 issue is late, finished')
+  await agent(page, { project: 1 }, 'state', 'canceled')
+  await expect(beside(page, 'project 1')).toHaveText('1 issue is late, canceled')
+  await line(page, 'project 1').getByText('Claims and status').click()
+  await expect(beside(page, 'project 1')).toHaveText('Canceled')
 })
 
 test('a beginning that nobody planned has a dashed, pale bar, and words', async ({ page }) => {

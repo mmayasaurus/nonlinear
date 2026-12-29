@@ -21,7 +21,7 @@ import { No } from './no.tsx'
 import { OwnTime, readOwnTime, type OwnTimeValue } from './own-time.tsx'
 import { useRestsForNewWords } from './rests.ts'
 import { goesBack, movedOn, whatStays, type Value } from './taken-back.ts'
-import { sinceChoices } from './times.ts'
+import { sinceChoices, sinceSaid } from './times.ts'
 import './there.css'
 
 export interface TakeBackProps {
@@ -76,7 +76,6 @@ export function TakeBack({ crew, since, onSince, all, trouble, onAgain, saving: 
             look="primary"
             icon="undo"
             off={off}
-            again
             onPressStart={begins}
             isPending={isSaving}
             isDisabled={events.length === 0}
@@ -144,10 +143,9 @@ interface SinceProps {
 function Since({ name, portrait, since, now, own, onOwn, onSince, off }: SinceProps) {
   const usual = sinceChoices(now)
   const isUsual = usual.some(({ at }) => at === since)
-  const [asked] = sinceChoices(since + 60 * 60_000)
   // What was chosen stays on the button while the clock goes on.
   const choices = [
-    ...(isUsual || !asked ? [] : [{ id: 'asked', name: asked.name }]),
+    ...(isUsual ? [] : [{ id: 'asked', name: sinceSaid(since, now) }]),
     ...usual.map(({ id, name: said, note }) => ({ id, name: said, note })),
     { id: OWN, name: 'Another time…' },
   ]
@@ -181,6 +179,7 @@ function Since({ name, portrait, since, now, own, onOwn, onSince, off }: SincePr
         <Own returnTo={() => box.current?.querySelector('button')}>
           <OwnTime value={own} onChange={onOwn} read={read} />
           <Button
+            off={off}
             isDisabled={!read || !('at' in read)}
             onPress={() => {
               if (!read || !('at' in read)) return

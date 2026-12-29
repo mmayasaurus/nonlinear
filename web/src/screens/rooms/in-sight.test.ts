@@ -30,4 +30,9 @@ test('only what the owner writes now leads to the end, and nothing older that co
   expect(wroteSince(now, [...now, said(13, outside)])).toBe(false)
   expect(wroteSince(now, [said(1, own), ...now])).toBe(false)
   expect(wroteSince([], now)).toBe(false)
+  // The last one was put in the trash: what the owner wrote long ago isn't new.
+  const long = [said(1, own), ...now]
+  expect(wroteSince(long, long.slice(0, -1))).toBe(false)
+  expect(wroteSince(long, [...long.slice(0, -1), said(13, own)])).toBe(true)
+  expect(wroteSince(now, [said(20, own)])).toBe(false)
 })

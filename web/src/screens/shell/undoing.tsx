@@ -1,14 +1,17 @@
-import { createContext, use, useCallback, useLayoutEffect, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
+import { createContext, use, useCallback, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
+import { restKeys } from '../../parts/hanging.ts'
 import { toast } from '../../parts/toast.tsx'
 import { Refused } from '../../store/carrier.ts'
-import { useBasics, useNotNow, useStore } from '../../store/hooks.tsx'
+import { useBasics, useNotNow, useStore, useWhichData } from '../../store/hooks.tsx'
 import type { Store } from '../../store/store.ts'
+import { words } from '../../store/words.ts'
 import type { ChangedSince } from '../../wire/ChangedSince.ts'
 import type { Op } from '../../wire/Op.ts'
 import { UndoChanged } from '../history/undo-changed.tsx'
 import { counted } from '../said/said.ts'
+import { withoutAccount } from '../trash/thrown.ts'
 
 // Taking something back, once for the whole window. The message with the "Undo" goes on when
 // somebody leaves the screen where they changed something, and so do its questions.
@@ -22,8 +25,8 @@ export interface Undoing {
   /** Takes back the call that an event belongs to. `others`: how many issues that call changed
       besides what whoever presses has before them, `together` of a line of the history. If there
       are some, it is asked first. `then` comes once the server has done it, with the event of the
-      undo itself. */
-  undo: (event: number, others?: number, then?: Then) => void
+      undo itself. `data` says where the event came from if it was kept for later. */
+  undo: (event: number, others?: number, then?: Then, data?: number) => void
 }
 
 const Undo = createContext<Undoing | undefined>(undefined)
@@ -38,19 +41,26 @@ const isUndo = (op: Op) => typeof op === 'object' && 'owner' in op && typeof op.
 
 interface Since {
   event: number
-  then?: Then | undefined
+  data: number
   changed: readonly ChangedSince[]
   shown: string
 }
 
 /** What the server says if something has changed again since then. */
-function sinceIn(why: unknown, event: number): Since | undefined {
+function sinceIn(why: unknown, event: number, data: number): Since | undefined {
   if (!(why instanceof Refused) || typeof why.detail !== 'object' || why.detail === null) return undefined
   const { changed, shown } = why.detail as { changed?: unknown; shown?: unknown }
-  return Array.isArray(changed) && typeof shown === 'string' ? { event, changed: changed as ChangedSince[], shown } : undefined
+  return Array.isArray(changed) && typeof shown === 'string' ? { event, data, changed: changed as ChangedSince[], shown } : undefined
 }
 
-type Asked = Since & { isOpen: boolean; isGoing: boolean }
+/** What is taken back. `data`: which one the event is from. In any other that number is something
+    that somebody else did. */
+interface Goes {
+  event: number
+  data: number
+  then?: Then | undefined
+}
+type Asked = Since & Goes & { isOpen: boolean; isGoing: boolean }
 
 // A new question waits its turn. Only an answer to the one in front can change it.
 function answered(was?: Asked, next?: Asked) {
@@ -63,24 +73,58 @@ function answered(was?: Asked, next?: Asked) {
   }
 }
 
-function takeBack(store: Store, setSince: Dispatch<SetStateAction<Asked[]>>, event: number, then?: Then, asked?: Asked) {
-  const anyway = asked?.shown ?? null
-  const { key, answer } = store.send({ owner: { undo: { event, anyway } } })
+/** Every open question about other data goes, but for one whose yes is on its way: its answer comes. */
+const closeOld = (data: number) => (all: Asked[]) => {
+  const left = all.filter((one) => one.data === data || one.isGoing)
+  // Keep the last question's words while it closes.
+  return left.length > 0 ? left : all.slice(0, 1).map((one) => ({ ...one, isOpen: false }))
+}
+
+/** The undos whose answer is waited for here, by their key. What becomes of any other one is said
+    by the window: one that was held back, and that somebody sent again from there. */
+const waited = new Set<number | undefined>()
+
+const isInOtherData = { text: 'It wasn’t taken back.', note: words.notInThisData, wrong: true } as const
+
+/** Says why nothing can be taken back now, if so. */
+function isNotNow(store: Store): boolean {
+  const why = store.notNow()
+  if (why !== undefined) toast({ text: 'It wasn’t taken back.', note: why, wrong: true })
+  return why !== undefined
+}
+
+function takeBack(store: Store, setSince: Dispatch<SetStateAction<Asked[]>>, { event, data, then }: Goes, asked?: Asked) {
+  if (data !== store.whichData()) {
+    if (asked) setSince(answered(asked))
+    toast(isInOtherData)
+    return
+  }
+  const { key, answer } = store.send({ owner: { undo: { event, anyway: asked?.shown ?? null } } })
+  waited.add(key)
   answer.then(
-    ({ message, events: [again] }) => {
+    ({ message, events: [again], needs_account: needs }) => {
+      waited.delete(key)
       then?.(again)
       if (asked) setSince(answered(asked))
       // No `undo` as its icon: ⌘Z goes on to the change before, and not back and forth.
+      const note = withoutAccount(needs)
       toast({
         text: message,
-        ...(again !== undefined && { action: { name: 'Do it again', onPress: () => { takeBack(store, setSince, again) } } }),
+        ...(note !== undefined && { note }),
+        ...(again !== undefined && { action: { name: 'Do it again', onPress: () => { if (!isNotNow(store)) takeBack(store, setSince, { event: again, data }) } } }),
       })
     },
     (why: unknown) => {
-      // What only waits for Nonlinear goes on by itself, and the window says so.
-      if (!(why instanceof Refused)) return
+      // It can't be sent from here any more, and the window says so. The question can't be answered
+      // either.
+      if (!(why instanceof Refused)) {
+        waited.delete(key)
+        if (asked) setSince(answered(asked))
+        return
+      }
       store.unsaved().find((one) => one.key === key && one.needsYou)?.drop()
-      const now = sinceIn(why, event)
+      waited.delete(key)
+      const now = sinceIn(why, event, data)
       setSince(answered(asked, now && { ...now, then, isOpen: true, isGoing: false }))
       if (!now) toast({ text: 'It wasn’t taken back.', note: why.message, wrong: true })
     },
@@ -89,28 +133,64 @@ function takeBack(store: Store, setSince: Dispatch<SetStateAction<Asked[]>>, eve
 
 export function UndoingProvider({ children }: { children: ReactNode }) {
   const store = useStore()
-  const { crew, owner_name: owner } = useBasics()
+  const { crew, retired, owner_name: owner } = useBasics()
   const off = useNotNow()
-  const [asking, setAsking] = useState<{ event: number; others: number; then: Then | undefined; isOpen: boolean }>()
+  const [asking, setAsking] = useState<Goes & { others: number; isOpen: boolean }>()
   const [[since], setSince] = useState<Asked[]>([])
+  const isLettingGo = useRef(false)
 
-  // A no to an undo is said here, and never a second time.
-  useLayoutEffect(() => store.showsItself(({ op, needsYou }) => needsYou && isUndo(op)), [store])
+  // A no to an undo is said here, and never a second time. What is only held back got none: the
+  // window says that.
+  useLayoutEffect(() => store.showsItself(({ key, op, state }) => state === 'refused' && isUndo(op) && waited.has(key)), [store])
 
-  const send = useCallback((event: number, then: Then | undefined, asked?: Asked) => { takeBack(store, setSince, event, then, asked) }, [store])
+  // An undo that was on its way when the owner went back to a backup is let go. Sent again, it could
+  // take back what somebody else did there.
+  useLayoutEffect(() => {
+    const letGo = () => {
+      const old = store.unsaved().filter(({ op, before }) => before !== undefined && isUndo(op))
+      // The first one tells whoever listens, and that is this too.
+      if (old.length === 0 || isLettingGo.current) return
+      isLettingGo.current = true
+      for (const one of old) one.drop()
+      isLettingGo.current = false
+      toast(isInOtherData)
+    }
+    letGo()
+    return store.subscribe(letGo)
+  }, [store])
+
+  // In a backup the same number can belong to another change.
+  const data = useWhichData()
+  const [over, setOver] = useState<object>()
+  if (asking?.isOpen && asking.data !== data) {
+    setAsking({ ...asking, isOpen: false })
+    setOver({})
+  }
+  if (since?.isOpen && !since.isGoing && since.data !== data) {
+    setSince(closeOld(data))
+    setOver({})
+  }
+  useLayoutEffect(() => {
+    if (!over) return
+    // Somebody may be pressing a key for what was asked.
+    restKeys()
+    toast(isInOtherData)
+  }, [over])
+
+  const send = useCallback((goes: Goes, asked?: Asked) => { takeBack(store, setSince, goes, asked) }, [store])
   const undoing = useMemo<Undoing>(() => {
-    const undo = (event: number, others = 0, then?: Then) => {
-      const why = store.notNow()
-      if (why !== undefined) toast({ text: 'It wasn’t taken back.', note: why, wrong: true })
-      else if (others > 0) setAsking({ event, others, then, isOpen: true })
-      else send(event, then)
+    const undo = (event: number, others = 0, then?: Then, data = store.whichData()) => {
+      if (isNotNow(store)) return
+      if (others > 0) setAsking({ event, data, others, then, isOpen: true })
+      else send({ event, data, then })
     }
     return {
       undo,
       changed: (text, events, note) => {
         const [first] = events
         if (first === undefined) return
-        toast({ text, ...(note !== undefined && { note }), action: { name: 'Undo', icon: 'undo', onPress: () => { undo(first) } } })
+        const data = store.whichData()
+        toast({ text, ...(note !== undefined && { note }), action: { name: 'Undo', icon: 'undo', onPress: () => { undo(first, 0, undefined, data) } } })
       },
     }
   }, [store, send])
@@ -138,7 +218,7 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
                 off={off}
                 onPress={() => {
                   close()
-                  send(asking.event, asking.then)
+                  send(asking)
                 }}
               >
                 Undo all
@@ -155,7 +235,7 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
           since={since.changed}
           shown={since.shown}
           ownerName={owner ?? 'You'}
-          faceOf={(name) => crew.find((one) => one.name === name)?.portrait ?? null}
+          faceOf={(name) => [...crew, ...retired].find((one) => one.name === name)?.portrait ?? null}
           isGoing={since.isGoing}
           off={off}
           onKeep={() => {
@@ -164,7 +244,7 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
           onPutBack={(shown) => {
             const going = { ...since, shown, isGoing: true }
             setSince(answered(since, going))
-            send(since.event, since.then, going)
+            send(since, going)
           }}
         />
       )}

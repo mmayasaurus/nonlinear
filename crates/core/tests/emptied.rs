@@ -532,6 +532,40 @@ fn removing_a_comment_takes_its_edits_but_leaves_the_new_comment() {
     }
 }
 
+/// In the room of an issue a comment can become a decision or a fact. What is written for that
+/// begins with a copy of the comment.
+#[test]
+fn removing_a_comment_takes_along_what_was_to_become_of_it() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let comment = b.store.comment(&owner_ctx(), &id, WORD).unwrap();
+    let key = format!("draft.{id}.become c{comment}");
+    let draft = json!({"from": "", "text": format!("{WORD}, always.")});
+    common::keep(&b, &key, draft.clone()).unwrap();
+    trash(&b, TrashKind::Comment, comment);
+    let these = shown(&b.store, &these(&[(TrashKind::Comment, &comment)]));
+    let CoreError::Unsent { message, shown } =
+        b.store.empty_trash(&owner_ctx(), &these).unwrap_err()
+    else {
+        panic!("nobody was asked about the words");
+    };
+    assert!(
+        message.contains("You had begun to make something of a comment on TST-1."),
+        "{message}"
+    );
+    b.store
+        .empty_trash_as_shown(
+            &owner_ctx(),
+            &nonlinear_wire::EmptyTrash::Confirmed {
+                these,
+                anyway: shown,
+            },
+        )
+        .unwrap();
+    assert!(!has_the_word(&b));
+    assert!(common::keep(&b, &key, draft).is_err());
+}
+
 #[test]
 fn the_phone_keeps_a_comment_with_the_agent_but_it_goes_with_the_issue() {
     let b = Bench::quick();

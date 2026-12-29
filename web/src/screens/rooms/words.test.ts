@@ -174,6 +174,12 @@ test('somebody outside is neither the owner nor one of the crew, whatever they c
   expect(writerOf(said(1, { by: 'agent-a', outside: true }), crew)).toBeUndefined()
 })
 
+test('whoever has the issue and is named too hears it once, however often the server says who that is', () => {
+  const says = (holder: AgentNow) => hearingSaid({ room: { issue: 'TST-34' }, named: [other], everybody: false, asHolder: true, holder, both: [], circle: false }, now)
+  expect(says({ ...other })).toBe('agent-b hears this at its next step. Everybody else reads it the next time they look.')
+  expect(says(working)).toBe('agent-b and agent-a hear this at their next step. Everybody else reads it the next time they look.')
+})
+
 test('back and forth', () => {
   const circle = { room: { issue: 'TST-34' }, room_name: 'TST-34', between: ['agent-a', 'agent-b'] as [string, string], rounds: 3 }
   expect(circleSaid(circle)).toBe('agent-a and agent-b went back and forth 3 times')

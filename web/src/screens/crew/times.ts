@@ -33,10 +33,14 @@ export function untilChoices(now: Ms): UntilChoice[] {
   const isNight = new Date(now).getHours() < NIGHT
   const [evening, morning] = [atHour(now, EVENING), atHour(now, MORNING, isNight ? 0 : 1)]
   const time = (at: Ms) => when(at, now, 'time')
+  const both = [
+    ...(evening > now ? [{ id: 'evening', name: 'Until this evening', note: time(evening), at: evening } as const] : []),
+    { id: 'morning', name: isNight ? 'Until this morning' : 'Until tomorrow morning', note: time(morning), at: morning } as const,
+  ]
   return [
     { id: 'hour', name: 'For 1 hour', note: `Until ${time(now + HOUR)}`, at: now + HOUR },
-    ...(evening > now ? [{ id: 'evening', name: 'Until this evening', note: time(evening), at: evening } as const] : []),
-    { id: 'morning', name: isNight ? 'Until this morning' : 'Until tomorrow morning', note: time(morning), at: morning },
+    // The nearest first. At night that is the morning.
+    ...(isNight ? both.toReversed() : both),
     { id: 'own', name: 'Until a time of my own', note: '' },
     { id: 'open', name: 'Until I say “Go on”', note: '', at: null },
   ]
@@ -87,10 +91,13 @@ export interface SinceChoice {
   at: Ms
 }
 
+/** A time that somebody chose, as it is seen from now: "Today, 10:20 AM", "December 20, 10:20 AM". */
+export const sinceSaid = (at: Ms, now: Ms): string => when(at, now, 'line')
+
 /** Since when what an agent did can be taken back, the newest first. */
 export function sinceChoices(now: Ms): SinceChoice[] {
   const minute = Math.floor(now / 60_000) * 60_000
-  const one = (id: string, note: string, at: Ms): SinceChoice => ({ id, name: when(at, now, 'line'), note, at })
+  const one = (id: string, note: string, at: Ms): SinceChoice => ({ id, name: sinceSaid(at, now), note, at })
   return [
     one('hour', 'An hour ago', minute - HOUR),
     one('hours', '3 hours ago', minute - 3 * HOUR),

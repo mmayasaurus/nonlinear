@@ -75,8 +75,9 @@ export function Room(props: RoomProps) {
   const [agent, setAgent] = useState<number | null>(null)
   // It goes if nobody chose it and the window gets too narrow for it, also while somebody writes.
   const room = useGoesAway<HTMLDivElement>()
-  const isHere = props.here.agents.some(({ id }) => id === agent)
-  const work = agent !== null && isHere ? props.agentWork?.(agent, () => { setAgent(null) }) : null
+  // It may come back, and nobody has asked for its work then.
+  if (agent !== null && !props.here.agents.some(({ id }) => id === agent)) setAgent(null)
+  const work = agent !== null ? props.agentWork?.(agent, () => { setAgent(null) }) : null
   /** Back at the name that was pressed, or at the first one if that agent is gone. */
   const toName = () => {
     const names = [...(room.current?.querySelectorAll<HTMLElement>('[data-person]') ?? [])]

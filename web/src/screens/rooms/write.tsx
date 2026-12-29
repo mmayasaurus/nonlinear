@@ -12,7 +12,7 @@ import { Keys } from '../../parts/keys.tsx'
 import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { AllOff } from '../../parts/off.tsx'
-import type { Piece } from '../../parts/pieces.ts'
+import { namesIn, type Piece } from '../../parts/pieces.ts'
 import { Refused } from '../../parts/refused.tsx'
 import { isUnseen, type Came, type Change } from '../../parts/seen.ts'
 import type { Name } from './made-of.ts'
@@ -65,15 +65,18 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
   const text = textOf(writing, WORDS)
   const all = [...can.special, ...can.here, ...can.others]
   const labels = all.map(({ label }) => label)
-  const given = readGiven(textOf(writing, NAMES)).filter((label) => labels.includes(label))
+  // Only what stands in the text. A part of it can have been sent and gone meanwhile, and a name can
+  // have been the beginning of the one that was taken.
+  const given = namesIn(text, labels).filter((label) => readGiven(textOf(writing, NAMES)).includes(label))
   const givenNow = writeGiven(given)
   const named = useMemo(() => piecesWritten(text, readGiven(givenNow)), [text, givenNow])
   const chosen = all.filter(({ label }) => named.some((piece) => piece.is === 'name' && piece.name === label))
 
-  // What stands in the field when an answer comes, also if this room isn't looked at any more.
-  const latest = useRef({ text, writing })
+  // What stands in the field when an answer comes. Nothing if this room isn't looked at any more.
+  const latest = useRef<string | null>(text)
   useLayoutEffect(() => {
-    latest.current = { text, writing }
+    latest.current = text
+    return () => { latest.current = null }
   })
 
   const names = useNames({ text, all, given, field, onTake: (one, at, caret) => {
@@ -100,9 +103,10 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
     // A key sends as little as the button does.
     if (isEmpty || saying.isSaving || why !== undefined || around !== undefined) return
     onSay(text.trim(), chosen.map(({ name }) => name), () => {
-      const { text: now, writing: drafts } = latest.current
-      drafts.putAway(WORDS, text)
-      if (now === text) drafts.throwAway(NAMES)
+      writing.putAway(WORDS, text)
+      // Whoever has written on meanwhile keeps the names, also in another field for the same room.
+      // Those that are left without their text count for nothing, and go with the next letter.
+      if (latest.current === text) writing.throwAway(NAMES)
     })
     // The button turns itself off once the field is empty, and would lose the focus.
     field.current?.focus()
@@ -144,7 +148,7 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
         icon={<Marked pieces={named} field={field} text={text} />}
         end={
           <>
-            <AddFile onAdd={onAddFiles} />
+            <AddFile onAdd={onAddFiles} off={off} />
             <Button look="primary" label="Send" icon="send" isDisabled={isEmpty && why === undefined && around === undefined} isPending={saying.isSaving} off={why} onPress={send}>
               {null}
             </Button>
@@ -192,6 +196,7 @@ function Foot({ id, here, chosen, text }: { id: string; here: RoomHere; chosen: 
     behind it with the same text in the same place, and nobody hears it. */
 function Marked({ pieces, field, text }: { pieces: readonly Piece[]; field: RefObject<HTMLTextAreaElement | null>; text: string }) {
   const box = useRef<HTMLDivElement>(null)
+  const hasNames = pieces.some(({ is }) => is === 'name')
   useLayoutEffect(() => {
     const [at, under] = [field.current, box.current]
     if (!at || !under) return
@@ -209,8 +214,8 @@ function Marked({ pieces, field, text }: { pieces: readonly Piece[]; field: RefO
       at.removeEventListener('scroll', follow)
       sizes.disconnect()
     }
-  }, [field, text])
-  if (!pieces.some(({ is }) => is === 'name')) return <span hidden />
+  }, [field, text, hasNames])
+  if (!hasNames) return <span hidden />
   return (
     <div ref={box} className="room-marked" aria-hidden="true">
       {pieces.map((piece, i) => (piece.is === 'name' ? <mark key={i}><span>{piece.text}</span></mark> : <span key={i}>{piece.text}</span>))}
@@ -403,11 +408,11 @@ function NamesList({ id, keys, marked, onTake, onMark, can, here }: ListProps & 
 
 /** Opens the Mac's window to choose files. Its hidden input is one of React Aria's. Inside a
     `Field` it would take the field's text for its own, so it is told that there is none. */
-function AddFile({ onAdd }: { onAdd: (files: File[]) => void }) {
+function AddFile({ onAdd, off }: { onAdd: (files: File[]) => void; off: string | undefined }) {
   return (
     <InputContext value={null}>
       <FileTrigger allowsMultiple onSelect={(files) => { if (files?.length) onAdd([...files]) }}>
-        <IconButton icon="clip" label="Add a file" size={32} />
+        <IconButton icon="clip" label="Add a file" size={32} off={off} />
       </FileTrigger>
     </InputContext>
   )

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import type { Drafting, Sending } from '../../parts/drafts.ts'
 import type { AskView } from '../../wire/AskView.ts'
 import type { AttachmentView } from '../../wire/AttachmentView.ts'
+import type { FromStore } from '../panes/store.ts'
 import type { AgentNow, CircleView, MadeOf, RoomId, RoomPage, RoomView, SaidId, SaidView, Say } from './made-of.ts'
 import type { GoingAlong } from './write.tsx'
 
@@ -31,7 +32,9 @@ export type Kind = 'issue' | 'decision' | 'fact'
 /** What an issue is called, by its ID. Nothing if there is none. */
 export type IssueOf = (id: string) => { title: string; href: string; status: string } | undefined
 
-export interface TalkProps {
+/** From the store: words whose place is gone can belong to the issue of a question, and not to the
+    room. */
+export interface TalkProps extends Pick<FromStore, 'useAllDrafts' | 'useUnsaved' | 'write'> {
   here: RoomHere
   /** Those of the crew who could be named and aren't in this room. */
   others: readonly AgentNow[]
@@ -70,12 +73,13 @@ export interface TalkProps {
   onSay: (say: Say, then: () => void) => void
   onAddFiles: (files: File[]) => void
   onLeaveOut: (key: string) => void
-  onSettle: (talk: SaidId, settled: boolean) => void
+  /** `then` once the server has it, also if the page shows it only a moment later. */
+  onSettle: (talk: SaidId, settled: boolean, then: () => void) => void
   /** Brings the lines before those that are here. */
   onEarlier: () => void
   /** Everything up to this message was on the screen. */
   onSeen: (upto: SaidId) => void
-  onLeaveCircle: (circle: CircleView) => void
+  onLeaveCircle: (circle: CircleView, then: () => void) => void
   /** Puts a line into the clipboard with which somebody can tell this agent that a message waits. */
   onCopyLine: (crew: number) => void
   onCopyLink: (said: SaidId) => void

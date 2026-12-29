@@ -50,6 +50,8 @@ export interface FormFillProps {
 }
 
 const FILING = 'Not while this is being filed'
+const keyOf = (template: number, name: string) => JSON.stringify([template, name])
+const ofKey = (key: string) => JSON.parse(key) as [number, string]
 
 /** A form that somebody fills in, so that nothing is forgotten in the issue that is made of it. */
 export function FormFill(props: FormFillProps) {
@@ -79,9 +81,26 @@ function Filling({ form, templates, onTemplate, draft, onChange, kept, onAttach,
   const why = notYet(asks, answers)
   const rests = isCreating ? FILING : undefined
   const isOnlyHere = kept.state === 'only_here' || kept.state === 'refused'
-  const set = (name: string, answer: string | readonly string[]) => {
-    if (!isCreating) onChange(withAnswer(draft, name, answer))
+  const latest = useRef(draft)
+  useLayoutEffect(() => {
+    latest.current = draft
+  })
+  const setIn = (template: number, name: string, answer: string | readonly string[]) => {
+    if (isCreating) return
+    const next = withAnswer(latest.current, name, answer, template)
+    latest.current = next
+    onChange(next)
   }
+  const set = (name: string, answer: string | readonly string[]) => {
+    setIn(draft.template, name, answer)
+  }
+  const lost = new Set(outOfPlace(draft, asks).map(({ name }) => name))
+  const allDrafts = Object.fromEntries(draft.answers.flatMap(({ template, answers: its }) =>
+    Object.entries(its).flatMap(([name, answer]) => {
+      const text = typeof answer === 'string' ? answer : answer.join('\n')
+      return text.trim() === '' ? [] : [[keyOf(template, name), { from: '', text }]]
+    }),
+  ))
   const goTo = (name: string | undefined) => {
     const all = body.current?.querySelectorAll<HTMLElement>('.form-ask') ?? []
     const its = [...all].find((one) => one.dataset['ask'] === name)
@@ -147,10 +166,19 @@ function Filling({ form, templates, onTemplate, draft, onChange, kept, onAttach,
             <One key={ask.name} ask={ask} answers={answers} isMissing={missing.includes(ask)} onAnswer={(answer) => { set(ask.name, answer) }} />
           ))}
           <YouWereWriting
-            drafts={Object.fromEntries(outOfPlace(draft, asks).map(({ name, text }) => [name, { from: '', text }]))}
-            gone={(name) => `an answer to “${name}”, which has no place in this form now`}
-            write={set}
-            throwAway={(name) => { set(name, '') }}
+            drafts={allDrafts}
+            gone={(key) => {
+              const [template, name] = ofKey(key)
+              return template === draft.template && lost.has(name) ? `an answer to “${name}”, which has no place in this form now` : null
+            }}
+            write={(key, text) => {
+              const [template, name] = ofKey(key)
+              setIn(template, name, text)
+            }}
+            throwAway={(key) => {
+              const [template, name] = ofKey(key)
+              setIn(template, name, '')
+            }}
           />
           {draft.files.length > 0 && (
             <ul ref={files} className="new-issue-files" aria-label="Files">

@@ -120,10 +120,25 @@ function isShort({ any }: Node): boolean {
   })
 }
 
+/** Why axe couldn't tell, and what lies in its way: a computer that shows it differently is often
+    not the one that somebody sits at. */
+function why({ any }: Node): string {
+  return any
+    .map(({ data, relatedNodes }) => {
+      const { messageKey } = (data ?? {}) as { messageKey?: string }
+      return [messageKey, ...(relatedNodes ?? []).map(({ html }) => html.slice(0, 120))].join(' ')
+    })
+    .join(', ')
+}
+
 /** Half out of sight, at the edge of something that scrolls. */
 function isCut(page: Page, { target }: Node): Promise<boolean> {
   return page.locator(target.join(' ')).evaluate((one) => {
-    const { top, bottom } = one.getBoundingClientRect()
+    // Its box, and its lines: the letters of a line reach out of a box that is tight around them.
+    const lines = document.createRange()
+    lines.selectNodeContents(one)
+    const all = [one.getBoundingClientRect(), ...lines.getClientRects()]
+    const [top, bottom] = [Math.min(...all.map((it) => it.top)), Math.max(...all.map((it) => it.bottom))]
     for (let box = one.parentElement; box; box = box.parentElement) {
       if (box.scrollHeight <= box.clientHeight || getComputedStyle(box).overflowY !== 'auto') continue
       const edge = box.getBoundingClientRect()
@@ -182,7 +197,7 @@ export async function expectNoBarriers(page: Page, inside?: string, { onlyColors
   // those have are in themes.test.ts.
   const unsure: string[] = []
   for (const { id, nodes } of incomplete.filter(({ id }) => COLOR_RULES.includes(id))) {
-    for (const node of nodes) if (!isShort(node) && !(await isCut(page, node))) unsure.push(`${id}: ${node.html}`)
+    for (const node of nodes) if (!isShort(node) && !(await isCut(page, node))) unsure.push(`${id}: ${node.html} (${why(node)})`)
   }
   expect(unsure).toEqual([])
 }

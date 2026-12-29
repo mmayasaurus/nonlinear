@@ -136,7 +136,7 @@ export const rooms: readonly RoomView[] = [
 /** What was said in each room, by its key. */
 export const pages: Readonly<Record<string, readonly Line[]>> = {
   'room-everyone': everyone, 'room-project-1': project, 'room-project-2': [], 'room-project-3': [],
-  'TST-21': issue21, 'TST-34': issue34, 'TST-14': strange, 'room-pair-1-5': pair, 'room-pair-2-3': [],
+  'TST-15': [{ asks: ask }], 'TST-21': issue21, 'TST-34': issue34, 'TST-14': strange, 'room-pair-1-5': pair, 'room-pair-2-3': [],
 }
 
 /** Names that begin alike, for `&alike=1`: the first one isn't who somebody means that types the

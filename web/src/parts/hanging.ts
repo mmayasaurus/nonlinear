@@ -331,7 +331,8 @@ function focusOnceFree(to: HTMLElement) {
   const looking = new MutationObserver(() => {
     if (to.isConnected && to.closest('[inert]')) return
     stop()
-    to.focus()
+    // It may have gone meanwhile.
+    ;(to.isConnected ? to : document.querySelector('main'))?.focus()
   })
   // Whoever goes somewhere else meanwhile stays there. It can also be the next window, which opened
   // in the place of this one, and knows by itself where the focus goes from there.
