@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { LabelDot, priorities, PriorityMark, priorityName, ProjectMark, StatusMark } from '../../icons/marks.tsx'
@@ -21,17 +21,18 @@ import { useAsSeen } from '../issue/as-seen.ts'
 import { pickedLabels } from '../issues/edits.ts'
 import { OWNER } from '../issues/words.tsx'
 import { useStaysOpen } from '../panes/panes.tsx'
-import { useSending } from '../panes/sending.tsx'
+import { useSendingTold } from '../panes/sending.tsx'
 import type { FromStore } from '../panes/store.ts'
 import { useKept, useSaid } from '../team/kept.ts'
 import { TeamStep, type TeamStepProps } from '../team/step.tsx'
-import { InPlace, WithHoles, type TemplateWriting } from './in-place.tsx'
+import type { StepWriting } from '../team/written.tsx'
+import { InPlace, WithHoles } from './in-place.tsx'
 import type { Ask, DefaultFor, IssueShape, ProjectShape, TemplateView } from './made-of.ts'
 import { besideName, forWhom, labelName, linesOf, partsOf, usedSays } from './words.ts'
 import './templates.css'
 
 /** In the store a draft of a template is about `template-1-3`: the number of its team, and its
-    own. */
+    own. One that isn't there yet is about `template-1-new`. */
 export interface TemplatesProps extends Pick<TeamStepProps, 'tabs'>, Pick<FromStore, 'useDrafts' | 'useAllDrafts' | 'write'> {
   team: TeamView
   known: Pick<Basics, 'projects' | 'labels' | 'crew'>
@@ -60,7 +61,7 @@ const kinds: Record<Kind, { head: string; icon: IconName }> = {
 }
 const kindOf = ({ body }: TemplateView): Kind => ('issue' in body ? 'issue' : 'form' in body ? 'form' : 'project')
 
-const aboutTemplate = (team: TeamView, template: number | '') => `template-${String(team.id)}-${String(template)}`
+const aboutTemplate = (team: TeamView, template: number | 'new' | '') => `template-${String(team.id)}-${String(template)}`
 
 /** Where something was written, by the name of its draft. */
 const places: Record<string, string> = {
@@ -82,17 +83,28 @@ function useBegun({ team, templates, useAllDrafts, write }: TemplatesProps) {
     },
     gone: (key) => {
       const [its, name] = of(key)
-      return templates.some(({ id }) => aboutTemplate(team, id) === its) ? null : `${places[name] ?? ''} a template that isn’t there any more`
+      return its === aboutTemplate(team, 'new') || templates.some(({ id }) => aboutTemplate(team, id) === its) ? null : `${places[name] ?? ''} a template that isn’t there any more`
     },
   })
 }
 const keyOf = (about: string, name: string) => JSON.stringify([about, name])
 
+/** The drafts of one template. */
+function useStepWriting({ team, useDrafts, write }: Pick<TemplatesProps, 'team' | 'useDrafts' | 'write'>, template: number | 'new'): StepWriting {
+  const about = aboutTemplate(team, template)
+  return {
+    ...useDrafts(about),
+    writeOver: (name, text, was) => {
+      write(about, name, text, was)
+    },
+  }
+}
+
 /** What issues, forms and projects of a team begin with. */
 export function Templates(props: TemplatesProps) {
   const { team, tabs, templates, open, onOpen, onTrash, off } = props
   const list = useRef<HTMLElement>(null)
-  const { send, stateOf } = useSending()
+  const { send, stateOf } = useSendingTold()
   const [first] = sorted(templates)
   // One that somebody else takes away leaves its place empty. Somebody may be writing in it.
   const isOpen = useStaysOpen(open === null ? null : String(open), first && String(first.id))
@@ -102,6 +114,11 @@ export function Templates(props: TemplatesProps) {
   const { said, setSaid } = useSaid(shown, '', (id) => id === thrown)
   const kept = useBegun(props)
   const putBack = usePutBack(props)
+  /** As it is when a part of the page goes. */
+  const latest = useRef(templates)
+  useLayoutEffect(() => {
+    latest.current = templates
+  })
   /** One was put in the trash here, and its menu had the focus. The menu can still be fading away
       when the server answers, and then it can't give the focus back. */
   const isThrown = useRef(false)
@@ -140,6 +157,7 @@ export function Templates(props: TemplatesProps) {
             template={shown}
             problem={stateOf(`trash ${String(shown.id)}`).problem}
             returnTo={toList}
+            isThere={() => latest.current.some(({ id }) => id === shown.id)}
             onDrop={(name) => {
               kept.drop(keyOf(aboutTemplate(team, shown.id), name))
             }}
@@ -153,7 +171,7 @@ export function Templates(props: TemplatesProps) {
             onTrash={() => {
               if (off !== undefined) return
               setThrown(shown.id)
-              send(`trash ${String(shown.id)}`, async () => {
+              send(`trash ${String(shown.id)}`, { no: `“${shown.name}” isn’t in the trash.` }, async () => {
                 try {
                   await onTrash(shown.id)
                 } catch (why) {
@@ -217,20 +235,25 @@ function usePutBack(props: TemplatesProps) {
   }
 }
 
-/** Asks for the name of a new one, and opens it. */
-function NewTemplate({ onNew, onOpen, off }: TemplatesProps) {
-  const [name, setName] = useState('')
+/** Asks for the name of a new one, and opens it. The name is a draft until the server has it, so
+    "Cancel" and Esc only close the window. */
+function NewTemplate(props: TemplatesProps) {
+  const { onNew, onOpen, off } = props
+  const writing = useStepWriting(props, 'new')
+  const name = writing.drafts[NAME]?.text ?? ''
+  const called = name.trim()
   const [isOpen, setOpen] = useState(false)
-  const { send, stateOf } = useSending()
+  const isAsked = useIsNow(isOpen)
+  const { send, stateOf } = useSendingTold()
   const { isSending, problem } = stateOf('new')
   const make = () => {
-    const called = name.trim()
     if (called === '' || off !== undefined) return
-    send('new', async () => {
+    send('new', { no: `“${called}” wasn’t added.`, isSeen: isAsked }, async () => {
       const id = await onNew(called)
-      onOpen(id)
+      // Whoever closed the window looks at something else by now.
+      if (isAsked()) onOpen(id)
     }, () => {
-      setName('')
+      writing.putAway(NAME, name)
       setOpen(false)
     })
   }
@@ -239,12 +262,24 @@ function NewTemplate({ onNew, onOpen, off }: TemplatesProps) {
       title="What is the new template called?"
       act="Add it"
       {...{ name, isOpen, isSending, problem, off }}
-      onName={setName}
+      onName={(now) => { writing.write(NAME, now) }}
       onOpenChange={setOpen}
       onDone={make}
-      button={<Button look="quiet" icon="plus" off={off}>New template</Button>}
+      button={<Button look="quiet" icon="plus" off={off}>{called === '' || isSending ? 'New template' : <Words>{`Go on with “${called}”`}</Words>}</Button>}
     />
   )
+}
+
+/** Whether something is so at the moment in which it is asked, such as when an answer comes. */
+function useIsNow(isSo: boolean) {
+  const now = useRef(false)
+  useLayoutEffect(() => {
+    now.current = isSo
+    return () => {
+      now.current = false
+    }
+  }, [isSo])
+  return () => now.current
 }
 
 interface NameAskProps {
@@ -254,13 +289,15 @@ interface NameAskProps {
   onName: (name: string) => void
   isOpen: boolean
   onOpenChange: (isOpen: boolean) => void
+  /** "Cancel", if that does more than Esc. */
+  onCancel?: () => void
   onDone: () => void
   isSending: boolean
   problem: string | undefined
   off: string | undefined
 }
 
-function NameAsk({ title, act, name, onName, onDone, isSending, problem, off, ...hung }: NameAskProps & ({ button: ReactElement } | { anchor: RefObject<HTMLElement | null> })) {
+function NameAsk({ title, act, name, onName, onDone, onCancel, isSending, problem, off, ...hung }: NameAskProps & ({ button: ReactElement } | { anchor: RefObject<HTMLElement | null> })) {
   return (
     <FieldAsk
       {...hung}
@@ -269,7 +306,7 @@ function NameAsk({ title, act, name, onName, onDone, isSending, problem, off, ..
       width={340}
       answers={(close) => (
         <>
-          <Button onPress={close}>Cancel</Button>
+          <Button onPress={() => { close(); onCancel?.() }}>Cancel</Button>
           <Button look="primary" isDisabled={name.trim() === ''} isPending={isSending} off={off} onPress={onDone}>{act}</Button>
         </>
       )}
@@ -285,7 +322,7 @@ function NameAsk({ title, act, name, onName, onDone, isSending, problem, off, ..
           else event.continuePropagation()
         }}
       />
-      <Refused what="Not saved." isKept>{problem}</Refused>
+      <Refused what="Not saved." isKept>{name.trim() === '' ? undefined : problem}</Refused>
     </FieldAsk>
   )
 }
@@ -299,6 +336,8 @@ interface OneTemplateProps extends Omit<TemplatesProps, 'onTrash'> {
   /** Why it isn't in the trash. */
   problem: string | undefined
   returnTo: () => HTMLElement | null | undefined
+  /** Whether the server still has it. */
+  isThere: () => boolean
   onTrash: () => void
   /** Throws a draft of it away, by its name. */
   onDrop: (name: string) => void
@@ -307,35 +346,23 @@ interface OneTemplateProps extends Omit<TemplatesProps, 'onTrash'> {
 }
 
 /** The template that is open. Where it is used it has a `key`. */
-function OneTemplate({ template: given, problem, returnTo, onTrash, onDrop, onGone, ...props }: OneTemplateProps) {
-  const { team, onSave, useDrafts, write, off } = props
-  const about = aboutTemplate(team, given.id)
-  const writing: TemplateWriting = {
-    ...useDrafts(about),
-    writeOver: (place, text, was) => {
-      write(about, place, text, was)
-    },
-  }
-  const { send, stateOf } = useSending()
+function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onDrop, onGone, ...props }: OneTemplateProps) {
+  const { onSave, off } = props
+  const writing = useStepWriting(props, given.id)
+  const { send, stateOf } = useSendingTold()
   /** What was changed here and the server doesn't have yet. It shows at once. */
   const [changes, setChanges] = useState<readonly Change[]>([])
   const template = changes.reduce((one, change) => change(one), given)
-  /** While its new name is asked for: the name that it had then. */
-  const [renaming, setRenaming] = useState<string | null>(null)
-  const isAsked = useRef(false)
-  useLayoutEffect(() => {
-    isAsked.current = renaming !== null
-    return () => {
-      isAsked.current = false
-    }
-  }, [renaming])
+  /** Its new name is asked for. */
+  const [isRenaming, setRenaming] = useState(false)
+  const isAsked = useIsNow(isRenaming)
   const more = useRef<HTMLButtonElement>(null)
   const box = useGoesAway<HTMLElement>(returnTo)
   /** `seen` puts back what stood in its place when the writing began, if that was before now. */
   const save = (place: string, change: Change, then?: () => void, seen: Change = (one) => one) => {
     if (off !== undefined) return
     setChanges((all) => [...all, change])
-    send(place, async () => {
+    send(place, { no: `“${given.name}” wasn’t changed.` }, async () => {
       try {
         await onSave(change(template), seen(template))
       } finally {
@@ -346,54 +373,59 @@ function OneTemplate({ template: given, problem, returnTo, onTrash, onDrop, onGo
   const { body, name, used, default_for: who } = template
   const kind = kindOf(template)
   const { [NAME]: newName } = writing.drafts
+  const { isSending: isNaming, problem: noName } = stateOf('name')
+  const isNew = newName !== undefined && newName.text.trim() !== '' && newName.text.trim() !== newName.from
   const rename = () => {
-    if (!newName) {
-      setRenaming(null)
+    if (!newName || (!isNew && newName.text.trim() !== '')) {
+      setRenaming(false)
       return
     }
-    const to = newName.text.trim()
-    if (to === '' || off !== undefined || stateOf('name').isSending) return
-    send('name', async () => {
-      try {
-        await onSave({ ...template, name: to }, { ...template, name: newName.from })
-      } catch (why) {
-        // Nobody would read it where it was asked for.
-        if (!isAsked.current) toast({ text: `“${name}” wasn’t renamed.`, note: why instanceof Error ? why.message : String(why), wrong: true, stays: true })
-        throw why
-      }
-    }, () => {
-      writing.putAway(NAME, newName.text)
-      setRenaming(null)
+    if (!isNew || off !== undefined) return
+    const { from, text } = newName
+    send('name', { no: `“${name}” wasn’t renamed.`, isSeen: isAsked }, () => onSave({ ...template, name: text.trim() }, { ...template, name: from }), () => {
+      writing.putAway(NAME, text)
+      setRenaming(false)
     })
   }
+  // Somebody took the template away while its new name was asked for. What was typed stands above.
+  const tellIfGone = useEffectEvent(() => {
+    if (isRenaming && isNew && !isThere()) toast({ text: `“${name}” wasn’t renamed.`, note: 'It isn’t there any more. What you wrote is still here, above the templates.', wrong: true, stays: true })
+  })
+  useEffect(() => () => {
+    tellIfGone()
+  }, [])
   return (
     <article ref={box} className="template" aria-label={name}>
       <header>
         <h3><Words>{name}</Words></h3>
         <small>{usedSays(used)}</small>
         <Menu label={`More about “${name}”`} width={190} returnTo={returnTo} button={<IconButton ref={more} icon="more" label={`More about “${name}”`} off={off} />}>
-          <MenuItem icon="write" onAction={() => { setRenaming(name) }}>{newName ? 'Go on renaming it…' : 'Rename it…'}</MenuItem>
+          <MenuItem icon="write" onAction={() => { setRenaming(true) }}>{isNew ? 'Go on renaming it…' : 'Rename it…'}</MenuItem>
           <MenuItem icon="trash" onAction={onTrash}>Put it in the trash</MenuItem>
         </Menu>
         <NameAsk
           title="What is it called?"
           act="Rename it"
           anchor={more}
-          isOpen={renaming !== null}
-          onOpenChange={(isOpen) => {
-            if (isOpen) return
-            setRenaming(null)
+          isOpen={isRenaming}
+          onOpenChange={setRenaming}
+          onCancel={() => {
             // What is on its way stays until the server has it.
-            if (!stateOf('name').isSending) writing.throwAway(NAME)
+            if (isNew && !isNaming) onDrop(NAME)
           }}
-          name={newName?.text ?? renaming ?? ''}
-          onName={(now) => { writing.writeOver(NAME, now, renaming ?? name) }}
+          name={newName?.text ?? name}
+          onName={(now) => { writing.writeOver(NAME, now, name) }}
           onDone={rename}
-          isSending={stateOf('name').isSending}
-          problem={newName && stateOf('name').problem}
+          isSending={isNaming}
+          problem={newName && noName}
           off={off}
         />
       </header>
+      {isNew && !isRenaming && !isNaming && (
+        <Renamed returnTo={() => more.current}>
+          You were calling this <Words>{`“${newName.text.trim()}”`}</Words>. <Button look="text" off={off} onPress={() => { setRenaming(true) }}>Go on renaming it</Button>
+        </Renamed>
+      )}
       <Refused what="It isn’t in the trash.">{problem}</Refused>
       {kind === 'issue' && (
         <div className="template-who">
@@ -428,12 +460,18 @@ function OneTemplate({ template: given, problem, returnTo, onTrash, onDrop, onGo
   )
 }
 
+/** That a new name was begun. It goes when that is gone on with. */
+function Renamed({ returnTo, children }: { returnTo: () => HTMLElement | null | undefined; children: ReactNode }) {
+  const box = useGoesAway<HTMLParagraphElement>(returnTo)
+  return <p ref={box} className="not-yet">{children}</p>
+}
+
 type InShape = (shape: IssueShape) => IssueShape
 
 interface ShapeProps extends Pick<TemplatesProps, 'team' | 'known' | 'types' | 'estimates' | 'off'>, Pick<OneTemplateProps, 'onDrop' | 'onGone'> {
   shape: IssueShape
-  writing: TemplateWriting
-  stateOf: ReturnType<typeof useSending>['stateOf']
+  writing: StepWriting
+  stateOf: ReturnType<typeof useSendingTold>['stateOf']
   onChange: (place: string, change: InShape, then?: () => void, seen?: InShape) => void
 }
 
@@ -479,8 +517,8 @@ function Shape({ shape, writing, stateOf, onChange, onDrop, onGone, ...given }: 
           {(text) => list(text, todo)}
         </InPlace>
       </section>
-      <Picks {...given} shape={shape} onPick={(change, seen) => { onChange('picks', change, undefined, seen) }} />
-      <Refused what="Not changed.">{stateOf('picks').problem}</Refused>
+      <Picks {...given} shape={shape} onPick={(field, change, seen) => { onChange(`pick ${field}`, change, undefined, seen) }} />
+      {Object.entries(picks).map(([field, name]) => <Refused key={field} what={`The ${name} wasn’t changed.`}>{stateOf(`pick ${field}`).problem}</Refused>)}
     </div>
   )
 }
@@ -488,9 +526,13 @@ function Shape({ shape, writing, stateOf, onChange, onDrop, onGone, ...given }: 
 const NONE = ' none'
 const NO_NUMBER = -1
 
+/** What can be chosen of an issue, each with its name. */
+const picks = { kind: 'type', priority: 'priority', labels: 'label', project: 'project', owner: 'owner', estimate: 'estimate' } as const
+type Picked = keyof typeof picks
+
 type PicksProps = Pick<ShapeProps, 'team' | 'known' | 'types' | 'estimates' | 'off' | 'shape'> & {
   /** `seen` puts back what stood there when the choices opened. */
-  onPick: (change: InShape, seen: InShape) => void
+  onPick: (field: Picked, change: InShape, seen: InShape) => void
 }
 
 function Picks({ team, known, types, estimates, off, shape, onPick }: PicksProps) {
@@ -503,7 +545,7 @@ function Picks({ team, known, types, estimates, off, shape, onPick }: PicksProps
   }
   const pick = <K extends keyof typeof seen>(field: K, to: IssueShape[K]) => {
     const { from } = seen[field]
-    onPick((one) => ({ ...one, [field]: to }), (one) => ({ ...one, [field]: from }))
+    onPick(field, (one) => ({ ...one, [field]: to }), (one) => ({ ...one, [field]: from }))
   }
   const opens = (field: keyof typeof seen) => ({ off, onOpenChange: seen[field].onOpenChange })
   return (

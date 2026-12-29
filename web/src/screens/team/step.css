@@ -47,6 +47,19 @@
     }
   }
 
+  .not-yet {
+    margin-top: 4px;
+    color: var(--mut);
+    font-family: var(--font-app);
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 1.5;
+
+    .button + .button {
+      margin-left: 9px;
+    }
+  }
+
   .team-step .were-writing {
     margin-bottom: 18px;
   }

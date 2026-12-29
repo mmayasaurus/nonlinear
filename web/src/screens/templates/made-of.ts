@@ -69,8 +69,9 @@ export type Answers = Readonly<Record<string, string | readonly string[]>>
 export interface FormDraft {
   id: string
   template: number
-  /** Those of another template stay in it, so nothing is lost by a look at that one. */
-  answers: Answers
+  /** What was answered in each form, the one that was written in last at the end. Each has its
+      own: what somebody does in one changes nothing in another. */
+  answers: readonly { template: number; answers: Answers }[]
   /** Sent already. */
   files: readonly { sha: string; name: string }[]
 }

@@ -2,11 +2,12 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '../parts/button.tsx'
 import { dayAt } from '../parts/days.ts'
 import type { Effect, RuleDraft, RuleView, Tried } from '../screens/rules/made-of.ts'
+import { NEW, textOf, textOfDraft, wordsOf } from '../screens/rules/draft.ts'
 import { Rules } from '../screens/rules/rules.tsx'
 import { FormFill } from '../screens/templates/fill.tsx'
-import type { Ask, FormDraft, IssueShape, TemplateView } from '../screens/templates/made-of.ts'
+import type { Answers, Ask, FormDraft, IssueShape, TemplateView } from '../screens/templates/made-of.ts'
 import { Templates } from '../screens/templates/templates.tsx'
-import { emptyShape } from '../screens/templates/words.ts'
+import { draftLeft, emptyShape } from '../screens/templates/words.ts'
 import type { TeamView } from '../wire/TeamView.ts'
 import { known as all, madeUp as issues } from './made-up.ts'
 import { elsewhere, useAgent, useMade } from './screens-waiting.tsx'
@@ -55,12 +56,16 @@ function useThere<T>(from: T) {
   return { now, latest, setNow }
 }
 
-function RulesNow({ from, drafts: begun = {} }: { from: RuleView[]; drafts?: Record<string, RuleDraft> }) {
+function RulesNow({ from, begun }: { from: RuleView[]; begun?: RuleDraft }) {
   const { now, latest, setNow } = useThere(from)
-  const [drafts, setDrafts] = useState<Readonly<Record<string, RuleDraft>>>(begun)
   const [tried, setTried] = useState<Tried | null>(null)
-  const [handOns, setHandOns] = useState(3)
+  const { now: handOns, latest: handOnsNow, setNow: setHandOns } = useThere(3)
   const { store, isElsewhere, off } = useMade(() => undefined)
+  // As if somebody had begun it before.
+  const { write } = store
+  useLayoutEffect(() => {
+    if (begun) write(`rules-${String(team.id)}`, NEW, textOfDraft(begun))
+  }, [begun, write])
   const put = (rule: RuleView, before: number | null) => {
     setNow((all) => {
       const others = all.filter(({ id }) => id !== rule.id)
@@ -72,6 +77,17 @@ function RulesNow({ from, drafts: begun = {} }: { from: RuleView[]; drafts?: Rec
     'rule-gone': () => {
       setNow((all) => all.filter(({ id }) => id !== 2))
     },
+    'rule-off': () => {
+      setNow((all) => all.map((one) => (one.id === 2 ? { ...one, on: false } : one)))
+    },
+    // As the store joins what two windows wrote at once.
+    'two-windows': () => {
+      const its = now.find(({ id }) => id === 2)
+      if (its) write(`rules-${String(team.id)}`, '2', ['Theirs', 'Mine'].map((name) => textOf({ ...wordsOf(its), name, on: true })).join('\n\n'), textOf(wordsOf(its)))
+    },
+    'hand-ons-change': () => {
+      setHandOns(7)
+    },
     'rule-renamed': () => {
       setNow((all) => all.map((one) => (one.id === 2 ? { ...one, name: 'All of the database' } : one)))
     },
@@ -79,19 +95,17 @@ function RulesNow({ from, drafts: begun = {} }: { from: RuleView[]; drafts?: Rec
   if (isElsewhere) return elsewhere
   return (
     <Rules
-      {...{ known, team, types, tabs, drafts, tried, handOns, off }}
+      {...{ known, team, types, tabs, tried, handOns, off, write }}
+      useDrafts={store.useDrafts}
       areas={['core', 'web']}
       rules={now}
       timesHref={({ id }) => `#rule-${String(id)}`}
-      onDraft={(key, draft) => {
-        setDrafts((all) => Object.fromEntries([...Object.entries(all).filter(([one]) => one !== key), ...(draft ? [[key, draft] as const] : [])]))
-      }}
       onSave={({ from, ...draft }) =>
-        store.ask(JSON.stringify({ save_rule: draft, from: from?.name ?? null }), () => {
+        store.ask(JSON.stringify({ save_rule: draft, from }), () => {
           const { before, id, ...rest } = draft
           const its = latest.current.find((one) => one.id === id)
           if (id !== null && !its) return 'This rule isn’t there any more.'
-          if (its && its.name !== from?.name) return 'Somebody changed this rule meanwhile. Nothing was written over.'
+          if (its && (!from || textOf(wordsOf(its)) !== textOf({ ...from, before: null }))) return 'Somebody changed this rule meanwhile. Nothing was written over.'
           const next: RuleView = { times: 0, ...its, ...rest, id: id ?? Math.max(0, ...now.map((one) => one.id)) + 1, on: true, switched_off: null }
           if (its && before === null) setNow((all) => all.map((one) => (one.id === id ? next : one)))
           else put(next, before)
@@ -118,7 +132,13 @@ function RulesNow({ from, drafts: begun = {} }: { from: RuleView[]; drafts?: Rec
         setTried(null)
         setTimeout(() => { setTried({ of: 100, changed }) }, 60)
       }}
-      onHandOns={(count) => store.ask(JSON.stringify({ hand_ons: count }), () => { setHandOns(count); return undefined })}
+      onHandOns={(count, was) =>
+        store.ask(JSON.stringify({ hand_ons: count }), () => {
+          if (handOnsNow.current !== was) return 'Somebody changed this meanwhile. Nothing was written over.'
+          setHandOns(count)
+          return undefined
+        })
+      }
     />
   )
 }
@@ -139,6 +159,7 @@ const idea: Ask[] = [
 const phone: Ask[] = [
   { name: 'What went wrong?', kind: 'text', needed: true, help: 'In one sentence', fills: 'title' },
   { name: 'Where was it?', kind: { one_of: ['Phone', 'Mac'] }, needed: true, help: '', fills: 'text' },
+  { name: 'What did you do just before?', kind: { one_of: ['Nothing', 'Something'] }, needed: false, help: '', fills: 'text' },
 ]
 const shape = (more: Partial<IssueShape>): IssueShape => ({ ...emptyShape, ...more })
 const templates: TemplateView[] = [
@@ -228,15 +249,22 @@ function TemplatesNow({ from, open: opened = null }: { from: TemplateView[]; ope
 
 const forms = [{ id: 5, name: 'Report a bug', asks }, { id: 7, name: 'An idea', asks: idea }, { id: 8, name: 'From my phone', asks: phone }]
 
-function FormNow({ answers }: { answers: FormDraft['answers'] }) {
-  const [draft, setDraft] = useState<FormDraft>({ id: 'one', template: 5, answers, files: [] })
+function FormNow({ answers }: { answers: Answers }) {
+  const [draft, setDraft] = useState<FormDraft>({ id: 'one', template: 5, answers: [{ template: 5, answers }], files: [] })
   const [isOpen, setOpen] = useState(true)
   const [isCreating, setCreating] = useState(false)
   const [refused, setRefused] = useState<string>()
   const { store, isElsewhere, off } = useMade(() => undefined)
-  useAgent({})
+  /** A question that somebody takes out of the form. */
+  const [without, setWithout] = useState<string>()
+  useAgent({
+    'question-gone': () => {
+      setWithout('What did you do just before?')
+    },
+  })
   if (isElsewhere) return elsewhere
-  const form = forms.find(({ id }) => id === draft.template)
+  const found = forms.find(({ id }) => id === draft.template)
+  const form = found && { ...found, asks: found.asks.filter(({ name }) => name !== without) }
   return (
     <div className="one-screen-alone">
       <Button onPress={() => { setOpen(true) }}>Open the form</Button>
@@ -256,7 +284,7 @@ function FormNow({ answers }: { answers: FormDraft['answers'] }) {
               () => {
                 setCreating(false)
                 setOpen(false)
-                setDraft((now) => ({ ...now, answers: {}, files: [] }))
+                setDraft((now) => draftLeft(now, { answers: its, files }) ?? { ...now, answers: [], files: [] })
               },
               (why: unknown) => {
                 setCreating(false)
@@ -273,7 +301,7 @@ function FormNow({ answers }: { answers: FormDraft['answers'] }) {
 export const teamSteps: Record<string, () => ReactNode> = {
   TriageRules: () => <RulesNow from={rules} />,
   TriageRulesNone: () => <RulesNow from={[]} />,
-  TriageRuleNew: () => <RulesNow from={rules} drafts={{ new: bugs }} />,
+  TriageRuleNew: () => <RulesNow from={rules} begun={bugs} />,
   Templates: () => <TemplatesNow from={templates} />,
   TemplatesForm: () => <TemplatesNow from={templates} open={5} />,
   TemplatesProject: () => <TemplatesNow from={templates} open={6} />,

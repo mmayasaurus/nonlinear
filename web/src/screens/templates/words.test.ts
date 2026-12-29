@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
-import type { Ask, TemplateView } from './made-of.ts'
-import { answersTo, besideName, emptyShape, holesSaid, linesOf, missingIn, notYet, partsOf, piecesOf } from './words.ts'
+import type { Ask, FormDraft, TemplateView } from './made-of.ts'
+import { answersIn, answersTo, besideName, draftLeft, emptyShape, holesSaid, linesOf, missingIn, notYet, outOfPlace, partsOf, piecesOf, withAnswer } from './words.ts'
 
 test('what stands in square brackets is to fill in, and a link or a box to tick isn’t', () => {
   expect(piecesOf('Where: [the screen or the file], and how')).toEqual([
@@ -57,6 +57,39 @@ test('what isn’t among the choices, or is of another kind, is no answer', () =
 
 test('only the answers to its own questions go out', () => {
   expect(answersTo(asks, { 'What?': ' It jumps ', 'Where?': ['List'], 'Since when?': '', 'Another one?': 'Yes' })).toEqual({ 'What?': 'It jumps', 'Where?': ['List'] })
+})
+
+const story = ask('What did you do?', true, 'long_text')
+const pickOne = ask('What did you do?', false, { one_of: ['Nothing', 'Something'] })
+const form = (template: number, ...answers: FormDraft['answers']): FormDraft => ({ id: 'one', template, answers, files: [] })
+
+test('each form has its own answers, and begins with what another one says that fits', () => {
+  const one = withAnswer(form(5), 'What did you do?', 'Something')
+  // The same words are an answer in the other form too.
+  expect(answersIn({ ...one, template: 8 }, [pickOne])).toEqual({ 'What did you do?': 'Something' })
+  const both = withAnswer({ ...one, template: 8 }, 'What did you do?', 'Nothing')
+  expect(answersIn(both, [pickOne])).toEqual({ 'What did you do?': 'Nothing' })
+  expect(answersIn({ ...both, template: 5 }, [story])).toEqual({ 'What did you do?': 'Something' })
+  // Emptied here is empty here, and there is nothing of another form that could stand in for it.
+  expect(answersIn(withAnswer(both, 'What did you do?', ''), [pickOne])).toEqual({ 'What did you do?': '' })
+  expect(answersIn(form(8, { template: 5, answers: { 'What did you do?': 'A long story' } }), [pickOne])).toEqual({})
+})
+
+test('an issue takes out of the draft only what went into it', () => {
+  const draft = form(8, { template: 5, answers: { 'What?': 'It jumps ', 'What did you do?': 'A long story' } }, { template: 8, answers: { 'What did you do?': 'Nothing' } })
+  const sent = { answers: { 'What?': 'It jumps', 'What did you do?': 'Nothing' }, files: [] }
+  expect(draftLeft(draft, sent)).toEqual({ ...draft, template: 5, answers: [{ template: 5, answers: { 'What did you do?': 'A long story' } }] })
+  // What was written on since stays, and so does a file that came later.
+  expect(draftLeft(form(5, { template: 5, answers: { 'What?': 'It jumps, twice' } }), sent)?.answers).toEqual([{ template: 5, answers: { 'What?': 'It jumps, twice' } }])
+  expect(draftLeft({ ...form(8, { template: 8, answers: sent.answers }), files: [{ sha: 'a', name: 'a.png' }] }, sent)?.files).toHaveLength(1)
+  expect(draftLeft(form(8, { template: 8, answers: { ...sent.answers, 'Where?': [] } }), sent)).toBeNull()
+})
+
+test('an answer whose question is gone, or has other answers now, is found', () => {
+  const draft = form(5, { template: 5, answers: { 'What did you do?': 'A long story', 'Where?': ['Shelf'], 'What?': '' } })
+  expect(outOfPlace(draft, asks)).toEqual([{ name: 'What did you do?', text: 'A long story' }, { name: 'Where?', text: 'Shelf' }])
+  expect(outOfPlace(draft, [story, ask('Where?', true, { some_of: ['Shelf'] })])).toEqual([])
+  expect(outOfPlace({ ...draft, template: 8 }, asks)).toEqual([])
 })
 
 test('beside its name stands who gets it, or how much is in it', () => {

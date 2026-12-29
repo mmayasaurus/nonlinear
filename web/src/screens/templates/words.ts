@@ -1,5 +1,5 @@
 import type { LabelView } from '../../wire/LabelView.ts'
-import type { Answers, Ask, DefaultFor, IssueShape, TemplateView } from './made-of.ts'
+import type { Answers, Ask, DefaultFor, FormDraft, IssueShape, TemplateView } from './made-of.ts'
 
 /** A piece of a text. `isHole`: it stands in square brackets, and is filled in each time. */
 export interface TextPiece {
@@ -99,6 +99,55 @@ export function notYet(asks: readonly Ask[], answers: Answers): string | undefin
   const { length } = missingIn(asks, answers)
   if (length > 0) return length === 1 ? '1 answer is still missing' : `${String(length)} answers are still missing`
   return questionsOf(asks).some((ask) => isAnswered(answers, ask)) ? undefined : 'Nothing is filled in yet'
+}
+
+/** What was answered in this form. A question that another form asks too is answered here with
+    what was said there, until somebody answers it here. */
+export function answersIn({ template, answers: all }: Pick<FormDraft, 'template' | 'answers'>, asks: readonly Ask[]): Answers {
+  const own = all.find((one) => one.template === template)?.answers ?? {}
+  const others = all.filter((one) => one.template !== template)
+  return Object.fromEntries(asks.flatMap((ask) => {
+    const { [ask.name]: here } = own
+    const answer = here ?? others.map(({ answers }) => answerTo(ask, answers)).findLast((one) => one !== undefined)
+    return answer === undefined ? [] : [[ask.name, answer]]
+  }))
+}
+
+/** The draft with this answer in the form that is open, and nowhere else. */
+export function withAnswer(draft: FormDraft, name: string, answer: string | readonly string[]): FormDraft {
+  const own = draft.answers.find((one) => one.template === draft.template)?.answers ?? {}
+  return { ...draft, answers: [...draft.answers.filter((one) => one.template !== draft.template), { template: draft.template, answers: { ...own, [name]: answer } }] }
+}
+
+/** What was answered in this form and has no place in it any more: somebody took the question out
+    of it, or it has other answers now. */
+export function outOfPlace({ template, answers: all }: Pick<FormDraft, 'template' | 'answers'>, asks: readonly Ask[]): { name: string; text: string }[] {
+  const own = all.find((one) => one.template === template)?.answers ?? {}
+  return Object.entries(own).flatMap(([name, answer]) => {
+    const ask = asks.find((one) => one.name === name)
+    const text = typeof answer === 'string' ? answer : answer.join('\n')
+    return text.trim() === '' || (ask && answerTo(ask, own) !== undefined) ? [] : [{ name, text }]
+  })
+}
+
+const isAnswer = (answer: string | readonly string[]) => (typeof answer === 'string' ? answer.trim() !== '' : answer.length > 0)
+const kept = (answer: string | readonly string[]) => JSON.stringify(typeof answer === 'string' ? answer.trim() : answer)
+
+/** What a draft is once an issue was made with it: `putAway` for a form. What went out goes, and
+    all else stays, such as the words of another form and what was written on. `null`: nothing is
+    left. Do it to the draft as it is when the server has answered. */
+export function draftLeft(now: FormDraft, sent: { answers: Answers; files: FormDraft['files'] }): FormDraft | null {
+  const answers = now.answers.flatMap(({ template, answers: its }) => {
+    const left = Object.entries(its).filter(([name, answer]) => {
+      const { [name]: went } = sent.answers
+      return isAnswer(answer) && (went === undefined || kept(went) !== kept(answer))
+    })
+    return left.length === 0 ? [] : [{ template, answers: Object.fromEntries(left) }]
+  })
+  const files = now.files.filter(({ sha, name }) => !sent.files.some((one) => one.sha === sha && one.name === name))
+  const last = answers.at(-1)
+  if (!last && files.length === 0) return null
+  return { ...now, template: last?.template ?? now.template, answers, files }
 }
 
 /** What goes out: only the answers to the questions of this form. */

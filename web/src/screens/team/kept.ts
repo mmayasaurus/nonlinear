@@ -2,9 +2,11 @@ import { useState } from 'react'
 import type { Draft } from '../../parts/drafts.ts'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 
-// What every page one step behind "General" needs for what is begun there and not saved. A draft
-// knows what stood there when the first letter came (its `from`), so nothing is written over that
-// came meanwhile. And if the thing itself goes, its words stay in sight, and it is said.
+// What every page one step behind "General" needs for what is begun there and not saved. All of it
+// is a draft of the store, what is chosen too, written as a text. A draft knows what stood there
+// when the first letter came (its `from`), so nothing is written over that came meanwhile. A yes
+// takes away only the words that it was about (`putAway`). And if the thing itself goes, its words
+// stay in sight, and it is said.
 
 /** What was begun on such a page, by a name of its own. */
 export interface Begun {

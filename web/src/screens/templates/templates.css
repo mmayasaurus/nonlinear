@@ -199,6 +199,9 @@
     font-weight: 500;
     box-decoration-break: clone;
   }
+  .template > .not-yet {
+    margin-bottom: 14px;
+  }
   .template-hint {
     margin-top: 4px;
     color: var(--mut);
@@ -206,10 +209,6 @@
     font-size: 13px;
     font-weight: 400;
     line-height: 1.5;
-
-    .button + .button {
-      margin-left: 9px;
-    }
   }
   .template-lines {
     display: block;

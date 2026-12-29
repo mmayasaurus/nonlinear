@@ -49,9 +49,10 @@ export function TeamStep({ team, tabs, name, width, said, kept, children }: Team
   )
 }
 
-/** What hardly anybody needs, folded. `count`: how many things there are to set in it. */
-export function MoreOptions({ count, about, children }: { count: number; about: string; children: ReactNode }) {
-  const [isOpen, setOpen] = useState(false)
+/** What hardly anybody needs, folded. `count`: how many things there are to set in it. `isBegun`:
+    something in it isn't saved, so it is open at first. */
+export function MoreOptions({ count, about, isBegun = false, children }: { count: number; about: string; isBegun?: boolean; children: ReactNode }) {
+  const [isOpen, setOpen] = useState(isBegun)
   return (
     <div className="more-options">
       <MayBeOff

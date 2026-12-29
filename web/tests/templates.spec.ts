@@ -270,7 +270,7 @@ test('a choice knows what stood there when it opened, and several labels in a ro
   await answered(page)
   await page.getByRole('option', { name: 'Low' }).click()
   await answered(page)
-  await expect(page.locator('.template-shape')).toContainText('Not changed. Somebody changed this template meanwhile. Nothing was written over.')
+  await expect(page.locator('.template-shape')).toContainText('The priority wasn’t changed. Somebody changed this template meanwhile. Nothing was written over.')
   await expect(picks).toContainText('Urgent')
   await expect(page.locator('.pop')).toHaveCount(0)
   await answered(page)
@@ -281,7 +281,7 @@ test('a choice knows what stood there when it opened, and several labels in a ro
   await page.clock.runFor(1_600)
   await page.getByRole('option', { name: 'Database' }).click()
   await answered(page)
-  await expect(page.locator('.template-shape')).not.toContainText('Not changed.')
+  await expect(page.locator('.template-shape')).not.toContainText('The label wasn’t changed.')
   await expect(page.getByRole('option', { selected: true })).toHaveCount(2)
 })
 
@@ -422,7 +422,9 @@ test('another template keeps what was answered, also for what it doesn’t ask',
   await expect(create(page)).toBeDisabled()
   await to('Report a bug')
   await expect(page.getByRole('radio', { name: 'Every time' })).toHaveAttribute('aria-checked', 'true')
-  await expect(inForm(page)).toContainText('2 answers are still missing')
+  // What was emptied there is still answered here.
+  await expect(page.getByRole('textbox', { name: /^What went wrong/ })).toHaveValue('The board jumps to the top when I drop a card.')
+  await expect(inForm(page)).toContainText('1 answer is still missing')
 })
 
 test('Esc keeps the draft, and after a no all of it is still there', async ({ page }) => {
@@ -467,4 +469,160 @@ test('an answer that isn’t among the choices is none, and is still there for t
   await expect(sent(page)).toHaveText([JSON.stringify({
     create: { template: 8, answers: { 'What went wrong?': 'The board jumps to the top when I drop a card.', 'Where was it?': 'Mac' }, files: 0 },
   })])
+})
+
+/** Looks at something else, and comes back. */
+async function awayAndBack(page: Page) {
+  await button(page, 'Look at something else').click()
+  await answered(page)
+  await button(page, 'Come back').click()
+  await answered(page)
+}
+
+const naming = (page: Page) => page.getByRole('dialog', { name: /^What is (it|the new template) called\?$/ })
+const field = (page: Page) => naming(page).getByRole('textbox', { name: 'Name' })
+async function rename(page: Page, what = 'Rename it…') {
+  await button(page, 'More about “Found on the way”').press('Enter')
+  await page.getByRole('menuitem', { name: what }).press('Enter')
+  await answered(page)
+}
+
+test('a new name whose template goes meanwhile is said, and stays in sight', async ({ page }) => {
+  await openStill(page)
+  await rename(page)
+  await field(page).fill('Mine')
+  await meanwhile(page, 'open-gone')
+  await answered(page)
+  await expect(page.locator('.pop')).toHaveCount(0)
+  await expect(messages(page)).toContainText('“Found on the way” wasn’t renamed.')
+  await expect(messages(page)).toContainText('It isn’t there any more.')
+  await expect(lost(page)).toContainText('Mine')
+  await expect(lost(page)).toContainText('a new name for a template that isn’t there any more')
+})
+
+test('Esc keeps a new name and the page says so, and “Cancel” lets it go with an Undo', async ({ page }) => {
+  await openStill(page)
+  await rename(page)
+  await field(page).fill('Mine')
+  await page.keyboard.press('Escape')
+  await answered(page)
+  await expect(page.locator('.pop')).toHaveCount(0)
+  await awayAndBack(page)
+  await expect(page.getByRole('article')).toContainText('You were calling this “Mine”.')
+  await button(page, 'Go on renaming it').press('Enter')
+  await answered(page)
+  await expect(field(page)).toHaveValue('Mine')
+  await naming(page).getByRole('button', { name: 'Cancel' }).press('Enter')
+  await answered(page)
+  await expect(page.getByRole('article')).not.toContainText('You were calling this')
+  await button(page, 'Undo that').press('Enter')
+  await answered(page)
+  await expect(page.getByRole('article')).toContainText('You were calling this “Mine”.')
+})
+
+test('a no to a new template is said also after its window was closed, and its name stays', async ({ page }) => {
+  await openStill(page)
+  await button(page, 'New template').press('Enter')
+  await answered(page)
+  await field(page).fill('Question')
+  await meanwhile(page, 'holds')
+  await page.keyboard.press('Enter')
+  await answered(page)
+  await page.keyboard.press('Escape')
+  await answered(page)
+  await expect(page.locator('.pop')).toHaveCount(0)
+  await meanwhile(page, 'fails')
+  await meanwhile(page, 'answers')
+  await answered(page)
+  await expect(messages(page)).toContainText('“Question” wasn’t added.')
+  await expect(messages(page)).toContainText('Nonlinear isn’t running.')
+  await awayAndBack(page)
+  await button(page, 'Go on with “Question”').press('Enter')
+  await answered(page)
+  await expect(field(page)).toHaveValue('Question')
+  await meanwhile(page, 'works')
+  await page.keyboard.press('Enter')
+  await answered(page)
+  await expect(page.getByRole('article').getByRole('heading', { name: 'Question' })).toBeVisible()
+  await expect(button(page, 'New template')).toBeVisible()
+})
+
+test('a no to a choice is said also after a look at another template', async ({ page }) => {
+  await openStill(page)
+  await meanwhile(page, 'holds')
+  await page.locator('.template-picks').getByRole('button', { name: /^Medium Priority/ }).click()
+  await page.getByRole('option', { name: 'High' }).click()
+  await answered(page)
+  await expect(page.locator('.pop')).toHaveCount(0)
+  await inList(page).getByRole('button', { name: 'Bug', exact: true }).press('Enter')
+  await answered(page)
+  await meanwhile(page, 'fails')
+  await meanwhile(page, 'answers')
+  await answered(page)
+  await expect(messages(page)).toContainText('“Found on the way” wasn’t changed.')
+})
+
+const did = (page: Page) => page.getByRole('textbox', { name: /^What did you do/ })
+async function toForm(page: Page, name: string) {
+  await button(page, 'Another template').press('Enter')
+  await page.getByRole('menuitemradio', { name }).press('Enter')
+  await answered(page)
+}
+
+test('a choice in one form leaves the words of another form alone', async ({ page }) => {
+  await openStill(page, 'FormFill')
+  await did(page).fill('A long story')
+  await toForm(page, 'From my phone')
+  await page.getByRole('radio', { name: 'Nothing' }).press('Enter')
+  await toForm(page, 'Report a bug')
+  await expect(did(page)).toHaveValue('A long story')
+  await toForm(page, 'From my phone')
+  await expect(page.getByRole('radio', { name: 'Nothing' })).toHaveAttribute('aria-checked', 'true')
+})
+
+test('an issue takes only the answers that went into it: the words of another form stay', async ({ page }) => {
+  await openStill(page, 'FormFill')
+  await did(page).fill('A long story')
+  await toForm(page, 'From my phone')
+  await page.getByRole('radio', { name: 'Mac', exact: true }).press('Enter')
+  await create(page).press('Enter')
+  await answered(page)
+  await expect(page.locator('.veil')).toHaveCount(0)
+  await button(page, 'Open the form').click()
+  await answered(page)
+  await expect(inForm(page)).toBeVisible()
+  await expect(did(page)).toHaveValue('A long story')
+  // That one went out with the other form.
+  await expect(page.getByRole('textbox', { name: /^What went wrong/ })).toHaveValue('')
+})
+
+test('words for a question that somebody took out of the form stay in sight', async ({ page }) => {
+  await openStill(page, 'FormFill')
+  await did(page).fill('A long story')
+  await meanwhile(page, 'question-gone')
+  await answered(page)
+  await expect(lost(page)).toContainText('A long story')
+  await expect(lost(page)).toContainText('an answer to “What did you do just before?”')
+})
+
+test('of two choices in a row each one says its own no', async ({ page }) => {
+  await openStill(page)
+  await meanwhile(page, 'holds')
+  const pick = async (name: RegExp, to: string) => {
+    await page.locator('.template-picks').getByRole('button', { name }).click()
+    await answered(page)
+    await page.getByRole('option', { name: to }).click()
+    await answered(page)
+    await expect(page.locator('.pop')).toHaveCount(0)
+    await page.clock.runFor(1_600)
+  }
+  await pick(/^Medium Priority/, 'High')
+  await pick(/^Type/, 'bug')
+  await meanwhile(page, 'fails')
+  await meanwhile(page, 'answers')
+  await answered(page)
+  await answered(page)
+  await expect(sent(page)).toHaveCount(2)
+  await expect(shape(page)).toContainText('The priority wasn’t changed. Nonlinear isn’t running.')
+  await expect(shape(page)).toContainText('The type wasn’t changed. Nonlinear isn’t running.')
 })

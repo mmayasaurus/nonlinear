@@ -16,8 +16,9 @@ import { AllOff } from '../../parts/off.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { Chip } from '../../parts/tick.tsx'
+import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { Answers, Ask, FormDraft } from './made-of.ts'
-import { answersTo, answerTo, isAnswered, missingIn, notYet } from './words.ts'
+import { answersIn, answersTo, answerTo, isAnswered, missingIn, notYet, outOfPlace, withAnswer } from './words.ts'
 import './templates.css'
 
 export interface FormFillProps {
@@ -37,8 +38,9 @@ export interface FormFillProps {
   /** Whether the server has the draft. `only_here` and `refused`: it is kept in this window only. */
   kept: DraftState
   onAttach: () => void
-  /** Makes the issue. When the server has it, the window closes this and lets the draft go. If the
-      server says no, or never answers, end `isCreating` and leave the draft where it is. */
+  /** Makes the issue. When the server has it, the window closes this, and `draftLeft` says what of
+      the draft stays: words of another form, for example. If the server says no, or never answers,
+      end `isCreating` and leave the draft where it is. */
   onCreate: (template: number, answers: Answers, files: FormDraft['files']) => void
   isCreating: boolean
   /** Why the server said no. */
@@ -72,13 +74,13 @@ function Filling({ form, templates, onTemplate, draft, onChange, kept, onAttach,
   const files = useNextLine()
   const attach = useRef<HTMLSpanElement>(null)
   const { asks } = form
-  const { answers } = draft
+  const answers = answersIn(draft, asks)
   const missing = missingIn(asks, answers)
   const why = notYet(asks, answers)
   const rests = isCreating ? FILING : undefined
   const isOnlyHere = kept.state === 'only_here' || kept.state === 'refused'
   const set = (name: string, answer: string | readonly string[]) => {
-    if (!isCreating) onChange({ ...draft, answers: { ...answers, [name]: answer } })
+    if (!isCreating) onChange(withAnswer(draft, name, answer))
   }
   const goTo = (name: string | undefined) => {
     const all = body.current?.querySelectorAll<HTMLElement>('.form-ask') ?? []
@@ -144,6 +146,12 @@ function Filling({ form, templates, onTemplate, draft, onChange, kept, onAttach,
           {asks.map((ask) => (
             <One key={ask.name} ask={ask} answers={answers} isMissing={missing.includes(ask)} onAnswer={(answer) => { set(ask.name, answer) }} />
           ))}
+          <YouWereWriting
+            drafts={Object.fromEntries(outOfPlace(draft, asks).map(({ name, text }) => [name, { from: '', text }]))}
+            gone={(name) => `an answer to “${name}”, which has no place in this form now`}
+            write={set}
+            throwAway={(name) => { set(name, '') }}
+          />
           {draft.files.length > 0 && (
             <ul ref={files} className="new-issue-files" aria-label="Files">
               {draft.files.map(({ sha, name }) => (
@@ -195,8 +203,6 @@ function One({ ask, answers, isMissing, onAnswer }: OneProps) {
   const answer = kind === 'text' || kind === 'long_text' ? typed : answerTo(ask, answers)
   const text = typeof answer === 'string' ? answer : ''
   const some = typeof answer === 'object' ? answer : []
-  /** What was chosen in another form that has other choices goes along. */
-  const all = typeof typed === 'object' ? typed : []
   return (
     <div className="form-ask" data-ask={name} data-missing={isMissing || undefined} data-empty={(text === '' && some.length === 0) || undefined} role="group" aria-labelledby={id}>
       <div>
@@ -221,7 +227,7 @@ function One({ ask, answers, isMissing, onAnswer }: OneProps) {
       {typeof kind === 'object' && 'some_of' in kind && (
         <div className="form-chips">
           {kind.some_of.map((one) => (
-            <Chip key={one} isOn={some.includes(one)} onChange={(isOn) => { onAnswer(isOn ? [...all, one] : all.filter((other) => other !== one)) }}>{one}</Chip>
+            <Chip key={one} isOn={some.includes(one)} onChange={(isOn) => { onAnswer(isOn ? [...some, one] : some.filter((other) => other !== one)) }}>{one}</Chip>
           ))}
         </div>
       )}
