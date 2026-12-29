@@ -1,5 +1,7 @@
+import { crewPages } from './crew/settings-search.ts'
 import { AllHistory, IssueHistory } from './history/live.tsx'
 import { PreferencesScreen } from './preferences/live.tsx'
+import { preferencesPages } from './preferences/settings-search.ts'
 import type { Line } from './shell/screen.ts'
 import { TrashScreen } from './trash/live.tsx'
 import { Welcome } from './welcome/live.tsx'
@@ -53,7 +55,8 @@ export const screens: readonly Line[] = [
     place: 'foot',
     icon: 'crew',
     key: 'crew',
-    pages: { crew: 'Crew', accounts: 'AI accounts', hooks: 'Hooks' },
+    settings: true,
+    pages: crewPages,
   },
   { address: '/trash', name: 'Trash', place: 'foot', icon: 'trash', screen: TrashScreen },
   {
@@ -61,8 +64,9 @@ export const screens: readonly Line[] = [
     name: 'Preferences',
     place: 'foot',
     icon: 'display',
-    // The backups are a third page here, `backups: 'Backups'`, once the server says what there is.
-    pages: { general: 'General', look: 'Appearance' },
+    settings: true,
+    // The backups are a third page here, `preferencesPages` as a whole, once they have real data.
+    pages: { general: preferencesPages.general, look: preferencesPages.look },
     screen: PreferencesScreen,
   },
 

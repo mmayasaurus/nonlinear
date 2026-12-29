@@ -134,8 +134,15 @@ function onWheel() {
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
       isTurning = false
+      // Only now can the page hear of it. What it did in between isn't time that went by.
+      wheeled = performance.now()
     })
   })
+}
+
+/** One turn of the wheel can roll on over many pictures. As long as it does, it is the hand. */
+function onRolled() {
+  if (isByWheel()) wheeled = performance.now()
 }
 
 /** From now on this is what lies under the pointer. If it becomes something else while it
@@ -344,6 +351,8 @@ function watch() {
   window.addEventListener('pointerover', onPointer, { ...always, passive: true })
   window.addEventListener('pointermove', onPointer, { ...always, passive: true })
   window.addEventListener('wheel', onWheel, { ...always, passive: true })
+  // Before anybody asks `isByWheel`: this listens from the start.
+  window.addEventListener('scroll', onRolled, { ...always, passive: true })
   window.addEventListener('pointerdown', onDown, always)
   // Before the line below, which lets the end of a press through that isn't held back.
   window.addEventListener('pointerup', onUp, always)

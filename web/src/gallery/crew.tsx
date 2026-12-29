@@ -28,9 +28,7 @@ const links: CrewLinks = {
   pull: ({ number }) => `https://example.com/pull/${String(number)}`,
   agent: (id) => `#crew/${String(id)}`,
   questions: ({ name }) => `#waiting/${name}`,
-  crew: '#crew',
   accounts: '#accounts',
-  hooks: '#hooks',
 }
 const asked = new URLSearchParams(window.location.search)
 const say = (text: string) => { toast({ text }) }
@@ -502,7 +500,6 @@ function Accounts({ accounts, setAccounts, crew, writing, off }: AccountsProps) 
       <AccountsPage
         accounts={accounts}
         crew={crew}
-        links={links}
         signingIn={signingIn}
         writing={writing}
         askedAt={askedAt}
@@ -597,7 +594,6 @@ function Hooks({ off }: { off: string | undefined }) {
     <>
       <HooksPage
         places={places}
-        links={links}
         off={off}
         onAdd={(place) => { ask('add', place) }}
         onTakeAway={(place) => { ask('take_away', place) }}

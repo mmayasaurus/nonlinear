@@ -4,18 +4,15 @@ import { useNotNow, usePref, useStanding, useStore, useUnsaved } from '../../sto
 import { asKept, isDraftKey, prefOf } from '../../store/ops.ts'
 import { isMode, isRowHeight, lookPrefs, rowsPref, usualLook, usualRows, type Look } from '../../theme/look.ts'
 import type { MacShows } from '../../wire/MacShows.ts'
-import { addressOf, type ScreenProps } from '../shell/screen.ts'
+import type { ScreenProps } from '../shell/screen.ts'
 import { Preferences } from './general.tsx'
-import type { PreferencesPages, Saving, Written } from './head.tsx'
+import type { Saving, Written } from './head.tsx'
 import { PreferencesLook } from './look.tsx'
 import { useOwnersName, type OwnersName } from './owners-name.ts'
 import { TellMe, TellMeOff } from './tell-me.tsx'
 import { tellings, type Telling } from './telling.ts'
 
 // Preferences, with what the store has.
-
-const at = (page?: string) => addressOf('/preferences/:page?', page === undefined ? {} : { page })
-const pages: PreferencesPages = { general: at(), look: at('look') }
 
 export function PreferencesScreen({ page }: ScreenProps) {
   return page === 'look' ? <Appearance /> : <General />
@@ -48,7 +45,6 @@ function Appearance() {
   const [rows, setRows] = usePref(rowsPref, usualRows, isRowHeight)
   return (
     <PreferencesLook
-      pages={pages}
       saving={saving}
       // While it is being saved the head says that.
       written={name.isSaving ? undefined : writtenOf(name)}
@@ -108,7 +104,6 @@ function General() {
   return (
     <>
       <Preferences
-        pages={pages}
         saving={saving}
         name={name.writing}
         nameRefused={name.refused}

@@ -10,7 +10,6 @@ import { History } from '../screens/history/history.tsx'
 import type { PastLine } from '../screens/history/past.ts'
 import { UndoChanged } from '../screens/history/undo-changed.tsx'
 import { Preferences, type MacNotices } from '../screens/preferences/general.tsx'
-import type { PreferencesPages } from '../screens/preferences/head.tsx'
 import { PreferencesLook } from '../screens/preferences/look.tsx'
 import { TellMe, TellMeOff } from '../screens/preferences/tell-me.tsx'
 import { tellings, type Telling } from '../screens/preferences/telling.ts'
@@ -40,11 +39,6 @@ import './prefs.css'
 // `gallery.html?only=prefs` lists them, and `&show=Backups` shows one, as large as the window.
 
 const asked = new URLSearchParams(window.location.search)
-const pages: PreferencesPages = {
-  general: '#general',
-  look: '#look',
-  backups: '#backups',
-}
 /** Whether Nonlinear answers. With `&off` it doesn't from the start, and a test can make it go
     away while a screen is open: `window.dispatchEvent(new Event('goes-away'))`. */
 let isAway = asked.has('off')
@@ -478,7 +472,6 @@ function Kept(props: Partial<BackupsProps>) {
   return (
     <Around>
       <Backups
-        pages={pages}
         bytes={2_100_000_000}
         failed={null}
         second={{ kind: 'cloud', name: 'iCloud Drive', lastCopy: minusMinutes(20), state: 'works' }}
@@ -950,7 +943,6 @@ function General({ mac: first }: { mac: MacNotices }) {
   return (
     <Around>
       <Preferences
-        pages={pages}
         saving={saving}
         name={{
           value: draft ?? name,
@@ -999,7 +991,6 @@ function Looks() {
   return (
     <Around>
       <PreferencesLook
-        pages={pages}
         saving={saving}
         written={asked.has('written') ? { what: 'Your name', wasRefused: true } : undefined}
         look={look ?? shownLook}

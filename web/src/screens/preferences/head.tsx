@@ -1,16 +1,12 @@
 import type { ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
-import { PageHead, type PageTab } from '../../parts/page-head.tsx'
+import { PageHead } from '../../parts/page-head.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
+import { preferencesPages, type PreferencesPage } from './settings-search.ts'
 import './preferences.css'
 
-export type PreferencesPage = 'general' | 'look' | 'backups'
-/** Where each page of Preferences is, such as `/preferences/look`. One that isn't built yet has
-    no address, and no tab. */
-export type PreferencesPages = Partial<Record<PreferencesPage, string>>
-
-const names: Record<PreferencesPage, string> = { general: 'General', look: 'Appearance', backups: 'Backups' }
+export type { PreferencesPage }
 
 /** Whether what was changed here has arrived. */
 export type Saving = 'saved' | 'saving' | 'failed'
@@ -23,18 +19,13 @@ export interface Written {
 
 interface PreferencesHeadProps {
   on: PreferencesPage
-  pages: PreferencesPages
   saving?: Saving | undefined
   /** What is written on any page of Preferences. "Everything is saved" isn't true beside it. */
   written?: Written | undefined
 }
 
-/** The head of Preferences, with its three pages. */
-export function PreferencesHead({ on, pages, saving, written }: PreferencesHeadProps) {
-  const tabs: PageTab<PreferencesPage>[] = (Object.keys(names) as PreferencesPage[]).flatMap((id) => {
-    const href = pages[id]
-    return href === undefined ? [] : [{ id, name: names[id], href }]
-  })
+/** The head of a Preferences page: its name, and whether everything is saved. */
+export function PreferencesHead({ on, saving, written }: PreferencesHeadProps) {
   const failed = (words: string) => (
     <strong>
       <StatusMark kind="stuck" size={15} silent />
@@ -42,7 +33,7 @@ export function PreferencesHead({ on, pages, saving, written }: PreferencesHeadP
     </strong>
   )
   return (
-    <PageHead title="Preferences" tabs={tabs} page={on}>
+    <PageHead title={preferencesPages[on]}>
       {(saving ?? written) && (
         <span className="prefs-saved" role="status">
           {/* A change that failed goes first: nothing else says so, and a field shows by itself

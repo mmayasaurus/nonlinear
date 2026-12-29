@@ -1,0 +1,639 @@
+import type { Page } from '@playwright/test'
+import { crewPages, crewSearch } from '../src/screens/crew/settings-search.ts'
+import { preferencesPages, preferencesSearch } from '../src/screens/preferences/settings-search.ts'
+import { palettes } from './gallery.ts'
+import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectWellMade, test } from './nonlinear.ts'
+
+// The settings left list: visual/split/scroll gallery checks (`gallery.html?only=settings`) and
+// real-frame checks against `shell.tsx` (`openWindow({ shows: 'shell' })`) with the real pages.
+
+const shell = { shows: 'shell' } as const
+
+async function openGallery(page: Page, params: Record<string, string> = {}): Promise<string[]> {
+  const said: string[] = []
+  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('pageerror', (error) => said.push(`error: ${error.message}`))
+  const query = new URLSearchParams({ only: 'settings', mode: 'light', ...params })
+  await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}`)
+  await expect(page.getByRole('main')).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  return said
+}
+
+const path = (page: Page) => new URL(page.url()).pathname + new URL(page.url()).search
+const nav = (page: Page, name = 'Settings') => page.getByRole('navigation', { name })
+const mainNav = (page: Page) => page.getByRole('navigation', { name: 'Main' })
+const heading = (page: Page, name: string) => page.getByRole('heading', { name, level: 1, exact: true })
+const findBox = (page: Page) => page.getByRole('searchbox', { name: 'Find a setting' })
+const resultsGroup = (page: Page) => page.getByRole('group', { name: 'Search results' })
+
+const looked = process.env['PALETTES'] === 'all'
+  ? palettes
+  : palettes.filter(({ theme, mode }) => ['fleece light', 'black-sheep dark'].includes(`${theme} ${mode}`))
+
+// ---- Gallery: visual layouts, split areas, small-window scroll, and Tab with foot + edge ----
+
+for (const { theme, mode } of looked) {
+  test(`${theme}, ${mode}: settings list views are readable with no barriers or cut-off text`, async ({ page }) => {
+    test.slow()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    for (const [label, params] of [
+      ['today', { view: 'today' }],
+      ['prefs', { view: 'prefs' }],
+      ['crew', { view: 'crew' }],
+      ['find', { view: 'prefs', find: 'night' }],
+    ] as const) {
+      await test.step(label, async () => {
+        const said = await openGallery(page, { theme, mode, ...params })
+        await expectNoBarriers(page)
+        await expectNothingCutOff(page, label)
+        await expectBigEnough(page)
+        expect(said).toEqual([])
+      })
+    }
+  })
+}
+
+test('SettingsToday shows two groups, no top tabs, "Everything is saved", and the foot strip', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const said = await openGallery(page)
+  const side = nav(page, 'Settings')
+  await expect(side).toBeVisible()
+  await expect(side.getByRole('button', { name: 'Back to app' })).toBeVisible()
+  await expect(findBox(page)).toBeVisible()
+
+  // Two groups with the six stage 1 pages.
+  await expect(side.getByRole('heading', { name: 'Preferences', level: 2 })).toBeVisible()
+  await expect(side.getByRole('heading', { name: 'Crew and accounts', level: 2 })).toBeVisible()
+  await expect(side.getByRole('link', { name: 'General', exact: true })).toHaveAttribute('aria-current', 'page')
+  await expect(side.getByRole('link', { name: 'Appearance', exact: true })).not.toHaveAttribute('aria-current')
+
+  // Page head has its own name, "Everything is saved", and no top tabs.
+  await expect(heading(page, 'General')).toBeVisible()
+  await expect(page.getByRole('main').getByText('Everything is saved')).toBeVisible()
+  await expect(page.getByRole('main').getByRole('navigation')).toHaveCount(0)
+
+  // Foot strip shows Waiting on you with its number and the agents on shift.
+  const foot = side.getByRole('group', { name: 'Waiting on you and agents on shift' })
+  await expect(foot.getByRole('link', { name: 'Waiting on you 4', exact: true })).toBeVisible()
+  await expect(foot.getByRole('link', { name: /agent-a.*Working/ })).toBeVisible()
+  await expect(foot.getByRole('link', { name: /agent-d.*Waiting on you/ })).toBeVisible()
+  await expect(foot.getByRole('link', { name: /agent-b.*Stuck/ })).toBeVisible()
+
+  // Switching pages updates the heading and current marker, never showing top tabs.
+  for (const pageName of ['Appearance', 'Backups', 'Crew', 'AI accounts', 'Hooks'] as const) {
+    await side.getByRole('link', { name: pageName, exact: true }).click()
+    await expect(heading(page, pageName)).toBeVisible()
+    await expect(side.getByRole('link', { name: pageName, exact: true })).toHaveAttribute('aria-current', 'page')
+    await expect(page.getByRole('main').getByRole('navigation')).toHaveCount(0)
+  }
+  expect(said).toEqual([])
+})
+
+test('split areas render three groups and the cross-area link from data', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await openGallery(page, { view: 'prefs' })
+  const prefs = nav(page, 'Preferences')
+  await expect(prefs.getByRole('heading', { level: 2 })).toHaveText(['You', 'This Mac', 'Phones and people'])
+  const toCrew = prefs.getByRole('link', { name: 'Crew and accounts', exact: true })
+  await expect(toCrew).toBeVisible()
+  await toCrew.click()
+
+  const crew = nav(page, 'Crew and accounts')
+  await expect(crew.getByRole('heading', { level: 2 })).toHaveText(['Crew', 'Accounts', 'Tools'])
+  await expect(crew.getByRole('link', { name: 'Preferences', exact: true })).toBeVisible()
+})
+
+test('SettingsFind in split mode finds settings across areas and updates aria-activedescendant', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await openGallery(page, { view: 'prefs' })
+  const search = findBox(page)
+  await search.click()
+  await search.fill('night')
+  const results = resultsGroup(page)
+  await expect(results).toContainText('3 found')
+  const links = results.getByRole('link')
+  await expect(links).toHaveCount(3)
+
+  const id0 = await links.nth(0).getAttribute('id')
+  const id1 = await links.nth(1).getAttribute('id')
+  const id2 = await links.nth(2).getAttribute('id')
+  expect(id0).toBeTruthy()
+  await expect(search).toHaveAttribute('aria-activedescendant', id0 ?? '')
+  await expect(links.nth(0)).toHaveAttribute('aria-current', 'true')
+
+  await search.press('ArrowDown')
+  await expect(search).toHaveAttribute('aria-activedescendant', id1 ?? '')
+  await expect(links.nth(1)).toHaveAttribute('aria-current', 'true')
+
+  await search.press('ArrowDown')
+  await expect(search).toHaveAttribute('aria-activedescendant', id2 ?? '')
+  await expect(links.nth(2)).toHaveAttribute('aria-current', 'true')
+
+  await search.press('Enter')
+  await expect(heading(page, 'AI accounts')).toBeVisible()
+})
+
+test('in the smallest window (960 by 640) the list scrolls by itself and the foot stays', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 })
+  const said = await openGallery(page, { view: 'prefs', font: 'lexend' })
+  await expectNoBarriers(page)
+  await expectNothingCutOff(page)
+  await expectBigEnough(page)
+
+  const metrics = await page.evaluate(() => {
+    const scroll = document.querySelector('.set-side-scroll')
+    const foot = document.querySelector('.set-side-foot')
+    const top = document.querySelector('.set-side-top')
+    return {
+      pageOverflow: document.documentElement.scrollHeight - window.innerHeight,
+      listScrollable: scroll ? scroll.scrollHeight - scroll.clientHeight : 0,
+      topBottom: top ? top.getBoundingClientRect().bottom : 0,
+      footTop: foot ? foot.getBoundingClientRect().top : 0,
+      footBottom: foot ? foot.getBoundingClientRect().bottom : 0,
+    }
+  })
+  expect(metrics.pageOverflow).toBe(0)
+  expect(metrics.listScrollable).toBeGreaterThan(20)
+  expect(metrics.footBottom).toBeLessThanOrEqual(640)
+
+  // Scrolling the list keeps the top bar and the foot strip fixed in place.
+  const footBefore = metrics.footTop
+  await page.locator('.set-side-scroll').evaluate((el) => {
+    el.scrollTop = el.scrollHeight
+  })
+  const footAfter = await page.locator('.set-side-foot').evaluate((el) => el.getBoundingClientRect().top)
+  expect(footAfter).toBe(footBefore)
+  await expect(page.getByRole('link', { name: 'Crew and accounts', exact: true })).toBeInViewport({ ratio: 1 })
+  await expect(page.getByRole('link', { name: 'Waiting on you 4', exact: true })).toBeInViewport({ ratio: 1 })
+  expect(said).toEqual([])
+})
+
+test('with foot and edge: arrows walk list and agents, Tab takes four stops to the page, and VoiceOver hears one landmark', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await openGallery(page)
+  const side = nav(page, 'Settings')
+
+  // One landmark "Settings", persistent status, page groups, foot strip, and resize edge.
+  await expect(side).toMatchAriaSnapshot(`
+    - navigation "Settings":
+      - button "Back to app"
+      - searchbox "Find a setting"
+      - status
+      - group "Preferences":
+        - heading "Preferences" [level=2]
+        - list:
+          - listitem:
+            - link "General"
+          - listitem:
+            - link "Appearance"
+          - listitem:
+            - link "Backups"
+      - group "Crew and accounts":
+        - heading "Crew and accounts" [level=2]
+        - list:
+          - listitem:
+            - link "Crew"
+          - listitem:
+            - link "AI accounts"
+          - listitem:
+            - link "Hooks"
+      - group "Waiting on you and agents on shift":
+        - link "Waiting on you 4"
+        - list "Agents on shift":
+          - listitem:
+            - link /agent-a/
+          - listitem:
+            - link /agent-c/
+          - listitem:
+            - link /agent-d/
+          - listitem:
+            - link /agent-b/
+      - separator "Width of the sidebar"
+  `)
+
+  const general = side.getByRole('link', { name: 'General', exact: true })
+  const appearance = side.getByRole('link', { name: 'Appearance', exact: true })
+  const backups = side.getByRole('link', { name: 'Backups', exact: true })
+  const crew = side.getByRole('link', { name: 'Crew', exact: true })
+  const hooks = side.getByRole('link', { name: 'Hooks', exact: true })
+
+  // Arrows move across both groups in the list.
+  await general.focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(appearance).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(backups).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(crew).toBeFocused()
+  await page.keyboard.press('End')
+  await expect(hooks).toBeFocused()
+  await page.keyboard.press('Home')
+  await expect(general).toBeFocused()
+
+  // Tab from the list takes exactly four stops: Waiting on you -> Agents (1 stop) -> Edge -> page.
+  await page.keyboard.press('Tab')
+  await expect(side.getByRole('link', { name: 'Waiting on you 4', exact: true })).toBeFocused()
+
+  await page.keyboard.press('Tab')
+  await expect(side.getByRole('link', { name: /agent-a/ })).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(side.getByRole('link', { name: /agent-c/ })).toBeFocused()
+  await page.keyboard.press('End')
+  await expect(side.getByRole('link', { name: /agent-b/ })).toBeFocused()
+  await page.keyboard.press('Home')
+  await expect(side.getByRole('link', { name: /agent-a/ })).toBeFocused()
+
+  await page.keyboard.press('Tab')
+  await expect(side.getByRole('separator', { name: 'Width of the sidebar' })).toBeFocused()
+
+  await page.keyboard.press('Tab')
+  const insideMain = await page.evaluate(() => document.getElementById('content')?.contains(document.activeElement) ?? false)
+  expect(insideMain).toBe(true)
+})
+
+// ---- Real Shell (`shell.tsx`) with real stage 1 pages ----
+
+test('in the real Shell: Tab + Enter (80 ms), pointer click, everyday words, dimmed list Enter, and first-page titles', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/inbox' })
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  await mainNav(page).getByRole('link', { name: 'Preferences' }).click()
+
+  // First page of each area carries its page name in the title and main landmark.
+  await expect(heading(page, 'General')).toBeVisible()
+  await expect(page).toHaveTitle('Preferences: General')
+  await expect(page.getByRole('main')).toHaveAccessibleName('Preferences: General')
+  await expectWellMade(page)
+
+  const side = nav(page, 'Settings')
+  await side.getByRole('link', { name: 'Crew', exact: true }).click()
+  await expect(heading(page, 'Crew')).toBeVisible()
+  await expect(page).toHaveTitle('Crew and accounts: Crew')
+  await expect(page.getByRole('main')).toHaveAccessibleName('Crew and accounts: Crew')
+
+  // Tab from "Find a setting" to a hit on another page, then press Enter with 80 ms hold.
+  await side.getByRole('link', { name: 'Hooks', exact: true }).click()
+  await expect(heading(page, 'Hooks')).toBeVisible()
+  const search = findBox(page)
+  const results = resultsGroup(page)
+  await search.click()
+  await search.fill('font')
+  await expect(results).toContainText('1 found')
+  const fontHit = results.getByRole('link', { name: /Font/ })
+  await expect(search).toHaveAttribute('aria-activedescendant', (await fontHit.getAttribute('id')) ?? '')
+  await page.keyboard.press('Tab')
+  await expect(fontHit).toBeFocused()
+  await page.keyboard.press('Enter', { delay: 80 })
+  await expect(heading(page, 'Appearance')).toBeVisible()
+  expect(path(page)).toBe('/preferences/look')
+  await expect(search).toHaveValue('')
+  await expect(page.getByRole('button', { name: /Font/ })).toBeFocused()
+
+  // Pointer click on a hit ("colour" finds "Theme") empties search and focuses the setting.
+  await search.click()
+  await search.fill('colour')
+  await results.getByRole('link', { name: /Theme/ }).click()
+  await expect(search).toHaveValue('')
+  await expect(page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { checked: true })).toBeFocused()
+
+  // Slash and switch words find settings and move focus there.
+  await search.click()
+  await search.fill('Light/dark')
+  await search.press('Enter')
+  await expect(page.getByRole('radiogroup', { name: 'Light or dark' }).getByRole('radio', { checked: true })).toBeFocused()
+
+  await search.click()
+  await search.fill('an agent is stuck')
+  await search.press('Enter')
+  await expect(heading(page, 'General')).toBeVisible()
+  await expect(page.getByRole('group', { name: 'What your Mac tells you' }).getByRole('switch').first()).toBeFocused()
+
+  // Enter on a dimmed list entry while searching opens the page, empties search, and marks it open.
+  await search.click()
+  await search.fill('backups')
+  await expect(page.locator('.set-side-groups')).toHaveAttribute('data-dimmed', 'true')
+  const hooksLink = side.getByRole('link', { name: 'Hooks', exact: true })
+  await hooksLink.focus()
+  await page.keyboard.press('Enter', { delay: 80 })
+  await expect(heading(page, 'Hooks')).toBeVisible()
+  await expect(search).toHaveValue('')
+  await expect(hooksLink).toHaveAttribute('aria-current', 'page')
+
+  // Nothing found says so, Clear search empties and keeps focus, Esc empties first then leaves.
+  await search.click()
+  await search.fill('xyznothing')
+  await expect(results).toContainText('Nothing found')
+  await page.getByRole('button', { name: 'Clear search' }).click()
+  await expect(search).toHaveValue('')
+  await expect(search).toBeFocused()
+
+  await search.fill('backups')
+  await expect(results).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(search).toHaveValue('')
+  await expect(side).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  expect(path(page)).toBe('/inbox')
+})
+
+test('in the real Shell: ⌘-click on a hit asks for a second window and leaves this window untouched', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/preferences' })
+  await expect(heading(page, 'General')).toBeVisible()
+
+  const asked = () =>
+    page.waitForRequest((request) => request.url().endsWith('/v1/call') && (request.postData() ?? '').includes('new_window'))
+
+  const search = findBox(page)
+  const results = resultsGroup(page)
+  await search.click()
+  await search.fill('font')
+  const fontHit = results.getByRole('link', { name: /Font/ })
+
+  const [request] = await Promise.all([asked(), fontHit.click({ modifiers: ['Meta'] })])
+  expect((request.postDataJSON() as { op: unknown }).op).toEqual({ window: { new_window: { address: '/preferences/look' } } })
+  expect((await request.response())?.ok()).toBe(true)
+
+  // Search stays full, still on General, focus not dropped to body.
+  await expect(search).toHaveValue('font')
+  await expect(heading(page, 'General')).toBeVisible()
+  expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY')
+
+  // Later pressing Appearance in the list focuses the screen as a whole, NOT the Font picker.
+  await nav(page, 'Settings').getByRole('link', { name: 'Appearance', exact: true }).click()
+  await expect(heading(page, 'Appearance')).toBeVisible()
+  await expect(search).toHaveValue('')
+  await expect(page.getByRole('main')).toBeFocused()
+})
+
+test('in the real Shell: Your name resets on Esc, keeps settings open while writing, and passes ⌘[ through', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/inbox' })
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  await mainNav(page).getByRole('link', { name: 'Preferences' }).click()
+  await expect(heading(page, 'General')).toBeVisible()
+
+  const nameField = page.getByRole('textbox', { name: 'Your name' })
+  await nameField.fill('Someone else')
+  await nameField.press('Escape')
+  await expect(nameField).toHaveValue('Owner')
+  await expect(nav(page, 'Settings')).toBeVisible()
+
+  // Even when nothing is written, Esc in a writing field on the page does not kick out of settings.
+  await nameField.press('Escape')
+  await expect(nav(page, 'Settings')).toBeVisible()
+
+  // Unused keys like ⌘[ pass through Your name to the window and navigate back.
+  await nameField.press('Meta+[')
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  expect(path(page)).toBe('/inbox')
+})
+
+test('in the real Shell: Back to app and Esc survive a reload via history entry state', async ({ openWindow }) => {
+  // Loading the page again cuts the line on which it hears of changes.
+  const page = await openWindow({ ...shell, path: '/team/TST/issues?view=board', causes: [/^failed: \/v1\/changes$/] })
+  await expect(heading(page, 'All issues of Test')).toBeVisible()
+
+  await mainNav(page).getByRole('link', { name: 'Preferences' }).click()
+  const side = nav(page, 'Settings')
+  await side.getByRole('link', { name: 'Appearance', exact: true }).click()
+  await side.getByRole('link', { name: 'Hooks', exact: true }).click()
+  await expect(heading(page, 'Hooks')).toBeVisible()
+
+  await page.reload()
+  await expect(heading(page, 'Hooks')).toBeVisible()
+  await side.getByRole('button', { name: 'Back to app' }).click()
+  await expect(heading(page, 'All issues of Test')).toBeVisible()
+  expect(path(page)).toBe('/team/TST/issues?view=board')
+
+  // Same with Esc after reload.
+  await mainNav(page).getByRole('link', { name: 'Preferences' }).click()
+  await side.getByRole('link', { name: 'Backups', exact: true }).click()
+  await expect(heading(page, 'Backups')).toBeVisible()
+  await page.reload()
+  await expect(heading(page, 'Backups')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(heading(page, 'All issues of Test')).toBeVisible()
+  expect(path(page)).toBe('/team/TST/issues?view=board')
+})
+
+test('in the real Shell: renamed buttons keep focus via data-setting and missing settings say so', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/preferences?settings=empty' })
+  await expect(heading(page, 'General')).toBeVisible()
+  const search = findBox(page)
+  const messages = page.getByRole('region', { name: 'Messages' })
+
+  // Backups: "Back up now" -> "Try again" gets focus; "Go back to an earlier time" says none yet.
+  await search.click()
+  await search.fill('Back up now')
+  await search.press('Enter')
+  await expect(heading(page, 'Backups')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeFocused()
+
+  await search.click()
+  await search.fill('Go back to an earlier time')
+  await search.press('Enter')
+  await expect(messages).toContainText('There is no backup to go back to yet.')
+
+  // Crew: "Add an agent" -> "Go on writing" gets focus; "Retired" says nobody retired.
+  await search.click()
+  await search.fill('Add an agent')
+  await search.press('Enter')
+  await expect(heading(page, 'Crew')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Go on writing about a new agent' })).toBeFocused()
+
+  await search.click()
+  await search.fill('Retired')
+  await search.press('Enter')
+  await expect(messages).toContainText('Nobody is retired right now.')
+
+  // AI accounts: "Add an account" -> "Go on writing" gets focus; "Ask again" says no account yet.
+  await search.click()
+  await search.fill('Add an account')
+  await search.press('Enter')
+  await expect(heading(page, 'AI accounts')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Go on writing about a new account' })).toBeFocused()
+
+  await search.click()
+  await search.fill('Ask again')
+  await search.press('Enter')
+  await expect(messages).toContainText('There is no account to ask yet.')
+})
+
+test('every search entry beside Preferences and Crew finds a real control on its page', async ({ openWindow }) => {
+  test.slow()
+  const page = await openWindow({ ...shell, path: '/preferences' })
+  await expect(heading(page, 'General')).toBeVisible()
+  const side = nav(page, 'Settings')
+  const search = findBox(page)
+  const results = resultsGroup(page)
+
+  const allPages = [
+    ...Object.entries(preferencesPages).map(([id, name]) => ({
+      name,
+      settings: preferencesSearch[id as keyof typeof preferencesPages].settings ?? [],
+    })),
+    ...Object.entries(crewPages).map(([id, name]) => ({
+      name,
+      settings: crewSearch[id as keyof typeof crewPages].settings ?? [],
+    })),
+  ]
+
+  for (const { name: pageName, settings } of allPages) {
+    await test.step(pageName, async () => {
+      await side.getByRole('link', { name: pageName, exact: true }).click()
+      await expect(heading(page, pageName)).toBeVisible()
+      for (const setting of settings) {
+        await search.click()
+        await search.fill(setting.name)
+        await expect(results.getByRole('link', { name: setting.name }).first()).toBeVisible()
+        await search.press('Enter')
+        await expect(heading(page, pageName)).toBeVisible()
+        const landed = await page.evaluate(() => {
+          const content = document.getElementById('content')
+          const active = document.activeElement
+          return content !== null && active !== null && active !== content && content.contains(active)
+        })
+        expect(landed, `${pageName} -> ${setting.name}`).toBe(true)
+      }
+    })
+  }
+})
+
+test('in the real Shell: late-loading pages (100 ms and 1,500 ms) focus the found setting without false missing messages, and give up on input', async ({ openWindow }) => {
+  test.slow()
+
+  // 100 ms late: setting receives focus once loaded and nothing false is said meanwhile.
+  const fast = await openWindow({ ...shell, path: '/preferences?delay=100' })
+  await expect(fast.getByRole('textbox', { name: 'Your name' })).toBeVisible()
+  const fastSearch = findBox(fast)
+  const fastMessages = fast.getByRole('region', { name: 'Messages' })
+  await fastSearch.click()
+  await fastSearch.fill('Retired')
+  await fastSearch.press('Enter')
+  await expect(heading(fast, 'Crew')).toBeVisible()
+  await expect(fast.getByRole('button', { name: /^Bring back / }).first()).toBeFocused({ timeout: 5_000 })
+  await expect(fastMessages).not.toContainText('Nobody is retired right now.')
+
+  // 1,500 ms late: stays quiet while loading, focuses once loaded, and gives up if the user types first.
+  const slow = await openWindow({ ...shell, path: '/preferences?delay=1500' })
+  await expect(slow.getByRole('textbox', { name: 'Your name' })).toBeVisible({ timeout: 5_000 })
+  const slowSearch = findBox(slow)
+  const slowMessages = slow.getByRole('region', { name: 'Messages' })
+  await slowSearch.click()
+  await slowSearch.fill('Retired')
+  await slowSearch.press('Enter')
+  await expect(heading(slow, 'Crew')).toBeVisible()
+  await expect(slow.locator('main [aria-busy="true"]')).toBeVisible()
+  await slow.waitForTimeout(400)
+  await expect(slowMessages).not.toContainText('Nobody is retired right now.')
+  await expect(slow.getByRole('button', { name: /^Bring back / }).first()).toBeFocused({ timeout: 5_000 })
+  await expect(slowMessages).not.toContainText('Nobody is retired right now.')
+
+  // User starts typing in "Find a setting" before the delayed page arrives: focus is not stolen.
+  await slowSearch.click()
+  await slowSearch.fill('Back up now')
+  await slowSearch.press('Enter')
+  await expect(heading(slow, 'Backups')).toBeVisible()
+  await expect(slow.locator('main [aria-busy="true"]')).toBeVisible()
+  await slowSearch.click()
+  await slowSearch.fill('font')
+  await expect(slow.getByRole('button', { name: 'Back up now' })).toBeVisible({ timeout: 5_000 })
+  await expect(slowSearch).toBeFocused()
+  await expect(slowMessages).not.toContainText('isn’t on this page')
+
+  // 1,500 ms late and truly missing: stays quiet while loading, says missing only after loaded.
+  const missing = await openWindow({ ...shell, path: '/preferences?delay=1500&settings=empty' })
+  await expect(missing.getByRole('textbox', { name: 'Your name' })).toBeVisible({ timeout: 5_000 })
+  const missingSearch = findBox(missing)
+  const missingMessages = missing.getByRole('region', { name: 'Messages' })
+  await missingSearch.click()
+  await missingSearch.fill('Retired')
+  await missingSearch.press('Enter')
+  await expect(heading(missing, 'Crew')).toBeVisible()
+  await expect(missing.locator('main [aria-busy="true"]')).toBeVisible()
+  await missing.waitForTimeout(400)
+  await expect(missingMessages).not.toContainText('Nobody is retired right now.')
+  await expect(missing.locator('main [aria-busy="true"]')).toHaveCount(0, { timeout: 5_000 })
+  await expect(missingMessages).toContainText('Nobody is retired right now.')
+})
+
+test('in the real Shell: Back to app forgets an overwritten forward step and opens Waiting on you', async ({ openWindow }) => {
+  // Reviewer's steps: Inbox, Preferences, "Waiting on you" at the foot, ⌘[, Appearance, Hooks, "Back to app".
+  const page = await openWindow({ ...shell, path: '/inbox' })
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  await mainNav(page).getByRole('link', { name: 'Preferences' }).click()
+  await expect(heading(page, 'General')).toBeVisible()
+
+  const side = nav(page, 'Settings')
+  await side.locator('.set-side-waiting').click()
+  await expect(heading(page, 'Waiting on you')).toBeVisible()
+
+  await page.keyboard.press('Meta+[')
+  await expect(heading(page, 'General')).toBeVisible()
+  await side.getByRole('link', { name: 'Appearance', exact: true }).click()
+  await expect(heading(page, 'Appearance')).toBeVisible()
+  await side.getByRole('link', { name: 'Hooks', exact: true }).click()
+  await expect(heading(page, 'Hooks')).toBeVisible()
+
+  await side.getByRole('button', { name: 'Back to app' }).click()
+  await expect(heading(page, 'Waiting on you')).toBeVisible()
+  expect(path(page)).toBe('/waiting')
+})
+
+test('when a focused agent at the foot goes off shift, focus moves to the agent standing there now, else Waiting on you', async ({ page }) => {
+  await page.clock.install()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await openGallery(page)
+  await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 1000))
+  const side = nav(page, 'Settings')
+
+  const allAgents = [
+    { id: 1, name: 'agent-a', portrait: 'sheep-white', state: 'Working', color: 'mut', loud: false, href: '/crew' },
+    { id: 2, name: 'agent-c', portrait: 'skein-red', state: 'Working', color: 'mut', loud: false, href: '/crew' },
+    { id: 3, name: 'agent-d', portrait: 'sheep-four-horns', state: 'Waiting on you', color: 'ask', loud: true, href: '/crew' },
+    { id: 4, name: 'agent-b', portrait: 'skein-yellow', state: 'Stuck', color: 'stuck', loud: true, href: '/crew' },
+  ]
+  const setAgents = (ids: number[]) =>
+    page.evaluate(
+      (next) => window.dispatchEvent(new CustomEvent('gallery-agents', { detail: next })),
+      ids.map((id) => allAgents.find((one) => one.id === id)).filter(Boolean),
+    )
+
+  // Focused middle agent (agent-c, spot 2) goes off shift -> agent-d (now spot 2) gets focus, arrows keep working.
+  await side.getByRole('link', { name: /agent-c/ }).focus()
+  await setAgents([1, 3, 4])
+  await expect(side.getByRole('link', { name: /agent-d/ })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(heading(page, 'General')).toBeVisible()
+  await page.keyboard.press('ArrowDown')
+  await expect(side.getByRole('link', { name: /agent-b/ })).toBeFocused()
+
+  // Focused last agent (agent-b) goes off shift -> new last agent (agent-d) gets focus.
+  await setAgents([1, 3])
+  await expect(side.getByRole('link', { name: /agent-d/ })).toBeFocused()
+
+  // Reordering while focused keeps focus with the same agent.
+  await setAgents([3, 1])
+  await expect(side.getByRole('link', { name: /agent-d/ })).toBeFocused()
+
+  // Focused first agent goes off shift -> remaining agent gets focus; then last agent goes -> Waiting on you gets focus.
+  await setAgents([1])
+  await expect(side.getByRole('link', { name: /agent-a/ })).toBeFocused()
+  await page.clock.runFor(450)
+  await setAgents([])
+  await expect(side.getByRole('link', { name: 'Waiting on you 4', exact: true })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(heading(page, 'General')).toBeVisible()
+  await page.clock.runFor(450)
+  await page.keyboard.press('Enter')
+  await expect(heading(page, 'General')).toBeHidden()
+})
+
+test('without Waiting on you, the last agent hands focus back to the open settings page', async ({ page }) => {
+  await openGallery(page, { view: 'prefs', nowaiting: '1' })
+  const side = nav(page, 'Preferences')
+  await expect(side.getByRole('link', { name: 'Waiting on you 4', exact: true })).toHaveCount(0)
+  await side.getByRole('link', { name: /agent-a/ }).focus()
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('gallery-agents', { detail: [] })))
+  await expect(side.getByRole('link', { name: 'General', exact: true })).toBeFocused()
+})
