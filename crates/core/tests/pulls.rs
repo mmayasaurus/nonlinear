@@ -761,8 +761,12 @@ fn a_merge_can_leave_out_the_stack_that_was_there_while_open() {
         look(&b, slice::from_ref(&merged));
         assert_eq!(status(&b, &id), wanted);
         let since = newest_event(&b);
-        assert_eq!(look(&b, &[merged]), []);
+        assert_eq!(look(&b, slice::from_ref(&merged)), []);
         assert_eq!(newest_event(&b), since);
+        // The answer after that can still say that the stack went to the main branch.
+        merged.stack_base = Some("main".into());
+        look(&b, &[merged]);
+        assert_eq!(status(&b, &id), "done");
     }
 }
 
