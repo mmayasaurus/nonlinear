@@ -5,7 +5,7 @@ import { pickedColors } from '../icons/marks.tsx'
 import { blocksIn } from './blocks.ts'
 import { contrast, mixed } from './contrast.ts'
 import { colors, themes } from './palettes.ts'
-import { rules, under, type Rule } from './rules.ts'
+import { has, rules, under, type Rule } from './rules.ts'
 
 const sheet = readFileSync(join(import.meta.dirname, 'themes.css'), 'utf8')
 const icons = readFileSync(join(import.meta.dirname, '../icons/icons.css'), 'utf8')
@@ -41,7 +41,7 @@ test('no rule is gone, and none stands there twice', () => {
   expect(count((rule) => !isMixed(rule) && isWords(rule))).toBe(43)
   expect(count((rule) => !isMixed(rule) && !isWords(rule))).toBe(24)
   expect(count((rule) => isMixed(rule) && isWords(rule))).toBe(7)
-  expect(count((rule) => isMixed(rule) && !isWords(rule))).toBe(18)
+  expect(count((rule) => isMixed(rule) && !isWords(rule))).toBe(19)
   // `acc on side` stands there for words and for the ring, so what it needs belongs to it.
   expect(new Set(rules.map(({ what, needs }) => `${what}, ${String(needs)}`)).size).toBe(rules.length)
 })
@@ -49,6 +49,15 @@ test('no rule is gone, and none stands there twice', () => {
 test('a grip is as strong in the rules as on the page', () => {
   const grip = /\.grip \{[^}]*color: var\(--mut\);\s+opacity: ([0-9.]+);/.exec(icons)?.[1]
   expect(rules.find(({ what }) => what === 'a grip on a card')?.share).toBe(Number(grip))
+})
+
+test('the line of what is done is as strong in the rules as on the page', () => {
+  const graph = readFileSync(join(import.meta.dirname, '../parts/graph.css'), 'utf8')
+  const rule = rules.find(({ what }) => what === 'the line of what is done on its band')
+  const [, line, band] = [/\.graph-line \{[\s\S]*?&\[data-line='done'\] \{\s+stroke: color-mix\(in srgb, var\(--rev\) (\d+)%, var\(--ink\)\);/, /\.graph-band \{[\s\S]*?&\[data-line='done'\] \{\s+fill: color-mix\(in srgb, var\(--rev\) (\d+)%, var\(--panel\)\);/].reduce<(number | undefined)[]>((all, one) => [...all, Number(one.exec(graph)?.[1]) / 100], [undefined])
+  expect([rule?.share, rule?.onShare]).toEqual([line, band])
+  // With room to spare in each theme that comes with it.
+  if (rule) for (const { name, set } of palettes) expect(has(rule, set), name).toBeGreaterThan(3.5)
 })
 
 test('a bar can have the colors that a project can have', () => {

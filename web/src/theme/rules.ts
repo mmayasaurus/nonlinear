@@ -14,6 +14,8 @@ export interface Rule {
   /** Only this much of `on`, over the color `over`. */
   onShare?: number
   over?: Color
+  /** What `text` is mixed with, if that is another color than for `on`. */
+  textOver?: Color
 }
 
 const marks = ['prog', 'rev', 'check', 'done', 'stuck', 'ask'] as const
@@ -47,6 +49,10 @@ export const rules: readonly Rule[] = [
   { what: 'a blue bar on its track', needs: 3, text: 'rev', on: 'rev', onShare: 0.18, over: 'panel' },
   { what: 'a red bar on its track', needs: 3, text: 'stuck', on: 'stuck', onShare: 0.18, over: 'panel' },
 
+  // The line of what is done in a graph is the blue with some of the text's color, and lies at the edge
+  // of its own band, 34% of the blue over the page.
+  { what: 'the line of what is done on its band', needs: 3, text: 'rev', share: 0.5, textOver: 'ink', on: 'rev', onShare: 0.34, over: 'panel' },
+
   // A project's bar in the calendar is 16% of its color over the page, with the project's mark and
   // its name on it. In the timeline it is 12%, and has an edge of the full color.
   ...bars.flatMap((bar): Rule[] => [
@@ -57,10 +63,10 @@ export const rules: readonly Rule[] = [
 ]
 
 /** How well the two colors of a rule can be told apart. Never rounded: 4.499 is not enough. */
-export function has({ text, on, share, onShare, over = on }: Rule, colors: Colors): number {
-  const seen = (color: Color, much?: number) =>
-    much === undefined ? colors[color] : mixed(colors[color], colors[over], much)
-  return contrast(seen(text, share), seen(on, onShare))
+export function has({ text, on, share, onShare, over = on, textOver = over }: Rule, colors: Colors): number {
+  const seen = (color: Color, behind: Color, much?: number) =>
+    much === undefined ? colors[color] : mixed(colors[color], colors[behind], much)
+  return contrast(seen(text, textOver, share), seen(on, over, onShare))
 }
 
 /** Every rule that these colors don't keep, and what they have instead. */

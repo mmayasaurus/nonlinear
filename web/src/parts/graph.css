@@ -62,8 +62,9 @@
       stroke: var(--rev);
       stroke-width: 1.25;
     }
+    /* Darker than its band in every theme: theme/rules.ts holds that. */
     &[data-line='done'] {
-      stroke: var(--rev);
+      stroke: color-mix(in srgb, var(--rev) 50%, var(--ink));
       stroke-width: 2.5;
     }
   }
