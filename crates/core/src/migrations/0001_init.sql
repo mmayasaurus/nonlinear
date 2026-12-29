@@ -250,16 +250,19 @@ CREATE INDEX work_events ON events(kind) WHERE kind IN ('check.fail', 'check.pas
 -- Usage looks back to when it was sent. For a sign of life SQLite prefers the smaller live index.
 CREATE INDEX claims_by_session ON claims(session_id, started_at);
 -- Which runs a session ever was. It forgets the name of a run once that has ended, and only then is it counted.
+-- pid, began: the process of what non run started, until its end is known. began: when that process began, as the
+-- system says it. They stand here and not in the session, which can be in a newer run by now.
 CREATE TABLE session_runs(run TEXT NOT NULL, session_id TEXT NOT NULL REFERENCES sessions,
-  PRIMARY KEY(run, session_id)) STRICT, WITHOUT ROWID;
+  pid INTEGER, began TEXT, PRIMARY KEY(run, session_id), CHECK((pid IS NULL) = (began IS NULL))) STRICT, WITHOUT ROWID;
+CREATE INDEX open_programs ON session_runs(run) WHERE pid IS NOT NULL;
 CREATE TRIGGER runs_of_new AFTER INSERT ON sessions BEGIN
-  INSERT OR IGNORE INTO session_runs SELECT NEW.external_id, NEW.id WHERE NEW.external_id IS NOT NULL;
-  INSERT OR IGNORE INTO session_runs SELECT NEW.program_run, NEW.id WHERE NEW.program_run IS NOT NULL;
+  INSERT OR IGNORE INTO session_runs(run, session_id) SELECT NEW.external_id, NEW.id WHERE NEW.external_id IS NOT NULL;
+  INSERT OR IGNORE INTO session_runs(run, session_id) SELECT NEW.program_run, NEW.id WHERE NEW.program_run IS NOT NULL;
 END;
 CREATE TRIGGER runs_of_known AFTER UPDATE OF external_id, program_run ON sessions
   WHEN NEW.external_id IS NOT OLD.external_id OR NEW.program_run IS NOT OLD.program_run BEGIN
-  INSERT OR IGNORE INTO session_runs SELECT NEW.external_id, NEW.id WHERE NEW.external_id IS NOT NULL;
-  INSERT OR IGNORE INTO session_runs SELECT NEW.program_run, NEW.id WHERE NEW.program_run IS NOT NULL;
+  INSERT OR IGNORE INTO session_runs(run, session_id) SELECT NEW.external_id, NEW.id WHERE NEW.external_id IS NOT NULL;
+  INSERT OR IGNORE INTO session_runs(run, session_id) SELECT NEW.program_run, NEW.id WHERE NEW.program_run IS NOT NULL;
 END;
 -- The folders in which an AI program keeps its session files. account: as in limit_readings. key: a hash of the path.
 CREATE TABLE token_folders(id INTEGER PRIMARY KEY, program TEXT NOT NULL, account TEXT NOT NULL, key TEXT NOT NULL UNIQUE,

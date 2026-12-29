@@ -16,6 +16,7 @@ use nonlinear_core::{CoreError, Found, LastLog, Ms, Part, Snapshot, Store, Troub
 use crate::door::{App, without_folder};
 use crate::live::Live;
 use crate::log::Log;
+use crate::still_runs;
 
 /// How long a call that asks for a backup waits for it.
 pub(crate) use nonlinear_core::WAIT_FOR_BACKUP;
@@ -24,6 +25,9 @@ const MINUTE: Ms = 60_000;
 const HOUR: Ms = 60 * MINUTE;
 const LATE: Ms = 3 * HOUR;
 const DAY: Ms = 24 * HOUR;
+
+/// What the log calls it.
+const LOOKING: &str = "looking whether the programs of the agents still run";
 
 /// The regular jobs, and what they remember between rounds.
 pub struct Jobs {
@@ -36,6 +40,7 @@ pub struct Jobs {
     last_backup: Option<Ms>,
     last_clearing: Option<Ms>,
     emptying: Pause,
+    quiet: still_runs::Quiet,
     backup: Option<Receiver<Result<Snapshot, CoreError>>>,
 }
 
@@ -56,6 +61,7 @@ impl Jobs {
             last_backup: None,
             last_clearing: None,
             emptying: Pause::default(),
+            quiet: still_runs::Quiet::default(),
             backup: None,
         }
     }
@@ -70,11 +76,16 @@ impl Jobs {
         let app = Arc::clone(&self.app);
         let check = app.store.before_pause();
         if self.app.is_only_looked_at() || check().is_err() {
+            self.quiet.begin_anew();
             return Folder::InPlace;
         }
         self.job("housekeeping", Trouble::Housekeeping, |app| {
             app.store.tick()
         });
+        end_what_has_gone(&self.app);
+        attempt(&self.app, LOOKING, true, still_runs::look_again);
+        let (quiet, most) = (&mut self.quiet, self.app.settings.companion);
+        attempt(&self.app, LOOKING, true, |store| quiet.listen(store, most));
         self.job("saving the agents' keys", Trouble::AgentKeys, |app| {
             app.keys.save_what_is_owed(&app.store)
         });
@@ -340,6 +351,24 @@ fn tell_and_mark_chats(app: &App, say_so: bool) {
         });
     }
     forget_what_was_told(app);
+}
+
+/// Look closely at the start and every ten minutes. A number can be taken again, or still
+/// belong to a program whose end nobody has asked for. A failed look is due again next round.
+pub(crate) fn end_what_has_gone(app: &App) {
+    // Nobody works in a backup that is looked into, and it stays as it was.
+    if !app.is_only_looked_at() {
+        attempt(app, LOOKING, true, |store| {
+            let last = app.last_look.load(Ordering::SeqCst);
+            let now = store.elapsed().1;
+            if is_due((last >= 0).then_some(last), now, 10 * MINUTE)
+                && still_runs::look_at_all(store, app.settings.what_runs)?
+            {
+                app.last_look.store(now, Ordering::SeqCst);
+            }
+            Ok(())
+        });
+    }
 }
 
 /// For a start that comes after Nonlinear went back to a backup, or after it was stopped while
