@@ -45,10 +45,9 @@
       margin-inline: 6px;
       padding-inline: 8px;
 
-      /* Below its name, in line with it. */
+      /* Below its name, with all the room there is. */
       .triage-away-note {
         flex: 0 0 100%;
-        padding-left: 22px;
       }
     }
     .triage-shown {

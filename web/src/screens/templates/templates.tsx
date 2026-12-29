@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react'
+import { useEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { LabelDot, priorities, PriorityMark, priorityName, ProjectMark, StatusMark } from '../../icons/marks.tsx'
@@ -61,7 +61,15 @@ export function Templates(props: TemplatesProps) {
   const list = useRef<HTMLElement>(null)
   const { send, stateOf } = useSending()
   const shown = templates.find(({ id }) => id === open) ?? (open === null ? sorted(templates)[0] : undefined)
-  const toList = () => list.current?.querySelector<HTMLElement>('[aria-current]') ?? list.current?.querySelector<HTMLElement>('button')
+  /** One was put in the trash here, and its menu had the focus. The menu can still be fading away
+      when the server answers, and then it can't give the focus back. */
+  const isThrown = useRef(false)
+  useEffect(() => {
+    if (!isThrown.current) return
+    isThrown.current = false
+    if (document.activeElement === null || document.activeElement === document.body) toCurrent(list.current)?.focus()
+  }, [shown?.id])
+  const toList = () => toCurrent(list.current)
   return (
     <TeamStep team={team} tabs={tabs} name="Templates" width={960}>
       <div className="templates">
@@ -96,6 +104,7 @@ export function Templates(props: TemplatesProps) {
               send(`trash ${String(shown.id)}`, async () => {
                 await onTrash(shown.id)
               }, () => {
+                isThrown.current = true
                 onOpen(null)
               })
             }}
@@ -111,6 +120,9 @@ export function Templates(props: TemplatesProps) {
     </TeamStep>
   )
 }
+
+/** Where the focus goes in the list: to the one that is open, or else to the first. */
+const toCurrent = (list: HTMLElement | null) => list?.querySelector<HTMLElement>('[aria-current]') ?? list?.querySelector<HTMLElement>('button')
 
 const order: readonly Kind[] = ['issue', 'form', 'project']
 /** As they stand in the list. */
@@ -201,9 +213,7 @@ function OneTemplate({ template: given, problem, returnTo, onTrash, ...props }: 
   const template = changes.reduce((one, change) => change(one), given)
   const [renamed, setRenamed] = useState<string | null>(null)
   const more = useRef<HTMLButtonElement>(null)
-  /** Whether it goes because it was put in the trash here. */
-  const isThrown = useRef(false)
-  const box = useGoesAway<HTMLElement>(returnTo, () => isThrown.current)
+  const box = useGoesAway<HTMLElement>(returnTo)
   /** `seen` puts back what stood in its place when the writing began, if that was before now. */
   const save = (place: string, change: Change, then?: () => void, seen: Change = (one) => one) => {
     if (off !== undefined) return
@@ -230,7 +240,7 @@ function OneTemplate({ template: given, problem, returnTo, onTrash, ...props }: 
         <small>{usedSays(used)}</small>
         <Menu label={`More about “${name}”`} width={190} returnTo={returnTo} button={<IconButton ref={more} icon="more" label={`More about “${name}”`} off={off} />}>
           <MenuItem icon="write" onAction={() => { setRenamed(name) }}>Rename it…</MenuItem>
-          <MenuItem icon="trash" onAction={() => { isThrown.current = true; onTrash() }}>Put it in the trash</MenuItem>
+          <MenuItem icon="trash" onAction={onTrash}>Put it in the trash</MenuItem>
         </Menu>
         <NameAsk
           title="What is it called?"

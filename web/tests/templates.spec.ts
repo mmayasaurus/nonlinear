@@ -155,7 +155,7 @@ test('a new one gets a name and is open then, is renamed, and goes to the trash'
   await answered(page)
   await expect(sent(page).last()).toHaveText(JSON.stringify({ trash: { template: 7 } }))
   await expect(page.getByRole('article').getByRole('heading', { name: 'Found on the way' })).toBeVisible()
-  expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true)
+  await expect(page.getByRole('navigation', { name: 'Templates' }).locator('[aria-current]')).toBeFocused()
 })
 
 test('the one that is open goes by somebody else’s doing, and that is said', async ({ page }) => {
