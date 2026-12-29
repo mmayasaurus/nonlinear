@@ -1,44 +1,79 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { useStore } from '../../store/hooks.tsx'
+import type { Store } from '../../store/store.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { RowsPage } from '../../wire/RowsPage.ts'
 
 /** The server gives so many at once. */
 const PAGE = 1_000
 
-const asks = (before: number | null) => ({ window: { rows: { finished: { before, limit: PAGE } } } }) as const
+const asks = (before: number | null, limit: number) => ({ window: { rows: { finished: { before, limit } } } }) as const
+
+/** What was finished, as far as it is here. */
+export interface Finished {
+  /** Where each page begins: it has what was finished before that. The last one can still be on
+      its way. */
+  begins: readonly (number | null)[]
+  pages: readonly RowsPage[]
+  rows: readonly IssueRow[]
+}
+export const nothingYet: Finished = { begins: [], pages: [], rows: [] }
+
+/** The pages that the store has now. Where the next one begins is always asked of the one before
+    it: what was just finished pushes the others down, and what is opened again lets them come up.
+    So a page that is as it was leaves all behind it as they are. `was`: what this gave the last
+    time, and it gives the same again if nothing is new. */
+export function finishedNow(store: Pick<Store, 'answered'>, was: Finished, limit = PAGE): Finished {
+  const begins: (number | null)[] = []
+  const pages: RowsPage[] = []
+  const rows = new Map<string, IssueRow>()
+  for (let before: number | null | undefined = null; before !== undefined; ) {
+    begins.push(before)
+    const page = store.answered(asks(before, limit)).answer as RowsPage | undefined
+    if (!page) {
+      // Until the rest is here again, what was there before stays, or the list would jump.
+      for (const row of was.rows) if (!rows.has(row.id) && (before === null || (row.finished_at ?? 0) < before)) rows.set(row.id, row)
+      break
+    }
+    pages.push(page)
+    for (const row of page.rows) rows.set(row.id, row)
+    // As long as a page is full, there can be one more.
+    const first = page.rows.reduce((time, { finished_at }) => Math.min(time, finished_at ?? time), Infinity)
+    before = page.rows.length >= limit && Number.isFinite(first) ? first : undefined
+  }
+  const isSame = <T,>(some: readonly T[], others: readonly T[]) => some.length === others.length && some.every((one, i) => one === others[i])
+  return isSame(begins, was.begins) && isSame(pages, was.pages) ? was : { begins, pages, rows: [...rows.values()] }
+}
+
+/** Each page is asked for again when one of its issues changes. Gives back what
+    ends that. */
+export function follow(store: Pick<Store, 'watch'>, { begins, pages }: Finished, limit = PAGE): () => void {
+  const ends = begins.map((before, i) =>
+    store.watch(asks(before, limit), { issues: pages[i]?.rows.map(({ id }) => id) ?? [] }),
+  )
+  // Only once whoever ends this has watched the next ones: the store forgets most of what nobody
+  // watches, and would ask for all of those pages anew, again and again.
+  return () => {
+    queueMicrotask(() => {
+      for (const end of ends) end()
+    })
+  }
+}
 
 /** The rows of a place, with everything that was finished longer than 14 days ago, if the view
     shows that. The window has only the others by itself. They come a thousand at a time, the last
-    finished first, and each thousand is asked for again when one of its issues changes. */
+    finished first. */
 export function useWithFinished(rows: readonly IssueRow[], isWanted: boolean, isHere: (row: IssueRow) => boolean): readonly IssueRow[] {
   const store = useStore()
-  /** Where each page begins. */
-  const [begins, setBegins] = useState<readonly (number | null)[]>([null])
-  const last = useRef<readonly (RowsPage | undefined)[]>([])
-  const pages = useSyncExternalStore(
+  const last = useRef(nothingYet)
+  const finished = useSyncExternalStore(
     store.subscribe,
-    useCallback(() => {
-      const now = isWanted ? begins.map((before) => store.answered(asks(before)).answer as RowsPage | undefined) : []
-      if (now.length !== last.current.length || now.some((page, i) => page !== last.current[i])) last.current = now
-      return last.current
-    }, [store, begins, isWanted]),
+    useCallback(() => (last.current = isWanted ? finishedNow(store, last.current) : nothingYet), [store, isWanted]),
   )
-  useEffect(() => {
-    if (!isWanted) return
-    const ends = begins.map((before, i) => store.watch(asks(before), { issues: pages[i]?.rows.map(({ id }) => id) ?? [] }))
-    return () => {
-      for (const end of ends) end()
-    }
-  }, [store, begins, pages, isWanted])
-  // As long as a page is full, there can be one more.
-  const oldest = pages.at(-1)
-  const next = oldest && oldest.rows.length >= PAGE ? Math.min(...oldest.rows.map(({ finished_at }) => finished_at ?? Infinity)) : undefined
-  if (next !== undefined && Number.isFinite(next) && begins.at(-1) !== next) setBegins([...begins, next])
+  useEffect(() => follow(store, finished), [store, finished])
   return useMemo(() => {
-    if (pages.length === 0) return rows
     const known = new Set(rows.map(({ id }) => id))
-    const older = new Map(pages.flatMap((page) => page?.rows ?? []).filter((row) => !known.has(row.id) && isHere(row)).map((row) => [row.id, row]))
-    return older.size === 0 ? rows : [...rows, ...older.values()]
-  }, [rows, pages, isHere])
+    const older = finished.rows.filter((row) => !known.has(row.id) && isHere(row))
+    return older.length === 0 ? rows : [...rows, ...older]
+  }, [rows, finished, isHere])
 }
