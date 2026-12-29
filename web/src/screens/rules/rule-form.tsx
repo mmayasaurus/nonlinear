@@ -1,0 +1,282 @@
+import { useEffect, useEffectEvent, useState, type ComponentProps, type ReactElement, type ReactNode } from 'react'
+import { Icon } from '../../icons/icon.tsx'
+import { Button, IconButton, Lead } from '../../parts/button.tsx'
+import { Dialog } from '../../parts/dialog.tsx'
+import { Field } from '../../parts/field.tsx'
+import { useNextLine } from '../../parts/lines.ts'
+import { listed } from '../../parts/listed.ts'
+import { Words } from '../../parts/long-words.tsx'
+import { Menu, MenuItem, MenuSection, SubMenu } from '../../parts/menu.tsx'
+import { Refused } from '../../parts/refused.tsx'
+import { Segments } from '../../parts/segments.tsx'
+import { MANY, TickSections } from '../issues/choices.tsx'
+import { conditionChoices, conditions, effectChoices, effectIcon, effectKinds, effectOf, effects, kindOf, type EffectKind, type RuleKnown } from './kinds.tsx'
+import { conditionKinds, type Effect, type RuleBy, type RuleCondition, type RuleDraft, type RuleView, type Tried } from './made-of.ts'
+import { allHaveToBe, clashOf, clashSaid, effectName, valueName } from './words.ts'
+
+export interface RuleFormProps extends RuleKnown {
+  isOpen: boolean
+  draft: RuleDraft
+  onChange: (draft: RuleDraft) => void
+  /** By Esc, a press beside it or "Cancel". The draft stays. */
+  onClose: () => void
+  /** The others too, in their order. */
+  rules: readonly RuleView[]
+  /** Saves it, and turns it on. */
+  onSave: () => void
+  isSaving: boolean
+  refused: string | undefined
+  /** What it would have done. `null` while that is counted. */
+  tried: Tried | null
+  onTry: (draft: RuleDraft) => void
+  off: string | undefined
+}
+
+/** A rule that is made or changed: what it asks, what it does, which other rule is in its way,
+    and what it would have done with the last ones. */
+export function RuleForm({ isOpen, draft, onChange, onClose, rules, onSave, isSaving, refused, tried, onTry, off, ...given }: RuleFormProps) {
+  const { known } = given
+  const was = draft.id === null ? undefined : rules.find(({ id }) => id === draft.id)
+  // What is on its way stays as it was sent.
+  const set = (change: Partial<RuleDraft>) => {
+    if (!isSaving) onChange({ ...draft, ...change })
+  }
+  // One of which nothing is ticked asks nothing yet.
+  const only_if = draft.only_if.filter(({ any }) => any.length > 0)
+  const clash = clashOf(rules, draft)
+  const isWhole = draft.name.trim() !== '' && draft.then.length > 0
+  const isDone = draft.then.some((effect) => 'leave_triage' in effect && given.team.statuses.find(({ name }) => name === effect.leave_triage.to)?.kind === 'done')
+  const title = draft.id === null ? 'Add a rule for Triage' : 'Change a rule for Triage'
+  const asks = JSON.stringify([draft.only_if, draft.then])
+  const look = useEffectEvent(() => {
+    onTry(draft)
+  })
+  useEffect(() => {
+    if (isOpen) look()
+  }, [isOpen, asks])
+  return (
+    <Dialog
+      isOpen={isOpen}
+      onClose={onClose}
+      title={title}
+      width={680}
+      note="It counts for what comes in from now on."
+      actions={
+        <>
+          <Button onPress={onClose}>Cancel</Button>
+          <Button look="primary" isDisabled={!isWhole} isPending={isSaving} off={off} onPress={onSave}>
+            {was?.on ? 'Save it' : 'Turn it on'}
+          </Button>
+        </>
+      }
+    >
+      <div className="rule-form">
+        <div className="rule-form-name">
+          <Field label="What is it called?" autoFocus isReadOnly={isSaving} value={draft.name} onChange={(name) => { set({ name }) }} />
+        </div>
+        <Part name="If" note={allHaveToBe(only_if.length)}>
+          <Fits
+            all={only_if.map((one) => ({
+              key: one.by,
+              icon: conditionIcon(one, given),
+              kind: conditions[one.by].name,
+              does: one.is ? 'is' : 'is not',
+              what: listed(one.any.map((value) => valueName(one.by, value, known)), 'or'),
+              menu: conditionMenu({ given, draft, set, by: one.by }),
+              onAway: () => {
+                set({ only_if: draft.only_if.filter(({ by }) => by !== one.by) })
+              },
+            }))}
+            add={conditionKinds.filter((by) => !only_if.some((one) => one.by === by)).map((by) => (
+              <SubMenu key={by} label={conditions[by].name} icon={conditions[by].icon} {...conditionMenu({ given, draft, set, by })} />
+            ))}
+          />
+        </Part>
+        <Part name="Then" note={isDone ? 'Nobody looks at it then.' : undefined}>
+          <Fits
+            all={draft.then.map((effect, at) => {
+              const its = kindOf(effect)
+              return {
+                key: its?.kind ?? `comment ${String(at)}`,
+                icon: <Lead icon={effectIcon(effect, given)} size={15} />,
+                kind: its ? effects[its.kind].name : 'Comment',
+                does: its ? 'becomes' : 'says',
+                what: effectName(effect, known),
+                menu: its && effectMenu({ given, draft, set, kind: its.kind }),
+                onAway: () => {
+                  set({ then: draft.then.filter((one) => one !== effect) })
+                },
+              }
+            })}
+            add={effectKinds
+              .filter((kind) => !draft.then.some((effect) => kindOf(effect)?.kind === kind) && effectChoices(kind, given).length > 0)
+              .map((kind) => (
+                <SubMenu key={kind} label={effects[kind].name} icon={effects[kind].icon} {...effectMenu({ given, draft, set, kind })} />
+              ))}
+          />
+        </Part>
+        <div role="status">
+          {clash && (
+            <div className="rule-clash">
+              <Icon name="same" size={19} color="acc" />
+              <div>
+                <strong><Words>{clashSaid(clash, known).what}</Words></strong>
+                <p><Words>{clashSaid(clash, known).why}</Words></p>
+              </div>
+              <Button onPress={() => { set({ before: clash.rule.id }) }}>Put this one above it</Button>
+            </div>
+          )}
+        </div>
+        <WouldHave tried={tried} />
+        <Refused what="Not saved." isKept>{refused}</Refused>
+      </div>
+    </Dialog>
+  )
+}
+
+function Part({ name, note, children }: { name: string; note: string | undefined; children: ReactNode }) {
+  return (
+    <div className="rule-part" role="group" aria-label={name}>
+      <strong>{name}</strong>
+      <div>
+        {children}
+        {note !== undefined && <p>{note}</p>}
+      </div>
+    </div>
+  )
+}
+
+interface Fit {
+  key: string
+  icon: ReactElement
+  kind: string
+  does: string
+  what: string
+  /** The lines to change it with. Nothing: it can only be taken away. */
+  menu: Omit<ComponentProps<typeof SubMenu>, 'label'> | null
+  onAway: () => void
+}
+
+/** The conditions or the changes that are there, and a button for one more. If one goes, the focus
+    is on the one that comes after it. */
+function Fits({ all, add }: { all: readonly Fit[]; add: ReactNode[] }) {
+  const list = useNextLine()
+  return (
+    <ul ref={list} className="rule-fits">
+      {all.map(({ key, icon, kind, does, what, menu, onAway }) => {
+        const words = <span><span className="rule-fit-kind">{kind} {does}</span> <strong><Words>{what}</Words></strong></span>
+        return (
+          <li key={key} data-key={key} tabIndex={-1} aria-label={`${kind} ${does} ${what}`} className="rule-fit">
+            {menu ? <Menu {...menu} label={kind} side="bottom start" button={<Button look="plain" size="small" icon={icon}>{words}</Button>} /> : <span className="rule-fit-still">{icon}{words}</span>}
+            <IconButton icon="close" size={26} iconSize={13} label={`Take ${kind} away`} onPress={onAway} />
+          </li>
+        )
+      })}
+      {add.length > 0 && (
+        <li data-key="add" tabIndex={-1} aria-label="One more">
+          <Menu label="Add" side="bottom start" width={220} button={<Button look="quiet" icon="plus">Add</Button>}>{add}</Menu>
+        </li>
+      )}
+    </ul>
+  )
+}
+
+function conditionIcon({ by, any }: RuleCondition, given: RuleKnown): ReactElement {
+  const its = conditionChoices(by, given).find(({ values }) => any.length === 1 && values.some((value) => any.includes(value)))
+  return <Lead icon={its?.icon ?? conditions[by].icon} size={15} />
+}
+
+interface OneProps {
+  given: RuleKnown
+  draft: RuleDraft
+  set: (change: Partial<RuleDraft>) => void
+}
+
+/** What a condition can be, as lines to tick, and "is" or "is not" above them. */
+function conditionMenu({ given, draft, set, by }: OneProps & { by: RuleBy }) {
+  const one = draft.only_if.find((condition) => condition.by === by) ?? { by, is: true, any: [] }
+  const choices = conditionChoices(by, given)
+  const { name } = conditions[by]
+  const change = (now: RuleCondition) => {
+    const isThere = draft.only_if.some((condition) => condition.by === by)
+    set({ only_if: isThere ? draft.only_if.map((condition) => (condition.by === by ? now : condition)) : [...draft.only_if, now] })
+  }
+  return {
+    width: 246,
+    ...(choices.length >= MANY && { search: `Find: ${name.toLowerCase()}` }),
+    head: (
+      <>
+        {name}
+        <Segments
+          label={`${name}: is, or is not`}
+          value={one.is ? 'is' : 'not'}
+          onChange={(now) => {
+            change({ ...one, is: now === 'is' })
+          }}
+          choices={[{ id: 'is', name: 'is' }, { id: 'not', name: 'is not' }]}
+        />
+      </>
+    ),
+    children: (
+      <TickSections
+        label={name}
+        choices={choices}
+        value={choices.filter(({ values }) => values.some((value) => one.any.includes(value))).map(({ id }) => id)}
+        onChange={(id, isOn) => {
+          const values = choices.find((choice) => choice.id === id)?.values ?? []
+          const others = one.any.filter((value) => !values.includes(value))
+          change({ ...one, any: isOn ? [...others, ...values] : others })
+        }}
+      />
+    ),
+  }
+}
+
+/** What can be set, as lines to choose one from. */
+function effectMenu({ given, draft, set, kind }: OneProps & { kind: EffectKind }) {
+  const at = draft.then.findIndex((effect) => kindOf(effect)?.kind === kind)
+  const now = draft.then[at]
+  const choices = effectChoices(kind, given)
+  const children = (
+    <MenuSection
+      label={effects[kind].name}
+      value={(now && kindOf(now)?.id) ?? null}
+      onChange={(id) => {
+        const choice = choices.find((one) => one.id === id)
+        if (!choice) return
+        const effect: Effect = effectOf(kind, choice)
+        set({ then: at < 0 ? [...draft.then, effect] : draft.then.map((one, i) => (i === at ? effect : one)) })
+      }}
+    >
+      {choices.map(({ id, name, icon }) => <MenuItem key={id} id={id} text={name} icon={icon}>{name}</MenuItem>)}
+    </MenuSection>
+  )
+  return { width: 246, ...(choices.length >= MANY && { search: `Find: ${effects[kind].name.toLowerCase()}` }), children }
+}
+
+/** What it would have done with the last ones that came in. */
+function WouldHave({ tried }: { tried: Tried | null }) {
+  const [isAll, setAll] = useState(false)
+  const count = tried?.changed.length ?? 0
+  const shown = isAll ? (tried?.changed ?? []) : (tried?.changed.slice(0, 3) ?? [])
+  return (
+    <section className="rule-tried" aria-labelledby="rule-tried">
+      <header>
+        <div role="status">
+          <h3 id="rule-tried">
+            {tried === null ? 'Looking at the last ones that came in…' : tried.of === 0 ? 'Nothing has come into Triage yet' : <>It would have changed <strong>{count === 0 ? 'none' : count} of the last {tried.of}</strong></>}
+          </h3>
+        </div>
+        {count > 3 && <Button again look="text" onPress={() => { setAll(!isAll) }}>{isAll ? 'Show 3' : `Show all ${String(count)}`}</Button>}
+      </header>
+      {shown.length > 0 && (
+        <ul>
+          {shown.map(({ id, title }) => (
+            <li key={id}><span>{id}</span><span><Words>{title}</Words></span></li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
