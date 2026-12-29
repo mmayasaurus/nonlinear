@@ -8,7 +8,9 @@ use std::time::Duration;
 
 use rusqlite::Connection;
 
-use super::{CALLS, UNKNOWN, held_after, undone_by};
+use super::{
+    CALLS, CAME_ALONG, UNDONE, UNKNOWN, Verdict, Way, held_after, undone_by, why_not_in_history,
+};
 
 #[test]
 fn no_call_is_there_twice_and_each_refusal_says_something() {
@@ -21,6 +23,37 @@ fn no_call_is_there_twice_and_each_refusal_says_something() {
         let says = can.err().unwrap_or("nothing.");
         assert!(says.ends_with('.') && says != UNKNOWN, "{name}: {says}");
     }
+}
+
+/// A line that only came along with another one says where the history has a way, and not "take
+/// that one back" if that one has no Undo there either.
+#[test]
+fn what_came_along_leads_where_the_history_has_a_way() {
+    let place = "Use the newest entry for this join.";
+    let says = |not_offered, refused, event| {
+        let verdict = Verdict {
+            ways: vec![(1, Way::Joined), (2, Way::None)],
+            issues: 1,
+            undone_by: None,
+            of_the_crew: false,
+            not_offered,
+            refused,
+        };
+        (
+            why_not_in_history(Some(&verdict), event),
+            verdict.why_not(event),
+        )
+    };
+    assert_eq!(says(None, None, 1), (None, None));
+    assert_eq!(says(None, None, 2), (Some(CAME_ALONG), Some(CAME_ALONG)));
+    assert_eq!(says(Some(place), None, 1), (Some(place), None));
+    // Whoever asks for it directly still hears that it only came along.
+    assert_eq!(says(Some(place), None, 2), (Some(place), Some(CAME_ALONG)));
+    // Nothing leads anywhere once it was taken back.
+    assert_eq!(
+        says(Some(place), Some(UNDONE), 2),
+        (Some(UNDONE), Some(UNDONE))
+    );
 }
 
 /// Only a damaged database says that a step takes back itself, or a later one. Whoever opens the
