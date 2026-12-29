@@ -273,7 +273,7 @@ function MadeUpPhone({ show }: { show: Show }) {
     /** agent-a is retired. */
     retires: () => { setCrew((now) => now.filter((one) => one.crew.id !== 1)) },
     /** agent-a signs off, with its issue. */
-    leaves: () => { setCrew((now) => now.map((one) => (one.crew.id === 1 ? { ...one, on_shift: false } : one))) },
+    leaves: () => { setCrew((now) => now.map((one) => (one.crew.id === 1 ? { ...one, crew: { ...one.crew, on_shift: false }, working: false } : one))) },
     rests: () => { setCrew((now) => now.map((one) => (one.crew.id === 1 ? { ...one, work: { ...one.work, has: [] } } : one))) },
     /** The Mac takes all that waits. */
     takes: () => { setWaits([]) },
@@ -301,7 +301,7 @@ function MadeUpPhone({ show }: { show: Show }) {
     wakes: () => { setMac('here') },
     /** Something newer is found with the same words, and the newest of all is found no more. */
     'finds another': () => { setFinds((now) => [...now.slice(-1).map((one) => ({ ...one, id: 'TST-28', snippet: 'Can an undo be undone?', at: NOW })), ...now]) },
-    'loses the newest': () => { setFinds((now) => { const newest = Math.max(...now.map((one) => one.at ?? 0)); return now.filter((one) => one.at !== newest) }) },
+    'loses the newest': () => { setFinds((now) => { const newest = Math.max(...now.map((one) => one.at)); return now.filter((one) => one.at !== newest) }) },
     /** What became of TST-6 last, as far as agent-a goes, is something else now. */
     'sends back': () => { agentA((work) => ({ ...work, lately: work.lately.map((one) => (one.row.id === 'TST-6' ? { row: { ...one.row, flags: [] }, what: 'sent_back', at: Date.now() } : one)) })) },
     /** The pull request of agent-a's issue belongs to another one. */
