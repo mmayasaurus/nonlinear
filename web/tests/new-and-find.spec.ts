@@ -557,10 +557,21 @@ test('nothing that was typed is lost by a key or a press', async ({ page }) => {
   await page.getByRole('option', { name: 'Website' }).click()
   await expectAll()
   // Esc in a list that is open closes the list, and not what is being written.
-  await newIssue(page).getByRole('button', { name: /Priority/ }).click()
-  await page.keyboard.press('Meta+Enter')
+  const priority = newIssue(page).getByRole('button', { name: /Priority/ })
+  const list = page.getByRole('listbox', { name: /Priority/ })
+  await priority.click()
+  await expect(list.locator(':focus')).toHaveCount(1)
   await page.keyboard.press('Escape')
+  await expect(list).toHaveCount(0)
   await expectAll()
+  // ⌘Enter there is an Enter for the list, which closes too, and nothing is filed. An Esc after
+  // it would be for this window. So each of the two keys has a list of its own here.
+  await priority.press('Enter')
+  await expect(list.locator(':focus')).toHaveCount(1)
+  await page.keyboard.press('Meta+Enter')
+  await expect(list).toHaveCount(0)
+  await expectAll()
+  await expect(page.locator('#last-sent')).toBeEmpty()
 })
 
 test('⌘Enter creates, also from a button, and only once', async ({ page }) => {
