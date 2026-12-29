@@ -2335,5 +2335,67 @@ proptest! {
     }
 }
 
+proptest! {
+    #![proptest_config(worlds(6))]
+
+    /// The general walk leaves owners out after a retirement. Here we keep the choices
+    /// about one issue ourselves, including which of them stood when each agent left.
+    #[test]
+    fn who_owns_it_after_several_returns(
+        turns in prop::collection::vec(0..5usize, 6..24),
+    ) {
+        use common::bin::{put_back, trash};
+
+        let b = Bench::quick();
+        let id = b.issue("One");
+        let names = ["agent-a", "agent-b", "agent-c"];
+        let came = names.map(|name| {
+            let agent = b.agent(name, name);
+            trash(&b, TrashKind::Crew, agent.id);
+            put_back(&b, TrashKind::Crew, agent.id);
+            newest_event(&b)
+        });
+        let owners = |to| set(&b, &id, Field::Owners, json!(null), to).unwrap()[0];
+        owners(add(json!(names)));
+        let mut line = came.map(|event| undo_anyway(&b, event).unwrap().events[0]);
+        let mut holds = BTreeSet::new();
+        let mut left = names.map(|_| Some(holds.clone()));
+        let mut own = [false; 3];
+        let mut last = None;
+        let mut mine = false;
+        for turn in turns {
+            if turn < names.len() {
+                line[turn] = undo(&b, line[turn]).unwrap().events[0];
+                if let Some(then) = left[turn].take() {
+                    own[turn] = then == holds;
+                } else if own[turn] {
+                    left[turn] = Some(holds.clone());
+                    own[turn] = false;
+                }
+            } else {
+                // Put the owner on or take them off, or reverse the last such choice.
+                if let (4, Some((choice, event))) = (turn, last) {
+                    last = Some((choice, undo(&b, event).unwrap().events[0]));
+                    if !holds.remove(&choice) {
+                        holds.insert(choice);
+                    }
+                } else {
+                    let change = if mine { remove } else { add };
+                    let event = owners(change(json!(["owner"])));
+                    last = Some((event, event));
+                    holds.insert(event);
+                }
+                mine = !mine;
+            }
+            let mut expected = Vec::new();
+            expected.extend(mine.then_some("owner"));
+            for (name, owns) in names.into_iter().zip(own) {
+                expected.extend(owns.then_some(name));
+            }
+            prop_assert_eq!(row(&b, &id).owners, expected);
+        }
+    }
+}
+
 #[path = "undo_walk/joins.rs"]
 mod joins;

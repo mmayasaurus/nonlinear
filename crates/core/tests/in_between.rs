@@ -1038,6 +1038,84 @@ fn two_who_came_back(b: &Bench) -> [i64; 2] {
     })
 }
 
+/// Retiring a co-owner and bringing them back leaves the choice of owners alone.
+#[test]
+fn two_who_owned_an_issue_together_both_get_it_back() {
+    for with_the_owner in [false, true] {
+        let b = Bench::quick();
+        let id = b.issue("One");
+        let came = two_who_came_back(&b);
+        let mut all = vec!["agent-a", "agent-b"];
+        all.extend(with_the_owner.then_some("owner"));
+        set(&b, &id, Field::Owners, json!(null), add(json!(all))).unwrap();
+        let before = row(&b, &id).owners;
+        assert_eq!(before.len(), all.len());
+        let retired = came.map(|event| undo_anyway(&b, event).unwrap().events[0]);
+        assert_eq!(row(&b, &id).owners.len(), all.len() - 2);
+        for (event, name) in retired.into_iter().zip(["agent-a", "agent-b"]).rev() {
+            assert_eq!(
+                undo(&b, event).unwrap().message,
+                format!(
+                    "\"{name}\" is back in the crew. Its key is a new one, and what it had stays \
+                     where it went. Only this is its own again: TST-1."
+                )
+            );
+        }
+        assert_eq!(row(&b, &id).owners, before);
+    }
+}
+
+#[test]
+fn the_first_to_leave_can_come_back_first_even_with_the_issue_in_the_trash() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let came = two_who_came_back(&b);
+    let all = add(json!(["owner", "agent-a", "agent-b"]));
+    set(&b, &id, Field::Owners, json!(null), all).unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    let [first, second] = came.map(|event| undo_anyway(&b, event).unwrap().events[0]);
+    let back = undo(&b, first).unwrap();
+    assert!(back.message.ends_with("Only this is its own again: TST-1."));
+    put_back(&b, TrashKind::Issue, &id);
+    assert_eq!(row(&b, &id).owners, ["owner", "agent-a"]);
+
+    // Take that return back too. Neither agent has been given anything new.
+    let again = undo(&b, back.events[0]).unwrap();
+    assert_eq!(row(&b, &id).owners, ["owner"]);
+    undo(&b, second).unwrap();
+    undo(&b, again.events[0]).unwrap();
+    assert_eq!(row(&b, &id).owners, ["owner", "agent-a", "agent-b"]);
+}
+
+#[test]
+fn a_choice_of_owners_that_was_taken_back_no_longer_counts() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let [came, _] = two_who_came_back(&b);
+    let owners = |to| set(&b, &id, Field::Owners, json!(null), to).unwrap()[0];
+    owners(add(json!(["agent-a", "owner"])));
+    let retired = undo_anyway(&b, came).unwrap().events[0];
+    let given = owners(add(json!(["agent-b"])));
+    undo(&b, given).unwrap();
+    undo(&b, retired).unwrap();
+    assert_eq!(row(&b, &id).owners, ["owner", "agent-a"]);
+}
+
+#[test]
+fn an_issue_left_without_owners_by_hand_stays_that_way() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let [came, _] = two_who_came_back(&b);
+    let both = add(json!(["agent-a", "owner"]));
+    set(&b, &id, Field::Owners, json!(null), both).unwrap();
+    let retired = undo_anyway(&b, came).unwrap().events[0];
+    let off = remove(json!(["owner"]));
+    set(&b, &id, Field::Owners, json!(null), off).unwrap();
+    let back = undo(&b, retired).unwrap();
+    assert_eq!(row(&b, &id).owners, [""; 0]);
+    assert!(back.message.ends_with("Nobody owns TST-1 now."));
+}
+
 /// Whoever comes back gets no issue that the owner has given to somebody else, also if it went
 /// there because something was taken back or done again.
 #[test]
@@ -1072,8 +1150,7 @@ fn whoever_comes_back_owns_nothing_beside_one_who_was_given_it() {
     assert!(back.message.ends_with(gone), "{}", back.message);
     assert_eq!(row(&b, &id).owners, ["agent-b"]);
 
-    // Each of them had it alone, one after the other. The first one is back first and has it.
-    // That is how it is today. What counts is that they don't own it together at the end.
+    // Each had it alone. The last choice stands even while both are retired.
     let b = Bench::quick();
     b.issue("One");
     let [came, other_came] = two_who_came_back(&b);
@@ -1081,11 +1158,12 @@ fn whoever_comes_back_owns_nothing_beside_one_who_was_given_it() {
     let other_retired = undo_anyway(&b, other_came).unwrap().events[0];
     owners(&b, &["agent-a"], &[]);
     let retired = undo_anyway(&b, came).unwrap().events[0];
-    undo(&b, other_retired).unwrap();
-    assert_eq!(row(&b, &id).owners, ["agent-b"]);
+    let back = undo(&b, other_retired).unwrap();
+    assert_eq!(row(&b, &id).owners, [""; 0]);
+    assert!(back.message.ends_with("Nobody owns TST-1 now."));
     let back = undo(&b, retired).unwrap();
-    assert!(back.message.ends_with(gone), "{}", back.message);
-    assert_eq!(row(&b, &id).owners, ["agent-b"]);
+    assert!(back.message.ends_with("Only this is its own again: TST-1."));
+    assert_eq!(row(&b, &id).owners, ["agent-a"]);
 }
 
 // ---- What came in since it is back ----
