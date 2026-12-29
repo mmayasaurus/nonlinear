@@ -916,6 +916,10 @@ test('1,000 lines among 5,000 issues are drawn quickly, and the window never sta
     })
     const tries: { drawn: number; still: number }[] = []
     for (let round = 0; round < 4; round++) {
+      // Other numbers each time, so that all of it is worked out anew.
+      const its = rows.map((row) => ({ ...row, id: `TST-${String(Number(row.id.slice(4)) + round * 10_000)}`, blocked_by: row.blocked_by.map((id) => `TST-${String(Number(id.slice(4)) + round * 10_000)}`) }))
+      // The clock begins after that: making them is no work of the page.
+      await new Promise((done) => setTimeout(done))
       let [still, last, isOn] = [0, performance.now(), true]
       const look = () => {
         const now = performance.now()
@@ -925,12 +929,9 @@ test('1,000 lines among 5,000 issues are drawn quickly, and the window never sta
       }
       setTimeout(look)
       const began = performance.now()
-      // Other numbers each time, so that all of it is worked out anew.
-      const its = rows.map((row) => ({ ...row, id: `TST-${String(Number(row.id.slice(4)) + round * 10_000)}`, blocked_by: row.blocked_by.map((id) => `TST-${String(Number(id.slice(4)) + round * 10_000)}`) }))
-      const made = performance.now() - began
       window.mapped.give({ rows: its })
       while (!document.querySelector(`.map-box[data-issue="TST-${String(1_001 + round * 10_000)}"]`)) await new Promise((done) => setTimeout(done))
-      tries.push({ drawn: Math.round(performance.now() - began - made), still: Math.round(still) })
+      tries.push({ drawn: Math.round(performance.now() - began), still: Math.round(still) })
       isOn = false
       await new Promise((done) => setTimeout(done, 50))
     }
