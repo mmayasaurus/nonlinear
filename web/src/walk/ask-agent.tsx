@@ -18,11 +18,15 @@ import type { Asking } from './props.ts'
 export function AskAgent({ asking, onCopy, off }: { asking: Asking; onCopy: () => Promise<void>; off?: string | undefined }) {
   const { first, missing, models, model, onModel, goesTo, question, onQuestion, onSend, isSending, refused, talk, onClose } = asking
   const isEmpty = question.trim() === ''
+  const field = useRef<HTMLInputElement>(null)
   // While the chat stays open, the step's head can be hidden in a narrow window.
   const close = useRef<HTMLButtonElement>(null)
   const inChat = () => close.current
   const send = () => {
-    if (!isEmpty && !isSending && off === undefined && model !== null) onSend()
+    if (isEmpty || isSending || off !== undefined || model === null) return
+    onSend()
+    // Send turns off as soon as the question clears.
+    field.current?.focus()
   }
   return (
     <section
@@ -63,6 +67,7 @@ export function AskAgent({ asking, onCopy, off }: { asking: Asking; onCopy: () =
             <form onSubmit={(event) => { event.preventDefault(); send() }}>
               <Field
                 label="Your question"
+                inputRef={field}
                 hideLabel
                 autoFocus
                 placeholder={talk === undefined ? 'What do you want to know?' : 'Ask another question…'}

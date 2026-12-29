@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
-import type { WalkProps } from '../src/walk/props.ts'
+import type { Asking, WalkProps } from '../src/walk/props.ts'
 import type { CheckSaid } from '../src/wire/CheckSaid.ts'
 import { expectNoBarriers, palettes, paste, pointAt, press as clicks, sayHeld } from './gallery.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
@@ -214,6 +214,10 @@ test('what is on its way says so and can’t be pressed twice, and a no stands w
   await expect(button(page, 'I’ve done it')).toBeVisible()
   await open(page, 'half-refused')
   await expect(page.locator('.walk-column .refused')).toHaveText('Not saved. The disk of this Mac is full. Make some room, and start over again.')
+  await press(page, 'Start over')
+  await press(page, 'I know how this works')
+  await expect(page.getByRole('list', { name: 'Checks' })).toBeVisible()
+  await expect(page.getByText(/The disk of this Mac is full/)).toHaveCount(0)
 })
 
 test('the pointer on the button of one step doesn’t press the one of the next', async ({ page }) => {
@@ -828,6 +832,42 @@ test('“Ask an agent” shows its whole first message before anything goes', as
   await expect(head(page, 'Paste the key')).toBeFocused()
 })
 
+for (const when of ['at once', 'later']) {
+  test(`Send returns the focus to the question when it clears ${when}`, async ({ page }) => {
+    await open(page, 'ask')
+    const question = page.getByRole('textbox', { name: 'Your question' })
+    await question.fill('Why?')
+    if (when === 'later') {
+      await page.evaluate(() => {
+        const nothing = () => undefined
+        const show = (asking: Asking) => window.dispatchEvent(new CustomEvent('gallery-set', { detail: { asking } }))
+        const asking: Asking = {
+          step: 'paste-key', first: 'The key was refused.', models: [{ id: 'one', name: 'Large' }], model: 'one', onModel: nothing,
+          goesTo: '', question: 'Why?', onQuestion: nothing, isSending: false, onClose: nothing,
+          onSend: () => {
+            show({ ...asking, isSending: true })
+            window.addEventListener('sent', () => show({ ...asking, question: '' }), { once: true })
+          },
+        }
+        show(asking)
+      })
+      await expect(page.locator('.walk-sent pre')).toHaveText('The key was refused.')
+    }
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    await expect(button(page, 'Send')).toBeFocused()
+    await page.keyboard.press('Enter')
+    if (when === 'later') {
+      await expect(question).toHaveValue('Why?')
+      await expect(question).toBeFocused()
+      await tell(page, 'sent')
+    }
+    await expect(question).toHaveValue('')
+    await expect(button(page, 'Send')).toBeDisabled()
+    await expect(question).toBeFocused()
+  })
+}
+
 test('the focus stays in the chat when it loses its form or replaces what can be copied', async ({ page }) => {
   await open(page, 'ask')
   await page.setViewportSize(sizes.narrow)
@@ -1029,6 +1069,12 @@ test('while Nonlinear is away nothing is asked of it, and one can still read and
   await open(page, 'fields', { off: '1' })
   await page.getByRole('textbox', { name: 'What it is called here' }).press('Enter')
   expect(await did(page)).toEqual([])
+  await open(page, 'half', { off: '1' })
+  await press(page, 'Start over')
+  await press(page, 'Go on from step 3')
+  await expect(head(page, 'Paste the key')).toBeFocused()
+  await press(page, 'Look again')
+  expect(await did(page)).toEqual([['page', 'paste-key']])
 })
 
 test('the whole way with the keyboard alone', async ({ page }) => {

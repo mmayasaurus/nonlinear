@@ -16,7 +16,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::text::is_hidden;
+use crate::text::{Hidden, as_seen, hidden_in, is_hidden};
 
 /// A day as the core keeps it: "2026-12-28".
 pub type Date = String;
@@ -164,14 +164,26 @@ pub struct Away {
 }
 
 /// A name that somebody gave at a company, to put into a text of ours: between backticks, and with
-/// nothing in it that ends them, breaks the line or turns the writing around.
+/// nothing in it that ends them, breaks the line, turns the writing around or hides words.
 pub fn named_there(name: &str) -> String {
-    let plain: String = name
-        .chars()
-        .filter(|sign| *sign != '`' && !is_hidden(*sign))
-        .map(|sign| if sign.is_control() { ' ' } else { sign })
-        .collect();
-    let words = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut words = name.to_owned();
+    // Taking one sign out can leave the next beside a different letter. As for chat names,
+    // stop after a few tries even if each one takes out just one sign.
+    for round in 1..=4 {
+        let plain: String = hidden_in(&format!("`{words}"))
+            .into_iter()
+            .filter_map(|(c, why)| match why {
+                Some(Hidden::Control) => Some(' '),
+                None if c != '`' && !is_hidden(c) => Some(c),
+                _ => None,
+            })
+            .collect();
+        let next = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+        if next == words {
+            break;
+        }
+        words = if round == 4 { as_seen(&next) } else { next };
+    }
     let shown = if words.is_empty() { "?" } else { &words };
     format!("`{shown}`")
 }

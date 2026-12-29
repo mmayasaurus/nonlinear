@@ -87,7 +87,7 @@ export interface WalkProps extends SoFar {
   /** What was said about the walk and isn't saved yet. Set it in the same moment as it is sent. */
   saving?: Saving | undefined
   /** The server's no to what was pressed last, and at which step. Of a walk that was stopped: the
-      step at which. Drop it when something is sent again. */
+      step at which. Drop it when something is sent again, also when starting over. */
   refused?: { step: string; says: string } | undefined
   answers: Answers
   /** Small pictures by the name that a step has for one. */

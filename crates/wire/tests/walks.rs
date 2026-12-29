@@ -259,9 +259,23 @@ fn a_name_from_there_stays_apart_from_our_own_words() {
         ),
         ("one\ntwo\t three ", "`one two three`"),
         ("\u{202e}yek ruoy", "`yek ruoy`"),
+        ("a\u{e0067}\u{e006f}\u{e007f}b", "`ab`"),
+        ("a\u{200c}b\u{200d}c\u{fe0f}d\u{e0100}", "`abcd`"),
+        ("a\u{200b}\u{fe0f}b", "`ab`"),
+        ("\u{1f3f4}\u{e0067}\u{e007f}", "`\u{1f3f4}`"),
+        ("PDF\u{200c}ها ❤\u{fe0f}", "`PDF\u{200c}ها ❤\u{fe0f}`"),
+        ("\u{fe0f}a\u{200b}\u{fe0f}b ❤\u{fe0f}", "`ab ❤\u{fe0f}`"),
         ("``", "`?`"),
     ] {
         assert_eq!(named_there(name), shown);
+    }
+    for code in ["gbeng", "gbsct", "gbwls"] {
+        let tags: String = code
+            .chars()
+            .filter_map(|c| char::from_u32(0xe0000 + u32::from(c)))
+            .collect();
+        let flag = format!("\u{1f3f4}{tags}\u{e007f}");
+        assert_eq!(named_there(&flag), format!("`{flag}`"));
     }
 }
 

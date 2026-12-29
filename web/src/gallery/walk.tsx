@@ -325,6 +325,7 @@ function Tried({ start }: { start: Start }) {
       did('start over')
       setDone({})
       setChecks({})
+      setRefused(undefined)
       setPage({ on: 'before' })
     },
     onTakeAway: () => { setIsAway(true) },
