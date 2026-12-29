@@ -518,13 +518,28 @@ test('if a menu and the one beside it have both gone, the first one gives the fo
 })
 
 test('if the line of a menu goes while the menu beside it is open, the keys go on in the first one', async ({ page }) => {
-  await open(page)
+  await openStill(page, { only: 'lines' })
   await line(page, 'LIN-61').focus()
-  for (const key of ['s', 'ArrowDown', 'ArrowRight']) await page.keyboard.press(key)
-  await expect(page.getByRole('menuitem', { name: 'agent-b' })).toBeFocused()
+  await page.keyboard.press('s')
+  await until(page, () => expect(page.getByRole('menu', { name: 'For LIN-61' })).toBeVisible({ timeout: 100 }))
+  for (const key of ['ArrowDown', 'ArrowRight']) await page.keyboard.press(key)
+  await until(page, () => expect(page.getByRole('menuitem', { name: 'agent-b' })).toBeFocused({ timeout: 100 }))
+  // React Aria looks with the next picture whether the focus has left the first menu.
+  await page.clock.runFor(50)
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('gallery-giving', { detail: 'gone' })))
   await expect(pop(page)).toHaveCount(1)
-  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('[role=menu]')?.getAttribute('aria-label'))).toBe('For LIN-61')
+  await until(page, async () => {
+    expect(await page.evaluate(() => document.activeElement?.closest('[role=menu]')?.getAttribute('aria-label'))).toBe('For LIN-61')
+  })
+  // The second menu closed by itself, so the keys rest until there is a pause.
+  await page.clock.runFor(450)
+  await page.keyboard.press('ArrowDown')
+  await expect(page.getByRole('menuitem', { name: 'Change it' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await until(page, () => expect(page.getByText('Changed LIN-61')).toBeVisible({ timeout: 100 }))
+  await until(page, async () => {
+    expect(await focused(page)).toBe('LIN-61')
+  })
 })
 
 test('a menu in a small window takes nobody back who has gone on after it and the one beside it have closed', async ({ page }) => {
