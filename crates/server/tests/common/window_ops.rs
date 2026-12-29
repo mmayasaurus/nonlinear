@@ -159,6 +159,13 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             at: 2,
             what: word.into(),
         }),
+        WindowOp::NameFolders,
+        // Nobody was asked about a folder yet.
+        WindowOp::AnswerNameFolder {
+            id: 1,
+            counts: true,
+        },
+        WindowOp::AskAboutFolders { on: false },
     ]
 }
 
@@ -222,6 +229,9 @@ pub fn window_place(op: &WindowOp) -> usize {
         WindowOp::AsText { .. } => 49,
         WindowOp::Brain { .. } => 50,
         WindowOp::HasEvent(_) => 51,
+        WindowOp::NameFolders => 52,
+        WindowOp::AnswerNameFolder { .. } => 53,
+        WindowOp::AskAboutFolders { .. } => 54,
     }
 }
 

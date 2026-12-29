@@ -23,11 +23,12 @@ use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use nix::unistd::{close, setsid};
-use nonlinear_wire::{FolderId, Op, Place, Report, SettingsOf};
+use nonlinear_wire::{FolderId, NameCounts, Op, Place, Report, SettingsOf};
 use serde::{Deserialize, Serialize};
 
 use crate::client::{Client, ClientError, RunCrew, WAIT, named_home};
 use crate::hook::within;
+use crate::new_folder::InFile;
 use crate::output::{To, What, print};
 
 /// Nobody types this. It begins with a character that no command has.
@@ -65,6 +66,12 @@ pub(crate) struct Follow {
     pub(crate) place: Place,
     /// Whether `non run` could sign on. If not, this does once it can.
     pub(crate) signed_on: bool,
+    /// The name is from the file of a folder, and the owner hadn't said yet that it counts there.
+    /// Until they have, there is no key and no data folder for it, and nobody is signed on. It
+    /// stays here until this has signed on, so that each try asks again: Nonlinear can go back to
+    /// a backup before that, and what the owner has said is that of the backup then.
+    #[serde(default)]
+    pub(crate) waits_for: Option<InFile>,
     /// How often it says that the program runs, in milliseconds.
     every: u64,
 }
@@ -77,6 +84,7 @@ impl Follow {
             crew: None,
             place: place.clone(),
             signed_on: false,
+            waits_for: None,
             every: u64::try_from(EVERY.as_millis()).unwrap_or(60_000),
         }
     }
@@ -147,6 +155,9 @@ impl Follow {
                 let _ = self.say(Op::Run(Report::Running), Duration::ZERO);
                 continue;
             }
+            if !self.may_sign_on() {
+                continue;
+            }
             let on = Op::SignOn {
                 hooked: false,
                 wrapped: true,
@@ -158,8 +169,42 @@ impl Follow {
                 Err(ClientError::Refused(no)) => no.stand_down.is_some(),
                 Err(_) => false,
             };
+            if self.signed_on {
+                self.waits_for = None;
+            }
         }
-        let _ = self.say(Op::Run(Report::Ended), WAIT);
+        // The yes can have come since the last look, and the program's own hooks have signed on.
+        if self.may_sign_on() {
+            let _ = self.say(Op::Run(Report::Ended), WAIT);
+        }
+    }
+
+    /// Whether anything keeps it from signing on. If the owner had to say yes to the name first,
+    /// this looks whether they have. Then the key is looked up here, because the launcher had no
+    /// right to it.
+    fn may_sign_on(&mut self) -> bool {
+        let Some(file) = &self.waits_for else {
+            return true;
+        };
+        let Some((key, folder)) = self.key_after_a_yes(file) else {
+            self.key = None;
+            self.folder = None;
+            return false;
+        };
+        self.key = Some(key);
+        self.folder = folder;
+        true
+    }
+
+    fn key_after_a_yes(&self, file: &InFile) -> Option<(String, Option<FolderId>)> {
+        // Whichever data folder is there by now: its own yes counts, and its own key.
+        let mut client = Client::hurried(named_home()?, PATIENCE);
+        client.sign_in(None, Duration::ZERO).ok()?;
+        if file.counts(&mut client, &self.place).ok()? != NameCounts::Yes {
+            return None;
+        }
+        client.sign_in(Some(&file.name), Duration::ZERO).ok()?;
+        Some((client.signed_key()?, client.folder))
     }
 }
 
