@@ -1,4 +1,4 @@
-import { use, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { use, useLayoutEffect, useRef, useState, type ClipboardEvent, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { Ago } from '../../parts/ago.tsx'
@@ -13,9 +13,10 @@ import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { Ask } from '../../parts/popup.tsx'
+import { toast } from '../../parts/toast.tsx'
 import type { DoneMeans } from '../../wire/DoneMeans.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
-import { isTextPaste, pastedFiles, sayNoFolder, taken } from '../files/drop.tsx'
+import { inSmallWindow, isTextPaste, pastedFiles, sayNoFolder, taken } from '../files/drop.tsx'
 import { NoFile } from '../files/no-file.tsx'
 import { called } from './happened.ts'
 import { useAfterMenu, useInPlace, useLeaving } from './in-place.tsx'
@@ -483,8 +484,19 @@ type ShowProps = Pick<LineProps, 'line' | 'at' | 'writing'> & {
 function Show({ line: { id, text }, at, anchor, writing, isGoing, file, onFile, onShow, onTick, isOpen, onOpenChange, returnTo }: ShowProps) {
   const place = placeOf('tick', id)
   const draft = textOf(writing, place)
+  /** A picture of what they saw is proof for this line, wherever the focus is in the small window. */
+  const onPaste = (event: ClipboardEvent) => {
+    const { files, folders } = taken(event.clipboardData)
+    if (files.length + folders === 0 || !inSmallWindow(event.target) || isTextPaste(event.target, event.clipboardData)) return
+    event.preventDefault()
+    if (folders > 0) sayNoFolder()
+    const [one, ...others] = pastedFiles(files)
+    if (one) onFile(one)
+    if (one && others.length > 0) toast({ text: 'A line takes one file', note: `Only “${one.name}” was taken. Paste the others on the issue.`, wrong: true })
+  }
   return (
-    <>
+    // It has no box of its own. React gives it what is pasted in the small window too.
+    <span style={{ display: 'contents' }} onPaste={onPaste}>
       <MayBeOff
         className="issue-ring"
         isPending={isGoing}
@@ -543,15 +555,6 @@ function Show({ line: { id, text }, at, anchor, writing, isGoing, file, onFile, 
             if (now === '') forget(writing, place)
             else writing.write(place, now)
           }}
-          // A picture of what they saw is proof for this line.
-          onPaste={(event) => {
-            const { files, folders } = taken(event.clipboardData)
-            if (files.length + folders === 0 || isTextPaste(event.target, event.clipboardData)) return
-            event.preventDefault()
-            if (folders > 0) sayNoFolder()
-            const [one] = pastedFiles(files)
-            if (one) onFile(one)
-          }}
           end={
             <Attach
               several={false}
@@ -569,7 +572,7 @@ function Show({ line: { id, text }, at, anchor, writing, isGoing, file, onFile, 
           </span>
         )}
       </FieldAsk>
-    </>
+    </span>
   )
 }
 

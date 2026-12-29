@@ -2066,6 +2066,15 @@ test('a picture that is pasted in the small window of a line is proof for the li
   expect(await paste(page, ['image.png'], ':focus')).toBe(false)
   const small = page.getByRole('dialog')
   await expect(small).toContainText('Pasted 2026-12-26 at 14.46.05.png')
+  // It takes one. The others aren't left out without a word.
+  await page.clock.setFixedTime(new Date(2026, 11, 26, 14, 47, 5))
+  expect(await paste(page, ['image.png', 'image.png'], ':focus')).toBe(false)
+  await expect(page.getByText('Only “Pasted 2026-12-26 at 14.47.05.png” was taken. Paste the others on the issue.')).toBeVisible()
+  // Wherever the focus is in there.
+  await page.clock.setFixedTime(new Date(2026, 11, 26, 14, 48, 5))
+  await button(page, 'Attach another one instead').focus()
+  expect(await paste(page, ['image.png'], ':focus')).toBe(false)
+  await expect(small).toContainText('Pasted 2026-12-26 at 14.48.05.png')
   // A file that is let go there isn't for the issue behind it. And it shows that before.
   const { effect, isTaken } = await small.evaluate((small) => {
     const data = new DataTransfer()
@@ -2082,7 +2091,7 @@ test('a picture that is pasted in the small window of a line is proof for the li
   expect(isTaken).toBe(true)
   await button(page, 'Tick it').click()
   // Anything that the page had taken for the issue would stand before this.
-  await expectCalls(page, ['means', { do: 'show', id: 3, line: 3, text: '', file: 'Pasted 2026-12-26 at 14.46.05.png' }])
+  await expectCalls(page, ['means', { do: 'show', id: 3, line: 3, text: '', file: 'Pasted 2026-12-26 at 14.48.05.png' }])
 })
 
 test('the menu of the issue, and files that are dropped on the page', async ({ page }) => {
