@@ -26,11 +26,12 @@ pub(crate) enum Program {
 pub(crate) const SERVER: &str = "nonlinear";
 
 /// What Codex hands on to `non mcp`, which gets hardly anything of its surroundings by itself.
-const HANDED_ON: [&str; 6] = [
+const HANDED_ON: [&str; 7] = [
     "NONLINEAR_HOME",
     "NONLINEAR_AGENT",
     "FLEET_AGENT",
     RUN,
+    crate::place::RUN_CREW,
     PROGRAM,
     CLAUDE_RUN,
 ];
@@ -159,14 +160,18 @@ impl Program {
                  see that it worked, type /mcp in a new conversation. \"{SERVER}\" has to be \
                  connected there.\n\nKeep the name \"{SERVER}\". The hook \
                  with \"mcp_tool\" goes by it: before each tool it says which conversation and \
-                 which folder the agent is in. Without that hook they change nothing, and `next`, \
-                 `mine` and `whoami` don't work, unless `non run` has started Claude Code."
+                 which folder the agent is in. Without that hook, give `folder` each time you change \
+                 something. If neither the hook nor `non run` is there, you can't change anything or use `next`, \
+                 `mine`, `list --mine` or `whoami` in Claude Code."
             ),
             Program::Codex => format!(
-                "Put this into the file below, in each settings folder:\n{}\n\n{mcp}\n\nKeep the \
+                "For Codex, use the tools of `non mcp` when the sandbox blocks `non`, since Codex \
+                 starts the tools itself and they should run outside the sandbox. The owner can also \
+                 allow network access, which opens the whole internet to that agent.\n\nPut this into the file below, in each settings folder:\n{}\n\n{mcp}\n\nKeep the \
                  name \"{SERVER}\". The hook with \"mcp_tool\" goes by it: before each tool it says \
                  which conversation and which folder the agent is in. Without that hook an agent \
-                 has to say its folder each time that it changes something.",
+                 has to say its folder each time that it changes something. If you set this up before, \
+                 add `NONLINEAR_CREW` to `env_vars` in config.toml so the tools follow a rename.",
                 self.file("config.toml", &is_set)
             ),
         };

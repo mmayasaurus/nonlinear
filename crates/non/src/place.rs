@@ -13,6 +13,7 @@ use crate::hooks::Program;
 
 /// The name that `non run` gave the run, and what it calls the program.
 pub(crate) const RUN: &str = "NONLINEAR_SESSION";
+pub(crate) const RUN_CREW: &str = "NONLINEAR_CREW";
 pub(crate) const PROGRAM: &str = "NONLINEAR_PROGRAM";
 
 /// Claude Code's own name for the run, in the environment of every command that its
