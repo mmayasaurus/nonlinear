@@ -388,6 +388,24 @@ test('a real build: tools are found in workers, styles, fonts and files', { time
   ])
 })
 
+test('a folder with no Vite build can name its shipped files directly', () => {
+  rmSync(join(folder, 'dist'), { recursive: true })
+  write('src/worker.ts', 'export default {}')
+  lock({ 'node_modules/one': { version: '1.0.0', license: 'MIT', dev: true } })
+  expect(check(folder, { parts: ['src/worker.ts'] })).toEqual([])
+
+  lock({ 'node_modules/one': { version: '1.0.0', license: 'LGPL-3.0-or-later', dev: true } })
+  expect(check(folder, { parts: ['src/worker.ts'] })).toHaveLength(1)
+})
+
+test('an empty list of shipped files is no clean answer', () => {
+  write('src/worker.ts', 'export default {}')
+  lock({ 'node_modules/one': { version: '1.0.0', license: 'MIT', dev: true } })
+  expect(check(folder, { parts: [] })).toEqual([
+    'No shipped file was named, so nothing was looked at. Name at least one.',
+  ])
+})
+
 test('a real build: what is under "dependencies" is fine by every way', { timeout: 60_000 }, () => {
   const some = page('')
   const names = ['kept', 'worker', 'inner', 'script', 'font', 'small', 'late']

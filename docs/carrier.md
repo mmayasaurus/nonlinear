@@ -52,8 +52,13 @@ Then run the kit in the first shell. Use the address the carrier printed.
 CARRY_KIT_HOME="$KEY" cargo run -p nonlinear-carry-kit -- http://127.0.0.1:8080
 ```
 
-It passes when each line says "ok" or "not looked at". What it doesn't look at isn't promised. It
-looks at more if you tell it more: `--again <command>` stops your carrier hard and starts it again,
+The kit exits 0 only when every check says "ok". It exits 1 if anything is
+wrong, also with the command itself. If nothing failed but any check still says
+"not looked at", it exits 2.
+The last line counts the checks left out. Read the reasons above it and try again.
+Even a part the carrier doesn't offer counts as left out.
+
+The kit looks at more if you tell it more. `--again <command>` stops your carrier hard and starts it again,
 `--app <folder>` has the files that you hand out, and `--use-up-the-day` lets it use up what is
 left of a day. Use a test home with empty boxes. The kit temporarily changes its live limits
 and puts them back. The kit takes away the places it opens, including closed ones.
@@ -61,13 +66,24 @@ With `--again` it stops the carrier once with mail waiting and once with a box
 closed, before the home takes it away.
 
 The kit samples delays like 50 ms. It can't rule out smaller differences.
+If the carrier's clock says a door may have expired before the line opened,
+the kit tries again with more time. It leaves the line asleep until expiry.
+It counts how long a reader kept waiting from the end of the call that
+should wake it. An answer at the end of the full wait can't show that
+the change woke the reader. The kit also asks a reader to wait for 35 seconds.
+The home must still be able to get through in 30 seconds.
+If a wait or a turn may already have ended, the kit can say "not looked at".
+Try again when the connection is quicker.
 It checks that closing twice keeps the first frame, that it stays for over
 five seconds, and that the home or an agreed end can remove it. Keeping it
 for 30 days and beyond is the carrier's promise. The kit can't wait for weeks.
 It can fill up to 64 MiB of `stored` after removing a closed box.
 It skips limits too large to try, checks pages over HTTP and never inspects files.
 Some checks need room for several frames at once. The kit says when it leaves them out.
-It counts refused lines in `strangers`. It doesn't wait out the deadlines for
+It counts refused lines in `strangers`. Once it stays quiet for 13 seconds, because
+some services let a program sleep after ten. Then `strangers`, `requests_today` and
+`looking` still have to be right. It doesn't look at `home_at` or the turns after a sleep.
+It doesn't wait out the deadlines for
 an unfinished message or a quiet line, or check the 60-second ceiling on a wait.
 Four pieces cross each way, but that alone can't show whether the carrier
 keeps reading during a blocked write.
@@ -128,8 +144,8 @@ Keep the work. Report a different version separately. Never follow a redirect.
 
 **The 404 that everybody gets.** Its body is empty. It is the answer to: no key, a wrong key, the
 key of another place, a key that may not do this, a place that isn't there, an address or a method
-that isn't on this page, a name or a number of the wrong shape. All of them are the same, byte for byte, headers
-too. (Only `date` may differ, and what a program in front of yours adds to every answer.) Look at
+that isn't on this page, a name or a number of the wrong shape. (For the files of the app see
+"The part `app`".) All of them are the same, byte for byte, headers too. (Only `date` may differ, and what a program in front of yours adds to every answer.) Look at
 the shape first, then at the key, and only then at anything else, so that a stranger costs little
 and stores nothing.
 
@@ -323,16 +339,25 @@ Do it in this order:
    given again until released. Go round the places with mail in a fixed order, one frame per
    place per turn, starting with its earliest remaining mark. Stop when the next frame won't
    fit. The next exchange starts with the place after the last one served for this home.
+   If your program forgot that place in a sleep or a restart, begin at one picked by chance.
+   Then each place still gets its turn.
 
 ```json
 { "now": 1798400000000, "looking": ["<name>"], "strangers": 3,
   "not_taken": [{ "frame": 0, "why": "too_big" }], "more": false }
 ```
 
-- `now`: your clock. `strangers`: how many requests got the 404 and how many
-  lists got the 1008 since you last started.
+- `now`: your clock. `strangers`: how many requests that reached the store got
+  the 404 and how many lists got the 1008 since you last started. A carrier may
+  refuse a bad path, a missing or malformed key or a wrong home key in front of
+  its store, without waking it. It doesn't count those here. They still count
+  toward what the service around it allows in a day. A service may let a program
+  sleep when nobody calls. Save `strangers` and `requests_today` before that. After a
+  hard stop the last calls may be missing. The program for Cloudflare can then lose
+  fewer than 100, unless a save failed or strangers have brought all the saves that
+  it allows them in a day.
 - `looking`: the places at which somebody asked with `looking=1` in the last 30 seconds, or is
-  waiting now with it. Count each door separately.
+  waiting now with it. Count each door separately. A quiet time must not end the 30 seconds.
 - `not_taken`: which frame, counted from 0, and why: `no_place` (not there, closed, or not this
   home's), `misfit`, `too_big` or `full`.
 - `more`: there is more mail than fits into this answer.
@@ -363,7 +388,8 @@ Any other shape gets the 404.
 { "now": 1798400000000, "home_at": 1798399995000, "more": false }
 ```
 
-- `home_at`: when the home last made any call to you, including `about`, or `null`. `more`: there are more frames than
+- `home_at`: when the home last made any call to you, including `about`, or `null`. After a sleep or
+  a restart it may be up to a minute too early. `more`: there are more frames than
   fit. Give at least one if there is one.
 - `?looking=1`: somebody has this open in front of them. `looking=0` or leaving it out ends that
   at once for this door alone. Count 30 seconds from the end of a wait, even if cut off.
@@ -668,6 +694,9 @@ You also hand out the files of the phone's app, byte for byte, to anybody and wi
 `index.html`, and each other file is at its own path. Use plain names without spaces or escapes.
 Skip links and any file or folder whose name starts with a dot. Pass over `Origin` and keys here.
 `HEAD` gives the same headers as `GET` with no body. A path with no file gets the 404.
+So does any other method, and a path with `%` or `//` in it. A service that hands out the files by
+itself, without starting your program, may answer such a method at a file with 405, and such a path
+with a redirect to the file's own path. Everybody may see these files, so that tells nobody anything.
 A browser takes your word for the `content-type`. Use `text/html`, `text/javascript`, `text/css`, `image/svg+xml`,
 `image/png`, `font/woff2`, `application/wasm`, and `application/manifest+json` for `.webmanifest`. A
 `; charset=utf-8` may follow. Each file comes with exactly these headers:

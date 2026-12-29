@@ -63,8 +63,8 @@ Read these before you change anything. The project owner is "the owner".
   on GitHub that nobody is shown, such as the newest commit of a pull
   request, how far back a change on GitHub can move
   an issue after going back, the word for names in the Keychain if a database
-  has none, that it took a message of a chat to send it, and what an AI
-  program calls its own copy of a chat), and
+  has none, that it took a message of a chat to send it, what an AI
+  program calls its own copy of a chat, and which model answers there), and
   the words of an answer in a chat as they come, at most twice a second for all
   chats together, with a line of Nonlinear's own in a chat. The owner's message
   has an `events` row, and so has the end of each answer. They are saved in such a
@@ -197,6 +197,22 @@ for three minutes and then fails.
 
 For the types alone use `npm run types`. `npx tsc` looks at nothing here, and
 says nothing about that.
+
+If you changed something under `online/`, also run these there. `npm ci` comes first.
+`online/.node-version` says which Node.
+
+```sh
+npm run style
+npm run types
+npm test
+npm run licenses
+```
+
+`npm test` starts `workerd` on `127.0.0.1`, so run it outside a command sandbox. It sets
+`CLOUDFLARE_CF_FETCH_ENABLED=false` so nothing contacts Cloudflare. `npm run licenses`
+uses `web/scripts/licenses.ts` and expects `web/node_modules` installed. To run
+`carry-kit` against local `wrangler dev` on this Mac, run `online/test/kit.sh` from the
+repository root (outside a command sandbox too). Nothing asks for a Cloudflare account.
 
 The server hands out the page from `web/dist` only if it was built with it:
 `npm run build` in `web/` first, then `cargo build -p nonlinear-server --features pages`.
@@ -422,10 +438,10 @@ way. Don't add Node's types to `web/tsconfig.page.json`.
   in a TypeScript file. `url()` and `new URL()` don't take a file of a package with
   `?inline`. `licenses` refuses both, because it can't see what comes in that way.
 - A known hole in a package fails the job `holes` in `.github/workflows/ci.yml`. For the window
-  that is `npm run holes`, which asks npm's registry. Take a version without the hole. If there is
-  none yet and it can't hurt us, let it through by its number, with the reason and a day after
-  which it counts again: in `web/known-holes.json` as
-  `{ "id": "GHSA-…", "reason": "…", "until": "2027-02-28" }`, for Rust in `deny.toml`.
+  and for `online/` that is `npm run holes`, which asks npm's registry. Take a version without the
+  hole. If there is none yet and it can't hurt us, let it through by its number, with the reason
+  and a day after which it counts again: in `web/known-holes.json` or `online/known-holes.json`
+  as `{ "id": "GHSA-…", "reason": "…", "until": "2027-02-28" }`, for Rust in `deny.toml`.
 - `licenses` can't see what was copied into `web/` by hand. Look at its license
   yourself. If you copied something into a file of ours, such as numbers from a list, put
   the license into a folder of its own, as in `web/unicode/LICENSE.txt`, and name it like

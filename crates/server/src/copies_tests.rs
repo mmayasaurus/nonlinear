@@ -72,6 +72,15 @@ fn what_there_is_no_time_for_waits_for_the_next_start() {
     assert!(!store.dir().join(FOLDER).exists());
 }
 
+#[test]
+fn a_pause_leaves_copies_after_emptying() {
+    let (store, copy, _dir) = left_behind("one.txt", "words");
+    let app = crate::App::new(Arc::new(store), 1, crate::Settings::default()).unwrap();
+    app.stop_chats().unwrap();
+    let _ = app.copies.take_away_removed(&app.store, &BTreeSet::new());
+    assert!(copy.is_file());
+}
+
 /// Reading can take long, and the data folder can be moved meanwhile.
 #[test]
 fn in_a_folder_that_came_in_the_place_of_the_data_folder_nothing_is_taken_away() {

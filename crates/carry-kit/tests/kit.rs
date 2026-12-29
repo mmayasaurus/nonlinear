@@ -139,6 +139,7 @@ passes! {
     the_doors_as_they_are_now_shut_out_whoever_isnt_among_them,
     a_request_that_waits_ends_with_the_first_frame,
     nothing_it_answers_says_what_kind_of_piece_it_was,
+    a_quiet_time_forgets_no_count_and_no_look,
     a_mark_is_its_series_and_its_number,
     only_the_named_marks_are_let_go,
     a_place_keeps_its_marks_until_it_is_closed,
@@ -311,6 +312,24 @@ impl Drop for Stopped {
     }
 }
 
+/// 2 says that nothing was found wrong. A command that nobody can read has found nothing at all.
+#[test]
+fn a_command_that_cant_be_read_is_a_failure() {
+    for (words, code) in [
+        (&["--again"][..], 1),
+        (&["--use-up-day", "http://127.0.0.1:1"], 1),
+        (&[], 1),
+        (&["--help"], 0),
+    ] {
+        let ran = Command::new(env!("CARGO_BIN_EXE_carry-kit"))
+            .args(words)
+            .output()
+            .unwrap();
+        assert_eq!(ran.status.code(), Some(code), "{words:?}");
+        assert_eq!(ran.stdout.is_empty(), code == 1, "{words:?}");
+    }
+}
+
 fn start(folder: &Path, port: u16) -> (Stopped, String) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_kit-carrier"))
         .env_clear()
@@ -355,11 +374,23 @@ fn run_programs(try_restarts: bool) {
             .env("CARRY_KIT_HOME", home.as_str())
             .output()
             .unwrap();
-        (ran.status.success(), String::from_utf8(ran.stdout).unwrap())
+        let said = String::from_utf8(ran.stdout).unwrap();
+        let skipped = said
+            .lines()
+            .filter(|line| line.starts_with("not looked at  "))
+            .count();
+        (ran.status.code(), skipped, said)
     };
     if !try_restarts {
-        let (fine, said) = kit(&[]);
-        assert!(fine, "{said}");
+        let (code, skipped, said) = kit(&[]);
+        assert_eq!(code, Some(2), "{said}");
+        assert!(
+            said.ends_with(&format!(
+                "{skipped} of {} checks were not looked at. See the reasons above and try again.\n",
+                CHECKS.len()
+            )),
+            "{said}"
+        );
         assert!(said.contains("not looked at  what was taken in"), "{said}");
         assert!(
             said.contains("not looked at  a closed box stays closed"),
@@ -392,9 +423,13 @@ fn run_programs(try_restarts: bool) {
             }
             running
         });
-        let (fine, said) = kit(&["--again", &again]);
+        let (code, skipped, said) = kit(&["--again", &again]);
+        assert_eq!(code, Some(1), "{said}");
         assert!(
-            !fine && said.contains(&format!("2 of {} are wrong", CHECKS.len())),
+            said.ends_with(&format!(
+                "2 of {} are wrong. {skipped} were not looked at. See the reasons above.\n",
+                CHECKS.len()
+            )),
             "{said}"
         );
         assert!(said.contains("WRONG          what was taken in"), "{said}");

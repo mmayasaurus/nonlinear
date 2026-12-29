@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { expectNoBarriers, palettes, paste, pointAt, typeBehind } from './gallery.ts'
 import { selectAll } from './keys.ts'
+import { isOnlySlow } from './said.ts'
 
 // The page of an issue, with made-up issues and without a server. What it asks for stands in
 // a list that nobody sees: `calls`.
@@ -18,7 +19,7 @@ async function open(page: Page, show: Show = 'page', more: Record<string, string
   })
   page.on('console', (message) => {
     if (message.text().startsWith('A press was held back')) console.log(`    ${message.text()}`)
-    else said.push(`${message.type()}: ${message.text()}`)
+    else if (!isOnlySlow(message)) said.push(`${message.type()}: ${message.text()}`)
   })
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   const query = new URLSearchParams({ only: 'issue', show, mode: 'light', ...more })
@@ -111,6 +112,21 @@ const shows = (page: Page, sample: Show | null) =>
   page.evaluate((now) => {
     window.madeUp.show(now)
   }, sample)
+
+// Else a test writes into the page that is just going, if the next one has a field of the same
+// name, or it presses Enter while the page still thinks that Nonlinear answers.
+test('another issue, or that Nonlinear doesn’t answer, is on the page before a test goes on', async ({ page }) => {
+  await open(page, 'stuck')
+  const seen = await page.evaluate((why) => {
+    const accept = () => [...document.querySelectorAll('.verdict button')].find((one) => one.textContent.includes('Accept'))
+    const before = accept() !== undefined
+    window.madeUp.show('check')
+    const shown = accept() !== undefined
+    window.madeUp.off(why)
+    return { before, shown, off: accept()?.matches('[data-off]') ?? false }
+  }, AWAY)
+  expect(seen).toEqual({ before: false, shown: true, off: true })
+})
 
 test.describe('to look at', () => {
   test('no barriers on the stuck issue, in every theme, light and dark', async ({ page }) => {
@@ -894,6 +910,7 @@ test.describe('its texts', () => {
     await field(page, 'What you saw').fill('Looks right')
     await button(page, 'Accept').click()
     await expect(page.locator('.verdict')).toContainText(`Not sent. ${no}`)
+    await expect(page.locator('.verdict')).toContainText('What you wrote is still here.')
     await button(page, 'Send back…').click()
     await page.keyboard.type('The card still shows it')
     await button(page, 'Send it back').click()
