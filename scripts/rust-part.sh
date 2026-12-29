@@ -128,9 +128,16 @@ case "$1" in
     ;;
   core-1)   run_half nonlinear-core crates/core/tests 0 ;;
   core-2)   run_half nonlinear-core crates/core/tests 1 ;;
-  server-1) run_half nonlinear-server crates/server/tests 0 ;;
+  # Check each program once, where the integration tests already build it.
+  server-1)
+    run_half nonlinear-server crates/server/tests 0
+    scripts/check-addresses.sh "${CARGO_TARGET_DIR:-target}/debug/nonlinear-server"
+    ;;
   server-2) run_half nonlinear-server crates/server/tests 1 ;;
-  non)      cargo test --package non --locked ;;
+  non)
+    cargo test --package non --locked
+    scripts/check-addresses.sh "${CARGO_TARGET_DIR:-target}/debug/non"
+    ;;
   proof)    cargo test --package nonlinear-proof --locked ;;
   rest)
     cargo fmt --check
@@ -141,6 +148,7 @@ case "$1" in
       --package nonlinear-carrier \
       --package nonlinear-carry-kit \
       --locked
+    scripts/check-addresses.sh "${CARGO_TARGET_DIR:-target}/debug/kit-carrier"
     ;;
   *)
     echo "Unknown Rust part: $1" >&2
