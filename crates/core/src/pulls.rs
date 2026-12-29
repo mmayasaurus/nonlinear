@@ -463,20 +463,34 @@ impl<'a> Look<'a> {
             true => clean(text),
             false => String::new(),
         };
-        // The main branch can get another name after the merge. Judge a merge again
-        // only when we first learn that its base was the branch below it in a stack.
-        let merged = was.as_ref().map(|was| &was.now);
-        let merged = merged.filter(|was| was.state == PullState::Merged);
-        let into_default = match merged {
-            Some(was) if was.stacked || seen.stack_base.is_none() => was.into_default,
-            _ => seen.stack_base.as_ref().unwrap_or(&seen.base) == &facts.default_branch,
+        let previous = was.as_ref().map(|row| &row.now);
+        let (into_default, stacked) = match (previous, &seen.stack_base) {
+            // The main branch can get another name. Only a stack that tells us a
+            // different destination gives us a reason to judge an old merge again.
+            (Some(old), stack)
+                if old.state == PullState::Merged
+                    && (old.stacked || stack.as_ref().is_none_or(|base| base == &seen.base)) =>
+            {
+                (old.into_default, old.stacked || stack.is_some())
+            }
+            (_, Some(base)) => (base == &facts.default_branch, true),
+            // GitHub may leave the stack out at the merge. The pull request can
+            // still name the branch below it, or name the main branch directly.
+            (Some(old), None)
+                if seen.state == PullState::Merged
+                    && old.stacked
+                    && matches!(old.state, PullState::Open | PullState::Draft) =>
+            {
+                (seen.base == facts.default_branch || old.into_default, true)
+            }
+            _ => (seen.base == facts.default_branch, false),
         };
         let now = Now {
             title: text(&seen.title),
             branch: text(&seen.branch),
             state: seen.state,
             into_default,
-            stacked: seen.stack_base.is_some() || merged.is_some_and(|was| was.stacked),
+            stacked,
             from_outside,
             by_a_person: seen.by_a_person,
         };

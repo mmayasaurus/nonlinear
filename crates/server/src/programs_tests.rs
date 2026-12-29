@@ -212,10 +212,15 @@ fn a_program_is_started_without_paid_keys_and_with_its_own_folder() {
         let mut taken: Vec<String> = taken.iter().map(|(name, _)| text(name)).collect();
         let mut keys = more;
         keys.extend(paid());
-        if program == AiProgram::Claude {
-            expected.push(("ANTHROPIC_CONFIG_DIR", "/var/empty"));
-            expected.sort_unstable();
-            keys.retain(|name| *name != "ANTHROPIC_CONFIG_DIR");
+        expected.push(("ANTHROPIC_CONFIG_DIR", "/var/empty"));
+        expected.sort_unstable();
+        keys.retain(|name| *name != "ANTHROPIC_CONFIG_DIR");
+        for name in [
+            "ANTHROPIC_PROFILE",
+            "ANTHROPIC_FEDERATION_RULE_ID",
+            "ANTHROPIC_ORGANIZATION_ID",
+        ] {
+            assert!(taken.iter().any(|key| key == name), "{name}");
         }
         let expected = expected
             .iter()

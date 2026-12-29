@@ -212,6 +212,7 @@ fn keys_that_cost_money_stay_behind_unless_one_is_kept() {
         "ANTHROPIC_FEDERATION_RULE_ID",
         "ANTHROPIC_FOUNDRY_API_KEY",
         "ANTHROPIC_FOUNDRY_AUTH_TOKEN",
+        "ANTHROPIC_ORGANIZATION_ID",
         "ANTHROPIC_PROFILE",
         "AWS_BEARER_TOKEN_BEDROCK",
         "CLAUDE_CODE_USE_ANTHROPIC_AWS",
@@ -289,7 +290,7 @@ fn claude_cant_fall_back_on_a_saved_profile_unless_asked_to() {
         let path = folder.join(name);
         nonlinear_core::testing::stand_in(
             &path,
-            r#"echo "[$ANTHROPIC_CONFIG_DIR][$ANTHROPIC_PROFILE][$ANTHROPIC_FEDERATION_RULE_ID]""#,
+            r#"echo "[$ANTHROPIC_CONFIG_DIR][$ANTHROPIC_PROFILE][$ANTHROPIC_FEDERATION_RULE_ID][$ANTHROPIC_ORGANIZATION_ID]""#,
         );
         let words = [&["run"], options, &["--", path.to_str().unwrap()]].concat();
         let said = a.non(&words);
@@ -298,15 +299,51 @@ fn claude_cant_fall_back_on_a_saved_profile_unless_asked_to() {
         (said.out, said.err)
     };
     for (a, kept) in [
-        (&a, "[][][]\n"),
-        (&a.with("ANTHROPIC_CONFIG_DIR", "/other"), "[/other][][]\n"),
+        (&a, "[][][][]\n"),
+        (
+            &a.with("ANTHROPIC_CONFIG_DIR", "/other"),
+            "[/other][][][]\n",
+        ),
     ] {
         let (out, err) = start(a, "claude", &[]);
-        assert_eq!(out, "[/var/empty][][]\n");
+        assert_eq!(out, "[/var/empty][][][]\n");
         assert_eq!(err, PROFILES);
         assert_eq!(start(a, "claude", &keep), (kept.into(), String::new()));
     }
-    assert_eq!(start(&a, "other", &[]), ("[][][]\n".into(), String::new()));
+    let rule = ["--keep-env", "ANTHROPIC_FEDERATION_RULE_ID"];
+    assert_eq!(
+        start(&a, "other", &rule),
+        ("[/var/empty][][rule][]\n".into(), String::new())
+    );
+}
+
+#[test]
+fn a_shell_that_might_start_another_program_also_hides_profiles() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a").with("ANTHROPIC_CONFIG_DIR", "/other");
+    let show = r#"echo "$ANTHROPIC_CONFIG_DIR""#;
+    let said = says(&a, &[], show);
+    assert_eq!((said.out.as_str(), said.err.as_str()), ("/var/empty\n", ""));
+    let kept = says(&a, &["--keep-env", "ANTHROPIC_CONFIG_DIR"], show);
+    assert_eq!((kept.out.as_str(), kept.err.as_str()), ("/other\n", ""));
+}
+
+#[test]
+fn the_note_about_profiles_only_comes_when_it_can_help() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let path = team.server.folder("note about profiles").join("claude");
+    nonlinear_core::testing::stand_in(&path, r#"echo "$ANTHROPIC_CONFIG_DIR""#);
+    let start = |a: &Agent| {
+        let said = a.non(&["run", "--", path.to_str().unwrap()]);
+        all_over(a);
+        assert_eq!(said.out, "/var/empty\n");
+        said.err
+    };
+    runs_on(&a, "Claude");
+    let inner = start(&a.with("ANTHROPIC_CONFIG_DIR", "/var/empty"));
+    on_account(&a, "Own folder for the profile note", AiProgram::Claude);
+    assert_eq!((inner, start(&a)), (String::new(), String::new()));
 }
 
 /// Some agents get these and some don't, so neither "taken out" nor "not taken out" is true.

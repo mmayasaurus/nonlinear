@@ -197,7 +197,7 @@ fn claude_looks_for_profiles_where_there_are_none() {
     let s = server(|_| ());
     let seen = s.dir.path().join("profiles");
     let note = format!(
-        r#"echo "$* [$ANTHROPIC_CONFIG_DIR][${{ANTHROPIC_PROFILE+set}}][${{ANTHROPIC_FEDERATION_RULE_ID+set}}]" >> '{}'"#,
+        r#"echo "$* [$ANTHROPIC_CONFIG_DIR]" >> '{}'"#,
         seen.display()
     );
     program_with(
@@ -214,9 +214,9 @@ fn claude_looks_for_profiles_where_there_are_none() {
     assert_eq!(
         lines,
         [
-            "--version [/var/empty][][]",
-            "auth status [/var/empty][][]",
-            "auth status [/var/empty][][]",
+            "--version [/var/empty]",
+            "auth status [/var/empty]",
+            "auth status [/var/empty]",
         ]
     );
 }
@@ -273,7 +273,7 @@ fn an_account_with_a_folder_gets_it_and_nothing_that_goes_before_it() {
         assert!(!own.iter().any(|name| before.contains(&name.as_str())));
         // A key of the owner's shell would give another answer than the agent's program.
         for paid in nonlinear_wire::paid() {
-            let hidden = is == AiProgram::Claude && paid == "ANTHROPIC_CONFIG_DIR";
+            let hidden = paid == "ANTHROPIC_CONFIG_DIR";
             assert_eq!(own.iter().any(|name| name == paid), hidden, "{paid}");
         }
         let about = fs::metadata(places(s.dir.path()).accounts.join(folder)).unwrap();

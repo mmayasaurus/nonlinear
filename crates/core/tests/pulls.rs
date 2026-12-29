@@ -743,6 +743,30 @@ fn a_merge_goes_by_the_base_of_the_stack() {
 }
 
 #[test]
+fn a_merge_can_leave_out_the_stack_that_was_there_while_open() {
+    let b = bench();
+    for (number, stack, base, wanted) in [
+        (1, "main", "below", "done"),
+        (2, "release", "main", "done"),
+        (3, "release", "below", "review"),
+    ] {
+        let id = with_lines(&b, "chore", 0, 0);
+        let mut one = pull(number, &id, later(&b));
+        one.base = "below".into();
+        one.stack_base = Some(stack.into());
+        look(&b, slice::from_ref(&one));
+        let mut merged = now(&one, Merged, later(&b));
+        merged.base = base.into();
+        merged.stack_base = None;
+        look(&b, slice::from_ref(&merged));
+        assert_eq!(status(&b, &id), wanted);
+        let since = newest_event(&b);
+        assert_eq!(look(&b, &[merged]), []);
+        assert_eq!(newest_event(&b), since);
+    }
+}
+
+#[test]
 fn learning_the_stack_of_an_old_merge_counts_once_and_keeps_its_time() {
     let b = bench();
     let first = with_lines(&b, "chore", 0, 0);
@@ -807,6 +831,10 @@ fn another_name_for_the_main_branch_changes_nothing_that_was_merged() {
     two.base = "trunk".into();
     let both = [now(&one, Merged, 3), now(&two, Open, 3)];
     assert_eq!(b.store.saw_pulls(&trunk, &both).unwrap(), []);
+    // Learning that it was at the bottom of a stack adds no new destination.
+    let mut bottom = now(&one, Merged, 3);
+    bottom.stack_base = Some(bottom.base.clone());
+    assert_eq!(b.store.saw_pulls(&trunk, &[bottom]).unwrap(), []);
     assert_eq!(newest_event(&b), since);
     assert_eq!(status(&b, &id), "review");
     let moved = b.store.saw_pulls(&trunk, &[now(&two, Merged, 4)]).unwrap();
@@ -821,6 +849,7 @@ fn another_name_for_the_main_branch_changes_nothing_that_was_merged() {
         ..facts(5, REPO)
     };
     let next = seen_as(REPO, Some(next));
+    three.stack_base = Some(three.base.clone());
     b.store.saw_pulls(&next, &[now(&three, Merged, 6)]).unwrap();
     let four = pull(4, &id, 7);
     b.store.saw_pulls(&next, &[now(&four, Draft, 7)]).unwrap();

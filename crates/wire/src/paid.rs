@@ -6,6 +6,9 @@ use std::process::Command;
 
 use crate::AiProgram;
 
+/// A program on the Mac can't put a profile here by mistake.
+pub const NO_PROFILES: &str = "/var/empty";
+
 /// Keys that are paid for by use, and what else goes before the sign-in of the owner's
 /// plan, by whose program reads it. A token that belongs to a plan stays.
 pub const PAID: [(&str, &[&str]); 3] = [
@@ -19,6 +22,7 @@ pub const PAID: [(&str, &[&str]); 3] = [
             "ANTHROPIC_PROFILE",
             "ANTHROPIC_CONFIG_DIR",
             "ANTHROPIC_FEDERATION_RULE_ID",
+            "ANTHROPIC_ORGANIZATION_ID",
             "ANTHROPIC_AWS_API_KEY",
             "ANTHROPIC_FOUNDRY_API_KEY",
             "ANTHROPIC_FOUNDRY_AUTH_TOKEN",
@@ -79,14 +83,13 @@ pub fn paid() -> impl Iterator<Item = &'static str> {
 
 /// Takes out what can cost money by use. Says whether Anthropic profiles were hidden.
 /// Only `non run --keep-env` names anything to keep.
-pub fn take_out_paid(command: &mut Command, program: Option<AiProgram>, keep: &[String]) -> bool {
+pub fn take_out_paid(command: &mut Command, keep: &[String]) -> bool {
     let mut hidden = false;
     for name in paid().filter(|name| !keep.iter().any(|kept| kept == name)) {
-        if program == Some(AiProgram::Claude) && name == "ANTHROPIC_CONFIG_DIR" {
-            // Without this name Claude Code looks in the usual folder. A federated profile
-            // goes before the plan, and another can take over when the sign-in ends.
-            // Nobody running it can put a profile in the Mac's empty folder by mistake.
-            command.env(name, "/var/empty");
+        if name == "ANTHROPIC_CONFIG_DIR" {
+            // Any program can start Claude Code. Without this name it looks in the
+            // usual folder, where a profile can take over when the sign-in ends.
+            command.env(name, NO_PROFILES);
             hidden = true;
         } else {
             command.env_remove(name);

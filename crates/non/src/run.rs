@@ -14,8 +14,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nonlinear_wire::{
-    ACCOUNTS_FOLDER, AiProgram, FolderId, Op, PAID, Place, RunsOn, SettingsOf, before_the_folder,
-    is_readable_line, paid, quoted, take_out_paid,
+    ACCOUNTS_FOLDER, AiProgram, FolderId, NO_PROFILES, Op, PAID, Place, RunsOn, SettingsOf,
+    before_the_folder, is_readable_line, paid, quoted, take_out_paid,
 };
 use uuid::Uuid;
 
@@ -79,8 +79,8 @@ pub(crate) fn help() -> String {
         }
     }
     text.push_str(
-        "Claude Code looks in an empty folder for Anthropic profiles. That also hides a\n\
-         Console sign-in without a key. To use your profiles, even in the usual folder,\n\
+        "Even when a script starts Claude Code, it looks in an empty folder for Anthropic\n\
+         profiles. That also hides a Console sign-in without a key. To use your profiles,\n\
          add --keep-env ANTHROPIC_CONFIG_DIR before --. Each request can cost money.\n\n\
          An agent on an account with a folder of its own doesn't get these either:\n",
     );
@@ -323,8 +323,15 @@ impl Run<'_> {
                 None => command.env_remove(name),
             };
         }
-        let started = AiProgram::from_command(&place.program);
-        if take_out_paid(&mut command, started, self.keep_env) {
+        let hidden = take_out_paid(&mut command, self.keep_env);
+        let own = runs_on.as_ref().is_some_and(|account| {
+            account.program == Some(AiProgram::Claude) && account.folder.is_some()
+        });
+        if hidden
+            && AiProgram::from_command(&place.program) == Some(AiProgram::Claude)
+            && !own
+            && env::var_os("ANTHROPIC_CONFIG_DIR").as_deref() != Some(NO_PROFILES.as_ref())
+        {
             self.say(
                 "Claude Code won't see saved Anthropic profiles. To use one, add --keep-env \
                  ANTHROPIC_CONFIG_DIR before --. Each request can cost money.",

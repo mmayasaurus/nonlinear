@@ -425,7 +425,7 @@ pub(crate) fn starts(
     let mut command = Command::new(path);
     // Not the folder that the server happens to be in: a project can bring settings along.
     command.args(words).current_dir("/");
-    take_out_paid(&mut command, Some(program), &[]);
+    take_out_paid(&mut command, &[]);
     command.env("HOME", &places.home);
     for one in AiProgram::ALL {
         let own = folder.filter(|_| one == program);

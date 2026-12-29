@@ -247,8 +247,10 @@ nowhere else: in no file, database, log, answer or message.
   of it leaves `crates/server/src/programs.rs` but one of a few answers and a version. What
   nobody can tell is `Unknown`, never `Plan`.
 - `non run` and the server use `take_out_paid` in `crates/wire/src/paid.rs`. They take out what
-  is in `PAID`, and have Claude Code look in an empty folder for Anthropic profiles. Otherwise
-  it could use one before the plan or when the sign-in ends, and each request could cost money.
+  is in `PAID`, and point every program at an empty folder for Anthropic profiles. Any of
+  them can start Claude Code. It could use a profile before the plan or when the sign-in
+  ends, and each request could cost money. Signing in to Claude Code in Terminal uses
+  the same empty folder.
   Only `non run --keep-env` keeps what it names. For an account with a folder of its own, take
   out the names of `before_the_folder` too. The server asks through `ask` in `programs.rs`, or
   the program could outlive it.
