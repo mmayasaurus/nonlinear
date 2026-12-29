@@ -66,6 +66,7 @@ https://react.dev/errors/ | only text, never called (React in web/dist: error-de
 # Libraries: React Router (only text, never called)
 
 http://localhost | only text, never called (React Router in web/dist: a stand-in base so that `new URL` can take a path apart)
+https://github.com/ungap/url-search-params | only text, never called (React Router in web/dist: advice in a warning for browsers without URLSearchParams)
 https://reactrouter.com/en/main/routers/picking-a-router | only text, never called (React Router in web/dist: help link in an error message for programmers)
 
 # Libraries: Tauri (only text, never called)

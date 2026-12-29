@@ -381,6 +381,9 @@ pub enum OwnerOp {
         id: i64,
         name: String,
     },
+    /// The owner's own answer to a question. It also closes one of Nonlinear's own notices,
+    /// in any words that aren't empty, and no other call does. Such a closing decides
+    /// nothing, so it adds nothing to the shared brain.
     Answer {
         ask: i64,
         answer: String,
@@ -458,10 +461,19 @@ pub enum OwnerOp {
         blocked_by: Vec<String>,
     },
     /// Says what the agents call the owner, by the rules for a crew member's name. With
-    /// `null` they have no name for them. Answers what `Op::Edit` does.
+    /// `null` they have no name for them. Answers what `Op::Edit` does, and refuses it as
+    /// that does if the name isn't `from` any more: the one that was shown, `null` for none.
+    /// Without `from` nobody looks.
     CallOwner {
         #[serde(deserialize_with = "Option::deserialize")]
         name: Option<String>,
+        #[serde(
+            default,
+            deserialize_with = "also_null",
+            skip_serializing_if = "Option::is_none"
+        )]
+        #[cfg_attr(feature = "types", ts(optional, type = "string | null"))]
+        from: Option<Option<String>>,
     },
     /// If `folder` is `null`, there is none any more.
     SetSecondBackupFolder {
@@ -508,14 +520,13 @@ pub struct Reply {
     pub life: Option<String>,
     /// Only for the window: the newest event that the data had when this was answered. A
     /// window keeps the newest one that it was ever told. When the server was started
-    /// anew, it asks for the history up to that number: if the event there is another
-    /// one, or none, this is other data than the window has shown.
+    /// anew, it checks with `HasEvent` that the same event is still there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub newest: Option<Newest>,
 }
 
-/// The newest event of the data, with what its line of the history says too: an event of
-/// the same number in other data was at another time, or is of another kind.
+/// The newest event, including draft saves. In other data the same number can have
+/// another time or another kind.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Newest {
@@ -556,4 +567,9 @@ fn a_mark<'de, D: Deserializer<'de>>(from: D) -> Result<Option<String>, D::Error
         Some(Value::Bool(_)) | None => Ok(None),
         Some(_) => Err(D::Error::custom("a yes is the mark of what was shown")),
     }
+}
+
+/// That a field is `null` is something else than that it isn't there.
+fn also_null<'de, D: Deserializer<'de>>(value: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::deserialize(value).map(Some)
 }

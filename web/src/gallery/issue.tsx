@@ -113,7 +113,7 @@ export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
   }
 
   const onHears = useEffectEvent(() => {
-    setHeard([{ event: 1_000_000, at: Date.now(), by: 'system', issue: about, what: 'ask.told', before: null, after: 'agent-c', can_undo: false, outside: false, step: null, undone: false }])
+    setHeard([{ event: 1_000_000, at: Date.now(), by: 'system', issue: about, what: 'ask.told', before: null, after: 'agent-c', can_undo: false, outside: false, step: null, together: 0, undone: false, undone_by: null, why_not: null }])
   })
   const onPassedOn = useEffectEvent(() => {
     setIssue((now) => ({ asks: now.asks.map((ask) => ({ ...ask, answer: 'Hand it over', answered_at: Date.now(), reported_by: 'agent-b' })) }))
@@ -303,7 +303,7 @@ export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
     },
     onGive: (to, whose) => {
       note('give', to, whose)
-      does('claim', () => ({ claim: { crew: to, kind: 'work', since: Date.now(), last_heard: Date.now(), running_quiet: false } }))
+      does('claim', () => ({ claim: { crew: to, kind: 'work', since: Date.now(), last_heard: Date.now(), running_quiet: false, ends_at: Date.now() + 30 * 60_000 } }))
     },
     onAttach: (files) => {
       note('attach', files.map(({ name }) => name))

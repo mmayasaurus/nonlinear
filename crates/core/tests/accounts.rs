@@ -664,7 +664,7 @@ fn a_program_that_is_still_open_holds_its_account_after_signing_off() {
     b.store.claim(&run_of_one.ctx(), &id, false, &[]).unwrap();
     b.store.sign_off(&run_of_one.ctx()).unwrap();
     assert_eq!(open_on(&b), [(second, false)]);
-    assert!(!b.store.member_at_work(one.id).unwrap().on_shift);
+    assert!(!b.store.member_at_work(one.id).unwrap().crew.on_shift);
     let (run_of_two, spot_of_two) = run(&b, &two, "run-2");
     b.store.claim(&run_of_two.ctx(), &id, false, &[]).unwrap();
     let why = || invalid(remove(&b, second, &[(&one, CLAUDE), (&two, CLAUDE)]));
@@ -692,7 +692,7 @@ fn a_program_that_is_still_open_holds_its_account_after_signing_off() {
     b.store.tick().unwrap();
     assert_eq!(open_on(&b), [(second, false)]);
     // Nor does it bring the agent back, or its issue.
-    assert!(!b.store.member_at_work(one.id).unwrap().on_shift);
+    assert!(!b.store.member_at_work(one.id).unwrap().crew.on_shift);
     says(&b, &one, &spot, Report::Ended);
     assert_eq!(open_on(&b), []);
     remove(&b, second, &[(&one, CLAUDE), (&two, CLAUDE)]).unwrap();

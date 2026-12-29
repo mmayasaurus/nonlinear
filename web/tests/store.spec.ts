@@ -21,7 +21,7 @@ async function twoIssues(call: Asks['call']) {
 
 test('the page takes its key as the app gives it, and keeps it nowhere', async ({ openWindow }) => {
   const page = await openWindow({ region: 'AT' })
-  await expect(page.getByRole('heading', { name: 'Nonlinear' })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
   await expect(page.locator('main')).not.toHaveAttribute('aria-busy')
   const found = await page.evaluate(() => {
     // WebKit complains about whoever reads this one.
@@ -78,6 +78,9 @@ test('the server is stopped hard and comes back: what was typed meanwhile is sav
   await twoIssues(nonlinear.call)
   const page = await openWindow({ shows: 'dev', mayComplain: true })
   await expect(page.getByRole('status').first()).toHaveText('here')
+  // This is the last event the window saw. It is absent from the history after a restart.
+  await page.getByRole('textbox', { name: 'A comment' }).fill('Half')
+  await expect(page.getByLabel('The draft')).toHaveText('saved')
   await nonlinear.kill()
   await expect(page.getByRole('status').first()).toHaveText('away')
   await expect(page.getByRole('row', { name: 'TST-2' })).toContainText('The second')
@@ -91,7 +94,7 @@ test('the server is stopped hard and comes back: what was typed meanwhile is sav
   await expect(page.getByRole('status').first()).toHaveText('here')
   await expect(page.getByLabel('The draft')).toHaveText('saved')
   await expect(page.getByRole('list', { name: 'Not saved' }).getByRole('listitem')).toHaveCount(0)
-  const history = await nonlinear.call({ window: { history: { issue: 'TST-1', before: null, limit: 50 } } })
+  const history = await nonlinear.call({ window: { history: { by: 'everyone', issue: 'TST-1', before: null, limit: 50 } } })
   expect(history.filter(({ what }) => what === 'issue.title').map(({ after }) => after)).toEqual(['Typed while it was gone'])
   // What was written into the title is no draft any more, now that it is the title.
   await expect
@@ -178,7 +181,7 @@ test('an issue goes to another team: a screen with its old ID keeps its draft, a
     return [store.saveField({ issue: 'TST-2' }, 'title', 'typed'), store.saveField({ issue: 'TST-2' }, 'title', 'shown')].map((one) => one !== undefined)
   })
   expect(sent).toEqual([false, false])
-  const history = await nonlinear.call({ window: { history: { issue: now, before: null, limit: 50 } } })
+  const history = await nonlinear.call({ window: { history: { by: 'everyone', issue: now, before: null, limit: 50 } } })
   expect(history.filter(({ what }) => what === 'issue.title')).toHaveLength(1)
 })
 
@@ -276,7 +279,7 @@ test('the page has the owner’s colors before anything of it runs, and no other
     })
     await held[0]?.continue()
     await expect(page.locator('main')).not.toHaveAttribute('aria-busy')
-    await expect(page.getByRole('heading', { name: 'Nonlinear' })).toBeVisible()
+    await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
     const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen)
     expect(new Set([`${theme} lexend`, ...seen])).toEqual(new Set([`${theme} lexend`]))
   }
@@ -311,7 +314,7 @@ test('an answer that gets lost on the way: the server has done it, and does it n
   const issue = await nonlinear.call({ view: { id: 'TST-1' } })
   expect(issue.title).toBe('Changed once')
   expect((await nonlinear.call({ comments: { id: 'TST-1' } })).map(({ body }) => body)).toEqual(['Only once'])
-  const history = await nonlinear.call({ window: { history: { issue: 'TST-1', before: null, limit: 50 } } })
+  const history = await nonlinear.call({ window: { history: { by: 'everyone', issue: 'TST-1', before: null, limit: 50 } } })
   expect(history.filter(({ what }) => what === 'issue.title')).toHaveLength(1)
 })
 
