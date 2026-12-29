@@ -952,7 +952,7 @@ test('emptying the trash stays as it is while it removes, sends nothing while no
   await expect(empty.getByRole('checkbox', { checked: true })).toHaveCount(2)
   await settled(page)
   await expect(empty).toBeVisible()
-  expect(await asked(page)).toEqual([`remove file 3, label 4 [${String(-208 * 60_000)},${String(-4 * 24 * 60 * 60_000)}]`])
+  expect(await asked(page)).toEqual(['remove file 3, label 4 [903,904]'])
 
   // Nonlinear goes away after the word was typed: no yes is sent.
   await openStill(page, 'TrashEmpty')
@@ -978,7 +978,7 @@ test('the question about drafts keeps the focus and says a second no above the l
   await page.clock.runFor(210)
   await expect(yes).toBeFocused()
   await expectInSight(ask.getByRole('alert').filter({ hasText: 'There is no room' }))
-  expect(await asked(page)).toEqual([`remove issue TST-16 anyway mark-1 [${String(-78 * 60_000)}]`])
+  expect(await asked(page)).toEqual(['remove issue TST-16 anyway mark-1 [916]'])
   await page.keyboard.press('Escape')
   await expect(ask).toHaveCount(0)
   await button(page, 'Empty the trash').press('Enter')
@@ -1379,7 +1379,7 @@ test('a second press closes no question again, sends nothing twice, and ticks no
   await pointAt(page, empty.getByRole('button', { name: 'Remove 1 thing for good' }))
   await twice(page, 30)
   await page.clock.runFor(250)
-  expect(await asked(page)).toEqual([`remove file 3 [${String(-208 * 60_000)}]`])
+  expect(await asked(page)).toEqual(['remove file 3 [903]'])
 })
 
 test('a compact row in the list of issues is a quarter lower, so a third more of them have room', async ({ page }) => {

@@ -80,6 +80,16 @@ fn told(b: &Bench) -> Vec<String> {
     open.into_iter().map(|ask| ask.question).collect()
 }
 
+/// One backup for each of the last days before the bench's clock. Without them there is a gap
+/// before the next one, and what is just before a gap stays.
+fn the_last_days(top: &Path) {
+    for day in 12..=14 {
+        let one = top.join(format!("2023-11-{day}T12-00-00Z"));
+        fs::create_dir_all(&one).unwrap();
+        fs::write(one.join(DATABASE), "").unwrap();
+    }
+}
+
 /// It has its name then, and all that was saved until then is in it. Clearing old ones
 /// waits for the next backup, because nothing more is done in a folder like that.
 #[test]
@@ -92,6 +102,7 @@ fn a_backup_with_its_name_counts_even_if_a_file_goes_then() {
         fs::write(top.join(name).join(DATABASE), "").unwrap();
         top.join(name)
     });
+    the_last_days(&top);
     let aside = TempDir::new().unwrap();
     let (now, new) = (b.store.now(), top.join("2023-11-14T22-13-20Z"));
     for name in ["nonlinear.db-wal", "nonlinear.db", "nonlinear.lock"] {
@@ -353,14 +364,15 @@ fn old_backups_in_a_folder_that_was_swapped_are_left_alone() {
     let b = Bench::new();
     let made = b.store.back_up().unwrap();
     // Two of the same hour, and only the newer one of them stays.
-    let old = Path::new("backups/2020-01-01T10-10-00Z");
+    let old = Path::new("backups/2023-10-20T10-10-00Z");
     let plant = |dir: &Path| {
-        for one in [old, Path::new("backups/2020-01-01T10-50-00Z")] {
+        for one in [old, Path::new("backups/2023-10-20T10-50-00Z")] {
             fs::create_dir_all(dir.join(one)).unwrap();
             fs::write(dir.join(one).join(DATABASE), "an old one").unwrap();
         }
     };
     plant(b.dir.path());
+    the_last_days(&b.store.backups());
     let clear = || b.store.clear_own(b.store.now(), &made.dir);
     let swapped = Swapped::new(&b, plant);
     clear();
@@ -431,4 +443,48 @@ fn the_copy_after_going_back_does_not_clear_a_warning_about_the_restored_files()
     assert!(!before.all().is_empty());
     store.copy_after_going_back(snapshot, &folder).unwrap();
     assert_eq!(store.read(Lacking::of).unwrap(), before);
+}
+
+/// If the backup folder can't be read when `tell` checks whether the clock jumped ahead,
+/// nothing about the `JUMPED` notice may change — it must stay open.
+#[test]
+fn an_unreadable_backup_folder_does_not_close_the_clock_notice() {
+    use std::os::unix::fs::PermissionsExt;
+    struct RestoreMode(PathBuf);
+    impl Drop for RestoreMode {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o700));
+        }
+    }
+
+    const DAY: crate::Ms = 24 * 60 * 60_000;
+    let b = Bench::new();
+    // Two backups in the same hour so stage pruning would drop the earlier one once old.
+    b.store.back_up().unwrap();
+    b.clock.advance(60_000);
+    b.store.back_up().unwrap();
+    // Jump ahead more than a month (`JUMP = 32 days`) so `waits_for_the_clock` raises `JUMPED`.
+    b.clock.advance(40 * DAY);
+    b.store.back_up().unwrap();
+
+    let clock_notice = crate::backup_notices::JUMPED.what;
+    assert!(
+        told(&b).iter().any(|text| text.starts_with(clock_notice)),
+        "clock notice must be open before the unreadable tell: {:?}",
+        told(&b)
+    );
+
+    let backups = b.store.backups();
+    let guard = RestoreMode(backups.clone());
+    fs::set_permissions(&backups, fs::Permissions::from_mode(0o000)).unwrap();
+    b.store
+        .tell(&made(&[]), None, b.store.now(), None, Second::NotChosen)
+        .unwrap();
+    drop(guard);
+
+    assert!(
+        told(&b).iter().any(|text| text.starts_with(clock_notice)),
+        "unreadable backup folder closed the clock notice: {:?}",
+        told(&b)
+    );
 }

@@ -270,9 +270,17 @@ fn is_at(path: &Path, place: &Path) -> bool {
     fs::canonicalize(path).ok() == fs::canonicalize(place).ok()
 }
 
+/// With a backup in between. If there were none for longer than a day, what was before that
+/// would stay: the clock could be the one that is wrong.
+fn two_days_go_by(b: &Bench) {
+    b.clock.advance(DAY);
+    back_up(b);
+    b.clock.advance(DAY);
+}
+
 /// Two days on, the next backup lets the first one go.
 fn the_first_backup_goes(b: &Bench, first: &Snapshot) -> Vec<LetGo> {
-    b.clock.advance(2 * DAY);
+    two_days_go_by(b);
     let went = back_up_and_look(b);
     assert!(!first.dir.exists(), "the first backup is still there");
     went
@@ -1023,7 +1031,7 @@ fn a_file_that_is_there_only_by_name_is_never_read_and_never_goes() {
 
 /// The same as `the_first_backup_goes`, but the look at the files is left to the test.
 fn the_first_backup_goes_without_a_look(b: &Bench, first: &Snapshot) {
-    b.clock.advance(2 * DAY);
+    two_days_go_by(b);
     // A backup that is there only by name for this round.
     let all = |_: &Path| true;
     b.store
@@ -1140,8 +1148,10 @@ fn no_link_is_followed_on_the_way_to_a_file() {
 
         // The backup itself says that it can't keep files behind a link. That is its own
         // affair.
-        b.clock.advance(2 * DAY);
-        let _ = b.store.back_up();
+        for _ in 0..2 {
+            b.clock.advance(DAY);
+            let _ = b.store.back_up();
+        }
         assert!(!first.dir.exists());
         b.clock.advance(2 * DAY);
         let _ = b.store.back_up();
@@ -1484,7 +1494,7 @@ fn a_second_folder_that_is_away_is_left_alone_and_tried_again() {
     let away = second.with_file_name("the disk is away");
     fs::rename(&second, &away).unwrap();
 
-    b.clock.advance(2 * DAY);
+    two_days_go_by(&b);
     b.store.take_let_go();
     // It can't be reached, and the owner is told so. The backup itself counts.
     b.store.back_up().unwrap();
@@ -1495,13 +1505,13 @@ fn a_second_folder_that_is_away_is_left_alone_and_tried_again() {
     assert!(!second.exists(), "it was made anew");
 
     fs::rename(&away, &second).unwrap();
-    b.clock.advance(HOUR);
-    let all = back_up_and_look(&b);
-    // Its own first backup is still there, because nothing was cleared while it was away.
-    b.clock.advance(HOUR);
-    let again = back_up_and_look(&b);
-    let moved =
-        went(&all, BackupFolder::Second).set_aside + went(&again, BackupFolder::Second).set_aside;
+    // Its own first backup is still there, because nothing was cleared while it was away. And it
+    // has had no new one for two days, so the first one goes after two more.
+    let mut moved = 0;
+    for _ in 0..3 {
+        b.clock.advance(DAY);
+        moved += went(&back_up_and_look(&b), BackupFolder::Second).set_aside;
+    }
     assert_eq!(moved, 1);
     assert_eq!(place(&second, &sha), "aside");
 }
@@ -1856,13 +1866,17 @@ fn the_trash_says_when_files_may_stay_longer_and_what_to_do() {
     let may_stay = |b: &Bench| b.store.trashed().unwrap().files_may_stay_longer;
     let (sha, first) = only_the_first_backup_needs(&b, b"stays while something is in the way");
     assert_eq!(may_stay(&b), Vec::<String>::new());
+    b.clock.advance(DAY);
+    back_up(&b);
     let note = backups(&b).join("notes of mine.txt");
     fs::write(&note, b"the owner's").unwrap();
     let unfinished = second.join("2020-01-01T00-00-00Z.partial");
     fs::create_dir(&unfinished).unwrap();
     fs::write(unfinished.join("somebody's"), b"so it isn't cleared").unwrap();
 
-    let all = the_first_backup_goes(&b, &first);
+    b.clock.advance(DAY);
+    let all = back_up_and_look(&b);
+    assert!(!first.dir.exists());
     assert_eq!(doubt(&all, BackupFolder::First), Some(Doubt::NotABackup));
     assert_eq!(
         may_stay(&b),
@@ -1910,7 +1924,7 @@ fn the_trash_says_when_files_stay_although_nothing_is_in_the_way() {
     let (sha, first) = only_the_first_backup_needs(&b, b"its content is somewhere else");
     let content = kept(&backups(&b), &sha);
     let by_name = |path: &Path| is_at(path, &content);
-    b.clock.advance(2 * DAY);
+    two_days_go_by(&b);
     b.store
         .back_up_meddled(&Meddle {
             only_by_name: &by_name,
@@ -2250,7 +2264,7 @@ fn a_slow_second_copy_keeps_its_source_and_files() {
                 b.clock.advance(MINUTE);
                 removed_for_good(&b, file);
                 back_up(&b);
-                b.clock.advance(2 * DAY);
+                two_days_go_by(&b);
                 back_up(&b);
                 assert_eq!(place(&backups(&b), &sha), "kept");
             }

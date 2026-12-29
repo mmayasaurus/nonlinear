@@ -154,7 +154,7 @@ Those of 1b, 7, 11 and 12, and:
 # Review Focus
 
 1. **A question in other words, another language, or with a typing error.** The right page is among the first five. Task 1 measured the first two. Try typing errors in Task 5.
-2. **A private page, a folder closed to agents, a chat, something in the trash.** Nowhere, and it changes nothing in the order of what is there. Pinned in Tasks 5, 6, 9 and 8.
+2. **A page that agents can't see, a folder closed to them, a chat, something in the trash.** Nowhere, and it changes nothing in the order of what is there. Pinned in Tasks 5, 6, 9 and 8.
 3. **5,000 pages at the first start, while three agents claim and save.** Nobody waits. Pinned in Tasks 4 and 8.
 4. **A page that was right a year ago.** The hit says that nobody has checked it since. Pinned in Tasks 5 and 6.
 5. **A repository with 50,000 files, generated code, and a file that hangs the parser.** The map is there within the time of Task 1, and names what it left out. Pinned in Tasks 9 and 12.
@@ -335,6 +335,8 @@ switched_off_nothing_of_it_runs()                // no `finder`, no new numbers,
 
 ### Task 5: One search
 
+*(The guide, 2026-12-29: `Finds` gets a group of its own at its end, `guide`, with the articles that fit: [the guide](2026-12-29-the-guide.md), Task 9. They are not kept in the database, because they aren't the owner's data.)*
+
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 21 keeps what was asked and not found.*
 
 **Files:** Create: `crates/core/src/find/search.rs`, `crates/wire/src/find.rs`. Modify: `crates/core/src/{search,brief_facts}.rs`, `crates/server/src/call.rs`, a numbered file in `migrations/`. Test: `crates/core/tests/find.rs`, `crates/server/tests/find_old.rs`
@@ -348,8 +350,8 @@ switched_off_nothing_of_it_runs()                // no `finder`, no new numbers,
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 refunds_finds_giving_money_back()   an_id_a_name_and_a_whole_phrase_stand_first()
-hidden_texts_change_nothing()                    // private, closed folder, other team, trash: with rows made to turn FTS5's order around, search and the briefing's decisions are the same byte for byte
-a_text_hidden_after_it_was_read_is_gone_at_once()   // made private, moved to another team, its folder closed: from hits, order, counts and "nothing fits", by words and by meaning. Back again, it is found again
+hidden_texts_change_nothing()                    // a page that agents can't see, closed folder, other team, trash: with rows made to turn FTS5's order around, search and the briefing's decisions are the same byte for byte
+a_text_hidden_after_it_was_read_is_gone_at_once()   // "Your agents" in "Share…" set to "Can't see it", moved to another team, its folder closed: from hits, order, counts and "nothing fits", by words and by meaning. Back again, it is found again
 a_reader_that_nobody_knows_sees_the_least()      // a call of `non mcp` without an agent
 a_hit_opens_the_very_paragraph()                 // with two equal headings and two equal paragraphs; changed since: "This was changed since"
 an_old_page_says_so_in_its_hit()                 // never checked, due, changed since. With 7a
@@ -367,6 +369,8 @@ ten_searches_a_second_with_50000_passages()      // each within 100 ms, not coun
 
 ### Task 6: `non`, MCP, and the briefing
 
+*(The guide, 2026-12-29: `non guide [words]` and the MCP tool `guide` stand beside `non search`: [the guide](2026-12-29-the-guide.md), Task 9. They say how Nonlinear itself works, also while it is stopped. A briefing never has them.)*
+
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 19 adds one more reason for a page in a brief: it describes the files of this work. Its Task 21 takes pairs of close passages from the search by meaning.*
 
 **Files:** Create: `crates/non/src/find.rs`, `crates/core/src/find/map.rs`. Modify: `args.rs`, `mcp.rs`, `help.txt`, `show.rs`, `brief_parts.rs`, `docs/guide/for-agents.md`. Test: `crates/non/tests/find.rs`, `crates/core/tests/map.rs`
@@ -383,6 +387,8 @@ Commands: `non search "…" [--words] [--limit 20]`; `non map [NAME] [--all]`. A
 - [ ] **Step 2: Run them, implement, run, commit.** `git commit -m "non: find by meaning, read the map, and brief with the pages that fit"`
 
 ### Task 7: The screens
+
+*(The guide, 2026-12-29: the search screen shows the articles that fit as its last group, "From the guide", as `⌘K` does by words from the guide's Task 5 on: [the guide](2026-12-29-the-guide.md), Task 9.)*
 
 **Files:** Create: `web/src/screens/finding/Finding.tsx`, `web/src/screens/docs/Map.tsx`. Modify: the search and `⌘K` of 1b, stage 13's table (`SETTINGS`, `Chapter::Finding`), `stories/`. Test: `web/tests/finding.spec.ts`
 *(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): `Finding` sits under **This Mac** in Preferences' grouped left list once Preferences passes six sections, waiting for the owner; the repository switches sit on A repository's page.)*

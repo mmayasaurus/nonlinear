@@ -87,7 +87,7 @@ A search for Unix and Mac calls finds 130 of our 484 Rust files: 36 of 232 outsi
 ### One place for each difference
 
 - **`crates/win`** (new): only for Windows, and empty everywhere else. The one crate besides the app that may use `unsafe`, and only where neither Rust's library nor a package here has a safe way: `deny` in its own `Cargo.toml`, `allow` at the top of its one file, a `SAFETY:` line at each call, safe functions to the outside. All others keep the workspace's `forbid`. Task 2 writes this exception into `AGENTS.md`, in the commit that makes the crate.
-- **`wire/src/places.rs`** (new): folders, which file it is, who may read, names.
+- **`wire/src/system_paths.rs`** (new): folders, which file it is, who may read, names.
 - **`core/src/swap.rs`** (new): moves and swaps. **`server/src/proc_group.rs`** (new): programs and how they end. **`non/src/os.rs`** (new): what `non` asks of the system.
 - **`server/src/safe.rs`, `downloaded.rs`:** stay, with a part for Windows.
 - **`app/src/platform/`** (new): `mac.rs` moves there unchanged, `win.rs` is new.
@@ -126,7 +126,7 @@ Claude Code starts a hook directly if its entry has `args`. Then nothing is quot
 | Tabs (stage 4, Task 14) | ⌘T, ⌘W, ⇧⌘T, ⌃Tab, ⌘1 to ⌘9 | `Ctrl+T`, `Ctrl+W`, `Ctrl+Shift+T`, `Ctrl+Tab`, `Ctrl+1` to `Ctrl+9`, from the app's menu | In Edge they stay Edge's, which has tabs of its own. There no page of ours shows them |
 | Another window, choose a row | ⌘ and a press | `Ctrl` and a press | On a Mac `Ctrl` and a press is the other button. `popup.tsx` and `in-place.tsx` go by that, and mustn't on Windows |
 
-In the app the browser's own keys are off (`browser_accelerator_keys(false)`): search, print, reload, zoom, back and forward. In Edge `/` opens the search if `Ctrl+K` can't be had. `takenOnWindows` lists what stays Windows' and Edge's, but for those that the app's menu gives to Tabs: `Alt+F4`, `Alt+Tab`, `Ctrl+W/Q/N/T/R/P/S/O/L/H/J/U`, `Ctrl+Shift+T/I/Z`, `F5`, `F12`, `Ctrl++`, `Ctrl+-`, `Ctrl+0`, `Ctrl+C/X/V/Y`. A letter with AltGr comes as Ctrl and Alt, and is never a key of ours.
+In the app the browser's own keys are off (`browser_accelerator_keys(false)`): search, print, reload, zoom, back and forward. In Edge `/` opens the search if `Ctrl+K` can't be had. `takenOnWindows` lists what stays Windows' and Edge's, but for those that the app's menu gives to Tabs: `Alt+F4`, `Alt+Tab`, `Ctrl+W/Q/N/T/R/O/L/H/J/U`, `Ctrl+Shift+T/I/Z`, `F5`, `F12`, `Ctrl++`, `Ctrl+-`, `Ctrl+0`, `Ctrl+C/X/V/Y`. A letter with AltGr comes as Ctrl and Alt, and is never a key of ours. `Ctrl+F`, `Ctrl+S` and `Ctrl+P` are ours where a screen of ours answers them (search in what is shown, save a file, find a file by name), as `⌘F`, `⌘S` and `⌘P` are on the Mac; elsewhere they do nothing in the app.
 
 ### Tests on GitHub's Windows computers
 
@@ -205,7 +205,7 @@ Task 1. **G** is GitHub's computer, **PC** the owner's.
 
 ```
 crates/win/                              the calls of Windows itself (2, 3, 4, 6)
-crates/wire/src/{places,system_words}.rs folders, files and names; what a thing is called on this system (2, 7)
+crates/wire/src/{system_paths,system_words}.rs folders, files and names; what a thing is called on this system (2, 7)
 crates/core/src/swap.rs                  moves and swaps (3)
 crates/core/src/before_start_read_me_win.txt   what to do by hand, for Windows (3)
 crates/server/src/proc_group.rs          programs, and how they end (4)
@@ -240,7 +240,7 @@ The browser first: what could lose work or show a key lies in `wire`, `core`, `s
 
 ### Task 2: Which file, whose folder, who may read
 
-**Files:** Create: `crates/win/`, `crates/win/tests/rules.rs`, `crates/wire/src/places.rs`, `crates/wire/tests/places.rs`. Modify: `AGENTS.md` (where `unsafe` may stand), `Cargo.toml`, `deny.toml`, `scripts/rust-part.sh` (the list of crates), `ci.yml` (`windows`), `crates/wire/src/{lib,server_file}.rs`, and what uses a mode or a file's number in `crates/core/src/`. Test: also `crates/core/tests/{files,home}.rs`
+**Files:** Create: `crates/win/`, `crates/win/tests/rules.rs`, `crates/wire/src/system_paths.rs`, `crates/wire/tests/system_paths.rs`. Modify: `AGENTS.md` (where `unsafe` may stand), `Cargo.toml`, `deny.toml`, `scripts/rust-part.sh` (the list of crates), `ci.yml` (`windows`), `crates/wire/src/{lib,server_file}.rs`, and what uses a mode or a file's number in `crates/core/src/`. Test: also `crates/core/tests/{files,home}.rs`
 
 **Interfaces. Produces** in `crates/win` (Windows only; each gives `io::Result` unless it says otherwise):
 
@@ -252,7 +252,7 @@ pub fn who_may(path: &Path) -> (String, Vec<String>);               // the owner
 pub fn home_of_the_account() -> PathBuf;                            // GetUserProfileDirectoryW, whatever USERPROFILE says
 ```
 
-in `wire::places`, for every system: `everyday_folder()`, `accounts_folder()`, `file_identity(path) -> io::Result<FileIdentity>`, `is_same_path(a, b) -> bool`, `real_path(path)` (by `dunce`, so without `\\?\`), `make_private_dir(path)`, `private_file_options() -> OpenOptions`, `sync_folder(dir)`, `sqlite_address(db) -> String`, `max_database_path() -> usize`, `safe_copy_name(name, room) -> String`, `find_program(folders, name) -> Option<PathBuf>`. `core::disk` keeps its switch for tests and calls `sync_folder`. `FolderId.inode` becomes a `u128`, as text in `server.json`.
+in `wire::system_paths`, for every system: `everyday_folder()`, `accounts_folder()`, `file_identity(path) -> io::Result<FileIdentity>`, `is_same_path(a, b) -> bool`, `real_path(path)` (by `dunce`, so without `\\?\`), `make_private_dir(path)`, `private_file_options() -> OpenOptions`, `sync_folder(dir)`, `sqlite_address(db) -> String`, `max_database_path() -> usize`, `safe_copy_name(name, room) -> String`, `find_program(folders, name) -> Option<PathBuf>`. `core::disk` keeps its switch for tests and calls `sync_folder`. `FolderId.inode` becomes a `u128`, as text in `server.json`.
 
 **How:** The folder goes by `USERPROFILE`, as it goes by `HOME` on the Mac, so that one variable is enough for a test. A path for SQLite is `file:///C:/…`; one on a network drive without a letter SQLite refuses itself. The path of a database can have 251 characters: 260 with the end, less SQLite's `-journal`. `find_program` takes `.exe` before `.cmd`. Rust's own documentation says that its way to start a `.cmd` may go. So where only that is there, the page names the maker's own installer.
 
@@ -283,7 +283,7 @@ pub fn finish_a_swap(data: &Path) -> Result<bool, CoreError>;       // first thi
 
 **Files:** Create: `crates/server/src/proc_group.rs`, `crates/server/tests/proc_group.rs`. Modify: `crates/server/Cargo.toml` (`nix`, `rustix` for Unix only), `crates/server/src/{lib,programs,gh,git,watch,work,removed,settings_file}.rs`, `crates/server/src/usage/tokens.rs`, `crates/server/examples/test_copy.rs`. Test: also `crates/server/tests/{removed,watch,program}.rs`
 
-**Interfaces. Consumes:** `wire::places`, `core::swap::exchange_files`. **Produces:** `win::is_local(path) -> io::Result<bool>`; in `server::proc_group`: `Tree::start(Command) -> io::Result<Tree>`, `Tree::has_ended(&mut self) -> bool`, `Tree::end(&mut self) -> Option<i32>`, and `Drop` ends it; `hear(out, err, most, patience, stop) -> Heard` (two threads on Windows); `home_by_account()`; `asked_to_stop()`; `lock_of_an_account(folder) -> io::Result<File>`; `read_exact_at(file, buf, offset)`.
+**Interfaces. Consumes:** `wire::system_paths`, `core::swap::exchange_files`. **Produces:** `win::is_local(path) -> io::Result<bool>`; in `server::proc_group`: `Tree::start(Command) -> io::Result<Tree>`, `Tree::has_ended(&mut self) -> bool`, `Tree::end(&mut self) -> Option<i32>`, and `Drop` ends it; `hear(out, err, most, patience, stop) -> Heard` (two threads on Windows); `home_by_account()`; `asked_to_stop()`; `lock_of_an_account(folder) -> io::Result<File>`; `read_exact_at(file, buf, offset)`.
 
 **How:** `Tree` is `process-wrap`'s `JobObject` with `KillOnDrop`, and `CREATE_NO_WINDOW`, or a black window flashes at each check. A server in a console hears Ctrl-C, Ctrl-Break and the closed window, and has five seconds then. Shutting down is a hard stop for it, which it stands. `Rescan` from `notify` (changes were lost) counts as a change. A network drive is refused, also as `\\server\share`. `Seen::replace` stays as it is over the new `exchange_files`, so the hooks page works on Windows. Paths go to `git` as UTF-8 with `/`.
 
@@ -321,7 +321,7 @@ pub fn finish_a_swap(data: &Path) -> Result<bool, CoreError>;       // first thi
 
 **How:** The value `mac` for the font in `look.rs` stays in the database; what is shown is "Your PC's own font".
 
-- [ ] **Step 1: Write the failing tests:** `ctrl_does_on_windows_what_command_does_on_a_mac` (and ⌘ does nothing there; the caps say `Ctrl` `K`; none of ours is in `takenOnWindows` but the keys of Tabs, and those only in the app); `alt_and_an_arrow_go_back_and_forward`, also from a card; `shift_alt_and_an_arrow_move_a_card`, and on a Mac ⌥ and an arrow still does; `ctrl_and_a_press_chooses_and_opens_no_menu`; `altgr_is_no_key_of_ours`; `no_screen_knows_a_key_by_itself` (a search over `web/src/`); each screen in the three `looks` with `expectWellMade`, as Windows, in Chromium; `no_sentence_for_windows_names_a_mac` (all sentences of the server and the page, as Windows), and as the Mac not one of them has changed.
+- [ ] **Step 1: Write the failing tests:** `ctrl_does_on_windows_what_command_does_on_a_mac` (and ⌘ does nothing there; the caps say `Ctrl` `K`; none of ours is in `takenOnWindows` but the keys of Tabs, and those only in the app; `Ctrl` with F, S and P does what our screen there does); `alt_and_an_arrow_go_back_and_forward`, also from a card; `shift_alt_and_an_arrow_move_a_card`, and on a Mac ⌥ and an arrow still does; `ctrl_and_a_press_chooses_and_opens_no_menu`; `altgr_is_no_key_of_ours`; `no_screen_knows_a_key_by_itself` (a search over `web/src/`); each screen in the three `looks` with `expectWellMade`, as Windows, in Chromium; `no_sentence_for_windows_names_a_mac` (all sentences of the server and the page, as Windows), and as the Mac not one of them has changed.
 - [ ] **Step 2: Run, implement, run,** `ways.spec` too. **Commit.** `git commit -m "web, core, server: the keys and words of Windows"`
 
 ### Task 8: Every test on Windows
@@ -344,7 +344,7 @@ pub fn finish_a_swap(data: &Path) -> Result<bool, CoreError>;       // first thi
 | Part | On Windows |
 |---|---|
 | Where our own pages are | `http://tauri.localhost/` instead of `tauri://localhost/`: `OWN` in `windows.rs` |
-| The walls | `WebResourceRequested` on everything, with the filter that also hears frames. Two hosts go through, compared whole: `127.0.0.1` for the board, and `tauri.localhost` for our own pages, which Tauri answers itself. All else gets a no. Names: what Task 1 showed. The bridge: `IsWebMessageEnabled` and `AreHostObjectsAllowed` off, before our page loads. WebRTC has two walls, as on the Mac: our script in every frame, and one outside of the page: `force-webrtc-ip-handling-policy=disable_non_proxied_udp`, with the proxy that leads nowhere. Flags may go at any time, so a try holds each one, and the log says if one is missing |
+| The walls | `WebResourceRequested` on everything, with the filter that also hears frames. Two hosts go through, compared whole: `127.0.0.1` for the board, and `tauri.localhost` for our own pages, which Tauri answers itself. All else gets a no. Names: what Task 1 showed. The bridge: `IsWebMessageEnabled` and `AreHostObjectsAllowed` off in every web view that shows the board, before our page loads. The pane is a web view of its own and the only one where the first stays on, because it speaks with the app by it. What may be framed is the list `FRAMES` of `pages.rs`, as on the Mac. WebRTC has two walls, as on the Mac: our script in every frame, and one outside of the page: `force-webrtc-ip-handling-policy=disable_non_proxied_udp`, with the proxy that leads nowhere. Flags may go at any time, so a try holds each one, and the log says if one is missing |
 | A hidden window | `background_throttling` does nothing there. What Task 1 showed. Own flags have to repeat the three that Tauri sets |
 | Leaving | The X asks the page, as on the Mac, and the app stays in the tray. At shutdown Windows asks with `WM_QUERYENDSESSION`, which Tauri doesn't pass on. So the app listens itself, and says no while something isn't saved, and why. After five seconds Windows shows that to the owner, who can shut down anyway |
 | Notices | WinRT by the `windows` crate, with our identifier. The installer makes the entry in the Start menu that they need. They are taken away again by their name |
@@ -360,7 +360,7 @@ pub fn finish_a_swap(data: &Path) -> Result<bool, CoreError>;       // first thi
 
 `icon.ico` comes from `cargo tauri icon`, which `make-icons.py` calls. `whole.rs` asks for `non-x86_64-pc-windows-msvc.exe`. The build looks for `C:\Users\` in what it made.
 
-- [ ] **Step 1: Write the failing tests:** `rules.rs` on three systems (`windows_are_made_in_one_place_and_each_has_what_it_needs`, `no_page_can_call_the_app`, and `only_three_files_talk_to_the_mac_itself` with its twin for Windows); every try that the job `page` names, in WebView2, and of those `a_page_cant_call_another_computer` (WebRTC) twice more, without our script and without the flag; `our_own_pages_open_behind_the_wall` (and `tauri.localhost.example.org` gets a no); `a_hidden_window_goes_on`; `ten_windows_each_hear_a_change`; `uninstalling_leaves_the_data` (also with "Delete the application data" ticked, and after an update); `an_app_without_non_isnt_built`; `the_path_gets_one_entry_and_loses_only_ours` (on a made-up registry key); `each_reason_for_windows_has_steps_for_file_explorer`; `a_folder_that_cant_be_recycled_stays`.
+- [ ] **Step 1: Write the failing tests:** `rules.rs` on three systems (`windows_are_made_in_one_place_and_each_has_what_it_needs`, `no_page_can_call_the_app`, and `only_three_files_talk_to_the_mac_itself` with its twin for Windows); every try that the job `page` names, in WebView2, and of those `a_page_cant_call_another_computer` (WebRTC) twice more, without our script and without the flag; `our_own_pages_open_behind_the_wall` (and `tauri.localhost.example.org` gets a no); `a_file_that_would_run_is_not_opened` (`Desk::open_file` refuses Windows' own endings as it does the Mac's: `.bat`, `.cmd`, `.com`, `.exe`, `.hta`, `.js`, `.lnk`, `.msi`, `.ps1`, `.reg`, `.scr`, `.vbs`, `.wsf`, in capitals and with a dot or a space behind them, and whatever else Windows names as runnable); `a_hidden_window_goes_on`; `ten_windows_each_hear_a_change`; `uninstalling_leaves_the_data` (also with "Delete the application data" ticked, and after an update); `an_app_without_non_isnt_built`; `the_path_gets_one_entry_and_loses_only_ours` (on a made-up registry key); `each_reason_for_windows_has_steps_for_file_explorer`; `a_folder_that_cant_be_recycled_stays`.
 - [ ] **Step 2: Run, implement, run,** the tries on GitHub and on the PC. **Commit** in at least four steps: the move of `mac.rs` alone, the window and its walls, what surrounds it, the installer. `git commit -m "app: the window on Windows"`
 
 ### Task 10: Prove it, attack it, use it
@@ -373,7 +373,7 @@ pub fn finish_a_swap(data: &Path) -> Result<bool, CoreError>;       // first thi
   - [ ] **First start:** download it. "Windows protected your PC", "More info", "Run anyway". Then one window.
   - [ ] **Window and tray:** make an issue, press X, start it again from the Start menu: the same window, and no second one. Quit in the tray, start it, the issue is there.
   - [ ] **Keys:** `Ctrl+K`, `Ctrl+Z`, `Ctrl+Enter`, `Ctrl+F`, `Alt+←`, `Shift+Alt+←` on a card, `Ctrl` and a press on a row and on a link.
-  - [ ] **Files:** attach a PDF and a `.bat`. Open, show in File Explorer, save as (not into Nonlinear's own folder). Windows asks before it runs the `.bat`.
+  - [ ] **Files:** attach a PDF and a `.bat`. The PDF opens. The `.bat` doesn't: "This file would run a program, so Nonlinear doesn't open it", with "Show in File Explorer". Save both (not into Nonlinear's own folder).
   - [ ] **Going back:** back up, change something, go back. "Nonlinear before …" lies beside the data folder.
   - [ ] **AI programs:** let agents find `non`, add the hooks, start one with `non run`. Sign in to a second account and remove it: its folder is in the Recycle Bin.
   - [ ] **The vault:** a key for tests still works after a restart, stands in Credential Manager, and goes when you take it away.
@@ -382,6 +382,7 @@ pub fn finish_a_swap(data: &Path) -> Result<bool, CoreError>;       // first thi
   - [ ] **Sign-in and shutdown:** sign out and in: it is in the tray, without a window. Shut down with something half written: Windows waits and says why.
   - [ ] **Without a mouse, and with Narrator:** list, issue, settings.
   - [ ] **Remove it:** your data is still there.
+- [ ] **The guide:** its articles show the keys of Windows by themselves, because they take them from `keys.ts` ([the guide](2026-12-29-the-guide.md)). A helper who hasn't seen the code does what five of them say on the PC, and the line `guide` of `keys.ts` names the key that opens the guide there.
 - [ ] **Step 4: Commit:** `git commit -m "docs: record what the Windows PC showed"`
 
 ---
