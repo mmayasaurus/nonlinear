@@ -297,7 +297,14 @@ fn every_name_is_written_the_same_way() {
     assert_eq!(to_value(Outcome::SentBack).unwrap(), "sent_back");
     let level = "agent".to_owned();
     let needs = json!({ "needs_check": { "level": "agent" } });
-    assert_eq!(to_value(Outcome::NeedsCheck { level }).unwrap(), needs);
+    assert_eq!(
+        to_value(Outcome::NeedsCheck {
+            level,
+            own_checks: false
+        })
+        .unwrap(),
+        needs
+    );
     assert_eq!(to_value(NextKind::Answered).unwrap(), "answered");
     assert_eq!(to_value(Sign::Running).unwrap(), "running");
 }
@@ -310,7 +317,7 @@ fn rows_and_what_they_come_with_look_like_this() {
         "priority": 1, "type": "bug", "area": null, "project": 2, "parent": "TST-7",
         "labels": [3, 5], "owners": ["owner", "agent-a"],
         "claim": { "crew": "agent-a", "kind": "work", "since": 1, "last_heard": 2,
-                   "running_quiet": false },
+                   "running_quiet": false, "ends_at": 3 },
         "flags": [ "stuck", "waiting_on_you", "needs_your_check", "needs_owner", "running_quiet",
                    { "blocked": { "by": ["TST-2"] } }, { "same_files": { "with": ["TST-3"] } },
                    "flagged" ],
@@ -319,6 +326,7 @@ fn rows_and_what_they_come_with_look_like_this() {
                     "from_outside": false }],
         "pulls_in_all": 12, "due_on": "2026-12-31", "order": -1.5, "outside": false, "created_at": 1,
         "updated_at": 2, "finished_at": null,
+        "created_by": "agent-a",
     });
     let read: IssueRow = from_value(row.clone()).unwrap();
     // In the order in which they are shown.
@@ -339,7 +347,9 @@ fn rows_and_what_they_come_with_look_like_this() {
 
     let line = json!({
         "event": 9, "step": 8, "at": 1, "by": "agent-a", "issue": "TST-1", "what": "issue.status",
-        "before": "To do", "after": null, "can_undo": false, "undone": true, "outside": true,
+        "before": "To do", "after": null, "imported": false, "can_undo": false, "undone": true, "outside": true,
+        "together": 2, "undone_by": "owner",
+        "why_not": "This was taken back already, so nothing changed.",
     });
     let read: HistoryLine = from_value(line.clone()).unwrap();
     assert_eq!(to_value(&read).unwrap(), line);
@@ -379,9 +389,9 @@ fn what_the_page_about_the_crew_gets_looks_like_this() {
         "held_by": [["TST-1", "a session"]], "all": 30,
     });
     let crew = json!({ "id": 1, "name": "agent-a", "family": "one", "portrait": null,
-                       "strengths": "", "account": "Claude", "teams": ["TST"], "teams_in_trash": [] });
-    let member = json!({ "crew": crew, "on_shift": true, "working": false, "last_heard": 5,
-                         "work": work });
+                       "strengths": "", "account": "Claude", "teams": ["TST"], "teams_in_trash": [],
+                       "on_shift": true });
+    let member = json!({ "crew": crew, "working": false, "last_heard": 5, "work": work });
     let read: CrewMember = from_value(member.clone()).unwrap();
     assert_eq!(to_value(&read).unwrap(), member);
     let became = [
@@ -404,10 +414,23 @@ fn what_the_page_about_the_crew_gets_looks_like_this() {
     let account = json!({
         "id": null, "label": "Claude", "program": "claude", "family": "Claude",
         "signed_in": "plan", "installed": true, "version": "2.1.354", "own_folder": false,
-        "own_key": false, "guide": null,
+        "sign_out_warning": null, "own_key": false, "guide": null, "held": "The program is still open.",
+        "at_work": [{ "id": 1, "name": "agent-a", "on_shift": false }],
     });
     let read: AccountView = from_value(account.clone()).unwrap();
     assert_eq!(to_value(&read).unwrap(), account);
+    // As the page names them: the usual sign-in, and one with a number.
+    let which = json!({ "program": "codex", "id": null });
+    let moves = json!([{ "crew": 1, "account": { "program": "claude", "id": 7 } }]);
+    for call in [
+        json!({ "add_account": { "program": "codex", "label": "", "own_key": false, "usual": true } }),
+        json!({ "rename_account": { "account": which, "label": "Mine" } }),
+        json!({ "remove_account": { "account": which, "moves": moves } }),
+        json!({ "move_crew": { "crew": [1, 2], "account": which } }),
+    ] {
+        let read: WindowOp = from_value(call.clone()).unwrap();
+        assert_eq!(to_value(&read).unwrap(), call);
+    }
 
     let place = json!({
         "id": "codex-app", "name": "Codex, the app", "program": "codex", "in": "app",
@@ -608,26 +631,28 @@ fn the_trash_and_an_undo_look_like_this() {
     assert_eq!(
         to_value(TrashKind::ALL).unwrap(),
         json!([
-            "issue", "comment", "file", "project", "label", "fact", "crew", "team", "chat"
+            "issue", "comment", "file", "link", "project", "label", "fact", "crew", "team", "chat"
         ])
     );
     let holds = json!({
         "open_issues": 1, "finished_issues": 2, "projects": 3, "labels": 4, "files": 5,
-        "versions": 6, "comments": 7, "facts": 8, "messages": 9,
+        "versions": 6, "comments": 7, "facts": 8, "messages": 9, "project_leads": [[1, "TST"]],
     });
     same::<Trash>(json!([
         {
             "items": [], "in_backups_until": null, "other_copies": 0, "unfinished": false,
             "files_that_stay": { "sent_again": 0, "maybe_of_a_newer_copy": 0 },
+            "files_may_stay_longer": [],
         },
         {
             "items": [{
                 "kind": "comment", "id": "4", "title": "Hm.", "by": "owner", "at": 1,
-                "holds": holds, "on": "TST-1", "author": "agent-a", "fact": null,
+                "holds": holds, "shared_projects": [], "on": "TST-1", "author": "agent-a", "fact": null,
                 "project": null, "outside": true, "copy_with": [],
             }],
             "in_backups_until": 5, "other_copies": 3, "unfinished": true,
             "files_that_stay": { "sent_again": 1, "maybe_of_a_newer_copy": 2 },
+            "files_may_stay_longer": ["there is something in the way: notes.txt."],
         },
     ]));
     same::<BeforeTrash>(json!([{
@@ -648,13 +673,18 @@ fn the_trash_and_an_undo_look_like_this() {
         { "kind": "issue", "id": "TST-1", "held_by": { "crew": "agent-a", "since": 1234 } },
     ]));
     assert!(from_value::<ToTrash>(unknown).is_err());
-    same::<ShownInTrash>(json!([{ "kind": "file", "id": "4", "at": 5 }]));
+    same::<ShownInTrash>(json!([
+        { "kind": "file", "id": "4", "at": 5 },
+        { "kind": "team", "id": "TST", "at": 6, "shared_projects": [
+            { "id": 7, "title": "Shared", "teams": ["TST","TST2"] }
+        ] }
+    ]));
     // Whoever doesn't say what they saw removes nothing.
     let unseen = json!({ "kind": "file", "id": "4" });
     assert!(from_value::<ShownInTrash>(unseen).is_err());
 
     same::<Undone>(json!([{
-        "events": [7, 8],
+        "events": [7, 8], "needs_account": [],
         "message": "TST-1 is back in In progress.",
         "over": [{
             "what": "TST-1", "field": "status", "called": "status", "now": "Done",

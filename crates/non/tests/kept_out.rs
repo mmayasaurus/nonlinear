@@ -10,7 +10,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
 use common::events::{Session, claude, codex};
-use common::{Agent, Team, until_read};
+use common::{Agent, Team, program, until_read};
 use nonlinear_core::testing::owner_ctx;
 use nonlinear_core::{Change, Edit, Field, PullState, RepoFacts, RepoSeen, SeenPull, What};
 use serde_json::{Value, json};
@@ -163,7 +163,13 @@ fn non_run_says_what_to_do_after_a_claim_by_hand() {
     // What it is told to type.
     a.does(&["sign-off"]);
     assert_eq!(who_has(&a, &id), Value::Null);
-    assert_eq!(a.does(&run), "");
+    let said = a.non(&run);
+    assert_eq!((said.code, said.out.as_str()), (Some(0), ""));
+    assert_eq!(
+        said.err,
+        "This agent has no AI account, so claude starts on the usual sign-in of Claude. The owner \
+         can choose an account for it on the page of the crew.\n"
+    );
     assert!(mark.exists());
 }
 
@@ -258,7 +264,7 @@ fn an_agent_inside_non_run_reads_that_it_can_be_either_way_round() {
     let id = team.issue("One");
     let start = claude("helper").starts(&a.folder, "startup").to_string();
     fs::write(a.folder.join("start.json"), start).unwrap();
-    let non = env!("CARGO_BIN_EXE_non");
+    let non = program();
     let script = team.real(&format!(
         "unset CLAUDE_CODE_SESSION_ID; '{non}' claim {id} > claimed.txt 2>&1; \
          '{non}' hook --program claude < start.json > helper.txt 2>&1; \
@@ -299,6 +305,26 @@ fn an_agent_inside_non_run_reads_that_it_can_be_either_way_round() {
         again,
         format!("{id} is yours. To read it: non brief {id}\n")
     );
+}
+
+#[test]
+fn a_start_after_a_quiet_claim_lists_only_work_still_held() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let id = team.issue_with(json!({"title":"Old report","outside":true}));
+    a.does(&["claim", &id]);
+    later(&a, &["expires_at"], 121);
+    assert_eq!(who_has(&a, &id), Value::Null);
+    let session = codex("run-1");
+    let text = hook(&a, session, &session.starts(&a.folder, "startup")).unwrap();
+    assert!(text.contains("You have no issue."), "{text}");
+    assert!(!text.contains("Old report"), "{text}");
+    let said = a.does(&["comment", "--outside", &id, "More"]);
+    assert!(
+        said.contains(&format!("Your claim on {id} ended")),
+        "{said}"
+    );
+    assert!(said.contains("claim it again"), "{said}");
 }
 
 /// An agent whose commands name no run starts a helper that has hooks and isn't Claude

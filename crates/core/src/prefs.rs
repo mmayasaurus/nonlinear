@@ -206,7 +206,7 @@ impl Store {
 
 /// What is kept under a name. Nonlinear only writes JSON there: what isn't is as good as
 /// nothing, and `unread` names it.
-fn pref(conn: &Connection, key: &str) -> Result<Option<Value>, CoreError> {
+pub(crate) fn pref(conn: &Connection, key: &str) -> Result<Option<Value>, CoreError> {
     let sql = "SELECT value FROM prefs WHERE key = ?1";
     let text: Option<String> = conn.query_row(sql, [key], |r| r.get(0)).optional()?;
     Ok(text.and_then(|text| serde_json::from_str(&text).ok()))

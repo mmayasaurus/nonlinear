@@ -14,8 +14,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nonlinear_wire::{
-    ACCOUNTS_FOLDER, AiProgram, Op, PAID, Place, RunsOn, before_the_folder, is_readable_line, paid,
-    quoted,
+    ACCOUNTS_FOLDER, AiProgram, FolderId, Op, PAID, Place, RunsOn, SettingsOf, before_the_folder,
+    is_readable_line, paid, quoted,
 };
 use uuid::Uuid;
 
@@ -28,7 +28,8 @@ use crate::identity::{self, Named};
 use crate::output::{To, What, print};
 use crate::place::{self, CLAUDE_RUN, CODEX_RUN, CODEX_THREAD, PROGRAM, RUN};
 use crate::words::{
-    NOT_RUNNING, SPELLING, WHO, before_the_start, failed, hint, nobody, retired, unknown,
+    FOLDER_CHANGED, NO_ANSWER, NOT_RUNNING, SPELLING, WHO, before_the_start, failed, hint, nobody,
+    retired, unknown,
 };
 
 /// What a shell says of a program that isn't there, and of one that can't be started.
@@ -49,7 +50,12 @@ pub(crate) fn help() -> String {
         "Put -- before the program, so that its options stay its own.\n\n\
          While it runs, Nonlinear knows that you are at work. When it ends, what you have\n\
          claimed stays yours for up to 30 minutes, and your next run here goes on with it.\n\
-         If Nonlinear isn't running, the program starts all the same.\n\n\
+         If Nonlinear can't answer or save the sign-on, the program starts with a warning.\n\
+         It stops on a stand-down or an unknown name, or if it can't read or find the\n\
+         crew number passed down by a run.\n\
+         It also stops if it can't read the account in the reply or the account folder is\n\
+         missing or refused. If the data folder changes, it asks again. A second change\n\
+         stops the run.\n\n\
          It runs on the account that the owner has chosen for you. If that has a folder of its\n\
          own, the program gets it in CLAUDE_CONFIG_DIR or CODEX_HOME, and no token of your\n\
          shell that would go before the sign-in in there.\n\n\
@@ -211,19 +217,54 @@ impl Run<'_> {
             settings: None,
             ..here
         };
-        let runs_on = match sign_on(&home, &named, &place) {
-            Ok(runs_on) => Some(runs_on),
-            Err(Trouble::Stop(stopped)) => return Err(stopped),
-            Err(Trouble::Later(why)) => {
-                self.say(&format!(
-                    "{why}\nThe program starts all the same, on its usual sign-in. If this agent \
-                     has an account with a folder of its own, this run isn't on it."
-                ));
-                None
+        let most = longest(LONGEST, "NON_TEST_LONGEST");
+        let mut retried = false;
+        let (follow, crew, runs_on) = loop {
+            let mut client = Client::hurried(home.clone(), most);
+            if let Err(why) = client.inherit_number(&named) {
+                return Err(format!("{why}\nNothing was started.").into());
             }
+            let mut crew = None;
+            let mut runs_on = None;
+            let mut follow = Follow::new(&place);
+            let mut signed = sign_on(client, &named, &mut follow, most, &mut crew, &mut runs_on);
+            if follow.folder.is_some() && matches!(signed, Err(Trouble::Later(_))) {
+                // Our wait can end before the client gets to check the folder again.
+                let home = home.clone();
+                let was = follow.folder;
+                if within(PAUSE, move || FolderId::of(&home).ok() != was) == Some(true) {
+                    signed = Err(Trouble::Changed);
+                }
+            }
+            follow.signed_on = match signed {
+                Ok(()) => true,
+                Err(Trouble::Changed) if !retried => {
+                    // Start over with the new folder's key, crew number and account.
+                    retried = true;
+                    continue;
+                }
+                Err(Trouble::Changed) => {
+                    return Err(format!("{FOLDER_CHANGED}\nNothing was started.").into());
+                }
+                Err(Trouble::Stop(stopped)) => return Err(stopped),
+                Err(Trouble::Later(why)) => {
+                    let why = why.lines().next().unwrap_or_default();
+                    let how = match &runs_on {
+                        Some(_) if matches!(follow.place.settings, Some(SettingsOf::Folder(_))) => {
+                            "It starts on its own account."
+                        }
+                        Some(_) => "The program starts on its usual sign-in.",
+                        None => {
+                            "The program starts all the same, on its usual sign-in. If this agent \
+                             has an account with a folder of its own, this run isn't on it."
+                        }
+                    };
+                    self.say(&format!("{why} {how}"));
+                    false
+                }
+            };
+            break (follow, crew, runs_on);
         };
-        let signed_on = runs_on.is_some();
-        let follow = Follow::new(&named.name, &place, signed_on);
         if !follow.start(process::id(), &home) {
             // Then nothing will be heard of this run by itself, and it mustn't look as if.
             follow.say_that_it_is_over(&home);
@@ -234,6 +275,14 @@ impl Run<'_> {
         }
 
         let mut command = Command::new(program);
+        command.env_remove(place::RUN_CREW);
+        if let Some(crew) = crew {
+            command.env(
+                place::RUN_CREW,
+                serde_json::to_string(&crew)
+                    .map_err(|_| "This run could not pass on its crew number.".to_owned())?,
+            );
+        }
         command
             .args(words)
             .env("NONLINEAR_AGENT", &named.name)
@@ -312,93 +361,166 @@ fn keys_left(command: &Command) -> Vec<String> {
 
 /// Why nobody is signed on.
 enum Trouble {
+    /// What we learned about this run belongs to the previous data folder.
+    Changed,
     /// Nonlinear says that it can't be.
     Stop(Stopped),
-    /// It couldn't be asked. The companion tries again.
+    /// The program can start. The companion tries again.
     Later(String),
 }
 
-/// What came of asking to come on shift.
-enum Came {
-    /// On shift, and this is the account that the program is to run on.
-    On(RunsOn),
-    /// The server's word about the account can't be read.
-    Unreadable,
-    /// The crew has nobody by that name. With a name: the owner retired whoever had it.
-    Nobody(Option<String>),
+/// Keep the account even if the following sign-on never answers. Both calls
+/// share the same time limit.
+fn sign_on(
+    mut client: Client,
+    named: &Named,
+    follow: &mut Follow,
+    most: Duration,
+    crew: &mut Option<crate::client::RunCrew>,
+    runs_on: &mut Option<RunsOn>,
+) -> Result<(), Trouble> {
+    let until = Instant::now() + longest(BEFORE, "NON_TEST_BEFORE");
+    let name = named.name.clone();
+    let started = Instant::now();
+    let late = || Trouble::Later(NO_ANSWER.into());
+    let (mut client, local) = within(most, move || {
+        let key = client.local_crew_key(&name);
+        (client, key)
+    })
+    .ok_or_else(late)?;
+    follow.key = local;
+    follow.folder = client.folder;
+    let place = &mut follow.place;
+    *crew = client.crew.clone();
+    let name = named.name.clone();
+    let left = || most.saturating_sub(started.elapsed());
+    let (mut client, who) = within(left(), move || {
+        let who = client.sign_in(Some(&name), Duration::ZERO);
+        (client, who)
+    })
+    .ok_or_else(late)?;
+    *crew = client.crew.clone();
+    if who.map_err(trouble)? != SignedIn::Crew {
+        let here = place.clone();
+        let name = named.name.clone();
+        let by_name = crew.is_none();
+        let (retired_name, left_out) = within(left(), move || {
+            let retired = client.retired(&here, &name);
+            let left_out = if retired.is_none() && by_name {
+                client.left_out(&here, &name)
+            } else {
+                None
+            };
+            (retired, left_out)
+        })
+        .unwrap_or_default();
+        if let Some(name) = retired_name {
+            let mut failed = retired(&name);
+            failed.message.push_str("\nNothing was started.");
+            return Err(Trouble::Stop(failed.into()));
+        }
+        if crew.is_some() {
+            return Err(Trouble::Stop(
+                format!("{}\nNothing was started.", crate::client::LOST_NUMBER).into(),
+            ));
+        }
+        let who = unknown(named);
+        let advice = left_out.as_deref().unwrap_or(SPELLING);
+        return Err(Trouble::Stop(
+            format!("{WHO}\n{who}\n{advice}\nNothing was started.").into(),
+        ));
+    }
+    follow.key = client.signed_key();
+    follow.folder = client.folder;
+    // Keep what each call learned before waiting for the next one.
+    let ask = |mut client: Client, here: Place, op, left| {
+        within(left, move || {
+            let answer = client.call_with_notice(&here, op, left, false);
+            (client, answer)
+        })
+        .ok_or_else(late)
+    };
+    let (mut client, answer) = ask(client, place.clone(), Op::RunsOn, left())?;
+    if let Some(key) = client.signed_key() {
+        follow.key = Some(key);
+    }
+    let answer = answer.map_err(|error| match error {
+        ClientError::Unclear {
+            why,
+            status: Some(200),
+        } => Trouble::Stop(format!("{why}\nNothing was started.").into()),
+        other => trouble(other),
+    })?;
+    *runs_on = shaped(&answer.ok);
+    let Some(account) = runs_on.as_ref() else {
+        return Err(Trouble::Stop(
+            "Nonlinear answered in a way that this `non` doesn't know, so it can't \
+             tell which account this agent runs on. Both have to be from the same \
+             version.\nNothing was started."
+                .to_owned()
+                .into(),
+        ));
+    };
+    // The crew's choice may already have changed. Say which folder the program will use.
+    place.settings = Some(match &account.folder {
+        Some(folder) if for_another(account, &place.program).is_none() => {
+            SettingsOf::Folder(folder.clone())
+        }
+        _ => SettingsOf::Usual,
+    });
+    let mut wait = left();
+    loop {
+        let on = Op::SignOn {
+            hooked: false,
+            wrapped: true,
+            take_over: false,
+        };
+        let (back, answer) = ask(client, place.clone(), on, wait)?;
+        if let Some(key) = back.signed_key() {
+            follow.key = Some(key);
+        }
+        match answer {
+            Ok(_) => return Ok(()),
+            Err(ClientError::Refused(body))
+                if body.stand_down.is_some()
+                    && body.detail["same_place"] == true
+                    && Instant::now() < until =>
+            {
+                client = back;
+                wait = most;
+                thread::sleep(PAUSE);
+            }
+            Err(error) => return Err(trouble(error)),
+        }
+    }
 }
 
-/// Signs on, and gives back which account the program is to run on.
-fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<RunsOn, Trouble> {
-    let most = longest(LONGEST, "NON_TEST_LONGEST");
-    let until = Instant::now() + longest(BEFORE, "NON_TEST_BEFORE");
-    loop {
-        let (mut client, name, place) = (
-            Client::hurried(home.into(), most),
-            named.name.clone(),
-            place.clone(),
-        );
-        let asked = within(most, move || {
-            let signed_in = client.sign_in(Some(&name), Duration::ZERO)?;
-            if signed_in != SignedIn::Crew {
-                // The name of somebody who was retired is in no file any more.
-                return Ok(Came::Nobody(client.retired(&place, &name)));
-            }
-            // First, because without its account nobody comes on shift. Also not if the answer
-            // isn't known: then nothing is started, and a sign-on would keep the next run out.
-            let runs_on = client.call_with_notice(&place, Op::RunsOn, Duration::ZERO, false)?;
-            let Some(runs_on) = shaped(&runs_on.ok) else {
-                return Ok(Came::Unreadable);
-            };
-            let on = Op::SignOn {
-                hooked: false,
-                wrapped: true,
-                take_over: false,
-            };
-            client.call_with_notice(&place, on, Duration::ZERO, false)?;
-            Ok(Came::On(runs_on))
-        });
-        let error = match asked {
-            Some(Ok(Came::On(runs_on))) => return Ok(runs_on),
-            Some(Ok(Came::Unreadable)) => {
-                let why = "Nonlinear answered in a way that this `non` doesn't know, so it can't \
-                           tell which account this agent runs on. Both have to be from the same \
-                           version.\nNothing was started.";
-                return Err(Trouble::Stop(why.to_owned().into()));
-            }
-            Some(Ok(Came::Nobody(Some(name)))) => {
-                let mut failed = retired(&name);
-                failed.message.push_str("\nNothing was started.");
-                return Err(Trouble::Stop(failed.into()));
-            }
-            Some(Ok(Came::Nobody(None))) => {
-                let who = unknown(named);
-                let why = format!("{WHO}\n{who}\n{SPELLING}\nNothing was started.");
-                return Err(Trouble::Stop(why.into()));
-            }
-            Some(Err(error)) => error,
-            None => ClientError::Late(LONGEST),
-        };
-        let refused = match &error {
-            ClientError::Refused(body) => body,
-            ClientError::Words(why) => return Err(Trouble::Later(why.clone())),
-            _ => return Err(Trouble::Later(NOT_RUNNING.into())),
-        };
-        let ends_soon = refused.detail["same_place"] == true;
-        if ends_soon && Instant::now() < until {
-            thread::sleep(PAUSE);
-            continue;
+fn trouble(error: ClientError) -> Trouble {
+    let refused = match error {
+        ClientError::FolderChanged => return Trouble::Changed,
+        ClientError::Refused(body)
+            if body.stand_down.is_some()
+                || body.detail["account_folder_gone"] == true
+                || body.detail["crew_gone"] == true =>
+        {
+            body
         }
-        let nameless = ends_soon && refused.detail["no_run"] == true;
-        let on = args::Command::SignOn { take_over: false };
-        let mut failed = failed(error, &on);
-        failed.hint = match nameless {
-            true => Some(before_the_start(&failed)),
-            false => hint(&failed, &on),
-        };
-        failed.message.push_str("\nNothing was started.");
-        return Err(Trouble::Stop(failed.into()));
-    }
+        ClientError::Refused(body) => return Trouble::Later(body.message),
+        ClientError::Words(why) | ClientError::Unclear { why, .. } => return Trouble::Later(why),
+        ClientError::NotRunning => return Trouble::Later(NOT_RUNNING.into()),
+        ClientError::Later(why) => return trouble(*why),
+        _ => return Trouble::Later(NO_ANSWER.into()),
+    };
+
+    let nameless = refused.detail["same_place"] == true && refused.detail["no_run"] == true;
+    let on = args::Command::SignOn { take_over: false };
+    let mut failed = failed(ClientError::Refused(refused), &on);
+    failed.hint = match nameless {
+        true => Some(before_the_start(&failed)),
+        false => hint(&failed, &on),
+    };
+    failed.message.push_str("\nNothing was started.");
+    Trouble::Stop(failed.into())
 }
 
 /// Where a run keeps what the owner has in a program's variable while an account's folder is in
@@ -462,22 +584,29 @@ fn folders(
     changes
 }
 
-/// What there is to know if the agent's account is for another program than this one. Of a
-/// program that nobody knows, such as a script that starts one, nothing can be said.
+/// Which program the account is for, if that is known to be another than this one.
+fn for_another(runs_on: &RunsOn, program: &str) -> Option<AiProgram> {
+    let started = AiProgram::from_command(program)?;
+    runs_on.program.filter(|of| *of != started)
+}
+
+/// What there is to know if the agent has no account, or if that is for another program than this
+/// one. Of a program that nobody knows, such as a script that starts one, nothing can be said.
 fn not_for(runs_on: &RunsOn, program: &str) -> Option<String> {
-    let started = match program {
-        "claude" => AiProgram::Claude,
-        "codex" => AiProgram::Codex,
-        "agy" => AiProgram::Antigravity,
-        _ => return None,
-    };
-    let of = runs_on.program.filter(|of| *of != started)?;
-    let of = match of {
+    let started = AiProgram::from_command(program)?;
+    let named = |program| match program {
         AiProgram::Claude => "Claude",
         AiProgram::Codex => "Codex",
         AiProgram::Antigravity => "Antigravity",
     };
-    let label = runs_on.label.as_deref()?;
+    let Some(label) = runs_on.label.as_deref() else {
+        return Some(format!(
+            "This agent has no AI account, so {program} starts on the usual sign-in of {}. The owner \
+             can choose an account for it on the page of the crew.",
+            named(started)
+        ));
+    };
+    let of = named(for_another(runs_on, program)?);
     Some(format!(
         "The account of this agent, \"{label}\", is one for {of}. So {program} starts on its usual \
          sign-in."

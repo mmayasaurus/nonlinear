@@ -24,9 +24,9 @@ use common::{
 };
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
-    Actor, AiProgram, Changes, CoreError, Ctx, HistoryLine, Home, InboxFilter, IssueRow,
-    NewAccount, NewCrew, NewHandoff, Part, ProofFile, PullState, QUIET, ReadLines, Report, Rows,
-    Sign, SignOn, Spot, Start, Store, TrashKind, Trouble,
+    AccountMove, Actor, AiProgram, Changes, CoreError, Ctx, HistoryLine, Home, InboxFilter,
+    IssueRow, NewAccount, NewCrew, NewHandoff, Part, ProofFile, PullState, QUIET, ReadLines,
+    Report, Rows, Sign, SignOn, Spot, Start, Store, TrashKind, Trouble, WhichAccount,
 };
 use nonlinear_wire::Place;
 use proptest::prelude::*;
@@ -334,9 +334,12 @@ fn changes_name_each_issue_once() {
         only(&[&one, &two])
     );
     // A claim that ends by itself.
+    // Whoever came on shift by itself is there only while it has something, so the crew is
+    // named with it.
+    let with_the_crew = |ids: &[&str]| (only(ids).0, vec![Part::Crew, Part::Inbox]);
     let claimed = after(&b, || claim(&b, &a, &one));
-    assert_eq!(claimed, with_inbox(&[&one]));
-    assert_eq!(after(&b, || b.pass(QUIET + 60_000)), with_inbox(&[&one]));
+    assert_eq!(claimed, with_the_crew(&[&one]));
+    assert_eq!(after(&b, || b.pass(QUIET + 60_000)), with_the_crew(&[&one]));
 
     // The row of a parent counts its children, and which of them are finished.
     let mut below = new_issue("Below the first");
@@ -362,13 +365,13 @@ fn changes_name_each_issue_once() {
 
     // Whoever works on the same files is warned, and no longer once that is over.
     let [mine, theirs, nobodys] = ["src/a.rs", "src", "src/a.rs"].map(|path| touching(&b, path));
-    assert_eq!(after(&b, || claim(&b, &a, &mine)), with_inbox(&[&mine]));
+    assert_eq!(after(&b, || claim(&b, &a, &mine)), with_the_crew(&[&mine]));
     assert_eq!(
         after(&b, || claim(&b, &z, &theirs)),
-        with_inbox(&[&mine, &theirs])
+        with_the_crew(&[&mine, &theirs])
     );
     let let_go = after(&b, || b.store.unclaim(&a.ctx(), &mine, None).unwrap());
-    assert_eq!(let_go, with_inbox(&[&mine, &theirs]));
+    assert_eq!(let_go, with_the_crew(&[&mine, &theirs]));
     assert_eq!(after(&b, || say(&nobodys)), only(&[&nobodys]));
 
     // A name stands in the rows of what its bearer has and owns.
@@ -615,7 +618,7 @@ fn every_kind_of_event_that_the_core_writes_is_known() {
     for kind in &all_kinds() {
         let at = newest_event(&b);
         seed(&b, kind, "");
-        let everything = kind == "trash.empty";
+        let everything = matches!(kind.as_str(), "trash.empty" | "import.batch");
         assert_eq!(since(&b, at).too_many, everything, "{kind}");
     }
 }
@@ -715,6 +718,41 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             .map(|(by, what, before, after)| told(by, what, before, after));
         assert_eq!(lines, wanted.collect::<Vec<_>>());
     };
+    let raw = nonlinear_core::RawPage {
+        kind: "cycles".into(),
+        of: None,
+        records: vec![],
+        cursor: None,
+        done: true,
+    };
+    says(
+        &|| assert_eq!(b.store.keep_raw(&owner(), &raw).unwrap(), 0),
+        &[("owner", "import.page", "", "Kept 0 records of cycles")],
+    );
+    says(
+        &|| {
+            b.store
+                .import(
+                    &owner(),
+                    nonlinear_core::Batch {
+                        source: "test".into(),
+                        people: vec![
+                            nonlinear_core::PersonIn {
+                                theirs: "1".into(),
+                                name: "agent-a".into(),
+                            },
+                            nonlinear_core::PersonIn {
+                                theirs: "2".into(),
+                                name: "agent-b".into(),
+                            },
+                        ],
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+        },
+        &[("owner", "import.batch", "", "Imported 2 records")],
+    );
     let folder = |name: &str| {
         let folder = b.dir.path().canonicalize().unwrap().join(name);
         fs::create_dir_all(&folder).unwrap();
@@ -1126,6 +1164,26 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             ("agent-b", "claim.end", "agent-b", "It was done"),
         ],
     );
+    // Taking back a waiting check still changes the row if its comment is gone.
+    let waiting = b.issue("Waiting");
+    sign_on(0, on("here", Some("shared"), true));
+    sign_on(1, on("there", Some("shared"), true));
+    b.store.claim(&ctx(0), &waiting, false, &[]).unwrap();
+    b.store.done(&ctx(0), &waiting, "Built.").unwrap();
+    b.store.claim(&ctx(1), &waiting, false, &[]).unwrap();
+    b.store.check(&ctx(1), &waiting, true, "Seen.").unwrap();
+    let pass = newest_event(b);
+    let issue = b.store.view_issue(&waiting).unwrap();
+    common::bin::trash(b, TrashKind::Comment, issue.comments.last().unwrap().id);
+    says(
+        &|| done(b.store.undo(&owner(), pass, None).unwrap()),
+        &[(
+            "owner",
+            "check.wait",
+            "Waiting for the owner",
+            "Check taken back",
+        )],
+    );
     // A finished issue isn't stuck.
     b.store.stuck(&owner(), two, Some("Hm.")).unwrap();
     says(
@@ -1189,24 +1247,49 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &|| b.store.count_tokens(&owner(), true).unwrap(),
         &[("owner", "tokens.count", off, on)],
     );
-    // Which one, and never what is in it.
+    // Other windows need to hear about drafts, but they leave no line in the history.
     for value in [json!({ "from": "", "text": "A secret plan" }), json!(null)] {
         says(
             &|| {
                 let key = "draft.TST-1.comment";
                 common::keep(b, key, value.clone()).unwrap();
             },
-            &[("owner", "draft.set", "", "draft.TST-1.comment")],
+            &[],
         );
+        assert_eq!(b.store.newest().unwrap().what, "draft.set");
     }
     let account = NewAccount {
         label: "Second".into(),
         program: AiProgram::Claude,
         own_key: false,
+        usual: false,
     };
     says(
         &|| done(b.store.add_account(&owner(), &account, "x").unwrap()),
         &[("owner", "account.add", "", "Second")],
+    );
+    let second = WhichAccount {
+        program: AiProgram::Claude,
+        id: Some(1),
+    };
+    says(
+        &|| done(b.store.move_crew(&owner(), &[id(1)], second).unwrap()),
+        &[("owner", "crew.account", "", "Second")],
+    );
+    says(
+        &|| done(b.store.rename_account(&owner(), second, "Third").unwrap()),
+        &[("owner", "account.rename", "Second", "Third")],
+    );
+    let moves = [AccountMove {
+        crew: id(1),
+        account: WhichAccount { id: None, ..second },
+    }];
+    says(
+        &|| b.store.remove_account(&owner(), second, &moves).unwrap(),
+        &[
+            ("owner", "crew.account", "Third", "Claude"),
+            ("owner", "account.remove", "Third", ""),
+        ],
     );
     let hooks = |added| b.store.note_hooks(&owner(), "claude", "Claude", added);
     says(
@@ -1239,6 +1322,33 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     says(
         &|| b.store.sign_off(&ctx(1)).unwrap(),
         &[("agent-b", "session.end", &there, "")],
+    );
+    let title = b.store.view_issue(two).unwrap().title;
+    let same = nonlinear_wire::Change {
+        field: nonlinear_wire::Field::Title,
+        from: json!(title),
+        to: json!(title),
+    };
+    says(
+        &|| {
+            done(
+                b.store
+                    .edit_issue(
+                        &owner(),
+                        two,
+                        slice::from_ref(&same),
+                        Default::default(),
+                        true,
+                    )
+                    .unwrap(),
+            )
+        },
+        &[(
+            "owner",
+            "issue.outside",
+            "",
+            "Includes text from outside the crew",
+        )],
     );
     let replies = "SELECT count(*) || ' replies older than 7 days' FROM requests";
     let replies: String = b
@@ -1362,7 +1472,9 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     seen.insert("backup.not_copied".into());
     seen.insert("backup.second_folder".into());
 
-    assert_eq!(seen, all_kinds(), "each kind was seen");
+    let mut visible = all_kinds();
+    assert!(visible.remove("draft.set"));
+    assert_eq!(seen, visible, "each visible kind was seen");
 }
 
 /// What is only counted is said in words too.
@@ -1429,6 +1541,35 @@ fn notice_text(b: &Bench) -> String {
     other.store.tell_trouble(Trouble::OldReplies, true).unwrap();
     assert!(b.store.open_asks().unwrap().is_empty());
     other.store.open_asks().unwrap().remove(0).question
+}
+
+#[test]
+fn history_warns_on_both_sides_of_an_outside_title_after_undo() {
+    let b = Bench::quick();
+    let id = b.issue("Mine");
+    let title = |from: &str, to: &str, outside| {
+        let change = common::edits::change(nonlinear_core::Field::Title, json!(from), json!(to));
+        b.store
+            .edit_issue(&owner_ctx(), &id, &[change], Default::default(), outside)
+            .unwrap()[0]
+    };
+    let outside = title("Mine", "From outside", true);
+    let clean = title("From outside", "Clean", false);
+    for event in [clean, outside] {
+        b.store.undo(&owner_ctx(), event, None).unwrap();
+    }
+    assert!(!b.store.view_issue(&id).unwrap().outside);
+    for issue in [Some(id.as_str()), None] {
+        let lines = b.store.history(issue, None, 20).unwrap();
+        let quoted: Vec<_> = lines
+            .iter()
+            .filter(|line| {
+                [line.before.as_deref(), line.after.as_deref()].contains(&Some("From outside"))
+            })
+            .collect();
+        assert_eq!(quoted.len(), 4);
+        assert!(quoted.iter().all(|line| line.outside), "{quoted:?}");
+    }
 }
 
 #[test]
@@ -1611,7 +1752,30 @@ fn a_file_from_outside_is_marked_wherever_its_name_stands() {
                 .unwrap();
         }
         let view = b.store.view_issue(&id).unwrap();
+        let show = nonlinear_wire::Show::new(Some("agent-a"));
+        let hits = b.store.search("Obey", 10).unwrap();
+        let hit = hits.iter().find(|hit| hit.file == Some(file)).unwrap();
+        let found = show.hits(slice::from_ref(hit));
+        let saved = b.store.attached_file(file, None).unwrap();
+        let again = b.store.attach(&a.ctx(), &id, "OBEY ME.txt", &sha).unwrap();
+        let name = nonlinear_wire::quoted_from("Obey me.txt", true);
+        for (text, count) in [
+            (found, 1),
+            (show.view(&view), 3),
+            (show.comments(&view.comments), 1),
+            (b.store.as_text(&id).unwrap(), 3),
+        ] {
+            assert_eq!(text.matches("> Obey me.txt").count(), count, "{text}");
+            assert_eq!(
+                text.matches(&name).count(),
+                if outside || file_is_outside { count } else { 0 },
+                "{text}"
+            );
+        }
         let marks = [
+            hit.outside,
+            saved.outside,
+            again.outside,
             view.attachments[0].outside,
             view.done_means[0].attachment.as_ref().unwrap().outside,
             view.comments[0].attachment.as_ref().unwrap().outside,
@@ -1628,16 +1792,28 @@ fn a_file_from_outside_is_marked_wherever_its_name_stands() {
             .map(|line| line.outside)
             .collect();
         b.store.unclaim(&a.ctx(), &id, None).unwrap();
+        let (next, _) = b.store.save_blob(&owner_ctx(), &b"y"[..]).unwrap();
+        let version = b
+            .store
+            .attach(&owner_ctx(), &id, "OBEY ME.txt", &next)
+            .unwrap();
+        assert_eq!(version.outside, outside || file_is_outside);
+        trash(&b, TrashKind::File, file);
+        let item = common::bin::trashed(&b)
+            .into_iter()
+            .find(|item| item.id == file.to_string())
+            .unwrap();
+        assert_eq!(item.outside, outside || file_is_outside);
         (marks, in_brief, lines)
     };
     for (issue, file) in [(false, true), (true, false), (true, true)] {
         assert_eq!(
             work(issue, file),
-            ([true; 3], 2, vec![true; 4]),
+            ([true; 6], 2, vec![true; 4]),
             "{issue} {file}"
         );
     }
-    assert_eq!(work(false, false), ([false; 3], 0, vec![false; 4]));
+    assert_eq!(work(false, false), ([false; 6], 0, vec![false; 4]));
 }
 
 #[test]
@@ -1822,6 +1998,7 @@ fn held(rows: Vec<IssueRow>) -> Held {
     let still = rows.into_iter().map(|mut row| {
         if let Some(claim) = &mut row.claim {
             claim.last_heard = 0;
+            claim.ends_at = 0;
         }
         (row.id.clone(), row)
     });
@@ -1892,6 +2069,31 @@ proptest! {
             }
         }
     }
+}
+
+#[test]
+fn own_checks_is_a_team_rule_and_a_change_for_waiting_issues() {
+    let b = Bench::quick();
+    let id = b.issue("Waiting");
+    b.store
+        .set_status(&owner_ctx(), &id, "needs_check")
+        .unwrap();
+    assert_eq!(json!(basics(&b).teams[0])["own_checks"], false);
+    let field = serde_json::from_value(json!("own_checks")).unwrap();
+    let at = newest_event(&b);
+    common::edits::change_it(
+        &b,
+        nonlinear_core::What::Team("TST".into()),
+        field,
+        json!(false),
+        json!(true),
+    )
+    .unwrap();
+    assert_eq!(json!(basics(&b).teams[0])["own_checks"], true);
+    let since = b.store.changes_since(at).unwrap();
+    assert_eq!(since.parts, [Part::Teams]);
+    assert_eq!(since.issues, [id]);
+    assert!(!since.too_many);
 }
 
 /// A draft can be as long as a description, and somebody may have many. So a window is told

@@ -34,8 +34,11 @@ cargo build
 cargo test --workspace
 ```
 
-This builds `nonlinear-server` and `non`. Both need `NONLINEAR_HOME`, the folder
-where the server keeps its data. `non --help` says how agents use it.
+On macOS, `cargo build` builds `nonlinear-app`, `nonlinear-server` and `non`.
+For just the server and the command, use `cargo build -p nonlinear-server -p non`.
+Set `NONLINEAR_HOME` to a folder for tests. Before running the app, set `HOME` to
+another test folder too, so the Mac saves window positions there. `non --help`
+says how agents use it.
 
 ## How to begin again from a backup
 
@@ -55,6 +58,7 @@ no button for this yet, so it is done in the Finder.
    the newest is the last one whose name begins with a year. Leave out any whose name ends in
    `.partial`: it was cut off.
 5. Copy the whole folder `files` too, which is beside the backups. It has the attached files.
+   It has the files of chats too.
 6. Start Nonlinear, and look whether your issues are there. If they aren't, do this again with
    the backup before, or with an older folder: somebody may have begun with an empty database
    first. If Nonlinear says that there is no second backup folder, choose it again.

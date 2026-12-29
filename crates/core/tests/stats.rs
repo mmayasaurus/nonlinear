@@ -5,7 +5,7 @@ mod common;
 
 use common::asked::{lines_after, undo, undo_anyway};
 use common::bin::{put_back, trash};
-use common::edits::{new_project, set};
+use common::edits::{change, new_project, set};
 use common::{DAY, MINUTE, create, new_issue, newest_event, question};
 use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
@@ -686,6 +686,31 @@ fn time_at_work_is_cut_where_a_span_ends() {
 }
 
 #[test]
+fn a_waiting_pass_counts_for_the_checker_until_taken_back_and_waits_for_the_owner() {
+    let b = Bench::quick();
+    let (one, two) = two(&b);
+    common::seed(&b, "seed", "UPDATE sessions SET external_id = 'shared'");
+    let id = b.issue("One");
+    claim(&b, &one, &id);
+    done(&b, &one, &id);
+    claim(&b, &two, &id);
+    check(&b, &two, &id, true);
+    let all = stats(&b);
+    just(&of(&all, "agent-b").checked, &[&id]);
+    just(&all.checks.open, &[&id]);
+    just(&all.checks.passed, &[]);
+    let back = undo(&b, newest_event(&b)).unwrap();
+    just(&of(&stats(&b), "agent-b").checked, &[]);
+    undo(&b, back.events[0]).unwrap();
+    b.store.check(&owner_ctx(), &id, true, "Accepted.").unwrap();
+    let all = stats(&b);
+    just(&of(&all, "agent-b").checked, &[&id]);
+    just(&of(&all, "agent-a").checked, &[]);
+    just(&all.checks.passed, &[&id]);
+    just(&all.checks.open, &[]);
+}
+
+#[test]
 fn checks_that_passed_the_first_time_or_were_sent_back() {
     let b = Bench::quick();
     let (one, two) = two(&b);
@@ -792,6 +817,36 @@ fn agents_stand_in_the_crews_order_whatever_they_did() {
 }
 
 // ---- Waiting and stuck ----
+
+#[test]
+fn a_question_waits_across_a_move_and_work_keeps_its_time() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    claim(&b, &a, &id);
+    b.pass(3 * MINUTE);
+    let ask = b.store.ask(&a.ctx(), question(&id)).unwrap();
+    b.pass(5 * MINUTE);
+    let ids = std::slice::from_ref(&id);
+    let spent = b.store.spent(&id).unwrap();
+    let moved = b
+        .store
+        .move_to_team(&owner_ctx(), ids, "OTH", &b.shown_all(ids))
+        .unwrap();
+    let there = &moved.issues[0].to;
+    b.pass(7 * MINUTE);
+    b.store.answer(&owner_ctx(), ask, "Yes").unwrap();
+    let waited = stats(&b).waited.unwrap();
+    assert_eq!(waited.half, 12 * MINUTE);
+    just(&waited.of, &[there]);
+    // The agent can work in both teams, so its claim ran through the move.
+    assert_eq!(spent.ms, 8 * MINUTE);
+    let now = b.store.spent(there).unwrap();
+    assert!(now.counting);
+    assert_eq!(now.ms, spent.ms + 7 * MINUTE);
+    assert_eq!(b.store.time_spent(there).unwrap(), now.ms);
+}
 
 #[test]
 fn how_long_the_owner_took_to_answer() {
@@ -963,6 +1018,170 @@ fn a_mark_that_comes_back_goes_on_from_where_it_was() {
     assert_eq!(stats(&b).stuck.times.count, 1);
 }
 
+#[track_caller]
+fn check_stuck(b: &Bench, id: &str, reason: Option<&str>, count: i64, minutes: Ms) {
+    assert_eq!(b.store.view_issue(id).unwrap().stuck.as_deref(), reason);
+    let stuck = stats(b).stuck;
+    assert_eq!(stuck.times.count, count);
+    assert_eq!(stuck.longest.unwrap().lasted, minutes * MINUTE);
+}
+
+/// Marked at 0, cleared at 10, marked again at 20. At 30 either of the first two
+/// steps can be taken back over the new mark.
+fn marked_twice(b: &Bench, id: &str, clear: impl FnOnce() -> i64) -> (i64, i64) {
+    let first = b.store.stuck(&owner_ctx(), id, Some("First.")).unwrap()[0];
+    b.clock.advance(10 * MINUTE);
+    let end = clear();
+    b.clock.advance(10 * MINUTE);
+    b.store.stuck(&owner_ctx(), id, Some("Again.")).unwrap();
+    b.clock.advance(10 * MINUTE);
+    check_stuck(b, id, Some("Again."), 2, 10);
+    (first, end)
+}
+
+#[test]
+fn taking_back_an_old_mark_ends_the_new_one_when_confirmed() {
+    let b = Bench::quick();
+    let id = b.issue("one");
+    let (first, _) = marked_twice(&b, &id, || {
+        b.store.stuck(&owner_ctx(), &id, None).unwrap()[0]
+    });
+    undo_anyway(&b, first).unwrap();
+    b.clock.advance(10 * MINUTE);
+    check_stuck(&b, &id, None, 1, 10);
+}
+
+#[test]
+fn taking_back_a_clear_keeps_the_start_even_with_a_new_mark() {
+    let b = Bench::quick();
+    let id = b.issue("one");
+    let (_, end) = marked_twice(&b, &id, || {
+        b.store.stuck(&owner_ctx(), &id, None).unwrap()[0]
+    });
+    undo_anyway(&b, end).unwrap();
+    b.clock.advance(10 * MINUTE);
+    check_stuck(&b, &id, Some("First."), 1, 40);
+}
+
+#[test]
+fn taking_back_a_reason_again_keeps_the_mark_that_came_back() {
+    let b = Bench::quick();
+    let id = b.issue("one");
+    b.store.stuck(&owner_ctx(), &id, Some("First.")).unwrap();
+    b.clock.advance(MINUTE);
+    let change = b.store.stuck(&owner_ctx(), &id, Some("Second.")).unwrap()[0];
+    let back = undo(&b, change).unwrap().events[0];
+    b.clock.advance(MINUTE);
+    b.store.stuck(&owner_ctx(), &id, None).unwrap();
+    b.clock.advance(MINUTE);
+    undo_anyway(&b, back).unwrap();
+    b.clock.advance(MINUTE);
+    check_stuck(&b, &id, Some("Second."), 2, 2);
+    undo(&b, change).unwrap();
+    b.clock.advance(5 * MINUTE);
+    check_stuck(&b, &id, Some("First."), 2, 5);
+}
+
+#[test]
+fn taking_back_the_same_mark_again_keeps_both_original_times() {
+    let b = Bench::quick();
+    let id = b.issue("one");
+    let (first, _) = marked_twice(&b, &id, || {
+        b.store.stuck(&owner_ctx(), &id, None).unwrap()[0]
+    });
+    let back = undo_anyway(&b, first).unwrap();
+    b.clock.advance(20 * MINUTE);
+    let again = undo(&b, back.events[0]).unwrap();
+    check_stuck(&b, &id, Some("Again."), 2, 30);
+    b.clock.advance(10 * MINUTE);
+    undo(&b, again.events[0]).unwrap();
+    check_stuck(&b, &id, None, 1, 10);
+}
+
+#[test]
+fn taking_back_a_mark_cleared_by_finishing_ends_the_new_mark() {
+    let b = Bench::quick();
+    let id = b.issue("one");
+    let (first, _) = marked_twice(&b, &id, || {
+        let end = status(&b, &id, "done");
+        status(&b, &id, "todo");
+        end
+    });
+    undo_anyway(&b, first).unwrap();
+    b.clock.advance(10 * MINUTE);
+    check_stuck(&b, &id, None, 1, 10);
+}
+
+#[test]
+fn taking_back_a_mark_cleared_by_moving_back_ends_the_new_mark() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let id = b.issue("one");
+    status(&b, &id, "done");
+    let moved = b
+        .store
+        .move_to_team(
+            &owner_ctx(),
+            std::slice::from_ref(&id),
+            "OTH",
+            &Default::default(),
+        )
+        .unwrap();
+    let there = &moved.issues[0].to;
+    status(&b, there, "todo");
+    let first = b.store.stuck(&owner_ctx(), there, Some("First.")).unwrap()[0];
+    b.clock.advance(10 * MINUTE);
+    undo_anyway(&b, moved.events[0]).unwrap();
+    assert_eq!(b.store.view_issue(&id).unwrap().stuck, None);
+    status(&b, &id, "todo");
+    b.clock.advance(10 * MINUTE);
+    b.store.stuck(&owner_ctx(), &id, Some("Again.")).unwrap();
+    b.clock.advance(10 * MINUTE);
+    check_stuck(&b, &id, Some("Again."), 2, 10);
+    undo_anyway(&b, first).unwrap();
+    b.clock.advance(10 * MINUTE);
+    check_stuck(&b, &id, None, 1, 10);
+}
+
+fn clear_and_rename(b: &Bench, id: &str) -> i64 {
+    let edit = Edit {
+        what: What::Issue(id.into()),
+        changes: vec![
+            change(Field::Title, json!("one"), json!("two")),
+            change(Field::NotStuck, json!("First."), json!(null)),
+        ],
+    };
+    let events = b.store.edit(&owner_ctx(), &[edit]).unwrap();
+    assert_eq!(events.len(), 2);
+    events[0]
+}
+
+#[test]
+fn taking_back_a_clear_and_a_title_together_keeps_the_start() {
+    let b = Bench::quick();
+    let id = b.issue("one");
+    let (_, end) = marked_twice(&b, &id, || clear_and_rename(&b, &id));
+    undo_anyway(&b, end).unwrap();
+    b.clock.advance(10 * MINUTE);
+    assert_eq!(b.store.view_issue(&id).unwrap().title, "one");
+    check_stuck(&b, &id, Some("First."), 1, 40);
+}
+
+#[test]
+fn taking_back_a_clear_keeps_the_start_even_if_only_the_title_changes() {
+    let b = Bench::quick();
+    let id = b.issue("one");
+    b.store.stuck(&owner_ctx(), &id, Some("First.")).unwrap();
+    b.clock.advance(MINUTE);
+    let step = clear_and_rename(&b, &id);
+    b.clock.advance(MINUTE);
+    b.store.stuck(&owner_ctx(), &id, Some("First.")).unwrap();
+    b.clock.advance(MINUTE);
+    let back = undo_anyway(&b, step).unwrap();
+    assert_eq!(back.events.len(), 1);
+    check_stuck(&b, &id, Some("First."), 1, 3);
+}
+
 #[test]
 fn taking_back_a_stuck_mark_repeatedly_keeps_its_original_time() {
     let b = Bench::quick();
@@ -1094,4 +1313,33 @@ fn much_work_is_put_together_quickly() {
     assert_eq!((all.opened.count, all.agents.len()), (600, 10));
     // It is a few hundredths of a second, and the Mac may be busy.
     assert!(took < std::time::Duration::from_secs(5), "{took:?}");
+}
+
+#[test]
+fn emptying_a_waiting_verdict_never_turns_it_into_a_pass() {
+    for undone in [true, false] {
+        let b = Bench::quick();
+        let (one, two) = two(&b);
+        common::seed(&b, "seed", "UPDATE sessions SET external_id = 'shared'");
+        let id = b.issue("One");
+        claim(&b, &one, &id);
+        done(&b, &one, &id);
+        claim(&b, &two, &id);
+        check(&b, &two, &id, true);
+        let comment = b.store.view_issue(&id).unwrap().comments.last().unwrap().id;
+        if undone {
+            undo(&b, newest_event(&b)).unwrap();
+        } else {
+            trash(&b, TrashKind::Comment, comment);
+        }
+        let before = stats(&b);
+        common::bin::empty(&b, &[(TrashKind::Comment, &comment)]);
+        let after = stats(&b);
+        just(&after.checks.passed, &[]);
+        just(&after.checks.open, &[&id]);
+        assert_eq!(
+            of(&before, "agent-b").checked,
+            of(&after, "agent-b").checked
+        );
+    }
 }

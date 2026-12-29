@@ -6,9 +6,8 @@
 
 use std::path::Path;
 
-use nonlinear_wire::{Change, Field, IssueView, Op, name_key, plain, quoted, quoted_from};
+use nonlinear_wire::{Change, Field, IssueView, Op, Show, name_key, plain, quoted, quoted_from};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 
 use crate::args::{Clear, Command, Edits, ForTheOwner};
 use crate::client::{ClientError, WAIT};
@@ -16,18 +15,9 @@ use crate::commands::Ready;
 use crate::ending::{Done, Failed};
 use crate::words::failed;
 
-/// The number of a title and a description. The same texts always have the same one, and
-/// others have another: that two of them share one is as likely as 1 in 4 billion.
-pub(crate) fn number_of(title: &str, description: &str) -> u32 {
-    let mut hash = Sha256::new();
-    // So that no word can go from the one to the other unnoticed.
-    hash.update(title.len().to_le_bytes());
-    hash.update(title);
-    hash.update(description);
-    let mut number = [0; 4];
-    number.copy_from_slice(&hash.finalize()[..4]);
-    u32::from_be_bytes(number)
-}
+/// The number of a title and a description. It is beside the text of an issue, which shows
+/// it, so that both always mean the same number.
+pub(crate) use nonlinear_wire::number_of;
 
 impl Ready {
     pub(crate) fn edit(
@@ -38,14 +28,19 @@ impl Ready {
     ) -> Result<Done, Failed> {
         makes_sense(edits)?;
         let issue = self.look_up(id)?;
-        let changes = match changes(&issue, edits) {
+        let changes = match changes(&issue, edits, &self.show) {
             Ok(changes) => changes,
             Err(refused) => {
                 // Whoever may not change it at all hears that, and not which number to give.
                 let nothing = Op::EditIssue {
+                    outside: false,
                     id: issue.id.clone(),
                     changes: Vec::new(),
                     blocked_by: Vec::new(),
+                    related: Vec::new(),
+                    not_related: Vec::new(),
+                    duplicate: Vec::new(),
+                    not_duplicate: Vec::new(),
                     not_blocked_by: Vec::new(),
                 };
                 // No answer is no reason to say anything else.
@@ -57,10 +52,15 @@ impl Ready {
             }
         };
         let op = Op::EditIssue {
+            outside: edits.outside,
             id: issue.id.clone(),
             changes,
             blocked_by: edits.blocked_by.clone(),
             not_blocked_by: edits.no_blocked_by.clone(),
+            related: edits.related.clone(),
+            not_related: edits.no_related.clone(),
+            duplicate: edits.duplicate.clone(),
+            not_duplicate: edits.no_duplicate.clone(),
         };
         let done = self.change(command, op, |_, events: Vec<i64>| {
             let id = &issue.id;
@@ -78,7 +78,7 @@ impl Ready {
                 return failed;
             }
             if let Ok(now) = self.look_up(id) {
-                let mut changed = other_texts(&now);
+                let mut changed = other_texts(&now, &self.show);
                 changed.notice = failed.notice;
                 return changed;
             }
@@ -108,6 +108,7 @@ pub(crate) fn was_read(description_file: Option<&Path>) -> Result<(), Failed> {
 /// Refuses what can't be meant, before anybody is asked.
 fn makes_sense(edits: &Edits) -> Result<(), Failed> {
     let Edits {
+        outside,
         title,
         desc,
         description_file,
@@ -122,6 +123,10 @@ fn makes_sense(edits: &Edits) -> Result<(), Failed> {
         parent,
         blocked_by,
         no_blocked_by,
+        related,
+        no_related,
+        duplicate,
+        no_duplicate,
         touches,
         no_touches,
         clear,
@@ -129,7 +134,22 @@ fn makes_sense(edits: &Edits) -> Result<(), Failed> {
     } = edits;
     was_read(description_file.as_deref())?;
     let has_text = title.is_some() || desc.is_some();
-    let lists = [labels, no_labels, blocked_by, no_blocked_by, touches];
+    if *outside && !has_text {
+        return Err(Failed::new(
+            "Use --outside with --title, --desc or --description-file. Nothing was changed.",
+        ));
+    }
+    let lists = [
+        labels,
+        no_labels,
+        blocked_by,
+        no_blocked_by,
+        related,
+        no_related,
+        duplicate,
+        no_duplicate,
+        touches,
+    ];
     let says_something = has_text
         || priority.is_some()
         || due.is_some()
@@ -163,9 +183,11 @@ fn makes_sense(edits: &Edits) -> Result<(), Failed> {
             return Err(twice(&format!("--{name}"), &format!("--clear {name}"), "."));
         }
     }
-    let pairs: [(_, _, _, Same); 3] = [
+    let pairs: [(_, _, _, Same); 5] = [
         ("label", labels, no_labels, same_name),
         ("blocked-by", blocked_by, no_blocked_by, same_name),
+        ("related", related, no_related, same_name),
+        ("duplicate", duplicate, no_duplicate, same_name),
         ("touches", touches, no_touches, same_path),
     ];
     for (name, on, off, same) in pairs {
@@ -223,7 +245,7 @@ fn change(field: Field, from: Value, to: Value) -> Change {
 }
 
 /// Everything about the issue itself, each from what is there to what it should be.
-fn changes(issue: &IssueView, edits: &Edits) -> Result<Vec<Change>, Failed> {
+fn changes(issue: &IssueView, edits: &Edits, show: &Show) -> Result<Vec<Change>, Failed> {
     // First, so that it is what somebody hears of who tries that.
     let mut changes = for_the_owner(&edits.owners);
     let mut say = |field, from, to: Option<Value>| {
@@ -237,7 +259,7 @@ fn changes(issue: &IssueView, edits: &Edits) -> Result<Vec<Change>, Failed> {
         match edits.seen {
             None => return Err(not_said_what_was_read(&issue.id)),
             Some(seen) if seen != number_of(&issue.title, &issue.description) => {
-                return Err(other_texts(issue));
+                return Err(other_texts(issue, show));
             }
             Some(_) => {}
         }
@@ -347,7 +369,7 @@ fn not_said_what_was_read(id: &str) -> Failed {
 
 /// The refusal for somebody who hasn't read what is there now. It has all of it, so that
 /// they can go on from there.
-fn other_texts(issue: &IssueView) -> Failed {
+fn other_texts(issue: &IssueView, show: &Show) -> Failed {
     let IssueView {
         id,
         title,
@@ -359,7 +381,7 @@ fn other_texts(issue: &IssueView) -> Failed {
     let description_now = if description.trim().is_empty() {
         "It has no description.".into()
     } else {
-        format!("The description:\n{}", quoted_from(description, *outside))
+        format!("The description:\n{}", show.description(issue))
     };
     Failed {
         message: format!(
@@ -368,7 +390,8 @@ fn other_texts(issue: &IssueView) -> Failed {
              you want to say into these, and change them with: --seen {seen}",
             quoted_from(title, *outside)
         ),
-        detail: json!({ "what": id, "title": title, "description": description, "seen": seen }),
+        detail: json!({ "what": id, "title": title, "description": description, "seen": seen,
+            "created_by": issue.created_by, "described_by": issue.described_by, "outside": outside }),
         ..Failed::default()
     }
 }

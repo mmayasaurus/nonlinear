@@ -1804,10 +1804,17 @@ fn a_hit_names_whoever_wrote_the_words_that_it_shows() {
     assert_eq!(shown("door"), is("agent-a", &["agent-a"]));
     let (from, to) = (json!("A badger."), json!("A \u{200b}marmot\n\nof mine."));
     set(&b, &owner_ctx(), &id, Field::Description, from, to);
-    // So short that it shows the line below it, too.
-    assert_eq!(shown("marmot"), is("agent-a", &["owner", "agent-a"]));
-    assert_eq!(shown("weasel"), is("agent-a", &["owner", "agent-a"]));
+    // The description and what "done" means are found apart, so a hit shows one of them.
+    assert_eq!(shown("marmot"), is("agent-a", &["owner"]));
+    assert_eq!(shown("weasel"), is("agent-a", &["agent-a"]));
     assert_eq!(shown(&id), is("agent-a", &["owner"]));
+    // Two lines are so short that both are shown, and the owner wrote the second.
+    let lines = view(&b, &id).done_means;
+    let from = json!([{ "id": lines[0].id, "text": lines[0].text }]);
+    let to = json!([{ "id": lines[0].id }, { "text": "A ferret." }]);
+    set(&b, &owner_ctx(), &id, Field::DoneMeans, from, to);
+    assert_eq!(shown("weasel"), is("agent-a", &["agent-a", "owner"]));
+    assert_eq!(shown("ferret"), is("agent-a", &["agent-a", "owner"]));
 
     // Of a comment and a fact there is only one.
     b.store.comment(&a.ctx(), &id, "stoat").unwrap();

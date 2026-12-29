@@ -1,13 +1,28 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { atMost } from '../../scripts/slower.ts'
 import { Button } from './button.tsx'
 import { LinksProvider, TextLink, webAddress, whereTo } from './link.tsx'
 import { allowed, countHolders, Markdown, OUTSIDE, shownBy, stopBeforeItGrows } from './markdown.tsx'
 import { Found } from './found.tsx'
 import { Words } from './long-words.tsx'
 import { renew } from './share.ts'
+
+// Some tests draw hundreds of texts. Only the cost of each one has a short limit.
+vi.setConfig({ testTimeout: 60_000 })
+
+// The parser and the test count the same milliseconds, even when another
+// program keeps this one waiting. Tests of the deadline set their own pace.
+function cpuTime() {
+  const { user, system } = process.cpuUsage()
+  return (user + system) / 1_000
+}
+
+beforeEach(() => {
+  vi.stubGlobal('performance', { now: cpuTime })
+})
 
 const known = new Map([['TST-14', { title: 'Two agents can’t claim one issue', href: '/issue/TST-14' }]])
 
@@ -24,6 +39,7 @@ function drawn(text: string, outside = false, issue: AnIssue = (id) => known.get
 }
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 /** As HTML has it. */
 const escaped = (text: string) =>
@@ -298,7 +314,7 @@ test('marks for the direction stay only where they are of use', () => {
   const began = performance.now()
   drawn('a'.repeat(2_000_000))
   drawn('a\u200f'.repeat(1_000_000))
-  expect(performance.now() - began).toBeLessThan(1_000)
+  expect(performance.now() - began).toBeLessThan(atMost(1_000))
 })
 
 test('a hidden hyphen is no part of what is shown', () => {
@@ -514,7 +530,7 @@ test('a text that is too much is shown as it was written, and soon', () => {
     const took = performance.now() - began
     expect(html, name).toContain('class="markdown-written"')
     expect(words(html), name).toContain(escaped(text.slice(0, 100)))
-    expect(took, `${name}: ${String(took)} ms`).toBeLessThan(1_000)
+    expect(took, `${name}: ${String(took)} ms`).toBeLessThan(atMost(1_000))
   }
   // For each rare Chinese letter the browser looks for a font. So of those even less is shown.
   for (const text of [
@@ -554,7 +570,7 @@ test('the title of an issue counts each time that its ID is named', () => {
     const html = drawn(text, false, titled(title))
     expect(html, name).toContain('class="markdown-written"')
     expect(html, name).not.toContain(title.slice(0, 20))
-    expect(performance.now() - began, name).toBeLessThan(1_000)
+    expect(performance.now() - began, name).toBeLessThan(atMost(1_000))
   }
   // What people write keeps its format: a report that names an issue in every line.
   const report = `- TST-14 is done, and it took long\n`.repeat(300)
@@ -865,7 +881,7 @@ test('a text for which the parser takes long is given up in time', () => {
   })) {
     const began = performance.now()
     drawn(text)
-    expect(performance.now() - began, name).toBeLessThan(1_000)
+    expect(performance.now() - began, name).toBeLessThan(atMost(1_000))
   }
   // Here every look at the clock is a tenth of a second later.
   let now = 0
@@ -968,7 +984,7 @@ test('what is left out of a text can\'t hide how much is in it', () => {
   })) {
     const began = performance.now()
     expect(drawn(text), name).toContain('markdown-written')
-    expect(performance.now() - began, name).toBeLessThan(1_000)
+    expect(performance.now() - began, name).toBeLessThan(atMost(1_000))
   }
   expect(drawn('\ufeff# Plan')).toContain('Plan</h3>')
 })
@@ -1001,15 +1017,11 @@ test('no mixture of signs takes longer than a second, up to the longest text', {
       () => stairs(['- ', '-\t', '1. ', '> '][any(4)] ?? '', ['  ', '\t', '   ', '> '][any(4)] ?? '', 1 + any(90), 1 + any(39)).slice(0, 50_000),
       () => fill(`${some(200)}\n`),
     ][i % 5]?.() ?? ''
-    const time = () => {
-      const began = performance.now()
-      const html = drawn(text)
-      return { took: performance.now() - began, html }
-    }
-    const { took, html } = time()
+    const began = performance.now()
+    const html = drawn(text)
+    const took = performance.now() - began
     if (!html.includes('markdown-written')) formatted++
-    // Twice, because something else on the computer can come in between once.
-    if (took > 1_000) expect(time().took, JSON.stringify(text.slice(0, 100))).toBeLessThan(1_000)
+    expect(took, JSON.stringify(text.slice(0, 100))).toBeLessThan(atMost(1_000))
   }
   // Not all of them are refused at a glance, or this would say nothing about the parser.
   expect(formatted).toBeGreaterThan(20)
@@ -1053,11 +1065,14 @@ test('what only looks like code is counted like anything else', () => {
   })) {
     const began = performance.now()
     expect(drawn(text), name).toContain('markdown-written')
-    expect(performance.now() - began, name).toBeLessThan(1_000)
+    expect(performance.now() - began, name).toBeLessThan(atMost(1_000))
   }
 })
 
 test('a list that people really write is never too much', () => {
+  // This asks how much a text may have, so the clock stands still. On a busy computer the
+  // parser would run out of time instead.
+  vi.spyOn(performance, 'now').mockReturnValue(9_000_000)
   const list = Array.from({ length: 12 }, (_, i) => `${'  '.repeat(i)}- level ${String(i)}`).join('\n')
   expect(drawn(list)).not.toContain('markdown-written')
   const names = `| Name | What it does |\n|---|---|\n${'| `name` | It does **this**, see [here](https://example.com/a) |\n'.repeat(60)}`

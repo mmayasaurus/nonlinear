@@ -17,10 +17,10 @@ use crate::asks::waits;
 use crate::clock::ago;
 use crate::crew::{self, SHIFTS};
 use crate::inbox::{self, About};
-use crate::issues::{Found, is_there, issue_name, optional, shown_id};
+use crate::issues::{Found, find_issue, is_there, issue_name, optional, shown_id};
 use crate::moved_issues::old_ids;
 use crate::overlaps::overlaps;
-use crate::proof::may_take_check;
+use crate::proof::{may_take_check, pass_waits};
 use crate::pull_moves::MOVED;
 use crate::sizes::{LONG, OTHERS, SHORTER, at_most_if_any};
 use crate::store::SYSTEM;
@@ -136,6 +136,8 @@ endings! {
     NewStatus: "new status", Lost,
     /// The issue went to another team, and the agent doesn't work there.
     AnotherTeam: "another team", Lost,
+    /// Nonlinear went back to a backup in which the claim was still open.
+    WentBack: "went back", Lost,
     /// The agent isn't in the crew any more.
     Retired: "retired", Lost,
     /// The issue went into the trash.
@@ -171,6 +173,7 @@ fn what_happened(reason: Option<&str>) -> &'static str {
         Some("checked") => "the work was sent back",
         Some("new status") => "the issue was given another status",
         Some("another team") => "the issue went to another team",
+        Some("went back") => "Nonlinear went back to a backup",
         Some("retired") => "the owner retired you",
         Some("trash") => "the owner put it in the trash",
         _ => "it was ended",
@@ -230,10 +233,12 @@ impl Store {
             }
             let reply = |claim, check: bool, already_yours, let_go| {
                 let handoffs = handoffs(tx.conn, issue.id)?;
+                let (paused_project, paused_project_outside) = paused_project(tx.conn, issue.id)?;
                 Ok(ClaimReply {
                     claim,
                     kind: kind_name(check).into(),
                     already_yours,
+                    pass_waits: check && pass_waits(tx.conn, claim, &issue)?,
                     overlaps: if check {
                         Vec::new()
                     } else {
@@ -241,7 +246,8 @@ impl Store {
                     },
                     handoffs,
                     let_go,
-                    paused_project: paused_project(tx.conn, issue.id)?,
+                    paused_project,
+                    paused_project_outside,
                 })
             };
             if let Some(claim) = holder(tx.conn, issue.id)? {
@@ -542,6 +548,13 @@ pub(crate) fn catch_up(tx: &Tx) -> Result<(), CoreError> {
             )?;
         }
     }
+    // A companion can outlast its session. Sleep doesn't count as silence, but it
+    // doesn't take away the silence before it either.
+    tx.conn.execute(
+        "UPDATE sessions SET companion_heard = iif(companion_heard >= ?1, min(companion_heard + ?2, ?3), NULL)
+         WHERE companion_heard IS NOT NULL",
+        [last - tx.limits.quiet, passed, tx.now],
+    )?;
     // Nor was that time in which a program in a wrapper was silent.
     tx.conn.execute(
         "UPDATE sessions SET program_heard = min(program_heard + ?1, ?2) WHERE ended_at IS NULL",
@@ -594,10 +607,10 @@ pub(crate) fn quiet_before(conn: &Connection, now: Ms, limits: Limits) -> Result
 }
 
 /// Now, as far as time counts. Someone may look before `catch_up` has made up
-/// for a sleep, and the time since the last tick doesn't count then.
+/// for sleep or a clock change. Hold the time at the last tick in either direction.
 pub(crate) fn awake_until(conn: &Connection, now: Ms, limits: Limits) -> Result<Ms, CoreError> {
     Ok(match last_tick(conn)? {
-        Some(last) if now - last > limits.gap => last,
+        Some(last) if now.abs_diff(last) > limits.gap.unsigned_abs() => last,
         _ => now,
     })
 }
@@ -820,10 +833,16 @@ fn said_itself(tx: &Tx, session: &str) -> Result<(), CoreError> {
 /// tells an agent to read its issue. Whoever reads for hours is at work, and losing an
 /// issue that somebody works on is worse than keeping one for 2 hours too long.
 pub(crate) fn its_own_command(tx: &Tx, session: &str) -> Result<(), CoreError> {
-    tx.conn.execute(
+    let first = tx.conn.execute(
         "UPDATE sessions SET run_by_hook = NULL WHERE id = ?1 AND run_by_hook IS NOT NULL",
         [session],
     )?;
+    if first != 0 {
+        tx.conn.execute(
+            "UPDATE work_places SET by_hook = 0 WHERE by_hook AND session_id = ?1",
+            [session],
+        )?;
+    }
     Ok(())
 }
 
@@ -921,7 +940,8 @@ pub(crate) fn holding(
         TrashKind::Team => "i.team_id = ?1",
         TrashKind::Crew => "claims.crew_id = ?1",
         // Nobody works on these.
-        TrashKind::Comment
+        TrashKind::Link
+        | TrashKind::Comment
         | TrashKind::File
         | TrashKind::Label
         | TrashKind::Fact
@@ -954,10 +974,19 @@ pub(crate) fn holding(
 
 /// The name of an issue's project, if the owner has paused it. `next` offers nothing of
 /// such a project, and a claim on one of its issues says so.
-pub(crate) fn paused_project(conn: &Connection, issue: i64) -> Result<Option<String>, CoreError> {
-    let sql = "SELECT p.name FROM issues i JOIN projects p ON p.id = i.project_id
+fn paused_project(conn: &Connection, issue: i64) -> Result<(Option<String>, bool), CoreError> {
+    let sql = "SELECT p.id, p.name FROM issues i JOIN projects p ON p.id = i.project_id
                WHERE i.id = ?1 AND p.state = 'paused' AND p.trashed_at IS NULL";
-    Ok(conn.query_row(sql, [issue], |r| r.get(0)).optional()?)
+    let project = conn
+        .query_row(sql, [issue], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?;
+    match project {
+        Some((id, name)) => Ok((
+            Some(name),
+            crate::imported::from_outside(conn, "project", id)?,
+        )),
+        None => Ok((None, false)),
+    }
 }
 
 /// The live claims of a session.
@@ -1241,18 +1270,60 @@ pub(crate) fn how_it_was_lost(
 
 // ---- Starting and ending ----
 
-// An expiry belongs to the live shift until its session ends or changes hands.
+// A claim can expire or be lost on restore. The session in a backup can
+// belong to a different run than the one at work when it was restored.
 // Compare the current run here, not the one that may come back after a helper.
 pub(crate) const CLAIM_SHIFT: &str = "CASE
-    WHEN claims.end_reason IS NOT 'quiet' THEN s.shift
+    WHEN claims.end_reason IS NOT 'quiet' AND claims.end_reason IS NOT 'went back' THEN s.shift
     WHEN s.external_id IS claims.quiet_run AND s.active_program IS claims.quiet_program
       AND (s.external_id IS NOT NULL OR (s.worktree IS claims.quiet_worktree
            AND (s.worktree IS NOT NULL OR s.folder = claims.quiet_folder))) THEN s.shift
     END AS shift,
-    iif(claims.end_reason IS 'quiet', claims.quiet_run, s.run) AS run,
-    iif(claims.end_reason IS 'quiet', claims.quiet_program, s.program) AS program,
-    iif(claims.end_reason IS 'quiet', claims.quiet_folder, s.folder) AS folder,
-    iif(claims.end_reason IS 'quiet', claims.quiet_worktree, s.worktree) AS worktree";
+    iif(claims.end_reason IN ('quiet','went back'), claims.quiet_run, s.run) AS run,
+    iif(claims.end_reason IN ('quiet','went back'), claims.quiet_program, s.program) AS program,
+    iif(claims.end_reason IN ('quiet','went back'), claims.quiet_folder, s.folder) AS folder,
+    iif(claims.end_reason IN ('quiet','went back'), claims.quiet_worktree, s.worktree) AS worktree";
+
+/// Only a hook placed this shift in the run. A claim may have ended since
+/// then. Keep the folder and the runs a command confirmed.
+pub(crate) fn forget_run(tx: &Tx, session: &str) -> Result<(), CoreError> {
+    tx.conn.execute(
+        "UPDATE work_places SET run = NULL, wrapper = NULL, by_hook = 0
+         WHERE by_hook AND session_id = ?1",
+        [session],
+    )?;
+    Ok(())
+}
+
+/// Remember the place of one issue, or of every live claim when a run becomes
+/// known. A resolution or a handoff can be the only record of the work.
+pub(crate) fn note_place(tx: &Tx, session: &str, issue: Option<i64>) -> Result<(), CoreError> {
+    let (folder, run): (String, Option<String>) = tx.conn.query_row(
+        "SELECT folder, nullif(coalesce(iif(program_heard IS NOT NULL, program_run, NULL), external_id), '')
+         FROM sessions WHERE id = ?1",
+        [session],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let folder = (!folder.is_empty()).then_some(folder);
+    if run.is_none() && folder.is_none() {
+        return Ok(());
+    }
+    tx.conn.execute(
+        "INSERT INTO work_places(issue_id, session_id, claim_id, run, folder, wrapper, by_hook)
+         SELECT coalesce(?2, c.issue_id), ?1, c.id, ?3, ?4, nullif(s.external_id, ?3),
+                s.run_by_hook IS NOT NULL
+         FROM sessions s LEFT JOIN claims c ON c.session_id = s.id AND c.ended_at IS NULL
+              AND (?2 IS NULL OR c.issue_id = ?2)
+         WHERE s.id = ?1 AND (c.id IS NOT NULL OR ?2 IS NOT NULL)
+           AND (s.cleared_at IS NULL OR s.run_by_hook IS NULL)
+           AND NOT EXISTS (SELECT 1 FROM work_places p
+               WHERE p.issue_id = coalesce(?2, c.issue_id) AND p.session_id = ?1
+                 AND p.claim_id IS c.id AND p.run IS ?3 AND p.folder IS ?4
+                 AND p.wrapper IS nullif(s.external_id, ?3))",
+        params![session, issue, run, folder],
+    )?;
+    Ok(())
+}
 
 /// Gives an issue nobody has to a live session, with a whole limit from now. A
 /// claim to work on it moves it to in progress if it was earlier. Gives back the
@@ -1274,6 +1345,7 @@ fn start(tx: &Tx, issue: i64, session: &str, check: bool) -> Result<i64, CoreErr
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
     settle_losses(tx, session, Some(claim))?;
+    note_place(tx, session, Some(issue))?;
     tx.event(
         "claim.start",
         Some(issue),
@@ -1347,6 +1419,12 @@ pub(crate) fn end(
     end_with(tx, claim, ending, words, note, None)
 }
 
+// A claim the owner gave an agent is news only once the agent could know of
+// it. Work since the assignment counts too, as does a loss still to be told.
+const KNEW: &str = "claims.given IS NOT 0 OR claims.end_untold IS NOT NULL OR EXISTS(
+    SELECT 1 FROM events WHERE events.issue_id = claims.issue_id
+        AND events.id > claims.after_event AND events.actor = 'crew:' || claims.crew_id)";
+
 /// Ends a claim. Nothing else does. `note` is what Nonlinear says about it in the
 /// handoff, which there always is then. `pull` is the pull request that was merged, if that is
 /// why.
@@ -1369,20 +1447,15 @@ fn end_with(
         Actor::System | Actor::ReadOnly => ending.whose() == Whose::Own,
     };
     let untold = (!own).then_some(1);
-    // An agent that nobody has told yet that it was given the issue never knew that it had
-    // it. So it is told nothing about losing it either. One that has done something on the
-    // issue since then has it, whatever it was told.
     tx.conn.execute(
         &format!(
-            "UPDATE claims SET ended_at = ?1, end_reason = ?2, ended_by = ?6,
+            "UPDATE claims SET ended_at = ?1, end_reason = ?2, ended_by = ?5,
              ended_event = (SELECT coalesce(max(id), 0) FROM events),
              (quiet_run, quiet_program, quiet_folder, quiet_worktree) = (
                  SELECT run, program, iif(run IS NULL AND worktree IS NULL, folder, NULL),
                      iif(run IS NULL, worktree, NULL)
-                 FROM {SHIFTS} WHERE id = claims.session_id AND ?2 = 'quiet'),
-             end_untold = iif(given = 0 AND end_untold IS NULL AND NOT EXISTS(
-                 SELECT 1 FROM events WHERE events.issue_id = claims.issue_id
-                     AND events.id > claims.after_event AND events.actor = ?5), NULL, ?4)
+                 FROM {SHIFTS} WHERE id = claims.session_id AND ?2 IN ('quiet','went back')),
+             end_untold = iif({KNEW}, ?4, NULL)
          WHERE id = ?3"
         ),
         params![
@@ -1390,7 +1463,6 @@ fn end_with(
             ending.reason(),
             claim.id,
             untold,
-            Actor::Crew(claim.crew).author()?,
             tx.ctx.actor.author()?
         ],
     )?;
@@ -1486,6 +1558,7 @@ fn said_last(tx: &Tx, claim: &Held) -> Result<Vec<(i64, String)>, CoreError> {
     let mut statement = tx.conn.prepare(
         "SELECT id, body FROM comments
          WHERE issue_id = ?1 AND author = ?2 AND trashed_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM imported_ids WHERE kind='comment' AND ours=comments.id)
            AND id > (SELECT after_comment FROM claims WHERE claims.id = ?3)
          ORDER BY id DESC",
     )?;
@@ -1581,7 +1654,12 @@ pub(crate) fn end_by_a_move(tx: &Tx, issue: i64, to: &Status) -> Result<(), Core
         Actor::Owner => "The owner",
         _ => "Nonlinear",
     };
-    let note = format!("{who} moved it to \"{}\".", to.name);
+    let status = if to.outside {
+        nonlinear_wire::status_word(&to.kind)
+    } else {
+        &to.name
+    };
+    let note = format!("{who} moved it to \"{status}\".");
     end_with(tx, &claim, ending, None, Some(&note), None)
 }
 
@@ -1695,6 +1773,217 @@ pub(crate) fn end_in_another_team(
     let team = team_prefix(tx.conn, team)?;
     let note = format!("The owner moved it to the team {team}, where it is {id} now.");
     end_with(tx, &claim, Ending::AnotherTeam, None, Some(&note), None)
+}
+
+/// Ends every claim there is, because this is a backup that Nonlinear is going back to. What
+/// was done since it was made isn't in here, and whoever had a claim then may have finished
+/// long ago, or work on something else. The handoff of each says so. Gives back how many
+/// there were.
+pub(crate) fn end_all_after_going_back(tx: &Tx, note: &str) -> Result<usize, CoreError> {
+    let all = live_where(tx.conn, "?1", true)?;
+    for claim in &all {
+        end_with(tx, claim, Ending::WentBack, None, Some(note), None)?;
+    }
+    Ok(all.len())
+}
+
+/// A claim as it is in another data folder: who has which issue there, and from where.
+#[derive(Debug, Clone)]
+pub(crate) struct HeldThere {
+    /// The agent's name.
+    pub agent: String,
+    /// The issue's ID, such as `ABC-12`.
+    pub issue: String,
+    /// When the issue was filed. An issue with the same ID that was filed at another time is
+    /// another issue.
+    issue_made: Ms,
+    check: bool,
+    session: String,
+    program: String,
+    folder: String,
+    worktree: Option<String>,
+    session_started: Ms,
+    run: Option<String>,
+    program_run: Option<String>,
+    knew: bool,
+    since: Ms,
+    last_heard: Ms,
+}
+
+/// What became in the copy of a backup of a claim that somebody held at the last moment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Carried {
+    /// The backup had the claim itself, and it was ended with the others.
+    HadIt,
+    /// An ended claim was written.
+    Ended,
+    /// The backup's crew doesn't have the agent.
+    NoAgent,
+    /// The backup doesn't have the issue.
+    NoIssue,
+}
+
+/// Every claim that is held, for a data folder that Nonlinear is about to go back from.
+pub(crate) fn held_there(conn: &Connection) -> Result<Vec<HeldThere>, CoreError> {
+    let mut statement = conn.prepare(&format!(
+        "SELECT crew.name, teams.prefix || '-' || issues.number, issues.created_at,
+             claims.kind = 'check', s.id, s.started, s.folder, s.worktree, s.started_at,
+             claims.started_at, claims.last_heard, s.run, s.program, {KNEW}
+         FROM claims JOIN crew ON crew.id = claims.crew_id
+             JOIN issues ON issues.id = claims.issue_id JOIN teams ON teams.id = issues.team_id
+             JOIN {SHIFTS} s ON s.id = claims.session_id
+         WHERE claims.ended_at IS NULL ORDER BY claims.id",
+    ))?;
+    let held = statement
+        .query_map([], |r| {
+            Ok(HeldThere {
+                agent: r.get(0)?,
+                issue: r.get(1)?,
+                issue_made: r.get(2)?,
+                check: r.get(3)?,
+                session: r.get(4)?,
+                program: r.get(5)?,
+                folder: r.get(6)?,
+                worktree: r.get(7)?,
+                session_started: r.get(8)?,
+                since: r.get(9)?,
+                last_heard: r.get(10)?,
+                run: r.get(11)?,
+                program_run: r.get(12)?,
+                knew: r.get(13)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(held)
+}
+
+/// For the copy of a backup that Nonlinear is going back to, after
+/// `end_all_after_going_back`: somebody held this claim in the data folder at the last
+/// moment. If the copy has the agent and the issue, and didn't have the claim itself, an
+/// ended claim is written here, so that the agent hears what became of it as everybody does
+/// whose claim ended.
+///
+/// If the copy doesn't have one of them, nothing is written.
+pub(crate) fn end_one_from_after_the_backup(
+    tx: &Tx,
+    held: &HeldThere,
+    note: &str,
+) -> Result<Carried, CoreError> {
+    let crew: Option<(i64, String)> = tx
+        .conn
+        .query_row(
+            "SELECT id, name FROM crew WHERE name_key = ?1 AND trashed_at IS NULL",
+            [name_key(&held.agent)],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let Some((crew, name)) = crew else {
+        return Ok(Carried::NoAgent);
+    };
+    // The same ID and the same moment: after Nonlinear went back once, a new issue can have
+    // the ID of one that only an older backup has.
+    let issue = match find_issue(tx.conn, &held.issue) {
+        Ok(found) => Some(found.id),
+        Err(CoreError::NotFound(_) | CoreError::Invalid(_)) => None,
+        Err(other) => return Err(other),
+    };
+    let same = |issue: &i64| -> Result<bool, CoreError> {
+        Ok(tx.conn.query_row(
+            "SELECT created_at = ?2 FROM issues WHERE id = ?1",
+            params![issue, held.issue_made],
+            |r| r.get(0),
+        )?)
+    };
+    let Some(issue) = issue.filter(|issue| same(issue).unwrap_or(false)) else {
+        return Ok(Carried::NoIssue);
+    };
+    // The session in the backup may have had no run yet, and the agent
+    // may have heard of the assignment only since the backup.
+    let remember = |claim: i64| {
+        tx.conn.execute(
+            "UPDATE claims SET end_untold = ?2, quiet_run = ?3, quiet_program = ?4,
+                 quiet_folder = iif(?3 IS NULL AND ?6 IS NULL, ?5, NULL),
+                 quiet_worktree = iif(?3 IS NULL, ?6, NULL) WHERE id = ?1",
+            params![
+                claim,
+                held.knew.then_some(1),
+                held.run,
+                held.program_run,
+                held.folder,
+                held.worktree
+            ],
+        )
+    };
+    // The backup had this claim itself, and it was ended a moment ago.
+    let told: Option<i64> = tx
+        .conn
+        .query_row(
+            "SELECT id FROM claims WHERE issue_id = ?1 AND crew_id = ?2
+             AND end_reason = ?3 AND ended_at = ?4 ORDER BY id DESC LIMIT 1",
+            params![issue, crew, Ending::WentBack.reason(), tx.now],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(claim) = told {
+        remember(claim)?;
+        return Ok(Carried::HadIt);
+    }
+    // The session as it was, and over: a claim has to be somebody's.
+    tx.conn.execute(
+        "INSERT OR IGNORE INTO sessions(id, crew_id, program, folder, worktree, started_at,
+             last_heard, last_moved, expires_at, ended_at)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8, ?8)",
+        params![
+            held.session,
+            crew,
+            held.program,
+            held.folder,
+            held.worktree,
+            held.session_started,
+            held.last_heard,
+            tx.now
+        ],
+    )?;
+    let claim: i64 = tx.conn.query_row(
+        "INSERT INTO claims(issue_id, kind, crew_id, session_id, started_at, last_heard,
+             last_moved, expires_at, ended_at, end_reason, after_event, after_comment,
+             ended_event)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?5, ?7, ?7, ?8,
+             (SELECT coalesce(max(id), 0) FROM events),
+             (SELECT coalesce(max(id), 0) FROM comments),
+             (SELECT coalesce(max(id), 0) FROM events))
+         RETURNING id",
+        params![
+            issue,
+            kind_name(held.check),
+            crew,
+            held.session,
+            held.since,
+            held.last_heard,
+            tx.now,
+            Ending::WentBack.reason()
+        ],
+        |r| r.get(0),
+    )?;
+    remember(claim)?;
+    let ended = Held {
+        id: claim,
+        issue,
+        check: held.check,
+        crew,
+        name,
+        session: held.session.clone(),
+        since: held.since,
+        last_heard: held.last_heard,
+    };
+    hand_on(tx, &ended, Some(note))?;
+    tx.event(
+        "claim.end",
+        Some(issue),
+        json!({ "claim": claim, "crew": crew, "session": ended.session }),
+        json!({ "reason": Ending::WentBack.reason(), "words": Value::Null }),
+    )?;
+    Ok(Carried::Ended)
 }
 
 /// Ends the claim on an issue that is about to go into the trash, if somebody has it.

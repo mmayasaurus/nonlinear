@@ -1,6 +1,6 @@
 //! How long things took: work, questions, and being stuck.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use rusqlite::{Connection, params};
 
@@ -162,40 +162,54 @@ pub(crate) fn answered(conn: &Connection) -> Result<Vec<Answered>, CoreError> {
 /// still is. Another reason is no other time. A mark that was taken back was never there, and
 /// one whose end was taken back goes on.
 pub(crate) fn stuck_times(conn: &Connection, issue: i64, now: Ms) -> Result<Vec<Time>, CoreError> {
-    let mark = format!("$.fields.{}", name_of(Field::NotStuck));
-    let mut statement = conn.prepare(
-        "SELECT at, step, undoes, coalesce(json_type(before, ?2) = 'object', 0),
-             coalesce(json_type(after, ?2) = 'object', 0)
-         FROM events WHERE issue_id = ?1 AND kind IN ('issue.status', 'issue.stuck')
-         ORDER BY id",
-    )?;
-    let mut rows = statement.query(params![issue, mark])?;
-    let mut changes = HashSet::new();
-    let mut times = Vec::new();
-    let mut began = None;
-    while let Some(row) = rows.next()? {
-        let (was, is): (bool, bool) = (row.get(3)?, row.get(4)?);
-        if was == is {
-            continue;
-        }
-        if let Some(step) = row.get::<_, Option<i64>>(1)? {
-            changes.insert(step);
-            let undoes: Option<i64> = row.get(2)?;
-            // Count a change at its original time, however often it was taken back.
-            if undoes.is_some_and(|other| changes.contains(&other)) {
-                continue;
-            }
-            // Taking back a status can itself be the first time a mark was cleared.
-            let then = undoes.is_none() || held_after(conn, step, step)?;
-            if held_after(conn, step, i64::MAX)? != then {
-                continue;
-            }
-        }
-        let at: Ms = row.get(0)?;
-        if is {
-            began = Some(at);
+    fn apply(times: &mut Vec<Time>, began: &mut Option<Ms>, at: Ms, stuck: bool) {
+        if stuck {
+            began.get_or_insert(at);
         } else if let Some(from) = began.take() {
             times.push((from, at.max(from)));
+        }
+    }
+
+    let mark = format!("$.fields.{}", name_of(Field::NotStuck));
+    // Follow the whole step. An undo can leave the mark as it is and write
+    // only a title, even one on a different issue. A move or a status change
+    // can first affect the mark when taken back.
+    let mut statement = conn.prepare(
+        "WITH RECURSIVE marks AS MATERIALIZED (
+             SELECT id, coalesce(step, id) AS first, undoes, json_type(after, ?2) = 'object' AS stuck
+             FROM events WHERE issue_id = ?1 AND kind IN ('issue.status', 'issue.stuck', 'issue.team')),
+         steps(step, original, held) AS (
+             SELECT first, first, 1 FROM marks WHERE undoes IS NULL
+             UNION SELECT it.step, original, NOT held FROM steps
+             JOIN events it ON it.undoes = steps.step)
+         SELECT e.at, original, held, marks.stuck, e.undoes IS NOT NULL
+         FROM steps JOIN events e ON e.id = steps.step
+         LEFT JOIN marks ON marks.first = steps.step AND marks.stuck IS NOT NULL
+         ORDER BY steps.step, marks.id",
+    )?;
+    let mut rows = statement.query(params![issue, mark])?;
+    let mut times = Vec::new();
+    let mut began = None;
+    let mut changes = Vec::new();
+    let mut holds = HashMap::new();
+    while let Some(row) = rows.next()? {
+        let (at, original, held): (Ms, i64, bool) = (row.get(0)?, row.get(1)?, row.get(2)?);
+        let stuck = row.get::<_, Option<bool>>(3)?.unwrap_or(began.is_some());
+        if row.get::<_, bool>(4)? {
+            holds.insert(original, held);
+            times.clear();
+            began = None;
+            for &(which, when, at, stuck) in &changes {
+                if holds.get(&which).copied().unwrap_or(true) == when {
+                    apply(&mut times, &mut began, at, stuck);
+                }
+            }
+        }
+        // Whatever taking back the original didn't account for happened now.
+        // Even a change of reason can leave a mark that would otherwise be gone.
+        if began.is_some() != stuck {
+            changes.push((original, held, at, stuck));
+            apply(&mut times, &mut began, at, stuck);
         }
     }
     if let Some(from) = began {
@@ -224,25 +238,39 @@ pub(crate) struct Verdict {
     /// Written as a comment's author is.
     pub by: String,
     pub passed: bool,
+    pub waits: bool,
 }
 
-/// Every verdict that there ever was, in order.
+/// Every verdict still on record, in order.
 pub(crate) fn verdicts(conn: &Connection) -> Result<Vec<Verdict>, CoreError> {
+    // Emptying the comment takes the verdict's words. Only a deciding pass moved the issue.
     let mut statement = conn.prepare(
-        "SELECT id, at, issue_id, actor, kind = 'check.pass' FROM events
+        "SELECT id, at, issue_id, actor, kind = 'check.pass',
+                kind = 'check.pass' AND step IS NOT NULL AND NOT EXISTS(
+                    SELECT 1 FROM events moved WHERE moved.issue_id = events.issue_id
+                      AND moved.step = events.step AND moved.kind = 'issue.status'), step FROM events
          WHERE kind IN ('check.fail', 'check.pass', 'issue.stuck') AND kind IN ('check.fail', 'check.pass')
          ORDER BY id",
     )?;
-    let verdicts = statement
-        .query_map([], |r| {
-            Ok(Verdict {
-                event: r.get(0)?,
-                at: r.get(1)?,
-                issue: r.get(2)?,
-                by: r.get(3)?,
-                passed: r.get(4)?,
-            })
-        })?
-        .collect::<Result<_, _>>()?;
+    let mut rows = statement.query([])?;
+    let mut verdicts = Vec::new();
+    while let Some(r) = rows.next()? {
+        let waits = r.get::<_, bool>(5)?;
+        if waits && !held_after(conn, r.get(6)?, i64::MAX)? {
+            continue;
+        }
+        verdicts.push(Verdict {
+            event: r.get(0)?,
+            at: r.get(1)?,
+            issue: r.get(2)?,
+            by: r.get(3)?,
+            passed: r.get(4)?,
+            waits,
+        });
+    }
     Ok(verdicts)
 }
+
+#[cfg(test)]
+#[path = "stats_times_tests.rs"]
+mod tests;

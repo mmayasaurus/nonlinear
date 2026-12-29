@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_core::{Clock, CoreError, Home, NewCrew, NewIssue, Store};
-use nonlinear_server::{Desk, Settings, StandIn, Window, listen, serve_until};
+use nonlinear_server::{Desk, Opened, Settings, StandIn, Window, listen, serve_until};
 use nonlinear_wire::CopyKind;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -93,6 +93,54 @@ impl Got {
     }
 }
 
+/// Whoever sends something to a server of this Mac, with a key or without one.
+pub struct Sender<'a> {
+    pub port: u16,
+    pub key: &'a str,
+    /// Whether it is our own page that sends it, as a browser says so.
+    pub is_page: bool,
+}
+
+impl<'a> Sender<'a> {
+    /// The page in the window of a copy of a backup.
+    pub fn page_of(copy: &'a Opened) -> Sender<'a> {
+        Sender {
+            port: copy.port,
+            key: &copy.key,
+            is_page: true,
+        }
+    }
+
+    pub fn send(&self, line: &str, body: &[u8]) -> Got {
+        let here = format!("127.0.0.1:{}", self.port);
+        let mut head = format!("{line} HTTP/1.1\r\nHost: {here}\r\n");
+        head.push_str(&format!("Authorization: Bearer {}\r\n", self.key));
+        if self.is_page {
+            head.push_str(&format!(
+                "Origin: http://{here}\r\nSec-Fetch-Site: same-origin\r\n"
+            ));
+        }
+        head.push_str(&format!(
+            "Content-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        ));
+        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        stream.set_read_timeout(Some(LONG)).unwrap();
+        let _ = stream.write_all(&[head.as_bytes(), body].concat());
+        got(&mut BufReader::new(stream)).0
+    }
+
+    pub fn call(&self, op: &Value) -> Got {
+        let place = json!({ "program": "window", "folder": "/" });
+        let call = json!({ "request_id": Uuid::new_v4(), "place": place, "op": op });
+        self.send("POST /v1/call", &serde_json::to_vec(&call).unwrap())
+    }
+
+    pub fn asks(&self, op: &Value) -> Got {
+        self.call(&json!({ "window": op }))
+    }
+}
+
 pub fn open() -> Open {
     Open::with(|_| ())
 }
@@ -139,6 +187,8 @@ impl Open {
         let mut settings = Settings {
             log: lines.log(),
             window: Some(window),
+            // Never the owner's own iCloud Drive. A test that needs one names a folder.
+            cloud: None,
             ..Settings::default()
         };
         change(&mut settings);
@@ -161,10 +211,12 @@ impl Open {
             let lines = lines.all();
             lines.iter().any(|line| line.contains(" is listening on "))
         });
-        let there = fs::read_to_string(store.dir().join("server.json")).unwrap();
-        let there: Value = serde_json::from_str(&there).unwrap();
+        // From what it says, because a backup that is looked into writes no `server.json`.
+        let said = lines.all();
+        let said = said.iter().find(|line| line.contains(" is listening on "));
+        let port = said.unwrap().rsplit(':').next().unwrap().parse().unwrap();
         let s = Open {
-            port: u16::try_from(there["port"].as_u64().unwrap()).unwrap(),
+            port,
             key,
             desk,
             store,

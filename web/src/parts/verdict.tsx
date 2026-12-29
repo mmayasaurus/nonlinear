@@ -8,6 +8,8 @@ import { Field } from './field.tsx'
 import { useGoesAway, type ReturnTo, useSentIt } from './hanging.ts'
 import { Words } from './long-words.tsx'
 import { AllOff } from './off.tsx'
+import type { CheckOnItsWay } from './on-its-way.ts'
+import { Refused } from './refused.tsx'
 import './verdict.css'
 
 type Kind = 'check' | 'send back'
@@ -39,12 +41,16 @@ export function linesLeft(lines: readonly Pick<DoneMeans, 'met_at'>[]): string |
 }
 
 /** Why nobody else can say that it is done. Nothing if somebody else can. */
-export function OnlyYou({ issue }: { issue: Pick<IssueView, 'owner_accepts' | 'own_proof_level'> }) {
+export function OnlyYou({ issue }: { issue: Pick<IssueView, 'owner_accepts' | 'own_proof_level' | 'waiting_check_by'> }) {
   if (!issue.owner_accepts) return null
   return (
     <p className="only-you">
       <Icon name="seal" size={17} />
-      Only you can accept it: {issue.own_proof_level === 'owner' ? 'that was chosen for this issue' : 'the rules of its team say so'}
+      {issue.waiting_check_by !== null ? (
+        <span><Words>{issue.waiting_check_by}</Words> checked this in the same run that did the work. Only you can accept it.</span>
+      ) : (
+        <>Only you can accept it: {issue.own_proof_level === 'owner' ? 'that was chosen for this issue' : 'the rules of its team say so'}</>
+      )}
     </p>
   )
 }
@@ -60,6 +66,10 @@ export interface VerdictProps {
       give that `key={checkKey(issue.id, finishedAt)}` where it is used. Else the server's no
       to one check stands at the next. */
   sending: Sending
+  /** What the owner said and is on its way, as the store knows it:
+      `checkOnItsWay(useUnsaved(), issue.id)`. `sending` forgets it when somebody looks at
+      something else and comes back. */
+  onItsWay: CheckOnItsWay | undefined
   /** Accepts it: `(text, then) => send({ check: { id, pass: true, text } }, then)`. Without
       words of the owner's the text is "Accepted.", because the server asks for one. `then` has
       to be called once the server has it, and not before. */
@@ -91,15 +101,19 @@ export function checkKey(issue: string, finishedAt: number): string {
   return `${issue} ${String(finishedAt)}`
 }
 
-function Said({ issue, finishedAt, writing, sending, onAccept, onSendBack, off, names, returnTo }: VerdictProps) {
+function Said({ issue, finishedAt, writing, sending, onItsWay, onAccept, onSendBack, off, names, returnTo }: VerdictProps) {
   const { saw, missing } = checkDrafts(finishedAt)
   const [seen, lacks] = [textOf(writing, saw), textOf(writing, missing)]
-  const [isBack, setBack] = useState(false)
+  // Whoever comes back while it is being sent back sees that, and not the button to accept it.
+  // The focus goes into the field only if they opened it here.
+  const [back, setBack] = useState<'shut' | 'opened' | 'was open'>(onItsWay?.pass === false ? 'was open' : 'shut')
+  const isBack = back !== 'shut'
   // The server has it, and the page doesn't show so yet. Until then nothing is pressed twice.
   const [isTaken, setTaken] = useState(false)
-  const isBusy = sending.isSaving || isTaken
+  const isGoing = sending.isSaving || onItsWay !== undefined
+  const isBusy = isGoing || isTaken
   const again = useRef<HTMLButtonElement>(null)
-  const sentIt = useSentIt(sending.isSaving)
+  const sentIt = useSentIt(isGoing)
   const box = useGoesAway<HTMLDivElement>(returnTo, sentIt.isOwn)
   const allOff = use(AllOff)
   const mayNot = off !== undefined || allOff !== undefined
@@ -123,20 +137,11 @@ function Said({ issue, finishedAt, writing, sending, onAccept, onSendBack, off, 
   const cancel = () => {
     // While it is on its way, the issue goes back whatever is pressed here.
     if (isBusy) return
-    setBack(false)
+    setBack('shut')
     // The button that opened this isn't there before the next moment.
     requestAnimationFrame(() => again.current?.focus())
   }
-  const said = (
-    <p className="verdict-said" role="status">
-      {sending.refused !== undefined && (
-        <>
-          <strong>Not sent.</strong> <Words>{sending.refused}</Words>
-          {(isBack ? lacks : seen).trim() !== '' && ' What you wrote is still here.'}
-        </>
-      )}
-    </p>
-  )
+  const said = <Refused isKept={(isBack ? lacks : seen).trim() !== ''}>{sending.refused}</Refused>
 
   if (isBack) {
     return (
@@ -154,7 +159,7 @@ function Said({ issue, finishedAt, writing, sending, onAccept, onSendBack, off, 
         <Field
           label="What is missing?"
           lines={2}
-          autoFocus
+          autoFocus={back === 'opened'}
           value={lacks}
           onChange={(now) => {
             sentIt.typed()
@@ -198,7 +203,7 @@ function Said({ issue, finishedAt, writing, sending, onAccept, onSendBack, off, 
           isDisabled={isBusy}
           label={lacks === '' ? undefined : 'Go on writing what is missing'}
           onPress={() => {
-            setBack(true)
+            setBack('opened')
           }}
         >
           {lacks === '' ? 'Send back…' : 'Go on writing'}

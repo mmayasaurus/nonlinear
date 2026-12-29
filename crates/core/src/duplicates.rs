@@ -8,7 +8,7 @@ use rusqlite::{Connection, params};
 use serde_json::json;
 
 use crate::issues::quoted_from;
-use crate::search::{any_of_every, words};
+use crate::search::{WEIGHTS, any_of_every, words};
 use crate::{CoreError, Ms, StandDownCode};
 
 /// Work finished longer ago than this may well be wanted again.
@@ -27,9 +27,13 @@ const COMMON: [&str; 36] = [
 
 /// An issue that the new one may be a copy of.
 struct Likely {
+    /// Its number in the database.
+    row: i64,
     id: String,
     title: String,
     status: String,
+    status_kind: String,
+    status_outside: bool,
     outside: bool,
     /// How many of the words the two titles share, and how many they have.
     share: (usize, usize),
@@ -45,23 +49,53 @@ pub(crate) fn refuse_copy(
     title: &str,
     parent: Option<i64>,
 ) -> Result<(), CoreError> {
+    let likely = likely(conn, now, team, title, parent)?;
+    if likely.is_empty() {
+        return Ok(());
+    }
+    Err(refusal(&likely))
+}
+
+/// The issues that `refuse_copy` would name for this title, by their numbers in the database
+/// and in its order. For whoever wants to show them before anything is filed.
+pub(crate) fn alike(
+    conn: &Connection,
+    now: Ms,
+    team: i64,
+    title: &str,
+    parent: Option<i64>,
+) -> Result<Vec<i64>, CoreError> {
+    let likely = likely(conn, now, team, title, parent)?;
+    Ok(likely.into_iter().map(|issue| issue.row).collect())
+}
+
+/// The issues of a team that a new one with this title is likely the same work as, the
+/// closest first, as many as are named. The one rule for both of the above.
+fn likely(
+    conn: &Connection,
+    now: Ms,
+    team: i64,
+    title: &str,
+    parent: Option<i64>,
+) -> Result<Vec<Likely>, CoreError> {
     let mine = words(title);
     // Every word, or a long title could share only the ones not looked for.
     let Some(any) = any_of_every(&telling(&mine)) else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     // Every issue that shares a word is compared: any limit here could leave out
     // the original.
-    let mut statement = conn.prepare(
-        "SELECT t.prefix || '-' || i.number, i.title, s.name, i.outside
+    let mut statement = conn.prepare(&format!(
+        "SELECT t.prefix || '-' || i.number, i.title, s.name, i.outside, i.id,s.kind,
+          EXISTS(SELECT 1 FROM imported_ids WHERE kind='status' AND ours=s.id)
          FROM search
          JOIN issues i ON search.kind = 'issue' AND i.id = search.ref
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
          WHERE search MATCH ?1 AND i.team_id = ?2 AND i.trashed_at IS NULL
            AND (i.finished_at IS NULL OR i.finished_at >= ?3) AND i.id IS NOT ?4
-         ORDER BY bm25(search, 1.0, 1.0, 5.0, 1.0), i.id DESC",
-    )?;
+         ORDER BY bm25(search, {WEIGHTS}), i.id DESC"
+    ))?;
     let query = format!("title : ({any})");
     let mut rows = statement.query(params![query, team, now - FINISHED_COUNTS, parent])?;
     let mut likely = Vec::new();
@@ -69,20 +103,20 @@ pub(crate) fn refuse_copy(
         let theirs: String = row.get(1)?;
         if let Some(share) = same_work(&mine, &words(&theirs)) {
             likely.push(Likely {
+                row: row.get(4)?,
                 id: row.get(0)?,
                 title: theirs,
                 status: row.get(2)?,
+                status_kind: row.get(5)?,
+                status_outside: row.get(6)?,
                 outside: row.get(3)?,
                 share,
             });
         }
     }
-    if likely.is_empty() {
-        return Ok(());
-    }
     // The closest first. Equal ones stay in the order they were found.
     likely.sort_by(|a, b| (b.share.0 * a.share.1).cmp(&(a.share.0 * b.share.1)));
-    Err(refusal(&likely[..likely.len().min(NAMED)]))
+    Ok(likely.into_iter().take(NAMED).collect())
 }
 
 fn is_common(key: &str) -> bool {
@@ -140,6 +174,14 @@ fn refusal(likely: &[Likely]) -> CoreError {
         .iter()
         .map(|issue| {
             let title = quoted_from(&issue.title, issue.outside);
+            if issue.status_outside {
+                return format!(
+                    "{}, whose status is {}:\n{title}\nStatus:\n{}",
+                    issue.id,
+                    nonlinear_wire::status_word(&issue.status_kind),
+                    quoted_from(&issue.status, true)
+                );
+            }
             format!("{}, whose status is {}:\n{title}", issue.id, issue.status)
         })
         .collect();
@@ -150,6 +192,7 @@ fn refusal(likely: &[Likely]) -> CoreError {
                 "id": issue.id,
                 "title": issue.title,
                 "status": issue.status,
+                "status_outside":issue.status_outside,
                 "outside": issue.outside,
             })
         })

@@ -1,6 +1,8 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
 import { answerDraft, askOfDraft, choiceOf, questionOf } from './question.tsx'
-import { checkDrafts, checkOfDraft, linesLeft } from './verdict.tsx'
+import { checkDrafts, checkOfDraft, linesLeft, OnlyYou } from './verdict.tsx'
 
 const lines = (...shown: boolean[]) => shown.map((is) => ({ met_at: is ? 1_766_000_000_000 : null }))
 
@@ -47,4 +49,17 @@ test('only the first line of a question is asked in big letters', () => {
     asked: 'I found two ways to do it.',
     more: '1. Keep them\n2. Remove them\n\nWhich one do you want?',
   })
+})
+
+test('Only you names the checker when the same run did the work', () => {
+  const says = (by: string | null, level: string | null, accepts = true) => {
+    const issue = { owner_accepts: accepts, own_proof_level: level, waiting_check_by: by }
+    return renderToStaticMarkup(createElement(OnlyYou, { issue })).replace(/<[^>]*>/g, '')
+  }
+  for (const level of [null, 'checks', 'agent', 'owner']) {
+    expect(says('agent-b', level)).toBe('agent-b checked this in the same run that did the work. Only you can accept it.')
+  }
+  expect(says(null, 'owner')).toContain('that was chosen for this issue')
+  expect(says(null, null)).toContain('the rules of its team say so')
+  expect(says(null, null, false)).toBe('')
 })

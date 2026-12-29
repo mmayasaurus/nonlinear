@@ -18,6 +18,8 @@ pub trait Outside: Send + Sync {
     fn show_in_finder(&self, path: &Path) -> Result<(), String>;
     /// Shows in the Finder what is in a folder.
     fn show_inside(&self, folder: &Path) -> Result<(), String>;
+    /// Puts a folder into the Mac's Trash. It never deletes one.
+    fn to_the_trash(&self, folder: &Path) -> Result<(), String>;
     /// Opens the Mac's own settings, at the page about notices of this app.
     fn open_notice_settings(&self) -> Result<(), String>;
     /// Has Terminal run a small program. It is a file, so that no words are ever put together
@@ -60,6 +62,10 @@ impl Outside for TheMac {
     fn show_inside(&self, folder: &Path) -> Result<(), String> {
         // By its name, because a folder can also be one that the Mac would start as a program.
         open_path(folder, Some("Finder")).map_err(|error| error.to_string())
+    }
+
+    fn to_the_trash(&self, folder: &Path) -> Result<(), String> {
+        mac::to_the_trash(folder).map(drop)
     }
 
     fn open_notice_settings(&self) -> Result<(), String> {

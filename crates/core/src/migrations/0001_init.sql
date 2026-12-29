@@ -13,6 +13,7 @@ CREATE TABLE prefs(key TEXT PRIMARY KEY, value TEXT NOT NULL,  -- what the owner
   updated_at INTEGER NOT NULL) STRICT;
 CREATE TABLE teams(id INTEGER PRIMARY KEY, prefix TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL,
   next_number INTEGER NOT NULL DEFAULT 1, proof_rules TEXT NOT NULL, agents_check INTEGER NOT NULL DEFAULT 1,
+  own_checks INTEGER NOT NULL DEFAULT 0,
   repos TEXT NOT NULL DEFAULT '[]', trashed_at INTEGER, emptied_at INTEGER) STRICT;
 CREATE TABLE statuses(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams, name TEXT NOT NULL,
   kind TEXT NOT NULL CHECK(kind IN ('triage','backlog','todo','progress','review','needs_check','done','canceled','duplicate')),
@@ -49,6 +50,8 @@ CREATE TABLE done_means(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER N
   author TEXT,                                                -- who proved it
   CHECK((attachment_id IS NULL) = (attachment_version IS NULL)),
   FOREIGN KEY(attachment_id, attachment_version) REFERENCES attachment_versions(attachment_id, version)) STRICT;
+-- The oldest spelling comes first. SQLite already breaks ties by the row ID.
+CREATE INDEX inside_areas ON issues(team_id, created_at) WHERE area IS NOT NULL AND NOT outside AND trashed_at IS NULL;
 -- An issue's children, looked up for every issue that is read.
 CREATE INDEX issues_by_parent ON issues(parent_id) WHERE parent_id IS NOT NULL;
 CREATE INDEX issues_by_column ON issues(status_id, board_order);  -- where the top of a column is
@@ -64,19 +67,19 @@ CREATE TABLE issue_labels(id INTEGER PRIMARY KEY,              -- the order they
 CREATE TABLE project_labels(id INTEGER PRIMARY KEY,            -- as in issue_labels
   project_id INTEGER NOT NULL REFERENCES projects, label_id INTEGER NOT NULL REFERENCES labels,
   UNIQUE(project_id, label_id)) STRICT;
-CREATE TABLE relations(from_id INTEGER NOT NULL REFERENCES issues, to_id INTEGER NOT NULL REFERENCES issues,
-  kind TEXT NOT NULL CHECK(kind IN ('blocks','related','duplicate')), PRIMARY KEY(from_id, to_id, kind)) STRICT;
+CREATE TABLE relations(id INTEGER PRIMARY KEY AUTOINCREMENT, from_id INTEGER NOT NULL REFERENCES issues, to_id INTEGER NOT NULL REFERENCES issues,
+  kind TEXT NOT NULL CHECK(kind IN ('blocks','related','duplicate')), UNIQUE(from_id, to_id, kind)) STRICT;
 CREATE TABLE sessions(id TEXT PRIMARY KEY, crew_id INTEGER NOT NULL REFERENCES crew, program TEXT NOT NULL,
   folder TEXT NOT NULL, worktree TEXT, external_id TEXT, hooked INTEGER NOT NULL DEFAULT 0, wrapped INTEGER NOT NULL DEFAULT 0,
   watched INTEGER NOT NULL DEFAULT 0, started_at INTEGER NOT NULL, last_heard INTEGER NOT NULL, last_moved INTEGER NOT NULL,
   expires_at INTEGER NOT NULL, ended_at INTEGER,
   by_itself INTEGER NOT NULL DEFAULT 0, program_run TEXT, program_heard INTEGER, cleared_at INTEGER, cleared_in TEXT,
   run_by_hook INTEGER,
-  run_ended_at INTEGER, run_before TEXT, took_over INTEGER NOT NULL DEFAULT 0) STRICT;
+  run_ended_at INTEGER, run_before TEXT, took_over INTEGER NOT NULL DEFAULT 0,
+  account TEXT, companion_heard INTEGER, companion_key INTEGER REFERENCES crew_keys) STRICT;
 -- by_itself: nobody signed on, so it ends with its last claim.
 -- program_run: in a wrapper, whose name for the run is external_id, the program's own.
--- program_heard: when a hook of that program last said something, or of the one whose run this is. Empty once it has
--- said that it ended.
+-- program_heard: when a command or hook last named the program. Empty once the program has ended.
 -- cleared_at: its conversation was cleared then, and goes on under another name.
 -- cleared_in: the worktree or folder that this was said from. The agent may have gone there since the session began.
 -- run_by_hook: empty unless only a hook has said that this run is this agent's, and no command of its own has come
@@ -87,6 +90,11 @@ CREATE TABLE sessions(id TEXT PRIMARY KEY, crew_id INTEGER NOT NULL REFERENCES c
 -- hooks give. It gets the place back once nobody else is at work here any more.
 -- took_over: it began when a command that named no run took over, and no run has taken it on since. Whoever typed
 -- that may have hooks, and the first one that comes from there counts.
+-- account: the AI account that its agent had when the run began, such as claude or claude/7. The agent can have been
+-- given another one since, and its program is still on this one.
+-- companion_key: the number of the key in use when non run signed on. Only its companion can still report after retirement.
+-- companion_heard: when non run last said that the program which it started runs. Empty once that has ended, and for
+-- what it didn't start. It goes on after the session has ended: whoever signs off can leave the program open.
 CREATE TABLE claims(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues,
   kind TEXT NOT NULL CHECK(kind IN ('work','check')), crew_id INTEGER NOT NULL REFERENCES crew,
   session_id TEXT NOT NULL REFERENCES sessions, started_at INTEGER NOT NULL, last_heard INTEGER NOT NULL,
@@ -99,7 +107,7 @@ CREATE TABLE claims(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT N
   given INTEGER,                                              -- nothing if its agent took the issue itself. If the owner
                                                               -- gave it: 0 at first, 2 once an answer said so to the
                                                               -- agent, and 1 once the agent has said that it heard it
-  -- When the claim ran out: the run and its program, or just the place if it had no name.
+  -- At expiry or restore: the run and its program, or just the place if it had no name.
   -- The same session can later belong to another run or move elsewhere.
   quiet_run TEXT, quiet_program TEXT, quiet_folder TEXT, quiet_worktree TEXT,
   end_untold INTEGER) STRICT;                                 -- 1 for a loss the agent hasn't heard of. A live claim
@@ -108,12 +116,23 @@ CREATE UNIQUE INDEX one_live_claim ON claims(issue_id) WHERE ended_at IS NULL;
 -- What every write, tick and sign looks up. Without what has ended, it stays quick as that piles up.
 CREATE INDEX live_claims_by_session ON claims(session_id) WHERE ended_at IS NULL;
 CREATE INDEX live_claims_by_expiry ON claims(expires_at) WHERE ended_at IS NULL;
+CREATE INDEX sessions_by_run ON sessions(external_id) WHERE external_id IS NOT NULL;
 CREATE INDEX live_sessions_by_crew ON sessions(crew_id) WHERE ended_at IS NULL;
+CREATE INDEX open_companions ON sessions(companion_heard) WHERE companion_heard IS NOT NULL;
 CREATE INDEX claims_by_issue ON claims(issue_id);             -- how an agent's last claim on an issue ended
 CREATE INDEX claims_end_untold ON claims(crew_id) WHERE end_untold = 1;  -- what every reply looks up
+
+-- A claim can span several runs. A resolution or handoff may have no claim at all.
+-- A hook can bring back a run that a command already named. Only a new guess can be lost.
+CREATE TABLE work_places(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENCES issues,
+  session_id TEXT NOT NULL REFERENCES sessions, claim_id INTEGER REFERENCES claims, run TEXT, folder TEXT,
+  wrapper TEXT, by_hook INTEGER NOT NULL DEFAULT 0) STRICT;
+CREATE INDEX places_by_issue ON work_places(issue_id);
+CREATE INDEX places_by_claim ON work_places(claim_id);
 CREATE TABLE comments(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues, author TEXT NOT NULL,
   kind TEXT NOT NULL DEFAULT 'comment' CHECK(kind IN ('comment','resolution','proof')), body TEXT NOT NULL,
   outside INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, trashed_at INTEGER, emptied_at INTEGER,
+  check_mark TEXT,
   attachment_id INTEGER REFERENCES attachments, attachment_version INTEGER,
   CHECK((attachment_id IS NULL) = (attachment_version IS NULL)),
   FOREIGN KEY(attachment_id, attachment_version) REFERENCES attachment_versions(attachment_id, version)) STRICT;
@@ -152,6 +171,11 @@ CREATE TABLE attachment_versions(id INTEGER PRIMARY KEY,      -- the order they 
   sha TEXT NOT NULL, size INTEGER NOT NULL, author TEXT NOT NULL, at INTEGER NOT NULL, UNIQUE(attachment_id, version)) STRICT;
 CREATE INDEX attachments_by_issue ON attachments(issue_id);   -- also looked up for every issue in a list
 CREATE INDEX versions_by_sha ON attachment_versions(sha);      -- every attach asks what size a hash has
+-- For what the screens read. These lines stand apart from the tables that they are about, because several branches
+-- change those at the same time. Fold them into the tables before the first release.
+CREATE INDEX issues_by_filer ON issues(created_by);            -- whose rows say another name after a rename
+ALTER TABLE brain ADD COLUMN checked_at INTEGER;               -- when checked_by said that it still holds
+CREATE INDEX asks_by_decision ON asks(decision_id) WHERE decision_id IS NOT NULL;  -- the question behind a decision
 CREATE TABLE sent_files(sha TEXT PRIMARY KEY,                  -- sent, and not attached yet
   at INTEGER NOT NULL, written INTEGER NOT NULL) STRICT;       -- written: when the file was, in nanoseconds
 CREATE TABLE events(id INTEGER PRIMARY KEY CHECK(id > 0), at INTEGER NOT NULL, actor TEXT NOT NULL, session_id TEXT, request_id TEXT,
@@ -171,15 +195,28 @@ CREATE TRIGGER events_no_delete BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT
 -- With no id given, NEW.id is undefined here (-1 in practice), which the CHECK keeps out of the table.
 CREATE TRIGGER events_no_replace BEFORE INSERT ON events WHEN EXISTS(SELECT 1 FROM events WHERE id = NEW.id)
   BEGIN SELECT RAISE(ABORT, 'history can not be changed'); END;
+-- Look up the newest local edit without reading unrelated events on every import.
+CREATE INDEX edits_of_team ON events(after ->> 'team') WHERE kind='team.name';
+CREATE INDEX edits_of_status ON events(after ->> 'status') WHERE kind GLOB 'status.*';
+CREATE INDEX label_choices ON events(id) WHERE kind='label.pick_one';
+CREATE INDEX edits_of_label ON events(after ->> 'label') WHERE kind GLOB 'label.*';
+CREATE INDEX edits_of_project ON events(after ->> 'project') WHERE kind GLOB 'project.*';
+CREATE INDEX events_by_time ON events(at DESC,id DESC);
+CREATE INDEX issue_time ON events(issue_id,at DESC,id DESC);
 CREATE INDEX events_by_request ON events(request_id) WHERE request_id IS NOT NULL;  -- after a reply was forgotten
 CREATE INDEX events_by_issue ON events(issue_id) WHERE issue_id IS NOT NULL;  -- the history of one issue
+-- Each group, owner or crew, is already in event order by rowid.
+CREATE INDEX history_by ON events(actor = 'owner') WHERE actor <> 'system' AND kind <> 'draft.set';
+-- History checks the warning on the same step, even after an undo has cleared it.
+CREATE INDEX outside_by_issue ON events(issue_id, step) WHERE kind = 'issue.outside';
 -- When a question on an issue was last answered, which `next` looks up.
 CREATE INDEX answers_by_issue ON events(issue_id) WHERE kind IN ('ask.answer', 'ask.report');
 CREATE INDEX moves_by_issue ON events(issue_id) WHERE kind = 'issue.team';  -- what every reply looks up for an agent's issues
+CREATE INDEX passes_by_issue ON events(issue_id, step) WHERE kind = 'check.pass';
 CREATE INDEX taken_back ON events(undoes) WHERE undoes IS NOT NULL;  -- whether a step was taken back
 CREATE INDEX clock_gaps ON events(kind) WHERE kind = 'clock.gap';  -- what time spent leaves out
 CREATE INDEX trashings ON events(kind) WHERE kind IN ('attachment.trash', 'brain.trash', 'comment.trash', 'issue.trash',
-  'label.trash', 'project.trash', 'team.trash');              -- who put each thing in the trash
+  'label.trash', 'link.trash', 'project.trash', 'team.trash');              -- who put each thing in the trash
 CREATE INDEX trashed_issues ON issues(trashed_at) WHERE trashed_at IS NOT NULL;            -- these three: what is in it,
 CREATE INDEX trashed_comments ON comments(trashed_at) WHERE trashed_at IS NOT NULL;        -- without reading every text
 CREATE INDEX trashed_attachments ON attachments(trashed_at) WHERE trashed_at IS NOT NULL;
@@ -208,7 +245,51 @@ CREATE INDEX inbox_unread ON inbox(whose, kind, issue_id) WHERE read_at IS NULL 
 CREATE TABLE requests(id TEXT PRIMARY KEY, op TEXT, actor TEXT NOT NULL, input_hash BLOB,
   reply TEXT, at INTEGER NOT NULL) STRICT;
 CREATE INDEX replies_by_age ON requests(at) WHERE reply IS NOT NULL;
-CREATE VIRTUAL TABLE search USING fts5(kind UNINDEXED, ref UNINDEXED, title, body, tokenize = 'porter unicode61');
+-- lines: what "done" means for an issue, apart from its description, so that a hit can say in which of them it is.
+CREATE VIRTUAL TABLE search USING fts5(kind UNINDEXED, ref UNINDEXED, title, body, lines, tokenize = 'porter unicode61');
+
+-- A page and the place to go on from are saved together, before translation.
+CREATE TABLE linear_raw(kind TEXT NOT NULL, id TEXT NOT NULL, json TEXT NOT NULL, fetched_at INTEGER NOT NULL,
+  PRIMARY KEY(kind, id)) STRICT;
+-- A record can also hold the first page of another list.
+CREATE TABLE linear_refs(kind TEXT NOT NULL, id TEXT NOT NULL, parent TEXT NOT NULL,
+  PRIMARY KEY(kind,id,parent), FOREIGN KEY(kind,id) REFERENCES linear_raw ON DELETE CASCADE) STRICT;
+CREATE INDEX raw_by_parent ON linear_refs(parent);
+-- Keep only source IDs, including history lines that have no local row left.
+CREATE TABLE linear_removed(kind TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY(kind,id)) STRICT;
+CREATE TABLE linear_marks(kind TEXT NOT NULL, of TEXT NOT NULL DEFAULT '', cursor TEXT, done INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(kind, of)) STRICT;
+CREATE TABLE people(id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, theirs TEXT NOT NULL, name TEXT NOT NULL,
+  UNIQUE(source, theirs)) STRICT;
+-- The hash is of the translated record. Replaying a page must not overwrite later local edits.
+-- A label shared by the whole workspace has no team.
+CREATE TABLE imported_ids(source TEXT NOT NULL, kind TEXT NOT NULL, theirs TEXT NOT NULL,
+  team_id INTEGER REFERENCES teams, ours INTEGER NOT NULL, hash BLOB NOT NULL,
+  event INTEGER NOT NULL) STRICT;  -- the newest event when it was copied: what is newer was done here
+CREATE UNIQUE INDEX imported_once ON imported_ids(source, kind, theirs, ifnull(team_id, 0));
+CREATE INDEX imported_from ON imported_ids(kind, ours);
+-- Only local numbers and an area flag, never the words of the record.
+-- A relation with an unavailable end has no row of its own to hold its hash yet.
+CREATE TABLE import_waiting(source TEXT NOT NULL, kind TEXT NOT NULL, theirs TEXT NOT NULL,
+  parts TEXT, relation_hash BLOB, PRIMARY KEY(source, kind, theirs)) STRICT;
+-- One event per batch, also found from the history of each issue it changed.
+CREATE TABLE import_issues(issue_id INTEGER NOT NULL REFERENCES issues, event INTEGER NOT NULL REFERENCES events,
+  at INTEGER NOT NULL, PRIMARY KEY(issue_id, event)) STRICT;
+CREATE INDEX batches_by_time ON import_issues(issue_id, at, event);
+CREATE TABLE imported_history(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues,
+  at INTEGER NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL, before TEXT, after TEXT,
+  outside INTEGER NOT NULL DEFAULT 1, theirs TEXT NOT NULL, UNIQUE(issue_id, theirs, what)) STRICT;
+CREATE INDEX imported_history_by_issue ON imported_history(issue_id, at DESC, id);
+CREATE INDEX imported_history_by_time ON imported_history(at DESC, id);
+CREATE TABLE links(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues,
+  url TEXT NOT NULL, title TEXT NOT NULL, subtitle TEXT, author TEXT NOT NULL,
+  outside INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, trashed_at INTEGER, emptied_at INTEGER) STRICT;
+CREATE UNIQUE INDEX one_link ON links(issue_id, url) WHERE emptied_at IS NULL;
+CREATE INDEX links_by_issue ON links(issue_id);
+CREATE INDEX trashed_links ON links(trashed_at) WHERE trashed_at IS NOT NULL;
+-- The first team is on the project itself.
+CREATE TABLE project_teams(project_id INTEGER NOT NULL REFERENCES projects, team_id INTEGER NOT NULL REFERENCES teams,
+  was_lead INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(project_id, team_id)) STRICT;
 
 -- ---- GitHub: pull requests, and the issues that they are about ----
 CREATE TABLE repos(id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -229,6 +310,7 @@ CREATE TABLE pull_requests(id INTEGER PRIMARY KEY AUTOINCREMENT, repo_id INTEGER
   commit_id TEXT NOT NULL, updated_at INTEGER NOT NULL,       -- by GitHub's clock
   -- Both by the Mac's clock, for what came first. It wasn't ready before the first of them. Empty if nobody can tell.
   ready_at INTEGER, merged_at INTEGER,
+  github_ready INTEGER, github_merged INTEGER,                -- by GitHub's clock, for moves after going back to a backup
   UNIQUE(repo_id, number)) STRICT;
 CREATE TABLE issue_pulls(issue_id INTEGER NOT NULL REFERENCES issues, pull_id INTEGER NOT NULL REFERENCES pull_requests,
   -- Only one that finishes the issue moves it. With 'not' somebody has said that it isn't about the issue at all.

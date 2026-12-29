@@ -747,11 +747,15 @@ fn save_decision(tx: &Tx, question: &Question, answer: &str) -> Result<Option<i6
 /// The answer first, then what was asked with every line marked, so that
 /// nothing an agent wrote can read as the answer.
 fn decision_text(question: &Question, answer: &str) -> String {
-    let mut text = format!(
-        "{answer}\n\nThe question was:\n{}",
-        quoted("", &question.question)
-    );
-    for choice in &question.choices {
+    format!(
+        "{answer}{}",
+        question_end(&question.question, &question.choices)
+    )
+}
+
+pub(crate) fn question_end(question: &str, choices: &[String]) -> String {
+    let mut text = format!("\n\nThe question was:\n{}", quoted("", question));
+    for choice in choices {
         text.push('\n');
         text.push_str(&quoted_choice(choice));
     }

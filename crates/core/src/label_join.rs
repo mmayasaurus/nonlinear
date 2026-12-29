@@ -103,6 +103,20 @@ struct Known {
     called: String,
 }
 
+/// As in other refusals, refer to a label from outside by number.
+fn written(
+    conn: &Connection,
+    id: i64,
+    group: Option<&str>,
+    name: &str,
+) -> Result<String, CoreError> {
+    if crate::imported::from_outside(conn, "label", id)? {
+        Ok(format!("number {id}"))
+    } else {
+        Ok(format!("\"{}\"", in_group(group, name)))
+    }
+}
+
 impl Known {
     fn find(conn: &Connection, id: i64) -> Result<Known, CoreError> {
         // Refuses one in the trash, in the words that every edit has for that.
@@ -116,10 +130,6 @@ impl Known {
             name,
             called: thing.name,
         })
-    }
-
-    fn written(&self) -> String {
-        in_group(self.group.as_deref(), &self.name)
     }
 
     fn is_own_look(&self) -> bool {
@@ -183,21 +193,24 @@ impl Plan {
             ));
         }
         // Everything that has the first has to be able to have the second.
-        let (first, second) = (from.written(), into.written());
+        let named = |l: &Known| written(conn, l.id, l.group.as_deref(), &l.name);
+        let (first, second) = (named(&from)?, named(&into)?);
         match (from.team, into.team) {
             (_, None) => {}
             (Some(one), Some(other)) if one == other => {}
             (None, Some(_)) => {
                 return refuse(format!(
-                    "\"{first}\" is a label for every team, and \"{second}\" is one team's own, \
-                     so not every issue with the first can have the second. Join \"{second}\" \
-                     into \"{first}\" instead."
+                    "{} is a label for every team, and {second} is one team's own, \
+                     so not every issue with the first can have the second. Join {second} \
+                     into {first} instead.",
+                    begin(&first)
                 ));
             }
             (Some(_), Some(_)) => {
                 return refuse(format!(
-                    "\"{first}\" and \"{second}\" are labels of two teams, so no issue can have \
-                     both. Nothing was joined."
+                    "{} and {second} are labels of two teams, so no issue can have \
+                     both. Nothing was joined.",
+                    begin(&first)
                 ));
             }
         }
@@ -349,7 +362,7 @@ pub(crate) fn held_up_by(conn: &Connection, event: &Event, why: CoreError) -> Co
     if let On::Issue(issue) = on {
         // An issue can have changed teams since the join. Find the label
         // it would get back by its number, even in its former team.
-        let sql = "SELECT labels.grp, labels.name, teams.prefix FROM labels
+        let sql = "SELECT labels.id, teams.prefix FROM labels
                    JOIN teams ON teams.id = labels.team_id
                    WHERE labels.id IN (SELECT value FROM json_each(?1))
                      AND labels.team_id <> (SELECT team_id FROM issues WHERE id = ?2)
@@ -357,14 +370,17 @@ pub(crate) fn held_up_by(conn: &Connection, event: &Event, why: CoreError) -> Co
         let add = &event.before["fields"]["labels"]["add"];
         let label = conn
             .query_row(sql, params![add.to_string(), issue], |r| {
-                let (group, name): (Option<String>, String) = (r.get(0)?, r.get(1)?);
-                Ok((in_group(group.as_deref(), &name), r.get::<_, String>(2)?))
+                Ok((r.get(0)?, r.get::<_, String>(1)?))
             })
             .optional();
         match label {
-            Ok(Some((name, team))) => {
+            Ok(Some((id, team))) => {
+                let name = match Binned::numbered(conn, TrashKind::Label, id) {
+                    Ok(label) => label.name,
+                    Err(error) => return error,
+                };
                 return CoreError::Invalid(format!(
-                    "{what} can't have the label \"{name}\". Move the issue back to {team} first."
+                    "{what} can't have {name}. Move the issue back to {team} first."
                 ));
             }
             Err(error) => return error.into(),
@@ -437,21 +453,22 @@ pub(crate) fn turned_around(
 ) -> Result<(String, Option<String>), CoreError> {
     let (from, into) = (&event.before["label"], &event.after["into"]);
     let name = |label: &Value| -> Result<String, CoreError> {
-        let sql = "SELECT grp, name FROM labels WHERE id = ?1";
-        let (group, name): (Option<String>, String) =
-            tx.conn
-                .query_row(sql, [label.as_i64()], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        Ok(in_group(group.as_deref(), &name))
+        let sql = "SELECT id, grp, name FROM labels WHERE id = ?1";
+        let (id, group, name): (i64, Option<String>, String) =
+            tx.conn.query_row(sql, [label.as_i64()], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?;
+        written(tx.conn, id, group.as_deref(), &name)
     };
     let (first, second) = (name(from)?, name(into)?);
     let (kind, mut so) = match event.kind.as_str() {
         JOIN => (
             APART,
-            format!("\"{first}\" and \"{second}\" are two labels again."),
+            format!("{} and {second} are two labels again.", begin(&first)),
         ),
         _ => (
             JOIN,
-            format!("\"{first}\" is joined into \"{second}\" again."),
+            format!("{} is joined into {second} again.", begin(&first)),
         ),
     };
     tx.event(
@@ -500,7 +517,7 @@ pub(crate) fn turned_around(
                 field: Some(Field::Labels),
                 called: Field::Labels.called().into(),
                 now: Some(lost),
-                back: Some(second.clone()),
+                back: Some(in_group(plan.into.group.as_deref(), &plan.into.name)),
                 by: None,
                 at: None,
             });
@@ -513,15 +530,15 @@ pub(crate) fn turned_around(
     }
     let which = some_of(&later);
     so.push_str(&format!(
-        " {which} got \"{first}\" since then, and {} \"{second}\" instead.",
+        " {which} got {first} since then, and {} {second} instead.",
         if later.len() == 1 { "has" } else { "have" }
     ));
     let since = ChangedSince {
-        what: format!("the label \"{first}\""),
+        what: format!("the label {first}"),
         field: None,
         called: "contents".into(),
         also: Some(format!(
-            "By now {which} {} the label \"{first}\" too. {} would have \"{second}\" instead.",
+            "By now {which} {} the label {first} too. {} would have {second} instead.",
             if later.len() == 1 { "has" } else { "have" },
             if later.len() == 1 { "It" } else { "They" },
         )),
@@ -535,8 +552,9 @@ pub(crate) fn turned_around(
 }
 
 /// A label can come out of the trash by hand while its join still holds. Only the
-/// history says which joins hold. Work backwards through joins that share a label,
-/// even when the owner asks to do one again.
+/// history says which joins hold. Work backwards through joins that share a label, even
+/// when the owner asks to do one again. Then those that were made before it come first, as
+/// they did the first time.
 pub(crate) fn current_join(
     conn: &Connection,
     event: &Event,
@@ -545,7 +563,7 @@ pub(crate) fn current_join(
     let first = original_step(conn, event.id)?
         .ok_or_else(|| CoreError::Invalid("This join can't be found.".into()))?;
     let Some((latest, holds)) =
-        last_about(conn, first, at)?.filter(|(_, holds)| *holds == (event.kind == JOIN))
+        last_about(conn, first, at, None)?.filter(|(_, holds)| *holds == (event.kind == JOIN))
     else {
         return Err(CoreError::Invalid(
             "This was taken back already, so nothing changed.".into(),
@@ -554,13 +572,13 @@ pub(crate) fn current_join(
     let from = event.before["label"].as_i64();
     let into = event.after["into"].as_i64();
     let label = |id: Option<i64>| -> Result<_, CoreError> {
-        let sql = "SELECT grp, name, trashed_at IS NOT NULL, emptied_at IS NOT NULL
+        let sql = "SELECT grp, name, trashed_at IS NOT NULL, emptied_at IS NOT NULL, id
                    FROM labels WHERE id = ?1";
-        let (group, name, trashed, gone): (Option<String>, String, bool, bool) =
-            conn.query_row(sql, [id], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        let (group, name, trashed, gone, id): (Option<String>, String, bool, bool, i64) = conn
+            .query_row(sql, [id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
             })?;
-        Ok((in_group(group.as_deref(), &name), trashed, gone))
+        Ok((written(conn, id, group.as_deref(), &name)?, trashed, gone))
     };
     // A group that allows one label can cost an issue or project a third label.
     // A repeat can take off different labels. Order joins by when they were last applied.
@@ -579,12 +597,20 @@ pub(crate) fn current_join(
         let Some(original) = original_step(conn, step)? else {
             continue;
         };
-        if last_about(conn, original, at)? != Some((step, true)) {
+        if last_about(conn, original, at, None)? != Some((step, true)) {
             continue;
         }
-        let (left, in_trash, left_gone) = label(row.get(1)?)?;
+        let taken = row.get(1)?;
+        let (left, in_trash, left_gone) = label(taken)?;
         let (right, _, right_gone) = label(row.get(2)?)?;
-        if left_gone || right_gone {
+        let is_gone = left_gone || right_gone;
+        // Joining again starts from today's labels. A join from before is only in the way if it
+        // has taken one of the two, and one that can never go back can't be asked to go first.
+        let took_one = in_trash && [from, into].contains(&taken);
+        if !holds && (is_gone || original < first && !took_one) {
+            continue;
+        }
+        if is_gone {
             return Err(CoreError::Invalid(
                 "A later join used a label that was removed for good. Neither join can be taken back.".into(),
             ));
@@ -592,10 +618,10 @@ pub(crate) fn current_join(
         let next = if in_trash {
             "Take that back first, then this.".into()
         } else {
-            format!("Put \"{left}\" in the trash again, then take that join back first.")
+            format!("Put {left} in the trash again, then take that join back first.")
         };
         return Err(CoreError::Invalid(format!(
-            "The label \"{left}\" was joined into \"{right}\" since then. {next}"
+            "The label {left} was joined into {right} since then. {next}"
         )));
     }
     if holds {
@@ -608,12 +634,12 @@ pub(crate) fn current_join(
         let (left, in_trash, _) = label(from)?;
         if !in_trash {
             return Err(CoreError::Invalid(format!(
-                "Put the label \"{left}\" in the trash again, then take this join back."
+                "Put the label {left} in the trash again, then take this join back."
             )));
         }
         if trashed {
             return Err(CoreError::Invalid(format!(
-                "The label \"{second}\" is in the trash. Put it back first, then take this back."
+                "The label {second} is in the trash. Put it back first, then take this back."
             )));
         }
     }

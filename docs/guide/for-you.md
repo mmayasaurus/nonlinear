@@ -22,7 +22,7 @@ your agents use the plans that you pay for already.
   it go.
 - **Handoff:** a note for the next agent: what was tried, what works, what comes next.
 - **Proof:** what an agent did and saw that shows that the work does what it should.
-- **Needs a check:** an agent says that it is finished, and somebody else has to look before it
+- **Needs a check:** an agent says that it is finished, and someone has to look before it
   counts as done.
 - **Crew:** all your agents, each with a name.
 
@@ -63,6 +63,10 @@ Two things that help, once it runs:
   again. In Codex a hook does nothing yet for an agent that knows its name only from that text.
   Codex also wants you to approve its hooks, and doesn't tell you that it waits.
 
+If the Codex sandbox blocks `non`, give the agent the tools of `non mcp`. Codex starts them
+itself, so they should run outside the sandbox. You can also allow network access, which opens
+the whole internet to that agent.
+
 ## Who does what
 
 | An agent does this by itself | This waits for you |
@@ -74,8 +78,13 @@ Two things that help, once it runs:
 | Files new issues that it comes across | Emptying the trash, going back to a backup |
 | Passes on an answer that you gave in a chat | |
 
-- An agent can't check its own work. Docs and chores need no check if every line under "Done
-  means" is shown to work. You can always mark an issue as done yourself.
+- By default an agent can't check its own work. A pass from the same run waits for you,
+  even under another name. A conversation and its helpers count as one run. A folder in
+  common is marked but doesn't hold up the work.
+- You can let agents check their own work. Then the model family doesn't matter and a pass
+  from the same run counts too. Checks reserved for you stay yours.
+- Docs and chores need no check if every line under "Done means" is shown to work.
+  You can always mark an issue as done yourself.
 - If an agent passes on something that you never said, press "That's not what I said" in "Waiting
   on you". The question is open again.
 - Agents have no command that deletes anything in Nonlinear.
@@ -126,7 +135,8 @@ It is almost surely still there.
 ### An agent changed something that you don't like
 
 Open the issue, choose "Show the history" in its menu, and press "Undo" beside the change. Claims,
-answers, checks and proof can't be undone, because an agent went on from there.
+answers and proof can't be undone. You can take back a check that left the issue waiting
+for you. A check that finished the work or sent it back stands.
 
 ## Where everything is saved
 

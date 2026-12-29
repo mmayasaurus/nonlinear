@@ -454,8 +454,9 @@ fn a_kind_that_this_version_doesnt_know_is_kept_and_shown_plainly() {
     }
     assert_eq!(numbers(&b), (0, 4));
     // There are no words for a notice about it, whatever a later version was told to do.
-    let on = json!({ "hummed": true, "other": true });
-    b.store.set_pref(&owner_ctx(), "mac_notices", on).unwrap();
+    b.store
+        .set_pref(&owner_ctx(), "mac_notices.hummed", json!(true))
+        .unwrap();
     let worth = b.store.worth_a_notice(0, 10).unwrap();
     let worth: Vec<InboxKind> = worth.iter().map(|one| one.kind).collect();
     assert_eq!(worth, [InboxKind::Stuck]);
@@ -1148,7 +1149,7 @@ fn one_place_writes_an_issues_proof_level() {
             }
         }
     }
-    assert_eq!(writers, ["edit_issue.rs"]);
+    assert_eq!(writers, ["issues.rs"]);
 }
 
 #[test]
@@ -1611,10 +1612,16 @@ fn which_kinds_make_a_notice_on_the_mac_is_a_preference() {
     assert_eq!(worth(0), [(InboxKind::FromNonlinear, None)]);
 
     // The owner chooses otherwise. What they say nothing about stays as it was.
-    let chosen = json!({ "from_nonlinear": false, "needs_somebody": true, "other": 1 });
+    let choose = |kind: &str, value| {
+        b.store
+            .set_pref(&owner_ctx(), &format!("mac_notices.{kind}"), value)
+            .unwrap()
+    };
     b.store
-        .set_pref(&owner_ctx(), "mac_notices", chosen)
+        .set_pref(&owner_ctx(), "mac_notices", json!({"asked": false}))
         .unwrap();
+    choose("from_nonlinear", json!(false));
+    choose("needs_somebody", json!(true));
     assert_eq!(
         b.store.mac_notice_kinds().unwrap(),
         [
@@ -1632,9 +1639,8 @@ fn which_kinds_make_a_notice_on_the_mac_is_a_preference() {
         [(InboxKind::NeedsSomebody, Some("Two".to_owned()))]
     );
     // Something that isn't a choice counts as none.
-    b.store
-        .set_pref(&owner_ctx(), "mac_notices", json!("all"))
-        .unwrap();
+    choose("from_nonlinear", json!("all"));
+    choose("needs_somebody", json!(null));
     assert_eq!(b.store.mac_notice_kinds().unwrap(), at_first);
 }
 

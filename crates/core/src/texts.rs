@@ -4,7 +4,7 @@ use nonlinear_wire::name_key;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
-use crate::edit::{Purpose, nobody_knows};
+use crate::edit::{Purpose, changed, nobody_knows};
 use crate::edit_rules::Rule;
 use crate::issues::touch;
 use crate::people::{Person, person, person_or_nobody};
@@ -46,6 +46,16 @@ fn checked_by(conn: &Connection, fact: &Thing) -> Result<Option<Person>, CoreErr
     person(conn, &kept).map(Some)
 }
 
+/// When the check was that an event replaced, and when the one that it left. An event that
+/// doesn't say has no time: that is better than a wrong one.
+fn checked_around(tx: &Tx, event: i64) -> Result<[Value; 2], CoreError> {
+    let sql = "SELECT before ->> 'checked_at', after ->> 'checked_at' FROM events WHERE id = ?1";
+    let at: [Option<i64>; 2] = tx
+        .conn
+        .query_row(sql, [event], |r| Ok([r.get(0)?, r.get(1)?]))?;
+    Ok(at.map(|at| json!(at)))
+}
+
 /// Makes one change to an entry of the shared brain.
 pub(crate) fn set_fact(
     tx: &Tx,
@@ -65,16 +75,38 @@ pub(crate) fn set_fact(
         Field::CheckedBy => {
             let before = checked_by(tx.conn, fact)?;
             let after = person_or_nobody(tx.conn, to)?;
-            if before == after {
+            // When that was stands beside it in the history, so that a check which comes
+            // back has the day that it had.
+            let was = fact.column(tx.conn, "checked_at")?;
+            let (at, left) = match purpose {
+                Purpose::Change if after.is_some() => (json!(tx.now), None),
+                Purpose::Change => (Value::Null, None),
+                Purpose::TakeBack { event, .. } => {
+                    let [then, left] = checked_around(tx, event)?;
+                    (then, Some(left))
+                }
+            };
+            // The same name again is a new check, with a day of its own. Only what has the
+            // name and the day already says nothing new.
+            if before == after && was == at {
                 return Ok(());
+            }
+            // The name can be as this event left it, and the day a later one: somebody looked
+            // again since. Whoever takes the older check back is asked before that one goes.
+            if let Some(left) = left
+                && was != left
+                && person_or_nobody(tx.conn, &change.from)? == before
+            {
+                changed(fact, *field, fact_now(tx.conn, fact, *field)?, purpose)?;
             }
             let after = after.map(|person| person.chosen_for(purpose)).transpose()?;
             let author = |person: &Person| person.crew.map_or(Actor::Owner, Actor::Crew).author();
             let stored = after.as_ref().map(author).transpose()?;
             fact.store(tx, "checked_by", &json!(stored))?;
+            fact.store(tx, "checked_at", &at)?;
             let kept = |person: Option<Person>| json!(person.map(|person| person.kept()));
             let said = fact.said().field(*field, kept(before), kept(after));
-            said.save(tx, rule.event)?;
+            said.note("checked_at", was, at).save(tx, rule.event)?;
         }
         Field::CheckAgainOn => {
             fact.set_column(tx, rule.event, *field, "check_again_on", to.clone())?;
@@ -113,8 +145,11 @@ pub(crate) fn set_comment(
     let author = author.as_str().unwrap_or_default();
     if author != tx.ctx.actor.author()? {
         return Err(CoreError::Forbidden(format!(
-            "\"{}\" wrote that comment, and nobody else changes its words. Add one of your own.",
-            shown(tx.conn, author.into())?
+            "{} wrote that comment, and nobody else changes its words. Add one of your own.",
+            crate::brief_parts::author(
+                &shown(tx.conn, author.into())?,
+                author.starts_with("person:")
+            )
         )));
     }
     let body = change.to.as_str().unwrap_or_default();

@@ -1651,6 +1651,7 @@ fn fails_on_the_way(folder: &Path) {
         kind: one.kind,
         id: one.id.clone(),
         at: one.at,
+        shared_projects: one.shared_projects.clone(),
     }];
     assert!(!b.store.empty_trash(&owner_ctx(), &one).unwrap().finished);
     assert_eq!((heard.load(Ordering::SeqCst), log()), (1, 0));
@@ -1714,4 +1715,242 @@ fn who_put_a_fact_in_the_trash_is_still_known_without_its_issue() {
     empty(&b, &[(TrashKind::Issue, &id)]);
     assert_eq!(trashed(&b).len(), 1);
     assert_eq!(by(), before);
+}
+
+#[test]
+fn a_verdict_in_the_trash_keeps_its_mark_until_it_is_emptied() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let a = works_in(&b, "agent-a", "one", None);
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.done(&a.ctx(), &id, "Built.").unwrap();
+    let z = works_in(&b, "agent-b", "two", None);
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    b.store.check(&z.ctx(), &id, false, "Try again.").unwrap();
+    let v = b.store.view_issue(&id).unwrap();
+    let comment = v.comments.last().unwrap().id;
+    trash(&b, TrashKind::Comment, comment);
+    let mark = "from the same run as the work";
+    assert!(trashed(&b)[0].title.contains(mark));
+    let lines = b.store.history(Some(&id), None, 20).unwrap();
+    assert!(
+        lines
+            .iter()
+            .find(|l| l.what == "check.fail")
+            .unwrap()
+            .after
+            .is_none()
+    );
+    put_back(&b, TrashKind::Comment, comment);
+    let v = b.store.view_issue(&id).unwrap();
+    assert_eq!(json!(v.comments.last().unwrap())["check_mark"], mark);
+    trash(&b, TrashKind::Comment, comment);
+    empty(&b, &[(TrashKind::Comment, &comment)]);
+    assert!(left_of(&b, mark).is_empty());
+}
+
+#[test]
+fn the_folder_of_a_claim_goes_with_the_name_of_a_branch() {
+    let b = Bench::quick();
+    let id = b.issue("Find the zyrkonflux");
+    let branch = b.store.view_issue(&id).unwrap().branch_name;
+    let other = b.issue("Other");
+    let a = works_in(&b, "agent-a", &branch, None);
+    b.store.claim(&a.ctx(), &other, false, &[]).unwrap();
+    b.store.done(&a.ctx(), &other, "Built.").unwrap();
+    b.store.sign_off(&a.ctx()).unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    empty(&b, &[(TrashKind::Issue, &id)]);
+    assert_eq!(left_of(&b, WORD), [""; 0]);
+}
+
+#[test]
+fn undo_names_the_check_even_when_its_comment_is_already_in_the_trash() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let a = works_in(&b, "agent-a", "one", None);
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.done(&a.ctx(), &id, "Built.").unwrap();
+    let z = works_in(&b, "agent-b", "two", None);
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let pass = newest_event(&b);
+    let issue = b.store.view_issue(&id).unwrap();
+    trash(&b, TrashKind::Comment, issue.comments.last().unwrap().id);
+    let back = b.store.undo(&owner_ctx(), pass, None).unwrap();
+    assert_eq!(
+        back.message,
+        "Took back agent-b's check of TST-1. It waits for a check as before."
+    );
+    assert!(!b.store.view_issue(&id).unwrap().owner_accepts);
+    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    let again = b.store.view_issue(&id).unwrap();
+    assert!(again.owner_accepts);
+    assert_eq!(again.comments.len() + 1, issue.comments.len());
+}
+
+#[test]
+fn a_claim_made_after_emptying_forgets_the_folder_when_the_agent_leaves() {
+    let b = Bench::quick();
+    let id = b.issue("Find the zyrkonflux");
+    let branch = b.store.view_issue(&id).unwrap().branch_name;
+    let other = b.issue("Other");
+    let a = works_in(&b, "agent-a", &branch, None);
+    trash(&b, TrashKind::Issue, &id);
+    empty(&b, &[(TrashKind::Issue, &id)]);
+    assert!(b.store.has_traces().unwrap());
+    b.store.claim(&a.ctx(), &other, false, &[]).unwrap();
+    b.store.done(&a.ctx(), &other, "Built.").unwrap();
+    b.store.sign_off(&a.ctx()).unwrap();
+    b.store.finish_emptying().unwrap();
+    assert!(!b.store.has_traces().unwrap());
+    assert!(left_of(&b, WORD).is_empty(), "{:?}", left_of(&b, WORD));
+}
+
+#[test]
+fn neither_a_repeat_nor_a_round_finishes_emptying_during_the_pause() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let backup = b.store.back_up().unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    let ctx = owner_ctx();
+    let reader = reads_on(&b);
+    assert!(!b.store.empty_trash(&ctx, &one).unwrap().finished);
+    drop(reader);
+    let store = Arc::new(b.store);
+    let ready = store.get_ready_to_go_back(&backup.dir).unwrap();
+    let heard = heard_by_the_writer(&store);
+    let repeated = store.empty_trash(&ctx, &one).unwrap();
+    assert_eq!(repeated.removed, 1);
+    assert!(!repeated.finished);
+    assert!(matches!(store.finish_emptying(), Err(CoreError::GoingBack)));
+    assert!(store.has_traces().unwrap());
+    assert!(
+        !heard
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|sql| sql.contains("secure_delete") || sql.contains("VACUUM"))
+    );
+    ready.give_up();
+    assert!(store.finish_emptying().unwrap());
+    assert!(!store.has_traces().unwrap());
+}
+
+#[test]
+fn a_pause_during_the_rewrite_leaves_the_finish_for_later() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let backup = b.store.back_up().unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    let (tell, wait) = std::sync::mpsc::channel();
+    let store = Arc::new(b.store);
+    let weak = Arc::downgrade(&store);
+    let listen = move |event: TraceEvent<'_>| {
+        if let TraceEvent::Stmt(statement, _) = event
+            && statement.sql() == "VACUUM"
+        {
+            let store = weak.upgrade().unwrap();
+            tell.send(()).unwrap();
+            let since = std::time::Instant::now();
+            while !store.is_going_back() && since.elapsed().as_secs() < 10 {
+                std::thread::yield_now();
+            }
+        }
+    };
+    store
+        .with_writer(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(listen))?))
+        .unwrap();
+    let other = store.clone();
+    let empty = std::thread::spawn(move || other.empty_trash(&owner_ctx(), &one));
+    wait.recv_timeout(std::time::Duration::from_secs(60))
+        .unwrap();
+    let ready = store.get_ready_to_go_back(&backup.dir).unwrap();
+    assert!(!empty.join().unwrap().unwrap().finished);
+    assert!(store.has_traces().unwrap());
+    ready.give_up();
+}
+
+#[test]
+fn daily_cleanup_rechecks_the_pause_before_removing_a_file() {
+    let b = Bench::quick();
+    let backup = b.store.back_up().unwrap();
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"Mine"[..]).unwrap();
+    let path = b.store.blob_path(&sha).unwrap();
+    b.clock.advance(DAY);
+    let store = Arc::new(b.store);
+    let ready = store.get_ready_to_go_back(&backup.dir).unwrap();
+    store.forget_unattached().unwrap();
+    assert!(path.exists());
+    ready.give_up();
+    store.forget_unattached().unwrap();
+    assert!(!path.exists());
+}
+
+fn pause_after_reading_what_is_left(b: Bench, backup: &Path) {
+    let (tell, wait) = std::sync::mpsc::channel();
+    let store = Arc::new(b.store);
+    let weak = Arc::downgrade(&store);
+    let listen = move |event: TraceEvent<'_>| {
+        if let TraceEvent::Stmt(statement, _) = event
+            && statement.sql() == "SELECT value FROM settings WHERE key = ?1"
+        {
+            let store = weak.upgrade().unwrap();
+            if store.is_going_back() || tell.send(()).is_err() {
+                return;
+            }
+            let since = std::time::Instant::now();
+            while !store.is_going_back() && since.elapsed().as_secs() < 10 {
+                std::thread::yield_now();
+            }
+        }
+    };
+    store
+        .with_reader(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(listen))?))
+        .unwrap();
+    let other = store.clone();
+    let finish = std::thread::spawn(move || other.finish_emptying());
+    wait.recv_timeout(std::time::Duration::from_secs(30))
+        .unwrap();
+    let ready = store.get_ready_to_go_back(backup).unwrap();
+    let result = finish.join().unwrap();
+    assert!(matches!(result, Err(CoreError::GoingBack)), "{result:?}");
+    assert!(store.has_traces().unwrap());
+    ready.give_up();
+    drop(wait);
+    assert!(store.finish_emptying().unwrap());
+}
+
+#[test]
+fn a_pause_before_forgetting_a_folder_leaves_it_for_later() {
+    let b = Bench::quick();
+    let backup = b.store.back_up().unwrap();
+    let id = b.issue(WORD);
+    let folder = b.store.view_issue(&id).unwrap().branch_name;
+    let agent = works_in(&b, "agent-a", &folder, Some(&folder));
+    b.store.claim(&agent.ctx(), &id, false, &[]).unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    empty(&b, &[(TrashKind::Issue, &id)]);
+    b.store.sign_off(&agent.ctx()).unwrap();
+    pause_after_reading_what_is_left(b, &backup.dir);
+}
+
+#[test]
+fn a_pause_before_taking_a_file_away_leaves_it_for_later() {
+    let b = Bench::quick();
+    let backup = b.store.back_up().unwrap();
+    let id = b.issue(WORD);
+    let file = attach(&b, &owner_ctx(), &id, "a.csv", b"Stays");
+    let at = b.store.blob_path(&file_of(&b, file)).unwrap();
+    let folder = at.parent().unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    fs::set_permissions(folder, Permissions::from_mode(0o500)).unwrap();
+    let emptied = b.store.empty_trash(&owner_ctx(), &one);
+    fs::set_permissions(folder, Permissions::from_mode(0o700)).unwrap();
+    assert!(!emptied.unwrap().finished);
+    pause_after_reading_what_is_left(b, &backup.dir);
+    assert!(!at.exists());
 }

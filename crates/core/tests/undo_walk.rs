@@ -61,6 +61,7 @@ fn call() -> impl Strategy<Value = Call> {
             3 => Just(TrashKind::Label),
             2 => Just(TrashKind::Comment),
             1 => Just(TrashKind::File),
+            1 => Just(TrashKind::Link),
             2 => Just(TrashKind::Fact),
             1 => Just(TrashKind::Team),
             1 => Just(TrashKind::Crew),
@@ -163,6 +164,7 @@ fn ids(b: &Bench, kind: TrashKind, in_the_trash: bool) -> Vec<String> {
         }
         TrashKind::Comment => "comments",
         TrashKind::File => "attachments",
+        TrashKind::Link => "links",
         TrashKind::Project => "projects",
         TrashKind::Label => "labels",
         TrashKind::Fact => "brain",
@@ -187,9 +189,40 @@ struct Walk {
 }
 
 impl Walk {
-    fn new() -> Walk {
+    fn new(waiting: bool) -> Walk {
         let world = World::new();
         let b = &world.b;
+        // Two agents of different families share a run. Start with a check that
+        // can meet a change of the rule before its verdict.
+        common::seed(
+            b,
+            "seed",
+            "UPDATE sessions SET external_id = 'one' WHERE crew_id IN (1, 3)",
+        );
+        let worker = world.agents[0].ctx();
+        let id = &world.issues[0];
+        b.store.claim(&worker, id, false, &[]).unwrap();
+        b.store.done(&world.agents[0].ctx(), id, "Built.").unwrap();
+        b.store
+            .claim(&world.agents[2].ctx(), id, false, &[])
+            .unwrap();
+        if waiting {
+            // Leave a verdict in the history for the walk to meet, even when
+            // none of its later steps happens to check this issue.
+            b.store
+                .check(&world.agents[2].ctx(), id, true, "Seen.")
+                .unwrap();
+            let issue = || b.store.view_issue(id).unwrap();
+            let waits = issue();
+            assert_eq!(waits.status_kind, "needs_check");
+            assert_eq!(waits.proof_level, "owner");
+            let back = undo(b, newest_event(b)).unwrap();
+            assert_eq!(issue().comments.len() + 1, waits.comments.len());
+            assert_ne!(issue().proof_level, "owner");
+            undo(b, back.events[0]).unwrap();
+            assert_eq!(issue().comments, waits.comments);
+            assert_eq!(issue().proof_level, "owner");
+        }
         let second = b
             .store
             .add_project(&owner_ctx(), new_project("Second"))
@@ -246,6 +279,11 @@ impl Walk {
             new.project = Some(project);
             new.labels = vec![LABELS[2].into()];
             let id = create(&walk.world.b, new);
+            walk.world
+                .b
+                .store
+                .add_link(&owner_ctx(), &id, "https://example.org", "More")
+                .unwrap();
             walk.world.issues.push(id);
         }
         walk
@@ -669,10 +707,40 @@ fn is_of(key: &[String; 3], issues: &BTreeSet<String>, now: &Values) -> bool {
         "attachment_versions" => of(&key[0], &key[1], "attachment_id")
             .and_then(|file| of("attachments", &file, "issue_id")),
         "issue_owners" | "issue_labels" => Some(number(&row()["issue_id"])),
-        "search" => (row()["kind"] == "issue").then(|| number(&row()["ref"])),
+        "search" => {
+            let hit = row();
+            let id = number(&hit["ref"]);
+            match hit["kind"].as_str() {
+                Some("issue") => Some(id),
+                Some("file") => of("attachments", &id, "issue_id"),
+                _ => None,
+            }
+        }
         _ => None,
     };
     issue.is_some_and(|issue| issues.contains(&issue))
+}
+
+#[test]
+fn a_file_in_search_goes_with_the_filing_through_undo_and_redo() {
+    let b = Bench::quick();
+    b.issue("Earlier"); // The file and the issue have different numbers.
+    let owner = owner_ctx();
+    let (sha, _) = b.store.save_blob(&owner, &b"A sketch"[..]).unwrap();
+    let mut new = new_issue("An issue");
+    new.files.push(NewFile {
+        name: "sketch.png".into(),
+        sha,
+    });
+    let before = values(&b);
+    let filed = b.store.file(&owner, new, false, &[]).unwrap();
+    let find = || b.store.search("sketch", 10).unwrap();
+    assert_eq!(find()[0].id, filed.id);
+    let back = undo(&b, filed.events[0]).unwrap();
+    assert!(find().is_empty());
+    assert_eq!(another(&before, &values(&b), false), [""; 0]);
+    undo(&b, back.events[0]).unwrap();
+    assert_eq!(find()[0].id, filed.id);
 }
 
 /// Which of these issues aren't in the trash. One that was filed and taken back is there.
@@ -824,6 +892,14 @@ fn has_happened(why: &str) -> bool {
         && why.ends_with(" Put it into the trash instead: there you see first what goes along.")
 }
 
+/// The first label might have been brought back by hand since the later join.
+fn a_later_join(why: &str) -> bool {
+    why.starts_with("The label \"")
+        && why.contains("\" was joined into \"")
+        && (why.ends_with("\" since then. Take that back first, then this.")
+            || why.ends_with("\" in the trash again, then take that join back first."))
+}
+
 // ---- With something else in between ----
 
 /// What can stand in the way of a call that is taken back, once others did something. Each of
@@ -875,13 +951,12 @@ fn is_in_the_way(b: &Bench, event: i64, why: &str) -> bool {
         // It is finished by now.
         " is finished, so it can't be stuck.",
         // Two labels were joined, and the second one went on since.
-        " Take that back first, then this.",
-        " in the trash again, then take that join back first.",
         " in the trash again, then take this join back.",
         " Put it back first, then take this back.",
     ];
     has_the_name(why)
         || has_happened(why)
+        || a_later_join(why)
         || ends.iter().any(|end| why.ends_with(end))
         || why.contains("\" belongs to another team than ")
         || why.starts_with("That would make a circle: ")
@@ -1198,7 +1273,7 @@ proptest! {
         before in prop::collection::vec(happens(), 0..14),
         calls in prop::collection::vec((call(), any::<Index>()), 2..12),
     ) {
-        let mut walk = Walk::new();
+        let mut walk = Walk::new(true);
         for one in &before {
             walk.happens(one);
         }
@@ -1238,9 +1313,16 @@ proptest! {
         // A refusal leaves the earlier calls in place. Replay only what went back.
         let done = &done[done.len() - undone.len()..];
         let mut again = Vec::new();
-        for ((which, .., after), event) in done.iter().zip(undone.iter().rev()) {
+        for ((which, _, there, after), event) in done.iter().zip(undone.iter().rev()) {
+            let at = newest_event(b);
             let events = match goes_back(&walk, *event, retired) {
                 Ok(events) => events,
+                // Replaying the first join makes it newer than the undo of the second.
+                Err(why) if a_later_join(&why) => {
+                    prop_assert_eq!(newest_event(b), at);
+                    prop_assert_eq!(another(there, &values(b), retired), [""; 0]);
+                    break;
+                }
                 Err(why) if has_the_name(&why) || has_happened(&why) => break,
                 Err(why) => panic!("{why}"),
             };
@@ -1273,7 +1355,7 @@ proptest! {
             1..7,
         ),
     ) {
-        let mut walk = Walk::new();
+        let mut walk = Walk::new(false);
         for one in &before {
             walk.happens(one);
         }
@@ -1316,8 +1398,11 @@ proptest! {
             let mut undone = undo(b, event);
             if happened_to_it {
                 let why = undone.as_ref().map_err(ToString::to_string);
-                let refused =
-                    |why: &String| has_happened(why) || why.ends_with(" is in the trash already.");
+                let refused = |why: &String| {
+                    has_happened(why)
+                        || why.ends_with(" is in the trash already.")
+                        || (why.contains(" is in the trash, and ") && why.ends_with(" went there with it."))
+                };
                 prop_assert!(why.as_ref().is_err_and(refused), "{:?}", why);
             }
             let mut asked = Vec::new();
@@ -1365,7 +1450,11 @@ proptest! {
                     let into = apart.after["into"].as_i64().unwrap();
                     let seen = b.store.before_join(from, into).unwrap();
                     let fresh = b.store.join_labels(&owner_ctx(), from, into, Some(&seen.mark)).unwrap();
-                    let expected = values(b);
+                    let mut expected = values(b);
+                    // A fresh join takes today's rule into the trash. Undoing the
+                    // return puts back the rule the label had there before.
+                    let rule = ["labels".into(), from.to_string(), "pick_one".into()];
+                    expected.insert(rule.clone(), theirs[&rule].clone());
                     undo(b, fresh[0]).unwrap();
                     prop_assert_eq!(another(&now, &values(b), false), [""; 0]);
                     expected
@@ -1390,7 +1479,7 @@ proptest! {
 /// goes back all the same. Then that is taken back, and it was finished when it was before.
 #[test]
 fn an_issue_was_finished_when_it_was_after_an_undo_and_its_undo() {
-    let mut walk = Walk::new();
+    let mut walk = Walk::new(false);
     let (was, at) = (values(&walk.world.b), newest_event(&walk.world.b));
     walk.call(&Call::Asked(Asked::One(Step::MoveToTeam(0, false))));
     let lines = lines_after(&walk.world.b, at);
@@ -1417,7 +1506,7 @@ fn an_issue_was_finished_when_it_was_after_an_undo_and_its_undo() {
 /// the project goes there again, that stands: the issue is there by itself, and nobody is asked.
 #[test]
 fn an_issue_that_somebody_put_in_the_trash_since_stays_there_by_itself() {
-    let walk = Walk::new();
+    let walk = Walk::new(false);
     let b = &walk.world.b;
     let project = texts(
         b,
@@ -1829,7 +1918,9 @@ impl Walk {
                             kind: TrashKind::Issue,
                             id,
                         };
-                        b.store.put_all_back(&owner_ctx(), &[one])
+                        b.store
+                            .put_all_back(&owner_ctx(), &[one])
+                            .map(|back| back.events)
                     }
                 };
             }
@@ -1865,7 +1956,7 @@ proptest! {
         wearers in prop::collection::vec(0..12_usize, 0..4),
         turns in prop::collection::vec(prop::collection::vec(between(), 0..5), 1..5),
     ) {
-        let mut walk = Walk::new();
+        let mut walk = Walk::new(false);
         for one in &before {
             walk.happens(one);
         }
@@ -2029,14 +2120,18 @@ fn a_question_comes_if_and_only_if_other_decisions_hold_by_now() {
                 let check = vec![json!(true), json!(false)];
                 [
                     of(Field::AgentsCheck, check, true),
-                    of(Field::Name, names.into(), false),
+                    if about == 2 {
+                        of(Field::Name, names.into(), false)
+                    } else {
+                        of(Field::OwnChecks, vec![json!(false), json!(true)], true)
+                    },
                 ]
             }
         };
         questions_about(&b, &settings, &steps)
     };
     let mut runner = TestRunner::new(worlds(100));
-    let found = runner.run(&(0..3_usize, steps), walk);
+    let found = runner.run(&(0..4_usize, steps), walk);
     found.unwrap_or_else(|found| panic!("{found}"));
 }
 
@@ -2188,6 +2283,25 @@ fn joined_walk(chain: bool, three: bool, turns: &[Turn]) {
         .collect();
     let mut next = first.clone();
     let mut holds = vec![true; joins.len()];
+    let check = |holds: &[bool], when: &str| {
+        let became = |mut label| {
+            for (&(from, into), &active) in joins.iter().zip(holds) {
+                if active && label == from {
+                    label = into;
+                }
+            }
+            label
+        };
+        for (id, labels) in &untouched {
+            let expected: BTreeSet<_> = labels.iter().copied().map(became).collect();
+            let actual: BTreeSet<_> = row(&b, id).labels.into_iter().collect();
+            assert_eq!(actual, expected, "{id} {when}, {holds:?}");
+        }
+        assert!(
+            row(&b, &both).labels.contains(&became(a)),
+            "lost A {when}, {holds:?}"
+        );
+    };
     for turn in turns {
         match *turn {
             Turn::Restore(n) => {
@@ -2230,27 +2344,47 @@ fn joined_walk(chain: bool, three: bool, turns: &[Turn]) {
                         next[n] = done.events[0];
                         holds[n] = !holds[n];
                     }
-                    Err(why) => assert!(is_in_the_way(&b, event, &why.to_string()), "{why}"),
+                    Err(why) => {
+                        assert!(is_in_the_way(&b, event, &why.to_string()), "{why}");
+                        // If a new join would do, only one that was made later can stand in
+                        // the way of doing this one again.
+                        let (from, into) = joins[n];
+                        let anew = b.store.before_join(from, into);
+                        let later = holds[n + 1..].contains(&true);
+                        assert!(holds[n] || anew.is_err() || later, "{why}");
+                    }
                 }
             }
         }
-        let became = |mut label| {
-            for (&(from, into), &active) in joins.iter().zip(&holds) {
-                if active && label == from {
-                    label = into;
-                }
-            }
-            label
-        };
-        for (id, labels) in &untouched {
-            let expected: BTreeSet<_> = labels.iter().copied().map(became).collect();
-            let actual: BTreeSet<_> = row(&b, id).labels.into_iter().collect();
-            assert_eq!(actual, expected, "{id} after {turn:?}, {holds:?}");
+        check(&holds, &format!("after {turn:?}"));
+    }
+    // Wherever that ended: all of it goes back, is done again in the order in which it was made,
+    // and goes back once more. Nothing else stands in the way of that.
+    for (&(from, _), &active) in joins.iter().zip(&holds) {
+        if active && basics(&b).labels.iter().any(|label| label.id == from) {
+            common::bin::trash(&b, TrashKind::Label, from);
         }
-        assert!(
-            row(&b, &both).labels.contains(&became(a)),
-            "lost A after {turn:?}, {holds:?}"
-        );
+    }
+    let turn_around = |event: i64| match undo(&b, event) {
+        Err(CoreError::ChangedSince { shown, .. }) => {
+            b.store.undo(&owner_ctx(), event, Some(&shown))
+        }
+        other => other,
+    };
+    while holds.contains(&true) {
+        // The last one that was done goes first.
+        let (n, _) = (next.iter().enumerate())
+            .filter(|(n, _)| holds[*n])
+            .max_by_key(|(_, event)| **event)
+            .unwrap();
+        next[n] = turn_around(next[n]).unwrap().events[0];
+        holds[n] = false;
+        check(&holds, "on the way back");
+    }
+    for n in (0..joins.len()).chain((0..joins.len()).rev()) {
+        next[n] = turn_around(next[n]).unwrap().events[0];
+        holds[n] = !holds[n];
+        check(&holds, "at the end");
     }
 }
 
@@ -2296,3 +2430,127 @@ proptest! {
 
 #[path = "undo_walk/joins.rs"]
 mod joins;
+
+#[test]
+fn a_waiting_verdict_and_the_owners_choice_are_independent() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let verify = |id: &str, held, needs_check, chosen: Option<&str>| {
+        let issue = b.store.view_issue(id).unwrap();
+        let owner = chosen == Some("owner") || needs_check && held;
+        assert_eq!(issue.status_kind == "needs_check", needs_check);
+        assert_eq!(issue.own_proof_level.as_deref(), chosen);
+        assert_eq!(
+            issue.proof_level,
+            if owner {
+                "owner"
+            } else {
+                chosen.unwrap_or("agent")
+            }
+        );
+        assert_eq!(
+            issue.owner_accepts, owner,
+            "{id} {held} {needs_check} {chosen:?}"
+        );
+        assert_eq!(
+            row(&b, id)
+                .flags
+                .contains(&nonlinear_core::Flag::NeedsYourCheck),
+            needs_check && owner
+        );
+    };
+    let a = b.agent("agent-a", "one");
+    let z = b.agent("agent-b", "two");
+    common::seed(&b, "seed", "UPDATE sessions SET external_id = 'shared'");
+    // In the last walk the verdict is still undone when its comment is emptied.
+    for mut seed in [7_u64, 31, 101, 103] {
+        let mut id = b.issue(&format!("Issue {seed}"));
+        b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+        b.store.done(&a.ctx(), &id, "Built.").unwrap();
+        b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+        let mut verdict = newest_event(&b);
+        let comment = b.store.view_issue(&id).unwrap().comments.last().unwrap().id;
+        verify(&id, true, true, None);
+        let (mut held, mut needs_check, mut chosen) = (true, true, false);
+        let (mut moved, mut choice) = (None, None);
+        // Take the three decisions back and put them back in different orders.
+        let mut next = || {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (seed >> 32) as usize
+        };
+        for _ in 0..12 {
+            match next() % 3 {
+                0 => {
+                    verdict = undo(&b, verdict).unwrap().events[0];
+                    held = !held;
+                }
+                1 => {
+                    moved = Some(match moved {
+                        Some(event) => undo(&b, event).unwrap().events[0],
+                        None => drag(&b, &id, status(&b, "TST", "todo"), None).unwrap()[0],
+                    });
+                    needs_check = !needs_check;
+                }
+                _ => {
+                    choice = Some(match choice {
+                        Some(event) => undo(&b, event).unwrap().events[0],
+                        None => {
+                            let from = b.store.view_issue(&id).unwrap().own_proof_level;
+                            set(&b, &id, Field::ProofLevel, json!(from), json!("owner")).unwrap()[0]
+                        }
+                    });
+                    chosen = !chosen;
+                }
+            }
+            verify(&id, held, needs_check, chosen.then_some("owner"));
+        }
+
+        // Fresh moves get no help from the history of the previous move.
+        let mut level = chosen.then_some("owner");
+        for action in [
+            "todo",
+            "needs_check",
+            "finish",
+            "needs_check",
+            "OTH",
+            "TST",
+            "trash",
+            "empty",
+            "todo",
+            "needs_check",
+        ] {
+            match action {
+                "OTH" | "TST" => {
+                    let ids = std::slice::from_ref(&id);
+                    let moved = b
+                        .store
+                        .move_to_team(&owner_ctx(), ids, action, &b.shown_all(ids))
+                        .unwrap();
+                    id = moved.issues[0].to.clone();
+                }
+                "trash" if !held => continue, // Undo already put it there.
+                "trash" => common::bin::trash(&b, TrashKind::Comment, comment),
+                "empty" => common::bin::empty(&b, &[(TrashKind::Comment, &comment)]),
+                "finish" => {
+                    b.store
+                        .mark_done(&owner_ctx(), &id, "Finished.", None)
+                        .unwrap();
+                    needs_check = false;
+                }
+                kind => {
+                    b.store.set_status(&owner_ctx(), &id, kind).unwrap();
+                    needs_check = kind == "needs_check";
+                    if !needs_check && level == Some("checks") {
+                        level = Some("agent");
+                    }
+                }
+            }
+            verify(&id, held, needs_check, level);
+            let to = [None, Some("agent"), Some("owner"), Some("checks")][next() % 4];
+            set(&b, &id, Field::ProofLevel, json!(level), json!(to)).unwrap();
+            level = to;
+            verify(&id, held, needs_check, level);
+        }
+    }
+}

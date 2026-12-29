@@ -160,6 +160,7 @@ fn the_trash_says_what_a_person_wants_to_know() {
             by: "owner".into(),
             at: b.store.now(),
             holds: Holds::default(),
+            shared_projects: vec![],
             on: None,
             author: None,
             fact: None,
@@ -171,11 +172,13 @@ fn the_trash_says_what_a_person_wants_to_know() {
         wanted.insert(0, item);
     };
     put(TrashKind::Issue, id.clone(), "A second layout", &|item| {
+        item.author = Some("owner".into());
         item.holds.files = 2;
         item.holds.comments = 3;
         item.outside = true;
     });
     put(TrashKind::File, file.to_string(), "old.csv", &|item| {
+        item.author = Some("owner".into());
         item.holds.versions = 2;
         item.on = Some(other.clone());
     });
@@ -262,6 +265,10 @@ fn putting_back_restores_every_link() {
     b.store
         .prove(&owner_ctx(), &id, Some(1), "Look.", Some(proof))
         .unwrap();
+    let link = b
+        .store
+        .add_link(&owner_ctx(), &id, "https://example.org", "More")
+        .unwrap();
     let comment = b.store.comment(&owner_ctx(), &id, "Hm.").unwrap();
     set(
         &b,
@@ -288,6 +295,10 @@ fn putting_back_restores_every_link() {
         }
         all["basics"] = json!(b.store.basics(nonlinear_core::CopyKind::Test).unwrap());
         all["basics"]["at"].take();
+        // Whoever comes back out of retirement has to sign on again.
+        for one in all["basics"]["crew"].as_array_mut().unwrap() {
+            one["on_shift"].take();
+        }
         all
     };
     let before = there(&b);
@@ -295,6 +306,7 @@ fn putting_back_restores_every_link() {
     for (kind, one) in [
         (TrashKind::Issue, id.clone()),
         (TrashKind::File, file.to_string()),
+        (TrashKind::Link, link.to_string()),
         (TrashKind::Comment, comment.to_string()),
         (TrashKind::Fact, fact.to_string()),
         (TrashKind::Label, label.to_string()),
@@ -1138,7 +1150,10 @@ fn nothing_at_all_is_no_mistake() {
     let b = Bench::quick();
     let at = newest_event(&b);
     assert_eq!(b.store.trash_all(&owner_ctx(), &[]).unwrap(), [0; 0]);
-    assert_eq!(b.store.put_all_back(&owner_ctx(), &[]).unwrap(), [0; 0]);
+    assert_eq!(
+        b.store.put_all_back(&owner_ctx(), &[]).unwrap().events,
+        [0; 0]
+    );
     let emptied = b.store.empty_trash(&owner_ctx(), &[]).unwrap();
     assert_eq!((emptied.removed, emptied.finished), (0, true));
     assert_eq!(newest_event(&b), at);
@@ -1833,6 +1848,17 @@ fn every_column_with_a_text_is_thought_of() {
     // Who, what and when, and what is about something else.
     const STAYS: &[(&str, &str)] = &[
         ("asks", "session_id"),
+        // The imported issue test checks the raw records, history and links together
+        // on disk. People and source IDs are shared, as crew and issue IDs are.
+        ("people", "name source theirs"),
+        ("imported_ids", "kind source theirs"),
+        ("import_waiting", "kind source theirs parts"),
+        ("imported_history", "who what before after theirs"),
+        ("links", "title subtitle url author"),
+        ("linear_raw", "kind id json"),
+        ("linear_refs", "kind id parent"),
+        ("linear_removed", "kind id"),
+        ("linear_marks", "kind of cursor"),
         // The words of a fact are gone. Who looked at them isn't.
         // Nor who had them in a brief last.
         ("brain", "author checked_by kind last_used_by"),
@@ -1870,7 +1896,11 @@ fn every_column_with_a_text_is_thought_of() {
             "crew",
             "account_label family name name_key portrait strengths",
         ),
-        ("sessions", "external_id id program program_run run_before"),
+        (
+            "sessions",
+            "account external_id id program program_run run_before",
+        ),
+        ("work_places", "run session_id wrapper"),
         // What the owner chose, and what Nonlinear keeps for itself.
         ("prefs", "key value"),
         ("settings", "key value"),
@@ -1953,7 +1983,7 @@ fn every_column_with_a_text_is_thought_of() {
             | ("asks", "choices")
             | ("issues", "touches")
             | ("chats", "tuning" | "copies") => format!("'[\"{WORD}\"]'"),
-            ("claims" | "sessions", _) => format!("'/work/{branch}'"),
+            ("claims" | "sessions" | "work_places", _) => format!("'/work/{branch}'"),
             // No two statuses have the same name, and no two versions the same place.
             _ => format!("'{WORD}' || rowid"),
         };
@@ -2513,6 +2543,11 @@ fn the_trash_says_how_many_other_copies_still_have_it() {
 
 /// How many times it is stopped, and how many of them run at the same time.
 const STOPS: usize = 200;
+/// More than this many of the stops have to hit the middle of the emptying.
+const HALFWAY: usize = STOPS / 20;
+/// On a busy computer too few of them may do that. Then it goes on stopping, around the
+/// moments that did, up to this many stops in all.
+const MOST_STOPS: usize = 1_000;
 const AT_ONCE: usize = 3;
 
 /// Stopped hard at any moment, all of it is still in the trash, or all of it is gone once
@@ -2574,22 +2609,40 @@ fn emptying_that_is_cut_off_is_finished_at_the_next_start() {
     let whole = (0..3).map(|_| run(None).1).min().unwrap() * 3 / 2;
     let [nothing, half, all] = [(); 3].map(|()| AtomicUsize::new(0));
     let next = AtomicUsize::new(0);
+    // The moments of the stops that hit the middle.
+    let hits: Mutex<Vec<Duration>> = Mutex::default();
+    let stops = u32::try_from(STOPS).unwrap();
     thread::scope(|scope| {
         for _ in 0..AT_ONCE {
             scope.spawn(|| {
                 loop {
                     let round = next.fetch_add(1, Ordering::SeqCst);
-                    if round >= STOPS {
+                    let enough = half.load(Ordering::SeqCst) > HALFWAY;
+                    if round >= MOST_STOPS || (round >= STOPS && enough) {
                         return;
                     }
                     let part = u32::try_from(round).unwrap();
-                    let stop = whole * part / u32::try_from(STOPS).unwrap();
+                    let stop = if round < STOPS {
+                        whole * part / stops
+                    } else {
+                        let hits = hits.lock().unwrap();
+                        // A little before and after one that did. If none did, the whole
+                        // stretch once more, and further.
+                        match hits.get(round % hits.len().max(1)) {
+                            Some(&hit) => (hit + whole * (part % 9) / (stops * 4))
+                                .saturating_sub(whole / stops),
+                            None => whole * 2 * (part - stops) / (stops * 4),
+                        }
+                    };
                     let (copy, _) = run(Some(stop));
                     let store = open(copy.path());
                     let trash = store.trashed().unwrap();
                     if trash.items.is_empty() {
                         let count = if trash.unfinished { &half } else { &all };
                         count.fetch_add(1, Ordering::SeqCst);
+                        if trash.unfinished {
+                            hits.lock().unwrap().push(stop);
+                        }
                         assert_eq!(store.search(WORD, 5).unwrap(), []);
                         assert!(store.finish_emptying().unwrap(), "round {round}");
                         // Before it opened anything, this start kept a copy of what the
@@ -2612,7 +2665,12 @@ fn emptying_that_is_cut_off_is_finished_at_the_next_start() {
     let counts = [nothing, half, all].map(AtomicUsize::into_inner);
     println!("in {whole:?}: nothing, half and all: {counts:?}");
     // Or this says nothing about what it is for.
-    assert!(counts[0] > 0 && counts[1] > STOPS / 20, "{counts:?}");
+    assert!(
+        counts[0] > 0 && counts[1] > HALFWAY,
+        "after {} stops, too few came before the emptying began or in its middle: nothing, \
+         half and all were {counts:?}",
+        counts.iter().sum::<usize>()
+    );
 }
 
 /// A status by its kind, for the drawings' words about where something goes back to.

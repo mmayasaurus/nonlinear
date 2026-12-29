@@ -346,6 +346,75 @@ fn as_long_as_a_file_cant_be_read_nothing_is_settled() {
     assert_eq!(tokens(&b).programs[0].not_read, 0);
 }
 
+/// The name went ten minutes ago. The clock has just gone back an hour.
+fn after_an_hour_back() -> (Bench, Answer) {
+    let b = counting();
+    let old = answer(1, "run", b.clock.now());
+    save(&b, "f", std::slice::from_ref(&old));
+    b.clock.advance(7 * DAY + 10 * MINUTE);
+    read_all(&b, &["f"]);
+    b.clock.advance(-HOUR);
+    (b, old)
+}
+
+#[test]
+fn an_archive_after_an_hour_back_doesnt_count_twice() {
+    let (b, old) = after_an_hour_back();
+    let late = keep(&b, "archive", &Mark::default(), &[old]).unwrap();
+    assert_eq!(all(&b), 11);
+    assert_eq!(late, 1);
+}
+
+#[test]
+fn a_year_back_leaves_new_answers_in_and_old_ones_out() {
+    let b = counting();
+    let old = answer(1, "run", b.clock.now() - MINUTE);
+    save(&b, "f", std::slice::from_ref(&old));
+    b.clock.advance(365 * DAY);
+    read_all(&b, &["f"]);
+    b.clock.advance(-365 * DAY);
+    let corrected = b.clock.now();
+    read_all(&b, &["f"]);
+    b.clock.advance(HOUR);
+    assert_eq!(keep_in(&b, &folder(), &[old]), 1);
+    let new = [answer(2, "run", corrected + MINUTE)];
+    assert_eq!(keep_in(&b, &folder(), &new), 0);
+    assert_eq!(all(&b), 22);
+}
+
+#[test]
+fn setting_the_clock_back_twice_keeps_old_copies_out() {
+    let (b, old) = after_an_hour_back();
+    read_all(&b, &["f"]);
+    b.clock.advance(-HOUR);
+    read_all(&b, &["f"]);
+    assert_eq!(keep_in(&b, &folder(), &[old]), 1);
+    assert_eq!(all(&b), 11);
+}
+
+#[test]
+fn going_ahead_again_keeps_the_old_limit_until_more_names_go() {
+    let (b, old) = after_an_hour_back();
+    read_all(&b, &["f"]);
+    b.clock.advance(HOUR);
+    let late = [
+        answer(2, "late", old.at),
+        answer(3, "run", old.at + 10 * MINUTE),
+    ];
+    assert_eq!(keep_in(&b, &folder(), &late), 1);
+    assert_eq!(days(&tokens(&b))[0], ("2024-01-15", None));
+}
+
+#[test]
+fn a_copy_in_another_folder_after_the_clock_went_back_counts_once() {
+    let (b, old) = after_an_hour_back();
+    let other = folder_of(CLAUDE, None, "folder-2");
+    let both = [old, answer(2, "run", b.clock.now())];
+    assert_eq!(keep_in(&b, &other, &both), 1);
+    read_through(&b, &other);
+    assert_eq!(all(&b), 22);
+}
+
 #[test]
 fn a_clock_that_once_ran_ahead_keeps_nothing_out() {
     let b = counting();
@@ -730,9 +799,13 @@ fn account(b: &Bench, program: AiProgram, label: &str) -> i64 {
     let new = NewAccount {
         label: label.into(),
         program,
+        usual: false,
         own_key: false,
     };
-    b.store.add_account(&owner_ctx(), &new, label).unwrap()
+    b.store
+        .add_account(&owner_ctx(), &new, label)
+        .unwrap()
+        .unwrap()
 }
 
 /// Saves what stands in a file of this folder. Gives back how many came too late.

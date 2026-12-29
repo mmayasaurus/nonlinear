@@ -7,7 +7,7 @@ use std::path::Path;
 use nonlinear_wire::{
     AskView, Attached, AttachedFile, CommentView, Hit, IssueView, ListFilter, Me, NewAsk,
     NewHandoff, NewIssue, NextItem, Notice, Op, Place, ProjectLine, ProofFile, Reply, Saved,
-    for_a_shell, quoted,
+    for_a_shell, quoted, quoted_from,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -20,12 +20,12 @@ use crate::identity::{self, Named, Source};
 use crate::output::{To, What, print};
 use crate::place;
 use crate::run::Run;
-use crate::show::{Show, size};
 use crate::words::{
     SPELLING, WHO, checked, claimed, failed, finished, hint, nobody, not_saved, nothing_next,
     open_questions, retired, summed_up, unknown, whoami, with_option,
 };
 use crate::{from_where, input, mcp, save};
+use nonlinear_wire::{Show, size};
 
 /// Runs a command line and gives back the exit code.
 pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
@@ -75,6 +75,7 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
             };
             return ending.end(Ok(done), None);
         }
+        Command::Hook { .. } => return crate::hook::run(given),
         Command::Mcp => return mcp::run(agent),
         _ => {}
     }
@@ -198,7 +199,7 @@ struct Claims {
 pub(crate) struct Ready {
     pub client: Client,
     pub place: Place,
-    show: Show,
+    pub(crate) show: Show,
     /// The agent's name as it was given, if the crew has it.
     name: Option<String>,
 }
@@ -235,6 +236,9 @@ impl Ready {
         place: Place,
         named: Option<Named>,
     ) -> Result<(Ready, Option<String>), Failed> {
+        if let Some(named) = &named {
+            client.inherit_number(named).map_err(Failed::new)?;
+        }
         let name = named.as_ref().map(|named| named.name.as_str());
         let signed_in = client
             .sign_in(name, WAIT)
@@ -246,19 +250,26 @@ impl Ready {
             if let Some(name) = client.retired(&place, &named.name) {
                 return Err(retired(&name));
             }
+            if client.crew.is_some() {
+                return Err(Failed::new(crate::client::LOST_NUMBER));
+            }
             let who = unknown(named);
+            // If Nonlinear went back to a backup that doesn't have them, the spelling isn't
+            // what is wrong.
+            let left_out = client.left_out(&place, &named.name);
+            let advice = left_out.as_deref().unwrap_or(SPELLING);
             if needs_somebody(command) {
-                return Err(Failed::new(format!("{WHO}\n{who}\n{SPELLING}")));
+                return Err(Failed::new(format!("{WHO}\n{who}\n{advice}")));
             }
             // It was said in so many words, so it isn't passed over.
             if named.source == Source::Option {
-                return Err(Failed::new(format!("{who}\n{SPELLING}")));
+                return Err(Failed::new(format!("{who}\n{advice}")));
             }
-            only_reads = Some(format!("{who}\nSo this only reads. {SPELLING}\n"));
+            only_reads = Some(format!("{who}\nSo this only reads. {advice}\n"));
         }
         let name = named
             .filter(|_| signed_in == SignedIn::Crew)
-            .map(|named| named.name);
+            .map(|named| client.current_name(named.name));
         let ready = Ready {
             client,
             place,
@@ -572,8 +583,9 @@ impl Ready {
                     )
                 })
             }
-            Command::Comment { id, text } => {
+            Command::Comment { id, text, outside } => {
                 let op = Op::Comment {
+                    outside: *outside,
                     id: id.clone(),
                     body: text.join(" "),
                 };
@@ -784,6 +796,7 @@ impl Ready {
 
     fn create(&mut self, command: &Command) -> Result<Done, Failed> {
         let Command::Create {
+            outside,
             title,
             team,
             desc,
@@ -820,7 +833,7 @@ impl Ready {
                 labels,
                 done_means: done_means.clone(),
                 touches: touches.clone(),
-                outside: false,
+                outside: *outside,
                 status: None,
                 owners: Vec::new(),
                 due_on: None,
@@ -896,7 +909,7 @@ impl Ready {
             format!(
                 "{what} It is called:\n{}\nTo show with it that the work does what it should: \
                  non prove {id} TEXT --file {number}",
-                quoted("", &attached.name)
+                quoted_from(&attached.name, attached.outside)
             )
         })
     }

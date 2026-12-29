@@ -1,6 +1,10 @@
 //! Handoffs, proof, checks, done and stuck: when work really counts as done.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod common;
+
+use common::edits::set;
+use nonlinear_core::Field;
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
     Actor, CoreError, Ctx, Handoff, IssueView, NewAsk, NewCrew, NewHandoff, NewIssue, Outcome,
@@ -48,6 +52,7 @@ fn forbidden<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
 
 fn needs_check(level: &str) -> Outcome {
     Outcome::NeedsCheck {
+        own_checks: false,
         level: level.into(),
     }
 }
@@ -691,6 +696,9 @@ fn saying_done_twice_says_who_it_waits_for() {
     work(&b, &id, &a);
     let message = invalid(b.store.done(&a.ctx(), &id, "Again."));
     assert!(message.contains("another agent"), "{message}");
+    seed(&b, "UPDATE teams SET own_checks = 1");
+    let message = invalid(b.store.done(&a.ctx(), &id, "Again."));
+    assert!(message.contains("an agent, or the owner"), "{message}");
     seed(&b, "UPDATE teams SET agents_check = 0");
     let message = invalid(b.store.done(&a.ctx(), &id, "Again."));
     assert!(!message.contains("another agent"), "{message}");
@@ -2215,4 +2223,889 @@ fn a_claim_that_somebody_else_finished_or_checked_was_lost() {
     b.pass(QUIET + MINUTE);
     b.store.tick().unwrap();
     assert_eq!(ended_by(&b).as_deref(), Some("system"));
+}
+
+// ---- Where a check came from ----
+
+fn sign_in(b: &Bench, a: &Agent, folder: &std::path::Path, run: Option<&str>) -> Agent {
+    let on = SignOn {
+        program: "test".into(),
+        folder: folder.into(),
+        worktree: None,
+        external_id: run.map(Into::into),
+        hooked: false,
+        wrapped: false,
+        take_over: true,
+    };
+    let session = b
+        .store
+        .sign_on(
+            &Ctx {
+                session: None,
+                ..a.ctx()
+            },
+            on,
+        )
+        .unwrap();
+    Agent {
+        session,
+        ..a.clone()
+    }
+}
+
+fn mark(v: &IssueView) -> Option<&str> {
+    v.comments.last().unwrap().check_mark.as_deref()
+}
+
+fn same_run(b: &Bench, id: &str, a: &Agent, z: &Agent) -> Agent {
+    let a = sign_in(b, a, b.dir.path(), Some("one"));
+    work(b, id, &a);
+    let z = sign_in(b, z, b.dir.path(), Some("one"));
+    b.store.claim(&z.ctx(), id, false, &[]).unwrap();
+    z
+}
+
+#[test]
+fn a_check_from_the_same_run_waits_for_the_owner() {
+    let (b, _, a, z) = two();
+    let id = issue_of(&b, "feature", &["Look here"]);
+    let z = same_run(&b, &id, &a, &z);
+    let at = one(&b, "SELECT max(id) FROM events");
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, true, "Looks good.").unwrap(),
+        needs_check("owner")
+    );
+    let v = view(&b, &id);
+    assert_eq!(v.status_kind, "needs_check");
+    assert_eq!(v.proof_level, "owner");
+    assert!(v.owner_accepts && v.claim.is_none());
+    assert_eq!(last_reason(&b).as_deref(), Some("checked"));
+    assert!(v.done_means[0].met_at.is_none());
+    assert_eq!(v.comments.last().unwrap().body, "Looks good.");
+    assert_eq!(mark(&v), Some("from the same run as the work"));
+    assert_eq!(
+        b.store.changes_since(at).unwrap().issues,
+        std::slice::from_ref(&id)
+    );
+    let lines = b.store.history(Some(&id), None, 10).unwrap();
+    let line = lines.iter().find(|l| l.what == "check.pass").unwrap();
+    assert!(
+        line.after
+            .as_deref()
+            .unwrap()
+            .contains("from the same run as the work")
+    );
+    assert_eq!(
+        b.store.check(&owner_ctx(), &id, true, "Seen.").unwrap(),
+        Outcome::Done
+    );
+    assert!(mark(&view(&b, &id)).is_none());
+}
+
+#[test]
+fn a_check_from_the_same_run_can_send_work_back() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, false, "Try again.").unwrap(),
+        Outcome::SentBack
+    );
+    let v = view(&b, &id);
+    assert_eq!(v.status_kind, "todo");
+    assert!(v.claim.is_none());
+    assert_eq!(mark(&v), Some("from the same run as the work"));
+}
+
+#[test]
+fn a_pass_waits_when_only_an_earlier_run_was_shared() {
+    let (b, id, a, z) = two();
+    let folder = b.dir.path();
+    let a = sign_in(&b, &a, folder, Some("shared"));
+    work(&b, &id, &a);
+    let z = sign_in(&b, &z, folder, Some("shared"));
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    let place = |run: &str| {
+        Spot::look_up(&Place {
+            program: "test".into(),
+            folder: folder.into(),
+            worktree: None,
+            session: Some(run.into()),
+            program_run: None,
+            settings: None,
+        })
+        .unwrap()
+    };
+    let said = b
+        .store
+        .report(&a.ctx(), "test", &place("shared"), Report::Cleared)
+        .unwrap();
+    assert!(said.known);
+    assert_eq!(
+        b.store.session_for(z.id, &place("checking")).unwrap(),
+        Some(z.session.clone())
+    );
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap(),
+        needs_check("owner")
+    );
+    assert_eq!(mark(&view(&b, &id)), Some("from the same run as the work"));
+}
+
+#[test]
+fn a_check_from_the_same_run_remembers_earlier_claims_and_sessions() {
+    let (b, id, a, z) = two();
+    let mut a = sign_in(&b, &a, b.dir.path(), Some("first"));
+    for run in ["second", "third"] {
+        b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+        b.store.unclaim(&a.ctx(), &id, None).unwrap();
+        b.store.sign_off(&a.ctx()).unwrap();
+        a = sign_in(&b, &a, b.dir.path(), Some(run));
+    }
+    work(&b, &id, &a);
+    let z = sign_in(&b, &z, &b.dir.path().join("crew-2"), Some("first"));
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap(),
+        needs_check("owner")
+    );
+    assert_eq!(mark(&view(&b, &id)), Some("from the same run as the work"));
+}
+
+#[test]
+fn a_takeover_and_another_worker_keep_the_runs_of_both_workers() {
+    for run in ["first", "last", "elsewhere"] {
+        let (b, id, a, z) = two();
+        let other = b.agent("agent-c", "family-z");
+        let folder = b.dir.path();
+        let a = sign_in(&b, &a, folder, Some("first"));
+        b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+        let next = sign_in(&b, &a, folder, Some("replacement"));
+        assert_ne!(next.session, a.session);
+        assert_eq!(last_reason(&b).as_deref(), Some("taken over"));
+        let other = sign_in(&b, &other, folder, Some("last"));
+        work(&b, &id, &other);
+        for worker in [&next, &other] {
+            own_work(b.store.claim(&worker.ctx(), &id, false, &[]));
+        }
+        let z = sign_in(&b, &z, folder, Some(run));
+        let claim = b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+        assert_eq!(claim.pass_waits, run != "elsewhere");
+        let got = b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+        if run == "elsewhere" {
+            assert_eq!(got, Outcome::Done);
+            assert_eq!(
+                mark(&view(&b, &id)),
+                Some("from the same folder as the work")
+            );
+        } else {
+            assert_eq!(got, needs_check("owner"));
+        }
+    }
+}
+
+#[test]
+fn a_check_from_the_same_folder_counts_through_a_link_too() {
+    let (b, id, a, z) = two();
+    let link = b.dir.path().join("link");
+    std::os::unix::fs::symlink(b.dir.path(), &link).unwrap();
+    let a = sign_in(&b, &a, &link, Some("one"));
+    work(&b, &id, &a);
+    let z = sign_in(&b, &z, b.dir.path(), Some("two"));
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap(),
+        Outcome::Done
+    );
+    assert_eq!(
+        mark(&view(&b, &id)),
+        Some("from the same folder as the work")
+    );
+}
+
+#[test]
+fn a_check_from_an_unknown_run_and_folder_has_no_mark() {
+    let (b, id, a, z) = two();
+    seed(&b, "UPDATE sessions SET folder = ''");
+    work(&b, &id, &a);
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap(),
+        Outcome::Done
+    );
+    let v = view(&b, &id);
+    assert_eq!(mark(&v), None);
+}
+
+#[test]
+fn a_check_from_the_same_run_can_count_when_the_owner_allows_it() {
+    let (b, id, a, _) = two();
+    let a = sign_in(&b, &a, b.dir.path(), Some("one"));
+    work(&b, &id, &a);
+    let edit: nonlinear_core::Edit = serde_json::from_value(serde_json::json!({
+        "what": {"team": "TST"}, "changes": [{"field": "own_checks", "from": false, "to": true}]
+    }))
+    .unwrap();
+    assert!(matches!(
+        b.store.edit(&a.ctx(), std::slice::from_ref(&edit)),
+        Err(CoreError::Forbidden(_))
+    ));
+    b.store.edit(&owner_ctx(), &[edit]).unwrap();
+    assert!(!b.store.next(&a.ctx(), None, 0).unwrap().is_empty());
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    assert_eq!(
+        b.store.check(&a.ctx(), &id, true, "Seen.").unwrap(),
+        Outcome::Done
+    );
+    assert_eq!(mark(&view(&b, &id)), Some("from the same run as the work"));
+    let id = b.issue("Another");
+    work(&b, &id, &a);
+    seed(&b, "UPDATE teams SET agents_check = 0");
+    invalid(b.store.claim(&a.ctx(), &id, false, &[]));
+    seed(
+        &b,
+        "UPDATE teams SET agents_check = 1; UPDATE issues SET proof_level = 'owner'",
+    );
+    forbidden(b.store.claim(&a.ctx(), &id, false, &[]));
+}
+
+#[test]
+fn taking_back_a_check_from_the_same_run_restores_the_level_and_hides_the_mark() {
+    for level in [None, Some("agent"), Some("checks")] {
+        let (b, id, a, z) = two();
+        let z = same_run(&b, &id, &a, &z);
+        if let Some(level) = level {
+            seed(&b, &format!("UPDATE issues SET proof_level = '{level}'"));
+        }
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+        let pass = one(&b, "SELECT id FROM events WHERE kind = 'check.pass'");
+        let undone = b.store.undo(&owner_ctx(), pass, None).unwrap();
+        let v = view(&b, &id);
+        assert_eq!(v.own_proof_level.as_deref(), level);
+        assert_eq!(v.status_kind, "needs_check");
+        assert!(v.claim.is_none());
+        assert_eq!(v.comments.len(), 1);
+        assert!(mark(&v).is_none());
+        b.store.undo(&owner_ctx(), undone.events[0], None).unwrap();
+        let v = view(&b, &id);
+        assert_eq!(v.proof_level, "owner");
+        assert_eq!(mark(&v), Some("from the same run as the work"));
+    }
+}
+
+#[test]
+fn a_check_from_a_run_that_ended_and_started_elsewhere_still_waits() {
+    let (b, id, a, z) = two();
+    let a = sign_in(&b, &a, b.dir.path(), Some("one"));
+    work(&b, &id, &a);
+    let place = Spot::look_up(&Place {
+        program: "test".into(),
+        folder: b.dir.path().into(),
+        worktree: None,
+        session: Some("one".into()),
+        program_run: None,
+        settings: None,
+    })
+    .unwrap();
+    let ctx = Ctx {
+        session: None,
+        ..a.ctx()
+    };
+    assert!(
+        b.store
+            .report(&ctx, "test", &place, Report::Ended)
+            .unwrap()
+            .known
+    );
+    let left: i64 = one(
+        &b,
+        "SELECT count(*) FROM sessions WHERE external_id = 'one'",
+    );
+    assert_eq!(left, 0);
+    let z = sign_in(&b, &z, &b.dir.path().join("crew-2"), Some("one"));
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap(),
+        needs_check("owner")
+    );
+}
+
+#[test]
+fn a_check_from_a_run_first_named_during_the_work_still_waits() {
+    let (b, id, a, z) = two();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    let place = Spot::look_up(&Place {
+        program: "test".into(),
+        folder: b.dir.path().join("crew-1"),
+        worktree: None,
+        session: Some("one".into()),
+        program_run: None,
+        settings: None,
+    })
+    .unwrap();
+    assert_eq!(
+        b.store.session_for(a.id, &place).unwrap(),
+        Some(a.session.clone())
+    );
+    b.store.done(&a.ctx(), &id, "Built.").unwrap();
+    let z = sign_in(&b, &z, &b.dir.path().join("crew-2"), Some("one"));
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap(),
+        needs_check("owner")
+    );
+}
+
+#[test]
+fn work_without_a_claim_keeps_its_run_and_folder() {
+    for how in ["done", "resolve", "handoff"] {
+        for same in [true, false] {
+            let (b, id, a, z) = two();
+            let a = sign_in(&b, &a, b.dir.path(), Some("one"));
+            match how {
+                "done" => {
+                    b.store.done(&a.ctx(), &id, "Built.").unwrap();
+                }
+                "resolve" => b.store.resolve(&a.ctx(), &id, "So.").unwrap(),
+                _ => b.store.handoff(&a.ctx(), &id, notes("Next")).unwrap(),
+            }
+            if how != "done" {
+                set_status(&b, &id, "needs_check");
+            }
+            let run = if same { "one" } else { "two" };
+            let z = sign_in(&b, &z, b.dir.path(), Some(run));
+            b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+            let got = b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+            let (expected, where_from) = if same {
+                (needs_check("owner"), "from the same run as the work")
+            } else {
+                (Outcome::Done, "from the same folder as the work")
+            };
+            assert_eq!(got, expected, "{how}");
+            assert_eq!(mark(&view(&b, &id)), Some(where_from), "{how}");
+        }
+    }
+}
+
+#[test]
+fn a_run_given_only_by_a_hook_leaves_the_claim_with_the_shift() {
+    check_after_a_hook_guessed_wrong(false, false);
+}
+
+#[test]
+fn a_run_given_only_by_a_hook_leaves_an_ended_claim_too() {
+    check_after_a_hook_guessed_wrong(true, false);
+}
+
+#[test]
+fn a_takeover_forgets_a_guess_on_the_ended_shift() {
+    check_after_a_hook_guessed_wrong(true, true);
+}
+
+fn check_after_a_hook_guessed_wrong(ended: bool, take_over: bool) {
+    let (b, id, a, z) = two();
+    b.store.sign_off(&a.ctx()).unwrap();
+    b.store.sign_off(&z.ctx()).unwrap();
+    let folder = b.dir.path();
+    let hook = |run: &str, report| {
+        let place = Spot::look_up(&Place {
+            program: "test".into(),
+            folder: folder.into(),
+            worktree: None,
+            session: Some(run.into()),
+            program_run: None,
+            settings: None,
+        })
+        .unwrap();
+        let ctx = Ctx {
+            session: None,
+            ..z.ctx()
+        };
+        assert!(b.store.report(&ctx, "test", &place, report).unwrap().known);
+        place
+    };
+    let first = hook("zero", Report::Started(Start::New));
+    let session = b.store.session_for(z.id, &first).unwrap().unwrap();
+    let worker = Agent {
+        session,
+        ..z.clone()
+    };
+    b.store.claim(&worker.ctx(), &id, false, &[]).unwrap();
+    hook("zero", Report::Ended);
+    hook("one", Report::Started(Start::New));
+    if ended {
+        set_status(&b, &id, "needs_check");
+        assert!(view(&b, &id).claim.is_none());
+    }
+    if take_over {
+        let next = sign_in(&b, &z, folder, Some("other"));
+        assert_ne!(next.session, worker.session);
+    }
+    let a = sign_in(&b, &a, folder, Some("one"));
+    if !ended {
+        hook("two", Report::Started(Start::New));
+        b.store.done(&worker.ctx(), &id, "Built.").unwrap();
+    }
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    assert_eq!(
+        b.store.check(&a.ctx(), &id, true, "Seen.").unwrap(),
+        Outcome::Done
+    );
+    assert_eq!(
+        mark(&view(&b, &id)),
+        Some("from the same folder as the work")
+    );
+}
+
+#[test]
+fn accepting_a_verdict_ends_the_loan() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    b.store.check(&owner_ctx(), &id, true, "Accepted.").unwrap();
+    set_status(&b, &id, "todo");
+    assert_eq!(view(&b, &id).own_proof_level, None);
+}
+
+#[test]
+fn adding_the_owners_label_during_the_wait_keeps_the_owners_level() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    b.store
+        .add_label(&owner_ctx(), &id, "I want to see it")
+        .unwrap();
+    b.store.check(&owner_ctx(), &id, true, "Accepted.").unwrap();
+    set_status(&b, &id, "todo");
+    assert_eq!(view(&b, &id).own_proof_level.as_deref(), Some("owner"));
+}
+
+#[test]
+fn moving_to_done_ends_the_loan_and_keeps_checks() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    seed(&b, "UPDATE issues SET proof_level = 'checks'");
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    set_status(&b, &id, "done");
+    set_status(&b, &id, "todo");
+    assert_eq!(view(&b, &id).own_proof_level.as_deref(), Some("checks"));
+}
+
+#[test]
+fn choosing_owner_during_the_loan_keeps_that_level() {
+    for times in 0..=2 {
+        let (b, id, a, z) = two();
+        let z = same_run(&b, &id, &a, &z);
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+        let owner = || {
+            let from = view(&b, &id).own_proof_level;
+            set(
+                &b,
+                &id,
+                Field::ProofLevel,
+                serde_json::json!(from),
+                "owner".into(),
+            )
+            .unwrap()
+        };
+        let mut events = owner();
+        assert_eq!(events.len(), 1);
+        assert!(owner().is_empty());
+        for _ in 0..times {
+            events = b.store.undo(&owner_ctx(), events[0], None).unwrap().events;
+        }
+        set_status(&b, &id, "todo");
+        let expected = (times != 1).then_some("owner");
+        assert_eq!(view(&b, &id).own_proof_level.as_deref(), expected);
+    }
+}
+
+#[test]
+fn taking_back_the_verdict_leaves_the_owners_later_choice() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let pass = one(&b, "SELECT id FROM events WHERE kind = 'check.pass'");
+    set(&b, &id, Field::ProofLevel, Value::Null, "owner".into()).unwrap();
+    let back = b.store.undo(&owner_ctx(), pass, None).unwrap();
+    let v = view(&b, &id);
+    assert!(mark(&v).is_none());
+    assert_eq!(v.own_proof_level.as_deref(), Some("owner"));
+    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    set_status(&b, &id, "todo");
+    assert_eq!(view(&b, &id).own_proof_level.as_deref(), Some("owner"));
+}
+
+#[test]
+fn sending_work_back_ends_only_the_wait_for_that_verdict() {
+    for again in [false, true] {
+        for by_hand in [false, true] {
+            for level in [None, Some("agent"), Some("checks")] {
+                let (b, id, a, z) = two();
+                let c = b.agent("agent-c", "family-w");
+                let z = same_run(&b, &id, &a, &z);
+                if let Some(level) = level {
+                    seed(&b, &format!("UPDATE issues SET proof_level = '{level}'"));
+                }
+                b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+                if again {
+                    let pass = one(&b, "SELECT id FROM events WHERE kind = 'check.pass'");
+                    let back = b.store.undo(&owner_ctx(), pass, None).unwrap();
+                    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+                }
+                let at: i64 = one(&b, "SELECT max(id) FROM events");
+                if by_hand {
+                    set_status(&b, &id, "todo");
+                } else {
+                    b.store
+                        .check(&owner_ctx(), &id, false, "Try again.")
+                        .unwrap();
+                }
+                let v = view(&b, &id);
+                assert_eq!(
+                    v.own_proof_level.as_deref(),
+                    level.map(|_| "agent"),
+                    "{again} {by_hand}"
+                );
+                assert_eq!(
+                    b.store
+                        .history(Some(&id), None, 20)
+                        .unwrap()
+                        .iter()
+                        .any(|l| l.event > at && l.what == "issue.proof_level"),
+                    by_hand && level == Some("checks")
+                );
+                let a = sign_in(&b, &a, b.dir.path(), Some("two"));
+                work(&b, &id, &a);
+                b.store.claim(&c.ctx(), &id, false, &[]).unwrap();
+            }
+        }
+    }
+}
+
+#[test]
+fn own_checks_also_lets_the_workers_family_check() {
+    let (b, id, a, _z) = two();
+    let c = b.agent("agent-c", "family-x");
+    work(&b, &id, &a);
+    own_work(b.store.claim(&c.ctx(), &id, false, &[]));
+    seed(&b, "UPDATE teams SET own_checks = 1");
+    assert!(!b.store.next(&c.ctx(), None, 0).unwrap().is_empty());
+    b.store.claim(&c.ctx(), &id, false, &[]).unwrap();
+    assert_eq!(
+        b.store.check(&c.ctx(), &id, true, "Seen.").unwrap(),
+        Outcome::Done
+    );
+}
+
+#[test]
+fn a_worker_checking_elsewhere_is_still_named_as_the_worker() {
+    let (b, id, a, _) = two();
+    seed(&b, "UPDATE teams SET own_checks = 1");
+    let a = sign_in(&b, &a, b.dir.path(), Some("one"));
+    work(&b, &id, &a);
+    let a = sign_in(&b, &a, &b.dir.path().join("crew-2"), Some("two"));
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    assert_eq!(
+        b.store.check(&a.ctx(), &id, true, "Seen.").unwrap(),
+        Outcome::Done
+    );
+    assert_eq!(
+        mark(&view(&b, &id)),
+        Some("checked by the agent that did the work")
+    );
+}
+
+#[test]
+fn a_pass_that_waits_for_the_owner_has_one_line_until_taken_back() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    let waiting = || {
+        let lines = b
+            .store
+            .inbox(nonlinear_core::InboxFilter::Everything, None, 10)
+            .unwrap()
+            .lines;
+        assert_eq!(b.store.numbers().unwrap().waiting as usize, lines.len());
+        lines
+    };
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let pass = one(&b, "SELECT id FROM events WHERE kind = 'check.pass'");
+    let first = waiting();
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].kind, nonlinear_core::InboxKind::NeedsYourCheck);
+    assert_eq!(first[0].by.as_deref(), Some("agent-b"));
+    assert_eq!(first[0].text.as_deref(), Some("Seen."));
+    assert_eq!(b.store.worth_a_notice(0, 10).unwrap().len(), 1);
+    let back = b.store.undo(&owner_ctx(), pass, None).unwrap();
+    assert!(waiting().is_empty());
+    assert!(b.store.worth_a_notice(0, 10).unwrap().is_empty());
+    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert_eq!(waiting()[0].id, first[0].id);
+    b.store.check(&owner_ctx(), &id, true, "Accepted.").unwrap();
+    assert!(b.store.worth_a_notice(0, 10).unwrap().is_empty());
+}
+
+#[test]
+fn undo_names_the_waiting_verdict_and_leaves_the_status_alone() {
+    for finished in [false, true] {
+        let (b, id, a, z) = two();
+        let z = same_run(&b, &id, &a, &z);
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+        let pass = one(&b, "SELECT id FROM events WHERE kind = 'check.pass'");
+        if finished {
+            b.store.check(&owner_ctx(), &id, true, "Accepted.").unwrap();
+        }
+        let back = b.store.undo(&owner_ctx(), pass, None).unwrap();
+        let mut expected = format!("Took back agent-b's check of {id}.");
+        if !finished {
+            expected.push_str(" It waits for a check as before.");
+        }
+        assert_eq!(back.message, expected);
+        let again = b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+        assert_eq!(again.message, format!("Put back agent-b's check of {id}."));
+    }
+}
+
+#[test]
+fn a_later_owner_rule_still_belongs_to_the_team() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    b.store
+        .check(&owner_ctx(), &id, false, "Try again.")
+        .unwrap();
+    seed(&b, r#"UPDATE teams SET proof_rules = '{"*":"owner"}'"#);
+    let a = sign_in(&b, &a, b.dir.path(), Some("two"));
+    assert_eq!(work(&b, &id, &a), needs_check("owner"));
+    b.store
+        .check(&owner_ctx(), &id, false, "Try again.")
+        .unwrap();
+    assert_eq!(view(&b, &id).own_proof_level, None);
+}
+
+#[test]
+fn waiting_ends_when_the_move_to_a_check_is_undone() {
+    use common::edits::{drag, status};
+    let (b, id, a, z) = two();
+    let a = sign_in(&b, &a, b.dir.path(), Some("one"));
+    b.store.resolve(&a.ctx(), &id, "Built.").unwrap();
+    let moved = drag(&b, &id, status(&b, "TST", "needs_check"), None).unwrap();
+    let z = sign_in(&b, &z, b.dir.path(), Some("one"));
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    assert!(view(&b, &id).owner_accepts);
+    let back = b.store.undo(&owner_ctx(), moved[0], None).unwrap();
+    assert_eq!(view(&b, &id).own_proof_level, None);
+    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert!(view(&b, &id).owner_accepts);
+}
+
+#[test]
+fn putting_a_verdict_back_only_lends_the_level_while_waiting() {
+    for kind in ["todo", "done"] {
+        let (b, id, a, z) = two();
+        let z = same_run(&b, &id, &a, &z);
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+        let back = b
+            .store
+            .undo(&owner_ctx(), common::newest_event(&b), None)
+            .unwrap();
+        set_status(&b, &id, kind);
+        b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+        let v = view(&b, &id);
+        assert_eq!(v.status_kind, kind);
+        assert_eq!(v.own_proof_level, None);
+        assert_eq!(mark(&v), Some("from the same run as the work"));
+    }
+}
+
+#[test]
+fn taking_back_both_the_verdict_and_the_choice_restores_the_old_level() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let pass = common::newest_event(&b);
+    let choice = set(&b, &id, Field::ProofLevel, Value::Null, "owner".into()).unwrap();
+    b.store.undo(&owner_ctx(), pass, None).unwrap();
+    assert!(view(&b, &id).owner_accepts);
+    let back = b.store.undo(&owner_ctx(), choice[0], None).unwrap();
+    assert_eq!(view(&b, &id).own_proof_level, None);
+    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert!(view(&b, &id).owner_accepts);
+}
+
+#[test]
+fn a_workers_proof_without_a_claim_keeps_its_new_run() {
+    for line in [None, Some(1)] {
+        let (b, _, a, z) = two();
+        let id = issue_of(&b, "feature", &["One"]);
+        let a = sign_in(&b, &a, b.dir.path(), Some("first"));
+        work(&b, &id, &a);
+        let a = sign_in(&b, &a, b.dir.path(), Some("next"));
+        b.store
+            .prove(&a.ctx(), &id, line, "It works.", None)
+            .unwrap();
+        let z = sign_in(&b, &z, b.dir.path(), Some("next"));
+        let check = b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+        assert!(check.pass_waits);
+        assert_eq!(
+            b.store.check(&z.ctx(), &id, true, "Seen.").unwrap(),
+            needs_check("owner")
+        );
+    }
+}
+
+#[test]
+fn undoing_a_move_cannot_put_back_a_verdict_taken_back_since() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let pass = common::newest_event(&b);
+    set_status(&b, &id, "todo");
+    let moved = common::newest_event(&b);
+    let back = b.store.undo(&owner_ctx(), pass, None).unwrap();
+    b.store.undo(&owner_ctx(), moved, None).unwrap();
+    let v = view(&b, &id);
+    assert_eq!(v.status_kind, "needs_check");
+    assert!(!v.owner_accepts);
+    assert_eq!(v.own_proof_level, None);
+    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert!(view(&b, &id).owner_accepts);
+}
+
+#[test]
+fn unclaimed_proof_from_somebody_else_is_not_work() {
+    let (b, id, a, z) = two();
+    let a = sign_in(&b, &a, b.dir.path(), Some("one"));
+    work(&b, &id, &a);
+    let z = sign_in(&b, &z, b.dir.path(), Some("two"));
+    b.store.prove(&z.ctx(), &id, None, "Seen.", None).unwrap();
+    let claim = b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    assert!(!claim.pass_waits);
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, true, "Good.").unwrap(),
+        Outcome::Done
+    );
+}
+
+#[test]
+fn a_waiting_verdict_leaves_the_chosen_level_alone() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let v = view(&b, &id);
+    assert!(v.owner_accepts);
+    assert_eq!(v.own_proof_level, None);
+    assert!(history(&b, "issue.proof_level").is_empty());
+    set(&b, &id, Field::ProofLevel, Value::Null, "agent".into()).unwrap();
+    let v = view(&b, &id);
+    assert_eq!(v.own_proof_level.as_deref(), Some("agent"));
+    assert_eq!(v.proof_level, "owner");
+    assert!(v.owner_accepts);
+    assert_eq!(history(&b, "issue.proof_level").len(), 1);
+}
+
+#[test]
+fn moving_back_by_hand_restores_a_waiting_verdict() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    for kind in ["todo", "done"] {
+        set_status(&b, &id, kind);
+        assert!(!view(&b, &id).owner_accepts);
+        set_status(&b, &id, "needs_check");
+        assert!(view(&b, &id).owner_accepts);
+    }
+    b.store.check(&owner_ctx(), &id, true, "Accepted.").unwrap();
+    set_status(&b, &id, "needs_check");
+    assert!(!view(&b, &id).owner_accepts);
+}
+
+#[test]
+fn a_waiting_check_and_its_undo_stay_put_in_the_trash() {
+    use common::bin::{put_back, trash};
+    use nonlinear_core::TrashKind;
+
+    for (comment_in_trash, again) in [(true, false), (true, true), (false, true), (false, false)] {
+        let (b, id, a, z) = two();
+        let z = same_run(&b, &id, &a, &z);
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+        let mut event = common::newest_event(&b);
+        if comment_in_trash {
+            trash(
+                &b,
+                TrashKind::Comment,
+                view(&b, &id).comments.last().unwrap().id,
+            );
+        }
+        if again {
+            event = b.store.undo(&owner_ctx(), event, None).unwrap().events[0];
+        }
+        let line = || {
+            b.store
+                .history(None, None, 20)
+                .unwrap()
+                .into_iter()
+                .find(|line| line.event == event)
+                .unwrap()
+        };
+        assert!(line().can_undo);
+        trash(&b, TrashKind::Issue, &id);
+        let at = common::newest_event(&b);
+        let shown = line();
+        let result = b.store.undo(&owner_ctx(), event, None);
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            format!("{id} is in the trash.")
+        );
+        assert!(!shown.can_undo);
+        assert_eq!(shown.why_not, Some(format!("{id} is in the trash.")));
+        assert_eq!(common::newest_event(&b), at);
+        put_back(&b, TrashKind::Issue, &id);
+        assert!(line().can_undo);
+        b.store.undo(&owner_ctx(), event, None).unwrap();
+        assert_eq!(line().undone_by.as_deref(), Some("owner"));
+        assert_eq!(view(&b, &id).owner_accepts, again);
+    }
+}
+
+#[test]
+fn a_waiting_check_names_the_checker_even_after_emptying() {
+    use common::bin::{empty, trash};
+    use nonlinear_core::TrashKind;
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    let checker = || view(&b, &id).waiting_check_by;
+    assert_eq!(checker(), None);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let pass = common::newest_event(&b);
+    assert_eq!(checker().as_deref(), Some("agent-b"));
+    let back = b.store.undo(&owner_ctx(), pass, None).unwrap();
+    assert_eq!(checker(), None);
+    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    let comment = view(&b, &id).comments.last().unwrap().id;
+    trash(&b, TrashKind::Comment, comment);
+    b.store.rename_crew(&owner_ctx(), z.id, "agent-c").unwrap();
+    empty(&b, &[(TrashKind::Comment, &comment)]);
+    assert_eq!(checker().as_deref(), Some("agent-c"));
+    set_status(&b, &id, "todo");
+    assert_eq!(checker(), None);
+    set_status(&b, &id, "needs_check");
+    assert_eq!(checker().as_deref(), Some("agent-c"));
+    b.store.check(&owner_ctx(), &id, true, "Accepted.").unwrap();
+    assert_eq!(checker(), None);
+}
+
+#[test]
+fn the_comment_of_a_waiting_check_still_came_along_in_the_trash() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let comment = one(&b, "SELECT max(id) FROM events WHERE kind = 'comment.add'");
+    common::bin::trash(&b, nonlinear_core::TrashKind::Issue, &id);
+    let why = b.store.undo(&owner_ctx(), comment, None).unwrap_err();
+    assert_eq!(
+        why.to_string(),
+        "This only came with another change. Take that one back, and this goes with it."
+    );
 }

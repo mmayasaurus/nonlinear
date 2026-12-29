@@ -1,0 +1,46 @@
+import { mkdirSync, readdirSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import { expect, Nonlinear, test } from './nonlinear.ts'
+
+// Each test works on a copy of a finished data folder. Only the tests here look at how that goes.
+
+test.use({ issues: 5 })
+
+const title = async (from: Nonlinear) => (await from.call({ view: { id: 'TST-1' } })).title
+
+test('no test sees what another one changed, whatever becomes of its copy', async ({ nonlinear }) => {
+  const before = await title(nonlinear)
+  await nonlinear.call({ edit: [{ what: { issue: 'TST-1' }, changes: [{ field: 'title', from: before, to: 'Changed by a test' }] }] })
+  expect(await title(nonlinear)).toBe('Changed by a test')
+  // One that is made from the same folder after that, beside it.
+  const scratch = join(nonlinear.folder, '../another')
+  mkdirSync(scratch)
+  const other = await Nonlinear.start(scratch, nonlinear.finished)
+  try {
+    expect(await title(other)).toBe(before)
+    expect(other.address).not.toBe(nonlinear.address)
+    expect(other.withKey('')).not.toBe(nonlinear.withKey(''))
+    // And the change was saved, also if nobody could say goodbye.
+    await nonlinear.kill()
+    await nonlinear.startAgain()
+    expect(await title(nonlinear)).toBe('Changed by a test')
+    expect(await title(other)).toBe(before)
+  } finally {
+    await other.stop()
+  }
+})
+
+test('the agent works in the copy and the history does not name the finished folder', async ({ nonlinear }) => {
+  const agent = await nonlinear.asAgent('agent-a')
+  const { session } = await agent.call('whoami')
+  expect(session?.folder).toBe(join(nonlinear.folder, 'crew-1'))
+  expect(statSync(join(nonlinear.folder, 'crew-1')).isDirectory()).toBe(true)
+  const history = JSON.stringify(await nonlinear.call({ window: { history: { by: 'everyone', issue: null, before: null, limit: 200 } } }))
+  expect(history).not.toContain(nonlinear.finished)
+})
+
+test('a copy starts with the backup from the finished folder', ({ nonlinear }) => {
+  const backups = readdirSync(join(nonlinear.finished, 'backups'))
+  expect(backups).toHaveLength(1)
+  expect(readdirSync(join(nonlinear.folder, 'backups'))).toEqual(backups)
+})

@@ -41,7 +41,7 @@ use common::between::{Answer, Asked, Between, Watch};
 use common::kept::{Kept, Kind, files_are_whole, fits_together, kept, the_last_word_counts};
 use common::running::{LONG, Place, Running, in_short, send};
 use common::timed::Timed;
-use common::{Agent, Look, SERVER, number};
+use common::{Agent, Look, number, server_program};
 
 const AGENTS: usize = 8;
 /// How many changes of the agents there are for one of the owner's.
@@ -434,7 +434,7 @@ impl Work {
 
     /// Starts the server, with a window that a test can listen in on.
     fn starts(&self) -> Running {
-        let mut child = Command::new(SERVER)
+        let mut child = Command::new(server_program())
             .arg("--window-for-tests")
             .env_clear()
             .env("HOME", &self.place.top)
@@ -1085,8 +1085,8 @@ fn everything_was_done_once(changes: &[Change], look: &Look, kept: &Kept) {
         let Change { number, kind, .. } = change;
         let words = match (kind, &change.came) {
             (Kind::Claim, Came::Yes(claim)) => claim["claim"].to_string(),
-            (Kind::Undo, Came::Yes(undone)) => undone["events"][0].to_string(),
-            (Kind::Trash | Kind::PutBack, Came::Yes(events)) => events[0].to_string(),
+            (Kind::Undo | Kind::PutBack, Came::Yes(back)) => back["events"][0].to_string(),
+            (Kind::Trash, Came::Yes(events)) => events[0].to_string(),
             // Nobody was told a number, so it is one of those that are left at the end.
             (kind, came) if kind.has_only_a_number() => {
                 if matches!(came, Came::Unsure) {
@@ -1164,10 +1164,11 @@ fn nothing_was_done_twice(changes: &[Change], passing: &Passing, look: &Look) {
         };
         let (at, reply) = &saved[id];
         let reply: Value = serde_json::from_str(reply).unwrap();
-        // Filing keeps the events for undo too. An agent has none and hears only the ID.
-        let expected = match change.kind {
-            Kind::Create => json!({ "id": told, "events": [] }),
-            _ => told.clone(),
+        // The store keeps the whole filing. An agent gets just the ID and has no undo.
+        let expected = if change.kind == Kind::Create {
+            json!({"id": told, "events": []})
+        } else {
+            told.clone()
         };
         assert_eq!(
             expected, reply,

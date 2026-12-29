@@ -12,7 +12,7 @@ use nonlinear_wire::{HeldIssue, Report, Reported, Start};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
-use crate::claims::{held_by, refresh};
+use crate::claims::{self, held_by, refresh};
 use crate::crew::{
     Session, come_on_shift, crew_member, end_with_last_claim, goes_on_with, live_sessions, resume,
     take_run,
@@ -73,6 +73,36 @@ impl Store {
             Report::Cleared => self.cleared(&ctx, crew, at),
             Report::Ended => self.ended(&ctx, crew, at),
         }
+    }
+
+    /// After retirement only the hold on the account can change. Never start a
+    /// session, renew a claim or give back anything about the crew.
+    pub fn report_after_retirement(
+        &self,
+        key: i64,
+        run: &str,
+        report: Report,
+    ) -> Result<Reported, CoreError> {
+        self.without_history(|tx| {
+            let heard = match report {
+                Report::Running => Some(tx.now),
+                Report::Ended => None,
+                _ => return Err(CoreError::UnknownKey),
+            };
+            let changed = tx.conn.execute(
+                "UPDATE sessions SET companion_heard = ?1
+                 WHERE companion_key = ?2 AND external_id = ?3 AND companion_heard IS NOT NULL
+                 AND companion_key IN (SELECT id FROM crew_keys WHERE revoked_at IS NOT NULL)",
+                params![heard, key, run],
+            )?;
+            if changed == 0 {
+                return Err(CoreError::UnknownKey);
+            }
+            Ok(Reported {
+                known: true,
+                issues: Vec::new(),
+            })
+        })
     }
 
     fn started(
@@ -143,17 +173,24 @@ impl Store {
                 }
                 None => come_on_shift(tx, crew, &on, at, false)?,
             };
-            // The event for it was written with the start.
-            tie(tx, &session, at, Sign::Hook)?;
             // Only this hook says that the run is this agent's, and it may have gone by the
             // name of a folder. If it began the shift, 0. If the shift was in this run
             // already, what is known of that stays.
             let by_hook = match sessions.iter().find(|before| before.id == session) {
                 None => Some(0),
-                Some(before) if before.external_id == at.run => before.run_by_hook,
-                Some(before) => Some(before.before_a_hook()),
+                Some(before) if before.external_id == at.run && !before.is_around(at) => {
+                    before.run_by_hook
+                }
+                Some(before) => {
+                    if before.run_by_hook.is_some() {
+                        claims::forget_run(tx, &session)?;
+                    }
+                    Some(before.before_a_hook())
+                }
             };
             only_a_hook_says(tx, &session, by_hook)?;
+            // The event for it was written with the start.
+            tie(tx, &session, at, Sign::Hook)?;
             Ok(Some(session))
         })?;
         let Some(session) = session else {
@@ -221,6 +258,7 @@ impl Store {
                 )?;
                 goes_on_with(tx, &session.id, "wrapped", true)?;
                 refresh(tx, &session.id, sign)?;
+                companion_heard(tx, crew, at, Some(&session))?;
                 Ok(true)
             })?;
             if first {
@@ -238,6 +276,7 @@ impl Store {
             if let Some(session) = &session {
                 refresh(tx, &session.id, sign)?;
             }
+            companion_heard(tx, crew, at, session.as_ref())?;
             Ok(session.is_some())
         })?;
         Ok(Reported {
@@ -295,6 +334,10 @@ impl Store {
             if !reports {
                 return is_over(tx, session, at);
             }
+            // The next start may never arrive. The old conversation is over now.
+            if session.run_by_hook.is_some() {
+                claims::forget_run(tx, &session.id)?;
+            }
             tx.conn.execute(
                 "UPDATE sessions SET cleared_at = ?1, cleared_in = ?2 WHERE id = ?3",
                 params![tx.now, at.path().to_str(), session.id],
@@ -308,8 +351,26 @@ impl Store {
     /// as it would have, so that the next run here can go on with it. Without a
     /// claim nothing is left to go on with, and the agent isn't on shift any more.
     fn ended(&self, ctx: &Ctx, crew: i64, at: &Spot) -> Result<Reported, CoreError> {
+        if at.program_run.is_none() {
+            self.program_is_closed(crew, at)?;
+        }
         self.on_known(ctx, "run_ended", crew, at, |tx, session, _| {
             is_over(tx, session, at)
+        })
+    }
+
+    /// What `non run` started is over, so it holds no account any more. Also where its agent had
+    /// signed off before, and nobody knows the run.
+    fn program_is_closed(&self, crew: i64, at: &Spot) -> Result<(), CoreError> {
+        let its = "external_id = ?1 AND crew_id = ?2 AND companion_heard IS NOT NULL";
+        let sql = format!("SELECT EXISTS(SELECT 1 FROM sessions WHERE {its})");
+        if !self.read(|conn| Ok(conn.query_row(&sql, params![at.run, crew], |r| r.get(0))?))? {
+            return Ok(());
+        }
+        self.without_history(|tx| {
+            let sql = format!("UPDATE sessions SET companion_heard = NULL WHERE {its}");
+            tx.conn.execute(&sql, params![at.run, crew])?;
+            Ok(())
         })
     }
 
@@ -340,10 +401,12 @@ impl Store {
                 }
                 // A hook can be on its way when its agent signs off. A companion
                 // can outlive that shift and still report the end of its own run.
+                // The plus sign keeps SQLite on the few shifts of this run.
                 let companion = op == "run_ended" && at.program_run.is_none();
                 let belonged: bool = tx.conn.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM sessions
-                     WHERE crew_id = ?1 AND external_id = ?2 AND ended_at IS NOT NULL
+                    "SELECT EXISTS(SELECT 1 FROM session_runs
+                     JOIN sessions ON sessions.id = session_runs.session_id
+                     WHERE run = ?2 AND crew_id = ?1 AND +external_id = ?2 AND ended_at IS NOT NULL
                        AND (?3 IS NULL OR (program_run = ?3 AND program_heard IS NOT NULL))
                        AND (ended_at BETWEEN ?4 AND ?5 OR (?6 AND wrapped)))",
                     params![
@@ -395,8 +458,32 @@ impl Store {
     }
 }
 
+/// After sign-off the original session still holds the account. A later shift
+/// in that run must not leave a second hold that the original key can't release.
+fn companion_heard(tx: &Tx, crew: i64, at: &Spot, live: Option<&Session>) -> Result<(), CoreError> {
+    let held = tx.conn.execute(
+        "UPDATE sessions SET companion_heard = ?1
+         WHERE external_id = ?2 AND crew_id = ?3 AND companion_heard IS NOT NULL",
+        params![tx.now, at.run, crew],
+    )?;
+    if held == 0
+        && let Some(session) = live
+    {
+        tx.conn.execute(
+            "UPDATE sessions SET companion_heard = ?1, companion_key = (
+                 SELECT id FROM crew_keys WHERE crew_id = ?2 AND revoked_at IS NULL
+             ) WHERE id = ?3",
+            params![tx.now, crew, session.id],
+        )?;
+    }
+    Ok(())
+}
+
 /// What `ended` notes about one shift.
 fn is_over(tx: &Tx, session: &Session, at: &Spot) -> Result<(), CoreError> {
+    if session.run_by_hook.is_some() {
+        claims::forget_run(tx, &session.id)?;
+    }
     // If only a program in it ended, `non run` says when all of it has. Until
     // then the next one can start in it. Without a companion nobody would say so.
     let only_the_program = at.program_run.is_some() && session.wrapped;
@@ -407,6 +494,7 @@ fn is_over(tx: &Tx, session: &Session, at: &Spot) -> Result<(), CoreError> {
     // on a file that changes there is no sign of it either.
     tx.conn.execute(
         "UPDATE sessions SET cleared_at = NULL, cleared_in = NULL, hooked = 0,
+             run_by_hook = NULL,
              program_heard = iif(?2 AND program_run IS NOT NULL, program_heard, NULL)
          WHERE id = ?1",
         params![session.id, may_go_on],
@@ -414,7 +502,7 @@ fn is_over(tx: &Tx, session: &Session, at: &Spot) -> Result<(), CoreError> {
     if !only_the_program {
         tx.conn.execute(
             "UPDATE sessions SET external_id = NULL, wrapped = 0, watched = 0,
-                 by_itself = 1, run_ended_at = ?1
+                 by_itself = 1, run_ended_at = ?1, companion_heard = NULL
              WHERE id = ?2",
             params![tx.now, session.id],
         )?;
@@ -570,6 +658,9 @@ fn heard(tx: &Tx, crew: i64, at: &Spot) -> Result<Option<Session>, CoreError> {
         // How it came into the run that it gets back isn't known any more. So it counts
         // as there by a command of its own, and nobody takes that run away from it.
         Shows::TakesBack => {
+            if session.run_by_hook.is_some() {
+                claims::forget_run(tx, &session.id)?;
+            }
             take_back(tx, &session, at)?;
             only_a_hook_says(tx, &session.id, None)?;
         }
@@ -643,7 +734,7 @@ pub(crate) fn tie(tx: &Tx, session: &str, at: &Spot, sign: Sign) -> Result<(), C
     if at.run.is_some() {
         crate::claims::settle_losses(tx, session, None)?;
     }
-    Ok(())
+    claims::note_place(tx, session, None)
 }
 
 /// The claims of a session to work on something for which nobody was asked to leave a

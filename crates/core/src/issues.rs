@@ -17,7 +17,7 @@ use crate::label_names::{Label, parse_label, parse_labels};
 use crate::labels::{Labels, On};
 use crate::moved_issues::once_called;
 use crate::projects::in_this_team;
-use crate::relations::set_blockers;
+use crate::relations::set_relations;
 use crate::search;
 use crate::sizes::{
     ATTACH, DONE_MEANS, FILES, NAME, SHORTER, TOUCHES, WHOLE, at_most, at_most_if_any,
@@ -74,7 +74,7 @@ impl Store {
         let given = given.map(|given| given.with(self.brought(ctx, &new.files)));
         self.write(ctx, "create_issue", &(&new, anyway, blocked_by), |tx| {
             let (issue, event) = insert_issue(tx, &new, given?, anyway)?;
-            set_blockers(tx, &issue, blocked_by, &[])?;
+            set_relations(tx, &issue, "blocks", blocked_by, &[])?;
             // Keep the whole answer with the request. The issue may be in the trash
             // by the time the window hears it.
             let events = if ctx.actor == Actor::Owner {
@@ -90,15 +90,29 @@ impl Store {
     }
 
     /// Adds a comment, kept exactly as written, and gives back its id.
-    /// This is for the owner, the crew and the app itself. Text from outside will
-    /// come in with the GitHub import, which has to mark it as outside.
     pub fn comment(&self, ctx: &Ctx, id: &str, body: &str) -> Result<i64, CoreError> {
-        self.write(ctx, "comment", &(id, body), |tx| {
+        self.comment_from(ctx, id, body, false)
+    }
+
+    /// A comment can quote somebody outside the crew, also on an issue of our own.
+    pub fn comment_from(
+        &self,
+        ctx: &Ctx,
+        id: &str,
+        body: &str,
+        outside: bool,
+    ) -> Result<i64, CoreError> {
+        self.write(ctx, "comment", &(id, body, outside), |tx| {
             let issue = find_to_change(tx, id)?;
             if body.trim().is_empty() {
                 return Err(CoreError::Invalid("A comment can't be empty.".into()));
             }
-            add_comment(tx, issue.id, "comment", body, None)
+            let comment = add_comment(tx, issue.id, "comment", body, None)?;
+            if outside {
+                tx.conn
+                    .execute("UPDATE comments SET outside = 1 WHERE id = ?1", [comment])?;
+            }
+            Ok(comment)
         })
     }
 
@@ -129,7 +143,15 @@ impl Store {
             let issue = find_to_change(tx, id)?;
             let to = first_status(tx.conn, issue.team, kind)?;
             shows(&to)?;
-            by_hand(tx, issue.id, &to, Way::default())
+            by_hand(
+                tx,
+                issue.id,
+                &to,
+                Way {
+                    by_hand: true,
+                    ..Way::default()
+                },
+            )
         })
     }
 }
@@ -163,14 +185,22 @@ pub(crate) fn find_issue(conn: &Connection, id: &str) -> Result<Found, CoreError
     if shows {
         return Ok(found);
     }
+    Err(CoreError::NotFound(why_hidden(
+        conn,
+        found.id,
+        &found.name,
+    )?))
+}
+
+pub(crate) fn why_hidden(conn: &Connection, issue: i64, name: &str) -> Result<String, CoreError> {
     let sql = "SELECT emptied_at IS NOT NULL FROM issues WHERE id = ?1";
-    let removed: bool = conn.query_row(sql, [found.id], |r| r.get(0))?;
+    let removed: bool = conn.query_row(sql, [issue], |r| r.get(0))?;
     let what = if removed {
         "was removed for good"
     } else {
         "is in the trash"
     };
-    Err(CoreError::NotFound(format!("{} {what}.", found.name)))
+    Ok(format!("{name} {what}."))
 }
 
 /// The same with those in the trash and those that were removed from there. Says whether it
@@ -243,25 +273,83 @@ pub(crate) fn issue_name(conn: &Connection, issue: i64) -> Result<String, CoreEr
     )?)
 }
 
-/// The level of proof that applies to an issue: its own if it has one,
-/// otherwise what its team's rules say for its type today.
+// Only a deciding check or a new submission ends the wait for good.
+// A move by hand can be reversed, and emptying can take the comment's words.
+pub(crate) const WAITING_PASS: &str = concat!(
+    "CASE WHEN s.kind = 'needs_check' THEN (
+         SELECT pass.id FROM events pass WHERE pass.issue_id = i.id AND pass.kind = 'check.pass'
+           AND pass.step IS NOT NULL AND NOT EXISTS(
+               SELECT 1 FROM events moved WHERE moved.issue_id = i.id AND moved.id > pass.id
+                 AND moved.kind = 'issue.status' AND (moved.op = 'check'
+                   OR (moved.op = 'done' AND moved.actor != 'owner')
+                   OR (moved.op = 'saw_pulls' AND moved.after ->> 'kind' IN ('needs_check','done'))))
+           AND (NOT EXISTS(SELECT 1 FROM events WHERE undoes = pass.step)
+                OR (", crate::undo_rules::about_it!("pass.step"),
+    "SELECT holds FROM about_it ORDER BY step DESC LIMIT 1))
+         ORDER BY pass.step DESC LIMIT 1) END"
+);
+
 pub(crate) fn proof_level(conn: &Connection, issue: i64) -> Result<String, CoreError> {
-    let (own, rules, kind): (Option<String>, String, Option<String>) = conn.query_row(
-        "SELECT issues.proof_level, teams.proof_rules, issues.type
-         FROM issues JOIN teams ON teams.id = issues.team_id
-         WHERE issues.id = ?1",
-        [issue],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-    )?;
-    level_of(own, &rules, kind.as_deref())
+    Ok(level_and_checker(conn, issue)?.0)
 }
 
-/// The same, by the issue's own level, its team's rules and its type.
+pub(crate) fn level_and_checker(
+    conn: &Connection,
+    issue: i64,
+) -> Result<(String, Option<String>), CoreError> {
+    read_level(conn, issue, WAITING_PASS)
+}
+
+/// What was chosen for the issue or, failing that, for its type on the team.
+pub(crate) fn chosen_level(conn: &Connection, issue: i64) -> Result<String, CoreError> {
+    Ok(read_level(conn, issue, "NULL")?.0)
+}
+
+/// The edit, label or failed check records the change in its own event.
+pub(crate) fn write_level(tx: &Tx, issue: i64, level: Option<&str>) -> Result<(), CoreError> {
+    tx.conn.execute(
+        "UPDATE issues SET proof_level = ?1 WHERE id = ?2",
+        params![level, issue],
+    )?;
+    crate::inbox::rules_changed(tx, None, Some(issue))
+}
+
+fn read_level(
+    conn: &Connection,
+    issue: i64,
+    pass: &str,
+) -> Result<(String, Option<String>), CoreError> {
+    let (own, rules, kind, checker) = conn.query_row(
+        &format!(
+            "SELECT i.proof_level, t.proof_rules, i.type,
+                    (SELECT actor FROM events WHERE id = {pass})
+             FROM issues i JOIN teams t ON t.id = i.team_id JOIN statuses s ON s.id = i.status_id
+             WHERE i.id = ?1"
+        ),
+        [issue],
+        |r| {
+            Ok((
+                r.get(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, Option<String>>(3)?,
+            ))
+        },
+    )?;
+    let level = level_of(own, &rules, kind.as_deref(), checker.is_some())?;
+    Ok((level, checker))
+}
+
+/// The same for a row in a list, which needs no name for the checker.
 pub(crate) fn level_of(
     own: Option<String>,
     rules: &str,
     kind: Option<&str>,
+    waits: bool,
 ) -> Result<String, CoreError> {
+    if waits {
+        return Ok("owner".into());
+    }
     if let Some(level) = own {
         return Ok(level);
     }
@@ -398,23 +486,10 @@ fn insert_issue(
     };
     if new.outside {
         for label in &labels {
-            if !team_labels.known.contains_key(&label.key) {
-                return Err(CoreError::Invalid(format!(
-                    "This issue holds text from outside, so it can only have labels the team \
-                     already has. The team has no label \"{}\".",
-                    label.written
-                )));
-            }
+            outside_label(&team_labels, label)?;
         }
         if let Some(written) = area {
-            // The team's spelling is kept, not the outside text's.
-            area = Some(inside_spelling(tx.conn, team, &written)?.ok_or_else(|| {
-                CoreError::Invalid(format!(
-                    "This issue holds text from outside, so it can only be in an area the team \
-                     already uses. The area \"{written}\" isn't on any of the team's issues, \
-                     leaving out those from outside or in the trash."
-                ))
-            })?);
+            area = Some(outside_area(tx.conn, team, &written)?);
         }
     }
     if let Some(project) = new.project {
@@ -466,8 +541,7 @@ fn insert_issue(
         team,
         name: format!("{prefix}-{number}"),
     };
-    let body = search::issue_body(&new.description, &done_means);
-    search::add_row(tx.conn, "issue", issue.id, title, &body)?;
+    search::add_issue(tx.conn, issue.id, title, &new.description, &done_means)?;
     for (position, line) in (0_i64..).zip(done_means) {
         tx.conn.execute(
             "INSERT INTO done_means(issue_id, position, text) VALUES(?1, ?2, ?3)",
@@ -527,7 +601,6 @@ pub(crate) fn add_comment(
     file: Option<(i64, u32)>,
 ) -> Result<i64, CoreError> {
     at_most(WHOLE, body, "One text", ATTACH)?;
-    // `outside`, which stays unset, is about who wrote this text, not what it is on.
     tx.conn.execute(
         "INSERT INTO comments(issue_id, author, kind, body, at, attachment_id,
              attachment_version)
@@ -597,9 +670,39 @@ pub(crate) fn one_line(text: &str, what: &'static str) -> Result<(), CoreError> 
     Err(CoreError::Invalid(format!("{what} {why}.")))
 }
 
+/// Outside text can use the team's own labels and spelling, never add its own.
+pub(crate) fn outside_label(team_labels: &Labels, label: &Label<'_>) -> Result<(), CoreError> {
+    if !team_labels.known.contains_key(&label.key) {
+        return Err(CoreError::Invalid(format!(
+            "This issue holds text from outside, so it can only have labels the team \
+             already has. The team has no label \"{}\".",
+            label.written
+        )));
+    }
+    Ok(())
+}
+
+pub(crate) fn outside_area(
+    conn: &Connection,
+    team: i64,
+    written: &str,
+) -> Result<String, CoreError> {
+    inside_spelling(conn, team, written)?.ok_or_else(|| {
+        CoreError::Invalid(format!(
+            "This issue holds text from outside, so it can only be in an area the team \
+             already uses. The area \"{written}\" isn't on any of the team's issues, \
+             leaving out those from outside or in the trash."
+        ))
+    })
+}
+
 /// How the team spells this area: as the oldest of its issues that is in it
 /// does, leaving out those from outside or in the trash. Nothing if none is.
-fn inside_spelling(conn: &Connection, team: i64, area: &str) -> Result<Option<String>, CoreError> {
+pub(crate) fn inside_spelling(
+    conn: &Connection,
+    team: i64,
+    area: &str,
+) -> Result<Option<String>, CoreError> {
     let wanted = name_key(area);
     let mut statement = conn.prepare(
         "SELECT area FROM issues

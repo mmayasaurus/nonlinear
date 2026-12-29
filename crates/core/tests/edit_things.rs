@@ -81,6 +81,13 @@ fn one_of_each() -> (Bench, Agent, Vec<Case>) {
         .unwrap();
     let id = b.issue("An issue");
     let comment = b.store.comment(&owner(), &id, "Hm.").unwrap();
+    let work = nonlinear_core::NewAccount {
+        label: "work".into(),
+        program: nonlinear_core::AiProgram::Claude,
+        own_key: false,
+        usual: false,
+    };
+    b.store.add_account(&owner(), &work, "work").unwrap();
     let backlog = status(&b, "TST", "backlog");
     let rules = json!({ "docs": "checks", "chore": "checks", "*": "agent" });
     let (project, team) = (|| What::Project(led), || What::Team("TST".into()));
@@ -124,6 +131,7 @@ fn one_of_each() -> (Bench, Agent, Vec<Case>) {
         (team(), Field::Name, json!("Test"), json!("Tests")),
         (team(), Field::ProofRules, rules, json!({ "*": "owner" })),
         (team(), Field::AgentsCheck, json!(true), json!(false)),
+        (team(), Field::OwnChecks, json!(false), json!(true)),
         (
             team(),
             Field::Repos,
@@ -222,6 +230,7 @@ fn each_field_has_one_event_with_both_values() {
         if ![
             Field::Labels,
             Field::AgentsCheck,
+            Field::OwnChecks,
             Field::Hidden,
             Field::PickOne,
         ]

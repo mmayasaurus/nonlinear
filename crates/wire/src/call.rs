@@ -68,13 +68,13 @@ pub struct Place {
     /// tells the two apart.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program_run: Option<String>,
-    /// Which settings the program read that ran a hook. Only a hook says this. It shows
-    /// which of the owner's files works, and is kept nowhere.
+    /// A hook says which settings worked. A companion signing on late says that
+    /// the program started on its usual sign-in. The path is kept nowhere.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<SettingsOf>,
 }
 
-/// The folder in which a program finds its settings, as its hooks say it.
+/// The folder in which a program finds its settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
@@ -107,6 +107,12 @@ pub fn names_its_run(program: &str) -> bool {
 pub enum Op {
     /// Answers `Me`.
     Whoami,
+    /// For somebody whose name the crew doesn't have. Answers the line that they have to
+    /// hear if that is because Nonlinear went back to a backup from before they were added,
+    /// and nothing otherwise.
+    LeftOut {
+        name: String,
+    },
     /// Starts a session in the call's place, or carries on the one there.
     /// Answers its id.
     SignOn {
@@ -126,11 +132,12 @@ pub enum Op {
     /// runs. Answers the name of the crew member on shift in exactly this run, a list
     /// of their names if several share it, or `null`. The folder says nothing here.
     WhoseRun,
-    /// Whether the owner has retired somebody of this name. Answers their name as it is
-    /// kept, or `null`. An agent that was retired has no key to ask with, and its name is
-    /// in no file any more, so `non` asks this before it calls a name unknown.
+    /// The retired member's name or `null`. A run's number takes precedence
+    /// because the name it started with may now belong to somebody else.
     Retired {
         name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        crew: Option<i64>,
     },
     /// Answers a list of `NextItem`. A limit of 0 is none, here and below.
     Next {
@@ -154,6 +161,10 @@ pub enum Op {
     },
     /// Answers a list of `CommentView`, oldest first.
     Comments {
+        id: String,
+    },
+    /// The web links on one issue, oldest first.
+    Links {
         id: String,
     },
     /// Which file an attachment is, by its number. Without a version it is the
@@ -187,6 +198,8 @@ pub enum Op {
     /// Answers the comment's number.
     Comment {
         id: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        outside: bool,
         body: String,
     },
     Handoff {
@@ -254,6 +267,8 @@ pub enum Op {
     /// the events in the issue's own history, none if all of it was so already.
     EditIssue {
         id: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        outside: bool,
         changes: Vec<Change>,
         /// The IDs of issues that block it from now on.
         #[serde(default)]
@@ -261,6 +276,14 @@ pub enum Op {
         /// The IDs of issues that don't block it any more.
         #[serde(default)]
         not_blocked_by: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        related: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        not_related: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        duplicate: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        not_duplicate: Vec<String>,
     },
     /// `from` blocks `to`, is `related` to it or is a `duplicate` of it. An agent may say
     /// so if it may change one of the two. What is blocked, or is the duplicate, has to be
@@ -365,6 +388,9 @@ pub enum OwnerOp {
         id: i64,
         name: String,
     },
+    /// The owner's own answer to a question. It also closes one of Nonlinear's own notices,
+    /// in any words that aren't empty, and no other call does. Such a closing decides
+    /// nothing, so it adds nothing to the shared brain.
     Answer {
         ask: i64,
         answer: String,
@@ -414,7 +440,7 @@ pub enum OwnerOp {
     /// of the events that can be taken back.
     Trash(Vec<ToTrash>),
     /// Puts all of these back where they were, or none. A crew member that comes back gets a
-    /// new key. Answers what `Trash` does.
+    /// new key. Answers `CameBack`.
     PutBack(Vec<TrashId>),
     /// Removes exactly these from the trash for good, or none if one of them went there again
     /// since it was shown. Answers `Emptied`.
@@ -494,14 +520,13 @@ pub struct Reply {
     pub life: Option<String>,
     /// Only for the window: the newest event that the data had when this was answered. A
     /// window keeps the newest one that it was ever told. When the server was started
-    /// anew, it asks for the history up to that number: if the event there is another
-    /// one, or none, this is other data than the window has shown.
+    /// anew, it checks with `HasEvent` that the same event is still there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub newest: Option<Newest>,
 }
 
-/// The newest event of the data, with what its line of the history says too: an event of
-/// the same number in other data was at another time, or is of another kind.
+/// The newest event, including draft saves. In other data the same number can have
+/// another time or another kind.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Newest {

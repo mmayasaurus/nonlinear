@@ -644,6 +644,10 @@ impl All {
             let Some(at) = self.places.get(&verdict.issue).copied() else {
                 continue;
             };
+            // The agent checked it, but only the owner's verdict decides the result.
+            if verdict.waits {
+                continue;
+            }
             let is_first = seen.insert(at);
             if !span.has(verdict.at) {
                 continue;

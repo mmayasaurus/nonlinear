@@ -1,0 +1,27 @@
+/* The little "i" behind a word, and what it says. */
+@layer screens {
+  .about {
+    display: inline-flex;
+    margin-left: 6px;
+    vertical-align: middle;
+
+    /* As large as anything that can be pressed has to be: 24 pixels both ways. */
+    .button {
+      min-width: 24px;
+      height: 24px;
+      padding: 0;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      font-family: var(--font-head);
+      font-size: 12px;
+      font-style: italic;
+      font-weight: 600;
+    }
+  }
+  .about-words {
+    padding: 12px 14px;
+    font-size: 14px;
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+}

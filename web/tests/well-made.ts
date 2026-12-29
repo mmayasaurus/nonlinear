@@ -8,7 +8,7 @@ import { expectNoBarriers } from './gallery.ts'
 // What holds for every screen, whatever is on it.
 
 /** The looks in which each screen is tried: a light and a dark one, the smallest window, and the
-    font that needs the most room. All eight palettes are only tried on the gallery. */
+    font that needs the most room. All sides of all themes are only tried on the gallery. */
 export const looks = [
   { name: 'Fleece, light', theme: 'fleece', colorScheme: 'light', size: 'usual' },
   { name: 'Black Sheep, dark', theme: 'black-sheep', colorScheme: 'dark', size: 'usual' },
@@ -102,7 +102,8 @@ export async function expectBigEnough(page: Page, inside = 'body'): Promise<numb
       // Links within a line of text may be as low as the line.
       if (one.closest('.markdown p, .markdown li')) continue
       const target = one.closest('label') ?? one
-      if (target.closest('[aria-hidden=true], [hidden]') || !target.checkVisibility()) continue
+      // What only the keyboard reaches isn't in sight until it has the focus, and counts then.
+      if (target.closest('[aria-hidden=true], [hidden], .unseen:not(:focus-within)') || !target.checkVisibility()) continue
       target.scrollIntoView({ block: 'center' })
       const { x, y, width, height } = target.getBoundingClientRect()
       seen++
@@ -160,7 +161,9 @@ export async function expectRefusalIsSaid(page: Page, change: () => Promise<unkn
       await expect(line).toHaveCount(0)
     }
     // The list closes by itself with its last line. If others are left in it, they stay there.
-    await list.getByRole('button', { name: 'Close, and keep them' }).click({ timeout: 1_000 }).catch(() => undefined)
+    if ((await list.getByRole('listitem').count()) > 0) {
+      await list.getByRole('button', { name: 'Close, and keep them' }).click({ timeout: 1_000 }).catch(() => undefined)
+    }
     await expect(list).toHaveCount(0)
     const message = page.locator('.toast[data-stays]').filter({ hasText: says })
     if ((await message.count()) > 0) await message.getByRole('button', { name: 'Close' }).click()

@@ -20,7 +20,7 @@ use crate::{CantUse, CoreError, Lacking, Odd};
 /// What to do about a refused data folder.
 const INSTEAD: &str = "Set NONLINEAR_HOME to a different folder.";
 /// The file that carries the lock.
-const LOCK: &str = "nonlinear.lock";
+pub(crate) const LOCK: &str = "nonlinear.lock";
 /// The files that are opened by name in a data folder: the lock, the database and
 /// what SQLite may keep beside it.
 const OPENED: [&str; 5] = [LOCK, DATABASE, LOG, INDEX, JOURNAL];
@@ -208,6 +208,29 @@ impl Home {
         Ok(())
     }
 
+    // Only under BEGIN IMMEDIATE. No other writer can extend or checkpoint
+    // the log. Zeroes beyond the last frame have no page number or checksum.
+    pub(crate) fn room_in_log(&self, bytes: u64) -> Result<(), CoreError> {
+        let failed = |e| CoreError::Internal(disk_words(&self.dir, &e));
+        if self.size(LOG)?.is_some_and(|len| len >= bytes) {
+            return Ok(());
+        }
+        let log = File::options()
+            .append(true)
+            .open(self.dir.join(LOG))
+            .map_err(failed)?;
+        let found = log.metadata().map_err(failed)?;
+        if Some(number(&found)) != self.log || found.nlink() != 1 || !found.is_file() {
+            return Err(CoreError::Invalid(
+                "The database log moved. Close Nonlinear and check the data folder.".into(),
+            ));
+        }
+        if found.len() < bytes {
+            log.set_len(bytes).map_err(failed)?;
+        }
+        Ok(())
+    }
+
     /// What isn't where it was when it was opened, if anything: the folder at its
     /// path, the database in it, or its log. After any of them was moved or
     /// replaced, the database that is open and the files beside it would be in two
@@ -224,6 +247,15 @@ impl Home {
         }
         let log = self.is_the_one(LOG, self.log, |_| true);
         (!log).then_some(Moved::Log)
+    }
+
+    /// Whether the folder at a path is this one: the lock that is held is the file there.
+    /// Unlike `moved`, this says nothing about a database, so it also holds once that is
+    /// closed.
+    pub fn is_the_folder_at(&self, dir: &Path) -> bool {
+        let mine = self.lock.metadata().ok().map(|mine| number(&mine));
+        let there = fs::symlink_metadata(dir.join(LOCK)).ok();
+        mine.is_some() && mine == there.map(|there| number(&there))
     }
 
     /// Whether the database that was opened is still where it was, whatever has

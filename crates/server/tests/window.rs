@@ -16,10 +16,12 @@ use std::time::Duration;
 
 use common::open::{Line, Open, files_in, got, holds, names, open, until, until_it_answers};
 use common::window_ops::{window_ops, window_place};
-use nonlinear_core::{Found, Home, Kept, LastLog, Store, SystemClock, ToTell, restore_into};
+use nonlinear_core::{
+    Found, GoingBack, Home, Kept, LastLog, Store, SystemClock, ToTell, restore_into,
+};
 
 use nonlinear_server::{
-    Answers, App, AskedOfMac, Desk, MacNotice, Settings, StandIn, Told, Window,
+    Answers, App, AskedOfMac, Desk, MacNotice, Opened, Settings, StandIn, Told, Window,
 };
 use nonlinear_wire::{AiProgram, CopyKind, MacShows, SignInTo};
 use serde_json::{Value, json};
@@ -186,7 +188,8 @@ fn a_backup_that_is_looked_into_gets_no_keys() {
     let desk = Arc::new(StandIn::default());
     let s = Open::at(s.leave(), "back", copy, desk.clone(), desk, |_| ());
     assert_eq!(s.call(&reader, &json!("whoami")).status, 401);
-    assert_eq!(s.call(&crew, &json!("whoami")).status, 200);
+    // Nor an agent's, though the database there knows it: a backup is for the owner alone.
+    assert_eq!(s.call(&crew, &json!("whoami")).status, 401);
     for (file, words) in before {
         assert_eq!(fs::read_to_string(home.join(file)).unwrap(), words);
     }
@@ -276,8 +279,7 @@ fn nothing_is_told_or_forgotten_in_a_backup_that_is_looked_into() {
     }
 }
 
-/// An answer that tells an agent of an issue is noted, but not in here: nothing in a backup
-/// that is looked into changes, not even by itself.
+/// Only the owner can look into a backup. The assignment stays unheard there.
 #[test]
 fn what_an_agent_is_told_isnt_noted_in_a_backup_that_is_looked_into() {
     for (copy, only_looks) in LOOKED_INTO {
@@ -299,8 +301,13 @@ fn what_an_agent_is_told_isnt_noted_in_a_backup_that_is_looked_into() {
         let s = Open::at(dir, "back", copy, desk.clone(), desk, |_| ());
         // One that isn't only looked into makes its keys anew.
         let key = if only_looks { key } else { s.crew_key() };
-        let answer = s.call(&key, &json!("whoami")).all();
-        assert!(answer.contains("The owner gave you"), "{answer}");
+        let answer = s.call(&key, &json!("whoami"));
+        if only_looks {
+            answer.refused(401);
+        } else {
+            let words = answer.all();
+            assert!(words.contains("The owner gave you"), "{words}");
+        }
         let noted = common::one::<i64>(&s.store, "SELECT given FROM claims");
         assert_eq!(noted, if only_looks { 0 } else { 2 }, "{copy:?}");
         s.leave();
@@ -1241,6 +1248,9 @@ impl Desk for Waiting {
     fn show_in_finder(&self, path: &Path) -> Result<(), String> {
         self.desk.show_in_finder(path)
     }
+    fn to_the_trash(&self, folder: &Path) -> Result<(), String> {
+        self.desk.to_the_trash(folder)
+    }
     fn tell(&self, notice: &MacNotice) -> Result<Told, String> {
         self.desk.tell(notice)
     }
@@ -1275,6 +1285,18 @@ impl Desk for Waiting {
     }
     fn quit(&self) {
         self.desk.quit();
+    }
+    fn look_inside(&self, copy: Opened) -> Result<(), String> {
+        self.desk.look_inside(copy)
+    }
+    fn close_copy(&self, port: u16) {
+        self.desk.close_copy(port);
+    }
+    fn before_going_back(&self) -> Result<Vec<String>, String> {
+        self.desk.before_going_back()
+    }
+    fn go_back(&self, ready: GoingBack, silent: Vec<String>) -> Result<(), String> {
+        self.desk.go_back(ready, silent)
     }
 }
 
@@ -1398,6 +1420,10 @@ impl Desk for Held {
         self.take();
         Ok(())
     }
+    fn to_the_trash(&self, _: &Path) -> Result<(), String> {
+        self.take();
+        Ok(())
+    }
     fn tell(&self, _: &MacNotice) -> Result<Told, String> {
         Ok(Told::Shown)
     }
@@ -1431,6 +1457,17 @@ impl Desk for Held {
         Ok(false)
     }
     fn quit(&self) {}
+    fn look_inside(&self, _: Opened) -> Result<(), String> {
+        Ok(())
+    }
+    fn close_copy(&self, _: u16) {}
+    fn before_going_back(&self) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
+    fn go_back(&self, ready: GoingBack, _: Vec<String>) -> Result<(), String> {
+        ready.give_up();
+        Ok(())
+    }
 }
 
 #[test]

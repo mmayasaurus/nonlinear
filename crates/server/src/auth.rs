@@ -22,13 +22,15 @@ pub(crate) enum Caller {
     /// May look, and change nothing.
     ReadOnly,
     Crew(i64),
+    /// The number of a retired key, never a crew member's number.
+    Companion(i64),
 }
 
 impl Caller {
     pub(crate) fn actor(self) -> Actor {
         match self {
             Caller::Window | Caller::Owner => Actor::Owner,
-            Caller::ReadOnly => Actor::ReadOnly,
+            Caller::ReadOnly | Caller::Companion(_) => Actor::ReadOnly,
             Caller::Crew(id) => Actor::Crew(id),
         }
     }
@@ -40,6 +42,7 @@ impl fmt::Display for Caller {
             Caller::Window => f.write_str("window"),
             Caller::Owner => f.write_str("owner"),
             Caller::ReadOnly => f.write_str("read only"),
+            Caller::Companion(_) => f.write_str("companion"),
             Caller::Crew(id) => write!(f, "crew {id}"),
         }
     }
@@ -196,6 +199,10 @@ pub(crate) fn judge(address: Address, from: Source, who: Option<Caller>) -> Resu
         // From here on it needs a key, which no browser sends by itself.
         (_, Typed, _) => Err(No::WebPage),
         (_, _, None) => Err(No::Key),
+
+        // The call itself checks the report and which run it came from.
+        (Call, Program, Some(Caller::Companion(_))) => Ok(()),
+        (_, _, Some(Caller::Companion(_))) => Err(No::Key),
 
         // Our own page has the window's key. If it has another one, it isn't our page.
         (_, OurPage, Some(Caller::Owner | Caller::ReadOnly | Caller::Crew(_))) => Err(No::WebPage),

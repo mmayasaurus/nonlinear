@@ -1126,3 +1126,65 @@ fn a_checker_cant_claim_the_work_after_the_owner_accepts_it() {
     assert!(why.contains("Nobody has to check it now."), "{why}");
     assert!(!why.contains("non claim"), "{why}");
 }
+
+#[test]
+fn a_check_from_the_same_run_says_that_the_owner_still_has_to_look() {
+    let team = Team::new();
+    let a = team.agent("agent-a").with("NONLINEAR_SESSION", "one");
+    let b = team.agent("agent-b").with("NONLINEAR_SESSION", "one");
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    a.does(&["done", &id, "Built."]);
+    b.does(&["sign-on"]);
+    let claim = b.does(&["claim", &id]);
+    assert!(
+        claim.contains("same run") && claim.contains("wait for the owner"),
+        "{claim}"
+    );
+    let answer = b.does(&["check", &id, "--pass", "Seen."]);
+    assert!(
+        answer.contains("same run") && answer.contains("waits for the owner"),
+        "{answer}"
+    );
+    let view = a.does(&["view", &id]);
+    assert!(view.contains("from the same run as the work"), "{view}");
+    assert!(
+        view.contains("Only the owner can accept the work."),
+        "{view}"
+    );
+}
+
+#[test]
+fn done_does_not_require_another_agent_when_own_checks_are_allowed() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    team.owner(json!({ "edit": [{
+        "what": { "team": "TST" },
+        "changes": [{ "field": "own_checks", "from": false, "to": true }]
+    }]}));
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    let answer = a.does(&["done", &id, "Built."]);
+    assert!(!answer.contains("another agent"), "{answer}");
+    assert!(
+        a.does(&["view", &id])
+            .contains("That can be the one that did it.")
+    );
+    a.does(&["claim", &id]);
+    a.does(&["check", &id, "--pass", "Seen."]);
+    assert!(
+        a.does(&["comments", &id])
+            .contains("from the same folder as the work")
+    );
+}
+
+#[test]
+fn both_guides_explain_when_a_pass_waits() {
+    let owner = include_str!("../../../docs/guide/for-you.md");
+    let agent = include_str!("../../../docs/guide/for-agents.md");
+    for guide in [owner, agent] {
+        let text = guide.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(text.contains("same run") && text.contains("own work") && text.contains("helpers"));
+        assert!(!text.contains("checks and proof can't be undone"));
+    }
+}

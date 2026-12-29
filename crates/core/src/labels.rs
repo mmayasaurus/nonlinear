@@ -137,21 +137,24 @@ fn worn(conn: &Connection, on: On) -> Result<Vec<Worn>, CoreError> {
 }
 
 impl Labels {
-    /// Why a label can't be put on by its number. Whoever reads this has no use for the
-    /// number, so a label that is somewhere has its name.
+    /// A name from outside never goes into a sentence of ours.
+    fn called(id: i64, group: Option<&str>, name: &str, outside: bool) -> String {
+        if outside {
+            format!("Label number {id}")
+        } else {
+            format!("The label \"{}\"", given_back(&in_group(group, name)))
+        }
+    }
+
     fn cant_be_put_on(&self, label: &Value) -> CoreError {
         let id = label.as_i64();
         if let Some(name) = id.and_then(|id| self.in_the_trash.get(&id)) {
-            return CoreError::Invalid(format!(
-                "The label \"{}\" is in the trash. Put it back first.",
-                given_back(name)
-            ));
+            return CoreError::Invalid(format!("{name} is in the trash. Put it back first."));
         }
         // An issue can have gone to another team since it had that label.
         if let Some((name, team)) = id.and_then(|id| self.elsewhere.get(&id)) {
             return CoreError::Invalid(format!(
-                "The label \"{}\" belongs to the team {team}. {} of another team can't have it.",
-                given_back(name),
+                "{name} belongs to the team {team}. {} of another team can't have it.",
                 self.wearer
             ));
         }
@@ -332,8 +335,9 @@ fn level_has_its_own_line(conn: &Connection, event: i64) -> Result<bool, CoreErr
 /// Which of these labels aren't in the trash, the lowest first.
 pub(crate) fn those_that_show(conn: &Connection, labels: &[i64]) -> Result<Vec<i64>, CoreError> {
     let mut statement = conn.prepare(
-        "SELECT id FROM labels WHERE id IN (SELECT value FROM json_each(?1))
-             AND trashed_at IS NULL ORDER BY id",
+        "SELECT l.id FROM labels l LEFT JOIN teams t ON t.id=l.team_id
+         WHERE l.id IN (SELECT value FROM json_each(?1))
+           AND l.trashed_at IS NULL AND t.trashed_at IS NULL ORDER BY l.id",
     )?;
     let shown = statement
         .query_map([json!(labels).to_string()], |r| r.get(0))?
@@ -381,15 +385,18 @@ impl Labels {
             labels.wearer = "A project";
         }
         let mut statement = conn.prepare(
-            "SELECT labels.id, grp, labels.name, teams.prefix FROM labels
+            "SELECT labels.id, grp, labels.name, teams.prefix,
+                    EXISTS(SELECT 1 FROM imported_ids WHERE kind='label' AND ours=labels.id)
+             FROM labels
              JOIN teams ON teams.id = labels.team_id
              WHERE labels.team_id != ?1 AND labels.emptied_at IS NULL",
         )?;
         let mut rows = statement.query([team])?;
         while let Some(row) = rows.next()? {
             let (group, name): (Option<String>, String) = (row.get(1)?, row.get(2)?);
-            let named = (in_group(group.as_deref(), &name), row.get(3)?);
-            labels.elsewhere.insert(row.get(0)?, named);
+            let id = row.get(0)?;
+            let called = Self::called(id, group.as_deref(), &name, row.get(4)?);
+            labels.elsewhere.insert(id, (called, row.get(3)?));
         }
         Ok(labels)
     }
@@ -412,8 +419,9 @@ impl Labels {
                 (row.get(0)?, row.get(1)?, row.get(2)?);
             let (pick_one, in_the_trash): (bool, bool) = (row.get(3)?, row.get(4)?);
             if in_the_trash {
-                let name = in_group(group.as_deref(), &name);
-                labels.in_the_trash.insert(id, name);
+                let outside = crate::imported::from_outside(conn, "label", id)?;
+                let called = Self::called(id, group.as_deref(), &name, outside);
+                labels.in_the_trash.insert(id, called);
                 continue;
             }
             let key = label_key(group.as_deref(), &name);
@@ -692,7 +700,7 @@ impl Labels {
             said = said.note("own_level", json!(own), json!(level));
         }
         if level != own.as_deref() {
-            crate::edit_issue::write_proof_level(tx, issue.id, level)?;
+            crate::issues::write_level(tx, issue.id, level)?;
             // As with a change of the level itself, for whoever takes this back.
             said = said
                 .note("own_look", json!(was_there), json!(is_there))

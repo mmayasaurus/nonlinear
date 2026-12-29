@@ -143,6 +143,8 @@ function Asking({ ask, was, writing, off, say, onGone, ofThePage }: BoxProps & {
       kept={new URLSearchParams(window.location.search).get('kept') === 'team' ? 'team' : 'project'}
       writing={writing}
       sending={sending}
+      // Only here, where no store is. A screen asks its own: `answerOnItsWay(useUnsaved(), ask.id)`.
+      onItsWay={undefined}
       off={off}
       face={<Portrait name={ask.crew ?? 'agent-a'} size={32} silent />}
       about={<TextLink href="#TST-14">TST-14, Two agents can’t claim the same issue</TextLink>}
@@ -163,6 +165,8 @@ function Checking({ issue, finishedAt, writing, off, say, onGone, ofThePage }: B
       finishedAt={finishedAt}
       writing={writing}
       sending={sending}
+      // As above. A screen gives `checkOnItsWay(useUnsaved(), issue.id)`.
+      onItsWay={undefined}
       off={off}
       onAccept={(text, then) => {
         sending.send(`accept ${issue}: ${text}`, then)
@@ -392,7 +396,7 @@ export function Shared() {
           <Empty title="This doesn’t wait for you any more." />
         ) : (
           <div className="gallery-shared-box">
-            <OnlyYou issue={{ owner_accepts: true, own_proof_level: 'owner' }} />
+            <OnlyYou issue={{ owner_accepts: true, own_proof_level: null, waiting_check_by: 'agent-b' }} />
             <Checking
               key={isPlain ? 'the same' : checkKey(checked, finishedAt)}
               issue={checked}

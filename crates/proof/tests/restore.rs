@@ -444,9 +444,28 @@ fn a_backup_that_is_put_into_a_new_folder_has_everything() {
     server.is_quiet();
     let made = some_of_everything(&server, &old);
     let (whole, free, files) = (&made.whole, &made.free, &made.files);
-    // Hard, so that the newest work is only in the log of the database when the backup is made.
-    // While agents work it always is like that.
+    // No server call imports a batch. Seed those tables while the server still
+    // holds the database open, or closing this connection would fold the log.
+    {
+        let conn = rusqlite::Connection::open(old.data.join(DATABASE)).unwrap();
+        conn.execute_batch(r#"BEGIN IMMEDIATE;
+            INSERT INTO linear_raw VALUES('issues','i','{"id":"i"}',1);
+            INSERT INTO linear_refs VALUES('issues','i','i');
+            INSERT INTO linear_removed VALUES('comment','gone');
+            INSERT INTO linear_marks VALUES('issues','t','next',0);
+            INSERT INTO people(source,theirs,name) VALUES('test','u','agent-a');
+            INSERT INTO imported_ids SELECT 'test','issue','i',team_id,id,zeroblob(32),0 FROM issues WHERE id=1;
+            INSERT INTO import_waiting(source,kind,theirs,parts) VALUES('test','issue','i','{"area":true,"project":null,"labels":[]}');
+            INSERT INTO imported_history(issue_id,at,who,what,theirs) VALUES(1,1,'person:1','Earlier','past');
+            INSERT INTO links(issue_id,url,title,author,at,outside) VALUES(1,'https://example.org','More','person:1',1,1);
+            INSERT INTO project_teams(project_id,team_id) SELECT id,2 FROM projects WHERE team_id=1;
+            INSERT INTO events(at,actor,kind,before,after) VALUES(1,'owner','import.batch','null','{"count":4,"issues":1}');
+            INSERT INTO import_issues(issue_id,event,at) VALUES(1,last_insert_rowid(),1);
+            COMMIT;"#).unwrap();
+    }
+    // Stop hard so that the newest work is still in the log when the backup is made.
     drop(server);
+    assert!(fs::metadata(old.data.join(format!("{DATABASE}-wal"))).is_ok_and(|m| m.len() > 32));
     // Nonlinear makes the next one by itself after an hour, or at a start if there is none.
     old.takes_away("backups");
     let mut server = Running::start(&old.top);

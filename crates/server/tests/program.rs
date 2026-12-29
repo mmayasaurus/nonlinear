@@ -13,6 +13,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
+use nonlinear_core::testing::{built, stand_in};
 use nonlinear_wire::{FolderId, ServerFile};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
@@ -23,7 +24,7 @@ const LONG: Duration = Duration::from_secs(60);
 /// The program with nothing in its environment that could lead it to anybody's
 /// real data.
 fn program(user: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_nonlinear-server"));
+    let mut command = Command::new(built(env!("CARGO_BIN_EXE_nonlinear-server")));
     command.env_clear().env("HOME", user);
     command
 }
@@ -843,19 +844,18 @@ fn a_home_folder_for_tests_is_all_that_its_programs_hear_of() {
     ];
     for name in ["claude", "codex", "agy"] {
         let (script, heard) = (bin.join(name), user.join(format!("{name}-heard")));
-        let text = format!(
-            "#!/bin/sh\necho \"given:$HOME:$CLAUDE_CONFIG_DIR:$CODEX_HOME\" >> '{0}'\n\
-             env | cut -d= -f1 >> '{0}'\necho 'all of it' >> '{0}'; exit 1\n",
+        let lines = format!(
+            "echo \"given:$HOME:$CLAUDE_CONFIG_DIR:$CODEX_HOME\" >> '{0}'\n\
+             env | cut -d= -f1 >> '{0}'\necho 'all of it' >> '{0}'; exit 1",
             heard.display()
         );
-        fs::write(&script, text).unwrap();
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        stand_in(&script, &lines);
     }
     let mut set = names.map(|name| (name, theirs.as_path())).to_vec();
     set.push(("NONLINEAR_PRETENDS", &home));
     let (_server, printed) = with_a_page_and(&place, &set);
     let page = Page::at(&printed);
-    // A new program can take the Mac longer than the server waits for it.
+    // On a busy Mac one question can be over before a program has said all of it.
     let since = Instant::now();
     let heard = loop {
         page.does(&json!({ "window": "accounts" }));

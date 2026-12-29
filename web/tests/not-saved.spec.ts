@@ -626,7 +626,7 @@ test('a question that had to wait doesn’t come up over somebody who has begun 
   await page.keyboard.type('sentence')
   await expect(field).toHaveValue('Half a sentence')
   // Long enough for the two answers to be there: the question could come now, and doesn't.
-  await expect.poll(() => page.evaluate(() => (window as unknown as { store: Store }).store.answered({ window: { history: { issue: 'TST-3', before: null, limit: 50 } } }).answer !== undefined)).toBe(true)
+  await expect.poll(() => page.evaluate(() => (window as unknown as { store: Store }).store.answered({ window: { history: { by: 'everyone', issue: 'TST-3', before: null, limit: 50 } } }).answer !== undefined)).toBe(true)
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
   await expect(bar(page)).toContainText('1 change isn’t saved')
   // It is one press away.
@@ -820,7 +820,39 @@ test('after going back to a backup nothing typed goes there by itself', async ({
   await expect(list(page)).toContainText('such as from a backup')
   await expect(list(page)).toContainText('Typed meanwhile')
   await list(page).getByRole('button', { name: 'Save it again' }).click()
+  const question = page.getByRole('alertdialog')
+  const look = bar(page).getByRole('button', { name: 'Look at it' })
+  await expect(question.or(look)).toBeVisible()
+  if (await look.isVisible()) await look.click()
+  await expect(question.getByRole('region', { name: 'There now' })).toContainText(title)
+  await question.getByRole('button', { name: 'Use mine' }).click()
   await expect.poll(async () => (await issue(nonlinear)).title).toBe('Typed meanwhile')
+})
+
+test('an earlier comment stays in Not saved beside the backup draft, also after Undo', async ({ nonlinear, openWindow }) => {
+  const key = 'draft.TST-1.comment'
+  await nonlinear.call({ window: { set_draft: { key, there: null, value: { from: '', text: 'From the backup' } } } })
+  const before = await nonlinear.copyData()
+  await nonlinear.call({ window: { set_draft: { key, there: 'From the backup', value: null } } })
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  await nonlinear.stop()
+  await expect(page.getByText('away', { exact: true })).toBeVisible()
+  const field = page.getByLabel('A comment')
+  await field.fill('Written while away')
+  await nonlinear.startAgain({ folder: before })
+  await here(page)
+  await expect(field).toHaveValue('From the backup')
+  const look = bar(page).getByRole('button', { name: 'Look at it' })
+  await look.click()
+  await expect(list(page)).toContainText('Written while away')
+  await expect(list(page).locator('time')).toBeVisible()
+  await list(page).getByRole('button', { name: 'Let it go' }).click()
+  await page.locator('.toast').getByRole('button', { name: 'Undo' }).click()
+  await look.click()
+  await expect(list(page)).toContainText('Written while away')
+  await list(page).getByRole('button', { name: 'Save it again' }).click()
+  await expect.poll(() => nonlinear.call({ window: 'drafts' })).toMatchObject([{ key, value: { text: 'From the backup\n\nWritten while away' } }])
 })
 
 test('a window that is over keeps what is only in it, to be copied', async ({ nonlinear, openWindow }) => {
@@ -898,6 +930,38 @@ test('the Mac’s menu doesn’t take a window away from what isn’t saved', as
   await expect(bar(page)).toBeVisible()
   expect(await mayGo()).toBe(false)
   await expect(page.locator('.toast')).toContainText('something in it isn’t saved yet')
+})
+
+test('a form says its change is from before until the owner decides in Not saved', async ({ nonlinear, openWindow }) => {
+  const before = await nonlinear.copyData()
+  const { title } = await issue(nonlinear)
+  await nonlinear.call({ edit: change('title', title, 'After the backup') })
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await expect(page.getByRole('row', { name: free })).toContainText('After the backup')
+  await page.getByRole('button', { name: 'Add a team' }).click()
+  const form = page.getByRole('group', { name: 'A new team' })
+  await form.getByRole('textbox').fill('NEW')
+  await nonlinear.stop()
+  await expect(page.getByText('away', { exact: true })).toBeVisible()
+  const add = form.getByRole('button', { name: 'Add it' })
+  await add.click()
+  await nonlinear.startAgain({ folder: before })
+  await here(page)
+  await expect(form.getByRole('alert')).toContainText('such as from a backup')
+  await add.click()
+  await expect(bar(page)).toContainText('1 change isn’t saved')
+  expect((await nonlinear.call({ window: 'basics' })).teams).toHaveLength(1)
+  const look = bar(page).getByRole('button', { name: 'Look at it' })
+  await look.click()
+  await list(page).getByRole('button', { name: 'Let it go' }).click()
+  await expect(form.getByRole('alert')).toBeEmpty()
+  await page.locator('.toast').getByRole('button', { name: 'Undo' }).click()
+  await expect(form.getByRole('alert')).toContainText('such as from a backup')
+  await form.getByRole('button', { name: 'Not now' }).click()
+  await look.click()
+  await expect(list(page)).toContainText('NEW')
+  await list(page).getByRole('button', { name: 'Save it again' }).click()
+  await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).teams).toHaveLength(2)
 })
 
 test('what a form has sent while Nonlinear is away is in the bar, and saved later', async ({ nonlinear, openWindow }) => {
@@ -1014,8 +1078,12 @@ test('a comment whose answer expired is put away with one notice', async ({ nonl
   const page = await openWindow({ shows: 'dev', mayComplain: true })
   await here(page)
   const message = 'That was done on Monday. The answer is no longer kept. Look at what is there now.'
+  // Keep the saved comment in the store until the form and the notice have both drawn.
+  let letGo: () => void = () => undefined
+  const held = new Promise<void>((resolve) => { letGo = resolve })
   await page.route('**/v1/call', async (route) => {
     const { op } = route.request().postDataJSON() as { op: unknown }
+    if (JSON.stringify(op).includes('"rows"')) await held
     if (!op || typeof op !== 'object' || !('comment' in op)) return route.continue()
     await route.fetch()
     await route.fulfill({ status: 400, json: { message, detail: { done: true } } })
@@ -1023,8 +1091,13 @@ test('a comment whose answer expired is put away with one notice', async ({ nonl
   const field = page.getByLabel('A comment')
   await field.fill('Only once')
   await page.getByRole('button', { name: 'Send the comment' }).click()
-  await expect(field).toHaveValue('')
-  await expect(page.getByText(message, { exact: true })).toBeVisible()
+  try {
+    await expect(field).toHaveValue('')
+    await expect(page.locator('.toast')).toContainText(message)
+    await expect(page.getByText(message, { exact: true })).toHaveCount(1)
+  } finally {
+    letGo()
+  }
   await expect(page.getByText(/isn.t saved|Save it again/)).toHaveCount(0)
   expect((await nonlinear.call({ comments: { id: 'TST-1' } })).filter(({ body }) => body === 'Only once')).toHaveLength(1)
 })
@@ -1202,4 +1275,47 @@ test('two missing event numbers cannot identify an author', async ({ nonlinear, 
   const question = page.getByRole('alertdialog')
   await expect(question).toContainText('By the agent.')
   await expect(question).not.toContainText('agent-a')
+})
+
+test('a new answer takes the refused one out of Not saved while the old question is still on screen', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const agent = await nonlinear.asAgent('agent-a')
+  const ask = await agent.call({ ask: { issue: free, question: 'Which day?', choices: [], pick: null, reason: null, meanwhile: null } })
+  await page.evaluate(() => {
+    const { store } = window as unknown as { store: Store }
+    store.watch('ask_list', { parts: ['asks'] })
+  })
+  const questions = () => page.evaluate(() => (window as unknown as { store: Store }).store.answered('ask_list').answer)
+  await expect.poll(questions).toContainEqual(expect.objectContaining({ id: ask }))
+  let wait = false
+  let letGo: () => void = () => undefined
+  const held = new Promise<void>((resolve) => { letGo = resolve })
+  await page.route('**/v1/call', async (route) => {
+    const { op } = route.request().postDataJSON() as { op: unknown }
+    if (JSON.stringify(op).includes('"Monday"')) return route.fulfill({ status: 400, json: { message: 'Try again.', detail: null } })
+    if (wait && op === 'ask_list') await held
+    return route.continue()
+  })
+  const answer = (text: string) => page.evaluate(({ ask, text }) => {
+    const { store } = window as unknown as { store: Store }
+    return store.call({ owner: { answer: { ask, answer: text } } }).catch(() => undefined)
+  }, { ask, text })
+  await answer('Monday')
+  await bar(page).getByRole('button', { name: 'Look at it' }).click()
+  await expect(list(page)).toContainText(`Your answer to question ${String(ask)}`)
+  wait = true
+  try {
+    await answer('Tuesday')
+    await expect(list(page)).toHaveCount(0)
+    await expect(bar(page)).toHaveCount(0)
+    expect(await questions()).toContainEqual(expect.objectContaining({ id: ask }))
+    await expect(page.getByRole('list', { name: 'Not saved' })).toBeEmpty()
+    await expect.poll(() => page.evaluate(() => (window as unknown as { store: Store }).store.unsaved().map(({ state }) => state))).toEqual(['said'])
+  } finally {
+    letGo()
+  }
+  await expect.poll(questions).not.toContainEqual(expect.objectContaining({ id: ask }))
+  await expect.poll(() => page.evaluate(() => (window as unknown as { store: Store }).store.unsaved().length)).toBe(0)
+  await expect(page.getByRole('list', { name: 'Not saved' })).toBeEmpty()
 })

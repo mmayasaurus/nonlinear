@@ -11,9 +11,9 @@ use crate::{AiProgram, CrewView, IssueRow, Ms, PullMark};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct CrewMember {
+    /// Whether it is on shift is in here, as everywhere that somebody of the crew is shown:
+    /// `crew.on_shift`.
     pub crew: CrewView,
-    /// One of its sessions is open and was heard from not long ago.
-    pub on_shift: bool,
     /// It is on shift and has an issue there, to work on it or to check it. The app counts
     /// by the same.
     pub working: bool,
@@ -89,12 +89,73 @@ pub enum SignedIn {
     Unknown(String),
 }
 
+/// Which account is meant. A program's usual sign-in has no number, so the program goes with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct WhichAccount {
+    pub program: AiProgram,
+    /// As in `AccountView`: `null` is the program's usual sign-in.
+    pub id: Option<i64>,
+}
+
+/// Where somebody of the crew goes when the account that they run on is removed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct AccountMove {
+    pub crew: i64,
+    /// The account that they get.
+    pub account: WhichAccount,
+}
+
+/// What `WindowOp::RemoveAccount` answers. The account isn't in the list any more, whatever this
+/// says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct AccountRemoved {
+    /// What is still there of it and where, in whole sentences. `null` if all went well.
+    pub left: Option<String>,
+    /// What signing out can mean for the usual sign-in, even if all went well.
+    pub sign_out_warning: Option<String>,
+}
+
+/// Somebody of the crew, only by name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct CrewName {
+    pub id: i64,
+    pub name: String,
+}
+
+/// Somebody whose program runs on an account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct AtWorkOn {
+    pub id: i64,
+    pub name: String,
+    /// Not if they have signed off or were retired, and the program is still open.
+    pub on_shift: bool,
+}
+
+/// The usual sign-in of a program.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct UsualSignIn {
+    pub program: AiProgram,
+    /// It is in the list of accounts. If not, `NewAccount::usual` brings it back.
+    pub is_listed: bool,
+    /// What it is called there, or what it will be called if it comes back without a name of
+    /// somebody's choice.
+    pub label: String,
+}
+
 /// An account that agents run on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct AccountView {
-    /// What `SignInTo::Ai` takes. `null` is the program's usual sign-in, which is always in
-    /// the list and was never added.
+    /// What `SignInTo::Ai` takes, and together with `program` what `WhichAccount` does. `null`
+    /// is the program's usual sign-in, which is in the list until the owner takes it out.
     pub id: Option<i64>,
     /// What a crew member's `account` names.
     pub label: String,
@@ -113,6 +174,15 @@ pub struct AccountView {
     pub own_key: bool,
     /// The page of its maker that says where that key goes.
     pub guide: Option<String>,
+    /// Whose program runs on it right now, by name, as far as Nonlinear knows. While there is
+    /// somebody it can't be removed. They can have been given another account since, and are here
+    /// until their program ends. Like `on_shift`, this changes without an event.
+    pub at_work: Vec<AtWorkOn>,
+    /// The same in words, as removing it would refuse: who is still at work, and who has
+    /// finished and left the program open. `null` if it can be removed.
+    pub held: Option<String>,
+    /// Show this before asking whether to remove the account.
+    pub sign_out_warning: Option<String>,
 }
 
 /// What `WindowOp::Accounts` answers.
@@ -122,9 +192,15 @@ pub struct Accounts {
     pub accounts: Vec<AccountView>,
     /// When the programs were asked.
     pub asked_at: Ms,
+    /// For each program, so that a usual sign-in that is out of the list can be offered.
+    pub usual: Vec<UsualSignIn>,
+    /// While this account goes, this is the last answer, or the list with sign-ins unknown
+    /// if nobody has asked yet. Ask again in a moment. No event says when it has gone.
+    pub going: Option<WhichAccount>,
 }
 
-/// An account to add. It gets a folder of its own.
+/// An account to add. It gets a folder of its own, unless the program's usual sign-in comes back:
+/// if `usual` asks for that, or if the list has nothing else for the program.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
@@ -133,6 +209,11 @@ pub struct NewAccount {
     pub program: AiProgram,
     /// The plan works with a key that the owner puts into the program's own settings.
     pub own_key: bool,
+    /// The program's usual sign-in is meant, which was taken out of the list. Nothing about its
+    /// files changes. With an empty `label` it gets the name that it had, or that with a number
+    /// if another account is called so by now: see `UsualSignIn::label`.
+    #[serde(default)]
+    pub usual: bool,
 }
 
 /// The account that the agent who asks runs on, for `non run`.

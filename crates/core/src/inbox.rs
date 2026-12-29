@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 
 use crate::asks::for_the_owner;
 use crate::claims::{NEEDS_CHECK, quiet_before};
-use crate::issues::level_of;
+use crate::issues::{WAITING_PASS, level_of};
 use crate::sizes::{at_once, changed_at_once};
 use crate::store::newest_event;
 use crate::undo_rules::{held_after, step_of};
@@ -38,9 +38,6 @@ pub(crate) const ONE_LINE: Ms = 10 * 60_000;
 
 /// How much of a text a line gives, in characters. The whole of it is on the issue.
 const START: usize = 2000;
-
-/// Under this name the owner keeps which kinds make a notice on the Mac.
-const MAC_NOTICES: &str = "mac_notices";
 
 /// What a line is about, besides its event.
 #[derive(Debug, Clone, Copy, Default)]
@@ -202,6 +199,50 @@ pub(crate) fn rules_changed(
         let level = crate::issues::proof_level(tx.conn, id)?;
         if !crate::proof::only_the_owner_checks(tx, team, &level)? {
             check_is_over(tx, id)?;
+        }
+    }
+    Ok(())
+}
+
+/// A batch can move an issue or change the kind of a status. Only a wait
+/// that an import ended can come back with a later batch.
+pub(crate) fn checks_after_import(
+    tx: &Tx,
+    issues: &BTreeSet<i64>,
+    teams: &BTreeSet<i64>,
+) -> Result<(), CoreError> {
+    let mut statement = tx.conn.prepare(
+        "SELECT id, issue_id, done_at IS NULL FROM inbox b
+         WHERE kind = 'needs_your_check' AND count > 0
+           AND issue_id IN (SELECT value FROM json_each(?1) UNION ALL
+               SELECT id FROM issues WHERE team_id IN (SELECT value FROM json_each(?2)))
+           AND (done_at IS NULL OR EXISTS(
+               SELECT 1 FROM events WHERE id = b.done_step AND op = 'import'))
+           AND NOT EXISTS (SELECT 1 FROM inbox newer WHERE newer.issue_id = b.issue_id
+               AND newer.whose = b.whose AND newer.kind = b.kind AND newer.id > b.id AND newer.count > 0)",
+    )?;
+    let changed = [
+        serde_json::to_string(issues)?,
+        serde_json::to_string(teams)?,
+    ];
+    let lines = statement
+        .query_map(changed, |r| {
+            Ok((r.get::<_, i64>(0)?, r.get(1)?, r.get::<_, bool>(2)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    if lines.is_empty() {
+        return Ok(());
+    }
+    let checks = to_check(tx.conn, false)?;
+    for (line, issue, open) in lines {
+        let waits = checks.binary_search(&issue).is_ok();
+        if open && !waits {
+            check_is_over(tx, issue)?;
+        } else if !open && waits {
+            tx.conn.execute(
+                "UPDATE inbox SET done_at = NULL, done_step = NULL WHERE id = ?1",
+                [line],
+            )?;
         }
     }
     Ok(())
@@ -431,8 +472,8 @@ fn beginning(text: String) -> String {
 /// out what's in the trash and what somebody is already checking.
 fn to_check(conn: &Connection, waiting_only: bool) -> Result<Vec<i64>, CoreError> {
     // From the few statuses of that kind, so that only what waits there is read.
-    let mut statement = conn.prepare(
-        "SELECT i.id, i.proof_level, t.proof_rules, i.type, t.agents_check
+    let mut statement = conn.prepare(&format!(
+        "SELECT i.id, i.proof_level, t.proof_rules, i.type, t.agents_check, {WAITING_PASS} IS NOT NULL
          FROM statuses s
          CROSS JOIN issues i ON i.status_id = s.id
          JOIN teams t ON t.id = i.team_id
@@ -440,12 +481,17 @@ fn to_check(conn: &Connection, waiting_only: bool) -> Result<Vec<i64>, CoreError
              i.trashed_at IS NULL AND t.trashed_at IS NULL AND NOT EXISTS(
                  SELECT 1 FROM claims WHERE claims.issue_id = i.id AND claims.ended_at IS NULL)))
          ORDER BY i.id",
-    )?;
+    ))?;
     let mut rows = statement.query(params![NEEDS_CHECK, waiting_only])?;
     let mut waiting = Vec::new();
     while let Some(row) = rows.next()? {
         let kind: Option<String> = row.get(3)?;
-        let level = level_of(row.get(1)?, &row.get::<_, String>(2)?, kind.as_deref())?;
+        let level = level_of(
+            row.get(1)?,
+            &row.get::<_, String>(2)?,
+            kind.as_deref(),
+            row.get(5)?,
+        )?;
         if owner_accepts(&level, row.get(4)?, NEEDS_CHECK) {
             waiting.push(row.get(0)?);
         }
@@ -644,17 +690,13 @@ impl Store {
 }
 
 fn mac_notice_kinds(conn: &Connection) -> Result<Vec<InboxKind>, CoreError> {
-    let sql = "SELECT value FROM prefs WHERE key = ?1";
-    let chosen: Option<String> = conn
-        .query_row(sql, [MAC_NOTICES], |r| r.get(0))
-        .optional()?;
-    // What can't be read counts as nothing chosen.
-    let chosen: Value = chosen
-        .and_then(|chosen| serde_json::from_str(&chosen).ok())
-        .unwrap_or(Value::Null);
-    let on = |kind: &InboxKind| {
-        let chosen = chosen.get(kind.name()).and_then(Value::as_bool);
-        chosen.unwrap_or(kind.notifies_at_first())
-    };
-    Ok(InboxKind::ALL.into_iter().filter(on).collect())
+    let mut kinds = Vec::new();
+    for kind in InboxKind::ALL {
+        let key = format!("mac_notices.{}", kind.name());
+        let chosen = crate::prefs::pref(conn, &key)?.and_then(|value| value.as_bool());
+        if chosen.unwrap_or(kind.notifies_at_first()) {
+            kinds.push(kind);
+        }
+    }
+    Ok(kinds)
 }

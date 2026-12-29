@@ -64,6 +64,17 @@ impl Log {
         self.write(with_time(&one));
     }
 
+    /// A log that says before each line what it is about, and writes it into this one.
+    /// For a second server in the same program.
+    pub(crate) fn about(&self, what: &'static str) -> Log {
+        let into = self.clone();
+        Log::new(move |text| {
+            // The time comes first.
+            let (time, line) = text.split_once(' ').unwrap_or(("", text));
+            into.write(format!("{time} {what}: {line}"));
+        })
+    }
+
     /// Writes something as it is.
     pub(crate) fn write(&self, text: String) {
         match &self.0 {

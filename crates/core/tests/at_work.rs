@@ -514,7 +514,7 @@ fn a_retired_agent_has_no_line_and_comes_back_to_its_account() {
     assert_eq!(names(), ["agent-a", "agent-b"]);
     assert_eq!(account(&one), before);
     let back = member(&b, &one);
-    assert!(!back.on_shift && !back.working);
+    assert!(!back.crew.on_shift && !back.working);
     // What it had went when it was retired, and that is all there is to tell.
     let work = back.work;
     assert_eq!(
@@ -533,7 +533,7 @@ fn working_is_on_shift_with_an_issue_and_the_app_counts_the_same() {
     let one = b.agent("agent-a", "one");
     let is = |on_shift: bool, working: bool| {
         let now = member(&b, &one);
-        assert_eq!((now.on_shift, now.working), (on_shift, working));
+        assert_eq!((now.crew.on_shift, now.working), (on_shift, working));
         assert_eq!(b.store.agents_at_work().unwrap(), u32::from(working));
     };
     is(true, false);
@@ -595,19 +595,19 @@ fn whoever_was_silent_for_too_long_isnt_on_shift() {
     };
     let (never, _) = b.store.add_crew(&owner_ctx(), never).unwrap();
     let never = b.store.member_at_work(never).unwrap();
-    assert_eq!((never.on_shift, never.last_heard), (false, None));
+    assert_eq!((never.crew.on_shift, never.last_heard), (false, None));
 
     let heard = member(&b, &one).last_heard.unwrap();
     b.pass(5 * MINUTE);
     b.store.heard(&one.session, Sign::Hook).unwrap();
     assert_eq!(member(&b, &one).last_heard, Some(heard + 5 * MINUTE));
     b.pass(3 * HOUR);
-    assert!(!member(&b, &one).on_shift);
+    assert!(!member(&b, &one).crew.on_shift);
     // The Mac slept, which counts against nobody.
     b.store.sign_off(&one.ctx()).unwrap();
     let two = b.agent("agent-c", "one");
     b.sleep(10 * HOUR);
-    assert!(member(&b, &two).on_shift);
+    assert!(member(&b, &two).crew.on_shift);
 }
 
 /// A long history must not make the page slow: what is looked up goes by an index, or
@@ -638,6 +638,7 @@ fn new(label: &str, program: AiProgram, own_key: bool) -> NewAccount {
         label: label.into(),
         program,
         own_key,
+        usual: false,
     }
 }
 
@@ -659,9 +660,15 @@ fn the_usual_sign_ins_are_always_there_and_others_come_after() {
             .add_account(&owner_ctx(), &new(label, program, own_key), folder)
     };
     let at = newest_event(&b);
-    assert_eq!(add(" Second ", AiProgram::Claude, false, "x1").unwrap(), 1);
-    assert_eq!(add("Codex 2", AiProgram::Codex, false, "x2").unwrap(), 2);
-    assert_eq!(add("GLM", AiProgram::Claude, true, "x3").unwrap(), 3);
+    assert_eq!(
+        add(" Second ", AiProgram::Claude, false, "x1").unwrap(),
+        Some(1)
+    );
+    assert_eq!(
+        add("Codex 2", AiProgram::Codex, false, "x2").unwrap(),
+        Some(2)
+    );
+    assert_eq!(add("GLM", AiProgram::Claude, true, "x3").unwrap(), Some(3));
     let more = labels();
     assert_eq!(more[..3], usual);
     assert_eq!(more[3], (Some(1), "Second".into()));
@@ -755,4 +762,26 @@ fn it_is_known_since_when_there_are_hooks_and_when_one_last_spoke() {
     b.store.note_hook_sign("claude").unwrap();
     assert_eq!(b.store.hook_signs().unwrap()["claude"], then + MINUTE);
     assert_eq!(newest_event(&b), before);
+}
+
+#[test]
+fn an_undone_waiting_verdict_leaves_the_check_let_go() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let z = b.agent("agent-b", "two");
+    seed(&b, "seed", "UPDATE sessions SET external_id = 'shared'");
+    let id = b.issue("One");
+    claim(&b, &a, &id);
+    b.store.done(&a.ctx(), &id, "Built.").unwrap();
+    claim(&b, &z, &id);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let checked = [(id.as_str(), Became::Checked)];
+    assert_eq!(lately(&work(&b, &z)), checked);
+    let back = b.store.undo(&owner_ctx(), newest_event(&b), None).unwrap();
+    let crew = b.store.crew_at_work().unwrap();
+    let checker = crew.iter().find(|one| one.crew.id == z.id).unwrap();
+    assert_eq!(lately(&checker.work), [(id.as_str(), Became::LetGo)]);
+    assert_eq!(checker.work, work(&b, &z));
+    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert_eq!(lately(&work(&b, &z)), checked);
 }

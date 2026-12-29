@@ -10,6 +10,11 @@ use crate::{GoneFile, Ms, PullView};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct IssueView {
+    pub status_outside: bool,
+    pub project_outside: bool,
+    /// In the order of labels.
+    pub labels_outside: Vec<bool>,
+    pub creator_is_person: bool,
     /// Such as `ABC-12`.
     pub id: String,
     /// The team's prefix.
@@ -50,6 +55,11 @@ pub struct IssueView {
     /// Nobody but the owner can accept the work, by that level or because the owner
     /// does this team's checks.
     pub owner_accepts: bool,
+    /// Who passed the work in the same run, while that check waits for the owner.
+    pub waiting_check_by: Option<String>,
+    /// Where an agent's check is enough, it may be the agent that did the work.
+    #[serde(default)]
+    pub own_checks: bool,
     pub outside: bool,
     pub comments: Vec<CommentView>,
     /// The one saved last, then up to four before it that say something, the
@@ -75,10 +85,25 @@ pub struct IssueView {
     pub finished_at: Option<Ms>,
 }
 
+/// A web address on an issue, separate from ties between issues.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct WebLink {
+    pub id: i64,
+    pub url: String,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub author: String,
+    pub at: Ms,
+    pub outside: bool,
+}
+
 /// Another issue that this one is tied to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Link {
+    pub status_outside: bool,
+    pub status_kind: String,
     /// `parent`, `child`, `blocked_by`, `blocks`, `related`, `duplicate_of` or
     /// `duplicated_by`.
     pub kind: String,
@@ -100,6 +125,12 @@ pub struct ClaimView {
     pub last_heard: Ms,
     /// Its program may be running, but nothing else has moved for a long time.
     pub running_quiet: bool,
+    /// When the claim ends by itself, if no sign of its agent comes before. Each sign moves
+    /// it on: by 30 minutes for an agent that is heard from wherever it works, by 2 hours for
+    /// one that only its commands show. So `ends_at` less `last_heard` is how long it lasts
+    /// without a sign. Like `last_heard`, this changes without an event.
+    #[serde(default)]
+    pub ends_at: Ms,
 }
 
 /// What Nonlinear makes of something that was said about a run.
@@ -185,7 +216,10 @@ pub struct DoneMeans {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct CommentView {
+    pub author_is_person: bool,
     pub id: i64,
+    /// Where a verdict came from, if the agent, run or folder was the same as for the work.
+    pub check_mark: Option<String>,
     pub author: String,
     pub kind: String,
     pub body: String,
@@ -214,6 +248,7 @@ pub struct AttachmentView {
 }
 
 /// One version of an attachment, for whoever only knows the attachment's number.
+/// `outside` says whether the name came from outside.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct AttachedFile {
@@ -226,6 +261,7 @@ pub struct AttachedFile {
     pub size: u64,
     /// What `GET /v1/blobs/{sha}` takes.
     pub sha: String,
+    pub outside: bool,
 }
 
 /// An attachment of an issue, with everything it has held.
@@ -244,6 +280,7 @@ pub struct FileView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct VersionView {
+    pub author_is_person: bool,
     pub version: u32,
     /// What `blob_path` takes.
     pub sha: String,
@@ -358,6 +395,11 @@ pub struct ClaimReply {
     /// The agent may already have the issue when the owner pauses the project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paused_project: Option<String>,
+    // Left out unless a pass from this run will still need the owner's check.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pass_waits: bool,
+    #[serde(default)]
+    pub paused_project_outside: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -367,12 +409,16 @@ pub struct NextItem {
     pub issue: IssueView,
     /// As a claim would report them. None for a check, which changes no files.
     pub overlaps: Vec<Overlap>,
+    // Who asked the question that brought this issue to the top.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_by: Option<String>,
 }
 
 /// A project as somebody needs it who wants to put an issue into it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct ProjectLine {
+    pub outside: bool,
     /// The number that `NewIssue` and an edit take.
     pub id: i64,
     /// The prefix of its team.
@@ -404,7 +450,11 @@ pub enum Outcome {
     /// It is finished.
     Done,
     /// It isn't yet. The level says who it waits for: `agent` or `owner`.
-    NeedsCheck { level: String },
+    NeedsCheck {
+        level: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        own_checks: bool,
+    },
     /// Its check failed, and it is back in To do.
     SentBack,
 }
@@ -418,29 +468,60 @@ pub struct Attached {
     /// The version that holds the content.
     pub version: u32,
     /// The name as it is stored, which is how it was first spelled.
+    /// `outside` says whether this name came from outside.
     pub name: String,
+    #[serde(default = "unmarked_name")]
+    pub outside: bool,
+}
+
+// A saved reply from before the mark was added can't vouch for the name.
+fn unmarked_name() -> bool {
+    true
 }
 
 /// Something that was found.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Hit {
-    /// `issue`, `comment`, `decision`, `learned` or `rule`.
+    pub by_person: bool,
+    /// `issue`, `comment`, `file`, `decision`, `learned` or `rule`.
     pub kind: String,
-    /// The issue's ID, also for a comment. The row's number for the others.
+    /// The issue's ID, also for a comment and for a file. The row's number for the others.
     pub id: String,
     /// The issue's title, or the start of the fact.
     pub title: String,
+    /// The words around what was found. For a file it is the file's name.
     pub snippet: String,
     /// Some of what it shows was written by someone outside.
     pub outside: bool,
-    /// Who filed the issue, or wrote the comment or the fact.
+    /// Who filed the issue, or wrote the comment or the fact. For a file, who added its
+    /// newest version.
     pub by: String,
     /// Everybody who wrote some of what `snippet` shows. In an issue that needn't be who
     /// filed it.
     pub authors: Vec<String>,
     /// A decision that an agent passed on, which the owner hasn't confirmed.
     pub reported: bool,
+    /// When: an issue was last changed, a comment or a fact was written, the newest version
+    /// of a file was added.
+    #[serde(default)]
+    pub at: Ms,
+    /// Where it was found. In an issue: `id` if the words were its ID, or `title`,
+    /// `description` or `done_means`, whichever has the most of the words. For the others
+    /// what they are: `comment`, `resolution`, `proof`, `file` or `fact`.
+    #[serde(default)]
+    pub place: String,
+    /// The number of the project: that of the issue, or the one in which a fact counts.
+    #[serde(default)]
+    pub project: Option<i64>,
+    /// The comment's number, to lead to it on its issue.
+    #[serde(default)]
+    pub comment: Option<i64>,
+    /// The file's number, as `open_file` takes it, and how many versions it has.
+    #[serde(default)]
+    pub file: Option<i64>,
+    #[serde(default)]
+    pub versions: Option<u32>,
 }
 
 /// A copy of the database that was checked when it was made.
@@ -498,4 +579,25 @@ pub struct Shift {
     pub folder: PathBuf,
     pub worktree: Option<PathBuf>,
     pub since: Ms,
+}
+
+/// A new team's statuses, in order: name, kind, hidden. Rules go by the kind,
+/// never the name.
+pub const STATUSES: [(&str, &str, bool); 9] = [
+    ("Triage", "triage", true),
+    ("Backlog", "backlog", false),
+    ("To do", "todo", false),
+    ("In progress", "progress", false),
+    ("In review", "review", false),
+    ("Needs a check", "needs_check", false),
+    ("Done", "done", false),
+    ("Canceled", "canceled", false),
+    ("Duplicate", "duplicate", false),
+];
+
+pub fn status_word(kind: &str) -> &'static str {
+    STATUSES
+        .iter()
+        .find(|(_, k, _)| *k == kind)
+        .map_or("Unknown", |(name, _, _)| *name)
 }

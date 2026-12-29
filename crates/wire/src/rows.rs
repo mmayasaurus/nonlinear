@@ -58,6 +58,8 @@ pub struct IssueRow {
     pub order: f64,
     /// Somebody outside wrote it.
     pub outside: bool,
+    /// Who filed it: `owner`, or a crew member's name of today, as in `IssueView`.
+    pub created_by: String,
     pub created_at: Ms,
     pub updated_at: Ms,
     pub finished_at: Option<Ms>,
@@ -255,6 +257,8 @@ pub struct TeamView {
     pub proof_rules: BTreeMap<String, String>,
     /// Agents check each other's work. If not, the owner does all of it.
     pub agents_check: bool,
+    /// An agent may check its own work. This never replaces a check by the owner.
+    pub own_checks: bool,
     /// The repositories that are linked to it.
     pub repos: Vec<String>,
 }
@@ -324,13 +328,23 @@ pub struct CrewView {
     pub teams: Vec<String>,
     /// Those of its teams that are in the trash. If it has no others, it can work nowhere.
     pub teams_in_trash: Vec<String>,
+    /// It could take an issue right now: a session of its own is open and was heard from
+    /// lately. Only then can the owner give it one. When a session starts or ends, or one
+    /// that started by itself gets or loses its last issue, that is told as a change to the
+    /// part `crew`. A session that isn't heard from any more runs out by the clock alone, as
+    /// `ClaimView::last_heard` goes on without an event. So ask again before somebody is
+    /// offered an issue.
+    pub on_shift: bool,
 }
 
 /// One event, as a person reads it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct HistoryLine {
-    /// The event's number.
+    /// A line from before the import. Its negative number is only for paging.
+    #[serde(default)]
+    pub imported: bool,
+    /// A local event has a positive number.
     pub event: i64,
     /// The number of the first event of the same call. All that one call did has the same, and
     /// goes back as a whole. `null` if nobody asked for it.
@@ -348,9 +362,16 @@ pub struct HistoryLine {
     pub before: Option<String>,
     /// What is there since.
     pub after: Option<String>,
+    /// How many other issues the same step changed, even on another page.
+    pub together: usize,
     pub can_undo: bool,
     /// It was taken back, and that still holds.
     pub undone: bool,
+    /// Who took it back, as in `by`. None if the change stands again.
+    pub undone_by: Option<String>,
     /// Some of what is in `before` or `after` may be from somebody outside.
     pub outside: bool,
+    /// Why the history offers no Undo, or `null` if it does. Just after filing,
+    /// the owner can still undo from the filing confirmation.
+    pub why_not: Option<String>,
 }

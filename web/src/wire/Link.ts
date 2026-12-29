@@ -3,7 +3,7 @@
 /**
  * Another issue that this one is tied to.
  */
-export type Link = { 
+export type Link = { status_outside: boolean, status_kind: string, 
 /**
  * `parent`, `child`, `blocked_by`, `blocks`, `related`, `duplicate_of` or
  * `duplicated_by`.

@@ -95,13 +95,14 @@ enum Others {
     /// Those that somebody works on and that touch the same files.
     SameFiles,
     /// All that somebody works on: nobody can tell any more which of them it touched the
-    /// files of.
+    /// files of. And the clock jumped for all of them alike.
     AtWork,
     /// All that have its ID in them: what is below it, those that it blocks, and those that
     /// somebody works on, where it may stand among the ones with the same files. And its
     /// parent, because a move that is taken back can finish it or open it.
     Naming,
-    /// Those with the name of a crew member in them, by the crew member's number.
+    /// Those with the name of a crew member in them, by the crew member's number: what they
+    /// have, own or filed.
     Named,
     /// Those of a team that wait to be checked, by the team's number.
     ToCheck,
@@ -123,18 +124,18 @@ enum Others {
 /// one, always counts as changed. Nothing if the kind isn't known.
 fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
     Some(match kind {
-        "attachment.add" | "check.fail" | "check.pass" | "claim.override" | "comment.add"
-        | "handoff.add" | "issue.area" | "issue.description" | "issue.done_means"
-        | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.order" | "issue.owners"
-        | "issue.priority" | "issue.project" | "issue.relate" | "issue.title"
+        "link.add" | "import.page" | "attachment.add" | "check.fail" | "claim.override"
+        | "comment.add" | "handoff.add" | "issue.area" | "issue.description"
+        | "issue.done_means" | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.order"
+        | "issue.owners" | "issue.priority" | "issue.project" | "issue.relate" | "issue.title"
         | "issue.unrelate" | "proof.add" => (&[], Others::None),
-        "pull.change" | "pull.new" => (&[Part::Inbox], Others::None),
+        "check.pass" | "check.wait" | "pull.change" | "pull.new" => (&[Part::Inbox], Others::None),
         // What a line of the inbox says, and whether only the owner can accept the work: a
         // label can say that too.
         "comment.body" | "issue.label" | "issue.proof_level" | "issue.stuck" | "issue.type" => {
             (&[Part::Inbox], Others::None)
         }
-        "issue.create" => (&[], Others::Tied),
+        "issue.create" | "issue.outside" => (&[], Others::Tied),
         // Finished, or it waits for a check, or doesn't any more.
         "issue.status" => (&[Part::Inbox], Others::Tied),
         // The name is on the mark of each of its pull requests.
@@ -149,6 +150,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "status.add" | "status.hidden" | "status.position" | "status.rename" | "team.add"
         | "team.name" | "team.repos" => (&[Part::Teams], Others::None),
         // Whether the owner has to accept what is done goes by these.
+        "team.own_checks" => (&[Part::Teams], Others::ToCheck),
         "team.agents_check" | "team.proof_rules" => (&[Part::Teams, Part::Inbox], Others::ToCheck),
         "label.color" | "label.create" | "label.group" | "label.name" | "label.pick_one" => {
             (&[Part::Labels], Others::None)
@@ -169,12 +171,11 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         | "project.shown_name"
         | "project.starts_on"
         | "project.state" => (&[Part::Projects], Others::None),
-        "account.add" | "crew.account" | "crew.add" | "crew.family" | "crew.key"
-        | "crew.portrait" | "crew.strengths" | "crew.teams" | "hooks.add" | "hooks.take_away"
-        | "session.clear" | "session.continue" | "session.end" | "session.lapse"
-        | "session.run" | "session.run_end" | "session.start" | "session.take_over" => {
-            (&[Part::Crew], Others::None)
-        }
+        "account.add" | "account.remove" | "account.rename" | "crew.account" | "crew.add"
+        | "crew.family" | "crew.key" | "crew.portrait" | "crew.strengths" | "crew.teams"
+        | "hooks.add" | "hooks.take_away" | "session.clear" | "session.continue"
+        | "session.end" | "session.lapse" | "session.run" | "session.run_end" | "session.start"
+        | "session.take_over" => (&[Part::Crew], Others::None),
         // The name is also on what they lead, wrote and asked.
         "crew.rename" => (
             &[
@@ -203,19 +204,25 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "pref.set" | "tokens.count" => (&[Part::Prefs], Others::None),
         "draft.set" => (&[Part::Drafts], Others::None),
         // Nothing of these is shown.
-        "claim.ask_handoff" | "claim.told" | "clock.gap" | "requests.forget" | "session.watch" => {
+        "claim.ask_handoff" | "claim.told" | "requests.forget" | "session.watch" => {
             (&[], Others::None)
         }
+        // The Mac slept, or its clock was set. For whoever works on something the time stood
+        // still meanwhile: what was spent on it isn't what the clock says, and the claim
+        // ends later.
+        "clock.gap" => (&[], Others::AtWork),
         // The questions on it don't show without it either.
         "issue.put_back" | "issue.trash" => {
             (&[Part::Trash, Part::Asks, Part::Inbox], Others::Around)
         }
         // What a comment says isn't told while it is in the trash.
         "comment.put_back" | "comment.trash" => (&[Part::Trash, Part::Inbox], Others::None),
-        "attachment.put_back" | "attachment.trash" | "trash.finished" => {
-            (&[Part::Trash], Others::None)
-        }
-        "trash.empty" => (&Part::ALL, Others::Unknown),
+        "link.put_back"
+        | "link.trash"
+        | "attachment.put_back"
+        | "attachment.trash"
+        | "trash.finished" => (&[Part::Trash], Others::None),
+        "import.batch" | "trash.empty" => (&Part::ALL, Others::Unknown),
         "label.put_back" | "label.trash" => (
             &[Part::Trash, Part::Labels, Part::Projects],
             Others::Wearing,
@@ -235,6 +242,19 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
     })
 }
 
+/// What an event of this kind changes besides, for what the screens read beside the rows.
+/// It stands apart from the list above, which several branches change at the same time.
+fn also_changed_by(kind: &str) -> &'static [Part] {
+    match kind {
+        // Whoever came on shift by itself counts as being there only while it has something.
+        "claim.end" | "claim.start" => &[Part::Crew],
+        // A decision says on which issue its question was asked, by the ID of today, and not
+        // while that issue is in the trash.
+        "issue.put_back" | "issue.team" | "issue.trash" => &[Part::Brain],
+        _ => &[],
+    }
+}
+
 /// Each kind of event since one, with its issue and the numbers that `Others` go by. Then
 /// the ID that an issue had until it went to another team, and last the name of a draft.
 const SINCE: &str = "
@@ -244,11 +264,14 @@ const SINCE: &str = "
             WHEN 'board.renumber' THEN after ->> 'status'
             WHEN 'issue.parent' THEN after ->> 'parent'
             WHEN 'team.agents_check' THEN after ->> 'team'
+            WHEN 'team.own_checks' THEN after ->> 'team'
             WHEN 'team.proof_rules' THEN after ->> 'team'
             WHEN 'team.trash' THEN after ->> 'team'
             WHEN 'team.put_back' THEN after ->> 'team'
             WHEN 'label.trash' THEN after ->> 'label'
             WHEN 'label.put_back' THEN after ->> 'label'
+            -- It is about no issue, and all that somebody works on go by it.
+            WHEN 'clock.gap' THEN 0
             WHEN 'repo.name' THEN after ->> 'repo'
             ELSE issue_id
         END,
@@ -276,17 +299,26 @@ pub(crate) fn newest(conn: &Connection) -> Result<Newest, CoreError> {
 }
 
 impl Store {
-    /// The newest event, with when it was and of which kind it is, as its line of the
-    /// history says it. Event 0 if nothing has happened yet.
+    /// The newest event, including draft saves, with its time and kind.
+    /// Event 0 if nothing has happened yet.
     pub fn newest(&self) -> Result<Newest, CoreError> {
         self.read(newest)
+    }
+
+    /// After a restart the last event a window saw might be a draft, absent from history.
+    pub fn has_event(&self, seen: &Newest) -> Result<bool, CoreError> {
+        self.read(|conn| {
+            let sql = "SELECT EXISTS(SELECT 1 FROM events WHERE id = ?1 AND at = ?2 AND kind = ?3)";
+            Ok(conn.query_row(sql, (seen.event, seen.at, &seen.what), |r| r.get(0))?)
+        })
     }
 
     /// Which issues and which other parts changed after this event. It names whatever
     /// may look different now, so sometimes one that doesn't.
     ///
     /// What changes by the clock alone isn't in here: when an agent was last heard
-    /// from, that its program only runs, and that an issue was finished long ago.
+    /// from, when its claim would end, that its program only runs, that the session of
+    /// somebody on shift ran out, and that an issue was finished long ago.
     pub fn changes_since(&self, at: i64) -> Result<Changes, CoreError> {
         self.read(|conn| {
             let newest = newest_event(conn)?;
@@ -316,6 +348,7 @@ impl Store {
                     Some(known) => known,
                 };
                 parts.extend(changed);
+                parts.extend(also_changed_by(&kind));
                 issues.extend(issue);
                 let by = others.entry(which).or_default();
                 by.extend(row.get::<_, Option<i64>>(2)?);
@@ -392,7 +425,10 @@ impl Others {
                  CROSS JOIN claims ON claims.session_id = sessions.id AND claims.ended_at IS NULL
                  UNION
                  SELECT issue_id FROM issue_owners
-                 WHERE crew_id IN (SELECT value FROM json_each(?1))"
+                 WHERE crew_id IN (SELECT value FROM json_each(?1))
+                 UNION
+                 SELECT id FROM issues
+                 WHERE created_by IN (SELECT 'crew:' || value FROM json_each(?1))"
             }
             Others::AtWork => {
                 "SELECT issue_id FROM claims
