@@ -590,7 +590,8 @@ impl Nonlinear {
             Now::Starting { .. } | Now::Stopped(_) | Now::NotYet => (true, TO_LET_GO),
         };
         // A server closes its database last. That goes for one that ended by itself too.
-        if !(is_over && self.hold.end(to_let_go)) {
+        let within = if is_over { to_let_go } else { Duration::ZERO };
+        if !(self.hold.end(within) && is_over) {
             self.log
                 .line("ended without waiting any longer for the disk");
         }

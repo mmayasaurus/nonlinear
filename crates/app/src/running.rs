@@ -34,15 +34,25 @@ const TO_LOOK: Duration = Duration::from_secs(2);
 /// regular jobs may be waiting for the disk, in a thread of its own.
 #[derive(Default)]
 pub struct Hold {
-    /// Nothing is ever said here. The other end is gone when the store is closed.
-    last: Mutex<Option<Receiver<Never>>>,
+    last: Mutex<Option<Last>>,
     /// The app ends, and no server gets the folder any more.
     no_more: AtomicBool,
 }
 
+/// The server that got the folder last.
+struct Last {
+    /// Nothing is ever said here. The other end is gone when the store is closed.
+    still: Receiver<Never>,
+    store: SharedStore,
+}
+
+type SharedStore = Arc<Mutex<Weak<Store>>>;
+
 /// One server has the folder as long as this is there.
 pub struct Held {
     _until: Sender<Never>,
+    /// Empty until the store is open.
+    store: SharedStore,
 }
 
 enum Never {}
@@ -56,27 +66,37 @@ impl Hold {
         if !is_over(&mut last, within, ends) || ends() {
             return None;
         }
-        let (_until, next) = mpsc::channel();
-        *last = Some(next);
-        Some(Held { _until })
+        let (_until, still) = mpsc::channel();
+        let store = SharedStore::default();
+        *last = Some(Last {
+            still,
+            store: Arc::clone(&store),
+        });
+        Some(Held { _until, store })
     }
 
     /// Waits until the folder is free, and nobody gets it after that. False if it takes longer.
+    ///
+    /// Then a disk that never answers holds up a thread, and the Mac can't end this program
+    /// before the disk is taken off. The next start gets the folder all the same.
     pub fn end(&self, within: Duration) -> bool {
         // Whoever is waiting in `take` gives up now, and lets go of the lock.
         self.no_more.store(true, Ordering::SeqCst);
         let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
-        is_over(&mut last, within, || false)
+        let is_free = is_over(&mut last, within, || false);
+        if let Some(Last { store, .. }) = &*last {
+            let store = store.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(store) = store.upgrade() {
+                store.end_without_waiting();
+            }
+        }
+        is_free
     }
 }
 
-fn is_over(
-    last: &mut Option<Receiver<Never>>,
-    within: Duration,
-    gives_up: impl Fn() -> bool,
-) -> bool {
+fn is_over(last: &mut Option<Last>, within: Duration, gives_up: impl Fn() -> bool) -> bool {
     let until = Instant::now() + within;
-    while let Some(still) = last {
+    while let Some(Last { still, .. }) = last {
         let left = until.saturating_duration_since(Instant::now());
         match still.recv_timeout(left.min(Duration::from_millis(50))) {
             Err(RecvTimeoutError::Timeout) if left.is_zero() || gives_up() => return false,
@@ -138,6 +158,7 @@ pub fn begin(
     }
     let is_new = matches!(find(&home.dir), Found::NoDatabase(_));
     let store = Arc::new(Store::open(home, Arc::new(SystemClock))?);
+    *held.store.lock().unwrap_or_else(PoisonError::into_inner) = Arc::downgrade(&store);
     let window = Window::new(desk(store.dir()), given.data.kind())?;
     let places = given.data.places();
     let runtime = Runtime::new().map_err(failed)?;
