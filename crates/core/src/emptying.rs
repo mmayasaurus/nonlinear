@@ -1235,6 +1235,14 @@ fn imported_words(conn: &Connection, going: &Going) -> Result<(), CoreError> {
         let ids = statement
             .query_map((of, going.list(kind)), |r| r.get::<_, String>(0))?
             .collect::<Result<HashSet<_>, _>>()?;
+        // Two teams can have a label from the same record. It goes with the last of them.
+        let mut last = HashSet::new();
+        for id in ids {
+            if kind != TrashKind::Label || !other_copy(conn, None, of, &id, &going.list(kind))? {
+                last.insert(id);
+            }
+        }
+        let ids = last;
         if !ids.is_empty() {
             // Going already includes the issues and projects that go with a team.
             conn.execute(
@@ -1295,18 +1303,31 @@ pub(crate) fn has_copy(
     kind: &str,
     id: &str,
 ) -> Result<bool, CoreError> {
+    other_copy(conn, source, kind, id, "[]")
+}
+
+/// The same, besides those that go right now: a list of our own numbers as JSON.
+fn other_copy(
+    conn: &Connection,
+    source: Option<&str>,
+    kind: &str,
+    id: &str,
+    going: &str,
+) -> Result<bool, CoreError> {
     let table = match kind {
         "issue" => "issues",
         "project" => "projects",
+        "label" => "labels",
         _ => return Ok(false),
     };
     let sql = format!(
         "SELECT EXISTS(SELECT 1 FROM imported_ids m JOIN {table} it ON it.id=m.ours
-        WHERE m.kind=?1 AND m.theirs=?2 AND (?3 IS NULL OR m.source=?3) AND it.emptied_at IS NULL)"
+        WHERE m.kind=?1 AND m.theirs=?2 AND (?3 IS NULL OR m.source=?3) AND it.emptied_at IS NULL
+          AND it.id NOT IN (SELECT value FROM json_each(?4)))"
     );
     Ok(conn
         .prepare_cached(&sql)?
-        .query_row((kind, id, source), |r| r.get(0))?)
+        .query_row((kind, id, source, going), |r| r.get(0))?)
 }
 
 fn raw_of(kind: &str) -> &str {

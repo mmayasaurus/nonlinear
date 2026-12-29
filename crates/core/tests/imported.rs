@@ -5617,3 +5617,25 @@ fn what_was_written_about_changes_doesnt_name_a_project_that_went() {
         }
     }
 }
+
+#[test]
+fn a_label_of_two_teams_keeps_its_record_until_the_last_one_goes() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = shared();
+    d.labels.push(LabelIn {
+        team: Some("o".into()),
+        ..d.labels[0].clone()
+    });
+    s.import(&owner_ctx(), d).unwrap();
+    let raw = page("labels", vec![("l", json!({"id":"l","name":"Small"}))]);
+    s.keep_raw(&owner_ctx(), &raw).unwrap();
+    let labels = s.basics(CopyKind::Test).unwrap().labels;
+    assert_eq!(labels.len(), 2);
+    for (label, left) in labels.iter().zip([1, 0]) {
+        trash(&b, TrashKind::Label, label.id);
+        empty(&b, &[(TrashKind::Label, &label.id)]);
+        assert_eq!(s.raw("labels").unwrap().len(), left);
+        assert_eq!(s.keep_raw(&owner_ctx(), &raw).unwrap(), 1 - left);
+    }
+}
