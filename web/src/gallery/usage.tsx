@@ -5,6 +5,7 @@ import { usualLook, useLook } from '../theme/look.ts'
 import type { Agent, Behind, Limit, NotCounting, PlanAccount, Span, Tokens, WorkNow, WorkStats } from '../screens/usage-and-files.ts'
 import { Usage } from '../screens/usage/usage.tsx'
 import { UsageWork } from '../screens/usage/work.tsx'
+import type { Way } from '../screens/usage/tokens.tsx'
 import { called, ServerAway } from './called.ts'
 import { fileStates } from './files.tsx'
 import { NamesPage } from './part.tsx'
@@ -85,6 +86,15 @@ const tokens: Tokens = {
     counts: [counts(2900, 520, 38, 22), counts(3600, 760, 52, 31), counts(2300, 430, 30, 24), counts(1500, 330, 19, 15), counts(1700, 340, 21, 18), counts(1400, 280, 17, 21), null, null, counts(400, 120, 5, 7)][i] ?? null,
   })),
   programs: [{ name: 'Claude', counts: counts(10_700, 2160, 144, 99) }, { name: 'Codex', counts: counts(3100, 620, 38, 39) }, { name: 'Gemini', counts: null }, { name: 'GLM', counts: null }],
+  no_agent: null,
+  accounts: [
+    { key: '1', name: 'Claude, account 1', counts: counts(5100, 1090, 71, 46) },
+    { key: '2', name: 'Claude, account 2', counts: counts(4700, 910, 62, 44) },
+    { key: '3', name: 'Codex', counts: counts(3100, 620, 38, 39) },
+    { key: '4', name: 'Codex, for work', counts: counts(0, 0, 0, 0) },
+    { key: '5', name: 'An account that you removed', counts: counts(900, 160, 11, 9) },
+    { key: '6', name: 'Gemini, in Antigravity', counts: null },
+  ],
   models: [{ name: 'Opus', counts: counts(8000, 1610, 109, 68) }, { name: 'Sonnet', counts: counts(2700, 550, 35, 31) }, { name: 'GPT', counts: counts(3100, 620, 38, 39) }],
   issues: [
     titled('TST-14', 'Two agents can’t claim the same issue', 'progress', some(1), 2100, 6),
@@ -101,6 +111,8 @@ const tokens: Tokens = {
   would_have_cost: 198,
   paid_in_span: [],
   is_reading: false,
+  files: null,
+  missing: [],
 }
 const folders = [{ program: 'Claude', folder: '~/.claude/projects' }, { program: 'Codex', folder: '~/.codex/sessions' }]
 const notCounting: NotCounting = { folders, counted_before: false }
@@ -124,7 +136,7 @@ const stats: WorkStats = {
     return { ...agent, finished: behind(finished), checked: behind(checked), sent_back: behind(sent_back), at_work: long * HOUR }
   }),
   projects: ([['Project A', 'prog', 14, 8, 2, 96], ['Project B', 'rev', 1, 11, 0, 52], ['Project C', 'check', 1, 13, 0, 58], ['Project D', 'done', 1, 9, 0, 34]] as const).map(
-    ([name, color, open, finished, overdue, long]) => ({ name, color, open: behind(open), finished: behind(finished), overdue: behind(overdue), at_work: long * HOUR })),
+    ([name, color, open, finished, overdue, long], i) => ({ id: i + 1, name, color, open: behind(open), finished: behind(finished), overdue: behind(overdue), at_work: long * HOUR })),
   waited: { half: 35 * MINUTE, longest: [{ id: 'TST-6', title: 'Undo anything an agent did', took: 27 * HOUR }] },
   took: { half: 160 * MINUTE, longest: [{ id: 'TST-32', title: 'Save a full copy first', took: 19 * HOUR }, { id: 'TST-29', title: 'End a claim with a handoff', took: 14 * HOUR }] },
   // All three times on the same issue.
@@ -153,6 +165,8 @@ const long: Tokens = {
 /** `then`: what the accounts answer when a test says that the server says something new. */
 function Plans({ of, with: counted, asking = [], then = of }: { of: PlanAccount[]; with: Tokens | NotCounting | null; asking?: string[]; then?: PlanAccount[] }) {
   const [span, setSpan] = useState<Span>('30')
+  const [by, setBy] = useState<Way>('agent')
+  const [asTable, setAsTable] = useState(false)
   const [now, setNow] = useState(counted)
   const [accounts, setAccounts] = useState(of)
   const [isTurningOff, setTurningOff] = useState(false)
@@ -192,6 +206,10 @@ function Plans({ of, with: counted, asking = [], then = of }: { of: PlanAccount[
       onShowIssues={(issues, title) => { called('onShowIssues', `${title}: ${issues.join(', ')}`) }}
       issueHref={(id) => `#${id}`}
       tokens={now}
+      by={by}
+      onBy={setBy}
+      asTable={asTable}
+      onAsTable={setAsTable}
       span={span}
       onSpan={(to) => { setSpan(to); if (!holds) setTimeout(come, 300) }}
       onCount={(...given: unknown[]) => { called('onCount', given.length); setNow({ ...tokens, span }) }}
@@ -204,6 +222,7 @@ function Plans({ of, with: counted, asking = [], then = of }: { of: PlanAccount[
 
 function Work({ of, waiting, stuck }: { of: WorkStats | null; waiting: number; stuck?: WorkNow['stuck'] }) {
   const [span, setSpan] = useState<Span>('30')
+  const [asTable, setAsTable] = useState(false)
   const [now, setNow] = useState(of)
   // As for the tokens: the numbers of another span come a moment later, or when a test says so.
   const holds = new URLSearchParams(window.location.search).has('hold')
@@ -221,6 +240,8 @@ function Work({ of, waiting, stuck }: { of: WorkStats | null; waiting: number; s
     <UsageWork
       now={{ waiting, oldest: waiting > 0 ? clock(-1, 16) : null, stuck: stuck ?? (waiting > 0 ? [{ agent: 'agent-e', issue: 'TST-21' }] : []) }}
       stats={now}
+      asTable={asTable}
+      onAsTable={setAsTable}
       span={span}
       onSpan={(to) => { setSpan(to); if (!holds) setTimeout(come, 300) }}
       issueHref={(id) => `#${id}`}
@@ -261,7 +282,7 @@ const states: Record<string, ReactNode> = {
   UsageTrouble: <Plans of={troubled} then={troubled.map((one) => (one.id === '2' ? { ...one, answer: { kind: 'used_model', at: START, shows: '/usage', last: null } } : one))} with={{ ...tokens, paid_in_span: ['Codex'] }} />,
   UsageEmpty: <Plans of={accounts} with={notCounting} />,
   UsageOdd: <Plans of={odd} with={tokens} />,
-  UsageLong: <Plans of={[one, { ...two, answer: { kind: 'limits', at: ASKED, limits: [limit('A limit that nobody knew before', 104.4, null), limit('5 hours', 0.4, START - HOUR)] } }, { ...gemini, answer: { kind: 'asking' } }]} with={{ ...long, is_reading: true, would_have_cost: null }} />,
+  UsageLong: <Plans of={[one, { ...two, answer: { kind: 'limits', at: ASKED, limits: [limit('A limit that nobody knew before', 104.4, null), limit('5 hours', 0.4, START - HOUR)] } }, { ...gemini, answer: { kind: 'asking' } }]} with={{ ...long, is_reading: true, files: { read: 1200, of: 4300 }, no_agent: counts(900, 160, 11, 9), missing: [{ program: 'Claude', not_read: 2, not_understood: 1 }], would_have_cost: null }} />,
   UsageNobody: <Plans of={[]} with={null} />,
   UsageMixed: <Plans of={mixed} with={tokens} asking={['2']} />,
   UsageNames: <Plans of={longAccounts} with={longTokens} />,

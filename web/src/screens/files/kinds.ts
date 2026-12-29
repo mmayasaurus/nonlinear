@@ -50,6 +50,9 @@ function isKnownText(name: string): boolean {
     way hasn't met the core yet. */
 const turning = /[\u202a-\u202e\u2066-\u2069\u200e\u200f\u061c]/g
 
+/** Two names that the server takes for the same: `name_key` in crates/wire/src/text.rs. */
+export const alike = (name: string) => name.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase()
+
 /** A name as it is shown: its letters in the order in which they are written. */
 export function plainName(name: string): string {
   return name.replace(turning, '')
@@ -165,9 +168,10 @@ export interface TextPart {
   lines: string[]
 }
 
-/** So many lines are drawn together. Fewer would be too many parts, more would take long if the
-    letters are odd. */
-export const PART = 50
+/** At most so many lines and so many letters are drawn together. With more letters it would take
+    long if they are odd. With fewer lines a text of very short ones would have so many parts that
+    those alone take WebKit many seconds. */
+const PART = { lines: 500, letters: 50_000 }
 
 /** Lines put together to pieces. If letters run both ways, a piece that is twice as long takes
     WebKit four times as long, and with 100,000 letters that was 20 seconds. So none has more
@@ -210,15 +214,19 @@ export function textParts(text: string): { parts: TextPart[]; isCut: boolean } {
   if (lines.length > 1 && lines.at(-1) === '') lines.pop()
   let isCut = false
   const parts: TextPart[] = []
-  for (let from = 0; from < lines.length; from += PART) {
-    parts.push({
-      from: from + 1,
-      lines: lines.slice(from, from + PART).map((line) => {
-        if (line.length <= LONGEST_LINE) return line
-        isCut = true
-        return `${line.slice(0, cutAt(line))}…`
-      }),
-    })
+  let part: TextPart | undefined
+  let letters = 0
+  for (const [i, line] of lines.entries()) {
+    const isLong = line.length > LONGEST_LINE
+    isCut ||= isLong
+    const shown = isLong ? `${line.slice(0, cutAt(line))}…` : line
+    if (!part || part.lines.length === PART.lines || letters + shown.length > PART.letters) {
+      part = { from: i + 1, lines: [] }
+      parts.push(part)
+      letters = 0
+    }
+    part.lines.push(shown)
+    letters += shown.length
   }
   return { parts, isCut }
 }

@@ -69,12 +69,13 @@ fn pages_say_what_they_may_load() {
 #[test]
 fn no_private_word_is_in_a_page() {
     let s = open();
-    let id = s.issue("a title that matters");
+    // A word that no page of ours says by itself.
+    let id = s.issue("a title with a xylophone");
     let owner = owner_ctx();
     s.store
-        .comment(&owner, &id, "a comment that matters")
+        .comment(&owner, &id, "a comment with a xylophone")
         .unwrap();
-    s.asks(&json!({ "set_pref": { "key": "a choice that matters", "value": 1 } }))
+    s.asks(&json!({ "set_pref": { "key": "a choice with a xylophone", "value": 1 } }))
         .ok();
     let folder = s.store.dir().to_str().unwrap().to_owned();
     let life = s.window(&json!("whoami")).json()["life"]
@@ -92,7 +93,7 @@ fn no_private_word_is_in_a_page() {
     all.push(s.page_sends("GET /", b""));
     for got in &all {
         for word in [
-            "that matters",
+            "xylophone",
             "TST",
             "agent-a",
             &s.key,

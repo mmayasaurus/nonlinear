@@ -24,6 +24,26 @@ vi.mock('../../store/hooks.tsx', () => ({
   }],
 }))
 
+const undoing = { sent: vi.fn((answer: Promise<unknown>) => { answer.catch(() => undefined) }), noted: vi.fn() }
+vi.mock('../shell/undoing.tsx', () => ({ useUndoing: () => undoing }))
+
+test('⌘Z waits for a new name, and knows it then', () => {
+  const sent = vi.spyOn(store, 'send')
+  undoing.sent.mockClear()
+  undoing.noted.mockClear()
+  function Field() {
+    const { writing } = useOwnersName(true)
+    writing.onChange('Skipper')
+    writing.saveShown()
+    return null
+  }
+  renderToStaticMarkup(<Field />)
+  expect(undoing.sent).toHaveBeenCalledExactlyOnceWith(expect.any(Promise))
+  expect(undoing.noted).not.toHaveBeenCalled()
+  sent.mock.calls[0]?.[1]?.([7])
+  expect(undoing.noted).toHaveBeenCalledExactlyOnceWith([7], [], 'Your name was changed.')
+})
+
 test('Undo leaves a newer name in the field and shows the one put away', () => {
   store.write(ABOUT, NAME, 'Earlier')
   function Keep() {
@@ -40,6 +60,22 @@ test('Undo leaves a newer name in the field and shows the one put away', () => {
   expect(notice).toContain('A newer name is in the field.')
   expect(notice).toContain('Earlier')
   expect(notice).toContain('data-stays')
+})
+
+test('Keep puts away what the question was about, and never what was typed since', () => {
+  function Keep({ text }: { text: string }) {
+    store.write(ABOUT, NAME, null)
+    store.write(ABOUT, NAME, text)
+    const question = NameChanged() as ReactElement<{ answers: [{ onPress: () => void }] }>
+    question.props.answers[0].onPress()
+    return null
+  }
+  renderToStaticMarkup(<Keep text="Earlier and more" />)
+  // It goes on from the name that is there, so the next Enter asks nobody.
+  expect(store.drafts(ABOUT).drafts[NAME]).toEqual({ text: 'Earlier and more', from: 'Kept' })
+  // Spaces are no other name.
+  renderToStaticMarkup(<Keep text=" Earlier " />)
+  expect(store.drafts(ABOUT).drafts[NAME]).toBeUndefined()
 })
 
 test('leaving still saves what was typed here while the previous name was on its way', () => {

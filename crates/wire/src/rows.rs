@@ -140,13 +140,15 @@ pub enum Part {
     Drafts,
     /// What is in it. On how many issues a label in it is can change without this.
     Trash,
+    /// How full the AI plans are, and the tokens that were counted. Also whether they are.
+    Usage,
     /// Which chats there are, how each is set, and that something was said in one. The words
     /// of an answer come another way while it is written.
     Chats,
 }
 
 impl Part {
-    pub const ALL: [Part; 12] = [
+    pub const ALL: [Part; 13] = [
         Part::Teams,
         Part::Projects,
         Part::Labels,
@@ -158,6 +160,7 @@ impl Part {
         Part::Prefs,
         Part::Drafts,
         Part::Trash,
+        Part::Usage,
         Part::Chats,
     ];
 }
@@ -364,6 +367,9 @@ pub struct HistoryLine {
     pub undone: bool,
     /// Who took it back, as in `by`. None if the change stands again.
     pub undone_by: Option<String>,
+    /// It is itself an undo: the `step` that it takes back. Left out of every other line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undoes: Option<i64>,
     /// Some of what is in `before` or `after` may be from somebody outside.
     pub outside: bool,
     /// Why the history offers no Undo, or `null` if it does. Just after filing,

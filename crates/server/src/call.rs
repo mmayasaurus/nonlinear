@@ -136,6 +136,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::Alike { .. }) => ("alike", Shows),
         Op::Window(WindowOp::TimeSpent { .. }) => ("time spent", Shows),
         Op::Window(WindowOp::AsText { .. }) => ("as text", Shows),
+        Op::Window(WindowOp::InSettings { .. }) => ("in settings", Shows),
         Op::Window(WindowOp::Trash) => ("list the trash", Shows),
         Op::Window(WindowOp::BeforeTrash(_)) => ("before trash", Shows),
         Op::Window(WindowOp::BeforeJoin { .. }) => ("before join", Shows),
@@ -165,6 +166,11 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::SignIn { .. }) => ("sign in", Sets),
         Op::Window(WindowOp::AtLogin { on: Some(_) }) => ("at login", Sets),
         Op::Window(WindowOp::AtLogin { on: None }) => ("at login", Shows),
+        Op::Window(WindowOp::Limits) => ("limits", Shows),
+        Op::Window(WindowOp::Tokens { .. }) => ("tokens", Shows),
+        Op::Window(WindowOp::SessionFolders) => ("session folders", Shows),
+        Op::Window(WindowOp::CountTokens { .. }) => ("count tokens", Sets),
+        Op::Window(WindowOp::WorkStats { .. }) => ("work stats", Shows),
         // A copy beside the data folder is made for it, so not from inside such a copy.
         Op::Window(WindowOp::LookInside { .. }) => ("look inside", Sets),
         Op::Window(WindowOp::KeptInCopies) => ("kept in copies", Shows),
@@ -653,7 +659,7 @@ impl Asked<'_> {
         match op {
             Op::Whoami => value(store.whoami(ctx)),
             Op::LeftOut { name } => value(store.left_out_by_going_back(&name)),
-            Op::Retired { name } => value(store.retired_name(&name)),
+            Op::Retired { name, crew } => value(store.retired_name(&name, crew)),
             Op::SignOn {
                 hooked,
                 wrapped,
@@ -708,14 +714,20 @@ impl Asked<'_> {
             Op::Brief { id, part } => value(store.brief(ctx, &id, part.as_deref())),
             Op::Claim { id, anyway, with } => value(store.claim(ctx, &id, anyway, &with)),
             Op::Unclaim { id, reason } => value(store.unclaim(ctx, &id, reason.as_deref())),
-            Op::Comment { id, body } => value(store.comment(ctx, &id, &body)),
+            Op::Comment { id, body, outside } => {
+                value(store.comment_from(ctx, &id, &body, outside))
+            }
             Op::Handoff { id, handoff } => value(store.handoff(ctx, &id, handoff)),
             Op::Attach {
                 issue,
                 name,
                 sha,
+                file,
                 from,
-            } => value(store.attach_from(ctx, &issue, &name, &sha, from.as_deref())),
+            } => value(match file {
+                Some(file) => store.attach_to(ctx, &issue, file, &sha, from.as_deref()),
+                None => store.attach_from(ctx, &issue, &name, &sha, from.as_deref()),
+            }),
             Op::Prove {
                 id,
                 line,
@@ -742,10 +754,25 @@ impl Asked<'_> {
             Op::Edit(edits) => value(self.app.keys.edit(store, ctx, &edits)),
             Op::EditIssue {
                 id,
+                outside,
                 changes,
                 blocked_by,
                 not_blocked_by,
-            } => value(store.edit_issue(ctx, &id, &changes, &blocked_by, &not_blocked_by)),
+                related,
+                not_related,
+                duplicate,
+                not_duplicate,
+            } => value(store.edit_issue(
+                ctx,
+                &id,
+                &changes,
+                [
+                    (&blocked_by, &not_blocked_by),
+                    (&related, &not_related),
+                    (&duplicate, &not_duplicate),
+                ],
+                outside,
+            )),
             Op::Relate { from, kind, to } => value(store.relate(ctx, &from, &kind, &to)),
             Op::Unrelate { from, kind, to } => value(store.unrelate(ctx, &from, &kind, &to)),
             Op::Resolve { id, text } => value(store.resolve(ctx, &id, &text)),

@@ -5,12 +5,17 @@ import { Refused } from '../../store/carrier.ts'
 import type { UndoChangedProps } from '../history/undo-changed.tsx'
 import { UndoingProvider, type Undoing } from './undoing.tsx'
 
+vi.mock('react', async (original) => ({
+  ...await original<typeof import('react')>(),
+  useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(),
+}))
 const send = vi.fn()
-const store = { send, notNow: () => undefined, unsaved: () => [] }
+const store = { send, notNow: () => undefined, unsaved: () => [], whichData: () => 0, calledNow: (id: string) => id }
 vi.mock('../../store/hooks.tsx', () => ({
   useStore: () => store,
   useNotNow: () => undefined,
   useBasics: () => ({ crew: [] }),
+  useAnswer: () => ({}),
 }))
 vi.mock('../../parts/toast.tsx', () => ({ toast: () => undefined }))
 

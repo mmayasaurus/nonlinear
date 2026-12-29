@@ -12,12 +12,15 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use common::bin::{attach, empty, open, trash};
-use nonlinear_core::testing::{Bench, chat_with_file, owner_ctx};
+use nonlinear_core::testing::{
+    Bench, FILE_DRAFT, chat_with_file, draft_with_file, owner_ctx, put_draft_away,
+};
 use nonlinear_core::{
     BackupFolder, CopyOf, Doubt, LetGo, LetGoStep, Meddle, Ms, Snapshot, TrashKind, restore_into,
 };
 use proptest::prelude::*;
 use rusqlite::Connection;
+use serde_json::json;
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
@@ -170,6 +173,71 @@ fn a_chat_in_the_trash_keeps_its_file_until_its_last_backup_goes() {
 }
 
 #[test]
+fn a_draft_alone_can_need_a_file_in_the_backup_folder() {
+    let b = Bench::new();
+    let content = b"only a draft of the open database names this";
+    let sha = draft_with_file(&b.store, content);
+    let top = backups(&b);
+    plant(&kept(&top, &sha), content);
+    assert_eq!(doubt(&b.store.let_go_now(), BackupFolder::First), None);
+    assert_eq!(place(&top, &sha), "kept");
+    // Once nobody writes at it any more, no copy of the database needs it.
+    put_draft_away(&b.store);
+    b.store.let_go_now();
+    assert_eq!(place(&top, &sha), "aside");
+}
+
+/// Somebody puts a file on a new issue, and throws that away before it is filed.
+fn only_a_draft_in_the_first_backup(b: &Bench, content: &[u8]) -> (String, Snapshot) {
+    let sha = draft_with_file(&b.store, content);
+    let first = back_up(b);
+    b.clock.advance(MINUTE);
+    put_draft_away(&b.store);
+    back_up(b);
+    (sha, first)
+}
+
+#[test]
+fn a_file_in_a_draft_stays_until_the_last_backup_with_that_draft_goes() {
+    let b = Bench::new();
+    let (sha, first) = only_a_draft_in_the_first_backup(&b, b"only a draft");
+    let top = backups(&b);
+    assert_eq!(place(&top, &sha), "kept");
+    can_be_put_back_whole(&first.dir);
+    the_first_backup_goes(&b, &first);
+    assert_eq!(place(&top, &sha), "aside");
+    b.clock.advance(DAY);
+    back_up(&b);
+    assert_eq!(place(&top, &sha), "gone");
+}
+
+/// A draft can say anything. A checksum in capital letters that somebody has pasted is no reason
+/// to doubt the whole copy, or nothing would ever go any more.
+#[test]
+fn what_somebody_pastes_into_a_draft_is_no_doubt() {
+    let b = Bench::new();
+    let content = b"named in capital letters";
+    let text = format!(
+        "It should be {}, not {}.",
+        hash(content).to_uppercase(),
+        "AB".repeat(40)
+    );
+    let draft = json!({ "from": "", "text": text });
+    let key = "draft.TST-1.comment";
+    b.store
+        .set_draft(&owner_ctx(), key, None, draft, None)
+        .unwrap();
+    let top = backups(&b);
+    plant(&kept(&top, &hash(content)), content);
+    let nobodys = b"nobody names this";
+    plant(&kept(&top, &hash(nobodys)), nobodys);
+    let all = back_up_and_look(&b);
+    assert_eq!(doubt(&all, BackupFolder::First), None);
+    assert_eq!(place(&top, &hash(content)), "kept");
+    assert_eq!(place(&top, &hash(nobodys)), "aside");
+}
+
+#[test]
 fn cleanup_can_stop_between_files_and_continue_at_the_next_backup() {
     let b = Bench::new();
     let top = backups(&b);
@@ -307,10 +375,12 @@ fn named_in(db: &Path) -> BTreeSet<String> {
     let mut all = conn
         .prepare(
             "SELECT sha FROM attachment_versions WHERE sha <> ''
-                  UNION SELECT sha FROM chat_files",
+                  UNION SELECT sha FROM chat_files
+                  UNION SELECT substr(value, instr(value, 'file ') + 5, 64) FROM prefs
+                      WHERE +key = ?1",
         )
         .unwrap();
-    all.query_map([], |row| row.get(0))
+    all.query_map([FILE_DRAFT], |row| row.get(0))
         .unwrap()
         .collect::<Result<_, _>>()
         .unwrap()
@@ -860,15 +930,26 @@ fn in_doubt_nothing_goes_and_nothing_that_is_aside_is_touched() {
 /// table alone, the file that it really needs would go.
 #[test]
 fn a_copy_whose_table_and_index_name_other_files_is_no_witness() {
-    damaged_names(only_the_first_backup_needs);
+    damaged_names(only_the_first_backup_needs, None);
 }
 
 #[test]
 fn a_chat_file_must_agree_with_its_index_too() {
-    damaged_names(only_a_chat_in_the_first_backup);
+    damaged_names(only_a_chat_in_the_first_backup, None);
 }
 
-fn damaged_names(first_backup: fn(&Bench, &[u8]) -> (String, Snapshot)) {
+/// What a draft says stands in one place only. But whether there is such a draft stands in the
+/// table and in its index.
+#[test]
+fn a_draft_must_be_in_the_index_too() {
+    damaged_names(only_a_draft_in_the_first_backup, Some(FILE_DRAFT));
+}
+
+/// `named`: what the copy calls it, if that isn't the hash.
+fn damaged_names(
+    first_backup: fn(&Bench, &[u8]) -> (String, Snapshot),
+    named: Option<&'static str>,
+) {
     let mut doubts = 0;
     let mut at = 0;
     loop {
@@ -878,10 +959,11 @@ fn damaged_names(first_backup: fn(&Bench, &[u8]) -> (String, Snapshot)) {
         let theirs = backups(&b).join("kept by hand");
         fs::create_dir(&theirs).unwrap();
         let mut all = database_that_needs(&first);
+        let name = named.unwrap_or(&sha);
         let places: Vec<usize> = all
-            .windows(sha.len())
+            .windows(name.len())
             .enumerate()
-            .filter(|(_, window)| *window == sha.as_bytes())
+            .filter(|(_, window)| *window == name.as_bytes())
             .map(|(place, _)| place)
             .collect();
         assert!(places.len() >= 2, "{places:?}");
@@ -2038,6 +2120,8 @@ fn a_backup_that_was_changed_since_the_last_look_is_read_again() {
 #[derive(Debug, Clone)]
 enum Step {
     Attach(u8),
+    /// A draft names it, or none does any more.
+    Draft(Option<u8>),
     Remove(usize),
     Trash(usize),
     BackUp,
@@ -2047,6 +2131,7 @@ enum Step {
 fn step() -> impl Strategy<Value = Step> {
     prop_oneof![
         3 => (0..6u8).prop_map(Step::Attach),
+        2 => prop::option::of(0..8u8).prop_map(Step::Draft),
         3 => (0..8usize).prop_map(Step::Remove),
         1 => (0..8usize).prop_map(Step::Trash),
         6 => Just(Step::BackUp),
@@ -2104,10 +2189,8 @@ fn all_is_there(b: &Bench, second: &Path, ever: &BTreeSet<String>, all: bool) {
 
 proptest! {
     #![proptest_config(ProptestConfig {
-        cases: std::env::var("PROPTEST_CASES").ok().and_then(|n| n.parse().ok()).unwrap_or(3),
-        failure_persistence: None,
         max_shrink_iters: 8,
-        ..ProptestConfig::default()
+        ..common::proptest_cases(3)
     })]
 
     #[test]
@@ -2134,6 +2217,11 @@ proptest! {
                     }
                     ever.insert(hash(content.as_bytes()));
                 }
+                Step::Draft(Some(content)) => {
+                    let content = format!("content number {content}");
+                    ever.insert(draft_with_file(&b.store, content.as_bytes()));
+                }
+                Step::Draft(None) => put_draft_away(&b.store),
                 Step::Trash(which) if !files.is_empty() => {
                     let file = files[which % files.len()];
                     let _ = b.store.trash(&owner_ctx(), TrashKind::File, &file.to_string());
@@ -2158,6 +2246,7 @@ proptest! {
         }
         // In the end nothing is left of what nobody needs. Whatever no copy needs from now
         // on is gone two days later: one day set aside, and one more if it was in both places.
+        put_draft_away(&b.store);
         for file in files {
             let _ = b.store.trash(&owner_ctx(), TrashKind::File, &file.to_string());
             empty(&b, &[(TrashKind::File, &file)]);

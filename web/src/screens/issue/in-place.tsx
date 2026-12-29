@@ -5,7 +5,8 @@ import { Field } from '../../parts/field.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
-import { AllOff } from '../../parts/off.tsx'
+import { offToWrite } from '../../parts/away.ts'
+import { AllOff, StillWrites } from '../../parts/off.tsx'
 import type { Draft } from '../../parts/drafts.ts'
 import { isOnItsWay, sentFrom, type Place, type Writing } from './props.ts'
 import { useNeighbor } from './pieces.tsx'
@@ -70,6 +71,8 @@ const trimmed = (text: string) => text.trim()
 export function useInPlace(place: Place, text: string, writing: Writing, isLine: boolean, onSave: Save) {
   const [isWriting, setWriting] = useState(false)
   const off = use(AllOff)
+  /** While Nonlinear is away, only saving waits. */
+  const canWrite = offToWrite(off) === undefined
   const back = useRef<HTMLButtonElement>(null)
   const field = useRef<HTMLTextAreaElement & HTMLInputElement>(null)
   const goesBack = useRef(false)
@@ -130,7 +133,7 @@ export function useInPlace(place: Place, text: string, writing: Writing, isLine:
   const onBlur = useLeaving(leave)
   const shown = draft?.text ?? text
   const start = () => {
-    if (off === undefined) setWriting(true)
+    if (canWrite) setWriting(true)
   }
   /** What stood there when a menu began the writing. Letters that come before the field has
       the focus go after it. */
@@ -154,7 +157,7 @@ export function useInPlace(place: Place, text: string, writing: Writing, isLine:
         start()
       },
       typed: (letters: string) => {
-        if (off === undefined) write(base.current + letters)
+        if (canWrite) write(base.current + letters)
       },
     }),
     stop: () => {
@@ -299,9 +302,11 @@ export function TitleInPlace({ title, outside, writing, onSave }: TitleProps) {
         </div>
       ) : (
         <h1 className="issue-title">
-          <MayBeOff ref={back} className="issue-title-words" onPress={it.start} aria-description="Press to change it">
-            <Words>{it.shown}</Words>
-          </MayBeOff>
+          <StillWrites>
+            <MayBeOff ref={back} className="issue-title-words" onPress={it.start} aria-description="Press to change it">
+              <Words>{it.shown}</Words>
+            </MayBeOff>
+          </StillWrites>
         </h1>
       )}
       {outside && <FromOutside />}
@@ -328,6 +333,7 @@ interface TextProps {
 }
 
 export function TextInPlace({ place, label, text, outside, writing, onSave, none, foot, comment }: TextProps) {
+  const off = use(AllOff)
   const [isPreview, setPreview] = useState(false)
   const { back, field, ...it } = useInPlace(place, text, writing, false, ({ from, text: now }, then) => {
     onSave(from, now, then)
@@ -364,7 +370,8 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
             <Field label={label} hideLabel look="bare" lines={2} inputRef={field} value={it.shown} onChange={it.onChange} />
           )}
           <div className="issue-text-foot">
-            <span>It is saved when you leave this field.</span>
+            {/* While Nonlinear is away the field says itself where it is kept. */}
+            <span>{off === undefined && 'It is saved when you leave this field.'}</span>
             {foot}
             {/* One button for both ways, pressed again and again. */}
             <Button
@@ -387,9 +394,11 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
   if (it.shown.trim() === '' && none) {
     return (
       <div className="issue-text">
-        <Button ref={back} look="quiet" size="small" icon="write" onPress={start}>
-          {none}
-        </Button>
+        <StillWrites>
+          <Button ref={back} look="quiet" size="small" icon="write" onPress={start}>
+            {none}
+          </Button>
+        </StillWrites>
         {note}
       </div>
     )
@@ -412,7 +421,7 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
             label={label}
             width={190}
             returnTo={neighbor.returnTo}
-            button={<IconButton ref={back} onFocus={onFocus} icon="more" label={`More about ${comment.whose} comment`} size={28} iconSize={17} />}
+            button={<StillWrites><IconButton ref={back} onFocus={onFocus} icon="more" label={`More about ${comment.whose} comment`} size={28} iconSize={17} /></StillWrites>}
           >
             {comment.isMine && (
               <MenuItem
@@ -427,6 +436,7 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
             )}
             <MenuItem
               icon="trash"
+              off={off}
               onAction={() => {
                 neighbor.note(back.current)
                 comment.onTrash()
@@ -437,9 +447,11 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
           </Menu>
         )}
         {comment === undefined && (
-          <Button ref={back} look="secondary" size="small" icon="write" label={`Change the ${label.toLowerCase()}`} onPress={start}>
-            Change it
-          </Button>
+          <StillWrites>
+            <Button ref={back} look="secondary" size="small" icon="write" label={`Change the ${label.toLowerCase()}`} onPress={start}>
+              Change it
+            </Button>
+          </StillWrites>
         )}
       </div>
       {note}

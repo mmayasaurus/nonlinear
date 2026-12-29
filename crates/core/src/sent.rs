@@ -121,13 +121,11 @@ fn sent_before(conn: &Connection, then: Ms) -> Result<Vec<(String, i64)>, CoreEr
 }
 
 /// Every file that has to stay: those that are attached or went along in a chat, in the trash
-/// or not, and those that somebody has just sent and may be about to attach.
-///
-/// Whoever lets something else name a file that isn't attached has to add it here, such as a
-/// text that somebody hasn't finished yet. It can take them weeks.
+/// or not, those that a draft names, because it can take somebody weeks to finish one, and
+/// those that somebody has just sent and may be about to attach.
 pub(crate) fn needed(conn: &Connection, now: Ms) -> Result<BTreeSet<String>, CoreError> {
-    let attached = files_in_use(conn)?.into_iter().map(|file| file.sha);
-    let mut needed: BTreeSet<String> = attached.collect();
+    let in_use = files_in_use(conn)?.into_iter().map(|file| file.sha);
+    let mut needed: BTreeSet<String> = in_use.collect();
     let mut statement = conn.prepare("SELECT sha FROM sent_files WHERE at > ?1")?;
     for sha in statement.query_map([now - UNATTACHED], |r| r.get(0))? {
         needed.insert(sha?);

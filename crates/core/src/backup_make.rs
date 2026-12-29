@@ -190,7 +190,7 @@ impl Checked {
         Some(Checked { conn, version })
     }
 
-    /// Every version of every attachment, in the trash or not.
+    /// Every file that this copy needs, in the trash or not.
     pub(crate) fn files(&self) -> rusqlite::Result<Vec<StoredFile>> {
         files_in_use(&self.conn)
     }

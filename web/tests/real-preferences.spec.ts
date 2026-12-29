@@ -284,10 +284,13 @@ test.describe('Preferences', () => {
     // The other way: theirs stays, and mine is put away with a way back.
     await name(page).press(toEndOfLine)
     await name(page).pressSequentially('my')
-    await nonlinear.call({ owner: { call_owner: { name: 'Kim' } } })
-    await owner(nonlinear).toBe('Kim')
+    await nonlinear.call({ owner: { call_owner: { name: 'Lee' } } })
+    await owner(nonlinear).toBe('Lee')
     await aMoment(page)
     await name(page).press('Enter')
+    await expect(ask.getByRole('button', { name: 'Keep Lee' })).toBeVisible()
+    // Changed once more while the question is open: it offers the name that is there now.
+    await nonlinear.call({ owner: { call_owner: { name: 'Kim' } } })
     await ask.getByRole('button', { name: 'Keep Kim' }).click()
     await expect(name(page)).toHaveValue('Kim')
     await owner(nonlinear).toBe('Kim')

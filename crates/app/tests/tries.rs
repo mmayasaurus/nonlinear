@@ -814,7 +814,9 @@ fn a_window_goes_to_no_other_address_whoever_wants_it() {
     app.send(json!({ "do": "navigate", "window": page, "url": out }));
     thread::sleep(A_MOMENT);
     assert_eq!(app.windows()[&page]["url"], before);
-    assert_eq!(app.js(&page, "document.title"), "Nonlinear");
+    // It is still our page, whatever it shows: a first start is called "Welcome to Nonlinear".
+    let title = app.js(&page, "document.title");
+    assert!(title.as_str().unwrap().ends_with("Nonlinear"), "{title}");
     assert!(elsewhere.heard().iter().all(String::is_empty));
     assert_eq!(app.windows().as_object().unwrap().len(), 1);
     assert!(app.asked_nothing("open_link"));
@@ -1508,10 +1510,11 @@ fn quit_and_opened_again_at_once_there_is_a_nonlinear() {
         old.key(&old.page())
     )
     .unwrap();
+    // How long the new one takes to get that far is up to this Mac. The old one is in the middle
+    // of its end until then.
+    assert_eq!(old.send(json!({ "hold_the_end": true })), true);
     old.tell(&json!({ "do": "quit" }));
-    until("the end to begin", || {
-        old.log().contains("stopping").then_some(())
-    });
+    old.asked("an_end_that_waits");
     let new = mac.start();
     // It is told to wait, or it has waited long enough by itself.
     let first = until("a window", || {
@@ -1523,6 +1526,7 @@ fn quit_and_opened_again_at_once_there_is_a_nonlinear() {
     new.loaded(&first);
     let shown = new.js(&first, "document.body.innerText");
     assert!(shown.as_str().unwrap().contains("already open"), "{shown}");
+    old.tell(&json!({ "hold_the_end": false }));
     assert!(old.ended().success());
     new.js(&first, "document.querySelector('button').click()");
     let page = new.page();
@@ -2829,10 +2833,11 @@ fn a_time_is_shown_as_the_mac_shows_it() {
         let problem = app.window("problem-");
         app.loaded(&problem);
         let shown = app.text(&problem);
-        let (_, time) = shown
-            .split_once("The newest backup is from today at ")
-            .unwrap();
+        // From today, or from a day with its name if midnight came since then.
+        let (_, time) = shown.split_once("The newest backup is from ").unwrap();
         let (time, _) = time.split_once(". ").unwrap();
+        let (day, time) = time.split_once(" at ").unwrap();
+        assert!(day == "today" || day.contains(' '), "{locale}: {day}");
         let (_, minutes) = time.split_once(':').unwrap();
         let after = minutes
             .trim_start_matches(|c: char| c.is_ascii_digit())
@@ -3911,6 +3916,7 @@ fn the_first_start_offers_a_link_to_non_and_the_second_doesnt() {
 
 /// How long the owner waits, with as much in the folder as after a long time.
 #[test]
+#[ignore = "takes six starts to measure one, see AGENTS.md"]
 fn how_long_a_start_takes_with_5000_issues() {
     let mac = Mac::new();
     mac.fill(|bench| drop(bench.fill(5000)));

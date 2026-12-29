@@ -1027,8 +1027,13 @@ test('another project takes nothing over from the one before, and the day window
   await page.getByRole('menuitem', { name: 'I checked it: still right' }).click({ force: true })
   await page.keyboard.press('Escape')
   await page.locator('.agreement').click()
-  await button(page, 'Add a rule').click({ force: true })
-  await expect(page.getByRole('textbox')).toHaveCount(0)
+  await expect(sent(page)).toHaveCount(0)
+  // What is written can still be written, and only saving waits.
+  await button(page, 'Add a rule').click()
+  await page.keyboard.type('Never by hand')
+  await expect(page.getByRole('textbox').last()).toHaveValue('Never by hand')
+  await expect(page.getByText('Kept only in this window until Nonlinear answers.').first()).toBeVisible()
+  await page.keyboard.press('Meta+Enter')
   await expect(sent(page)).toHaveCount(0)
 })
 
@@ -1076,11 +1081,9 @@ test('a project is made with all that was chosen, and Esc and Cancel keep it', a
   await expect(field(page, 'Name')).toHaveValue('Night shift')
   await meanwhile(page, 'works')
   await page.keyboard.press('Enter')
-  // While it is being made the window stays, whatever is pressed.
-  await page.keyboard.press('Escape')
-  await expect(page.getByRole('dialog')).toBeVisible()
-  await expect(sent(page)).toHaveCount(2)
+  // It may be closed while it is being made. That goes on, and nothing is made twice.
   await page.keyboard.press('Enter')
+  await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   const made = { team: 'TST', name: 'Night shift', goal: 'In the morning I see what they did.', color: 'done', state: null, priority: 0, lead: 'agent-b', starts_on: null, due_on: null }
   await expect(sent(page)).toHaveText([JSON.stringify({ owner: { add_project: made } }), JSON.stringify({ owner: { add_project: made } })])

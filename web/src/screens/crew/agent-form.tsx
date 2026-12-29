@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react'
+import { whileAway } from '../../parts/away.ts'
 import { faceName, faceNames, Portrait, type FaceName } from '../../icons/portraits.tsx'
 import { BothValues } from '../../parts/both-values.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -227,7 +228,7 @@ function Form(props: AgentFormProps) {
           <p className="agent-faceless">Every face is taken. The first letter of the name stands in.</p>
         )}
         <div className="agent-two">
-          <Field label="Name" value={shown.name} onChange={(text) => { write('name', text) }} error={trouble} autoFocus autoComplete="off" />
+          <Field label="Name" value={shown.name} onChange={(text) => { write('name', text) }} error={trouble} off={whileAway(off)} autoFocus autoComplete="off" />
           <Picker
             label="Runs on"
             showLabel
@@ -255,6 +256,7 @@ function Form(props: AgentFormProps) {
           label="Good at"
           value={shown.strengths}
           onChange={(text) => { write('strengths', text) }}
+          off={whileAway(off)}
           hint="Helps you to choose who gets an issue. You can leave it empty."
         />
         <div className="agent-where">

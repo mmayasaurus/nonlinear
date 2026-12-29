@@ -65,13 +65,13 @@ export function TrashScreen() {
     if (store.unsaved().some((one) => isOnItsWay(one) && putBackBy(one)?.some(isIt)) || isBack.has((one) => keyOf(one) === keyOf(item))) return
     for (const one of refused) if (putBackBy(one)?.some(isIt)) one.drop()
     const { kind, id } = item
-    store.send({ owner: { put_back: [{ kind, id }] } }, (back) => {
+    const issue = kind === 'issue' ? id : item.on
+    // A no is in the store, and said from there.
+    undoing.sent(store.send({ owner: { put_back: [{ kind, id }] } }, (back) => {
       const events = back?.events ?? []
       isBack.note(item, events[0])
-      undoing.changed(`${calledInTrash(item)} is back.`, events, withoutAccount(back?.needs_account ?? []))
-    }).answer.catch(() => {
-      // It is in the store, and said from there.
-    })
+      undoing.changed(`${calledInTrash(item)} is back.`, events, issue === null ? [] : [issue], withoutAccount(back?.needs_account ?? []))
+    }).answer)
   }
   const going = unsaved.filter(isOnItsWay).flatMap((one) => putBackBy(one) ?? [])
   return (

@@ -1,4 +1,5 @@
 import { useId } from 'react'
+import { whileAway } from '../../parts/away.ts'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Choices } from '../../parts/choices.tsx'
@@ -134,6 +135,7 @@ export function AccountAdd({ accounts, writing, isSaving = false, off, refused, 
             else writing.write(NAME, text)
           }}
           error={trouble}
+          off={whileAway(off)}
           autoComplete="off"
         />
       </form>

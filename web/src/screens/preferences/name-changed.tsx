@@ -41,6 +41,12 @@ export function NameChanged() {
             const text = store.drafts(ABOUT).drafts[NAME]?.text
             if (text === undefined) return
             store.write(ABOUT, NAME, null)
+            if (text.trim() !== mine) {
+              // Somebody has written on since that was sent, and nobody asked about those words.
+              // They go on from the name that stays.
+              store.write(ABOUT, NAME, text, typeof now === 'string' ? now : '')
+              return
+            }
             toast({
               text: words.putAway,
               note: words.itWas('Your name'),

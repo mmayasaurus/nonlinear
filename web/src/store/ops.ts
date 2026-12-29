@@ -52,9 +52,17 @@ export function claimIn(value: JsonValue): Had | null {
     : null
 }
 
+/** What a change wants once something else stands there. The rules for proof go out as a whole
+    table, and somebody picked one line of it: only that one goes onto what is there. */
+export function putOnto({ field, from, to }: Change, now: JsonValue): JsonValue {
+  const isTable = (one: JsonValue): one is { [key in string]: JsonValue } => typeof one === 'object' && one !== null && !Array.isArray(one)
+  if (field !== 'proof_rules' || !isTable(from) || !isTable(to) || !isTable(now)) return to
+  return { ...now, ...Object.fromEntries(Object.entries(to).filter(([kind, level]) => from[kind] !== level)) }
+}
+
 /** A later press can go on from another status. Only the claim seen at that press counts. */
 export function rebase(change: Change, from: JsonValue): Change {
-  if (change.field !== 'status') return { ...change, from }
+  if (change.field !== 'status') return { ...change, from, to: putOnto(change, from) }
   const status = statusNumber(from)
   return typeof status === 'number' ? { ...change, from: statusSeen(status, claimIn(change.from)) } : change
 }
@@ -124,9 +132,11 @@ export function draftAbout(what: What): string {
 
 export const prefThing = (key: string) => `pref ${key}`
 
-/** Blockers belong to the edit too, but aren't fields in changesOf. */
-export function changesBlockers(op: Op): boolean {
-  return typeof op === 'object' && 'edit_issue' in op && op.edit_issue.blocked_by.length + op.edit_issue.not_blocked_by.length > 0
+const ties = ['blocked_by', 'not_blocked_by', 'related', 'not_related', 'duplicate', 'not_duplicate'] as const
+
+/** Links belong to the edit too, but aren't fields in changesOf. */
+export function changesLinks(op: Op): boolean {
+  return typeof op === 'object' && 'edit_issue' in op && ties.some((key) => op.edit_issue[key]?.length)
 }
 
 // A missing met would let a later proof disappear without another question.
@@ -177,6 +187,7 @@ export function choiceOf(op: Op): string | undefined {
   if ('window' in op && typeof op.window === 'object') {
     if ('change_hooks' in op.window) return `hooks ${op.window.change_hooks.place}`
     if ('set_pref' in op.window) return prefThing(op.window.set_pref.key)
+    if ('count_tokens' in op.window) return 'count tokens'
   }
   if (!('owner' in op) || typeof op.owner === 'string') return undefined
   const { owner } = op
@@ -213,10 +224,11 @@ export function issuesOf(op: Op): string[] {
 }
 
 /** What else of the window looks different once this is done. */
-export function moreOf(op: Op): 'basics' | 'drafts' | 'asks' | 'crew' | 'backups' | 'brain' | undefined {
+export function moreOf(op: Op): 'basics' | 'drafts' | 'asks' | 'crew' | 'backups' | 'brain' | 'usage' | undefined {
   if (typeof op === 'string') return undefined
   if ('learn' in op) return 'brain'
   if ('window' in op && typeof op.window === 'object' && 'change_hooks' in op.window) return 'crew'
+  if ('window' in op && typeof op.window === 'object' && 'count_tokens' in op.window) return 'usage'
   const pref = prefOf(op)
   if ('owner' in op && typeof op.owner === 'object') {
     if ('answer' in op.owner || 'reject_report' in op.owner) return 'asks'
@@ -224,7 +236,9 @@ export function moreOf(op: Op): 'basics' | 'drafts' | 'asks' | 'crew' | 'backups
     if ('set_second_backup_folder' in op.owner) return 'backups'
   }
   if (pref) return isDraftKey(pref.key) ? 'drafts' : 'basics'
-  return changesOf(op).some(({ what }) => !('issue' in what)) ? 'basics' : undefined
+  const things = changesOf(op).map(({ what }) => what)
+  if (things.some((what) => 'fact' in what)) return 'brain'
+  return things.some((what) => !('issue' in what)) ? 'basics' : undefined
 }
 
 /** Each field that it changes, with what it expects to find there. A card that is dragged is a
@@ -276,9 +290,9 @@ export function changedIn(op: Op, field: Field, named: unknown, about?: string):
 export function withoutChange(op: Op, about: What, field: Field): Op | undefined {
   if (typeof op === 'string') return undefined
   if ('edit_issue' in op) {
-    const { id, changes, blocked_by, not_blocked_by } = op.edit_issue
+    const { id, changes } = op.edit_issue
     const left = isIt({ issue: id }, about) ? changes.filter((one) => one.field !== field) : changes
-    return left.length + blocked_by.length + not_blocked_by.length > 0 ? { edit_issue: { ...op.edit_issue, changes: left } } : undefined
+    return left.length > 0 || changesLinks(op) ? { edit_issue: { ...op.edit_issue, changes: left } } : undefined
   }
   if (!('edit' in op)) return undefined
   const edits = op.edit.map(({ what, changes }) => ({ what, changes: isIt(what, about) ? changes.filter((one) => one.field !== field) : changes }))
@@ -355,7 +369,7 @@ export const isWritten = (field: Field) => typed.has(field) || alsoWritten.has(f
     written: rather a word too many than one that is lost. */
 const picked: ReadonlySet<string> = new Set([
   'id', 'ids', 'issue', 'team', 'teams', 'sha', 'kind', 'parent', 'color', 'state', 'lead', 'portrait', 'starts_on',
-  'due_on', 'move_to', 'from', 'to', 'folder', 'key', 'anyway', 'place', 'does', 'program', 'seen', 'crew', 'held_by', 'blocked_by', 'not_blocked_by',
+  'due_on', 'move_to', 'from', 'to', 'folder', 'key', 'anyway', 'place', 'does', 'program', 'seen', 'crew', 'held_by', ...ties,
 ])
 
 /** Every text in a call that somebody would have to write once more if it were gone. */

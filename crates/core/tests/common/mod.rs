@@ -25,6 +25,16 @@ use serde_json::json;
 pub const MINUTE: i64 = 60_000;
 pub const DAY: i64 = 24 * 60 * MINUTE;
 
+/// A few cases here, or as many as the night asks for. Failures stay in the log.
+pub fn proptest_cases(usual: u32) -> ProptestConfig {
+    let mut config = ProptestConfig::default();
+    if std::env::var_os("PROPTEST_CASES").is_none() {
+        config.cases = usual;
+    }
+    config.failure_persistence = None;
+    config
+}
+
 const AGENTS: usize = 3;
 
 /// Changes the database the way a later call will, and says so in the history as
@@ -171,6 +181,8 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
                 let trash = b.store.trashed().unwrap();
                 format!("{:?} {}", trash.items, trash.unfinished)
             }
+            // What was counted and what the plans say are readings, and no event tells of them.
+            Part::Usage => format!("{}", b.store.counts_tokens().unwrap()),
             // Which there are and how they are set. The words of an answer come another way.
             Part::Chats => {
                 let list = b.store.chats(&ChatFind::default()).unwrap();

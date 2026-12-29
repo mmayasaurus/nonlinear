@@ -52,11 +52,11 @@ export function isUnseen(now: number, came: Came | null, changes: readonly Chang
 export function changedByOthers(before: readonly ShownLines[], shown: readonly ShownLines[], isOwn: (key: string) => boolean): string[] {
   if (before === shown) return []
   const ids = [...new Set([...before, ...shown].map(({ id }) => id))]
-  return ids.filter((id) => !changedIn(before.find((list) => list.id === id), shown.find((list) => list.id === id)).every(isOwn))
+  return ids.filter((id) => !changedIn(before.find((list) => list.id === id), shown.find((list) => list.id === id), isOwn).every(isOwn))
 }
 
 /** The lines of one list that aren't as they were. */
-function changedIn(before: ShownLines | undefined, shown: ShownLines | undefined): string[] {
+function changedIn(before: ShownLines | undefined, shown: ShownLines | undefined, isOwn: (key: string) => boolean): string[] {
   const [was, is] = [before?.keys ?? [], shown?.keys ?? []]
   const [had, has] = [new Set(was), new Set(is)]
   const others = [...was.filter((key) => !has.has(key)), ...is.filter((key) => !had.has(key))]
@@ -65,18 +65,21 @@ function changedIn(before: ShownLines | undefined, shown: ShownLines | undefined
   // A line can move in the same step in which another comes or goes.
   const keptBefore = others.length ? was.filter((key) => has.has(key)) : was
   const keptNow = others.length ? is.filter((key) => had.has(key)) : is
-  return [...others, ...reordered(keptBefore, keptNow), ...looks]
+  return [...others, ...reordered(keptBefore, keptNow, isOwn), ...looks]
 }
 
 const isSameRun = (one: readonly string[], other: readonly string[]) => one.length === other.length && one.every((key, i) => key === other[i])
 
 /** Of two orders of the same lines: the one line that went up or down, or all that stand
-    between the first and the last place that differ, if it was more than one. */
-function reordered(was: readonly string[], is: readonly string[]): string[] {
+    between the first and the last place that differ, if it was more than one. When two neighbors
+    change places it can have been either of them, and then it is one's own, if one of them is. */
+function reordered(was: readonly string[], is: readonly string[], isOwn: (key: string) => boolean): string[] {
   const from = was.findIndex((key, i) => key !== is[i])
   if (from < 0) return []
   const to = was.findLastIndex((key, i) => key !== is[i])
-  if (isSameRun(is.slice(from, to), was.slice(from + 1, to + 1))) return was.slice(from, from + 1)
-  if (isSameRun(is.slice(from + 1, to + 1), was.slice(from, to))) return was.slice(to, to + 1)
-  return was.slice(from, to + 1)
+  const wentDown = isSameRun(is.slice(from, to), was.slice(from + 1, to + 1)) ? was.slice(from, from + 1) : []
+  const wentUp = isSameRun(is.slice(from + 1, to + 1), was.slice(from, to)) ? was.slice(to, to + 1) : []
+  const either = [...wentDown, ...wentUp]
+  if (either.length === 0) return was.slice(from, to + 1)
+  return either.some(isOwn) ? either.filter(isOwn) : either.slice(0, 1)
 }

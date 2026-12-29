@@ -6,7 +6,7 @@ import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { callName } from './calls.ts'
 import { Lost, Refused } from './carrier.ts'
-import { asFrom, bothTexts, changedIn, changesBlockers, changesOf, choiceOf, claimIn, confirmed, conflictsWithProof, DRAFT, draftAbout, draftsOf, eachChange, isDraftKey, isKeptIn, isTyped, isWritten, keeps, nameAfter, prefOf, prefThing, rebase, statusNumber, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
+import { asFrom, bothTexts, changedIn, changesLinks, changesOf, choiceOf, claimIn, confirmed, conflictsWithProof, DRAFT, draftAbout, draftsOf, eachChange, isDraftKey, isKeptIn, isTyped, isWritten, keeps, nameAfter, ownerName, prefOf, prefThing, putOnto, rebase, statusNumber, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
 import { same } from './shown.ts'
 import { words } from './words.ts'
 
@@ -25,6 +25,8 @@ export type Winner = 'mine' | 'theirs' | 'both'
     - `changed`: somebody else changed the field first. `both` has the two values. */
 export interface Unsaved {
   key: number
+  /** The number that `send` gave. It stays when this is saved again, and `key` is a new one then. */
+  first: number
   op: Op
   /** When this was written, if it belongs to earlier data. */
   before?: number
@@ -128,6 +130,8 @@ export interface Around {
   isOver: (why: Refused) => void
   /** What the server said last about a field, if this window knows it. */
   valueNow: (what: What, field: Field) => JsonValue | undefined
+  /** What the owner is called on the server, if this window knows it. */
+  ownerNow: () => string | null | undefined
   /** The same of a list of lines, which has to be asked for. Nothing if it isn't one. */
   listNow: (what: What, field: Field) => Promise<JsonValue> | undefined
   keepDraft: (about: string, name: string, draft: { from: string; text: string }, now?: boolean) => void
@@ -174,7 +178,7 @@ const choicesOf = ({ op, choice = choiceOf(op) }: { op: Op; choice?: string }) =
 // A single pick can replace the whole request. Keep typed edits and anything else it changes.
 function singleChoice(op: Op) {
   const choice = choiceOf(op)
-  if (choice !== undefined || changesBlockers(op)) return choice
+  if (choice !== undefined || changesLinks(op)) return choice
   const [one, more] = changesOf(op)
   if (one && !more && !isWritten(one.change.field) && !inPieces(one.change.field)) return JSON.stringify([one.what, one.change.field])
   return undefined
@@ -197,7 +201,7 @@ export class Line {
 
   /** Puts a change in line. `answer` comes once the server has it, or with the first no.
       `then` happens once the server has it, also if that is after a no and "Save it again". */
-  add(op: Op, then: readonly Then[] = [], { first, repeat }: { first?: number; repeat?: string } = {}): { key: number; answer: Promise<JsonValue> } {
+  add(op: Op, then: readonly Then[] = [], { first, repeat, id = repeat }: { first?: number; repeat?: string; id?: string } = {}): { key: number; answer: Promise<JsonValue> } {
     const key = this.#around.nextKey()
     const at = Date.now()
     if (this.#before) {
@@ -215,7 +219,7 @@ export class Line {
       const one: Waiting = {
         key, at,
         first: first ?? key,
-        id: repeat ?? crypto.randomUUID(),
+        id: id ?? crypto.randomUUID(),
         ...(repeat && { mayBeDone: true }),
         op,
         choice,
@@ -383,8 +387,9 @@ export class Line {
     if (sent.length === 0) return
     this.#later = setTimeout(() => {
       this.#later = undefined
-      this.#around.draw()
+      // Before it is drawn. If the time were up only after that, nobody would draw it again.
       this.#lookLater()
+      this.#around.draw()
       // Never longer than the patience itself, whatever the clock says by now.
     }, Math.min(this.#around.slow, Math.max(1, Math.min(...sent) + this.#around.slow - Date.now())))
   }
@@ -523,7 +528,7 @@ export class Line {
         changesOf(op).some((other) => other.change.field === change.field && same(other.what, what) && follows(other.change, change)),
       ),
     }))
-    const isPassed = !changesBlockers(one.op) && heirs.length > 0 && heirs.every(({ next }) => next)
+    const isPassed = !changesLinks(one.op) && heirs.length > 0 && heirs.every(({ next }) => next)
     if (how === 'all or nothing' && !isPassed) return false
     for (const { what, change, next } of heirs) {
       if (!next) continue
@@ -760,7 +765,7 @@ export class Line {
       one,
       eachChange(one.op, (change, what) => {
         if (change.field !== field || !same(what, mine.what)) return change
-        const to = which === 'both' && texts ? bothTexts(texts.now, texts.mine, field) : change.to
+        const to = which === 'both' && texts ? bothTexts(texts.now, texts.mine, field) : putOnto(change, now)
         return { ...change, from: asFrom(field, now), to }
       }),
     )
@@ -898,9 +903,14 @@ export class Line {
     // an issue the question loads that by itself, together with who it was.
     // Basics has the group setting, but only the refusal says how many would lose a label.
     const losses = clash && (clash.field === 'group' || clash.field === 'pick_one') && typeof clash.now === 'object' && clash.now !== null
-    const now = clash?.what && !('issue' in clash.what) && !losses && one.untilLoad === 0 ? this.#around.valueNow(clash.what, clash.field) : undefined
+    const beside = clash?.what && !('issue' in clash.what) && !losses ? clash.what : undefined
+    const now =
+      !clash || one.untilLoad !== 0 ? undefined
+      : ownerName(op) !== undefined ? this.#around.ownerNow()
+      : beside && this.#around.valueNow(beside, clash.field)
     return {
       key,
+      first: one.first,
       op,
       ...this.#stateOf(one),
       needsYou: one.state === 'refused' || one.state === 'changed' || one.held !== undefined,

@@ -40,6 +40,14 @@ export interface Sending {
   isSaving: boolean
   /** Why the server said no, in its own words. */
   refused: string | undefined
+  /** Lets go of what was refused. */
+  forget?: () => void
+}
+
+/** A no goes away with the next letter: it was said of the words before. What is on its way is
+    left alone. */
+export function letGoOfNo({ refused, forget }: Sending) {
+  if (refused !== undefined) forget?.()
 }
 
 /** The rule behind `putAway`, for whatever keeps drafts itself: what a draft is once the

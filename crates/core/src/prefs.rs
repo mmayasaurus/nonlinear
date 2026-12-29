@@ -204,6 +204,57 @@ impl Store {
     }
 }
 
+/// The files that drafts name, by their hashes. A new issue that isn't filed yet has its files
+/// only there. Everybody who asks which files a database needs gets these through
+/// `files::files_in_use` or `backup_needs.rs`.
+///
+/// Whatever looks like the hash of a file counts, wherever it stands in a draft: only the
+/// window knows the form of one. But then it can be anything, such as a checksum that somebody
+/// has pasted. `true`: it surely is a file, because the window wrote it as one that was put on a
+/// new issue (`picksOf` in `web/src/screens/new/kept.ts`). Only of such a one can anybody say
+/// that it is missing.
+///
+/// `prefs`: the table, or how it is to be read.
+pub(crate) fn files_in_drafts(
+    conn: &Connection,
+    prefs: &str,
+) -> rusqlite::Result<BTreeMap<String, bool>> {
+    let mut files = BTreeMap::new();
+    let sql = format!("SELECT key, value FROM {prefs} WHERE {DRAFTS}");
+    let mut statement = conn.prepare(&sql)?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        // One that can't be read as a text is still no reason to have no backup.
+        let text =
+            |at| Ok::<_, rusqlite::Error>(String::from_utf8_lossy(row.get_ref(at)?.as_bytes()?));
+        let (key, stored) = (text(0)?, text(1)?);
+        for word in stored.split(|c: char| !c.is_ascii_hexdigit()) {
+            if word.len() == 64 {
+                files.entry(word.to_ascii_lowercase()).or_default();
+            }
+        }
+        if key.ends_with(PICKS) {
+            let draft = stored_draft(stored.into_owned());
+            let picks = as_draft(&draft).map_or("", |draft| draft.text);
+            for sha in picks.lines().filter_map(file_in) {
+                files
+                    .entry(sha.to_owned())
+                    .and_modify(|is_file| *is_file = true);
+            }
+        }
+    }
+    Ok(files)
+}
+
+/// How the name of the draft ends that has what was picked for a new issue.
+const PICKS: &str = ".picks";
+
+/// The hash in a line such as `file 0a1b… notes.txt`.
+fn file_in(line: &str) -> Option<&str> {
+    let (sha, _name) = line.trim().strip_prefix("file ")?.split_once(' ')?;
+    Some(sha)
+}
+
 /// What is kept under a name. Nonlinear only writes JSON there: what isn't is as good as
 /// nothing, and `unread` names it.
 fn pref(conn: &Connection, key: &str) -> Result<Option<Value>, CoreError> {
@@ -241,9 +292,10 @@ fn as_draft(value: &Value) -> Option<Draft<'_>> {
 /// What the owner has begun to write for an issue goes with it when it gets another ID,
 /// in the same step, and back with it too. Nothing is written over. Where a draft of that
 /// name is there already, the text that comes is added below it, and to a title behind
-/// it. Of two choices the newer one stays. Where something is there that is no draft, or can't be read any more, that stays
-/// as it is, and the draft that comes is kept beside it under a name of its own: it may be
-/// somebody's words all the same. What is no draft by its form stays where it is.
+/// it. Of two choices the newer one stays. Where something is there that is no draft, or can't
+/// be read any more, that stays as it is, and the draft that comes is kept beside it under a
+/// name of its own: it may be somebody's words all the same. What is no draft by its form
+/// stays where it is.
 pub(crate) fn take_drafts_along(tx: &Tx, old: &str, new: &str) -> Result<(), CoreError> {
     let (from, end) = (format!("{DRAFT}{old}."), format!("{DRAFT}{old}/"));
     let mut statement = tx

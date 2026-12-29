@@ -4,9 +4,9 @@ import { Ago, Lasting, When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { restKeys, useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Menu, MenuItem, MenuSection } from '../../parts/menu.tsx'
-import { Ask } from '../../parts/popup.tsx'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { StatusView } from '../../wire/StatusView.ts'
+import { EndClaimQuestion } from './end-claim.tsx'
 import { called } from './happened.ts'
 import { Face, useOwnDoing, type People } from './pieces.tsx'
 import { isOnItsWay, type Writing } from './props.ts'
@@ -25,16 +25,6 @@ interface HolderProps {
 /** The last one who said that it is finished. */
 export function finishedBy({ comments }: IssueView) {
   return comments.findLast(({ kind }) => kind === 'resolution')
-}
-
-/** What ending the claim does to the issue. Only work that is in progress goes back: a check
-    that ends leaves the issue where it is, and so does work in any other status. */
-function afterTheEnd({ claim, status, status_kind: kind }: IssueView, statuses: readonly StatusView[]): string {
-  if (!claim) return ''
-  if (claim.kind === 'check') return `The issue stays in ${status}.`
-  const todo = statuses.find((one) => one.kind === 'todo')?.name ?? 'To do'
-  const where = kind === 'progress' ? `goes back to ${todo}` : `stays in ${status}`
-  return `The issue ${where}, and what ${claim.crew} found out stays with it.`
 }
 
 /** Why nobody can be given the issue now, where the server would refuse it. */
@@ -129,7 +119,6 @@ export function Holder({ issue, people, statuses, writing, onEndClaim, onGive }:
 
   if (claim) {
     const { crew, since, last_heard: heard } = claim
-    const to = asks?.to ?? null
     return (
       <>
         {card(
@@ -154,35 +143,24 @@ export function Holder({ issue, people, statuses, writing, onEndClaim, onGive }:
           </>,
           why,
         )}
-        <Ask
-          title={to === null ? `End ${crew}’s claim?` : `Give it to ${to}, and end ${crew}’s claim?`}
+        <EndClaimQuestion
+          ending={{ crew, kind: claim.kind, status: issue.status, statusKind: kind }}
+          statuses={statuses}
+          to={asks?.to ?? null}
           about={id}
           anchor={box}
           isOpen={asks !== null}
           onClose={close}
           returnTo={() => holder.current}
           side="bottom end"
-          width={300}
-          answers={
-            <>
-              <Button
-                look="primary"
-                isPending={isGoing}
-                onPress={() => {
-                  close()
-                  did('claim', which)
-                  if (to === null) onEndClaim(crew)
-                  else onGive(to, crew)
-                }}
-              >
-                {to === null ? 'End the claim' : `Give it to ${to}`}
-              </Button>
-              <Button onPress={close}>Leave it</Button>
-            </>
-          }
-        >
-          {to === null ? afterTheEnd(issue, statuses) : `What ${crew} found out stays with it.`} {crew} is told at its next step.
-        </Ask>
+          isPending={isGoing}
+          onYes={() => {
+            did('claim', which)
+            const to = asks?.to ?? null
+            if (to === null) onEndClaim(crew)
+            else onGive(to, crew)
+          }}
+        />
       </>
     )
   }

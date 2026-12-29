@@ -144,6 +144,12 @@ pub use limits::{Reading, runs_out};
 // read them without this library.
 pub use moved::Moved;
 pub use nonlinear_wire::{
+    AccountLimits, AccountTokens, Agent, AgentStats, AgentTokens, Behind, Checks, Counts,
+    FilesRead, HowLong, IssueTokens, KnownLimits, Lasted, Limit, LimitView, ModelTokens,
+    NoIssueTokens, OtherTokens, ProgramTokens, ProjectStats, SessionFolder, StuckTimes, TokenDay,
+    Tokens, Took, WorkDay, WorkStats,
+};
+pub use nonlinear_wire::{
     AccountMove, AccountRemoved, AccountView, Accounts, AgentWork, AiProgram, AskView, AtWorkOn,
     Attached, AttachedFile, AttachmentView, Basics, Became, BeforeTrash, Change, ChangedSince,
     Changes, ClaimReply, ClaimView, CommentView, CopyKind, CrewMember, CrewName, CrewView,
@@ -156,11 +162,6 @@ pub use nonlinear_wire::{
     StatusView, TeamView, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, UsualSignIn,
     VersionView, What, WhichAccount,
 };
-pub use nonlinear_wire::{
-    AccountTokens, Agent, AgentStats, AgentTokens, Behind, Checks, Counts, HowLong, IssueTokens,
-    KnownLimits, Lasted, Limit, LimitView, ModelTokens, OtherTokens, ProgramTokens, ProjectStats,
-    StuckTimes, TokenDay, Tokens, Took, WorkDay, WorkStats,
-};
 // Chats with AI models.
 pub use nonlinear_wire::{
     BY_ITSELF, ChatFile, ChatFind, ChatList, ChatPage, ChatPlace, ChatRow, ChatSaid, ChatState,
@@ -169,7 +170,7 @@ pub use nonlinear_wire::{
 // `Moved` is what became of the data folder.
 pub use nonlinear_wire::{Moved as MovedIssue, MovedToTeam};
 // What the screens read beside the rows.
-pub use nonlinear_wire::{BrainPage, FactAsk, FactView, HistoryBy, Spent};
+pub use nonlinear_wire::{BrainPage, FactAsk, FactView, HistoryBy, HowMany, InSettings, Spent};
 pub use pulls::{Followed, RepoFacts, RepoSeen, RepoToAsk, SeenPull, is_repo_name};
 // What the screens asked for.
 pub use nonlinear_wire::{Filed, Had, Joining, NewFile};

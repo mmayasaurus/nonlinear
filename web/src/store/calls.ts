@@ -1,3 +1,4 @@
+import type { AccountLimits } from '../wire/AccountLimits.ts'
 import type { AccountRemoved } from '../wire/AccountRemoved.ts'
 import type { Accounts } from '../wire/Accounts.ts'
 import type { AskView } from '../wire/AskView.ts'
@@ -22,6 +23,7 @@ import type { HistoryLine } from '../wire/HistoryLine.ts'
 import type { Hit } from '../wire/Hit.ts'
 import type { HookChange } from '../wire/HookChange.ts'
 import type { HookPlace } from '../wire/HookPlace.ts'
+import type { InSettings } from '../wire/InSettings.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Joining } from '../wire/Joining.ts'
@@ -39,10 +41,13 @@ import type { Reported } from '../wire/Reported.ts'
 import type { RowsPage } from '../wire/RowsPage.ts'
 import type { RunsOn } from '../wire/RunsOn.ts'
 import type { SecondPlace } from '../wire/SecondPlace.ts'
+import type { SessionFolder } from '../wire/SessionFolder.ts'
 import type { Spent } from '../wire/Spent.ts'
+import type { Tokens } from '../wire/Tokens.ts'
 import type { Trash } from '../wire/Trash.ts'
 import type { Undone } from '../wire/Undone.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
+import type { WorkStats } from '../wire/WorkStats.ts'
 
 /** The name of a call: the whole of a short one, or the one key of the others. */
 type Name<O> = O extends string ? O : O extends object ? keyof O : never
@@ -84,8 +89,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   create: string
   edit: number[]
   edit_issue: number[]
-  relate: null
-  unrelate: null
+  relate: number[]
+  unrelate: number[]
   resolve: null
   done: Outcome
   learn: number
@@ -129,6 +134,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   alike: IssueRow[]
   time_spent: Spent
   as_text: string
+  in_settings: InSettings
   trash: Trash
   before_trash: BeforeTrash
   before_join: Joining
@@ -153,6 +159,11 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   show_in_finder: null
   new_window: null
   sign_in: null
+  limits: AccountLimits[]
+  tokens: Tokens
+  session_folders: SessionFolder[]
+  count_tokens: null
+  work_stats: WorkStats
   at_login: boolean
   github: GitHubNow
   repos_to_choose: RepoChoice[]
@@ -263,6 +274,7 @@ const windowKinds = {
   alike: 'looks',
   time_spent: 'looks',
   as_text: 'looks',
+  in_settings: 'looks',
   trash: 'looks',
   before_trash: 'looks',
   before_join: 'looks',
@@ -288,6 +300,11 @@ const windowKinds = {
   show_in_finder: 'once',
   new_window: 'once',
   sign_in: 'once',
+  limits: 'looks',
+  tokens: 'looks',
+  session_folders: 'looks',
+  count_tokens: 'changes',
+  work_stats: 'looks',
   at_login: 'once',
   github: 'looks',
   repos_to_choose: 'looks',

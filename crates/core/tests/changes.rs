@@ -24,9 +24,9 @@ use common::{
 };
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
-    AccountMove, Actor, AiProgram, Changes, CoreError, Ctx, HistoryLine, Home, IssueRow,
-    NewAccount, NewCrew, NewHandoff, Part, ProofFile, PullState, QUIET, Report, Rows, Sign, SignOn,
-    Spot, Start, Store, TrashKind, Trouble, WhichAccount,
+    AccountMove, Actor, AiProgram, Change, Changes, CoreError, Ctx, Edit, Field, HistoryLine, Home,
+    IssueRow, NewAccount, NewCrew, NewHandoff, Part, ProofFile, PullState, QUIET, Report, Rows,
+    Sign, SignOn, Spot, Start, Store, TrashKind, Trouble, What, WhichAccount,
 };
 use nonlinear_wire::Place;
 use proptest::prelude::*;
@@ -104,6 +104,27 @@ fn the_newest_event_is_named_as_its_line_of_the_history_names_it() {
     // And when it is asked up to that number, as a window does after a start.
     let again = &b.store.history(None, Some(newest.event + 1), 1).unwrap()[0];
     assert_eq!((again.at, &again.what), (newest.at, &newest.what));
+}
+
+/// The same number can be another event in other data, such as a backup that was put back and
+/// has gone on since. A window that takes it for its own would send its changes there.
+#[test]
+fn an_event_is_there_only_with_its_own_time_and_kind() {
+    let b = Bench::quick();
+    b.issue("An issue");
+    let seen = b.store.newest().unwrap();
+    b.pass(common::MINUTE);
+    b.issue("Another");
+    let newest = newest_event(&b);
+    assert!(b.store.has_event(&seen).unwrap());
+    let mut others = [seen.clone(), seen.clone(), seen.clone(), seen];
+    others[0].at += 1;
+    others[1].what = "issue.title".into();
+    others[2].event += 1;
+    others[3].event = newest + 1;
+    for other in others {
+        assert!(!b.store.has_event(&other).unwrap(), "{other:?}");
+    }
 }
 
 #[test]
@@ -465,7 +486,7 @@ fn changes_name_each_part_once() {
     let pref = parts(&|| b.store.set_pref(&owner_ctx(), "theme", json!(1)).unwrap());
     assert_eq!(pref, part(&[Part::Prefs]));
     let counting = parts(&|| b.store.count_tokens(&owner_ctx(), true).unwrap());
-    assert_eq!(counting, part(&[Part::Prefs]));
+    assert_eq!(counting, part(&[Part::Usage]));
     // Whoever types saves a draft at each pause. Nobody has to load anything else for that.
     let draft = |value| common::keep(&b, "draft.TST-1.comment", value);
     let written = parts(&|| draft(json!({ "from": "", "text": "Hm" })).unwrap());
@@ -1245,6 +1266,33 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &|| b.store.sign_off(&ctx(1)).unwrap(),
         &[("agent-b", "session.end", &there, "")],
     );
+    let title = b.store.view_issue(two).unwrap().title;
+    let same = nonlinear_wire::Change {
+        field: nonlinear_wire::Field::Title,
+        from: json!(title),
+        to: json!(title),
+    };
+    says(
+        &|| {
+            done(
+                b.store
+                    .edit_issue(
+                        &owner(),
+                        two,
+                        slice::from_ref(&same),
+                        Default::default(),
+                        true,
+                    )
+                    .unwrap(),
+            )
+        },
+        &[(
+            "owner",
+            "issue.outside",
+            "",
+            "Includes text from outside the crew",
+        )],
+    );
     let replies = "SELECT count(*) || ' replies older than 7 days' FROM requests";
     let replies: String = b
         .store
@@ -1436,6 +1484,35 @@ fn notice_text(b: &Bench) -> String {
     other.store.tell_trouble(Trouble::OldReplies, true).unwrap();
     assert!(b.store.open_asks().unwrap().is_empty());
     other.store.open_asks().unwrap().remove(0).question
+}
+
+#[test]
+fn history_warns_on_both_sides_of_an_outside_title_after_undo() {
+    let b = Bench::quick();
+    let id = b.issue("Mine");
+    let title = |from: &str, to: &str, outside| {
+        let change = common::edits::change(nonlinear_core::Field::Title, json!(from), json!(to));
+        b.store
+            .edit_issue(&owner_ctx(), &id, &[change], Default::default(), outside)
+            .unwrap()[0]
+    };
+    let outside = title("Mine", "From outside", true);
+    let clean = title("From outside", "Clean", false);
+    for event in [clean, outside] {
+        b.store.undo(&owner_ctx(), event, None).unwrap();
+    }
+    assert!(!b.store.view_issue(&id).unwrap().outside);
+    for issue in [Some(id.as_str()), None] {
+        let lines = b.store.history(issue, None, 20).unwrap();
+        let quoted: Vec<_> = lines
+            .iter()
+            .filter(|line| {
+                [line.before.as_deref(), line.after.as_deref()].contains(&Some("From outside"))
+            })
+            .collect();
+        assert_eq!(quoted.len(), 4);
+        assert!(quoted.iter().all(|line| line.outside), "{quoted:?}");
+    }
 }
 
 #[test]
@@ -1772,6 +1849,29 @@ fn a_line_of_the_history_names_its_issue() {
     assert_eq!(named(None), wanted("OTH-7"));
 }
 
+/// Whoever takes back one change after the other would go back and forth between two otherwise.
+#[test]
+fn a_line_of_the_history_says_what_it_takes_back() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let edits = [Edit {
+        what: What::Issue(id),
+        changes: vec![Change {
+            field: Field::Priority,
+            from: json!(0),
+            to: json!(1),
+        }],
+    }];
+    let changed = b.store.edit(&owner_ctx(), &edits).unwrap()[0];
+    let undone = b.store.undo(&owner_ctx(), changed, None).unwrap();
+    b.store.undo(&owner_ctx(), undone.events[0], None).unwrap();
+    let lines = b.store.history(None, None, 3).unwrap();
+    let step = |at: usize| lines[at].step;
+    let undoes: Vec<Option<i64>> = lines.iter().map(|line| line.undoes).collect();
+    assert_eq!(undoes, [step(1), step(2), None]);
+    assert!(lines.iter().all(|line| line.what == "issue.priority"));
+}
+
 #[test]
 fn why_a_claim_ended_is_said_in_words() {
     let b = Bench::quick();
@@ -1911,11 +2011,7 @@ fn the_world_of_the_tests_follows_an_issue_from_team_to_team() {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig {
-        // What fails is printed. No file is kept.
-        failure_persistence: None,
-        ..ProptestConfig::with_cases(32)
-    })]
+    #![proptest_config(common::proptest_cases(32))]
 
     #[test]
     fn whoever_follows_the_changes_holds_what_is_there(

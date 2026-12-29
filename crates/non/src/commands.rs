@@ -75,6 +75,7 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
             };
             return ending.end(Ok(done), None);
         }
+        Command::Hook { .. } => return crate::hook::run(given),
         Command::Mcp => return mcp::run(agent),
         _ => {}
     }
@@ -198,7 +199,7 @@ struct Claims {
 pub(crate) struct Ready {
     pub client: Client,
     pub place: Place,
-    show: Show,
+    pub(crate) show: Show,
     /// The agent's name as it was given, if the crew has it.
     name: Option<String>,
 }
@@ -235,6 +236,9 @@ impl Ready {
         place: Place,
         named: Option<Named>,
     ) -> Result<(Ready, Option<String>), Failed> {
+        if let Some(named) = &named {
+            client.inherit_number(named).map_err(Failed::new)?;
+        }
         let name = named.as_ref().map(|named| named.name.as_str());
         let signed_in = client
             .sign_in(name, WAIT)
@@ -245,6 +249,9 @@ impl Ready {
             // has to stop, whatever it asks for.
             if let Some(name) = client.retired(&place, &named.name) {
                 return Err(retired(&name));
+            }
+            if client.crew.is_some() {
+                return Err(Failed::new(crate::client::LOST_NUMBER));
             }
             let who = unknown(named);
             // If Nonlinear went back to a backup that doesn't have them, the spelling isn't
@@ -262,7 +269,7 @@ impl Ready {
         }
         let name = named
             .filter(|_| signed_in == SignedIn::Crew)
-            .map(|named| named.name);
+            .map(|named| client.current_name(named.name));
         let ready = Ready {
             client,
             place,
@@ -566,8 +573,9 @@ impl Ready {
                     )
                 })
             }
-            Command::Comment { id, text } => {
+            Command::Comment { id, text, outside } => {
                 let op = Op::Comment {
+                    outside: *outside,
                     id: id.clone(),
                     body: text.join(" "),
                 };
@@ -778,6 +786,7 @@ impl Ready {
 
     fn create(&mut self, command: &Command) -> Result<Done, Failed> {
         let Command::Create {
+            outside,
             title,
             team,
             desc,
@@ -814,7 +823,7 @@ impl Ready {
                 labels,
                 done_means: done_means.clone(),
                 touches: touches.clone(),
-                outside: false,
+                outside: *outside,
                 status: None,
                 owners: Vec::new(),
                 due_on: None,
@@ -876,6 +885,7 @@ impl Ready {
             issue: id.into(),
             name,
             sha,
+            file: None,
             from: file.from,
         };
         self.change(command, op, |_, attached: Attached| {

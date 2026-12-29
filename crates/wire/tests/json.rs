@@ -346,7 +346,13 @@ fn rows_and_what_they_come_with_look_like_this() {
         "why_not": "This was taken back already, so nothing changed.",
     });
     let read: HistoryLine = from_value(line.clone()).unwrap();
+    // Only an undo says what it takes back.
+    assert_eq!(read.undoes, None);
     assert_eq!(to_value(&read).unwrap(), line);
+    let mut undo = line;
+    undo["undoes"] = json!(8);
+    let read: HistoryLine = from_value(undo.clone()).unwrap();
+    assert_eq!(to_value(&read).unwrap(), undo);
 
     let draft = json!({
         "key": "draft.TST-1.comment", "value": { "from": "", "text": "Half a" }, "at": 1,
@@ -368,7 +374,7 @@ fn rows_and_what_they_come_with_look_like_this() {
         to_value(Part::ALL).unwrap(),
         json!([
             "teams", "projects", "labels", "crew", "brain", "asks", "inbox", "backups", "prefs",
-            "drafts", "trash", "chats"
+            "drafts", "trash", "usage", "chats"
         ])
     );
 }

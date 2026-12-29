@@ -3,6 +3,7 @@ import { useBasics, useDrafts, useStore, useUnsaved } from '../../store/hooks.ts
 import { ownerName } from '../../store/ops.ts'
 import { same } from '../../store/shown.ts'
 import type { Draft, Store, Unsaved } from '../../store/store.ts'
+import { useUndoing, type Undoing } from '../shell/undoing.tsx'
 import type { Writing } from './general.tsx'
 
 // What the agents call the owner is no field of a thing that is edited: a call of its own sets
@@ -25,10 +26,12 @@ type Then = (() => void) | undefined
 
 /** Sends a name. `from` is the one that it was written over: if that isn't there any more, the
     server says so, and `NameChanged` asks. If a name is on its way, this one goes after it. */
-function send(store: Store, name: string, from: string | null, then: Then, mine: RefObject<Draft | undefined>) {
+function send(store: Store, undoing: Undoing, name: string, from: string | null, then: Then, mine: RefObject<Draft | undefined>) {
   forget(store)
   const typed = store.drafts(ABOUT).drafts[NAME]?.text
-  store.send({ owner: { call_owner: { name, from } } }, () => {
+  // A no is said by the field, or by the window. The name is still a draft.
+  undoing.sent(store.send({ owner: { call_owner: { name, from } } }, (events) => {
+    undoing.noted(events ?? [], [], 'Your name was changed.')
     const left = store.drafts(ABOUT).drafts[NAME]
     if (left && left.text === typed) store.putAway(ABOUT, NAME, left.text)
     else if (left) {
@@ -38,9 +41,7 @@ function send(store: Store, name: string, from: string | null, then: Then, mine:
       if (same(mine.current, left)) mine.current = { from: name, text: left.text }
     }
     then?.()
-  }).answer.catch(() => {
-    // The field says why, or the window does. The name is still a draft.
-  })
+  }).answer)
 }
 
 export interface OwnersName {
@@ -58,6 +59,7 @@ export interface OwnersName {
 /** `isShown`: the field is on this page, with the no below it. Where it isn't, the window says it. */
 export function useOwnersName(isShown: boolean): OwnersName {
   const store = useStore()
+  const undoing = useUndoing()
   const shown = useBasics().owner_name ?? ''
   const { drafts, states } = useDrafts(ABOUT)
   const [draft, state] = [drafts[NAME], states[NAME]]
@@ -86,9 +88,9 @@ export function useOwnersName(isShown: boolean): OwnersName {
         forget(store)
         if (written) store.putAway(ABOUT, NAME, written.text)
         then?.()
-      } else send(store, name, before ? (ownerName(before.op) ?? null) : (written?.from ?? now) || null, then, mine)
+      } else send(store, undoing, name, before ? (ownerName(before.op) ?? null) : (written?.from ?? now) || null, then, mine)
     },
-    [store],
+    [store, undoing],
   )
   const leave = useMemo(
     () => () => {

@@ -5,6 +5,7 @@ import type { Op } from '../../wire/Op.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { RetiredView } from '../../wire/RetiredView.ts'
 import type { TrashId } from '../../wire/TrashId.ts'
+import { useUndoing } from '../shell/undoing.tsx'
 
 const ofOwner = (op: Op) => (typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' ? op.owner : undefined)
 const numberOf = (one: TrashId | undefined) => (one?.kind === 'crew' ? Number(one.id) : undefined)
@@ -43,6 +44,7 @@ export function useRetiredOnce(crew: readonly CrewView[]) {
     doesn't say so yet. */
 export function useBringingBack(retired: readonly RetiredView[]): { bringingBack: Record<number, Sending>; bringBack: (id: number) => void } {
   const store = useStore()
+  const undoing = useUndoing()
   const calls = useUnsaved()
   const [back, setBack] = useState<readonly number[]>([])
   const isRetired = useMemo(() => new Set(retired.map(({ id }) => id)), [retired])
@@ -70,11 +72,12 @@ export function useBringingBack(retired: readonly RetiredView[]): { bringingBack
     const mine = store.unsaved().filter((one) => one.before === undefined && broughtBack(one.op) === id)
     if (back.includes(id) || mine.some(({ needsYou }) => !needsYou)) return
     for (const { drop } of mine) drop()
-    store.send({ owner: { put_back: [{ kind: 'crew', id: String(id) }] } }, () => {
+    const name = retired.find((one) => one.id === id)?.name ?? 'An agent'
+    // A no is said by the line of that agent, or by the window if the page is gone.
+    undoing.sent(store.send({ owner: { put_back: [{ kind: 'crew', id: String(id) }] } }, (came) => {
       setBack((now) => [...now, id])
-    }).answer.catch(() => {
-      // The line of that agent says it, or the window if the page is gone.
-    })
+      undoing.noted(came?.events ?? [], [], `${name} is back in the crew.`)
+    }).answer)
   }
   return { bringingBack, bringBack }
 }

@@ -125,6 +125,27 @@ pub struct Counted {
     pub is_done: bool,
 }
 
+/// How many session files there are in these folders. It opens none.
+pub(crate) fn how_many(sources: &[Source]) -> usize {
+    let mut shared = Shared {
+        all: Vec::new(),
+        seen: HashSet::new(),
+    };
+    let folders = |source: &Source| source.folders().into_iter().filter(|one| one.is_dir());
+    for folder in sources.iter().flat_map(folders) {
+        shared.all.extend(folder.canonicalize());
+    }
+    let mut there = There::default();
+    for source in sources {
+        for folder in folders(source) {
+            if shared.is_new(source.program, &folder) {
+                there.look_into(source, &shared.all, &folder, 0);
+            }
+        }
+    }
+    there.files.len()
+}
+
 /// Counts what is new in these folders, which are all that there are: one that was read before and
 /// isn't among them is taken for one that no account has any more. What is in a folder that two
 /// accounts share is for the one that comes first.

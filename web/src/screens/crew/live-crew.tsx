@@ -184,7 +184,7 @@ function Adding({ form, onAdded }: FormProps & { onAdded: (id: number, agent: Ne
 function Changing({ id, form }: FormProps & { id: number }) {
   const store = useStore()
   const undoing = useUndoing()
-  const { send, isSaving, refused, forget } = useSend()
+  const { send, isSaving, refused, forget } = useSend(undoing.sent)
   const calls = useUnsaved({ crew: id })
   const afterYes = useAfterYes(form.onClose)
   const changing: Op = { edit: [{ what: { crew: id }, changes: [] }] }
@@ -230,7 +230,7 @@ function Changing({ id, form }: FormProps & { id: number }) {
         send({ edit: [{ what: { crew: id }, changes }] }, (events) => {
           then()
           afterYes()
-          undoing.changed(`${was.name} was changed.`, events ?? [])
+          undoing.changed(`${was.name} was changed.`, events ?? [], [])
         })
       }}
     />
@@ -248,8 +248,9 @@ interface RetiringProps {
 
 /** Asks for all that the agent has first: the list has only the first twenty lines. */
 function Retiring({ crew, isHere, off, returnTo, onClose }: RetiringProps) {
+  const undoing = useUndoing()
   const { answer, problem } = useAnswer({ window: { work_of: { crew: crew.id } } }, byWork)
-  const { send, isSaving, refused, forget } = useSend()
+  const { send, isSaving, refused, forget } = useSend(undoing.sent)
   // Once it is retired there is no such answer any more, and the question may still stand here.
   const [last, setLast] = useState(answer)
   if (answer && answer !== last) setLast(answer)
@@ -282,7 +283,10 @@ function Retiring({ crew, isHere, off, returnTo, onClose }: RetiringProps) {
         for (const { id, claim } of [...work.has, ...work.checks]) {
           if (claim && seen.includes(id)) had[id] = { crew: claim.crew, since: claim.since }
         }
-        send({ owner: { trash: [{ kind: 'crew', id: String(crew.id), had }] } })
+        send({ owner: { trash: [{ kind: 'crew', id: String(crew.id), had }] } }, (events) => {
+          // The list shows it, with the way back. This is for ⌘Z.
+          undoing.noted(events ?? [], [], `${crew.name} was retired.`)
+        })
       }}
     />
   )
