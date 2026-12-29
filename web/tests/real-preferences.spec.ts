@@ -1128,7 +1128,8 @@ test.describe('the trash', () => {
       await throwAway(nonlinear, id)
       await draft(nonlinear, id, 'comment')
     }
-    const page = await openWindow({ path: '/trash', mayComplain: true })
+    // The call that is cut off gets a line from WebKit.
+    const page = await openWindow({ path: '/trash', mayComplain: true, causes: [/^info: Web Inspector blocked \S+\/v1\/call from loading$/] })
     await page.getByRole('button', { name: 'Empty the trash' }).press('Enter')
     await ask(page).getByRole('button', { name: 'Tick all' }).press('Enter')
     await ask(page).getByRole('textbox').fill('remove')
