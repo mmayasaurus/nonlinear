@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { expectNoBarriers } from './gallery.ts'
 import { button, called, enter, expectGood, expectGoodInside, looks, open, others, smallLooks, take } from './planning.ts'
 
 // How big an issue is, and the vote on it.
@@ -204,7 +205,8 @@ test('a refusal when the vote is over stands in the box, and clears on the next 
   await expect(over(page)).toBeVisible()
   await expect(button(page, 'Take 5')).not.toHaveAttribute('data-pending')
   await expect(over(page).locator('.refused')).toHaveText('Not set. The server said no.')
-  await expectGoodInside(page, '[data-vote-over]')
+  // It lies in the page, not over it, so the page is looked at with it.
+  await expectNoBarriers(page)
 
   await enter(page, 'Leave it open')
   await expect(over(page).locator('.refused')).toBeEmpty()
