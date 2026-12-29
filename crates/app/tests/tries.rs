@@ -814,7 +814,9 @@ fn a_window_goes_to_no_other_address_whoever_wants_it() {
     app.send(json!({ "do": "navigate", "window": page, "url": out }));
     thread::sleep(A_MOMENT);
     assert_eq!(app.windows()[&page]["url"], before);
-    assert_eq!(app.js(&page, "document.title"), "Nonlinear");
+    // It is still our page, whatever it shows: a first start is called "Welcome to Nonlinear".
+    let title = app.js(&page, "document.title");
+    assert!(title.as_str().unwrap().ends_with("Nonlinear"), "{title}");
     assert!(elsewhere.heard().iter().all(String::is_empty));
     assert_eq!(app.windows().as_object().unwrap().len(), 1);
     assert!(app.asked_nothing("open_link"));

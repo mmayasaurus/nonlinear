@@ -60,9 +60,9 @@ export function PreferencesHead({ on, saving, written }: PreferencesHeadProps) {
 }
 
 /** One narrow column, which scrolls. */
-export function PreferencesColumn({ label, children }: { label: string; children: ReactNode }) {
+export function PreferencesColumn({ label, place, children }: { label: string; place: string; children: ReactNode }) {
   return (
-    <Scroller label={label} className="prefs-scroll">
+    <Scroller label={label} className="prefs-scroll" place={place}>
       <div className="prefs-column">{children}</div>
     </Scroller>
   )

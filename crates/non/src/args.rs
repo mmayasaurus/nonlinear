@@ -137,7 +137,7 @@ pub(crate) enum Command {
         #[arg(value_name = "ID")]
         id: String,
     },
-    /// Look through issues, comments, decisions and what was learned
+    /// Look through issues, comments, names of files, decisions and facts
     #[command(after_help = "Example:\n  non search microphone permission")]
     Search {
         /// Every one of them has to be there
