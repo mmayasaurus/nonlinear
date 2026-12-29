@@ -185,12 +185,29 @@ fn in_a_terminal_it_says_what_it_is_for() {
     let team = Team::new();
     let real = team.nobody().command(&["mcp"]);
     let mut terminal = Command::new("/usr/bin/script");
-    terminal.args(["-q", "/dev/null"]).arg(real.get_program());
-    terminal.args(real.get_args()).env_clear();
+    #[cfg(target_os = "macos")]
+    {
+        terminal.args(["-q", "/dev/null"]).arg(real.get_program());
+        terminal.args(real.get_args());
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let word =
+            |w: &std::ffi::OsStr| format!("'{}'", w.to_str().unwrap().replace('\'', "'\\''"));
+        let cmd = std::iter::once(real.get_program())
+            .chain(real.get_args())
+            .map(word)
+            .collect::<Vec<_>>()
+            .join(" ");
+        terminal.args(["-q", "-e", "-c", &format!("exec {cmd}"), "/dev/null"]);
+    }
+    terminal.env_clear();
     terminal.stdout(Stdio::piped()).stderr(Stdio::piped());
     // What ends the input in a terminal.
     let said = run(terminal, Some(b"\x04"));
-    if said.err.contains("openpty: Operation not permitted") {
+    if said.err.contains("openpty: Operation not permitted")
+        || said.err.contains("failed to create pseudo-terminal")
+    {
         eprintln!("SKIPPED: nothing gets a terminal here. Run this outside of the sandbox.");
         return;
     }

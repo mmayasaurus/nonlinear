@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
 use nonlinear_core::testing::{built, stand_in};
-use nonlinear_wire::{FolderId, ServerFile};
+use nonlinear_wire::{EVERYDAY_FOLDER, FolderId, ServerFile};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -158,7 +158,7 @@ fn it_needs_a_folder_and_never_takes_the_real_one() {
     refuses(&mut program(user.path()), "NONLINEAR_HOME isn't set");
     let mut empty = program(user.path());
     refuses(empty.env("NONLINEAR_HOME", ""), "NONLINEAR_HOME isn't set");
-    let real = user.path().join("Library/Application Support/Nonlinear");
+    let real = user.path().join(PathBuf::from_iter(EVERYDAY_FOLDER));
     for arguments in [&[][..], &["owner", "\"back_up_now\""]] {
         let mut command = program(user.path());
         command.env("NONLINEAR_HOME", &real).args(arguments);
@@ -763,26 +763,26 @@ fn a_hard_end_loses_nothing_that_the_owner_did_with_a_copy() {
     let made = place.user.path().join("made");
     fs::create_dir_all(made.join("project")).unwrap();
     fs::write(made.join("project/chapter.txt"), "A first draft.\n").unwrap();
-    let ditto = |args: [&std::ffi::OsStr; 5]| {
-        let done = Command::new("/usr/bin/ditto").args(args).status();
+    let tar = |args: [&std::ffi::OsStr; 5]| {
+        let done = Command::new("/usr/bin/tar").args(args).status();
         assert!(done.unwrap().success());
     };
-    let packed = made.join("project.zip");
-    ditto([
-        "-c".as_ref(),
-        "-k".as_ref(),
-        "--keepParent".as_ref(),
-        made.join("project").as_ref(),
+    let packed = made.join("project.tar");
+    tar([
+        "-cf".as_ref(),
         packed.as_ref(),
+        "-C".as_ref(),
+        made.as_ref(),
+        "project".as_ref(),
     ]);
-    let archive = shown("project.zip", &fs::read(&packed).unwrap());
+    let archive = shown("project.tar", &fs::read(&packed).unwrap());
     let folder = archive.parent().unwrap();
-    ditto([
-        "-x".as_ref(),
-        "-k".as_ref(),
-        "--rsrc".as_ref(),
+    tar([
+        "-xf".as_ref(),
         archive.as_ref(),
+        "-C".as_ref(),
         folder.as_ref(),
+        "project".as_ref(),
     ]);
     let chapter = folder.join("project/chapter.txt");
     fs::write(&chapter, "What the owner wrote all afternoon.\n").unwrap();
@@ -882,7 +882,7 @@ fn a_home_folder_for_tests_is_all_that_its_programs_hear_of() {
 #[test]
 fn a_page_for_tests_needs_a_test_copy() {
     let user = TempDir::new().unwrap();
-    let real = user.path().join("Library/Application Support/Nonlinear");
+    let real = user.path().join(PathBuf::from_iter(EVERYDAY_FOLDER));
     for (home, words) in [
         (None, "NONLINEAR_HOME isn't set"),
         (Some(&real), "is the real data folder"),

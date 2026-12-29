@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { capsOfLine, keyGroups } from '../src/keys.ts'
 import { enter, expectNoBarriers, middle, openGallery, openStill, palettes, pointAt, twice } from './gallery.ts'
+import { selectAll } from './keys.ts'
 
 const BIG = { width: 1440, height: 900 }
 const SMALL = { width: 960, height: 640 }
@@ -1220,7 +1221,7 @@ test('a line that means something else by now is gone, and several issues have t
   await page.keyboard.press('Enter')
   await expect(did(page)).toHaveCount(0)
   // Something newer was changed while "Undo the last change" is marked.
-  await page.keyboard.press('Meta+a')
+  await page.keyboard.press(selectAll)
   await page.keyboard.type('undo')
   await page.keyboard.press('ArrowDown')
   await expect(marked(page)).toHaveText(/^Undo the last change/)
@@ -1229,7 +1230,7 @@ test('a line that means something else by now is gone, and several issues have t
   await page.keyboard.press('Enter')
   await expect(did(page)).toHaveCount(0)
   // The page behind shows another issue now.
-  await page.keyboard.press('Meta+a')
+  await page.keyboard.press(selectAll)
   await page.keyboard.press('Backspace')
   await expect(line(page, 'Put it in the trash')).toHaveCount(1)
   await tryThis(page, { row: { id: 'TST-99', title: 'Another one' } })

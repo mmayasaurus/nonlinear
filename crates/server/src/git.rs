@@ -19,9 +19,11 @@ const PAUSE: Duration = Duration::from_millis(1);
 const NONE: i32 = 1;
 /// Apple's git, which only passes everything on to the one in its command line tools.
 /// Without those it opens a window that offers to install them.
+#[cfg(target_os = "macos")]
 const APPLES: &str = "/usr/bin/git";
 /// Says where those tools are, and ends with an error if there are none. By its manual
 /// only `--install` opens a window.
+#[cfg(target_os = "macos")]
 const FINDS_TOOLS: &str = "/usr/bin/xcode-select";
 
 pub(crate) struct Git<'a> {
@@ -61,9 +63,14 @@ pub(crate) struct Ignored {
 impl Git<'_> {
     /// Whether git answers at all for this worktree.
     pub(crate) fn answers(&self) -> bool {
-        let path = env::var_os("PATH").unwrap_or_default();
-        can_be_started(self.program, &path, Path::new(FINDS_TOOLS))
-            && self.ask(By::RulesAndIndex, b"./a\0".to_vec()).is_ok()
+        #[cfg(target_os = "macos")]
+        {
+            let path = env::var_os("PATH").unwrap_or_default();
+            if !can_be_started(self.program, &path, Path::new(FINDS_TOOLS)) {
+                return false;
+            }
+        }
+        self.ask(By::RulesAndIndex, b"./a\0".to_vec()).is_ok()
     }
 
     /// Which of these files and folders git ignores. All are named from the top of the
@@ -180,6 +187,7 @@ impl Git<'_> {
 
 /// Whether nobody is bothered if this program is started. It is looked for as the system
 /// does, in the folders of `path`.
+#[cfg(target_os = "macos")]
 fn can_be_started(program: &Path, path: &OsStr, finds_tools: &Path) -> bool {
     let mut files = env::split_paths(path).map(|folder| folder.join(program));
     let first = files.find(|file| file.is_file());
