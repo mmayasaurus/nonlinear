@@ -8,7 +8,8 @@
 //! 2. The chosen backup is copied into a new folder beside the data folder, whose name begins
 //!    with `.restoring-`, and checked. Its note is published in one step before the database
 //!    is copied. Each file gets a line in that note as it is made. The data folder is as it was.
-//! 3. The numbers in that copy go on above those that were given out until now. Every claim and
+//! 3. The numbers in that copy go on above those that were given out until now. If those can't
+//!    be read any more, the note says so, and then the owner's notice. Every claim and
 //!    every session in it is ended, each claim with a handoff that says why. Unfinished answers
 //!    are stopped and chats let go of the program's copies. An earlier mark for GitHub
 //!    goes. Only the copy changes.
@@ -123,6 +124,9 @@ struct Note {
     /// Something is there again that was removed from the trash for good after the backup.
     #[serde(default)]
     removed_again: bool,
+    /// Numbers that were given out after the backup can come again.
+    #[serde(default)]
+    numbers_again: bool,
     /// When the backup of how it was just before was made. None if there couldn't be one,
     /// because the database was damaged.
     #[serde(default)]
@@ -456,6 +460,7 @@ impl Store {
             crew_again: Vec::new(),
             more_crew_again: 0,
             removed_again: false,
+            numbers_again: false,
             of_now: backed_up.as_ref().map(|made| made.at),
             unsaved_answers,
             second: backed_up
@@ -523,6 +528,7 @@ impl Store {
         note.more_crew_again = u32::try_from(more).unwrap_or(u32::MAX);
         note.crew_again = again.crew.into_iter().take(NAMED).collect();
         note.removed_again = again.removed;
+        note.numbers_again = again.numbers;
         note.check_accounts = check_accounts;
         note.left_folders = left_folders;
         note.backups_stayed = !has_the_backups;
@@ -1371,7 +1377,12 @@ fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
             )
         }
     };
-    let again = words_about(&note.crew_again, note.more_crew_again, note.removed_again);
+    let again = words_about(
+        &note.crew_again,
+        note.more_crew_again,
+        note.removed_again,
+        note.numbers_again,
+    );
     if !is_original(&went.kept_as, note) {
         return format!(
             "{}{answers}{again}{accounts}{folders}{unchecked} {MISSING_BEFORE} Its name just after the change was \"{BUILD}{}\". \

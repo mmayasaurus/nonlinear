@@ -4360,3 +4360,35 @@ fn a_read_of_the_second_disk_can_hold_up_the_store_too() {
     assert!(tried.get());
     assert_eq!(p.store.snapshots().unwrap().len(), 1);
 }
+
+/// The numbers that were given out stand in the database that is damaged. If they can't be read,
+/// the owner hears that one can come a second time, and nothing says that it can't.
+#[test]
+fn if_the_numbers_cant_be_read_the_owner_hears_that_an_id_can_come_again() {
+    const AGAIN: &str = "can mean another issue now";
+    const ABOVE: &str = "above those that were given out";
+    for (what, is_told) in [
+        ("comments", false),
+        ("teams", true),
+        ("sqlite_sequence", true),
+    ] {
+        let mut p = place();
+        let snapshot = worked(&p.store, p.top.path());
+        p.close();
+        damage(&p, what);
+        p.again();
+        goes_back(&mut p, &snapshot);
+        let told = the_notice(&p.store);
+        assert_eq!(told.contains(AGAIN), is_told, "{what}: {told}");
+        let line: String = one(
+            &p.store,
+            "SELECT after FROM events WHERE kind = 'note' AND after LIKE '%this backup%'",
+        );
+        assert_eq!(line.contains(ABOVE), !is_told, "{what}: {line}");
+        assert_eq!(
+            issue(&p.store, "Next") == "TST-2",
+            what == "teams",
+            "{what}"
+        );
+    }
+}

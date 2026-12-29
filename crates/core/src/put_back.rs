@@ -118,17 +118,18 @@ pub(crate) fn settle(tx: &Tx) -> Result<(), CoreError> {
 
 // ---- What the database had that is replaced ----
 
-/// What Nonlinear can still read in the database that a backup takes the place of.
+/// What Nonlinear can still read in the database that a backup takes the place of. What is
+/// `None` can't be read.
 #[derive(Debug, Default)]
 pub(crate) struct Replaced {
     /// The last number of each table that gives none out twice.
-    last: BTreeMap<String, i64>,
+    last: Option<BTreeMap<String, i64>>,
     /// The next number for an issue, by the prefix of the team. Also of those that an earlier
     /// going back left out.
-    next: BTreeMap<String, i64>,
+    next: Option<BTreeMap<String, i64>>,
     /// The number of the last line of the history.
-    history: i64,
-    /// Who is in the crew, by number and by name. Nothing if that can't be read.
+    history: Option<i64>,
+    /// Who is in the crew, by number and by name.
     crew: Option<Vec<(i64, String)>>,
     /// What was removed from the trash for good.
     removed: Vec<(TrashKind, i64)>,
@@ -141,6 +142,9 @@ pub(crate) struct Again {
     pub crew: Vec<String>,
     /// Whether something is there again that was removed for good.
     pub removed: bool,
+    /// Whether a number can come again that was given out after the backup, because nobody can
+    /// read any more which those are.
+    pub numbers: bool,
 }
 
 /// What can be removed for good. Nobody of the crew ever is.
@@ -177,12 +181,15 @@ impl Replaced {
             .query_map([], |row| Ok((kind, row.get(0)?)))?
             .collect()
         };
-        let mut next = next_of_the_missing(conn).unwrap_or_default();
-        next.extend(numbers("SELECT prefix, next_number FROM teams").unwrap_or_default());
+        let next = || -> rusqlite::Result<BTreeMap<String, i64>> {
+            let mut next = next_of_the_missing(conn)?;
+            next.extend(numbers("SELECT prefix, next_number FROM teams")?);
+            Ok(next)
+        };
         Replaced {
-            last: numbers("SELECT name, seq FROM sqlite_sequence").unwrap_or_default(),
-            next,
-            history: newest_event(conn).unwrap_or_default(),
+            last: numbers("SELECT name, seq FROM sqlite_sequence").ok(),
+            next: next().ok(),
+            history: newest_event(conn).ok(),
             crew: crew().ok(),
             removed: REMOVABLE
                 .into_iter()
@@ -191,12 +198,22 @@ impl Replaced {
         }
     }
 
+    /// Whether nothing is missing of the numbers that were given out.
+    fn has_all_numbers(&self) -> bool {
+        let known = |numbers: &Option<BTreeMap<String, i64>>| {
+            let numbers = numbers.as_ref();
+            numbers.is_some_and(|all| all.values().all(|number| *number < TOO_HIGH))
+        };
+        known(&self.last) && known(&self.next) && self.history.is_some_and(|last| last < TOO_HIGH)
+    }
+
     /// Lets the numbers in the copy of a backup go on above those that were given out until
     /// now. They stand in branches, in notes and in what agents remember, and would mean
     /// something else otherwise. For before anything new is written there.
     pub(crate) fn numbers_go_on(&self, tx: &Tx) -> Result<(), CoreError> {
         let sound = |number: i64| (1..TOO_HIGH).contains(&number);
-        for (table, last) in self.last.iter().filter(|(_, last)| sound(**last)) {
+        let last = self.last.iter().flatten();
+        for (table, last) in last.filter(|(_, last)| sound(**last)) {
             let raised = tx.conn.execute(
                 "UPDATE sqlite_sequence SET seq = max(seq, ?2) WHERE name = ?1",
                 params![table, last],
@@ -214,7 +231,8 @@ impl Replaced {
             }
         }
         let mut missing = next_of_the_missing(tx.conn)?;
-        for (prefix, next) in self.next.iter().filter(|(_, next)| sound(**next)) {
+        let next = self.next.iter().flatten();
+        for (prefix, next) in next.filter(|(_, next)| sound(**next)) {
             let raised = tx.conn.execute(
                 "UPDATE teams SET next_number = max(next_number, ?2) WHERE prefix = ?1",
                 params![prefix, next],
@@ -227,9 +245,14 @@ impl Replaced {
         keep_next(tx, &missing)?;
         // The history gives a line the number after the last one. So this line gets a number
         // above all, and the others follow.
-        let until_then = if sound(self.history) { self.history } else { 0 };
-        let words = "Nonlinear went back to this backup. New issues, comments and lines in the \
-                     history get numbers above those that were given out until then.";
+        let until_then = self.history.filter(|last| sound(*last)).unwrap_or_default();
+        let words = if self.has_all_numbers() {
+            "Nonlinear went back to this backup. New issues, comments and lines in the history \
+             get numbers above those that were given out until then."
+        } else {
+            "Nonlinear went back to this backup. It couldn't read all the numbers that were \
+             given out until then, so some of them can come again."
+        };
         tx.conn.execute(
             "INSERT INTO events(id, at, actor, kind, before, after)
              VALUES(?1, ?2, ?3, 'note', 'null', ?4)",
@@ -245,7 +268,10 @@ impl Replaced {
 
     /// What the copy of a backup has that was gone from the database that it replaces.
     pub(crate) fn back_again(&self, tx: &Tx) -> Result<Again, CoreError> {
-        let mut again = Again::default();
+        let mut again = Again {
+            numbers: !self.has_all_numbers(),
+            ..Again::default()
+        };
         if let Some(crew) = &self.crew {
             // Somebody can have another name by now, or have been added anew.
             let numbers: BTreeSet<i64> = crew.iter().map(|one| one.0).collect();
@@ -309,7 +335,7 @@ fn keep_next(tx: &Tx, missing: &BTreeMap<String, i64>) -> Result<(), CoreError> 
 
 /// What the owner's notice says about that. `more` is how many of the crew there are besides
 /// those that are named.
-pub(crate) fn words_about(crew: &[String], more: u32, removed: bool) -> String {
+pub(crate) fn words_about(crew: &[String], more: u32, removed: bool, numbers: bool) -> String {
     let mut words = String::new();
     if !crew.is_empty() {
         let names: Vec<String> = crew.iter().map(|name| format!("\"{name}\"")).collect();
@@ -325,6 +351,11 @@ pub(crate) fn words_about(crew: &[String], more: u32, removed: bool) -> String {
     }
     if removed {
         words += " What you removed from the trash for good after the backup is there again.";
+    }
+    if numbers {
+        words += " Nonlinear couldn't read all the numbers that were given out after the backup. \
+                  So an ID in a branch, a pull request or a note from after the backup can mean \
+                  another issue now. Look at the issue before you go by such an ID.";
     }
     words
 }

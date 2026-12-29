@@ -60,7 +60,8 @@ Read these before you change anything. The project owner is "the owner".
   the copies says what can come again then. Whoever keeps something else in the database that is only true
   on the day it was saved ends it there too. When Nonlinear itself goes back, the numbers go on
   above those that were given out, so a new table whose numbers stand in other places has
-  `AUTOINCREMENT`.
+  `AUTOINCREMENT`. If the database before is too damaged to say which those are, the notice says
+  that they can come again.
 - **Exit codes:** 0 worked, 1 error, 2 stand down.
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
   an `events` row. Five exceptions, because they would bury the real history:
