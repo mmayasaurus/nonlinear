@@ -9,6 +9,8 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::slice;
 
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use nonlinear_wire::hex;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};
@@ -453,9 +455,9 @@ fn with_their_words(conn: &Connection, issue: i64, lines: &mut Value) -> Result<
 const ONLY_THE_LAST: &str = "By now some of these labels are in a group that allows only one, so \
                              only the last of those";
 
-/// What was there and what is there again, once all has gone back. `at` is the newest event
-/// from before that.
-fn changed_since(conn: &Connection, since: Since, at: i64) -> Result<ChangedSince, CoreError> {
+/// What was there and what is there again, once all has gone back. `newest` is the newest
+/// event from before that.
+fn changed_since(conn: &Connection, since: Since, newest: i64) -> Result<ChangedSince, CoreError> {
     let Since {
         event,
         thing,
@@ -467,11 +469,16 @@ fn changed_since(conn: &Connection, since: Since, at: i64) -> Result<ChangedSinc
         Field::Teams => json!(teams_in_words(conn, &thing)?),
         _ => now(conn, &thing, field)?,
     };
-    let (by, at) = who_changed(conn, [event, at], &thing, field)?;
+    let (by, at) = who_changed(conn, [event, newest], &thing, field)?;
     let words = |value| value_words(conn, field, value);
     let also = match field {
         // Nobody has put another one on or taken one off, so it is about their groups.
         Field::Labels if by.is_none() => Some(format!("{ONLY_THE_LAST} would be on.")),
+        // The same name on both sides: only when each check was tells them apart.
+        Field::CheckedBy if was == back && !was.is_null() => {
+            let times = checks_around(conn, &thing, newest)?;
+            Some(both_checks(times, &TimeZone::system()))
+        }
         _ => losing_words(&was),
     };
     Ok(ChangedSince {
@@ -484,6 +491,47 @@ fn changed_since(conn: &Connection, since: Since, at: i64) -> Result<ChangedSinc
         also,
         what: thing.name,
     })
+}
+
+/// When a fact was checked: as it was before this step, and as it is again now. `newest` is the
+/// newest event from before the step. An older check can have no time, and then there is none here.
+fn checks_around(
+    conn: &Connection,
+    fact: &Thing,
+    newest: i64,
+) -> Result<[Option<Ms>; 2], CoreError> {
+    let sql = "SELECT before ->> 'checked_at' FROM events
+               WHERE id > ?1 AND kind = 'brain.checked_by' AND after ->> 'brain' = ?2
+               ORDER BY id LIMIT 1";
+    let was: Option<Option<Ms>> = conn
+        .query_row(sql, [newest, fact.id], |r| r.get(0))
+        .optional()?;
+    Ok([was.flatten(), fact.column(conn, "checked_at")?.as_i64()])
+}
+
+/// Says when both checks were, for whoever has to pick one of two with the same name. By the
+/// calendar and never "today", because the mark of the question has these words in it.
+fn both_checks([now, back]: [Option<Ms>; 2], zone: &TimeZone) -> String {
+    let zoned = |at: Ms| {
+        let at = Timestamp::from_millisecond(at).ok()?;
+        Some(at.to_zoned_datetime(zone.clone()))
+    };
+    let at = [now, back].map(|at| at.and_then(zoned));
+    // The day is enough, unless both were on the same one.
+    let forms = ["%-d %B %Y", "%-d %B %Y at %H:%M", "%-d %B %Y at %H:%M:%S"];
+    let said = |form| {
+        at.each_ref()
+            .map(|at| at.as_ref().map(|at| at.strftime(form).to_string()))
+    };
+    let differ = forms.into_iter().map(said).find(|[now, back]| now != back);
+    let [now, back] = differ.unwrap_or_else(|| said(forms[2]));
+    let was =
+        |at: Option<String>| at.map_or("has no known date".into(), |at| format!("is from {at}"));
+    format!(
+        "The check there now {}. The one that would come back {}.",
+        was(now),
+        was(back)
+    )
 }
 
 /// A short mark of what somebody is asked about, so that a yes says what it is a yes to: this
@@ -819,3 +867,7 @@ impl Told {
         Ok(said.join(" "))
     }
 }
+
+#[cfg(test)]
+#[path = "undo_tests.rs"]
+mod undo_tests;

@@ -1876,9 +1876,22 @@ fn undoing_an_older_check_asks_before_replacing_a_newer_one_and_marks_its_day() 
         assert_eq!(fact(&b, id).checked_at, Some(t3));
 
         let asked = undo(&b, middle).unwrap_err();
-        let CoreError::ChangedSince { shown, .. } = asked else {
+        let CoreError::ChangedSince { shown, changed } = asked else {
             panic!("expected ChangedSince for middle={middle_to:?}, got {asked:?}");
         };
+        // The name is the same on both sides, so the question says both days.
+        assert_eq!(changed[0].now, changed[0].back);
+        let day = |at: i64| {
+            let at = jiff::Timestamp::from_millisecond(at).unwrap();
+            let at = at.to_zoned_datetime(jiff::tz::TimeZone::system());
+            at.strftime("%-d %B %Y").to_string()
+        };
+        let both = format!(
+            "The check there now is from {}. The one that would come back is from {}.",
+            day(t3),
+            day(t1)
+        );
+        assert_eq!(changed[0].also.as_deref(), Some(both.as_str()));
         assert_eq!(fact(&b, id).checked_at, Some(t3));
 
         // A fourth check at T4 invalidates the mark from T3.
@@ -1899,6 +1912,16 @@ fn undoing_an_older_check_asks_before_replacing_a_newer_one_and_marks_its_day() 
         b.store.undo(&owner_ctx(), middle, Some(&fresh)).unwrap();
         assert_eq!(fact(&b, id).checked_at, Some(t1));
     }
+
+    // With two names the question needs no days.
+    let id = owner_learns(&b, "rule", "Be brief.", None);
+    let first = check(id, None, Some("owner"));
+    b.pass(DAY);
+    check(id, Some("owner"), Some("agent-a"));
+    let CoreError::ChangedSince { changed, .. } = undo(&b, first).unwrap_err() else {
+        panic!("expected a question");
+    };
+    assert_eq!(changed[0].also, None);
 
     // Even if T3 happened at the exact same millisecond as T2, undoing T2 must still ask.
     let id = owner_learns(&b, "rule", "Be quick.", None);
