@@ -21,7 +21,7 @@ import type { FromStore } from '../panes/store.ts'
 import { useKept, useSaid } from '../team/kept.ts'
 import { MoreOptions, TeamStep, type TeamStepProps } from '../team/step.tsx'
 import { NotYet, useWritten, type StepWriting } from '../team/written.tsx'
-import { saveInTurn } from './in-turn.ts'
+import { madeRuleId, markMadeMoved, noteMadeRule, saveInTurn } from './in-turn.ts'
 import { cleaned, draftOf, isSame, NEW, read, textOf, textOfDraft, wordsOf } from './draft.ts'
 import type { RuleKnown } from './kinds.tsx'
 import type { RuleDraft, RuleView, Tried } from './made-of.ts'
@@ -71,16 +71,15 @@ function useBegun({ team, rules, useDrafts, write }: RulesProps) {
     },
   }
   const { drafts, writeOver, throwAway } = writing
-  // A new rule that was written on while it was saved is one that is there by now.
+  // A new rule that was written on while it was saved belongs to the rule ID that its save returned.
   const { [NEW]: fresh } = drafts
-  const savedAs = fresh && fresh.from !== '' ? read(fresh.from).words : undefined
-  const made = savedAs && rules.findLast((rule) => isSame(wordsOf(rule), savedAs))
-  const madeId = made && drafts[String(made.id)] === undefined ? made.id : undefined
+  const madeId = madeRuleId(about, fresh, rules, drafts)
   const joined = Object.keys(drafts).find((name) => read(drafts[name]?.text ?? '').others.length > 0)
   useEffect(() => {
     if (madeId === undefined || !fresh) return
     writeOver(String(madeId), fresh.text, fresh.from)
     throwAway(NEW)
+    markMadeMoved(about, fresh.from)
   })
   useEffect(() => {
     const its = joined === undefined ? undefined : drafts[joined]
@@ -198,12 +197,16 @@ export function Rules(props: RulesProps) {
       // In a dialog that is closed nobody reads it.
       isSeen: () => openNow.current === its,
     }, async () => {
-      saved = await saveInTurn(about, name, now, onSave)
+      saved = await saveInTurn(about, its, now, onSave)
     }, () => {
       setSaid(`The rule “${now.name}” is on.`)
-      writing.putAway(name, text)
-      // A new rule that was written on is a change of that rule by now.
-      if (name === NEW && saved !== undefined) writing.putAway(String(saved), text)
+      if (name === NEW && saved !== undefined) {
+        // A new rule that was written on is a change of that rule by now.
+        if (noteMadeRule(about, text, saved)) writing.putAway(name, text)
+        writing.putAway(String(saved), text)
+      } else {
+        writing.putAway(name, text)
+      }
     })
   }
   /** What there is to say of a draft in the list: nothing while it is on its way. */

@@ -295,10 +295,25 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
         return Ok(id.map_or(Absent, |id| Item(TrashKind::Team, id)));
     }
     if kind == "room" {
-        // `room-project-2` goes with its project. The others go with nothing that the trash can
-        // hold. The room of an issue has the issue's own ID.
-        let project = name.strip_prefix("project-").and_then(|id| id.parse().ok());
-        return Ok(project.map_or(Absent, |id| Item(TrashKind::Project, id)));
+        // `room-project-2` goes with its project. The room of everyone, `room-one-4` and
+        // `room-pair-4-5` go with nothing that the trash can hold. The room of an issue has the
+        // issue's own ID. Any other kind is one that nobody knows here yet.
+        let is_number = |id: &str| id.parse::<i64>().is_ok();
+        return Ok(match name.split_once('-') {
+            None if name == "everyone" => Absent,
+            Some(("project", id)) => id
+                .parse()
+                .map_or(Unknown, |id| Item(TrashKind::Project, id)),
+            Some(("one", id)) if is_number(id) => Absent,
+            Some(("pair", both))
+                if both
+                    .split_once('-')
+                    .is_some_and(|(a, b)| is_number(a) && is_number(b)) =>
+            {
+                Absent
+            }
+            _ => Unknown,
+        });
     }
     if matches!(kind, "template" | "rules") {
         // `template-1-new`, `template-1-7` and `rules-1` begin with the number of the team.
@@ -365,8 +380,11 @@ fn issue_draft(conn: &Connection, name: &str, field: &str) -> Result<Subject, Co
         Err(CoreError::Invalid(_)) => return Ok(Subject::Unknown),
         Err(e) => return Err(e),
     };
-    if let Some(comment) = without_copy_number(field)
+    // A comment that is changed, or that becomes a decision or a fact: both begin with a copy of it.
+    let field = without_copy_number(field);
+    if let Some(comment) = field
         .strip_prefix("comment ")
+        .or_else(|| field.strip_prefix("become c"))
         .and_then(|n| n.parse::<i64>().ok())
     {
         let belongs = conn.query_row(
@@ -426,6 +444,8 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.TST-1.comment 1-2",
                 "draft.TST-1.comment 1-2-2",
                 "draft.comment-1.body",
+                "draft.TST-1.become c1",
+                "draft.TST-1.become c1-2",
             ],
         ),
         (
@@ -472,6 +492,7 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
             Absent,
             &[
                 "draft.TST-1.comment 99",
+                "draft.TST-1.become c99",
                 "draft.ask-8.answer 8",
                 "draft.owner.name",
                 "draft.owner.name-2",
@@ -535,6 +556,19 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
             ],
         ),
     ];
+    // A kind of room that nobody knows yet could keep a copy of anything.
+    b.store.read(|conn| {
+        for name in [
+            "draft.room-later-1.comment",
+            "draft.room-everyone-2.comment",
+            "draft.room-one-x.comment",
+            "draft.room-pair-4.comment",
+            "draft.room-project-x.comment",
+        ] {
+            assert_eq!(draft_of(conn, name)?, Unknown, "{name}");
+        }
+        Ok(())
+    })?;
     // Before the issue and comment existed, and with a missing team and status,
     // none of those names should be mistaken for an unfamiliar format.
     b.store.read(|conn| {
@@ -676,7 +710,12 @@ fn about_draft(conn: &Connection, subject: Subject, field: &str) -> Result<Strin
         }
         TrashKind::Comment => match item.issue {
             Some(issue) => format!(
-                "change a comment on {}",
+                "{} {}",
+                if field.starts_with("become ") {
+                    "make something of a comment on"
+                } else {
+                    "change a comment on"
+                },
                 crate::issues::issue_name(conn, issue)?
             ),
             None => format!("change {}", item.name),

@@ -65,7 +65,7 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
   }
   const move = (key: string, to: DropTarget | 'end') => {
     const its = placeOf(lines, favorites, folders, key, to)
-    if (!its || off !== undefined) return
+    if (!its) return
     onMove(its)
     // In a folder that is folded it can't be seen.
     focusAfterMove(() => lineOf(key) ?? (its.into === null ? null : lineOf(keyOf({ folder: its.into }))))

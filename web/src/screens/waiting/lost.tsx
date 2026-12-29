@@ -18,6 +18,14 @@ export interface LostProps extends Pick<FromStore, 'useUnsaved' | 'useAllDrafts'
   again?: number | null
 }
 
+/** Where words were written that were begun as an answer to this question, which has one by now. */
+export function overAnswer(ask: AskView, text: string, unsaved: ReturnType<FromStore['useUnsaved']>): string | null {
+  // The very words that are on their way aren't over: they may be the answer in a moment.
+  if (answerOnItsWay(unsaved, ask.id)?.answer === text.trim()) return null
+  // An agent only said that there was an answer: on "Waiting on you" it can still be given.
+  return `as an answer to “${questionOf(ask.question).asked}”${saidNothing(ask) ? '' : ', which is over'}`
+}
+
 /** The one key for a draft of any issue: what it is about, and its name there. */
 const lostKey = (about: string, name: string) => JSON.stringify([about, name])
 
@@ -34,9 +42,9 @@ export function Lost({ asks, checks, knowsAll, again = null, useAllDrafts, useUn
       // An open one has its field. So has one that an agent answered without saying how, and
       // one that is being answered again.
       if (ask && (id === again || ask.answered_at === null || saidNothing(ask))) return null
-      // The very words that are on their way aren't over: they may be the answer in a moment.
+      if (ask) return overAnswer(ask, text, unsaved)
       if (answerOnItsWay(unsaved, id)?.answer === text.trim()) return null
-      return ask ? `as an answer to “${questionOf(ask.question).asked}”, which is over` : `as an answer to a question about ${about} that isn’t here any more`
+      return `as an answer to a question about ${about} that isn’t here any more`
     }
     const check = checkOfDraft(name)
     if (check === null) return null

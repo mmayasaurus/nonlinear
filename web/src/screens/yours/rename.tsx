@@ -88,7 +88,7 @@ export function Rename({ name, taken, what, onName, onClose, off: own }: RenameP
         off={off}
         onChange={setText}
         onBlur={() => {
-          if (isOver.current || off !== undefined || save()) return
+          if (isOver.current || save()) return
           isOver.current = true
           toast({ text: `“${name}” keeps its name`, note: error ?? '' })
           onClose()

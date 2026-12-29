@@ -1202,6 +1202,29 @@ test('when the lead goes, its name can still be copied or put away after another
   await expect(lost(page)).toHaveCount(0)
 })
 
+test('what a project is for keeps its lines: Enter begins a new one, and leaving or ⌘Enter saves', async ({ page }) => {
+  await open(page, 'ProjectSettings')
+  const goal = field(page, 'What it is for')
+  await goal.fill('Read the plan first.\nThen ask.')
+  await expect(goal).toHaveValue('Read the plan first.\nThen ask.')
+  await goal.press('Meta+ArrowDown')
+  await goal.press('Enter')
+  await page.keyboard.type('Then begin.')
+  await expect(sent(page)).toHaveCount(0)
+  await goal.press('Meta+Enter')
+  const [first, second] = ['Read the plan first.\nThen ask.\nThen begin.', 'Read the plan first.\nThen ask.\nThen begin!']
+  await expect(sent(page).last()).toHaveText(edit({ project: 3 }, 'goal', 'It is pleasant to look at all day, in light and in dark.', first))
+  // The made-up store takes one save after the other, and drops one that comes too early.
+  await expect(page.locator('.project-saved')).toHaveText('Everything is saved')
+  // One letter that is mended later joins nothing together.
+  await expect(goal).toHaveValue(first)
+  await goal.press('Meta+ArrowDown')
+  await goal.press('Backspace')
+  await page.keyboard.type('!')
+  await page.keyboard.press('Tab')
+  await expect(sent(page).last()).toHaveText(edit({ project: 3 }, 'goal', first, second))
+})
+
 test('a setting that isn’t saved says so with a way to save it, and another project takes nothing over', async ({ page }) => {
   await page.clock.install()
   await open(page, 'ProjectSettings')
@@ -1330,6 +1353,22 @@ test('“Leave it” in the Inbox goes out once, and a no is said beside it', as
   await expect(button(page, 'Leave it')).toBeFocused()
   await meanwhile(page, 'works')
   await page.keyboard.press('Enter')
+  await expect(option(page, /in the room of TST-34/)).toHaveCount(0)
+})
+
+test('“Leave it” in the Inbox isn’t sent again before the line goes', async ({ page }) => {
+  await open(page, 'InboxCircle', { late: '1' })
+  await option(page, /in the room of TST-34/).click()
+  await title(page, 'agent-g and agent-f went back and forth 3 times')
+  await button(page, 'Leave it').focus()
+  await page.keyboard.press('Enter')
+  await expect(sent(page).filter({ hasText: 'leave_circle' })).toHaveCount(1)
+  // The server has answered, and the line is still there.
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 700)))
+  await page.keyboard.press('Enter')
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 200)))
+  await expect(sent(page).filter({ hasText: 'leave_circle' })).toHaveCount(1)
+  await meanwhile(page, 'shows')
   await expect(option(page, /in the room of TST-34/)).toHaveCount(0)
 })
 

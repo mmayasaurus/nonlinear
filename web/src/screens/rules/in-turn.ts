@@ -1,5 +1,7 @@
+import type { Draft } from '../../parts/drafts.ts'
+import { inTurn } from '../team/in-turn.ts'
 import { isSame } from './draft.ts'
-import type { RuleDraft, RuleWords } from './made-of.ts'
+import type { RuleDraft, RuleView, RuleWords } from './made-of.ts'
 
 /** What the server has taken, and of which rule. */
 interface Taken {
@@ -9,10 +11,6 @@ interface Taken {
 
 const wordsOf = ({ name, only_if, then, before }: RuleDraft): RuleWords => ({ name, only_if, then, on: true, before })
 
-/** The last save of each rule that is on its way, by its draft. It belongs to the window and not to
-    a page: whoever comes back to the rules can save once more before the first answer is there. */
-const underWay = new Map<string, Promise<Taken | undefined>>()
-
 /** Saves a rule after what is on its way of it. Then it goes on from what that one saved: else the
     server would find a change of somebody else, which was the owner's own, or a new rule would be
     made twice. If just these words are there by then, nothing is sent. Gives the number of the
@@ -20,26 +18,51 @@ const underWay = new Map<string, Promise<Taken | undefined>>()
 export async function saveInTurn(about: string, name: string, draft: RuleDraft, save: (draft: RuleDraft) => Promise<number>): Promise<number> {
   const keyOf = (its: string) => `${about} ${its}`
   const words = wordsOf(draft)
-  const mineOf = [keyOf(name)]
-  const before = underWay.get(keyOf(name))
-  const run = async (): Promise<Taken> => {
-    const done = await before
-    if (!done) return { id: await save(draft), words }
-    // A new rule has a number by now, and is gone on with under that.
-    mineOf.push(keyOf(String(done.id)))
-    underWay.set(keyOf(String(done.id)), quiet)
+  const { id } = await inTurn<Taken>(keyOf(name), async (done, moveTo) => {
+    if (!done) {
+      const saved = await save(draft)
+      // A new rule has a number by now, and is gone on with under that.
+      moveTo(keyOf(String(saved)))
+      return { id: saved, words }
+    }
+    moveTo(keyOf(String(done.id)))
     if (isSame(done.words, words) && done.words.before === words.before) return done
-    return { id: await save({ ...draft, id: done.id, before: done.words.before === words.before ? null : words.before, from: done.words }), words }
-  }
-  // `run` waits at once, so `quiet` is there before it goes on.
-  const mine = run()
-  // A no to this one says nothing about the next one. That goes out as it was written.
-  const quiet: Promise<Taken | undefined> = mine.catch(() => undefined)
-  underWay.set(keyOf(name), quiet)
-  try {
-    const { id } = await mine
-    return id
-  } finally {
-    for (const one of mineOf) if (underWay.get(one) === quiet) underWay.delete(one)
-  }
+    const saved = await save({ ...draft, id: done.id, before: done.words.before === words.before ? null : words.before, from: done.words })
+    return { id: saved, words }
+  })
+  return id
+}
+
+/** Which rule a team's `new` draft became when its save succeeded. Belongs to the window so it
+    survives leaving and returning to the Rules page, and never guesses a rule by matching words. */
+const made = new Map<string, { id: number; from: string; moved: boolean }>()
+
+/** Notes the rule ID returned by saving a `new` draft. Returns `false` if that rule's remaining
+    draft was already moved off `new` (so a follow-up save won't touch a brand-new draft in `new`). */
+export function noteMadeRule(about: string, from: string, id: number): boolean {
+  const before = made.get(about)
+  if (before && before.id === id && before.moved) return false
+  made.set(about, { id, from, moved: false })
+  return true
+}
+
+/** Marks that the remaining `new` draft was moved onto its rule's own draft key. */
+export function markMadeMoved(about: string, from: string): void {
+  const one = made.get(about)
+  if (one && one.from === from) one.moved = true
+}
+
+/** The number of the rule that a remaining draft of `new` belongs to, once that rule is present
+    and has no draft of its own yet. */
+export function madeRuleId(
+  about: string,
+  fresh: Draft | undefined,
+  rules: readonly Pick<RuleView, 'id'>[],
+  drafts: Readonly<Record<string, Draft>>,
+): number | undefined {
+  if (!fresh || fresh.from === '') return undefined
+  const one = made.get(about)
+  if (!one || one.moved || one.from !== fresh.from) return undefined
+  if (drafts[String(one.id)] !== undefined) return undefined
+  return rules.some(({ id }) => id === one.id) ? one.id : undefined
 }

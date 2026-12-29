@@ -121,7 +121,7 @@ export function atTime(at: Ms, now: Ms): string {
 
 /** Behind "until": "4:10 PM", "tomorrow", "Tuesday", "January 9" */
 export function untilDay(at: Ms, now: Ms): string {
-  return isToday(at, now) ? when(at, now, 'time') : when(at, now, 'at').replace(/ at [^ ]+ [AP]M$/, '')
+  return isToday(at, now) ? when(at, now, 'time') : when(at, now, 'at').replace(/ at \S+\s[AP]M$/, '')
 }
 
 // ---------- Who hears it, and when ----------
@@ -182,7 +182,7 @@ export function hearingSaid({ room, named, everybody, holder, asHolder, both, ci
   if (everybody) return 'Everybody who is on shift hears this at their next step.'
   // What is said on an issue goes to whoever has it, also if nobody is named.
   const isTold = typeof room === 'object' && 'issue' in room && named.length === 0 && holder !== undefined
-  const tells = [...named, ...(holder && (asHolder || isTold) && !named.includes(holder) ? [holder] : [])]
+  const tells = [...named, ...(holder && (asHolder || isTold) && !named.some(({ id }) => id === holder.id) ? [holder] : [])]
   if (tells.length === 0) {
     const nobody = asHolder ? 'Nobody has it now. Whoever takes it hears this first. ' : ''
     return `${nobody}${everybodyIn(room)} reads it the next time they look.${asHolder ? '' : ' To reach one at its next step, write @ and the name.'}`

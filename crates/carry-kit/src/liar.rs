@@ -66,6 +66,7 @@ pub struct Liar {
     lies: Vec<Lie>,
     /// How often, from 0 to 1.
     often: f64,
+    nonlinear: Option<Option<String>>,
     memory: Arc<Mutex<Memory>>,
 }
 
@@ -81,11 +82,30 @@ impl Liar {
         Liar {
             lies: lies.to_vec(),
             often: often.clamp(0.0, 1.0),
+            nonlinear: None,
             memory: Arc::new(Mutex::new(Memory {
                 random: StdRng::seed_from_u64(seed),
                 earlier: BTreeMap::new(),
                 told: BTreeMap::new(),
             })),
+        }
+    }
+
+    /// Replaces the `nonlinear` response header, or removes it when `None`.
+    pub fn with_nonlinear(mut self, value: Option<&str>) -> Liar {
+        self.nonlinear = Some(value.map(str::to_owned));
+        self
+    }
+
+    fn rewrite_nonlinear(&self, headers: &mut HeaderMap) {
+        let Some(value) = &self.nonlinear else {
+            return;
+        };
+        headers.remove(CARRY_HEADER);
+        if let Some(value) = value
+            && let Ok(value) = axum::http::HeaderValue::from_str(value)
+        {
+            headers.insert(CARRY_HEADER, value);
         }
     }
 
@@ -346,19 +366,10 @@ async fn through(State(before): State<Arc<Before>>, request: Request) -> Respons
 impl Before {
     // Forward the original upgrade so the carrier checks the real Origin.
     async fn line(&self, mut request: Request) -> Option<Response> {
-        let host = self
-            .address
-            .strip_prefix("http://")?
-            .parse::<axum::http::uri::Authority>()
-            .ok()?;
-        let stream = task::spawn_blocking(move || {
-            crate::sockets::small_stream((
-                host.host().trim_matches(['[', ']']),
-                host.port_u16().unwrap_or(80),
-            ))
-        })
-        .await
-        .ok()??;
+        let at = crate::raw::host_and_port(self.address.strip_prefix("http://")?)?;
+        let stream = task::spawn_blocking(move || crate::sockets::small_stream(at))
+            .await
+            .ok()??;
         stream.set_nonblocking(true).ok()?;
         let stream = tokio::net::TcpStream::from_std(stream).ok()?;
         let (mut send, conn) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
@@ -367,6 +378,7 @@ impl Before {
         task::spawn(conn.with_upgrades());
         let client = hyper::upgrade::on(&mut request);
         let mut reply = send.send_request(request).await.ok()?;
+        self.liar.rewrite_nonlinear(reply.headers_mut());
         if reply.status() == StatusCode::SWITCHING_PROTOCOLS {
             let server = hyper::upgrade::on(&mut reply);
             let liar = self.liar.clone();
@@ -487,7 +499,9 @@ impl Before {
             answer.get_or_insert(got);
         }
         let Some((mut parts, mut body)) = answer else {
-            return Some(taken(headers));
+            let mut reply = taken(headers);
+            self.liar.rewrite_nonlinear(reply.headers_mut());
+            return Some(reply);
         };
         if let Some(from) = from
             && let Some((said, mut frames)) = unbundle::<Value>(&body)
@@ -498,6 +512,7 @@ impl Before {
         // The length may be another one now, and hyper says it by itself.
         parts.headers.remove("content-length");
         parts.headers.remove("transfer-encoding");
+        self.liar.rewrite_nonlinear(&mut parts.headers);
         Some(Response::from_parts(parts, Body::from(body)))
     }
 

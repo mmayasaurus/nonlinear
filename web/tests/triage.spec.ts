@@ -459,6 +459,23 @@ test('it can go to the backlog, where no agent begins on it yet, and that is sai
   await expect(page.locator('.triage-to')).toContainText('and an agent can begin on it.')
 })
 
+test('if a team has two statuses of the same kind, choosing the second one sends it there', async ({ page }) => {
+  await openStill(page, 'Triage', { ready: '' })
+  await pause(page)
+  await page.getByRole('button', { name: /Where it goes/ }).click()
+  await option(page, 'Ready next').click()
+  await page.clock.runFor(100)
+  await noneOpen(page)
+  await expect(page.locator('.triage-to')).toContainText('Ready next')
+  await expect(page.locator('.triage-to')).toContainText('and an agent can begin on it.')
+  await pause(page)
+  await page.keyboard.press('1')
+  await answered(page)
+  await expect(sent(page)).toHaveText([taken('TST-53', 'Ready next')])
+  // Nothing is carried over to the next one.
+  await expect(page.locator('.triage-to')).toContainText('To do')
+})
+
 const missing = (page: Page) => page.getByRole('dialog', { name: /^Take TST-\d+: something is missing$/ })
 const level = (page: Page, name: string) => missing(page).getByRole('radio', { name, exact: true })
 const given = (changes: object[], issue = 'TST-53') => JSON.stringify({ edit: [{ what: { issue }, changes }] })

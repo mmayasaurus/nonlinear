@@ -13,10 +13,10 @@ const keyOf = (line: Line | undefined): string | undefined => (line && 'said' in
 /** Whether the owner has written something since. Older messages that came in above say nothing
     about that. */
 export function wroteSince(before: readonly Line[], now: readonly Line[]): boolean {
-  const last = before.findLast((line) => 'said' in line)
-  if (!last) return false
-  const from = now.findLastIndex((line) => keyOf(line) === keyOf(last))
-  return now.slice(from + 1).some((line) => 'said' in line && isOwn(line.said))
+  const there = new Set(before.flatMap((line) => keyOf(line) ?? []))
+  // The newest that is still there. The last one may have been put in the trash.
+  const from = now.findLastIndex((line) => there.has(keyOf(line) ?? ''))
+  return from >= 0 && now.slice(from + 1).some((line) => 'said' in line && isOwn(line.said))
 }
 
 /** Where the newest ones begin. That goes on in steps, and not with every message: if a long talk

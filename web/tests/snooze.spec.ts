@@ -336,7 +336,14 @@ test('nor to one that is on its way, also not once that is over', async ({ page 
   await others(page, 'going', 'TST-17')
   await page.keyboard.press('h')
   await others(page, 'going')
-  await expect(page.locator('[data-issue=TST-17]').getByRole('button', { name: 'Wake it, TST-17' })).toBeEnabled()
+  // It is as if it wasn't pressed: the next key counts.
+  await page.keyboard.press('s')
+  await expect(page.getByRole('menu', { name: 'Status of TST-17' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  // And if it begins while the menu is open, that goes.
+  await page.keyboard.press('h')
+  await expect(page.getByRole('menu', { name: 'Snooze TST-17 until' })).toBeVisible()
+  await others(page, 'going', 'TST-17')
   await expect(page.getByRole('menu')).toHaveCount(0)
 })
 

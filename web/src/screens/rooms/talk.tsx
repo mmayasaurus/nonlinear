@@ -6,18 +6,19 @@ import { Portrait } from '../../icons/portraits.tsx'
 import { When } from '../../parts/ago.tsx'
 import { Button, IconButton, MayBeOff } from '../../parts/button.tsx'
 import { dayAt } from '../../parts/days.ts'
-import type { Sending } from '../../parts/drafts.ts'
-import { useGoesAway, useSentIt } from '../../parts/hanging.ts'
+import type { Draft, Sending } from '../../parts/drafts.ts'
+import { useGoesAway } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { Menu, MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
+import { askOfDraft } from '../../parts/question.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { Title } from '../../parts/title.tsx'
-import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { Asked, askTitle, Left, OneFile } from '../issue/activity.tsx'
 import { called } from '../issue/happened.ts'
+import { LostAmongAll, overAnswer } from '../waiting/lost.tsx'
 import { KeepsPlace, useAtEnd } from './at-end.ts'
 import { becomeDraft } from './become.tsx'
 import { useInSight } from './in-sight.ts'
@@ -25,8 +26,9 @@ import type { AgentNow, CircleView, MadeOf, Name, NamedView, SaidView } from './
 import { whoCanBeNamed } from './naming.ts'
 import { newsOf } from './news.ts'
 import type { TalkProps } from './props.ts'
+import { useSentOnce } from './taken.ts'
 import { useNow } from './use-now.ts'
-import { agentsReach, atTime, beginning, circleSaid, circleWhy, isOwn, isSettled, nameSaid, reachOf, saidKey, settledSaid, talksOf, writerOf, type Entry, type Reach } from './words.ts'
+import { agentsReach, atTime, beginning, circleSaid, circleWhy, isOwn, isSettled, nameSaid, reachOf, roomKey, saidKey, settledSaid, talksOf, writerOf, type Entry, type Reach } from './words.ts'
 import { Write } from './write.tsx'
 import './rooms.css'
 
@@ -66,11 +68,11 @@ export function RoomTalk(props: TalkProps & { small?: boolean }) {
 }
 
 const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField: () => HTMLElement | null }) {
-  const { here, page, circle, writing, off, hidesSettled = false, isLoading = false, toField } = props
+  const { here, page, circle, off, hidesSettled = false, isLoading = false, toField } = props
   const { lines, newest, wrote, hasEarlier, hasLater, earlier, later, follow } = useInSight(page?.lines)
   const entries = useMemo(() => talksOf(lines), [lines])
   const shown = hidesSettled ? entries.filter((one) => !isSettled(one)) : entries
-  const { box, isAtEnd, lookUp, toggled } = useAtEnd({
+  const { box, isAtEnd, lookUp, lookDown, leave, toggled } = useAtEnd({
     hasNewest: !hasLater,
     last: newest && saidKey(newest.id),
     wrote,
@@ -81,6 +83,18 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
   const list = useNextLine()
   const keys = new Set(lines.flatMap((line) => ('said' in line ? [saidKey(line.said.id)] : [])))
   const isWhole = !hasEarlier && page?.more === false
+  const unsaved = props.useUnsaved()
+  /** Words that have no field here any more. The answer to a question is a draft of its issue, also
+      where the room is that of a project. */
+  const gone = (about: string, name: string, { text }: Draft) => {
+    if (page === null) return null
+    if (name.startsWith('become ')) return about === roomKey(here.room) && !keys.has(name.slice(7)) ? 'about a message that isn’t on this page' : null
+    const id = askOfDraft(name)
+    if (id === null) return null
+    const line = page.lines.find((one) => 'asks' in one && one.asks.id === id)
+    if (line && 'asks' in line) return line.asks.answer === null ? null : overAnswer(line.asks, text, unsaved)
+    return about === issueOf({ here }) && !page.more ? `as an answer to a question about ${about} that isn’t here any more` : null
+  }
   return (
     <>
       <News page={page} />
@@ -89,21 +103,21 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
       <div ref={box} className="room-scrolls" role="group" aria-label={`What was said in ${here.name}`} tabIndex={0}>
         <div>
           {(hasEarlier || page?.more === true) && (
-            <Further isPending={isLoading && !hasEarlier} returnTo={toBox} onPress={() => { if (!earlier()) props.onEarlier() }}>Show earlier messages</Further>
+            <Further isPending={isLoading && !hasEarlier} returnTo={toBox} onPress={() => { leave(); if (!earlier()) props.onEarlier() }}>Show earlier messages</Further>
           )}
           <ol ref={list} className="room-lines">
             {page?.lines.length === 0 && circle === null && <NothingYet name={here.name} isEveryone={here.room === 'everyone'} />}
             {withDays(shown).map(({ day, at, entry }, i) => (
               <DayAndEntry key={entry.key} day={day} at={at} isFrom={i === 0 && isWhole && typeof here.room === 'object' && 'issue' in here.room} entry={entry} {...props} onToggled={toggled} />
             ))}
-            {circle && !hasLater && <Circle circle={circle} toField={toField} off={off} leaving={props.leaving} onLeave={props.onLeaveCircle} />}
+            {circle && !hasLater && <Circle key={`${roomKey(circle.room)} ${String(circle.at)}`} circle={circle} toField={toField} off={off} leaving={props.leaving} onLeave={props.onLeaveCircle} />}
           </ol>
           {hasLater && <Further isPending={false} returnTo={toBox} onPress={later}>Show later messages</Further>}
         </div>
       </div>
-      <KeepsPlace box={box} isAtEnd={isAtEnd} lookUp={lookUp} of={shown} />
+      <KeepsPlace box={box} isAtEnd={isAtEnd} lookUp={lookUp} lookDown={lookDown} of={shown} />
       <div className="room-lost">
-        <YouWereWriting {...writing} gone={(name) => (name.startsWith('become ') && page !== null && !keys.has(name.slice(7)) ? 'about a message that isn’t on this page' : null)} />
+        <LostAmongAll useAllDrafts={props.useAllDrafts} write={props.write} gone={gone} />
       </div>
     </>
   )
@@ -257,7 +271,7 @@ function Talk({ said, answers, ...props }: TalkOfProps) {
   const key = saidKey(said.id)
   const sending = settling[key]
   const inside = <Messages said={said} answers={answers} {...props} />
-  const settle = (settled: boolean) => { onSettle(said.id, settled) }
+  const settle = (settled: boolean, then: () => void) => { onSettle(said.id, settled, then) }
   /** What is there after a talk was settled or opened: the button that does the opposite. */
   const goesOn = () => line.current?.querySelector<HTMLElement>('.room-settled-line, .room-again button') ?? line.current
 
@@ -265,7 +279,7 @@ function Talk({ said, answers, ...props }: TalkOfProps) {
     return (
       <li ref={line} data-key={key} className="room-talk-of" tabIndex={-1}>
         {inside}
-        {said.opened_again && <Again said={said} opened={said.opened_again} sending={sending} off={off} returnTo={goesOn} onSettle={() => { settle(true) }} />}
+        {said.opened_again && <Again key={said.opened_again.at} said={said} opened={said.opened_again} sending={sending} off={off} returnTo={goesOn} onSettle={(then) => { settle(true, then) }} />}
         <Refused what="Not settled.">{sending?.refused}</Refused>
       </li>
     )
@@ -280,7 +294,7 @@ function Talk({ said, answers, ...props }: TalkOfProps) {
           <span className="room-settled-who"><strong><Words>{who}</Words></strong>, {many}</span>
           {!isOpen && <span className="room-settled-about"><Title lines={1}>{`“${beginning(said.text)}”`}</Title></span>}
         </MayBeOff>
-        {isOpen && <OpenAgain sending={sending} off={off} returnTo={goesOn} onOpen={() => { settle(false) }} />}
+        {isOpen && <OpenAgain sending={sending} off={off} returnTo={goesOn} onOpen={(then) => { settle(false, then) }} />}
       </div>
       <Refused what="Not opened.">{sending?.refused}</Refused>
       {isOpen && <div id={id} className="room-settled-all">{inside}</div>}
@@ -288,31 +302,34 @@ function Talk({ said, answers, ...props }: TalkOfProps) {
   )
 }
 
+/** Nothing is on its way. */
+const still: Sending = { isSaving: false, refused: undefined }
+
 interface SettlesProps {
   sending: Sending | undefined
   off: string | undefined
   returnTo: () => HTMLElement | null
 }
 
-function OpenAgain({ sending, off, returnTo, onOpen }: SettlesProps & { onOpen: () => void }) {
-  const sentIt = useSentIt(sending?.isSaving ?? false)
-  const box = useGoesAway<HTMLSpanElement>(returnTo, sentIt.isOwn)
+function OpenAgain({ sending = still, off, returnTo, onOpen }: SettlesProps & { onOpen: (then: () => void) => void }) {
+  const { isBusy, isOwn: isTheirs, send } = useSentOnce(sending)
+  const box = useGoesAway<HTMLSpanElement>(returnTo, isTheirs)
   return (
     <span ref={box} className="room-settled-act">
-      <Button look="text" isPending={sending?.isSaving ?? false} off={off} onPress={() => { sentIt.sent(); onOpen() }}>Open it again</Button>
+      <Button look="text" isPending={isBusy} off={off} onPress={() => { send(onOpen) }}>Open it again</Button>
     </span>
   )
 }
 
-function Again({ said, opened, sending, off, returnTo, onSettle }: SettlesProps & { said: SaidView; opened: NonNullable<SaidView['opened_again']>; onSettle: () => void }) {
-  const sentIt = useSentIt(sending?.isSaving ?? false)
-  const box = useGoesAway<HTMLDivElement>(returnTo, sentIt.isOwn)
+function Again({ said, opened, sending = still, off, returnTo, onSettle }: SettlesProps & { said: SaidView; opened: NonNullable<SaidView['opened_again']>; onSettle: (then: () => void) => void }) {
+  const { isBusy, isOwn: isTheirs, send } = useSentOnce(sending)
+  const box = useGoesAway<HTMLDivElement>(returnTo, isTheirs)
   const now = useNow()
   const had = opened.settled_by === 'owner' ? 'You' : opened.settled_by
   const by = opened.by === 'owner' ? 'you' : opened.by
   return (
     <div ref={box} className={isOwn(said) ? 'room-again room-again-own' : 'room-again'}>
-      <Note icon="undo" color="acc" right={<Button look="text" isPending={sending?.isSaving ?? false} off={off} onPress={() => { sentIt.sent(); onSettle() }}>Settle it</Button>}>
+      <Note icon="undo" color="acc" right={<Button look="text" isPending={isBusy} off={off} onPress={() => { send(onSettle) }}>Settle it</Button>}>
         <Words>{`${had} had settled this. It is open again since ${by} ${opened.by_answer ? 'answered' : 'opened it'} ${atTime(opened.at, now)}.`}</Words>
       </Note>
     </div>
@@ -493,19 +510,19 @@ function CopyLine({ reach: { crew, name }, onCopyLine }: { reach: Reach; onCopyL
 // ---------- Back and forth ----------
 
 /** Two agents went back and forth, and aren't told of each other any more. */
-function Circle({ circle, toField, off, leaving: { isSaving, refused }, onLeave }: { circle: CircleView; toField: () => HTMLElement | null; off: string | undefined; leaving: Sending; onLeave: (circle: CircleView) => void }) {
+function Circle({ circle, toField, off, leaving, onLeave }: { circle: CircleView; toField: () => HTMLElement | null; off: string | undefined; leaving: Sending; onLeave: TalkProps['onLeaveCircle'] }) {
   // It goes with a word of the owner's, or with "Leave it".
-  const sentIt = useSentIt(isSaving)
-  const box = useGoesAway<HTMLLIElement>(toField, sentIt.isOwn)
+  const { isBusy, isOwn: isTheirs, send } = useSentOnce(leaving)
+  const box = useGoesAway<HTMLLIElement>(toField, isTheirs)
   return (
     <li ref={box} className="room-circle">
       <h2><Icon name="rooms" color="acc" /> <Words>{circleSaid(circle)}</Words></h2>
       <p><Words>{circleWhy(circle)}</Words></p>
       <div className="room-circle-acts">
         <Button look="primary" icon="comment" onPress={() => { toField()?.focus() }}>Say something</Button>
-        <Button isPending={isSaving} off={off} onPress={() => { sentIt.sent(); onLeave(circle) }}>Leave it</Button>
+        <Button isPending={isBusy} off={off} onPress={() => { send((then) => { onLeave(circle, then) }) }}>Leave it</Button>
       </div>
-      <Refused what="Not left.">{refused}</Refused>
+      <Refused what="Not left.">{leaving.refused}</Refused>
     </li>
   )
 }

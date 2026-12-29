@@ -8,19 +8,21 @@ import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import type { PairView } from './made-of.ts'
-import { howMany, saidKey } from './words.ts'
+import { howMany, isOwn, saidKey } from './words.ts'
 import './rooms.css'
 
 interface PairHereProps {
   talk: PairView
   faces: (name: string) => string | null | undefined
+  /** The name of the owner, for the letter in their portrait. They can write to the two. */
+  owner: string
   /** The room of the two. */
   href: string
 }
 
 /** The talk of two agents about an issue, on the page of that issue, to read. Whoever wants to
     write to them opens their room. */
-export function PairHere({ talk, faces, href }: PairHereProps) {
+export function PairHere({ talk, faces, owner, href }: PairHereProps) {
   const [isOpen, setOpen] = useState(true)
   const id = useId()
   const [a, b] = talk.between
@@ -39,9 +41,9 @@ export function PairHere({ talk, faces, href }: PairHereProps) {
           <ol>
             {talk.said.map((one) => (
               <li key={saidKey(one.id)}>
-                <Portrait name={one.by} face={one.outside ? undefined : faces(one.by)} size={22} silent />
+                <Portrait name={isOwn(one) ? owner : one.by} face={one.outside ? undefined : faces(one.by)} owner={isOwn(one)} size={22} silent />
                 <div>
-                  <p><strong><Words>{one.by}</Words></strong> <small><When at={one.at} form="time" /></small>{one.outside && <> <FromOutside /></>}</p>
+                  <p><strong><Words>{isOwn(one) ? 'You' : one.by}</Words></strong> <small><When at={one.at} form="time" /></small>{one.outside && <> <FromOutside /></>}</p>
                   <Markdown text={one.text} outside={one.outside} />
                 </div>
               </li>

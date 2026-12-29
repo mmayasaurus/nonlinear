@@ -98,7 +98,7 @@ function Lines({ fields: given, used, issuesOf, onName, onAgents, onMove, onTras
     onReorder: ({ keys, target }) => {
       const [id] = [...keys].map(Number)
       const at = fields.findIndex((one) => one.id === target.key)
-      if (off !== undefined || id === undefined || at < 0 || target.dropPosition === 'on') return
+      if (id === undefined || at < 0 || target.dropPosition === 'on') return
       const before = target.dropPosition === 'before' ? fields[at]?.id : fields[at + 1]?.id
       const now = moved(fields, id, before ?? null)
       if (now === fields) return

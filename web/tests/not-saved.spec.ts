@@ -206,7 +206,7 @@ test('two texts: both are shown with who it was, and either can win, or both', a
   await expect(said).toContainText('The description of TST-3.')
   await expect(bar(page)).toHaveCount(0)
   expect(await nonlinear.call({ window: 'drafts' })).toEqual([])
-  // Whoever wants it after all gets it back, written over what is there now.
+  // Whoever wants it after all gets it back, written over what the question showed.
   await said.getByRole('button', { name: 'Undo' }).click()
   await expect
     .poll(() => nonlinear.call({ window: 'drafts' }))
@@ -267,13 +267,13 @@ for (const field of ['description', 'title'] as const) {
     await expect(said).toContainText('Your text was put away.')
     expect((await issue(nonlinear))[field]).toBe('Written elsewhere.')
     expect(await nonlinear.call({ window: 'drafts' })).toEqual([])
-    // Taken back, it is written over what is there by then.
+    // Undo still goes by what the question showed, even after another change.
     await nonlinear.call({ edit: change(field, 'Written elsewhere.', 'Written last.') })
     await expect(page.getByRole('row', { name: free })).toContainText(field === 'title' ? 'Written last.' : '')
     await said.getByRole('button', { name: 'Undo' }).click()
     await expect
       .poll(() => nonlinear.call({ window: 'drafts' }))
-      .toMatchObject([{ key: `draft.TST-3.${field}`, value: { from: 'Written last.', text: 'Mine.' } }])
+      .toMatchObject([{ key: `draft.TST-3.${field}`, value: { from: 'Written elsewhere.', text: 'Mine.' } }])
     expect((await issue(nonlinear))[field]).toBe('Written last.')
   })
 }
@@ -378,16 +378,20 @@ test('after “Keep what’s there” a field for one word shows what is there t
   await expect(page.getByLabel('What isn’t saved of TST-1')).toHaveText('')
   expect(await nonlinear.call({ window: 'drafts' })).toEqual([])
   expect(await savedArea()).toBe('theirs')
-  // Somebody takes the area away again. Then the owner takes their word back and saves it over
-  // the nothing that is there, and nobody is asked a second time.
+  // Somebody takes the area away again. Undo brings the word back over “theirs”,
+  // so the owner sees both choices before the word can take the empty area's place.
   await nonlinear.call({ edit: [{ what: { issue: 'TST-1' }, changes: [{ field: 'area', from: 'theirs', to: null }] }] })
   await expect(field).toHaveValue('')
   await said.getByRole('button', { name: 'Undo' }).click()
   await expect(field).toHaveValue('mine')
   await field.press('Enter')
+  await expect(page.getByLabel('What isn’t saved of TST-1')).toContainText('changed:')
+  expect(await savedArea()).toBeNull()
+  await page.getByRole('button', { name: 'Go elsewhere' }).click()
+  await expect(asks.getByRole('button', { name: /^Keep none/ })).toBeVisible()
+  await asks.getByRole('button', { name: /^Change it to mine/ }).click()
   await expect.poll(savedArea).toBe('mine')
-  await expect(page.getByLabel('What isn’t saved of TST-1')).toHaveText('')
-  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await expect(asks).toHaveCount(0)
 })
 
 test('a draft of another day isn’t saved because somebody clicks through its field, and Enter saves it', async ({ nonlinear, openWindow }) => {

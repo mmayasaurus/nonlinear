@@ -113,10 +113,10 @@ export function answersIn({ template, answers: all }: Pick<FormDraft, 'template'
   }))
 }
 
-/** The draft with this answer in the form that is open, and nowhere else. */
-export function withAnswer(draft: FormDraft, name: string, answer: string | readonly string[]): FormDraft {
-  const own = draft.answers.find((one) => one.template === draft.template)?.answers ?? {}
-  return { ...draft, answers: [...draft.answers.filter((one) => one.template !== draft.template), { template: draft.template, answers: { ...own, [name]: answer } }] }
+/** The draft with this answer in the named form (by default the one that is open), and nowhere else. */
+export function withAnswer(draft: FormDraft, name: string, answer: string | readonly string[], template = draft.template): FormDraft {
+  const own = draft.answers.find((one) => one.template === template)?.answers ?? {}
+  return { ...draft, answers: [...draft.answers.filter((one) => one.template !== template), { template, answers: { ...own, [name]: answer } }] }
 }
 
 /** What was answered in this form and has no place in it any more: somebody took the question out

@@ -74,7 +74,8 @@ export function choicesFor(text: string, caret: number, can: readonly CanBeNamed
 /** The text with a name in the place of what was typed, and where the caret stands then. */
 export function withName(text: string, at: number, caret: number, label: string): { text: string; caret: number } {
   const after = text.slice(caret)
-  const gap = /^\s/.test(after) ? '' : ' '
+  // A line that ends there gets one too: the caret stands behind it, and not in the next line.
+  const gap = /^[^\S\r\n]/.test(after) ? '' : ' '
   return { text: `${text.slice(0, at)}@${label}${gap}${after}`, caret: at + 1 + label.length + 1 }
 }
 

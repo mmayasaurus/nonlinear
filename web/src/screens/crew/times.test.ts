@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readOwnTime } from './own-time.tsx'
-import { atTyped, beginsTime, sinceChoices, typedTimes, untilChoices, untilSaid } from './times.ts'
+import { atTyped, beginsTime, sinceChoices, sinceSaid, typedTimes, untilChoices, untilSaid } from './times.ts'
+
+afterEach(() => { vi.unstubAllEnvs() })
 
 const at = (hour: number, minute = 0, day = 29) => new Date(2026, 11, day, hour, minute).getTime()
 const offered = (now: number) => untilChoices(now).map(({ name, note }) => `${name} ${note}`.trim())
@@ -18,12 +20,22 @@ describe('how long something is paused', () => {
     expect(offered(at(17, 59))).toContain('Until this evening 6:00 PM')
   })
 
+  it('goes from the nearest to the furthest, also at night', () => {
+    for (const hour of [0, 1, 4, 5, 12, 17, 20]) {
+      const times = untilChoices(at(hour, 30)).flatMap(({ id, at: until }) => (id !== 'hour' && until ? [until] : []))
+      expect(times, String(hour)).toEqual(times.toSorted((a, b) => a - b))
+    }
+  })
+
   it('means the morning that comes next, also at night', () => {
     const [morning] = untilChoices(at(1, 30)).filter(({ id }) => id === 'morning')
     expect(morning).toMatchObject({ name: 'Until this morning', at: at(9) })
   })
 
   it('goes on to the right hour when the clocks change', () => {
+    // Where they do, whatever this computer's own time is.
+    vi.stubEnv('TZ', 'America/New_York')
+    expect(new Date(2027, 2, 14, 9).getTime() - new Date(2027, 2, 13, 9).getTime()).toBe(23 * 60 * 60_000)
     const before = new Date(2027, 2, 13, 20).getTime()
     expect(untilChoices(before).find(({ id }) => id === 'morning')?.at).toBe(new Date(2027, 2, 14, 9).getTime())
   })
@@ -75,6 +87,13 @@ describe('a time of one’s own', () => {
     expect(read('5 pm', 'behind')).toEqual({ wrong: 'That is still to come. Choose an earlier time.' })
     expect(read('later', 'behind')).toEqual({ wrong: 'That isn’t a time. Try “6:30 PM” or “18:30”.' })
   })
+})
+
+it('says the day of a time that somebody chose as it is seen from now', () => {
+  expect(sinceSaid(at(10, 20, 20), at(14, 55))).toBe('December 20, 10:20 AM')
+  expect(sinceSaid(at(10, 20), at(14, 55))).toBe('Today, 10:20 AM')
+  // An hour later it is the next day already.
+  expect(sinceSaid(at(23, 20), at(23, 50))).toBe('Today, 11:20 PM')
 })
 
 it('since when: by the clock, with the words for it beside', () => {

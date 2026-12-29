@@ -771,7 +771,7 @@ test('a color that is moved when the server goes away goes out once it is back',
 
 test('a file that takes longer to be read doesn’t push out what is said of the next one', async ({ page }) => {
   await page.addInitScript(() => {
-    const slice = Blob.prototype.slice
+    const slice = Object.getOwnPropertyDescriptor(Blob.prototype, 'slice')?.value as (this: Blob, ...of: [number, number]) => Blob
     const held: (() => void)[] = []
     Object.assign(window, { letGo: () => { for (const one of held) one() } })
     Blob.prototype.slice = function (this: Blob, ...of: [number, number]) {
