@@ -269,7 +269,12 @@ export function useFocusBack(isOpen: boolean, returnTo: ReturnTo | undefined) {
 export function focusAfter(returnTo: ReturnTo | undefined, had: () => HTMLElement | null = () => null) {
   return ({ defaultTarget }: { defaultTarget: Element | null }): HTMLElement | null => {
     const beside = defaultTarget instanceof HTMLElement ? defaultTarget : null
-    return had() ?? (returnTo ? returnTo() : beside) ?? document.querySelector('main')
+    const to = had() ?? (returnTo ? returnTo() : beside) ?? document.querySelector('main')
+    // To a line of a list React Aria doesn't give it at once. It tells the list, and that takes it
+    // when it is drawn next, also from another line that somebody has gone to by then. A line that
+    // has the focus now loses it as usual when somebody goes on.
+    if (lineOf(to) !== null) to?.focus({ preventScroll: true })
+    return to
   }
 }
 
