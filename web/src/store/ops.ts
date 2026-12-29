@@ -19,10 +19,15 @@ function placeOf(op: Op) {
 type Choice = Extract<WindowOp, { set_pref: unknown }>['set_pref']
 type DraftChange = Extract<WindowOp, { set_draft: unknown }>['set_draft']
 
-export function ownerName(op: Op) {
-  return typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' && 'call_owner' in op.owner
-    ? op.owner.call_owner.name
-    : undefined
+const nameCall = (op: Op) => (typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' && 'call_owner' in op.owner ? op.owner.call_owner : undefined)
+export const ownerName = (op: Op) => nameCall(op)?.name
+
+/** A name for the owner that was to go after another one, once that is out of the line. That one
+    never got there, so this one expects what it did. */
+export function nameAfter(op: Op, gone: Op): Op {
+  const [next, first] = [nameCall(op), nameCall(gone)]
+  if (!next || !first || first.from === undefined || next.from !== first.name) return op
+  return { owner: { call_owner: { ...next, from: first.from } } }
 }
 
 /** Only the name and the start of the claim belong in a change. */
@@ -60,6 +65,8 @@ export function confirmed(op: Op, field: Field, what: What | undefined, now: Jso
     if (!now || typeof now !== 'object' || !('mark' in now) || typeof now.mark !== 'string') return undefined
     return { owner: { join_labels: { ...op.owner.join_labels, seen: now.mark } } }
   }
+  const name = nameCall(op)
+  if (field === 'name' && name && (now === null || typeof now === 'string')) return { owner: { call_owner: { ...name, from: now } } }
   if (field !== 'status' || !what || !('issue' in what)) return undefined
   const id = what.issue
   const had = claimIn(now)
@@ -116,9 +123,11 @@ export function draftAbout(what: What): string {
 
 export const prefThing = (key: string) => `pref ${key}`
 
-/** Blockers belong to the edit too, but aren't fields in changesOf. */
-export function changesBlockers(op: Op): boolean {
-  return typeof op === 'object' && 'edit_issue' in op && op.edit_issue.blocked_by.length + op.edit_issue.not_blocked_by.length > 0
+const ties = ['blocked_by', 'not_blocked_by', 'related', 'not_related', 'duplicate', 'not_duplicate'] as const
+
+/** Links belong to the edit too, but aren't fields in changesOf. */
+export function changesLinks(op: Op): boolean {
+  return typeof op === 'object' && 'edit_issue' in op && ties.some((key) => op.edit_issue[key]?.length)
 }
 
 // A missing met would let a later proof disappear without another question.
@@ -260,9 +269,9 @@ export function changedIn(op: Op, field: Field, named: unknown, about?: string):
 export function withoutChange(op: Op, about: What, field: Field): Op | undefined {
   if (typeof op === 'string') return undefined
   if ('edit_issue' in op) {
-    const { id, changes, blocked_by, not_blocked_by } = op.edit_issue
+    const { id, changes } = op.edit_issue
     const left = isIt({ issue: id }, about) ? changes.filter((one) => one.field !== field) : changes
-    return left.length + blocked_by.length + not_blocked_by.length > 0 ? { edit_issue: { ...op.edit_issue, changes: left } } : undefined
+    return left.length > 0 || changesLinks(op) ? { edit_issue: { ...op.edit_issue, changes: left } } : undefined
   }
   if (!('edit' in op)) return undefined
   const edits = op.edit.map(({ what, changes }) => ({ what, changes: isIt(what, about) ? changes.filter((one) => one.field !== field) : changes }))
@@ -339,7 +348,7 @@ export const isWritten = (field: Field) => typed.has(field) || alsoWritten.has(f
     written: rather a word too many than one that is lost. */
 const picked: ReadonlySet<string> = new Set([
   'id', 'ids', 'issue', 'team', 'teams', 'sha', 'kind', 'parent', 'color', 'state', 'lead', 'portrait', 'starts_on',
-  'due_on', 'move_to', 'from', 'to', 'folder', 'key', 'anyway', 'place', 'does', 'seen', 'crew', 'held_by', 'blocked_by', 'not_blocked_by',
+  'due_on', 'move_to', 'from', 'to', 'folder', 'key', 'anyway', 'place', 'does', 'seen', 'crew', 'held_by', ...ties,
 ])
 
 /** Every text in a call that somebody would have to write once more if it were gone. */

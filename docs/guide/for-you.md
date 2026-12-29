@@ -63,6 +63,10 @@ Two things that help, once it runs:
   again. In Codex a hook does nothing yet for an agent that knows its name only from that text.
   Codex also wants you to approve its hooks, and doesn't tell you that it waits.
 
+If the Codex sandbox blocks `non`, give the agent the tools of `non mcp`. Codex starts them
+itself, so they should run outside the sandbox. You can also allow network access, which opens
+the whole internet to that agent.
+
 ## Who does what
 
 | An agent does this by itself | This waits for you |
@@ -79,6 +83,12 @@ Two things that help, once it runs:
 - If an agent passes on something that you never said, press "That's not what I said" in "Waiting
   on you". The question is open again.
 - Agents have no command that deletes anything in Nonlinear.
+- A folder can have a file called `.fleet-agent` with the name of an agent in it. Such a file can
+  come along with somebody else's project. If you have turned it on, Nonlinear asks you once for
+  each new folder and name, in "Waiting on you", whether that is one of your agents. Until you say
+  yes, nothing is done there under that name. Your answer also counts for every worktree of the
+  same project, and in every folder below that has no such file of its own. While it is off, a name
+  in such a file counts at once, except where you have said no.
 
 ## If something looks wrong
 

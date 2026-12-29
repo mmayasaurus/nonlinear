@@ -8,10 +8,9 @@ use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 use std::sync::Arc;
-use std::time::Duration;
 
 use clap::{Args, Parser, Subcommand};
-use nonlinear_carry_kit::{CHECKS, Kit, Liar, Lie, Stop, stand_before};
+use nonlinear_carry_kit::{CHECKS, Kit, LONG, Liar, Lie, Stop, stand_before};
 use nonlinear_server::carry::OverHttp;
 use nonlinear_wire::carry::DoorKey;
 use tokio::net::TcpListener;
@@ -67,7 +66,18 @@ enum Other {
 }
 
 fn main() -> ExitCode {
-    let asked = Asked::parse();
+    let asked = match Asked::try_parse() {
+        Ok(asked) => asked,
+        Err(error) => {
+            // By itself it would end with 2, and that says here that nothing was found wrong.
+            let _ = error.print();
+            return if error.use_stderr() {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            };
+        }
+    };
     let done = match (asked.other, asked.kit) {
         (Some(Other::Key), _) => key(),
         (
@@ -83,8 +93,7 @@ fn main() -> ExitCode {
         (None, None) => Err("Say the address of a carrier, or --help.".into()),
     };
     match done {
-        Ok(true) => ExitCode::SUCCESS,
-        Ok(false) => ExitCode::FAILURE,
+        Ok(code) => code,
         Err(why) => {
             // If nobody listens, there is nobody to tell.
             let _ = writeln!(io::stderr().lock(), "{why}");
@@ -98,14 +107,14 @@ fn say(what: impl Display) -> Result<(), String> {
         .map_err(|error| format!("Nothing can be written out. Details: {error}"))
 }
 
-fn key() -> Result<bool, String> {
+fn key() -> Result<ExitCode, String> {
     let key = DoorKey::random()?;
     say(format!("key          {}", key.as_str()))?;
     say(format!("fingerprint  {}", String::from(key.hash())))?;
-    Ok(true)
+    Ok(ExitCode::SUCCESS)
 }
 
-fn lie(address: &str, liar: Liar, port: u16) -> Result<bool, String> {
+fn lie(address: &str, liar: Liar, port: u16) -> Result<ExitCode, String> {
     OverHttp::typed(address, None)?;
     let failed = |error| format!("The liar can't listen on port {port}. Details: {error}");
     Runtime::new().map_err(failed)?.block_on(async {
@@ -117,11 +126,10 @@ fn lie(address: &str, liar: Liar, port: u16) -> Result<bool, String> {
         let ended = stand_before(listener, address, Arc::new(liar)).await;
         ended.map_err(failed)
     })?;
-    Ok(true)
+    Ok(ExitCode::SUCCESS)
 }
 
-/// Whether nothing was wrong.
-fn tries(asked: Tried) -> Result<bool, String> {
+fn tries(asked: Tried) -> Result<ExitCode, String> {
     let home = env::var(HOME)
         .ok()
         .and_then(|key| DoorKey::try_from(key).ok());
@@ -129,7 +137,7 @@ fn tries(asked: Tried) -> Result<bool, String> {
         "Put the home's key into {HOME}: 64 letters, 0 to 9 and a to f. `carry-kit key` makes \
          one. The carrier has to know its fingerprint."
     ))?;
-    let carrier = OverHttp::typed(&asked.address, Some(Duration::from_secs(30)))?;
+    let carrier = OverHttp::typed(&asked.address, Some(LONG))?;
     let again = asked.again.map(|command| {
         move || {
             let ended = Command::new("sh").arg("-c").arg(&command).status();
@@ -149,20 +157,34 @@ fn tries(asked: Tried) -> Result<bool, String> {
         use_up_the_day: asked.use_up_the_day,
     };
     let mut wrong = 0;
+    let mut skipped = 0;
     for (name, check) in CHECKS {
         let name = name.replace('_', " ");
         match check(&kit) {
             Ok(()) => say(format!("ok             {name}"))?,
-            Err(Stop::NotLookedAt(why)) => say(format!("not looked at  {name}: {why}"))?,
+            Err(Stop::NotLookedAt(why)) => {
+                skipped += 1;
+                say(format!("not looked at  {name}: {why}"))?;
+            }
             Err(Stop::Wrong(why)) => {
                 wrong += 1;
                 say(format!("WRONG          {name}\n               {why}"))?;
             }
         }
     }
-    say(match wrong {
-        0 => "Nothing is wrong. What wasn't looked at isn't promised.".to_owned(),
-        wrong => format!("{wrong} of {} are wrong.", CHECKS.len()),
-    })?;
-    Ok(wrong == 0)
+    let total = CHECKS.len();
+    if wrong > 0 {
+        say(format!(
+            "{wrong} of {total} are wrong. {skipped} were not looked at. See the reasons above."
+        ))?;
+        Ok(ExitCode::FAILURE)
+    } else if skipped > 0 {
+        say(format!(
+            "{skipped} of {total} checks were not looked at. See the reasons above and try again."
+        ))?;
+        Ok(ExitCode::from(2))
+    } else {
+        say(format!("All {total} checks passed."))?;
+        Ok(ExitCode::SUCCESS)
+    }
 }

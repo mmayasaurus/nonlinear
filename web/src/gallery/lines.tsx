@@ -6,7 +6,7 @@ import { useChosen } from '../parts/chosen.ts'
 import { DayPick } from '../parts/day-pick.tsx'
 import { Field } from '../parts/field.tsx'
 import { lettersAreShortcuts, useLines } from '../parts/lines.ts'
-import { Menu, MenuItem } from '../parts/menu.tsx'
+import { Menu, MenuItem, SubMenu } from '../parts/menu.tsx'
 import { Popup } from '../parts/popup.tsx'
 import { Tick } from '../parts/tick.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
@@ -31,6 +31,8 @@ export function Lines() {
   useLook({ ...usualLook, mode: 'light' })
   const [lines, setLines] = useState(all)
   const [open, setOpen] = useState<{ what: 'menu' | 'note' | 'day'; id: string } | null>(null)
+  /** What became of the line "Give it to". */
+  const [giving, setGiving] = useState<'off' | 'gone'>()
   const around = useRef<HTMLDivElement>(null)
   /** What was taken away by hand here. */
   const own = useRef(new Set<string>())
@@ -50,9 +52,14 @@ export function Lines() {
         return to === null ? others : [...others, { id, where: to }]
       })
     }
+    const onGiving = (event: Event) => {
+      setGiving((event as CustomEvent<'off' | 'gone'>).detail)
+    }
     window.addEventListener('gallery-line', onLine)
+    window.addEventListener('gallery-giving', onGiving)
     return () => {
       window.removeEventListener('gallery-line', onLine)
+      window.removeEventListener('gallery-giving', onGiving)
     }
   }, [])
 
@@ -111,10 +118,26 @@ export function Lines() {
         >
           Change it
         </MenuItem>
+        {giving !== 'gone' && (
+          <SubMenu label="Give it to" off={giving && 'Nobody is on shift'}>
+            <MenuItem
+              onAction={() => {
+                toast({ text: `Gave ${open?.id ?? ''} away` })
+              }}
+            >
+              agent-b
+            </MenuItem>
+          </SubMenu>
+        )}
       </Menu>
       <Popup {...hung} isOpen={open?.what === 'note'}>
         <div style={{ padding: 14 }}>
           <Field label="Words for it" />
+          <Menu label="More" button={<Button>More</Button>}>
+            <SubMenu label="Show it to">
+              <MenuItem>agent-b</MenuItem>
+            </SubMenu>
+          </Menu>
         </div>
       </Popup>
       <DayPick

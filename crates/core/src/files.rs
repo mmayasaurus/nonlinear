@@ -21,8 +21,8 @@ use crate::error::{about_path, disk_words};
 use crate::issues::{find_issue, issue_name, one_line, touch};
 use crate::sent::is_attached;
 use crate::sizes::{PATH, at_most_if_any};
-use crate::store::sync_folder;
-use crate::{Actor, Attached, AttachedFile, CoreError, Ctx, NewFile, Store, Tx};
+use crate::store::{BeforePause, sync_folder};
+use crate::{Actor, Attached, AttachedFile, CoreError, Ctx, NewFile, Store, Tx, search};
 
 /// In bytes, which is what disks count in.
 const NAME_LIMIT: usize = 255;
@@ -36,6 +36,21 @@ impl Store {
     /// database isn't held meanwhile, so a large file holds nobody up. It only
     /// notes at the end that the file was sent. Only those who may attach may save.
     pub fn save_blob(&self, ctx: &Ctx, from: impl Read) -> Result<(String, u64), CoreError> {
+        self.save_upload(ctx, from, false)
+    }
+
+    /// A caller outside the window can only be sending a file for an issue.
+    /// The window and the owner's other key share an actor, so keep them apart.
+    pub fn save_for_issue(&self, ctx: &Ctx, from: impl Read) -> Result<(String, u64), CoreError> {
+        self.save_upload(ctx, from, true)
+    }
+
+    fn save_upload(
+        &self,
+        ctx: &Ctx,
+        from: impl Read,
+        for_issue: bool,
+    ) -> Result<(String, u64), CoreError> {
         // Here, before anything is written: there is no change to refuse it.
         may_attach(ctx)?;
         // It would be in the folder from before alone.
@@ -44,7 +59,7 @@ impl Store {
             // The pause may have begun while the body arrived. The naming lock
             // holds off its backup until both the note and the file are there.
             self.takes_changes()?;
-            self.note_sent(ctx, sha, written)
+            self.note_sent(ctx, sha, written, for_issue)
         };
         save(self.dir(), from, MAX_FILE, &self.naming, note)
     }
@@ -186,6 +201,7 @@ impl Store {
                     ))
                 })?;
             Ok(AttachedFile {
+                outside: name_from_outside(conn, id)?,
                 issue,
                 name,
                 version,
@@ -193,6 +209,27 @@ impl Store {
                 size: size.unsigned_abs(),
                 sha,
             })
+        })
+    }
+
+    /// Only the window may fetch a file kept just for a chat. A sender may
+    /// attach their own upload even when a chat already has those bytes.
+    /// Even somebody who knows the hash learns nothing about whether it is here.
+    pub fn outside_chats(
+        &self,
+        sha: &str,
+        attaching: Option<crate::Actor>,
+    ) -> Result<(), CoreError> {
+        let sender = attaching.map(crate::Actor::author).transpose()?;
+        let since = self.now() - crate::sent::UNATTACHED;
+        self.read(|conn| {
+            let sql = "SELECT EXISTS(SELECT 1 FROM chat_files WHERE sha = ?1)
+                       AND NOT EXISTS(SELECT 1 FROM attachment_versions WHERE sha = ?1)
+                       AND NOT EXISTS(SELECT 1 FROM file_senders WHERE sha=?1 AND sender=?2 AND at>?3)";
+            if conn.query_row(sql, params![sha.to_ascii_lowercase(),sender,since], |r| r.get::<_, bool>(0))? {
+                return Err(missing_file());
+            }
+            Ok(())
         })
     }
 
@@ -270,6 +307,14 @@ fn place(dir: &Path, sha: &str) -> (PathBuf, PathBuf) {
     (folder, path)
 }
 
+fn missing_file() -> CoreError {
+    CoreError::NotFound(
+        "There is no saved file with that hash. Save the file first, then use the hash \
+         that gives back."
+            .into(),
+    )
+}
+
 fn saved(dir: &Path, sha: &str) -> Result<Saved, CoreError> {
     // Checked before it becomes part of a path.
     if sha.len() != 64 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -281,17 +326,10 @@ fn saved(dir: &Path, sha: &str) -> Result<Saved, CoreError> {
     }
     let sha = sha.to_ascii_lowercase();
     let (folder, path) = place(dir, &sha);
-    let missing = || {
-        CoreError::NotFound(
-            "There is no saved file with that hash. Save the file first, then use the hash \
-             that gives back."
-                .into(),
-        )
-    };
     // No link is followed, in the file's place or on the way to it: it could
     // lead anywhere.
     for folder in [dir.join("files"), folder] {
-        let found = look(dir, &folder)?.ok_or_else(missing)?;
+        let found = look(dir, &folder)?.ok_or_else(missing_file)?;
         real_folder(dir, &folder, &found)?;
     }
     match look(dir, &path)? {
@@ -300,7 +338,7 @@ fn saved(dir: &Path, sha: &str) -> Result<Saved, CoreError> {
             size: found.len(),
             path,
         }),
-        _ => Err(missing()),
+        _ => Err(missing_file()),
     }
 }
 
@@ -639,11 +677,13 @@ pub(crate) fn written_at(dir: &Path, sha: &str) -> Option<i64> {
 pub(crate) fn take_away<'a>(
     store: &Store,
     files: impl Iterator<Item = (&'a str, i64)>,
+    check: BeforePause<'_>,
 ) -> Result<(), CoreError> {
     let dir = store.dir();
     let failed = |error| write_failed(dir, error);
     let mut folders = BTreeSet::new();
     let mut done = Ok(());
+    let mut paused = Ok(());
     for (sha, written) in files {
         // Asked before each: somebody may have just put another folder in the place of this
         // one, and its files are of a database that isn't open here.
@@ -653,6 +693,10 @@ pub(crate) fn take_away<'a>(
         let Some(path) = kept_at(dir, sha) else {
             continue;
         };
+        if let Err(why) = check() {
+            paused = Err(why);
+            break;
+        }
         match fs::remove_file(&path) {
             Ok(()) => folders.extend(path.parent().map(Path::to_owned)),
             Err(error) => done = done.and(Err(failed(error))),
@@ -662,7 +706,7 @@ pub(crate) fn take_away<'a>(
     for folder in folders {
         done = done.and(sync_folder(&folder).map_err(failed));
     }
-    done
+    done.and(paused)
 }
 
 /// What a kept file belongs to: an attachment, or a chat.
@@ -846,7 +890,12 @@ fn add_version(
                 && *sha == saved.sha
             {
                 let (version, name) = (*version, first);
-                return Ok(Attached { id, version, name });
+                return Ok(Attached {
+                    id,
+                    version,
+                    name,
+                    outside: name_from_outside(tx.conn, id)?,
+                });
             }
             (id, first, newest.map_or(1, |(version, _)| version + 1))
         }
@@ -855,7 +904,10 @@ fn add_version(
                 "INSERT INTO attachments(issue_id, name) VALUES(?1, ?2)",
                 params![issue, name],
             )?;
-            (tx.conn.last_insert_rowid(), name.to_owned(), 1)
+            let id = tx.conn.last_insert_rowid();
+            // A file is found by its name, which stays as it was first spelled.
+            search::add_file(tx.conn, id, name)?;
+            (id, name.to_owned(), 1)
         }
     };
     let size = size_column(saved.size);
@@ -871,7 +923,21 @@ fn add_version(
     }
     tx.event("attachment.add", Some(issue), Value::Null, after)?;
     is_attached(tx, &saved.sha)?;
-    Ok(Attached { id, version, name })
+    Ok(Attached {
+        id,
+        version,
+        name,
+        outside: name_from_outside(tx.conn, id)?,
+    })
+}
+
+// Even a new version keeps the name that came with the first one.
+fn name_from_outside(conn: &Connection, id: i64) -> Result<bool, CoreError> {
+    let sql = format!(
+        "SELECT {} FROM attachments WHERE id = ?1",
+        crate::views::file_is_outside("attachments")
+    );
+    Ok(conn.prepare_cached(&sql)?.query_row([id], |r| r.get(0))?)
 }
 
 /// A size as a person says it, to one decimal at most.

@@ -26,7 +26,7 @@
 2. **What changed.** Git's own commands answer. The plain view is "since this work began": everything, saved in git or not, against the point where the branch left the main branch (`git diff --merge-base`, `git-scm.com/docs/git-diff`). A watcher says *that* something changed, git says *what*.
 3. **Big repositories.** After a change, Nonlinear waits 300 ms for quiet and looks. The next look comes no sooner than three times as long as the last one took. So a slow repository is looked at less often, and never all the time. The list shows 2,000 files, then the number of the rest. Folders that git ignores never appear.
 4. **Generated files** are folded: "Written by a tool, 12,400 lines. Show". Found by GitHub's own mark `linguist-generated` (`docs.github.com`, "Customizing how changed files appear"), names of lock files, and the usual first-line marks.
-5. **Files that usually hold passwords** (`.env`, keys, `.npmrc` and the like) are named and at first not shown: not in the list of changes, the search, the editor, a note or the phone. "Show it once" stands at each. A terminal can still print them; no fence of ours reaches there.
+5. **Files that usually hold passwords** (`.env`, keys, `.npmrc` and the like) are named and at first not shown: not in the list of changes, the search, the editor, a note or the phone. "Show it anyway" stands at each and opens it to be read, until it is closed (changed on 2026-12-29, before: "Show it once"). It is the same rule as in a folder of the Mac. What "Change it" says first, and what happens in a pull request, stands in [stage 7](2026-12-26-stage-7-files-and-docs.md) under "A file that may hold passwords". What a model gets is a setting of its own, below. A terminal can still print them; no fence of ours reaches there.
 6. **Notes on lines** are the same thing as notes on the canvas (stage 8, Task 3): one table, one thread, one command. Only the place differs. A note keeps the lines it is about and three lines around them, and looks for them again after each change: *sure*, *guess* or *lost*. A lost note is never thrown away; it shows the lines as they were.
 7. **You and an agent in one file:**
 
@@ -109,7 +109,7 @@ The first choice is in bold. Rights are in sight, on or off; the rest is folded 
 | The running app may be at | **This Mac's own address** / another address that I type | "Whatever answers there runs in a window of Nonlinear, without any key." | At the Run command, folded. Task 12 |
 | How long a command may run without a word | **No end** / a time | | At the command, folded. Task 12 |
 
-"Show it once" at a hidden file is saved nowhere.
+"Show it anyway" at a hidden file counts until the file is closed, and is saved nowhere.
 
 ## What only the owner can decide
 1. **The drawings** (Task 1), as for every screen. Nothing is built before your yes.
@@ -132,7 +132,7 @@ The first choice is in bold. Rights are in sight, on or off; the rest is folded 
 
 ## Global Constraints
 Those of 1b, 3 and 8, and:
-- **Whatever starts a program is a command of the app, for the page `pane` only.** It is never an `Op`, `OwnerOp`, `WindowOp` or `PhoneOp`. A test goes through all four lists. The exceptions are `open_in`, which hands a folder to the editor that the owner picked, and can name neither; and the three entries for a phone at the level "Also allow and start agents" (stage 2, "What can be set").
+- **Whatever starts a program is a command of the app, for the page `pane` only.** It is never an `Op`, `OwnerOp`, `WindowOp` or `PhoneOp`. A test goes through all four lists. The exceptions are `open_in`, which hands a folder to the editor that the owner picked, and can name neither; 9h's `open_tool` (its Task 19), which names a tool only by its number; and the entries for a phone at the level "Also allow and start agents" (stage 2, "What can be set").
 - **No limit of our own stops the owner** (design 2.1, rule 12). The settings stand under "What can be set", and the task named there tests each choice beside the tests that it lists.
 - **Every path goes through the fence,** a type that only the core can make. No function takes a bare path of a repository. The fence is what reads the settings about hidden files and the main copy. So whatever goes through Nonlinear keeps to them: a page, a note, a search, a call of an agent. A terminal, and an agent that runs commands outside of a sandbox, can read what you can; no fence of ours reaches there (point 5 above).
 - **Our own page's policy gets no looser.** CodeMirror makes a `<style>` in a normal page, which 1b's `style-src 'self'` stops. In a shadow root (a sealed part of a page) it hands over its styles in another way (`adoptedStyleSheets`, by `style-mod`'s source), which the policy should allow; Task 1 tries it. So the editor lives in one. xterm.js always makes a `<style>`; the pane has its own policy for that.
@@ -179,6 +179,9 @@ Lane G in `README.md`. 11a needs stages 1b and 3. If stage 8's Task 3 isn't merg
 - [ ] **Step 1: Read this plan against the code as it is by then, and correct it.** Also against the plans of stages 3, 5, 6 and 8, and read each provider's page in the table above again.
 - [ ] **Step 2: Draw,** in Fleece light and dark, at 1440 × 900 and 960 × 640: the Code tab with one file and nothing else open; an agent writing; a note in each state; a folded file, a hidden one, the main copy; the editor, joined changes, "you both changed this", "your lines are gone"; the pane closed, starting, running, asking twice; the app beside; search; four conversations beside each other, each with its issues and pull requests; "Allow?"; a review; on the phone: changes and notes. **Rule for the drawing:** hold it beside Linear's own calm. If a picture has more than three areas and the pane, it is wrong.
 - [ ] **Step 3 (owner):** Look at them. Nothing is built before the yes to its drawing.
+
+**One line in the approved drawings changes when they are built (2026-12-29).** The list of files (`filelist` in `workbench.py`: `Code` and all others that show it) and `CodeMain` say ".env may hold passwords. It is never shown." The line will be ".env may hold passwords.", with "Show it anyway" at its right. The drawings stay as they are.
+
 - [ ] **Step 4: The trial:**
 
 | Question (the documentation doesn't say) | If it doesn't work |
@@ -274,7 +277,7 @@ nobody_looks_nobody_watches()                        // after the last window cl
 ### Task 6: Web: the Code screen
 **Files:** Create: `web/src/screens/code/{Code,Files,Changes}.tsx`, `editor.ts` (the only file that calls CodeMirror). Modify: `screens/issue/`, `keys.ts`. Test: `web/tests/code.spec.ts`
 **Interfaces — Consumes:** `web/src/parts/notes/` (stage 8), `<AgentWork>` (1b). **Produces:** `openText(root: ShadowRoot, two: Two, how: { side: "one" | "two", readOnly: boolean }): Shown`, used by 10, 20 and the phone; `Desk::open_in(&self, folder: &Path) -> Result<(), String>`, with the program that the owner picked in a window of the Mac.
-- [ ] **Step 1: Write the failing tests:** an agent's saved file changes on the screen within a second, and my place stays; only the list and one file are open at first, and what I closed stays closed; two thousand changed files scroll without a frame over 32 ms; a generated file is folded, a hidden one says why, a picture shows both versions; lines are marked with the mouse and with the keyboard, and N writes a note there; a note moves with its lines, a guess has a question mark, a lost one is at the top with its old lines; letters that nobody can see are shown (right-to-left marks, zero-width: CodeMirror's `highlightSpecialChars`); a file with HTML, a script or a link in it is text and nothing else; the main copy and a password file say why they are closed; a worktree that went away keeps what was on the screen, with the time; two agents on one issue: a switch, and each folder says whose it is; Open in… hands over the folder (our page names no program).
+- [ ] **Step 1: Write the failing tests:** an agent's saved file changes on the screen within a second, and my place stays; only the list and one file are open at first, and what I closed stays closed; two thousand changed files scroll without a frame over 32 ms; a generated file is folded, a hidden one says why, a picture shows both versions; lines are marked with the mouse and with the keyboard, and N writes a note there; a note moves with its lines, a guess has a question mark, a lost one is at the top with its old lines; letters that nobody can see are shown (right-to-left marks, zero-width: CodeMirror's `highlightSpecialChars`); a file with HTML, a script or a link in it is text and nothing else; the main copy says why nothing can be written there; a password file says why it is closed, and "Show it anyway" opens it to be read; a worktree that went away keeps what was on the screen, with the time; two agents on one issue: a switch, and each folder says whose it is; Open in… hands over the folder (our page names no program).
 - [ ] **Step 2: Implement** as drawn. A live file is changed by its differences, not loaded anew, so the place and the selection stay. One column by default, two at over 1,200 pixels if chosen. **Step 3: Commit.** `git commit -m "web: show an issue's files and changes, live, with notes on lines"`
 
 ### Task 7: Prove 11a
@@ -312,12 +315,13 @@ lines_taken_back_are_noticed()                   // within 30 minutes of a save,
 the_agent_hears_what_i_changed()                 // once, with file and lines, if it has a claim there
 every_save_is_a_version_and_can_be_put_back()    // putting back is a save like any other
 a_file_that_starts_programs_asks_the_mac_first() // `StandIn` says no: nothing written
+a_password_file_asks_before_it_is_changed()      // as in stage 7: "Keep the old version", or "Keep none", and then no version, draft or backup has a word of it
 a_draft_survives_everything()                    // hard stop, restart, the worktree gone: it opens, and can be saved elsewhere or copied
 a_draft_is_no_event_and_no_change()              // one more exception, beside "last heard from" and usage
 a_save_is_one_event_without_the_text()           // kind `code.save`
 versions_leave_only_through_the_trash()
 ```
-- [ ] **Step 2: Run them.** Expected: failures. **Step 3: Implement.** Versions use 1a's files, named by content. The page writes a draft one second after the last key, and at least every 5 seconds. Add the exception for drafts to `AGENTS.md`. **Step 4: Run them.** Expected: 15 passed. **Step 5: Commit.** `git commit -m "core, server: save code so that neither the owner nor an agent loses a line"`
+- [ ] **Step 2: Run them.** Expected: failures. **Step 3: Implement.** Versions use 1a's files, named by content. The page writes a draft one second after the last key, and at least every 5 seconds. Add the exception for drafts to `AGENTS.md`. **Step 4: Run them.** Expected: 16 passed. **Step 5: Commit.** `git commit -m "core, server: save code so that neither the owner nor an agent loses a line"`
 
 ### Task 10: Web: the editor
 **Files:** Create: `web/src/screens/code/{Editor,Both}.tsx`. Modify: `editor.ts`. Test: `web/tests/editor.spec.ts`

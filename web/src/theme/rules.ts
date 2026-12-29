@@ -33,7 +33,7 @@ export const rules: readonly Rule[] = [
   ...each(4.5, ['onacc'], ['acc']),
   ...each(4.5, ['panel'], ['stuck']),
   ...each(4.5, ['ink', 'mut'], ['sel']),
-  ...each(4.5, ['ink', 'mut'], ['soft']),
+  ...each(4.5, ['ink', 'mut', 'stuck'], ['soft']),
   ...each(4.5, ['acc'], [...grounds, 'soft']),
 
   // Marks, and edges that say something: the ring around what the keyboard is at, the edge of

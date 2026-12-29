@@ -120,6 +120,19 @@ impl Fake {
     }
 }
 
+/// As when the app starts on a backup, the port stays and the folder and keys change.
+pub fn go_back(home: &Path) {
+    let mut file = ServerFile::read(home).unwrap();
+    fs::rename(home, home.with_extension(file.folder.inode.to_string())).unwrap();
+    fs::create_dir(home).unwrap();
+    fs::write(home.join("nonlinear.lock"), "").unwrap();
+    file.folder = FolderId::of(home).unwrap();
+    let keys = json!({"crew:2":"AGENT-A", "AGENT-A":format!("key-{}",file.folder.inode)});
+    fs::write(home.join("keys.json"), keys.to_string()).unwrap();
+    fs::write(home.join("read.key"), format!("read-{}", file.folder.inode)).unwrap();
+    write_server_file(home, &file);
+}
+
 pub fn write_server_file(home: &Path, file: &ServerFile) {
     fs::write(home.join(SERVER_FILE), serde_json::to_vec(file).unwrap()).unwrap();
 }
@@ -214,4 +227,35 @@ fn give(to: &mut TcpStream, answer: Answer) -> bool {
         body.len()
     );
     to.write_all(head.as_bytes()).is_ok() && to.write_all(&body).is_ok()
+}
+
+/// Asks the server at a port the same, and gives back what it says.
+#[allow(dead_code)] // Also compiled by client tests that have no real server.
+pub fn handed_on(port: u16, seen: &Seen) -> Answer {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .proxy(None)
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let (method, path) = seen.line.split_once(' ').unwrap();
+    let at = format!("http://127.0.0.1:{port}{path}");
+    let headers = seen.headers.iter();
+    let headers = headers.filter(|(name, _)| !matches!(name.as_str(), "host" | "content-length"));
+    let answer = if method == "GET" {
+        let request = agent.get(at);
+        headers
+            .fold(request, |r, (name, value)| r.header(name, value))
+            .call()
+    } else {
+        let request = agent.post(at);
+        headers
+            .fold(request, |r, (name, value)| r.header(name, value))
+            .send(&seen.body)
+    };
+    let mut answer = answer.unwrap();
+    let body = answer.body_mut().read_to_vec().unwrap();
+    Answer::Json(
+        answer.status().as_u16(),
+        serde_json::from_slice(&body).unwrap(),
+    )
 }
