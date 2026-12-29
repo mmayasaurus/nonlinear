@@ -11,7 +11,7 @@ import type { PastLine } from '../screens/history/past.ts'
 import { UndoChanged } from '../screens/history/undo-changed.tsx'
 import { Preferences, type MacNotices } from '../screens/preferences/general.tsx'
 import type { PreferencesPages } from '../screens/preferences/head.tsx'
-import { PreferencesLook, type RowHeight } from '../screens/preferences/look.tsx'
+import { PreferencesLook } from '../screens/preferences/look.tsx'
 import { TellMe, TellMeOff } from '../screens/preferences/tell-me.tsx'
 import { tellings, type Telling } from '../screens/preferences/telling.ts'
 import type { ChangedSince } from '../wire/ChangedSince.ts'
@@ -26,8 +26,11 @@ import {
   StartYou,
   type ChosenFolder,
   type FoundProgram,
+  type StartAgentProps,
+  type StartTeamProps,
+  type StartYouProps,
 } from '../screens/welcome/welcome.tsx'
-import { usualLook, useLook, type Look } from '../theme/look.ts'
+import { usualLook, useLook, type Look, type RowHeight } from '../theme/look.ts'
 import type { CopyKind } from '../wire/CopyKind.ts'
 import type { Snapshot } from '../wire/Snapshot.ts'
 import { NamesPage } from './part.tsx'
@@ -155,7 +158,7 @@ const steps: PastLine[] = [
   // the server doesn't count it there.
   past(2, 'owner', 'project.color', 'blue', 'green', true, { event: 921, step: 920, issue: null, together: 1 }),
   past(2, 'owner', 'issue.priority', 'Medium', 'Low', true, { event: 920, step: 920 }),
-  ...oneCall(4, 'agent-a', 900, 'TST-14', [['issue.priority', 'High', 'Medium'], ['issue.estimate', '3', '5'], ['issue.label', null, 'Database']]),
+  ...oneCall(4, 'agent-a', 900, 'TST-14', [['issue.priority', 'High', 'Medium'], ['issue.estimate', '3', '5'], ['issue.label', null, 'Database']], { together: 1 }),
   // A card that was dragged away from an agent: its claim ended with that, and nothing brings it back.
   ...oneCall(12, 'owner', 890, 'TST-21', [['issue.status', 'In progress', 'To do'], ['claim.end', 'agent-b', 'The issue went to another status', false]]),
   ...oneCall(31, 'agent-b', 880, 'TST-21', [['issue.priority', 'Low', 'Medium'], ['issue.due_on', null, 'January 4']], { can_undo: false, undone: true, undone_by: 'agent-a' }),
@@ -197,6 +200,7 @@ const inTrash: InTrash = {
   other_copies: Number(asked.get('copies') ?? '0'),
   unfinished: false,
   files_that_stay: { sent_again: 0, maybe_of_a_newer_copy: 0 },
+  files_may_stay_longer: [],
 }
 /** What the made-up server says with `&refuses`. */
 const noRoom = 'There is no room on the disk to do this safely. Free up some space, then try again.'
@@ -276,8 +280,9 @@ const screens: Record<string, () => ReactElement> = {
       }}
     />
   ),
-  // A disk that is unplugged every evening: its newest copy is under a day old.
-  BackupsAwayToday: () => <Kept second={{ kind: 'disk', name: 'Old photos', lastCopy: now - 23 * HOUR, state: 'away' }} />,
+  // A disk that is unplugged every evening: its newest copy is under a day old. The page goes by
+  // the real clock there, so this does too: `now` is 2:30 in the afternoon, whatever time it is.
+  BackupsAwayToday: () => <Kept second={{ kind: 'disk', name: 'Old photos', lastCopy: Date.now() - 23 * HOUR, state: 'away' }} />,
   GoBackHalfway: () => (
     <Back
       since={{ issues: 0, comments: 0, others: 0 }}
@@ -319,7 +324,7 @@ const screens: Record<string, () => ReactElement> = {
   History: () => <Past />,
   HistoryAll: () => <Past all />,
   HistorySteps: () => <Past all of={steps} />,
-  HistoryOneSteps: () => <Past of={steps.filter(({ issue }) => issue === 'TST-14').map((line) => (line.step === 900 ? { ...line, together: 2 } : line))} />,
+  HistoryOneSteps: () => <Past of={steps.filter(({ issue }) => issue === 'TST-14')} />,
   HistoryLoading: () => <Past loading />,
   HistoryAgents: () => <Past all agents />,
   HistoryChanged: () => (
@@ -371,10 +376,10 @@ const screens: Record<string, () => ReactElement> = {
   TrashNothing: () => <Bin nothing />,
   TrashEmpty: () => <Bin emptying />,
   Start: () => <Start />,
-  StartYou: () => <StartYou {...quiet} onGo={goesOn} />,
-  StartTeam: () => <StartTeam {...quiet} onGo={goesOn} onLater={leaves} />,
+  StartYou: () => <You {...quiet} onGo={goesOn} />,
+  StartTeam: () => <Team {...quiet} onGo={goesOn} onLater={leaves} />,
   StartTeamRefused: () => (
-    <StartTeam
+    <Team
       isGoing={false}
       error="There is a team called that already. Take another name."
       onGo={goesOn}
@@ -383,9 +388,9 @@ const screens: Record<string, () => ReactElement> = {
   ),
   StartBackup: () => <Second cloud="on" />,
   StartBackupFolder: () => <Second cloud="unknown" />,
-  StartAgent: () => <StartAgent {...quiet} programs={programs} nonAt={null} onGo={goesOn} onLater={leaves} />,
+  StartAgent: () => <FirstAgent {...quiet} programs={programs} nonAt={null} onGo={goesOn} onLater={leaves} />,
   StartAgentLate: () => <Late />,
-  StartNon: () => <StartAgent {...quiet} programs={programs} nonAt="~/.local/bin/non" onGo={goesOn} onLater={leaves} />,
+  StartNon: () => <FirstAgent {...quiet} programs={programs} nonAt="~/.local/bin/non" onGo={goesOn} onLater={leaves} />,
   BarTest: () => <Copy copy="test" />,
   BarPractice: () => <Copy copy={{ practice: { since: now - 5 * HOUR } }} />,
 }
@@ -535,20 +540,42 @@ function Second({ cloud: first }: { cloud: 'on' | 'unknown' }) {
     setCloud('on')
   })
   return (
-    <StartBackup
-      {...quiet}
-      cloud={cloud}
-      folder={folder}
-      onChooseFolder={() => {
-        // The Mac's window is open for so long.
-        server(() => {
-          setFolder({ path: '/Volumes/Copies/Nonlinear', isSameDisk: true })
-        })
-      }}
-      onGo={goesOn}
-      onLater={leaves}
-    />
+    <Alone>
+      <StartBackup
+        {...quiet}
+        cloud={cloud}
+        folder={folder}
+        onChooseFolder={() => {
+          // The Mac's window is open for so long.
+          server(() => {
+            setFolder({ path: '/Volumes/Copies/Nonlinear', isSameDisk: true })
+          })
+        }}
+        onGo={goesOn}
+        onLater={leaves}
+      />
+    </Alone>
   )
+}
+
+/** The window around a screen that stands alone in it. */
+function Alone({ children }: { children: ReactNode }) {
+  return <main className="around-alone">{children}</main>
+}
+
+/** What is written in a step is kept outside of it. */
+function You(props: Omit<StartYouProps, 'name' | 'onName'>) {
+  const [name, setName] = useState('')
+  return <Alone><StartYou {...props} name={name} onName={setName} /></Alone>
+}
+function Team(props: Omit<StartTeamProps, 'name' | 'onName' | 'prefix' | 'onPrefix'>) {
+  const [name, setName] = useState('')
+  const [prefix, setPrefix] = useState<string | null>(null)
+  return <Alone><StartTeam {...props} name={name} onName={setName} prefix={prefix} onPrefix={setPrefix} /></Alone>
+}
+function FirstAgent(props: Omit<StartAgentProps, 'name' | 'onName'>) {
+  const [name, setName] = useState('')
+  return <Alone><StartAgent {...props} name={name} onName={setName} /></Alone>
 }
 
 /** The last step, before it is known which AI programs are on this Mac. */
@@ -557,7 +584,7 @@ function Late() {
   useSaid('programs-found', () => {
     setFound(programs)
   })
-  return <StartAgent {...quiet} programs={found} nonAt={null} onGo={goesOn} onLater={leaves} />
+  return <FirstAgent {...quiet} programs={found} nonAt={null} onGo={goesOn} onLater={leaves} />
 }
 
 /** All four steps, one after the other, as the window shows them. `&step=2` begins with the
@@ -582,25 +609,27 @@ function Start() {
     go(what)()
   }
   const all = { isGoing, error }
-  if (step === 0) return <StartYou {...all} onGo={go('you')} />
-  if (step === 1) return <StartTeam {...all} onGo={go('team')} onLater={later('no team')} />
+  if (step === 0) return <You {...all} onGo={go('you')} />
+  if (step === 1) return <Team {...all} onGo={go('team')} onLater={later('no team')} />
   if (step === 2) {
     return (
-      <StartBackup
-        {...all}
-        cloud="on"
-        folder={folder}
-        onChooseFolder={() => {
-          note('choose folder')
-          setFolder({ path: '/Volumes/Copies/Nonlinear', isSameDisk: false })
-        }}
-        onGo={go('backup')}
-        onLater={later('no backup')}
-      />
+      <Alone>
+        <StartBackup
+          {...all}
+          cloud="on"
+          folder={folder}
+          onChooseFolder={() => {
+            note('choose folder')
+            setFolder({ path: '/Volumes/Copies/Nonlinear', isSameDisk: false })
+          }}
+          onGo={go('backup')}
+          onLater={later('no backup')}
+        />
+      </Alone>
     )
   }
   const nonAt = asked.has('non') ? '~/.local/bin/non' : null
-  if (step === 3) return <StartAgent {...all} programs={programs} nonAt={nonAt} onGo={go('agent')} onLater={later('no agent')} />
+  if (step === 3) return <FirstAgent {...all} programs={programs} nonAt={nonAt} onGo={go('agent')} onLater={later('no agent')} />
   return <Around />
 }
 
@@ -774,6 +803,7 @@ function Bin({ nothing = false, emptying = false }: { nothing?: boolean; emptyin
             items,
             unfinished: nothing,
             files_that_stay: { sent_again: 0, maybe_of_a_newer_copy: nothing ? 2 : 0 },
+            files_may_stay_longer: [],
           }}
           onPutBack={(item) => {
             note(`put back ${item.kind} ${item.id}`)
@@ -786,7 +816,7 @@ function Bin({ nothing = false, emptying = false }: { nothing?: boolean; emptyin
             })
           }}
           puttingBack={puttingBack}
-          error={refused.putBack ?? null}
+          refused={refused.putBack === undefined ? [] : [{ key: 1, says: refused.putBack, onDrop: () => { setRefused({}) } }]}
           onEmpty={() => {
             setIsOpen(true)
           }}
@@ -833,8 +863,12 @@ function Copy({ copy }: { copy: CopyKind }) {
   )
 }
 
-function Back({ closed = false, ...props }: Pick<GoBackProps, 'since'> & Partial<GoBackProps> & { closed?: boolean }) {
+function Back({ closed = false, since: first, ...props }: Pick<GoBackProps, 'since'> & Partial<GoBackProps> & { closed?: boolean }) {
   const off = useAway()
+  const [since, setSince] = useState(first)
+  useSaid('another-comment', () => {
+    setSince((before) => before && { ...before, comments: before.comments + 1 })
+  })
   const [isOpen, setIsOpen] = useState(!closed)
   const [state, setState] = useState<GoBackProps['state']>('asks')
   return (
@@ -855,6 +889,7 @@ function Back({ closed = false, ...props }: Pick<GoBackProps, 'since'> & Partial
       </div>
       <GoBack
         isOpen={isOpen}
+        since={since}
         to={looked}
         keptAs="Nonlinear before December 26"
         working={7}

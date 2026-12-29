@@ -75,7 +75,7 @@ export function AccountAdd({ accounts, writing, isSaving = false, off, refused, 
   const save = () => {
     if (waits || isSaving || off !== undefined) return
     const sent = [[NAME, typed], [KIND, writing.drafts[KIND]?.text]] as const
-    onAdd({ label: wanted, program: kind.program, own_key: kind.own_key }, () => {
+    onAdd({ label: wanted, program: kind.program, own_key: kind.own_key, usual: false }, () => {
       for (const [name, text] of sent) if (text !== undefined) writing.putAway(name, text)
     })
   }

@@ -16,7 +16,7 @@ function broughtBack(op: Op): number | undefined {
 }
 
 /** Whom a call retires, by number. */
-export function whomRetired(op: Op): number | undefined {
+function whomRetired(op: Op): number | undefined {
   const owner = ofOwner(op)
   return owner && 'trash' in owner ? numberOf(owner.trash[0]) : undefined
 }

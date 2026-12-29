@@ -216,3 +216,19 @@ async fn a_call_keeps_its_turn_and_its_place_until_it_is_done() {
     assert_eq!(s.comments(), 2);
     assert_eq!(s.app.at_once.available_permits(), 100);
 }
+
+#[tokio::test]
+async fn the_pause_waits_for_the_earlier_try_before_saying_nothing_was_done() {
+    let s = Inside::new();
+    let backup = s.app.store.back_up().unwrap();
+    let turn = s.app.turns.wait_for(s.a).await;
+    let ready = s.app.store.get_ready_to_go_back(&backup.dir).unwrap();
+    let call = tokio::spawn(s.call(s.a, comment()));
+    a_while().await;
+    assert!(!call.is_finished());
+    drop(turn);
+    let refusal = call.await.unwrap().unwrap_err();
+    assert_eq!(refusal.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(refusal.nothing_done);
+    ready.give_up();
+}

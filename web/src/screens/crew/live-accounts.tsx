@@ -1,13 +1,14 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import { Empty } from '../../parts/empty.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
+import { isOnItsWay } from '../../parts/on-its-way.ts'
 import { useAnswer, useBasics, useDrafts, useNotNow, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
 import type { AccountView } from '../../wire/AccountView.ts'
 import type { Op } from '../../wire/Op.ts'
 import { AccountAdd, isWritingAnAccount } from './account-add.tsx'
 import { AccountsPage } from './accounts-page.tsx'
 import { CrewScreen } from './head.tsx'
-import { ACCOUNTS, askAgain, byCrew, isOnItsWay, useAfterYes, useAskedEvery, useAskedOnReturn, useClosesWithYes, useCrewLinks, useForgets } from './live-asks.ts'
+import { ACCOUNTS, askAgain, byCrew, useAfterYes, useAskedEvery, useAskedOnReturn, useClosesWithYes, useCrewLinks, useForgets } from './live-asks.ts'
 import { useSignIns, type ToSignIn } from './sign-ins.ts'
 
 // The page "AI accounts" with what the store has. Each program says itself how it is signed in,
@@ -79,7 +80,7 @@ export function LiveAccounts() {
   )
 }
 
-const isAddingOne = (op: Op) => typeof op === 'object' && 'window' in op && typeof op.window === 'object' && 'add_account' in op.window
+const ADDING: Op = { window: { add_account: { label: '', program: 'claude', own_key: false, usual: false } } }
 
 interface AddingProps {
   accounts: readonly AccountView[]
@@ -93,9 +94,9 @@ interface AddingProps {
 function Adding({ accounts, writing, off, onClose, onAdded }: AddingProps) {
   const { send, isSaving, refused, forget } = useSend()
   const calls = useUnsaved()
-  const wasSent = isOnItsWay(calls, isAddingOne)
+  const wasSent = isOnItsWay(calls, ADDING)
   const afterYes = useAfterYes(onClose)
-  useClosesWithYes(calls, isAddingOne, isWritingAnAccount(writing.drafts), afterYes)
+  useClosesWithYes(calls, ADDING, isWritingAnAccount(writing.drafts), afterYes)
   return (
     <AccountAdd
       accounts={accounts}

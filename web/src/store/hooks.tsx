@@ -144,12 +144,14 @@ export interface Writing {
     field shows from the server, at every draw. The store notes it at the first letter, and the
     edit expects to find that. So what somebody else changes while the owner types comes up as a
     question, and is never written over. What is written is a draft until the server has it. */
-export function useField(what: What, field: Field, shown: string): Writing {
+export function useField(what: What, field: Field, shown: string, draftName: string = field): Writing {
   const store = useStore()
   const about = draftAbout(what)
   const { drafts, states } = useSeen((from) => from.drafts(about))
   const named = JSON.stringify(what)
-  const [draft, state] = [drafts[field], states[field]]
+  // Keep an older draft at its original place until it is sent.
+  const name = drafts[field] ? field : draftName
+  const [draft, state] = [drafts[name], states[name]]
   return useMemo(() => {
     const save = (which: 'typed' | 'shown') => () => {
       store.saveField(JSON.parse(named) as What, field, which)?.catch(() => {
@@ -161,15 +163,15 @@ export function useField(what: What, field: Field, shown: string): Writing {
       isWritten: draft !== undefined,
       state,
       onChange: (text) => {
-        store.write(about, field, text, shown)
+        store.write(about, name, text, shown)
       },
       saveTyped: save('typed'),
       saveShown: save('shown'),
       reset: () => {
-        store.write(about, field, null)
+        store.write(about, name, null)
       },
     }
-  }, [store, about, named, field, shown, draft, state])
+  }, [store, about, named, field, name, shown, draft, state])
 }
 
 /** Every draft there is, for a list of them. The one that was saved last comes first. */

@@ -6,8 +6,9 @@ import { Scroller } from '../../parts/scroller.tsx'
 import './preferences.css'
 
 export type PreferencesPage = 'general' | 'look' | 'backups'
-/** Where each page of Preferences is, such as `/preferences/backups`. */
-export type PreferencesPages = Record<PreferencesPage, string>
+/** Where each page of Preferences is, such as `/preferences/look`. One that isn't built yet has
+    no address, and no tab. */
+export type PreferencesPages = Partial<Record<PreferencesPage, string>>
 
 const names: Record<PreferencesPage, string> = { general: 'General', look: 'Appearance', backups: 'Backups' }
 
@@ -30,11 +31,10 @@ interface PreferencesHeadProps {
 
 /** The head of Preferences, with its three pages. */
 export function PreferencesHead({ on, pages, saving, written }: PreferencesHeadProps) {
-  const tabs: PageTab<PreferencesPage>[] = (Object.keys(names) as PreferencesPage[]).map((id) => ({
-    id,
-    name: names[id],
-    href: pages[id],
-  }))
+  const tabs: PageTab<PreferencesPage>[] = (Object.keys(names) as PreferencesPage[]).flatMap((id) => {
+    const href = pages[id]
+    return href === undefined ? [] : [{ id, name: names[id], href }]
+  })
   const failed = (words: string) => (
     <strong>
       <StatusMark kind="stuck" size={15} silent />
@@ -69,9 +69,9 @@ export function PreferencesHead({ on, pages, saving, written }: PreferencesHeadP
 }
 
 /** One narrow column, which scrolls. */
-export function PreferencesColumn({ label, children }: { label: string; children: ReactNode }) {
+export function PreferencesColumn({ label, place, children }: { label: string; place: string; children: ReactNode }) {
   return (
-    <Scroller label={label} className="prefs-scroll">
+    <Scroller label={label} className="prefs-scroll" place={place}>
       <div className="prefs-column">{children}</div>
     </Scroller>
   )

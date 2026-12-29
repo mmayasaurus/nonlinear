@@ -22,9 +22,45 @@ test('a check is on its way for its own issue', () => {
   expect(checkOnItsWay([goes(check)], 'TST-7')).toBeUndefined()
 })
 
-test('a comment is on its way if it is the very same one', () => {
+test('a comment stays on its way for its issue while somebody writes on', () => {
   expect(isOnItsWay([...others, goes(comment('Hello'))], comment('Hello'))).toBe(true)
-  expect(isOnItsWay([goes(comment('Hello'))], comment('Hello there'))).toBe(false)
+  expect(isOnItsWay([goes(comment('Hello'))], comment('Hello there'))).toBe(true)
+  expect(isOnItsWay([goes(comment('Hello'))], { comment: { id: 'TST-7', body: 'Hello' } })).toBe(false)
+})
+
+test('something new for the shared brain stays on its way while somebody writes on', () => {
+  const learn = (text: string, kind = 'rule', project = 1): Op => ({ learn: { kind, text, source: null, project } })
+  const sent = [...others, goes(learn('Use tabs'))]
+  expect(isOnItsWay(sent, learn('Use tabs'))).toBe(true)
+  expect(isOnItsWay(sent, learn('Use tabs, never spaces'))).toBe(true)
+  // The field for a decision is another one, and so is the same field of another project.
+  expect(isOnItsWay(sent, learn('Use tabs', 'decision'))).toBe(false)
+  expect(isOnItsWay(sent, learn('Use tabs', 'rule', 2))).toBe(false)
+})
+
+test('a new project stays on its way for its team while somebody writes on', () => {
+  const make = (name: string, team = 'TST'): Op => ({
+    owner: { add_project: { team, name, goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } },
+  })
+  expect(isOnItsWay([goes(make('Claims'))], make('Claims and shifts'))).toBe(true)
+  expect(isOnItsWay([goes(make('Claims'))], make('Claims', 'WEB'))).toBe(false)
+})
+
+test('a new agent, a new account and a change of an agent stay on their way, whatever is written meanwhile', () => {
+  const agent = (name: string): Op => ({ owner: { add_crew: { name, family: '', portrait: null, strengths: '', account_label: null, teams: [] } } })
+  const account = (label: string): Op => ({ window: { add_account: { label, program: 'codex', own_key: false, usual: false } } })
+  const change = (crew: number, to: string): Op => ({ edit: [{ what: { crew }, changes: [{ field: 'name', from: 'agent-a', to }] }] })
+  const retire = (id: string, had = {}): Op => ({ owner: { trash: [{ kind: 'crew', id, had }] } })
+  for (const [sent, now, other] of [
+    [agent('agent-n'), agent(''), account('')],
+    [account('First'), account('Second'), agent('')],
+    [change(3, 'agent-z'), { edit: [{ what: { crew: 3 }, changes: [] }] }, change(4, 'agent-z')],
+    [retire('3', { 'TST-1': { crew: 'agent-a', since: 1 } }), retire('3'), retire('4')],
+  ] satisfies [Op, Op, Op][]) {
+    expect(isOnItsWay([...others, goes(sent)], now)).toBe(true)
+    expect(isOnItsWay([...others, goes(sent)], other)).toBe(false)
+    expect(isOnItsWay([refused(sent)], now)).toBe(false)
+  }
 })
 
 test('what the server refused isn’t on its way any more', () => {

@@ -7,7 +7,7 @@ import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { AllOff } from '../../parts/off.tsx'
-import { answerOnItsWay, checkOnItsWay } from '../../parts/on-its-way.ts'
+import { answerOnItsWay, checkOnItsWay, commentOnItsWay } from '../../parts/on-its-way.ts'
 import { answerDraft, Question } from '../../parts/question.tsx'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { toast } from '../../parts/toast.tsx'
@@ -15,8 +15,9 @@ import { OnlyYou, Verdict } from '../../parts/verdict.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { FileView } from '../../wire/FileView.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
-import { isTextPaste, pastedFiles } from '../files/drop.tsx'
+import { isTextPaste, pastedFiles, sayNoFolder, taken } from '../files/drop.tsx'
 import { ClaimQuestion } from '../issues/claim-question.tsx'
+import { finished } from '../waiting/sort.ts'
 import { Activity, OneFile } from './activity.tsx'
 import { asRow } from './as-row.ts'
 import { Facts } from './facts.tsx'
@@ -75,23 +76,29 @@ function OneIssue(props: IssuePageProps) {
   const { found, onSearch, onTie, onUntie, onAddSubIssue } = props
   const ties = { issue, statuses: choices.statuses, to, writing, found, onSearch, onTie, onUntie, onAddSubIssue }
 
-  const attach = (files: File[]) => {
-    if (off === undefined) props.onAttach(files)
-    else toast({ text: files.length === 1 ? 'The file wasn’t added' : 'The files weren’t added', note: off, wrong: true })
+  const attach = (files: File[], folders = 0) => {
+    if (off !== undefined) {
+      toast({ text: files.length + folders === 1 ? 'The file wasn’t added' : 'The files weren’t added', note: off, wrong: true })
+      return
+    }
+    if (folders > 0) sayNoFolder()
+    if (files.length > 0) props.onAttach(files)
   }
   const dropped = {
     onDragOver: (event: DragEvent) => {
       if (event.dataTransfer.types.includes('Files')) event.preventDefault()
     },
     onDrop: (event: DragEvent) => {
-      if (event.dataTransfer.files.length === 0) return
+      const { files, folders } = taken(event.dataTransfer)
+      if (files.length + folders === 0) return
       event.preventDefault()
-      attach([...event.dataTransfer.files])
+      attach(files, folders)
     },
     onPaste: (event: ClipboardEvent) => {
-      if (event.clipboardData.files.length === 0 || isTextPaste(event.target, event.clipboardData)) return
+      const { files, folders } = taken(event.clipboardData)
+      if (files.length + folders === 0 || isTextPaste(event.target, event.clipboardData)) return
       event.preventDefault()
-      attach(pastedFiles([...event.clipboardData.files]))
+      attach(pastedFiles(files), folders)
     },
   }
 
@@ -191,6 +198,7 @@ function OneIssue(props: IssuePageProps) {
                 <FirstTies {...ties} />
                 <YouWereWriting {...writing} drop={throwAway} gone={(name) => goneFrom(issue, waitsForYou ? finishedAt : null, name)} />
                 <Activity
+                  commentIsGoing={commentOnItsWay(writing.unsaved, issue.id)}
                   days={days}
                   isMore={props.isMoreHistory ?? false}
                   people={people}
@@ -244,11 +252,9 @@ function OneIssue(props: IssuePageProps) {
 /** For a change that has no words to put away. */
 const nothing = () => undefined
 
-/** Which check it is: when the work was finished that waits for a check now. The drafts of a
-    check go by it, so that words about one piece of work never stand at the next. An issue
-    that was put there by hand has nobody's last words: then it is the issue as a whole. */
+/** The same check, and the same drafts, as under "Waiting on you". */
 export function checkedSince(issue: IssueView): number {
-  return finishedBy(issue)?.at ?? issue.created_at
+  return finished(issue).finishedAt
 }
 
 /** Whether its title is out of sight above. Then the head of the page says it. */

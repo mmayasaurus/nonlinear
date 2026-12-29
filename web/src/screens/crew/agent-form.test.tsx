@@ -16,7 +16,7 @@ vi.mock('../../parts/dialog.tsx', () => ({
 
 for (const [later, teams] of [['strengths'], ['name'], [undefined], ['name', 'every'], ['name', 'only TST']] as const) {
   test(`after a save, a draft goes on from what was sent: ${later ?? 'nothing left'}, ${teams ?? 'same teams'}`, () => {
-    const was = { id: 3, name: 'agent-a', family: '', portrait: null, strengths: 'Before', account: null, teams: [], teams_in_trash: ['WEB'], on_shift: false }
+    const was = { id: 3, name: 'agent-a', family: '', portrait: null, strengths: 'Before', account: null, teams: [], teams_in_trash: ['WEB'], on_shift: true }
     let drafts: Record<string, Draft> = {}
     const writing: Drafting = {
       get drafts() { return drafts },

@@ -14,15 +14,18 @@ import { About } from '../said/about.tsx'
 import { isPrefix, prefixFrom } from './prefix.ts'
 import { SAVING, Step, type StepProps } from './step.tsx'
 
-// The first start, one component for each step. What is written stays in the step until its
-// button is pressed. Every step but the first can be left for later.
+// The first start, one component for each step. What is written is given from outside, where it
+// is kept as a draft: it is still there when somebody closes the window in the middle. Every
+// step but the first can be left for later.
 
 export interface StartYouProps extends StepProps {
+  /** What stands in the field, and each letter. */
+  name: string
+  onName: (text: string) => void
   onGo: (name: string) => void
 }
 
-export function StartYou({ onGo, ...rest }: StartYouProps) {
-  const [name, setName] = useState('')
+export function StartYou({ name, onName, onGo, ...rest }: StartYouProps) {
   return (
     <Step
       {...rest}
@@ -39,8 +42,7 @@ export function StartYou({ onGo, ...rest }: StartYouProps) {
         label="What should your agents call you?"
         width={300}
         value={name}
-        onChange={setName}
-        autoFocus
+        onChange={onName}
         off={rest.isGoing ? SAVING : undefined}
       />
     </Step>
@@ -48,14 +50,16 @@ export function StartYou({ onGo, ...rest }: StartYouProps) {
 }
 
 export interface StartTeamProps extends StepProps {
+  name: string
+  onName: (text: string) => void
+  /** What its issues begin with. `null` until the owner writes that: then it goes by the name. */
+  prefix: string | null
+  onPrefix: (text: string) => void
   onGo: (team: { name: string; prefix: string }) => void
   onLater: () => void
 }
 
-export function StartTeam({ onGo, ...rest }: StartTeamProps) {
-  const [name, setName] = useState('')
-  // Until the owner writes one, it goes by the name.
-  const [own, setOwn] = useState<string | null>(null)
+export function StartTeam({ name, onName, prefix: own, onPrefix, onGo, ...rest }: StartTeamProps) {
   const begins = useRef<HTMLInputElement>(null)
   const prefix = own ?? prefixFrom(name)
   const isOdd = prefix !== '' && !isPrefix(prefix)
@@ -78,7 +82,7 @@ export function StartTeam({ onGo, ...rest }: StartTeamProps) {
       }}
     >
       <div className="start-fields">
-        <Field label="What is it called?" width={300} value={name} onChange={setName} autoFocus off={saving} />
+        <Field label="What is it called?" width={300} value={name} onChange={onName} off={saving} />
         <Field
           label="What do its issues begin with?"
           width={300}
@@ -89,7 +93,7 @@ export function StartTeam({ onGo, ...rest }: StartTeamProps) {
             const cursor = large(typed.slice(0, begins.current?.selectionStart ?? typed.length)).length
             const to = large(typed).trimEnd()
             flushSync(() => {
-              setOwn(to)
+              onPrefix(to)
             })
             // Another text than the one that was typed puts the cursor at its end.
             if (to !== typed) begins.current?.setSelectionRange(cursor, cursor)
@@ -113,8 +117,10 @@ export interface ChosenFolder {
 }
 
 export interface StartBackupProps extends StepProps {
-  /** Whether iCloud Drive is on. If nobody can tell, "Another folder" is picked beforehand. */
-  cloud: 'on' | 'off' | 'unknown'
+  /** Whether iCloud Drive is on. If nobody can tell, "Another folder" is picked beforehand.
+      `null`: Nonlinear doesn't know where it is, so it isn't offered by itself. The Mac's window
+      for a folder has it. */
+  cloud: 'on' | 'off' | 'unknown' | null
   folder: ChosenFolder | null
   /** Opens the Mac's window to choose a folder. It comes back as `folder`. */
   onChooseFolder: () => void
@@ -128,7 +134,7 @@ export function StartBackup({ cloud, folder, onChooseFolder, onGo, ...rest }: St
   // it is on again it may be, but never over a folder that somebody has chosen: Enter would put
   // copies on the internet that nobody wanted there.
   if (place === 'cloud' && cloud === 'off' && folder !== null) setPlace('folder')
-  const isCloud = place === 'cloud' && cloud !== 'off'
+  const isCloud = place === 'cloud' && cloud !== 'off' && cloud !== null
   return (
     <Step
       {...rest}
@@ -152,13 +158,17 @@ export function StartBackup({ cloud, folder, onChooseFolder, onGo, ...rest }: St
         onChange={setPlace}
         off={rest.isGoing ? SAVING : undefined}
         choices={[
-          {
-            id: 'cloud',
-            name: 'iCloud Drive',
-            note: cloud === 'off' ? 'It is turned off on this Mac' : 'Copied to the internet by itself',
-            icon: 'cloud',
-            isDisabled: cloud === 'off',
-          },
+          ...(cloud === null
+            ? []
+            : [
+                {
+                  id: 'cloud' as const,
+                  name: 'iCloud Drive',
+                  note: cloud === 'off' ? 'It is turned off on this Mac' : 'Copied to the internet by itself',
+                  icon: 'cloud' as const,
+                  isDisabled: cloud === 'off',
+                },
+              ]),
           {
             id: 'folder',
             name: 'Another folder',
@@ -189,10 +199,12 @@ export function StartBackup({ cloud, folder, onChooseFolder, onGo, ...rest }: St
 export interface FoundProgram {
   id: AiProgram
   name: string
-  state: 'plan' | 'signed_out' | 'paid_key' | 'missing'
+  state: 'plan' | 'signed_out' | 'paid_key' | 'missing' | 'unknown'
+  /** For `unknown`: why nobody can tell how it is signed in, in the server's words. */
+  why?: string
 }
 
-const states: Record<FoundProgram['state'], string> = {
+const states: Record<Exclude<FoundProgram['state'], 'unknown'>, string> = {
   plan: 'Found on this Mac, signed in with a plan.',
   signed_out: 'Found on this Mac, but not signed in. You can do that later, under Crew and accounts.',
   paid_key: 'Found on this Mac, on a paid key. Each request costs money. You can change that under Crew and accounts.',
@@ -207,9 +219,16 @@ export interface NewAgent {
   linkNon: boolean
 }
 
+/** What stands below the picked program. */
+const saysOf = ({ state, why }: FoundProgram) => (state === 'unknown' ? <Words>{why ?? 'Nobody can tell yet how it is signed in.'}</Words> : states[state])
+
 export interface StartAgentProps extends StepProps {
-  /** At least one, the best first: found, and signed in with a plan. */
+  name: string
+  onName: (text: string) => void
+  /** The best first: found, and signed in with a plan. */
   programs: readonly FoundProgram[]
+  /** What stands there while there are none: that they are looked for, or why they can't be. */
+  whyNone?: string
   /** Where the link to the command `non` would go. `null` if it is there already. */
   nonAt: string | null
   onGo: (agent: NewAgent) => void
@@ -222,9 +241,8 @@ const offered: readonly FaceName[] = [
 ]
 
 /** The last step. With `nonAt` it is `StartNon`: it offers the link for the command too. */
-export function StartAgent({ programs, nonAt, onGo, ...rest }: StartAgentProps) {
+export function StartAgent({ name, onName, programs, whyNone, nonAt, onGo, ...rest }: StartAgentProps) {
   const [face, setFace] = useState<FaceName>('sheep-white')
-  const [name, setName] = useState('')
   // Until somebody picks one it is the best that was found, also if the list comes later.
   const [picked, setPicked] = useState<AiProgram | null>(null)
   const program = picked ?? programs[0]?.id ?? null
@@ -261,10 +279,9 @@ export function StartAgent({ programs, nonAt, onGo, ...rest }: StartAgentProps) 
           label="And a name"
           width={300}
           value={name}
-          onChange={setName}
+          onChange={onName}
           autoComplete="off"
           spellCheck="false"
-          autoFocus
           off={saving}
         />
         <div className="start-program">
@@ -277,7 +294,7 @@ export function StartAgent({ programs, nonAt, onGo, ...rest }: StartAgentProps) 
             onChange={setPicked}
             off={saving}
             choices={programs.map(({ id, name: its }) => ({ id, name: its }))}
-            hint={found && states[found.state]}
+            hint={found ? saysOf(found) : whyNone && <Words>{whyNone}</Words>}
           />
         </div>
       </div>

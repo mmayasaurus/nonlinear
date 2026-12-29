@@ -98,6 +98,8 @@ for (const { name, ...look } of looks) {
           - listitem:
             - link "Crew and accounts"
           - listitem:
+            - link "Trash"
+          - listitem:
             - link "Preferences"
         - separator "Width of the sidebar"
       - main "Waiting on you":
@@ -123,8 +125,8 @@ test('the sidebar has an entry only for a screen that is built, and no key and n
   // These two have a line in the list and no screen.
   await expect(entry(page, 'My issues')).toHaveCount(0)
   await expect(entry(page, 'Usage and stats')).toHaveCount(0)
-  // There never is a trash in the sidebar.
-  await expect(entry(page, /trash/i)).toHaveCount(0)
+  // The trash stands right above Preferences, the last one.
+  await expect(page.locator('.side-foot .side-entry')).toHaveText(['Crew and accounts', 'Trash', 'Preferences'])
   await page.getByRole('main').focus()
   await keys(page, 'g', 'm')
   await expect(heading(page, 'Waiting on you')).toBeVisible()
@@ -1039,7 +1041,7 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
   // Without it: every entry, one after the other, and the edge at the end.
   await skip.focus()
   const reached: string[] = []
-  for (let at = 0; at < 12; at++) {
+  for (let at = 0; at < 13; at++) {
     await keys(page, 'Tab')
     reached.push((await focused(page)).replace(/\d+$/, ''))
   }
@@ -1053,6 +1055,7 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
     'project ',
     'project ',
     'Crew and accounts',
+    'Trash',
     'Preferences',
     'Width of the sidebar',
     'Change something',
@@ -1140,6 +1143,31 @@ test('in the smallest window nothing is cut off, however wide the sidebar is', a
     // The last entry is in sight, or can be scrolled to.
     await entry(page, 'Preferences').scrollIntoViewIfNeeded()
     await expect(entry(page, 'Preferences')).toBeInViewport({ ratio: 1 })
+  }
+})
+
+test('in the smallest window all of the sidebar is in sight without scrolling, also with long names', async ({ nonlinear, openWindow }, testInfo) => {
+  const long = 'A team with a name that is much longer than any sidebar can be'
+  await nonlinear.call({ owner: { add_team: { prefix: 'LONG', name: long } } })
+  for (const name of [`${long}, one`, `${long}, two`, 'Short']) {
+    await nonlinear.call({ owner: { add_project: { team: 'LONG', name, goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } } })
+  }
+  for (const colorScheme of ['light', 'dark'] as const) {
+    const page = await openWindow({ ...shell, path: '/team/LONG/issues', size: 'least', font: 'lexend', colorScheme })
+    await expect(page.locator('.side-project')).toHaveCount(3)
+    for (const name of ['Crew and accounts', 'Trash', 'Preferences']) await expect(entry(page, name)).toBeInViewport({ ratio: 1 })
+    const { hidden, free } = await page.locator('.side').evaluate((side) => {
+      const [foot, last] = [side.querySelector('.side-foot'), [...side.querySelectorAll('.side-project')].at(-1)]
+      if (!foot || !last) throw new Error('The sidebar has no projects or no foot.')
+      return { hidden: side.scrollHeight - side.clientHeight, free: foot.getBoundingClientRect().top - last.getBoundingClientRect().bottom }
+    })
+    expect(hidden).toBe(0)
+    // Two entries that aren't built here have to have their room too: each takes 34 pixels.
+    expect(free).toBeGreaterThanOrEqual(20 + 2 * 34)
+    await expectNothingCutOff(page)
+    await entry(page, 'Trash').click()
+    await expect(entry(page, 'Trash')).toHaveAttribute('aria-current', 'page')
+    await picture(page, testInfo.outputPath(`sidebar-${colorScheme}.png`))
   }
 })
 

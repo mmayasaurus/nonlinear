@@ -31,7 +31,7 @@ test('retiring and bringing back say whom, and an account is one', () => {
   expect(nameOfChange({ owner: { trash: [{ kind: 'crew', id: '3' }] } }, all)).toBe('Retiring agent-a')
   expect(nameOfChange({ owner: { put_back: [{ kind: 'crew', id: '4' }] } }, all)).toBe('Bringing back agent-b')
   expect(nameOfChange({ owner: { put_back: [{ kind: 'crew', id: '9' }] } }, all)).toBe('Bringing back a crew member')
-  expect(name({ window: { add_account: { label: 'Codex, account 2', program: 'codex', own_key: false } } })).toBe('A new account')
+  expect(name({ window: { add_account: { label: 'Codex, account 2', program: 'codex', own_key: false, usual: false } } })).toBe('A new account')
 })
 
 test('what a change is about, in words', () => {
@@ -66,7 +66,7 @@ test('whatever somebody wrote is found in a call, and nothing else is', () => {
   const texts = (op: Op) => writtenIn(op).map(({ key, text }) => [nameOfKey(key), text])
   // Nobody wrote any of this: a place for hooks, and the mark of a file.
   expect(texts({ window: { change_hooks: { place: 'codex', does: 'add', seen: 'a1b2' } } })).toEqual([])
-  expect(texts({ window: { add_account: { label: 'Codex, account 2', program: 'codex', own_key: false } } })).toEqual([['label', 'Codex, account 2']])
+  expect(texts({ window: { add_account: { label: 'Codex, account 2', program: 'codex', own_key: false, usual: false } } })).toEqual([['label', 'Codex, account 2']])
   expect(texts({ edit: [issue('TST-1', 'priority')] })).toEqual([])
   expect(
     texts({

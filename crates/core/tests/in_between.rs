@@ -1057,7 +1057,7 @@ fn a_project_goes_with_what_came_in_since_only_once_the_owner_knows() {
     let goes_and_comes_back = || {
         let it = these(&[(TrashKind::Project, &project)]);
         b.store.trash_all(&owner_ctx(), &to_trash(&it)).unwrap();
-        b.store.put_all_back(&owner_ctx(), &it).unwrap()[0]
+        b.store.put_all_back(&owner_ctx(), &it).unwrap().events[0]
     };
     let back = goes_and_comes_back();
 
@@ -1969,7 +1969,7 @@ fn whatever_can_be_taken_back_answers_with_its_events() {
         }),
         ("put_back", &|| {
             store.trash_all(&owner(), &to_trash(&this)).unwrap();
-            store.put_all_back(&owner(), &this).unwrap()
+            store.put_all_back(&owner(), &this).unwrap().events
         }),
         ("move_to_team", &|| {
             let moved = store

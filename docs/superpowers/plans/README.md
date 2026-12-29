@@ -31,6 +31,7 @@ Each stage ends with something the owner can use. The order in the design still 
 | [Where it runs](2026-12-27-where-it-runs.md), added on 2026-12-27 | planned and decided. How things get to the phone and to other people: Cloudflare, Supabase, a server of one's own, straight to the Mac; later a home on a server |
 | [Where work is saved](2026-12-27-where-work-is-saved.md), added on 2026-12-27 | planned and decided. Places in a cloud, backups there, a copy in one's own database |
 | [Finding things](2026-12-27-finding-things.md), added on 2026-12-27 | [Trial](../../notes/finding-trial.md) done on 2026-12-28. Today's words with EmbeddingGemma 2 found 40 of 50 instead of 15. Planned on this Mac for the owner and agents, with maps of pages and code. On 2026-12-28 the owner chose one-press "Get it ready", with an engine already on this Mac under "More options" |
+| [One page, several plans](2026-12-28-one-page-several-plans.md), added on 2026-12-28 | Brings every page touched by more than one plan together in top-to-bottom order, resolves cross-plan conflicts, and lists older drawings that changed |
 
 **Planned doesn't mean decided.** Each plan has a part "What only the owner can decide", or names such points at the task that needs them, with a recommendation. The drawings that are approved, and what the owner decided with them, are in [the guide to the drawings](../../mockups/README.md).
 
@@ -62,7 +63,7 @@ lane L     tools and skills: A after 1b ▸ B beside 12b ▸ C with 6c ▸ D
 lane M     13's Task 1 after 1b's 9 to 18b and before its 19 ▸ 13's part two after 1b's 20 ▸ its part three last
            2's 10b (the part for guided ways) after 13's Task 1 and 1b's screens, long before the rest of 2 ▸ its 10d, and the walks that others owe
 lane N     finding things: trial done ▸ issues, decisions and comments after 1b's 20 ▸ pages with 7a's 4 to 6, folders with 7b ▸ the map of the code after 11a ▸ code by meaning (off at first)
-later      5 ▸ 6a, and the canvas, second part;  7;  9a to 9f beside each other;  10
+later      5;  12a + crew ▸ 6a (does not wait for 5, see 2026-12-28-one-page-several-plans.md);  the canvas, second part;  7;  9a to 9f beside each other;  10
            12a ▸ "Automatic" (6c);  12b ▸ instructions (6c);  6b ▸ 6c ▸ 6d, with 11a's 3 and 4 and 9c's 2 to 4 before 6d
            9e's 9 and 10, and 12a ▸ 9e's 10b and 10c;  2, 7 and 12a ▸ 9f's 6b ▸ the first half of its part two ▸ 9g;  10 ▸ 9f's 13b
 last       14, add-ons  ·  15, a Windows version

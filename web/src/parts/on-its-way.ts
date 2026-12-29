@@ -11,7 +11,8 @@ export interface UnsavedOp {
   needsYou: boolean
 }
 
-const going = (unsaved: readonly UnsavedOp[]): Op[] => unsaved.flatMap(({ op, needsYou }) => (needsYou ? [] : [op]))
+const isGoing = ({ needsYou }: UnsavedOp) => !needsYou
+const going = (unsaved: readonly UnsavedOp[]): Op[] => unsaved.filter(isGoing).map(({ op }) => op)
 
 /** What the owner said to a question. `answer` is `null` if it was that the answer which an
     agent passed on isn't theirs. */
@@ -42,8 +43,38 @@ export function checkOnItsWay(unsaved: readonly UnsavedOp[], issue: string): Che
   return undefined
 }
 
-/** Whether this very thing is on its way: the same comment, or the same rule. */
-export function isOnItsWay(unsaved: readonly UnsavedOp[], op: Op): boolean {
-  const named = JSON.stringify(op)
-  return going(unsaved).some((one) => JSON.stringify(one) === named)
+/** The field takes more letters while the first comment waits for an answer. */
+export function commentOnItsWay(unsaved: readonly UnsavedOp[], issue: string): boolean {
+  return isOnItsWay(unsaved, { comment: { id: issue, body: '' } })
 }
+
+/** Which field something new was written in. The field takes letters while it is on its way, so
+    the words can be others by the time that somebody comes back to it. */
+function fieldOf(op: Op): string {
+  if (typeof op === 'object') {
+    if ('comment' in op) return `comment ${op.comment.id}`
+    if ('learn' in op) return `${op.learn.kind} ${String(op.learn.project)}`
+    if ('owner' in op && typeof op.owner === 'object') {
+      if ('add_project' in op.owner) return `project ${op.owner.add_project.team}`
+      if ('add_crew' in op.owner) return 'crew'
+      // Whatever claims go along with it: it is the same question.
+      if ('trash' in op.owner) return `trash ${op.owner.trash.map(({ kind, id }) => `${kind} ${id}`).join()}`
+    }
+    if ('window' in op && typeof op.window === 'object' && 'add_account' in op.window) return 'account'
+    // The form about an agent sends whatever was changed in it.
+    if ('edit' in op) {
+      const [one, ...more] = op.edit
+      if (one && more.length === 0 && 'crew' in one.what) return `crew ${String(one.what.crew)}`
+    }
+  }
+  return JSON.stringify(op)
+}
+
+/** What is on its way from the same field: a comment, a rule, a new project or agent, a change of
+    an agent. For a call that comes from no such field, this very call. */
+export function whatIsOnItsWay<T extends UnsavedOp>(unsaved: readonly T[], op: Op): T | undefined {
+  const field = fieldOf(op)
+  return unsaved.find((one) => isGoing(one) && fieldOf(one.op) === field)
+}
+
+export const isOnItsWay = (unsaved: readonly UnsavedOp[], op: Op) => whatIsOnItsWay(unsaved, op) !== undefined

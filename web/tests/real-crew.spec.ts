@@ -810,7 +810,7 @@ test.describe('the crew', () => {
 
   test('an account with a folder of its own: its agent starts with a command', async ({ nonlinear, openWindow }) => {
     programs(nonlinear)
-    await nonlinear.call({ window: { add_account: { label: 'Claude, account 2', program: 'claude', own_key: false } } })
+    await nonlinear.call({ window: { add_account: { label: 'Claude, account 2', program: 'claude', own_key: false, usual: false } } })
     const page = await openWindow({ path: '/crew' })
     await menu(page, 'agent-a', 'Change it')
     await dialog(page).getByRole('button', { name: /Runs on$/ }).click()
@@ -898,7 +898,7 @@ test.describe('AI accounts', () => {
     await expect(name).toHaveValue('Claude, account 2')
     await name.fill('Claude, for tests')
     // Somebody else was first with that name.
-    await nonlinear.call({ window: { add_account: { label: 'Codex, account 2', program: 'codex', own_key: false } } })
+    await nonlinear.call({ window: { add_account: { label: 'Codex, account 2', program: 'codex', own_key: false, usual: false } } })
     await expect(line(page, 'Codex, account 2')).toBeVisible()
     await expectRefusalIsSaid(page, () => button(page, 'Add and sign in…').click())
     await name.press('Meta+ArrowRight')
@@ -1300,7 +1300,7 @@ for (const { name: look, ...how } of looks) {
     test.slow() // three pages and four small windows, each looked at whole
     programs(nonlinear)
     for (const one of ['.claude', '.codex']) mkdirSync(join(nonlinear.home, one), { recursive: true })
-    await nonlinear.call({ window: { add_account: { label: 'GLM', program: 'claude', own_key: true } } })
+    await nonlinear.call({ window: { add_account: { label: 'GLM', program: 'claude', own_key: true, usual: false } } })
     const ids = [await file(nonlinear.call, 'Dye the wool in three colors'), await file(nonlinear.call, 'Card the fleece', { owners: ['agent-a'] })]
     const { crew } = await nonlinear.call({ window: 'basics' })
     for (const [name, account, strengths] of [['agent-a', 'Claude', 'Tricky logic, databases'], ['agent-b', 'Codex', 'The window, and how it looks']] as const) {

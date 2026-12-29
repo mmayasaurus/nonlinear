@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Empty } from '../../parts/empty.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
 import type { ReturnTo } from '../../parts/hanging.ts'
+import { isOnItsWay } from '../../parts/on-its-way.ts'
 import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useDrafts, useNotNow, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
 import { changesOf } from '../../store/ops.ts'
@@ -18,10 +19,10 @@ import { isWritingAbout } from './agent-draft.ts'
 import { AgentForm, type ChangedMeanwhile } from './agent-form.tsx'
 import { AgentRetire } from './agent-retire.tsx'
 import { AgentSignOn } from './agent-sign-on.tsx'
-import { useBringingBack, useRetiredOnce, whomRetired } from './bringing-back.ts'
+import { useBringingBack, useRetiredOnce } from './bringing-back.ts'
 import { agentLine, CrewPage, lineOrNext } from './crew-page.tsx'
 import { CrewScreen } from './head.tsx'
-import { ACCOUNTS, byCrew, byWork, CREW, isOnItsWay, useAfterYes, useAskedEvery, useClosesWithYes, useCrewLinks, useForgets } from './live-asks.ts'
+import { ACCOUNTS, byCrew, byWork, CREW, useAfterYes, useAskedEvery, useClosesWithYes, useCrewLinks, useForgets } from './live-asks.ts'
 import { WorkStrip } from './work-strip.tsx'
 
 // The page "Crew" with what the store has.
@@ -149,15 +150,15 @@ interface FormProps {
   }
 }
 
-const isAdding = (op: Op) => typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' && 'add_crew' in op.owner
+const ADDING: Op = { owner: { add_crew: { name: '', family: '', portrait: null, strengths: '', account_label: null, teams: [] } } }
 const isChanging = (id: number) => (op: Op) => changesOf(op).some(({ what }) => 'crew' in what && what.crew === id)
 
 function Adding({ form, onAdded }: FormProps & { onAdded: (id: number, agent: NewCrew) => void }) {
   const { send, isSaving, refused, forget } = useSend()
   const calls = useUnsaved()
-  const wasSent = isOnItsWay(calls, isAdding)
+  const wasSent = isOnItsWay(calls, ADDING)
   const afterYes = useAfterYes(form.onClose)
-  useClosesWithYes(calls, isAdding, isWritingAbout(form.writing.drafts, undefined), afterYes)
+  useClosesWithYes(calls, ADDING, isWritingAbout(form.writing.drafts, undefined), afterYes)
   const writing = useForgets(form.writing, refused, forget)
   const close = () => {
     if (refused !== undefined) forget()
@@ -187,7 +188,8 @@ function Changing({ id, form }: FormProps & { id: number }) {
   const { send, isSaving, refused, forget } = useSend()
   const calls = useUnsaved({ crew: id })
   const afterYes = useAfterYes(form.onClose)
-  useClosesWithYes(calls, isChanging(id), isWritingAbout(form.writing.drafts, id), afterYes)
+  const changing: Op = { edit: [{ what: { crew: id }, changes: [] }] }
+  useClosesWithYes(calls, changing, isWritingAbout(form.writing.drafts, id), afterYes)
   // Two values for one thing stand in this form, and not in the window's own question.
   useLayoutEffect(() => store.showsItself(({ op, state }) => state === 'changed' && isChanging(id)(op)), [store, id])
   const clash = calls.find(({ state, both }) => state === 'changed' && both)
@@ -219,7 +221,7 @@ function Changing({ id, form }: FormProps & { id: number }) {
       {...form}
       writing={writing}
       was={was}
-      isSaving={isSaving || isOnItsWay(calls, () => true)}
+      isSaving={isSaving || isOnItsWay(calls, changing)}
       refused={refusedHere}
       changed={changed}
       onChosen={dropClashes}
@@ -254,7 +256,7 @@ function Retiring({ crew, isHere, off, returnTo, onClose }: RetiringProps) {
   if (answer && answer !== last) setLast(answer)
   // After the yes the question stays until the list is there anew, so that the focus goes to the
   // next line. If somebody else retired it, there is nothing to ask any more.
-  const isOnTheWay = isOnItsWay(useUnsaved(), (op) => whomRetired(op) === crew.id)
+  const isOnTheWay = isOnItsWay(useUnsaved(), { owner: { trash: [{ kind: 'crew', id: String(crew.id) }] } })
   const isOver = !isHere && !isSaving
   const cantAsk = isHere && !last && problem !== undefined ? problem : undefined
   useLayoutEffect(() => {
