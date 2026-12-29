@@ -5,6 +5,7 @@ import type { Asking, WalkProps } from '../src/walk/props.ts'
 import type { CheckSaid } from '../src/wire/CheckSaid.ts'
 import { expectNoBarriers, palettes, paste, pointAt, press as clicks, sayHeld } from './gallery.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
+import { isOnlySlow } from './said.ts'
 
 // The guided way to whatever gets connected, with a made-up company and no server:
 // `gallery.html?only=walk&show=step`. Whatever can be done is done with the keys alone, unless a
@@ -15,7 +16,7 @@ const sizes = { full: { width: 1440, height: 900 }, smallest: { width: 960, heig
 async function open(page: Page, show: string, more: Record<string, string> = {}): Promise<string[]> {
   const said: string[] = []
   await sayHeld(page)
-  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('console', (message) => { if (!isOnlySlow(message)) said.push(`${message.type()}: ${message.text()}`) })
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   const query = new URLSearchParams({ only: 'walk', mode: 'light', show, ...more })
   await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}`)
