@@ -33,6 +33,10 @@ Each stage ends with something the owner can use. The order in the design still 
 | [Finding things](2026-12-27-finding-things.md), added on 2026-12-27 | [Trial](../../notes/finding-trial.md) done on 2026-12-28. Today's words with EmbeddingGemma 2 found 40 of 50 instead of 15. Planned on this Mac for the owner and agents, with maps of pages and code. On 2026-12-28 the owner chose one-press "Get it ready", with an engine already on this Mac under "More options" |
 | [One page, several plans](2026-12-28-one-page-several-plans.md), added on 2026-12-28 | Brings every page touched by more than one plan together in top-to-bottom order, resolves cross-plan conflicts, and lists older drawings that changed |
 
+**Which task is finished,** and what is missing in those that are begun, stands in [done.md](done.md), one line for each.
+
+**From the plans into Nonlinear.** `scripts/bring-plans.py` makes an issue for each task that isn't finished, in a project for each plan or part of a plan. It reads the plans, `done.md`, and [issues.md](issues.md), which has the titles, the order and the open questions that a plan doesn't say in a form that a script can read. Until the first real use (1b, Task 20) it only runs in test copies. **From then on the issue is what counts for the state of a task, and the plan for how it is done.** Run again, the script brings new tasks and changed words along, adds nothing twice, and says what only a person can put right. Whoever adds a task, or gives one another number, runs `scripts/bring-plans.py --check`, which GitHub does with every pull request, too.
+
 **Planned doesn't mean decided.** Each plan has a part "What only the owner can decide", or names such points at the task that needs them, with a recommendation. The drawings that are approved, and what the owner decided with them, are in [the guide to the drawings](../../mockups/README.md).
 
 **The further a plan is from today's code, the more of it will have to be corrected.** So the first step of every plan is to read it against the code as it is by then.
