@@ -1424,6 +1424,44 @@ printf '%s\n' "const f = (r) => \`https://\${r}.host.com/v1\`;" >>"$repo/web/dis
 check_addr "${all_targets[@]}"
 expect "JS template host URL is caught" 1 "web/dist/assets/app.js: https://\${r}.host.com/v1"
 
+# A text inside a text: the inner one doesn't end the outer one, and nothing behind it is lost.
+mkdir -p "$tmp/nested"
+cat >"$tmp/nested/in-a-text.ts" <<'TS'
+export const a = (ok: boolean) => `a ${ok ? `https://telemetry.makers.io/v1` : `b`}`
+TS
+cat >"$tmp/nested/deeper.ts" <<'TS'
+export const a = (all: string[]) => `a ${all.map((one) => { return `b ${one ? `https://telemetry.makers.io/v1` : '}'}` }).join()} c`
+TS
+cat >"$tmp/nested/behind.ts" <<'TS'
+export const a = (ok: boolean) => `a ${ok ? `it's {` : { b: `b` }.b}`
+export const b = 'https://telemetry.makers.io/v1'
+TS
+cat >"$tmp/nested/around.ts" <<'TS'
+export const a = (ok: boolean) => `https://telemetry.makers.io/v1 ${ok ? `b` : ''}`
+TS
+for text in in-a-text deeper behind around; do
+  addr_repo
+  mkdir -p "$repo/web/src"
+  cp "$tmp/nested/$text.ts" "$repo/web/src/main.ts"
+  check_addr --source web/src
+  expect "an address with a text inside a text is caught: $text" 1 "web/src/main.ts: https://telemetry.makers.io/v1"
+done
+addr_repo
+printf '%s\n' 'const f = (ok) => `${ok ? `api.makers.io` : ``}`;' >>"$repo/web/dist/assets/app.js"
+check_addr "${all_targets[@]}"
+expect "a bare host in a text inside a text is caught" 1 "web/dist/assets/app.js: api.makers.io"
+addr_repo
+mkdir -p "$repo/web/src"
+cat >"$repo/web/src/main.ts" <<'TS'
+// It's a `text that never ends, about https://in-a-comment.example
+export const a = (ok: boolean) => `a ${ok ? `b` : `c`}` // https://in-a-comment.example
+/* `${ https://in-a-comment.example */
+export const b = (n: number) => `${n / 2} ${ /[`"{]/.test('x') } ${{ n }.n}`
+// https://in-a-comment.example
+TS
+check_addr --source web/src
+expect "comments beside a text inside a text are still left out" 0
+
 for host in api.makers.dev ping.makers.app data.makers.io hit.makers.co; do
   addr_repo
   printf 'const h = "%s";\n' "$host" >>"$repo/web/dist/assets/app.js"
