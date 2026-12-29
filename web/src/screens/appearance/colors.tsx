@@ -1,0 +1,334 @@
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { ColorArea } from 'react-aria-components/ColorArea'
+import { ColorField } from 'react-aria-components/ColorField'
+import { parseColor, type Color as Picked } from 'react-aria-components/ColorPicker'
+import { ColorSlider, SliderTrack } from 'react-aria-components/ColorSlider'
+import { ColorThumb } from 'react-aria-components/ColorThumb'
+import { Input } from 'react-aria-components/Input'
+import { ToggleButton } from 'react-aria-components/ToggleButton'
+import { ToggleButtonGroup } from 'react-aria-components/ToggleButtonGroup'
+import { Icon } from '../../icons/icon.tsx'
+import { StatusMark } from '../../icons/marks.tsx'
+import { Button } from '../../parts/button.tsx'
+import { useOff } from '../../parts/off.tsx'
+import { Popup } from '../../parts/popup.tsx'
+import { Segments } from '../../parts/segments.tsx'
+import { changed } from '../../theme/derive.ts'
+import { fix } from '../../theme/fix.ts'
+import { themes, type Color } from '../../theme/palettes.ts'
+import type { Side, WholeLook } from '../yours/made-of.ts'
+import { fixedWords, looked, troubled, wells } from './readable.ts'
+import { baseOf, colorsOf, other, ownOf, withOwn } from './wear.ts'
+
+interface OwnColorsProps {
+  look: WholeLook
+  /** What the look is called, without "changed". */
+  name: string
+  /** The side that the window shows. */
+  shown: Side
+  /** The side that is being changed. */
+  side: Side
+  onSide: (side: Side) => void
+  /** Each step while somebody still picks: the page wears it. */
+  onWear: (look: WholeLook) => void
+  /** This is what they mean. */
+  onLook: (look: WholeLook) => void
+  /** There is no room beside the colors, so the picker hangs on the one that is pressed. */
+  isSmall: boolean
+  off?: string | undefined
+}
+
+/** Nine colors of one's own, for the light side of a theme and for its dark one. */
+export function OwnColors({ look, name, shown, side, onSide, onWear, onLook, isSmall, off }: OwnColorsProps) {
+  const [at, setAt] = useState<Color>('acc')
+  const [isOpen, setOpen] = useState(false)
+  const well = useRef<HTMLDivElement>(null)
+  const { isOff, whileOff, describedBy, why } = useOff(off)
+  const { onFocus, onBlur, ...around } = whileOff
+  const colors = colorsOf(look, side)
+  const { colors: bad } = troubled(colors)
+  const own = ownOf(look, side)
+  const isPlain = Object.keys(own).length === 0
+  const pick = (hex: string, isDone: boolean) => {
+    const next = withOwn(look, side, changed(own, at, hex))
+    if (isDone) onLook(next)
+    else onWear(next)
+  }
+  const picker = (
+    <Picker
+      key={`${at} ${side} ${look.theme}`}
+      name={wells.find(({ id }) => id === at)?.name ?? ''}
+      value={colors[at]}
+      says={looked(at, colors)}
+      onPick={pick}
+      off={off}
+    />
+  )
+  const anchor = {
+    get current() {
+      return well.current?.querySelector(`[data-well=${at}]`) ?? null
+    },
+  }
+  const says = isSmall
+    ? 'Press a color to change it.'
+    : side === shown
+      ? `For the ${side} side of ${name}. Its ${other(side)} side has its own.`
+      : `You change the ${side} side of ${name}. Your window stays ${shown}.`
+  return (
+    <section className="looks-section" aria-label="Your own colors">
+      <div className="looks-section-head">
+        <h2>Your own colors</h2>
+        <Segments
+          label="Which side"
+          value={side}
+          onChange={(to) => {
+            setOpen(false)
+            onSide(to)
+          }}
+          choices={[{ id: 'light', name: 'Light side' }, { id: 'dark', name: 'Dark side' }]}
+        />
+      </div>
+      <p className="looks-quiet" role="status">{says}</p>
+      <div className="looks-colors">
+        <div className="looks-wells" ref={well}>
+          <ToggleButtonGroup
+            {...around}
+            aria-label="Which color"
+            selectionMode="single"
+            disallowEmptySelection
+            selectedKeys={[at]}
+            onSelectionChange={(keys) => {
+              const now = wells.find(({ id }) => keys.has(id))?.id
+              if (now) setAt(now)
+            }}
+          >
+            {wells.map(({ id, name: called }) => (
+              <ToggleButton
+                key={id}
+                id={id}
+                data-well={id}
+                className="looks-well"
+                onPress={() => {
+                  // It can be the one that is chosen already.
+                  if (isSmall && !isOff) setOpen(true)
+                }}
+                {...(isOff && { 'aria-disabled': true, 'aria-describedby': describedBy, onFocus, onBlur })}
+              >
+                <span className="looks-swatch" style={{ background: colors[id] }} />
+                <span className="looks-well-name">{called}</span>
+                {bad.includes(id) && <StatusMark kind="stuck" size={16} name="Hard to read" />}
+              </ToggleButton>
+            ))}
+          </ToggleButtonGroup>
+          {why}
+          <Button
+            look="quiet"
+            size="large"
+            icon="undo"
+            isDisabled={isPlain}
+            off={off}
+            onPress={() => {
+              onLook(withOwn(look, side, {}))
+            }}
+          >
+            Back to the theme
+          </Button>
+        </div>
+        {!isSmall && picker}
+        {isSmall && (
+          <Popup label="Pick a color" anchor={anchor} isOpen={isOpen} onOpenChange={setOpen} side="top start" width={286} returnTo={() => anchor.current as HTMLElement | null}>
+            {picker}
+          </Popup>
+        )}
+      </div>
+      <Readable look={look} side={side} shown={shown} onLook={onLook} off={off} />
+    </section>
+  )
+}
+
+interface PickerProps {
+  name: string
+  value: string
+  says: { isGood: boolean; says: string }
+  /** Each step, and what they stay with. */
+  onPick: (hex: string, isDone: boolean) => void
+  off: string | undefined
+}
+
+const asColor = (hex: string) => parseColor(hex).toFormat('hsb')
+const asHex = (color: Picked) => color.toString('hex').toLowerCase()
+
+/** An area for strength and lightness, a slider for the color, and a field for its number. */
+function Picker({ name, value, says, onPick, off }: PickerProps) {
+  // It keeps the color with its hue: a gray has none, and black has no strength. The number alone
+  // would throw both away in the middle of a move.
+  const [color, setColor] = useState(() => asColor(value))
+  if (asHex(color) !== value) setColor(asColor(value))
+  const step = (to: Picked) => {
+    setColor(to)
+    onPick(asHex(to), false)
+  }
+  const done = (to: Picked) => {
+    onPick(asHex(to), true)
+  }
+  const { isOff, whileOff, why } = useOff(off)
+  return (
+    <div role="group" aria-label={`Pick a color for ${name}`} className="looks-picker" {...whileOff}>
+      <ColorArea
+        aria-label="Strength and lightness"
+        colorSpace="hsb"
+        xChannel="saturation"
+        yChannel="brightness"
+        className="looks-area"
+        value={color}
+        isDisabled={isOff}
+        onChange={step}
+        onChangeEnd={done}
+      >
+        <ColorThumb className="looks-thumb" />
+      </ColorArea>
+      <ColorSlider aria-label="Color" colorSpace="hsb" channel="hue" value={color} isDisabled={isOff} onChange={step} onChangeEnd={done}>
+        <SliderTrack className="looks-hue">
+          <ColorThumb className="looks-thumb" />
+        </SliderTrack>
+      </ColorSlider>
+      <div className="looks-number">
+        <span className="looks-swatch" style={{ background: value }} />
+        <ColorField
+          aria-label="The number of the color"
+          value={color}
+          isReadOnly={isOff}
+          onChange={(to) => {
+            // It comes with Enter, and when the field is left. An empty one changes nothing.
+            if (to && asHex(to) !== value) done(to)
+          }}
+        >
+          <Input />
+        </ColorField>
+      </div>
+      <p className="looks-verdict" role="status">
+        <StatusMark kind={says.isGood ? 'done' : 'stuck'} size={16} silent />
+        {says.says}
+      </p>
+      {why}
+    </div>
+  )
+}
+
+interface ReadableProps {
+  look: WholeLook
+  side: Side
+  /** The side that the window shows: the words here stand on that. */
+  shown: Side
+  onLook: (look: WholeLook) => void
+  off: string | undefined
+}
+
+/** Says whether everything can be read, and mends what can't. It never forbids a color. Its own words
+    can be read whatever somebody picked: they stand in the colors of our first theme. */
+function Readable({ look, side, shown, onLook, off }: ReadableProps) {
+  const colors = colorsOf(look, side)
+  const says = JSON.stringify([look.theme, side, colors])
+  const { colors: bad, says: why } = troubled(colors)
+  /** What was mended, and how it was before. Only as long as nothing else changes. */
+  const [mended, setMended] = useState<{ after: string; words: string; before: WholeLook } | null>(null)
+  /** The colors that somebody keeps although they can't be read well. */
+  const [kept, setKept] = useState<string | null>(null)
+  const box = useRef<HTMLDivElement>(null)
+  /** A press took away the button that had the focus. */
+  const wasPressed = useRef(false)
+  const giveFocus = useEffectEvent(() => {
+    if (!wasPressed.current) return
+    wasPressed.current = false
+    box.current?.focus()
+  })
+  useEffect(() => {
+    giveFocus()
+  })
+  const theme = `${themes[0].id}-${shown}`
+  const mend = () => {
+    const { own, moved, surfaces } = fix(baseOf(look, side), ownOf(look, side))
+    const next = withOwn(look, side, own)
+    const after = colorsOf(next, side)
+    wasPressed.current = true
+    setMended({ after: JSON.stringify([next.theme, side, after]), words: fixedWords(colors, after, moved, surfaces), before: look })
+    onLook(next)
+  }
+  const count = bad.length === 1 ? '1 color can’t be read well' : `${String(bad.length)} colors can’t be read well`
+  const marks = bad.filter((id) => id !== 'panel' && id !== 'side').slice(0, 4)
+  const better = marks.length > 0 && kept !== says ? colorsOf(withOwn(look, side, fix(baseOf(look, side), ownOf(look, side)).own), side) : null
+  return (
+    <div ref={box} tabIndex={-1} className="looks-readable" data-theme={theme}>
+      <div role="status">
+        {bad.length === 0 && mended?.after !== says && (
+          <p className="looks-fine">
+            <StatusMark kind="done" size={18} silent />
+            Everything is easy to read, on every ground.
+          </p>
+        )}
+        {bad.length === 0 && mended?.after === says && (
+          <div className="looks-mended">
+            <StatusMark kind="done" size={20} silent />
+            <p><strong>Everything can be read now.</strong> {mended.words}</p>
+            <Button
+              look="text"
+              off={off}
+              onPress={() => {
+                wasPressed.current = true
+                setMended(null)
+                onLook(mended.before)
+              }}
+            >
+              Undo
+            </Button>
+          </div>
+        )}
+        {bad.length > 0 && kept === says && (
+          <div className="looks-mended">
+            <StatusMark kind="stuck" size={18} silent />
+            <p>{count}.</p>
+            <Button look="text" off={off} onPress={mend}>Fix it for me</Button>
+          </div>
+        )}
+      </div>
+      {bad.length > 0 && kept !== says && (
+        <div className="looks-bad" role="alert">
+          <div className="looks-bad-top">
+            <StatusMark kind="stuck" size={20} silent />
+            <p>
+              <strong>{count}</strong>
+              <br />
+              {why}
+            </p>
+            <Button
+              look="quiet"
+              off={off}
+              onPress={() => {
+                wasPressed.current = true
+                setKept(says)
+              }}
+            >
+              Keep {bad.length === 1 ? 'it' : 'them'}
+            </Button>
+            <Button look="primary" icon="brush" off={off} onPress={mend}>Fix it for me</Button>
+          </div>
+          {better && (
+            <ul className="looks-pairs" aria-label="What the button changes">
+              {marks.map((id) => {
+                const called = wells.find((one) => one.id === id)?.name
+                return (
+                  // How it looks now is hard to read, and that is what it shows.
+                  <li key={id} style={{ background: better.side, color: better.ink }}>
+                    <span aria-hidden="true" data-faint style={{ background: colors.side, color: colors[id] }}>{called}</span>
+                    <Icon name="chevron" size={14} />
+                    <span style={{ color: better[id] }}>{called}</span>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

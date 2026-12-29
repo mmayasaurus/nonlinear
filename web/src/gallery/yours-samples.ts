@@ -1,4 +1,6 @@
-import type { Emoji, Favorite, FavoriteFolder, FilledIn, OwnField, Snoozed } from '../screens/yours/made-of.ts'
+import { faintColors, rainyColors } from '../theme/made-up.ts'
+import { usualWhole } from '../screens/appearance/wear.ts'
+import type { Emoji, Favorite, FavoriteFolder, FilledIn, OwnField, OwnFont, SavedLook, Snoozed, WholeLook } from '../screens/yours/made-of.ts'
 import type { OnShiftAgent } from '../screens/shell/settings-find.ts'
 
 // Made-up data for the pages that make Nonlinear one's own. Nobody and nothing in here is real.
@@ -92,3 +94,18 @@ export const onShift: readonly OnShiftAgent[] = [
   { id: 4, name: 'agent-d', portrait: 'skein-yellow', state: 'Stuck', color: 'stuck', loud: true, href: '/crew/4' },
   { id: 5, name: 'agent-e', portrait: null, state: 'Working', color: 'mut', loud: false, href: '/crew/5' },
 ]
+
+const whole = (more: Partial<WholeLook>): WholeLook => ({ ...usualWhole, ...more })
+export const rainy = whole({ own: { fleece: rainyColors } })
+export const savedLooks: readonly SavedLook[] = [
+  { id: 1, name: 'Rainy Sunday', look: rainy },
+  { id: 2, name: 'Paper and ink', look: whole({ theme: 'black-sheep', fonts: { docs: { built: 'literata' } }, rows: 'compact' }) },
+  { id: 3, name: 'Night shift', look: whole({ theme: 'indigo', icons: 'yarn' }) },
+]
+/** Three of its colors can't be read. */
+export const faint = whole({ own: { fleece: faintColors } })
+export const manyFonts = whole({
+  fonts: { head: { built: 'shantell-sans' }, side: { built: 'nunito' }, docs: { built: 'literata' }, button: { built: 'lexend' } },
+})
+/** Drawn with a font that every Mac has, because no file of somebody's own is in here. */
+export const ownFonts: readonly OwnFont[] = [{ id: 12, name: 'By hand' }]

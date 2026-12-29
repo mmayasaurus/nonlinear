@@ -1,11 +1,9 @@
-import { RadioButton, RadioField, RadioGroup } from 'react-aria-components/RadioGroup'
-import { Icon } from '../../icons/icon.tsx'
-import { useOff } from '../../parts/off.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { fonts } from '../../theme/fonts.ts'
 import type { Look } from '../../theme/look.ts'
 import { themes } from '../../theme/palettes.ts'
+import { ThemeTiles } from './theme-tiles.tsx'
 import { PreferencesColumn, PreferencesHead, Setting, type Saving, type Written } from './head.tsx'
 
 export type RowHeight = 'roomy' | 'compact'
@@ -29,7 +27,8 @@ export function PreferencesLook({ saving, written, look, onLook, rowHeight, onRo
       <PreferencesHead on="look" saving={saving} written={written} />
       <PreferencesColumn label="Preferences, Appearance">
         <Setting name="Theme" hint="Every theme has a light and a dark side.">
-          <Themes
+          <ThemeTiles
+            tiles={themes.map(({ id, name }) => ({ id, name, light: { theme: `${id}-light` }, dark: { theme: `${id}-dark` } }))}
             value={look.theme}
             onChange={(theme) => {
               onLook({ ...look, theme })
@@ -85,68 +84,5 @@ export function PreferencesLook({ saving, written, look, onLook, rowHeight, onRo
         </Setting>
       </PreferencesColumn>
     </div>
-  )
-}
-
-interface ThemesProps {
-  value: string
-  onChange: (theme: string) => void
-  off: string | undefined
-}
-
-/** Each theme as a small picture of the window, half in the light and half in the dark. */
-function Themes({ value, onChange, off }: ThemesProps) {
-  const { isOff, whileOff, describedBy, why } = useOff(off)
-  return (
-    <RadioGroup
-      {...whileOff}
-      isReadOnly={isOff}
-      aria-label="Theme"
-      orientation="horizontal"
-      className="prefs-themes"
-      value={value}
-      onChange={onChange}
-    >
-      {themes.map(({ id, name }) => (
-        <RadioField key={id} value={id} aria-describedby={describedBy} className="prefs-theme-field">
-          <RadioButton className="prefs-theme">
-            {({ isSelected }) => (
-              <>
-                <span className="prefs-halves" aria-hidden="true">
-                  <Half theme={`${id}-light`} />
-                  <Half theme={`${id}-dark`} />
-                </span>
-                <span className="prefs-theme-name">
-                  {name}
-                  {isSelected && <Icon name="check" size={16} color="acc" />}
-                </span>
-              </>
-            )}
-          </RadioButton>
-        </RadioField>
-      ))}
-      {why}
-    </RadioGroup>
-  )
-}
-
-/** With `data-theme` it has the colors of that side, whatever the page around it wears. */
-function Half({ theme }: { theme: string }) {
-  return (
-    <span className="prefs-half" data-theme={theme}>
-      <span className="prefs-half-side">
-        <i />
-        <i />
-      </span>
-      <span className="prefs-half-page">
-        <i />
-        <i />
-        <span>
-          <b />
-          <b />
-          <b />
-        </span>
-      </span>
-    </span>
   )
 }

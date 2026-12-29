@@ -4,9 +4,12 @@ import { Empty } from '../parts/empty.tsx'
 import { LinksProvider } from '../parts/link.tsx'
 import { PageHead } from '../parts/page-head.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
+import { Appearance, type AppearancePart } from '../screens/appearance/appearance.tsx'
+import { useWholeLook, usualWhole } from '../screens/appearance/wear.ts'
 import { Issues } from '../screens/issues/issues.tsx'
 import { usualView, type View } from '../screens/issues/view.ts'
 import { screens } from '../screens/all.ts'
+import type { Saving } from '../screens/preferences/head.tsx'
 import type { Built } from '../screens/shell/screen.ts'
 import { Sidebar, useSmallWindow } from '../screens/shell/sidebar.tsx'
 import { afterMove } from '../screens/yours/favorites.ts'
@@ -14,7 +17,7 @@ import { Favorites, FavoriteStar, OnShiftLine } from '../screens/yours/favorites
 import { moved } from '../screens/yours/field-values.ts'
 import { saidInTrash } from '../screens/yours/rename.tsx'
 import { TeamFields } from '../screens/yours/team-fields.tsx'
-import type { Filled, OwnField, OwnValue, Reaction, ReactsTo, Snoozed, SnoozeOp } from '../screens/yours/made-of.ts'
+import type { Filled, OwnField, OwnValue, Reaction, ReactsTo, Snoozed, SnoozeOp, WholeLook } from '../screens/yours/made-of.ts'
 import type { IssueYours } from '../screens/yours/of-issue.ts'
 import { fieldPlace } from '../screens/yours/own-fields.tsx'
 import type { Snoozing } from '../screens/yours/snoozed-row.tsx'
@@ -24,7 +27,7 @@ import { asked } from './asked.ts'
 import { OneIssue, type YoursTools } from './issue.tsx'
 import { known, madeUp, today } from './made-up.ts'
 import { NamesPage } from './part.tsx'
-import { asleep, dayAway, emoji, favorites, fields, filled, folders, moreFields, onShift } from './yours-samples.ts'
+import { asleep, dayAway, emoji, faint, favorites, fields, filled, folders, manyFonts, moreFields, onShift, ownFonts, rainy, savedLooks } from './yours-samples.ts'
 import '../screens/shell/shell.css'
 import './yours.css'
 
@@ -314,6 +317,94 @@ function FieldsOfTeam() {
   )
 }
 
+const parts = ['colors', 'fonts', 'icons'] as const
+
+/** Appearance, with looks that were saved: `show=look`, and `part=fonts` or `part=icons`. `look=` is
+    `rainy`, `faint` or `fonts`, or it is a theme by itself. */
+function Looks() {
+  const mode = from.get('mode')
+  const [look, setLook] = useState<WholeLook>(() => {
+    const [one] = [{ rainy, faint, fonts: manyFonts }[from.get('look') ?? '']].filter(Boolean)
+    return { ...(one ?? usualWhole), theme: one?.theme ?? from.get('theme') ?? usualWhole.theme, mode: mode === 'dark' || mode === 'mac' ? mode : 'light' }
+  })
+  const [on, setOn] = useState<number | null>(from.get('look') === 'rainy' ? 1 : null)
+  const [saved, setSaved] = useState(savedLooks)
+  const [own, setOwn] = useState(from.has('own') ? ownFonts : [])
+  const [worn, setWorn] = useState<WholeLook | null>(null)
+  const [saving, setSaving] = useState<Saving>('saved')
+  const [part, setPart] = useState<AppearancePart>(parts.find((one) => one === from.get('part')) ?? 'colors')
+  const [refused, setRefused] = useState<{ file: string; why: string } | null>(null)
+  const icons = useWholeLook(worn ?? look, own)
+  useOthers({
+    look: (to: WholeLook) => { setLook((now) => ({ ...now, ...to })) },
+    fail: () => { setSaving('failed') },
+    dropLook: (id: number) => { setSaved((now) => now.filter((one) => one.id !== id)) },
+    dropFont: (id: number) => { setOwn((now) => now.filter((one) => one.id !== id)) },
+    refuseFont: (file: string, why: string) => { setRefused({ file, why }) },
+  })
+  return (
+    <IconsProvider set={icons}>
+      <Around>
+        <Appearance
+          saving={saving}
+          part={part}
+          onPart={setPart}
+          look={look}
+          on={on}
+          saved={saved}
+          own={own}
+          onWear={setWorn}
+          onLook={(to, by) => {
+            send('look', to, by)
+            if (how !== 'yes') {
+              setSaving('saving')
+              return
+            }
+            setLook(to)
+            setOn(by)
+          }}
+          onSave={(name, to, then) => {
+            send('save', name, to)
+            if (how !== 'yes') return
+            setSaved((now) => [...now, { id: 100 + now.length, name, look: to }])
+            setOn(100 + saved.length)
+            setLook((now) => ({ ...to, mode: now.mode }))
+            then()
+          }}
+          isSaving={how === 'saving'}
+          onName={(id, name) => {
+            send('name', id, name)
+            setSaved((now) => now.map((one) => (one.id === id ? { ...one, name } : one)))
+          }}
+          onTrash={(one) => {
+            send('trash', one.id)
+            setSaved((now) => now.filter(({ id }) => id !== one.id))
+            saidInTrash(one.name, () => {
+              send('undo', one.id)
+              setSaved((now) => [...now, one].sort((a, b) => a.id - b.id))
+            })
+          }}
+          onAddFont={(file) => {
+            send('font', file.name)
+            const id = 20 + own.length
+            // As the window does it: a font from its bytes, under a name that no other one has.
+            file.arrayBuffer()
+              .then((bytes) => new FontFace(`own-${String(id)}`, bytes).load())
+              .then((face) => {
+                document.fonts.add(face)
+                setOwn((now) => [...now, { id, name: file.name.replace(/\.\w+$/, '') }])
+              })
+              .catch(() => { setRefused({ file: file.name, why: 'It is called a font, but there is none in it. It may be damaged. Try to get it again.' }) })
+          }}
+          fontRefused={refused}
+          off={usualOff}
+        />
+      </Around>
+      <Toasts />
+    </IconsProvider>
+  )
+}
+
 /** The window of the app, with room for the sidebar. */
 export function Around({ children, side }: { children: ReactNode; side?: ReactNode }) {
   return (
@@ -328,6 +419,7 @@ const shows: Readonly<Record<string, { about: string; show: () => ReactNode; own
   issue: { about: 'An issue: snoozing, reactions, fields of one’s own', show: () => <OnIssue /> },
   snoozed: { about: 'All that is snoozed', show: () => <SnoozedList /> },
   favorites: { about: 'Favorites with folders, in the sidebar', show: () => <WithFavorites /> },
+  look: { about: 'Appearance: theme and colors, fonts, icons and rows, saved looks', show: () => <Looks />, ownLook: true },
   fields: { about: 'The fields that somebody added to a team', show: () => <FieldsOfTeam /> },
 }
 
