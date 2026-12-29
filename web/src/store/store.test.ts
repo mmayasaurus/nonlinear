@@ -5333,6 +5333,39 @@ test('only a question from the server keeps its mark beside the refusal, even af
   expect(store.unsaved()[0]).toMatchObject({ op, says: 'Remove these too?', shown: 'first' })
 })
 
+test('a question can stay through a restart with the same data but not a return to a backup', async () => {
+  const server = one()
+  const store = await open(server)
+  const data = store.data()
+  server.goAway()
+  await until('away', () => store.standing().is === 'away')
+  server.comeBack('again')
+  await until('back', () => store.standing().is === 'here')
+  expect(store.data()).toBe(data)
+  await loadBackup(server, store)
+  expect(store.data()).not.toBe(data)
+})
+
+test.each(['first question', 'waiting', 'refused'])('a question about drafts stays with the data it was for (%s)', async (how) => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('empty_trash')
+  const these = [{ kind: 'issue' as const, id: 'TST-1', at: 10 }]
+  const empty_trash = how === 'first question' ? these : { these, anyway: 'first' }
+  const answer = outcome(store.call({ owner: { empty_trash } }))
+  if (how !== 'waiting') {
+    const shown = how === 'first question' ? 'first' : 'second'
+    held(server).refuse(409, 'Remove these too?', { shown })
+    await answer
+    expect(store.unsaved()[0]?.shown).toBe(shown)
+  }
+  await loadBackup(server, store)
+  await answer
+  // Neither the first answer nor the second question belongs in Not saved.
+  expect(store.unsaved()).toEqual([])
+  expect(store.unshown()).toEqual([])
+})
+
 const withExpectations: [string, Op][] = [
   ['check', verdict(true, '')],
   ['edit', change('priority', 1, 3)],

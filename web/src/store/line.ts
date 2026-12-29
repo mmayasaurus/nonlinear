@@ -188,7 +188,7 @@ function singleChoice(op: Op) {
 export class Line {
   readonly #around: Around
   #all: Waiting[] = []
-  readonly #data: number
+  readonly data: number
   #before: Before[] | undefined
   // A newer save can rule out an Undo even after the save has left the line.
   readonly #dropped = new Map<string, Set<number>>()
@@ -197,7 +197,7 @@ export class Line {
 
   constructor(around: Around) {
     this.#around = around
-    this.#data = around.nextKey()
+    this.data = around.nextKey()
   }
 
   /** Puts a change in line. `answer` comes once the server has it, or with the first no.
@@ -207,7 +207,7 @@ export class Line {
     const at = Date.now()
     if (this.#before) {
       // The window still shows the old board while the new one loads.
-      this.#remember(this.#before, { key, data: this.#data, before: at, op, mayBeDone: false })
+      this.#remember(this.#before, { key, data: this.data, before: at, op, mayBeDone: false })
       this.#around.draw()
       return { key, answer: Promise.reject(new Lost(words.otherData)) }
     }
@@ -575,7 +575,7 @@ export class Line {
       for (const { broken } of one.tell.splice(0)) broken(new Lost(words.otherData))
       const pref = prefOf(one.op)
       if (pref && isDraftKey(pref.key)) drafts.set(pref.key, one)
-      else this.#remember(before, this.#snapshot(one))
+      else this.#remember(before, this.#snapshot(one), one.shown)
     }
     for (const one of drafts.values()) this.#remember(before, this.#snapshot(one))
   }
@@ -585,7 +585,7 @@ export class Line {
     const mayBeDone = one.unsure || one.state === 'sending' || !!one.mayBeDone
     // Choices and edits have to face what is there now, even if they once succeeded.
     const repeat = mayBeDone && one.choice === undefined && !withExpectations.has(callName(op))
-    return { key, data: this.#data, before: at, op, mayBeDone, ...(repeat && { repeat: one.id }) }
+    return { key, data: this.data, before: at, op, mayBeDone, ...(repeat && { repeat: one.id }) }
   }
 
   restore(before: Before[], entry: Before) {
@@ -594,9 +594,13 @@ export class Line {
     return why
   }
 
-  #remember(before: Before[], entry: Before): string | undefined {
+  #remember(before: Before[], entry: Before, shown?: string): string | undefined {
+    // Neither a question about drafts nor a yes to it can be saved again on other data.
+    const { op } = entry
+    if (typeof op === 'object' && 'owner' in op && typeof op.owner === 'object'
+      && 'empty_trash' in op.owner && (shown !== undefined || !Array.isArray(op.owner.empty_trash))) return
     // A submitted text can still have a draft while it waits for its answer.
-    const pref = prefOf(entry.op)
+    const pref = prefOf(op)
     // A removal has no words to keep. The same key can name another draft now.
     if (pref && isDraftKey(pref.key) && pref.value === null) return
     if (pref && isDraftKey(pref.key) && before.some(({ data, op }) => {

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { FromOutside, ProjectMark, StatusMark } from '../../icons/marks.tsx'
@@ -7,7 +7,7 @@ import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { Field } from '../../parts/field.tsx'
-import { useGoesAway } from '../../parts/hanging.ts'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
@@ -194,7 +194,19 @@ export function TrashEmpty(props: TrashEmptyProps) {
   return props.isOpen ? <Emptying {...props} /> : null
 }
 
+/** A long question can have the focus while somebody reads it with the arrow keys. */
+function Drafts({ message, returnTo }: { message: string; returnTo: ReturnTo }) {
+  return (
+    <div ref={useGoesAway<HTMLDivElement>(returnTo)}>
+      <Scroller label="Drafts that would go too" className="empty-drafts">
+        <p role="alert"><Words>{message}</Words></p>
+      </Scroller>
+    </div>
+  )
+}
+
 function Emptying({ trash, onClose, onRemove, isRemoving, drafts: asked, error = null, onChange, off }: TrashEmptyProps) {
+  const dialog = useRef<HTMLElement>(null)
   const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set(asked?.these.map(keyOf)))
   const [typed, setTyped] = useState(asked ? WORD : '')
   const { items, in_backups_until: until, other_copies: copies } = trash
@@ -216,14 +228,13 @@ function Emptying({ trash, onClose, onRemove, isRemoving, drafts: asked, error =
   }
   return (
     <Dialog
+      ref={dialog}
       title="Remove these for good?"
       role={drafts ? 'alertdialog' : 'dialog'}
       sub={drafts && (
         <>
           {drafts.changed && <Refused>The drafts have changed since then.</Refused>}
-          <Scroller key={drafts.shown} label="Drafts that would go too" className="empty-drafts">
-            <p role="alert"><Words>{drafts.message}</Words></p>
-          </Scroller>
+          <Drafts key={drafts.shown} message={drafts.message} returnTo={() => dialog.current} />
           {error !== null && <Refused>{error}</Refused>}
         </>
       )}

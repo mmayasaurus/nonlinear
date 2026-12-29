@@ -546,6 +546,28 @@ fn the_phone_keeps_a_comment_with_the_agent_but_it_goes_with_the_issue() {
 }
 
 #[test]
+fn the_owners_name_and_the_welcome_steps_never_go_with_the_trash() {
+    let b = Bench::quick();
+    let draft = json!({"from": "Before", "text": "Keep this."});
+    let keys = [
+        "draft.owner.name",
+        "draft.welcome.team",
+        "draft.welcome.prefix",
+        "draft.welcome.folder",
+        "draft.welcome.agent",
+    ];
+    for key in keys {
+        common::keep(&b, key, draft.clone()).unwrap();
+    }
+    let id = b.issue("One");
+    trash(&b, TrashKind::Issue, &id);
+    empty(&b, &[(TrashKind::Issue, &id)]);
+    for key in keys {
+        assert_eq!(b.store.pref(key).unwrap().as_ref(), Some(&draft), "{key}");
+    }
+}
+
+#[test]
 fn drafts_for_missing_things_are_never_part_of_the_question() {
     let b = Bench::quick();
     let id = b.issue("One");
@@ -574,6 +596,8 @@ fn drafts_for_missing_things_are_never_part_of_the_question() {
         "draft.crew-1.comment on TST-2",
         "draft.team-TST.name",
         "draft.status-1.name",
+        "draft.owner.name",
+        "draft.welcome.team",
     ];
     let draft = json!({"from": "Before", "text": "Keep this."});
     for key in stays {

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react'
+import { useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import { Empty } from '../../parts/empty.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { toast } from '../../parts/toast.tsx'
@@ -33,9 +33,12 @@ export function TrashScreen() {
   const undoing = useUndoing()
   const { answer: trash, at, problem } = useAnswer({ window: 'trash' }, { parts: ['trash'] })
   const unsaved = useUnsaved()
-  const [isOpen, setIsOpen] = useState(false)
+  const data = useSyncExternalStore(store.subscribe, store.data)
+  const [asking, setAsking] = useState<{ data: number; sent?: { these: ShownInTrash[]; drafts?: DraftQuestion } }>()
+  // Going back to a backup ends the question, even if the same things are in its trash.
+  const open = asking?.data === data
+  const sent = open ? asking.sent : undefined
   const removing = useSend()
-  const [sent, setSent] = useState<{ these: ShownInTrash[]; drafts?: DraftQuestion }>()
   // Keep the question while its answer travels, also if that same call has to be tried again.
   const drafts = sent && removing.shown !== undefined && removing.refused !== undefined
     ? { these: sent.these, message: removing.refused, shown: removing.shown, changed: sent.drafts !== undefined }
@@ -87,8 +90,8 @@ export function TrashScreen() {
         onPutBack={onPutBack}
         puttingBack={[...trash.items.filter((item) => going.some((one) => isSame(one, item))), ...isBack.done]}
         onEmpty={() => {
-          setSent(undefined)
-          setIsOpen(true)
+          removing.forget()
+          setAsking({ data })
         }}
         refused={refused.map((one) => {
           const item = trash.items.find((other) => putBackBy(one)?.some((it) => isSame(it, other)))
@@ -102,18 +105,20 @@ export function TrashScreen() {
         off={off}
       />
       <TrashEmpty
-        isOpen={isOpen}
+        isOpen={open}
         trash={trash}
         onClose={() => {
           removing.forget()
-          setIsOpen(false)
+          setAsking(undefined)
         }}
         drafts={drafts}
         onRemove={(these, question) => {
-          setSent({ these, drafts: question })
+          // A press can have begun before another window went back to a backup.
+          if (!open || data !== store.data()) return
+          setAsking({ data, sent: { these, drafts: question } })
           const empty_trash = question ? { these, anyway: question.shown } : these
           removing.send({ owner: { empty_trash } }, (done) => {
-            setIsOpen(false)
+            setAsking(undefined)
             const removed = done?.removed ?? these.length
             const kept = done?.changed_copies ?? 0
             toast({
@@ -127,7 +132,7 @@ export function TrashScreen() {
         isRemoving={removing.isSaving}
         error={removing.shown === undefined ? removing.refused : undefined}
         onChange={() => {
-          setSent(undefined)
+          setAsking({ data })
           if (removing.refused !== undefined) removing.forget()
         }}
         off={off}

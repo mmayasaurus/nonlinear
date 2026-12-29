@@ -261,7 +261,7 @@ fn without_copy_number(mut field: &str) -> &str {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Subject {
     Item(TrashKind, i64),
-    // A window can still have a draft for something an earlier backup doesn't have.
+    // No item here. A window can still have a draft for something an earlier backup doesn't have.
     Absent,
     // Only an unfamiliar name could hide a copy of what goes.
     Unknown,
@@ -274,6 +274,10 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
     let Some((about, field)) = key.strip_prefix(DRAFT).and_then(|key| key.split_once('.')) else {
         return Ok(Unknown);
     };
+    // No item in the trash can own these, whatever the stored value looks like.
+    if about == "welcome" || (about == "owner" && field == "name") {
+        return Ok(Absent);
+    }
     if about == "chat" {
         return Ok(without_copy_number(field)
             .parse()
@@ -364,7 +368,8 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
     use TrashKind::*;
     let b = Bench::quick();
     // store/ops.ts (draftAbout, draftsOf), issue/props.ts, parts/question and verdict,
-    // brain, project, crew, inbox, waiting and phone/screens/crew/drafts.ts.
+    // brain, project, crew, inbox, waiting, preferences, welcome, the gallery
+    // and phone/screens/crew/drafts.ts. See also web/scripts/drafts.test.ts.
     let forms: &[(Subject, &[&str])] = &[
         (
             Item(Issue, 1),
@@ -427,17 +432,41 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
         (Item(Fact, 3), &["draft.fact-3.text", "draft.fact-3.text.2"]),
         (Item(Label, 4), &["draft.label-4.name"]),
         (Item(Chat, 5), &["draft.chat.5", "draft.chat.5-2"]),
-        (Absent, &["draft.TST-1.comment 99", "draft.ask-8.answer 8"]),
-        // New items, draftsOf's fallback for a new call, and crew settings
-        // don't belong to anything that can be emptied.
+        (
+            Absent,
+            &[
+                "draft.TST-1.comment 99",
+                "draft.ask-8.answer 8",
+                "draft.owner.name",
+                "draft.welcome.team",
+                "draft.welcome.prefix",
+                "draft.welcome.folder",
+                "draft.welcome.agent",
+            ],
+        ),
+        // New items and draftsOf's fallback for a new call.
         (
             Unknown,
             &[
                 "draft.d1",
                 "draft.new.7",
                 "draft.new.title",
+                "draft.new.one",
+                "draft.new.two",
+                "draft.new.three",
+                "draft.new.four",
+                "draft.new.five",
+                "draft.new.six",
                 "draft.made-up.note",
                 "draft.create.create.title",
+                "draft.call_owner.call_owner",
+                "draft.file_issue.file_issue.title",
+                "draft.file_issue.file_issue.description",
+                "draft.file_issue.file_issue.area",
+                "draft.file_issue.file_issue.labels",
+                "draft.file_issue.file_issue.done_means",
+                "draft.file_issue.file_issue.touches",
+                "draft.file_issue.file_issue.name",
                 "draft.crew-4.strengths",
                 "draft.crew-4.name",
                 "draft.crew-4.account",
