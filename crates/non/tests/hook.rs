@@ -19,7 +19,7 @@ use common::{
     Agent, Said, Server, Team, again, in_time, non, program, run, until_read, when_no_backup_runs,
 };
 use nonlinear_server::{StandIn, Window};
-use nonlinear_wire::{CopyKind, OUTSIDE, ServerFile, hex};
+use nonlinear_wire::{CopyKind, OUTSIDE, hex};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -432,6 +432,82 @@ fn stand_in() -> (TempDir, Command) {
         .env("NONLINEAR_AGENT", "agent-a")
         .args(["hook", "--program", "claude"]);
     (dir, command)
+}
+
+#[test]
+fn a_name_given_to_the_hook_in_a_numbered_run_means_its_current_holder() {
+    for first in [false, true] {
+        let team = Team::new();
+        let run = agent(&team, "agent-a").after_rename();
+        let own = team.run("run-1");
+        let session = claude(&own);
+        let input = session.starts(&run.folder, "startup").to_string();
+        let words = if first {
+            ["--agent", "agent-a", "hook", "--program", session.program]
+        } else {
+            ["hook", "--program", session.program, "--agent", "agent-a"]
+        };
+        let said = run.non_with(&words, Some(input.as_bytes()));
+        assert_eq!(said.code, Some(0), "{said:?}");
+        let text = context(serde_json::from_str(&said.out).ok());
+        assert!(text.contains("on shift there as \"agent-a\""), "{text}");
+    }
+}
+
+#[test]
+fn a_live_name_in_a_numbered_run_means_its_current_holder() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let run = a.after_rename();
+    a.with(CLAUDE, "run-1").does(&["sign-on"]);
+    let said = starts(&run, claude("run-1"));
+    assert!(said.contains("on shift there as \"agent-a\""), "{said}");
+}
+
+#[test]
+fn a_folder_name_in_a_numbered_run_means_its_current_holder() {
+    let team = Team::new();
+    let run = agent(&team, "agent-a").after_rename();
+    fs::write(run.folder.join(".fleet-agent"), team.real("agent-a")).unwrap();
+    let said = starts(&nameless(&run), claude("run-1"));
+    assert!(said.contains("on shift there as \"agent-a\""), "{said}");
+}
+
+#[test]
+fn a_rename_still_reports_issues_when_whoami_fails() {
+    for silent in [false, true] {
+        let (dir, mut command) = stand_in();
+        let home = dir.path().join("home");
+        let keys = json!({"crew:1": "AGENT-B", "AGENT-B": "key"});
+        fs::write(home.join("keys.json"), keys.to_string()).unwrap();
+        fs::write(home.join("read.key"), "read").unwrap();
+        let fake = Fake::on(&home, move |seen| {
+            if seen.json()["op"] == "whose_run" {
+                return Answer::ok(Value::Null);
+            }
+            if seen.json()["op"] == "whoami" {
+                if silent {
+                    return Answer::Silence;
+                }
+                return Answer::Json(
+                    500,
+                    json!({"message":"Try again.", "stand_down":null, "detail":null, "notice":null}),
+                );
+            }
+            Answer::ok(json!({"known":true,"issues":[{
+                "id":"TST-1","title":"One","crew":"agent-b","outside":false,"check":false,"since":1
+            }]}))
+        });
+        let binding = json!([fake.file.folder, 1, "AGENT-A"]);
+        command.env("NONLINEAR_CREW", binding.to_string());
+        let start = claude("run-1").starts(&dir.path().join("work"), "startup");
+        let said = run(command, Some(start.to_string().as_bytes()));
+        assert_eq!((said.code, said.err.as_str()), (Some(0), ""));
+        assert_eq!(fake.asked()[2].json()["op"], "whoami");
+        let text = context(serde_json::from_str(&said.out).ok());
+        assert!(text.contains("on shift there as \"AGENT-B\""), "{text}");
+        assert!(text.contains("TST-1:\n> One"), "{text}");
+    }
 }
 
 /// The run is nobody's yet, so the hook may use the name from the folder.
@@ -941,60 +1017,82 @@ fn tool_use_is_a_sign_of_life_at_most_every_20_seconds() {
     assert_eq!(left.count(), 1);
 }
 
-#[test]
-fn a_closed_server_never_slows_the_agent() {
+/// Every hook of a session in a data folder of its own, beside whatever `begins` puts there. That is
+/// there until the last hook is over.
+fn each_goes_on<There>(what: &str, begins: impl FnOnce(&Path) -> There) {
     let (dir, command) = stand_in();
     let (home, work) = (dir.path().join("home"), dir.path().join("work"));
     fs::write(home.join("read.key"), "key").unwrap();
+    let _there = begins(&home);
     let session = claude("run-1");
-    let all = [
+    for event in [
         session.starts(&work, "startup"),
         session.starts_a_command(&work),
         session.used_a_tool(&work),
         session.stops(&work, false),
         session.ends(&work, "other"),
-    ];
-    let each = |what: &str| {
-        for event in &all {
-            unnoticed(again(&command), Some(event.to_string().as_bytes()), what);
-        }
+    ] {
+        unnoticed(again(&command), Some(event.to_string().as_bytes()), what);
+    }
+}
+
+/// A hook gives up on most of these only after all of the time that it has. So they are tried at
+/// the same time.
+#[test]
+fn a_closed_server_never_slows_the_agent() {
+    let listens = || TcpListener::bind("127.0.0.1:0").unwrap();
+    // As one that was there left its file, but with another port or another secret.
+    let names = |home: &Path, port: Option<u16>, secret: Option<String>| {
+        let there = Fake::on(home, |_| Answer::HangUp);
+        let mut file = there.file.clone();
+        file.port = port.unwrap_or(file.port);
+        file.secret = secret.unwrap_or(file.secret);
+        write_server_file(home, &file);
+        there
     };
-    each("there is no server");
-    // One that was there, and whose port nobody has now.
-    let fake = Fake::on(&home, |_| Answer::HangUp);
-    each("it breaks off each time");
-    let nobody = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = nobody.local_addr().unwrap().port();
-    drop(nobody);
-    let gone = ServerFile {
-        port,
-        ..fake.file.clone()
-    };
-    write_server_file(&home, &gone);
-    each("it is gone");
-    let _shows_who_it_is = Fake::on(&home, |_| Answer::Silence);
-    each("it never answers");
-    let _says_nothing = Fake::without_proof(&home, |_| Answer::Silence);
-    each("it doesn't even say who it is");
-    // It takes the connection and nothing else.
-    let deaf = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = deaf.local_addr().unwrap().port();
-    write_server_file(
-        &home,
-        &ServerFile {
-            port,
-            ..gone.clone()
-        },
-    );
-    each("it takes the connection and never reads");
-    let _nonsense = Fake::on(&home, |_| Answer::Bytes(vec![7; 1000]));
-    each("it answers nonsense");
-    let odd = ServerFile {
-        secret: hex(&[1; 32]),
-        ..gone
-    };
-    write_server_file(&home, &odd);
-    each("it is another one");
+    let port_of = |one: &TcpListener| Some(one.local_addr().unwrap().port());
+    thread::scope(|all| {
+        all.spawn(|| each_goes_on("there is no server", |_| ()));
+        all.spawn(|| {
+            each_goes_on("it breaks off each time", |home| {
+                Fake::on(home, |_| Answer::HangUp)
+            });
+        });
+        // Nobody has its port now.
+        all.spawn(|| {
+            each_goes_on("it is gone", |home| {
+                names(home, port_of(&listens()), None);
+            });
+        });
+        all.spawn(|| {
+            each_goes_on("it never answers", |home| {
+                Fake::on(home, |_| Answer::Silence)
+            });
+        });
+        all.spawn(|| {
+            each_goes_on("it doesn't even say who it is", |home| {
+                Fake::without_proof(home, |_| Answer::Silence)
+            });
+        });
+        // It takes the connection and nothing else.
+        all.spawn(|| {
+            each_goes_on("it takes the connection and never reads", |home| {
+                let deaf = listens();
+                names(home, port_of(&deaf), None);
+                deaf
+            });
+        });
+        all.spawn(|| {
+            each_goes_on("it answers nonsense", |home| {
+                Fake::on(home, |_| Answer::Bytes(vec![7; 1000]))
+            });
+        });
+        all.spawn(|| {
+            each_goes_on("it is another one", |home| {
+                names(home, None, Some(hex(&[1; 32])))
+            });
+        });
+    });
 }
 
 /// Whose settings a hook stands in shows which of the owner's files works.
@@ -1187,7 +1285,10 @@ fn nothing_that_is_full_or_missing_or_closed_troubles_the_program() {
     hook(&a, session, &used);
     let mut files = fs::read_dir(&temporary).unwrap();
     let file = files.next().unwrap().unwrap().path();
-    assert!(files.next().is_none());
+    assert!(
+        files.next().is_none(),
+        "one run should have just one counter"
+    );
     fs::remove_file(&file).unwrap();
     let elsewhere = temporary.join("elsewhere");
     std::os::unix::fs::symlink(&elsewhere, &file).unwrap();
@@ -1700,7 +1801,7 @@ fn a_backup_that_is_looked_into_is_never_found_by_an_agents_program() {
     }
     // As with no Nonlinear at all: the agent's program isn't held up.
     let said = run(again(&start), None);
-    let words = "Nonlinear isn't running. Carry on with your work and try again later.\nThe \
+    let words = "Nonlinear isn't running. Carry on with your work and try again later. The \
                  program starts all the same, on its usual sign-in. If this agent has an account \
                  with a folder of its own, this run isn't on it.\n";
     assert_eq!((said.code, said.out.as_str()), (Some(0), ""), "{said:?}");

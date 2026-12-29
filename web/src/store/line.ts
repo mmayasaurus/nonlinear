@@ -6,7 +6,7 @@ import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { callName } from './calls.ts'
 import { Lost, Refused } from './carrier.ts'
-import { asFrom, bothTexts, changedIn, changesBlockers, changesOf, choiceOf, claimIn, confirmed, conflictsWithProof, DRAFT, draftAbout, draftsOf, eachChange, isDraftKey, isKeptIn, isTyped, isWritten, keeps, prefOf, prefThing, rebase, statusNumber, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
+import { asFrom, bothTexts, changedIn, changesLinks, changesOf, choiceOf, claimIn, confirmed, conflictsWithProof, DRAFT, draftAbout, draftsOf, eachChange, isDraftKey, isKeptIn, isTyped, isWritten, keeps, prefOf, prefThing, rebase, statusNumber, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
 import { same } from './shown.ts'
 import { words } from './words.ts'
 
@@ -174,7 +174,7 @@ const choicesOf = ({ op, choice = choiceOf(op) }: { op: Op; choice?: string }) =
 // A single pick can replace the whole request. Keep typed edits and anything else it changes.
 function singleChoice(op: Op) {
   const choice = choiceOf(op)
-  if (choice !== undefined || changesBlockers(op)) return choice
+  if (choice !== undefined || changesLinks(op)) return choice
   const [one, more] = changesOf(op)
   if (one && !more && !isWritten(one.change.field) && !inPieces(one.change.field)) return JSON.stringify([one.what, one.change.field])
   return undefined
@@ -383,8 +383,9 @@ export class Line {
     if (sent.length === 0) return
     this.#later = setTimeout(() => {
       this.#later = undefined
-      this.#around.draw()
+      // Before it is drawn. If the time were up only after that, nobody would draw it again.
       this.#lookLater()
+      this.#around.draw()
       // Never longer than the patience itself, whatever the clock says by now.
     }, Math.min(this.#around.slow, Math.max(1, Math.min(...sent) + this.#around.slow - Date.now())))
   }
@@ -523,7 +524,7 @@ export class Line {
         changesOf(op).some((other) => other.change.field === change.field && same(other.what, what) && follows(other.change, change)),
       ),
     }))
-    const isPassed = !changesBlockers(one.op) && heirs.length > 0 && heirs.every(({ next }) => next)
+    const isPassed = !changesLinks(one.op) && heirs.length > 0 && heirs.every(({ next }) => next)
     if (how === 'all or nothing' && !isPassed) return false
     for (const { what, change, next } of heirs) {
       if (!next) continue
