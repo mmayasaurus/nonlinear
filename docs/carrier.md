@@ -67,7 +67,10 @@ for 30 days and beyond is the carrier's promise. The kit can't wait for weeks.
 It can fill up to 64 MiB of `stored` after removing a closed box.
 It skips limits too large to try, checks pages over HTTP and never inspects files.
 Some checks need room for several frames at once. The kit says when it leaves them out.
-It counts refused lines in `strangers`. It doesn't wait out the deadlines for
+It counts refused lines in `strangers`. Once it stays quiet for 13 seconds, because
+some services let a program sleep after ten. Then `strangers`, `requests_today` and
+`looking` still have to be right. It doesn't look at `home_at` or the turns after a sleep.
+It doesn't wait out the deadlines for
 an unfinished message or a quiet line, or check the 60-second ceiling on a wait.
 Four pieces cross each way, but that alone can't show whether the carrier
 keeps reading during a blocked write.
@@ -323,6 +326,8 @@ Do it in this order:
    given again until released. Go round the places with mail in a fixed order, one frame per
    place per turn, starting with its earliest remaining mark. Stop when the next frame won't
    fit. The next exchange starts with the place after the last one served for this home.
+   If your program forgot that place in a sleep or a restart, begin at one picked by chance.
+   Then each place still gets its turn.
 
 ```json
 { "now": 1798400000000, "looking": ["<name>"], "strangers": 3,
@@ -333,13 +338,13 @@ Do it in this order:
   the 404 and how many lists got the 1008 since you last started. A carrier may
   refuse a bad path, a missing or malformed key or a wrong home key in front of
   its store, without waking it. It doesn't count those here. They still count
-  toward what the service around it allows in a day. A carrier that sleeps
-  between calls and writes no row for strangers may also miss slow ones (slower
-  than about every ten seconds), because it sleeps before a valid call saves the
-  count. `about` still gives the home the count of each place and, where the
-  carrier knows it, how much of the day is used.
+  toward what the service around it allows in a day. A service may let a program
+  sleep when nobody calls. Save `strangers` and `requests_today` before that. After a
+  hard stop the last calls may be missing. The program for Cloudflare can then lose
+  fewer than 100, unless a save failed or strangers have brought all the saves that
+  it allows them in a day.
 - `looking`: the places at which somebody asked with `looking=1` in the last 30 seconds, or is
-  waiting now with it. Count each door separately.
+  waiting now with it. Count each door separately. A quiet time must not end the 30 seconds.
 - `not_taken`: which frame, counted from 0, and why: `no_place` (not there, closed, or not this
   home's), `misfit`, `too_big` or `full`.
 - `more`: there is more mail than fits into this answer.
@@ -370,7 +375,8 @@ Any other shape gets the 404.
 { "now": 1798400000000, "home_at": 1798399995000, "more": false }
 ```
 
-- `home_at`: when the home last made any call to you, including `about`, or `null`. `more`: there are more frames than
+- `home_at`: when the home last made any call to you, including `about`, or `null`. After a sleep or
+  a restart it may be up to a minute too early. `more`: there are more frames than
   fit. Give at least one if there is one.
 - `?looking=1`: somebody has this open in front of them. `looking=0` or leaving it out ends that
   at once for this door alone. Count 30 seconds from the end of a wait, even if cut off.
@@ -675,6 +681,7 @@ You also hand out the files of the phone's app, byte for byte, to anybody and wi
 `index.html`, and each other file is at its own path. Use plain names without spaces or escapes.
 Skip links and any file or folder whose name starts with a dot. Pass over `Origin` and keys here.
 `HEAD` gives the same headers as `GET` with no body. A path with no file gets the 404.
+So does any other method, and a path written another way, such as `/index%2Ehtml` or `//index.html`.
 A browser takes your word for the `content-type`. Use `text/html`, `text/javascript`, `text/css`, `image/svg+xml`,
 `image/png`, `font/woff2`, `application/wasm`, and `application/manifest+json` for `.webmanifest`. A
 `; charset=utf-8` may follow. Each file comes with exactly these headers:

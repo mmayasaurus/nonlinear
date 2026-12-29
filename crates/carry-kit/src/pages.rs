@@ -56,7 +56,20 @@ pub(crate) fn the_app_comes_byte_for_byte_with_the_right_headers(kit: &Kit) -> S
             }
         }
     }
-    same("whether there was a file at all", &(files > 0), &true)
+    same("whether there was a file at all", &(files > 0), &true)?;
+    let nobody = web.send("GET", "/v1/nothing", &[], b"")?;
+    for (method, path) in [
+        ("POST", "/"),
+        ("PUT", "/index.html"),
+        ("DELETE", "/"),
+        ("OPTIONS", "/"),
+        ("GET", "/index%2Ehtml"),
+        ("GET", "//index.html"),
+    ] {
+        let got = web.send(method, path, &[], b"")?;
+        same(&format!("{method} {path}"), &got, &nobody)?;
+    }
+    Ok(())
 }
 
 /// How the kind of a file has to begin. Empty: any.

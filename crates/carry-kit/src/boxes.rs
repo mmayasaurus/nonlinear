@@ -880,3 +880,51 @@ pub(crate) fn same_time<T>(
     }
     Ok(())
 }
+
+/// Longer than the ten seconds after which some services let a program sleep.
+const QUIET: Duration = Duration::from_secs(13);
+
+pub(crate) fn a_quiet_time_forgets_no_count_and_no_look(kit: &Kit) -> Seen {
+    let one = kit.open(May::Both)?;
+    let stranger = DoorKey::random()?;
+    let ask = |key: &DoorKey, looking| {
+        let how = Asking {
+            looking,
+            ..Asking::default()
+        };
+        kit.carrier.after(key, &one.name, Mark::default(), &how)
+    };
+    let counted = || {
+        let down = kit.exchange(Up::default())?;
+        let today = kit.carrier.about(&kit.home)?.requests_today;
+        let calls = today.get(&one.name).copied().unwrap_or(0);
+        Ok::<_, Stop>((down.strangers, calls, down.now.div_euclid(86_400_000)))
+    };
+    // The first save may come at once, so let some calls follow it.
+    for _ in 0..3 {
+        refused("a wrong key", ask(&stranger, false), &NOT_OURS)?;
+        ask(&one.key, false)?;
+    }
+    let before = counted()?;
+    ask(&one.key, true)?;
+    thread::sleep(QUIET);
+    if !kit.exchange(Up::default())?.looking.contains(&one.name) {
+        return wrong("after 13 quiet seconds it forgot who was looking");
+    }
+    let now = counted()?;
+    if now.0 < before.0 {
+        return wrong(format!(
+            "after 13 quiet seconds strangers went from {} to {}",
+            before.0, now.0
+        ));
+    }
+    // The look counts too. At midnight the count begins anew.
+    if now.2 == before.2 && now.1 < before.1 + 1 {
+        return wrong(format!(
+            "after 13 quiet seconds requests_today was {}, and not {}",
+            now.1,
+            before.1 + 1
+        ));
+    }
+    Ok(())
+}

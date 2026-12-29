@@ -90,6 +90,7 @@ checks! {
     boxes::the_doors_as_they_are_now_shut_out_whoever_isnt_among_them,
     boxes::a_request_that_waits_ends_with_the_first_frame,
     boxes::nothing_it_answers_says_what_kind_of_piece_it_was,
+    boxes::a_quiet_time_forgets_no_count_and_no_look,
     marks::a_mark_is_its_series_and_its_number,
     marks::only_the_named_marks_are_let_go,
     marks::a_place_keeps_its_marks_until_it_is_closed,
