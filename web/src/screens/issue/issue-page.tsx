@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
-import { Ago, When } from '../../parts/ago.tsx'
-import { BothValues } from '../../parts/both-values.tsx'
+import { When } from '../../parts/ago.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -17,6 +16,7 @@ import type { IssueView } from '../../wire/IssueView.ts'
 import { DropFiles } from '../files/drop.tsx'
 import { Files } from '../files/files.tsx'
 import { ClaimQuestion } from '../issues/claim-question.tsx'
+import { TrashQuestion } from '../issues/trash-question.tsx'
 import { finished } from '../waiting/sort.ts'
 import { Activity } from './activity.tsx'
 import { asRow } from './as-row.ts'
@@ -27,8 +27,8 @@ import { finishedBy, Holder } from './holder.tsx'
 import { TextInPlace, TitleInPlace } from './in-place.tsx'
 import { Means } from './means.tsx'
 import { IssueMenu } from './menu.tsx'
-import { Attach, Face, quotedText, type People } from './pieces.tsx'
-import { checkPlace, isOnItsWay, sendingOf, type IssuePageProps, type TwoTexts } from './props.ts'
+import { Attach, Face, quotedText } from './pieces.tsx'
+import { checkPlace, isOnItsWay, sendingOf, type IssuePageProps } from './props.ts'
 import { between, placeAgain, SavingNote, ThrowAway } from './saving.tsx'
 import { BelongsTo, FirstTies, Ties } from './ties.tsx'
 import { Why } from './why.tsx'
@@ -38,9 +38,9 @@ import './issue.css'
 
     It begins anew for another issue. Nothing is ever carried over: not an open field, not a
     question, not what was typed. What isn't saved stays a draft of the issue that it was
-    written for. */
+    written for. An issue that goes to another team is the same one, and its page goes on. */
 export function IssuePage(props: IssuePageProps) {
-  return <OneIssue key={props.issue.id} {...props} />
+  return <OneIssue key={props.name ?? props.issue.id} {...props} />
 }
 
 function OneIssue(props: IssuePageProps) {
@@ -59,6 +59,8 @@ function OneIssue(props: IssuePageProps) {
     placeAgain: (place, taken) => placeAgain(writing, place, taken),
   })
   const aside = useRef<HTMLElement>(null)
+  const more = useRef<HTMLSpanElement>(null)
+  const [isTrashAsked, setTrashAsked] = useState(false)
   const { rows, known } = useMemo(() => {
     const { row, known } = asRow(issue, flags, choices, crew)
     return { rows: [row], known }
@@ -101,7 +103,7 @@ function OneIssue(props: IssuePageProps) {
                   <Words>{issue.title}</Words>
                 </span>
               )}
-              <span className="issue-head-more">
+              <span ref={more} className="issue-head-more">
                 <IssueMenu
                   id={issue.id}
                   history={to.history}
@@ -111,9 +113,24 @@ function OneIssue(props: IssuePageProps) {
                   onMoveTeam={props.onMoveTeam}
                   onCopyMarkdown={props.onCopyMarkdown}
                   onCopyBranch={props.onCopyBranch}
-                  onTrash={props.onTrash}
+                  asksTrash={issue.claim !== null}
+                  onTrash={() => {
+                    // Whoever has it loses it by that, so that is asked, as in the list.
+                    if (issue.claim) setTrashAsked(true)
+                    else props.onTrash()
+                  }}
                 />
               </span>
+              <TrashQuestion
+                {...{ rows, known, off }}
+                anchor={more}
+                returnTo={() => more.current?.querySelector('button')}
+                isOpen={isTrashAsked}
+                onClose={() => {
+                  setTrashAsked(false)
+                }}
+                onYes={props.onTrash}
+              />
             </header>
             <SavingNote place="trash" writing={writing} />
             <div className="issue-both">
@@ -225,7 +242,6 @@ function OneIssue(props: IssuePageProps) {
           </div>
         </DropFiles>
       </ThrowAway>
-      {props.two && <Two two={props.two} people={people} onTwo={props.onTwo} />}
     </AllOff>
   )
 }
@@ -277,67 +293,5 @@ function LastWords({ issue }: { issue: IssueView }) {
       </p>
       <Markdown text={last.outside ? last.body : quotedText(last.body)} outside={last.outside} />
     </section>
-  )
-}
-
-/** In milliseconds. Whoever is in the middle of a sentence doesn't stop for that long. */
-const PAUSE = 1_000
-
-/** Says yes once nobody is writing: at once, or as soon as no key came for a moment. */
-function usePause(): boolean {
-  const [isPaused, setPaused] = useState(() => {
-    const has = document.activeElement
-    return !(has instanceof HTMLInputElement || has instanceof HTMLTextAreaElement)
-  })
-  useEffect(() => {
-    if (isPaused) return
-    const done = () => {
-      setPaused(true)
-    }
-    let timer = setTimeout(done, PAUSE)
-    const onKey = () => {
-      clearTimeout(timer)
-      timer = setTimeout(done, PAUSE)
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => {
-      clearTimeout(timer)
-      window.removeEventListener('keydown', onKey, true)
-    }
-  }, [isPaused])
-  return isPaused
-}
-
-/** Two people changed the same text. Both are shown, and none is lost. */
-function Two({ two, people, onTwo }: { two: TwoTexts; people: People; onTwo: IssuePageProps['onTwo'] }) {
-  const { place, there, by, at, mine } = two
-  const pick = (stays: 'theirs' | 'mine' | 'both' | null) => () => onTwo?.(stays)
-  // It would take the keys of whoever is writing somewhere else. So it waits for a pause.
-  const isPaused = usePause()
-  return (
-    <BothValues
-      title={`${called(by)} changed the ${place} while you were writing`}
-      isOpen={isPaused}
-      onClose={pick(null)}
-      {...(place === 'description' && { onBoth: pick('both') })}
-      texts={[
-        {
-          title: 'There now',
-          face: <Face of={by} people={people} size={32} />,
-          note: <>{called(by)}, <Ago at={at} /></>,
-          text: there,
-          press: 'Keep this one',
-          onPress: pick('theirs'),
-        },
-        {
-          title: 'Yours',
-          face: <Face of="owner" people={people} size={32} />,
-          note: 'Not saved yet',
-          text: mine,
-          press: 'Use mine',
-          onPress: pick('mine'),
-        },
-      ]}
-    />
   )
 }

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { Icon } from '../../icons/icon.tsx'
 import { OurPortrait, Portrait } from '../../icons/portraits.tsx'
@@ -26,13 +26,14 @@ import type { TeamView } from '../../wire/TeamView.ts'
 import { NoFile } from '../files/no-file.tsx'
 import { Opened, PaneList, Panes, Quiet, Quote, Screen, useStaysOpen, type PaneGroup, type PaneListRef } from '../panes/panes.tsx'
 import type { FromStore } from '../panes/store.ts'
-import { countWaiting, finished, nextWaiting, noticeOf, saidNothing, sortWaiting, waitingSince, whoWrote, type WaitingKind, type WaitingThing } from './sort.ts'
+import { finished, nextWaiting, noticeOf, saidNothing, sortWaiting, waitingSince, whoWrote, type WaitingKind, type WaitingThing } from './sort.ts'
 import './waiting.css'
 
 /** What the page has to know about an issue that it only has the ID of. */
 export interface AboutIssue {
   title: string
-  href: string
+  /** Nothing: there is no page of an issue yet. */
+  href?: string | undefined
   /** Whether it is in a project. An answer is kept with the decisions of that, or else with
       those of its team. */
   hasProject: boolean
@@ -44,6 +45,8 @@ export interface WaitingProps extends Pick<FromStore, 'useSend' | 'useUnsaved' |
   asks: readonly AskView[]
   /** The issues that need the owner's check. */
   checks: readonly IssueView[]
+  /** How many things need the owner: the same number as beside the entry in the sidebar. */
+  count: number
   /** Whether `asks` and `checks` have everything there is, of all teams. Until then nothing says
       of a question or a check that it is over: it may only not be here yet. */
   knowsAll: boolean
@@ -55,13 +58,14 @@ export interface WaitingProps extends Pick<FromStore, 'useSend' | 'useUnsaved' |
   onOpen: (key: string) => void
   /** What can be done about a notice, as `Button`s, and when it goes away. */
   helpWith?: (notice: AskView) => { actions?: ReactNode; note?: string } | undefined
-  fileHref: (file: AttachmentView) => string
+  /** Nothing: there is no page of a file yet. */
+  fileHref: (file: AttachmentView) => string | undefined
   /** The address of a file that can be shown as a picture. Nothing for any other. */
   picture?: (file: AttachmentView) => string | undefined
   /** Behind the issue of a check: "with pull request 27, which is merged". */
   pull?: (issue: string) => string | undefined
-  /** Where "Go to the board" leads while nothing waits. */
-  boardHref: string
+  /** Where "Go to the board" leads while nothing waits. Without it there is no such button. */
+  boardHref?: string | undefined
   /** Why nothing can be changed now. What is being written can still be written. */
   off?: string | undefined
 }
@@ -73,13 +77,12 @@ export interface WaitingProps extends Pick<FromStore, 'useSend' | 'useUnsaved' |
     same text on both pages. Words whose question or check is over stand at the top, under
     "You were writing". */
 export function Waiting(props: WaitingProps) {
-  const { asks, checks, crew, open, onOpen, useUnsaved } = props
+  const { asks, checks, count, crew, open, onOpen, useUnsaved } = props
   const sorted = sortWaiting(asks, checks)
   const all = order.flatMap((kind) => sorted[kind])
   // What was open and isn't there any more doesn't make room for another one by itself.
   const isOpen = useStaysOpen(open, all[0]?.key)
   const shown = all.find(({ key }) => key === isOpen)
-  const count = countWaiting(asks, checks)
   const since = waitingSince(asks, checks)
   /** The answered question that is open for another answer, by its `askKey`. */
   const [again, setAgain] = useState<string | null>(null)
@@ -125,7 +128,7 @@ export function Waiting(props: WaitingProps) {
       <Screen title="Waiting on you">
         {lost}
         <Quiet>
-          <Empty icon="check" color="done" title="Nothing waits for you" actions={<Button href={props.boardHref}>Go to the board</Button>}>
+          <Empty icon="check" color="done" title="Nothing waits for you" actions={props.boardHref !== undefined && <Button href={props.boardHref}>Go to the board</Button>}>
             When an agent has a question, or something needs your check, it stands here, and your Mac tells you.
           </Empty>
         </Quiet>
@@ -187,11 +190,23 @@ function Lost({ asks, checks, knowsAll, again, useAllDrafts, useUnsaved, write }
   const all = useAllDrafts()
   const unsaved = useUnsaved()
   const drafts: Record<string, Draft> = Object.fromEntries(all.map(({ about, name, from, text }) => [lostKey(about, name), { from, text }]))
+  /** The words are saved: they are the answer. The page was loaded anew before it could put the
+      draft away. */
+  const isSaid = (name: string, text: string) => {
+    const id = askOfDraft(name)
+    const ask = id === null || id === again ? undefined : asks.find((one) => one.id === id)
+    return ask !== undefined && ask.answered_at !== null && ask.answer?.trim() === text.trim()
+  }
+  const said = JSON.stringify(knowsAll ? all.flatMap(({ about, name, text }) => (isSaid(name, text) ? [[about, name]] : [])) : [])
+  useEffect(() => {
+    for (const [about = '', name = ''] of JSON.parse(said) as string[][]) write(about, name, null)
+  }, [said, write])
   const gone = (key: string, { text }: Draft) => {
     if (!knowsAll) return null
     const [about = '', name = ''] = JSON.parse(key) as string[]
     const id = askOfDraft(name)
     if (id !== null) {
+      if (isSaid(name, text)) return null
       const ask = asks.find((one) => one.id === id)
       // An open one has its field. So has one that an agent answered without saying how, and
       // one that is being answered again.
@@ -310,7 +325,7 @@ function IssueLink({ id, about, more }: { id: string | null; about: WaitingProps
   if (id === null) return null
   const issue = about(id)
   const words = [id, more ?? issue?.title].filter(Boolean).join(', ')
-  return issue ? <TextLink href={issue.href}><Words>{words}</Words></TextLink> : <span className="opened-note"><Words>{words}</Words></span>
+  return issue?.href !== undefined ? <TextLink href={issue.href}><Words>{words}</Words></TextLink> : <span className="opened-note"><Words>{words}</Words></span>
 }
 
 interface AskingProps extends WaitingProps {
@@ -429,7 +444,7 @@ function MeansLine({ line, writtenBy, fileHref }: { line: DoneMeans; writtenBy: 
           {at === null ? 'Nobody has shown this yet' : (
             <>
               Shown{by && <> by <Words>{by}</Words></>}, <When at={at} form="on" />
-              {attachment && <>, with <TextLink href={fileHref(attachment)}><Words>{attachment.name}</Words></TextLink></>}
+              {attachment && <>, with <Linked href={fileHref(attachment)}>{attachment.name}</Linked></>}
               {gone && <>, with <NoFile file={gone} /></>}
               {proof && <>: “<Words>{proof}</Words>”</>}
             </>
@@ -440,6 +455,11 @@ function MeansLine({ line, writtenBy, fileHref }: { line: DoneMeans; writtenBy: 
   )
 }
 
+/** A link, or only the words if there is nothing to lead to. */
+function Linked({ href, children }: { href: string | undefined; children: string }) {
+  return href === undefined ? <Words>{children}</Words> : <TextLink href={href}><Words>{children}</Words></TextLink>
+}
+
 /** What kind of file it is, by its name. */
 function iconOf(name: string) {
   if (/\.(?:mov|mp4|m4v|webm)$/i.test(name)) return 'film'
@@ -447,7 +467,7 @@ function iconOf(name: string) {
 }
 
 /** A file that shows that something works, with a small picture of it if it is one. */
-function Proof({ file, href, picture }: { file: AttachmentView; href: string; picture: string | undefined }) {
+function Proof({ file, href, picture }: { file: AttachmentView; href: string | undefined; picture: string | undefined }) {
   return (
     <div className="proof">
       <div className="proof-picture">
@@ -455,7 +475,7 @@ function Proof({ file, href, picture }: { file: AttachmentView; href: string; pi
       </div>
       <div className="proof-name">
         <Icon name={iconOf(file.name)} size={18} color="acc" />
-        <TextLink href={href}><Words>{file.name}</Words></TextLink>
+        <Linked href={href}>{file.name}</Linked>
       </div>
     </div>
   )

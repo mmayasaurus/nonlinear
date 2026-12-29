@@ -163,7 +163,7 @@ export function SaysFiled() {
   const store = useStore()
   const its = useNewIssues()
   useLayoutEffect(() => store.showsItself(its.isBeside), [its, store])
-  const { changed } = useUndoing()
-  useLayoutEffect(() => its.onFiled(changed), [its, changed])
+  const undoing = useUndoing()
+  useLayoutEffect(() => its.onFiled(undoing), [its, undoing])
   return null
 }

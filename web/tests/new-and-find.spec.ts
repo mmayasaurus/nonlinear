@@ -718,7 +718,7 @@ for (const [size, mode, name] of [[BIG, 'light', 'Command'], [SMALL, 'light', 'C
     // The first line only opens a choice, so it is the one that Enter does.
     await expect(marked(page)).toHaveText(/^Change the status/)
     await expect(menu(page).getByRole('group').first().getByRole('presentation').first()).toHaveText('TST-14, Two agents can’t claim the same issue')
-    for (const words of ['Change the status', 'Show the history', 'Put it in the trash', 'New issue', 'Trash', 'Inbox']) {
+    for (const words of ['Change the status', 'Show the history', 'Put it in the trash…', 'New issue', 'Trash', 'Inbox']) {
       await expect(menu(page).getByRole('menuitem').getByText(words, { exact: true })).toHaveCount(1)
     }
     await expect(line(page, /^Inbox/).locator('kbd')).toHaveText(['G', 'I'])
@@ -1006,7 +1006,7 @@ test('a hand that moves by a little while the lines move goes to none of them', 
   await page.mouse.move(over.x + 9, over.y)
   await expect(marked(page)).toHaveText([/^Change the status/])
   await page.mouse.move(over.x + 11, over.y)
-  await expect(marked(page)).toHaveText(['Put it in the trash'])
+  await expect(marked(page)).toHaveText(['Put it in the trash…'])
   await page.keyboard.press('Enter')
   await expect(did(page)).toHaveText(['It would do this with TST-14: trash'])
   await isGone(page, menu(page))

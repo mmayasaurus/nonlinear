@@ -3,17 +3,20 @@ import { NotSaved } from '../../not-saved.tsx'
 import { Button } from '../../parts/button.tsx'
 import { LinksProvider } from '../../parts/link.tsx'
 import { toast, Toasts } from '../../parts/toast.tsx'
-import { useAnswer, useBasics, useIssue, useNotNow, usePref, useRow, useRows, useStanding, useStore } from '../../store/hooks.tsx'
+import { useAnswer, useBasics, useCalledNow, useIssue, useNotNow, usePref, useRow, useRows, useSameIssue, useStanding, useStore } from '../../store/hooks.tsx'
 import { useChosenLook } from '../../theme/chosen-look.ts'
 import type { Does } from '../../keys.ts'
 import type { CopyKind } from '../../wire/CopyKind.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
 import { useShortcuts, WRITING } from '../shortcuts/use-shortcuts.ts'
+import { NameChanged } from '../preferences/name-changed.tsx'
+import { useIsStarting } from '../welcome/how-far.ts'
 import { Around, type AroundAScreen, type ScreenKeys } from './around.ts'
 import { AwayBar, CopyBar } from './bars.tsx'
 import { bringBack } from './bring-back.ts'
 import { Broke } from './broke.tsx'
 import { Nowhere, titleOf } from './nowhere.tsx'
+import { GoneIssue } from './gone-issue.tsx'
 import { useOwnKeys } from './own-keys.ts'
 import { moveOn, nameOfFocus, placeOf, staysHere } from './places.ts'
 import { ChoicesBelow, find, keepInEntry, readEntry, Router, useAddress, useGo } from './router.tsx'
@@ -21,7 +24,7 @@ import { addressOf, entryOf, homeOf, isAlways, isBuilt, lookUp, nameOf, reachOf,
 import { afterNavigation, bringSetting, buildSettingsGroups, isSettingsScreen, onShiftFrom, readReturnPlace, settingsTarget, type ReturnPlace, type SettingHit, type SettingTarget } from './settings-find.ts'
 import { SettingsSide } from './settings-side.tsx'
 import { NARROWEST, Sidebar, useSmallWindow, WIDEST } from './sidebar.tsx'
-import { UndoingProvider } from './undoing.tsx'
+import { UndoingProvider, useUndoing } from './undoing.tsx'
 import './shell.css'
 
 // The window around every screen: the bars, the sidebar, the screen that the address names,
@@ -50,13 +53,17 @@ const prefs = { width: 'shell.sidebar', team: 'shell.team' } as const
 /** Name under which the place before settings is kept on the history entry. */
 const BEFORE_SETTINGS = 'beforeSettings'
 
-/** What an address leads to. `/` is where the window begins. */
-function whereTo(built: readonly Built[], known: Known, path: string, home: string | undefined): Leads {
+/** What an address leads to. `/` is where the window begins. `start`: the first start isn't over,
+    and is there. */
+function whereTo(built: readonly Built[], known: Known, path: string, home: string | undefined, start: string | undefined): Leads {
   if (path === '/') {
+    if (start !== undefined) return { to: 'elsewhere', address: start }
+    // Without a team there is nothing to see anywhere, and one has to be added first.
+    const makes = built.find(({ is }) => is === 'new-team')
+    if (known.teams.length === 0 && makes) return { to: 'nowhere', why: 'no team', screen: makes }
     if (home !== undefined) return { to: 'elsewhere', address: home }
     if (built.length === 0 || known.teams.length > 0) return { to: 'nowhere', why: 'nothing' }
-    const makes = built.find(({ is }) => is === 'new-team')
-    return { to: 'nowhere', why: 'no team', ...(makes && { screen: makes }) }
+    return { to: 'nowhere', why: 'no team' }
   }
   const found = find(built, path)
   return found ? lookUp(found.screen, found.parts, known, path) : { to: 'nowhere', why: 'address' }
@@ -84,20 +91,25 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const [chosenTeam, setTeam] = useState(keptTeam)
   const team = (basics.teams.find(({ prefix }) => prefix === chosenTeam) ?? basics.teams[0])?.prefix
   const home = homeOf(built, team)
+  const isStarting = useIsStarting()
+  const start = isStarting && !isStill ? built.find(({ is }) => is === 'first-start')?.address : undefined
 
   // ---- What the address leads to ----
 
-  const here = whereTo(built, basics, address.path, home)
+  const here = whereTo(built, basics, address.path, home, start)
   const isOver = here.to === 'screen' && here.screen.over === true
   // A screen that stands over another one leaves that one where it is.
   // With its own choices, and its own place in the history.
   const [under, setUnder] = useState(isOver ? { path: '/', choices: '', entry: address.entry, step: address.step } : address)
   if (!isOver && under !== address) setUnder(address)
   const below = isOver ? under : address
-  let shown = isOver ? whereTo(built, basics, under.path, home) : here
-  if (isOver && shown.to === 'elsewhere') shown = whereTo(built, basics, shown.address, home)
+  let shown = isOver ? whereTo(built, basics, under.path, home, start) : here
+  if (isOver && shown.to === 'elsewhere') shown = whereTo(built, basics, shown.address, home, start)
   const shownPath = below.path
   const isAlone = shown.to === 'screen' && shown.screen.alone === true
+  // An issue that goes to another team has another address then, and its screen goes on.
+  const shownName = useNameOf(shown, shownPath)
+  const overName = useNameOf(here, address.path)
   const isSettings = shown.to === 'screen' && isSettingsScreen(shown.screen)
 
   // Remember the last screen outside of settings, so "Back to app" and Esc lead back there even
@@ -305,9 +317,9 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   }, [])
   const isThere = useCallback((of: string) => built.some((line) => line.address === of), [built])
   const instead = address.came === 'instead'
-  const around = useMemo<AroundAScreen>(() => ({ entry: below.entry, instead, takeKeys, isBuilt: isThere }), [below.entry, instead, takeKeys, isThere])
+  const around = useMemo<AroundAScreen>(() => ({ entry: below.entry, instead, takeKeys, isBuilt: isThere, team }), [below.entry, instead, takeKeys, isThere, team])
   /** For a screen that stands over another: it has no keys of the list, and its own entry. */
-  const aroundOver = useMemo<AroundAScreen>(() => ({ entry: address.entry, instead, takeKeys: () => () => undefined, isBuilt: isThere }), [address.entry, instead, isThere])
+  const aroundOver = useMemo<AroundAScreen>(() => ({ entry: address.entry, instead, takeKeys: () => () => undefined, isBuilt: isThere, team }), [address.entry, instead, isThere, team])
   /** What had the focus is gone. Without this one would begin at the top of the window again. */
   const onTurned = () => {
     if (document.activeElement === document.body) main.current?.focus()
@@ -376,14 +388,14 @@ function Window({ lines, copy: madeUp }: ShellProps) {
               }}
             >
               <ChoicesBelow value={isOver ? under.choices : undefined}>
-                <Shown key={shownPath} leads={shown} path={shownPath} choices={below.choices} home={homeNamed} close={close} onGone={setGone} onTurned={onTurned} />
+                <Shown key={shownName} leads={shown} path={shownPath} choices={below.choices} home={homeNamed} close={close} onGone={setGone} onTurned={onTurned} isUnder={isOver} />
               </ChoicesBelow>
             </main>
           </div>
         </div>
       </Around>
       <Around value={aroundOver}>
-        {isOver && <Shown key={address.path} leads={here} path={address.path} choices={address.choices} home={homeNamed} close={close} onGone={setGone} isOver />}
+        {isOver && <Shown key={overName} leads={here} path={address.path} choices={address.choices} home={homeNamed} close={close} onGone={setGone} isOver />}
         {always.map(({ name: piece, always: Piece }) => {
           const onClose = () => {
             setOpen((now) => (now === piece ? undefined : now))
@@ -395,11 +407,12 @@ function Window({ lines, copy: madeUp }: ShellProps) {
           )
         })}
       </Around>
+      <FilesFromBefore />
       </UndoingProvider>
+      <NameChanged />
       <Toasts>
         <NotSaved />
       </Toasts>
-      <FilesFromBefore />
     </LinksProvider>
   )
 }
@@ -408,6 +421,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
 function FilesFromBefore() {
   const files = onTheirWay(useStore())
   const go = useGo()
+  const undoing = useUndoing()
+  useLayoutEffect(() => { files.tells(undoing) }, [files, undoing])
   useEffect(() => { files.saysWhatWasLost(go.to) }, [files, go])
   return null
 }
@@ -424,10 +439,19 @@ interface ShownProps {
   onTurned?: () => void
   /** It stands over another screen. */
   isOver?: boolean
+  /** Another screen stands over it, and the address is that one's. */
+  isUnder?: boolean
+}
+
+/** A name for the screen at an address, which stays the same through a move of its issue. */
+function useNameOf(leads: Leads, path: string): string {
+  const issue = leads.to === 'screen' ? leads.at.issue : undefined
+  const name = useSameIssue(issue ?? '')
+  return leads.to === 'screen' && issue !== undefined ? JSON.stringify([leads.screen.address, { ...leads.parts, issue: name }]) : path
 }
 
 /** What an address leads to, drawn. */
-function Shown({ leads, path, choices, home, close, onGone, onTurned, isOver = false }: ShownProps) {
+function Shown({ leads, path, choices, home, close, onGone, onTurned, isOver = false, isUnder = false }: ShownProps) {
   const go = useGo()
   if (leads.to === 'elsewhere') return <Elsewhere address={leads.address + choices} />
   if (leads.to === 'nowhere') return <Nowhere nothing={leads} path={path} home={home} />
@@ -446,8 +470,8 @@ function Shown({ leads, path, choices, home, close, onGone, onTurned, isOver = f
     <ForAnIssue
       id={at.issue}
       onGone={onGone}
-      now={(id) => addressOf(screen.address, { ...parts, issue: id }) + choices}
-      gone={<Nowhere nothing={{ to: 'nowhere', why: 'issue', named: at.issue }} path={path} home={home} />}
+      now={isUnder ? undefined : (id) => addressOf(screen.address, { ...parts, issue: id }) + choices}
+      gone={(says) => <GoneIssue id={at.issue ?? ''} says={says} home={home} />}
     >
       {drawn}
     </ForAnIssue>
@@ -465,26 +489,31 @@ function Elsewhere({ address }: { address: string }) {
 
 interface ForAnIssueProps {
   id: string
-  /** The address of the same screen for another ID. */
-  now: (id: string) => string
-  /** What to say if there is no such issue. */
-  gone: ReactNode
+  /** The address of the same screen for another ID. Without it the window goes nowhere now. */
+  now: ((id: string) => string) | undefined
+  /** What stands there if there is no such issue, by what the server says of it. */
+  gone: (says: string) => ReactNode
   onGone: (id: string | undefined) => void
   children: ReactNode
 }
 
 /** A screen about one issue. An issue that was moved to another team has a new ID, and its old
-    one leads there. One that is in the trash, or never was, has no screen. */
+    one leads there, while the screen goes on. One that is in the trash, or never was, has no
+    screen. */
 function ForAnIssue({ id, now, gone, onGone, children }: ForAnIssueProps) {
-  const { issue, isGone } = useIssue(id)
-  const called = issue?.id
+  const { issue, isGone, problem = '' } = useIssue(id)
+  const called = useCalledNow(id)
   useEffect(() => {
     // One can come back from the trash.
     onGone(isGone ? id : undefined)
   }, [isGone, id, onGone])
-  if (isGone) return gone
-  if (called !== undefined && called !== id) return <Elsewhere address={now(called)} />
-  return children
+  if (isGone) return gone(problem)
+  return (
+    <>
+      {children}
+      {now && called !== id && issue?.id === called && <Elsewhere address={now(called)} />}
+    </>
+  )
 }
 
 interface LiveSettingsSideProps {

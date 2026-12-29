@@ -5,7 +5,7 @@ import { restAfter } from '../../parts/drafts.ts'
 import { answerDraft } from '../../parts/question.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { checkPlace, placeOf, type Choices, type CrewNow, type FoundIssue, type TieKind, type To, type Writing } from './props.ts'
-import { useAnswer, useBasics, useDrafts, useIssue, useNotNow, useRow, useRows, useStore, useUnsaved } from '../../store/hooks.tsx'
+import { useAnswer, useBasics, useCalledNow, useDrafts, useIssue, useNotNow, useRow, useRows, useSameIssue, useStore, useUnsaved } from '../../store/hooks.tsx'
 import { hadOf, statusNumber, statusSeen } from '../../store/ops.ts'
 import type { Store } from '../../store/store.ts'
 import type { Change } from '../../wire/Change.ts'
@@ -30,11 +30,26 @@ import { useSendsFrom } from './sent.ts'
 
 // The page of an issue, with what the store has.
 
-export function IssueScreen({ issue: id }: ScreenProps) {
-  const { issue, problem } = useIssue(id ?? '')
+export function IssueScreen({ issue: id = '' }: ScreenProps) {
+  const name = useSameIssue(id)
+  return <OneIssue key={name} id={id} name={name} />
+}
+
+/** The last answer there was, while the next one is on its way: what an issue has is asked for
+    anew once it has another ID, and nothing goes away meanwhile. */
+function useLast<T>(now: T): T {
+  const [last, setLast] = useState(now)
+  if (now !== undefined && now !== last) setLast(now)
+  return now ?? last
+}
+
+function OneIssue({ id, name }: { id: string; name: string }) {
+  const { issue, problem } = useIssue(id)
+  // Its drafts go by what the window calls it, so the page shows it under that ID and no other.
+  const now = useLast(issue?.id === useCalledNow(id) ? issue : undefined)
   // The window has shown by now whether there is such an issue. What comes here only waits.
-  if (!issue || issue.id !== id) return problem === undefined ? null : <p className="issue-quiet">{problem}</p>
-  return <Page key={issue.id} issue={issue} />
+  if (!now) return problem === undefined ? null : <p className="issue-quiet">{problem}</p>
+  return <Page issue={now} name={name} />
 }
 
 /** What an issue can be, as `non` names it. A team can have others, and they are found by its rules
@@ -77,7 +92,7 @@ function useCrewNow({ id, team }: IssueView): readonly CrewNow[] {
 
 /** How long somebody worked on it so far. It goes on while somebody does. */
 function useSpent(id: string): string | null {
-  const { answer } = useAnswer({ window: { time_spent: { id } } }, { issues: [id] })
+  const answer = useLast(useAnswer({ window: { time_spent: { id } } }, { issues: [id] }).answer)
   // From when on it counts further: from the answer, and not from each draw.
   const [since, setSince] = useState<{ of: typeof answer; at: number }>()
   if (since?.of !== answer) setSince({ of: answer, at: clockNow() })
@@ -134,7 +149,7 @@ async function find(store: Store, words: string): Promise<readonly FoundIssue[]>
 
 /** The call that ties two issues, or takes that away. The other way round is the same tie, seen
     from the other issue. */
-function tie(id: string, kind: TieKind | 'duplicated_by', other: string, does: 'relate' | 'unrelate'): Op {
+function tie(id: string, kind: TieKind | 'duplicated_by', other: string, does: 'relate' | 'unrelate') {
   const [from, name, to] =
     kind === 'blocked_by' ? [other, 'blocks', id]
     : kind === 'duplicated_by' ? [other, 'duplicate', id]
@@ -146,7 +161,7 @@ function tie(id: string, kind: TieKind | 'duplicated_by', other: string, does: '
 /** The words of a change, exactly as they were sent. */
 const wordsOf = ({ field, to }: Change) => (field === 'touches' ? (to as string[]).join('\n') : field === 'title' || field === 'description' ? (to as string) : null)
 
-function Page({ issue }: { issue: IssueView }) {
+function Page({ issue, name }: { issue: IssueView; name: string }) {
   const { id } = issue
   const store = useStore()
   const { owner_name: owner, crew: everybody, teams } = useBasics()
@@ -154,15 +169,12 @@ function Page({ issue }: { issue: IssueView }) {
   const go = useGo()
   const isBuilt = useIsBuilt()
   const undoing = useUndoing()
-  const flags = useRow(id)?.flags ?? noFlags
+  const flags = useLast(useRow(id))?.flags ?? noFlags
   const choices = useChoices(issue)
   const crew = useCrewNow(issue)
   const [lines, setLines] = useKept('history', PAGE)
-  const { answer: history } = useAnswer({ window: { history: { issue: id, before: null, limit: lines, by: 'everyone' } } }, { issues: [id] })
-  const [last, setLast] = useState(history)
   // While more of them come, those that are there stay.
-  if (history && history !== last) setLast(history)
-  const past = history ?? last ?? noLines
+  const past = useLast(useAnswer({ window: { history: { issue: id, before: null, limit: lines, by: 'everyone' } } }, { issues: [id] }).answer) ?? noLines
   const spent = useSpent(id)
   const [typed, setTyped] = useState('')
   const found = useFound(typed)
@@ -193,7 +205,7 @@ function Page({ issue }: { issue: IssueView }) {
     then()
   }
   const edit = (change: Change, then: () => void) => {
-    send(change.field, wordsOf(change), { edit: [{ what: { issue: id }, changes: [withSeen(change, issue, choices)] }] }, saved(then))
+    undoing.sent(send(change.field, wordsOf(change), { edit: [{ what: { issue: id }, changes: [withSeen(change, issue, choices)] }] }, saved(then)).answer)
   }
   const had = hadOf(issue.claim)
   /** Whose claim it was when the owner was asked. Of somebody else the server hears a time that
@@ -206,8 +218,12 @@ function Page({ issue }: { issue: IssueView }) {
   const check = (pass: boolean, text: string, then: () => void) => {
     send(checkPlace(checkedSince(issue)), text, { check: { id, had, pass, text } }, then)
   }
+  /** It shows on this page, whichever of the two issues it is a change of. */
+  const changeTie = (op: Extract<Op, { edit: unknown } | { relate: unknown } | { unrelate: unknown }>) => {
+    undoing.sent(send('ties', null, op, saved(nothing)).answer)
+  }
   const parentOf = (child: string, from: string | null, to: string | null) => {
-    send('ties', null, { edit: [{ what: { issue: child }, changes: [{ field: 'parent', from, to }] }] })
+    changeTie({ edit: [{ what: { issue: child }, changes: [{ field: 'parent', from, to }] }] })
   }
   const attach = async (file: File) => {
     const { id: number, version } = await onTheirWay(store).addOne(file, toIssue(id))
@@ -241,14 +257,14 @@ function Page({ issue }: { issue: IssueView }) {
   return (
     <div className="issue-screen" onClickCapture={openFile}>
       <IssuePage
-        {...{ issue, flags, choices, crew, spent, to, writing, off, found, uploads }}
+        {...{ issue, name, flags, choices, crew, spent, to, writing, off, found, uploads }}
         history={past}
         isMoreHistory={past.length >= lines}
         onOlder={lines < MOST_LINES ? () => { setLines(Math.min(MOST_LINES, lines * 4)) } : undefined}
         owner={owner ?? 'You'}
         onEdit={edit}
         onMeans={(change, then) => {
-          changeMeans({ store, issue: id, shown: issue.done_means, attach }, change, saved(then))
+          undoing.sent(changeMeans({ store, issue: id, shown: issue.done_means, attach }, change, saved(then)).answer)
         }}
         onAnswer={(ask, answer, then) => {
           send(answerDraft(ask), answer, { owner: { answer: { ask, answer } } }, then)
@@ -266,12 +282,12 @@ function Page({ issue }: { issue: IssueView }) {
           send('comment', text, { comment: { id, body: text } }, then)
         }}
         onEditComment={(comment, from, now, then) => {
-          send(placeOf('comment', comment), now, { edit: [{ what: { comment }, changes: [{ field: 'body', from, to: now }] }] }, saved(then))
+          undoing.sent(send(placeOf('comment', comment), now, { edit: [{ what: { comment }, changes: [{ field: 'body', from, to: now }] }] }, saved(then)).answer)
         }}
         onTrashComment={(comment) => {
-          send(placeOf('comment', comment), null, { owner: { trash: [{ kind: 'comment', id: String(comment) }] } }, (events) => {
+          undoing.sent(send(placeOf('comment', comment), null, { owner: { trash: [{ kind: 'comment', id: String(comment) }] } }, (events) => {
             if (events) undoing.changed('The comment is in the trash.', events, [id])
-          })
+          }).answer)
         }}
         onEndClaim={(whose) => {
           endClaim(whose, null)
@@ -283,12 +299,12 @@ function Page({ issue }: { issue: IssueView }) {
         onSearch={setTyped}
         onTie={(kind, other) => {
           if (kind === 'parent') parentOf(id, issue.parent, other)
-          else send('ties', null, tie(id, kind, other, 'relate'))
+          else changeTie(tie(id, kind, other, 'relate'))
         }}
         onUntie={({ kind, issue: other }: Link) => {
           if (kind === 'parent') parentOf(id, other, null)
           else if (kind === 'child') parentOf(other, id, null)
-          else send('ties', null, tie(id, kind as TieKind | 'duplicated_by', other, 'unrelate'))
+          else changeTie(tie(id, kind as TieKind | 'duplicated_by', other, 'unrelate'))
         }}
         onMoveTeam={teams.length > 1 ? () => { setMoving(true) } : undefined}
         onCopyMarkdown={() => {
@@ -298,11 +314,12 @@ function Page({ issue }: { issue: IssueView }) {
           copyLater('The name of its branch', Promise.resolve(issue.branch_name))
         }}
         onTrash={() => {
-          send('trash', null, { owner: { trash: [{ kind: 'issue', id, held_by: had }] } }, (events) => {
-            if (events) undoing.changed(`${id} is in the trash.`, events, [id])
+          undoing.sent(send('trash', null, { owner: { trash: [{ kind: 'issue', id, held_by: had }] } }, (events) => {
+            const now = store.calledNow(id)
+            if (events) undoing.changed(`${now} is in the trash.`, events, [now])
             // Its page would only say that there is no such issue. Whoever has gone on stays there.
-            if (window.location.pathname === addressOf('/issue/:issue', at)) go.to(addressOf('/team/:team/issues', { team: issue.team }), { instead: true })
-          })
+            if (window.location.pathname === addressOf('/issue/:issue', { issue: now })) go.to(addressOf('/team/:team/issues', { team: issue.team }), { instead: true })
+          }).answer)
         }}
       />
       {isMoving && <MovingTeam rows={[row]} onClose={() => { setMoving(false) }} />}

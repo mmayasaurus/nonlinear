@@ -5,10 +5,12 @@ import { hasValues, knownInWords } from '../history/past.ts'
 
 // Which change "Undo the last change" takes back, by ⌘Z and from the command menu.
 
-/** What was changed in this window: the first event of the call, and which issues it changed. */
-export interface Mine {
+/** What was changed in this window: the first event of the call, and which issues it changed.
+    `text`: what was said of it, for what is no issue. */
+export interface Made {
   event: number
   issues: readonly string[]
+  text?: string | undefined
 }
 
 export interface Last extends LastChange {
@@ -18,6 +20,8 @@ export interface Last extends LastChange {
   issues: readonly string[]
   /** It was made in this window. */
   isMine: boolean
+  /** What this window said of it then. */
+  text?: string | undefined
 }
 
 /** What of the owner's history is here, the newest first. `isAll`: there is no more. */
@@ -31,8 +35,10 @@ export interface Here {
 const canGo = ({ can_undo, undone, by, undoes }: HistoryLine) => can_undo && !undone && undoes == null && by === 'owner'
 
 /** The history offers no undo for a filing: it leads to the trash, where one sees what goes along.
-    Whoever has just filed it here knows, and the server takes it back by its event. */
-const canGoFromHere = (line: HistoryLine) => canGo(line) || (line.what === 'issue.create' && canGo({ ...line, can_undo: true }))
+    Whoever has just filed it here knows, and the server takes it back by its event. And what was
+    done again here takes back an undo, but is a change like any other: an undo itself is never
+    noted as one. */
+const canGoFromHere = (line: HistoryLine) => canGo({ ...line, undoes: null }) || (line.what === 'issue.create' && canGo({ ...line, can_undo: true }))
 
 function inWords(line: HistoryLine): LastChange {
   const did = knownInWords(line)?.replace(/^You /, 'you ') ?? 'you changed something'
@@ -50,20 +56,20 @@ const none: ReadonlySet<number> = new Set()
     one of the owner's in the history. `mine`: the last one last. `needsMore`: the lines don't go
     back far enough to be sure. `going`: events that are being taken back, or were just now. The
     history doesn't know yet, and the next ⌘Z can come before it does. */
-export function decide(mine: readonly Mine[], { lines: all, isAll }: Here, going: ReadonlySet<number> = none): { last: Last | null; needsMore: boolean } {
+export function decide(mine: readonly Made[], { lines: all, isAll }: Here, going: ReadonlySet<number> = none): { last: Last | null; needsMore: boolean } {
   const [newest, oldest] = [all[0]?.event ?? 0, all.at(-1)?.event ?? 0]
   // All of a call goes back together.
   const steps = new Set(all.flatMap(({ event, step }) => (going.has(event) && step !== null ? [step] : [])))
   const lines = all.filter(({ event, step }) => !going.has(event) && (step === null || !steps.has(step)))
-  for (const { event, issues } of mine.toReversed()) {
+  for (const { event, issues, text } of mine.toReversed()) {
     if (going.has(event)) continue
-    const of = { others: Math.max(0, issues.length - 1), issues, isMine: true }
+    const of = { others: Math.max(0, issues.length - 1), issues, isMine: true, ...(text !== undefined && { text }) }
     const its = lines.find((line) => line.event === event)
     const line = its && lines.find((one) => (one === its || (one.step !== null && one.step === its.step)) && canGoFromHere(one))
     if (line) return { last: { ...inWords(line), event, ...of }, needsMore: false }
     // It is on its way into the history, or further back than what is here.
     const isFurther = !isAll && event < oldest
-    if (event > newest || isFurther) return { last: { event, words: `${few(issues)}${isFurther ? '' : ', just now'}`, ...of }, needsMore: isFurther }
+    if (event > newest || isFurther) return { last: { event, words: `${issues.length > 0 ? few(issues) : (text?.replace(/\.$/, '') ?? 'A change')}${isFurther ? '' : ', just now'}`, ...of }, needsMore: isFurther }
   }
   const line = lines.find(canGo)
   if (!line) return { last: null, needsMore: !isAll }

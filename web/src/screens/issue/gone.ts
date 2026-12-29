@@ -24,3 +24,14 @@ export function goneFrom(issue: Pick<IssueView, 'done_means' | 'comments' | 'ask
   if (!line) return 'what you saw, for a line of Done means that was taken away since'
   return line.met_at === null ? null : 'what you saw, for a line of Done means that was shown since'
 }
+
+/** The same for an issue that has no page any more: then no draft has its place. */
+export function placeInWords(name: string): string {
+  if (askOfDraft(name) !== null) return 'an answer to a question'
+  const checked = checkOfDraft(name)
+  if (checked) return checked.kind === 'check' ? 'what you saw, when you checked it' : 'what is missing, when you checked it'
+  if (/^(new )?line\b/.test(name)) return 'in a line of Done means'
+  if (/^tick /.test(name)) return 'what you saw, for a line of Done means'
+  if (/^comment/.test(name)) return 'in a comment'
+  return name === 'title' || name === 'description' ? `in the ${name}` : 'for this issue'
+}

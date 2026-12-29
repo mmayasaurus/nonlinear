@@ -148,7 +148,11 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
     const list = listOf(now.current, key)
     const its = find(key)
     if (its) its.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-    else if (list) scrollNear(key, list.keys, drawn())
+    else if (list) {
+      scrollNear(key, list.keys, drawn())
+      // Its whole list can be too far away to be drawn.
+      around.current?.querySelector(`[data-column="${CSS.escape(list.id)}"][data-far]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
     return list !== undefined
   }
   const line: Anchor = {

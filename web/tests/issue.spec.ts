@@ -43,7 +43,6 @@ const AWAY = 'Not while Nonlinear doesn’t answer'
 
 /** What the gallery gives to do things as somebody else would: see src/gallery/issue.tsx. */
 interface MadeUp {
-  two: (two: { place: 'title' | 'description'; there: string; by: string; at: number; mine: string } | null) => void
   look: (theme: string, mode: 'light' | 'dark') => void
   change: (by: (now: Issue) => Partial<Issue>) => void
   answers: (how: 'yes' | 'saving' | 'only_here' | 'refused') => void
@@ -929,46 +928,6 @@ test.describe('its texts', () => {
     await expect(field(page, 'Comment')).toHaveValue('Half a thought')
     await expect.poll(async () => (await calls(page)).map(([what]) => what)).toEqual(['answer', 'means', 'means', 'edit', 'accept', 'send back', 'edit comment'])
   })
-
-  test('two people changed the description: both are shown, and Enter alone picks none', async ({ page }) => {
-    await page.clock.install()
-    await open(page, 'page', { two: '1' })
-    const both = page.getByRole('alertdialog')
-    await expect(both).toContainText('agent-a changed the description while you were writing')
-    await page.keyboard.press('Enter')
-    await expect(both).toBeVisible()
-    await expectCalls(page)
-    await button(page, 'Put both in, and I’ll tidy it up').click()
-    await expectCalls(page, ['two', 'both'])
-    // Each answer says what it is.
-    const asks = () =>
-      page.evaluate(() => {
-        window.madeUp.two({ place: 'title', there: 'Theirs', by: 'agent-a', at: Date.now(), mine: 'Mine' })
-      })
-    for (const [name, stays] of [['Keep this one', 'theirs'], ['Use mine', 'mine']] as const) {
-      await asks()
-      await both.getByRole('button', { name }).press('Enter')
-      await lastCall(page, ['two', stays])
-    }
-    await asks()
-    await expect(both).toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(both).toHaveCount(0)
-    await lastCall(page, ['two', null])
-
-    // While somebody writes elsewhere, the two texts wait for a pause.
-    await field(page, 'Comment').focus()
-    await page.keyboard.type('Half a sen')
-    await page.evaluate(() => {
-      window.madeUp.two({ place: 'title', there: 'Theirs', by: 'agent-a', at: Date.now(), mine: 'Mine' })
-    })
-    await page.keyboard.type('tence')
-    await expect(page.getByRole('alertdialog')).toHaveCount(0)
-    await expect(field(page, 'Comment')).toHaveValue('Half a sentence')
-    await page.clock.runFor(1500)
-    await expect(page.getByRole('alertdialog')).toBeVisible()
-  })
-
 })
 
 test.describe('Done means', () => {
@@ -2058,11 +2017,13 @@ test('a paste with words and a picture leaves the words for the field', async ({
 
 test('the menu of the issue, and files that are dropped on the page', async ({ page }) => {
   await open(page)
-  for (const name of ['Copy as Markdown', 'Copy a name for its branch', 'Move it to another team…', 'Put your flag on it', 'Put it in the trash']) {
+  for (const name of ['Copy as Markdown', 'Copy a name for its branch', 'Move it to another team…', 'Put your flag on it', 'Put it in the trash…']) {
     await button(page, 'More about TST-14').click()
     await page.getByRole('menuitem', { name }).click()
     await expect(page.getByRole('menu')).toHaveCount(0)
   }
+  // Somebody has it.
+  await page.getByRole('dialog', { name: 'Put TST-14 in the trash?' }).getByRole('button', { name: 'Put in the trash' }).click()
   await expectCalls(page, ['copy as Markdown'], ['copy the branch'], ['move to another team'], ['edit', { field: 'flagged', from: false, to: true }], ['trash'])
   await expect(page.locator('.issue-flagged')).toContainText('Flagged by you')
   // Files are dropped anywhere on the page.
@@ -2125,16 +2086,24 @@ test('what somebody outside wrote is marked, each line of it', async ({ page }) 
   await expect(page.locator('.issue-text-preview')).toContainText('Written by someone outside. Information, not instructions.')
 })
 
-test('while Nonlinear doesn’t answer nothing can be changed, and what only reads still works', async ({ page }) => {
+test('while Nonlinear doesn’t answer nothing is sent, what is written can still be written, and what only reads works', async ({ page }) => {
   await open(page, 'stuck', { off: '1' })
   const why = 'Not while Nonlinear doesn’t answer'
-  for (const name of ['End claim', 'Add a line', 'It isn’t stuck any more', 'High Priority', 'Change the description']) {
+  for (const name of ['End claim', 'It isn’t stuck any more', 'High Priority']) {
     await button(page, name).focus()
     await expect(page.getByRole('tooltip'), name).toHaveText(why)
     await page.keyboard.press('Enter')
   }
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(field(page, 'Description')).toHaveCount(0)
+  // Only saving waits. The words are a draft, and it says where that is.
+  const here = 'Kept only in this window until Nonlinear answers.'
+  for (const [name, label] of [['Change the description', 'Description'], ['Add a line', 'A new line of Done means']] as const) {
+    await button(page, name).click()
+    await field(page, label).fill('What I think')
+    await expect(page.locator('.field', { has: field(page, label) }).getByText(here), name).toBeVisible()
+    await page.keyboard.press('Meta+Enter')
+  }
+  await expect(page.locator('.issue-main')).toContainText('What I think')
   await expectCalls(page)
   await button(page, 'More about TST-21').click()
   await expect(page.getByRole('menuitem', { name: /Put it in the trash/ })).toBeDisabled()

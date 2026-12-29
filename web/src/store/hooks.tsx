@@ -1,4 +1,5 @@
 import { createContext, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import type { Edit } from '../wire/Edit.ts'
 import type { Field } from '../wire/Field.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
@@ -74,6 +75,23 @@ export function useIssue(id: string): { issue: IssueView | undefined; isGone: bo
   return { issue: answer, isGone, problem }
 }
 
+/** The ID that an issue has now, by one that it had. */
+export function useCalledNow(id: string): string {
+  return useSeen((store) => store.calledNow(id))
+}
+
+/** A name for an issue that it keeps when it goes to another team and gets another ID. Another
+    issue has another name. What shows an issue takes it as its `key`: so it goes on with the same
+    one, with the field that somebody types in, and never carries anything over to another. */
+export function useSameIssue(id: string): string {
+  const store = useStore()
+  const [was, setWas] = useState({ id, count: 1 })
+  if (was.id === id) return `issue ${String(was.count)}`
+  const now = { id, count: store.calledNow(was.id) === store.calledNow(id) ? was.count : was.count + 1 }
+  setWas(now)
+  return `issue ${String(now.count)}`
+}
+
 /** A choice of the owner's. If what is kept is of another kind than `fallback`, the fallback
     counts: say with `isIt` what it has to be if that isn't enough. */
 export function usePref<T extends JsonValue>(key: string, fallback: T, isIt?: (value: JsonValue) => value is T): [T, (value: T) => void] {
@@ -141,8 +159,9 @@ export interface Writing {
 /** A field of something that is there, to write in: a title, a description. `shown` is what the
     field shows from the server, at every draw. The store notes it at the first letter, and the
     edit expects to find that. So what somebody else changes while the owner types comes up as a
-    question, and is never written over. What is written is a draft until the server has it. */
-export function useField(what: What, field: Field, shown: string, draftName: string = field): Writing {
+    question, and is never written over. What is written is a draft until the server has it.
+    `onSent` gets the answer of each edit that is sent from here, and has to stay the same. */
+export function useField(what: What, field: Field, shown: string, draftName: string = field, onSent?: (answer: Promise<number[]>, edits: Edit[]) => void): Writing {
   const store = useStore()
   const about = draftAbout(what)
   const { drafts, states } = useSeen((from) => from.drafts(about))
@@ -152,7 +171,11 @@ export function useField(what: What, field: Field, shown: string, draftName: str
   const [draft, state] = [drafts[name], states[name]]
   return useMemo(() => {
     const save = (which: 'typed' | 'shown') => () => {
-      store.saveField(JSON.parse(named) as What, field, which)?.catch(() => {
+      const its = JSON.parse(named) as What
+      const answer = store.saveField(its, field, which, name)
+      if (!answer) return
+      onSent?.(answer, [{ what: its, changes: [{ field, from: shown, to: draft?.text ?? '' }] }])
+      answer.catch(() => {
         // The window says that it isn't saved, and why. The text is still in the field.
       })
     }
@@ -169,7 +192,7 @@ export function useField(what: What, field: Field, shown: string, draftName: str
         store.write(about, name, null)
       },
     }
-  }, [store, about, named, field, name, shown, draft, state])
+  }, [store, about, named, field, name, shown, draft, state, onSent])
 }
 
 /** Every draft there is, for a list of them. The one that was saved last comes first. */
@@ -201,8 +224,11 @@ export function useUnshown(): readonly Unsaved[] {
 
 export interface Sending {
   /** Sends it. `then` comes once the server has it, also if the form is gone by then. While one
-      is on its way a second one does nothing: Enter twice is one thing, not two. */
-  send: <O extends Op>(op: O, then?: (answer: AnswerTo<O> | undefined) => void) => void
+      is on its way a second one does nothing: Enter twice is one thing, not two. `as`: the number
+      of the request, for a form that has to know it when it is gone itself. With `isRepeat` it
+      went out under this number before, and takes the place of the one that waits in the list of
+      what isn't saved. */
+  send: <O extends Op>(op: O, then?: (answer: AnswerTo<O> | undefined) => void, as?: { request: string; isRepeat: boolean }) => void
   isSaving: boolean
   /** Why the server said no, in its own words. */
   refused: string | undefined
@@ -211,8 +237,9 @@ export interface Sending {
 }
 
 /** For a form that sends one thing: what its parts ask for. If the form goes before the answer
-    is there, `<NotSaved />` shows what was refused. */
-export function useSend(): Sending {
+    is there, `<NotSaved />` shows what was refused. `onSent` gets the answer of each call that is
+    sent from here. */
+export function useSend(onSent?: (answer: Promise<unknown>, op: Op) => void): Sending {
   const store = useStore()
   const [sent, setSent] = useState<{ key: number | undefined; refused?: string; retry?: boolean; warned?: Op }>()
   /** Not the state: a second press can come before anything is drawn again. */
@@ -242,7 +269,7 @@ export function useSend(): Sending {
     isSaving: sent?.retry ? retrying : sent !== undefined && sent.refused === undefined,
     refused,
     forget,
-    send: (op, then) => {
+    send: (op, then, as) => {
       if (isOnItsWay.current) return
       // Only the owner in Not saved can take an earlier change along or let it go.
       if (one?.before !== undefined && same(one.op, op)) return
@@ -262,7 +289,9 @@ export function useSend(): Sending {
       forget()
       // `then` goes with the change and not with its first answer: after a no somebody can
       // still save it again from the list, when this form is long gone.
-      const { key: number, answer } = store.send(op, then)
+      if (as?.isRepeat) for (const other of store.unsaved()) if (other.before === undefined && other.needsYou && same(other.op, op)) other.drop()
+      const { key: number, answer } = store.send(op, then, as)
+      onSent?.(answer, op)
       const mine = { key: number }
       setSent(mine)
       // The form may have let go of it by then, or have sent another.

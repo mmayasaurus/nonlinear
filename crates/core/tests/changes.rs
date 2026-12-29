@@ -106,6 +106,27 @@ fn the_newest_event_is_named_as_its_line_of_the_history_names_it() {
     assert_eq!((again.at, &again.what), (newest.at, &newest.what));
 }
 
+/// The same number can be another event in other data, such as a backup that was put back and
+/// has gone on since. A window that takes it for its own would send its changes there.
+#[test]
+fn an_event_is_there_only_with_its_own_time_and_kind() {
+    let b = Bench::quick();
+    b.issue("An issue");
+    let seen = b.store.newest().unwrap();
+    b.pass(common::MINUTE);
+    b.issue("Another");
+    let newest = newest_event(&b);
+    assert!(b.store.has_event(&seen).unwrap());
+    let mut others = [seen.clone(), seen.clone(), seen.clone(), seen];
+    others[0].at += 1;
+    others[1].what = "issue.title".into();
+    others[2].event += 1;
+    others[3].event = newest + 1;
+    for other in others {
+        assert!(!b.store.has_event(&other).unwrap(), "{other:?}");
+    }
+}
+
 #[test]
 fn a_change_is_told_after_it_is_saved_and_never_before() {
     let (store, _dir) = shared();
@@ -1245,6 +1266,33 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &|| b.store.sign_off(&ctx(1)).unwrap(),
         &[("agent-b", "session.end", &there, "")],
     );
+    let title = b.store.view_issue(two).unwrap().title;
+    let same = nonlinear_wire::Change {
+        field: nonlinear_wire::Field::Title,
+        from: json!(title),
+        to: json!(title),
+    };
+    says(
+        &|| {
+            done(
+                b.store
+                    .edit_issue(
+                        &owner(),
+                        two,
+                        slice::from_ref(&same),
+                        Default::default(),
+                        true,
+                    )
+                    .unwrap(),
+            )
+        },
+        &[(
+            "owner",
+            "issue.outside",
+            "",
+            "Includes text from outside the crew",
+        )],
+    );
     let replies = "SELECT count(*) || ' replies older than 7 days' FROM requests";
     let replies: String = b
         .store
@@ -1436,6 +1484,35 @@ fn notice_text(b: &Bench) -> String {
     other.store.tell_trouble(Trouble::OldReplies, true).unwrap();
     assert!(b.store.open_asks().unwrap().is_empty());
     other.store.open_asks().unwrap().remove(0).question
+}
+
+#[test]
+fn history_warns_on_both_sides_of_an_outside_title_after_undo() {
+    let b = Bench::quick();
+    let id = b.issue("Mine");
+    let title = |from: &str, to: &str, outside| {
+        let change = common::edits::change(nonlinear_core::Field::Title, json!(from), json!(to));
+        b.store
+            .edit_issue(&owner_ctx(), &id, &[change], Default::default(), outside)
+            .unwrap()[0]
+    };
+    let outside = title("Mine", "From outside", true);
+    let clean = title("From outside", "Clean", false);
+    for event in [clean, outside] {
+        b.store.undo(&owner_ctx(), event, None).unwrap();
+    }
+    assert!(!b.store.view_issue(&id).unwrap().outside);
+    for issue in [Some(id.as_str()), None] {
+        let lines = b.store.history(issue, None, 20).unwrap();
+        let quoted: Vec<_> = lines
+            .iter()
+            .filter(|line| {
+                [line.before.as_deref(), line.after.as_deref()].contains(&Some("From outside"))
+            })
+            .collect();
+        assert_eq!(quoted.len(), 4);
+        assert!(quoted.iter().all(|line| line.outside), "{quoted:?}");
+    }
 }
 
 #[test]
@@ -1934,11 +2011,7 @@ fn the_world_of_the_tests_follows_an_issue_from_team_to_team() {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig {
-        // What fails is printed. No file is kept.
-        failure_persistence: None,
-        ..ProptestConfig::with_cases(32)
-    })]
+    #![proptest_config(common::proptest_cases(32))]
 
     #[test]
     fn whoever_follows_the_changes_holds_what_is_there(

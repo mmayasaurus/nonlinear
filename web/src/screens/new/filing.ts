@@ -7,6 +7,7 @@ import type { Filed } from '../../wire/Filed.ts'
 import { staysWithNext } from '../files/files.tsx'
 import { onTheirWay, type Goes } from '../files/on-their-way.ts'
 import { emptyDraft, isEmpty, toNewIssue, UNCLEAR, type IssueDraft } from './draft.ts'
+import type { Undoing } from '../shell/undoing.tsx'
 import { notesOfThisWindow, type Note, type Notes } from './notes.ts'
 import { aboutNew, draftIn, idOfNew, isNothing, isSameText, parts, textsIn, textsOf, type Begins, type Part, type Texts } from './kept.ts'
 
@@ -36,7 +37,7 @@ export interface NewIssuesNow {
   unclear: Readonly<Record<string, string>>
 }
 
-interface Sent extends Note {
+interface Sent extends Note<Texts> {
   id: string
   another: boolean
   /** By this the store knows it. Nothing for the moment in which it goes out, and after the page
@@ -55,7 +56,7 @@ interface Sent extends Note {
 }
 
 /** What somebody hears when an issue is filed and New issue isn't there to show it. */
-type Tells = (text: string, events: readonly number[], issues: readonly string[], note?: string) => void
+type Tells = Pick<Undoing, 'changed' | 'sent'>
 
 const without = <T>(all: Readonly<Record<string, T>>, id: string) => Object.fromEntries(Object.entries(all).filter(([one]) => one !== id))
 
@@ -78,15 +79,15 @@ export class NewIssues {
   readonly #mayBeFiled = new Map<string, Sent>()
   /** Those that got a plain no, until somebody writes on. */
   readonly #no = new Map<string, Sent>()
-  readonly #notes: Notes
+  readonly #notes: Notes<Texts>
   readonly #say: typeof toast
   /** Of what was thrown away, until the word about it is gone. */
   readonly #thrown = new Map<string, readonly Kept[]>()
   /** What closes New issue, while it is on the screen. */
   #screen: (() => void) | undefined
-  #tells: Tells = (text, _events, _issues, note) => { this.#tell(text, note) }
+  #undoing: Tells = { changed: (text, _events, _issues, note) => { this.#tell(text, note) }, sent: () => undefined }
 
-  constructor(store: Store, notes = notesOfThisWindow(), say = toast) {
+  constructor(store: Store, notes = notesOfThisWindow<Texts>(), say = toast) {
     this.#store = store
     this.#notes = notes
     this.#say = say
@@ -131,12 +132,13 @@ export class NewIssues {
     }
   }
 
-  /** Says what was filed, with the way back, wherever somebody is in the window. */
+  /** Says what was filed, with the way back, wherever somebody is in the window. ⌘Z waits for
+      what is still on its way. */
   readonly onFiled = (tells: Tells) => {
-    const before = this.#tells
-    this.#tells = tells
+    const before = this.#undoing
+    this.#undoing = tells
     return () => {
-      if (this.#tells === tells) this.#tells = before
+      if (this.#undoing === tells) this.#undoing = before
     }
   }
 
@@ -341,6 +343,7 @@ export class NewIssues {
     this.#notes.put(id, { request, op, texts })
     const { key, answer } = this.#store.send(op as { owner: { file_issue: never } }, (filed) => { this.#isFiled(sent, filed) }, { request, isRepeat })
     sent.key = key
+    this.#undoing.sent(answer)
     answer.catch((why: unknown) => {
       const likely = likelyIn(why)
       if (likely) sent.likely = likely
@@ -509,7 +512,7 @@ export class NewIssues {
     if (sent.another && this.#screen) this.#set({ filed: { id: filed.id, hasOwner: owners.length > 0 } })
     else {
       const [text, note] = [`${filed.id} is filed.`, isAsSent ? undefined : 'What you wrote since then is still a draft.']
-      if (filed.events.length > 0) this.#tells(text, filed.events, [filed.id], note)
+      if (filed.events.length > 0) this.#undoing.changed(text, filed.events, [filed.id], note)
       else this.#tell(text, note)
     }
   }

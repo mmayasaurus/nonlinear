@@ -70,7 +70,9 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach }: AlwaysProps) 
   const { last, none } = useLastChange()
 
   const edit = (edits: Edit[]) => {
-    store.edit(edits).then(
+    const answer = store.edit(edits)
+    undoing.sent(answer)
+    answer.then(
       (events) => { undoing.changed(`${nameOfChange({ edit: edits }, basics)} was changed.`, events, edits.flatMap(({ what }) => ('issue' in what ? [what.issue] : []))) },
       () => {
         // The window says that it isn't saved, and why.
@@ -135,8 +137,8 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach }: AlwaysProps) 
           ...its,
           ...anywhereAmong({ makes: places.filter(({ makes }) => makes), search, places: places.filter((one) => !one.makes && !one.isSearch) }, (does) => {
             if (does.what === 'go') go.to(does.address)
-            // The line goes as soon as another change is the last one.
-            else if (does.what === 'undo') undoing.undoLast(here)
+            // The line goes as soon as another change is the last one. It says which one it is.
+            else if (does.what === 'undo') undoing.undoLast(here, true)
           }, last, off, none),
         ]}
         onSearch={setTyped}

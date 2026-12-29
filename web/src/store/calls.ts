@@ -23,6 +23,7 @@ import type { HistoryLine } from '../wire/HistoryLine.ts'
 import type { Hit } from '../wire/Hit.ts'
 import type { HookChange } from '../wire/HookChange.ts'
 import type { HookPlace } from '../wire/HookPlace.ts'
+import type { InSettings } from '../wire/InSettings.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Joining } from '../wire/Joining.ts'
@@ -88,8 +89,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   create: string
   edit: number[]
   edit_issue: number[]
-  relate: null
-  unrelate: null
+  relate: number[]
+  unrelate: number[]
   resolve: null
   done: Outcome
   learn: number
@@ -133,6 +134,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   alike: IssueRow[]
   time_spent: Spent
   as_text: string
+  in_settings: InSettings
   trash: Trash
   before_trash: BeforeTrash
   before_join: Joining
@@ -272,6 +274,7 @@ const windowKinds = {
   alike: 'looks',
   time_spent: 'looks',
   as_text: 'looks',
+  in_settings: 'looks',
   trash: 'looks',
   before_trash: 'looks',
   before_join: 'looks',

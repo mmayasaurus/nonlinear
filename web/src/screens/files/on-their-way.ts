@@ -4,6 +4,7 @@ import { Refused } from '../../store/carrier.ts'
 import type { Store, Unsaved } from '../../store/store.ts'
 import type { Attached } from '../../wire/Attached.ts'
 import type { Op } from '../../wire/Op.ts'
+import type { Undoing } from '../shell/undoing.tsx'
 import type { Going } from '../usage-and-files.ts'
 import { againName, staysWithNext } from './files.tsx'
 import { alike, MOST, plainName, tooBig } from './kinds.ts'
@@ -17,8 +18,9 @@ import { holdPage, isGone, readNotes, thisPage, writeNotes, type Noted } from '.
 // get there.
 
 /** What becomes of a file once the server has its bytes: it goes on an issue, or into the draft of
-    a new one. Kept with the file, so it has to work without the page that gave it. */
-export type Takes = (file: { name: string; sha: string }) => Op | undefined
+    a new one. Kept with the file, so it has to work without the page that gave it. `place`: what
+    that is called by then, because an issue can go to another team meanwhile. */
+export type Takes = (file: { name: string; sha: string; place: string }) => Op | undefined
 
 /** Where files go. */
 export interface Goes {
@@ -75,9 +77,15 @@ export class OnTheirWay {
   #seen = new Map<string, readonly Going[]>()
   /** Who else wants to know what becomes of a file, by its key. */
   readonly #waits = new Map<string, Waits>()
+  /** By these the store counts those that were refused, by their keys. */
+  readonly #beside = new Map<string, ReturnType<Store['keepsBeside']>>()
+  /** Those that a message at the edge speaks of right now, by their keys. */
+  readonly #spoken = new Map<string, number>()
   /** From before the page was loaded again, until somebody has read about them. */
   #before: readonly Noted[] = readNotes()
   #isLooking = false
+  /** Who takes back what is done here besides, once the window has said so. */
+  #undoing: Pick<Undoing, 'sent' | 'noted'> = { sent: () => undefined, noted: () => undefined }
   /** Whoever closes the window has been told what holds it. */
   #hasSaid = false
   /** Takes away what was said the last time. */
@@ -85,8 +93,9 @@ export class OnTheirWay {
 
   constructor(store: Store) {
     this.#store = store
-    // A no to one of the calls that attach a file is said at the file.
-    store.showsItself(({ first, needsYou }) => needsYou && this.#all.some(({ call }) => call === first))
+    // A no to one of the calls that attach a file is said at the file. And the file is said once:
+    // by the page that shows it, or by a message, and else in the list of what isn't saved.
+    store.showsItself(({ first, needsYou }) => needsYou && this.#all.some((one) => one.call === first || (this.#beside.get(one.key)?.key === first && (this.#isShown(one) || this.#spoken.has(one.key)))))
     // After the store, which listens since before: what it says of itself stands there already.
     window.addEventListener('nonlinear:leaving', this.#onLeaving)
   }
@@ -113,8 +122,10 @@ export class OnTheirWay {
   readonly shows = (place: string, shows: (one: Going) => boolean = () => true) => {
     const mine = { place, shows }
     this.#shown.add(mine)
+    this.#countRefused()
     return () => {
       this.#shown.delete(mine)
+      this.#countRefused()
       // Whoever comes back later sees the files themselves. That all of them got there is no news then.
       const its = this.of(place).filter(shows)
       if (its.every(({ state }) => state === 'attached')) {
@@ -123,6 +134,9 @@ export class OnTheirWay {
       }
     }
   }
+
+  /** A file that comes back out of the trash for its next version is a change that ⌘Z takes back. */
+  readonly tells = (undoing: Pick<Undoing, 'sent' | 'noted'>) => { this.#undoing = undoing }
 
   readonly add = (files: readonly File[], goes: Goes) => {
     holdPage()
@@ -187,6 +201,54 @@ export class OnTheirWay {
     this.#goOn()
   }
 
+  /** Whether a page that is open shows it. */
+  #isShown(one: One) {
+    return [...this.#shown].some(({ place, shows }) => this.#isIn(one, place) && shows(asGoing(one)))
+  }
+
+  /** A file that was refused is nowhere else: a pasted picture, for example. So the store counts it
+      as not saved until somebody sends it again or lets it go. The window doesn't close over it, and
+      says so itself once the page is left. */
+  #countRefused() {
+    const refused = this.#all.filter(({ state }) => state === 'refused')
+    for (const one of refused) {
+      const beside = this.#beside.get(one.key) ?? this.#store.keepsBeside()
+      // First here: whoever asks looks for it as soon as the store has it.
+      this.#beside.set(one.key, beside)
+      beside.is({
+        op: { attach: { issue: one.place, name: one.bytes.name, sha: '' } },
+        state: 'refused', says: one.why, needsYou: true, canDrop: true, mayBeDone: this.#callOf(one)?.mayBeDone === true,
+        again: () => { this.again(one.key) },
+        drop: () => {
+          this.takeAway(one.key)
+          return () => {
+            if (!this.#find(one.key)) this.#set((all) => [...all, { ...one, call: undefined }])
+            return undefined
+          }
+        },
+      })
+    }
+    for (const [key, beside] of [...this.#beside]) {
+      if (refused.some((one) => one.key === key)) continue
+      this.#beside.delete(key)
+      beside.is(undefined)
+    }
+  }
+
+  /** Says something at the edge about these. As long as that stands there, nothing else says it. */
+  #say(words: ToastWords, about: readonly One[]): () => void {
+    const speaks = (by: number) => {
+      for (const { key } of about) {
+        const now = (this.#spoken.get(key) ?? 0) + by
+        if (now > 0) this.#spoken.set(key, now)
+        else this.#spoken.delete(key)
+      }
+      this.#countRefused()
+    }
+    speaks(1)
+    return toast({ ...words, onGone: () => { speaks(-1) } })
+  }
+
   #find(key: string) {
     return this.#all.find((one) => one.key === key)
   }
@@ -240,6 +302,7 @@ export class OnTheirWay {
     this.#all = change(this.#all)
     this.#seen = new Map()
     this.#note()
+    this.#countRefused()
     for (const tell of this.#listeners) tell()
   }
 
@@ -268,18 +331,18 @@ export class OnTheirWay {
     this.#send(next).catch(() => undefined)
   }
 
-  async #send({ key, bytes, file, inTrash, until, takes }: One) {
+  async #send({ key, place, bytes, file, inTrash, until, takes }: One) {
     try {
       // Not quite 1 before the server has said yes: until then it can be stopped.
       const onProgress = (part: number) => { this.#change(key, { part: Math.min(part, 0.999) }) }
       const { sha } = await this.#store.sendFile(bytes, { onProgress, until: until.signal })
-      if (inTrash && file !== undefined && (await this.#putBack(file, until.signal))) {
+      if (inTrash && file !== undefined && (await this.#putBack({ file, place, bytes }, until.signal))) {
         // It was stopped too late for that. Nobody should wonder where the file comes from.
         this.#change(key, { isBack: true }, 'stopped')
       }
       // Stopped in the last moment: it is on the disk, and nobody attaches it.
       if (!this.#change(key, { part: 1, sha, inTrash: false })) return
-      const op = takes({ name: bytes.name, sha })
+      const op = takes({ name: bytes.name, sha, place: this.#store.calledNow(place) })
       if (!op) {
         this.#isThere(key, undefined)
         return
@@ -321,11 +384,14 @@ export class OnTheirWay {
   }
 
   /** Says whether it did. */
-  async #putBack(file: number, until: AbortSignal): Promise<boolean> {
+  async #putBack({ file, place, bytes }: Pick<One, 'place' | 'bytes'> & { file: number }, until: AbortSignal): Promise<boolean> {
     // Somebody else can have done so, or whoever wanted it has stopped it.
     const isThere = await this.#isInTrash(file)
     if (!isThere || until.aborted) return false
-    const { key, answer } = this.#store.send({ owner: { put_back: [{ kind: 'file', id: String(file) }] } })
+    const { key, answer } = this.#store.send({ owner: { put_back: [{ kind: 'file', id: String(file) }] } }, (back) => {
+      this.#undoing.noted(back?.events ?? [], [this.#store.calledNow(place)], `“${plainName(bytes.name)}” is out of the trash.`)
+    })
+    this.#undoing.sent(answer)
     try {
       await answer
       return true
@@ -348,7 +414,9 @@ export class OnTheirWay {
     // Whoever stopped it knows.
     if (one?.state !== 'going') return
     const call = this.#callOf(one)
-    if (call?.needsYou && !call.mayBeDone) call.drop()
+    // In other data that call can't find out any more whether it is there. The file goes anew then,
+    // and its line here is the only one: else each of two could be sent again.
+    if (call?.needsYou && (!call.mayBeDone || call.before !== undefined)) call.drop()
     // Nothing if nobody could look. Then nobody says that it is gone either.
     const found = isNo && one.file !== undefined ? await this.#isInTrash(one.file).catch(() => undefined) : undefined
     const inTrash = found === true
@@ -356,12 +424,12 @@ export class OnTheirWay {
     if (!this.#change(key, { state: 'refused', why, inTrash, isGone })) return
     this.#tell(key)?.no(new Error(why))
     const now = this.#find(key)
-    if (!now || [...this.#shown].some(({ place, shows }) => this.#isIn(now, place) && shows(asGoing(now)))) return
-    // Nobody is on a page that shows it, so nothing else would say it.
-    toast({
+    if (!now || this.#isShown(now)) return
+    // Nobody is on a page that shows it, so it is said at once.
+    this.#say({
       text: `“${plainName(one.bytes.name)}” wasn’t attached.`, note: why, wrong: true, stays: true,
       action: isGone ? { name: 'Let it go', onPress: () => { this.takeAway(key) } } : { name: againName(inTrash), onPress: () => { this.again(key) } },
-    })
+    }, [now])
   }
 
   /** Says which files a reload of the page has lost, once for each page. `goTo` leads to one. */
@@ -453,9 +521,9 @@ export class OnTheirWay {
     const going = this.#all.filter(({ state }) => state === 'going' || state === 'next')
     if (refused.length > 0 && asked.state === 'done') asked.state = 'needs_you'
     // The new one takes the place of the one before: each try to close would add another.
-    const say = (words: ToastWords) => {
+    const say = (words: ToastWords, about: readonly One[] = []) => {
       this.#unsay()
-      this.#unsay = toast(words)
+      this.#unsay = this.#say(words, about)
     }
     if (asked.how === 'stayed' && going.length > 0) {
       say({
@@ -474,7 +542,7 @@ export class OnTheirWay {
         note: `${names}${refused.length > 3 ? ' and more' : ''}. ${refused.every(({ isGone }) => isGone) ? `Let ${them} go` : `Try again, or let ${them} go`}.`,
         wrong: true,
         action: { name: refused.length === 1 ? 'Let it go' : 'Let them go', onPress: () => { this.#letGo(({ state }) => state === 'refused') } },
-      })
+      }, refused)
     }
   }
 }

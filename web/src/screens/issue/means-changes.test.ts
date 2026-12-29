@@ -59,6 +59,9 @@ function madeUp(first: readonly DoneMeans[]) {
   let answers: (() => void)[] = []
   let unsaved: Partial<Unsaved>[] = []
   const store = {
+    calledNow: (id: string) => id,
+    keepsBeside: () => ({ key: -1, is: () => undefined }),
+    showsItself: () => () => undefined,
     call: () => Promise.resolve({ done_means: there }),
     unsaved: () => unsaved,
     subscribe: () => () => undefined,
@@ -120,6 +123,42 @@ test('if an agent added a line right before, the change is made once more, and t
   expect(isThere).toBe(false)
   await answer()
   expect(isThere).toBe(true)
+})
+
+test('a new line notes which lines said the same already, also when it is tried again', async () => {
+  const kept = new Map<string, string>()
+  vi.stubGlobal('sessionStorage', { getItem: () => null, setItem: (key: string, value: string) => { kept.set(key, value) }, removeItem: (key: string) => { kept.delete(key) } })
+  try {
+    const { of, answer } = madeUp(lines)
+    changeMeans(of, { do: 'add', text: 'It is dry ', place: 'new line' }, nothing)
+    expect(JSON.parse([...kept.values()].join(''))).toMatchObject([{ place: 'new line', words: 'It is dry ', had: [2] }])
+    await new Promise((done) => setTimeout(done))
+    await answer()
+    expect(kept.size).toBe(0)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+test('a line that is moved goes past the one that it was to pass, whatever an agent adds or takes away meanwhile', async () => {
+  for (const [change, now, order] of [
+    // One came between them, and one above both.
+    [{ do: 'move', id: 3, to: 1 }, [line(8, 'New'), line(1, 'It is dyed'), line(9, 'Newer'), line(2, 'It is dry', 5), line(3, 'It is packed')], [8, 1, 9, 3, 2]],
+    [{ do: 'move', id: 1, to: 1 }, [line(8, 'New'), line(1, 'It is dyed'), line(9, 'Newer'), line(2, 'It is dry', 5), line(3, 'It is packed')], [8, 9, 2, 1, 3]],
+    // One above both went.
+    [{ do: 'move', id: 3, to: 1 }, [line(2, 'It is dry', 5), line(3, 'It is packed')], [3, 2]],
+    // The one that it was to pass went, so it stands above that already.
+    [{ do: 'move', id: 3, to: 1 }, [line(1, 'It is dyed'), line(3, 'It is packed')], [1, 3]],
+  ] as const) {
+    const { of, sent, become, answer } = madeUp(lines)
+    become(now)
+    changeMeans(of, change, nothing)
+    await new Promise((done) => setTimeout(done))
+    await answer()
+    await answer()
+    expect((sent.at(-1)?.to as { id: number }[]).map(({ id }) => id)).toEqual(order)
+    expect(sent).toHaveLength(2)
+  }
 })
 
 // ---- With the real store, on a server that says what it did, or doesn't ----
@@ -240,7 +279,7 @@ test('the next change asks for the one before first, if nobody knows whether tha
   again.refuse(500, FAULT)
   await until('the second fault', () => store.unsaved()[0]?.needsYou === true)
   // The words of the first are in no draft of another name, as they are once a newer list takes its place.
-  expect(store.unsaved()).toHaveLength(1)
+  expect(store.unsaved().filter(({ needsYou }) => needsYou)).toHaveLength(1)
   expect(store.allDrafts()).toEqual([])
   sendAgain(store, 'TST-4', 'new line');
   (await waiting()).answer()
@@ -292,4 +331,23 @@ test('a yes that is too old to say what was done is a yes', async () => {
     await until('the next one', () => next.mock.calls.length > 0)
     expect(texts()).toEqual([...before, 'It is sent', 'It is paid'])
   }
+})
+
+test('other words from the same place don’t push out one that may be saved: that is asked for first', async () => {
+  const { store, of, waiting, fault, texts } = await aServer('TST-8')
+  const [then, next] = [vi.fn(), vi.fn()]
+  const first = changeMeans(of, add('It is sent'), then)
+  const call = await fault({ saved: true })
+  // ⌘Z doesn't wait for what nobody knows.
+  await expect(first.answer).rejects.toThrow()
+  const second = changeMeans(of, add('It is paid'), next)
+  const again = await waiting()
+  expect(again.call).toEqual(call)
+  again.answer()
+  await until('the first', () => then.mock.calls.length > 0);
+  (await waiting()).answer()
+  await until('the second', () => next.mock.calls.length > 0)
+  await second.answer
+  expect(texts()).toEqual([...before, 'It is sent', 'It is paid'])
+  expect(store.unsaved()).toEqual([])
 })

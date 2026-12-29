@@ -119,6 +119,9 @@ pub(crate) async fn answer(
         WindowOp::AsText { id } => {
             at_the_store(app, move |app| value(app.store.as_text(&id))).await
         }
+        WindowOp::InSettings { team } => {
+            at_the_store(app, move |app| value(app.store.in_settings(&team))).await
+        }
         WindowOp::Trash => at_the_store(app, move |app| value(app.store.trashed())).await,
         WindowOp::BeforeTrash(one) => {
             at_the_store(app, move |app| {

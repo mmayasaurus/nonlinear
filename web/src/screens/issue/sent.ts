@@ -1,8 +1,9 @@
-import { useCallback, useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
 import { useStore, useUnsaved } from '../../store/hooks.tsx'
 import type { AnswerTo } from '../../store/calls.ts'
-import type { Store, Unsaved } from '../../store/store.ts'
+import type { Beside, Store, Unsaved } from '../../store/store.ts'
 import type { Op } from '../../wire/Op.ts'
+import { noteWords, takeOutSaved } from './after-load.ts'
 import type { Place, Saving } from './props.ts'
 
 // What the pages of issues have sent, by the place that it was written in, so that each place
@@ -28,6 +29,8 @@ export interface Sent {
   /** Does the same once more, if the store has let go of it. */
   readonly again?: (() => void) | undefined
   readonly stage: Stage
+  /** What the store counts as not saved while it doesn't have the change itself. */
+  readonly beside?: ReturnType<Store['keepsBeside']> | undefined
 }
 
 /** In milliseconds. Long enough to read one word. */
@@ -48,19 +51,73 @@ const subscribe = (tell: () => void) => {
 }
 const list = () => all
 
-const isAt = (issue: string, place: Place) => (one: Sent) => one.issue === issue && one.place === place
+/** An issue can have another ID by now than when something was sent from its page. */
+const isOf = (store: Store, issue: string) => {
+  const now = store.calledNow(issue)
+  return (one: Sent) => store.calledNow(one.issue) === now
+}
+const isAt = (store: Store, issue: string, place: Place) => {
+  const isIts = isOf(store, issue)
+  return (one: Sent) => one.place === place && isIts(one)
+}
 
-/** Notes a change of a place, instead of the one before it. Gives back what says how far it is. */
-export function noteSent(one: Omit<Sent, 'stage'>): (stage: Stage | null) => void {
-  let now: Sent = { ...one, stage: { is: 'before' } }
-  set([...all.filter((other) => !isAt(one.issue, one.place)(other)), now])
+/** Takes away what is noted, here and in the store. */
+function letGo(one: Sent) {
+  one.beside?.is(undefined)
+  set(all.filter((other) => other !== one))
+}
+
+/** What the store says of a change that it doesn't have: that it waits, or why it isn't done. */
+function besideOf(store: Store, one: Sent, op: Op): Beside | undefined {
+  const { stage } = one
+  if (stage.is === 'before') return { op, state: 'saving', says: '', needsYou: false, canDrop: false, mayBeDone: false, again: nothing, drop: () => nothing }
+  if (stage.is !== 'refused') return undefined
+  return {
+    op, state: 'refused', says: stage.says, needsYou: true, canDrop: true, mayBeDone: false,
+    again: () => { one.again?.() },
+    drop: () => {
+      letGo(one)
+      return () => {
+        // Something else can stand at its place by now.
+        if (!all.some(isAt(store, one.issue, one.place))) set([...all, one])
+        one.beside?.is(besideOf(store, one, op))
+        return undefined
+      }
+    },
+  }
+}
+const nothing = () => undefined
+
+/** Notes a change of a place, instead of the one before it. Gives back what says how far it is.
+    `op`: for a change that waits before it is sent, what it is about, in the words of a call. Then
+    the store counts it from the first moment on, and says what became of it once the page is left. */
+export function noteSent(store: Store, { op, ...one }: Omit<Sent, 'stage' | 'beside'> & { op?: Op }): (stage: Stage | null) => void {
+  let now: Sent = { ...one, stage: { is: 'before' }, beside: op && store.keepsBeside() }
+  const before = all.filter(isAt(store, one.issue, one.place))
+  set([...all.filter((other) => !before.includes(other)), now])
+  for (const other of before) {
+    // What still waits goes on, and the store says what becomes of it.
+    if (other.stage.is !== 'before') other.beside?.is(undefined)
+    // Other words were sent instead of those that were refused. A change that comes after others is
+    // no other word for them: one that may be done stays in the store until that is known.
+    if (one.words !== null && other.words !== null) {
+      const its = inStore(store.unsaved(), other)
+      if (its?.state === 'refused' && !(op && its.mayBeDone)) its.drop()
+    }
+  }
+  if (op) now.beside?.is(besideOf(store, now, op))
   return (stage) => {
-    // Something else was sent from there meanwhile.
-    if (!all.includes(now)) return
+    if (!stage) {
+      letGo(now)
+      return
+    }
+    const isThere = all.includes(now)
     const was = now
-    now = { ...now, stage: stage ?? now.stage }
-    set(stage ? all.map((other) => (other === was ? now : other)) : all.filter((other) => other !== was))
-    if (stage?.is !== 'saved') return
+    now = { ...now, stage }
+    // Something else was sent from there meanwhile: then only the store says what becomes of it.
+    if (isThere) set(all.map((other) => (other === was ? now : other)))
+    if (op) now.beside?.is(besideOf(store, now, op))
+    if (stage.is !== 'saved') return
     const saved = now
     setTimeout(() => {
       set(all.filter((other) => other !== saved))
@@ -86,7 +143,7 @@ export function savingOf(one: Sent, unsaved: readonly Unsaved[]): Saving | undef
 /** "Try again" of a place. As long as the store has the change, that is for the store: maybe
     nobody knows whether it was done, and only the store asks for it under the same number. */
 export function sendAgain(store: Store, issue: string, place: Place) {
-  const one = all.find(isAt(issue, place))
+  const one = all.find(isAt(store, issue, place))
   const its = one && inStore(store.unsaved(), one)
   if (its) its.again()
   else if (one?.stage.is === 'refused') one.again?.()
@@ -95,11 +152,27 @@ export function sendAgain(store: Store, issue: string, place: Place) {
 export interface SendsFrom {
   saving: Readonly<Partial<Record<Place, Saving>>>
   /** Sends something from a place. `then` comes once the server has it, also after a later "Try
-      again", and also if the page is gone by then. A no shows at the place. */
-  send: <O extends Op>(place: Place, words: string | null, op: O, then?: (answer: AnswerTo<O> | undefined) => void) => void
+      again", and also if the page is gone by then. A no shows at the place, and
+      fails the `answer`. Nobody has to look at that one. */
+  send: <O extends Op>(place: Place, words: string | null, op: O, then?: (answer: AnswerTo<O> | undefined) => void) => { answer: Promise<AnswerTo<O>> }
   onAgain: (place: Place) => void
   onLeave: (place: Place) => void
 }
+
+/** Says that something isn't done, once, where nothing on the screen would say it. `op` has no
+    words, so there is nothing to keep. */
+export function saysOnce(store: Store, op: Op, says: string) {
+  const beside = store.keepsBeside()
+  const drop = () => {
+    beside.is(undefined)
+    return nothing
+  }
+  beside.is({ op, state: 'refused', says, needsYou: true, canDrop: true, mayBeDone: false, again: nothing, drop })
+}
+
+/** The issues that have their page on the screen, each with its store. */
+const pages = new Set<{ store: Store; issue: string }>()
+export const isOnScreen = (store: Store, issue: string) => [...pages].some((page) => page.store === store && store.calledNow(page.issue) === store.calledNow(issue))
 
 /** What a page of an issue sends, and how far each of its places is. What it shows by itself
     doesn't stand in "Not saved" a second time, as long as the page is there. */
@@ -109,26 +182,39 @@ export function useSendsFrom(issue: string): SendsFrom {
   const unsaved = useUnsaved()
   // Before anything is on the screen, or it would be said twice for a moment.
   useLayoutEffect(
-    () => store.showsItself((one) => one.state !== 'changed' && all.some((other) => other.issue === issue && other.stage.is === 'sent' && other.stage.key === one.first)),
+    () => store.showsItself((one) => one.state !== 'changed' && all.filter(isOf(store, issue)).some((other) => (other.stage.is === 'sent' ? other.stage.key : other.beside?.key) === one.first)),
     [store, issue],
   )
+  useLayoutEffect(() => {
+    const page = { store, issue }
+    pages.add(page)
+    return () => {
+      pages.delete(page)
+    }
+  }, [store, issue])
+  useEffect(() => {
+    takeOutSaved(store)
+  }, [store])
   const saving = useMemo(
-    () => Object.fromEntries(sent.flatMap((one) => {
-      const its = one.issue === issue ? savingOf(one, unsaved) : undefined
+    () => Object.fromEntries(sent.filter(isOf(store, issue)).flatMap((one) => {
+      const its = savingOf(one, unsaved)
       return its ? [[one.place, its]] : []
     })),
-    [sent, issue, unsaved],
+    [store, sent, issue, unsaved],
   )
   const send = useCallback<SendsFrom['send']>((place, words, op, then) => {
-    const note = noteSent({ issue, place, words })
+    const note = noteSent(store, { issue, place, words })
+    const isOver = noteWords(issue, place, words)
     const { key, answer } = store.send(op, (said) => {
+      isOver()
       note({ is: 'saved' })
       then?.(said)
     })
     note({ is: 'sent', key })
-    answer.catch(() => undefined)
+    answer.catch(isOver)
+    return { answer }
   }, [store, issue])
-  const at = (place: Place) => all.find(isAt(issue, place))
+  const at = (place: Place) => all.find(isAt(store, issue, place))
   return {
     saving,
     send,
@@ -139,7 +225,7 @@ export function useSendsFrom(issue: string): SendsFrom {
       const one = at(place)
       if (!one) return
       inStore(store.unsaved(), one)?.drop()
-      set(all.filter((other) => other !== one))
+      letGo(one)
     },
   }
 }

@@ -215,6 +215,10 @@
     background: var(--well);
     container: issues / inline-size;
   }
+  /* Out of sight, and its cards aren't there: the browser needn't lay it out at all. */
+  .issue-column[data-far] {
+    content-visibility: auto;
+  }
   .issue-column .where-wide {
     display: contents;
   }

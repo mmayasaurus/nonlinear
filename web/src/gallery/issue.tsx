@@ -4,7 +4,7 @@ import { LinksProvider } from '../parts/link.tsx'
 import { answerDraft } from '../parts/question.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { checkedSince, IssuePage } from '../screens/issue/issue-page.tsx'
-import { checkPlace, placeOf, type IssuePageProps, type MeansChange, type Place, type Saving, type TwoTexts } from '../screens/issue/props.ts'
+import { checkPlace, placeOf, type IssuePageProps, type MeansChange, type Place, type Saving } from '../screens/issue/props.ts'
 import { usualLook, useLook, type Look } from '../theme/look.ts'
 import type { Change } from '../wire/Change.ts'
 import type { Flag } from '../wire/Flag.ts'
@@ -16,14 +16,12 @@ import './issue.css'
 
 // The page of an issue with made-up issues: `gallery.html?only=issue&show=stuck`. What it is
 // told to do it does here, and notes it for the tests. `save` says how far a change comes:
-// `saving`, `only_here` or `refused`. `off=1`: the server is away. `two=1`: two people
-// changed the description. `crew=0`: there is no crew yet.
+// `saving`, `only_here` or `refused`. `off=1`: the server is away. `crew=0`: there is no crew yet.
 //
 // What happens meanwhile, an agent that changes the issue or a server that goes away, comes
 // through `window.madeUp`, which is there for the tests.
 
 const from = new URLSearchParams(window.location.search)
-const began = Date.now()
 const refusal = 'agent-a changed the priority just before you. Look at it again.'
 const AWAY = 'Not while Nonlinear doesn’t answer'
 const refused = (sent: string | null): Saving => ({ state: 'refused', sent, says: refusal })
@@ -53,8 +51,6 @@ export interface MadeUp {
   off: (why: string | null) => void
   /** Another one of the made-up issues shows, or with `null` nothing at all. */
   show: (sample: string | null) => void
-  /** Two people changed the same text. */
-  two: (two: TwoTexts | null) => void
   /** Another theme, light or dark. */
   look: (theme: string, mode: 'light' | 'dark') => void
   /** The drafts of the issue that shows. */
@@ -97,9 +93,6 @@ export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
   const waiting = useRef(new Map<Place, () => void>())
   const sample = show === null ? undefined : samples[show]
   const issue = show === null ? undefined : issues[show]
-  const [two, setTwo] = useState<TwoTexts | null>(
-    from.get('two') === null || !issue ? null : { place: 'description', there: `${issue.description} The database decides.`, by: 'agent-a', at: began - 60_000, mine: `${issue.description} The first one wins.` },
-  )
   const about = issue?.id ?? ''
   const drafts = draftsOf[about] ?? {}
   const setIssue = (by: (now: IssueView) => Partial<IssueView>) => {
@@ -146,7 +139,6 @@ export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
         setOff(why ?? undefined)
       },
       show: setShow,
-      two: setTwo,
       look: (theme, mode) => {
         wear({ ...look, theme, mode })
       },
@@ -202,7 +194,6 @@ export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
     crew: from.get('crew') === '0' ? [] : crew,
     owner: 'Owner',
     spent: sample.spent,
-    two,
     to: {
       issue: (id) => `#${id}`,
       file: (id, version) => `#file-${String(id)}-${String(version ?? 'newest')}`,
@@ -345,10 +336,6 @@ export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
     },
     onTrash: () => {
       note('trash')
-    },
-    onTwo: (stay) => {
-      note('two', stay)
-      setTwo(null)
     },
   }
   if (around) return around(<IssuePage {...props} />)

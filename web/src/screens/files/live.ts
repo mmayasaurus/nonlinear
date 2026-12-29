@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
-import { useStore } from '../../store/hooks.tsx'
+import { useSameIssue, useStore } from '../../store/hooks.tsx'
 import type { FileView } from '../../wire/FileView.ts'
 import type { Going } from '../usage-and-files.ts'
 import { addressOf } from '../shell/screen.ts'
@@ -56,7 +56,11 @@ export function useSending(goes: Goes, files: readonly FileView[] = none, shows:
   // Which ones those are can change with each new version, and nobody has left the page then.
   const latest = useRef(shows)
   useLayoutEffect(() => { latest.current = shows })
-  useEffect(() => its.shows(place, (one) => latest.current(one)), [its, place])
+  // An issue that goes to another team is the same place, and nobody has left its page.
+  const name = useSameIssue(place)
+  const at = useRef(place)
+  useLayoutEffect(() => { at.current = place })
+  useEffect(() => its.shows(at.current, (one) => latest.current(one)), [its, name])
   const does = useMemo(() => ({ onStop: its.stop, onStopAll: () => { its.stopAll(place) }, onAgain: its.again, onTakeAway: its.takeAway }), [its, place])
   return {
     ...does,
@@ -69,7 +73,7 @@ export function useSending(goes: Goes, files: readonly FileView[] = none, shows:
 export const toIssue = (issue: string): Goes => ({
   place: issue,
   address: addressOf('/issue/:issue', { issue }),
-  takes: ({ name, sha }) => ({ attach: { issue, name, sha } }),
+  takes: ({ name, sha, place }) => ({ attach: { issue: place, name, sha } }),
 })
 
 /** The files on their way to an issue. `files` are those that it has.
@@ -92,6 +96,6 @@ export function useFileVersions(issue: string, file: number, files: readonly Fil
     place: issue,
     address: addressOf('/issue/:issue/file/:file', { issue, file: String(file) }),
     file,
-    takes: ({ name: called, sha }) => ({ attach: { issue, name: called, sha, file } }),
+    takes: ({ name: called, sha, place }) => ({ attach: { issue: place, name: called, sha, file } }),
   }, files, shows)
 }

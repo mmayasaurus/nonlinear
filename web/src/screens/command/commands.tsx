@@ -92,7 +92,7 @@ export function onIssue(
       ...(canMove ? [one({ what: 'move', issue: id }, 'move', 'Move it to another team…', 'folder')] : []),
       one({ what: 'copy', issue: id }, 'copy', 'Copy as Markdown', 'docs', { off: undefined }),
       one({ what: 'branch', issue: id }, 'branch', 'Copy a name for its branch', 'pr', { off: undefined }),
-      one({ what: 'trash', issue: id }, 'trash', 'Put it in the trash', 'trash', { changes: true }),
+      one({ what: 'trash', issue: id }, 'trash', claim ? 'Put it in the trash…' : 'Put it in the trash', 'trash', { changes: true }),
     ],
   }
 }

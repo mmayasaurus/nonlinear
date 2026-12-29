@@ -129,11 +129,12 @@ pub enum Op {
     /// runs. Answers the name of the crew member on shift in exactly this run, a list
     /// of their names if several share it, or `null`. The folder says nothing here.
     WhoseRun,
-    /// Whether the owner has retired somebody of this name. Answers their name as it is
-    /// kept, or `null`. An agent that was retired has no key to ask with, and its name is
-    /// in no file any more, so `non` asks this before it calls a name unknown.
+    /// The retired member's name or `null`. A run's number takes precedence
+    /// because the name it started with may now belong to somebody else.
     Retired {
         name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        crew: Option<i64>,
     },
     /// Answers a list of `NextItem`. A limit of 0 is none, here and below.
     Next {
@@ -190,6 +191,8 @@ pub enum Op {
     /// Answers the comment's number.
     Comment {
         id: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        outside: bool,
         body: String,
     },
     Handoff {
@@ -261,6 +264,8 @@ pub enum Op {
     /// the events in the issue's own history, none if all of it was so already.
     EditIssue {
         id: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        outside: bool,
         changes: Vec<Change>,
         /// The IDs of issues that block it from now on.
         #[serde(default)]
@@ -268,6 +273,14 @@ pub enum Op {
         /// The IDs of issues that don't block it any more.
         #[serde(default)]
         not_blocked_by: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        related: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        not_related: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        duplicate: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        not_duplicate: Vec<String>,
     },
     /// `from` blocks `to`, is `related` to it or is a `duplicate` of it. An agent may say
     /// so if it may change one of the two. What is blocked, or is the duplicate, has to be
@@ -452,10 +465,19 @@ pub enum OwnerOp {
         blocked_by: Vec<String>,
     },
     /// Says what the agents call the owner, by the rules for a crew member's name. With
-    /// `null` they have no name for them. Answers what `Op::Edit` does.
+    /// `null` they have no name for them. Answers what `Op::Edit` does, and refuses it as
+    /// that does if the name isn't `from` any more: the one that was shown, `null` for none.
+    /// Without `from` nobody looks.
     CallOwner {
         #[serde(deserialize_with = "Option::deserialize")]
         name: Option<String>,
+        #[serde(
+            default,
+            deserialize_with = "also_null",
+            skip_serializing_if = "Option::is_none"
+        )]
+        #[cfg_attr(feature = "types", ts(optional, type = "string | null"))]
+        from: Option<Option<String>>,
     },
     /// If `folder` is `null`, there is none any more.
     SetSecondBackupFolder {
@@ -549,4 +571,9 @@ fn a_mark<'de, D: Deserializer<'de>>(from: D) -> Result<Option<String>, D::Error
         Some(Value::Bool(_)) | None => Ok(None),
         Some(_) => Err(D::Error::custom("a yes is the mark of what was shown")),
     }
+}
+
+/// That a field is `null` is something else than that it isn't there.
+fn also_null<'de, D: Deserializer<'de>>(value: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::deserialize(value).map(Some)
 }

@@ -12,12 +12,14 @@ interface SettingsProps {
   children: ReactNode
   /** Smaller, below the list. */
   foot?: ReactNode
+  /** The name by which the window keeps how far it was scrolled, for whoever comes back. */
+  place?: string | undefined
 }
 
 /** A page of settings: one narrow column, one line for each thing. It scrolls by itself. */
-export function Settings({ intro, label, children, foot }: SettingsProps) {
+export function Settings({ intro, label, children, foot, place }: SettingsProps) {
   return (
-    <div className="settings">
+    <div className="settings" data-place={place}>
       <div>
         {intro && (
           <p className="settings-intro">
@@ -41,6 +43,9 @@ interface SettingsLineProps {
   /** How it is, as a mark. The words beside it say it too. */
   mark?: ReactNode
   name: string
+  /** For a line that can go away: `useNextLine` around the list gives the focus to the next one by
+      this. */
+  id?: string
   /** How it is, in a few words. */
   state?: ReactNode
   /** Loud only if something has to be done. */
@@ -56,9 +61,9 @@ interface SettingsLineProps {
 }
 
 /** One line of `Settings`: what it is, how it is, and the one thing to do about it. */
-export function SettingsLine({ mark, name, state, tone = 'mut', children, faces, action, isNow = false }: SettingsLineProps) {
+export function SettingsLine({ mark, name, id, state, tone = 'mut', children, faces, action, isNow = false }: SettingsLineProps) {
   return (
-    <li className="settings-line" data-now={isNow || undefined}>
+    <li className="settings-line" data-key={id} data-now={isNow || undefined}>
       {mark !== undefined && <span className="settings-mark">{mark}</span>}
       <div className="settings-words">
         <h2>

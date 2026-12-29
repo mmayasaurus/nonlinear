@@ -71,10 +71,11 @@ export function toast(words: ToastWords): () => void {
 }
 
 /** Does what the newest message offers to take back, and takes the message away: for ⌘Z.
-    Says whether there was one. */
-export function undoNewest(): boolean {
+    Says whether there was one. `since`: when something was changed last. A message from before that
+    is about something older, and isn't what ⌘Z is for now. */
+export function undoNewest(since = 0): boolean {
   const one = shown.findLast(({ action }) => action?.icon === 'undo')
-  if (!one?.action) return false
+  if (!one?.action || one.at < since) return false
   close(one.id)
   one.action.onPress()
   return true

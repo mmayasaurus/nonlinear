@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent } from 'react'
 import { toast, undoNewest } from '../../parts/toast.tsx'
 import type { Going } from './router.tsx'
+import { lastChange } from './undoing.tsx'
 
 // What the window does with keys and buttons that the list of shortcuts doesn't have, because
 // they are the same in every program on a Mac: Backspace, back and forward, ⌘Z for what a
@@ -47,7 +48,7 @@ export function useOwnKeys({ to, back, forward, newWindow }: Does) {
     } else if (event.key === ']') {
       event.preventDefault()
       forward()
-    } else if (event.key.toLowerCase() === 'z' && !writes && undoNewest()) {
+    } else if (event.key.toLowerCase() === 'z' && !writes && undoNewest(lastChange())) {
       // In a field ⌘Z is the field's own: it takes back what was typed.
       event.preventDefault()
     }

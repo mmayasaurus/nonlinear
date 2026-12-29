@@ -1,13 +1,13 @@
 import { expect, test } from 'vitest'
 import type { HistoryLine } from '../../wire/HistoryLine.ts'
-import { decide, type Mine } from './last-change.ts'
+import { decide, type Made } from './last-change.ts'
 
 const line = (event: number, more: Partial<HistoryLine> = {}): HistoryLine => ({
   event, step: event, at: 1, by: 'owner', issue: 'TST-1', what: 'issue.priority', before: 'None', after: 'High', together: 0,
   can_undo: true, undone: false, undone_by: null, outside: false, why_not: null, ...more,
 })
 const undone = { can_undo: false, undone: true, undone_by: 'owner' }
-const mine = (event: number, ...issues: string[]): Mine => ({ event, issues: issues.length > 0 ? issues : ['TST-1'] })
+const mine = (event: number, ...issues: string[]): Made => ({ event, issues: issues.length > 0 ? issues : ['TST-1'] })
 const all = (lines: HistoryLine[]) => ({ lines, isAll: true })
 
 test('without a change of this window it is the newest of the owner’s that can go back, and never the undo of another', () => {

@@ -132,7 +132,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         | "issue.unrelate" | "proof.add" | "pull.change" | "pull.new" => (&[], Others::None),
         // The name is on the mark of each of its pull requests.
         "repo.name" => (&[], Others::OfRepo),
-        "issue.create" | "issue.status" => (&[], Others::Tied),
+        "issue.create" | "issue.outside" | "issue.status" => (&[], Others::Tied),
         "issue.parent" => (&[], Others::Parents),
         "claim.end" | "claim.start" => (&[], Others::SameFiles),
         "issue.touches" => (&[], Others::AtWork),

@@ -107,7 +107,7 @@ export function whoDid(by: string): string {
 /** Fields that are called what they are, after "changed the". */
 const plain = [
   'title', 'description', 'type', 'area', 'status', 'priority', 'estimate', 'project', 'owners', 'labels', 'name',
-  'goal', 'color', 'lead', 'health', 'agreement', 'orchestrator', 'state', 'group', 'label', 'strengths', 'account',
+  'goal', 'color', 'lead', 'health', 'orchestrator', 'state', 'group', 'label', 'strengths', 'account',
   'teams',
 ]
 /** Those that are called something else. */
@@ -115,7 +115,7 @@ const others: Record<string, string> = {
   due_on: 'due date', parent: 'issue above it', proof_level: 'proof it needs', touches: 'files it touches',
   done_means: 'lines of “Done means”', order: 'place in the column', position: 'place', starts_on: 'first day',
   shown_name: 'name', rename: 'name', repos: 'repositories', portrait: 'face', family: 'AI', text: 'words',
-  body: 'words',
+  body: 'words', agreement: 'text “How to work here”',
 }
 
 /** What isn't an issue, as it is called after "of" or before "in the trash". */
@@ -189,7 +189,7 @@ const deeds: Record<string, string> = {
   'status.hidden': 'changed whether a status is shown',
   'label.pick_one': 'changed how many labels of a group an issue can have',
   'brain.check_again_on': 'changed the day on which an entry of the shared brain is checked again',
-  'brain.checked_by': 'changed who checks an entry of the shared brain',
+  'brain.checked_by': 'changed who checked an entry of the shared brain',
   'team.agents_check': 'changed how the work of a team is checked',
   'team.proof_rules': 'changed the proof that the work of a team needs',
 }
@@ -212,6 +212,11 @@ export function knownInWords({ what, by, before, after }: Pick<PastLine, 'what' 
   if (it !== undefined && deed === 'put_back') return `${who} took ${it} out of the trash`
   if (what === 'issue.flag') return after === null ? `${who} took the flag off` : `${who} flagged it`
   if (what === 'issue.stuck') return after === null ? `${who} said that it isn’t stuck any more` : `${who} said that it is stuck`
+  if (what === 'issue.outside') {
+    return after === null
+      ? `${who} took off the mark that it includes text from outside the crew`
+      : `${who} marked that it includes text from outside the crew`
+  }
   if (what === 'issue.project') {
     if (after === null) return `${who} took it out of its project`
     return before === null ? `${who} put it into a project` : `${who} moved it to another project`
@@ -232,6 +237,8 @@ export function knownInWords({ what, by, before, after }: Pick<PastLine, 'what' 
 export function hasValues({ what, before, after }: Pick<PastLine, 'what' | 'before' | 'after'>): boolean {
   // Of a draft the server gives only the key that it is kept under, which says nothing to anybody.
   if (what === 'draft.set') return false
+  // The sentence says all of it.
+  if (what === 'issue.outside') return false
   const deed = what.split('.')[1] ?? ''
   return deed !== 'trash' && deed !== 'put_back' && (before !== null || after !== null)
 }

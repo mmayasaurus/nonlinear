@@ -3,6 +3,7 @@ import type { ToastWords } from '../../parts/toast.tsx'
 import { Refused } from '../../store/carrier.ts'
 import { Listed, row, type Held } from '../../store/listed.ts'
 import { Store } from '../../store/store.ts'
+import { words } from '../../store/words.ts'
 import type { FileView } from '../../wire/FileView.ts'
 import type { Op } from '../../wire/Op.ts'
 import { MOST } from './kinds.ts'
@@ -55,6 +56,7 @@ function aStore({ versions = [] as string[], ...has }: { versions?: string[]; tr
   const store = {
     calledNow: (id: string) => names.get(id) ?? id,
     showsItself: () => () => undefined,
+    keepsBeside: () => ({ key: -1, is: () => undefined }),
     unsaved: () => unsaved,
     notNow: () => undefined,
     subscribe: (tell: () => void) => {
@@ -576,4 +578,138 @@ test('a draft that isn’t there any more says so by its own words, and its file
   expect(all.of('new-1')[1]).toMatchObject({ state: 'refused', why: 'The draft that it was for isn’t there any more.' })
   expect(told.mock.lastCall?.[0]).toMatchObject({ text: '“b” wasn’t attached.', note: 'The draft that it was for isn’t there any more.' })
   expect([taken, asked]).toEqual([['a'], []])
+})
+
+// ---- What the store counts, with a real one ----
+
+/** A window on a server of its own. */
+async function aWindow(id: string) {
+  const server = new Listed([row(id)])
+  server.answers['attach'] = () => ({ id: 1, version: 1, name: 'a.png', outside: false })
+  const store = new Store(server, { first: 2, longest: 5, typing: 5 })
+  store.start()
+  await vi.waitFor(() => { expect(store.standing().is).toBe('here') })
+  const sent = () => server.sent.flatMap(({ op }) => (typeof op === 'object' && 'attach' in op ? [op.attach.issue] : []))
+  return { server, store, all: new OnTheirWay(store), sent }
+}
+
+test('one that was refused holds the window, is said once its page is left, and can be sent again or let go from there', async () => {
+  const { server, store, all } = await aWindow('TST-6')
+  const send = server.file.send
+  server.file.send = () => Promise.reject(new Error('The disk is full.'))
+  try {
+    const leaves = all.shows('TST-6')
+    // Nothing of it ever came to the server, so no call of the store has it.
+    all.add([text('a.png')], toIssue('TST-6'))
+    await vi.waitFor(() => { expect(states(all, 'TST-6')).toEqual(['a.png refused']) })
+    expect(store.leave()).toBe('needs_you')
+    // The page says it, and then the list of what isn't saved does.
+    expect(store.unshown()).toEqual([])
+    leaves()
+    expect(store.unshown()).toMatchObject([{ op: { attach: { issue: 'TST-6', name: 'a.png' } }, state: 'refused', says: 'The disk is full.', needsYou: true }])
+
+    // The bytes get there now, and the server says no to the file on this issue.
+    server.file.send = send
+    server.byHand.add('attach')
+    store.unshown()[0]?.again()
+    await vi.waitFor(() => { expect(server.held).toHaveLength(1) })
+    expect(store.leave()).toBe('saving')
+    let read: () => void = () => undefined
+    told.mockImplementation(({ onGone }) => {
+      read = () => { onGone?.() }
+      return () => undefined
+    })
+    server.held[0]?.refuse(400, 'There is no such issue.')
+    await vi.waitFor(() => { expect(states(all, 'TST-6')).toEqual(['a.png refused']) })
+    expect(store.leave()).toBe('needs_you')
+    // Nobody is on its page, so a message says it at once. Once that is read, the list does.
+    expect(told).toHaveBeenCalledWith(expect.objectContaining({ note: 'There is no such issue.' }))
+    expect(store.unshown()).toEqual([])
+    read()
+    expect(store.unshown()).toMatchObject([{ says: 'There is no such issue.' }])
+
+    // Let go, and back: the file is still there to be sent.
+    const undo = store.unshown()[0]?.drop()
+    expect(states(all, 'TST-6')).toEqual([])
+    expect(store.leave()).toBe('done')
+    undo?.()
+    expect(states(all, 'TST-6')).toEqual(['a.png refused'])
+    expect(store.leave()).toBe('needs_you')
+
+    server.byHand.delete('attach')
+    all.again(all.of('TST-6')[0]?.key ?? '')
+    await vi.waitFor(() => { expect(states(all, 'TST-6')).toEqual(['a.png attached']) })
+    await vi.waitFor(() => { expect(store.leave()).toBe('done') })
+    expect(store.unsaved()).toEqual([])
+  } finally {
+    store.close()
+  }
+})
+
+test('an issue goes to another team while its files are on their way: they are attached to the one that it is now', async () => {
+  const { server, store, all, sent } = await aWindow('TST-8')
+  try {
+    const sends: (() => void)[] = []
+    const { send } = server.file
+    server.file.send = async (file, how) => {
+      await new Promise<void>((resolve) => { sends.push(resolve) })
+      return send(file, how)
+    }
+    all.add([text('a.txt'), text('b.txt')], toIssue('TST-8'))
+    server.answers['move_to_team'] = () => {
+      server.change('TST-8', null)
+      server.change('WEB-1', {})
+      return { events: [5], issues: [{ from: 'TST-8', to: 'WEB-1' }] }
+    }
+    await store.call({ owner: { move_to_team: { ids: ['TST-8'], team: 'WEB', had: {} } } })
+    expect(states(all, 'WEB-1')).toEqual(['a.txt going', 'b.txt next'])
+    for (let i = 0; i < 2; i++) {
+      await vi.waitFor(() => { expect(sends).toHaveLength(i + 1) })
+      sends[i]?.()
+    }
+    await vi.waitFor(() => { expect(states(all, 'WEB-1')).toEqual(['a.txt attached', 'b.txt attached']) })
+    expect(sent()).toEqual(['WEB-1', 'WEB-1'])
+  } finally {
+    store.close()
+  }
+})
+
+test('one whose answer got lost stands once in what isn’t saved, and is attached once', async () => {
+  // Its window can never save anything more, and it was on its way.
+  const { server, store, all } = await aWindow('TST-9')
+  try {
+    server.byHand.add('attach')
+    all.shows('TST-9')()
+    all.add([text('a.png')], toIssue('TST-9'))
+    await vi.waitFor(() => { expect(server.held).toHaveLength(1) })
+    told.mockImplementation(({ onGone }) => { onGone?.(); return () => undefined })
+    server.isOver = true
+    server.cut()
+    await vi.waitFor(() => { expect(store.standing().is).toBe('over') })
+    await vi.waitFor(() => { expect(states(all, 'TST-9')).toEqual(['a.png refused']) })
+    expect(store.unshown()).toMatchObject([{ op: { attach: { issue: 'TST-9', name: 'a.png' } }, state: 'refused', needsYou: true, says: words.overUnsure }])
+  } finally {
+    store.close()
+  }
+
+  // The server has other data by now.
+  const other = await aWindow('TST-10')
+  try {
+    other.server.byHand.add('attach')
+    other.all.add([text('b.png')], toIssue('TST-10'))
+    await vi.waitFor(() => { expect(other.server.held).toHaveLength(1) })
+    other.server.goAway()
+    other.server.byHand.delete('attach')
+    other.server.comeBack('two', { rows: [row('TST-10')], at: 3 })
+    await vi.waitFor(() => { expect(states(other.all, 'TST-10')).toEqual(['b.png refused']) })
+    await vi.waitFor(() => { expect(other.store.standing().is).toBe('here') })
+    expect(other.store.unshown()).toMatchObject([{ op: { attach: { issue: 'TST-10', name: 'b.png' } }, needsYou: true }])
+    const before = other.sent().length
+    for (const one of other.store.unshown()) one.again()
+    await vi.waitFor(() => { expect(states(other.all, 'TST-10')).toEqual(['b.png attached']) })
+    expect(other.sent()).toHaveLength(before + 1)
+    expect(other.store.unsaved()).toEqual([])
+  } finally {
+    other.store.close()
+  }
 })

@@ -85,7 +85,7 @@ function Choice({ what, rows, known, anchor, off }: { what: Changing; rows: read
 function Trash({ rows, anchor, onEnd, off }: { rows: readonly IssueRow[]; anchor: Anchor; onEnd: () => void; off: string | undefined }) {
   const store = useStore()
   const known = useBasics()
-  const { changed } = useUndoing()
+  const undoing = useUndoing()
   const ids = rows.map(({ id }) => id)
   return (
     <TrashQuestion
@@ -95,8 +95,10 @@ function Trash({ rows, anchor, onEnd, off }: { rows: readonly IssueRow[]; anchor
       returnTo={anchor.line}
       onYes={() => {
         // With whoever the question named: if somebody else has one of them by now, nothing goes.
-        store.call({ owner: { trash: rows.map(({ id, claim }) => ({ kind: 'issue', id, held_by: hadOf(claim) })) } }).then(
-          (events) => { changed(ids.length === 1 ? `${ids[0] ?? ''} is in the trash.` : `${counted(ids.length, 'issue')} are in the trash.`, events, ids) },
+        const answer = store.call({ owner: { trash: rows.map(({ id, claim }) => ({ kind: 'issue', id, held_by: hadOf(claim) })) } })
+        undoing.sent(answer)
+        answer.then(
+          (events) => { undoing.changed(ids.length === 1 ? `${ids[0] ?? ''} is in the trash.` : `${counted(ids.length, 'issue')} are in the trash.`, events, ids) },
           () => {
             // The window says that it isn't saved, and why.
           },

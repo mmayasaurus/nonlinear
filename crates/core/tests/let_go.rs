@@ -2189,10 +2189,8 @@ fn all_is_there(b: &Bench, second: &Path, ever: &BTreeSet<String>, all: bool) {
 
 proptest! {
     #![proptest_config(ProptestConfig {
-        cases: std::env::var("PROPTEST_CASES").ok().and_then(|n| n.parse().ok()).unwrap_or(3),
-        failure_persistence: None,
         max_shrink_iters: 8,
-        ..ProptestConfig::default()
+        ..common::proptest_cases(3)
     })]
 
     #[test]

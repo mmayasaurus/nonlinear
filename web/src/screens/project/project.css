@@ -6,7 +6,7 @@
       gap: 4px;
       height: 30px;
       max-width: 340px;
-      margin: 0 -5px 0 -7px;
+      margin: 0 0 0 -7px;
       padding: 0 5px 0 7px;
       font-family: var(--font-head);
       font-size: 17px;
@@ -124,5 +124,9 @@
     margin-top: 5px;
     color: var(--mut);
     font-size: 13px;
+  }
+  /* The field says already that its words are only here. */
+  .field:has(.field-only-here) + .project-set-unsaved {
+    display: none;
   }
 }

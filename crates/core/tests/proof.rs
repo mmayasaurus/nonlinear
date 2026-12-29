@@ -101,7 +101,7 @@ fn issue_of(b: &Bench, kind: &str, done_means: &[&str]) -> String {
 
 /// A bench with a feature, and two agents of two families on shift.
 fn two() -> (Bench, String, Agent, Agent) {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("An issue");
     let a = b.agent("agent-a", "family-x");
     let z = b.agent("agent-b", "family-y");
@@ -182,7 +182,7 @@ fn an_agent_cannot_check_its_own_work() {
     set_status(&b, &id, "needs_check");
     own_work(b.store.claim(&a.ctx(), &id, false, &[]));
     // Also with nobody else there, so that the family rule isn't what refuses.
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("An issue");
     let alone = b.agent("agent-a", "family-x");
     work(&b, &id, &alone);
@@ -268,7 +268,7 @@ fn an_agent_that_only_said_something_does_not_make_others_wait() {
 
 #[test]
 fn the_same_family_may_check_if_nobody_else_is_there() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("An issue");
     let a = b.agent("agent-a", "family-x");
     let same = b.agent("agent-b", "family-x");
@@ -939,7 +939,7 @@ fn run_ends(b: &Bench, agent: &Agent) {
 /// Whether an agent of the worker's family may check, given what is done with
 /// the only agent of another family before it asks.
 fn same_family_may(other: impl FnOnce(&Bench, &str)) {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("An issue");
     let a = b.agent("agent-a", "family-x");
     let same = b.agent("agent-b", "Family-X");
@@ -1195,7 +1195,7 @@ fn a_chore_that_failed_a_check_is_not_finished_by_its_worker_alone() {
 
 #[test]
 fn leaving_a_handoff_counts_as_having_worked_on_it() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = issue_of(&b, "feature", &["only"]);
     let a = b.agent("agent-a", "family-x");
     let z = b.agent("agent-b", "family-x");
@@ -1304,7 +1304,7 @@ fn comments_with_no_words_take_no_place_in_a_handoff() {
 
 #[test]
 fn an_agent_outside_the_team_cannot_change_its_issues() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = issue_of(&b, "chore", &[]);
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
     let away = in_team(&b, "agent-a", "family-x", "OTH");

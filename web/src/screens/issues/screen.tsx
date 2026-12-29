@@ -12,7 +12,7 @@ import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { copyLater } from '../copying.ts'
 import { Screen } from '../panes/panes.tsx'
-import { ProjectScreen } from '../project/top.tsx'
+import { ProjectPlace } from '../project/place.tsx'
 import { counted } from '../said/said.ts'
 import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
 import { useGo } from '../shell/router.tsx'
@@ -40,29 +40,11 @@ export function TeamIssues({ team }: ScreenProps) {
 }
 
 export function ProjectIssues({ project, team }: ScreenProps) {
-  const isBuilt = useIsBuilt()
-  const go = useGo()
-  const off = useNotNow()
-  const { crew } = useBasics()
-  const rows = useRows({ team: project?.team ?? '' })
   if (!project || !team) return null
-  const at = { project: project.id }
-  // Who works in it now, and first who leads it.
-  const working = new Set(rows.flatMap(({ project: of, claim }) => (of === project.id && claim ? [claim.crew] : [])))
-  const isLead = ({ name }: { name: string }) => name === project.lead
-  const here = crew.filter((one) => working.has(one.name) || isLead(one)).sort((one, other) => Number(isLead(other)) - Number(isLead(one)))
   return (
-    <ProjectScreen
-      project={project}
-      tab="issues"
-      issuesHref={addressOf('/project/:project/:page?', at)}
-      settingsHref={isBuilt('/project/:project/settings') ? addressOf('/project/:project/settings', at) : undefined}
-      crew={here}
-      onNew={isBuilt('/new') ? () => { go.to('/new') } : undefined}
-      off={off}
-    >
+    <ProjectPlace project={project} page="issues">
       <Place place={`project-${String(project.id)}`} label={`Issues of ${project.name}`} kept="Kept for this project" team={team} project={project} />
-    </ProjectScreen>
+    </ProjectPlace>
   )
 }
 
@@ -112,6 +94,7 @@ function Place({ place, label, kept, team, project }: PlaceProps) {
       },
       () => undefined,
     )
+    undoing.sent(answer)
     return answer
   }
   const onEdit = (edits: Edit[]) => said(store.edit(edits), `${nameOfChange({ edit: edits }, basics)} was changed.`, edits.flatMap(({ what }) => ('issue' in what ? [what.issue] : [])))

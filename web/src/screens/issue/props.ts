@@ -186,18 +186,11 @@ export type TieKind = 'blocks' | 'blocked_by' | 'parent' | 'duplicate_of' | 'rel
 
 export type FoundIssue = Pick<IssueRow, 'id' | 'title' | 'status_kind' | 'outside'>
 
-/** Two people changed the same text. */
-export interface TwoTexts {
-  place: 'title' | 'description'
-  there: string
-  by: string
-  at: number
-  mine: string
-}
-
 /** Everything that the page of an issue needs. It asks for nothing by itself. */
 export interface IssuePageProps {
   issue: IssueView
+  /** From `useSameIssue`: it stays the same if the issue gets another ID. Without it the ID counts. */
+  name?: string
   /** As in its `IssueRow`. */
   flags: readonly Flag[]
   /** What `history` gives: the newest first. */
@@ -218,7 +211,6 @@ export interface IssuePageProps {
   off?: string | undefined
   /** Issues to tie it to. `null` while they are looked for. */
   found: readonly FoundIssue[] | null
-  two?: TwoTexts | null
 
   /** One field of the issue, as `Edit` takes it. `then`: see `Writing`. */
   onEdit: (change: Change, then: () => void) => void
@@ -249,8 +241,6 @@ export interface IssuePageProps {
   onCopyMarkdown: () => void
   onCopyBranch: () => void
   onTrash: () => void
-  /** `null`: closed without an answer. Both texts are still there then. */
-  onTwo?: (stays: 'theirs' | 'mine' | 'both' | null) => void
 }
 
 /** The newest version, and who added it. */

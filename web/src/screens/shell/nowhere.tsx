@@ -14,7 +14,7 @@ export function wordsOf({ why, named = '', screen }: Nothing, path: string): { t
     case 'project':
       return { title: `There is no project with the number ${named}`, says: 'It may be in the trash, or the address was written wrong.' }
     case 'issue':
-      return { title: `There is no issue ${named}`, says: 'It may be in the trash, or there never was one with this ID.' }
+      return { title: `There is no issue ${named}`, says: 'The address was written wrong: an ID looks like ABC-12.' }
     case 'page':
       return {
         title: `${screen ? nameOf(screen, { words: {} }) : 'This screen'} has no page “${named}”`,

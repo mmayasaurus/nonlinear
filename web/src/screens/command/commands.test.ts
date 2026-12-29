@@ -33,7 +33,7 @@ test('a line says whose claim ends and which way the flag goes, and hands on jus
   // Nobody has it: there is no claim to end.
   expect(onIssue(row('TST-35', 'Compare both sides'), [], did).commands.map(({ words }) => words)).not.toContain('End agent-a’s claim')
 
-  const trash = commands.find(({ words }) => words === 'Put it in the trash')
+  const trash = commands.find(({ words }) => words === 'Put it in the trash…')
   trash?.onDo()
   expect(did).toHaveBeenLastCalledWith({ what: 'trash', issue: 'TST-14' })
   commands.find(({ words }) => words === 'Copy as Markdown')?.onDo()
@@ -42,7 +42,7 @@ test('a line says whose claim ends and which way the flag goes, and hands on jus
 
 test('what changes something at once says so, and what only opens a choice doesn’t', () => {
   const changing = all().flatMap(({ commands }) => commands).filter(({ changes }) => changes).map(({ words }) => words)
-  expect(changing).toEqual(['End agent-a’s claim', 'Put your flag on it', 'Put it in the trash', 'Undo the last change'])
+  expect(changing).toEqual(['End agent-a’s claim', 'Put your flag on it', 'Put it in the trash…', 'Undo the last change'])
 })
 
 test('while the server is away, everything that changes an issue is off, and the rest isn’t', () => {
@@ -66,7 +66,7 @@ test('once the menu is open, a line that means something else by now is gone, an
   expect(left).not.toContain('End agent-b’s claim')
   expect(left).not.toContain('Put your flag on it')
   expect(left).not.toContain('Take your flag off')
-  expect(left).toContain('Put it in the trash')
+  expect(left).toContain('Put it in the trash…')
 
   // The page shows another issue now: nothing about an issue is left.
   const next = stillTrue(opened, all(undefined, row('TST-99', 'Another one')))
@@ -100,7 +100,7 @@ test('“Undo the last change” says which one, takes back only that, and goes 
 
 test('what begins with the typed words stands first, whatever it is', () => {
   // The place, and not what puts an issue there.
-  expect(words(arrange(all(), [], 'trash'))).toEqual(['Trash', 'Put it in the trash'])
+  expect(words(arrange(all(), [], 'trash'))).toEqual(['Trash', 'Put it in the trash…'])
   expect(marksFirst(arrange(all(), [], 'trash'))).toBe(true)
   // An issue too, once it is found.
   const found = [row('TST-21', 'Bring issues over'), row('TST-7', 'Change the way that claims end')]

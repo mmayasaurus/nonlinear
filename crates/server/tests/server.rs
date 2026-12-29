@@ -174,6 +174,37 @@ async fn a_companion_keeps_only_its_run_when_the_agent_comes_back() {
 }
 
 #[tokio::test]
+async fn a_companion_can_end_its_run_before_the_retired_key_leaves_the_file() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await.run("run-1");
+    s.call(&a, json!({"sign_on": {"wrapped": true}})).await.ok();
+    // The database has changed, but the keyring still has the old list.
+    s.store.trash(&owner_ctx(), TrashKind::Crew, "1").unwrap();
+    s.call(&a, json!(Op::Run(Report::Ended))).await.ok();
+    assert_eq!(
+        s.one::<i64>("SELECT count(companion_heard) FROM sessions"),
+        0
+    );
+}
+
+#[tokio::test]
+async fn sign_on_names_a_missing_account_folder_in_the_refusal() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await.run("run-1");
+    let mut place = a.place();
+    place["settings"] = json!({"folder":"/accounts/gone"});
+    let call =
+        json!({"request_id": Uuid::new_v4(), "place": place, "op": {"sign_on":{"wrapped":true}}});
+    let answer = s.post(&a.key, serde_json::to_vec(&call).unwrap()).await;
+    assert_eq!(answer.status, 400, "{}", answer.body);
+    assert_eq!(
+        answer.body["detail"]["account_folder_gone"], true,
+        "{}",
+        answer.body
+    );
+}
+
+#[tokio::test]
 async fn a_late_sign_on_holds_the_usual_sign_in_instead_of_the_assigned_folder() {
     let s = Server::new();
     let a = s.agent("agent-a").await.run("run-1");
@@ -376,6 +407,7 @@ fn owner_ops() -> Vec<OwnerOp> {
         }]),
         OwnerOp::CallOwner {
             name: Some("Skipper".into()),
+            from: Some(None),
         },
         OwnerOp::JoinLabels {
             from: 1,
@@ -555,6 +587,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         (Op::Told { notice }, false),
         (
             Op::Comment {
+                outside: false,
                 id: id(),
                 body: text(),
             },
@@ -674,15 +707,21 @@ fn agent_ops() -> Vec<(Op, bool)> {
         (
             Op::Retired {
                 name: "agent-b".into(),
+                crew: None,
             },
             true,
         ),
         (Op::RunsOn, true),
         (
             Op::EditIssue {
+                outside: false,
                 id: "TST-2".into(),
                 changes: Vec::new(),
                 blocked_by: vec![id()],
+                related: Vec::new(),
+                not_related: Vec::new(),
+                duplicate: Vec::new(),
+                not_duplicate: Vec::new(),
                 not_blocked_by: Vec::new(),
             },
             false,
@@ -1394,7 +1433,8 @@ async fn nobody_ever_reads_half_a_key_file() {
             while !over.load(Ordering::SeqCst) {
                 let text = fs::read_to_string(&path).unwrap();
                 let keys: BTreeMap<String, String> = serde_json::from_str(&text).unwrap();
-                assert_eq!(keys.len(), 1);
+                assert_eq!(keys.len(), 2);
+                assert!(keys.contains_key(&keys["crew:1"]));
                 read += 1;
             }
             read
@@ -1724,7 +1764,12 @@ async fn what_the_server_cannot_read_is_refused_in_plain_words() {
         let why = s.post(&a.key, body).await.refused(400);
         assert!(why.contains("may be older than the command"), "{why}");
         // It may be the app that runs, and then another server beside it helps nobody.
-        assert!(why.contains("Stop Nonlinear, and start it again"), "{why}");
+        assert!(
+            why.contains(
+                "Ask the owner to quit Nonlinear and open it again. Carry on with your work."
+            ),
+            "{why}"
+        );
     }
     // Places that say nothing or too much.
     for body in [
@@ -3112,7 +3157,13 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::LookAtFolder { .. }
         | WindowOp::ShowBackups
         | WindowOp::ShowFromBefore { .. }
-        | WindowOp::BeforeGoingBack { .. } => false,
+        | WindowOp::BeforeGoingBack { .. }
+        | WindowOp::Alike { .. }
+        | WindowOp::TimeSpent { .. }
+        | WindowOp::AsText { .. }
+        | WindowOp::Brain { .. }
+        | WindowOp::HasEvent(_)
+        | WindowOp::InSettings { .. } => false,
     }
 }
 

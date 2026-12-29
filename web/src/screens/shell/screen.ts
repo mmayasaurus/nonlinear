@@ -17,9 +17,10 @@ import type { TeamView } from '../../wire/TeamView.ts'
 export type Place = 'head' | 'news' | 'team' | 'project' | 'foot'
 
 /** The screens that the window leads to by itself, beside the entries: from the menu of the team,
-    and from "Projects" as long as a team has none. It finds them by this name and not by what
-    their address happens to be. */
-export type KnownAs = 'team-settings' | 'new-team' | 'new-project'
+    and from "Projects" as long as a team has none. To the first start it leads from `/`, as
+    long as there is no team or somebody stopped in the middle of it. It finds them by this name
+    and not by what their address happens to be. */
+export type KnownAs = 'team-settings' | 'new-team' | 'new-project' | 'first-start'
 
 /** What an address says, looked up: this is what a screen is given.
     - `team`, `project`, `issue`: what `:team`, `:project` and `:issue` in its address stand for.

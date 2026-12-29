@@ -136,6 +136,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::Alike { .. }) => ("alike", Shows),
         Op::Window(WindowOp::TimeSpent { .. }) => ("time spent", Shows),
         Op::Window(WindowOp::AsText { .. }) => ("as text", Shows),
+        Op::Window(WindowOp::InSettings { .. }) => ("in settings", Shows),
         Op::Window(WindowOp::Trash) => ("list the trash", Shows),
         Op::Window(WindowOp::BeforeTrash(_)) => ("before trash", Shows),
         Op::Window(WindowOp::BeforeJoin { .. }) => ("before join", Shows),
@@ -658,7 +659,7 @@ impl Asked<'_> {
         match op {
             Op::Whoami => value(store.whoami(ctx)),
             Op::LeftOut { name } => value(store.left_out_by_going_back(&name)),
-            Op::Retired { name } => value(store.retired_name(&name)),
+            Op::Retired { name, crew } => value(store.retired_name(&name, crew)),
             Op::SignOn {
                 hooked,
                 wrapped,
@@ -713,7 +714,9 @@ impl Asked<'_> {
             Op::Brief { id, part } => value(store.brief(ctx, &id, part.as_deref())),
             Op::Claim { id, anyway, with } => value(store.claim(ctx, &id, anyway, &with)),
             Op::Unclaim { id, reason } => value(store.unclaim(ctx, &id, reason.as_deref())),
-            Op::Comment { id, body } => value(store.comment(ctx, &id, &body)),
+            Op::Comment { id, body, outside } => {
+                value(store.comment_from(ctx, &id, &body, outside))
+            }
             Op::Handoff { id, handoff } => value(store.handoff(ctx, &id, handoff)),
             Op::Attach {
                 issue,
@@ -751,10 +754,25 @@ impl Asked<'_> {
             Op::Edit(edits) => value(self.app.keys.edit(store, ctx, &edits)),
             Op::EditIssue {
                 id,
+                outside,
                 changes,
                 blocked_by,
                 not_blocked_by,
-            } => value(store.edit_issue(ctx, &id, &changes, &blocked_by, &not_blocked_by)),
+                related,
+                not_related,
+                duplicate,
+                not_duplicate,
+            } => value(store.edit_issue(
+                ctx,
+                &id,
+                &changes,
+                [
+                    (&blocked_by, &not_blocked_by),
+                    (&related, &not_related),
+                    (&duplicate, &not_duplicate),
+                ],
+                outside,
+            )),
             Op::Relate { from, kind, to } => value(store.relate(ctx, &from, &kind, &to)),
             Op::Unrelate { from, kind, to } => value(store.unrelate(ctx, &from, &kind, &to)),
             Op::Resolve { id, text } => value(store.resolve(ctx, &id, &text)),
@@ -862,7 +880,10 @@ impl Asked<'_> {
                 anyway,
                 blocked_by,
             } => value(store.file(ctx, issue, anyway, &blocked_by)),
-            OwnerOp::CallOwner { name } => value(store.call_owner(ctx, name.as_deref())),
+            OwnerOp::CallOwner { name, from } => {
+                let from = from.as_ref().map(Option::as_deref);
+                value(store.call_owner(ctx, name.as_deref(), from))
+            }
             OwnerOp::SetSecondBackupFolder { folder } => {
                 value(store.set_second_backup_folder(ctx, folder.as_deref()))
             }

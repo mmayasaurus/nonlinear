@@ -3,9 +3,9 @@ import { expect, test } from 'vitest'
 import { known } from '../../gallery/made-up.ts'
 import { Brain, type BrainProps } from './brain.tsx'
 
-function visit(id: number) {
+function visit(id: number, everywhere?: ReadonlySet<number>) {
   const props = {
-    project: known.projects.find((one) => one.id === id), lines: [], crew: [], today: '2026-12-26',
+    project: known.projects.find((one) => one.id === id), lines: [], everywhere, crew: [], today: '2026-12-26',
     useAllDrafts: () => [
       { about: 'fact-4', name: 'text.1', from: 'Before', text: 'Words for this line' },
       { about: 'fact-7', name: 'text', from: '', text: 'Older words' },
@@ -23,9 +23,14 @@ test('a fresh visit shows words for a missing line only in its project', () => {
 
 test('older words with no project are still reachable from either project', () => {
   for (const id of [1, 2]) {
-    const page = visit(id)
+    const page = visit(id, new Set())
     expect(page).toContain('Older words')
     expect(page).toContain('Its project is unknown')
     expect(page).not.toContain('Unrelated words')
   }
+})
+
+test('older words are only called lost once it is known that no project has their line', () => {
+  expect(visit(1)).not.toContain('Older words')
+  expect(visit(1, new Set([7]))).not.toContain('Older words')
 })

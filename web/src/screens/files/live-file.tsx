@@ -116,7 +116,9 @@ function OneFile({ issue, file, to }: OneFileProps) {
         icon="trash"
         off={off}
         onAction={() => {
-          store.call({ owner: { trash: [{ kind: 'file', id: String(id) }] } }).then(
+          const answer = store.call({ owner: { trash: [{ kind: 'file', id: String(id) }] } })
+          undoing.sent(answer)
+          answer.then(
             (events) => { undoing.changed(`“${name}” is in the trash.`, events, [issue.id]) },
             // What was refused is said by the window, with the server's own words.
             () => undefined,
@@ -143,7 +145,8 @@ function WithContent({ name, shown, page }: { name: string; shown: VersionView; 
 /** There is no such file on the issue: it is in the trash, was removed for good, or never was. It
     can have gone while the page was open. */
 function Gone({ issue, number, to }: { issue: IssueView; number: number | undefined; to: () => HTMLElement | null }) {
-  const { send, isSaving, refused } = useSend()
+  const undoing = useUndoing()
+  const { send, isSaving, refused } = useSend(undoing.sent)
   const off = useNotNow()
   const isBuilt = useIsBuilt()
   const goes = useGoesAway<HTMLDivElement>(to)
@@ -171,7 +174,11 @@ function Gone({ issue, number, to }: { issue: IssueView; number: number | undefi
                   icon="undo"
                   off={off}
                   isPending={isSaving}
-                  onPress={() => { send({ owner: { put_back: [{ kind: 'file', id: there.id }] } }) }}
+                  onPress={() => {
+                    send({ owner: { put_back: [{ kind: 'file', id: there.id }] } }, (back) => {
+                      undoing.noted(back?.events ?? [], [issue.id], `“${there.title}” is out of the trash.`)
+                    })
+                  }}
                 >
                   Put it back
                 </Button>

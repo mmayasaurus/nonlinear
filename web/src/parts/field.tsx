@@ -1,4 +1,4 @@
-import type { KeyboardEvent, ReactElement, ReactNode, Ref } from 'react'
+import { use, useState, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from 'react'
 import {
   FieldError,
   Input,
@@ -12,7 +12,8 @@ import type { IconName } from '../icons/icons.ts'
 import { AnyWords } from './any-words.tsx'
 import './composing.ts'
 import { Lead } from './button.tsx'
-import { useOff, type CanBeOff } from './off.tsx'
+import { AWAY, ONLY_HERE } from './away.ts'
+import { AllOff, useOff, type CanBeOff } from './off.tsx'
 import './field.css'
 
 interface FieldProps
@@ -43,8 +44,13 @@ interface FieldProps
 function holdBack(event: KeyboardEvent) {
   if (event.key === 'Backspace' || event.key === 'Enter') event.preventDefault()
 }
+/** In one line, Enter does nothing but send that form. */
+function sendsNothing(event: KeyboardEvent) {
+  if (event.key === 'Enter') event.preventDefault()
+}
 
-/** Something to write in. */
+/** Something to write in. It never stops taking letters because Nonlinear doesn't answer: only
+    saving waits then, and it says so below what is written. */
 export function Field({
   label,
   hideLabel = false,
@@ -60,12 +66,30 @@ export function Field({
   off,
   ...rest
 }: FieldProps) {
-  const { isOff, whileOff, describedBy, why } = useOff(off)
-  const input = { placeholder, onKeyDown: isOff ? holdBack : undefined }
+  const around = use(AllOff)
+  const isAway = (off ?? around) === AWAY
+  const { isOff, whileOff, describedBy, why } = useOff(off, isAway)
+  const input = { placeholder, onKeyDown: isOff ? holdBack : isAway && lines === undefined ? sendsNothing : undefined }
+  /** Something was written since Nonlinear is away. What stood there before may well be saved. */
+  const [isOnlyHere, setOnlyHere] = useState(false)
+  if (isOnlyHere && !isAway) setOnlyHere(false)
   return (
     <TextField
       {...rest}
+      onChange={(text) => {
+        if (isAway) setOnlyHere(true)
+        rest.onChange?.(text)
+      }}
       {...whileOff}
+      // Whoever goes into a field that is off, or leaves it, does that for the screen too.
+      onFocus={(event) => {
+        rest.onFocus?.(event)
+        whileOff.onFocus?.(event)
+      }}
+      onBlur={(event) => {
+        rest.onBlur?.(event)
+        whileOff.onBlur?.()
+      }}
       {...(isOff && { isReadOnly: true, 'aria-describedby': describedBy })}
       aria-label={hideLabel ? label : undefined}
       isInvalid={Boolean(error)}
@@ -94,6 +118,12 @@ export function Field({
             <AnyWords>{hint}</AnyWords>
           </Text>
         )
+      )}
+      {isOnlyHere && rest.value !== '' && (
+        <span className="field-only-here">
+          <Lead icon="away" size={14} />
+          {ONLY_HERE}
+        </span>
       )}
     </TextField>
   )

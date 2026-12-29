@@ -7,7 +7,7 @@ import { Store, type Patience } from '../../store/store.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
 import type { IssueDraft } from './draft.ts'
 import { NewIssues } from './filing.ts'
-import { aboutNew, parts } from './kept.ts'
+import { aboutNew, parts, type Texts } from './kept.ts'
 import { notesIn } from './notes.ts'
 
 /** What is said at the edge of the window, by New issue and about files. */
@@ -43,9 +43,9 @@ async function open(server: Carrier, patience: Partial<Patience> = {}, notes: Pa
   stores.push(store)
   store.start()
   await until('the store to be there', () => store.standing().is === 'here')
-  const its = new NewIssues(store, notesIn(notes))
+  const its = new NewIssues(store, notesIn<Texts>(notes))
   const [close, tells] = [vi.fn<() => void>(), vi.fn<(text: string, events: readonly number[], issues: readonly string[], note?: string) => void>()]
-  its.onFiled(tells)
+  its.onFiled({ changed: tells, sent: () => undefined })
   return { store, its, close, tells }
 }
 /** A page that can be gone from one moment to the next: whatever it sent goes on, and it hears of

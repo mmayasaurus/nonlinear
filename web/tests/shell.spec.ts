@@ -98,6 +98,8 @@ for (const { name, ...look } of looks) {
           - listitem:
             - link "Crew and accounts"
           - listitem:
+            - link "Trash"
+          - listitem:
             - link "Preferences"
         - separator "Width of the sidebar"
       - main "Waiting on you":
@@ -123,8 +125,8 @@ test('the sidebar has an entry only for a screen that is built, and no key and n
   // These two have a line in the list and no screen.
   await expect(entry(page, 'My issues')).toHaveCount(0)
   await expect(entry(page, 'Usage and stats')).toHaveCount(0)
-  // There never is a trash in the sidebar.
-  await expect(entry(page, /trash/i)).toHaveCount(0)
+  // The trash stands right above Preferences, the last one.
+  await expect(page.locator('.side-foot .side-entry')).toHaveText(['Crew and accounts', 'Trash', 'Preferences'])
   await page.getByRole('main').focus()
   await keys(page, 'g', 'm')
   await expect(heading(page, 'Waiting on you')).toBeVisible()
@@ -380,7 +382,7 @@ async function trashMeanwhile(page: Page, nonlinear: Nonlinear, ids: readonly st
   const { rows } = await nonlinear.call({ window: { rows: { current: { team: 'TST' } } } })
   await nonlinear.call({ owner: { trash: ids.map((id) => ({ kind: 'issue' as const, id, held_by: hadBy(rows, id) })) } })
   const isOpen = ids.some((id) => path(page) === `/issue/${id}`)
-  if (isOpen) await expect(page.getByRole('heading', { name: /^There is no issue / })).toBeVisible()
+  if (isOpen) await expect(page.getByRole('heading', { name: /^TST-\d+ is in the trash$/ })).toBeVisible()
   else await expect(there).toHaveText(String(before - ids.length))
 }
 const issuesFrom = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, at) => `TST-${String(first + at)}`)
@@ -557,9 +559,9 @@ test('whoever comes back to a list that others made shorter has the focus on the
   await keys(page, 'Enter')
   await expect(heading(page, 'TST-36')).toBeVisible()
   await trash(['TST-36'])
-  await expect(page.getByRole('heading', { name: 'There is no issue TST-36' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'TST-36 is in the trash' })).toBeVisible()
   // From something in that screen, which goes with it.
-  await page.getByRole('main').getByRole('link').focus()
+  await page.getByRole('main').getByRole('link', { name: /^Go to / }).focus()
   await page.goBack()
   await expect(page.getByRole('row', { name: /^TST-40 / })).toBeVisible()
   await expect.poll(() => focused(page)).toBe('the screen')
@@ -680,8 +682,8 @@ test('an address that leads nowhere says so in plain words, with a way on', asyn
     ['/project/999999', 'There is no project with the number 999999', 'It may be in the trash'],
     ['/project/one', 'There is no project with the number one', 'It may be in the trash'],
     ['/crew/plan', 'Crew and accounts has no page “plan”', 'The address was written wrong'],
-    ['/issue/TST-99999', 'There is no issue TST-99999', 'there never was one with this ID'],
-    ['/issue/not-an-id', 'There is no issue not-an-id', 'there never was one with this ID'],
+    ['/issue/TST-99999', 'There is no issue TST-99999', 'There is no issue TST-99999'],
+    ['/issue/not-an-id', 'There is no issue not-an-id', 'an ID looks like ABC-12'],
   ] as const) {
     const page = await openWindow({ ...shell, path: address, mayComplain: true })
     await expect(page.getByRole('heading', { name: title }), address).toBeVisible()
@@ -747,13 +749,33 @@ test('the old ID of an issue that went to another team leads to the new one', as
   await expect(heading(page, 'Inbox')).toBeVisible()
 })
 
+test('an issue goes to another team while “New issue” stands over its page: that stays, and the page under it has the new address after', async ({ nonlinear, openWindow }) => {
+  await nonlinear.call({ owner: { add_team: { prefix: 'WEB', name: 'Website' } } })
+  const page = await openWindow({ ...shell, path: '/issue/TST-4' })
+  await expect(heading(page, 'TST-4')).toBeVisible()
+  await page.keyboard.press('c')
+  const title = page.getByRole('dialog', { name: 'New issue' }).getByLabel('Title')
+  await title.pressSequentially('Card the')
+  await nonlinear.call({ owner: { move_to_team: { ids: ['TST-4'], team: 'WEB', had: {} } } })
+  // The page under it knows by now.
+  await expect(page.locator('main .made-up a')).toHaveAttribute('href', '/team/WEB/issues')
+  await expect(title).toBeFocused()
+  await page.keyboard.type(' fleece')
+  await expect(title).toHaveValue('Card the fleece')
+  expect(path(page)).toBe('/new')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect.poll(() => path(page)).toBe('/issue/WEB-1')
+  await expect(heading(page, 'WEB-1')).toBeVisible()
+})
+
 test('an issue that comes back from the trash has its name again', async ({ nonlinear, openWindow }) => {
   const page = await openWindow({ ...shell, path: '/issue/TST-7', mayComplain: true })
   await expect(page).toHaveTitle(/^TST-7, /)
   const { rows } = await nonlinear.call({ window: { rows: { current: { team: 'TST' } } } })
   const held_by = hadBy(rows, 'TST-7')
   await nonlinear.call({ owner: { trash: [{ kind: 'issue', id: 'TST-7', held_by }] } })
-  await expect(page.getByRole('heading', { name: 'There is no issue TST-7' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'TST-7 is in the trash' })).toBeVisible()
   await expect(page).toHaveTitle('Nothing here')
   await nonlinear.call({ owner: { put_back: [{ kind: 'issue', id: 'TST-7' }] } })
   await expect(heading(page, 'TST-7')).toBeVisible()
@@ -1041,7 +1063,7 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
   // Without it: every entry, one after the other, and the edge at the end.
   await skip.focus()
   const reached: string[] = []
-  for (let at = 0; at < 12; at++) {
+  for (let at = 0; at < 14; at++) {
     await keys(page, 'Tab')
     reached.push((await focused(page)).replace(/\d+$/, ''))
   }
@@ -1051,10 +1073,12 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
     'Waiting on you',
     'Inbox',
     'All issues',
+    'Make a project',
     'project ',
     'project ',
     'project ',
     'Crew and accounts',
+    'Trash',
     'Preferences',
     'Width of the sidebar',
     'Change something',
@@ -1196,6 +1220,31 @@ test('in the smallest window nothing is cut off, however wide the sidebar is', a
     // The last entry is in sight, or can be scrolled to.
     await entry(page, 'Preferences').scrollIntoViewIfNeeded()
     await expect(entry(page, 'Preferences')).toBeInViewport({ ratio: 1 })
+  }
+})
+
+test('in the smallest window all of the sidebar is in sight without scrolling, also with long names', async ({ nonlinear, openWindow }, testInfo) => {
+  const long = 'A team with a name that is much longer than any sidebar can be'
+  await nonlinear.call({ owner: { add_team: { prefix: 'LONG', name: long } } })
+  for (const name of [`${long}, one`, `${long}, two`, 'Short']) {
+    await nonlinear.call({ owner: { add_project: { team: 'LONG', name, goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } } })
+  }
+  for (const colorScheme of ['light', 'dark'] as const) {
+    const page = await openWindow({ ...shell, path: '/team/LONG/issues', size: 'least', font: 'lexend', colorScheme })
+    await expect(page.locator('.side-project')).toHaveCount(3)
+    for (const name of ['Crew and accounts', 'Trash', 'Preferences']) await expect(entry(page, name)).toBeInViewport({ ratio: 1 })
+    const { hidden, free } = await page.locator('.side').evaluate((side) => {
+      const [foot, last] = [side.querySelector('.side-foot'), [...side.querySelectorAll('.side-project')].at(-1)]
+      if (!foot || !last) throw new Error('The sidebar has no projects or no foot.')
+      return { hidden: side.scrollHeight - side.clientHeight, free: foot.getBoundingClientRect().top - last.getBoundingClientRect().bottom }
+    })
+    expect(hidden).toBe(0)
+    // Two entries that aren't built here have to have their room too: each takes 34 pixels.
+    expect(free).toBeGreaterThanOrEqual(20 + 2 * 34)
+    await expectNothingCutOff(page)
+    await entry(page, 'Trash').click()
+    await expect(entry(page, 'Trash')).toHaveAttribute('aria-current', 'page')
+    await picture(page, testInfo.outputPath(`sidebar-${colorScheme}.png`))
   }
 })
 
