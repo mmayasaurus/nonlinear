@@ -493,7 +493,8 @@ however long the server is away. If the server says no, it breaks with a `Refuse
   const number = await store.call({ comment: { id: 'TST-14', body } })
   ```
 - `useSend`: for forms and buttons. The callback runs once saved, even after the form goes.
-  It gets `undefined` if the answer expired. `forget` cancels after a no. A second `send` does
+  It gets `undefined` if the answer expired. `forget` cancels after a no. Call `changed` when
+  something else is written or ticked: the no goes, but not if it may have been done. A second `send` does
   nothing while saving. After a fault the same call keeps its number. If it changed, show
   `refused` before sending again. Two `call`s are two things.
   ```tsx

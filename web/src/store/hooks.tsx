@@ -208,6 +208,9 @@ export interface Sending {
   refused: string | undefined
   /** Lets go of what was refused, when somebody closes the form without it. */
   forget: () => void
+  /** Something else stands in the form now, so a no goes. What may have been done all the same
+      stays: only so the next `send` is the same request, or asks first. */
+  changed: () => void
 }
 
 /** For a form that sends one thing: what its parts ask for. If the form goes before the answer
@@ -242,6 +245,9 @@ export function useSend(): Sending {
     isSaving: sent?.retry ? retrying : sent !== undefined && sent.refused === undefined,
     refused,
     forget,
+    changed: () => {
+      if (refused !== undefined && !(one?.mayBeDone && one.before === undefined)) forget()
+    },
     send: (op, then) => {
       if (isOnItsWay.current) return
       // Only the owner in Not saved can take an earlier change along or let it go.

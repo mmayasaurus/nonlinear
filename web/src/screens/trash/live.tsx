@@ -1,6 +1,4 @@
 import { useLayoutEffect, useState } from 'react'
-import { Empty } from '../../parts/empty.tsx'
-import { Words } from '../../parts/long-words.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useNotNow, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
 import type { Unsaved } from '../../store/store.ts'
@@ -10,7 +8,7 @@ import { counted } from '../said/said.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { useUntilShown } from '../shell/until-shown.ts'
 import { calledInTrash, keyOf, withoutAccount } from './thrown.ts'
-import { Trash, TrashEmpty } from './trash.tsx'
+import { Trash, TrashEmpty, TrashNotHere } from './trash.tsx'
 
 // The trash, with what the store has.
 
@@ -36,8 +34,11 @@ export function TrashScreen() {
   const removing = useSend()
   const isBack = useUntilShown<TrashItem>(at)
   // The page says these, whoever sent them and whenever the answer comes. One that stood here long
-  // enough to be read is over when somebody goes on. The others the window says then.
+  // enough to be read is over when somebody goes on. The others the window says then, and all of
+  // them as long as the page has nothing to show.
+  const isThere = trash !== undefined
   useLayoutEffect(() => {
+    if (!isThere) return
     const since = new Map<number, number>()
     const see = () => {
       for (const { key } of store.unsaved().filter(wasRefused)) if (!since.has(key)) since.set(key, performance.now())
@@ -49,15 +50,9 @@ export function TrashScreen() {
       for (const one of store.unsaved().filter(wasRefused)) if (isRead(one) && one.canDrop) one.drop()
       for (const end of ends) end()
     }
-  }, [store])
+  }, [store, isThere])
 
-  if (!trash) {
-    return problem === undefined ? null : (
-      <Empty icon="trash" title="The trash can’t be shown">
-        <Words>{problem}</Words>
-      </Empty>
-    )
-  }
+  if (!trash) return <TrashNotHere problem={problem} />
 
   const refused = unsaved.filter(wasRefused)
   const onPutBack = (item: TrashItem) => {
@@ -92,6 +87,7 @@ export function TrashScreen() {
             onDrop: one.canDrop ? () => { one.drop() } : undefined,
           }
         })}
+        problem={problem}
         off={off}
       />
       <TrashEmpty
@@ -116,9 +112,7 @@ export function TrashScreen() {
         }}
         isRemoving={removing.isSaving}
         error={removing.refused ?? null}
-        onChange={() => {
-          if (removing.refused !== undefined) removing.forget()
-        }}
+        onChange={removing.changed}
         off={off}
       />
     </>

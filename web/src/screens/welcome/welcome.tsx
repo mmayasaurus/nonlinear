@@ -187,7 +187,7 @@ export function StartBackup({ cloud, folder, onChooseFolder, onGo, ...rest }: St
         that folder can read them.
       </p>
       {!isCloud && folder && (
-        <Button look="text" onPress={onChooseFolder} off={rest.isGoing ? SAVING : undefined}>
+        <Button look="text" onPress={onChooseFolder} off={rest.isGoing ? SAVING : rest.off}>
           Choose another folder…
         </Button>
       )}
