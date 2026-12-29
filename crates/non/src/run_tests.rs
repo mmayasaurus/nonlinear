@@ -1,8 +1,14 @@
 use std::ffi::OsString;
+use std::fs;
+use std::time::Duration;
 
-use nonlinear_wire::{AiProgram, RunsOn};
+use nonlinear_wire::{AiProgram, FolderId, Place, RunsOn};
+use tempfile::TempDir;
 
-use super::folders;
+use super::{Trouble, folders, sign_on};
+use crate::client::Client;
+use crate::follow::Follow;
+use crate::identity::{Named, Source};
 
 const ALL: &str = "/home/accounts";
 
@@ -114,4 +120,30 @@ fn the_owners_own_folder_comes_back_after_the_account() {
     let odd = [("CODEX_HOME", one), (KEPT, two)];
     let away = [gone("CODEX_HOME"), gone(KEPT)];
     assert_eq!(changes(None, None, &odd), away);
+}
+
+/// The owner's yes came from this data folder. A look for the key that takes too long mustn't
+/// lose which one that was: without it nobody would see that there is another one by now.
+#[test]
+fn a_start_that_is_late_still_knows_the_data_folder_of_the_yes() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("nonlinear.lock"), "").unwrap();
+    let folder = FolderId::of(dir.path()).unwrap();
+    let mut client = Client::hurried(dir.path().into(), Duration::ZERO);
+    client.folder = Some(folder);
+    let named = Named {
+        name: "agent-a".into(),
+        source: Source::File("/work/.fleet-agent".into()),
+    };
+    let mut follow = Follow::new(&Place {
+        program: "test".into(),
+        folder: "/work".into(),
+        worktree: None,
+        session: Some("run-1".into()),
+        program_run: None,
+        settings: None,
+    });
+    let signed = sign_on(client, &named, &mut follow, Duration::ZERO, &mut None);
+    assert!(matches!(signed, Err(Trouble::Later(_))));
+    assert_eq!(follow.folder, Some(folder));
 }

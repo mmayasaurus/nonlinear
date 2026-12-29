@@ -19,7 +19,7 @@ use common::fake::{Answer, Fake, Seen};
 use common::mcp::Mcp;
 use common::{Agent, Said, Server, Team, non, program, run};
 use nonlinear_core::testing::owner_ctx;
-use nonlinear_wire::{AskView, NameFolder};
+use nonlinear_wire::{AskView, NameFolder, ServerFile};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -743,10 +743,10 @@ fn calls(fake: &Fake) -> Vec<(String, String)> {
     fake.asked().iter().map(call).collect()
 }
 
-/// A folder with a file and a server that stands in. The first yes to its name is from before
-/// Nonlinear goes back to a backup, which it does in the middle of this call. In the backup the
-/// owner has said this.
-fn that_goes_back(during: &'static str, says: &'static str) -> (TempDir, Fake) {
+/// A folder with a file and a server that stands in. The first answer about its name is from
+/// before Nonlinear goes back to a backup, which it does in the middle of this call. In the backup
+/// the owner has said the second one.
+fn that_goes_back(during: &'static str, says: [&'static str; 2]) -> (TempDir, Fake) {
     let (dir, _) = with_a_stand_in(|| Answer::HangUp);
     let home = dir.path().join("home");
     let here = home.clone();
@@ -755,7 +755,7 @@ fn that_goes_back(during: &'static str, says: &'static str) -> (TempDir, Fake) {
         let op = seen.json()["op"].clone();
         let is = |name: &str| op == name || op.get(name).is_some();
         let answer = match () {
-            () if is("name_in_folder") => json!(if went_back { says } else { "yes" }),
+            () if is("name_in_folder") => json!(says[usize::from(went_back)]),
             () if is("runs_on") => json!({
                 "label": null, "known": true, "program": null, "folder": null, "all": "/work",
             }),
@@ -778,7 +778,7 @@ fn what_the_owner_said_before_nonlinear_went_back_starts_nobody() {
     for during in ["name_in_folder", "runs_on", "sign_on"] {
         for says in ["no", "asked", "yes"] {
             let what = format!("{during}, {says}");
-            let (dir, fake) = that_goes_back(during, says);
+            let (dir, fake) = that_goes_back(during, ["yes", says]);
             let mut command = non(&dir.path().join("home"), &dir.path().join("work"));
             command
                 .env("PATH", "/usr/bin:/bin")
@@ -815,13 +815,94 @@ fn what_the_owner_said_before_nonlinear_went_back_starts_nobody() {
     }
 }
 
+/// Nor does a no from before keep anybody from starting who has a yes by now.
+#[test]
+fn a_no_from_before_nonlinear_went_back_keeps_nobody_from_starting() {
+    let (dir, fake) = that_goes_back("name_in_folder", ["no", "yes"]);
+    let mut command = non(&dir.path().join("home"), &dir.path().join("work"));
+    command
+        .env("PATH", "/usr/bin:/bin")
+        .env("NON_TEST_LONGEST", "60")
+        .args(["run", "--", "/bin/sh", "-c", SHOW]);
+    let said = run(command, None);
+    assert!(
+        said.code == Some(0) && said.out.starts_with("agent-a|["),
+        "{said:?}, {:?}",
+        calls(&fake)
+    );
+}
+
+/// After the yes it is a run like any other: it knows the number and the key of its agent, and
+/// keeps both if the key file goes away or the server says nothing more. So its companion can
+/// still speak for it.
+#[test]
+fn after_a_yes_a_run_keeps_who_it_is_without_a_key_file_and_without_an_answer() {
+    for is_silent in [false, true] {
+        let (dir, _) = with_a_stand_in(|| Answer::HangUp);
+        let (home, work) = (dir.path().join("home"), dir.path().join("work"));
+        let keys = json!({ "crew:1": "AGENT-A", "AGENT-A": "key" });
+        fs::write(home.join("keys.json"), keys.to_string()).unwrap();
+        let (here, mut looks, mut asked) = (home.clone(), 0, 0);
+        let fake = Fake::without_proof(&home, move |seen| {
+            let op = seen.json()["op"].clone();
+            if seen.is_health() {
+                looks += 1;
+                // The first one is for the question. The key was looked up after it.
+                if looks == 2 && !is_silent {
+                    fs::rename(here.join("keys.json"), here.join("away")).unwrap();
+                }
+                return common::fake::health(&ServerFile::read(&here).unwrap(), seen);
+            }
+            if op.get("name_in_folder").is_some() {
+                return Answer::ok(json!("yes"));
+            }
+            asked += 1;
+            match is_silent && asked == 1 {
+                true => Answer::Silence,
+                false => Answer::ok(Value::Null),
+            }
+        });
+        let mut command = non(&home, &work);
+        let script = format!("{SHOW} > here; read -r done");
+        command
+            .env("PATH", "/usr/bin:/bin")
+            .env("NON_TEST_LONGEST", "5")
+            .args(["run", "--stdin", "--", "/bin/sh", "-c", &script])
+            .stderr(Stdio::null());
+        let mut program = Running(command.stdin(Stdio::piped()).spawn().unwrap());
+        let there = work.join("here");
+        until("the program is there", || {
+            fs::read_to_string(&there).is_ok_and(|text| text.ends_with('\n'))
+        });
+        let number = json!([fake.file.folder, 1, "AGENT-A"]);
+        assert_eq!(
+            fs::read_to_string(&there).unwrap(),
+            format!("agent-a|{number}|a run\n"),
+            "{is_silent}"
+        );
+        writeln!(program.0.stdin.take().unwrap(), "done").unwrap();
+        assert!(program.0.wait().unwrap().success());
+        until("the companion says that it is over", || {
+            calls(&fake).iter().any(|(op, _)| op == "run")
+        });
+        let calls = calls(&fake);
+        let (questions, others): (Vec<_>, Vec<_>) =
+            calls.iter().partition(|(op, _)| op == "name_in_folder");
+        assert_eq!(questions.len(), 1, "{is_silent}: {calls:?}");
+        assert!(
+            others.iter().all(|(_, key)| key == "Bearer key"),
+            "{is_silent}: {calls:?}"
+        );
+    }
+}
+
 /// A command and a hook go on in the data folder that gave the answer, or not at all.
 #[test]
 fn a_yes_from_before_nonlinear_went_back_does_nothing_in_another_data_folder() {
     let start = claude("run-1");
     let commands: [&[&str]; 2] = [&["claim", "TST-1"], &["hook", "--program", "claude"]];
     for words in commands {
-        let (dir, fake) = that_goes_back("name_in_folder", "no");
+        let (dir, fake) = that_goes_back("name_in_folder", ["yes", "no"]);
         let (home, work) = (dir.path().join("home"), dir.path().join("work"));
         let mut command = non(&home, &work);
         command

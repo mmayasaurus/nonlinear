@@ -26,7 +26,7 @@ use nix::unistd::{close, setsid};
 use nonlinear_wire::{FolderId, NameCounts, Op, Place, Report, SettingsOf};
 use serde::{Deserialize, Serialize};
 
-use crate::client::{Client, ClientError, WAIT, named_home};
+use crate::client::{Client, ClientError, RunCrew, WAIT, named_home};
 use crate::hook::within;
 use crate::new_folder::InFile;
 use crate::output::{To, What, print};
@@ -60,6 +60,8 @@ pub(crate) struct Follow {
     pub(crate) folder: Option<FolderId>,
     /// Passed only on the pipe with the place. Never look up a new owner of the old name.
     pub(crate) key: Option<String>,
+    /// A run can know its number before its key file is there.
+    pub(crate) crew: Option<RunCrew>,
     /// Where the run is, and what it is called.
     pub(crate) place: Place,
     /// Whether `non run` could sign on. If not, this does once it can.
@@ -77,6 +79,7 @@ impl Follow {
         Follow {
             folder: None,
             key: None,
+            crew: None,
             place: place.clone(),
             signed_on: false,
             waits_for: None,
@@ -121,6 +124,14 @@ impl Follow {
 
     fn say_to(&mut self, mut client: Client, op: Op, wait: Duration) -> Result<(), ClientError> {
         // Only the launcher can look up a key by name. By now that name may be taken.
+        if self.key.is_none()
+            && let Some(crew) = &self.crew
+        {
+            client.folder = Some(crew.0);
+            client.bind(crew.clone());
+            self.key = client.local_crew_key(&crew.2)?;
+            self.folder = client.folder;
+        }
         client.run_key = Some(self.key.clone().ok_or(ClientError::NotRunning)?);
         client.folder = self.folder;
         let mut place = self.place.clone();
