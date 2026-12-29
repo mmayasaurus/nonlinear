@@ -885,6 +885,25 @@ test.describe('the wheel, and an agent in the same list', () => {
     expect(await pressedLines(page)).toEqual(['line 7'])
   })
 
+  // A row that is hovered is enough for a change in the list. On a slow Mac that comes in between.
+  for (const [what, isAbove] of [['below: what the wheel brought takes the press', false], ['above: what that brought waits', true]] as const) {
+    test(`the list changes before the page hears that the wheel has scrolled it, ${what}`, async ({ page }) => {
+      const { list } = await lines(page)
+      await turn(page, list, 40)
+      await page.clock.runFor(1000)
+      await unheard(page, 'scroll scrollend')
+      await quiet(page)
+      await turn(page, list, 80)
+      if (isAbove) await agentAdds(page)
+      else await list.evaluate((list) => { list.append(document.createElement('button')) })
+      await unheard(page, '')
+      await list.evaluate((list) => list.dispatchEvent(new Event('scroll')))
+      await stands(page)
+      await press(page)
+      expect(await pressedLines(page)).toEqual(isAbove ? [] : ['line 9'])
+    })
+  }
+
   // WebKit scrolls beside the page. So a busy page can hear of the wheel only after the scroll.
   for (const [when, turned] of [['the first turn', false], ['a turn after another one', true]] as const) {
     for (const isSaid of [false, true]) {

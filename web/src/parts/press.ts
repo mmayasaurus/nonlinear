@@ -301,6 +301,14 @@ function isIn({ left, right, top, bottom }: DOMRect, { x, y }: Place): boolean {
   return x >= left && x <= right && y >= top && y <= bottom
 }
 
+/** How far the wheel has rolled the list since this was written, without the page having heard of it.
+    After the end of a turn it is the page that scrolls. */
+function rolledSince({ list, scrolled }: Note): Place {
+  if (!isByWheel() || !turn?.around.includes(list)) return { x: 0, y: 0 }
+  const now = scrolledBy(list)
+  return { x: now.x - scrolled.x, y: now.y - scrolled.y }
+}
+
 /** Writes down anew what lies where, after the wheel or the page has scrolled the list, or after an
     agent has changed it. What comes under the pointer by that was brought by them. But nobody
     brought what lay there before and still does, also if WebKit had to scroll the list for that. */
@@ -308,25 +316,29 @@ function writeDown(by: 'wheel' | 'page' | 'agent') {
   if (!note) return
   const { list, lay, drawing } = note
   const now = by === 'wheel' ? undefined : { at: performance.now(), during: drawing === undefined ? SEEN : LOOKED }
+  // The wheel may have scrolled it as well by now. What has kept its place in the list only rolled along.
+  const since = rolledSince(note)
   note.scrolled = scrolledBy(list)
   note.lay = new Map([...list.querySelectorAll(TAKES)].map((one) => {
     const [what, before] = [whatTakes(one), lay.get(one)]
-    const wasThere = before && last && isSame(before.what, what) && isIn(before.box, last)
-    return [one, { what, box: one.getBoundingClientRect(), brought: wasThere ? before.brought : now }]
+    const box = one.getBoundingClientRect()
+    const isIt = before !== undefined && isSame(before.what, what)
+    if (isIt && last && isIn(before.box, last)) return [one, { what, box, brought: before.brought }]
+    const isInPlace = isIt && Math.abs(before.box.left - since.x - box.left) <= 1 && Math.abs(before.box.top - since.y - box.top) <= 1
+    return [one, { what, box, brought: isInPlace && by === 'agent' ? undefined : now }]
   }))
   // WebKit may have said what lies there before the page heard of the scroll.
   const its = layOf(under)
   if (its) judge(under, its)
 }
 
-/** What is written about this, if it still lies where the pointer is. Until the end of a turn, the
-    wheel may have rolled the list without the page having heard of it. Then it brought what didn't
-    lie there before. */
+/** What is written about this, if it still lies where the pointer is. If the wheel has rolled the list
+    since, it brought what didn't lie there before. */
 function layOf(now: Under): Lay | undefined {
   const lay = now.one ? note?.lay.get(now.one) : undefined
   if (!note || !lay || !last || !isSame(lay.what, now)) return undefined
-  const to = isByWheel() && turn?.around.includes(note.list) ? scrolledBy(note.list) : note.scrolled
-  if (!isIn(lay.box, { x: last.x + to.x - note.scrolled.x, y: last.y + to.y - note.scrolled.y })) return undefined
+  const since = rolledSince(note)
+  if (!isIn(lay.box, { x: last.x + since.x, y: last.y + since.y })) return undefined
   return isIn(lay.box, last) ? lay : { ...lay, brought: undefined }
 }
 
