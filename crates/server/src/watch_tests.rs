@@ -280,6 +280,25 @@ fn a_stopped_watch_leaves_no_old_git_failures_for_the_next_one() {
     assert_eq!(again.pause(&how, Why::Git), Duration::from_secs(5));
 }
 
+/// A round asks each watch why it ended, and puts new ones in the place of some later on. One
+/// that ends between the two has told nobody why. It has to stay until the next round has asked,
+/// or nobody would ever hear it, and another would begin at once, without a pause.
+#[test]
+fn a_watch_that_ends_in_the_middle_of_a_round_says_why_before_another_takes_its_place() {
+    let soon = Watching {
+        look: Duration::ZERO,
+        between: Duration::ZERO,
+        ..quick()
+    };
+    let (mut watch, go_on) = watch_that(Err(Why::WatchLimit));
+    assert_eq!(watch.has_ended(), None);
+    drop(go_on);
+    wait_for_the_end(&watch);
+    assert!(!watch.can_begin_again(&soon), "nobody has heard why yet");
+    assert_eq!(watch.has_ended(), Some(Why::WatchLimit));
+    assert!(watch.can_begin_again(&soon));
+}
+
 #[test]
 fn why_a_watch_ended_is_said_once_and_decides_when_it_is_tried_again() {
     // Neither pause is over while this runs, or both are.
