@@ -1072,6 +1072,15 @@ test.describe('the trash', () => {
     await aMoment(page)
     await aboutDrafts(page).getByRole('button', { name: 'Remove them too' }).press('Enter')
     await expect(aboutDrafts(page)).toContainText('The drafts have changed since then.')
+    // Try the next key at the very moment the question goes, even on a slow computer.
+    await aboutDrafts(page).evaluate((box) => {
+      new MutationObserver((_, watch) => {
+        if (box.isConnected) return
+        watch.disconnect()
+        const key = new KeyboardEvent('keydown', { key: 'x', bubbles: true, cancelable: true })
+        document.body.dataset['keyHeld'] = String(!document.body.dispatchEvent(key))
+      }).observe(document.body, { childList: true, subtree: true })
+    })
     const sent: Call[] = []
     page.on('request', (request) => {
       if (request.postData()?.includes('"empty_trash"')) sent.push(request.postDataJSON() as Call)
@@ -1079,6 +1088,7 @@ test.describe('the trash', () => {
     await nonlinear.stop()
     await nonlinear.startAgain({ folder: before })
     await expect(aboutDrafts(page)).toHaveCount(0, { timeout: 30_000 })
+    await expect(page.locator('body')).toHaveAttribute('data-key-held', 'true')
     await expect(page.getByRole('status', { name: 'Nonlinear doesn’t answer' })).toHaveCount(0, { timeout: 30_000 })
     await expect(ask(page)).toHaveCount(0)
     await expect(page.locator('.not-saved-bar')).toHaveCount(0)
@@ -1117,6 +1127,46 @@ test.describe('the trash', () => {
     await aMoment(page)
     await page.keyboard.press('Escape')
     await expect(ask(page)).toHaveCount(0)
+  })
+
+  test('putting the last thing back while Remove them too has focus leaves the keys in the dialog', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear.call, 'Dye the wool')
+    await throwAway(nonlinear, id)
+    await draft(nonlinear, id, 'comment')
+    const page = await openWindow({ path: '/trash', mayComplain: true })
+    await askAboutOne(page)
+    await expect(aboutDrafts(page).getByRole('button', { name: 'Remove them too' })).toBeFocused()
+    await nonlinear.call({ owner: { put_back: [{ kind: 'issue', id }] } })
+    await expect(ask(page).getByRole('button', { name: 'Nothing is ticked' })).toBeDisabled()
+    await expect(ask(page)).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(ask(page)).toHaveCount(0)
+  })
+
+  test('a pointer press that turns off Keep everything leaves the keys in the dialog', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear.call, 'Dye the wool')
+    await throwAway(nonlinear, id)
+    await draft(nonlinear, id, 'comment')
+    const page = await openWindow({ path: '/trash', mayComplain: true })
+    await askAboutOne(page)
+    const box = aboutDrafts(page)
+    const answer = await holdFirst(page, 'empty_trash', { reaches: false })
+    const keep = box.getByRole('button', { name: 'Keep everything' })
+    await aMoment(page)
+    await keep.focus()
+    await expect(keep).toBeFocused()
+    await box.getByRole('button', { name: 'Remove them too' }).click()
+    await expect(keep).toBeDisabled()
+    await expect(box).toBeFocused()
+    await box.getByRole('button', { name: 'Tick none' }).hover()
+    await expect(page.getByRole('tooltip')).toContainText('Not while these are being removed')
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('tooltip')).toHaveCount(0)
+    await expect(box).toBeVisible()
+    answer.go({ no: 'Try again.' })
+    await expect(box).toContainText('Try again.')
+    await page.keyboard.press('Escape')
+    await expect(box).toHaveCount(0)
   })
 
   test('a yes about drafts is only for the words shown, even when the answer is slow', async ({ nonlinear, openWindow }) => {

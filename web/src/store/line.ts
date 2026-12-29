@@ -595,10 +595,18 @@ export class Line {
   }
 
   #remember(before: Before[], entry: Before, shown?: string): string | undefined {
-    // Neither a question about drafts nor a yes to it can be saved again on other data.
     const { op } = entry
     if (typeof op === 'object' && 'owner' in op && typeof op.owner === 'object'
-      && 'empty_trash' in op.owner && (shown !== undefined || !Array.isArray(op.owner.empty_trash))) return
+      && 'empty_trash' in op.owner) {
+      // Leave unanswered questions behind. Keep a confirmed removal, but ask again on the new data.
+      if (shown !== undefined) return
+      const empty = op.owner.empty_trash
+      if (!Array.isArray(empty)) {
+        entry.op = { owner: { empty_trash: empty.these } }
+        // It is another request than the one that may be done, so it gets a number of its own.
+        delete entry.repeat
+      }
+    }
     // A submitted text can still have a draft while it waits for its answer.
     const pref = prefOf(op)
     // A removal has no words to keep. The same key can name another draft now.

@@ -16,6 +16,12 @@ import type { What } from '../src/wire/What.ts'
 const core = join(import.meta.dirname, '../../crates/core/src/prefs.rs')
 const src = join(import.meta.dirname, '../src')
 
+const writtenFields = (code: string) => Array.from(code.matchAll(/\bwrite\('([^']+)'[),]/g), ([, field = '']) => field)
+
+test('both a field setter and a direct draft write name their field', () => {
+  expect(writtenFields("write('team')\ndrafts.write('note', text)")).toEqual(['team', 'note'])
+})
+
 test.skipIf(!existsSync(core))('the core tries the draft names of the window, gallery and phone before emptying the trash', () => {
   const forms = readFileSync(core, 'utf8').split('fn what_the_window_and_phone_keep_each_draft_with()')[1]?.split('];')[0] ?? ''
   const names = [...forms.matchAll(/"(draft\.[^"]+)"/g)].map(([, name = '']) => name)
@@ -27,7 +33,9 @@ test.skipIf(!existsSync(core))('the core tries the draft names of the window, ga
   // Fixed names like Welcome are easy to miss: they don't come from a What.
   for (const file of globSync('**/*.{ts,tsx}', { cwd: src, exclude: ['**/*.test.*', 'wire/**'] })) {
     const code = readFileSync(join(src, file), 'utf8')
-    for (const [, arg = ''] of code.matchAll(/(?<!`)\buseDrafts\(([^)\n]+)\)/g)) {
+    const calls = [...code.matchAll(/(?<!`)\buseDrafts\(([^)\n]+)\)/g)]
+    for (const [i, call] of calls.entries()) {
+      const arg = call[1] ?? ''
       // A declaration, the issue itself, or one of the builders exercised below.
       if (arg.includes(': string') || ['id', 'line.issue', 'issue.id', 'of'].includes(arg)
         || /^(aboutOf\(|aboutAgent\(|ask\.issue \?\? )/.test(arg)) continue
@@ -36,7 +44,8 @@ test.skipIf(!existsSync(core))('the core tries the draft names of the window, ga
         : /^'([^']+)'$/.exec(arg)?.[1]
       if (!about) throw new Error(`Check what the drafts in ${file} belong to: useDrafts(${arg})`)
       hasDrafts(about)
-      for (const [, field] of code.matchAll(/\bwrite\('([^']+)'\)/g)) if (field) check(about, field)
+      // Several screens in one file can each have their own write.
+      for (const field of writtenFields(code.slice(call.index, calls[i + 1]?.index))) check(about, field)
     }
   }
   check(ABOUT, NAME)

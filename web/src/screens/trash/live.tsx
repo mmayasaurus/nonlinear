@@ -1,5 +1,6 @@
 import { useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import { Empty } from '../../parts/empty.tsx'
+import { restKeys } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useNotNow, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
@@ -37,6 +38,14 @@ export function TrashScreen() {
   const [asking, setAsking] = useState<{ data: number; sent?: { these: ShownInTrash[]; drafts?: DraftQuestion } }>()
   // Going back to a backup ends the question, even if the same things are in its trash.
   const open = asking?.data === data
+  const [closed, setClosed] = useState<number>()
+  if (asking && !open) {
+    setAsking(undefined)
+    setClosed(data)
+  }
+  useLayoutEffect(() => {
+    if (closed !== undefined) restKeys()
+  }, [closed])
   const sent = open ? asking.sent : undefined
   const removing = useSend()
   // Keep the question while its answer travels, also if that same call has to be tried again.

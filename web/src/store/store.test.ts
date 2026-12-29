@@ -5346,24 +5346,46 @@ test('a question can stay through a restart with the same data but not a return 
   expect(store.data()).not.toBe(data)
 })
 
-test.each(['first question', 'waiting', 'refused'])('a question about drafts stays with the data it was for (%s)', async (how) => {
+test.each(['first', 'second'])('an unanswered %s question about drafts stays with the data it was for', async (shown) => {
   const server = one()
   const store = await open(server)
   server.byHand.add('empty_trash')
   const these = [{ kind: 'issue' as const, id: 'TST-1', at: 10 }]
-  const empty_trash = how === 'first question' ? these : { these, anyway: 'first' }
+  const empty_trash = shown === 'first' ? these : { these, anyway: 'first' }
   const answer = outcome(store.call({ owner: { empty_trash } }))
-  if (how !== 'waiting') {
-    const shown = how === 'first question' ? 'first' : 'second'
-    held(server).refuse(409, 'Remove these too?', { shown })
-    await answer
-    expect(store.unsaved()[0]?.shown).toBe(shown)
-  }
-  await loadBackup(server, store)
+  held(server).refuse(409, 'Remove these too?', { shown })
   await answer
-  // Neither the first answer nor the second question belongs in Not saved.
+  expect(store.unsaved()[0]?.shown).toBe(shown)
+  await loadBackup(server, store)
   expect(store.unsaved()).toEqual([])
   expect(store.unshown()).toEqual([])
+})
+
+test.each(['sending', 'waiting', 'undo', 400, 409, 500])('a backup keeps a confirmed emptying without the earlier yes (%s)', async (how) => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('empty_trash')
+  const these = [{ kind: 'issue' as const, id: 'TST-1', at: 10 }]
+  if (how === 'waiting' || how === 'undo') {
+    server.goAway()
+    await until('away', () => store.standing().is === 'away')
+  }
+  const answer = outcome(store.call({ owner: { empty_trash: { these, anyway: 'first' } } }))
+  if (typeof how === 'number') {
+    held(server).refuse(how, 'Try again.')
+    await answer
+  }
+  const undo = how === 'undo' ? store.unsaved()[0]?.drop() : undefined
+  await loadBackup(server, store)
+  await answer
+  undo?.()
+  const op = { owner: { empty_trash: these } }
+  expect(store.unshown()).toMatchObject([{ op, says: words.otherData, mayBeDone: how === 'sending' || how === 500 }])
+  store.unshown()[0]?.again()
+  const retry = held(server)
+  expect(retry.call.op).toEqual(op)
+  retry.refuse(409, 'Remove these too?', { shown: 'new' })
+  await until('a new question', () => store.unsaved()[0]?.shown === 'new')
 })
 
 const withExpectations: [string, Op][] = [

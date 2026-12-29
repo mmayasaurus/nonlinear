@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { FromOutside, ProjectMark, StatusMark } from '../../icons/marks.tsx'
@@ -7,7 +7,7 @@ import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { Field } from '../../parts/field.tsx'
-import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { restKeys, useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
@@ -218,6 +218,19 @@ function Emptying({ trash, onClose, onRemove, isRemoving, drafts: asked, error =
   const hasFiles = chosen.some(({ kind, holds }) => kind === 'file' || holds.files > 0)
   const isAll = chosen.length === items.length
   const isSure = typed.trim().toLowerCase() === WORD
+  const cantRemove = !isSure || chosen.length === 0
+  // Unlike the list of drafts, the buttons stay in place when they lose focus.
+  const previous = useRef({ cantRemove, isRemoving })
+  useLayoutEffect(() => {
+    const was = previous.current
+    previous.current = { cantRemove, isRemoving }
+    const turnedOff = (cantRemove && !was.cantRemove) || (isRemoving && !was.isRemoving)
+    if (!turnedOff) return
+    const has = document.activeElement
+    if (has && has !== document.body) return
+    if (cantRemove) restKeys()
+    dialog.current?.focus()
+  }, [cantRemove, isRemoving])
   const untilDay = useClock((now) => (until === null ? '' : when(until, now, 'plain')))
   // While it removes, what is ticked is what goes. Nothing can be added to it.
   const busy = off ?? (isRemoving ? 'Not while these are being removed' : undefined)
@@ -275,7 +288,7 @@ function Emptying({ trash, onClose, onRemove, isRemoving, drafts: asked, error =
           </Button>
           <Button
             look="danger"
-            isDisabled={!isSure || chosen.length === 0}
+            isDisabled={cantRemove}
             isPending={isRemoving}
             onPressStart={begins}
             onPress={() => {
