@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use super::join::join;
-use super::pieces::pieces;
+use super::pieces::{Piece, pieces};
 use super::random_tests::{Dice, SHORT, rounds};
 
 /// The words of a line, and whether its box is ticked.
@@ -327,11 +327,15 @@ fn a_list_begins_where_somebody_said() {
             let shared = all.find(|it| is_in(&ours, it.0) && is_in(&theirs, it.0));
             let is_in_both = |it: &(usize, usize)| ours.contains(it) && theirs.contains(it);
             let is_same = is_known(top) && (is_mixed || shared.is_some_and(is_in_both));
+            // A number that is wider or less wide doesn't go in if the point has more lines.
+            let width = |number: usize| number.to_string().len();
+            let is_wide = |said: usize| has_more && width(said) != width(top.1);
             match (first.1, second.1) {
                 (Some(a), Some(b)) if a != b => is_same || is_other(&ours) || is_other(&theirs),
-                // A wider number doesn't go in if the point has more lines.
-                (Some(said), _) => top.1 == said || is_other(&ours) || has_more && is_same,
-                (None, Some(said)) => top.1 == said || is_other(&theirs) || has_more && is_same,
+                (Some(said), _) => top.1 == said || is_other(&ours) || is_wide(said) && is_same,
+                (None, Some(said)) => {
+                    top.1 == said || is_other(&theirs) || is_wide(said) && is_same
+                }
                 // Then only points went or came.
                 (None, None) => true,
             }
@@ -347,8 +351,11 @@ fn a_list_begins_where_somebody_said() {
             has_place || strange.is_none(),
             "{strange:?}\n{texts:?}\n{joined:?}"
         );
-        // At a place, the text has the first one's words. Only the number can be another one.
         let parts = pieces(&joined.text);
+        // The second paragraph of a point still belongs to it.
+        let is_alone = |piece: &Piece| joined.text[piece.from..piece.to].trim() == "more";
+        assert!(!parts.iter().any(is_alone), "{texts:?}\n{joined:?}");
+        // At a place, the text has the first one's words. Only the number can be another one.
         for place in &joined.places {
             if let (Some(piece), Some(first)) = (place.piece, &place.first) {
                 let piece = &parts[piece as usize];
