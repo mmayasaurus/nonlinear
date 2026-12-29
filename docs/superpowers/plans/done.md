@@ -14,7 +14,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | Task | State | Pull requests | What is missing |
 |---|---|---|---|
 | 1a/1 | finished | #1 | |
-| 1a/2 | finished | #13, #15, #36 | |
+| 1a/2 | begun | #13, #15, #36 | The hooks were tried in both programs. The note still calls two things not known: a session in the Claude desktop app, and what stays of a session in Codex. |
 | 1a/3 | finished | #3 | |
 | 1a/4 | finished | #4 | |
 | 1a/5 | finished | #5 | |
@@ -28,7 +28,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 1a/13 | finished | #14 | |
 | 1a/14 | finished | #25, #36 | |
 | 1a/15 | finished | #43 | |
-| 1a/16 | finished | #49 | |
+| 1a/16 | begun | #49 | The proofs run with the real programs. The tries with a real agent (Step 5, and points 6 and 7 of `docs/notes/stage-1a-results.md`) are the owner's and aren't written down. |
 | start/1 | finished | #27 | |
 
 ## The window
@@ -110,7 +110,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 12/1 | begun | #32, #34, #93 | The drawings are there. The results of the trial with real accounts aren't written down. |
 | 12/2 | finished | #78 | |
 | 12/3 | finished | #109 | |
-| 12/5a | finished | #76 | |
+| 12/5a | begun | #76 | It is built and in use. Not sure: the one test with the real Keychain, which only the owner runs, isn't written down. |
 | 12/6 | begun | #143 | The pages are built with made-up chats. They aren't connected to the server. |
 | 12/7 | begun | | Pull request 149, which is open, has it with made-up chats. |
 | 12/8 | begun | #143 | The pages are built with made-up chats. They aren't connected to the server. |

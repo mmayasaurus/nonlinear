@@ -15,6 +15,8 @@ A question that was asked already keeps its words here. A new wording would be a
 
 | Task | Title | Waits for |
 |---|---|---|
+| 1a/2 | Try the hooks in the Claude app and in Codex, by hand | nothing |
+| 1a/16 | Let real agents work from start to end, also with Nonlinear closed | nothing |
 | 1b/7 | The Mac app: what is left to try by hand | nothing |
 | 1b/9 | The list and the board, with your real issues | nothing |
 | 1b/10 | The page of one issue, with everything on it | nothing |
@@ -348,6 +350,7 @@ A question that was asked already keeps its words here. A new wording would be a
 | 12/3b | | 12/1, 12/3 |
 | 12/4 | Talk with Codex | 12/1, 12/3 |
 | 12/5 | | 12/3 |
+| 12/5a | Try the real Keychain once | nothing |
 | 12/5b | Talk with a model that llama.cpp runs | |
 | 12/5c | Talk with models in Ollama and LM Studio | |
 | 12/5d | Talk with a model on another computer of yours | |
@@ -496,9 +499,23 @@ A question that was asked already keeps its words here. A new wording would be a
 | finding/11 | | finding/10 |
 | finding/12 | Prove what the map of the code brings | finding/11 |
 
+
 ## What "done" means, and questions
 
 Each task has a heading of its own. The first answer is the pick.
+
+### 1a/2
+
+- Done: A session in the Claude desktop app is seen or not seen by its hooks, and the note says which.
+- Done: It is written down whether a session in Codex keeps its number after it was shortened or cleared.
+- Done: It is written down whether approved hooks run in `codex exec`.
+
+### 1a/16
+
+- Done: A real Claude session took the next issue, commented on it and finished it, and the history shows each step.
+- Done: The same was done by a real Codex.
+- Done: Nonlinear was closed while an agent worked, and the agent carried on.
+- Done: What happened is in `docs/notes/stage-1a-results.md`.
 
 ### 1b/7
 
@@ -692,6 +709,15 @@ Each task has a heading of its own. The first answer is the pick.
 - Choice: No
 - Because: The screen may still go dark. Closing the lid should still put it to sleep, which isn't tried.
 
+### 6/18
+
+- Done: Somebody who never worked on the piece checks it, from another family of models if the yes has one.
+- Done: If only the same family is there, the check says so. If nobody is, the owner checks.
+- Done: The orchestrator never checks, nor does whoever planned it, helped or gave the opinion.
+- Done: The check happens before the merge, and a new commit makes it old.
+- Done: When a check fails, another family is asked for an opinion.
+- Done: All other tests that the plan names for this task pass, too.
+
 ### 6/19
 
 - Question: May the orchestrator merge what is clean and proven by itself?
@@ -712,6 +738,28 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: It is known how often the answer is a word from the list.
 - Done: The owner has compared 20 real first messages with what was picked.
 - Done: What the numbers change in the plan is corrected there.
+
+### 6c/27
+
+- Done: Each case in the plan's table gives the accounts that the table says, in that order.
+- Done: An account without room is left out, and the reason names the limit that stopped it.
+- Done: Paid use comes last, and only where the owner turned it on.
+- Done: Who had a part in the work doesn't check it, unless the team takes anybody.
+- Done: A choice of the owner's with several names keeps their order.
+
+### 6d/46
+
+- Done: Each sentence in the plan's table is heard in the way that the table says.
+- Done: What can be made sure is made sure, and what can't is said at the moment that counts.
+- Done: A rule for one project, one agent or one kind of work reaches nobody else.
+- Done: Where a program can't be told in one way, it is told in the next.
+
+### 7/1
+
+- Done: A person has read the 40 joined pages and said where they read badly.
+- Done: It is written down what VoiceOver says of a page with each kind of block.
+- Done: Dictation, the Mac's spelling help and a Japanese keyboard were each tried in the editor.
+- Done: What is wrong there gets the way out that the plan names.
 
 ### 7/2
 
@@ -750,6 +798,16 @@ Each task has a heading of its own. The first answer is the pick.
 - Pick: At once, each with "Take back"
 - Choice: It waits for my yes
 - Because: Waiting makes two steps of every change.
+
+### 8/6
+
+- Done: The text of a canvas says what is on it in under 1,500 words, and what it left out.
+- Done: Every text that somebody wrote is quoted.
+- Done: A change that comes too late says what stands there now, and which number to use next.
+- Done: Waiting ends by itself, after the time that the plan names.
+- Done: A picture comes as an image in the answer.
+- Done: Each command can answer as JSON.
+- Done: All other tests that the plan names for this task pass, too.
 
 ### 8/7
 
@@ -1022,6 +1080,13 @@ Each task has a heading of its own. The first answer is the pick.
 
 ### 9e/12
 
+- Done: The issue is found by the claim in this worktree, and else by the name of the branch.
+- Done: A branch whose name looks like a command is only a name.
+- Done: Without Nonlinear the editor says one quiet line and tries again after a minute.
+- Done: One command copies `Fixes TST-12`.
+- Done: The path of `non` can't come from the settings of a folder.
+- Done: The panel shows title, state, "Done means", the last handoff and open questions, and marks text from outside.
+- Done: All other tests that the plan names for this task pass, too.
 - Question: Do the extensions go into a public store under the name Nonlinear?
 - Pick: Not before somebody has checked the name
 - Choice: Yes
@@ -1225,6 +1290,11 @@ Each task has a heading of its own. The first answer is the pick.
 
 ### 12/1
 
+- Done: The owner has run the trial with real accounts, and it is written down whether each program can be kept from using tools.
+- Done: A model on this Mac was tried, first Splash and then llama.cpp, Ollama and LM Studio, each on a quiet Mac.
+- Done: A model on another computer was tried, if there is one.
+- Done: It is written down how tabs that can be dragged work in the Mac's own web view, also with VoiceOver.
+- Done: The results are in `docs/notes/stage-12-trial.md`, and the plan is corrected.
 - Question: May a model on this Mac be started for a few minutes to try it, when nothing else is running?
 - Pick: Yes, I will say when
 - Choice: No, build it with a stand-in
@@ -1236,6 +1306,12 @@ Each task has a heading of its own. The first answer is the pick.
 - Pick: That they are there and where, so that I can remove them
 - Choice: Nothing
 - Because: Nonlinear removes only what it made itself.
+
+### 12/5a
+
+- Done: The owner has run the test `the_real_keychain` once.
+- Done: It is written down whether the Mac asks again after the app was built anew.
+- Done: What the Mac asked, and when, is written down.
 
 ### 12/5e
 
@@ -1459,6 +1535,16 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The page "More hosts" is drawn, or it is said which drawing stands for it.
 - Done: Whatever changed in the plan since the drawings is drawn, too.
 - Done: The owner has said yes to it.
+
+### openrouter/2
+
+- Done: The whole way works with a program that stands in for OpenRouter.
+- Done: No answer, a late one, a wrong one and one from another page each end in a plain sentence.
+- Done: "No" pressed at OpenRouter ends it without an account.
+- Done: The code can be typed by hand, too.
+- Done: The key is in no address, log, answer or error.
+- Done: The way back into Nonlinear is open only while it waits.
+- Done: A limit is kept as picked, also "No limit".
 
 ### openrouter/5
 
