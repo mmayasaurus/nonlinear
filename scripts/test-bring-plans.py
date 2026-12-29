@@ -149,6 +149,8 @@ class Reading(unittest.TestCase):
         short = FIRST.replace("nobody_can_lose_it()", "stays_forgotten()   // and `cups_stay`")
         self.assertEqual(bring.done_means(self.read(first=short).tasks["1b/1"]),
                          ["A cup is kept.", "It isn't there twice.", bring.ALL_TESTS])
+        named = FIRST.replace("nobody_can_lose_it()", "a_cup_stays()\nonly_this_cup")
+        self.assertEqual(bring.done_means(self.read(first=named).tasks["1b/1"])[-1], bring.ALL_TESTS)
         short = short.replace("stays_forgotten()", "a_cup_stays()\nit_stays_forgotten()\nonly_this_cup")
         self.assertEqual(bring.done_means(self.read(first=short).tasks["1b/1"])[-1], bring.ALL_TESTS)
 

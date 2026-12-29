@@ -443,7 +443,7 @@ fn two_tasks_that_trade_their_numbers_change_no_issue() {
     // A new task that takes a number, with the old one behind it under the next.
     let text = text.replace("### Task 4:", "### Task 4: Something new\n\n### Task 4x:");
     fs::write(&plan, text.replace("Task 4x:", "Task 4b:")).unwrap();
-    let rows = "| 15/4 | Something that nobody has thought of | nothing |\n| 15/4b | | nothing |";
+    let rows = "| 15/4 | Something that nobody has thought of | nothing |\n| 15/4b | Other words for the old one | nothing |";
     board.changes("issues.md", "| 15/4 |", rows);
     let lines = "### 15/4\n\n- Done: It is new.\n\n### 15/4b\n\n- Done: It is there.\n\n### 15/8";
     board.changes("issues.md", "### 15/8", lines);
