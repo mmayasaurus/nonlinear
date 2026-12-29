@@ -116,21 +116,23 @@ fn a_copy_of_the_data_folder_gets_nobodys_answer() {
 #[test]
 fn a_server_is_asked_for_every_quarter_of_a_second_for_five_seconds() {
     let (pause, wait) = (Duration::from_millis(250), Duration::from_secs(5));
-    // The five seconds begin a moment before the first request is here, and on a busy Mac that can
-    // be a long one. So it is tried again then. One that gives up too early does so each time.
-    let mut spans = Vec::new();
-    while spans.len() < 5 {
-        let span = from_the_first_try_to_the_last(pause, wait);
-        if span >= wait.saturating_sub(pause) {
-            return;
+    // The five seconds begin a moment before the first request is here, and on a busy computer
+    // that can be a long one. Then too few are seen to say anything, and it is tried again. One
+    // that gives up too early does so each time.
+    let mut too_few = Vec::new();
+    while too_few.len() < 5 {
+        match asks_until_the_time_is_up(pause, wait) {
+            Ok(()) => return,
+            Err(seen) => too_few.push(seen),
         }
-        spans.push(span);
     }
-    panic!("it gave up too early: {spans:?}");
+    panic!("it gave up too early: {too_few:?}");
 }
 
-/// Has `non` ask a server that breaks off each time, and holds what is so however busy the Mac is.
-fn from_the_first_try_to_the_last(pause: Duration, wait: Duration) -> Duration {
+/// Has `non` ask a server that breaks off each time, and holds what is so however busy the
+/// computer is. If too little was seen for that, it gives back how many tries there were, and how
+/// long it was from the first to the last.
+fn asks_until_the_time_is_up(pause: Duration, wait: Duration) -> Result<(), (usize, Duration)> {
     let dir = data_folder();
     let times = Arc::new(Mutex::new(Vec::new()));
     let asked = Arc::clone(&times);
@@ -161,14 +163,17 @@ fn from_the_first_try_to_the_last(pause: Duration, wait: Duration) -> Duration {
     assert!(took >= wait, "{took:?}");
     let times = times.lock().unwrap();
     let tries = times.len();
-    assert!(tries >= 3, "{tries}");
+    let since = |nth: usize| times[nth] - times[0];
+    let span = times.last().map_or(Duration::ZERO, |_| since(tries - 1));
+    if tries < 3 || span < wait.saturating_sub(pause) {
+        return Err((tries, span));
+    }
     // At least half as many as there are pauses: 10 on a Mac that has nothing else to do.
     let pauses = pauses.join().unwrap();
     let least = pauses.len() / 2;
     assert!((least..=21).contains(&tries), "{tries} of {least}");
     // The second try comes a pause after the first one ended. Five seconds later there may only be
     // one more. So this doesn't count how long it takes to start the program.
-    let since = |nth: usize| times[nth] - times[0];
     let (second, last_but_one) = (since(1), since(tries - 2));
     assert!(second >= pause, "{second:?}");
     assert!(
@@ -187,7 +192,7 @@ fn from_the_first_try_to_the_last(pause: Duration, wait: Duration) -> Duration {
         "{between:?}, where a pause takes {usual:?}"
     );
     assert!(fake.asked().is_empty());
-    since(tries - 1)
+    Ok(())
 }
 
 #[test]

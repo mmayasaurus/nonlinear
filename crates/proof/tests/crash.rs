@@ -384,7 +384,8 @@ impl Work {
         }
     }
 
-    /// Waits until somebody whose answer got lost has it after all.
+    /// Waits until somebody whose answer got lost has it after all. It is only over before that if
+    /// somebody ended early. Then the run fails anyway, and says why.
     fn waits_for_a_lost_answer(&self) {
         let has_one = |known: &Known| {
             let sent = self.passing.sent.lock().unwrap();
