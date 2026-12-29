@@ -29,6 +29,7 @@ import { answerDraft, choiceOf } from '../parts/question.tsx'
 import { checkDrafts } from '../parts/verdict.tsx'
 import { finished, sortWaiting, type WaitingThing } from '../screens/waiting/sort.ts'
 import { PriorityMark } from '../icons/marks.tsx'
+import type { AgentWork } from '../wire/AgentWork.ts'
 import type { AskView } from '../wire/AskView.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import { usualLook, useLook } from '../theme/look.ts'
@@ -183,13 +184,17 @@ function MadeUpPhone({ show }: { show: Show }) {
   const [prefs, setPrefs] = useState<PhonePrefs>(usualPrefs)
   const [tell, setTell] = useState<Hears>('needs_me')
   const [part, setPart] = useState<InboxPart>('matters')
+  const [awayNow, setAway] = useState(away)
+  const [finds, setFinds] = useState(hits)
+  /** What the other one set, before the owner's change came in. */
+  const [theirs, setTheirs] = useState({ name: 'High', level: 2 })
   const [readAt, setReadAt] = useState<ReadonlySet<number>>(new Set())
   const [issue, setIssue] = useState<Record<string, IssueView>>(() => ({ ...Object.fromEntries([usualIssue, check, outside, stuck].map((one) => [one.issue.id, one.issue])), ...(show.issue && { [show.issue.id]: show.issue }) }))
   const [code, setCode] = useState('')
   /** As one `useSend()` for each thing: the no to one answer doesn't stand at the next question. */
   const sendingOf = (what: string): Sending => sent[what] ?? { isSaving: false, refused: undefined }
 
-  const isMac = show.mac ?? (query.get('mac') as MacNow['is'] | null) ?? 'here'
+  const [isMac, setMac] = useState(show.mac ?? (query.get('mac') as MacNow['is'] | null) ?? 'here')
   const mac: MacNow = { is: isMac, at: isMac === 'here' ? NOW - 4_000 : NOW - 80 * MIN, until: NOW + 3 * HOUR }
   const all = toGoThrough({ asks, checks, waits })
   /** Words that don't go out any more come back into their draft, before what was written since. */
@@ -231,6 +236,8 @@ function MadeUpPhone({ show }: { show: Show }) {
     if (held.current) held.current.push(answer)
     else window.setTimeout(answer, Number(query.get('slow')))
   }
+  const everyIssue = (does: (one: IssueView) => IssueView) => { setIssue((now) => Object.fromEntries(Object.entries(now).map(([id, one]) => [id, does(one)]))) }
+  const agentA = (does: (work: AgentWork) => AgentWork) => { setCrew((now) => now.map((one) => (one.crew.id === 1 ? { ...one, work: does(one.work) } : one))) }
   /** What somebody else does meanwhile, by its name, as a test says it. */
   const meanwhile: Record<string, () => void> = {
     holds: () => { held.current ??= [] },
@@ -270,6 +277,37 @@ function MadeUpPhone({ show }: { show: Show }) {
     rests: () => { setCrew((now) => now.map((one) => (one.crew.id === 1 ? { ...one, work: { ...one.work, has: [] } } : one))) },
     /** The Mac takes all that waits. */
     takes: () => { setWaits([]) },
+    /** The answer to the question on this page waits on the phone, and no send was tried yet. */
+    'waits here': () => { setWaits((now) => [...now, takesBack({ ...answered, thing: name })]) },
+    /** All that waits is being sent now, so nothing of it can be taken back or let go. */
+    'goes out': () => { setWaits((now) => now.map((one) => ({ ...one, refused: undefined, takeBack: undefined, again: undefined, letGo: undefined }))) },
+    /** Everything that waits for the owner is answered on the Mac. */
+    'all answered': () => { setAsks([]); setChecks([]) },
+    /** So are the questions that stand in the talk of an issue. */
+    'answered there': () => { everyIssue((one) => ({ ...one, asks: one.asks.map((ask) => ({ ...ask, answer: ask.answer ?? 'Keep trying', answered_at: ask.answered_at ?? Date.now() })) })) },
+    /** Nobody has any issue any more. */
+    'lets go': () => { everyIssue((one) => ({ ...one, claim: null })) },
+    /** The films that showed something are put in the trash. */
+    'trashes the film': () => {
+      const without = (one: IssueView): IssueView => ({ ...one, done_means: one.done_means.map((line) => (line.attachment?.name.endsWith('.mov') ? { ...line, attachment: null, gone_file: { id: line.attachment.id, removed: false } } : line)) })
+      setChecks((now) => now.map(without))
+      everyIssue(without)
+    },
+    /** Somebody takes the first line of "Done means" away. */
+    'takes a line away': () => { everyIssue((one) => ({ ...one, done_means: one.done_means.slice(1) })) },
+    sleeps: () => { setMac('asleep') },
+    wakes: () => { setMac('here') },
+    /** Something newer is found with the same words, and the newest of all is found no more. */
+    'finds another': () => { setFinds((now) => [...now.slice(-1).map((one) => ({ ...one, id: 'TST-28', snippet: 'Can an undo be undone?', at: NOW })), ...now]) },
+    'loses the newest': () => { setFinds((now) => { const newest = Math.max(...now.map((one) => one.at ?? 0)); return now.filter((one) => one.at !== newest) }) },
+    /** What became of TST-6 last, as far as agent-a goes, is something else now. */
+    'sends back': () => { agentA((work) => ({ ...work, lately: work.lately.map((one) => (one.row.id === 'TST-6' ? { row: { ...one.row, flags: [] }, what: 'sent_back', at: Date.now() } : one)) })) },
+    /** The pull request of agent-a's issue belongs to another one. */
+    'loses the pull request': () => { agentA((work) => ({ ...work, has: work.has.map((row) => ({ ...row, pulls: [] })) })) },
+    /** What went well is open again. */
+    'nothing went well': () => { setAway((now) => ({ ...now, well: [] })) },
+    /** The other one changes the same thing once more. */
+    'changes it again': () => { setTheirs({ name: 'Low', level: 4 }) },
   }
   const hear = useEffectEvent((event: Event) => { meanwhile[(event as CustomEvent<string>).detail]?.() })
   useEffect(() => {
@@ -383,7 +421,7 @@ function MadeUpPhone({ show }: { show: Show }) {
       return (
         <Inbox
           around={around}
-          away={isNothing ? null : { since: away.since, look: read(away.look), well: read(away.well) }}
+          away={isNothing ? null : { since: awayNow.since, look: read(awayNow.look), well: read(awayNow.well) }}
           matters={isNothing ? [] : read(matters)}
           rest={isNothing ? [] : read(rest)}
           part={part}
@@ -416,7 +454,7 @@ function MadeUpPhone({ show }: { show: Show }) {
     search: () => (
       <Search
         to={to} cancel="#issues" typed={typed} onType={setTyped} crew={faces} days={14}
-        found={{ words: typed, hits: words === '' ? [] : hits.filter((hit) => hasWords(`${hit.title} ${hit.snippet}`, words)) }}
+        found={{ words: typed, hits: words === '' ? [] : finds.filter((hit) => hasWords(`${hit.title} ${hit.snippet}`, words)) }}
       />
     ),
     crew: () => {
@@ -452,7 +490,7 @@ function MadeUpPhone({ show }: { show: Show }) {
           issue="TST-14"
           title="agent-a changed the priority before your change came in"
           sub="You changed it at 3:20 PM, without internet."
-          theirs={{ icon: <PriorityMark level={2} size={24} silent />, press: 'Keep High', note: 'agent-a set it at 3:31 PM', onPress: () => { did('both theirs'); goTo('waiting') } }}
+          theirs={{ icon: <PriorityMark level={theirs.level} size={24} silent />, press: `Keep ${theirs.name}`, note: 'agent-a set it at 3:31 PM', onPress: () => { did('both theirs'); goTo('waiting') } }}
           mine={{ icon: <PriorityMark level={3} size={24} silent />, press: 'Change it to Medium', note: 'Yours, from 3:20 PM', onPress: () => { did('both mine'); goTo('waiting') } }}
           isOpen
           onClose={() => { did('both later'); goTo('waiting') }}

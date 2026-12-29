@@ -71,6 +71,14 @@ export const meanwhile = (page: Page, what: string) => page.evaluate((does) => w
 /** The page itself has the focus: Tab goes on in it, and VoiceOver reads on from there. */
 export const expectOnPage = (page: Page) => expect(page.getByRole('main')).toBeFocused()
 
+/** A sheet that has been there for a minute, and from now on the clock of the page stands still. In
+    the first half second after it came up, a timer of React Aria gives it a focus that was lost.
+    Nobody reads that fast, and a test would pass by it. Needs `page.clock.install()`. */
+export async function readSheet(page: Page) {
+  await expect(page.locator('.sheet')).toBeVisible()
+  await page.clock.pauseAt(Date.now() + 60_000)
+}
+
 /** The lines of one group of a list, below the title that begins so. They stand in one flat list,
     so that a line that goes to another group stays the same one. */
 export const inGroup = (page: Page, name: string) => page.locator(`xpath=//li[@data-key][preceding-sibling::li[h2][1][starts-with(normalize-space(.), "${name}")]]`)
