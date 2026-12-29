@@ -78,7 +78,7 @@ pub use window::Window;
 
 use copies::When;
 use door::without_folder;
-use jobs::{save_a_sign_of_life, say_if_it_went_back, tell_what_was_found};
+use jobs::{save_a_sign_of_life, tell_what_was_found};
 use listen::{Few, Link, Patience};
 
 /// For the log, if the next start will take this run for one that was cut off.
@@ -147,7 +147,6 @@ pub async fn serve_until(
             // Nothing else can refuse the start any more.
             app.store.start_worked()?;
             tell_what_was_found(&app);
-            say_if_it_went_back(&app);
             Ok(app)
         });
         begun.await.map_err(|error| error.at_the_start(&dir))?

@@ -32,6 +32,14 @@ Read these before you change anything. The project owner is "the owner".
   way, changes that file too.
 - **Never refuse a folder that nobody changed,** whatever moment the last run
   was stopped at. `crates/core/src/before_start.rs` decides that.
+- **The table files** in `crates/core/src/migrations/` are still changed in place, and a start
+  refuses a database that other files built, before it writes anything. On the day of the first
+  release each file gets its line in `FROZEN` in `crates/core/src/shape.rs`: the test
+  `a_frozen_table_file_never_changes` holds it from then on, and every change is a new numbered
+  file. Such a file may build a table anew. SQLite doesn't watch what points to it meanwhile, and
+  all of that is looked at before anything is saved. A step in Rust does nothing but use the
+  connection that it is given, because it is also run on a database in memory. `table_files.rs`
+  runs them, and what has to be saved together with an upgrade belongs into its last step.
 - **Keep the text for people true.** `crates/core/src/before_start_read_me.txt`
   says what to do by hand after a file of the database was swapped. Whoever
   changes what a start does or keeps, or how Nonlinear is stopped, changes it
@@ -51,14 +59,27 @@ Read these before you change anything. The project owner is "the owner".
   for a moment, the data folder from before has such a name. After a change
   there, run `GO_BACK_STOPS=300 cargo test -p nonlinear-core --test go_back`,
   which stops a real process hard that often.
+- **A backup is from another day.** A database that Nonlinear goes back to, or that somebody
+  puts there by hand fresh from a backup, starts without open claims and sessions and without a
+  key that works, and the owner hears it: `crates/core/src/put_back.rs`. A copy that has a log
+  of its own isn't noticed: one from `before-start`, or one out of Time Machine. The text beside
+  the copies says what can come again then. Whoever keeps something else in the database that is only true
+  on the day it was saved ends it there too. When Nonlinear itself goes back, the numbers go on
+  above those that were given out, so a new table whose numbers stand in other places has
+  `AUTOINCREMENT`. If the database before is too damaged to say which those are, the notice says
+  that they can come again.
 - **Exit codes:** 0 worked, 1 error, 2 stand down.
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
   an `events` row. Five exceptions, because they would bury the real history:
   "last heard from" times, readings of usage (how much of an AI plan is used,
   and tokens by day), when the newest second copy of a backup was made,
   what the program notes for itself (which second copy is under way after
-  going back, which files were sent, how far the emptying of the trash has
-  come, that the name of a folder goes with that once its agent has left,
+  going back, which files were sent, that its database was put back from a
+  backup until the owner is told, and that no key from before opens anything
+  then, that the numbers in the copy of a backup go on above those given out
+  (one line in the history says that all the same), from which number on a
+  team goes on that a backup doesn't have, which table files built it, how far
+  the emptying of the trash has come, that the name of a folder goes with that once its agent has left,
   what is left of a removed account’s folder, what it knows of a repository
   on GitHub that nobody is shown, such as the newest commit of a pull
   request, how far back a change on GitHub can move

@@ -120,6 +120,20 @@ fn plant(top: &Path, name: &str) -> PathBuf {
     dir
 }
 
+/// One for each of the last days before the bench's clock. Without them there is a gap before
+/// the next backup, and what is just before a gap can be younger than it seems, so it stays.
+const LAST_DAYS: [&str; 3] = [
+    "2023-11-12T12-00-00Z",
+    "2023-11-13T12-00-00Z",
+    "2023-11-14T12-00-00Z",
+];
+
+fn plant_the_last_days(top: &Path) {
+    for name in LAST_DAYS {
+        plant(top, name);
+    }
+}
+
 type Dump = Vec<(String, Vec<Vec<Cell>>)>;
 
 /// Every row of every table, the version and the tables' own definitions.
@@ -735,17 +749,18 @@ fn a_failed_backup_takes_nothing_away() {
     let top = backups(&b);
     // Two in one hour long ago, so the earlier one would go.
     let old = [
-        "2023-10-01T20-10-00Z",
-        "2023-10-01T20-20-00Z",
-        "2023-10-01T20-30-00Z",
+        "2023-10-20T20-10-00Z",
+        "2023-10-20T20-20-00Z",
+        "2023-10-20T20-30-00Z",
     ];
     plant(&top, old[0]);
     plant(&top, old[1]);
     fs::create_dir(top.join(old[2])).unwrap();
+    plant_the_last_days(&top);
     b.store.back_up_with(damage).unwrap_err();
-    assert_eq!(folders(&top), old);
+    assert_eq!(folders(&top), [&old[..], &LAST_DAYS].concat());
     b.store.back_up().unwrap();
-    assert_eq!(folders(&top), [old[1], START]);
+    assert_eq!(folders(&top), [&old[1..2], &LAST_DAYS, &[START]].concat());
 }
 
 /// Neither table has an index with a row for each of its rows, so a copy of what
@@ -765,9 +780,10 @@ fn a_live_database_that_lost_rows_is_not_backed_up() {
 
         // Two old ones of one hour, and what a crash left: none of it goes.
         let top = backups(&b);
-        plant(&top, "2023-10-01T20-10-00Z");
-        plant(&top, "2023-10-01T20-20-00Z");
-        plant(&top, "2023-10-01T20-30-00Z.partial");
+        plant(&top, "2023-10-20T20-10-00Z");
+        plant(&top, "2023-10-20T20-20-00Z");
+        plant(&top, "2023-10-20T20-30-00Z.partial");
+        plant_the_last_days(&top);
         let (here, there) = (folders(&top), folders(&own));
         b.clock.advance(3 * DAY);
         let error = b.store.back_up().unwrap_err().to_string();
@@ -879,7 +895,7 @@ fn a_damaged_database_is_told_as_that() {
     assert!(!first[0].1.contains(STILL_THERE), "{}", first[0].1);
 
     // With an earlier one, that is what to go back to.
-    plant(&backups(&b), "2023-10-01T20-10-00Z");
+    plant(&backups(&b), "2023-10-20T20-10-00Z");
     b.store.back_up().unwrap_err();
     let next = open_notices(&b, DAMAGED);
     assert_eq!(next.len(), 1, "{next:?}");
@@ -1751,9 +1767,10 @@ fn a_second_backup_in_the_hour_leaves_the_first() {
 fn a_mac_that_was_off_for_a_year_loses_nothing() {
     let then = ms("2025-12-25T10:30:00Z");
     let all: Vec<Ms> = (0..400 * 24).map(|n| then - n * HOUR).collect();
-    // Once none of them is young any more, these are left, and no fewer.
+    // Once none of them is young any more, these are left, and no fewer. Of the 48 hours before
+    // it was off all are, and 26 of those count among the hours and days anyway.
     let kept: Vec<Ms> = left(&all, then + 2 * DAY).into_iter().collect();
-    assert_eq!(kept.len(), 24 + 30 + 12);
+    assert_eq!(kept.len(), 24 + 30 + 12 + (48 - 26));
     let now = then + 365 * DAY;
     assert_eq!(no_longer_needed(&kept, now), [0; 0]);
     // One new hour costs the oldest hour its place among the hours, not more.
@@ -1766,8 +1783,11 @@ fn a_mac_that_was_off_for_a_year_loses_nothing() {
 fn many_in_one_hour_leave_the_newest() {
     let now = ms("2026-12-28T10:59:59Z");
     let newest = ms("2026-12-25T10:59:59Z");
-    let all: Vec<Ms> = (0..50).map(|n| newest - n * 60_000).collect();
-    assert_eq!(left(&all, now), BTreeSet::from([newest]));
+    let mut all: Vec<Ms> = (0..50).map(|n| newest - n * 60_000).collect();
+    let later = [1, 2, 3].map(|days| newest + days * DAY);
+    all.extend(later);
+    let kept = BTreeSet::from([newest, later[0], later[1], later[2]]);
+    assert_eq!(left(&all, now), kept);
     // Hours are those of the clock, not sixty minutes back from now.
     let (before, after) = (ms("2026-12-25T09:59:59Z"), ms("2026-12-25T10:00:00Z"));
     assert_eq!(left(&[before, after], now).len(), 2);
@@ -1777,9 +1797,10 @@ fn many_in_one_hour_leave_the_newest() {
 fn the_oldest_kept_hour_counts_as_a_whole() {
     // Two in the 24th hour back: the earlier one isn't the newest of a day.
     let newest = ms("2026-12-25T23:30:00Z");
-    let mut all: Vec<Ms> = (0..24).map(|n| newest - n * HOUR).collect();
-    let second = ms("2026-12-25T00:10:00Z");
+    let mut all: Vec<Ms> = (0..21).map(|n| newest - n * HOUR).collect();
+    let second = ms("2026-12-25T03:10:00Z");
     all.push(second);
+    all.extend([1, 2, 3].map(|days| newest + days * DAY));
     assert_eq!(no_longer_needed(&all, newest + 3 * DAY), [second]);
 }
 
@@ -1794,7 +1815,9 @@ fn snapshots_from_the_future_stay_and_dont_count() {
 
 #[test]
 fn times_no_calendar_has_stay() {
-    let all = [Ms::MIN, Ms::MIN + 1, -1, 0, 1, Ms::MAX - 1, Ms::MAX];
+    let days = [1, 2, 3].map(|days| 1 + days * DAY);
+    let mut all = vec![Ms::MIN, Ms::MIN + 1, -1, 0, 1, Ms::MAX - 1, Ms::MAX];
+    all.extend(days);
     let gone = no_longer_needed(&all, Ms::MAX);
     assert_eq!(
         gone,
@@ -1828,11 +1851,15 @@ fn clearing_every_hour_ends_as_clearing_once_does() {
 }
 
 /// The rule again, written another way: of each hour, day or month only the
-/// newest counts, and a part of the calendar begins where the last one ended.
+/// newest counts, and a part of the calendar begins where the last one ended. While the newest
+/// ones are far from those before, nothing goes for two days.
 fn by_the_rule(all: &[Ms], now: Ms) -> BTreeSet<Ms> {
     let shown = |at: Ms| jiff::Timestamp::from_millisecond(at).unwrap().to_string();
     let mut rest: BTreeSet<Ms> = all.iter().copied().filter(|at| *at <= now).collect();
     let mut kept: BTreeSet<Ms> = all.iter().copied().filter(|at| *at > now).collect();
+    if waits(&rest) {
+        return all.iter().copied().collect();
+    }
     // As much of "2026-12-25T10:30:00Z" as says the hour, the day or the month.
     for (many, length) in [(24, 13), (30, 10), (12, 7)] {
         for _ in 0..many {
@@ -1843,9 +1870,38 @@ fn by_the_rule(all: &[Ms], now: Ms) -> BTreeSet<Ms> {
             rest.retain(|at| shown(*at)[..length] != shown(newest)[..length]);
         }
     }
-    // And whatever is younger than two days.
+    // And whatever is younger than two days, also seen from before a gap of more than a day.
+    // Only as far back as there are two days without a gap, and behind eight gaps at most.
+    let counted: BTreeSet<Ms> = all.iter().copied().filter(|at| *at <= now).collect();
+    let mut stretches: Vec<Vec<Ms>> = Vec::new();
+    for at in counted {
+        match stretches.last_mut() {
+            Some(one) if at - one.last().unwrap() <= DAY => one.push(at),
+            _ => stretches.push(vec![at]),
+        }
+    }
+    for one in stretches.iter().rev().take(9) {
+        let end = *one.last().unwrap();
+        kept.extend(one.iter().filter(|at| end - **at < 2 * DAY));
+        if end - one[0] >= 2 * DAY {
+            break;
+        }
+    }
     kept.extend(all.iter().copied().filter(|at| now - at < 2 * DAY));
     kept
+}
+
+/// Whether the last two days up to the newest have every backup since a pause of more than 32
+/// days.
+fn waits(there: &BTreeSet<Ms>) -> bool {
+    let Some(newest) = there.last().copied() else {
+        return false;
+    };
+    let recent = there.range(newest - 2 * DAY + 1..);
+    recent.copied().any(|at| {
+        let before = there.range(..at).last();
+        before.is_some_and(|before| at - before > 32 * DAY)
+    })
 }
 
 proptest! {
@@ -1870,7 +1926,11 @@ proptest! {
         prop_assert!(kept.contains(&now), "the newest is always kept");
         prop_assert_eq!(&kept, &by_the_rule(&all, now));
         let old = kept.iter().filter(|at| now - **at >= 2 * DAY).count();
-        prop_assert!(old <= 66);
+        // Behind each gap there can be two days more.
+        let there: BTreeSet<Ms> = all.iter().copied().filter(|at| *at <= now).collect();
+        let gaps = there.iter().zip(there.iter().skip(1));
+        let gaps = gaps.filter(|(before, after)| *after - *before > DAY).count();
+        prop_assert!(old <= 66 || gaps > 0);
         // Clearing what is left takes nothing more.
         let again: Vec<Ms> = kept.into_iter().collect();
         prop_assert_eq!(no_longer_needed(&again, now), Vec::<Ms>::new());
@@ -1924,8 +1984,8 @@ fn an_old_snapshot_with_anything_unexpected_stays() {
     let outside = plant(elsewhere.path(), "outside");
     // Each is the earlier of two in an hour long ago, so its time is up.
     let old = |hour: u32| {
-        plant(&top, &format!("2023-10-01T{hour:02}-30-00Z"));
-        top.join(format!("2023-10-01T{hour:02}-10-00Z"))
+        plant(&top, &format!("2023-10-20T{hour:02}-30-00Z"));
+        top.join(format!("2023-10-20T{hour:02}-10-00Z"))
     };
     let extra = old(1);
     plant(&top, extra.file_name().unwrap().to_str().unwrap());
@@ -1945,14 +2005,15 @@ fn an_old_snapshot_with_anything_unexpected_stays() {
     // Not named as a snapshot is, in an hour that has two.
     for other in [
         "before-upgrade-1",
-        "2023-10-01T08-05-00Z copy",
-        "2023-10-01T8-6-0Z",
+        "2023-10-20T08-05-00Z copy",
+        "2023-10-20T8-6-0Z",
     ] {
         plant(&top, other);
     }
     fs::write(top.join("before-upgrade-1.db"), "kept").unwrap();
     fs::write(b.dir.path().join("before-upgrade-1.db"), "kept").unwrap();
     // And one that does go, or this would prove nothing.
+    plant_the_last_days(&top);
     let goes = old(8);
     plant(&top, goes.file_name().unwrap().to_str().unwrap());
 
@@ -1966,8 +2027,8 @@ fn an_old_snapshot_with_anything_unexpected_stays() {
     assert_eq!(names(&outside), ["nonlinear.db"]);
     for other in [
         "before-upgrade-1",
-        "2023-10-01T08-05-00Z copy",
-        "2023-10-01T8-6-0Z",
+        "2023-10-20T08-05-00Z copy",
+        "2023-10-20T8-6-0Z",
     ] {
         assert_eq!(names(&top.join(other)), ["nonlinear.db"], "{other}");
     }
@@ -1994,16 +2055,17 @@ fn what_the_mac_puts_there_keeps_nothing() {
         }
         dir
     };
-    let old = plant_with("2023-10-01T01-10-00Z", &OF_THE_MAC);
-    let kept = plant_with("2023-10-01T01-30-00Z", &OF_THE_MAC);
-    let partial = plant_with("2023-10-01T02-30-00Z.partial", &OF_THE_MAC);
+    plant_the_last_days(&top);
+    let old = plant_with("2023-10-20T01-10-00Z", &OF_THE_MAC);
+    let kept = plant_with("2023-10-20T01-30-00Z", &OF_THE_MAC);
+    let partial = plant_with("2023-10-20T02-30-00Z.partial", &OF_THE_MAC);
     // The same names, but not plain files, and names that are only like them.
-    let not_plain = plant_with("2023-10-01T01-11-00Z", &[]);
+    let not_plain = plant_with("2023-10-20T01-11-00Z", &[]);
     fs::create_dir(not_plain.join(".DS_Store")).unwrap();
-    let link = plant_with("2023-10-01T01-12-00Z", &[]);
+    let link = plant_with("2023-10-20T01-12-00Z", &[]);
     symlink(b.dir.path(), link.join(".DS_Store")).unwrap();
-    let more = plant_with("2023-10-01T01-13-00Z", &[".DS_Store", "._mine.txt"]);
-    let left = plant_with("2023-10-01T02-31-00Z.partial", &[".DS_Store", ".mine"]);
+    let more = plant_with("2023-10-20T01-13-00Z", &[".DS_Store", "._mine.txt"]);
+    let left = plant_with("2023-10-20T02-31-00Z.partial", &[".DS_Store", ".mine"]);
 
     b.store.back_up().unwrap();
     assert!(!old.exists());
@@ -2026,24 +2088,24 @@ fn a_folder_that_a_crash_emptied_goes() {
         dir
     };
     for top in [&backups(&b), &own] {
-        empty(top, "2023-10-01T01-10-00Z");
-        empty(top, "2023-10-01T01-10-00Z-2");
-        let shown = empty(top, "2023-10-01T01-20-00Z");
+        empty(top, "2023-10-20T01-10-00Z");
+        empty(top, "2023-10-20T01-10-00Z-2");
+        let shown = empty(top, "2023-10-20T01-20-00Z");
         fs::write(shown.join(".DS_Store"), "the Mac's").unwrap();
         // From the future, with anything in it, or not named as a snapshot.
         empty(top, "2031-10-01T01-10-00Z");
-        fs::write(empty(top, "2023-10-01T01-30-00Z").join(".mine"), "").unwrap();
-        empty(top, "2023-10-01T01-40-00Z/mine");
-        empty(top, "2023-10-01T01-50-00Z copy");
+        fs::write(empty(top, "2023-10-20T01-30-00Z").join(".mine"), "").unwrap();
+        empty(top, "2023-10-20T01-40-00Z/mine");
+        empty(top, "2023-10-20T01-50-00Z copy");
     }
     b.store.back_up().unwrap();
     for top in [&backups(&b), &own] {
         assert_eq!(
             folders(top),
             [
-                "2023-10-01T01-30-00Z",
-                "2023-10-01T01-40-00Z",
-                "2023-10-01T01-50-00Z copy",
+                "2023-10-20T01-30-00Z",
+                "2023-10-20T01-40-00Z",
+                "2023-10-20T01-50-00Z copy",
                 START,
                 "2031-10-01T01-10-00Z"
             ]
@@ -2086,10 +2148,11 @@ fn an_attachment_that_no_snapshot_needs_stays() {
 fn one_folder_that_cant_be_read_hides_no_other() {
     let b = quick();
     let top = backups(&b);
-    let closed = plant(&top, "2023-10-01T01-10-00Z");
-    let also = plant(&top, "2023-10-01T01-30-00Z");
-    let goes = plant(&top, "2023-10-01T02-10-00Z");
-    let stays = plant(&top, "2023-10-01T02-30-00Z");
+    plant_the_last_days(&top);
+    let closed = plant(&top, "2023-10-20T01-10-00Z");
+    let also = plant(&top, "2023-10-20T01-30-00Z");
+    let goes = plant(&top, "2023-10-20T02-10-00Z");
+    let stays = plant(&top, "2023-10-20T02-30-00Z");
     set_mode(&closed, 0);
     set_mode(&also, 0);
     let made = b.store.back_up().unwrap();
@@ -2098,10 +2161,10 @@ fn one_folder_that_cant_be_read_hides_no_other() {
     set_mode(&also, 0o700);
     let listed: Vec<PathBuf> = listed.unwrap().into_iter().map(|s| s.dir).collect();
     let top = made.dir.parent().unwrap();
-    assert_eq!(
-        listed,
-        [made.dir.clone(), top.join(stays.file_name().unwrap())]
-    );
+    let mut wanted = vec![made.dir.clone()];
+    wanted.extend(LAST_DAYS.iter().rev().map(|day| top.join(day)));
+    wanted.push(top.join(stays.file_name().unwrap()));
+    assert_eq!(listed, wanted);
     assert!(!goes.exists(), "the others are still cleared");
     assert_eq!(names(&closed), ["nonlinear.db"]);
     assert_eq!(names(&also), ["nonlinear.db"]);
@@ -2117,10 +2180,11 @@ fn one_folder_that_cant_be_read_hides_no_other() {
 fn an_old_snapshot_that_cant_be_removed_doesnt_fail_the_backup() {
     let b = quick();
     let top = backups(&b);
-    let stuck = plant(&top, "2023-10-01T01-10-00Z");
-    plant(&top, "2023-10-01T01-30-00Z");
-    let goes = plant(&top, "2023-10-01T00-10-00Z");
-    plant(&top, "2023-10-01T00-30-00Z");
+    plant_the_last_days(&top);
+    let stuck = plant(&top, "2023-10-20T01-10-00Z");
+    plant(&top, "2023-10-20T01-30-00Z");
+    let goes = plant(&top, "2023-10-20T00-10-00Z");
+    plant(&top, "2023-10-20T00-30-00Z");
     set_mode(&stuck, 0o500);
     let made = b.store.back_up().unwrap();
     set_mode(&stuck, 0o700);
@@ -2614,8 +2678,9 @@ fn a_problem_with_the_second_copy_leaves_the_first() {
     b.issue("one");
     let chosen = TempDir::new().unwrap();
     let own = second(&b, chosen.path());
-    let old = plant(&own, "2023-10-01T01-10-00Z");
-    plant(&own, "2023-10-01T01-30-00Z");
+    let old = plant(&own, "2023-10-20T01-10-00Z");
+    plant(&own, "2023-10-20T01-30-00Z");
+    plant_the_last_days(&own);
     let there = fs::canonicalize(&own).unwrap();
     let made = b
         .store
@@ -2626,7 +2691,7 @@ fn a_problem_with_the_second_copy_leaves_the_first() {
         })
         .unwrap();
     assert!(made.dir.exists());
-    assert_eq!(folders(&own).len(), 2, "the damaged copy is gone");
+    assert_eq!(folders(&own).len(), 5, "the damaged copy is gone");
     assert!(old.exists(), "nothing goes before a new one counts");
     assert_eq!(open_notices(&b, UNREACHABLE).len(), 1);
     assert_eq!(open_notices(&b, FAILED), []);
@@ -3559,7 +3624,13 @@ fn an_agent_can_claim_an_issue_in_a_restored_copy() {
     restore_into(&made.dir, &home).unwrap();
 
     let store = open(&home);
-    let crew = store.crew_for_key(&agent.key).unwrap().unwrap();
+    // The key from before the backup opens nothing. The server makes new ones for everybody.
+    assert_eq!(store.crew_for_key(&agent.key).unwrap(), None);
+    let Actor::Crew(crew) = agent.ctx().actor else {
+        unreachable!()
+    };
+    let (_, key) = store.issue_keys(&[crew]).unwrap().remove(0);
+    assert_eq!(store.crew_for_key(&key).unwrap(), Some(crew));
     let mut ctx = Ctx {
         actor: Actor::Crew(crew),
         session: None,

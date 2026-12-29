@@ -433,7 +433,9 @@ impl Reader<'_> {
                 asked(&conn, copy)?
             }
             // Only such a copy has a log, with the newest work in it.
-            Some(_) if copy == CopyOf::BeforeAStart => self.through_a_copy(db, &beside(LOG))?,
+            Some(_) if copy == CopyOf::BeforeAStart => {
+                Self::through_a_copy(&self.copies, db, &beside(LOG), |conn| asked(conn, copy))?
+            }
             Some(_) => return Err(Doubt::CantRead(copy)),
         };
         (self.meddle.before)(self.folder, LetGoStep::CopyRead);
@@ -459,10 +461,15 @@ impl Reader<'_> {
     /// and that folder goes again. The copy itself is only ever read as a file. On the Mac's
     /// own kind of disk such a copy shares what is in it with the first one until it is
     /// changed, so it takes no time and no room.
-    fn through_a_copy(&self, db: &Path, log: &Path) -> Result<Vec<Hash>, Doubt> {
+    pub(crate) fn through_a_copy<T>(
+        copies: &Path,
+        db: &Path,
+        log: &Path,
+        ask: impl FnOnce(&Connection) -> Result<T, Doubt>,
+    ) -> Result<T, Doubt> {
         let copy = CopyOf::BeforeAStart;
         let cant = |_: io::Error| Doubt::CantRead(copy);
-        let scratch = unfinished_folder(&self.copies).map_err(cant)?;
+        let scratch = unfinished_folder(copies).map_err(cant)?;
         let read = || {
             let new = scratch.join(DATABASE);
             for (from, to) in [(db, new.clone()), (log, scratch.join("nonlinear.db-wal"))] {
@@ -470,7 +477,7 @@ impl Reader<'_> {
             }
             let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
             let conn = guarded::open(&new, flags);
-            asked(&conn.map_err(|_| Doubt::CantRead(copy))?, copy)
+            ask(&conn.map_err(|_| Doubt::CantRead(copy))?)
         };
         let needs = read();
         // By the names of what was put there. If something else is in it by now, it stays, and

@@ -316,8 +316,8 @@ test.describe('the page of a file', () => {
     await choose(page, 'Add a new version', { name: 'a.txt', content: 'two' })
     await expect(going(page)).toHaveAttribute('data-state', 'going')
     await nonlinear.call({ owner: { trash: [{ kind: 'file', id: String(number) }] } })
-    const since = (await nonlinear.call({ window: 'trash' })).items[0]?.at ?? 0
-    await nonlinear.call({ owner: { empty_trash: [{ kind: 'file', id: String(number), at: since }] } })
+    const since = (await nonlinear.call({ window: 'trash' })).items[0]?.event ?? 0
+    await nonlinear.call({ owner: { empty_trash: [{ kind: 'file', id: String(number), event: since }] } })
     await expect(heading(page, `This file isn’t on ${id}`)).toBeVisible()
     go()
     await expect(going(page)).toContainText(`File number ${String(number)} was removed for good, so it got no new version.`)
@@ -539,7 +539,7 @@ test.describe('the page of a file', () => {
     await expect(other.locator('.file-screen[tabindex]')).toBeFocused()
     // Removed for good, while it is open.
     await nonlinear.call({ owner: { trash: [{ kind: 'file', id: String(number) }] } })
-    await nonlinear.call({ owner: { empty_trash: [{ kind: 'file', id: String(number), at: (await nonlinear.call({ window: 'trash' })).items[0]?.at ?? 0 }] } })
+    await nonlinear.call({ owner: { empty_trash: [{ kind: 'file', id: String(number), event: (await nonlinear.call({ window: 'trash' })).items[0]?.event ?? 0 }] } })
     for (const window of [page, other]) {
       await expect(window.getByRole('heading', { name: `This file isn’t on ${id}` })).toBeVisible()
       await expect(window.getByText(`File number ${String(number)} was removed for good.`)).toBeVisible()

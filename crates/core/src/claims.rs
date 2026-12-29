@@ -571,6 +571,17 @@ pub(crate) fn end_quiet(tx: &Tx) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// Ends claims taken on after `after` that have run out, leaving earlier ones from a pending
+/// restore for `put_back::settle` to end with its note.
+pub(crate) fn end_quiet_after(tx: &Tx, after: i64) -> Result<(), CoreError> {
+    for claim in live_where(tx.conn, "claims.expires_at < ?1", tx.now)? {
+        if claim.id > after {
+            end(tx, &claim, Ending::Quiet, None)?;
+        }
+    }
+    Ok(())
+}
+
 /// When the housekeeping last ran.
 fn last_tick(conn: &Connection) -> Result<Option<Ms>, CoreError> {
     kept_time(conn, LAST_TICK)
@@ -1575,12 +1586,20 @@ pub(crate) fn end_in_another_team(
     end_with(tx, &claim, Ending::AnotherTeam, None, Some(&note), None)
 }
 
-/// Ends every claim there is, because this is a backup that Nonlinear is going back to. What
+/// Ends every claim there is (or up to `through`, so claims taken on after a restore start
+/// survive a delayed settle), because this is a backup that Nonlinear is going back to. What
 /// was done since it was made isn't in here, and whoever had a claim then may have finished
 /// long ago, or work on something else. The handoff of each says so. Gives back how many
 /// there were.
-pub(crate) fn end_all_after_going_back(tx: &Tx, note: &str) -> Result<usize, CoreError> {
-    let all = live_where(tx.conn, "?1", true)?;
+pub(crate) fn end_all_after_going_back(
+    tx: &Tx,
+    note: &str,
+    through: Option<i64>,
+) -> Result<usize, CoreError> {
+    let all: Vec<Held> = live_where(tx.conn, "?1", true)?
+        .into_iter()
+        .filter(|claim| through.is_none_or(|max| claim.id <= max))
+        .collect();
     for claim in &all {
         end_with(tx, claim, Ending::WentBack, None, Some(note), None)?;
     }

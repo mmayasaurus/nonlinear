@@ -1096,7 +1096,7 @@ fn run(name: &'static str, goal: usize, stops: usize, longest: Duration) {
     timed.note(format_args!("the changes took {:.1} s", took.as_secs_f64()));
 
     let look = Look::at(&work.place.data);
-    fits_together(&look);
+    fits_together(&look, &[]);
     the_last_word_counts(&look);
     files_are_whole(&look);
     let known = work.known();
