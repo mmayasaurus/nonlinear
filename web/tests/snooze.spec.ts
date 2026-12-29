@@ -385,7 +385,10 @@ test('nor if some are finished and the others are snoozed', async ({ page }) => 
   await button(page, 'Display').click()
   await page.getByRole('button', { name: /Finished issues/ }).click()
   await page.getByRole('option', { name: 'None' }).click()
+  // The list is closed, and then the window around it.
+  await expect(page.locator('.pop')).toHaveCount(1)
   await page.keyboard.press('Escape')
+  await expect(page.locator('.pop')).toHaveCount(0)
   await others(page, 'sleep', 'open')
   await expect(page.getByText('Everything here is finished or snoozed')).toBeVisible()
   await button(page, 'Show what is snoozed').click()
