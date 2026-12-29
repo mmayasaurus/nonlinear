@@ -17,7 +17,7 @@ import { Refused } from '../../parts/refused.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { Chip } from '../../parts/tick.tsx'
 import type { Answers, Ask, FormDraft } from './made-of.ts'
-import { answersTo, isAnswered, missingIn, notYet } from './words.ts'
+import { answersTo, answerTo, isAnswered, missingIn, notYet } from './words.ts'
 import './templates.css'
 
 export interface FormFillProps {
@@ -142,7 +142,7 @@ function Filling({ form, templates, onTemplate, draft, onChange, kept, onAttach,
       <AllOff value={rests}>
         <div ref={body} className="form-fill-body">
           {asks.map((ask) => (
-            <One key={ask.name} ask={ask} answer={answers[ask.name]} isMissing={missing.includes(ask)} onAnswer={(answer) => { set(ask.name, answer) }} />
+            <One key={ask.name} ask={ask} answers={answers} isMissing={missing.includes(ask)} onAnswer={(answer) => { set(ask.name, answer) }} />
           ))}
           {draft.files.length > 0 && (
             <ul ref={files} className="new-issue-files" aria-label="Files">
@@ -179,18 +179,24 @@ function Filling({ form, templates, onTemplate, draft, onChange, kept, onAttach,
 
 interface OneProps {
   ask: Ask
-  answer: string | readonly string[] | undefined
+  answers: Answers
   isMissing: boolean
   onAnswer: (answer: string | readonly string[]) => void
 }
 
 /** One question, with whether it has to be answered, and how. */
-function One({ ask: { name, kind, needed, help }, answer, isMissing, onAnswer }: OneProps) {
+function One({ ask, answers, isMissing, onAnswer }: OneProps) {
+  const { name, kind, needed, help } = ask
   const id = useId()
   if (kind === 'only_text') return <p><Words>{help === '' ? name : help}</Words></p>
   const said = needed ? `${name} It needs an answer.` : name
+  // In a field all of it stands there, as it was typed.
+  const typed = answers[name]
+  const answer = kind === 'text' || kind === 'long_text' ? typed : answerTo(ask, answers)
   const text = typeof answer === 'string' ? answer : ''
   const some = typeof answer === 'object' ? answer : []
+  /** What was chosen in another form that has other choices goes along. */
+  const all = typeof typed === 'object' ? typed : []
   return (
     <div className="form-ask" data-ask={name} data-missing={isMissing || undefined} data-empty={(text === '' && some.length === 0) || undefined} role="group" aria-labelledby={id}>
       <div>
@@ -210,12 +216,12 @@ function One({ ask: { name, kind, needed, help }, answer, isMissing, onAnswer }:
         />
       )}
       {typeof kind === 'object' && 'one_of' in kind && (
-        <Segments label={said} size="medium" choices={kind.one_of.map((one) => ({ id: one, name: one }))} value={kind.one_of.includes(text) ? text : null} onChange={onAnswer} />
+        <Segments label={said} size="medium" choices={kind.one_of.map((one) => ({ id: one, name: one }))} value={text === '' ? null : text} onChange={onAnswer} />
       )}
       {typeof kind === 'object' && 'some_of' in kind && (
         <div className="form-chips">
           {kind.some_of.map((one) => (
-            <Chip key={one} isOn={some.includes(one)} onChange={(isOn) => { onAnswer(isOn ? [...some, one] : some.filter((other) => other !== one)) }}>{one}</Chip>
+            <Chip key={one} isOn={some.includes(one)} onChange={(isOn) => { onAnswer(isOn ? [...all, one] : all.filter((other) => other !== one)) }}>{one}</Chip>
           ))}
         </div>
       )}

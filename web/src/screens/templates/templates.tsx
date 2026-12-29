@@ -1,31 +1,38 @@
-import { useEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { LabelDot, priorities, PriorityMark, priorityName, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button, IconButton, MayBeOff } from '../../parts/button.tsx'
-import type { Drafting } from '../../parts/drafts.ts'
 import { Empty } from '../../parts/empty.tsx'
 import { FieldAsk } from '../../parts/field-ask.tsx'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
+import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { Segments } from '../../parts/segments.tsx'
+import { toast } from '../../parts/toast.tsx'
 import type { Basics } from '../../wire/Basics.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
+import { useAsSeen } from '../issue/as-seen.ts'
 import { pickedLabels } from '../issues/edits.ts'
 import { OWNER } from '../issues/words.tsx'
+import { useStaysOpen } from '../panes/panes.tsx'
 import { useSending } from '../panes/sending.tsx'
+import type { FromStore } from '../panes/store.ts'
+import { useKept, useSaid } from '../team/kept.ts'
 import { TeamStep, type TeamStepProps } from '../team/step.tsx'
-import { InPlace, WithHoles } from './in-place.tsx'
+import { InPlace, WithHoles, type TemplateWriting } from './in-place.tsx'
 import type { Ask, DefaultFor, IssueShape, ProjectShape, TemplateView } from './made-of.ts'
 import { besideName, forWhom, labelName, linesOf, partsOf, usedSays } from './words.ts'
 import './templates.css'
 
-export interface TemplatesProps extends Pick<TeamStepProps, 'tabs'> {
+/** In the store a draft of a template is about `template-1-3`: the number of its team, and its
+    own. */
+export interface TemplatesProps extends Pick<TeamStepProps, 'tabs'>, Pick<FromStore, 'useDrafts' | 'useAllDrafts' | 'write'> {
   team: TeamView
   known: Pick<Basics, 'projects' | 'labels' | 'crew'>
   types: readonly string[]
@@ -43,8 +50,6 @@ export interface TemplatesProps extends Pick<TeamStepProps, 'tabs'> {
   onNew: (name: string) => Promise<number>
   /** Into the trash, from where it can come back. */
   onTrash: (template: number) => Promise<unknown>
-  /** Of the store. A template is `template-3` there. */
-  useDrafts: (about: string) => Drafting
   /** Why nothing can be changed now. */
   off?: string | undefined
 }
@@ -55,12 +60,48 @@ const kinds: Record<Kind, { head: string; icon: IconName }> = {
 }
 const kindOf = ({ body }: TemplateView): Kind => ('issue' in body ? 'issue' : 'form' in body ? 'form' : 'project')
 
+const aboutTemplate = (team: TeamView, template: number | '') => `template-${String(team.id)}-${String(template)}`
+
+/** Where something was written, by the name of its draft. */
+const places: Record<string, string> = {
+  Title: 'the title of', Text: 'the text of', 'Done means': '“Done means” of', 'Sub-issues': 'the sub-issues of', Name: 'a new name for',
+}
+
+/** What was begun in the templates of this team, each by what it is about and its name. */
+function useBegun({ team, templates, useAllDrafts, write }: TemplatesProps) {
+  const about = aboutTemplate(team, '')
+  const mine = useAllDrafts().filter((one) => one.about.startsWith(about) && Object.hasOwn(places, one.name))
+  const of = (key: string) => JSON.parse(key) as [string, string]
+  return useKept({
+    drafts: Object.fromEntries(mine.map((one) => [keyOf(one.about, one.name), { from: one.from, text: one.text }])),
+    write: (key, text, from) => {
+      write(...of(key), text, from)
+    },
+    throwAway: (key) => {
+      write(...of(key), null)
+    },
+    gone: (key) => {
+      const [its, name] = of(key)
+      return templates.some(({ id }) => aboutTemplate(team, id) === its) ? null : `${places[name] ?? ''} a template that isn’t there any more`
+    },
+  })
+}
+const keyOf = (about: string, name: string) => JSON.stringify([about, name])
+
 /** What issues, forms and projects of a team begin with. */
 export function Templates(props: TemplatesProps) {
   const { team, tabs, templates, open, onOpen, onTrash, off } = props
   const list = useRef<HTMLElement>(null)
   const { send, stateOf } = useSending()
-  const shown = templates.find(({ id }) => id === open) ?? (open === null ? sorted(templates)[0] : undefined)
+  const [first] = sorted(templates)
+  // One that somebody else takes away leaves its place empty. Somebody may be writing in it.
+  const isOpen = useStaysOpen(open === null ? null : String(open), first && String(first.id))
+  const shown = templates.find(({ id }) => String(id) === isOpen)
+  /** The one that goes to the trash here. */
+  const [thrown, setThrown] = useState<number | null>(null)
+  const { said, setSaid } = useSaid(shown, '', (id) => id === thrown)
+  const kept = useBegun(props)
+  const putBack = usePutBack(props)
   /** One was put in the trash here, and its menu had the focus. The menu can still be fading away
       when the server answers, and then it can't give the focus back. */
   const isThrown = useRef(false)
@@ -71,7 +112,7 @@ export function Templates(props: TemplatesProps) {
   }, [shown?.id])
   const toList = () => toCurrent(list.current)
   return (
-    <TeamStep team={team} tabs={tabs} name="Templates" width={960}>
+    <TeamStep team={team} tabs={tabs} name="Templates" width={960} said={said} kept={kept}>
       <div className="templates">
         <nav ref={list} aria-label="Templates" className="templates-list">
           {(Object.keys(kinds) as Kind[]).map((kind) => {
@@ -99,13 +140,30 @@ export function Templates(props: TemplatesProps) {
             template={shown}
             problem={stateOf(`trash ${String(shown.id)}`).problem}
             returnTo={toList}
+            onDrop={(name) => {
+              kept.drop(keyOf(aboutTemplate(team, shown.id), name))
+            }}
+            onGone={(gone) => {
+              const names = listed(gone.map(({ part }) => `“${part.title}”`))
+              toast({
+                text: `The ${gone.length === 1 ? 'sub-issue' : 'sub-issues'} ${names} ${gone.length === 1 ? 'is' : 'are'} gone from “${shown.name}”`,
+                action: { name: 'Undo', icon: 'undo', onPress: () => { putBack(shown.id, gone) } },
+              })
+            }}
             onTrash={() => {
               if (off !== undefined) return
+              setThrown(shown.id)
               send(`trash ${String(shown.id)}`, async () => {
-                await onTrash(shown.id)
+                try {
+                  await onTrash(shown.id)
+                } catch (why) {
+                  setThrown(null)
+                  throw why
+                }
               }, () => {
                 isThrown.current = true
-                onOpen(null)
+                onOpen(sorted(templates).find(({ id }) => id !== shown.id)?.id ?? null)
+                setSaid(`“${shown.name}” is in the trash.`)
               })
             }}
           />
@@ -127,6 +185,37 @@ const toCurrent = (list: HTMLElement | null) => list?.querySelector<HTMLElement>
 const order: readonly Kind[] = ['issue', 'form', 'project']
 /** As they stand in the list. */
 const sorted = (templates: readonly TemplateView[]) => templates.toSorted((a, b) => order.indexOf(kindOf(a)) - order.indexOf(kindOf(b)))
+
+/** A sub-issue that no line was left for, and where it stood. */
+interface GonePart {
+  part: IssueShape
+  at: number
+}
+
+/** Puts sub-issues back that went. The message with the Undo is there for a while, and by then
+    something else can be open, or changed. So it goes by what is there at the press. */
+function usePutBack(props: TemplatesProps) {
+  const now = useRef(props)
+  useLayoutEffect(() => {
+    now.current = props
+  })
+  return (id: number, gone: readonly GonePart[]) => {
+    const no = (note: string) => {
+      toast({ text: 'It didn’t come back.', note, wrong: true, stays: true })
+    }
+    const { templates, onSave, off } = now.current
+    const its = templates.find((one) => one.id === id)
+    if (off !== undefined || !its || !('issue' in its.body)) {
+      no(off ?? 'This template isn’t there any more.')
+      return
+    }
+    const parts = [...its.body.issue.parts]
+    for (const { part, at } of gone) parts.splice(at, 0, part)
+    onSave({ ...its, body: { issue: { ...its.body.issue, parts } } }, its).catch((why: unknown) => {
+      no(why instanceof Error ? why.message : String(why))
+    })
+  }
+}
 
 /** Asks for the name of a new one, and opens it. */
 function NewTemplate({ onNew, onOpen, off }: TemplatesProps) {
@@ -202,16 +291,44 @@ function NameAsk({ title, act, name, onName, onDone, isSending, problem, off, ..
 }
 
 type Change = (template: TemplateView) => TemplateView
+/** The name of the draft of a new name. */
+const NAME = 'Name'
+
+interface OneTemplateProps extends Omit<TemplatesProps, 'onTrash'> {
+  template: TemplateView
+  /** Why it isn't in the trash. */
+  problem: string | undefined
+  returnTo: () => HTMLElement | null | undefined
+  onTrash: () => void
+  /** Throws a draft of it away, by its name. */
+  onDrop: (name: string) => void
+  /** The server has it, and these sub-issues aren't in it any more. */
+  onGone: (gone: readonly GonePart[]) => void
+}
 
 /** The template that is open. Where it is used it has a `key`. */
-function OneTemplate({ template: given, problem, returnTo, onTrash, ...props }: Omit<TemplatesProps, 'onTrash'> & { template: TemplateView; problem: string | undefined; returnTo: () => HTMLElement | null | undefined; onTrash: () => void }) {
-  const { onSave, useDrafts, off } = props
-  const writing = useDrafts(`template-${String(given.id)}`)
+function OneTemplate({ template: given, problem, returnTo, onTrash, onDrop, onGone, ...props }: OneTemplateProps) {
+  const { team, onSave, useDrafts, write, off } = props
+  const about = aboutTemplate(team, given.id)
+  const writing: TemplateWriting = {
+    ...useDrafts(about),
+    writeOver: (place, text, was) => {
+      write(about, place, text, was)
+    },
+  }
   const { send, stateOf } = useSending()
   /** What was changed here and the server doesn't have yet. It shows at once. */
   const [changes, setChanges] = useState<readonly Change[]>([])
   const template = changes.reduce((one, change) => change(one), given)
-  const [renamed, setRenamed] = useState<string | null>(null)
+  /** While its new name is asked for: the name that it had then. */
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const isAsked = useRef(false)
+  useLayoutEffect(() => {
+    isAsked.current = renaming !== null
+    return () => {
+      isAsked.current = false
+    }
+  }, [renaming])
   const more = useRef<HTMLButtonElement>(null)
   const box = useGoesAway<HTMLElement>(returnTo)
   /** `seen` puts back what stood in its place when the writing began, if that was before now. */
@@ -228,10 +345,26 @@ function OneTemplate({ template: given, problem, returnTo, onTrash, ...props }: 
   }
   const { body, name, used, default_for: who } = template
   const kind = kindOf(template)
+  const { [NAME]: newName } = writing.drafts
   const rename = () => {
-    const to = renamed?.trim() ?? ''
-    if (to === '') return
-    save('name', (one) => ({ ...one, name: to }), () => { setRenamed(null) })
+    if (!newName) {
+      setRenaming(null)
+      return
+    }
+    const to = newName.text.trim()
+    if (to === '' || off !== undefined || stateOf('name').isSending) return
+    send('name', async () => {
+      try {
+        await onSave({ ...template, name: to }, { ...template, name: newName.from })
+      } catch (why) {
+        // Nobody would read it where it was asked for.
+        if (!isAsked.current) toast({ text: `“${name}” wasn’t renamed.`, note: why instanceof Error ? why.message : String(why), wrong: true, stays: true })
+        throw why
+      }
+    }, () => {
+      writing.putAway(NAME, newName.text)
+      setRenaming(null)
+    })
   }
   return (
     <article ref={box} className="template" aria-label={name}>
@@ -239,22 +372,25 @@ function OneTemplate({ template: given, problem, returnTo, onTrash, ...props }: 
         <h3><Words>{name}</Words></h3>
         <small>{usedSays(used)}</small>
         <Menu label={`More about “${name}”`} width={190} returnTo={returnTo} button={<IconButton ref={more} icon="more" label={`More about “${name}”`} off={off} />}>
-          <MenuItem icon="write" onAction={() => { setRenamed(name) }}>Rename it…</MenuItem>
+          <MenuItem icon="write" onAction={() => { setRenaming(name) }}>{newName ? 'Go on renaming it…' : 'Rename it…'}</MenuItem>
           <MenuItem icon="trash" onAction={onTrash}>Put it in the trash</MenuItem>
         </Menu>
         <NameAsk
           title="What is it called?"
           act="Rename it"
           anchor={more}
-          isOpen={renamed !== null}
+          isOpen={renaming !== null}
           onOpenChange={(isOpen) => {
-            if (!isOpen) setRenamed(null)
+            if (isOpen) return
+            setRenaming(null)
+            // What is on its way stays until the server has it.
+            if (!stateOf('name').isSending) writing.throwAway(NAME)
           }}
-          name={renamed ?? ''}
-          onName={setRenamed}
+          name={newName?.text ?? renaming ?? ''}
+          onName={(now) => { writing.writeOver(NAME, now, renaming ?? name) }}
           onDone={rename}
           isSending={stateOf('name').isSending}
-          problem={stateOf('name').problem}
+          problem={newName && stateOf('name').problem}
           off={off}
         />
       </header>
@@ -278,7 +414,7 @@ function OneTemplate({ template: given, problem, returnTo, onTrash, ...props }: 
           <Refused what="Not changed.">{stateOf('who').problem}</Refused>
         </div>
       )}
-      {'issue' in body && <Shape {...props} shape={body.issue} writing={writing} stateOf={stateOf} onChange={(place, change, then, seen) => {
+      {'issue' in body && <Shape {...props} shape={body.issue} {...{ writing, stateOf, onDrop, onGone }} onChange={(place, change, then, seen) => {
         const inIssue = (does: (shape: IssueShape) => IssueShape): Change => (one) => ('issue' in one.body ? { ...one, body: { issue: does(one.body.issue) } } : one)
         save(place, inIssue(change), then, seen && inIssue(seen))
       }} />}
@@ -294,9 +430,9 @@ function OneTemplate({ template: given, problem, returnTo, onTrash, ...props }: 
 
 type InShape = (shape: IssueShape) => IssueShape
 
-interface ShapeProps extends Pick<TemplatesProps, 'team' | 'known' | 'types' | 'estimates' | 'off'> {
+interface ShapeProps extends Pick<TemplatesProps, 'team' | 'known' | 'types' | 'estimates' | 'off'>, Pick<OneTemplateProps, 'onDrop' | 'onGone'> {
   shape: IssueShape
-  writing: Drafting
+  writing: TemplateWriting
   stateOf: ReturnType<typeof useSending>['stateOf']
   onChange: (place: string, change: InShape, then?: () => void, seen?: InShape) => void
 }
@@ -304,9 +440,9 @@ interface ShapeProps extends Pick<TemplatesProps, 'team' | 'known' | 'types' | '
 const HOLES = 'What stands in [square brackets] is filled in each time.'
 
 /** What an issue begins with, as it will look. */
-function Shape({ shape, writing, stateOf, onChange, ...given }: ShapeProps) {
+function Shape({ shape, writing, stateOf, onChange, onDrop, onGone, ...given }: ShapeProps) {
   const { off } = given
-  const place = (label: string) => ({ label, writing, off, isSending: stateOf(label).isSending, problem: stateOf(label).problem })
+  const place = (label: string) => ({ label, writing, off, onDrop: () => { onDrop(label) }, isSending: stateOf(label).isSending, problem: stateOf(label).problem })
   const list = (text: string, lead: ReactNode) => (
     <span className="template-lines">
       {linesOf(text).map((line, i) => <span key={i}>{lead}<span><WithHoles>{line}</WithHoles></span></span>)}
@@ -333,11 +469,17 @@ function Shape({ shape, writing, stateOf, onChange, ...given }: ShapeProps) {
       </section>
       <section>
         <h4>Sub-issues</h4>
-        <InPlace {...place('Sub-issues')} text={shape.parts.map(({ title }) => title).join('\n')} none="Add sub-issues that come with it" hint="One below the other." onSave={(from, to, then) => { onChange('Sub-issues', (one) => ({ ...one, parts: partsOf(linesOf(to), one.parts) }), then, (one) => ({ ...one, parts: partsOf(linesOf(from), one.parts) })) }}>
+        <InPlace {...place('Sub-issues')} text={shape.parts.map(({ title }) => title).join('\n')} none="Add sub-issues that come with it" hint="One below the other." onSave={(from, to, then) => {
+          const gone = partsOf(linesOf(to), shape.parts).gone.map((part) => ({ part, at: shape.parts.indexOf(part) }))
+          onChange('Sub-issues', (one) => ({ ...one, parts: partsOf(linesOf(to), one.parts).parts }), () => {
+            then()
+            if (gone.length > 0) onGone(gone)
+          }, (one) => ({ ...one, parts: partsOf(linesOf(from), one.parts).parts }))
+        }}>
           {(text) => list(text, todo)}
         </InPlace>
       </section>
-      <Picks {...given} shape={shape} onPick={(change) => { onChange('picks', change) }} />
+      <Picks {...given} shape={shape} onPick={(change, seen) => { onChange('picks', change, undefined, seen) }} />
       <Refused what="Not changed.">{stateOf('picks').problem}</Refused>
     </div>
   )
@@ -346,41 +488,54 @@ function Shape({ shape, writing, stateOf, onChange, ...given }: ShapeProps) {
 const NONE = ' none'
 const NO_NUMBER = -1
 
-function Picks({ team, known, types, estimates, off, shape, onPick }: Pick<ShapeProps, 'team' | 'known' | 'types' | 'estimates' | 'off' | 'shape'> & { onPick: (change: InShape) => void }) {
+type PicksProps = Pick<ShapeProps, 'team' | 'known' | 'types' | 'estimates' | 'off' | 'shape'> & {
+  /** `seen` puts back what stood there when the choices opened. */
+  onPick: (change: InShape, seen: InShape) => void
+}
+
+function Picks({ team, known, types, estimates, off, shape, onPick }: PicksProps) {
   const { kind, priority, labels, project, owner, estimate } = shape
   const ofTeam = known.labels.filter((one) => one.team === null || one.team === team.prefix)
   const labelled = ofTeam.filter((one) => labels.includes(labelName(one))).map(({ id }) => id)
+  const seen = {
+    kind: useAsSeen(kind), priority: useAsSeen(priority), labels: useAsSeen(labels),
+    project: useAsSeen(project), owner: useAsSeen(owner), estimate: useAsSeen(estimate),
+  }
+  const pick = <K extends keyof typeof seen>(field: K, to: IssueShape[K]) => {
+    const { from } = seen[field]
+    onPick((one) => ({ ...one, [field]: to }), (one) => ({ ...one, [field]: from }))
+  }
+  const opens = (field: keyof typeof seen) => ({ off, onOpenChange: seen[field].onOpenChange })
   return (
     <div className="template-picks">
-      <Picker label="Type" none="Type" icon="shape" off={off} value={kind}
+      <Picker label="Type" none="Type" icon="shape" {...opens('kind')} value={kind}
         choices={[{ id: NONE, name: 'No type' }, ...[...new Set([...(kind === null ? [] : [kind]), ...types])].map((name) => ({ id: name, name, icon: 'shape' as const }))]}
-        onChange={(to) => { onPick((one) => ({ ...one, kind: to === NONE ? null : to })) }} />
-      <Picker label="Priority" none="Priority" icon={<PriorityMark level={3} size={14} silent />} off={off} value={priorities.find((level) => level === priority && level !== 0) ?? null}
+        onChange={(to) => { pick('kind', to === NONE ? null : to) }} />
+      <Picker label="Priority" none="Priority" icon={<PriorityMark level={3} size={14} silent />} {...opens('priority')} value={priorities.find((level) => level === priority && level !== 0) ?? null}
         choices={priorities.map((level) => ({ id: level, name: priorityName(level), icon: <PriorityMark level={level} size={14} silent /> }))}
-        onChange={(to) => { onPick((one) => ({ ...one, priority: to })) }} />
-      <Picker label="Label" none="Label" icon="tag" several search="Find a label" off={off} value={labelled}
+        onChange={(to) => { pick('priority', to) }} />
+      <Picker label="Label" none="Label" icon="tag" several search="Find a label" {...opens('labels')} value={labelled}
         choices={ofTeam.map(({ id, name, color, group }) => ({ id, name, icon: <LabelDot color={color} />, ...(group !== null && { group }) }))}
         onChange={(now) => {
           const picked = pickedLabels(known.labels, now, labelled)
-          onPick((one) => ({
-            ...one,
-            // One that is in the trash has no line here, and stays.
-            labels: [...one.labels.filter((name) => !ofTeam.some((label) => labelName(label) === name)), ...picked.flatMap((id) => ofTeam.filter((label) => label.id === id).map(labelName))],
-          }))
+          // One that is in the trash has no line here, and stays.
+          const to = [...labels.filter((name) => !ofTeam.some((label) => labelName(label) === name)), ...picked.flatMap((id) => ofTeam.filter((label) => label.id === id).map(labelName))]
+          pick('labels', to)
+          seen.labels.chose(to)
         }} />
-      <Picker label="Project" none="Project" icon="folder" off={off} value={project}
+      <Picker label="Project" none="Project" icon="folder" {...opens('project')} value={project}
         choices={[{ id: NO_NUMBER, name: 'No project' }, ...known.projects.filter((one) => one.team === team.prefix).map(({ id, name, color }) => ({ id, name, icon: <ProjectMark color={color} size={15} /> }))]}
-        onChange={(to) => { onPick((one) => ({ ...one, project: to === NO_NUMBER ? null : to })) }} />
-      <Picker label="Owner" none="Owner" icon="person" off={off} value={owner}
+        onChange={(to) => { pick('project', to === NO_NUMBER ? null : to) }} />
+      <Picker label="Owner" none="Owner" icon="person" {...opens('owner')} value={owner}
         choices={[
           { id: NONE, name: 'No owner' }, { id: OWNER, name: 'You', icon: <Portrait name="You" owner size={18} silent /> },
           ...known.crew.map(({ name, portrait }) => ({ id: name, name, icon: <Portrait name={name} face={portrait} size={18} silent /> })),
         ]}
-        onChange={(to) => { onPick((one) => ({ ...one, owner: to === NONE ? null : to })) }} />
+        onChange={(to) => { pick('owner', to === NONE ? null : to) }} />
       {estimates.length > 0 && (
-        <Picker label="Estimate" none="Estimate" icon="stats" off={off} value={estimate}
+        <Picker label="Estimate" none="Estimate" icon="stats" {...opens('estimate')} value={estimate}
           choices={[{ id: NO_NUMBER, name: 'No estimate' }, ...estimates.map(({ value, name }) => ({ id: value, name }))]}
-          onChange={(to) => { onPick((one) => ({ ...one, estimate: to === NO_NUMBER ? null : to })) }} />
+          onChange={(to) => { pick('estimate', to === NO_NUMBER ? null : to) }} />
       )}
     </div>
   )

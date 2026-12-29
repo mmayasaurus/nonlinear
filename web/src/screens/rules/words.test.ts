@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { nothingKnown, type Known } from '../issues/view.ts'
 import type { Effect, RuleCondition, RuleDraft, RuleView } from './made-of.ts'
-import { circleSaid, clashOf, clashSaid, plainly, ruleSaid } from './words.ts'
+import { circleSaid, clashOf, clashSaid, isForOutside, plainly, ruleSaid } from './words.ts'
 
 const known: Known = {
   ...nothingKnown,
@@ -36,7 +36,16 @@ test('what somebody chose stands out, and what is gone is said', () => {
 })
 
 const rule = (id: number, only_if: RuleCondition[], then: Effect[], on = true): RuleView => ({ id, name: `Rule ${String(id)}`, only_if, then, on, times: 0, switched_off: null })
-const draft = (only_if: RuleCondition[], then: Effect[], more: Partial<RuleDraft> = {}): RuleDraft => ({ id: null, name: '', only_if, then, before: null, ...more })
+const draft = (only_if: RuleCondition[], then: Effect[], more: Partial<RuleDraft> = {}): RuleDraft => ({ id: null, name: '', only_if, then, before: null, from: null, ...more })
+
+test('a rule is one for what comes from outside if it names that, or leaves nobody else', () => {
+  expect(isForOutside([when('filed_by', 'outside')])).toBe(true)
+  expect(isForOutside([when('type', 'bug'), { by: 'filed_by', is: true, any: ['agents', 'outside'] }])).toBe(true)
+  expect(isForOutside([{ by: 'filed_by', is: false, any: ['owner', 'agents'] }])).toBe(true)
+  for (const only_if of [[], [when('filed_by', 'agents')], [{ by: 'filed_by' as const, is: false, any: ['outside'] }], [{ by: 'filed_by' as const, is: false, any: ['owner'] }], [when('type', 'outside')]]) {
+    expect(isForOutside(only_if)).toBe(false)
+  }
+})
 
 test('the rule above wins over the same thing, and it is named', () => {
   const rules = [rule(1, [], [label]), rule(2, [when('label', 4)], [project, priority(2)])]

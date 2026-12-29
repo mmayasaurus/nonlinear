@@ -160,6 +160,10 @@ export function circleSaid({ issue, team, rule, times: count }: { issue: string;
   return `It moved ${issue} to the team ${team}, and their rule “${rule}” moved it back. ${after} Nonlinear turned both rules off. ${issue} stayed in Triage for you.`
 }
 
+/** Whether it is there for what comes from outside, alone or with something else. */
+export const isForOutside = (only_if: readonly RuleCondition[]) =>
+  only_if.some(({ by, is, any }) => by === 'filed_by' && (is ? any.includes('outside') : any.includes('owner') && any.includes('agents')))
+
 /** "Both have to be so." Nothing for one. */
 export function allHaveToBe(count: number): string | undefined {
   if (count === 0) return 'Without one it counts for all that comes in.'

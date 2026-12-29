@@ -47,6 +47,10 @@
     }
   }
 
+  .team-step .were-writing {
+    margin-bottom: 18px;
+  }
+
   .more-options-button {
     display: flex;
     flex-wrap: wrap;

@@ -34,13 +34,17 @@ export const emptyShape: IssueShape = {
 /** Lines that are written below each other, as a list. */
 export const linesOf = (text: string): string[] => text.split('\n').map((line) => line.trim()).filter((line) => line !== '')
 
-/** The sub-issues by their titles. One whose title stays keeps all that it had. */
-export function partsOf(titles: readonly string[], before: readonly IssueShape[]): IssueShape[] {
+/** The sub-issues by the lines that somebody wrote. One whose title stands there again keeps all
+    that it had. The other lines are the ones that are left over, in their order, with another
+    title. `gone`: those that no line is left for. */
+export function partsOf(titles: readonly string[], before: readonly IssueShape[]): { parts: IssueShape[]; gone: IssueShape[] } {
   const left = [...before]
-  return titles.map((title) => {
+  const same = titles.map((title) => {
     const at = left.findIndex((one) => one.title === title)
-    return at < 0 ? { ...emptyShape, title } : (left.splice(at, 1)[0] as IssueShape)
+    return at < 0 ? undefined : left.splice(at, 1)[0]
   })
+  const parts = titles.map((title, i) => same[i] ?? { ...(left.shift() ?? emptyShape), title })
+  return { parts, gone: left }
 }
 
 /** A label as a template keeps it. */
@@ -71,10 +75,22 @@ export const usedSays = (used: number) => (used === 0 ? 'Not used yet' : used ==
 
 export const questionsOf = (asks: readonly Ask[]) => asks.filter(({ kind }) => kind !== 'only_text')
 
-export function isAnswered(answers: Answers, { name }: Pick<Ask, 'name'>): boolean {
+/** What was answered to a question, as far as it is one of its answers. A draft can have one of
+    another form that asks the same with other choices. It stays there, and isn't one here. */
+export function answerTo({ name, kind }: Pick<Ask, 'name' | 'kind'>, answers: Answers): string | readonly string[] | undefined {
   const answer = answers[name]
-  return typeof answer === 'string' ? answer.trim() !== '' : (answer?.length ?? 0) > 0
+  if (answer === undefined || kind === 'only_text') return undefined
+  if (typeof kind === 'object' && 'some_of' in kind) {
+    const some = typeof answer === 'string' ? [] : answer.filter((one) => kind.some_of.includes(one))
+    return some.length > 0 ? some : undefined
+  }
+  if (typeof answer !== 'string' || answer.trim() === '') return undefined
+  if (typeof kind === 'object' && !kind.one_of.includes(answer)) return undefined
+  if (kind === 'date' && !/^\d{4}-\d\d-\d\d$/.test(answer)) return undefined
+  return answer
 }
+
+export const isAnswered = (answers: Answers, ask: Pick<Ask, 'name' | 'kind'>) => answerTo(ask, answers) !== undefined
 
 export const missingIn = (asks: readonly Ask[], answers: Answers) => questionsOf(asks).filter((ask) => ask.needed && !isAnswered(answers, ask))
 
@@ -87,8 +103,8 @@ export function notYet(asks: readonly Ask[], answers: Answers): string | undefin
 
 /** What goes out: only the answers to the questions of this form. */
 export function answersTo(asks: readonly Ask[], answers: Answers): Answers {
-  return Object.fromEntries(questionsOf(asks).filter((ask) => isAnswered(answers, ask)).map(({ name }) => {
-    const answer = answers[name] ?? ''
-    return [name, typeof answer === 'string' ? answer.trim() : answer]
+  return Object.fromEntries(asks.flatMap((ask) => {
+    const answer = answerTo(ask, answers)
+    return answer === undefined ? [] : [[ask.name, typeof answer === 'string' ? answer.trim() : answer]]
   }))
 }

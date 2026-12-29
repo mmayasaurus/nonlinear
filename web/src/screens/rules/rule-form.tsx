@@ -1,8 +1,9 @@
-import { useEffect, useEffectEvent, useState, type ComponentProps, type ReactElement, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type ComponentProps, type ReactElement, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
-import { Button, IconButton, Lead } from '../../parts/button.tsx'
+import { Button, IconButton, Lead, MayBeOff } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Field } from '../../parts/field.tsx'
+import { restKeys, type ReturnTo } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
 import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
@@ -10,16 +11,25 @@ import { Menu, MenuItem, MenuSection, SubMenu } from '../../parts/menu.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { MANY, TickSections } from '../issues/choices.tsx'
-import { conditionChoices, conditions, effectChoices, effectIcon, effectKinds, effectOf, effects, kindOf, type EffectKind, type RuleKnown } from './kinds.tsx'
+import { conditionChoices, conditions, effectChoices, effectIcon, effectKinds, effectOf, effects, kindOf, notOutside, type EffectKind, type RuleKnown } from './kinds.tsx'
 import { conditionKinds, type Effect, type RuleBy, type RuleCondition, type RuleDraft, type RuleView, type Tried } from './made-of.ts'
-import { allHaveToBe, clashOf, clashSaid, effectName, valueName } from './words.ts'
+import { allHaveToBe, clashOf, clashSaid, effectName, isForOutside, valueName } from './words.ts'
 
 export interface RuleFormProps extends RuleKnown {
   isOpen: boolean
   draft: RuleDraft
   onChange: (draft: RuleDraft) => void
-  /** By Esc, a press beside it or "Cancel". The draft stays. */
+  /** By Esc or a press beside it. The draft stays. */
   onClose: () => void
+  /** "Cancel". */
+  onCancel: () => void
+  /** Where the focus goes if what had it before is gone. */
+  returnTo: ReturnTo
+  /** Somebody took the rule away meanwhile. This stands there then, with the words that were
+      written, and nothing can be saved. */
+  gone: ReactNode
+  /** What VoiceOver hears of it. The page behind the dialog says nothing. */
+  said: string
   /** The others too, in their order. */
   rules: readonly RuleView[]
   /** Saves it, and turns it on. */
@@ -34,8 +44,10 @@ export interface RuleFormProps extends RuleKnown {
 
 /** A rule that is made or changed: what it asks, what it does, which other rule is in its way,
     and what it would have done with the last ones. */
-export function RuleForm({ isOpen, draft, onChange, onClose, rules, onSave, isSaving, refused, tried, onTry, off, ...given }: RuleFormProps) {
+export function RuleForm({ isOpen, draft, onChange, onClose, onCancel, returnTo, gone, said, rules, onSave, isSaving, refused, tried, onTry, off, ...given }: RuleFormProps) {
   const { known } = given
+  const close = useRef<HTMLButtonElement>(null)
+  const isGone = Boolean(gone)
   const was = draft.id === null ? undefined : rules.find(({ id }) => id === draft.id)
   // What is on its way stays as it was sent.
   const set = (change: Partial<RuleDraft>) => {
@@ -46,93 +58,113 @@ export function RuleForm({ isOpen, draft, onChange, onClose, rules, onSave, isSa
   const clash = clashOf(rules, draft)
   const isWhole = draft.name.trim() !== '' && draft.then.length > 0
   const isDone = draft.then.some((effect) => 'leave_triage' in effect && given.team.statuses.find(({ name }) => name === effect.leave_triage.to)?.kind === 'done')
-  const title = draft.id === null ? 'Add a rule for Triage' : 'Change a rule for Triage'
+  const cant = isForOutside(draft.only_if) ? notOutside : {}
+  /** One of those was chosen before the rule was one for what comes from outside. */
+  const [whyNot] = draft.then.flatMap((effect) => cant[kindOf(effect)?.kind ?? 'type'] ?? [])
+  const title = isGone ? 'This rule isn’t there any more' : draft.id === null ? 'Add a rule for Triage' : 'Change a rule for Triage'
   const asks = JSON.stringify([draft.only_if, draft.then])
   const look = useEffectEvent(() => {
     onTry(draft)
   })
   useEffect(() => {
-    if (isOpen) look()
-  }, [isOpen, asks])
+    if (isOpen && !isGone) look()
+  }, [isOpen, isGone, asks])
+  // What had the focus went with the rule. Whoever was in the middle of a word presses nothing by it.
+  useEffect(() => {
+    if (!isOpen || !isGone) return
+    close.current?.focus()
+    restKeys()
+  }, [isOpen, isGone])
   return (
     <Dialog
       isOpen={isOpen}
       onClose={onClose}
+      returnTo={returnTo}
       title={title}
       width={680}
-      note="It counts for what comes in from now on."
-      actions={
+      note={isGone ? undefined : 'It counts for what comes in from now on.'}
+      actions={isGone ? <Button ref={close} look="primary" onPress={onClose}>Close</Button> : (
         <>
-          <Button onPress={onClose}>Cancel</Button>
-          <Button look="primary" isDisabled={!isWhole} isPending={isSaving} off={off} onPress={onSave}>
+          <Button onPress={onCancel}>Cancel</Button>
+          <Button look="primary" isDisabled={!isWhole} isPending={isSaving} off={off ?? whyNot} onPress={onSave}>
             {was?.on ? 'Save it' : 'Turn it on'}
           </Button>
         </>
-      }
+      )}
     >
-      <div className="rule-form">
-        <div className="rule-form-name">
-          <Field label="What is it called?" autoFocus isReadOnly={isSaving} value={draft.name} onChange={(name) => { set({ name }) }} />
-        </div>
-        <Part name="If" note={allHaveToBe(only_if.length)}>
-          <Fits
-            all={only_if.map((one) => ({
-              key: one.by,
-              icon: conditionIcon(one, given),
-              kind: conditions[one.by].name,
-              does: one.is ? 'is' : 'is not',
-              what: listed(one.any.map((value) => valueName(one.by, value, known)), 'or'),
-              menu: conditionMenu({ given, draft, set, by: one.by }),
-              onAway: () => {
-                set({ only_if: draft.only_if.filter(({ by }) => by !== one.by) })
-              },
-            }))}
-            add={conditionKinds.filter((by) => !only_if.some((one) => one.by === by)).map((by) => (
-              <SubMenu key={by} label={conditions[by].name} icon={conditions[by].icon} {...conditionMenu({ given, draft, set, by })} />
-            ))}
-          />
-        </Part>
-        <Part name="Then" note={isDone ? 'Nobody looks at it then.' : undefined}>
-          <Fits
-            all={draft.then.map((effect, at) => {
-              const its = kindOf(effect)
-              return {
-                key: its?.kind ?? `comment ${String(at)}`,
-                icon: <Lead icon={effectIcon(effect, given)} size={15} />,
-                kind: its ? effects[its.kind].name : 'Comment',
-                does: its ? 'becomes' : 'says',
-                what: effectName(effect, known),
-                menu: its && effectMenu({ given, draft, set, kind: its.kind }),
+      <p className="unseen" role="status">{said}</p>
+      {isGone ? gone : (
+        <div className="rule-form">
+          <div className="rule-form-name">
+            <Field label="What is it called?" autoFocus isReadOnly={isSaving} value={draft.name} onChange={(name) => { set({ name }) }} />
+          </div>
+          <Part name="If" note={allHaveToBe(only_if.length)}>
+            <Fits
+              all={only_if.map((one) => ({
+                key: one.by,
+                icon: conditionIcon(one, given),
+                kind: conditions[one.by].name,
+                does: one.is ? 'is' : 'is not',
+                what: listed(one.any.map((value) => valueName(one.by, value, known)), 'or'),
+                menu: conditionMenu({ given, draft, set, by: one.by }),
+                isNot: false,
                 onAway: () => {
-                  set({ then: draft.then.filter((one) => one !== effect) })
+                  set({ only_if: draft.only_if.filter(({ by }) => by !== one.by) })
                 },
-              }
-            })}
-            add={effectKinds
-              .filter((kind) => !draft.then.some((effect) => kindOf(effect)?.kind === kind) && effectChoices(kind, given).length > 0)
-              .map((kind) => (
-                <SubMenu key={kind} label={effects[kind].name} icon={effects[kind].icon} {...effectMenu({ given, draft, set, kind })} />
+              }))}
+              add={conditionKinds.filter((by) => !only_if.some((one) => one.by === by)).map((by) => (
+                <SubMenu key={by} label={conditions[by].name} icon={conditions[by].icon} {...conditionMenu({ given, draft, set, by })} />
               ))}
-          />
-        </Part>
-        <div role="status">
-          {clash && (
-            <div className="rule-clash">
-              <Icon name="same" size={19} color="acc" />
-              <div>
-                <strong><Words>{clashSaid(clash, known).what}</Words></strong>
-                <p><Words>{clashSaid(clash, known).why}</Words></p>
+            />
+          </Part>
+          <Part name="Then" note={isDone ? 'Nobody looks at it then.' : undefined}>
+            <Fits
+              all={draft.then.map((effect, at) => {
+                const its = kindOf(effect)
+                return {
+                  key: its?.kind ?? `comment ${String(at)}`,
+                  icon: <Lead icon={effectIcon(effect, given)} size={15} />,
+                  kind: its ? effects[its.kind].name : 'Comment',
+                  does: its ? 'becomes' : 'says',
+                  what: effectName(effect, known),
+                  menu: its && effectMenu({ given, draft, set, kind: its.kind }),
+                  isNot: its !== null && cant[its.kind] !== undefined,
+                  onAway: () => {
+                    set({ then: draft.then.filter((one) => one !== effect) })
+                  },
+                }
+              })}
+              add={effectKinds
+                .filter((kind) => cant[kind] === undefined && !draft.then.some((effect) => kindOf(effect)?.kind === kind) && effectChoices(kind, given).length > 0)
+                .map((kind) => (
+                  <SubMenu key={kind} label={effects[kind].name} icon={effects[kind].icon} {...effectMenu({ given, draft, set, kind })} />
+                ))}
+              cant={effectKinds.flatMap((kind) => {
+                const why = cant[kind]
+                return why === undefined ? [] : [{ name: effects[kind].name, why }]
+              })}
+            />
+          </Part>
+          <div role="status">
+            {clash && (
+              <div className="rule-clash">
+                <Icon name="same" size={19} color="acc" />
+                <div>
+                  <strong><Words>{clashSaid(clash, known).what}</Words></strong>
+                  <p><Words>{clashSaid(clash, known).why}</Words></p>
+                </div>
+                <Button onPress={() => { set({ before: clash.rule.id }) }}>Put this one above it</Button>
               </div>
-              <Button onPress={() => { set({ before: clash.rule.id }) }}>Put this one above it</Button>
-            </div>
-          )}
+            )}
+          </div>
+          <WouldHave tried={tried} />
+          <Refused what="Not saved." isKept>{refused}</Refused>
         </div>
-        <WouldHave tried={tried} />
-        <Refused what="Not saved." isKept>{refused}</Refused>
-      </div>
+      )}
     </Dialog>
   )
 }
+
 
 function Part({ name, note, children }: { name: string; note: string | undefined; children: ReactNode }) {
   return (
@@ -154,19 +186,22 @@ interface Fit {
   what: string
   /** The lines to change it with. Nothing: it can only be taken away. */
   menu: Omit<ComponentProps<typeof SubMenu>, 'label'> | null
+  /** The rule can't have it. */
+  isNot: boolean
   onAway: () => void
 }
 
 /** The conditions or the changes that are there, and a button for one more. If one goes, the focus
-    is on the one that comes after it. */
-function Fits({ all, add }: { all: readonly Fit[]; add: ReactNode[] }) {
+    is on the one that comes after it. `cant`: what such a rule can't have. Each says why with the
+    pointer or the keyboard on it. */
+function Fits({ all, add, cant = [] }: { all: readonly Fit[]; add: ReactNode[]; cant?: readonly { name: string; why: string }[] }) {
   const list = useNextLine()
   return (
     <ul ref={list} className="rule-fits">
-      {all.map(({ key, icon, kind, does, what, menu, onAway }) => {
+      {all.map(({ key, icon, kind, does, what, menu, isNot, onAway }) => {
         const words = <span><span className="rule-fit-kind">{kind} {does}</span> <strong><Words>{what}</Words></strong></span>
         return (
-          <li key={key} data-key={key} tabIndex={-1} aria-label={`${kind} ${does} ${what}`} className="rule-fit">
+          <li key={key} data-key={key} tabIndex={-1} aria-label={`${kind} ${does} ${what}`} className="rule-fit" data-not={isNot || undefined}>
             {menu ? <Menu {...menu} label={kind} side="bottom start" button={<Button look="plain" size="small" icon={icon}>{words}</Button>} /> : <span className="rule-fit-still">{icon}{words}</span>}
             <IconButton icon="close" size={26} iconSize={13} label={`Take ${kind} away`} onPress={onAway} />
           </li>
@@ -177,6 +212,11 @@ function Fits({ all, add }: { all: readonly Fit[]; add: ReactNode[] }) {
           <Menu label="Add" side="bottom start" width={220} button={<Button look="quiet" icon="plus">Add</Button>}>{add}</Menu>
         </li>
       )}
+      {cant.map(({ name, why }) => (
+        <li key={`not ${name}`} data-key={`not ${name}`} tabIndex={-1} aria-label={name}>
+          <MayBeOff off={why} className="rule-cant">{name}<span className="rule-cant-why" aria-hidden="true">i</span></MayBeOff>
+        </li>
+      ))}
     </ul>
   )
 }

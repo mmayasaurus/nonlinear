@@ -251,8 +251,8 @@ export function madeUp(): MadeUp {
     useAllDrafts: () => useSyncExternalStore(listen, () => all),
     useSent: () => useSyncExternalStore(listen, () => sent),
     useNotSaved: () => useSyncExternalStore(listen, () => unshown),
-    write: (about, name, text) => {
-      keep(about, name, (now) => (text === null ? null : { from: now?.from ?? '', text }))
+    write: (about, name, text, shown = '') => {
+      keep(about, name, (now) => (text === null ? null : { from: now?.from ?? shown, text }))
     },
   }
 }

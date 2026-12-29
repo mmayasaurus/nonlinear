@@ -16,7 +16,18 @@ test('what stands in square brackets is to fill in, and a link or a box to tick 
 
 test('a sub-issue whose title stays keeps what it had', () => {
   const one = { ...emptyShape, title: 'Write the test first', priority: 2 }
-  expect(partsOf(linesOf(' Look at it \n\nWrite the test first\n'), [one])).toEqual([{ ...emptyShape, title: 'Look at it' }, one])
+  expect(partsOf(linesOf(' Look at it \n\nWrite the test first\n'), [one])).toEqual({ parts: [{ ...emptyShape, title: 'Look at it' }, one], gone: [] })
+})
+
+test('a corrected title changes only the title, and what is left over goes to what is left over', () => {
+  const [a, b, c] = ['Draw it', 'Build it', 'Try it'].map((title, i) => ({ ...emptyShape, title, priority: i + 1, done_means: [`${title}: done`] }))
+  if (!a || !b || !c) throw new Error('Three were made.')
+  expect(partsOf(['Draw it.', 'Build it', 'Try it'], [a, b, c])).toEqual({ parts: [{ ...a, title: 'Draw it.' }, b, c], gone: [] })
+  // Equal titles first, wherever they stand.
+  expect(partsOf(['Try it', 'Draw them', 'Build them'], [a, b, c])).toEqual({ parts: [c, { ...a, title: 'Draw them' }, { ...b, title: 'Build them' }], gone: [] })
+  expect(partsOf(['Try it'], [a, b, c])).toEqual({ parts: [c], gone: [a, b] })
+  expect(partsOf(['Draw it', 'Draw it'], [a])).toEqual({ parts: [a, { ...emptyShape, title: 'Draw it' }], gone: [] })
+  expect(partsOf([], [a])).toEqual({ parts: [], gone: [a] })
 })
 
 const ask = (name: string, needed: boolean, kind: Ask['kind'] = 'text'): Ask => ({ name, kind, needed, help: '', fills: 'text' })
@@ -29,6 +40,19 @@ test('a form says how many answers it still needs, and that a text is no questio
   expect(notYet(asks, { 'What?': 'It jumps', 'Where?': ['List'] })).toBeUndefined()
   // Nothing at all makes no issue, also if no answer is needed.
   expect(notYet([ask('Since when?', false, 'date')], { 'What?': 'of another form' })).toBe('Nothing is filled in yet')
+})
+
+test('what isn’t among the choices, or is of another kind, is no answer', () => {
+  const where = ask('Where was it?', true, { one_of: ['Phone', 'Mac'] })
+  const who = ask('Who is it for?', true, { some_of: ['Me', 'My agents'] })
+  const when = ask('Since when?', true, 'date')
+  const old = { 'Where was it?': 'Board', 'Who is it for?': ['People outside'], 'Since when?': 'for ages' }
+  expect(missingIn([where, who, when], old)).toEqual([where, who, when])
+  expect(answersTo([where, who, when], old)).toEqual({})
+  // Of several the ones that are there count.
+  expect(answersTo([who], { 'Who is it for?': ['Me', 'People outside'] })).toEqual({ 'Who is it for?': ['Me'] })
+  expect(answersTo([ask('Who is it for?', true)], { 'Who is it for?': ['Me'] })).toEqual({})
+  expect(answersTo([where, when], { 'Where was it?': 'Mac', 'Since when?': '2026-12-28' })).toEqual({ 'Where was it?': 'Mac', 'Since when?': '2026-12-28' })
 })
 
 test('only the answers to its own questions go out', () => {

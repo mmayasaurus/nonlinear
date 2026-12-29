@@ -10,5 +10,9 @@ export function useAsSeen<T>(value: T) {
     onOpenChange: (isOpen: boolean) => {
       setSeen(isOpen ? { value } : null)
     },
+    /** For a list in which several are chosen: what was chosen here is no surprise to the next one. */
+    chose: (now: T) => {
+      setSeen((was) => was && { value: now })
+    },
   }
 }

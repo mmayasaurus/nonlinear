@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { useDragAndDrop } from 'react-aria-components/useDragAndDrop'
@@ -13,12 +13,15 @@ import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { Switch } from '../../parts/tick.tsx'
+import { toast } from '../../parts/toast.tsx'
+import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { useSending } from '../panes/sending.tsx'
+import { useKept, useSaid } from '../team/kept.ts'
 import { MoreOptions, TeamStep, type TeamStepProps } from '../team/step.tsx'
 import type { RuleKnown } from './kinds.tsx'
 import type { RuleDraft, RuleView, Tried } from './made-of.ts'
 import { RuleForm } from './rule-form.tsx'
-import { circleSaid, ruleSaid } from './words.ts'
+import { circleSaid, plainly, ruleSaid } from './words.ts'
 import './rules.css'
 
 export interface RulesProps extends RuleKnown, Pick<TeamStepProps, 'tabs'> {
@@ -32,9 +35,10 @@ export interface RulesProps extends RuleKnown, Pick<TeamStepProps, 'tabs'> {
   drafts: Readonly<Record<string, RuleDraft>>
   onDraft: (key: string, draft: RuleDraft | null) => void
   /** Each of these gives a promise. It is kept once the server has it, and breaks with the
-      server's sentence if that says no. `seen`: the rule as it was when somebody began to change
-      it, so that nothing is written over that came meanwhile. A rule that is saved is on. */
-  onSave: (draft: RuleDraft, seen: RuleView | null) => Promise<unknown>
+      server's sentence if that says no. The draft says in its `from` what stood there when the
+      change began, so that nothing is written over that came meanwhile. A rule that is saved is
+      on. */
+  onSave: (draft: RuleDraft) => Promise<unknown>
   onTurn: (rule: number, on: boolean) => Promise<unknown>
   /** Puts a rule right above another one, or with `null` at the end. */
   onMove: (rule: number, before: number | null) => Promise<unknown>
@@ -49,42 +53,94 @@ export interface RulesProps extends RuleKnown, Pick<TeamStepProps, 'tabs'> {
 }
 
 const NEW = 'new'
-const emptyRule: RuleDraft = { id: null, name: '', only_if: [], then: [], before: null }
-const draftOf = ({ id, name, only_if, then }: RuleView): RuleDraft => ({ id, name, only_if, then, before: null })
+const emptyRule: RuleDraft = { id: null, name: '', only_if: [], then: [], before: null, from: null }
+const draftOf = (rule: RuleView): RuleDraft => ({ id: rule.id, name: rule.name, only_if: rule.only_if, then: rule.then, before: null, from: rule })
+/** The draft of a rule that was only opened, or of a new one. */
+const begins = (from: RuleView | null) => (from ? draftOf(from) : emptyRule)
+/** Whether two drafts of the same rule say the same. */
+const isSame = (a: RuleDraft, b: RuleDraft) => JSON.stringify([a.name, a.only_if, a.then, a.before]) === JSON.stringify([b.name, b.only_if, b.then, b.before])
+const GONE = 'a change of a rule that isn’t there any more'
 
 /** The rules of a team for what comes into Triage. */
 export function Rules(props: RulesProps) {
   const { team, tabs, rules: given, drafts, onDraft, onSave, onTurn, onMove, tried, onTry, off, known, types, areas } = props
   const { send, stateOf } = useSending()
-  /** The rule whose dialog is open. */
-  const [open, setOpen] = useState<string | null>(null)
-  /** What was open last: the dialog still shows it while it fades away. */
-  const [last, setLast] = useState<string>(NEW)
-  const [seen, setSeen] = useState<RuleView | null>(null)
+  const [isOpen, setOpen] = useState(false)
+  /** The rule whose dialog is open, and how it was then. The dialog still shows it while it
+      fades away. */
+  const [{ key, from }, setBegun] = useState<{ key: string; from: RuleView | null }>({ key: NEW, from: null })
   const [turned, setTurned] = useState<Readonly<Record<number, boolean>>>({})
   /** The order that somebody just gave them, until the server has it. */
   const [order, setOrder] = useState<readonly number[] | null>(null)
-  const [said, setSaid] = useState('')
+  const box = useRef<HTMLDivElement>(null)
   const rules = order === null ? given : given.toSorted((a, b) => place(order, a.id) - place(order, b.id))
-  const key = open ?? last
   const ruleOf = (its: string) => given.find(({ id }) => String(id) === its)
-  const draft = drafts[key] ?? (ruleOf(key) ? draftOf(ruleOf(key) as RuleView) : emptyRule)
+  const rule = ruleOf(key)
+  const isGone = key !== NEW && rule === undefined
+  const { said, setSaid } = useSaid(isOpen ? rule : undefined, 'The rule ', (id) => given.some((one) => one.id === id))
+  const { [key]: begun } = drafts
+  const draft = begun ?? begins(isOpen ? from : (rule ?? from))
+  /** Which dialog is open when an answer comes. */
+  const openNow = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    openNow.current = isOpen ? key : null
+    return () => {
+      openNow.current = null
+    }
+  }, [isOpen, key])
+
+  const kept = useKept({
+    // `from` has all of it, for an Undo.
+    drafts: Object.fromEntries(Object.entries(drafts).map(([its, one]) => [its, { from: JSON.stringify(one), text: `${one.name}\n${plainly(ruleSaid(one, known))}`.trim() }])),
+    write: (its, _, was) => {
+      if (drafts[its]) toast({ text: 'Your earlier words didn’t come back.', note: 'You began to change this rule again since, and that stays.', wrong: true })
+      else onDraft(its, JSON.parse(was) as RuleDraft)
+    },
+    throwAway: (its) => {
+      onDraft(its, null)
+    },
+    // The dialog says it by itself.
+    gone: (its) => (its === NEW || ruleOf(its) || (isOpen && its === key) ? null : GONE),
+  })
 
   const begin = (its: string) => {
-    setSeen(ruleOf(its) ?? null)
-    setOpen(its)
-    setLast(its)
+    setBegun({ key: its, from: ruleOf(its) ?? null })
+    setOpen(true)
   }
-  const save = () => {
-    const now: RuleDraft = { ...draft, name: draft.name.trim(), only_if: draft.only_if.filter(({ any }) => any.length > 0) }
-    send(`save ${key}`, async () => {
-      await onSave(now, seen)
+  const cancel = () => {
+    setOpen(false)
+    // A new one stays, and what is on its way does until the server has it.
+    if (key !== NEW && begun && !stateOf(`save ${key}`).isSending) kept.drop(key)
+  }
+  const save = (its: string, what: RuleDraft) => {
+    if (off !== undefined) return
+    const now: RuleDraft = { ...what, name: what.name.trim(), only_if: what.only_if.filter(({ any }) => any.length > 0) }
+    const wasOn = ruleOf(its)?.on ?? false
+    // Until the server has it, also if nothing in it was changed.
+    onDraft(its, what)
+    send(`save ${its}`, async () => {
+      try {
+        await onSave(now)
+      } catch (why) {
+        // In a dialog that is closed nobody reads it.
+        if (openNow.current !== its) {
+          toast({ text: wasOn ? `Your change of “${now.name}” wasn’t saved.` : `“${now.name}” wasn’t turned on.`, note: why instanceof Error ? why.message : String(why), wrong: true, stays: true })
+        }
+        throw why
+      }
     }, () => {
-      onDraft(key, null)
-      setOpen((its) => (its === key ? null : its))
+      onDraft(its, null)
+      if (openNow.current === its) setOpen(false)
       setSaid(`The rule “${now.name}” is on.`)
     })
   }
+  /** What there is to say of a draft in the list: nothing while it is on its way. */
+  const begunOf = (its: string): Begun | undefined => {
+    const { [its]: one } = drafts
+    const { isSending, problem } = stateOf(`save ${its}`)
+    return one && !isSending ? { problem, onAgain: () => { save(its, one) } } : undefined
+  }
+  const fresh = begunOf(NEW)
   const turn = ({ id }: RuleView, on: boolean) => {
     if (off !== undefined) return
     setTurned((all) => ({ ...all, [id]: on }))
@@ -122,10 +178,9 @@ export function Rules(props: RulesProps) {
   })
   const { problem } = stateOf('move')
   return (
-    <TeamStep team={team} tabs={tabs} name="Triage rules" width={820}>
-      <p className="unseen" role="status">{said}</p>
+    <TeamStep team={team} tabs={tabs} name="Triage rules" width={820} said={said} kept={kept}>
       <p className="rules-intro">When something new comes into Triage, these rules look at it from top to bottom. If two of them want to set the same thing, the upper one wins.</p>
-      <div className="rules-box">
+      <div ref={box} className="rules-box">
         {rules.length > 0 && (
           <GridList
             {...lettersAreShortcuts}
@@ -145,6 +200,7 @@ export function Rules(props: RulesProps) {
                     rule={rule}
                     isOn={isSending ? (turned[rule.id] ?? rule.on) : rule.on}
                     problem={no}
+                    begun={begunOf(String(rule.id))}
                     onTurn={(on) => {
                       turn(rule, on)
                     }}
@@ -161,6 +217,12 @@ export function Rules(props: RulesProps) {
           <Icon name="plus" size={16} />
           {drafts[NEW] ? <Words>{drafts[NEW].name.trim() === '' ? 'Go on with the new rule' : `Go on with “${drafts[NEW].name.trim()}”`}</Words> : 'Add a rule'}
         </MayBeOff>
+        {fresh?.problem !== undefined && !isOpen && (
+          <NotIn returnTo={() => box.current?.querySelector<HTMLElement>('.rules-add')}>
+            <Refused what="Not turned on.">{fresh.problem}</Refused>
+            <Button look="text" off={off} onPress={fresh.onAgain}>Try again</Button>
+          </NotIn>
+        )}
       </div>
       <Refused what="The order wasn’t changed.">{problem}</Refused>
       <p className="rules-foot">The history of an issue says which rule changed it, and you can undo that. What comes from somebody you don’t know always waits for you.</p>
@@ -169,14 +231,25 @@ export function Rules(props: RulesProps) {
       </MoreOptions>
       <RuleForm
         {...{ known, team, types, areas, draft, rules, tried, onTry, off }}
-        isOpen={open !== null}
+        isOpen={isOpen}
         onChange={(now) => {
-          onDraft(key, now)
+          const was = begun ? begun.from : from
+          onDraft(key, isSame(now, begins(was)) ? null : { ...now, from: was })
         }}
         onClose={() => {
-          setOpen(null)
+          setOpen(false)
         }}
-        onSave={save}
+        onCancel={cancel}
+        returnTo={() => box.current?.querySelector<HTMLElement>(`[data-rule="${key}"] .rule-name`) ?? box.current?.querySelector<HTMLElement>('.rules-add')}
+        gone={isGone && (
+          begun
+            ? <YouWereWriting {...kept} write={() => undefined} gone={(its) => (its === key ? GONE : null)} />
+            : <p>Somebody took it away while you were looking at it. Nothing of yours was lost.</p>
+        )}
+        said={said}
+        onSave={() => {
+          save(key, draft)
+        }}
         isSaving={stateOf(`save ${key}`).isSending}
         refused={stateOf(`save ${key}`).problem}
       />
@@ -187,15 +260,45 @@ export function Rules(props: RulesProps) {
 /** Rules that came meanwhile stand at the end. */
 const place = (order: readonly number[], id: number) => (order.includes(id) ? order.indexOf(id) : order.length)
 
+/** A change that was begun and isn't saved. */
+interface Begun {
+  /** Why the server said no. */
+  problem: string | undefined
+  onAgain: () => void
+}
+
+/** Below what it belongs to: that something isn't saved, and what can be done. It goes with a
+    press on that. */
+function NotIn({ returnTo, children }: { returnTo: () => HTMLElement | null | undefined; children: ReactNode }) {
+  const box = useGoesAway<HTMLDivElement>(returnTo)
+  return <div ref={box} className="rules-new-refused">{children}</div>
+}
+
+function StillChanging({ begun: { problem, onAgain }, isOn, off, returnTo, onChange }: { begun: Begun; isOn: boolean; returnTo: () => HTMLElement | null | undefined } & Pick<RuleProps, 'off' | 'onChange'>) {
+  const box = useGoesAway<HTMLDivElement>(returnTo)
+  return (
+    <div ref={box}>
+      <p className="rule-begun">You were changing this. <Button look="text" off={off} onPress={onChange}>Go on changing it</Button></p>
+      {problem !== undefined && (
+        <div className="rule-begun">
+          <Refused what={isOn ? 'Not saved.' : 'Not turned on.'}>{problem}</Refused>
+          <Button look="text" off={off} onPress={onAgain}>Try again</Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 interface RuleProps extends Pick<RulesProps, 'known' | 'timesHref' | 'off'> {
   rule: RuleView
   isOn: boolean
   problem: string | undefined
+  begun: Begun | undefined
   onTurn: (on: boolean) => void
   onChange: () => void
 }
 
-function Rule({ rule, known, timesHref, off, isOn, problem, onTurn, onChange }: RuleProps) {
+function Rule({ rule, known, timesHref, off, isOn, problem, begun, onTurn, onChange }: RuleProps) {
   const { name, times, switched_off: why } = rule
   const right = useRef<HTMLDivElement>(null)
   return (
@@ -205,7 +308,7 @@ function Rule({ rule, known, timesHref, off, isOn, problem, onTurn, onChange }: 
       ) : (
         <MayBeOff off={off} aria-label={`Move “${name}”`} className="rule-grip"><Grip /></MayBeOff>
       )}
-      <div className="rule-words">
+      <div className="rule-words" data-rule={rule.id}>
         <h3>
           <MayBeOff off={off} className="rule-name" aria-description="Press to change it" onPress={onChange}><Words>{name}</Words></MayBeOff>
         </h3>
@@ -219,6 +322,7 @@ function Rule({ rule, known, timesHref, off, isOn, problem, onTurn, onChange }: 
           </WhyItIsOff>
         )}
         <Refused what="Not changed.">{problem}</Refused>
+        {begun && <StillChanging {...{ begun, off, onChange }} isOn={rule.on} returnTo={() => right.current?.querySelector<HTMLElement>('input')} />}
       </div>
       <div ref={right} className="rule-right">
         {times > 0 && <TextLink href={timesHref(rule)}>{times === 1 ? 'Once' : `${String(times)} times`}</TextLink>}

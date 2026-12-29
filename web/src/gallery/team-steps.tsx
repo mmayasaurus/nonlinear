@@ -40,7 +40,7 @@ const rules: RuleView[] = [
   { id: 4, name: 'Texts can wait', only_if: [{ by: 'type', is: true, any: ['docs'] }], then: [goes('Backlog')], on: true, times: 6, switched_off: null },
 ]
 const bugs: RuleDraft = {
-  id: null, name: 'Bugs in the database', before: null,
+  id: null, name: 'Bugs in the database', before: null, from: null,
   only_if: [{ by: 'type', is: true, any: ['bug'] }, { by: 'label', is: true, any: [4] }],
   then: [priority(1), { set: { field: 'owners', to: { add: ['agent-c'], remove: [] } } }],
 }
@@ -86,12 +86,12 @@ function RulesNow({ from, drafts: begun = {} }: { from: RuleView[]; drafts?: Rec
       onDraft={(key, draft) => {
         setDrafts((all) => Object.fromEntries([...Object.entries(all).filter(([one]) => one !== key), ...(draft ? [[key, draft] as const] : [])]))
       }}
-      onSave={(draft, seen) =>
-        store.ask(JSON.stringify({ save_rule: draft, seen: seen?.name ?? null }), () => {
+      onSave={({ from, ...draft }) =>
+        store.ask(JSON.stringify({ save_rule: draft, from: from?.name ?? null }), () => {
           const { before, id, ...rest } = draft
           const its = latest.current.find((one) => one.id === id)
           if (id !== null && !its) return 'This rule isn’t there any more.'
-          if (its && its.name !== seen?.name) return 'Somebody changed this rule meanwhile. Nothing was written over.'
+          if (its && its.name !== from?.name) return 'Somebody changed this rule meanwhile. Nothing was written over.'
           const next: RuleView = { times: 0, ...its, ...rest, id: id ?? Math.max(0, ...now.map((one) => one.id)) + 1, on: true, switched_off: null }
           if (its && before === null) setNow((all) => all.map((one) => (one.id === id ? next : one)))
           else put(next, before)
@@ -135,6 +135,11 @@ const idea: Ask[] = [
   { name: 'What went wrong?', kind: 'text', needed: false, help: 'In one sentence', fills: 'text' },
   { name: 'Who is it for?', kind: { some_of: ['Me', 'My agents', 'People outside'] }, needed: false, help: '', fills: 'text' },
 ]
+/** It asks one thing that the first form asks too, with other choices. */
+const phone: Ask[] = [
+  { name: 'What went wrong?', kind: 'text', needed: true, help: 'In one sentence', fills: 'title' },
+  { name: 'Where was it?', kind: { one_of: ['Phone', 'Mac'] }, needed: true, help: '', fills: 'text' },
+]
 const shape = (more: Partial<IssueShape>): IssueShape => ({ ...emptyShape, ...more })
 const templates: TemplateView[] = [
   {
@@ -167,12 +172,21 @@ function TemplatesNow({ from, open: opened = null }: { from: TemplateView[]; ope
   const { now, latest, setNow } = useThere(from)
   const [open, setOpen] = useState(opened)
   const { store, isElsewhere, off } = useMade(() => undefined)
+  const shapeOfFirst = (more: Partial<IssueShape>) => {
+    setNow((all) => all.map((one) => (one.id === 1 && 'issue' in one.body ? { ...one, body: { issue: { ...one.body.issue, ...more } } } : one)))
+  }
   useAgent({
     'title-changes': () => {
-      setNow((all) => all.map((one) => (one.id === 1 && 'issue' in one.body ? { ...one, body: { issue: { ...one.body.issue, title: 'Somebody else’s title' } } } : one)))
+      shapeOfFirst({ title: 'Somebody else’s title' })
+    },
+    'priority-changes': () => {
+      shapeOfFirst({ priority: 1 })
+    },
+    renamed: () => {
+      setNow((all) => all.map((one) => (one.id === 1 ? { ...one, name: 'Somebody else’s name' } : one)))
     },
     'open-gone': () => {
-      setNow((all) => all.filter(({ id }) => id !== open))
+      setNow((all) => all.filter(({ id }) => id !== (open ?? 1)))
     },
   })
   if (isElsewhere) return elsewhere
@@ -183,6 +197,8 @@ function TemplatesNow({ from, open: opened = null }: { from: TemplateView[]; ope
       templates={now}
       onOpen={setOpen}
       useDrafts={store.useDrafts}
+      useAllDrafts={store.useAllDrafts}
+      write={store.write}
       onSave={(template, seen) =>
         store.ask(JSON.stringify({ save_template: template }), () => {
           const its = latest.current.find(({ id }) => id === template.id)
@@ -210,7 +226,7 @@ function TemplatesNow({ from, open: opened = null }: { from: TemplateView[]; ope
   )
 }
 
-const forms = [{ id: 5, name: 'Report a bug', asks }, { id: 7, name: 'An idea', asks: idea }]
+const forms = [{ id: 5, name: 'Report a bug', asks }, { id: 7, name: 'An idea', asks: idea }, { id: 8, name: 'From my phone', asks: phone }]
 
 function FormNow({ answers }: { answers: FormDraft['answers'] }) {
   const [draft, setDraft] = useState<FormDraft>({ id: 'one', template: 5, answers, files: [] })

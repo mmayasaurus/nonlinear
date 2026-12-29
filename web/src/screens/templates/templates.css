@@ -150,6 +150,10 @@
     .template-hole {
       font-weight: 600;
     }
+    .refused {
+      font-family: var(--font-app);
+      font-weight: 400;
+    }
   }
   .template-description {
     font-size: 15px;
@@ -202,6 +206,10 @@
     font-size: 13px;
     font-weight: 400;
     line-height: 1.5;
+
+    .button + .button {
+      margin-left: 9px;
+    }
   }
   .template-lines {
     display: block;

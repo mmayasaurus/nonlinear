@@ -5,7 +5,9 @@ import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { PageHead, type PageTab } from '../../parts/page-head.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
+import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { TeamView } from '../../wire/TeamView.ts'
+import type { Kept } from './kept.ts'
 import './step.css'
 
 export interface TeamStepProps {
@@ -15,8 +17,9 @@ export interface TeamStepProps {
 }
 
 /** A page one step behind "General" in the settings of a team. The first of the `tabs` leads
-    back there. */
-export function TeamStep({ team, tabs, name, width, children }: TeamStepProps & { name: string; width: number; children: ReactNode }) {
+    back there. `said`: what VoiceOver hears, from `useSaid`. `kept`: what was begun here. What of
+    it has lost its place stands above everything else. */
+export function TeamStep({ team, tabs, name, width, said, kept, children }: TeamStepProps & { name: string; width: number; said: string; kept: Kept; children: ReactNode }) {
   const [first] = tabs
   return (
     <div className="team-step">
@@ -32,6 +35,13 @@ export function TeamStep({ team, tabs, name, width, children }: TeamStepProps & 
             )}
             <h2><Words>{name}</Words></h2>
           </div>
+          <p className="unseen team-step-said" role="status">{said}</p>
+          <YouWereWriting
+            {...kept}
+            write={(key, text) => {
+              kept.write(key, text, kept.drafts[key]?.from ?? '')
+            }}
+          />
           {children}
         </div>
       </Scroller>

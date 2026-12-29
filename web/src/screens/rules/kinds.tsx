@@ -60,6 +60,13 @@ export const effects: Record<EffectKind, { name: string; icon: IconName | ReactE
   project: filters.project, priority: filters.priority, label: filters.label, owner: filters.owner, type: filters.type,
 }
 
+/** What a rule never sets on something from outside, and why. The core sees to it. */
+export const notOutside: Partial<Record<EffectKind, string>> = {
+  status: 'No rule sets the status of what comes from outside. It waits for your yes.',
+  project: 'No rule sets the project of what comes from outside. You do that when you take it.',
+  owner: 'No rule sets the owner of what comes from outside. You do that when you take it.',
+}
+
 /** What an effect can set, one line for each. Teams are the others: it is in this one already. */
 export function effectChoices(kind: EffectKind, given: RuleKnown): Choice[] {
   const known = ofTeam(given)

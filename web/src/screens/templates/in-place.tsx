@@ -2,10 +2,15 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button, MayBeOff } from '../../parts/button.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { useLeaving } from '../issue/in-place.tsx'
+import type { Writing } from '../issue/props.ts'
 import { holesSaid, piecesOf } from './words.ts'
+
+/** The drafts of a template. Each knows what stood there when its first letter came. */
+export type TemplateWriting = Drafting & Pick<Writing, 'writeOver'>
 
 /** A text with what is to be filled in marked in it. */
 export function WithHoles({ children }: { children: string }) {
@@ -17,7 +22,9 @@ interface InPlaceProps {
   label: string
   /** What stands there now. */
   text: string
-  writing: Drafting
+  writing: TemplateWriting
+  /** Throws its draft away, and says so with an Undo. */
+  onDrop: () => void
   /** It has one line, and can't be empty. */
   isLine?: boolean
   /** What it says while nothing stands there. */
@@ -35,14 +42,15 @@ interface InPlaceProps {
 
 /** A text of a template, which is changed where it stands. It is saved when its field is left. Until
     the server has it, it is a draft. */
-export function InPlace({ label, text, writing, isLine = false, none, hint, problem, isSending, off, onSave, children }: InPlaceProps) {
+export function InPlace({ label, text, writing, onDrop, isLine = false, none, hint, problem, isSending, off, onSave, children }: InPlaceProps) {
   const [isWriting, setWriting] = useState(false)
   const field = useRef<HTMLTextAreaElement & HTMLInputElement>(null)
   const back = useRef<HTMLButtonElement>(null)
   const goesBack = useRef(false)
-  const from = useRef(text)
-  const written = writing.drafts[label]?.text
-  const shown = written ?? text
+  /** What was sent last. While that is on its way, the next change begins where it ends. */
+  const sent = useRef<string | null>(null)
+  const draft = writing.drafts[label]
+  const shown = draft?.text ?? text
   useEffect(() => {
     if (isWriting) {
       const end = field.current?.value.length ?? 0
@@ -55,9 +63,18 @@ export function InPlace({ label, text, writing, isLine = false, none, hint, prob
   }, [isWriting])
 
   const save = () => {
-    if (written === undefined || off !== undefined) return
-    if (written === text || (isLine && written.trim() === '')) writing.throwAway(label)
-    else onSave(from.current, isLine ? written.trim() : written, () => { writing.putAway(label, written) })
+    if (draft === undefined || off !== undefined) return
+    const { from, text: written } = draft
+    const to = isLine ? written.trim() : written
+    const before = isSending ? sent.current : null
+    // It is on its way already, and stays a draft until the server has it.
+    if (before === to) return
+    if ((isLine && to === '') || (before === null && (to === from || to === text))) {
+      writing.throwAway(label)
+      return
+    }
+    sent.current = to
+    onSave(before ?? from, to, () => { writing.putAway(label, written) })
   }
   const leave = () => {
     save()
@@ -76,7 +93,7 @@ export function InPlace({ label, text, writing, isLine = false, none, hint, prob
           leave()
         }}
       >
-        <Field label={label} hideLabel look="bare" lines={isLine ? 1 : 2} inputRef={field} value={shown} onChange={(now) => { writing.write(label, isLine ? now.replace(/\s*[\r\n]+\s*/g, ' ') : now) }} />
+        <Field label={label} hideLabel look="bare" lines={isLine ? 1 : 2} inputRef={field} value={shown} onChange={(now) => { writing.writeOver(label, isLine ? now.replace(/\s*[\r\n]+\s*/g, ' ') : now, text) }} />
         <p className="template-hint">{hint}</p>
       </div>
     )
@@ -91,16 +108,23 @@ export function InPlace({ label, text, writing, isLine = false, none, hint, prob
         aria-label={isEmpty ? undefined : `${label}: ${holesSaid(shown)}`}
         aria-description="Press to change it"
         onPress={() => {
-          from.current = text
           setWriting(true)
         }}
       >
         {isEmpty ? none : children(shown)}
       </MayBeOff>
-      <Refused what="Not saved." isKept={written !== undefined}>{problem}</Refused>
-      {written !== undefined && !isSending && off === undefined && (
-        <p className="template-hint">This isn’t saved yet. <Button look="text" onPress={save}>Save it</Button></p>
-      )}
+      <Refused what="Not saved." isKept={draft !== undefined}>{draft && problem}</Refused>
+      {draft !== undefined && !isSending && off === undefined && <NotYet returnTo={() => back.current} onSave={save} onDrop={onDrop} />}
     </div>
+  )
+}
+
+/** That it is only a draft, and what can be done about it. It goes with a press on either. */
+function NotYet({ returnTo, onSave, onDrop }: { returnTo: ReturnTo; onSave: () => void; onDrop: () => void }) {
+  const box = useGoesAway<HTMLParagraphElement>(returnTo)
+  return (
+    <p ref={box} className="template-hint">
+      This isn’t saved yet. <Button look="text" onPress={onSave}>Save it</Button> <Button look="text" onPress={onDrop}>Throw mine away</Button>
+    </p>
   )
 }

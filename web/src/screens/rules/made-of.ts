@@ -53,6 +53,9 @@ export interface RuleDraft {
   then: readonly Effect[]
   /** The rule that it has to stand above. `null`: it stays where it is, and a new one comes last. */
   before: number | null
+  /** The rule as it stood there when the change began, and nothing for a new one. A draft that is
+      gone on with later still says that, so nothing is written over that came meanwhile. */
+  from: RuleView | null
 }
 
 /** What a rule would have done with the last ones that came in. */
