@@ -346,6 +346,7 @@ export function IssueMap(props: IssueMapProps) {
     groups: useMemo(() => [{ id: 'map', of: { by: 'nothing' as const }, rows: boxRows }], [boxRows]),
     chosen: nobody, onChoose: () => undefined,
     onChange: (what, { id }) => {
+      if (what === 'snooze') return
       reveal(id)
       setOpen({ what, id })
     },

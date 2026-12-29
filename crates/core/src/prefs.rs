@@ -294,6 +294,29 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
             .optional()?;
         return Ok(id.map_or(Absent, |id| Item(TrashKind::Team, id)));
     }
+    if kind == "room" {
+        // `room-project-2` goes with its project. The others go with nothing that the trash can
+        // hold. The room of an issue has the issue's own ID.
+        let project = name.strip_prefix("project-").and_then(|id| id.parse().ok());
+        return Ok(project.map_or(Absent, |id| Item(TrashKind::Project, id)));
+    }
+    if matches!(kind, "template" | "rules") {
+        // `template-1-new`, `template-1-7` and `rules-1` begin with the number of the team.
+        let first = name.split('-').next().unwrap_or_default();
+        let Ok(id) = first.parse::<i64>() else {
+            return Ok(Unknown);
+        };
+        let is_there = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM teams WHERE id = ?1)",
+            [id],
+            |r| r.get::<_, bool>(0),
+        )?;
+        return Ok(if is_there {
+            Item(TrashKind::Team, id)
+        } else {
+            Absent
+        });
+    }
     let Ok(id) = name.parse::<i64>() else {
         return Ok(Unknown);
     };
@@ -415,6 +438,16 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.team-TST.new project mark",
                 "draft.team-TST.new project lead",
                 "draft.status-1.name",
+                "draft.template-1-new.Title",
+                "draft.template-1-new.Text",
+                "draft.template-1-new.Done means",
+                "draft.template-1-new.Sub-issues",
+                "draft.template-1-new.Name",
+                "draft.template-1-7.Text",
+                "draft.rules-1.new",
+                "draft.rules-1.7",
+                "draft.rules-1.other 7",
+                "draft.rules-1.hand on",
             ],
         ),
         (
@@ -427,6 +460,9 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.project-2.new rule",
                 "draft.project-2.new decision",
                 "draft.project-2.new learned",
+                "draft.room-project-2.comment",
+                "draft.room-project-2.comment names",
+                "draft.room-project-2.become m41",
             ],
         ),
         (Item(Fact, 3), &["draft.fact-3.text", "draft.fact-3.text.2"]),
@@ -445,6 +481,15 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.welcome.prefix",
                 "draft.welcome.folder",
                 "draft.welcome.agent",
+                "draft.template-99-new.Title",
+                "draft.rules-99.new",
+                "draft.room-everyone.comment",
+                "draft.room-everyone.comment names",
+                "draft.room-everyone.become m41",
+                "draft.room-one-4.comment",
+                "draft.room-one-4.comment names",
+                "draft.room-one-4.become m41",
+                "draft.room-pair-4-5.comment",
             ],
         ),
         // New items and draftsOf's fallback for a new call.
