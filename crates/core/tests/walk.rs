@@ -863,14 +863,7 @@ impl Chats {
 
 /// A few walks, or as many as proptest's own variable says.
 fn walks(usual: u32) -> ProptestConfig {
-    let mut config = ProptestConfig {
-        // What fails is printed. No file is kept.
-        failure_persistence: None,
-        ..ProptestConfig::default()
-    };
-    if std::env::var_os("PROPTEST_CASES").is_none() {
-        config.cases = usual;
-    }
+    let mut config = common::proptest_cases(usual);
     // Each try is a whole walk, and that is what takes time.
     if std::env::var_os("PROPTEST_MAX_SHRINK_ITERS").is_none() {
         config.max_shrink_iters = 300;
