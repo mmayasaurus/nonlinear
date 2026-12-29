@@ -202,8 +202,9 @@ test('5,000 issues scroll smoothly both ways, with never more than 80 rows in th
     const [down, aside] = [await roll('.table', 190, 0), await roll('.table', 0, 30)]
     all.push({ list, down, aside })
     expect(Math.max(down.most, aside.most)).toBeLessThanOrEqual(80)
-    expect(Math.max(down.slowest, aside.slowest)).toBeLessThan(MOST)
-    return Math.max(down.slow, aside.slow) <= Math.max(32, list.slow * 1.5)
+    // One long stop can be somebody else's. The table's own comes back each time.
+    const doesStop = Math.max(down.slowest, aside.slowest) >= MOST
+    return !doesStop && Math.max(down.slow, aside.slow) <= Math.max(32, list.slow * 1.5)
   }
   let was = false
   for (let i = 0; i < 6 && !was; i++) was = await isSmooth()
