@@ -1924,6 +1924,7 @@ test.describe('the first start', () => {
     await field(one, agent).fill('agent-c')
     await expect(field(other, agent)).toHaveValue('agent-c')
     const added = await holdFirst(one, 'add_crew')
+    await expect(one.getByRole('button', { name: 'Add agent-c' })).toBeEnabled()
     await one.getByRole('button', { name: 'Add agent-c' }).press('Enter')
     await expect.poll(added.asked).toBe(1)
     await field(other, agent).fill('agent-d')
@@ -2014,6 +2015,8 @@ test.describe('the first start', () => {
     await expect(page.getByRole('alert')).toContainText('/Volumes/nothing-is-here')
     await page.getByRole('button', { name: 'Do this later' }).press('Enter')
     await field(page, agent).fill('agent-a')
+    // It is off until the AI programs are there.
+    await expect(page.getByRole('button', { name: 'Add agent-a' })).toBeEnabled()
     await page.getByRole('button', { name: 'Add agent-a' }).press('Enter')
     await expect(page.getByRole('alert')).toContainText('agent-a')
     await field(page, agent).fill('agent-c')
