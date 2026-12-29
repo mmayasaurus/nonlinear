@@ -160,6 +160,13 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             account: SECOND,
             moves: Vec::new(),
         },
+        WindowOp::NameFolders,
+        // Nobody was asked about a folder yet.
+        WindowOp::AnswerNameFolder {
+            id: 1,
+            counts: true,
+        },
+        WindowOp::AskAboutFolders { on: false },
     ]
 }
 
@@ -224,6 +231,9 @@ pub fn window_place(op: &WindowOp) -> usize {
         WindowOp::RenameAccount { .. } => 50,
         WindowOp::MoveCrew { .. } => 51,
         WindowOp::RemoveAccount { .. } => 52,
+        WindowOp::NameFolders => 53,
+        WindowOp::AnswerNameFolder { .. } => 54,
+        WindowOp::AskAboutFolders { .. } => 55,
     }
 }
 

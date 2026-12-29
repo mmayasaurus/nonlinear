@@ -7,6 +7,7 @@ pub mod carry;
 mod chats;
 mod crew;
 mod edit;
+mod folders;
 mod hooks;
 mod paid;
 mod path;
@@ -49,6 +50,7 @@ pub use crew::{
     UsualSignIn, WhichAccount,
 };
 pub use edit::{Change, Edit, Field, Moved, MovedToTeam, NewLabel, NewProject, What};
+pub use folders::{NameCounts, NameFolder, NameFolders};
 pub use hooks::{HOOK, hook_command, hook_groups, is_hook_command};
 pub use paid::{PAID, before_the_folder, paid};
 pub use path::plain;

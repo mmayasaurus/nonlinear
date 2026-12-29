@@ -30,6 +30,8 @@ import type { KeptCopies } from '../wire/KeptCopies.ts'
 import type { MacShows } from '../wire/MacShows.ts'
 import type { Me } from '../wire/Me.ts'
 import type { MovedToTeam } from '../wire/MovedToTeam.ts'
+import type { NameCounts } from '../wire/NameCounts.ts'
+import type { NameFolders } from '../wire/NameFolders.ts'
 import type { NextItem } from '../wire/NextItem.ts'
 import type { Op } from '../wire/Op.ts'
 import type { Outcome } from '../wire/Outcome.ts'
@@ -56,6 +58,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   left_out: string | null
   retired: string | null
   whose_run: string | string[] | null
+  /** Only an agent's program asks this. */
+  name_in_folder: NameCounts
   /** Only an agent's program asks this. */
   runs_on: RunsOn
   sign_on: string
@@ -145,6 +149,9 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   rename_account: number[]
   move_crew: number[]
   remove_account: AccountRemoved
+  name_folders: NameFolders
+  ask_about_folders: null
+  answer_name_folder: null
   hooks: HookPlace[]
   hook_change: HookChange
   change_hooks: null
@@ -194,6 +201,8 @@ const kinds = {
   left_out: 'looks',
   retired: 'looks',
   whose_run: 'looks',
+  // It can ask the owner something, but never twice.
+  name_in_folder: 'looks',
   runs_on: 'looks',
   sign_on: 'changes',
   sign_off: 'changes',
@@ -280,6 +289,9 @@ const windowKinds = {
   rename_account: 'changes',
   move_crew: 'changes',
   remove_account: 'changes',
+  name_folders: 'looks',
+  ask_about_folders: 'changes',
+  answer_name_folder: 'changes',
   hooks: 'looks',
   hook_change: 'looks',
   // A second one finds the lines as they should be, and that counts as done.

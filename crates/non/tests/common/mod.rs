@@ -71,6 +71,10 @@ impl Server {
         let home = dir.path().canonicalize().unwrap().join("data");
         let store = Store::open(Home::open(&home).unwrap(), Arc::new(SystemClock)).unwrap();
         let store = Arc::new(store);
+        // Most tests are about what comes after a yes, and name an agent by a file as if there
+        // had been one. So this is said here, whatever it is at first. `new_folders.rs` is about
+        // the question, and turns it on.
+        store.ask_about_folders(&owner_ctx(), false).unwrap();
         let runtime = Runtime::new().unwrap();
         let (stop, stopped) = oneshot::channel();
         let (served, listener) = (Arc::clone(&store), runtime.block_on(listen(0)).unwrap());
