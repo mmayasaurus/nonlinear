@@ -468,13 +468,12 @@ ceiling is reached, somebody goes: from the address that holds the most, the
 connection that has done the least for the longest. One with more than half of
 its first message here stays while there is another, but a few bytes are enough to
 look like that. So if more than half of those who wait have come that far, or
-hold more than half of the bytes, only the time counts. Half a head counts for
+hold more than half of the bytes, that counts for nothing. Half a head counts for
 more than silence. Once a key is checked, the connection leaves that pool until a
 request without one, and while the next head arrives nobody takes its place away:
 it only has its clock. Each request and each line on a connection that is used
-again counts for itself. A waiting
-line refused or evicted before admission closes with 1008 and no reason, and
-counts in `strangers`. Unfinished HTTP request heads also time out after
+again counts for itself. A waiting line refused or evicted before admission closes
+with 1008 and no reason, and counts in `strangers`. Unfinished HTTP request heads also time out after
 `CARRIER_PATIENCE`, counted from the moment when the answer before them has gone
 out, and 404 responses close the connection. Blank lines before a request belong
 to its head, and more than four are refused. A slow phone may take as long as it
@@ -486,8 +485,10 @@ silent for minutes in between. Until then its place can still go to somebody els
 **Behind a proxy.** The carrier itself bounds how many strangers wait and how
 much they hold, but behind a proxy on the same computer all of them come from
 one address, so it can't tell a flood from a phone. The proxy in front has to
-limit how many connections each address may open at once and in a second, or
-about fifteen new ones a second can keep phones out.
+limit how many connections each address may open at once and in a second.
+What is left without that: whoever has to wait while 128 others arrive can be sent
+away, also with a good key, if its list or a new connection's first head isn't
+whole by then. With 150 strangers a second that hit devices that took a second.
 
 Every other message after the list is a **binary WebSocket message** with one bundle.
 The table gives its JSON part. Only rows that say “frame” carry a second part,
