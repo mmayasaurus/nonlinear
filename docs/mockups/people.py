@@ -1312,7 +1312,7 @@ def WhoCanSeeThis():
         )
 
     c_proj = who_card(
-        wave("--prog", 17), "At a project", "Claims and status", "Same control as Share…",
+        wave("--prog", 17), "In “Share…” · Other people", "Claims and status", "First line under Other people (above: Your agents · Can write)",
         [
             (False, "As the rules say", "3 people from Share everything"),
             (False, "Only me", "Beats every rule and group"),
@@ -1323,31 +1323,46 @@ def WhoCanSeeThis():
         "Currently: 2 people (Nora, Tomas). Changing here updates Share… and Who can see what at once.",
     )
     c_repo = who_card(
-        p.ic("folder", 17, MUT), "At a private repository", "fred/nonlinear-private",
-        f'Private at GitHub{info("Private repository")}',
+        p.ic("folder", 17, MUT), "In “Share…” · Other people", "fred/nonlinear-private",
+        f'Private at GitHub{info("Private repository")} · Same for agents (Merino)',
         [
             (True, "Only me", "Pull requests say “There is a pull request” with no link"),
             (False, "People I pick", "Tick who can already open this repository on GitHub"),
             (False, "Everybody I share with", "8 people, and whoever comes later"),
         ],
-        "Nonlinear can’t find out who may open a private repository on GitHub. Links go along only when everybody in that share is ticked.",
+        "Nonlinear can’t find out who may open a private repository on GitHub. At an agent, Share… sets who sees its face and name.",
     )
-    c_agent = who_card(
-        p.av("Merino", 20), "At an agent", "Merino (Claude)", "Face, name and what it does",
-        [
-            (False, "Only me", "Still works; shown to others as “an agent of Fred”"),
-            (False, "People I pick", "Nora and Tomas"),
-            (True, "Everybody I share with", "8 people, and whoever comes later"),
-            (False, "Everybody in the organization", "25 people"),
-        ],
-        "Chats, accounts, instructions and plans never go along. Hidden agents’ lines can’t be linked together.",
+    def prof_row(label, val, first=False):
+        return (
+            f'<li style="display: flex; align-items: center; justify-content: space-between; gap: 10px; '
+            f'padding: 9px 12px{"" if first else "; border-top: 1px solid var(--line)"}">'
+            f'<span style="font-size: 13px; font-weight: 600">{label}</span>'
+            f'<span style="display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; '
+            f'border: 1px solid var(--line); border-radius: 6px; background: var(--panel); {SMALL}; font-weight: 500; white-space: nowrap">'
+            f'{val}{DOWN(p, 10)}</span></li>'
+        )
+    c_profile = (
+        f'<section aria-label="By itself, at a part of your profile" style="flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 10px; '
+        f'background: var(--card); --ko: var(--card); overflow: hidden; display: flex; flex-direction: column">'
+        f'<div style="padding: 11px 13px; border-bottom: 1px solid var(--line); background: var(--well); --ko: var(--well)">'
+        f'<span style="display: block; {SMALL}; {MUT}">By itself · Your profile</span>'
+        f'<div style="display: flex; align-items: center; gap: 7px; margin-top: 2px">{p.av("Fred", 20)}<strong style="font-size: 14px">Parts of your profile</strong></div>'
+        f'<span style="display: block; margin-top: 2px; {SMALL}; {MUT}">Stands in its own row only here</span></div>'
+        f'<ul aria-label="Profile visibility" style="{UL}; flex: 1">'
+        f'{prof_row("Picture and name", "Everybody I share with", True)}'
+        f'{prof_row("A sentence about you", "Everybody I share with")}'
+        f'{prof_row("What you work on", "People I pick (2)")}'
+        f'{prof_row("Your status", "Only me")}'
+        f'</ul>'
+        f'<div style="padding: 9px 12px; border-top: 1px solid var(--line); background: var(--well); --ko: var(--well); {SMALL}; line-height: 1.38; {MUT}">'
+        f'Everywhere else, “Who can see this” is the first line of “Other people” inside <a href="ShareOne.dc.html" style="{LINK}; {SMALL}">“Share…”</a>.</div></section>'
     )
 
     sec_intro = (
-        f'<div style="margin-bottom: 10px"><h2 style="margin: 0; font-size: 15px; font-weight: 700">“Who can see this” works the same everywhere</h2>'
-        f'<span style="{SMALL}; {MUT}">One rule decides who can see each project, page, repository, agent and profile part.</span></div>'
+        f'<div style="margin-bottom: 10px"><h2 style="margin: 0; font-size: 15px; font-weight: 700">“Who can see this” lives inside “Share…”, and by itself at your profile</h2>'
+        f'<span style="{SMALL}; {MUT}">At a project, page, repository or agent it is the first line of “Other people” inside “Share…”. Only at your profile does each part have it in its own row.</span></div>'
     )
-    three = f'<div style="display: flex; gap: 13px; align-items: stretch">{c_proj}{c_repo}{c_agent}</div>'
+    three = f'<div style="display: flex; gap: 13px; align-items: stretch">{c_proj}{c_repo}{c_profile}</div>'
 
     right = f'<a href="SeeAsThey.dc.html" style="{SEC}; height: 30px; padding: 0 11px; {SMALL}">See yourself as somebody else…</a>'
     body = _prefs(

@@ -85,9 +85,10 @@ def team_small(p, tab, body, small=False):
     return html
 
 # ------------------------------------------------ 1. TeamProofChecks (1440 x 900)
-def TeamProofChecks(who_checks="Another kind of model, if there is one"):
+def TeamProofChecks(who_checks="Another kind of model"):
     """Updated TeamProof for Stage 3: Checks now also means GitHub's automatic checks passed,
-    and "Who checks?" replaces the old toggle with three choices (first one picked here)."""
+    'Who checks an agent's work' has all four choices + 'Something else for pull requests',
+    and 'Before a card moves' sits folded under More options."""
     p = Page()
     ways = [
         ("check", "Checks",
@@ -98,11 +99,11 @@ def TeamProofChecks(who_checks="Another kind of model, if there is one"):
          "Only you can say that it is done."),
     ]
     three = (
-        f'<div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-bottom: 22px">'
+        f'<div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; margin-bottom: 16px">'
         + "".join(
             f'<div><h2 style="margin: 0; display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700">'
             f'{p.ic(ic, 18, "color: var(--acc)")}{t}</h2>'
-            f'<p style="margin: 4px 0 0; line-height: 1.48; {MUT}; text-wrap: pretty">{d}</p></div>'
+            f'<p style="margin: 3px 0 0; {SMALL}; line-height: 1.45; {MUT}; text-wrap: pretty">{d}</p></div>'
             for ic, t, d in ways
         )
         + '</div>'
@@ -121,45 +122,52 @@ def TeamProofChecks(who_checks="Another kind of model, if there is one"):
         return out
     rows = [
         row(f'<span style="flex: none; width: 130px; font-weight: 600">{t}</span>'
-            f'<span style="flex: 1; {MUT}">{d}</span>{three_ways(on)}', 48, i == 0)
+            f'<span style="flex: 1; {MUT}">{d}</span>{three_ways(on)}', 42, i == 0)
         for i, (t, d, on) in enumerate(kinds)
     ]
     rows.append(row(
         f'<span style="flex: 1">With the label <strong>I want to see it</strong></span>'
         f'<span style="padding-right: 10px; {SMALL}; {MUT}">Always you</span>',
-        48,
+        42,
     ))
     nobody_warn = (
         f'<p style="margin: 6px 0 0; {SMALL}; color: var(--ink)">“Done” then only means that an agent said so.</p>'
-        if who_checks == "Nobody has to check" else ""
+        if who_checks == "Nobody" else ""
     )
     who_section = (
-        f'<section aria-label="Who checks?" style="margin: 18px 0 0; color: var(--ink); font-size: 14px">'
-        f'<div style="display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px">'
-        f'<h2 style="margin: 0; font-size: 15px; font-weight: 700">Who checks?</h2>'
-        f'<span style="{SMALL}; {MUT}">For all types of work where the level is “Another agent”.</span></div>'
-        f'{rad(p, "Who checks?", who_checks, "Another kind of model, if there is one", "Any agent that didn’t do it", "Nobody has to check", pad=11)}'
+        f'<section aria-label="Who checks an agent’s work" style="margin: 14px 0 0; color: var(--ink); font-size: 14px">'
+        f'<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 7px">'
+        f'<div style="display: flex; align-items: baseline; gap: 9px">'
+        f'<h2 style="margin: 0; font-size: 15px; font-weight: 700">Who checks an agent’s work</h2>'
+        f'<span style="{SMALL}; {MUT}">For finished issues at “Another agent” and for pull requests.</span></div>'
+        f'<a href="WhoChecks.dc.html" style="{LINK}; {SMALL}">Different for a project or type…</a></div>'
+        f'{rad(p, "Who checks an agent’s work", who_checks, "Another kind of model", "Any other agent", "Only me", "Nobody", pad=11)}'
         f'{nobody_warn}'
-        f'<div style="margin-top: 7px"><button style="{LINK}; {SMALL}; font-weight: 500; {MUT}; text-decoration: underline; text-underline-offset: 3px">Different for one type of work…</button></div>'
+        f'<div style="margin-top: 9px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px">'
+        f'<span style="{SMALL}; {B}">Something else for pull requests</span>'
+        f'{rad(p, "Something else for pull requests", "The same", "The same", "Another kind of model", "Any other agent", "Only me", "Nobody", pad=8)}</div>'
         f'</section>'
     )
     checks_note = (
-        f'<section aria-label="How GitHub checks count" style="margin-top: 16px; padding: 13px 16px 14px; '
+        f'<section aria-label="How GitHub checks count" style="margin-top: 13px; padding: 11px 15px 12px; '
         f'border: 1px solid var(--line); border-radius: 10px; background: var(--well); --ko: var(--well); '
         f'display: flex; align-items: flex-start; gap: 12px">'
         f'<span style="display: flex; padding-top: 2px; color: var(--acc)">{p.ic("pr", 19)}</span>'
-        f'<div style="flex: 1; min-width: 0; line-height: 1.48">'
+        f'<div style="flex: 1; min-width: 0; line-height: 1.44">'
         f'<p style="margin: 0; font-size: 14px; text-wrap: pretty"><strong>When a pull request merges under “Checks”:</strong> '
         f'if any check failed, hasn’t run, or a line of “Done means” isn’t shown to work, the issue goes to <strong>Needs a check</strong> instead of Done.</p>'
-        f'<p style="margin: 4px 0 0; {SMALL}; {MUT}; text-wrap: pretty">'
+        f'<p style="margin: 3px 0 0; {SMALL}; {MUT}; text-wrap: pretty">'
         f'Checks still running at merge time keep being watched, and finish the issue once they pass. '
-        f'If a repository has no checks at all, you can change what counts under '
-        f'<a href="MergeWhoFixed.dc.html" style="font-weight: 600; color: var(--acc); text-decoration: underline">GitHub, Merging</a>.</p>'
+        f'Change repositories without checks under <a href="MergeWhoFixed.dc.html" style="font-weight: 600; color: var(--acc); text-decoration: underline">GitHub, Merging</a>.</p>'
         f'</div></section>'
     )
+    before_card = (
+        f'<div style="margin-top: 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)">'
+        f'{fold(p, "More options", 2, "Before a card moves: Required before moving (0 open issues missing) and Branch checks.", pad=15).replace("min-height: 43px", "min-height: 38px")}</div>'
+    )
     body = (
-        settings("Who has to look before an issue is done?", rows, who_section, False, below=checks_note)
-        .replace("padding: 38px 40px 0", "padding: 26px 40px 0", 1)
+        settings("Who has to look before an issue is done?", rows, who_section, False, below=checks_note + before_card)
+        .replace("padding: 38px 40px 0", "padding: 18px 40px 0", 1)
         .replace('<ul style="list-style: none; margin: 0; padding: 0; border: 1px',
                  three + '<ul style="list-style: none; margin: 0; padding: 0; border: 1px', 1)
     )

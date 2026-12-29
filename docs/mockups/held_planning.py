@@ -1783,7 +1783,7 @@ def TriageStates():
     conflicts = (
         f'<div style="margin-top: 10px; display: flex; flex-direction: column; gap: 7px; {SMALL}; line-height: 1.42">'
         f'<div role="status" style="padding: 8px 10px; border: 1px solid var(--prog); border-radius: 8px; background: var(--card); --ko: var(--card)">'
-        f'<strong>Priority is Urgent now.</strong> Press “Use it” again to change that to High.</div>'
+        f'<strong>Priority is Urgent now.</strong> Press “Take it” again to change that to High.</div>'
         f'<div role="status" style="padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--well); --ko: var(--well)">'
         f'You chose Backlog, which this team doesn’t show any more.</div></div>'
     )

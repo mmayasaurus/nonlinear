@@ -204,7 +204,7 @@ def protects_section(p, small=False):
         )
     row1 = (
         '<li style="display: grid; grid-template-columns: 1fr 1fr">'
-        + cell("Somebody else reviews", "Whoever built it doesn’t review or accept it.", f'<span style="margin-right: -6px">{flip(True, "Somebody else reviews")}</span>')
+        + cell("Who checks an agent’s work", "Now: Another kind of model (issues and pull requests).", f'<a href="WhoChecks.dc.html" style="{SEC}; height: 28px; padding: 0 10px; {SMALL}">Proof…</a>')
         + cell("No force on GitHub", "Nothing on GitHub is overwritten by force.", f'<span style="margin-right: -6px">{flip(True, "No force on GitHub")}</span>', True)
         + '</li>'
     )
@@ -219,7 +219,7 @@ def protects_section(p, small=False):
         f'padding: 0 {13 if small else 16}px; border-top: 1px solid var(--line); '
         f'background: var(--well); --ko: var(--well); {SMALL}">'
         f'<span style="{MUT}">Also protects your work:</span>'
-        f'<a href="TeamProofChecks.dc.html" style="{LINK}; {SMALL}">Proof</a>'
+        f'<a href="WhoChecks.dc.html" style="{LINK}; {SMALL}">Proof</a>'
         f'<span aria-hidden="true" style="{MUT}">·</span>'
         f'<a href="ProjectSettings.dc.html" style="{LINK}; {SMALL}">What agents may change</a></li>'
     )

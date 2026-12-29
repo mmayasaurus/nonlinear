@@ -292,9 +292,10 @@ def _practice_card(p, n, rows, stuck=False, small=False):
     )
 
 def _practice_board_inner(p, small=False):
-    """Builds the real Nonlinear window with the Practice (TRY) team active and its 12 made-up issues."""
+    """Builds Practice as a window and database of its own with its full-width top bar and 12 made-up issues."""
     side = sidebar(p, "board", small)
-    # Swap team switcher name to Practice + Made up tag, and replace active project list with Practice
+    if small:
+        side = side.replace("flex-direction: column; gap: 14px", "flex-direction: column; gap: 6px", 1)
     side = swap(
         side,
         'font-size: 16px; font-weight: 700">Nonlinear<',
@@ -311,28 +312,48 @@ def _practice_board_inner(p, small=False):
     )
     side, n_rep = proj_pat.subn(prac_proj, side, count=1)
     assert n_rep == 1
+    # Replace real crew in Practice's own window with made-up Agent one & Agent two
+    crew_pat = re.compile(
+        r'<div style="display: flex; flex-direction: column; gap: 2px"><p style="[^"]*">On shift now</p>.*?</div>\n<div style="margin-top: auto',
+        re.S,
+    )
+    if small:
+        made_crew = (
+            f'<div style="display: flex; flex-direction: column; gap: 2px">'
+            f'<p style="margin: 0; padding: 0 10px 6px; font-size: 13px; font-weight: 500; color: var(--mut)">Made-up agents</p>'
+            f'<div style="display: flex; align-items: center; gap: 10px; height: 26px; padding: 0 10px">'
+            f'{_agent_badge("A1", 22)}{_agent_badge("A2", 22)}<span style="{SMALL}; {MUT}">Off</span></div></div>\n'
+            f'<div style="margin-top: auto'
+        )
+    else:
+        made_row = lambda code, name: (
+            f'<span style="display: flex; align-items: center; gap: 10px; height: {row_h}; padding: 0 10px">'
+            f'{_agent_badge(code, 20)}<span style="flex: 1">{name}</span>'
+            f'<span style="font-size: 13px; color: var(--mut)">Made up</span></span>'
+        )
+        made_crew = (
+            f'<div style="display: flex; flex-direction: column; gap: 2px">'
+            f'<p style="margin: 0; padding: 0 10px 6px; font-size: 13px; font-weight: 500; color: var(--mut)">Made-up agents</p>'
+            f'{made_row("A1", "Agent one")}{made_row("A2", "Agent two")}</div>\n'
+            f'<div style="margin-top: auto'
+        )
+    side, n_crew = crew_pat.subn(made_crew, side, count=1)
+    assert n_crew == 1
 
-    # Calm Practice strip inside <main>: distinguishes Practice team from real teams and from Stage 1c Practice copy
-    strip_text = (
-        "Real agents leave this alone. Not in stats."
+    # Full-width top bar of Practice's own window (same hand as BarPractice and OtherMacBoard)
+    bar_text = (
+        "Filled with 12 made-up issues · Agents: Off"
         if small else
-        "12 made-up issues to try things on. Real agents leave it alone, and nothing counts in stats or your phone."
+        "Filled with 12 made-up issues · Agents: Off · Your real board never notices."
     )
-    allow_btn = (
-        "" if small else
-        f'<button style="{QUIET}; height: 28px; padding: 0 8px; {SMALL}">Agents may work here: Off</button>'
+    acts = (
+        f'<a href="PracticePutAway.dc.html" style="{ONBAR}">Throw it away…</a>'
+        f'<button style="{ONBAR}">Close</button>'
     )
-    prac_bar = (
-        f'<div role="status" style="flex: none; display: flex; align-items: center; gap: {8 if small else 10}px; '
-        f'min-height: {38 if small else 42}px; box-sizing: border-box; padding: 5px {12 if small else 18}px; '
-        f'background: var(--soft); --ko: var(--soft); border-bottom: 1px solid var(--line)">'
-        f'{p.ic("shape", 17, "color: var(--acc)")}'
-        f'<strong style="font-size: 14px; white-space: nowrap">Practice team</strong>'
-        f'{pill("Made up", "acc", "height: 22px")}'
-        f'<span style="flex: 1; min-width: 0; {SMALL}; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{strip_text}</span>'
-        f'{allow_btn}'
-        f'<a href="PracticePutAway.dc.html" style="{SEC}; height: 28px; padding: 0 11px; {SMALL}">Put Practice away…</a>'
-        f'</div>'
+    top_bar = bar(p, "--rev", "shape", "Practice", bar_text, acts).replace(
+        '<span style="flex: 1; min-width: 0">',
+        '<span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">',
+        1,
     )
 
     # Project head for Practice (matching newest 5 tabs, with A1/A2 made-up badges instead of real crew)
@@ -362,10 +383,10 @@ def _practice_board_inner(p, small=False):
         f'<button style="{PRIM}">{p.ic("plus", 16)}New issue</button></div></header>'
     )
 
-    # Board columns: 4 + 3 + 2 + 1 + 2 = 12 made-up issues (TRY-1 and TRY-2 mutually block each other)
+    # Board columns: 4 + 3 + 2 + 1 + 2 = 12 made-up issues (TRY-1 waits on TRY-2)
     todo_cards = [
         _practice_card(p, 1, [flag(p, "blocked", "Blocked by TRY-2")], small=small),
-        _practice_card(p, 2, [flag(p, "blocked", "Blocked by TRY-1")], small=small),
+        _practice_card(p, 2, [chip(p, "nobody", "Ready to start")], small=small),
         _practice_card(p, 3, [chip(p, "nobody", "Nobody yet")], small=small),
         _practice_card(p, 12, [chip(p, "file", "Try adding a file")], small=small),
     ]
@@ -397,15 +418,15 @@ def _practice_board_inner(p, small=False):
     ]
     pad = 10 if small else 18
     board_area = f'<div style="flex: 1; min-height: 0; display: flex; align-items: stretch; gap: {6 if small else 10}px; padding: 0 {pad}px {pad}px">{"".join(cols)}</div>'
-    return side + main(prac_bar + phead + viewbar(p, "board") + board_area)
+    return f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column">{top_bar}<div style="flex: 1; min-height: 0; display: flex; overflow: hidden">{side}{main(phead + viewbar(p, "board") + board_area)}</div></div>'
 
 def PracticeBoard(small=False, mode="Light"):
     p = Page()
-    return page("Practice project on the board", p, _practice_board_inner(p, small), small, mode=mode)
+    return page("Practice on the board", p, _practice_board_inner(p, small), small, mode=mode)
 
 def PracticePutAway():
-    """Putting the practice project away: names issues the owner wrote there first with Move to a real team,
-    notes no real agent works in it, and moves Practice (TRY) to Trash in one press."""
+    """Throwing Practice away: names issues the owner wrote there first with Move to a real team,
+    notes no real agent works in it, and moves Practice’s folder to the Mac’s Trash."""
     p = Page()
     bg = _practice_board_inner(p, False)
 
@@ -425,7 +446,7 @@ def PracticePutAway():
         f'<button aria-haspopup="listbox" style="{SEC}; height: 28px; padding: 0 9px 0 11px; {SMALL}; font-weight: 600">'
         f'NON · Nonlinear{DOWN(p, 11)}</button>'
         f'<span style="flex: 1"></span>'
-        f'<span style="{MUT}">Unticked go to Trash with Practice.</span></li>'
+        f'<span style="{MUT}">Unticked go to the Mac’s Trash with Practice.</span></li>'
     )
     own_sec = (
         f'<div>'
@@ -447,21 +468,21 @@ def PracticePutAway():
     facts = (
         f'<ul style="{UL}; display: flex; flex-direction: column; gap: 8px; padding: 11px 14px; '
         f'border: 1px solid var(--line); border-radius: 9px; background: var(--well); --ko: var(--well)">'
-        f'{fact_row("trash", "Nothing is deleted for good.", "Practice (TRY) and its 12 made-up issues go to Trash, and nothing in your real teams is touched.")}'
-        f'{fact_row("crew", "No real agent works in Practice.", "Made-up Agent one and Agent two stop with it.")}'
-        f'{fact_row("plus", "Make a fresh Practice project any time", "under Preferences, General.")}'
+        f'{fact_row("trash", "Practice’s folder goes to your Mac’s Trash.", "You can rescue it from there until you empty the Mac’s Trash. Your real board is untouched.")}'
+        f'{fact_row("crew", "No real agent works in Practice.", "Agents may work in it, too is Off. Made-up Agent one and Agent two stop with it.")}'
+        f'{fact_row("plus", "Open or fill Practice again any time", "under Preferences, General (made-up issues or a copy from Linear).")}'
         f'</ul>'
     )
 
     body = f'<div style="padding: 15px 20px 18px; display: flex; flex-direction: column; gap: 15px">{own_sec}{facts}</div>'
     d = dialog(
-        "Put the practice project away?",
+        "Throw Practice away?",
         620,
-        title("Put the practice project away?", "All of Practice moves to Trash in one step. Keep anything you wrote yourself below.")
+        title("Throw Practice away?", "Practice’s database folder goes to your Mac’s Trash. Keep anything you wrote yourself below.")
         + body
-        + footer("Moves 2 issues to NON, puts Practice in Trash.", "Cancel", f'<button style="{PRIM}">Move 2 and put away</button>'),
+        + footer("Moves 2 issues to NON and sends Practice to Trash.", "Cancel", f'<button style="{PRIM}">Move 2 and throw it away</button>'),
     )
-    return page("Putting the practice project away", p, bg + veil(d, 134), extra_css=TICKS)
+    return page("Throwing Practice away", p, bg + veil(d, 134), extra_css=TICKS)
 
 # ------------------------------------------------ 4. BasicsYou: The basics, 1 of 4
 def BasicsYou():
@@ -660,7 +681,7 @@ def BasicsJobWrite():
         f'<p style="margin: 0 0 3px; {SMALL}; font-weight: 600; {MUT}">Chapter 4 of 4 · The basics</p>'
         f'<h1 style="margin: 0; font-size: 24px; line-height: 1.2; font-weight: 700">Your first job, start to finish</h1>'
         f'<p style="margin: 5px 0 0; font-size: 15px; line-height: 1.46; max-width: 68ch; {MUT}; text-wrap: pretty">'
-        f'Try one full issue on the Practice project with made-up Agent one. Nothing uses your AI plans.</p>'
+        f'Try one full issue in Practice with made-up Agent one. Practice has its own window and database; nothing uses your AI plans.</p>'
         f'</div>'
         f'{depth_switch(p, "Basics")}'
         f'</div>'
@@ -668,16 +689,16 @@ def BasicsJobWrite():
 
     stepper = _job_stepper(p, 0)
 
-    # Real compact New issue composer on Practice (TRY-13)
+    # Real compact New issue composer in Practice (TRY-13)
     comp_head = (
         f'<div style="display: flex; align-items: center; gap: 8px; padding: 11px 16px; '
         f'border-bottom: 1px solid var(--line); background: var(--well); --ko: var(--well)">'
         f'<span style="{SMALL}; {MUT}">New issue in</span>'
         f'<span style="display: inline-flex; align-items: center; gap: 1px; font-size: 14px; font-weight: 700">'
-        f'Practice{info("Practice project")}</span>'
+        f'Practice{info("Practice")}</span>'
         f'{pill("TRY-13 · Made up", "acc", "height: 22px")}'
         f'<span style="flex: 1"></span>'
-        f'<span style="{SMALL}; {MUT}">Draft saved</span></div>'
+        f'<a href="PracticeBoard.dc.html" style="{LINK}; {SMALL}">Open Practice window</a></div>'
     )
     means = lambda t: (
         f'<li style="display: flex; align-items: center; gap: 9px; min-height: 28px; font-size: 14px">'
@@ -721,7 +742,7 @@ def BasicsJobWrite():
         f'<div style="display: flex; align-items: center; gap: 6px">'
         f'<a href="SetupChapters.dc.html" style="{SEC}; height: 34px">Later</a>'
         f'<a href="SetupChapterTry.dc.html" style="{QUIET}; height: 34px">Back</a></div>',
-        "Moment 1 of 3 · Uses the real New issue screen on Practice.",
+        "Moment 1 of 3 · Runs in Practice, in a window and database of its own.",
         f'<a href="SetupEnd.dc.html" style="{SEC}; height: 34px">Skip to finish</a>',
         wide=820,
     )
@@ -910,7 +931,7 @@ def SetupIfWrong():
         f'<p style="margin: 0 0 3px; {SMALL}; font-weight: 600; {MUT}">Chapter 6 of 12 · Useful</p>'
         f'<h1 style="margin: 0; font-size: 24px; line-height: 1.2; font-weight: 700">If something goes wrong</h1>'
         f'<p style="margin: 5px 0 0; font-size: 15px; line-height: 1.48; max-width: 68ch; {MUT}; text-wrap: pretty">'
-        f'Try each safety net for real on the Practice project. Your real board and working agents are never touched.</p>'
+        f'Try each safety net for real in Practice. Practice has its own window and database, so your real board and working agents are never touched.</p>'
         f'</div>'
         f'{depth_switch(p, "Useful")}'
         f'</div>'
@@ -921,7 +942,7 @@ def SetupIfWrong():
         f'border: 1px solid var(--line); border-radius: 10px; background: var(--well); --ko: var(--well); {SMALL}">'
         f'{p.ic("seal", 18, "color: var(--done)")}'
         f'<span style="flex: 1; line-height: 1.42"><strong>Nothing is deleted for good until you empty Trash.</strong> '
-        f'Every change can be undone, and backups run every hour on this Mac.</span>'
+        f'Every change can be undone, and backups run every hour.</span>'
         f'{pill("2 of 5 tried", "done", "height: 22px")}</div>'
     )
 
@@ -954,7 +975,7 @@ def SetupIfWrong():
         ),
         net_row(
             False, p.st("progress", 19),
-            f'<span>Stop all of them</span>{pill("Made up · Practice", "acc", "height: 22px")}',
+            f'<span>Stop all of them</span>{pill("Practice", "acc", "height: 22px")}',
             "Stops Agent one and Agent two in Practice. Your real agents working right now (Merino, Shetland, Madder) are named and left untouched.",
             f'<button style="{PRIM}; {act_net}; height: 32px; padding: 0 14px">Try Stop all</button>',
             active=True,
@@ -962,20 +983,20 @@ def SetupIfWrong():
         net_row(
             False, p.st("todo", 19),
             '<span>Get something out of the trash</span>',
-            "Move TRY-9 into Trash and restore it with all its comments and files intact.",
+            "Move TRY-9 into Trash in Practice and restore it with all its comments and files intact.",
             f'<button style="{SEC}; {act_net}; height: 32px; padding: 0 13px">Try Trash</button>',
         ),
         net_row(
             False, p.st("todo", 19),
             '<span>Go back to a backup</span>',
-            "Opens a separate Test copy window of Practice alone with two backups, so you can restore for real without touching your board.",
-            f'<a href="BarTest.dc.html" style="{SEC}; {act_net}; height: 32px; padding: 0 13px">Open Test copy…</a>',
+            "Uses Practice’s own backups in its window, so you can restore for real without touching your real board.",
+            f'<a href="PracticeBoard.dc.html" style="{SEC}; {act_net}; height: 32px; padding: 0 13px">Open in Practice…</a>',
         ),
-    ], "Five safety nets to try on Practice")
+    ], "Five safety nets to try in Practice")
 
     note = (
         f'<p style="margin: 12px 2px 0; {SMALL}; line-height: 1.48; {MUT}">'
-        f'The backup trial runs in a separate Test copy window with an amber bar so your real board stays the same byte for byte.</p>'
+        f'Everything above runs inside Practice’s own window and database, so nothing on your real board changes.</p>'
     )
 
     foot = walk_footer(
@@ -1487,11 +1508,11 @@ def SetupWordInfo():
 
     # Subsequent mentions of "issue", "pull request" and "repository" have NO "i" (first place only).
     row_proof = (
-        f'<li style="display: flex; align-items: center; gap: 14px; padding: 13px 16px">'
-        f'<div style="flex: 1; min-width: 0; line-height: 1.4">'
-        f'<strong style="font-size: 15px">Who checks finished issues</strong>'
-        f'<span style="display: block; {SMALL}; {MUT}">Whoever built an issue never checks their own work.</span></div>'
-        f'{rad(p, "Who checks finished issues", "Another agent", "Another agent", "Only me", "Nobody", pad=10)}</li>'
+        f'<li style="padding: 12px 16px 13px">'
+        f'<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 12px">'
+        f'<strong style="font-size: 15px">Who checks an agent’s work</strong>'
+        f'<span style="{SMALL}; {MUT}">Finished issues and pull requests (can differ under Proof)</span></div>'
+        f'<div style="margin-top: 8px">{rad(p, "Who checks an agent’s work", "Another kind of model", "Another kind of model", "Any other agent", "Only me", "Nobody", pad=10)}</div></li>'
     )
     row_pr = (
         f'<li style="display: flex; align-items: center; gap: 14px; padding: 13px 16px 14px; border-top: 1px solid var(--line)">'
@@ -1546,10 +1567,10 @@ def SetupWordInfo():
 SR = [
     [
         ("SetupNews", "Setup: what is new after an update", SetupNews, False),
-        ("PracticeBoard", "Practice project on the board", PracticeBoard, False),
-        ("PracticePutAway", "Putting the practice project away", PracticePutAway, False),
-        ("PracticeBoardSmall", "Practice project on the board, small window", lambda: PracticeBoard(True), True),
-        ("PracticeBoardDark", "Practice project on the board, dark", lambda: PracticeBoard(mode="Dark"), False),
+        ("PracticeBoard", "Practice on the board", PracticeBoard, False),
+        ("PracticePutAway", "Throwing Practice away", PracticePutAway, False),
+        ("PracticeBoardSmall", "Practice on the board, small window", lambda: PracticeBoard(True), True),
+        ("PracticeBoardDark", "Practice on the board, dark", lambda: PracticeBoard(mode="Dark"), False),
     ],
     [
         ("BasicsYou", "The basics, 1 of 4: You, and how it looks", BasicsYou, False),

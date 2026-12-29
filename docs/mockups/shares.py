@@ -544,30 +544,54 @@ def _issue14_with_share(p, small=False):
     return base.replace(marker, f'<span style="position: relative; margin-left: auto; display: inline-flex; align-items: center">{share_btn}', 1)
 
 def ShareOne(small=False, mode="Light"):
-    """Share… dialog for one thing (NON-14), light, dark, and 960 x 640 small."""
+    """One Share… window with both parts: Your agents, then Other people (with Who can see this first)."""
     p = Page()
+    # Part 1: Your agents
+    agents_bar = rad(p, "Your agents", "Can write", "Can’t see it", "Can read it", "Can suggest", "Can write", pad=7 if small else 9)
+    agents_part = (
+        f'<section aria-label="Your agents" style="padding: {"8px 12px" if small else "10px 14px"}; '
+        f'border: 1px solid var(--line); border-radius: 9px; background: var(--card); --ko: var(--card)">'
+        f'<div style="display: flex; align-items: center; justify-content: space-between; gap: 10px">'
+        f'<span style="font-size: 14px; font-weight: 700; white-space: nowrap">Your agents</span>'
+        f'{agents_bar}</div>'
+        f'{"" if small else f"<p style=\"margin: 5px 0 0; {SMALL}; {MUT}\">All agents of Claims and status can read and edit NON-14.</p>"}'
+        f'</section>'
+    )
+
+    # Part 2: Other people (first line is "Who can see this")
+    other_head = (
+        f'<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 8px; '
+        f'padding-top: {2 if small else 4}px; border-top: 1px solid var(--line)">'
+        f'<h3 style="margin: 0; font-size: 14px; font-weight: 700">Other people</h3>'
+        f'<a href="WhoCanSeeThis.dc.html" style="{LINK}; {SMALL}">Who can see what</a></div>'
+    )
+    line_grid = f"display: grid; grid-template-columns: {122 if small else 138}px minmax(0, 1fr); align-items: start; gap: 10px"
+    row_who = (
+        f'<div style="{line_grid}"><span style="padding-top: 5px; {B}">Who can see this</span>'
+        f'<div>{rad(p, "Who can see this", "People I pick", "As the rules say", "Only me", "People I pick", "Everybody I share with", pad=6 if small else 8)}</div></div>'
+    )
+
     chip = (
-        f'<span style="display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 6px 0 4px; '
+        f'<span style="display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 6px 0 4px; '
         f'border: 1px solid var(--line); border-radius: 7px; background: var(--well); --ko: var(--well); {SMALL}; font-weight: 600">'
         f'{pic(p, "Nora", 18)}<span>Nora</span>'
         f'<button aria-label="Remove Nora" style="width: 18px; height: 18px; display: grid; place-items: center; border: 0; padding: 0; background: none; {MUT}">{p.ic("close", 11)}</button></span>'
     )
     whom_box = (
-        f'<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: {34 if small else 38}px; '
-        f'box-sizing: border-box; padding: 4px 10px; border: 1.5px solid var(--acc); border-radius: 8px; background: var(--card); --ko: var(--card)">'
+        f'<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: {30 if small else 36}px; '
+        f'box-sizing: border-box; padding: 3px 10px; border: 1.5px solid var(--acc); border-radius: 8px; background: var(--card); --ko: var(--card)">'
         f'{chip}<span style="{SMALL}; {MUT}">Add another person or group{CARET}</span></div>'
     )
-    sug_pill = lambda t: f'<button style="height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); --ko: var(--card); {SMALL}; white-space: nowrap">{t}</button>'
+    sug_pill = lambda t: f'<button style="height: 23px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); --ko: var(--card); {SMALL}; white-space: nowrap">{t}</button>'
     sugs = (
-        f'<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 5px; {SMALL}">'
+        f'<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; {SMALL}">'
         f'<span style="{MUT}">Quick pick:</span>'
         f'{sug_pill("Design (3 people)")}'
         f'{sug_pill("Everybody in Claims and status (8)")}'
         f'<button style="{LINK}; {SMALL}; margin-left: 2px">+ Invite somebody…</button></div>'
     )
 
-    line_grid = f"display: grid; grid-template-columns: {122 if small else 138}px minmax(0, 1fr); align-items: start; gap: 10px"
-    row_whom = f'<div style="{line_grid}"><span style="padding-top: 7px; {B}">With whom</span><div>{whom_box}{sugs}</div></div>'
+    row_whom = f'<div style="{line_grid}"><span style="padding-top: 6px; {B}">With whom</span><div>{whom_box}{sugs}</div></div>'
     row_may = (
         f'<div style="{line_grid}"><span style="padding-top: 5px; {B}">What they may do</span>'
         f'<div>{rad(p, "What they may do", "Can look", "Can look", "Can comment", "Can change", pad=9 if small else 11)}'
@@ -581,8 +605,8 @@ def ShareOne(small=False, mode="Light"):
 
     # Rights in sight (never folded!)
     later_row = (
-        f'<div style="padding: {8 if small else 10}px {12 if small else 14}px">'
-        f'<div style="display: flex; align-items: center; gap: 6px; margin-bottom: {5 if small else 6}px">'
+        f'<div style="padding: {6 if small else 9}px {12 if small else 14}px">'
+        f'<div style="display: flex; align-items: center; gap: 6px; margin-bottom: {4 if small else 5}px">'
         f'<span style="{B}">Later changes</span>'
         f'{"" if small else f"<span style=\"{SMALL}; {MUT}\">Anything private found later waits for you while the rest goes on.</span>"}'
         f'</div>'
@@ -593,55 +617,58 @@ def ShareOne(small=False, mode="Light"):
         b_l = "; border-left: 1px solid var(--line); padding-left: 12px" if left_line else ""
         return (
             f'<div style="display: flex; align-items: center; gap: 8px{b_l}">'
-            f'<span style="flex: 1; min-width: 0; line-height: 1.32">'
+            f'<span style="flex: 1; min-width: 0; line-height: 1.3">'
             f'<span style="display: block; {SMALL}; {B}">{label}</span>'
             f'<span style="display: block; {SMALL}; {MUT}">{sub}</span></span>'
             f'<span style="flex: none; margin-right: -6px">{flip(False, label)}</span></div>'
         )
     if small:
         two_sw = (
-            f'<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 7px 12px; border-top: 1px solid var(--line)">'
+            f'<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 6px 12px; border-top: 1px solid var(--line)">'
             f'{sw_item("May pass it on", "Others can join whom you didn’t pick.")}'
             f'{sw_item("May keep a copy", "Keeps a copy for good when it ends.", left_line=True)}</div>'
         )
     else:
         two_sw = (
-            f'<div style="display: flex; flex-direction: column">'
-            f'<div style="padding: 9px 14px; border-top: 1px solid var(--line)">{sw_item("May pass it on", "Then others come in whom you didn’t choose.")}</div>'
-            f'<div style="padding: 9px 14px; border-top: 1px solid var(--line)">{sw_item("May keep a copy when it ends", "They then have it for good, as it is on that day.")}</div>'
-            f'</div>'
+            f'<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 8px 14px; border-top: 1px solid var(--line)">'
+            f'{sw_item("May pass it on", "Others come in whom you didn’t choose.")}'
+            f'{sw_item("May keep a copy when it ends", "They then have it for good on that day.", left_line=True)}</div>'
         )
     rights_card = f'<div style="border: 1px solid var(--line); border-radius: 9px; background: var(--card); --ko: var(--card); overflow: hidden">{later_row}{two_sw}</div>'
 
     # Honest before-the-press well
-    well_pad = "8px 12px" if small else "10px 14px"
+    well_pad = "7px 11px" if small else "9px 14px"
     honest = (
-        f'<div style="padding: {well_pad}; border: 1px solid var(--line); border-radius: 9px; background: var(--well); --ko: var(--well); {SMALL}; line-height: 1.44; display: flex; flex-direction: column; gap: {3 if small else 4}px">'
+        f'<div style="padding: {well_pad}; border: 1px solid var(--line); border-radius: 9px; background: var(--well); --ko: var(--well); {SMALL}; line-height: 1.4; display: flex; flex-direction: column; gap: {2 if small else 3}px">'
         f'<span><strong>Goes along:</strong> NON-14, its 2 sub-issues, comments, reactions, “Done means” and 3 files.</span>'
         f'<span><strong>Never goes along:</strong> the rest of Claims and status, chats, handoffs, agent names, hours, accounts and usage.</span>'
         f'<span><strong>Keep in mind:</strong> What somebody has read or copied can’t be called back. If Nora lets their agents read this, it goes to their AI company.</span>'
         f'</div>'
     )
 
-    body_pad = "10px 16px 12px" if small else "14px 20px 16px"
-    gap_y = 8 if small else 12
+    body_pad = "8px 16px 10px" if small else "12px 20px 14px"
+    gap_y = 6 if small else 10
     head_html = title("Share NON-14", "" if small else "Two agents can’t claim the same issue")
     if small:
-        head_html = head_html.replace("padding: 19px 20px 0", "padding: 13px 16px 0")
+        head_html = head_html.replace("padding: 19px 20px 0", "padding: 10px 16px 0")
+    else:
+        head_html = head_html.replace("padding: 19px 20px 0", "padding: 15px 20px 0")
     foot_html = footer(
         "Next: look through the text before anything leaves." if small else "First you’ll see the finished text with anything private blacked out.",
         "Cancel",
         f'<a href="ShareLookThrough.dc.html" style="{PRIM}">Look through and share…</a>',
     )
     if small:
-        foot_html = foot_html.replace("padding: 13px 20px", "padding: 9px 16px")
+        foot_html = foot_html.replace("padding: 13px 20px", "padding: 8px 16px")
+    else:
+        foot_html = foot_html.replace("padding: 13px 20px", "padding: 11px 20px")
     d = dialog(
-        "Share NON-14", 600 if small else 630,
+        "Share NON-14", 620 if small else 650,
         head_html
-        + f'<div style="padding: {body_pad}; display: flex; flex-direction: column; gap: {gap_y}px">{row_whom}{row_may}{row_until}{rights_card}{honest}</div>'
+        + f'<div style="padding: {body_pad}; display: flex; flex-direction: column; gap: {gap_y}px">{agents_part}{other_head}{row_who}{row_whom}{row_may}{row_until}{rights_card}{honest}</div>'
         + foot_html,
     )
-    return page("Share one thing", p, _issue14_with_share(p, small) + veil(d, 14 if small else 42, 16 if small else 24), small, mode=mode, extra_css=TICKS)
+    return page("Share one thing", p, _issue14_with_share(p, small) + veil(d, 8 if small else 28, 16 if small else 24), small, mode=mode, extra_css=TICKS)
 
 # ------------------------------------------------ 8. ShareLookThrough (+ Dark)
 def ShareLookThrough(mode="Light"):
@@ -870,7 +897,7 @@ def AllShares():
         f'<span style="display: flex; align-self: flex-start; padding-top: 2px; color: var(--acc)">{p.ic("crew", 20)}</span>'
         f'<div style="flex: 1; min-width: 0; line-height: 1.42">'
         f'<h2 style="margin: 0; font-size: 15px; font-weight: 700">Sharing with other people</h2>'
-        f'<p style="margin: 2px 0 0; {SMALL}; {MUT}; max-width: 64ch; text-wrap: pretty">Off at first. While this is off, “Share…” is nowhere in Nonlinear and nothing goes out to other people.</p>'
+        f'<p style="margin: 2px 0 0; {SMALL}; {MUT}; max-width: 64ch; text-wrap: pretty">Off at first. While this is off, nothing goes out to other people; “Share…” still sets what your agents may see.</p>'
         f'<p style="margin: 5px 0 0; {SMALL}; display: flex; flex-wrap: wrap; align-items: center; gap: 6px">'
         f'<span>Uses <a href="HowItGetsUse.dc.html" style="{LINK}; {SMALL}">Your Cloudflare account</a></span>'
         f'<span style="{MUT}">·</span><span>8 people</span>'

@@ -23,7 +23,7 @@ SETUP_INFO = {
  "Issue": "One piece of work to track, from a small fix to a feature. It holds what “done” means, files and comments.",
  "Pull request": "A set of code changes sent to GitHub for review before it joins the main branch.",
  "Repository": "A project’s code folder on GitHub. Linking one lets Nonlinear watch pull requests and checks.",
- "Practice project": "A separate team called Practice with twelve made-up issues and made-up agents. Nothing in it touches your real work or AI plans.",
+ "Practice": "A window and database of its own, filled with twelve made-up issues or a copy from Linear. Nothing in it touches your real work or AI plans.",
  "Way of working": "The steps each issue goes through, such as building, running checks, reviewing and merging.",
  "Hook": "A small command an AI program runs while an agent works, so Nonlinear knows it is busy.",
  "Setup file": "A plain file ending in .nonlinear-setup that saves settings, ways of working and chosen instructions. Never holds keys or passwords.",
@@ -599,16 +599,17 @@ def SetupChapterTry():
     )
 
     first_tag = f'<span style="margin-left: 7px; {SMALL}; font-weight: 500; {MUT}">At first</span>'
+    suggest_tag = f'<span style="margin-left: 7px">{pill("We suggest this", "acc", "height: 22px")}</span>'
     choices = (
         f'<div role="radiogroup" aria-label="What your agents may do" style="display: flex; flex-direction: column; gap: 8px">'
         + purpose(
             False,
-            "Ask me before anything",
+            f"Ask me before anything{first_tag}",
             "Every command waits for your yes, including reading folders and running tests.",
         )
         + purpose(
-            True,
-            f"Ask me for the risky things{first_tag}",
+            False,
+            f"Ask me for the risky things{suggest_tag}",
             "Reading files and running tests go ahead. Deleting files, sending things out or adding packages waits for you.",
         )
         + purpose(
@@ -619,36 +620,34 @@ def SetupChapterTry():
         + '</div>'
     )
 
-    # Interactive practice trial — clearly badged Made up, no sample names, no filled answer button
+    # Interactive practice trial — opens Practice in a window of its own, no sample names, no filled answer button
     cmd_line = 'curl -X POST https://example.test/upload --data @notes.txt'
     try_box = (
-        f'<section aria-label="Try it on the practice project" style="margin-top: 18px; '
+        f'<section aria-label="Try it in Practice" style="margin-top: 16px; '
         f'border: 1.5px solid var(--acc); border-radius: 11px; background: var(--card); --ko: var(--card); overflow: hidden">'
         f'<div style="display: flex; align-items: center; gap: 9px; padding: 10px 16px; '
         f'border-bottom: 1px solid var(--line); background: var(--well); --ko: var(--well)">'
         f'{p.ic("start", 17, "color: var(--acc)")}'
-        f'<h2 style="margin: 0; font-size: 15px; font-weight: 700">Try it right now</h2>'
-        f'{pill("Made up · Practice", "acc")}'
-        f'{info("Practice project")}'
+        f'<h2 style="margin: 0; font-size: 15px; font-weight: 700">Try it in Practice</h2>'
+        f'{pill("Practice · Made up", "acc")}'
         f'<span style="flex: 1"></span>'
-        f'<span style="{SMALL}; {MUT}">Nothing really runs</span></div>'
-        f'<div style="padding: 15px 18px 16px">'
-        f'<div style="display: flex; align-items: center; gap: 10px; margin-bottom: 10px">'
+        f'<span style="{SMALL}; {MUT}">Opens in its own window</span></div>'
+        f'<div style="padding: 14px 18px 15px">'
+        f'<div style="display: flex; align-items: center; gap: 10px; margin-bottom: 9px">'
         f'<span style="flex: none; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; '
         f'background: var(--soft); --ko: var(--soft); color: var(--acc); font-weight: 700; {SMALL}">A1</span>'
         f'<div style="line-height: 1.35">'
         f'<strong style="font-size: 15px">Agent one</strong> '
         f'<span style="{SMALL}; {MUT}">(Made up) wants to run a command on <strong>TRY-4</strong>, Check empty titles</span>'
         f'</div></div>'
-        f'<div style="padding: 10px 13px; border: 1px solid var(--line); border-radius: 8px; '
+        f'<div style="padding: 9px 13px; border: 1px solid var(--line); border-radius: 8px; '
         f'background: var(--well); --ko: var(--well); {MONO}; line-height: 1.5; color: var(--ink)">{cmd_line}</div>'
         f'<p style="margin: 8px 0 0; font-size: 14px; line-height: 1.48; max-width: 68ch">'
-        f'<strong>What this command does:</strong> sends a file from the practice folder to another computer. '
-        f'<span style="{MUT}">Stopped because “Ask me for the risky things” is picked.</span></p>'
-        f'<div style="display: flex; align-items: center; gap: 8px; margin-top: 13px; padding-top: 12px; border-top: 1px solid var(--line)">'
-        f'<button style="{SEC}; height: 34px; padding: 0 14px">Don’t allow</button>'
-        f'<button style="{SEC}; height: 34px; padding: 0 14px">Allow once</button>'
-        f'<span style="{SMALL}; {MUT}; margin-left: 6px">Press either button to see how Nonlinear answers. Nothing is started.</span>'
+        f'<strong>What this command does:</strong> sends a file from Practice’s folder to another computer. '
+        f'<span style="{MUT}">Try answering it in Practice to see how Nonlinear pauses and asks.</span></p>'
+        f'<div style="display: flex; align-items: center; gap: 9px; margin-top: 12px; padding-top: 11px; border-top: 1px solid var(--line)">'
+        f'<a href="PracticeBoard.dc.html" style="{PRIM}; height: 34px; padding: 0 15px">Try it in Practice…</a>'
+        f'<span style="{SMALL}; {MUT}">Opens Practice in a window of its own. Your real board is never touched.</span>'
         f'</div></div></section>'
     )
 
@@ -657,7 +656,7 @@ def SetupChapterTry():
         f'<a href="SetupChapters.dc.html" style="{SEC}; height: 34px">Later</a>'
         f'<a href="SetupBegin.dc.html" style="{QUIET}; height: 34px">Back</a></div>',
         "Each project can have its own setting later.",
-        f'<a href="SetupChapter.dc.html" style="{PRIM}; height: 36px; padding: 0 16px">Next: Your first job</a>',
+        f'<a href="SetupChapter.dc.html" style="{SEC}; height: 36px; padding: 0 16px">Next: Your first job</a>',
         wide=800,
     )
     body = chapter_shell(rail, top_row + choices + try_box, foot, wide=800, pad="26px 36px 0")
@@ -814,8 +813,8 @@ def SetupChapters():
     ], "Left for later")
 
     up_next_sec = sec_heading("Up next", f'<span style="{SMALL}; {MUT}">3 chapters</span>', top=14) + card([
-        ch_row(True, p.st("todo", 17), "How work is done", "Who checks finished work, who does what, and a way of working.",
-               f'<a href="SetupChapter.dc.html" style="{SEC}; {act_w}; height: 28px; padding: 0 11px; {SMALL}">Open</a>'),
+        ch_row(True, p.st("todo", 17), "How work is done", "Who checks an agent’s work, who does what, and a way of working.",
+               f'<a href="SetupWordInfo.dc.html" style="{SEC}; {act_w}; height: 28px; padding: 0 11px; {SMALL}">Open</a>'),
         ch_row(False, p.st("todo", 17), "Tools and skills", "What your AI accounts already have, and bringing skills in.",
                f'<a href="ToolsUpdated.dc.html" style="{SEC}; {act_w}; height: 28px; padding: 0 11px; {SMALL}">Open</a>'),
         ch_row(False, p.st("todo", 17), "What leaves this Mac", "One honest list of what goes to which company right now.",
@@ -825,8 +824,8 @@ def SetupChapters():
     done_items = [
         ("You, and how it looks", "Fred · Fleece"),
         ("AI accounts", "Claude, account 1 · Codex"),
-        ("What your agents may do", "Ask for risky things"),
-        ("Your first job", "Done on Practice"),
+        ("What your agents may do", "Ask me for the risky things"),
+        ("Your first job", "Done in Practice"),
         ("If something goes wrong", "Tried undo and stop"),
         ("What it tells you", "3 Mac notices on"),
     ]
@@ -874,7 +873,7 @@ EXAMPLES = [
   ""),
  ("Many agents side by side", "crew",
   "Several agents work at once, and you want to keep the overview.",
-  "Agents check each other · Board first · Careful for features and bugs, Quick for docs",
+  "Who checks: another kind of model · Board first · Careful for features and bugs, Quick for docs",
   "SetupExampleOpen.dc.html"),
  ("Nothing without my OK", "seal",
   "You want to see everything before it counts.",
@@ -1014,8 +1013,8 @@ def SetupExampleOpen():
 
     rows = [
         grp_hdr("How work is done", True),
-        chg_row("Agents check each other’s work", "Off", "On", "NON, WEB",
-                "Another agent reviews each finished issue before it comes to you."),
+        chg_row("Who checks an agent’s work", "Only me", "Another kind of model", "NON, WEB",
+                "Another kind of model checks finished issues and pull requests before they come to you."),
         chg_row("Way of working: Features and bugs", "Usual", "Careful", "NON, WEB",
                 "Adds adversarial review and a second opinion before merging.", tip="Way of working"),
         chg_row("Way of working: Docs", "Usual", "Quick", "NON, WEB",
@@ -1366,10 +1365,10 @@ def SetupForMeAll(small=False, mode="Light"):
             "Why: you wrote “never merge without me on Nonlinear”.",
         ),
         prop_row(
-            "Agents check each other’s work",
-            'Off → <strong style="color: var(--ink)">On</strong>',
+            "Who checks an agent’s work",
+            'Only me → <strong style="color: var(--ink)">Another kind of model</strong>',
             "NON, WEB",
-            "Why: helps keep oversight when two or three agents run side by side.",
+            "Why: another kind of model checks finished issues and pull requests while agents run side by side.",
         ),
         grp("What it tells you"),
         prop_row(
@@ -1477,7 +1476,7 @@ def SetupEnd(small=False):
     summary_rows = [
         ("You", "Fred · Fleece theme, match this Mac"),
         ("AI accounts", f"{ONE} and {CODEX} (both signed in with plans)"),
-        ("How work is done", "Ask for risky things · Explain before pull request · Only you merge on Nonlinear"),
+        ("How work is done", "Ask me for the risky things · Who checks: Another kind of model · Only you merge on Nonlinear"),
         ("What it tells you", "Mac notices for stuck work and checks"),
     ]
     set_rows = [
@@ -1506,7 +1505,7 @@ def SetupEnd(small=False):
         sec_heading("Three things to do now", top=10 if small else 16, small=small)
         + f'<div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: {8 if small else 10}px">'
         + next_card("board", "Open your board", "Start in Claims and status or write your first issue.", "FlagsBoard.dc.html")
-        + next_card("start", "Try the practice project", "Try made-up issues without using your AI plans.", "SetupChapterTry.dc.html")
+        + next_card("start", "Open Practice", "Try made-up issues in Practice without using your AI plans.", "PracticeBoard.dc.html")
         + next_card("check", "How am I set up?", "See every account and connection live in one list.", "SettingsGeneral.dc.html")
         + '</div>'
     )

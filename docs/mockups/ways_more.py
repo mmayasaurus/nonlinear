@@ -634,8 +634,8 @@ def WaysMoreNow(small=False, mode="Light"):
             f'<span style="flex: none">{right}</span></li>'
         )
     prot_rows = [
-        prot_row(True, "Somebody else reviews the work", "Whoever built it often misses the same thing twice.",
-                 f'<span style="margin-right: -6px">{flip(True, "Somebody else reviews the work")}</span>'),
+        prot_row(True, "Who checks an agent’s work", "Now: Another kind of model (finished issues and pull requests).",
+                 f'<a href="WhoChecks.dc.html" style="{SEC}; height: 28px; padding: 0 10px; {SMALL}">Proof…</a>'),
         prot_row(False, "No force on GitHub", "For each project. Force can wipe out what others have saved there.",
                  f'<span style="margin-right: -6px">{flip(True, "No force on GitHub")}</span>'),
         prot_row(False, "Also for agents that I open myself",
@@ -647,7 +647,7 @@ def WaysMoreNow(small=False, mode="Light"):
         f'<li style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 31px; '
         f'padding: 3px 15px; border-top: 1px solid var(--line); background: var(--well); --ko: var(--well); {SMALL}">'
         f'<span style="{MUT}">Also protects your work:</span>'
-        f'<a href="TeamProofChecks.dc.html" style="{LINK}; {SMALL}">Proof</a>'
+        f'<a href="WhoChecks.dc.html" style="{LINK}; {SMALL}">Proof</a>'
         f'<span aria-hidden="true" style="{MUT}">·</span>'
         f'<a href="ProjectSettings.dc.html" style="{LINK}; {SMALL}">What agents may change</a></li>',
     ]
@@ -826,20 +826,20 @@ def WayMoreNow():
         f'</div>'
     )
 
-    # Open Check that it works card (3 proof levels stay; Nobody has to check under Who checks; Different here switch)
+    # Open Check that it works card (3 proof levels stay; Who checks an agent's work has 4 choices; Different here switch)
     check_card = (
-        f'<div style="flex: 1; min-width: 0; padding: 10px 14px 10px; border: 1px solid var(--line); '
-        f'border-radius: 10px; background: var(--card); --ko: var(--card); display: flex; flex-direction: column; gap: 7px">'
+        f'<div style="flex: 1; min-width: 0; padding: 9px 14px 9px; border: 1px solid var(--line); '
+        f'border-radius: 10px; background: var(--card); --ko: var(--card); display: flex; flex-direction: column; gap: 6px">'
         f'<div style="display: flex; align-items: center; gap: 12px">'
         f'<span style="font-size: 15px; font-weight: 700">Check that it works</span>'
         f'<span style="{SMALL}; {MUT}">Never less than the team’s level unless “Different here” is on.</span>'
         f'<span style="margin-left: auto; display: inline-flex; align-items: center; gap: 6px; {SMALL}; {B}">'
         f'Different here<span style="margin-right: -6px">{flip(False, "Different here")}</span></span></div>'
-        f'<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding-top: 6px; border-top: 1px solid var(--line)">'
-        f'<span style="display: inline-flex; align-items: center; gap: 8px"><span style="{SMALL}; {B}">Proof level</span>'
-        f'{rad(p, "Proof level", "Another agent", "Checks", "Another agent", "You", pad=8)}</span>'
-        f'<span style="display: inline-flex; align-items: center; gap: 8px"><span style="{SMALL}; {B}">Who checks?</span>'
-        f'{rad(p, "Who checks?", "Another kind of model", "Another kind of model", "Any agent", "Nobody has to check", pad=8)}</span>'
+        f'<div style="display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--line)">'
+        f'<div style="display: flex; align-items: center; gap: 10px"><span style="flex: 0 0 180px; {SMALL}; {B}">Proof level</span>'
+        f'{rad(p, "Proof level", "Another agent", "Checks", "Another agent", "You", pad=8)}</div>'
+        f'<div style="display: flex; align-items: center; gap: 10px"><span style="flex: 0 0 180px; {SMALL}; {B}">Who checks an agent’s work</span>'
+        f'{rad(p, "Who checks an agent’s work", "Another kind of model", "Another kind of model", "Any other agent", "Only me", "Nobody", pad=8)}</div>'
         f'</div></div>'
     )
 

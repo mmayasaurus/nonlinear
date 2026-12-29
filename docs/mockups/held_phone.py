@@ -1001,31 +1001,53 @@ def AccountProfiles():
         f'{p.st("done", 20)}'
         f'<div style="flex: 1; min-width: 0; line-height: 1.4">'
         f'<h3 style="margin: 0; font-size: 16px; font-weight: 700">{am.ONE}</h3>'
-        f'<p style="margin: 1px 0 0; {SMALL}; {MUT}">Signed in with a plan · Used by Merino and Jacob</p>'
+        f'<p style="margin: 1px 0 0; {SMALL}; {MUT}">Signed in with a plan · 62% of this week used · Merino and Jacob</p>'
         f'</div>{co.acct_more_btn(p, am.ONE)}</section>'
     )
 
+    money_head = (
+        f'<li style="display: flex; align-items: center; gap: 9px; padding: 10px 16px; background: var(--well); --ko: var(--well)">'
+        f'<span style="display: flex; color: var(--acc)">{p.ic("key", 17)}</span>'
+        f'<h3 style="margin: 0; font-size: 14px; font-weight: 700">What may cost money</h3>'
+        f'<span style="{SMALL}; {MUT}">Off at first. This is real money, also on a plan.</span></li>'
+    )
+    paid_credits = (
+        f'<li style="display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-top: 1px solid var(--line)">'
+        f'<div style="flex: 1; min-width: 0; line-height: 1.4">'
+        f'<strong style="font-size: 14px">Paid credits of this account</strong>'
+        f'<span style="display: block; {SMALL}; {MUT}">Go on with Claude’s usage credits when your plan is used up.</span></div>'
+        f'<span style="flex: none">{co.rad(p, "Paid credits of this account", "Never", "Never", "Ask me each time", "Yes", pad=9)}</span></li>'
+    )
+    paid_fast = (
+        f'<li style="display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-top: 1px solid var(--line)">'
+        f'<div style="flex: 1; min-width: 0; line-height: 1.4">'
+        f'<strong style="font-size: 14px">Paid fast modes</strong>'
+        f'<span style="display: block; {SMALL}; {MUT}">Claude’s fast mode costs extra money even while your plan still has room. Unavailable in chats while off.</span></div>'
+        f'<span style="flex: none; margin-right: -6px">{rt.flip(False, "Paid fast modes")}</span></li>'
+    )
     profiles_row = (
-        f'<li style="padding: 15px 16px 16px">'
-        f'<div style="display: flex; align-items: flex-start; gap: 16px">'
-        f'<span style="display: flex; padding-top: 2px; color: var(--acc)">{p.ic("key", 19)}</span>'
-        f'<div style="flex: 1; min-width: 0; line-height: 1.45">'
-        f'<h3 style="margin: 0; font-size: 15px; font-weight: 700">Also my Anthropic profiles on this Mac</h3>'
-        f'<p style="margin: 4px 0 0; max-width: 64ch; line-height: 1.5; text-wrap: pretty">'
-        f'Claude Code can then use one that is paid by use, also in place of your plan. Nonlinear can’t count it.</p>'
-        f'<p style="margin: 5px 0 0; {SMALL}; line-height: 1.45; {MUT}; max-width: 66ch; text-wrap: pretty">'
-        f'Off at first, so Nonlinear hides other Anthropic profiles on this Mac. Turning this on confirms in a small Mac window, for this account only, and putting back an old backup turns it off.</p>'
+        f'<li style="padding: 12px 16px 13px; border-top: 1px solid var(--line)">'
+        f'<div style="display: flex; align-items: center; gap: 14px">'
+        f'<div style="flex: 1; min-width: 0; line-height: 1.4">'
+        f'<strong style="font-size: 14px">Also my Anthropic profiles on this Mac</strong>'
+        f'<span style="display: block; {SMALL}; {MUT}; max-width: 64ch; text-wrap: pretty">'
+        f'Claude Code can then use one that is paid by use, also in place of your plan. Nonlinear can’t count it.</span>'
         f'</div>'
         f'<span style="flex: none; margin-right: -6px">{rt.flip(False, "Also my Anthropic profiles on this Mac")}</span>'
         f'</div></li>'
     )
+    money_foot = (
+        f'<li style="display: flex; align-items: center; gap: 8px; padding: 10px 16px; '
+        f'border-top: 1px solid var(--line); background: var(--well); --ko: var(--well); {SMALL}; {MUT}">'
+        f'{p.ic("seal", 15, "color: var(--acc)")}'
+        f'<span>Turning anything above on confirms in a small Mac window. Putting back an old backup turns all of these off.</span></li>'
+    )
 
     sign_row = (
-        f'<li style="padding: 15px 16px 15px; border-top: 1px solid var(--line)">'
-        f'<h3 style="margin: 0 0 9px; font-size: 15px; font-weight: 700">If this account gets signed out, may your agents sign in for you?</h3>'
+        f'<li style="padding: 13px 16px 14px">'
+        f'<h3 style="margin: 0 0 8px; font-size: 15px; font-weight: 700">If this account gets signed out, may your agents sign in for you?</h3>'
         f'<div>{co.rad(p, "May your agents sign in for you", "Ask me each time", "Ask me each time", "Yes, without asking", "No, wait for me")}</div>'
-        f'<p style="margin: 8px 0 0; line-height: 1.5; max-width: 68ch; text-wrap: pretty">{co.SIGN_IN_RIGHT}</p>'
-        f'<p style="margin: 4px 0 0; {SMALL}; line-height: 1.45; {MUT}">“Yes, without asking” confirms in a small Mac window. Passwords and codes are always typed by you.</p>'
+        f'<p style="margin: 7px 0 0; {SMALL}; line-height: 1.45; max-width: 68ch; text-wrap: pretty">{co.SIGN_IN_RIGHT}</p>'
         f'</li>'
     )
 
@@ -1037,9 +1059,10 @@ def AccountProfiles():
     crumb = co.acct_crumb(p, am.ONE).replace("AccountsMany.dc.html", "CrewAccounts.dc.html")
     inner = (
         crumb
-        + f'<div style="display: flex; flex-direction: column; gap: 14px">'
+        + f'<div style="display: flex; flex-direction: column; gap: 13px">'
         + status
-        + rt.card([profiles_row, sign_row, fold_bar], "Claude, account 1 settings")
+        + rt.card([money_head, paid_credits, paid_fast, profiles_row, money_foot], "What may cost money")
+        + rt.card([sign_row, fold_bar], "Claude, account 1 settings")
         + foot
         + '</div>'
     )

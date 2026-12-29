@@ -57,17 +57,32 @@ def TeamLabels():
 def TeamProof(small=False):
     p = Page()
     ways = [("check", "Checks", "Done as soon as its pull request is merged, if every line of “Done means” is shown to work."), ("crew", "Another agent", "Somebody looks who didn’t work on it, if possible with another AI."), ("person", "You", "Only you can say that it is done.")]
-    three = f'<div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-bottom: {16 if small else 26}px">{"".join(f"<div><h2 style=\"margin: 0; display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700\">{p.ic(ic, 18, "color: var(--acc)")}{t}</h2><p style=\"margin: 3px 0 0; line-height: 1.45; {MUT}\">{d}</p></div>" for ic, t, d in ways)}</div>'
+    three = f'<div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: {16 if small else 24}px; margin-bottom: {12 if small else 22}px">{"".join(f"<div><h2 style=\"margin: 0; display: flex; align-items: center; gap: 8px; font-size: {14 if small else 15}px; font-weight: 700\">{p.ic(ic, 18, "color: var(--acc)")}{t}</h2><p style=\"margin: 3px 0 0; line-height: 1.42; {MUT}\">{d}</p></div>" for ic, t, d in ways)}</div>'
     kinds = [("Docs", "Texts and guides", "Checks"), ("Chores", "Tidying up, updates", "Checks"), ("Bugs", "Something is broken", "Another agent"), ("Features", "Something new", "Another agent"), ("Everything else", "", "Another agent")]
-    high = 46 if small else 52
+    high = 38 if small else 48
     def three_ways(on):
         out = seg(p, on, "Checks", "Another agent", "You")
-        for name, wide in (("Checks", 70), ("Another agent", 118), ("You", 52)): out = out.replace(f'">{name}</button>', f'; box-sizing: border-box; width: {wide}px; padding: 0">{name}</button>')
+        for name, wide in (("Checks", 70), ("Another agent", 118), ("You", 52)): out = out.replace(f'">{name}</button>', f'; box-sizing: border-box; width: {wide}px; padding: 0; white-space: nowrap">{name}</button>')
         return out
     rows = [row(f'<span style="flex: none; width: 130px; font-weight: 600">{t}</span><span style="flex: 1; {MUT}">{d}</span>{three_ways(on)}', high, i == 0) for i, (t, d, on) in enumerate(kinds)]
     rows.append(row(f'<span style="flex: 1">With the label <strong>I want to see it</strong></span><span style="padding-right: 10px; font-size: 13px; {MUT}">Always you</span>', high))
-    each = f'<div style="display: flex; align-items: center; justify-content: space-between; gap: 20px; margin: {12 if small else 20}px 0 0; color: var(--ink); font-size: 14px"><span style="line-height: 1.45"><strong>Agents check each other’s work</strong><br><span style="{MUT}">A waiting check comes before new work. If you turn this off, those checks wait for you.</span></span>{switch(True, "On")}</div>'
+    who_seg = seg(p, "Another kind of model", "Another kind of model", "Any other agent", "Only me", "Nobody").replace("padding: 0 11px", f"padding: 0 {8 if small else 10}px; white-space: nowrap")
+    who_sub = "At “Another agent” and pull requests."
+    each = (
+        f'<div style="margin: {10 if small else 18}px 0 0; color: var(--ink); font-size: 14px">'
+        f'<div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin-bottom: {6 if small else 8}px">'
+        f'<span><strong>Who checks an agent’s work</strong> <span style="font-size: 13px; {MUT}">· {who_sub}</span></span>'
+        f'<a href="WhoChecks.dc.html" style="font-size: 13px; font-weight: 600; color: var(--acc); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap">Per project, type or pull requests…</a></div>'
+        f'<div>{who_seg}</div>'
+        f'<div style="margin-top: {10 if small else 14}px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)">'
+        f'<button aria-expanded="false" style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: {36 if small else 42}px; padding: 0 14px; border: 0; background: none; text-align: left">'
+        f'{p.ic("chevron", 13, MUT)}<strong style="font-size: 14px">More options</strong>'
+        f'<span style="font-size: 13px; {MUT}">Before a card moves (Required before moving and Branch checks).</span></button></div>'
+        f'</div>'
+    )
     body = settings("Who has to look before an issue is done?", rows, each, small).replace('<ul style="list-style: none; margin: 0; padding: 0; border: 1px', three + '<ul style="list-style: none; margin: 0; padding: 0; border: 1px', 1)
+    if small:
+        body = body.replace("padding: 18px 24px 0", "padding: 10px 24px 0", 1)
     return page("How much proof a team wants", p, teampage(p, "proof", body, small), small)
 
 # ------------------------------------------------ GitHub

@@ -661,3 +661,13 @@ The owner said yes to these in the night to 2026-12-29.
 - **No yes is chosen beforehand.** `AskSend` is how the question begins, and `AskSendSmall` is the same one after the owner has set the tick. Only then can "Allow once" be pressed.
 - **These are drawn by the app itself and not by the page,** as the plan of stage 11 says, although a drawing can't show the difference: the question before a command, the question before a review goes to GitHub (`CodeReviewSend`), and the bar with "Stop" over the running app (`CodeApp`). Whether the Mac's own question can hold every word of a review has to be tried first.
 - **Not drawn yet:** the question before a command that deletes something.
+
+### Set `one2`: one window for each thing (`who_checks.py` and in-place updates)
+
+| What | Drawings |
+|---|---|
+| Proof: "Who checks an agent’s work" (four choices, per project/type, pull requests) | `WhoChecks`, `WhoChecksSmall`, `WhoChecksDark` |
+| AI account: "What may cost money" (paid credits and paid fast modes) | `AccountMoney`, `AccountMoneySmall`, `AccountMoneyDark` |
+| Inbox: filter "Suggested" (unified look with Take it, Change it, Leave it) | `InboxSuggested`, `InboxSuggestedSmall`, `InboxSuggestedDark` |
+
+- Updated in place to match `one-of-each.md`: "Share…" (`PageShare`, `ShareOne`, `AllShares`, `WhoCanSeeThis`, `DocsListSmall`, `PagePrivate`, `PageAbout`), "Open in…" (`DocsFolderText`, `DocsFolderGrid`, `DocsFileBoth`), "Practice" (`practice.py`, `BarPractice`, `PracticeBoard`, `PracticePutAway`, `SetupChapterTry`, `SetupIfWrong`, `BasicsJobWrite`), "Who checks an agent’s work" (`TeamProof`, `TeamProofChecks`, `AgentRunsOnOwn`, `WaysMoreNow`, `WayMoreNow`, `RulePage*`, setup drawings), "What may cost money" and tuning (`AccountProfiles`, `ChatGptAccount`, `AccountChoices`, `ChatTune`, `ChatTunes`, `ChatTunesOwn`), and unified "Suggested" (`Triage`, `TriageMulti`, `TriageStates`).

@@ -995,7 +995,7 @@ def PageMove():
 
 
 def PageShare():
-    """Share… with three choices (Only me, Agents can read it, Agents can read and write it) and returning to Only me."""
+    """One Share… window with two parts: Your agents (four choices, returning to Can’t see it) and Other people (one quiet line while off)."""
     p = Page()
     def opt(t, d, on=False, first=False):
         ring_ = (
@@ -1004,36 +1004,50 @@ def PageShare():
         )
         return (
             f'<li role="radio" aria-checked="{"true" if on else "false"}" style="display: flex; align-items: flex-start; gap: 11px; '
-            f'padding: 10px 15px 11px{"" if first else "; border-top: 1px solid var(--line)"}; '
+            f'padding: 9px 14px 10px{"" if first else "; border-top: 1px solid var(--line)"}; '
             f'{"background: var(--soft); --ko: var(--soft)" if on else ""}">'
-            f'{ring_}<span style="flex: 1; min-width: 0; line-height: 1.4">'
+            f'{ring_}<span style="flex: 1; min-width: 0; line-height: 1.38">'
             f'<span style="font-size: 14px; font-weight: 700">{t}</span><br>'
             f'<span style="{SMALL}; {"" if on else MUT}">{d}</span></span></li>'
         )
     choices_ul = (
-        f'<ul role="radiogroup" aria-label="Who sees this page" style="{UL}">'
-        f'{opt("Only me", "Only you see this page. No agent does, either.", on=True, first=True)}'
-        f'{opt("Agents can read it", "All agents of Claims and status can read it. Only you write here.")}'
-        f'{opt("Agents can read and write it", "All agents of Claims and status can read it and write in it.")}'
+        f'<ul role="radiogroup" aria-label="Your agents" style="{UL}; border: 1px solid var(--line); border-radius: 9px; overflow: hidden">'
+        f'{opt("Can’t see it", "Only you see this page. No agent does, either.", on=True, first=True)}'
+        f'{opt("Can read it", "All agents of Claims and status can read it. Only you write here.")}'
+        f'{opt("Can suggest", "Agents can suggest changes beside this page. You take, change or leave each one.")}'
+        f'{opt("Can write", "All agents of Claims and status can read it and write in it.")}'
         f'</ul>'
     )
     confirm = (
-        f'<div style="padding: 13px 16px 15px; border-top: 1px solid var(--line); background: var(--well); --ko: var(--well)">'
-        f'<h3 style="margin: 0; font-size: 15px; font-weight: 700">Make this page Only me?</h3>'
-        f'<p style="margin: 4px 0 12px; font-size: 14px; line-height: 1.45">No agent will find, read or change it from now on. '
+        f'<div style="padding: 12px 15px 13px; border: 1px solid var(--line); border-radius: 9px; background: var(--well); --ko: var(--well)">'
+        f'<h3 style="margin: 0; font-size: 15px; font-weight: 700">Hide this page from your agents?</h3>'
+        f'<p style="margin: 4px 0 11px; font-size: 14px; line-height: 1.45">No agent will find, read or change it from now on. '
         f'What an agent has already read stays in its old conversations.</p>'
-        f'{dp.answers("Make it Only me", "Cancel")}</div>'
+        f'{dp.answers("Set to “Can’t see it”", "Cancel")}</div>'
     )
-    share_head = (
-        f'<div style="display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; '
-        f'border-bottom: 1px solid var(--line); background: var(--card); --ko: var(--card)">'
-        f'<span style="font-size: 15px; font-weight: 700">Who sees this page</span>'
-        f'<span style="{SMALL}; {MUT}">Right now: Agents can read and write it</span></div>'
+    agents_part = (
+        f'<section aria-label="Your agents" style="display: flex; flex-direction: column; gap: 10px">'
+        f'<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 10px">'
+        f'<h3 style="margin: 0; font-size: 15px; font-weight: 700">Your agents</h3>'
+        f'<span style="{SMALL}; {MUT}">Right now: Can write</span></div>'
+        f'{choices_ul}{confirm}</section>'
     )
-    share_panel = dp.panel(share_head + choices_ul + confirm, "Who sees this page")
+    other_quiet = (
+        f'<section aria-label="Other people" style="display: flex; align-items: center; gap: 10px; '
+        f'padding-top: 13px; border-top: 1px solid var(--line); {SMALL}">'
+        f'<strong style="font-size: 14px; color: var(--ink); white-space: nowrap">Other people</strong>'
+        f'<span style="{MUT}; flex: 1; min-width: 0">Sharing with other people is off. Nothing leaves this Mac.</span>'
+        f'<a href="AllShares.dc.html" style="font-weight: 600; color: var(--acc); white-space: nowrap">Turn on…</a></section>'
+    )
+    d = dialog(
+        f"Share “{dp.TITLE}”", 580,
+        title(f"Share “{dp.TITLE}”", "Page in Claims and status")
+        + f'<div style="padding: 14px 20px 18px; display: flex; flex-direction: column; gap: 15px">{agents_part}{other_quiet}</div>'
+        + footer("What an agent reads goes to the company behind it.", "Close", ""),
+    )
 
     text = dp.P_(dp.FIRST + "is told who has it.") + callout(p) + dp.H3_("When it ends") + dp.grid(dp.ENDS[:3])
-    art = dp.article(p, dp.TITLE, dp.state(p, dp.CHECKED), text, share_panel)
+    art = dp.article(p, dp.TITLE, dp.state(p, dp.CHECKED), text)
     share_btn = (
         f'<button aria-expanded="true" style="display: inline-flex; align-items: center; gap: 6px; height: 30px; '
         f'padding: 0 10px; border: 1px solid var(--acc); border-radius: 7px; background: var(--sel); --ko: var(--sel); '
@@ -1042,15 +1056,12 @@ def PageShare():
     about_btn = '<button aria-expanded="false" style="height: 30px;'
     assert about_btn in art
     art = art.replace(about_btn, share_btn + about_btn, 1)
-    return page(
-        "Share a page: three choices and back to Only me",
-        p,
-        sidebar(p, "docs") + main(dp.head(p) + f'<div style="flex: 1; min-height: 0; display: flex">{nested_tree(p, dp.TITLE)}{art}</div>'),
-    )
+    under_ = sidebar(p, "docs") + main(dp.head(p) + f'<div style="flex: 1; min-height: 0; display: flex">{nested_tree(p, dp.TITLE)}{art}</div>')
+    return page("Share a page: Your agents and Other people", p, under_ + veil(d, 96))
 
 
 def DocsListSmall():
-    """960 x 640 page with a clear labeled 'Pages' button at top-left and the nested page tree drawer open."""
+    """960 x 640 page with a clear labeled 'Pages' button at top-left, Share… with what holds in words, and the nested page tree drawer open."""
     p = Page()
     pages_btn = (
         f'<button aria-expanded="true" style="display: inline-flex; align-items: center; gap: 6px; height: 30px; '
@@ -1058,11 +1069,12 @@ def DocsListSmall():
         f'font-weight: 600; {SMALL}; white-space: nowrap">{p.ic("list", 15)}Pages{DOWN(p, 11)}</button>'
     )
     subbar = (
-        f'<div style="position: relative; flex: none; display: flex; align-items: center; gap: 10px; height: 42px; '
+        f'<div style="position: relative; flex: none; display: flex; align-items: center; gap: 8px; height: 42px; '
         f'box-sizing: border-box; padding: 0 10px 0 14px; border-bottom: 1px solid var(--line); background: var(--panel); --ko: var(--panel)">'
         f'{pages_btn}'
         f'<span style="flex: 1"></span>'
-        f'<button style="height: 28px; padding: 0 8px; border: 0; border-radius: 7px; background: none; {SMALL}; font-weight: 500; {MUT}; white-space: nowrap">Share…</button>'
+        f'<span style="{SMALL}; {MUT}; white-space: nowrap">Agents can write</span>'
+        f'<a href="PageShare.dc.html" style="{SEC}; height: 28px; padding: 0 9px; {SMALL}; white-space: nowrap">Share…</a>'
         f'<button style="height: 28px; padding: 0 8px; border: 0; border-radius: 7px; background: none; {SMALL}; font-weight: 500; {MUT}; white-space: nowrap">About this page</button>'
         f'{more(p)}'
         f'{nested_tree(p, dp.TITLE, small=True)}</div>'
@@ -1086,16 +1098,16 @@ def DocsFileBoth(mode="Light"):
     p = Page()
     right = (
         f'<button style="{QUIET}; height: 30px; {SMALL}">{p.ic("away", 15)}&nbsp; Versions</button>'
-        f'<button style="{SEC}; height: 30px">Open in…</button>'
+        f'{df.open_in_button(p)}'
         f'<button aria-disabled="true" style="{PRIM}; height: 30px; opacity: .42">Save <span style="font-weight: 500">⌘S</span></button>'
     )
     unsaved = f'<span style="display: inline-flex; align-items: center; gap: 7px">{wb.UNSAVED}1 place to pick</span>'
     banner = (
-        f'<div role="status" style="flex: none; display: flex; align-items: center; gap: 12px; padding: 11px 16px; '
+        f'<div role="status" style="flex: none; display: flex; align-items: center; gap: 12px; padding: 11px 286px 11px 16px; '
         f'border-bottom: 1px solid var(--line); background: var(--soft); --ko: var(--soft)">'
         f'{p.ic("same", 20, "color: var(--acc)")}'
         f'<p style="flex: 1; margin: 0; line-height: 1.45"><strong>Another program changed {df.TEXT} while you were writing.</strong><br>'
-        f'Line 5 was joined for you. Pick what stays on lines 10 to 12. Nothing is written until you save.</p></div>'
+        f'Line 5 was joined for you. Pick what stays on lines 10 to 12.</p></div>'
     )
     top_rows = wb.typed(df.CODE[:9], {5: wb.at_it("Yours, joined")})
 
@@ -1432,7 +1444,7 @@ HT = [
     ],
     [
         ("PageMove", "Moving a page in the tree", PageMove, False),
-        ("PageShare", "Share a page: three choices and back to Only me", PageShare, False),
+        ("PageShare", "Share a page: Your agents and Other people", PageShare, False),
         ("DocsFileBoth", "Both changed a file", DocsFileBoth, False),
         ("DocsFileVersions", "Versions of a file", DocsFileVersions, False),
         ("DocsPasswords", "Changing a file that may hold passwords", DocsPasswords, False),
