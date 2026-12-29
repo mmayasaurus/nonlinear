@@ -39,6 +39,7 @@ fn a_call_reads_as_it_is_written() {
         json!({ "window": "name_folders" }),
         json!({ "window": { "ask_about_folders": { "on": false } } }),
         json!({ "window": { "answer_name_folder": { "id": 3, "counts": true } } }),
+        json!({ "window": { "answer_name_folder": { "id": 3, "counts": false, "seen": 1_700_000_000_000_i64 } } }),
         json!({ "window": "drafts" }),
         json!({ "window": { "drafts_named": { "keys": ["draft.TST-1.comment"] } } }),
         json!({ "window": { "set_draft": {

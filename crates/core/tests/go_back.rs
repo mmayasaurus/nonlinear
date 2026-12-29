@@ -1148,9 +1148,9 @@ fn what_the_owner_said_about_folders_is_that_of_the_backup() {
     p.store.ask_about_folders(&owner_ctx(), true).unwrap();
     worked(&p.store, p.top.path());
     let answer = |p: &Place, counts| {
-        let id = p.store.name_folders().unwrap().folders[0].id;
+        let its = p.store.name_folders().unwrap().folders.remove(0);
         p.store
-            .answer_name_folder(&owner_ctx(), id, counts)
+            .answer_name_folder(&owner_ctx(), its.id, counts, its.answered_at)
             .unwrap();
         p.clock.advance(61_000);
     };

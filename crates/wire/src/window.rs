@@ -149,8 +149,15 @@ pub enum WindowOp {
     AskAboutFolders { on: bool },
     /// Whether the name in the file of a folder counts, by the number of the `NameFolder`. It
     /// answers the question, or gives it another answer. For who starts from now on: whoever is
-    /// on shift stays there.
-    AnswerNameFolder { id: i64, counts: bool },
+    /// on shift stays there. `seen` is the `answered_at` of the `NameFolder` that the window
+    /// showed, and nothing if it showed no answer. If there is a newer answer by then, that one
+    /// stays, and this is refused with 409: `detail` has `folder`, `counts` and `answered_at`.
+    AnswerNameFolder {
+        id: i64,
+        counts: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seen: Option<i64>,
+    },
     /// The files that hooks can be in. Answers a list of `HookPlace`.
     Hooks,
     /// Looks what would change in one of them. Answers a `HookChange`.

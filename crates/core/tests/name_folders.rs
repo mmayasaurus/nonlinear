@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use common::asked::{lines_after, undo};
 use common::edits::invalid;
-use common::{MINUTE, newest_event};
+use common::{MINUTE, newest_event, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
     Actor, AskView, CoreError, Ctx, NameCounts, NameFolder, Report, SignOn, Spot, Start, TrashKind,
@@ -185,19 +185,21 @@ fn a_no_stays_until_the_owner_says_yes() {
     assert_eq!(b.store.open_asks().unwrap(), []);
     let id = folders(&b)[0].id;
     for (says, heard) in [(true, NameCounts::Yes), (false, NameCounts::No)] {
-        b.store.answer_name_folder(&owner_ctx(), id, says).unwrap();
+        let seen = folders(&b)[0].answered_at;
+        b.store
+            .answer_name_folder(&owner_ctx(), id, says, seen)
+            .unwrap();
         assert_eq!(counts(&b, "agent-a", &there), heard);
         assert_eq!(folders(&b)[0].counts, Some(says));
     }
-    // By the question too, which has its number for good.
-    b.store.answer(&owner_ctx(), ask, YES).unwrap();
-    assert_eq!(folders(&b)[0].counts, Some(true));
-    // The same answer again changes nothing.
+    // The same answer again changes nothing, by the question or by the folder.
     let at = newest_event(&b);
-    b.store.answer(&owner_ctx(), ask, YES).unwrap();
-    b.store.answer_name_folder(&owner_ctx(), id, true).unwrap();
+    b.store.answer(&owner_ctx(), ask, "No").unwrap();
+    b.store
+        .answer_name_folder(&owner_ctx(), id, false, None)
+        .unwrap();
     assert_eq!(newest_event(&b), at);
-    let missing = b.store.answer_name_folder(&owner_ctx(), id + 1, true);
+    let missing = b.store.answer_name_folder(&owner_ctx(), id + 1, true, None);
     assert!(
         matches!(missing, Err(CoreError::NotFound(_))),
         "{missing:?}"
@@ -259,7 +261,7 @@ fn only_the_owner_answers_and_only_with_yes_or_no() {
         };
         let calls = [
             b.store.answer(&ctx, ask, YES),
-            b.store.answer_name_folder(&ctx, id, true),
+            b.store.answer_name_folder(&ctx, id, true, None),
             b.store.ask_about_folders(&ctx, false),
         ];
         for refused in calls {
@@ -292,7 +294,11 @@ fn all_worktrees_of_a_repository_go_by_one_answer() {
     let too = "Your answer counts for this folder, and every worktree of its project. It also";
     assert!(ask.question.contains(too), "{}", ask.question);
     for (says, heard) in [(YES, NameCounts::Yes), ("No", NameCounts::No)] {
-        b.store.answer(&owner_ctx(), ask.id, says).unwrap();
+        let its = folders(&b).remove(0);
+        let yes = says == YES;
+        b.store
+            .answer_name_folder(&owner_ctx(), its.id, yes, its.answered_at)
+            .unwrap();
         for tree in &trees {
             assert_eq!(in_repo(&b, "agent-a", tree, Some(&repo)), heard);
         }
@@ -698,16 +704,9 @@ fn each_answer_is_later_than_the_one_before() {
     let mut before = row().asked_at;
     for (step, back) in [(0, 0), (1, 0), (2, MINUTE), (3, 0)] {
         b.clock.advance(-back);
-        let yes = step % 2 == 0;
-        // From either page: the question itself, or the list of all folders.
-        if step < 2 {
-            let words = if yes { YES } else { "No" };
-            b.store.answer(&owner_ctx(), ask, words).unwrap();
-        } else {
-            b.store
-                .answer_name_folder(&owner_ctx(), row().id, yes)
-                .unwrap();
-        }
+        b.store
+            .answer_name_folder(&owner_ctx(), row().id, step % 2 == 0, row().answered_at)
+            .unwrap();
         let at = row().answered_at.unwrap();
         assert!(at > before || step == 0 && at == before, "{step}: {at}");
         before = at;
@@ -734,46 +733,189 @@ fn a_question_that_is_asked_again_is_no_older_than_before() {
     assert!(folders(&b)[0].answered_at.unwrap() >= again);
 }
 
-/// The file in a folder can say another name than the agent that was started there has. Then a
-/// hook speaks for the wrong one, until the first command of the agent itself. The shift that the
-/// hook began ends with that, and its run was never the other one's: if that one is retired
-/// later, nobody in this run has to stop.
-#[test]
-fn a_shift_that_a_hook_began_under_the_wrong_name_lets_go_of_the_run() {
-    let (b, a) = bench();
-    let other = b.agent("agent-b", "one");
-    let [there, no] = ["there", "no"].map(|name| folder(&b, name));
-    for who in [&a, &other] {
-        b.store.sign_off(&who.ctx()).unwrap();
-    }
-    counts(&b, "agent-b", &there);
-    answer(&b, YES);
-    counts(&b, "agent-b", &no);
-    answer(&b, "No");
-    let named = |who: &Agent| Ctx {
-        session: None,
-        ..who.ctx()
-    };
-    let start = Report::Started(Start::New);
-    let run = spot(&there, "run-1");
-    let heard = b.store.report(&named(&other), "claude", &run, start);
-    assert!(heard.unwrap().known);
-    assert_eq!(b.store.names_in_run("run-1", None).unwrap(), ["agent-b"]);
-    let on = SignOn {
+/// What a hook or a command says that comes from a run, or from none.
+fn on(folder: &Path, run: Option<&str>, take_over: bool) -> SignOn {
+    SignOn {
         program: "claude".into(),
-        folder: there.clone(),
+        folder: folder.into(),
         worktree: None,
-        external_id: Some("run-1".into()),
+        external_id: run.map(Into::into),
         hooked: false,
         wrapped: false,
-        take_over: false,
-    };
-    b.store.sign_on(&named(&a), on).unwrap();
-    assert_eq!(b.store.names_in_run("run-1", None).unwrap(), ["agent-a"]);
-    retire(&b, &other);
-    let from = from(&no, Some("run-1"));
-    let its = b.store.name_in_folder("agent-b", &no, None, false, &from);
-    assert_eq!(its.unwrap(), NameCounts::No);
+        take_over,
+    }
+}
+
+/// The file in a folder can say another name than the agent that was started there has. Then a
+/// hook speaks for the wrong one, until the first command of the agent itself. The run was never
+/// the other one's, however and whenever the shift ended that the hook began: if that one is
+/// retired, nobody in this run has to stop.
+#[test]
+fn a_shift_that_a_hook_began_under_the_wrong_name_lets_go_of_the_run() {
+    for ended_by in ["the command", "a take-over", "retiring"] {
+        let (b, a) = bench();
+        let other = b.agent("agent-b", "one");
+        let [there, no, home] = ["there", "no", "home"].map(|name| folder(&b, name));
+        for who in [&a, &other] {
+            b.store.sign_off(&who.ctx()).unwrap();
+        }
+        counts(&b, "agent-b", &there);
+        answer(&b, YES);
+        counts(&b, "agent-b", &no);
+        answer(&b, "No");
+        let named = |who: &Agent| Ctx {
+            session: None,
+            ..who.ctx()
+        };
+        let start = Report::Started(Start::New);
+        let run = spot(&there, "run-1");
+        let heard = b.store.report(&named(&other), "claude", &run, start);
+        assert!(heard.unwrap().known);
+        assert_eq!(b.store.names_in_run("run-1", None).unwrap(), ["agent-b"]);
+        match ended_by {
+            "a take-over" => {
+                let elsewhere = on(&home, Some("run-2"), true);
+                b.store.sign_on(&named(&other), elsewhere).unwrap();
+            }
+            "retiring" => retire(&b, &other),
+            _ => {}
+        }
+        b.store
+            .sign_on(&named(&a), on(&there, Some("run-1"), false))
+            .unwrap();
+        assert_eq!(b.store.names_in_run("run-1", None).unwrap(), ["agent-a"]);
+        if ended_by != "retiring" {
+            retire(&b, &other);
+        }
+        let from = from(&no, Some("run-1"));
+        let its = b.store.name_in_folder("agent-b", &no, None, false, &from);
+        assert_eq!(its.unwrap(), NameCounts::No, "{ended_by}");
+    }
+}
+
+/// A shift that really was somebody's keeps its run, also if somebody else is in there later:
+/// it gave a command of its own, it had an issue, or `non run` started it. Whoever was retired has
+/// to hear that.
+#[test]
+fn a_shift_that_was_really_somebodys_keeps_its_run() {
+    for own in ["command", "issue", "wrapper"] {
+        let (b, a) = bench();
+        let other = b.agent("agent-b", "one");
+        let [there, no, home] = ["there", "no", "home"].map(|name| folder(&b, name));
+        for who in [&a, &other] {
+            b.store.sign_off(&who.ctx()).unwrap();
+        }
+        counts(&b, "agent-b", &no);
+        answer(&b, "No");
+        let named = |who: &Agent| Ctx {
+            session: None,
+            ..who.ctx()
+        };
+        let start = Report::Started(Start::New);
+        let run = spot(&there, "run-1");
+        b.store
+            .report(&named(&other), "claude", &run, start)
+            .unwrap();
+        if own == "command" {
+            let its = on(&there, Some("run-1"), false);
+            b.store.sign_on(&named(&other), its).unwrap();
+        } else if own == "wrapper" {
+            seed(
+                &b,
+                "seed",
+                "UPDATE sessions SET wrapped = 1 WHERE run_by_hook = 0",
+            );
+        } else {
+            let issue = b.issue("An issue");
+            let session = b.store.session_to_look(other.id, &run).unwrap();
+            let ctx = Ctx {
+                session,
+                ..other.ctx()
+            };
+            b.store.claim(&ctx, &issue, false, &[]).unwrap();
+            let had = b.shown(&issue);
+            b.store
+                .end_claim(&owner_ctx(), &issue, None, had.as_ref())
+                .unwrap();
+            // As if no command had ever come from it. Its issue alone says that it was there.
+            seed(
+                &b,
+                "seed",
+                "UPDATE sessions SET run_by_hook = 0 WHERE ended_at IS NULL",
+            );
+        }
+        let elsewhere = on(&home, Some("run-2"), true);
+        b.store.sign_on(&named(&other), elsewhere).unwrap();
+        b.store
+            .sign_on(&named(&a), on(&there, Some("run-1"), false))
+            .unwrap();
+        retire(&b, &other);
+        let from = from(&no, Some("run-1"));
+        let its = b.store.name_in_folder("agent-b", &no, None, false, &from);
+        assert_eq!(its.unwrap(), NameCounts::Yes, "{own}");
+    }
+}
+
+/// An answer can wait in a window that has lost its connection, and get here after a later one
+/// from another window. It never wins over that: whoever answers says which answer they have
+/// seen. The rule is the same for a yes and for a no.
+#[test]
+fn an_answer_that_didnt_see_the_newest_one_changes_nothing() {
+    for late in [true, false] {
+        let (b, _) = bench();
+        let there = folder(&b, "there");
+        counts(&b, "agent-a", &there);
+        let ask = question(&b).id;
+        let row = || folders(&b).remove(0);
+        let id = row().id;
+        let say = |counts, seen| b.store.answer_name_folder(&owner_ctx(), id, counts, seen);
+        let refused = |result: Result<(), CoreError>, there: &NameFolder| {
+            let why = result.unwrap_err();
+            let stays = if there.counts == Some(true) {
+                "Yes"
+            } else {
+                "No"
+            };
+            assert_eq!(
+                why.to_string(),
+                format!(
+                    "Meanwhile you also answered \"{stays}\". It stays \"{stays}\" until you \
+                     answer again."
+                )
+            );
+            let CoreError::AnsweredSince {
+                folder,
+                counts,
+                answered_at,
+            } = why
+            else {
+                panic!("{why:?}")
+            };
+            assert_eq!(folder, there.id);
+            assert_eq!(
+                (Some(counts), Some(answered_at)),
+                (there.counts, there.answered_at)
+            );
+        };
+        // Both windows showed the question without an answer.
+        say(!late, None).unwrap();
+        let first = row();
+        let at = newest_event(&b);
+        refused(say(late, None), &first);
+        // Nor does one that has no number, from an older window or from a tool.
+        let words = if late { YES } else { "No" };
+        refused(b.store.answer(&owner_ctx(), ask, words), &first);
+        assert_eq!((row(), newest_event(&b)), (first.clone(), at));
+        // The same answer isn't refused, and changes nothing.
+        say(!late, None).unwrap();
+        assert_eq!((row(), newest_event(&b)), (first.clone(), at));
+        // Whoever has seen it can change it, and after that its number is an old one.
+        say(late, first.answered_at).unwrap();
+        let second = row();
+        assert_eq!(second.counts, Some(late));
+        refused(say(!late, first.answered_at), &second);
+        assert_eq!(row(), second);
+    }
 }
 
 /// Somebody can leave many such folders behind, and each would be a question.
@@ -821,7 +963,10 @@ fn an_answer_has_its_line_in_the_history() {
     let at = newest_event(&b);
     answer(&b, YES);
     let id = folders(&b)[0].id;
-    b.store.answer_name_folder(&owner_ctx(), id, false).unwrap();
+    let seen = folders(&b)[0].answered_at;
+    b.store
+        .answer_name_folder(&owner_ctx(), id, false, seen)
+        .unwrap();
     let path = there.to_str().unwrap();
     let (yes, no) = (
         format!("agent-a in {path}: yes"),

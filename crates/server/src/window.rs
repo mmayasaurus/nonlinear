@@ -192,9 +192,9 @@ pub(crate) async fn answer(
         WindowOp::AskAboutFolders { on } => {
             at_the_store(app, move |app| value(app.store.ask_about_folders(&ctx, on))).await
         }
-        WindowOp::AnswerNameFolder { id, counts } => {
+        WindowOp::AnswerNameFolder { id, counts, seen } => {
             at_the_store(app, move |app| {
-                value(app.store.answer_name_folder(&ctx, id, counts))
+                value(app.store.answer_name_folder(&ctx, id, counts, seen))
             })
             .await
         }

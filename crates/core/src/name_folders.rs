@@ -159,15 +159,33 @@ impl Store {
     }
 
     /// Says whether the name in the file of a folder counts, by the number of the row. Owner
-    /// only. It goes for whoever starts from now on.
-    pub fn answer_name_folder(&self, ctx: &Ctx, id: i64, counts: bool) -> Result<(), CoreError> {
+    /// only. It goes for whoever starts from now on. `seen` is the `answered_at` that they saw
+    /// when they answered. Without it they saw no answer.
+    pub fn answer_name_folder(
+        &self,
+        ctx: &Ctx,
+        id: i64,
+        counts: bool,
+        seen: Option<Ms>,
+    ) -> Result<(), CoreError> {
         owner(ctx)?;
-        self.write(ctx, "answer_name_folder", &(id, counts), |tx| {
+        self.write(ctx, "answer_name_folder", &(id, counts, seen), |tx| {
             let row = rows(tx.conn, "f.id = ?1", [id])?.pop();
             let row = row
                 .ok_or_else(|| CoreError::NotFound("There's no such folder in the list.".into()))?;
             if row.counts == Some(counts) {
                 return Ok(());
+            }
+            // They answered before they saw this one: it waited in a window that had lost its
+            // connection, or two windows were at it at once.
+            if let (Some(counts), Some(answered_at)) = (row.counts, row.answered_at)
+                && seen != Some(answered_at)
+            {
+                return Err(CoreError::AnsweredSince {
+                    folder: id,
+                    counts,
+                    answered_at,
+                });
             }
             tx.conn.execute(
                 "UPDATE name_folders SET counts = ?1 WHERE id = ?2",

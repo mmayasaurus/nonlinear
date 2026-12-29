@@ -11,7 +11,7 @@ use crate::before_start::{has_a_copy, is_explained};
 use crate::issues::quoted;
 use crate::things::begin;
 use crate::undo_ends::CLAIM;
-use crate::{CantUse, ChangedSince, Field, HeldIssue, What};
+use crate::{CantUse, ChangedSince, Field, HeldIssue, Ms, What};
 
 /// Why an agent has to stand down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,6 +76,20 @@ pub enum CoreError {
         key: String,
         /// The draft that is there, or `null` if none is.
         now: Value,
+    },
+    /// The owner has answered a question about a folder since whoever answers looked, so nothing
+    /// was saved: an older answer that gets here late never wins over a newer one.
+    #[error(
+        "Meanwhile you also answered \"{0}\". It stays \"{0}\" until you answer again.",
+        if *.counts { "Yes" } else { "No" }
+    )]
+    AnsweredSince {
+        /// The number of the row.
+        folder: i64,
+        /// The answer that is there, and stays.
+        counts: bool,
+        /// What whoever answers again has to say that they have seen.
+        answered_at: Ms,
     },
     /// Somebody changed it since the asker looked, so nothing was saved.
     #[error("{}", changed_words(what, *field, now))]

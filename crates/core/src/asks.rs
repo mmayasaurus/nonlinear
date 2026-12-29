@@ -160,7 +160,7 @@ impl Store {
         // Which question is about a folder never changes, so it can be looked up before.
         let folder = self.read(|conn| name_folders::answered(conn, ask, answer))?;
         if let Some((folder, counts)) = folder {
-            return self.answer_name_folder(ctx, folder, counts);
+            return self.answer_name_folder(ctx, folder, counts, None);
         }
         self.write(ctx, "answer", &(ask, answer), |tx| {
             at_most(LONG, answer, "An answer", SHORTER)?;

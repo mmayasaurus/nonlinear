@@ -399,9 +399,9 @@ fn a_folder_that_was_asked_about_goes_with_the_issue_that_it_is_called_like() {
     };
     let folders = || b.store.name_folders().unwrap().folders;
     let answer = |counts| {
-        let id = folders()[0].id;
+        let its = folders().remove(0);
         b.store
-            .answer_name_folder(&owner_ctx(), id, counts)
+            .answer_name_folder(&owner_ctx(), its.id, counts, its.answered_at)
             .unwrap();
         b.clock.advance(1000);
     };
