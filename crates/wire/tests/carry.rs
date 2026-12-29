@@ -130,6 +130,21 @@ fn mail_to_send_again_is_not_taken() {
 }
 
 #[test]
+fn a_new_field_does_not_change_the_pace() {
+    use nonlinear_wire::carry::News;
+    for field in ["sending", "room", "at", "count"] {
+        let bytes = serde_json::json!({"pace":{"ms":200,"accepted":true,field:5}});
+        assert_eq!(
+            serde_json::from_value::<News>(bytes).ok(),
+            Some(News::Pace {
+                ms: 200,
+                accepted: true
+            })
+        );
+    }
+}
+
+#[test]
 fn only_the_seven_fields_are_counted_once() {
     let json = serde_json::to_string(&head(7)).unwrap();
     let read =
