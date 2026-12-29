@@ -751,7 +751,11 @@ fn a_window_goes_to_no_other_address_whoever_wants_it() {
     let page = app.page();
     let elsewhere = Elsewhere::new();
     let out = format!("http://127.0.0.1:{}/", elsewhere.port);
-    let before = app.windows()[&page]["url"].clone();
+    // Nothing is in it yet, so the page goes on to the first screen by itself, sooner or later.
+    let before = until("the first screen", || {
+        let now = app.windows()[&page]["url"].clone();
+        now.as_str()?.ends_with("/welcome").then_some(now)
+    });
     let ways = [
         format!("location.href = '{out}'"),
         format!("location.replace('{out}')"),

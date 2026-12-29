@@ -349,6 +349,40 @@ fn a_pull_request_moves_its_issue() {
     );
 }
 
+#[test]
+fn a_merged_pull_request_can_still_name_the_branch_below_it_in_a_stack() {
+    let gh = Gh::new();
+    let s = open(&gh);
+    let id = s.issue("One");
+    let mut one = pull(7, &id, BEFORE);
+    one["base"] = json!("below");
+    gh.has(REPO, slice::from_ref(&one));
+    link(&s, &[], &[REPO]);
+    until("in review", || status(&s, &id) == "review");
+    // As an older answer had it, without the base of the stack.
+    let mut one = merged(one, "2026-12-27T01:05:00Z");
+    gh.has(REPO, slice::from_ref(&one));
+    until("merged", || {
+        s.store.view_issue(&id).unwrap().pulls[0].state == PullState::Merged
+    });
+    assert_eq!(status(&s, &id), "review");
+    one["stack_base"] = json!("main");
+    gh.has(REPO, &[one]);
+    let address = all_of(REPO);
+    let before = gh.asked(&address);
+    until("the next answer to be saved", || {
+        gh.asked(&address) >= before + 2
+    });
+    assert_eq!(status(&s, &id), "needs_check");
+    for call in gh.calls().iter().filter(|call| call.address() == address) {
+        assert!(
+            call.words
+                .iter()
+                .any(|word| word.contains("stack_base:.stack.base.ref"))
+        );
+    }
+}
+
 /// A repository is linked in the middle of a long rest.
 #[test]
 fn a_new_repository_is_looked_at_at_once() {

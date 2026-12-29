@@ -38,6 +38,17 @@ fn next(line: &mut dyn Line) -> Result<(News, Vec<Frame>), Stop> {
         .ok_or_else(|| Stop::Wrong("Nothing came on the line.".into()))
 }
 
+// A pace names an interval, not when the carrier started counting it.
+fn early(line: &mut dyn Line, since: Instant, ms: u64) -> Result<(News, Vec<Frame>), Stop> {
+    let got = next(line)?;
+    if matches!(got.0, News::Pace { accepted: true, .. })
+        && since.elapsed() >= Duration::from_millis(ms)
+    {
+        return not_looked_at("the next turn may have come before the send. Try again");
+    }
+    Ok(got)
+}
+
 fn shut(line: &mut dyn Line) -> Seen {
     let since = Instant::now();
     if !matches!(
@@ -301,6 +312,7 @@ pub(crate) fn two_doors_of_one_person_share_the_pace_and_the_wait(kit: &Kit) -> 
     }
     let mut a = open(&one)?;
     let mut b = open(&two)?;
+    let mut turn = Instant::now();
     send(&mut *a, &one, 1)?;
     same(
         "the pace",
@@ -315,7 +327,7 @@ pub(crate) fn two_doors_of_one_person_share_the_pace_and_the_wait(kit: &Kit) -> 
     )?;
     send(&mut *b, &two, 1)?;
     if !matches!(
-        next(&mut *b)?,
+        early(&mut *b, turn, 1000)?,
         (
             News::Pace {
                 accepted: false,
@@ -326,11 +338,12 @@ pub(crate) fn two_doors_of_one_person_share_the_pace_and_the_wait(kit: &Kit) -> 
     ) {
         return wrong("another device lost its line");
     }
+    let mut sent = Instant::now();
     send(&mut *b, &two, 2)?;
     for wait in [1000, 2000] {
         same(
             "the wait",
-            &next(&mut *b)?,
+            &early(&mut *b, turn, 1000)?,
             &(
                 News::Wait {
                     ms: wait,
@@ -342,12 +355,14 @@ pub(crate) fn two_doors_of_one_person_share_the_pace_and_the_wait(kit: &Kit) -> 
         shut(&mut *b)?;
         let mut fresh = open(&one)?;
         send(&mut *fresh, &one, 3)?;
-        if !matches!(next(&mut *fresh)?,(News::Wait{place:Some(ref p),..},_) if *p==one.name) {
+        if !matches!(early(&mut *fresh, sent, wait)?,(News::Wait{place:Some(ref p),..},_) if *p==one.name)
+        {
             return wrong("the wait didn't stay with the person");
         }
         if wait == 1000 {
             std::thread::sleep(Duration::from_millis(1050));
             b = open(&two)?;
+            turn = Instant::now();
             send(&mut *b, &two, 2)?;
             same(
                 "after the wait",
@@ -361,6 +376,7 @@ pub(crate) fn two_doors_of_one_person_share_the_pace_and_the_wait(kit: &Kit) -> 
                 ),
             )?;
             next(&mut *b)?;
+            sent = Instant::now();
             send(&mut *b, &two, 3)?;
         }
     }
@@ -439,10 +455,21 @@ pub(crate) fn an_expiring_door_ends_a_sleeping_line(kit: &Kit) -> Seen {
     need(kit, &[CarrierPart::Line], 1, 1)?;
     let one = kit.open(May::Take)?;
     let mut now = as_it_is(&[(&one.key, May::Take)]);
-    now.until = Some(kit.exchange(Up::default())?.now + 500);
-    kit.carrier.place(&kit.home, &one.name, &now)?;
-    let mut line = kit.carrier.line(&[at(&one)], None)?;
-    shut(&mut *line)
+    for soon in [500, 2000, 8000] {
+        let end = kit.exchange(Up::default())?.now.saturating_add(soon);
+        let since = Instant::now();
+        now.until = Some(end);
+        kit.carrier.place(&kit.home, &one.name, &now)?;
+        let mut line = match kit.carrier.line(&[at(&one)], None) {
+            // Only the carrier's clock can say whether the door may have expired already.
+            Err(CarryError::NotOurs) if kit.exchange(Up::default())?.now >= end => continue,
+            got => got?,
+        };
+        // Asking again could itself wake the carrier and close the line.
+        std::thread::sleep(Duration::from_millis(soon as u64).saturating_sub(since.elapsed()));
+        return shut(&mut *line);
+    }
+    not_looked_at("the door expired before the line could open. Try again")
 }
 
 pub(crate) fn an_open_log_waits_for_a_gap_and_starts_at_its_door(kit: &Kit) -> Seen {
@@ -556,12 +583,13 @@ pub(crate) fn all_rooms_share_one_second_and_each_person_keeps_their_day(kit: &K
             }
             Ok(accepted)
         };
+        let start = Instant::now();
         same("the first room", &send(&a, &mut *first)?, &true)?;
-        same(
-            "the second room in that second",
-            &send(&b, &mut *second)?,
-            &false,
-        )?;
+        let accepted = send(&b, &mut *second)?;
+        if accepted && start.elapsed() >= Duration::from_secs(1) {
+            return not_looked_at("the two sends may be a second apart. Try again");
+        }
+        same("the second room in that second", &accepted, &false)?;
         drop(first);
         let mut fresh = open(&a)?;
         fresh.send(&Say::Live, Some(&frame(&a.head(Way::ToAll, 1, 2), 32)?))?;
@@ -1033,6 +1061,7 @@ pub(crate) fn a_room_keeps_reading_after_a_large_or_early_look(kit: &Kit) -> See
             },
         )?;
         let small = look(512)?;
+        let start = Instant::now();
         line.send(&Say::Look, Some(&small))?;
         same(
             "the pace for a look",
@@ -1045,7 +1074,7 @@ pub(crate) fn a_room_keeps_reading_after_a_large_or_early_look(kit: &Kit) -> See
         same("the look", &next(&mut *line)?.1, &vec![small.clone()])?;
         line.send(&Say::Look, Some(&small))?;
         if !matches!(
-            next(&mut *line)?.0,
+            early(&mut *line, start, 5000)?.0,
             News::Pace {
                 accepted: false,
                 ms: 1..=5000

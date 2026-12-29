@@ -34,7 +34,7 @@ use crate::window::Window;
 /// as much in it.
 const PULLS: &str = ".[]|{number,title,body,state,draft,created_at,closed_at,merged_at,updated_at,\
     by:.user.type,\
-    branch:.head.ref,commit:.head.sha,from:.head.repo.full_name,base:.base.ref,\
+    branch:.head.ref,commit:.head.sha,from:.head.repo.full_name,base:.base.ref,stack_base:.stack.base.ref,\
     repo:.base.repo.full_name,repo_id:.base.repo.id,private:.base.repo.private,\
     default_branch:.base.repo.default_branch}";
 const REPOS: &str = ".[]|{full_name,private,pushed_at,archived}";
@@ -971,6 +971,7 @@ struct Line {
     commit: String,
     from: Option<String>,
     base: String,
+    stack_base: Option<String>,
     /// What kind of account has opened it.
     by: Option<String>,
     repo: String,
@@ -999,6 +1000,7 @@ impl Line {
             body: self.body.unwrap_or_default(),
             branch: self.branch,
             base: self.base,
+            stack_base: self.stack_base,
             commit: self.commit,
             state,
             from: self.from,

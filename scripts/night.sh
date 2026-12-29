@@ -69,7 +69,12 @@ case "$part" in
     run 1 proof crash --ignored what_was_answered_is_there_once_after_20_hard_stops
     run 1 proof claims_race --ignored of_many_who_claim_an_issue_at_once_one_gets_it_50_times
     run 1 linear ask --ignored a_file_can_take_more_than_a_minute
-    run 1 carry-kit kit --ignored breaks::waiting_ends_after_the_send_even_when_the_send_takes_time
+    run 5 carry-kit kit --ignored \
+      breaks::the_next_turn_can_come_before_the_kit_sends_again \
+      breaks::a_slow_reply_to_the_close_is_not_a_slow_reader \
+      breaks::waiting_ends_after_the_door_changes \
+      breaks::an_empty_answer_can_come_before_a_late_change \
+      breaks::waiting_ends_after_the_send_even_when_the_send_takes_time
     ;;
   store)
     cd web
