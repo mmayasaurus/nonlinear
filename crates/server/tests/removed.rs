@@ -17,7 +17,7 @@ use common::open::{Open, crew, open, until};
 use nonlinear_core::NewAccount;
 use nonlinear_core::testing::owner_ctx;
 use nonlinear_server::{Answers, AskedOfMac, Places, StandIn};
-use nonlinear_wire::{AccountMove, AiProgram, CopyKind, CrewMember, WhichAccount};
+use nonlinear_wire::{ACCOUNTS_FOLDER, AccountMove, AiProgram, CopyKind, CrewMember, WhichAccount};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -414,7 +414,7 @@ fn what_cant_be_signed_out_stays_until_the_next_start() {
         );
         // It says where that is, and nothing that the program said.
         let name = folder.file_name().unwrap().to_str().unwrap();
-        let place = format!("/Nonlinear Accounts/{name}. ");
+        let place = format!("/{}/{name}. ", ACCOUNTS_FOLDER[2]);
         assert!(left.contains(&place), "{left}");
         for text in [&left, &s.lines.all().join("\n")] {
             assert!(!text.contains(EMAIL), "{text}");

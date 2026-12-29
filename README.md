@@ -37,6 +37,11 @@ cargo test --workspace
 This builds `nonlinear-server` and `non`. Both need `NONLINEAR_HOME`, the folder
 where the server keeps its data. `non --help` says how agents use it.
 
+The desktop app (`nonlinear-app`) is Mac-only. On Linux, build and test the rest
+of the workspace with `--exclude nonlinear-app`. On GitHub, pull requests run
+most Rust and browser tests on Linux and keep Mac-only checks on Macs; pushes to
+`main` also run the full Rust and browser suites on Macs.
+
 ## How to begin again from a backup
 
 If the Mac or its data folder is gone, everything is in the newest backup. There is

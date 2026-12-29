@@ -3,13 +3,14 @@
 
 use std::fs;
 use std::path::Path;
+#[cfg(target_os = "macos")]
 use std::process::Command;
 
 use tempfile::TempDir;
 
 use super::{
     DAY, HOUR, all_gone_by, month, name_of, no_longer_needed, read_name, snapshots_in, take_away,
-    take_away_emptied, take_away_old, take_file,
+    take_away_emptied, take_away_old, take_file, with_the_macs,
 };
 use crate::Ms;
 
@@ -54,12 +55,15 @@ fn an_empty_folder_stays_if_it_is_the_one_just_made() {
 }
 
 /// Marks a file so that nobody can remove it, or takes the mark off.
+#[cfg(target_os = "macos")]
 fn lock(file: &Path, on: bool) {
     let mark = if on { "uchg" } else { "nouchg" };
     let done = Command::new("chflags").arg(mark).arg(file).status();
     assert!(done.unwrap().success());
 }
 
+// Only a Mac lets an ordinary user lock one file in a writable folder with chflags.
+#[cfg(target_os = "macos")]
 #[test]
 fn the_database_goes_first_so_that_what_a_crash_leaves_counts_as_empty() {
     let top = TempDir::new().unwrap();
@@ -75,6 +79,11 @@ fn the_database_goes_first_so_that_what_a_crash_leaves_counts_as_empty() {
     assert!(!dir.join("nonlinear.db").exists());
     take_away_emptied(top.path(), NOON, top.path());
     assert!(!dir.exists());
+}
+
+#[test]
+fn the_database_is_listed_before_what_the_mac_puts_beside_it() {
+    assert_eq!(with_the_macs(&["nonlinear.db"])[0], "nonlinear.db");
 }
 
 #[test]
