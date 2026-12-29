@@ -9,20 +9,25 @@
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use nonlinear_wire::{NameCounts, Op, Place};
 use serde::{Deserialize, Serialize};
 
 use crate::client::{Client, ClientError, shaped};
-use crate::hook::within;
+use crate::hook::{longest, within};
 use crate::identity::{FILE, Named, Source};
 
 /// How much is read of a file in which git says where something is.
 const LOOKED_AT: u64 = 8 * 1024;
 
-/// Leave time in a hook to ask about the folder even if git points to a disk that's away.
-const LOOK_FOR: Duration = Duration::from_millis(250);
+/// A hook needs time to ask about the folder too. Elsewhere give a slow disk longer
+/// so that another worktree can use the answer the owner already gave.
+fn look_for(in_a_hook: bool) -> Duration {
+    let usual = Duration::from_millis(if in_a_hook { 250 } else { 1500 });
+    usual.max(longest(usual, "NON_TEST_LONGEST"))
+}
 
 /// A name in the file of a folder, and all that the owner's answer goes by.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,18 +40,27 @@ pub(crate) struct InFile {
 impl InFile {
     /// Nothing if the name was said in another way.
     pub(crate) fn of(named: &Named) -> Option<InFile> {
+        Self::from_file(named, look_for(false), repository_at)
+    }
+
+    pub(crate) fn of_a_hook(named: &Named) -> Option<InFile> {
+        Self::from_file(named, look_for(true), repository_at)
+    }
+
+    fn from_file(
+        named: &Named,
+        most: Duration,
+        lookup: impl FnOnce(&Path) -> Option<PathBuf> + Send + 'static,
+    ) -> Option<InFile> {
         let Source::File(file) = &named.source else {
             return None;
         };
-        Self::from_file(&named.name, file, repository_at)
-    }
-
-    fn from_file(name: &str, file: &Path, lookup: fn(&Path) -> Option<PathBuf>) -> Option<InFile> {
         let folder = file.parent()?;
-        let top = folder.to_owned();
-        let repo = within(LOOK_FOR, move || lookup(&top)).flatten();
+        static LOOKING: Mutex<Vec<Arc<PathBuf>>> = Mutex::new(Vec::new());
+        let repo =
+            begin(folder, &LOOKING).and_then(|top| within(most, move || lookup(&top)).flatten());
         Some(InFile {
-            name: name.into(),
+            name: named.name.clone(),
             folder: folder.into(),
             repo,
         })
@@ -73,6 +87,19 @@ impl InFile {
         // Whatever this doesn't know is no yes.
         Ok(shaped(&reply.ok).unwrap_or(NameCounts::NotNow))
     }
+}
+
+/// `non mcp` can run for days. One disk that's away mustn't leave a thread behind for
+/// every call. Only the thread and this list hold the folder, even after a timeout.
+fn begin(folder: &Path, looking: &Mutex<Vec<Arc<PathBuf>>>) -> Option<Arc<PathBuf>> {
+    let mut looking = looking.lock().unwrap_or_else(PoisonError::into_inner);
+    looking.retain(|top| Arc::strong_count(top) > 1);
+    if looking.len() >= 4 || looking.iter().any(|top| top.as_path() == folder) {
+        return None;
+    }
+    let top = Arc::new(folder.to_owned());
+    looking.push(Arc::clone(&top));
+    Some(top)
 }
 
 /// The folder that git keeps for the whole repository, if this one is the top of a worktree of

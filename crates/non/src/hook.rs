@@ -249,7 +249,7 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
     let mut report = report;
     // The words for a run that has waited for a yes, and what notes that it does.
     let mut at_last = None;
-    if let Some(file) = named.as_ref().and_then(InFile::of) {
+    if let Some(file) = named.as_ref().and_then(InFile::of_a_hook) {
         let waits = Waits::new(client.home(), &place, &file);
         if !names.is_empty() {
             // It came on shift in some other way, and waits for nothing any more.

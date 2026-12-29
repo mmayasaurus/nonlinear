@@ -622,6 +622,10 @@ impl Client {
         let there = match ServerFile::find(&self.home, ask) {
             Ok(there) => there,
             Err(NoServer::NotRunning) => {
+                // A stop leaves the lock in place. A new folder may have no server yet.
+                if self.folder.is_some() {
+                    self.checked_folder()?;
+                }
                 return match why {
                     Some(why) => Err(ClientError::Words(why.into())),
                     None => Ok(None),
