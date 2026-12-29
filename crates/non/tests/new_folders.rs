@@ -10,6 +10,7 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -573,35 +574,74 @@ fn a_program_that_was_started_before_the_yes_comes_on_shift_after_it() {
     until("the end of the program", || on_shift(&team) == 0);
 }
 
-/// The companion itself: it asks each time, and signs on after the yes. What is known by then
-/// of the agent's key it finds out by itself, because `non run` had no right to it.
+/// Starts the companion of a program as `non run` does if the name of `there` doesn't count yet.
+/// It asks every 20 milliseconds.
+fn companion_of(program: &Child, home: &Path, there: &Path, name: &str, run: &str) -> Running {
+    let place = json!({
+        "program": "sleep", "folder": there, "worktree": null, "session": run,
+    });
+    let follow = json!({
+        "folder": null, "key": null, "place": place, "signed_on": false, "every": 20,
+        "waits_for": { "name": name, "folder": there, "repo": null },
+    });
+    let mut companion = non(home, Path::new("/"));
+    companion.args(["_follow", &program.id().to_string()]);
+    let mut companion = companion.stdin(Stdio::piped()).spawn().unwrap();
+    let mut to = companion.stdin.take().unwrap();
+    to.write_all(follow.to_string().as_bytes()).unwrap();
+    Running(companion)
+}
+
 #[test]
-fn the_companion_signs_on_once_the_name_counts() {
+fn the_companion_signs_on_once_the_owner_has_said_yes() {
     let team = team();
     let a = team.agent("agent-a");
     let there = brought_along(&a, "new");
     let mut program = Running(Command::new("/bin/sleep").arg("600").spawn().unwrap());
-    let place = json!({
-        "program": "sleep", "folder": there.folder, "worktree": null, "session": team.run("run-1"),
-    });
-    let follow = json!({
-        "folder": null, "key": null, "place": place, "signed_on": false, "every": 20,
-        "waits_for": { "name": team.real("agent-a"), "folder": there.folder, "repo": null },
-    });
-    let mut companion = non(&team.server.home, Path::new("/"));
-    companion.args(["_follow", &program.0.id().to_string()]);
-    let mut companion = Running(companion.stdin(Stdio::piped()).spawn().unwrap());
-    let mut to = companion.0.stdin.take().unwrap();
-    to.write_all(follow.to_string().as_bytes()).unwrap();
-    drop(to);
+    let (name, run) = (team.real("agent-a"), team.run("run-1"));
+    let _companion = companion_of(&program.0, &team.server.home, &there.folder, &name, &run);
     until("the owner is asked", || open(&team).len() == 1);
-    thread::sleep(Duration::from_millis(200));
-    assert_eq!((open(&team).len(), on_shift(&team)), (1, 0));
+    assert_eq!(on_shift(&team), 0);
     owner_says(&team, YES);
     until("the companion signs on", || on_shift(&team) == 1);
     program.0.kill().unwrap();
     program.0.wait().unwrap();
     until("the end of the program", || on_shift(&team) == 0);
+}
+
+/// It asks each time with the key that only looks, and looks up the agent's own only after the
+/// yes, because `non run` had no right to it.
+#[test]
+fn the_companion_uses_no_key_of_the_agent_before_the_yes() {
+    let asked = AtomicU32::new(0);
+    let (dir, fake) = with_a_stand_in(move || {
+        let before = asked.fetch_add(1, Ordering::SeqCst);
+        Answer::ok(json!(if before < 3 { "asked" } else { "yes" }))
+    });
+    let (home, work) = (dir.path().join("home"), dir.path().join("work"));
+    let program = Running(Command::new("/bin/sleep").arg("600").spawn().unwrap());
+    let _companion = companion_of(&program.0, &home, &work, "agent-a", "run-1");
+    until("it signs on", || fake.asked().len() > 4);
+    let seen: Vec<_> = fake
+        .asked()
+        .iter()
+        .take(5)
+        .map(|seen| {
+            let op = seen.json()["op"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .next()
+                .cloned();
+            (
+                op.unwrap(),
+                seen.header("authorization").unwrap().to_owned(),
+            )
+        })
+        .collect();
+    let question = ("name_in_folder".to_owned(), "Bearer read".to_owned());
+    assert_eq!(seen[..4], vec![question; 4]);
+    assert_eq!(seen[4], ("sign_on".into(), "Bearer key".into()));
 }
 
 /// A folder with a file and a server that stands in. It knows `agent-a`, and gives this answer

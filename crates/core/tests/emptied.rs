@@ -438,6 +438,22 @@ fn a_folder_that_was_asked_about_goes_with_the_issue_that_it_is_called_like() {
     let open: Vec<_> = b.store.open_asks().unwrap();
     assert_eq!(open.len(), 1, "{open:?}");
     assert_eq!(open[0].folder.as_ref().unwrap().folder, "/work/waits");
+    // The question says what is left of it, and one that is about nothing any more says that.
+    let texts = b.store.read(|c| {
+        let sql = "SELECT question FROM asks WHERE id IN
+                       (SELECT ask_id FROM name_folders WHERE folder = repo)
+                   UNION ALL SELECT question FROM asks WHERE choices = '[]'";
+        let mut statement = c.prepare(sql)?;
+        let texts = statement.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(texts.collect::<Result<Vec<_>, _>>()?)
+    });
+    let [of_the_repo, gone, closed] = &texts.unwrap()[..] else {
+        panic!("not three of them")
+    };
+    let end = "\n> /work/repo/.git\n> agent-a";
+    assert!(of_the_repo.ends_with(end), "{of_the_repo}");
+    let nothing = "This was about a folder whose name was removed for good.";
+    assert_eq!([gone, closed], [nothing; 2]);
     // What was said for the repository still goes for its other worktrees.
     assert_eq!(ask("/work/two", Some("/work/repo/.git")), NameCounts::Yes);
     // And whoever starts in such a folder once more is asked about once more.

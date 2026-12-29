@@ -888,6 +888,9 @@ async fn whether_a_name_in_a_folder_counts() {
     // Also with somebody else's key, and that is no work of theirs: nobody comes on shift.
     assert_eq!(counts(&b.at(&folder)).await, NameCounts::Asked);
     assert_eq!(s.sessions(), 0);
+    // Nor is it refused as another run of somebody who is at work there.
+    let _: String = ask(&s, &b.run("run-8"), sign_on()).await;
+    assert_eq!(counts(&b.run("run-9")).await, NameCounts::Asked);
 
     // The page gets the question like any other, with what it is about.
     let open: Vec<AskView> = ask(&s, &window, Op::AskList).await;
