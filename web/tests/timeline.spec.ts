@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { expectNoBarriers, openGallery, openStill, palettes, until } from './gallery.ts'
-import './plan.ts'
+import { noteFirst } from './plan.ts'
 
 // The room that the window leaves beside its sidebar at 1440 by 900.
 test.use({ viewport: { width: 1194, height: 826 } })
@@ -435,6 +435,14 @@ test('while nothing has a date the page says so, and hands on who wants to give 
   await expect(message(page)).toContainText('This would ask for a project and its dates')
   await agent(page, { project: 1 }, 'due_on', '2027-01-20')
   await expect(bar(page, 'project 1')).toBeVisible()
+})
+
+test('in the first picture each bar stands where it stands afterwards', async ({ page }) => {
+  const both = await noteFirst(page, '.timeline-bar, .timeline-mark')
+  await open(page)
+  const [first, now] = await both()
+  expect(first?.length).toBeGreaterThan(5)
+  expect(first).toEqual(now)
 })
 
 for (const { theme, mode } of palettes) {

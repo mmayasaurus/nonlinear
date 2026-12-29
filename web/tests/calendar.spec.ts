@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { selectAll } from './keys.ts'
 import { expectNoBarriers, openGallery, openStill, palettes, until } from './gallery.ts'
-import './plan.ts'
+import { noteFirst } from './plan.ts'
 
 // The room that the window leaves beside its sidebar at 1440 by 900.
 test.use({ viewport: { width: 1194, height: 826 } })
@@ -822,6 +822,15 @@ test('an agent gives the first date while the page says that there is none: the 
   await agent(page, 'TST-41', 'due_on', null)
   await expect(inMonth(page, 'TST-41')).toHaveCount(0)
   await expect(page.locator('[data-day]')).toHaveCount(42)
+})
+
+test('in the first picture each day has the lines that it has afterwards', async ({ page }) => {
+  await page.setViewportSize(small)
+  const both = await noteFirst(page, '.calendar-month :is([data-issue], .calendar-more .button)')
+  await open(page)
+  const [first, now] = await both()
+  expect(first?.length).toBeGreaterThan(5)
+  expect(first).toEqual(now)
 })
 
 for (const { theme, mode } of palettes) {
