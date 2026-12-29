@@ -95,9 +95,9 @@ export function LiveNewIssue({ close }: ScreenProps) {
       isOpen={isOpen}
       onClose={shut}
       draft={draft}
-      onChange={(next) => {
+      onChange={(next, had) => {
         setLines({ id: next.id, its: next.doneMeans })
-        its.change(next)
+        its.change(next, had)
       }}
       basics={basics}
       kept={stateOf(Object.values(states))}

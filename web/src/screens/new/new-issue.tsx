@@ -37,7 +37,8 @@ export interface NewIssueProps {
   /** What stands there. It is kept outside, and nothing that is typed is anywhere else. */
   draft: IssueDraft
   /** With each letter and each choice. */
-  onChange: (draft: IssueDraft) => void
+  /** `had`: the draft as it was shown, before this was changed in it. */
+  onChange: (draft: IssueDraft, had: IssueDraft) => void
   basics: Pick<Basics, 'teams' | 'projects' | 'labels' | 'crew'>
   /** Whether the server has the draft, as the store says it of every draft. `only_here` and
       `refused`: it is kept in this window only. */
@@ -142,8 +143,8 @@ export function NewIssue(props: NewIssueProps) {
   }
   // If the answer comes at once, this still fades in, and stays on the page until that is over.
   // What stands in it is the next draft already, and the rest of a word isn't meant for that.
-  const onChange = (draft: IssueDraft) => {
-    if (isOpen) props.onChange(draft)
+  const onChange = (draft: IssueDraft, had: IssueDraft) => {
+    if (isOpen) props.onChange(draft, had)
   }
   // It closes by itself once the issue is filed, and whoever typed on is in the middle of a
   // word. The rest of that word would be shortcuts of the page, and a space would press the
@@ -180,7 +181,7 @@ function Writing({
   // say why they take nothing.
   const rests = creating === draft.id ? FILING : undefined
   const set = (change: Partial<IssueDraft>) => {
-    if (rests === undefined) onChange({ ...draft, ...change })
+    if (rests === undefined) onChange({ ...draft, ...change }, draft)
   }
   const hasTitle = draft.title.trim() !== ''
   const isOnlyHere = kept.state === 'only_here' || kept.state === 'refused'
@@ -229,7 +230,7 @@ function Writing({
           value={draft.team}
           off={rests}
           onChange={(team) => {
-            if (rests === undefined) onChange(intoTeam(draft, team, basics))
+            if (rests === undefined) onChange(intoTeam(draft, team, basics), draft)
           }}
         />
         <span className="new-issue-kept">

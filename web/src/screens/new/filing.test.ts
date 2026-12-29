@@ -245,7 +245,8 @@ test('the page is loaded anew before the answer, and the same words go out as th
   const before = await open(old.carrier, {}, notes)
   write(before.its, 'Dye')
   const { open: id } = before.its.now()
-  await until('the draft', () => kept(server, id) === 'Dye' && server.basics.prefs['new.open'] === id)
+  // All of it: a page that goes before that has other words than it sent, and that is the next test.
+  await until('the draft', () => kept(server, id) === 'Dye' && kept(server, id, 'picks') !== null && server.basics.prefs['new.open'] === id)
   before.its.create(false)
   const first = await waiting(server)
   old.goes()
@@ -593,6 +594,41 @@ test('two windows write in the same draft, and nothing of either is lost', async
   expect(draft.description).toContain('From there')
   expect(new Set(draft.labels)).toEqual(new Set([1, 2]))
   expect(draft).toMatchObject({ title: 'Dye', team: 'TST', doneMeans: [{ text: 'It is blue' }] })
+})
+
+test('a form that is older than what another window has written gives back only what was changed in it', async () => {
+  const server = one()
+  const [here, there] = [await open(server), await open(server)]
+  here.its.change({ ...here.its.draft(here.its.now().open), title: 'Dye', description: 'Old words', labels: [1], priority: 2 })
+  const { open: id } = here.its.now()
+  await until('the draft', () => kept(server, id, 'picks')?.includes('label 1') === true && kept(server, id, 'description') === 'Old words')
+  there.its.openDraft(id)
+  await until('the other window', () => there.its.draft(id).description === 'Old words')
+  // What the form shows here, at the moment when the other window writes on.
+  const had = here.its.draft(id)
+  there.its.change({ ...there.its.draft(id), description: 'Newer words, and many of them', labels: [1, 2], files: [{ sha: 'a'.repeat(64), name: 'a.csv' }] })
+  await until('the newer words here', () => here.its.draft(id).description.startsWith('Newer') && here.its.draft(id).files.length === 1)
+  here.its.change({ ...had, title: 'Dye the wool', dueOn: '2026-12-31' }, had)
+  await until('all to be saved', () => !here.store.hasUnsaved() && kept(server, id) === 'Dye the wool')
+  expect(here.its.draft(id)).toMatchObject({
+    title: 'Dye the wool', dueOn: '2026-12-31', description: 'Newer words, and many of them', priority: 2, labels: [1, 2], files: [{ name: 'a.csv' }],
+  })
+  expect(kept(server, id, 'description')).toBe('Newer words, and many of them')
+})
+
+test('a title alone writes no other part anew, also if two windows have written that one together', async () => {
+  const server = one()
+  const { its, store } = await open(server)
+  its.change({ ...its.draft(its.now().open), title: 'Dye', doneMeans: [{ id: 'a', text: 'One' }] })
+  const { open: id } = its.now()
+  // As the store puts two texts together.
+  store.write(aboutNew(id), 'done_means', '- One\n\n- Two')
+  await until('both', () => kept(server, id, 'done_means') === '- One\n\n- Two' && !store.hasUnsaved())
+  const before = server.names().filter((name) => name === 'set_draft').length
+  write(its, 'Dye it')
+  await until('the title', () => kept(server, id) === 'Dye it' && !store.hasUnsaved())
+  expect(server.names().filter((name) => name === 'set_draft')).toHaveLength(before + 1)
+  expect(kept(server, id, 'done_means')).toBe('- One\n\n- Two')
 })
 
 test('what was thrown away comes back as a whole, below nothing newer', async () => {

@@ -156,19 +156,19 @@ export class NewIssues {
   }
 
   /** Keeps what somebody writes or picks, each part of it by itself: another window can be
-      writing in another part of the same draft. */
-  readonly change = (draft: IssueDraft) => {
+      writing in another part of the same draft. `had`: the draft as the form showed it. By now
+      that window may have written on, so only what is different from that was changed here. */
+  readonly change = (draft: IssueDraft, had = this.draft(draft.id)) => {
     const { id } = draft
-    const [before, next] = [this.#textsOf(id), textsOf(draft)]
-    this.#write(id, before, next)
+    const now = this.draft(id)
+    const mine = Object.entries(draft).filter(([name, value]) => !same(value, had[name as keyof IssueDraft]))
+    const [before, shown, next] = [this.#textsOf(id), textsOf(now), textsOf({ ...now, ...Object.fromEntries(mine) })]
+    for (const part of parts) {
+      // The first word is kept together with what the draft began with, such as its team.
+      if (next[part] !== before[part] && (next[part] !== shown[part] || before[part] === '')) this.#store.write(aboutNew(id), part, next[part] === '' ? null : next[part])
+    }
     this.#set({ filed: undefined, refused: without(this.#now.refused, id), unclear: without(this.#now.unclear, id) })
     if (!isNothing(next) && this.#store.pref(prefs.open) !== id && id === this.#now.open) this.#store.setPref(prefs.open, id)
-  }
-
-  #write(id: string, before: Texts, next: Texts) {
-    for (const part of parts) {
-      if (next[part] !== before[part]) this.#store.write(aboutNew(id), part, next[part] === '' ? null : next[part])
-    }
   }
 
   /** Another draft is open from now on. One in which nothing was written is let go: it only had
