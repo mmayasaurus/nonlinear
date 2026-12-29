@@ -73,7 +73,11 @@ impl Store {
             let old = sent_before(conn, now - UNATTACHED)?;
             let needed = needed(conn, now)?;
             let files = old.iter().filter(|(sha, _)| !needed.contains(sha));
-            take_away(self, files.map(|(sha, written)| (sha.as_str(), *written)))
+            take_away(
+                self,
+                files.map(|(sha, written)| (sha.as_str(), *written)),
+                &check,
+            )
         });
         self.without_history(|tx| {
             if check().is_err() {

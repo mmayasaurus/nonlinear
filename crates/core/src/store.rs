@@ -67,6 +67,9 @@ struct Pauses {
     stopping: bool,
 }
 
+// Pass the original check on, or a pause that came and went would be missed.
+pub(crate) type BeforePause<'a> = &'a dyn Fn() -> Result<(), CoreError>;
+
 pub struct Store {
     pauses: Mutex<Pauses>,
     // Closed in this order: the readers, the writer, then the folder's lock.
@@ -541,17 +544,17 @@ impl Store {
     ///
     /// SQLite changes nothing of what is in it (sqlite.org: lang_vacuum.html), so no history
     /// is needed.
-    pub(crate) fn write_anew(&self) -> Result<(), CoreError> {
+    pub(crate) fn write_anew(&self, check: BeforePause<'_>) -> Result<(), CoreError> {
         let run = || {
             let writer = self.to_save()?;
-            self.takes_changes()?;
+            check()?;
             // SQLite builds the new one among its temporary things, and it is as large as the
             // old one.
             writer.pragma_update(None, "temp_store", "FILE")?;
-            let done = writer.execute_batch("VACUUM");
+            let done = check().and_then(|()| Ok(writer.execute_batch("VACUUM")?));
             // However it ended.
             writer.pragma_update(None, "temp_store", TEMPORARY)?;
-            Ok(done?)
+            done
         };
         run().map_err(|e| name_folder(e, &self.home.dir))
     }

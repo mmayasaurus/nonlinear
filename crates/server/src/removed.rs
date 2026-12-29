@@ -36,12 +36,18 @@ pub(crate) fn from_the_list(
     which: WhichAccount,
     moves: &[AccountMove],
 ) -> Result<(), Refusal> {
+    let remove = || app.store.remove_account(ctx, which, moves);
+    if app.store.has_answered(ctx)? {
+        // The account may already be gone. Let the window retry after a pause,
+        // or have the store check the original request and give back its reply.
+        app.store.before_pause()()?;
+        return Ok(remove()?);
+    }
     // Before anything is changed: nobody could take its folder away.
     if which.id.is_some() && app.settings.places.is_none() {
         return Err(Refusal::invalid(NOT_HERE));
     }
-    app.talks
-        .without_account(app, which, || app.store.remove_account(ctx, which, moves))
+    app.talks.without_account(app, which, remove)
 }
 
 /// Signs it out and has its folder go to the Trash, if there is one. Tried once: a repeated
@@ -207,8 +213,8 @@ impl<'a> Leaving<'a> {
         }
         if it.signed_in {
             let signed_out = sign_out(self.places, it.program, &path, &self.app.asked.stop);
-            if interrupted() {
-                // The next start does it, as if nothing had been tried.
+            if signed_out.is_err() && interrupted() {
+                // A successful sign-out still counts, even if the folder must stay.
                 return Some(still_signed_in(name, None, &place));
             }
             if self.places.accounts.is_symlink() || !is_own_folder(&path) {

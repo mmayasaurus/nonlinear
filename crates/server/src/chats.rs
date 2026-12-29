@@ -1873,12 +1873,15 @@ mod between_calls {
         let b = Bench::new();
         let (app, _, which) = quiet(b.store);
         let (tell, reply) = mpsc::channel();
+        let (blocked, waiting) = mpsc::channel();
+        *lock(&app.asked.waiting_for_folder) = Some(blocked);
         thread::scope(|scope| {
             let folder = app.asked.using_folder();
             scope.spawn(|| {
                 tell.send(app.talks.without_account(&app, which, || Ok(())))
                     .unwrap()
             });
+            waiting.recv_timeout(Duration::from_secs(10)).unwrap();
             app.asked.stop();
             let result = reply.recv_timeout(Duration::from_secs(2));
             drop(folder);
@@ -2061,6 +2064,36 @@ mod going_back {
             heard.recv_timeout(WAIT).unwrap();
             app.stop_chats().unwrap();
         });
+    }
+
+    #[test]
+    fn a_second_go_back_waits_until_the_first_has_let_chats_go() {
+        let b = Bench::quick();
+        let (app, _, _) = chat_without_a_program(b.store);
+        let backup = app.store.back_up().unwrap();
+        app.stop_chats().unwrap();
+        let mut ready = app.store.get_ready_to_go_back(&backup.dir).unwrap();
+        let first = app.clone();
+        let mac = Arc::new(crate::StandIn::default());
+        let desk: Arc<dyn crate::Desk> = mac.clone();
+        let second = desk.clone();
+        let path = backup.dir.clone();
+        ready.when_changes_resume(move || {
+            // The writer is free, but the first pause still belongs to this call.
+            assert!(!first.store.is_going_back());
+            let result = crate::backups::go_back(&first, &second, &path);
+            first.allow_chats();
+            assert_eq!(
+                result.unwrap_err().status,
+                axum::http::StatusCode::SERVICE_UNAVAILABLE
+            );
+        });
+        ready.give_up();
+        assert!(!app.talks.book().paused);
+        crate::backups::go_back(&app, &desk, &backup.dir).unwrap();
+        assert!(app.talks.book().paused);
+        mac.ready_to_go_back().unwrap().give_up();
+        assert!(!app.talks.book().paused);
     }
 
     #[test]

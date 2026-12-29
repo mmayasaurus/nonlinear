@@ -21,7 +21,7 @@ use crate::error::{about_path, disk_words};
 use crate::issues::{find_issue, issue_name, one_line, touch};
 use crate::sent::is_attached;
 use crate::sizes::{PATH, at_most_if_any};
-use crate::store::sync_folder;
+use crate::store::{BeforePause, sync_folder};
 use crate::{Actor, Attached, AttachedFile, CoreError, Ctx, NewFile, Store, Tx};
 
 /// In bytes, which is what disks count in.
@@ -676,12 +676,13 @@ pub(crate) fn written_at(dir: &Path, sha: &str) -> Option<i64> {
 pub(crate) fn take_away<'a>(
     store: &Store,
     files: impl Iterator<Item = (&'a str, i64)>,
+    check: BeforePause<'_>,
 ) -> Result<(), CoreError> {
     let dir = store.dir();
     let failed = |error| write_failed(dir, error);
     let mut folders = BTreeSet::new();
     let mut done = Ok(());
-    let check = store.before_pause();
+    let mut paused = Ok(());
     for (sha, written) in files {
         // Asked before each: somebody may have just put another folder in the place of this
         // one, and its files are of a database that isn't open here.
@@ -691,7 +692,10 @@ pub(crate) fn take_away<'a>(
         let Some(path) = kept_at(dir, sha) else {
             continue;
         };
-        check()?;
+        if let Err(why) = check() {
+            paused = Err(why);
+            break;
+        }
         match fs::remove_file(&path) {
             Ok(()) => folders.extend(path.parent().map(Path::to_owned)),
             Err(error) => done = done.and(Err(failed(error))),
@@ -701,7 +705,7 @@ pub(crate) fn take_away<'a>(
     for folder in folders {
         done = done.and(sync_folder(&folder).map_err(failed));
     }
-    done
+    done.and(paused)
 }
 
 /// What a kept file belongs to: an attachment, or a chat.

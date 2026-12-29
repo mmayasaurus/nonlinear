@@ -303,3 +303,34 @@ fn a_file_under_several_names_is_read_once() {
     ];
     assert_eq!(read, expected);
 }
+
+#[test]
+fn a_pause_still_syncs_the_folder_of_a_file_already_taken_away() {
+    for moved in [false, true] {
+        let b = Bench::quick();
+        let store = &b.store;
+        let save = |words: &[u8]| store.save_blob(&owner_ctx(), words).unwrap().0;
+        let (one, two) = (save(b"one"), save(b"two"));
+        let first = store.blob_path(&one).unwrap();
+        let second = store.blob_path(&two).unwrap();
+        assert_ne!(first.parent(), second.parent());
+        let files = [one.as_str(), two.as_str()].into_iter().map(|sha| {
+            if sha == two {
+                assert!(!first.exists());
+                // Moving the first folder makes its sync observable as a disk error.
+                if moved {
+                    fs::rename(first.parent().unwrap(), b.dir.path().join("away")).unwrap();
+                }
+                store.pause_removals(false);
+            }
+            (sha, written_at(store.dir(), sha).unwrap())
+        });
+        let result = super::take_away(store, files, &store.before_pause());
+        assert!(second.exists());
+        if moved {
+            assert!(matches!(result, Err(CoreError::Internal(_))), "{result:?}");
+        } else {
+            assert!(matches!(result, Err(CoreError::GoingBack)), "{result:?}");
+        }
+    }
+}

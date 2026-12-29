@@ -38,6 +38,8 @@ pub(crate) struct Asked {
     // A chat protects its account folder without announcing a removal or
     // throwing away the last reading on the accounts page.
     folders: RwLock<()>,
+    #[cfg(test)]
+    pub(crate) waiting_for_folder: Mutex<Option<std::sync::mpsc::Sender<()>>>,
     // Only numbered accounts have a folder that can go to the Trash.
     checking: Mutex<BTreeMap<i64, usize>>,
     /// Held for as long as they are asked.
@@ -75,7 +77,13 @@ impl Asked {
                 Ok(guard) => return Some(guard),
                 Err(TryLockError::Poisoned(error)) => return Some(error.into_inner()),
                 Err(TryLockError::WouldBlock) if Instant::now() >= until => return None,
-                Err(TryLockError::WouldBlock) => thread::sleep(AGAIN),
+                Err(TryLockError::WouldBlock) => {
+                    #[cfg(test)]
+                    if let Some(tell) = locked(&self.waiting_for_folder).take() {
+                        let _ = tell.send(());
+                    }
+                    thread::sleep(AGAIN);
+                }
             }
         }
     }
