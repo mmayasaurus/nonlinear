@@ -100,6 +100,8 @@ const calls: Record<string, (id: string) => string> = {
   add_label_to_team: () => 'A new label',
   add_crew: () => 'A new crew member',
   rename_crew: () => 'A new name for a crew member',
+  remove_account: () => 'Removing an account',
+  empty_trash: () => 'Emptying the trash',
   end_claim: (id) => `The end of the work on ${id}`,
   mark_done: (id) => `The word that ${id} is done`,
   set_second_backup_folder: () => 'The second folder for backups',

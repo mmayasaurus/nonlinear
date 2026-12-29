@@ -25,7 +25,7 @@ import { NoFile } from '../files/no-file.tsx'
 import { Opened, PaneList, Panes, Quiet, Quote, Screen, useStaysOpen, type PaneGroup, type PaneListRef } from '../panes/panes.tsx'
 import type { FromStore } from '../panes/store.ts'
 import { Lost } from './lost.tsx'
-import { finished, nextWaiting, noticeOf, saidNothing, sortWaiting, waitingSince, whoWrote, type WaitingKind, type WaitingThing } from './sort.ts'
+import { CLOSED, finished, nextWaiting, noticeOf, saidNothing, sortWaiting, waitingSince, whoWrote, type WaitingKind, type WaitingThing } from './sort.ts'
 import './waiting.css'
 
 /** What the page has to know about an issue that it only has the ID of. */
@@ -545,7 +545,7 @@ function Notice({ ask, helpWith, off, returnTo, useSend, useUnsaved }: WaitingPr
             sentIt.sent()
             // The owner's answer to a notice of Nonlinear's own closes it. The server keeps no
             // decision for it: a notice is about no issue.
-            sending.send({ owner: { answer: { ask: ask.id, answer: 'You closed it.' } } }, () => {
+            sending.send({ owner: { answer: { ask: ask.id, answer: CLOSED } } }, () => {
               sentIt.taken()
               setTaken(true)
             })

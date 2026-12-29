@@ -5,6 +5,7 @@ import type { Field } from '../wire/Field.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import type { Op } from '../wire/Op.ts'
 import type { Reply } from '../wire/Reply.ts'
+import { callName } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { fewBasics, filing, Listed, row, type Held } from './listed.ts'
 import { asKept, isKeptIn, prefOf, textOf, writtenIn } from './ops.ts'
@@ -1669,6 +1670,38 @@ test('an answer from before an issue came back doesn’t send what is written fo
   store.write('TST-1', 'comment', 'Under the ID that it has again')
   await until('the draft to be saved', () => server.drafts.has('draft.TST-1.comment'))
   expect(server.drafts.has('draft.OTH-1.comment')).toBe(false)
+})
+
+test('whoever hears of changes hears of each that is sent, and once the server has it, also long after a no', async () => {
+  const server = one()
+  server.byHand.add('comment')
+  const store = await open(server)
+  const heard: string[] = []
+  const stop = store.hears((op) => {
+    const name = callName(op)
+    if (name === 'edit') return undefined
+    return {
+      sent: (answer) => { answer.then(() => heard.push(`${name}: yes`), () => heard.push(`${name}: no`)) },
+      saved: () => { heard.push(`${name}: saved`) },
+    }
+  })
+  store.call({ comment: { id: 'TST-1', body: 'So' } }).catch(() => undefined)
+  store.call({ search: { words: 'wool', limit: 1 } }).catch(() => undefined)
+  await until('the comment to be sent', () => server.held.some(({ name }) => name === 'comment'))
+  held(server).refuse(400, 'Not this one.')
+  await until('the no', () => heard.length > 0)
+  expect(heard).toEqual(['comment: no'])
+  store.unsaved()[0]?.again()
+  await until('it to be sent again', () => server.held.some(({ name }) => name === 'comment'))
+  held(server).answer()
+  await until('the yes', () => heard.length > 1)
+  expect(heard).toEqual(['comment: no', 'comment: saved'])
+  stop()
+  store.call({ comment: { id: 'TST-1', body: 'More' } }).catch(() => undefined)
+  await until('another to be sent', () => server.held.some(({ name }) => name === 'comment'))
+  held(server).answer()
+  await until('all to be saved', () => !store.hasUnsaved())
+  expect(heard).toHaveLength(2)
 })
 
 test('the answer to a move that was sent a second time names nothing by itself: the window asks what the issue is called by then', async () => {

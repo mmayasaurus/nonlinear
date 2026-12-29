@@ -767,11 +767,15 @@ made-up data. `web/tests/real.spec.ts` tries the real ones, in the window, on a 
   says what was changed if it is no issue. Settings and the shared brain take `useNotedEdit` and
   `useNotedField` from `./shell/noted.ts` instead of the store's, which do that. Give
   `sent(answer)` each of these calls at once, so that ⌘Z waits for it and doesn't take back the
-  change before. A form does that with `useSend(undoing.sent)`. For something new, which can't be
-  taken back, there is `isNew`, and `useNotedNew` for a form: ⌘Z says so then. ⌘Z takes back
-  the changes of this window first, and once there are none left, the owner's last one in the history.
-  The command menu names which one that is, and asks about it with `undoLast(here, true)`. `./shell/tells.test.ts` finds a change that a screen sends and
-  tells nobody of, if the core can take it back.
+  change before. A form does that with `useSend(undoing.sent)`. ⌘Z takes back the changes of this
+  window first, and once there are none left, the owner's last one in the history. The command menu
+  names which one that is, and asks about it with `undoLast(here, true)`. `./shell/tells.test.ts`
+  finds a change that a screen sends and tells nobody of, if the core can take it back.
+- **After what can't be taken back**, such as something new, no screen has to tell anybody: the
+  store does. ⌘Z says once that it can't, and leaves the change before it alone.
+  `./shell/way-back.ts` has the words for each call. A new call doesn't compile until it stands
+  there, and a test compares the list with the core's own. "Put it in the trash instead" stands
+  there only if a page of this window can do that.
 - **An issue that goes to another team** gets another ID and is the same issue. Its screen goes on,
   with the field that somebody types in. So a `key` for an issue is `useSameIssue(id)` and never the
   ID, and what you note about an issue goes by `store.calledNow(id)`. A screen gets the new ID as a
