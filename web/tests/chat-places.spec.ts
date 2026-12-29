@@ -1036,6 +1036,186 @@ test('the line between two chats is dragged, and moved by the arrow keys in step
   expect(said).toEqual([])
 })
 
+/** What can come in at any moment: more of an answer, a chat that goes, and another window that puts
+    one away. */
+const comesIn = {
+  'an answer goes on': (page: Page) => tell(page, 'gallery-words', 'More of it. '),
+  'a chat in the tabs goes to the trash': (page: Page) => tell(page, 'gallery-chat-goes', '6'),
+  'another window puts one away': async (page: Page) => {
+    await tell(page, 'gallery-kept', JSON.stringify({ ...await kept(page) as object, places: { along: 'across', parts: [{ is: 2, share: 0.5 }, { is: 1, share: 0.5 }] }, last: ['put away'] }))
+  },
+} as const
+
+for (const [what, comes] of Object.entries(comesIn)) {
+  test(`a line between two chats stays in the hand while ${what}`, async ({ page }) => {
+    await page.setViewportSize(BIG)
+    const said = await open(page, `many/writes,second${what.startsWith('another') ? '+yarn' : ''}/letter`)
+    const upright = page.locator('[role=separator][aria-orientation=vertical]')
+    const shares = async () => ((await kept(page)) as { places: { parts: { share: number }[] } }).places.parts.map(({ share }) => share)
+    for (const when of ['before it is let go', 'right after it was let go'] as const) {
+      const at = await upright.boundingBox()
+      if (!at) throw new Error('There is no line.')
+      const by = when.startsWith('before') ? -150 : 250
+      const [x, y] = [at.x + at.width / 2, at.y + 300]
+      const [before, beside] = [await boxOf(page, WRITES), await boxOf(page, SECOND)]
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x + by, y, { steps: 5 })
+      const isDragged = ({ width }: Box) => Math.abs(width - before.width - by) < 3
+      await stands(page, [WRITES], isDragged, 'dragged')
+      if (when.startsWith('before')) {
+        await comes(page)
+        await picture(page)
+        await picture(page)
+        expect(isDragged(await boxOf(page, WRITES)), when).toBe(true)
+        // Without another move.
+        await page.mouse.up()
+      } else {
+        // An answer that comes before the two pictures after which it is measured. This listens last.
+        await page.evaluate(() => {
+          window.addEventListener('pointerup', () => { window.dispatchEvent(new CustomEvent('gallery-words', { detail: 'And more. ' })) }, { once: true })
+        })
+        await page.mouse.up()
+      }
+      await expect.poll(async () => {
+        const [first = 0, other = 0] = await shares()
+        return Math.abs(first / (first + other) - (before.width + by) / (before.width + beside.width))
+      }, { message: when }).toBeLessThan(0.01)
+      await stands(page, [WRITES], isDragged, 'and it stays there')
+    }
+    if (what.startsWith('another')) await expect(chat(page, YARN)).toBeHidden()
+    if (what.includes('trash')) await expect(tab(page, LETTER)).toHaveCount(0)
+    expect(said).toEqual([])
+    // By the keys each step counts, whatever comes in between. After the other window's change they
+    // rest for a moment: the line stands between others now.
+    if (what.startsWith('another')) return
+    await upright.focus()
+    const now = Number(await upright.getAttribute('aria-valuenow'))
+    await page.keyboard.press('ArrowLeft')
+    await tell(page, 'gallery-words', 'Between. ')
+    await page.keyboard.press('ArrowLeft')
+    await expect(upright).toHaveAttribute('aria-valuenow', String(now - 10))
+  })
+}
+
+test('what another window does to the lines meanwhile stays, but for the one in the hand', async ({ page }) => {
+  await page.setViewportSize({ width: 1_900, height: 900 })
+  await open(page, 'many/writes,second,yarn')
+  const first = page.getByRole('separator').first()
+  const names = [WRITES, SECOND, YARN]
+  const widths = async () => (await Promise.all(names.map((name) => boxOf(page, name)))).map(({ width }) => width)
+  let word = 0
+  const sets = async (...shares: number[]) => {
+    const now = (await kept(page)) as { last: string[] }
+    await tell(page, 'gallery-kept', JSON.stringify({
+      ...now, places: { along: 'across', parts: [2, 1, 17].map((is, i) => ({ is, share: shares[i] })) }, last: [...now.last, `other ${String(++word)}`],
+    }))
+    await picture(page)
+    await picture(page)
+  }
+  const take = async (button: 'left' | 'right' = 'left') => {
+    const at = await first.boundingBox()
+    if (!at) throw new Error('There is no line.')
+    await page.mouse.move(at.x + at.width / 2, at.y + 300)
+    await page.mouse.down({ button })
+    return at.x + at.width / 2
+  }
+  const all = (await widths()).reduce((a, b) => a + b)
+  const near = (...parts: number[]) => expect.poll(async () => (await widths()).every((width, i) => Math.abs(width - (parts[i] ?? 0)) < 3)).toBe(true)
+  await near(all / 3, all / 3, all / 3)
+  // A press that opens a menu holds nothing.
+  await take('right')
+  await sets(0.3, 0.4, 0.3)
+  await near(all * 0.3, all * 0.4, all * 0.3)
+  await page.mouse.up({ button: 'right' })
+  await sets(1 / 3, 1 / 3, 1 / 3)
+  await near(all / 3, all / 3, all / 3)
+  // Somebody only pressed the line, so it goes where the other window put it.
+  await take()
+  await sets(0.25, 0.35, 0.4)
+  await near(all / 3, all / 3, all / 3)
+  await page.mouse.up()
+  await near(all * 0.25, all * 0.35, all * 0.4)
+  // Somebody moves it, and the other window moves the next one.
+  const x = await take()
+  await page.mouse.move(x + 100, 400, { steps: 3 })
+  await sets(0.25, 0.45, 0.3)
+  await page.mouse.up()
+  const share = (all * 0.25 + 100) / (all * 0.6)
+  await near(all * 0.7 * share, all * 0.7 * (1 - share), all * 0.3)
+})
+
+test('a line that is taken again right after it was let go stays in the hand too', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  await open(page, 'many/writes,second')
+  const before = await boxOf(page, WRITES)
+  const at = await page.getByRole('separator').boundingBox()
+  if (!at) throw new Error('There is no line.')
+  const [x, y] = [at.x + at.width / 2, at.y + 300]
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x - 100, y, { steps: 3 })
+  // No hand of a test is as quick as the two pictures after which it is measured.
+  await page.evaluate(([left, top]) => {
+    window.addEventListener('pointerup', () => {
+      requestAnimationFrame(() => {
+        document.querySelector('[role=separator]')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: left, clientY: top }))
+      })
+    }, { once: true, capture: true })
+  }, [x - 100, y] as const)
+  await page.mouse.up()
+  await picture(page)
+  await picture(page)
+  await page.mouse.move(x - 160, y, { steps: 3 })
+  await tell(page, 'gallery-words', 'More of it. ')
+  await picture(page)
+  await picture(page)
+  const isDragged = ({ width }: Box) => Math.abs(width - before.width + 160) < 3
+  expect(isDragged(await boxOf(page, WRITES))).toBe(true)
+  await page.evaluate(() => { document.body.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })) })
+  await expect.poll(async () => JSON.stringify(await kept(page))).not.toContain('"share":0.5')
+  await tell(page, 'gallery-words', 'And more. ')
+  await stands(page, [WRITES], isDragged, 'and it stays there')
+})
+
+for (const [how, from] of [['moved by its head', 'head'], ['made bigger by its corner', 'corner'], ['made bigger at its edge', 'edge']] as const) {
+  test(`a floating chat that is ${how} stays in the hand, whatever comes in`, async ({ page }) => {
+    await page.setViewportSize(BIG)
+    const said = await open(page, 'many', { kept: JSON.stringify({
+      v: 1, tabs: [2, 5, 1, 6], places: { along: 'across', parts: [{ is: 2, share: 0.5 }, { is: 5, share: 0.5 }] },
+      floats: [{ chat: 1, left: 300, top: 100, width: 400, height: 400 }], windows: [], fills: null, now: 1, last: [],
+    }) })
+    await stands(page, [SECOND], ({ height }) => height > 0 && height < 500, 'it floats')
+    const before = await boxOf(page, SECOND)
+    const [x, y] = from === 'head' ? [before.x + 150, before.y + 20] : from === 'corner' ? [before.x + before.width - 8, before.y + before.height - 8] : [before.x - 2, before.y + 200]
+    const to = { head: { ...before, x: before.x - 100, y: before.y + 60 }, corner: { ...before, width: before.width + 100, height: before.height + 60 }, edge: { ...before, x: before.x - 100, width: before.width + 100 } }[from]
+    const by = { x: from === 'corner' ? 100 : -100, y: from === 'edge' ? 0 : 60 }
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    // Dockview takes the first move only for where it begins.
+    await page.mouse.move(x + Math.sign(by.x), y)
+    await picture(page)
+    await page.mouse.move(x + Math.sign(by.x) + by.x, y + by.y)
+    await stands(page, [SECOND], (box) => isSame(box, to), 'in the hand')
+    await tell(page, 'gallery-words', 'More of it. ')
+    await tell(page, 'gallery-chat-goes', '6')
+    // Another window puts the chat below it away.
+    await tell(page, 'gallery-kept', JSON.stringify({ ...await kept(page) as object, places: 2, last: ['put away'] }))
+    await picture(page)
+    await picture(page)
+    expect(isSame(await boxOf(page, SECOND), to)).toBe(true)
+    await page.mouse.up()
+    await expect(chat(page, RUNS)).toBeHidden()
+    await stands(page, [SECOND], (box) => isSame(box, to), 'where it was let go')
+    const all = await page.locator('.chats-places').boundingBox()
+    await expect.poll(async () => {
+      const [one] = ((await kept(page)) as { floats: { left: number; top: number; width: number; height: number }[] }).floats
+      return one && all && isSame({ x: one.left + all.x, y: one.top + all.y, width: one.width, height: one.height }, to, 4)
+    }).toBe(true)
+    expect(said).toEqual([])
+  })
+}
+
 test('a floating chat gets another size at its edge, and that is kept', async ({ page }) => {
   await page.setViewportSize(BIG)
   await open(page, 'many/runs,second/letter')

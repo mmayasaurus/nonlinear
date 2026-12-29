@@ -77,6 +77,10 @@ function shapeOf({ page }: View, hidden: readonly number[]): string {
   return JSON.stringify([shown === null ? null : shape(shown), page.floats, hidden])
 }
 
+/** What the pointer has: a line, or the edge of one that floats. */
+type Grip = { line: Line } | { float: number }
+interface Held { grip: Grip; was: readonly number[] }
+
 const lineKey = ({ along, before, after }: Line) => `${along} ${before.join()} ${after.join()}`
 
 interface PlacesProps {
@@ -111,8 +115,13 @@ export function Places({ view, room, nameOf, children, onLine, onFloat, doneHere
   const waiting = useRef<ResizeObserver>(null)
   useEffect(() => () => { waiting.current?.disconnect() }, [])
 
+  /** What the pointer makes bigger or smaller, until that is measured and kept. */
+  const [held, setHeld] = useState<Held | null>(null)
+  const isHeld = held !== null
+
   const lay = useEffectEvent(() => {
-    if (!api || !box.current) return
+    // Whatever comes in meanwhile waits: Dockview would put back what is in the hand.
+    if (!api || !box.current || isHeld) return
     const page = asDockview(view, room, hidden)
     const had = document.activeElement instanceof HTMLElement ? document.activeElement.dataset['line'] : undefined
     if (shown.current === shape) {
@@ -163,7 +172,7 @@ export function Places({ view, room, nameOf, children, onLine, onFloat, doneHere
     const timer = window.setTimeout(() => { setLeast(api, 'floating') }, 100)
     return () => { window.clearTimeout(timer) }
   }, [api, hasFloats, shape])
-  useLayoutEffect(() => { lay() }, [api, view, shape, room.width, room.height, nameOf])
+  useLayoutEffect(() => { lay() }, [api, view, shape, room.width, room.height, nameOf, isHeld])
   // After that: what is done here changes the view in the same picture.
   useLayoutEffect(() => { done.current = doneHere }, [doneHere])
 
@@ -173,45 +182,57 @@ export function Places({ view, room, nameOf, children, onLine, onFloat, doneHere
     return key === undefined ? undefined : view.lines.find((line) => lineKey(line) === key)
   }
 
-  /** After the pointer let go: what Dockview made of it is a change like any other. */
-  const [held, setHeld] = useState<{ line: Line } | { float: number } | null>(null)
-  const letGo = useEffectEvent(() => {
+  /** What is before a line and after it, or the box of one that floats. Nothing if it isn't there. */
+  const measured = (grip: Grip): number[] => {
+    if ('line' in grip) return [grip.line.before, grip.line.after].map((chats) => extentOf(box, chats, grip.line.along))
+    const there = standOf(box, grip.float)?.getBoundingClientRect()
+    const page = box.current?.getBoundingClientRect()
+    return there && page ? [there.left - page.left, there.top - page.top, there.width, there.height] : []
+  }
+  /** After the pointer let go: what Dockview made of it is a change like any other. `view` is what
+      came in meanwhile, and all of that stays but what was in the hand. */
+  const keepHeld = () => {
     setHeld(null)
     if (!held) return
-    if ('line' in held) {
-      const { line } = held
-      const size = (chats: readonly number[]) => extentOf(box, chats, line.along)
-      const [before, after] = [size(line.before), size(line.after)]
-      if (before + after > 0) onLine(line, before / (before + after))
-    } else {
-      const { float: floating } = held
-      const there = standOf(box, floating)?.getBoundingClientRect()
-      const page = box.current?.getBoundingClientRect()
-      if (there && page) onFloat(floating, { left: there.left - page.left, top: there.top - page.top, width: there.width, height: there.height })
+    const { grip, was } = held
+    const is = measured(grip)
+    const isMoved = is.some((size, i) => size !== was[i])
+    if ('line' in grip) {
+      const line = view.lines.find((one) => lineKey(one) === lineKey(grip.line)) ?? grip.line
+      const [before = 0, after = 0] = is
+      if (isMoved && before + after > 0) onLine(line, before / (before + after))
+    } else if (view.page.floats.some(({ chat }) => chat === grip.float)) {
+      const [left = 0, top = 0, width = 0, height = 0] = is
+      const now = isMoved ? { left, top, width, height } : view.rects.get(grip.float)
+      if (now) onFloat(grip.float, now)
     }
-  })
-  const isHeld = held !== null
+  }
+  const letGo = useEffectEvent(keepHeld)
   useEffect(() => {
-    if (!isHeld) return
+    if (!held) return
     let next = 0
+    const ends = new AbortController()
     const end = () => {
+      ends.abort()
       // Dockview puts the chats in their places with the next picture.
       next = requestAnimationFrame(() => { next = requestAnimationFrame(() => { letGo() }) })
     }
-    window.addEventListener('pointerup', end, { once: true })
-    window.addEventListener('pointercancel', end, { once: true })
+    // It ends whenever it does for Dockview, which lets go of a line when a menu opens there.
+    for (const what of ['pointerup', 'pointercancel', ...('line' in held.grip ? ['contextmenu'] : [])]) window.addEventListener(what, end, { signal: ends.signal })
     return () => {
       cancelAnimationFrame(next)
-      window.removeEventListener('pointerup', end)
-      window.removeEventListener('pointercancel', end)
+      ends.abort()
     }
-  }, [isHeld])
+  }, [held])
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     const line = lineAt(event.target)
     const edge = event.target instanceof HTMLElement ? event.target.closest('[class*=dv-resize-handle]') : null
     const float = edge?.closest<HTMLElement>('[data-float]')?.dataset['float']
-    if (line) setHeld({ line })
-    else if (float !== undefined) setHeld({ float: Number(float) })
+    if (!line && float === undefined) return
+    // The last one was let go only a moment ago, and isn't kept yet.
+    if (held) keepHeld()
+    const grip = line ? { line } : { float: Number(float) }
+    setHeld({ grip, was: measured(grip) })
   }
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const line = lineAt(event.target)
