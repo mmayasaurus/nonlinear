@@ -6,7 +6,7 @@ import { Dialog } from '../../parts/dialog.tsx'
 import { Keys } from '../../parts/keys.tsx'
 import { Setting } from '../preferences/head.tsx'
 import { About } from '../said/about.tsx'
-import { answerTo, heldKeys, readKeys, saidKeys, type KeysAnswer, type PressedKeys } from './may-be-keys.ts'
+import { answerTo, heldKeys, readKeys, saidKeys, sameKeys, type KeysAnswer, type PressedKeys } from './may-be-keys.ts'
 import './quick.css'
 
 /** So long the keys have to arrive, in milliseconds. */
@@ -110,7 +110,7 @@ const marks: Record<Shown, ReactNode> = {
   sound: <Icon name="blocked" size={20} color="mut" />,
 }
 
-function Choosing({ tried, onTry, onDone, onCancel, onOff }: QuickKeysProps) {
+function Choosing({ tried: last, onTry, onDone, onCancel, onOff }: QuickKeysProps) {
   /** What was pressed here last, and what we said to it. */
   const [here, setHere] = useState<{ keys: PressedKeys; answer: KeysAnswer } | null>(null)
   const [held, setHeld] = useState<readonly string[]>([])
@@ -120,12 +120,13 @@ function Choosing({ tried, onTry, onDone, onCancel, onOff }: QuickKeysProps) {
   useLayoutEffect(() => {
     box.current?.focus()
   }, [])
-  const wasAsked = here?.answer === 'fine'
+  // What it said to the keys before these isn't an answer to these.
+  const tried = here?.answer === 'fine' && last && sameKeys(last.keys, here.keys) ? last : null
   useEffect(() => {
-    if (!wasAsked || tried?.says !== 'waiting') return
+    if (tried?.says !== 'waiting') return
     const timer = setTimeout(() => { setLate(tried) }, WAITS)
     return () => { clearTimeout(timer) }
-  }, [wasAsked, tried])
+  }, [tried])
 
   const shown: Shown = !here
     ? 'choose'

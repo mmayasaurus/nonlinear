@@ -41,8 +41,10 @@ test('with the keys: each step is worn, and it is sent once the hand rests', asy
   for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight')
   await expect.poll(() => wears(page, 'prog')).not.toBe(before)
   const now = await wears(page, 'prog')
+  expect(await looks(page)).toEqual([])
   await page.clock.runFor(1_000)
   await expect.poll(async () => (await lastOwn(page))?.light.prog).toBe(now)
+  expect(await looks(page)).toHaveLength(1)
 })
 
 test('with the pointer in the area: many steps, and one that is sent', async ({ page }) => {
@@ -55,8 +57,22 @@ test('with the pointer in the area: many steps, and one that is sent', async ({ 
   const worn = await wears(page, 'acc')
   await page.mouse.up()
   await expect.poll(async () => (await lastOwn(page))?.light.acc).toBe(worn)
-  // A press, a pause of the hand and the end of it: never one for each step.
+  // One, and one more if the hand paused on the way: never one for each step.
   expect((await looks(page)).length).toBeLessThan(4)
+})
+
+test('whoever leaves the page before the color was sent keeps it', async ({ page }) => {
+  await openYours(page, 'look', { theme: 'fleece' })
+  await page.clock.pauseAt(new Date('2026-12-16T15:00:00+01:00'))
+  await page.getByRole('slider', { name: /^Color/ }).focus()
+  // Held down: the key that ends it doesn't come.
+  await page.keyboard.down('ArrowRight')
+  await expect.poll(() => wears(page, 'acc')).not.toBe('#2e4a86')
+  const now = await wears(page, 'acc')
+  expect(await looks(page)).toEqual([])
+  await others(page, 'leave')
+  await expect(page.getByText('Another page')).toBeVisible()
+  await expect.poll(async () => (await lastOwn(page))?.light.acc).toBe(now)
 })
 
 test('what can’t be read is said, mended, and brought back', async ({ page }) => {

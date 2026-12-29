@@ -150,7 +150,7 @@ interface PickerProps {
   name: string
   value: string
   says: { isGood: boolean; says: string }
-  /** Each step, and what they stay with. */
+  /** Each step of a hand or a key, and what somebody typed: that is done at once. */
   onPick: (hex: string, isDone: boolean) => void
   off: string | undefined
 }
@@ -183,11 +183,10 @@ function Picker({ name, value, says, onPick, off }: PickerProps) {
         value={color}
         isDisabled={isOff}
         onChange={step}
-        onChangeEnd={done}
       >
         <ColorThumb className="looks-thumb" />
       </ColorArea>
-      <ColorSlider aria-label="Color" colorSpace="hsb" channel="hue" value={color} isDisabled={isOff} onChange={step} onChangeEnd={done}>
+      <ColorSlider aria-label="Color" colorSpace="hsb" channel="hue" value={color} isDisabled={isOff} onChange={step}>
         <SliderTrack className="looks-hue">
           <ColorThumb className="looks-thumb" />
         </SliderTrack>

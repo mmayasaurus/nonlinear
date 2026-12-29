@@ -276,6 +276,18 @@ test.describe('its keys', () => {
     await expectSent(page, ['try', '⇧⌥⌘N', 'KeyN'], ['try', '⇧⌥⌘J', 'KeyJ'])
   })
 
+  test('an answer to the keys before isn’t taken for one to these', async ({ page }) => {
+    await open(page, { save: 'saving' })
+    await page.keyboard.press('Shift+Control+KeyJ')
+    await others(page, 'says', 'taken')
+    await expect(box(page)).toContainText('These keys are taken')
+    await page.keyboard.press('Shift+Control+KeyM')
+    await expect(box(page).getByRole('img', { name: 'Shift, Control, M' })).toBeVisible()
+    await expect(box(page)).toContainText('Now press it once')
+    await others(page, 'says', 'works')
+    await expect(box(page)).toContainText('It works')
+  })
+
   test('Esc and "Cancel" leave the keys as they were, and Tab gets out of the box', async ({ page }) => {
     await open(page)
     await page.keyboard.press('Shift+Control+KeyJ')

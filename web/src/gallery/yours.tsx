@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
 import { IconsProvider } from '../icons/ink.tsx'
 import { Empty } from '../parts/empty.tsx'
 import { LinksProvider } from '../parts/link.tsx'
@@ -11,8 +11,9 @@ import { usualView, type View } from '../screens/issues/view.ts'
 import { screens } from '../screens/all.ts'
 import { Preferences } from '../screens/preferences/general.tsx'
 import { emptyDraft, type IssueDraft } from '../screens/new/draft.ts'
+import type { PressedKeys } from '../screens/quick/may-be-keys.ts'
 import { QuickAdd } from '../screens/quick/quick-add.tsx'
-import { QuickKeys, QuickShortcut, type QuickKeysProps } from '../screens/quick/quick-keys.tsx'
+import { QuickKeys, QuickShortcut, type QuickKeysProps, type Tried } from '../screens/quick/quick-keys.tsx'
 import type { Saving } from '../screens/preferences/head.tsx'
 import type { Built } from '../screens/shell/screen.ts'
 import { Sidebar, useSmallWindow } from '../screens/shell/sidebar.tsx'
@@ -339,6 +340,7 @@ function Looks() {
   const [saving, setSaving] = useState<Saving>('saved')
   const [part, setPart] = useState<AppearancePart>(parts.find((one) => one === from.get('part')) ?? 'colors')
   const [refused, setRefused] = useState<{ file: string; why: string } | null>(null)
+  const [isLeft, setLeft] = useState(false)
   const icons = useWholeLook(worn ?? look, own)
   useOthers({
     look: (to: WholeLook) => { setLook((now) => ({ ...now, ...to })) },
@@ -346,11 +348,12 @@ function Looks() {
     dropLook: (id: number) => { setSaved((now) => now.filter((one) => one.id !== id)) },
     dropFont: (id: number) => { setOwn((now) => now.filter((one) => one.id !== id)) },
     refuseFont: (file: string, why: string) => { setRefused({ file, why }) },
+    leave: () => { setLeft(true) },
   })
   return (
     <IconsProvider set={icons}>
       <Around>
-        <Appearance
+        {isLeft ? <p>Another page</p> : <Appearance
           saving={saving}
           part={part}
           onPart={setPart}
@@ -403,7 +406,7 @@ function Looks() {
           }}
           fontRefused={refused}
           off={usualOff}
-        />
+        />}
       </Around>
       <Toasts />
     </IconsProvider>
@@ -469,7 +472,8 @@ function QuickKeysHere() {
   const [keys, setKeys] = useState<readonly string[] | null>(from.has('none') ? null : QUICK)
   const [isOpen, setOpen] = useState(false)
   const [tried, setTried] = useState<QuickKeysProps['tried']>(null)
-  useOthers({ says: (says: 'works' | 'taken') => { setTried((now) => now && { ...now, says }) } })
+  const mac = useRef<PressedKeys>(null)
+  useOthers({ says: (says: Tried) => { setTried((now) => (mac.current ? { keys: mac.current, says } : now && { ...now, says })) } })
   const close = () => {
     setOpen(false)
     setTried(null)
@@ -500,7 +504,9 @@ function QuickKeysHere() {
         tried={tried}
         onTry={(now) => {
           send('try', now.caps.join(''), now.code)
-          setTried({ keys: now, says: 'waiting' })
+          // `save=saving`: the Mac takes its time.
+          if (how === 'yes') setTried({ keys: now, says: 'waiting' })
+          else mac.current = now
         }}
         onDone={() => {
           send('done')
