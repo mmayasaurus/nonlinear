@@ -237,18 +237,14 @@ function scrolledBy(list: Element | Document): Place {
 function hearBefore(path: readonly EventTarget[]) {
   if (!last) return
   const at = { ...last }
-  let list: Element | undefined
   for (const one of path) {
     if (!(one instanceof Element)) continue
     const [now, before] = [scrolledBy(one), heard.get(one) ?? { x: 0, y: 0 }]
     if (now.x === before.x && now.y === before.y) continue
     at.x -= now.x - before.x
     at.y -= now.y - before.y
-    list = one
   }
-  const one = document.elementFromPoint(at.x, at.y)
-  if (list && !list.contains(one)) return
-  const now = whatTakes(one)
+  const now = whatTakes(document.elementFromPoint(at.x, at.y))
   if (now.one && !isSame(now, under)) comeUp(now)
 }
 
@@ -302,8 +298,8 @@ function isAt(a: DOMRect, b: DOMRect, by: Place = { x: 0, y: 0 }): boolean {
 
 /** Writes down anew what lies where, after the wheel or the page has scrolled the list, or after an
     agent has changed it: then what is new there or has another place in the list was brought by
-    them. What the page scrolls, it brings. The wheel brings all that it scrolls, but not what lay
-    under the pointer before and still does. */
+    them. What the page scrolls, it brings, and the wheel brings what it scrolls. But nobody brought
+    what lay under the pointer before and still does. */
 function writeDown(by: 'wheel' | 'page' | 'agent') {
   if (!note) return
   const { list, scrolled, lay, drawing } = note
@@ -315,27 +311,28 @@ function writeDown(by: 'wheel' | 'page' | 'agent') {
     const from = before.brought ? before.brought.from : before.box
     // If something above it goes, WebKit scrolls the list so that it stays where it was.
     if (by !== 'agent' && from && isAt(from, box)) return undefined
-    const isThere = isAt(before.box, box, how)
-    if (by === 'page' || (by === 'agent' && !isThere)) return { ...brought, from }
-    return by === 'agent' || (isThere && last && isIn(before.box, last) && isIn(box, last)) ? before.brought : undefined
+    if (last && isIn(before.box, last) && isIn(box, last)) return before.brought
+    if (by === 'wheel') return undefined
+    return by === 'agent' && isAt(before.box, box, how) ? before.brought : { ...brought, from }
   }
   note.scrolled = now
   note.lay = new Map([...list.querySelectorAll(TAKES)].map((one) => {
     const [what, box] = [whatTakes(one), one.getBoundingClientRect()]
     return [one, { what, box, brought: whoBrought(what, box, lay.get(one)) }]
   }))
-  // WebKit may have said what the wheel brought before the page heard of the scroll.
+  // WebKit may have said what lies there before the page heard of the scroll.
   const its = layOf(under)
-  if (its && !its.brought) goBy(under)
+  if (its) judge(under, its)
 }
 
 /** What is written about this, if it still lies where the pointer is. The wheel may have rolled the
-    list without the page having heard of it. */
+    list without the page having heard of it. Then it brought what didn't lie there before. */
 function layOf(now: Under): Lay | undefined {
   const lay = now.one ? note?.lay.get(now.one) : undefined
   if (!note || !lay || !last || !isSame(lay.what, now)) return undefined
   const to = isByWheel() ? scrolledBy(note.list) : note.scrolled
-  return isIn(lay.box, { x: last.x + to.x - note.scrolled.x, y: last.y + to.y - note.scrolled.y }) ? lay : undefined
+  if (!isIn(lay.box, { x: last.x + to.x - note.scrolled.x, y: last.y + to.y - note.scrolled.y })) return undefined
+  return isIn(lay.box, last) ? lay : { ...lay, brought: undefined }
 }
 
 /** After a key, the page scrolls by the key. One that is only held belongs to the next press.
@@ -368,17 +365,19 @@ function see(now: Under) {
   if (line && line !== one) watching.observe(line, { attributes: true, attributeFilter: ['data-key'] })
 }
 
-/** The wheel brought this. So what came up before that has gone by, unless it is this. */
-function goBy(now: Under) {
-  if (came?.what && !isSame(now, came.what)) came = undefined
+/** Whether this takes a press at once, by what is written about it. If the wheel brought it, what
+    came up before that has gone by, unless it is this. */
+function judge(now: Under, { brought }: Lay, place = last) {
+  if (brought) came = { at: brought.at, during: brought.during, place, what: now }
+  else if (came?.what && !isSame(now, came.what)) came = undefined
 }
 
 function comeUp(now: Under, place = last) {
   const lay = layOf(now)
   see(now)
-  if (lay && !lay.brought) goBy(now)
+  if (lay) judge(now, lay, place)
   // Nothing that takes a press: then there is nothing to hold back either.
-  else if (now.one) came = { at: lay?.brought?.at ?? performance.now(), during: lay?.brought?.during ?? SEEN, place, what: now }
+  else if (now.one) came = { at: performance.now(), during: SEEN, place, what: now }
 }
 
 /** The pointer says where it is, and over what. */

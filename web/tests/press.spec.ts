@@ -633,6 +633,14 @@ test.describe('the wheel, and an agent in the same list', () => {
           if (document.body.dataset['quiet'] !== undefined) event.stopImmediatePropagation()
         }, true)
       }
+      // While these are listed, the page doesn't hear of them, only the list itself.
+      for (const kind of ['scroll', 'scrollend']) {
+        window.addEventListener(kind, (event) => {
+          if (document.body.dataset['unheard']?.split(' ').includes(kind) !== true) return
+          event.stopImmediatePropagation()
+          event.target?.dispatchEvent(new Event(`test-${kind}`))
+        }, true)
+      }
     })
     const said = await (real ? openGallery : openStill)(page, { only: 'press' })
     await page.evaluate(({ inside, keeps }) => {
@@ -668,12 +676,15 @@ test.describe('the wheel, and an agent in the same list', () => {
   const agentAdds = (page: Page) => page.evaluate(() => { (window as unknown as Its).lines.add('a new line') })
   /** Until the page has heard of the turn. No picture has come since. */
   async function turn(page: Page, list: Locator, by: number) {
-    const ends = list.evaluate((list) => new Promise<void>((done) => { list.addEventListener('scrollend', () => { done() }, { once: true }) }))
+    const ends = list.evaluate((list) => new Promise<void>((done) => {
+      for (const kind of ['scrollend', 'test-scrollend']) list.addEventListener(kind, () => { done() }, { once: true })
+    }))
     await list.evaluate(() => undefined)
     await page.mouse.wheel(0, by)
     await ends
   }
   const stands = (page: Page) => page.clock.runFor(50)
+  const unheard = (page: Page, kinds: string) => page.evaluate((kinds) => { document.body.dataset['unheard'] = kinds }, kinds)
   const quiet = (page: Page) => page.evaluate(() => { document.body.dataset['quiet'] = '' })
   const lies = (page: Page, name: string) => expect(page.locator('#lines button:hover')).toHaveText(name)
 
@@ -725,6 +736,8 @@ test.describe('the wheel, and an agent in the same list', () => {
       // The list has been scrolled before, and the page knows how far.
       await turn(page, list, 40)
       await page.clock.runFor(2000)
+      // After a key nothing is left of that turn.
+      await page.keyboard.press('j')
       await quiet(page)
       await agentAdds(page)
       await turn(page, list, by)
@@ -747,39 +760,113 @@ test.describe('the wheel, and an agent in the same list', () => {
     expect(heldIn(said)).toEqual([])
   })
 
-  test('what the page brings by scrolling the list itself waits, also right after the wheel', async ({ page }) => {
-    const { list } = await lines(page)
-    await turn(page, list, 80)
-    await stands(page)
-    await list.evaluate((list) => { list.scrollTop += 40 })
-    await lies(page, 'line 9')
-    await press(page)
-    expect(await pressedLines(page)).toEqual([])
+  for (const isLate of [false, true]) {
+    test(`what the page brings by scrolling the list itself waits, also right after the wheel${isLate ? ', and if WebKit says so before the page hears of the scroll' : ''}`, async ({ page }) => {
+      const { list } = await lines(page)
+      await turn(page, list, 80)
+      await stands(page)
+      if (isLate) await unheard(page, 'scroll scrollend')
+      await list.evaluate((list) => { list.scrollTop += 40 })
+      await lies(page, 'line 9')
+      if (isLate) {
+        await unheard(page, '')
+        await list.evaluate((list) => list.dispatchEvent(new Event('scroll')))
+      }
+      await press(page)
+      expect(await pressedLines(page)).toEqual([])
+    })
+  }
+
+  test('a line that an agent or the page moves by a little under the pointer takes the press', async ({ page }) => {
+    for (const isAgent of [true, false]) {
+      const { list } = await lines(page)
+      await quiet(page)
+      await turn(page, list, 80)
+      await stands(page)
+      await list.evaluate((list, isAgent) => new Promise<void>((done) => {
+        if (isAgent) {
+          const words = document.createElement('p')
+          words.style.cssText = 'height: 5px; margin: 0'
+          list.prepend(words)
+          done()
+        } else {
+          list.addEventListener('scroll', () => { done() }, { once: true })
+          list.scrollTop += 5
+        }
+      }), isAgent)
+      await press(page)
+      expect(await pressedLines(page), isAgent ? 'an agent' : 'the page').toEqual(['line 8'])
+    }
   })
 
-  test('what the page brings by scrolling the list around it waits, also right after the wheel', async ({ page }) => {
+  test('what the page brings by scrolling the list around it waits, also in the middle of a turn', async ({ page }) => {
     const { list } = await lines(page, { inside: true })
+    // The turn isn't over: its end hasn't been heard.
+    await unheard(page, 'scrollend')
     await turn(page, list, 80)
     await stands(page)
-    await page.locator('#outer').evaluate((outer) => { outer.scrollTop += 40 })
-    await lies(page, 'line 9')
+    await page.locator('#outer').evaluate((outer) => new Promise<void>((done) => {
+      outer.addEventListener('scroll', () => { done() }, { once: true })
+      outer.scrollTop += 40
+    }))
     await stands(page)
+    await lies(page, 'line 9')
     await press(page)
     expect(await pressedLines(page)).toEqual([])
   })
 
-  test('a line that says something else since the wheel brought it waits, also if nothing said so', async ({ page }) => {
+  for (const more of [false, true]) {
+    test(`a line that says something else since the wheel brought it waits, also if nothing said so${more ? ', and another line comes below' : ''}`, async ({ page }) => {
+      const { list } = await lines(page)
+      await quiet(page)
+      await turn(page, list, 80)
+      await stands(page)
+      // The same words node with other words, as React does it.
+      await list.getByRole('button', { name: 'line 8', exact: true }).evaluate((one, more) => {
+        if (one.firstChild) one.firstChild.nodeValue = 'something else'
+        if (more) one.parentElement?.append(document.createElement('button'))
+      }, more)
+      await press(page)
+      expect(await pressedLines(page)).toEqual([])
+    })
+  }
+
+  test('an agent’s line waits also if the same turn goes on and leaves it there', async ({ page }) => {
     const { list } = await lines(page)
     await quiet(page)
     await turn(page, list, 80)
-    await stands(page)
-    // The same words node with other words, as React does it.
-    await list.getByRole('button', { name: 'line 8', exact: true }).evaluate((one) => {
-      if (one.firstChild) one.firstChild.nodeValue = 'something else'
-    })
+    await agentAdds(page)
+    await turn(page, list, 3)
+    await page.clock.runFor(100)
     await press(page)
     expect(await pressedLines(page)).toEqual([])
+    // It came while the list rolled. So 0.4 seconds are enough.
+    await page.clock.runFor(310)
+    await press(page)
+    expect(await pressedLines(page)).toEqual(['line 7'])
   })
+
+  // WebKit scrolls beside the page, and can say what lies there before the page hears of the scroll.
+  for (const [when, turned] of [['the first turn', false], ['a turn after another one', true]] as const) {
+    test(`${when}: what the wheel brings takes the press, also if it is there before the page hears of the scroll`, async ({ page }) => {
+      const { list } = await lines(page)
+      if (turned) {
+        await turn(page, list, 40)
+        await page.clock.runFor(1000)
+      }
+      await agentAdds(page)
+      await lies(page, turned ? 'line 6' : 'line 5')
+      await page.clock.runFor(50)
+      await unheard(page, 'scroll scrollend')
+      await turn(page, list, 80)
+      await lies(page, turned ? 'line 8' : 'line 7')
+      await unheard(page, '')
+      await list.evaluate((list) => list.dispatchEvent(new Event('scroll')))
+      await stands(page)
+      await press(page)
+      expect(await pressedLines(page)).toEqual([turned ? 'line 8' : 'line 7'])
+    })
+  }
 
   test('a line that comes back waits, also if the pointer was between two lines meanwhile', async ({ page }) => {
     const { list, x, y } = await lines(page)
@@ -803,8 +890,11 @@ test.describe('the wheel, and an agent in the same list', () => {
     const { list } = await lines(page, { keeps: true })
     await quiet(page)
     await turn(page, list, 80)
+    const kept = list.evaluate((list) => new Promise<void>((done) => { list.addEventListener('scroll', () => { done() }, { once: true }) }))
+    await list.evaluate(() => undefined)
     await agentAdds(page)
-    await expect.poll(() => list.evaluate((list) => list.scrollTop)).toBe(120)
+    await kept
+    expect(await list.evaluate((list) => list.scrollTop)).toBe(120)
     await stands(page)
     await press(page)
     expect(await pressedLines(page)).toEqual(['line 8'])
