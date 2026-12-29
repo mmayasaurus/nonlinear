@@ -551,7 +551,10 @@ fn the_owners_name_and_the_welcome_steps_never_go_with_the_trash() {
     let draft = json!({"from": "Before", "text": "Keep this."});
     let keys = [
         "draft.owner.name",
+        "draft.owner.name-2",
+        "draft.owner.name-2-3",
         "draft.welcome.team",
+        "draft.welcome.team-2",
         "draft.welcome.prefix",
         "draft.welcome.folder",
         "draft.welcome.agent",

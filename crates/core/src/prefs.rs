@@ -275,7 +275,7 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
         return Ok(Unknown);
     };
     // No item in the trash can own these, whatever the stored value looks like.
-    if about == "welcome" || (about == "owner" && field == "name") {
+    if about == "welcome" || (about == "owner" && without_copy_number(field) == "name") {
         return Ok(Absent);
     }
     if about == "chat" {
@@ -438,7 +438,10 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.TST-1.comment 99",
                 "draft.ask-8.answer 8",
                 "draft.owner.name",
+                "draft.owner.name-2",
+                "draft.owner.name-2-3",
                 "draft.welcome.team",
+                "draft.welcome.team-2",
                 "draft.welcome.prefix",
                 "draft.welcome.folder",
                 "draft.welcome.agent",
