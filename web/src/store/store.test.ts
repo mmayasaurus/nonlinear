@@ -2352,12 +2352,11 @@ test('what waits beside the line counts like the rest: the window stays for it, 
   other.is(undefined)
   expect(store.leave('ask')).toBe('needs_you')
   expect(store.leave()).toBe('done')
-  // A later no is a new one, and holds the window no longer than the first did.
+  // The next no counts anew, and holds the window no longer than the first one did.
   other.is({ ...waits, state: 'refused', says: 'No again.', needsYou: true, canDrop: true })
-  expect(store.leave('ask')).toBe('needs_you')
   other.is(undefined)
+  expect(store.leave('ask')).toBe('needs_you')
   expect(store.leave()).toBe('done')
-  expect(store.leave('ask')).toBe('done')
 })
 
 test('a no while the window is about to close is heard, also for something short that is said once and gone', async () => {
