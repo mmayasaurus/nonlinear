@@ -12,6 +12,8 @@ use std::time::{Duration, SystemTime};
 
 use nonlinear_wire::SERVER_FILE;
 use rusqlite::{Connection, ErrorCode, OpenFlags};
+use rustix::fs::{FlockOperation, fcntl_lock};
+use rustix::io::Errno;
 use tempfile::NamedTempFile;
 
 use crate::backup_keep::take_away_copy;
@@ -194,6 +196,22 @@ fn lacks_its_log(
         None if must_be_alone => return Err(somebody_has_it_open(home)),
         None => beside_others(database)?,
     };
+    if must_be_alone {
+        // If the database was replaced, the other program has a lock on the old file,
+        // but still shares the index (SQLite's unixLockSharedMemory). Check that lock
+        // too, before SQLite changes a backup to use a log. `alone` never opens the index.
+        let index = File::options().write(true).open(home.dir.join(INDEX));
+        let trouble = |e| CoreError::Invalid(disk_words(&home.dir, &e));
+        match index {
+            Ok(file) => match fcntl_lock(file, FlockOperation::NonBlockingLockExclusive) {
+                Ok(()) => {}
+                Err(Errno::AGAIN | Errno::ACCESS) => return Err(somebody_has_it_open(home)),
+                Err(error) => return Err(trouble(error.into())),
+            },
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(trouble(error)),
+        }
+    }
     if was_cut_off {
         look_through(&conn, home, newest)?;
     }
@@ -620,34 +638,15 @@ impl Left {
     /// Whether another program may still go by a log that isn't there any more. If it was
     /// only emptied, the index counts nothing.
     fn somebody_may_go_by_the_old_log(&self) -> bool {
-        self.has_an_index && (self.log.is_none() || self.counts_entries())
-    }
-
-    fn counts_entries(&self) -> bool {
-        self.counted.is_some_and(|counted| counted.in_log > 0)
-    }
-}
-
-/// What is said when the database couldn't be read at all: `why`, unless somebody else has the
-/// one open that was there before. SQLite takes the size of the database from the index, so a
-/// bigger file in its place looks damaged, and it may be quite in order.
-///
-/// Only for while this program has no connection to the database. Whoever is the last to close
-/// one takes the index away. If it is there and counts entries of a log that isn't, it
-/// belongs to somebody else.
-pub(crate) fn or_open_elsewhere(why: CoreError, home: &Home) -> CoreError {
-    match Left::by_the_last_run(home) {
-        Ok(left) if left.log.is_none_or(|size| size == 0) && left.counts_entries() => {
-            somebody_has_it_open(home)
-        }
-        _ => why,
+        let counts = self.counted.is_some_and(|counted| counted.in_log > 0);
+        self.has_an_index && (self.log.is_none() || counts)
     }
 }
 
 /// Refuses the start if SQLite counts entries in a log that has nothing in it, asked on
 /// the store's own connection before that saves anything. Whoever is first to open the
-/// index begins it anew, so somebody else has it open then. `look` can't always see that:
-/// if another file was put in the place of the database, nobody has a lock on it.
+/// index begins it anew, so somebody else has it open then. Another program could have
+/// opened it since `look` checked.
 pub(crate) fn goes_by_its_own_log(conn: &Connection, home: &Home) -> Result<(), CoreError> {
     if entries_in_the_log(conn)? > 0 && home.size(LOG)?.is_none_or(|size| size == 0) {
         return Err(somebody_has_it_open(home));

@@ -1027,13 +1027,7 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
     fold_in_by_itself(&conn, false)?;
 
     // Look before writing anything: a newer database is left exactly as it is.
-    let version = match known_version(&conn, home, migrations.len()) {
-        Ok(version) => version,
-        Err(why) => {
-            drop(conn);
-            return Err(before_start::or_open_elsewhere(why, home));
-        }
-    };
+    let version = known_version(&conn, home, migrations.len())?;
     if version == 0 {
         // Nonlinear gives it a number together with its first table.
         home.may_begin()?;

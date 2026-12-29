@@ -569,13 +569,28 @@ fn a_new_database_beside_somebody_who_has_the_old_one_open_is_refused() {
         copy_folder(&from, &new);
         fs::rename(&db, top.join("old")).unwrap();
         fs::rename(&new, &db).unwrap();
+        if which == "a bigger one" {
+            // With the old log beside it, the two together really aren't in order, and
+            // the way out is the right one: every file goes, and a copy comes.
+            let (code, said) = Running::begin(&top).ends();
+            assert_eq!(code, Some(1), "{said}");
+            assert!(
+                said.contains("move every file whose name begins with nonlinear.db"),
+                "{said}"
+            );
+        }
         fs::rename(data.join(LOG), top.join("log")).unwrap();
 
+        let before = content(&top);
         for _ in 0..3 {
             let (code, said) = Running::begin(&top).ends();
             assert_eq!(code, Some(1), "{which}: {said}");
-            assert!(said.contains("Another program still has the"), "{said}");
+            assert!(
+                said.contains("Another program still has the"),
+                "{which}: {said}"
+            );
             assert!(said.contains("Close that program, then start"), "{said}");
+            assert!(content(&top) == before, "{which}: something was changed");
         }
         drop(other);
         let server = Running::start(&top);
