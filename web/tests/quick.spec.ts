@@ -18,12 +18,20 @@ test.describe('the small window', () => {
     await expect(button(page, 'Claims and status Project')).toBeVisible()
     await expectNoBarriers(page)
     await page.keyboard.type('A card jumps')
+    // It closes by the clock. So that stands still until all of it was looked at.
+    await page.clock.pauseAt(new Date('2026-12-16T15:00:00+01:00'))
     await expect(does(page)).toHaveText('EnterAdd it⌘EnterAdd and open it↓Open one of theseEscKeep it for later')
     await page.keyboard.press('Enter')
     await expectSent(page, ['create', 'A card jumps', false])
     await expect(page.getByRole('status').filter({ hasText: 'TST-44 is added' })).toHaveText('TST-44 is addedA card jumps. Nobody has it yet.')
-    await expectNoBarriers(page)
+    // The checker waits for a clock that goes. It gets a hundredth of a second at a time.
+    const its = { isOver: false }
+    const looked = expectNoBarriers(page).finally(() => { its.isOver = true })
+    for (let i = 0; i < 150 && !its.isOver; i++) await page.clock.runFor(10)
+    await looked
+    await expect(page.getByText('TST-44 is added')).toBeVisible()
     // For a moment only, and then somebody is back where they were.
+    await page.clock.runFor(2_000)
     await expect(closed(page)).toBeVisible()
   })
 

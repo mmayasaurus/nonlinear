@@ -150,9 +150,18 @@ export interface SavedLook {
   look: WholeLook
 }
 
+/** One file of a font. `weight` is from the lightest to the boldest: one that can be both has a range. */
+export interface FontFile {
+  sha: string
+  weight: readonly [number, number]
+  italic: boolean
+}
+
 export interface OwnFont {
   id: number
   name: string
+  /** Regular, bold, italic: they belong together. */
+  files: readonly FontFile[]
 }
 
 export type { Color, Colors }

@@ -153,15 +153,19 @@ const inWords: Record<Job, string> = { app: 'everywhere', head: 'for headings', 
 /** What is special about a look, in a few words. */
 export function noteOfLook(look: WholeLook, own: readonly OwnFont[]): string {
   const sides = look.own[look.theme]
-  const nameOf = (ref: FontRef) => ('own' in ref ? own.find(({ id }) => id === ref.own)?.name : all.find(({ id }) => id === ref.built)?.name)
+  const refs = Object.values(look.fonts)
   const fontsSaid = (['app', ...parts] as const).flatMap((job) => {
     const ref = look.fonts[job]
-    const name = ref && nameOf(ref)
-    return name === undefined || (job === 'app' && ref && 'built' in ref && ref.built === fonts[0].id) ? [] : [`${name} ${inWords[job]}`]
+    if (!ref || (job === 'app' && 'built' in ref && ref.built === fonts[0].id)) return []
+    const name = 'own' in ref ? own.find(({ id }) => id === ref.own)?.name : all.find(({ id }) => id === ref.built)?.name
+    return name === undefined ? [] : [`${name} ${inWords[job]}`]
   })
   const words = [
     ...(sides && Object.keys(sides.light).length + Object.keys(sides.dark).length > 0 ? ['your own colors'] : []),
     ...(fontsSaid.length > 2 ? ['several fonts'] : fontsSaid),
+    // The page shows the usual one then, so this is the only place that says it.
+    ...(refs.some((ref) => 'own' in ref && !own.some(({ id }) => id === ref.own)) ? ['a font that is gone'] : []),
+    ...(refs.some((ref) => 'built' in ref && !all.some(({ id }) => id === ref.built)) ? ['a font that isn’t here'] : []),
     ...(look.icons === 'pencil' ? [] : [`${look.icons === 'stamp' ? 'stamp' : 'yarn'} icons`]),
     ...(look.rows === 'compact' ? ['tight rows'] : []),
   ].join(', ')

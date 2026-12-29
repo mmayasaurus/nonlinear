@@ -32,12 +32,12 @@ test('a page that is dark by its color says so, whatever its side is called', ()
 })
 
 test('each job gets its font, and one that is gone or unknown goes with the app', () => {
-  const { font, style } = wearing(look({ fonts: { app: { built: 'inter' }, docs: { built: 'literata' }, head: { own: 12 }, list: { built: 'from-later' } } }), 'light', false, [{ id: 12, name: 'By hand' }])
+  const { font, style } = wearing(look({ fonts: { app: { built: 'inter' }, docs: { built: 'literata' }, head: { own: 12 }, list: { built: 'from-later' } } }), 'light', false, [{ id: 12, name: 'By hand', files: [] }])
   expect(font).toBe('inter')
   expect(style).toMatchObject({ '--font-docs': 'var(--stack-literata)', '--font-head': '"own-12", var(--font-app)' })
   expect(style).not.toHaveProperty('--font-list')
   expect(wearing(look({ fonts: { head: { own: 12 } } }), 'light').style).toEqual({})
-  expect(wearing(look({ fonts: { app: { own: 12 } } }), 'light', false, [{ id: 12, name: 'By hand' }])).toMatchObject({ font: 'atkinson', style: { '--font-app': '"own-12", var(--stack-atkinson)' } })
+  expect(wearing(look({ fonts: { app: { own: 12 } } }), 'light', false, [{ id: 12, name: 'By hand', files: [] }])).toMatchObject({ font: 'atkinson', style: { '--font-app': '"own-12", var(--stack-atkinson)' } })
 })
 
 test('a theme and an icon set from a newer version are the usual ones', () => {
@@ -66,7 +66,11 @@ test('a saved look says in a few words what is special about it', () => {
   expect(noteOfLook(look({ fonts: { docs: { built: 'literata' } }, rows: 'compact' }), [])).toBe('Literata for docs, tight rows')
   expect(noteOfLook(look({ theme: 'indigo', icons: 'yarn' }), [])).toBe('Yarn icons')
   expect(noteOfLook(look({ theme: 'indigo' }), [])).toBe('Indigo as it is')
-  expect(noteOfLook(look({ fonts: { app: { own: 3 } } }), [{ id: 3, name: 'By hand' }])).toBe('By hand everywhere')
+  expect(noteOfLook(look({ fonts: { app: { own: 3 } } }), [{ id: 3, name: 'By hand', files: [] }])).toBe('By hand everywhere')
+  // One that is gone is said, and one that only a newer version has, too.
+  expect(noteOfLook(look({ fonts: { app: { own: 3 } } }), [])).toBe('A font that is gone')
+  expect(noteOfLook(look({ fonts: { app: { own: 3 }, docs: { own: 4 }, list: { built: 'inter' } }, rows: 'compact' }), [])).toBe('Inter for lists, a font that is gone, tight rows')
+  expect(noteOfLook(look({ fonts: { head: { built: 'from-later' } } }), [])).toBe('A font that isn’t here')
 })
 
 test('choosing a saved look keeps light or dark, and the colors of other themes', () => {

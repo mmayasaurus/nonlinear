@@ -108,4 +108,4 @@ export const manyFonts = whole({
   fonts: { head: { built: 'shantell-sans' }, side: { built: 'nunito' }, docs: { built: 'literata' }, button: { built: 'lexend' } },
 })
 /** Drawn with a font that every Mac has, because no file of somebody's own is in here. */
-export const ownFonts: readonly OwnFont[] = [{ id: 12, name: 'By hand' }]
+export const ownFonts: readonly OwnFont[] = [{ id: 12, name: 'By hand', files: [{ sha: 'a1', weight: [400, 400], italic: false }] }]

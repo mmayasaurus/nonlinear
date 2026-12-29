@@ -5,6 +5,7 @@ import { LinksProvider } from '../parts/link.tsx'
 import { PageHead } from '../parts/page-head.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { Appearance, type AppearancePart } from '../screens/appearance/appearance.tsx'
+import type { BadFont } from '../screens/appearance/fonts.tsx'
 import { useWholeLook, usualWhole } from '../screens/appearance/wear.ts'
 import { Issues } from '../screens/issues/issues.tsx'
 import { usualView, type View } from '../screens/issues/view.ts'
@@ -350,15 +351,16 @@ function Looks() {
   const [worn, setWorn] = useState<WholeLook | null>(null)
   const [saving, setSaving] = useState<Saving>('saved')
   const [part, setPart] = useState<AppearancePart>(parts.find((one) => one === from.get('part')) ?? 'colors')
-  const [refused, setRefused] = useState<{ file: string; why: string } | null>(null)
+  const [refused, setRefused] = useState<readonly BadFont[]>([])
   const [isLeft, setLeft] = useState(false)
   const icons = useWholeLook(worn ?? look, own)
   useOthers({
     look: (to: WholeLook) => { setLook((now) => ({ ...now, ...to })) },
     fail: () => { setSaving('failed') },
+    nameLook: (id: number, name: string) => { setSaved((now) => now.map((one) => (one.id === id ? { ...one, name } : one))) },
     dropLook: (id: number) => { setSaved((now) => now.filter((one) => one.id !== id)) },
     dropFont: (id: number) => { setOwn((now) => now.filter((one) => one.id !== id)) },
-    refuseFont: (file: string, why: string) => { setRefused({ file, why }) },
+    refuseFont: (file: string, why: string) => { setRefused([{ file, why }]) },
     leave: () => { setLeft(true) },
   })
   return (
@@ -391,8 +393,8 @@ function Looks() {
             then()
           }}
           isSaving={how === 'saving'}
-          onName={(id, name) => {
-            send('name', id, name)
+          onName={(id, name, was) => {
+            send('name', id, name, was)
             setSaved((now) => now.map((one) => (one.id === id ? { ...one, name } : one)))
           }}
           onTrash={(one) => {
@@ -403,17 +405,18 @@ function Looks() {
               setSaved((now) => [...now, one].sort((a, b) => a.id - b.id))
             })
           }}
-          onAddFont={(file) => {
-            send('font', file.name)
+          onAddFont={(files) => {
+            send('font', ...files.map(({ name }) => name))
             const id = 20 + own.length
-            // As the window does it: a font from its bytes, under a name that no other one has.
-            file.arrayBuffer()
-              .then((bytes) => new FontFace(`own-${String(id)}`, bytes).load())
-              .then((face) => {
-                document.fonts.add(face)
-                setOwn((now) => [...now, { id, name: file.name.replace(/\.\w+$/, '') }])
+            // As the window does it: one font from the bytes of all its files, under a name that no
+            // other one has. Here all that comes at once is one family.
+            Promise.all(files.map(async (file) => new FontFace(`own-${String(id)}`, await file.arrayBuffer()).load()))
+              .then((faces) => {
+                for (const face of faces) document.fonts.add(face)
+                const name = files[0]?.name.replace(/(-\w+)?\.\w+$/, '') ?? ''
+                setOwn((now) => [...now, { id, name, files: files.map((_, i) => ({ sha: `${String(id)}-${String(i)}`, weight: [400, 400], italic: false })) }])
               })
-              .catch(() => { setRefused({ file: file.name, why: 'It is called a font, but there is none in it. It may be damaged. Try to get it again.' }) })
+              .catch(() => { setRefused(files.map(({ name: file }) => ({ file, why: 'It is called a font, but there is none in it. It may be damaged. Try to get it again.' }))) })
           }}
           fontRefused={refused}
           off={usualOff}

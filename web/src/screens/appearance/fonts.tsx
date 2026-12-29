@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react'
+import { Fragment, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react'
 import { DropZone } from 'react-aria-components/DropZone'
 import { FileTrigger } from 'react-aria-components/FileTrigger'
 import { Button as Pressed } from 'react-aria-components/Button'
@@ -32,21 +32,29 @@ const SAME = 'same'
 const idOf = (ref: FontRef) => ('own' in ref ? `own ${String(ref.own)}` : ref.built)
 const refOf = (id: string): FontRef => (id.startsWith('own ') ? { own: Number(id.slice(4)) } : { built: id })
 
+/** A file that can't be used, and why. */
+export interface BadFont {
+  file: string
+  why: string
+}
+
 export interface FontsProps {
   look: WholeLook
   onLook: (look: WholeLook) => void
   own: readonly OwnFont[]
-  onAddFont: (file: File) => void
+  onAddFont: (files: readonly File[]) => void
   /** A font is on its way. */
   isAdding: boolean
-  /** The core couldn't use a file: its name, and why. */
-  refused: { file: string; why: string } | null
+  /** The files that the core couldn't use. */
+  refused: readonly BadFont[]
+  /** Takes the font of each part away, so that all go with the whole app. */
+  onOneFont: () => void
   isSmall: boolean
   off?: string | undefined
 }
 
 /** A font for the whole app, and another one for each part that is to have its own. */
-export function Fonts({ look, onLook, own, onAddFont, isAdding, refused, isSmall, off }: FontsProps) {
+export function Fonts({ look, onLook, own, onAddFont, isAdding, refused, onOneFont, isSmall, off }: FontsProps) {
   const [job, setJob] = useState<Job>('app')
   const [isOpen, setOpen] = useState(false)
   const list = useRef<HTMLDivElement>(null)
@@ -108,13 +116,14 @@ export function Fonts({ look, onLook, own, onAddFont, isAdding, refused, isSmall
   }
   const isChanged = parts.some(({ job: one }) => look.fonts[one] !== undefined)
   const add = (words: string, icon: 'plus' | undefined, isQuiet = false) => (
-    <AddFont words={words} icon={icon} isQuiet={isQuiet} isAdding={isAdding} off={off} onFile={adding.take} />
+    <AddFont words={words} icon={icon} isQuiet={isQuiet} isAdding={isAdding} off={off} onFiles={adding.take} />
   )
-  const bad = adding.bad && <Bad key={adding.bad.file} {...adding.bad} again={add('Choose another file…', undefined)} />
+  const whole = useRef<HTMLDivElement>(null)
+  const bad = adding.bad.length > 0 && <Bad key={adding.bad.map(({ file }) => file).join(' ')} files={adding.bad} again={add(adding.bad.length > 1 ? 'Choose other files…' : 'Choose another file…', undefined)} />
   return (
     <div className="looks-fonts">
       <div className="looks-fonts-main">
-        <div className="looks-whole-app">
+        <div ref={whole} className="looks-whole-app">
           <span className="looks-aa" aria-hidden="true">Aa</span>
           <span>
             <strong>Whole app</strong>
@@ -140,7 +149,9 @@ export function Fonts({ look, onLook, own, onAddFont, isAdding, refused, isSmall
             isDisabled={!isChanged}
             off={off}
             onPress={() => {
-              onLook({ ...look, fonts: look.fonts.app ? { app: look.fonts.app } : {} })
+              // It turns itself off. The one font that is left is chosen up there.
+              whole.current?.querySelector('button')?.focus()
+              onOneFont()
             }}
           >
             One font everywhere
@@ -160,12 +171,12 @@ export function Fonts({ look, onLook, own, onAddFont, isAdding, refused, isSmall
             <CodeSample />
           ) : (
             <>
-              {bad ?? (
-                <Drop off={off} onFile={adding.take}>
+              {bad || (
+                <Drop off={off} onFiles={adding.take}>
                   {add('Add a font file…', 'plus')}
                 </Drop>
               )}
-              {bad ? <p className="looks-quiet looks-small">Only add fonts you may use. Nothing has changed.</p> : <Together />}
+              {bad ? <p className="looks-quiet looks-small">Only add fonts you may use.{!adding.someWent && ' Nothing has changed.'}</p> : <Together />}
             </>
           )}
         </div>
@@ -175,28 +186,41 @@ export function Fonts({ look, onLook, own, onAddFont, isAdding, refused, isSmall
   )
 }
 
-/** What came in as a font: looked at here first, so that the answer is there at once. */
-function useAdding(onAddFont: (file: File) => void, refused: FontsProps['refused']) {
-  const [own, setOwn] = useState<{ file: string; why: string } | null>(null)
-  /** The no of the core that somebody has gone on from. */
-  const [over, setOver] = useState<FontsProps['refused']>(null)
-  return {
-    bad: own ?? (refused === over ? null : refused),
-    take: (file: File) => {
-      setOver(refused)
-      file
-        .slice(0, 4)
-        .arrayBuffer()
-        .then((start) => {
-          const why = problemOf(file.name, new Uint8Array(start))
-          setOwn(why === null ? null : { file: file.name, why })
-          if (why === null) onAddFont(file)
-        })
-        .catch(() => {
-          setOwn({ file: file.name, why: 'It couldn’t be read. If it is a folder, choose a file in it.' })
-        })
-    },
+const UNREAD = 'It couldn’t be read. Try to get it again.'
+
+/** What came in at once. Some of it can be known as bad already, before anybody looks at it. */
+type Given = File | BadFont | Promise<File | BadFont>
+type Takes = (all: readonly Given[]) => void
+
+async function lookAt(given: Given): Promise<File | BadFont> {
+  const one = await given
+  if (!(one instanceof File)) return one
+  try {
+    const why = problemOf(one.name, new Uint8Array(await one.slice(0, 4).arrayBuffer()))
+    return why === null ? one : { file: one.name, why }
+  } catch {
+    return { file: one.name, why: UNREAD }
   }
+}
+
+/** What came in as fonts: looked at here first, so that the answer is there at once. All good ones
+    go out together, because Regular, Bold and Italic are one font. The others are named. */
+function useAdding(onAddFont: FontsProps['onAddFont'], refused: FontsProps['refused']) {
+  const [here, setHere] = useState<{ bad: readonly BadFont[]; someWent: boolean }>({ bad: [], someWent: false })
+  /** The no of the core that somebody has gone on from. */
+  const [over, setOver] = useState<FontsProps['refused'] | null>(null)
+  const take: Takes = (all) => {
+    if (all.length === 0) return
+    setOver(refused)
+    Promise.all(all.map(lookAt)).then((looked) => {
+      const good = looked.filter((one) => one instanceof File)
+      setHere({ bad: looked.flatMap((one) => (one instanceof File ? [] : [one])), someWent: good.length > 0 })
+      if (good.length > 0) onAddFont(good)
+    }).catch(() => {
+      setHere({ bad: [{ file: 'What you chose', why: UNREAD }], someWent: false })
+    })
+  }
+  return { bad: [...here.bad, ...(refused === over ? [] : refused)], someWent: here.someWent, take }
 }
 
 interface Choice {
@@ -302,13 +326,13 @@ function Opener({ label, isOn, onPress, off, children }: OpenerProps) {
   )
 }
 
-function AddFont({ words, icon, isQuiet, isAdding, off, onFile }: { words: string; icon: 'plus' | undefined; isQuiet: boolean; isAdding: boolean; off: string | undefined; onFile: (file: File) => void }) {
+function AddFont({ words, icon, isQuiet, isAdding, off, onFiles }: { words: string; icon: 'plus' | undefined; isQuiet: boolean; isAdding: boolean; off: string | undefined; onFiles: Takes }) {
   return (
     <FileTrigger
       acceptedFileTypes={['.ttf', '.otf']}
+      allowsMultiple
       onSelect={(files) => {
-        const [file] = files ?? []
-        if (file) onFile(file)
+        onFiles([...(files ?? [])])
       }}
     >
       <Button look={isQuiet ? 'quiet' : 'secondary'} isPending={isAdding} off={off} {...(icon && { icon })}>{words}</Button>
@@ -316,7 +340,7 @@ function AddFont({ words, icon, isQuiet, isAdding, off, onFile }: { words: strin
   )
 }
 
-function Drop({ off, onFile, children }: { off: string | undefined; onFile: (file: File) => void; children: ReactNode }) {
+function Drop({ off, onFiles, children }: { off: string | undefined; onFiles: Takes; children: ReactNode }) {
   return (
     <DropZone
       aria-label="Drop a font file here"
@@ -324,10 +348,10 @@ function Drop({ off, onFile, children }: { off: string | undefined; onFile: (fil
       isDisabled={off !== undefined}
       getDropOperation={(types) => (types.has('text/plain') ? 'cancel' : 'copy')}
       onDrop={({ items }) => {
-        const file = items.find((one) => one.kind === 'file')
-        file?.getFile().then(onFile).catch(() => {
-          onFile(new File([], file.name))
-        })
+        onFiles(items.flatMap((one): Given[] => {
+          if (one.kind === 'directory') return [{ file: one.name, why: 'It is a folder. Drop the files that are in it.' }]
+          return one.kind === 'file' ? [one.getFile().catch(() => ({ file: one.name, why: UNREAD }))] : []
+        }))
       }}
     >
       <Icon name="file" size={26} color="mut" />
@@ -339,15 +363,19 @@ function Drop({ off, onFile, children }: { off: string | undefined; onFile: (fil
   )
 }
 
-/** A file that is no font for this. Its button chooses another one. */
-function Bad({ file, why, again }: { file: string; why: string; again: ReactNode }) {
+/** Files that are no fonts for this, each with its reason. The button chooses others. */
+function Bad({ files, again }: { files: readonly BadFont[]; again: ReactNode }) {
   const box = useGoesAway<HTMLDivElement>()
   return (
     <div ref={box} className="looks-bad-font" role="alert">
       <StatusMark kind="stuck" size={20} silent />
       <div>
-        <strong><Words>{file}</Words> can’t be used</strong>
-        <p><Words>{why}</Words></p>
+        {files.map(({ file, why }, i) => (
+          <Fragment key={i}>
+            <strong><Words>{file}</Words> can’t be used</strong>
+            <p><Words>{why}</Words></p>
+          </Fragment>
+        ))}
         {again}
       </div>
     </div>

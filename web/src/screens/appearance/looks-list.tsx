@@ -9,6 +9,8 @@ import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { Refused } from '../../parts/refused.tsx'
+import { Title } from '../../parts/title.tsx'
+import { themes } from '../../theme/palettes.ts'
 import type { OwnFont, SavedLook } from '../yours/made-of.ts'
 import { Rename } from '../yours/rename.tsx'
 import { noteOfLook, wearing } from './wear.ts'
@@ -21,7 +23,7 @@ interface LooksListProps {
   on: number | null
   own: readonly OwnFont[]
   onChoose: (look: SavedLook) => void
-  onName: (id: number, name: string) => void
+  onName: (id: number, name: string, from: string) => void
   onTrash: (look: SavedLook) => void
   /** In a small window it stands in here. */
   save: ReactNode
@@ -48,7 +50,7 @@ export function LooksList({ name, saved, on, own, onChoose, onName, onTrash, sav
       }}
       button={
         <Button label={`${name}, your look`}>
-          <Words>{name}</Words>
+          <Title lines={1}>{name}</Title>
           <span className="looks-caret"><Icon name="chevron" size={14} /></span>
         </Button>
       }
@@ -62,10 +64,10 @@ export function LooksList({ name, saved, on, own, onChoose, onName, onTrash, sav
               {renames === one.id ? (
                 <Rename
                   name={one.name}
-                  taken={saved.filter(({ id }) => id !== one.id).map((other) => other.name)}
+                  taken={[...saved.filter(({ id }) => id !== one.id), ...themes].map((other) => other.name)}
                   what="A look"
-                  onName={(to) => {
-                    onName(one.id, to)
+                  onName={(to, was) => {
+                    onName(one.id, to, was)
                     setRenames(null)
                     lineOf(one.id)?.focus()
                   }}

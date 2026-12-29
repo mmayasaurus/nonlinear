@@ -13,12 +13,28 @@ import { Button } from '../../parts/button.tsx'
 import { useOff } from '../../parts/off.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { Segments } from '../../parts/segments.tsx'
-import { changed } from '../../theme/derive.ts'
+import { changed, type Own } from '../../theme/derive.ts'
 import { fix } from '../../theme/fix.ts'
 import { themes, type Color } from '../../theme/palettes.ts'
 import type { Side, WholeLook } from '../yours/made-of.ts'
 import { fixedWords, looked, troubled, wells } from './readable.ts'
 import { baseOf, colorsOf, other, ownOf, withOwn } from './wear.ts'
+
+/** One color on its way: somebody still picks it. */
+export interface Moved {
+  side: Side
+  color: Color
+  hex: string
+}
+
+/** What somebody said to the note about colors that can't be read. It is kept by the page, so that it
+    is still so after a look at another part of it. */
+export interface Notes {
+  /** The colors that somebody keeps although they can't be read well. */
+  kept: string | null
+  /** What was mended, and how it was before. Only as long as nothing else changes. */
+  mended: { after: string; words: string; before: Own } | null
+}
 
 interface OwnColorsProps {
   look: WholeLook
@@ -29,17 +45,21 @@ interface OwnColorsProps {
   /** The side that is being changed. */
   side: Side
   onSide: (side: Side) => void
-  /** Each step while somebody still picks: the page wears it. */
-  onWear: (look: WholeLook) => void
+  /** Each step while somebody still picks. */
+  onMove: (moved: Moved) => void
   /** This is what they mean. */
   onLook: (look: WholeLook) => void
+  /** Takes all colors off that somebody picked for this side. */
+  onPlain: (side: Side) => void
+  notes: Notes
+  onNotes: (notes: Notes) => void
   /** There is no room beside the colors, so the picker hangs on the one that is pressed. */
   isSmall: boolean
   off?: string | undefined
 }
 
 /** Nine colors of one's own, for the light side of a theme and for its dark one. */
-export function OwnColors({ look, name, shown, side, onSide, onWear, onLook, isSmall, off }: OwnColorsProps) {
+export function OwnColors({ look, name, shown, side, onSide, onMove, onLook, onPlain, notes, onNotes, isSmall, off }: OwnColorsProps) {
   const [at, setAt] = useState<Color>('acc')
   const [isOpen, setOpen] = useState(false)
   const well = useRef<HTMLDivElement>(null)
@@ -50,13 +70,12 @@ export function OwnColors({ look, name, shown, side, onSide, onWear, onLook, isS
   const own = ownOf(look, side)
   const isPlain = Object.keys(own).length === 0
   const pick = (hex: string, isDone: boolean) => {
-    const next = withOwn(look, side, changed(own, at, hex))
-    if (isDone) onLook(next)
-    else onWear(next)
+    if (isDone) onLook(withOwn(look, side, changed(own, at, hex)))
+    else onMove({ side, color: at, hex })
   }
   const picker = (
     <Picker
-      key={`${at} ${side} ${look.theme}`}
+      key={`${at} ${side}`}
       name={wells.find(({ id }) => id === at)?.name ?? ''}
       value={colors[at]}
       says={looked(at, colors)}
@@ -128,7 +147,9 @@ export function OwnColors({ look, name, shown, side, onSide, onWear, onLook, isS
             isDisabled={isPlain}
             off={off}
             onPress={() => {
-              onLook(withOwn(look, side, {}))
+              // It turns itself off. The color that is chosen is next to it, and stays.
+              well.current?.querySelector<HTMLElement>(`[data-well=${at}]`)?.focus()
+              onPlain(side)
             }}
           >
             Back to the theme
@@ -141,7 +162,7 @@ export function OwnColors({ look, name, shown, side, onSide, onWear, onLook, isS
           </Popup>
         )}
       </div>
-      <Readable look={look} side={side} shown={shown} onLook={onLook} off={off} />
+      <Readable {...{ look, side, shown, onLook, notes, onNotes, off }} />
     </section>
   )
 }
@@ -220,19 +241,17 @@ interface ReadableProps {
   /** The side that the window shows: the words here stand on that. */
   shown: Side
   onLook: (look: WholeLook) => void
+  notes: Notes
+  onNotes: (notes: Notes) => void
   off: string | undefined
 }
 
 /** Says whether everything can be read, and mends what can't. It never forbids a color. Its own words
     can be read whatever somebody picked: they stand in the colors of our first theme. */
-function Readable({ look, side, shown, onLook, off }: ReadableProps) {
+function Readable({ look, side, shown, onLook, notes: { kept, mended }, onNotes, off }: ReadableProps) {
   const colors = colorsOf(look, side)
   const says = JSON.stringify([look.theme, side, colors])
   const { colors: bad, says: why } = troubled(colors)
-  /** What was mended, and how it was before. Only as long as nothing else changes. */
-  const [mended, setMended] = useState<{ after: string; words: string; before: WholeLook } | null>(null)
-  /** The colors that somebody keeps although they can't be read well. */
-  const [kept, setKept] = useState<string | null>(null)
   const box = useRef<HTMLDivElement>(null)
   /** A press took away the button that had the focus. */
   const wasPressed = useRef(false)
@@ -250,7 +269,7 @@ function Readable({ look, side, shown, onLook, off }: ReadableProps) {
     const next = withOwn(look, side, own)
     const after = colorsOf(next, side)
     wasPressed.current = true
-    setMended({ after: JSON.stringify([next.theme, side, after]), words: fixedWords(colors, after, moved, surfaces), before: look })
+    onNotes({ kept, mended: { after: JSON.stringify([next.theme, side, after]), words: fixedWords(colors, after, moved, surfaces), before: ownOf(look, side) } })
     onLook(next)
   }
   const count = bad.length === 1 ? '1 color can’t be read well' : `${String(bad.length)} colors can’t be read well`
@@ -274,8 +293,8 @@ function Readable({ look, side, shown, onLook, off }: ReadableProps) {
               off={off}
               onPress={() => {
                 wasPressed.current = true
-                setMended(null)
-                onLook(mended.before)
+                onNotes({ kept, mended: null })
+                onLook(withOwn(look, side, mended.before))
               }}
             >
               Undo
@@ -304,7 +323,7 @@ function Readable({ look, side, shown, onLook, off }: ReadableProps) {
               off={off}
               onPress={() => {
                 wasPressed.current = true
-                setKept(says)
+                onNotes({ kept: says, mended })
               }}
             >
               Keep {bad.length === 1 ? 'it' : 'them'}

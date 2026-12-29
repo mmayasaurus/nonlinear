@@ -33,7 +33,23 @@
     display: flex;
     align-items: center;
     gap: 12px;
+    min-width: 0;
     margin-left: auto;
+
+    /* A long name ends with "…". The list has all of it. */
+    > .button {
+      flex: none;
+    }
+    > .button:has(> .looks-caret) {
+      flex: 0 1 auto;
+      min-width: 0;
+      max-width: 280px;
+
+      .title {
+        text-align: left;
+        white-space: normal;
+      }
+    }
   }
   .looks-scroll {
     flex: 1;
@@ -697,6 +713,11 @@
     }
     .button {
       margin-top: 13px;
+    }
+
+    p + strong {
+      display: block;
+      margin-top: 10px;
     }
   }
 

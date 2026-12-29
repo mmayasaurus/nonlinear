@@ -1,19 +1,20 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { Segments } from '../../parts/segments.tsx'
-import { toast } from '../../parts/toast.tsx'
+import { changed } from '../../theme/derive.ts'
 import { themes } from '../../theme/palettes.ts'
 import { PreferencesHead, type Saving, type Written } from '../preferences/head.tsx'
 import { ThemeTiles, type Tile } from '../preferences/theme-tiles.tsx'
 import { useSmallWindow } from '../shell/sidebar.tsx'
 import type { OwnFont, SavedLook, Side, WholeLook } from '../yours/made-of.ts'
-import { OwnColors } from './colors.tsx'
-import { Fonts } from './fonts.tsx'
+import { OwnColors, type Moved, type Notes } from './colors.tsx'
+import { Fonts, type BadFont } from './fonts.tsx'
 import { IconsAndRows } from './icons.tsx'
 import { LooksList, SaveLook } from './looks-list.tsx'
 import { Preview } from './preview.tsx'
-import { chooseSaved, nameOfLook, useMoreContrast, useSide, wearing, withBothSides } from './wear.ts'
+import { useWayBack } from './way-back.ts'
+import { chooseSaved, nameOfLook, ownOf, useMoreContrast, useSide, wearing, withBothSides, withOwn } from './wear.ts'
 import './appearance.css'
 
 export type AppearancePart = 'colors' | 'fonts' | 'icons'
@@ -33,8 +34,8 @@ export interface AppearanceProps {
   on: number | null
   saved: readonly SavedLook[]
   own: readonly OwnFont[]
-  /** Every step of a change, also while a color is dragged: the window wears it at once. `null`: what
-      the server has. */
+  /** Every step of a change, also while a color is moved: the window wears it at once. `null`: what
+      the server has, also when this page is left. */
   onWear: (look: WholeLook | null) => void
   /** What the look is from now on. `on`: the saved one that it comes from. */
   onLook: (look: WholeLook, on: number | null) => void
@@ -42,61 +43,74 @@ export interface AppearanceProps {
   onSave: (name: string, look: WholeLook, then: () => void) => void
   isSaving?: boolean
   saveRefused?: string | undefined
-  onName: (id: number, name: string) => void
+  /** `from`: the name that it had, as it was seen here. */
+  onName: (id: number, name: string, from: string) => void
   onTrash: (look: SavedLook) => void
-  onAddFont: (file: File) => void
+  /** All that were chosen or dropped at once and can be fonts. Files of one family are one font. */
+  onAddFont: (files: readonly File[]) => void
   isAddingFont?: boolean
-  fontRefused?: { file: string; why: string } | null
+  /** The files that the core couldn't use. A new list for each no. */
+  fontRefused?: readonly BadFont[]
   off?: string | undefined
 }
+
+const none: readonly BadFont[] = []
+const nameOfTheme = (theme: string) => themes.find(({ id }) => id === theme)?.name ?? 'this theme'
+const withMoved = (look: WholeLook, { side, color, hex }: Moved) => withOwn(look, side, changed(ownOf(look, side), color, hex))
 
 /** Preferences, Appearance: theme and colors, fonts, icons and rows, and the looks that were saved. */
 export function Appearance(props: AppearanceProps) {
   const { saving, written, part, onPart, saved, on, own, off } = props
   /** What was changed here and hasn't come back yet. */
   const [draft, setDraft] = useState<WholeLook | null>(null)
-  const look = draft ?? props.look
+  /** The one color that somebody moves right now. It isn't sent yet. */
+  const [moved, setMoved] = useState<Moved | null>(null)
+  const base = draft ?? props.look
+  // It goes on top of whatever is there, also of what another window chose in the middle of it.
+  const look = useMemo(() => (moved ? withMoved(base, moved) : base), [base, moved])
   /** What the server had when that was begun. When that changes, the server has the last word. */
   const [seen, setSeen] = useState({ look: props.look, saving })
   if (seen.look !== props.look || seen.saving !== saving) {
     setSeen({ look: props.look, saving })
     if (seen.look !== props.look || saving === 'failed') setDraft(null)
   }
-  const waits = useRef<{ timer: ReturnType<typeof setTimeout>; look: WholeLook; on: number | null } | null>(null)
-  const drop = () => {
-    if (waits.current) clearTimeout(waits.current.timer)
-    waits.current = null
-  }
-  const wear = (next: WholeLook) => {
-    setDraft(next)
-    props.onWear(next)
-    drop()
-    const send = () => {
-      waits.current = null
-      props.onLook(next, on)
-    }
-    waits.current = { timer: setTimeout(send, RESTS), look: next, on }
-  }
   const set = (next: WholeLook, from: number | null = on) => {
-    drop()
     setDraft(next)
-    props.onWear(next)
+    setMoved(null)
     props.onLook(next, from)
   }
-  // Whoever leaves the page in the middle of a drag means what they see.
+  const move = (next: Moved) => {
+    // Another color begins: the one before is done.
+    if (moved && (moved.color !== next.color || moved.side !== next.side)) set(look)
+    setMoved(next)
+  }
+  const send = useEffectEvent(() => { set(look) })
+  useEffect(() => {
+    if (!moved) return
+    const timer = setTimeout(() => { send() }, RESTS)
+    return () => { clearTimeout(timer) }
+  }, [moved])
+  // The window wears each step. Once there is nothing of its own here, it wears what the server has.
+  const isOwn = draft !== null || moved !== null
+  const wear = useEffectEvent(() => { props.onWear(isOwn ? look : null) })
+  useLayoutEffect(() => { wear() }, [look, isOwn])
+  // Whoever leaves the page in the middle of a move means what they see.
   const leave = useEffectEvent(() => {
-    const { current } = waits
-    drop()
-    if (current) props.onLook(current.look, current.on)
+    if (moved) props.onLook(look, on)
+    props.onWear(null)
   })
   useEffect(() => () => { leave() }, [])
-  // The server said no, or somebody else chose another one: the window wears that.
-  const lets = useEffectEvent(() => {
-    if (draft === null) props.onWear(null)
+
+  /** As it is now, for an Undo that comes later. */
+  const now = useRef({ look, on })
+  useLayoutEffect(() => {
+    now.current = { look, on }
   })
-  useEffect(() => {
-    lets()
-  }, [draft])
+  const offerBack = useWayBack((change) => {
+    const { look: to, on: from } = change(now.current)
+    set(to, from)
+  })
+  const [notes, setNotes] = useState<Notes>({ kept: null, mended: null })
 
   const shown = useSide(look.mode)
   const moreContrast = useMoreContrast()
@@ -111,17 +125,24 @@ export function Appearance(props: AppearanceProps) {
     set(chooseSaved(look, its), to)
     // Colors that nobody saved would be gone.
     if (!isAsSaved && look.own[its.theme] !== undefined) {
-      toast({
-        text: `${called} is on`,
-        note: `Your colors for ${themes.find((one) => one.id === its.theme)?.name ?? 'this theme'} weren’t saved as a look.`,
-        action: { name: 'Undo', icon: 'undo', onPress: () => { set(before, wasOn) } },
-        onlyWayBack: true,
-      })
+      offerBack(`${called} is on`, `Your colors for ${nameOfTheme(its.theme)} weren’t saved as a look.`, ({ look: { mode } }) => ({ look: { ...before, mode }, on: wasOn }))
     }
+  }
+  const toTheme = (its: Side) => {
+    const { theme } = look
+    const own = ownOf(look, its)
+    set(withOwn(look, its, {}))
+    offerBack(`${nameOfTheme(theme)} has its own colors again`, `The colors that you picked for the ${its} side are off.`, ({ look: to }) => ({ look: { ...withOwn({ ...to, theme }, its, own), theme: to.theme }, on }))
+  }
+  const toOneFont = () => {
+    const { app, ...parts } = look.fonts
+    const count = Object.keys(parts).length
+    set({ ...look, fonts: app ? { app } : {} })
+    offerBack('One font is everywhere now', `${String(count)} ${count === 1 ? 'part' : 'parts'} had one of ${count === 1 ? 'its' : 'their'} own.`, ({ look: to }) => ({ look: { ...to, fonts: { ...parts, ...to.fonts } }, on }))
   }
   const save = (
     <SaveLook
-      taken={saved.map((one) => one.name)}
+      taken={[...saved, ...themes].map((one) => one.name)}
       isSaving={props.isSaving ?? false}
       refused={props.saveRefused}
       off={off}
@@ -149,7 +170,7 @@ export function Appearance(props: AppearanceProps) {
       </div>
       <Scroller label="Preferences, Appearance" className="looks-scroll">
         {part === 'fonts' && (
-          <Fonts look={look} onLook={set} own={own} onAddFont={props.onAddFont} isAdding={props.isAddingFont ?? false} refused={props.fontRefused ?? null} isSmall={isSmall} off={off} />
+          <Fonts look={look} onLook={set} own={own} onAddFont={props.onAddFont} isAdding={props.isAddingFont ?? false} refused={props.fontRefused ?? none} onOneFont={toOneFont} isSmall={isSmall} off={off} />
         )}
         {part === 'icons' && <IconsAndRows look={look} onLook={set} off={off} />}
         {part === 'colors' && (
@@ -187,8 +208,11 @@ export function Appearance(props: AppearanceProps) {
                 shown={shown}
                 side={edited}
                 onSide={setSide}
-                onWear={wear}
+                onMove={move}
                 onLook={set}
+                onPlain={toTheme}
+                notes={notes}
+                onNotes={setNotes}
                 isSmall={isSmall}
                 off={off}
               />
