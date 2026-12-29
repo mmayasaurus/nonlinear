@@ -7,7 +7,7 @@ import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { callName } from './calls.ts'
 import { Lost, Refused } from './carrier.ts'
-import { asFrom, bothTexts, changedIn, changesLinks, changesOf, choiceOf, claimIn, confirmed, conflictsWithProof, DRAFT, draftAbout, draftsOf, eachChange, isDraftKey, isKeptIn, isTyped, isWritten, keeps, prefOf, prefThing, rebase, statusNumber, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
+import { asFrom, bothTexts, changedIn, changesLinks, changesOf, choiceOf, claimIn, confirmed, conflictsWithProof, DRAFT, draftAbout, draftsOf, eachChange, isDraftKey, isKeptIn, isTyped, isWritten, keeps, nameAfter, ownerName, prefOf, prefThing, rebase, statusNumber, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
 import { same } from './shown.ts'
 import { words } from './words.ts'
 
@@ -132,6 +132,8 @@ export interface Around {
   isOver: (why: Refused) => void
   /** What the server said last about a field, if this window knows it. */
   valueNow: (what: What, field: Field) => JsonValue | undefined
+  /** What the owner is called on the server, if this window knows it. */
+  ownerNow: () => string | null | undefined
   /** The same of a list of lines, which has to be asked for. Nothing if it isn't one. */
   listNow: (what: What, field: Field) => Promise<JsonValue> | undefined
   /** Whether the field of a check has these words already. */
@@ -791,6 +793,7 @@ export class Line {
   #take(one: Waiting, next?: Waiting) {
     if (next && one.state !== 'said') {
       this.#keepReason(one, next.op)
+      next.op = nameAfter(next.op, one.op)
       if ((one.held === words.overUnsure || one.held === words.overOlder) && next.held === words.over) next.held = words.overOlder
     }
     this.#all = this.#all.filter((other) => other !== one)
@@ -911,7 +914,11 @@ export class Line {
     // an issue the question loads that by itself, together with who it was.
     // Basics has the group setting, but only the refusal says how many would lose a label.
     const losses = clash && (clash.field === 'group' || clash.field === 'pick_one') && typeof clash.now === 'object' && clash.now !== null
-    const now = clash?.what && !('issue' in clash.what) && !losses && one.untilLoad === 0 ? this.#around.valueNow(clash.what, clash.field) : undefined
+    const beside = clash?.what && !('issue' in clash.what) && !losses ? clash.what : undefined
+    const now =
+      !clash || one.untilLoad !== 0 ? undefined
+      : ownerName(op) !== undefined ? this.#around.ownerNow()
+      : beside && this.#around.valueNow(beside, clash.field)
     return {
       key,
       op,

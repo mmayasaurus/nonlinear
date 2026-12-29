@@ -36,7 +36,7 @@ Find work:
   areas        The areas that open issues are in
   projects     The projects of your teams, each with its number
   mine         What you have claimed or own
-  search       Look through issues, comments, decisions and what was learned
+  search       Look through issues, comments, names of files, decisions and facts
 Read an issue:
   brief        Everything needed to start on it, in about a page
   view         Its state, files, questions and newest comments

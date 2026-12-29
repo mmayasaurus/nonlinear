@@ -8,6 +8,7 @@ import type { BackupsView } from '../wire/BackupsView.ts'
 import type { Basics } from '../wire/Basics.ts'
 import type { BeforeGoingBack } from '../wire/BeforeGoingBack.ts'
 import type { BeforeTrash } from '../wire/BeforeTrash.ts'
+import type { BrainPage } from '../wire/BrainPage.ts'
 import type { CameBack } from '../wire/CameBack.ts'
 import type { Changes } from '../wire/Changes.ts'
 import type { ClaimReply } from '../wire/ClaimReply.ts'
@@ -21,6 +22,7 @@ import type { HistoryLine } from '../wire/HistoryLine.ts'
 import type { Hit } from '../wire/Hit.ts'
 import type { HookChange } from '../wire/HookChange.ts'
 import type { HookPlace } from '../wire/HookPlace.ts'
+import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Joining } from '../wire/Joining.ts'
 import type { KeptCopies } from '../wire/KeptCopies.ts'
@@ -37,6 +39,7 @@ import type { Reported } from '../wire/Reported.ts'
 import type { RowsPage } from '../wire/RowsPage.ts'
 import type { RunsOn } from '../wire/RunsOn.ts'
 import type { SecondPlace } from '../wire/SecondPlace.ts'
+import type { Spent } from '../wire/Spent.ts'
 import type { Trash } from '../wire/Trash.ts'
 import type { Undone } from '../wire/Undone.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
@@ -120,7 +123,12 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   rows: RowsPage
   basics: Basics
   history: HistoryLine[]
+  has_event: boolean
   changes_since: Changes
+  brain: BrainPage
+  alike: IssueRow[]
+  time_spent: Spent
+  as_text: string
   trash: Trash
   before_trash: BeforeTrash
   before_join: Joining
@@ -249,7 +257,12 @@ const windowKinds = {
   rows: 'looks',
   basics: 'looks',
   history: 'looks',
+  has_event: 'looks',
   changes_since: 'looks',
+  brain: 'looks',
+  alike: 'looks',
+  time_spent: 'looks',
+  as_text: 'looks',
   trash: 'looks',
   before_trash: 'looks',
   before_join: 'looks',

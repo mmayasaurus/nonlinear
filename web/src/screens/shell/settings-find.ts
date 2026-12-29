@@ -251,9 +251,9 @@ export function settingsTarget(
 /** Converts live crew members to the quiet awareness strip items for the foot of SettingsSide. */
 export function onShiftFrom(members: readonly CrewMember[], crewHref: string): OnShiftAgent[] {
   return members
-    .filter(({ on_shift }) => on_shift)
-    .map(({ crew, work, on_shift }) => {
-      const { word, color } = doingNow(work, on_shift)
+    .filter(({ crew }) => crew.on_shift)
+    .map(({ crew, work }) => {
+      const { word, color } = doingNow(work, crew.on_shift)
       const loud = color === 'ask' || color === 'stuck' || color === 'prog'
       return {
         id: crew.id,
