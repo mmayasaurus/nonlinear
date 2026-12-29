@@ -275,6 +275,9 @@ test('while Nonlinear doesn’t answer nothing changes, and each thing says why'
   await graph(page).focus()
   await page.keyboard.press('Enter')
   await pointAt(page, graph(page))
+  await expect(says(page)).toBeVisible()
+  await page.mouse.down()
+  await page.mouse.up()
   expect(await called(page)).toEqual([])
   // Looking at it still works.
   await enter(page, 'Show as a table')
