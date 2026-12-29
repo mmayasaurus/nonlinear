@@ -273,12 +273,18 @@ export function useFocusBack(isOpen: boolean, returnTo: ReturnTo | undefined) {
     computer that comes later. Then the focus would be nowhere. */
 function focusOnceFree(to: HTMLElement) {
   if (!to.closest('[inert]')) return
+  const stop = () => {
+    looking.disconnect()
+    document.removeEventListener('focusin', stop)
+  }
   const looking = new MutationObserver(() => {
     if (to.isConnected && to.closest('[inert]')) return
-    looking.disconnect()
-    // Whoever went somewhere else meanwhile stays there.
-    if (document.activeElement === document.body) to.focus()
+    stop()
+    to.focus()
   })
+  // Whoever goes somewhere else meanwhile stays there. It can also be the next window, which opened
+  // in the place of this one, and knows by itself where the focus goes from there.
+  document.addEventListener('focusin', stop)
   looking.observe(document, { subtree: true, attributes: true, attributeFilter: ['inert'] })
 }
 
