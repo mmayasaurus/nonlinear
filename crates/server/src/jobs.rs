@@ -82,7 +82,6 @@ impl Jobs {
         self.job("housekeeping", Trouble::Housekeeping, |app| {
             app.store.tick()
         });
-        // As closely as at the start, until that was answered once.
         end_what_has_gone(&self.app);
         attempt(&self.app, LOOKING, true, still_runs::look_again);
         let (quiet, most) = (&mut self.quiet, self.app.settings.companion);
@@ -354,15 +353,19 @@ fn tell_and_mark_chats(app: &App, say_so: bool) {
     forget_what_was_told(app);
 }
 
-/// Ends the run of every program that has ended while Nonlinear was closed. Whatever goes wrong,
-/// the server goes on, and its rounds do this again until it has worked once.
+/// Look closely at the start and every ten minutes. A number can be taken again, or still
+/// belong to a program whose end nobody has asked for. A failed look is due again next round.
 pub(crate) fn end_what_has_gone(app: &App) {
     // Nobody works in a backup that is looked into, and it stays as it was.
-    if !app.is_only_looked_at() && !app.has_looked.load(Ordering::SeqCst) {
-        let what_runs = app.settings.what_runs;
+    if !app.is_only_looked_at() {
         attempt(app, LOOKING, true, |store| {
-            let was_answered = still_runs::look_at_all(store, what_runs)?;
-            app.has_looked.store(was_answered, Ordering::SeqCst);
+            let last = app.last_look.load(Ordering::SeqCst);
+            let now = store.elapsed().1;
+            if is_due((last >= 0).then_some(last), now, 10 * MINUTE)
+                && still_runs::look_at_all(store, app.settings.what_runs)?
+            {
+                app.last_look.store(now, Ordering::SeqCst);
+            }
             Ok(())
         });
     }

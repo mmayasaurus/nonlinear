@@ -345,6 +345,40 @@ async fn the_close_look_is_repeated_until_the_system_has_answered() {
     s.call(&next, on).await.ok();
 }
 
+/// The number is still taken, by another program or by one whose end nobody has asked for.
+#[tokio::test]
+async fn ten_minutes_after_a_full_look_the_number_alone_isnt_enough() {
+    for reused in [true, false] {
+        let s = Server::with(|settings| {
+            settings.what_runs = if reused {
+                |pids| {
+                    Some(vec![Process {
+                        pid: pids[0],
+                        began: "later".into(),
+                    }])
+                }
+            } else {
+                |_| Some(Vec::new())
+            };
+        });
+        let mut jobs = Jobs::new(Arc::clone(&s.app));
+        jobs.round();
+        let a = s.agent("agent-a").await.run("run-1");
+        s.call(&a, json!({"sign_on": {"wrapped": true}})).await.ok();
+        let process = Process {
+            pid: std::process::id(),
+            began: "earlier".into(),
+        };
+        assert!(s.store.runs_as(1, "run-1", &process).unwrap());
+        s.clock.advance(10 * MINUTE - 1);
+        jobs.round();
+        assert_eq!(s.store.launched().unwrap().len(), 1);
+        s.clock.advance(1);
+        jobs.round();
+        assert!(s.store.launched().unwrap().is_empty(), "reused: {reused}");
+    }
+}
+
 #[tokio::test]
 async fn sign_on_names_a_missing_account_folder_in_the_refusal() {
     let s = Server::new();

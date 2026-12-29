@@ -158,9 +158,8 @@ pub struct App {
     pub(crate) interrupted_through: AtomicI64,
     /// The runs of which nobody can say which process they are. The log has a line about each.
     pub(crate) unnamed: Mutex<BTreeSet<String>>,
-    /// The system has answered once, since this start, which of the programs from before still
-    /// run, and what came of that is saved.
-    pub(crate) has_looked: AtomicBool,
+    /// When the last full look at the running programs was saved, or -1 before the first.
+    pub(crate) last_look: AtomicI64,
     /// What `server.json` says about this server.
     pub(crate) here: ServerFile,
     /// Says to every page what changed.
@@ -241,7 +240,7 @@ impl App {
             couldnt_forget: AtomicBool::default(),
             interrupted_through: AtomicI64::new(interrupted_through),
             unnamed: Mutex::default(),
-            has_looked: AtomicBool::default(),
+            last_look: AtomicI64::new(-1),
             here,
             live,
             busy: Busy::default(),

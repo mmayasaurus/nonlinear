@@ -12,6 +12,7 @@ use nonlinear_core::{CoreError, Launched, Nameless, Store};
 use nonlinear_wire::Process;
 use rustix::io::Errno;
 use rustix::process::{Pid, test_kill_process};
+use tokio::sync::Semaphore;
 
 use crate::door::WhatRuns;
 
@@ -96,11 +97,45 @@ fn end(
 }
 
 fn in_time<T: Send + 'static>(ask: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    // Rounds and companions ask the same system. If it hangs, only the thread that
+    // asked can give its place back, even after its caller has stopped waiting.
+    static ROOM: Semaphore = Semaphore::const_new(8);
+    let place = ROOM.try_acquire().ok()?;
     let (say, said) = mpsc::channel();
     let asks = thread::Builder::new().name("what runs".into());
     asks.spawn(move || {
-        let _ = say.send(ask());
+        let answer = ask();
+        drop(place);
+        let _ = say.send(answer);
     })
     .ok()?;
     said.recv_timeout(LONGEST).ok()
+}
+
+/// A timeout lets the caller go on. The system can still be busy with the question.
+#[test]
+#[allow(clippy::unwrap_used)]
+fn eight_unanswered_questions_leave_no_room_for_another_even_after_the_timeout() {
+    let (began, started) = mpsc::channel();
+    let mut waiting = Vec::new();
+    thread::scope(|scope| {
+        for _ in 0..8 {
+            let (go, wait) = mpsc::channel::<()>();
+            waiting.push(go);
+            let began = began.clone();
+            scope.spawn(move || {
+                let answer = in_time(move || {
+                    began.send(()).unwrap();
+                    let _ = wait.recv();
+                });
+                assert_eq!(answer, None);
+            });
+        }
+    });
+    for _ in 0..8 {
+        started.recv_timeout(LONGEST).unwrap();
+    }
+    let answer = in_time(|| true);
+    drop(waiting);
+    assert_eq!(answer, None);
 }
