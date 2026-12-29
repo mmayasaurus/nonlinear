@@ -1,0 +1,413 @@
+import { useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { Icon } from '../../icons/icon.tsx'
+import { StatusMark } from '../../icons/marks.tsx'
+import { useClock, When, when } from '../../parts/ago.tsx'
+import { Button } from '../../parts/button.tsx'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { useNextLine } from '../../parts/lines.ts'
+import { listed } from '../../parts/listed.ts'
+import { Words } from '../../parts/long-words.tsx'
+import type { Snapshot } from '../../wire/Snapshot.ts'
+import { PreferencesColumn, PreferencesHead, type PreferencesPages } from '../preferences/head.tsx'
+import { counted, sizeInWords } from '../said/said.ts'
+import { inGroups, sharingADay, type BackupGroup, type Often } from './groups.ts'
+import './backups.css'
+
+/** The folder that every backup is copied to as well. */
+export interface SecondPlace {
+  kind: 'cloud' | 'disk' | 'folder'
+  /** Such as "iCloud Drive", or the name of the disk or the folder. */
+  name: string
+  /** When the newest copy in it was made. */
+  lastCopy: number | null
+  /** `away`: the disk isn't there. `same_disk`: it works, but it is on the disk where
+      Nonlinear's own backups are. */
+  state: 'works' | 'same_disk' | 'away' | 'failed'
+  /** Why it failed and what to do, in the server's words. */
+  why?: string
+}
+
+export interface BackupsProps {
+  pages: PreferencesPages
+  /** Every backup on this Mac, in any order. */
+  snapshots: readonly Snapshot[]
+  /** What all of them take on the disk, with their files. */
+  bytes: number
+  /** The last one didn't work: why and what to do, in the server's words. */
+  failed: string | null
+  second: SecondPlace | null
+  /** What a backup that was being put back left behind when Nonlinear was cut off. */
+  leftover: { bytes: number; at: number } | null
+  /** One is being made now. */
+  isRunning: boolean
+  onBackUp: () => void
+  onShowInFinder: () => void
+  /** Opens the Mac's window to choose a folder. */
+  onChooseSecond: () => void
+  onTakeAway: () => void
+  /** What is left over is being taken away now. */
+  isTakingAway?: boolean
+  /** Opens a copy of it in a window of its own. The backup stays as it is. */
+  onLookInside: (snapshot: Snapshot) => void
+  /** The one that is being opened. It takes a moment. */
+  opening?: Snapshot | null
+  off?: string | undefined
+}
+
+const DAY = 24 * 60 * 60_000
+
+/** Preferences, the page of the backups. */
+export function Backups({
+  pages, snapshots, bytes, failed, second, leftover, isRunning,
+  onBackUp, onShowInFinder, onChooseSecond, onTakeAway, isTakingAway = false, onLookInside, opening = null, off,
+}: BackupsProps) {
+  const times = snapshots.map(({ at }) => at)
+  const newest = times.length === 0 ? null : Math.max(...times)
+  const oldest = times.length === 0 ? null : Math.min(...times)
+  const groups = useGroups(snapshots)
+  const places = useRef<HTMLUListElement>(null)
+  // The backups are made, but something about the second place is wrong.
+  const warned = failed === null && newest !== null && (second?.state === 'same_disk' || second?.state === 'failed')
+  const state = failed !== null ? 'trouble' : newest === null ? 'none' : warned ? 'warned' : 'fine'
+  return (
+    <div className="prefs">
+      <PreferencesHead on="backups" pages={pages} />
+      <PreferencesColumn label="Preferences, Backups">
+        <div className="backups-now" data-state={state}>
+          {/* Not the mark of "all is well" beside a "but". */}
+          <StatusMark kind={{ trouble: 'stuck', none: 'todo', warned: 'progress', fine: 'done' }[state]} size={22} silent />
+          <p role="status">
+            <strong>
+              {failed !== null
+                ? 'The last backup didn’t work.'
+                : newest === null
+                  ? 'There is no backup yet.'
+                  : warned
+                    ? 'Backups on this Mac are working.'
+                    : 'Backups are working.'}
+            </strong>{' '}
+            {failed !== null ? (
+              newest === null ? 'There is no earlier one either.' : 'Your earlier ones are still there.'
+            ) : newest === null ? (
+              'The first one is made within the hour.'
+            ) : second?.state === 'same_disk' ? (
+              'But the second folder is on the same disk.'
+            ) : second?.state === 'failed' ? (
+              'But the last copy in the second folder didn’t work.'
+            ) : (
+              <>
+                The last one is from <When at={newest} form="at" />.
+              </>
+            )}
+          </p>
+          <Button look={failed === null ? 'secondary' : 'primary'} isPending={isRunning} onPress={onBackUp} off={off}>
+            {failed === null ? 'Back up now' : 'Try again'}
+          </Button>
+        </div>
+
+        {/* It can have the focus, for the moment after what is left over went. */}
+        <ul className="backups-box" ref={places} tabIndex={-1} aria-label="Where your backups are">
+          <Place
+            mark={<StatusMark kind={failed === null ? 'done' : 'stuck'} silent />}
+            name="On this Mac"
+            says={
+              failed === null ? (
+                newest === null || oldest === null ? (
+                  'Nothing yet.'
+                ) : (
+                  <>
+                    {counted(snapshots.length, 'backup')}, {sizeInWords(bytes)}. The oldest is from{' '}
+                    <When at={oldest} form="on" />.
+                  </>
+                )
+              ) : newest === null ? (
+                'No backup yet'
+              ) : (
+                <>
+                  No new backup since <When at={newest} form="near" />
+                </>
+              )
+            }
+            tone={failed === null ? 'quiet' : 'stuck'}
+            because={failed ?? undefined}
+          >
+            <Button look="quiet" onPress={onShowInFinder} off={off}>
+              Show in Finder
+            </Button>
+          </Place>
+          <Second second={second} onChoose={onChooseSecond} off={off} />
+        </ul>
+
+        {leftover && (
+          <Leftover
+            {...leftover}
+            onTakeAway={onTakeAway}
+            isTakingAway={isTakingAway}
+            returnTo={() => places.current}
+            off={off}
+          />
+        )}
+
+        {groups.length > 0 && (
+          <section className="backups-times" aria-label="Go back to an earlier time">
+            <h2>Go back to an earlier time</h2>
+            <p>Look inside first. Nothing changes until you say so.</p>
+            <div className="backups-box">
+              {groups.map((group) => (
+                <Times key={group.often} {...group} opening={opening} onLookInside={onLookInside} off={off} />
+              ))}
+            </div>
+          </section>
+        )}
+      </PreferencesColumn>
+    </div>
+  )
+}
+
+interface LeftoverProps {
+  bytes: number
+  at: number
+  onTakeAway: () => void
+  isTakingAway: boolean
+  returnTo: ReturnTo
+  off: string | undefined
+}
+
+/** What a backup that was being put back left behind. When it is taken away, this box goes
+    with the focus in it, and the list of the places above has it then. */
+function Leftover({ bytes, at, onTakeAway, isTakingAway, returnTo, off }: LeftoverProps) {
+  const box = useGoesAway<HTMLUListElement>(returnTo)
+  return (
+    <ul className="backups-box backups-left" ref={box}>
+      <Place
+        mark={<Icon name="folder" size={20} color="mut" />}
+        name="Something is left over"
+        says={sizeInWords(bytes)}
+        tone="quiet"
+        because={
+          <>
+            Nonlinear was cut off on <When at={at} form="plain" /> while it put a backup back. What it had begun is of
+            no use any more. You lose nothing if you take it away.
+          </>
+        }
+      >
+        <Button onPress={onTakeAway} isPending={isTakingAway} off={off}>
+          Take it away
+        </Button>
+      </Place>
+    </ul>
+  )
+}
+
+/** The groups, and anew only when one of the backups goes into another. */
+function useGroups(snapshots: readonly Snapshot[]): BackupGroup[] {
+  // The clock takes words and numbers only. An hour is fine enough for days and months.
+  const hour = useClock((now) => Math.floor(now / 3_600_000))
+  return inGroups(snapshots, (hour + 1) * 3_600_000 - 1)
+}
+
+interface PlaceProps {
+  mark: ReactElement
+  name: string
+  says: ReactNode
+  tone: 'quiet' | 'soon' | 'stuck'
+  /** Why, and what to do. */
+  because?: ReactNode
+  children: ReactNode
+}
+
+function Place({ mark, name, says, tone, because, children }: PlaceProps) {
+  return (
+    <li className="backups-place">
+      {mark}
+      <div>
+        <h2>
+          <Words>{name}</Words>
+        </h2>
+        <p className={`backups-says backups-says-${tone}`}>{says}</p>
+        {because !== undefined && <p>{typeof because === 'string' ? <Words>{because}</Words> : because}</p>}
+      </div>
+      {children}
+    </li>
+  )
+}
+
+function Second({ second, onChoose, off }: { second: SecondPlace | null; onChoose: () => void; off: string | undefined }) {
+  // A disk that is unplugged every evening is no trouble before its newest copy is a day old.
+  const isOld = useClock((now) => now - (second?.lastCopy ?? 0) > DAY)
+  if (second === null) {
+    return (
+      <Place
+        mark={<StatusMark kind="todo" silent />}
+        name="Nowhere else yet"
+        says="If this Mac is lost, your backups are lost with it."
+        tone="soon"
+        because="Choose a folder on another disk, or one that is copied to the internet by itself."
+      >
+        <Button onPress={onChoose} off={off}>
+          Choose…
+        </Button>
+      </Place>
+    )
+  }
+  const { kind, name, lastCopy, state, why } = second
+  const where = { cloud: `In ${name}`, disk: `On the disk “${name}”`, folder: `In the folder “${name}”` }[kind]
+  const last = lastCopy === null ? 'There is no copy in it yet.' : (
+    <>
+      The last copy is from <When at={lastCopy} form="at" />.
+    </>
+  )
+  if (state === 'works' || (state === 'away' && !isOld)) {
+    return (
+      <Place
+        mark={<StatusMark kind="done" silent />}
+        name={where}
+        says={
+          <>
+            {state === 'away' && 'It isn’t connected now. '}
+            {last}
+          </>
+        }
+        tone="quiet"
+      >
+        <Button look="quiet" onPress={onChoose} off={off}>
+          Choose another…
+        </Button>
+      </Place>
+    )
+  }
+  const said = {
+    same_disk: {
+      mark: 'progress',
+      says: 'It is on the same disk',
+      because: 'If this disk breaks, both are gone. Choose a folder on another disk, or one that is copied to the internet by itself.',
+    },
+    away: {
+      mark: 'todo',
+      says: 'It can’t be reached',
+      because: <>Connect the disk it’s on, or choose another folder. {last}</>,
+    },
+    failed: {
+      mark: 'stuck',
+      says: 'The last copy didn’t work',
+      because: (
+        <>
+          {why !== undefined && <Words>{`${why} `}</Words>}
+          {last}
+        </>
+      ),
+    },
+  }[state]
+  return (
+    <Place
+      mark={<StatusMark kind={said.mark} silent />}
+      name={where}
+      says={said.says}
+      tone={state === 'failed' ? 'stuck' : 'soon'}
+      because={said.because}
+    >
+      <Button onPress={onChoose} off={off}>
+        Choose…
+      </Button>
+    </Place>
+  )
+}
+
+/** How each group is called, and how many of it are shown at first. */
+const kinds: Record<Often, { title: string; first: number }> = {
+  hour: { title: 'Every hour', first: 3 },
+  day: { title: 'Every day', first: 1 },
+  month: { title: 'Every month', first: 2 },
+}
+
+interface TimesProps extends BackupGroup {
+  opening: Snapshot | null
+  onLookInside: (snapshot: Snapshot) => void
+  off: string | undefined
+}
+
+function Times({ often, snapshots, opening, onLookInside, off }: TimesProps) {
+  const [isOpen, setIsOpen] = useState(false)
+  const { title: name, first } = kinds[often]
+  const rest = snapshots.slice(first)
+  // How many there are, and not how many days or months: several can be of one day.
+  const more = useClock((now) => {
+    const count = `${String(rest.length)} more`
+    if (often !== 'hour') return count
+    const days = [...new Set(rest.map(({ at }) => when(at, now, 'on')))]
+    return days.length <= 2 ? `${count} from ${listed(days)}` : `${count}, back to ${days.at(-1) ?? ''}`
+  })
+  const shared = sharingADay(snapshots)
+  // The next backup pushes the last one that shows out of the list.
+  const list = useNextLine()
+  return (
+    <section aria-label={name}>
+      <h3 className="backups-often">{name}</h3>
+      <ul ref={list}>
+        {(isOpen ? snapshots : snapshots.slice(0, first)).map((snapshot) => (
+          <Time
+            key={snapshot.dir}
+            snapshot={snapshot}
+            form={often === 'hour' ? 'line' : often === 'day' ? 'date' : 'plain'}
+            withTime={shared.has(snapshot.dir)}
+            isOpening={opening?.dir === snapshot.dir}
+            onLookInside={onLookInside}
+            off={off}
+          />
+        ))}
+      </ul>
+      {rest.length > 0 && (
+        <div className="backups-more">
+          {/* It stays where it is, and keeps the focus. */}
+          <Button
+            look="quiet"
+            size="small"
+            icon={isOpen ? 'undo' : 'plus'}
+            aria-expanded={isOpen}
+            again
+            onPress={() => {
+              setIsOpen(!isOpen)
+            }}
+          >
+            {isOpen ? 'Show fewer' : more}
+          </Button>
+        </div>
+      )}
+    </section>
+  )
+}
+
+interface TimeProps {
+  snapshot: Snapshot
+  form: 'line' | 'date' | 'plain'
+  /** Another one of the same group is from the same day, so the day alone doesn't say which. */
+  withTime: boolean
+  isOpening: boolean
+  onLookInside: (snapshot: Snapshot) => void
+  off: string | undefined
+}
+
+function Time({ snapshot, form, withTime, isOpening, onLookInside, off }: TimeProps) {
+  const words = useClock((now) => {
+    const day = when(snapshot.at, now, form)
+    // By the hour the line has its time already.
+    return withTime && form !== 'line' ? `${day}, ${when(snapshot.at, now, 'time')}` : day
+  })
+  return (
+    <li className="backups-time" data-key={snapshot.dir}>
+      <Icon name="away" size={17} color="mut" />
+      <span>{words}</span>
+      <Button
+        look="text"
+        label={`Look inside, ${words}`}
+        isPending={isOpening}
+        onPress={() => {
+          onLookInside(snapshot)
+        }}
+        off={off}
+      >
+        {isOpening ? 'Opening…' : 'Look inside'}
+      </Button>
+    </li>
+  )
+}

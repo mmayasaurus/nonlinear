@@ -5,6 +5,7 @@ import { Button } from '../parts/button.tsx'
 import { Answer, Choices, Swatches } from '../parts/choices.tsx'
 import { Dialog } from '../parts/dialog.tsx'
 import { Empty } from '../parts/empty.tsx'
+import { FieldAsk } from '../parts/field-ask.tsx'
 import { Field } from '../parts/field.tsx'
 import { Found } from '../parts/found.tsx'
 import { Keys } from '../parts/keys.tsx'
@@ -15,6 +16,7 @@ import { PageHead } from '../parts/page-head.tsx'
 import { Picker, type PickerChoice } from '../parts/picker.tsx'
 import { Ask, Popup } from '../parts/popup.tsx'
 import { Question, type QuestionProps } from '../parts/question.tsx'
+import { Refused } from '../parts/refused.tsx'
 import { Segments } from '../parts/segments.tsx'
 import { Settings, SettingsLine } from '../parts/settings.tsx'
 import { Chip, Switch, Tick } from '../parts/tick.tsx'
@@ -95,6 +97,17 @@ const ask = (more: Partial<Parameters<typeof Ask>[0]>) => (
   </On>
 )
 
+// What stands with its field comes from the screen, which sees to those texts itself.
+const fieldAsk = (more: { title?: string; about?: string; answers?: ReactNode }) => (
+  <On>
+    {(anchor) => (
+      <FieldAsk title={more.title ?? 'What shows it?'} about={more.about ?? 'A line'} answers={() => more.answers ?? <Button>Tick it</Button>} anchor={anchor} isOpen>
+        <Field label="What you saw" hideLabel />
+      </FieldAsk>
+    )}
+  </On>
+)
+
 const both = (more: { title?: string; note?: ReactNode; press?: string; sub?: ReactNode }) => {
   const value = { title: 'One', face: <i />, note: 'Now', press: 'Keep it', text: 'One text.', onPress: nothing }
   return (
@@ -138,6 +151,7 @@ const question = (ask: Partial<AskView>, more: Partial<QuestionProps> = {}) => (
     ask={{ ...asked, ...ask }}
     writing={{ drafts: {}, write: nothing, putAway: nothing, throwAway: nothing }}
     sending={{ isSaving: false, refused: undefined }}
+    onItsWay={undefined}
     onAnswer={nothing}
     {...more}
   />
@@ -148,6 +162,7 @@ const verdict = (refused: string | undefined, names = {}) => (
     finishedAt={1_766_000_000_000}
     writing={{ drafts: {}, write: nothing, putAway: nothing, throwAway: nothing }}
     sending={{ isSaving: false, refused }}
+    onItsWay={undefined}
     names={names}
     onAccept={nothing}
     onSendBack={nothing}
@@ -245,6 +260,9 @@ export const places: Record<string, Words> = {
   'Ask, before the title': (text) => ask({ lead: text }),
   'Ask, answers': (text) => ask({ answers: text }),
   'Ask, words': (text) => ask({ children: text }),
+  'FieldAsk, title': (text) => fieldAsk({ title: text }),
+  'FieldAsk, what it is about': (text) => fieldAsk({ about: text }),
+  'FieldAsk, answers': (text) => fieldAsk({ answers: text }),
   'PageHead, title': (text) => <PageHead title={text} />,
   'PageHead, a page': (text) => <PageHead title="Usage" tabs={[{ id: 'one', name: text, href: '#one' }]} page="one" />,
   'PageHead, at the right': (text) => <PageHead title="Usage">{text}</PageHead>,
@@ -257,6 +275,8 @@ export const places: Record<string, Words> = {
   'Question, the answer so far': (text) => question({}, { was: text }),
   'Question, about': (text) => question({}, { about: text }),
   'Question, why it was not sent': (text) => question({}, { sending: { isSaving: false, refused: text } }),
+  'Question, own words on their way': (text) => question({}, { onItsWay: { answer: text } }),
+  'Refused': (text) => <Refused>{text}</Refused>,
   'Settings, what it is for': (text) => settings(<SettingsLine name="One" />, { intro: text }),
   'Settings, foot': (text) => settings(<SettingsLine name="One" />, { foot: text }),
   'SettingsLine, name': (text) => settings(<SettingsLine name={text} />),

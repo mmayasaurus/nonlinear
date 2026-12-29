@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { draftAfter, textOf } from './drafts.ts'
+import { draftAfter, restAfter, textOf } from './drafts.ts'
 
 test('a draft goes when the server has just what it says', () => {
   expect(draftAfter({ from: '', text: 'first' }, 'first')).toBeNull()
@@ -15,6 +15,19 @@ test('what was written on while it was on its way stays, and goes on from what w
   expect(draftAfter({ from: 'A title', text: '' }, 'A title one')).toEqual({ from: 'A title one', text: '' })
   // A space more is a letter more. Nothing is cut off here.
   expect(draftAfter({ from: '', text: 'first ' }, 'first')).toEqual({ from: 'first', text: 'first ' })
+})
+
+test('of something new, only the words that were sent go out of the field', () => {
+  expect(restAfter({ from: '', text: 'first' }, 'first')).toBeNull()
+  expect(restAfter(undefined, 'first')).toBeNull()
+  expect(restAfter({ from: '', text: 'first, and more' }, 'first')).toEqual({ from: '', text: ', and more' })
+  // What kept the two apart isn't needed any more. A space at the beginning of a line stays.
+  expect(restAfter({ from: '', text: 'first\n \n  second\n\nthird' }, 'first')).toEqual({ from: '', text: '  second\n\nthird' })
+  // A line that is still empty is nothing that somebody wrote.
+  expect(restAfter({ from: '', text: 'first \n' }, 'first')).toBeNull()
+  // Whoever changed the beginning keeps all of it.
+  const changed = { from: '', text: 'The first, and more' }
+  expect(restAfter(changed, 'first')).toBe(changed)
 })
 
 test('a field shows the draft, or what stands there', () => {

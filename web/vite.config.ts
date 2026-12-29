@@ -54,10 +54,17 @@ export default defineConfig(({ mode }) => ({
       outDir: 'node_modules/.dev',
       rolldownOptions: { input: 'dev.html' },
     }),
+    // And with the window around screens that are made up: `vite build --mode shell`.
+    ...(mode === 'shell' && {
+      outDir: 'node_modules/.shell',
+      rolldownOptions: { input: 'shell.html' },
+    }),
   },
   preview: { headers: { 'Content-Security-Policy': POLICY } },
   test: {
     // The files in tests/ belong to Playwright.
     include: ['{src,scripts}/**/*.test.{ts,tsx}'],
+    // Vitest hands out empty style sheets, also where the page takes one as a text.
+    css: { include: [/\.css\?raw$/] },
   },
 }))

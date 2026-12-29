@@ -13,12 +13,9 @@ from screens import MUT
 from teams import GRIP, dot
 
 # ------------------------------------------------ Two more themes, and one that somebody made
-# Marigold: warm paper, plum and brass. Sea Glass: green water and coral. Both keep to every rule of check_contrast().
+# The colors of Marigold ("gold") and Sea Glass ("sea") are in kit.py. "own" is Rainy Sunday, a look of somebody's own.
 MORE = {
- "gold-l": "#FBE4AE #FFFAEE #FFFFFF #FFF2D6 #33200F #745842 #EFD9A8 #F6D68B #A23A90 #FFFFFF #F6E3F0 #965501 #1967AB #804CB3 #1F743B #BE2F2C #A23A90",
- "gold-d": "#1F1226 #2A1931 #37223F #24152B #FBF1E3 #BA9DB7 #523A5B #47304F #D59D01 #1F1226 #4A3536 #CD8134 #549AC9 #B97FC6 #49A46E #E2726B #D59D01",
- "sea-l": "#BFEBE0 #F4FDFA #FFFFFF #E2F7F1 #07302F #325F62 #B5DDD3 #A3DDCF #BE2148 #FFFFFF #FFE4E6 #8C5700 #2863AB #7F46B4 #13723B #BA2D1F #BE2148",
- "sea-d": "#04262B #083339 #0F4147 #062C32 #E9FBF6 #99C8C8 #1F5B61 #17545A #F78495 #04262B #4A3440 #D09F38 #61AFDA #C295E3 #41BB7F #F88876 #F78495",
+ **T_MORE,
  "own-l": "#E9DDFB #FBF7FF #FDFCFF #F4EFF9 #2B1B4A #5D5075 #DCD6E4 #D6CAE9 #744BBB #FFFFFF #F2EBFD #835B06 #2460B7 #8E44A3 #057244 #BA2B28 #744BBB",
  "own-d": "#17112B #1F1838 #2A2247 #1A1430 #F3EEFF #A59DC0 #433868 #372C5C #AC95EF #17112B #3A2F63 #BB881A #5F95CC #BA7ABE #41A26E #DE6F68 #AC95EF",
 }

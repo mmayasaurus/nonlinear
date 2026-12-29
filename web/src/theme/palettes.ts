@@ -10,6 +10,8 @@ export const themes: readonly [Theme, ...Theme[]] = [
   { id: 'black-sheep', name: 'Black Sheep' },
   { id: 'indigo', name: 'Indigo' },
   { id: 'madder', name: 'Madder' },
+  { id: 'marigold', name: 'Marigold' },
+  { id: 'sea-glass', name: 'Sea Glass' },
 ]
 
 /** The names of the colors, by their job. Each block in themes.css has them all. */
@@ -18,3 +20,5 @@ export const colors = [
   'prog', 'rev', 'check', 'done', 'stuck', 'ask',
 ] as const
 export type Color = (typeof colors)[number]
+/** One side of a theme, each color as `#rrggbb`. */
+export type Colors = Record<Color, string>
