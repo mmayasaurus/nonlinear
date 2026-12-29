@@ -400,6 +400,8 @@ test.describe('the page of an issue', () => {
     // Somebody else shows the next one, and it can be taken back here.
     const agent = await nonlinear.asAgent('agent-a')
     await agent.call({ claim: { id, anyway: false, with: [] } })
+    // Nobody shows a line to work without having read it as it is now.
+    await agent.call({ brief: { id, part: null } })
     await agent.call({ prove: { id, line: 2, text: 'Blue.', attachment: null } })
     await expect(means).toContainText('2 of 5 shown to work')
     await does(2, 'It has to be shown again')
