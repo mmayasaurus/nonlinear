@@ -46,7 +46,7 @@ The first choice is in bold. What a number below fills in can be any other numbe
 | Close quiet issues | **Never** / after 180 days | "An old issue is often a finding that nobody read." | Automations. 29 |
 | Open parts of an issue that you accept | **Ask me** / Leave them open / Cancel them / Mark them done | "Done without proof." | Team, Proof. 29 |
 | A canceled issue's pull requests | **Ask me** / Close them / Leave them | "It closes them in your name on GitHub." | A repository's page. 31 |
-| Write down what is said in a film | **Yes, on this Mac** / When I press / No | "A long film keeps the Mac busy." | Files. 34 |
+| Write down what is said in a film | **Yes, on this Mac** / When I press / No | "A long film keeps the Mac busy." | Preferences, General, under "More options". 34 |
 | A channel for each project; what may be asked in Slack | **By hand** / For each new one · **Nothing** / Look and file | "Whoever writes there can read your issues." | Slack's page, in sight. 36 |
 
 ### What it won't do
@@ -182,7 +182,7 @@ function readFilter(kept: unknown): Filter                 // a flat list from b
 interface View { …; v: number; thenBy: GroupBy | null; order: readonly Value[]; thenOrder: readonly Value[]; nested: boolean; folded: readonly string[] }
 interface Group { …; inside: readonly Group[]; parts: number }
 ```
-`v` is 2 here. **Whoever adds a field to a view or a kind of condition later makes it one higher** (stage 4's Task 5, 9b's Task 2, Task 8 here), so an older program shows such a view and never saves over it.
+`v` is 2 here. **Whoever adds a field to a view or a kind of condition later makes it one higher** (stage 4's Task 5, 9a's new fields, 9b's Task 2, Task 8 here). The number is given when a pull request is merged, not when it is begun, as with the files for the tables. So an older program shows such a view and never saves over it.
 - [ ] **Step 1: Write the failing tests:** `a_flat_list_reads_as_all`; `any_in_all_and_all_in_any`, five deep; `an_empty_group_holds_for_all`; `what_nobody_can_read_shows_everything_and_says_so`; `two_groupings_give_groups_in_groups`; `own_order_first_then_the_usual_one` (a new status stands at the end); `a_part_lies_under_its_issue_in_the_same_group`; `a_part_whose_issue_isnt_shown_stands_alone_and_names_it`; `the_same_rows_always_give_the_same_order`; `five_thousand_in_two_groupings_take_under_50_ms`.
 - [ ] **Step 2: Run, implement, run.** The filter menu goes on with its flat list (`conditionBy` and `withCondition` in `choices.tsx` read and change only what stands at the top), and says "2 groups" where a view has some. **Commit.** `git commit -m "web: let a view hold groups of conditions, two groupings and nested parts"`
 
@@ -206,7 +206,7 @@ interface Group { …; inside: readonly Group[]; parts: number }
 
 **Files:** Create: `NNNN_status_since.sql`. Modify: `crates/core/src/{teams,moved_issues,edit_issue,issues,rows}.rs`, `crates/wire/src/{rows,window}.rs`, `view.ts`, `arrange.ts`, `row.tsx`; later stage 4's `columns.ts` and 9b's measures. Test: `crates/core/tests/in_status.rs`, `arrange.test.ts`. **Waits for:** nothing; its part in a view for Task 5, the column for stage 4's Task 10, the measure for 9b's Task 9
 
-**Interfaces. Produces:** `issues.status_since`, which every row brings along. `put_in` sets it, and a move to a team where the issue gets another kind of status. Their events note the time from before beside the status, so taking one back gives it back. An event from before this has no such note: then it is read once from the history, as is every issue when the column comes. `WindowOp::InStatuses { id } -> Vec<(i64, Ms)>`, from the history of that one issue, without what was taken back; in a view `FilterBy` and `SortBy` get `in_status` (more than so many days; longest first), and `Show` too.
+**Interfaces. Produces:** `issues.status_since`, which every row brings along. `put_in` sets it, and a move to a team where the issue gets another kind of status. Their events note the time from before beside the status, so taking one back gives it back. An event from before this has no such note: then it is read once from the history, as is every issue when the column comes. `WindowOp::InStatuses { id } -> Vec<(i64, Ms)>`, from the history of that one issue, without what was taken back; in a view `FilterBy` and `SortBy` get `in_status` (more than so many days; longest first), and `Show` too, and `v` goes up by one. If stage 4's Task 5 is there, its cases go into `cases.json`.
 
 - [ ] **Step 1: Write the failing tests:** `a_comment_doesnt_start_it_again`; `a_move_to_a_team_with_the_same_kind_of_status_goes_on`; `undo_gives_the_time_back`, of a move to another team too, and of a change from before the upgrade; `a_second_visit_is_added_up`; `a_renamed_status_keeps_its_time`; `snooze_goes_on_counting`; `it_is_never_negative`; `rows_still_come_in_under_150_ms`, 5,000 of them; more than 7 days in review as a filter, also at midnight. A card says it only from a week on, and beside "Stuck" it says since when.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core, web: say how long an issue has been in its status"`
@@ -342,11 +342,11 @@ The text is short: `non start TST-12`, `non brief TST-12`, then the owner's own 
 
 ### Task 22: What a project's tests need
 
-**Files:** Create: `crates/server/src/run_needs.rs`, `NNNN_run_needs.sql`. Modify: `crates/non/src/{start,run}.rs`, 6b's `starts.rs`, `web/pane/`, a repository's page. Test: `crates/server/tests/run_needs.rs`, `crates/non/tests/run_with.rs`. **Waits for:** stage 3's Task 5, 12a's Task 5a (the Keychain). **Goes in before 6b's first real goal**
+**Files:** Create: `crates/server/src/run_needs.rs`, `NNNN_run_needs.sql`. Modify: `crates/non/src/{start,run}.rs`, 6b's `starts.rs`, `web/pane/`, a repository's page. Test: `crates/server/tests/run_needs.rs`, `crates/non/tests/run_with.rs`. **Waits for:** stage 3's Task 5. The Keychain is there (`safe.rs`). **Goes in before 6b's first real goal**
 
 **Interfaces. Produces:** `run_needs(id, repo_id, how CHECK(how IN ('copy','keep')), name, seen_sha)`; `non run --with DATABASE_URL -- npm test`; `Needs { missing: Vec<String>, copied: Vec<String>, kept: Vec<String> }` for `non start` and for a run.
 
-- [ ] **Step 1: Write the failing tests:** `at_first_it_only_names_what_git_leaves_out`; `only_ticked_files_are_copied_into_a_new_worktree`, and one that changed since says so; a file that may hold passwords stands there as a name, and ticking it says that agents, and the company of each, can read it then; `a_kept_value_is_in_no_row_file_backup_or_log`; `only_the_named_command_gets_it`; `if_it_prints_it_the_kept_output_has_it_blacked_out`; `it_never_says_hidden` ("Whoever starts a command can also print the value"); `values_go_in_only_through_the_pane`; `ready_works_with_them`.
+- [ ] **Step 1: Write the failing tests:** `at_first_it_only_names_what_git_leaves_out`; `only_ticked_files_are_copied_into_a_new_worktree`, and one that changed since says so; a file that may hold passwords stands there as a name, and ticking it says that agents, and the company of each, can read it then; `a_kept_value_is_in_no_row_file_backup_or_log`; `only_the_named_command_gets_it`; `the_name_of_a_paid_key_is_refused` (each in `PAID` of `crates/wire/src/paid.rs`, when it is saved and when a command starts, with and without `--test`: "This one costs money. It belongs under API keys, where it is counted."); `with_and_test_go_together` (the plan for API keys, Task 6b: `--test` alone gives the names of a company's key); `if_it_prints_it_the_kept_output_has_it_blacked_out`; `it_never_says_hidden` ("Whoever starts a command can also print the value"); `values_go_in_only_through_the_pane`; `ready_works_with_them`.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "server, non: give a project's tests what they need"`
 
 ### Task 23: Commits with a signature
@@ -459,9 +459,9 @@ What a run may change, and that a program can set one off, is in 9b (Tasks 2 and
 
 ### Task 34: Recordings that can be read
 
-**Files:** Create: `listen/` (a small Swift program), `NNNN_heard.sql`, `web/src/parts/film-words.tsx`. Modify: `scripts/build-app.sh` (builds it, and signs it with the app), `files.rs`, `search.rs`, `brief_parts.rs`, `screens/files/`. Test: `crates/core/tests/heard.rs`, `web/tests/film-words.spec.ts`. **Waits for:** 9d's Tasks 1 and 3; the search for Finding things, Task 3
+**Files:** Create: `listen/` (a small Swift program), `NNNN_heard.sql`, `web/src/parts/film-words.tsx`. Modify: `scripts/build-app.sh` (builds it, and signs it with the app), `files.rs`, `search.rs`, `brief_parts.rs`, `screens/files/` (the words under a film), `screens/preferences/` (the setting, in General under "More options"). Test: `crates/core/tests/heard.rs`, `web/tests/film-words.spec.ts`. **Waits for:** 9d's Tasks 1 and 3; the search for Finding things, Task 3
 
-9d records, with sound if you turn that on, and puts still pictures beside the film. This writes down what was said, so an agent knows what each picture is about.
+9d records, with sound if you turn that on, and puts still pictures beside the film. This writes down what was said, so an agent knows what each picture is about. It is for the Mac only.
 
 **Interfaces. Produces:** `heard(id, version_id, from_ms, to_ms, words, mended_by)`; `heard::beside(words: &[Heard], stills: &[Ms]) -> Vec<(Ms, String)>`, pure: which words belong to which picture.
 
@@ -482,13 +482,13 @@ Each hands out files, so nobody signs in, and no model writes a page anew. Their
 
 ### Task 36: Slack: a channel for a project, and asking there
 
-9e's Task 15 has notices for each project, and issues from a message. This adds what is left: the channel itself, the press that makes an issue, and an agent that answers and takes requests.
+9e's Task 15 has notices for each project, and issues from a message. This adds what is left: the channel itself, the press that makes a request, and an agent that answers and takes requests.
 
 **Files:** Create: `NNNN_project_channels.sql`. Modify: 9e's `services/slack.rs` and its page. Test: `crates/server/tests/slack.rs`. **Waits for:** 9e's Task 15 with Slack, and the owner's word for that service; asking for 6a's Task 3
 
 **Interfaces. Produces:** `project_channels(project_id, connection_id, channel, made_by_us)`; `SlackMay { Nothing, LookAndFile }`. **Consumes:** `add_request` (9d).
 
-- [ ] **Step 1: Write the failing tests:** a channel is tied to a project by hand, or made for each new one if that is on; a new name of the project is offered for the channel; a chosen reaction on a message is the press for 9e's way, and makes one issue in Triage, once; with "Look and file" it answers with the tools of 6a's chat, for people you trust, in that thread; a request that lacks something is asked about first, waits in Triage, and whoever asked hears once when it is done; in a channel shared with another company it answers nobody; no message starts, claims or finishes anything; who writes there is somebody from outside; a channel stays when its project ends.
+- [ ] **Step 1: Write the failing tests:** a channel is tied to a project by hand, or made for each new one if that is on; a new name of the project is offered for the channel; a chosen reaction on a message is the press for 9e's way, and makes one request, once, and never an issue: that takes a press here, as for every request (9d); with "Look and file" it answers with the tools of 6a's chat, for people you trust, in that thread; a request that lacks something is asked about first, waits in Requests, and whoever asked hears once when it is done; in a channel shared with another company it answers nobody; no message starts, claims or finishes anything; who writes there is somebody from outside; a channel stays when its project ends.
 - [ ] **Step 2: Run, implement, run. It is attacked. Commit.** `git commit -m "server, web: a Slack channel for a project"`
 
 ### Task 37: A company's sign-in for AI apps

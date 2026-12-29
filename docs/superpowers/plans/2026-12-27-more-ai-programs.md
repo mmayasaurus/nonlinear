@@ -678,7 +678,7 @@ What is there stays: an account in Claude Code, whose folder has the plan's key,
 
 ### Task 8b: Sign in with ChatGPT
 **Files:** Create: `crates/server/src/chatgpt/{mod,sign_in,renew,models,ask}.rs`, `NNNN_chatgpt.sql`, `crates/server/src/talk/chatgpt.rs`, `docs/notes/programs/chatgpt.md`, the walk `chatgpt`. Modify: the tables, `Connection`, the form, the page of an account, "Usage and stats". Test: `crates/server/tests/chatgpt.rs`, `web/tests/chatgpt.spec.ts`
-**Needs:** Tasks 2 and 3; `Secret` and `Safe` of the plan for keys (its Task 5) or of stage 12, whichever is first; for chats stage 12's Tasks 3 and 6; for work in a project its Task 13.
+**Needs:** Tasks 2 and 3; `Secret` and `Safe`, which are there (`crates/server/src/safe.rs`); for chats stage 12's Tasks 3 and 6; for work in a project its Task 13.
 
 **Interfaces. Produces:**
 ```rust

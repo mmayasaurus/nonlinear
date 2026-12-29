@@ -530,7 +530,7 @@ the_judging_is_one_of_the_six_programs_and_stands_in_the_usage()
 
 **Interfaces. Produces:** tables `instructions(id AUTOINCREMENT, for_whom, text, how, is_on, at, trashed_at)` and `told(hash PRIMARY KEY, body, at)`; and
 ```rust
-pub enum ForWhomTold { Everybody, Company(AiProgram), Account(ChatPlace), Model(String), Job(i64), Team(String), Project(i64), Crew(i64) }      // in this order. Project: the field `Agreement` that 1b has, no second text
+pub enum ForWhomTold { Everybody, Company(AiProgram), Account(ChatPlace), Model(String), Job(i64), Team(String), Project(i64), Crew(i64) }      // in this order. Project: the field `Agreement` that 1b has, no second text. With 9f come `Person(i64)`, the nearest of all, only in turns that answer this person, and teams under teams: `Team` is then the team with all those above it, the highest first
 pub enum HowTold { AddTo, Revise { program: AiProgram, changes: Vec<TextChange> }, InPlace }
 pub struct Instruction { pub id: i64, pub is_for: ForWhomTold, pub text: String, pub how: HowTold, pub on: bool }          pub struct SaveText { pub from: Option<Instruction>, pub to: Instruction }
 pub enum Base { Theirs { version: String, waiting: u32 /* changes that aren't in it */ }, Revised { version: String, fits: u32, of: u32 }, Mine, NotThere }                                      // NotThere: a chat that just talks

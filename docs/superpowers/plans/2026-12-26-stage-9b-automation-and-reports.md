@@ -120,7 +120,7 @@ The first choice is in bold. Rights are in sight, on or off; the rest is folded 
 | | Recommendation | If you say nothing |
 |---|---|---|
 | 1. **May an automation start an agent** while nobody looks? | Not in this stage's first parts. Later, with limits that you set: a few runs a day at first, only while a plan has room, on paid credits only where the account says so (Task 19) | It stays off |
-| 2. **Which automations are there from the start?** | Eight recipes, all switched off. Switch on "Tell me when a check was sent back twice" and "A fact whose day to check again has come makes an issue" | All stay off |
+| 2. **Which automations are there from the start?** | Eight recipes, all switched off, and with 9h's Task 29 two more, about closing. Switch on "Tell me when a check was sent back twice" and "A fact whose day to check again has come makes an issue" | All stay off |
 | 3. **Should old issues that nobody touches be closed?** | No. A monthly issue "These 23 haven't moved for 6 months" asks you instead | Nothing is closed |
 | 4. **Your targets** | Urgent: taken within 1 hour, done within 24. High: done within a week. The rest: none | Off |
 | 5. **Which reports, and when?** | Each Monday at 8:00, one for everything. No daily one, because "While you were away" does that | None |
@@ -216,7 +216,7 @@ docs/notes/stage-9b-trial.md, docs/notes/stage-9b-results.md
 - [ ] **Step 6: Commit.** `git commit -m "docs: draw automation and reports, and record the trial"`
 
 ### Task 2: Core: automations, by event and by the clock
-**Files:** Create: `crates/core/src/{automations,rule_trial,recipes}.rs`, `NNNN_automations.sql`. Modify: `rules.rs`, `rule_effects.rs`, `store.rs` (`tick`), `inbox.rs`, `crates/wire/src/rule.rs`. Test: `crates/core/tests/{automations,rule_trial}.rs`. **Waits for:** 9a's Tasks 4, 9 and 12
+**Files:** Create: `crates/core/src/{automations,rule_trial,recipes}.rs`, `NNNN_automations.sql`. Modify: `rules.rs`, `rule_effects.rs`, `store.rs` (`tick`), `inbox.rs`, `crates/wire/src/rule.rs`. Test: `crates/core/tests/{automations,rule_trial}.rs`. **Waits for:** 9a's Tasks 4, 9 and 12, stage 4's Task 5 (`FilterBy` in Rust, and `cases.json`)
 
 **Interfaces. Produces:**
 ```rust

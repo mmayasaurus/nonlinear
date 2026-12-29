@@ -97,7 +97,7 @@ A worker is `worker.js` (or a `worker.wasm` that reads and writes the lines belo
 - **From the server to `addon-worker`:** one line of JSON for each event, guard and tool call, by standard input; the answers come back by standard output. The first line has the add-on's key of 9e, from `apps.json`. `addon-worker` takes it before it loads anything of the add-on.
 - **What the worker's code reads is another input:** a pipe that `addon-worker` makes itself (`WasiCtxBuilder::stdin`, never `inherit_stdin`), with events, guards and tool calls and nothing else. Its output is such a pipe, too. In the second way it has no input at all, only the functions of the wrapper.
 - **From the worker to the server:** its code calls `api`, `fetch`, `readFile`, `writeFile` or `badge` of a small wrapper of ours, and waits. `addon-worker` sends that by HTTP to `/api/1/…`, with the key. The code never gets the key. If it broke out of its box and found it, the key can do no more than what is ticked.
-- **Files go through the server,** in both ways, with the check of stage 11 (`rustix::fs::getpath`, `holds_passwords`). No folder is opened for WebAssembly directly, because a password file in it couldn't be left out.
+- **Files go through the server,** in both ways, with the check of stage 11 (the fence, `holds_passwords`). Where a file really lies the fence asks the Mac, and on Windows `path_of` of [stage 15](2026-12-29-stage-15-windows.md); nothing here asks the system itself. No folder is opened for WebAssembly directly, because a password file in it couldn't be left out.
 - **Full access** starts the add-on's own program instead, as the owner's user. It gets the same lines, with the key, and calls `/api/1/…` itself. **A new AI program** isn't started by us here: `"provider"` in the description (a `service` with name and address, or a `program` with file and words) goes to `SaveService` or `SaveProgram`. Both are confirmed in the pane or by the Mac.
 
 ### 3. What an add-on may ask for
@@ -176,7 +176,7 @@ Read in the code on 2026-12-28. All in `web/src/screens/`, unless it says otherw
 | `pages` | `all.ts`, `shell/{screen.ts,sidebar.tsx,shell.tsx}` | Yes | Two addresses, `/addons` and `/addons/:addon/:view?` (`:page` is taken for fixed pages). `Sidebar` takes `addonEntries` for a group "Add-ons" above the foot, last in band 4 of [One page, several plans](2026-12-28-one-page-several-plans.md), only if there is one |
 | `settings` | `shell/{settings-find.ts,settings-side.tsx}`, `preferences/settings-search.ts` | Yes (`buildSettingsGroups`) | A page "Add-ons" in Preferences, This Mac, between "Finding" and "New versions". `SettingsSide` takes `addonSettingsGroups`, so "Find a setting" and `⌘K` find them |
 | `commands` | `command/{commands.tsx,command-menu.tsx}`, `web/src/keys.ts` | Half | One more `CommandGroup`, at the end of group 2 there. What changes something has `changes: true`. `Situation` gets `extra?: readonly AddonBinding[]` and `KeyRead` gets `addon?: string`. Ours and `taken` are asked first, so no add-on can take a key of ours |
-| `issue.badges` | `issues/row.tsx` (`Facts`, `cardLook`) and `issue-top` in `issue/issue-page.tsx` | No | Two on a row at first, the rest behind "+2". Their words go into `cardLook`, so the arrows between columns stay right |
+| `issue.badges` | `issues/row.tsx` (`Facts`, `cardLook`) and `issue-top` in `issue/issue-page.tsx` | No | Off at first. Each stands under "Display" with the add-on's name, for each view, and is turned on there. On a card and a row it counts as one of the four quiet marks ([One page, several plans](2026-12-28-one-page-several-plans.md), 14); what has no room stands behind "+2". On the issue's page all show. Their words go into `cardLook`, so the arrows between columns stay right |
 | `issue.actions` | `issue/menu.tsx` (`IssueMenu`) | No | At the end of the menu |
 | `issue.panels` | `issue/issue-page.tsx` | No | After `<FirstTies>` and before `<YouWereWriting>`: between rows 10 and 11 of 6.1 there |
 | `issue.facts` | `issue/facts.tsx` | No | At the end of `<dl className="issue-facts">` |
@@ -434,12 +434,12 @@ export interface AddonBinding { id: string; area: 'anywhere' | 'issue'; keys: re
 pub const API_VERSION: u32 = 1;
 pub const V1_EVENTS: &[(&str, &str)];     // ("v1/issue.create", "issue.create"): the name outside, and the kind in `events`
 ```
-At first the two are the same but for `v1/`, for these kinds: `issue.` with `create title description status priority due_on project owners label done_means stuck trash put_back`, `comment.add`, `claim.` with `start end`, `check.` with `pass fail`, `ask.` with `new answer`, `pull.` with `new change`. If a kind gets another name, the left side stays. 9e's `Telling.what` and `/api/1/changes` use the same list, whoever comes first.
+It is the one list of what can happen, and its lines stand in [9e](2026-12-26-stage-9e-connections.md), Task 4. If that is built, this task only takes it. If not, it is made here, whole, as it stands there. At first the two names are the same but for `v1/`. If a kind gets another name, the left side stays.
 
-- [ ] **Step 1: Write the failing tests:** `slots_empty_renders_nothing_extra` (each screen and `cardLook` as before, byte for byte); `sidebar_and_settings_accept_dynamic_addon_entries`; `addon_keys_never_override_mac_or_builtin_keys`; `issue_badges_update_card_look_and_cap_at_two`; `work_strip_adds_tabs_only_when_slot_non_empty`; `file_page_keeps_safe_text_viewer_for_html_and_svg`; `v1_event_names_stay_frozen` (each name leads to a kind that is written somewhere, and a list in the test fails if one goes).
+- [ ] **Step 1: Write the failing tests:** `slots_empty_renders_nothing_extra` (each screen and `cardLook` as before, byte for byte); `sidebar_and_settings_accept_dynamic_addon_entries`; `addon_keys_never_override_mac_or_builtin_keys`; `issue_badges_are_off_until_display_turns_them_on`; `issue_badges_update_card_look_and_count_among_the_four_marks`; `work_strip_adds_tabs_only_when_slot_non_empty`; `file_page_keeps_safe_text_viewer_for_html_and_svg`; `v1_event_names_stay_frozen` (each name leads to a kind that is written somewhere, and a list in the test fails if one goes).
 - [ ] **Step 2: Run, implement, run.** `cd web && npm test -- src/addons`; `cargo test -p nonlinear-core --test event_version`. The two lines in `all.ts` have no `screen` yet. `MAKE_ADDRESSES=1` as `AGENTS.md` says, then its server tests. **Commit:** `git commit -m "core, web: give places in the window and events names that stay"`
 
-*You can try:* a made-up entry in the gallery shows a badge, a tab, a line in `⌘K` and a setting. Else nothing looks different.
+*You can try:* a made-up entry in the gallery shows a badge once "Display" has it on, a tab, a line in `⌘K` and a setting. Else nothing looks different.
 
 ### Task 3: Packs, the page "Add-ons", "Start without add-ons" *(can come early)*
 **Files:** Create: `crates/wire/src/addons.rs`, `crates/core/src/addons/{mod,manifest,pack,store}.rs`, `NNNN_addons.sql`, `web/src/screens/addons/AddOns.tsx`. Modify: `crates/core/src/{files,backup_needs,sent,remains,trash,trash_list,emptying}.rs`, `crates/wire/src/{call,window,trash,settings}.rs`, `crates/server/src/{call,window}.rs`, `crates/app/src/{menu,app,running}.rs`, `calls.ts`, `all.ts`, `AGENTS.md`. Test: `crates/core/tests/addons_pack.rs`, `crates/server/tests/left.rs`, `web/tests/addons-pack.spec.ts`. **Needs:** Task 2; 9e's Tasks 10b (`look_through`) and 10d (`small_things.rs`); 13's Task 1; the drawing `AddOns`, with the owner's yes. If Task 1 hasn't come yet, that one is drawn first.
@@ -484,6 +484,8 @@ pub fn rights_grew(current: &GrantedRights, next: &[WantedRight], old_tools: &To
 *You can try:* a small add-on with a page, a badge, a command, a viewer and settings, in each look.
 
 ### Task 6: Workers, guards, tools, AI programs
+**On Windows only WebAssembly counts,** because `sandbox-exec` is the Mac's. If the trial chose the second way, add-ons with a fenced worker stay off there, and the page says so.
+
 **Files:** Create: `crates/addon-worker/`, `crates/server/src/addons/{worker,fetch,folders}.rs`. Modify: `crates/server/src/{call,jobs,door}.rs`, `crates/server/src/api/`, `hub/`, `programs/own.rs`, `Cargo.toml`, `deny.toml`, `scripts/build-app.sh` (puts `addon-worker` in and signs it), `crates/app/licenses/`. Test: `crates/server/tests/{addon_worker,addon_fetch,addon_tools}.rs`. **Needs:** Tasks 1 and 4; 9e (`where_to`, `apps.json`); 11 (the fence); Tools and skills, part B; [OpenRouter](2026-12-27-openrouter-and-other-services.md), Task 6.
 
 **Interfaces. Produces:** `addon-worker` with its lines (`WorkerLine` in `crates/wire/src/addons.rs`); `POST /api/1/addon/{fetch,badge}`, `GET` and `PUT /api/1/addon/file`; settings `addons.worker_memory_mb`, `addons.worker_cpu_seconds`; and
@@ -561,8 +563,8 @@ A file of a release is fetched from `github.com`. **One redirect is followed, an
 
 | Paper | What |
 |---|---|
-| [One page, several plans](2026-12-28-one-page-several-plans.md) | "Add-ons" in 1 (This Mac), the group in 11, the lines in 12, the panels between rows 10 and 11 of 6.1. After decision 1 |
-| [9e](2026-12-26-stage-9e-connections.md) | `projects` in `Reach`, the kind `add-on`, `V1_EVENTS` for webhooks and `/changes`, `nonlinear://addon` |
+| [One page, several plans](2026-12-28-one-page-several-plans.md) | "Add-ons" in 1 (This Mac), the group in 11 and the marks in 14 stand there already. The lines in 12 and the panels between rows 10 and 11 of 6.1 come after decision 1 |
+| [9e](2026-12-26-stage-9e-connections.md) | `projects` in `Reach`, the kind `add-on`, `nonlinear://addon`. The list `V1_EVENTS` stands there already |
 | [9f](2026-12-26-stage-9f-people-and-security.md) | `Thing::AddOn`, and "Offer an add-on to everybody" in the table of roles |
 | [13](2026-12-27-stage-13-for-everybody.md) | `AddonList` and `AddonShare` in the list of `Connection`; `addon-worker` is signed, too |
 | `AGENTS.md` | With Tasks 3 and 10 |

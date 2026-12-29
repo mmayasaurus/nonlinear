@@ -1036,7 +1036,7 @@ Each in light and dark, at 1440 × 900 and 960 × 640. The second half has its o
 
 ## Sentences that have to change elsewhere
 
-**Since 2026-12-27 the rows for the design, the README, and stages 2, 3, 6, 7, 8, 9d, 9e, 10 and 13 stand in those files.** They are kept here because they say why. The rows for 1b wait: its pages are being built. The five marked *(new)* are of 2026-12-29 and don't stand there yet.
+**Since 2026-12-27 the rows for the design, the README, and stages 2, 3, 6, 7, 8, 9d, 9e, 10 and 13 stand in those files. Since 2026-12-29 the five rows marked *(new)* do, too.** They are kept here because they say why. The rows for 1b wait: its pages are being built. The five marked *(new)* are of 2026-12-29 and don't stand there yet.
 
 | File | Place | What it should say |
 |---|---|---|

@@ -212,7 +212,7 @@ crates/server/src/proc_group.rs          programs, and how they end (4)
 crates/non/src/os.rs                     what `non` asks of the system (6)
 crates/app/src/platform/{mod,mac,win}.rs, win_notices.rs, win_path.rs   (9)
 crates/app/src/sign_in/*.ps1             four sign-ins (9)
-scripts/build-windows.sh                 the installer (9)
+scripts/build-windows.sh                 the installer (9). With `addon-worker.exe`, if stage 14 is built by then with WebAssembly
 web/src/platform.ts, web/tests/windows-keys.spec.ts   (7)
 docs/notes/{windows-trial,windows-results}.md, docs/security/windows.md   (1, 10)
 ```
@@ -334,6 +334,8 @@ pub fn finish_a_swap(data: &Path) -> Result<bool, CoreError>;       // first thi
 ### Task 9: The app
 
 **Files:** Create: `crates/app/src/platform/{mod,win}.rs`, `crates/app/src/{win_notices,win_path}.rs`, `crates/app/src/sign_in/{claude,codex,antigravity,github}.ps1`, `crates/app/icons/icon.ico`, `scripts/build-windows.sh`. Move: `crates/app/src/mac.rs` to `platform/mac.rs`. Modify: `crates/app/{Cargo.toml,build.rs,whole.rs,tauri.conf.json}`, `crates/app/src/{app,bundle,desk,given,leaving,link,login,menu,note,notices,outside,problem,reasons,saved,trial,turn,windows}.rs`, `scripts/{make-icons.py,test-app-builds.sh}`, `docs/addresses.txt`, `AGENTS.md`, `ci.yml`. Test: `crates/app/tests/{rules,whole,tries}.rs`
+
+**What stays the Mac's:** `listen/`, the small Swift program that writes down what is said in a recording (9h, Task 34). On Windows that setting isn't there, and words that were written down on a Mac can be read. A fenced worker of an add-on (stage 14, Task 6) needs WebAssembly here.
 
 **Interfaces. Produces:** `platform` with the fifteen public functions of today's `mac.rs`, by the same names; `win_notices::Toasts: Center`; `win_path::{look, add, take_out}` with `Link` as `link.rs` has it; `key_script` gives `givenPlatform` too.
 
