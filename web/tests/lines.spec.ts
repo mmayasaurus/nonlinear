@@ -526,31 +526,29 @@ test('if the line of a menu goes while the menu beside it is open, the keys go o
 })
 
 test('a menu in a small window takes nobody back who has gone on after it and the one beside it have closed', async ({ page }) => {
-  await open(page)
+  await openStill(page, { only: 'lines' })
   await line(page, 'LIN-61').focus()
   await page.keyboard.press('n')
-  await page.getByRole('button', { name: 'More' }).focus()
-  for (const key of ['Enter', 'ArrowRight']) await page.keyboard.press(key)
-  await expect(page.getByRole('menuitem', { name: 'agent-b' })).toBeFocused()
-  // Before the next picture somebody goes on to something in the small window, and that is gone by then.
-  await page.evaluate(() => {
-    const watch = new MutationObserver(() => {
-      if (document.querySelectorAll('.pop').length > 1) return
-      watch.disconnect()
-      const other = document.querySelector('.popup')?.appendChild(document.createElement('button'))
-      other?.focus()
-      document.body.dataset['went'] = String(document.activeElement === other)
-      other?.remove()
-      requestAnimationFrame(() => requestAnimationFrame(() => {
-        document.body.dataset['then'] = document.activeElement?.textContent ?? ''
-      }))
-    })
-    watch.observe(document.body, { childList: true, subtree: true })
-  })
+  const more = page.getByRole('button', { name: 'More' })
+  await until(page, () => expect(more).toBeVisible({ timeout: 100 }))
+  await more.focus()
+  for (const [key, name] of [['Enter', 'Show it to'], ['ArrowRight', 'agent-b']] as const) {
+    await page.keyboard.press(key)
+    await until(page, () => expect(page.getByRole('menuitem', { name })).toBeFocused({ timeout: 100 }))
+    // React Aria looks with the next picture whether the focus has left the small window.
+    await page.clock.runFor(50)
+  }
+  // From here no picture comes. Somebody goes on to something in the small window, and that is gone.
   await page.keyboard.press('Enter')
-  await expect(page.locator('body')).toHaveAttribute('data-went', 'true')
-  await expect(page.locator('body')).toHaveAttribute('data-then')
-  await expect(page.locator('body')).not.toHaveAttribute('data-then', 'More')
+  await expect(pop(page)).toHaveCount(1)
+  await page.evaluate(() => {
+    const other = document.querySelector('.popup')?.appendChild(document.createElement('button'))
+    other?.focus()
+    if (document.activeElement !== other) throw new Error('It did not get the focus.')
+    other.remove()
+  })
+  await page.clock.runFor(100)
+  expect(await focused(page)).toBe('BODY')
 })
 
 test('what hangs on a line closes when that line goes out of sight, and the keys rest', async ({ page }) => {
