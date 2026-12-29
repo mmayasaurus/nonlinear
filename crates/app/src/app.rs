@@ -1000,23 +1000,23 @@ impl Nonlinear {
         let first = format!("{PAGE}{number}");
         let all = self.app.webview_windows().into_iter();
         let its = all.filter(|(label, _)| *label == first || label.starts_with(MORE));
-        // All at once: each may take as long as it has.
-        let asked: Vec<_> = its
+        let asked = its
             .map(|(label, window)| {
                 let me = Arc::clone(self);
                 let may_be_silent = silent.contains(&label);
                 let ask = async move { me.ask_the_page(&label).await };
-                (window, may_be_silent, tauri::async_runtime::spawn(ask))
+                ((window, may_be_silent), ask)
             })
             .collect();
-        for (window, may_be_silent, answer) in asked {
-            let goes = match tauri::async_runtime::block_on(answer) {
-                Ok(Left::Done) => true,
-                Ok(Left::Silent) => may_be_silent,
-                Ok(Left::NeedsYou | Left::TooLong) | Err(_) => false,
+        let me = Arc::clone(self);
+        let ends = move |(window, may_be_silent): (WebviewWindow, bool), left| {
+            let goes = match left {
+                Left::Done => true,
+                Left::Silent => may_be_silent,
+                Left::NeedsYou | Left::TooLong => false,
             };
             // It may be hidden, and nobody would know that something is in it.
-            self.on_main(move |me| {
+            me.on_main(move |me| {
                 if goes {
                     let _ = window.destroy();
                 } else {
@@ -1024,7 +1024,8 @@ impl Nonlinear {
                     let _ = me.bring_into_sight(&window);
                 }
             });
-        }
+        };
+        tauri::async_runtime::block_on(leaving::each_by_itself(asked, ends));
     }
 
     /// The window with this label is gone. If it was one on a copy, that copy goes too.

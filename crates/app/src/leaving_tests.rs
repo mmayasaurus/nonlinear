@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use super::{All, HeldUp, How, RIGHT_AFTER, Said, all, said, script};
+use super::{All, HeldUp, How, RIGHT_AFTER, Said, all, each_by_itself, said, script};
 
 #[test]
 fn a_page_says_one_of_three_things_and_a_page_without_anything_to_save_is_done() {
@@ -111,4 +111,46 @@ fn an_old_silence_does_not_close_a_window() {
     assert!(!twice("third", false, later));
     assert!(!twice("third", true, later));
     assert!(twice("second", true, later + RIGHT_AFTER));
+}
+
+/// One page takes as long as it may, and the others have answered. Their windows go at once, or
+/// somebody could still write something in one that nobody asks again.
+#[test]
+fn a_window_that_may_go_waits_for_no_other_page() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_time()
+        .build()
+        .unwrap();
+    // Wherever it stands among them.
+    for slow in 0..3 {
+        let (gone, mut others) = tokio::sync::mpsc::unbounded_channel();
+        let (over, is_over) = tokio::sync::oneshot::channel::<()>();
+        let mut is_over = Some(is_over);
+        let asked = (0..3)
+            .map(|window| {
+                let waits = is_over.take_if(|_| window == slow);
+                (window, async move {
+                    if let Some(waits) = waits {
+                        let _ = waits.await;
+                    }
+                })
+            })
+            .collect();
+        let ends = move |window, ()| {
+            let _ = gone.send(window);
+        };
+        let all = runtime.spawn(each_by_itself(asked, ends));
+        let first_two = runtime.block_on(async {
+            let mut first_two = Vec::new();
+            for _ in 0..2 {
+                let next = tokio::time::timeout(Duration::from_secs(20), others.recv()).await;
+                first_two.push(next.expect("a window waits for the slow page of another one"));
+            }
+            first_two
+        });
+        assert!(!first_two.contains(&Some(slow)), "{first_two:?}");
+        over.send(()).unwrap();
+        runtime.block_on(all).unwrap();
+        assert_eq!(runtime.block_on(others.recv()), Some(slow));
+    }
 }
