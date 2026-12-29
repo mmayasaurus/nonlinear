@@ -616,6 +616,249 @@ test.describe('after the wheel', () => {
   })
 })
 
+// A list of buttons, and an agent that changes it. The wheel is a real one. The clock of the page
+// stands still, so each change comes at a moment that is known.
+test.describe('the wheel, and an agent in the same list', () => {
+  test.use({ viewport: { width: 1280, height: 2400 } })
+
+  /** Fifty lines of 40 pixels, in a list of 400. `inside`: that list lies in one that scrolls, too.
+      `keeps`: if something above goes, WebKit scrolls it so that the lines stay where they are. `real`:
+      the clock goes on by itself. The pointer rests on the sixth line. */
+  async function lines(page: Page, { inside = false, keeps = false, real = false } = {}) {
+    // Before the page itself listens. While it is quiet, WebKit doesn't get to say what lies there,
+    // as on a Mac that is too busy. A press says it then.
+    await page.addInitScript(() => {
+      for (const kind of ['pointerover', 'pointermove']) {
+        window.addEventListener(kind, (event) => {
+          if (document.body.dataset['quiet'] !== undefined) event.stopImmediatePropagation()
+        }, true)
+      }
+    })
+    const said = await (real ? openGallery : openStill)(page, { only: 'press' })
+    await page.evaluate(({ inside, keeps }) => {
+      const make = (id: string, into: Element, css: string) => {
+        const box = into.appendChild(document.createElement('div'))
+        box.id = id
+        box.style.cssText = `width: 300px; height: 400px; overflow: auto; background: white; ${css}`
+        return box
+      }
+      const fixed = 'position: fixed; right: 0; bottom: 0; z-index: 1000;'
+      const outer = inside ? make('outer', document.body, fixed) : document.body
+      const list = make('lines', outer, inside ? '' : fixed)
+      if (inside) outer.appendChild(document.createElement('div')).style.height = '2000px'
+      const pressed: string[] = []
+      const add = (name: string, before: Element | null = null) => {
+        const one = document.createElement('button')
+        one.textContent = name
+        one.style.cssText = 'display: block; width: 100%; height: 40px; box-sizing: border-box'
+        one.addEventListener('click', () => { pressed.push(one.textContent) })
+        list.insertBefore(one, before)
+      }
+      if (!keeps) list.style.setProperty('overflow-anchor', 'none')
+      for (let i = 1; i <= 50; i++) add(`line ${String(i)}`)
+      Object.assign(window, { lines: { pressed, add: (name: string) => { add(name, list.firstElementChild) } } })
+    }, { inside, keeps })
+    const list = page.locator('#lines')
+    const { x, y } = await pointAt(page, list.getByRole('button', { name: 'line 6', exact: true }))
+    return { said, list, x, y }
+  }
+  type Its = Window & { lines: { pressed: string[]; add: (name: string) => void } }
+  const pressedLines = (page: Page) => page.evaluate(() => (window as unknown as Its).lines.pressed)
+  /** An agent puts a line at the top, and all the others go down by one. */
+  const agentAdds = (page: Page) => page.evaluate(() => { (window as unknown as Its).lines.add('a new line') })
+  /** Until the page has heard of the turn. No picture has come since. */
+  async function turn(page: Page, list: Locator, by: number) {
+    const ends = list.evaluate((list) => new Promise<void>((done) => { list.addEventListener('scrollend', () => { done() }, { once: true }) }))
+    await list.evaluate(() => undefined)
+    await page.mouse.wheel(0, by)
+    await ends
+  }
+  const stands = (page: Page) => page.clock.runFor(50)
+  const quiet = (page: Page) => page.evaluate(() => { document.body.dataset['quiet'] = '' })
+  const lies = (page: Page, name: string) => expect(page.locator('#lines button:hover')).toHaveText(name)
+
+  test('what comes while the list rolls has to lie there for 0.4 seconds', async ({ page }) => {
+    for (const [wait, presses] of [[300, []], [410, ['line 7']]] as const) {
+      const { list } = await lines(page)
+      await turn(page, list, 80)
+      await agentAdds(page)
+      await lies(page, 'line 7')
+      await page.clock.runFor(wait)
+      await press(page)
+      expect(await pressedLines(page), `${String(wait)} ms`).toEqual(presses)
+    }
+  })
+
+  test('what comes once the list stands still has to wait as anywhere, also right after the wheel', async ({ page }) => {
+    const { list, said } = await lines(page)
+    await turn(page, list, 80)
+    await stands(page)
+    await agentAdds(page)
+    await lies(page, 'line 7')
+    await press(page)
+    await page.clock.runFor(1000)
+    await press(page)
+    expect(await pressedLines(page)).toEqual([])
+    await page.clock.runFor(500)
+    await press(page)
+    expect(await pressedLines(page)).toEqual(['line 7'])
+    expect(heldIn(said)).toEqual(['came up: line 7', 'came up: line 7'])
+  })
+
+  test('a small turn doesn’t wipe out the wait for what comes after it', async ({ page }) => {
+    const { list } = await lines(page)
+    await agentAdds(page)
+    await lies(page, 'line 5')
+    await page.clock.runFor(300)
+    await turn(page, list, 3)
+    await page.clock.runFor(100)
+    await agentAdds(page)
+    await lies(page, 'line 4')
+    await page.clock.runFor(30)
+    await press(page)
+    expect(await pressedLines(page)).toEqual([])
+  })
+
+  for (const [by, presses] of [[3, []], [80, ['line 8']]] as const) {
+    test(`an agent’s line that nobody has heard of before the wheel turns: ${by === 3 ? 'it waits if it stays there' : 'what the wheel brings instead takes the press'}`, async ({ page }) => {
+      const { list } = await lines(page)
+      // The list has been scrolled before, and the page knows how far.
+      await turn(page, list, 40)
+      await page.clock.runFor(2000)
+      await quiet(page)
+      await agentAdds(page)
+      await turn(page, list, by)
+      await page.clock.runFor(100)
+      await press(page)
+      expect(await pressedLines(page)).toEqual(presses)
+    })
+  }
+
+  test('a line that an agent moved elsewhere in the list takes the press once the wheel brings it', async ({ page }) => {
+    const { list, said } = await lines(page)
+    await turn(page, list, 40)
+    await stands(page)
+    await agentAdds(page)
+    await turn(page, list, 80)
+    await stands(page)
+    await lies(page, 'line 8')
+    await press(page)
+    expect(await pressedLines(page)).toEqual(['line 8'])
+    expect(heldIn(said)).toEqual([])
+  })
+
+  test('what the page brings by scrolling the list itself waits, also right after the wheel', async ({ page }) => {
+    const { list } = await lines(page)
+    await turn(page, list, 80)
+    await stands(page)
+    await list.evaluate((list) => { list.scrollTop += 40 })
+    await lies(page, 'line 9')
+    await press(page)
+    expect(await pressedLines(page)).toEqual([])
+  })
+
+  test('what the page brings by scrolling the list around it waits, also right after the wheel', async ({ page }) => {
+    const { list } = await lines(page, { inside: true })
+    await turn(page, list, 80)
+    await stands(page)
+    await page.locator('#outer').evaluate((outer) => { outer.scrollTop += 40 })
+    await lies(page, 'line 9')
+    await stands(page)
+    await press(page)
+    expect(await pressedLines(page)).toEqual([])
+  })
+
+  test('a line that says something else since the wheel brought it waits, also if nothing said so', async ({ page }) => {
+    const { list } = await lines(page)
+    await quiet(page)
+    await turn(page, list, 80)
+    await stands(page)
+    // The same words node with other words, as React does it.
+    await list.getByRole('button', { name: 'line 8', exact: true }).evaluate((one) => {
+      if (one.firstChild) one.firstChild.nodeValue = 'something else'
+    })
+    await press(page)
+    expect(await pressedLines(page)).toEqual([])
+  })
+
+  test('a line that comes back waits, also if the pointer was between two lines meanwhile', async ({ page }) => {
+    const { list, x, y } = await lines(page)
+    await quiet(page)
+    await turn(page, list, 80)
+    await stands(page)
+    // A line that takes no press lies there for three seconds.
+    await list.evaluate((list) => {
+      const words = document.createElement('p')
+      words.style.cssText = 'height: 40px; margin: 0'
+      list.insertBefore(words, list.children[7] ?? null)
+    })
+    expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, { x, y })).toBe('P')
+    await page.clock.runFor(3000)
+    await list.evaluate((list) => { list.querySelector('p')?.remove() })
+    await press(page)
+    expect(await pressedLines(page)).toEqual([])
+  })
+
+  test('a line that WebKit keeps in its place while an agent changes the list above it takes the press', async ({ page }) => {
+    const { list } = await lines(page, { keeps: true })
+    await quiet(page)
+    await turn(page, list, 80)
+    await agentAdds(page)
+    await expect.poll(() => list.evaluate((list) => list.scrollTop)).toBe(120)
+    await stands(page)
+    await press(page)
+    expect(await pressedLines(page)).toEqual(['line 8'])
+  })
+
+  // By the real clock, as WebKit and React Aria go by that one, too.
+  for (const [what, isSmall] of [['a small turn', true], ['a turn', false]] as const) {
+    test(`by the real clock: what an agent brings right after ${what} waits`, async ({ page }) => {
+      let took: string[] | undefined
+      await expect(async () => {
+        const { list } = await lines(page, { real: true })
+        if (isSmall) {
+          await agentAdds(page)
+          await lies(page, 'line 5')
+        }
+        const added = list.evaluate((list, wait) => new Promise<number>((done) => {
+          let timer = 0
+          list.addEventListener('scroll', () => {
+            window.clearTimeout(timer)
+            timer = window.setTimeout(() => {
+              ;(window as unknown as Its).lines.add('a new line')
+              done(performance.now())
+            }, wait)
+          })
+        }), isSmall ? 100 : 50)
+        await list.evaluate(() => undefined)
+        await page.mouse.wheel(0, isSmall ? 3 : 80)
+        const at = await added
+        await press(page)
+        // On a slow Mac the press can come so late that it counts. Then this says nothing.
+        expect(await page.evaluate(() => performance.now()) - at, 'so many milliseconds until the press').toBeLessThan(1000)
+        took = await pressedLines(page)
+      }).toPass({ timeout: 45_000 })
+      expect(took).toEqual([])
+    })
+  }
+
+  test('a turn in another list begins anew, before the page hears that it scrolls', async ({ page }) => {
+    const { list } = await lines(page)
+    await turn(page, list, 80)
+    await stands(page)
+    const other = button(page, 'Remove them right away The folder is empty at once.')
+    await pointAt(page, other)
+    const told = untilWebKitSays(page)
+    await other.evaluate((other) => {
+      other.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))
+      window.dispatchEvent(new Event('gallery-agent-answers'))
+    })
+    await told
+    await press(page)
+    await expect(pressed(page)).toHaveText(['that is not what I said'])
+  })
+})
+
 // While a long list of React Aria rolls, and for 0.3 seconds after, its lines let the pointer
 // through. So WebKit says only then what lies there, long after the turn of the wheel.
 test.describe('after the wheel over a long list', () => {
@@ -659,7 +902,9 @@ test.describe('after the wheel over a long list', () => {
       press. The clock of the page stands still meanwhile, so nothing depends on how long it takes. */
   async function takesAgain(page: Page, list: Locator, at: Place) {
     await takesPresses(page)
-    await list.locator(`[data-key="${await lineAt(list, at)}"]:hover`).waitFor({ timeout: 1000 }).catch(() => undefined)
+    await list.locator(`[data-key="${await lineAt(list, at)}"]:hover`).waitFor({ timeout: 1000 }).catch(() => {
+      console.log('    WebKit didn’t say within a second which line lies there. So this tried the press that comes first.')
+    })
   }
   const opened = (page: Page) => page.evaluate(() => window.gallery.opened)
   const takesAway = (page: Page, issue: string) =>
@@ -711,6 +956,37 @@ test.describe('after the wheel over a long list', () => {
         await expect.poll(() => opened(page)).toHaveLength(1)
       })
     }
+  }
+
+  // The tests above can't show what WebKit, React Aria and the page do to each other in time.
+  for (const [name, look, line, box] of lists) {
+    test(`${name}, by the real clock: what the wheel brought takes the first press, turn after turn`, async ({ page }) => {
+      const said = await openGallery(page, look)
+      const at = await pointAt(page, page.locator(line).nth(3))
+      for (const wait of [320, 400, 800]) {
+        const list = page.locator(box).nth(await page.locator(box).evaluateAll((all, { x, y }) => all.findIndex((one) => one.contains(document.elementFromPoint(x, y))), at))
+        const stood = list.evaluate((list, wait) => new Promise<void>((done) => {
+          let timer = 0
+          list.addEventListener('scroll', () => {
+            window.clearTimeout(timer)
+            timer = window.setTimeout(done, wait)
+          })
+        }), wait)
+        await list.evaluate(() => { window.gallery.opened.length = 0 })
+        await page.mouse.wheel(0, 360)
+        await stood
+        // Until the lines take the pointer again: on a slow Mac that can be later.
+        await expect.poll(() => list.locator('[data-key]').first().evaluate((one) => getComputedStyle(one).pointerEvents)).toBe('auto')
+        const its = await lineAt(list, at)
+        await press(page)
+        // Between two cards there is nothing to press.
+        if (its !== '') await expect.poll(() => opened(page), `${String(wait)} ms`).toEqual([its])
+        // The page itself scrolls back, and draws all of them anew.
+        await list.evaluate((list) => { list.scrollTop = 0 })
+        await page.waitForTimeout(400)
+      }
+      expect(heldIn(said)).toEqual([])
+    })
   }
 
   // Something came up under the pointer, and right after that somebody turned the wheel.

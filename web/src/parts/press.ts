@@ -12,6 +12,11 @@
 // Only a press that begins with a real pointer is ever held back. The keyboard, VoiceOver
 // and `element.click()` send a click without one, and always count.
 //
+// The wheel is the hand of whoever sits here, so what it brings takes a press at once. What counts
+// is how long something has lain there, and not whether the wheel turned. An agent's line that came
+// less than 0.4 seconds ago takes no press, also in the middle of a turn. One that came while the
+// list rolled takes a press after that. Once the list stands still, rule 1 is there again.
+//
 // How it knows: WebKit itself says when another element lies under a pointer that rests, with
 // a `pointerover` at the same place, at the latest 0.2 seconds later or right before the next
 // press. The same element with other words, or as another line of a list, is watched for as
@@ -26,6 +31,9 @@ export const MOVED = 10
 const SEEN = 1500
 /** A finger gives no click count on the way down. Count nearby taps this many ms apart. */
 const DOUBLE = 500
+/** In milliseconds. Whoever has had something under the pointer for so long has seen it, also if it
+    came while the list rolled. */
+const LOOKED = 400
 /** In milliseconds. For so long after the wheel, what scrolls by was moved by the hand. */
 export const WHEELED = 300
 
@@ -74,8 +82,9 @@ interface Place {
 let last: Place | undefined
 let under = NOTHING
 /** When something came to lie under the pointer, and where the pointer was then. Without a
-    place it counts everywhere. `what` is what came, if anything says so. */
-let came: { at: number; place: Place | undefined; what?: Under } | undefined
+    place it counts everywhere. `what` is what came, if anything says so, and it takes no press
+    `during` so many milliseconds. */
+let came: { at: number; during: number; place: Place | undefined; what?: Under } | undefined
 /** One turn of the wheel. All that is known of it is in here, and goes with it. */
 interface Turn {
   /** When the page last heard of the wheel, or of what it rolls. */
@@ -89,18 +98,35 @@ interface Turn {
       page. A trackpad sends many wheel events, and after the last of them nothing may be left
       to scroll. So this stays from one to the next. */
   rolls: EventTarget | undefined
-  /** The next picture after it rolled, until the page has been drawn twice. Then its lines have
-      been drawn, too, and stand where they stay. */
+}
+/** The last turn. It may be over: `isByWheel` says so. The next one begins anew then. */
+let turn: Turn | undefined
+/** What lies where in the list that the wheel has rolled. It is there until a key, and until the
+    wheel turns elsewhere. */
+interface Note {
+  list: Element | Document
+  /** How far the list was scrolled when this was written. */
+  scrolled: Place
+  lay: ReadonlyMap<Element, Lay>
+  /** The next picture after it rolled, until the page has been drawn twice. Then it stands still. */
   drawing: number | undefined
-  /** What lay where when it stood still, until the pointer is on something again. */
-  lay: ReadonlyMap<Element, Lay> | undefined
 }
 interface Lay {
   what: Under
   box: DOMRect
+  /** If somebody else than the wheel brought it where it is: when, and where the wheel had left it
+      on the screen, if it had. */
+  brought: { at: number; during: number; from: DOMRect | undefined } | undefined
 }
-/** The last turn. It may be over: `isByWheel` says so. The next one begins anew then. */
-let turn: Turn | undefined
+let note: Note | undefined
+/** Sees the lines of that list change. */
+let changes: MutationObserver | undefined
+/** From a scroll until the page has drawn what comes with it, all in one go. What changes in it is
+    the wheel's. What an agent changes comes in a turn of its own. */
+let isRolling = false
+let rolled: MessageChannel | undefined
+/** How far each list was scrolled when the page last heard of it. */
+const heard = new WeakMap<Element, Place>()
 /** The press that is held back now, until its click. */
 let isHeld = false
 /** What the press that is on now began on, if it wasn't held back. */
@@ -153,8 +179,12 @@ export function isByWheel(): boolean {
 /** A page hears that it was scrolled right before its next picture, and on a slow Mac that can come
     later than `WHEELED`. WebKit scrolls beside the page, so it can also be the picture after that. */
 function onWheel(event: WheelEvent) {
-  if (!isByWheel()) turn = undefined
-  const its = (turn ??= { at: 0, picture: undefined, around: [], rolls: undefined, drawing: undefined, lay: undefined })
+  if (!isByWheel()) {
+    hearBefore(event.composedPath())
+    turn = undefined
+  }
+  if (note && !event.composedPath().includes(note.list)) forget()
+  const its = (turn ??= { at: 0, picture: undefined, around: [], rolls: undefined })
   its.at = performance.now()
   its.around = event.composedPath()
   if (its.rolls && !its.around.includes(its.rolls)) its.rolls = undefined
@@ -172,12 +202,18 @@ function onWheel(event: WheelEvent) {
     WebKit says once when it has come to its end. What scrolls after that is the page, and so is
     what scrolls elsewhere. An end without a scroll belongs to one from before the turn. */
 function onRolled({ type, target }: Event) {
-  if (!turn || !isByWheel() || !target || !turn.around.includes(target)) return
+  if (!(target instanceof Element || target instanceof Document)) return
+  const box = scrollerOf(target)
+  if (type === 'scroll' && box) heard.set(box, scrolledBy(target))
+  if (!turn || !isByWheel() || !turn.around.includes(target)) {
+    if (type === 'scroll' && note?.list === target) writeDown('page')
+    return
+  }
   if (type === 'scroll') {
     turn.rolls ??= target
     if (turn.rolls === target) {
       turn.at = performance.now()
-      noteWhatLies(turn, target)
+      roll(target)
     }
   } else if (turn.rolls === target) {
     // What it brought still counts for a moment: WebKit says late what lies under the pointer.
@@ -186,28 +222,120 @@ function onRolled({ type, target }: Event) {
   }
 }
 
+function scrollerOf(list: Element | Document): Element | null {
+  return list instanceof Document ? list.scrollingElement : list
+}
+
+function scrolledBy(list: Element | Document): Place {
+  const box = scrollerOf(list)
+  return { x: box?.scrollLeft ?? 0, y: box?.scrollTop ?? 0 }
+}
+
+/** WebKit says up to 0.2 seconds late what lies under the pointer. So an agent can have brought
+    something right before the wheel turned, and nobody knows of it yet. The list may be scrolled
+    already, so this looks where it was then. */
+function hearBefore(path: readonly EventTarget[]) {
+  if (!last) return
+  const at = { ...last }
+  let list: Element | undefined
+  for (const one of path) {
+    if (!(one instanceof Element)) continue
+    const [now, before] = [scrolledBy(one), heard.get(one) ?? { x: 0, y: 0 }]
+    if (now.x === before.x && now.y === before.y) continue
+    at.x -= now.x - before.x
+    at.y -= now.y - before.y
+    list = one
+  }
+  const one = document.elementFromPoint(at.x, at.y)
+  if (list && !list.contains(one)) return
+  const now = whatTakes(one)
+  if (now.one && !isSame(now, under)) comeUp(now)
+}
+
+function forget() {
+  changes?.disconnect()
+  if (note?.drawing !== undefined) cancelAnimationFrame(note.drawing)
+  note = undefined
+}
+
+function start(list: Element | Document): Note {
+  forget()
+  changes ??= new MutationObserver(() => {
+    if (!isRolling) writeDown('agent')
+  })
+  changes.observe(list, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-key', 'style'] })
+  return (note = { list, scrolled: scrolledBy(list), lay: new Map(), drawing: undefined })
+}
+
 /** A long list of React Aria lets the pointer through to its ground while it rolls, and for 0.3
     seconds after. So WebKit says what lies there only when the turn is long over. Until then an
-    agent can bring something else there. This tells the two apart: what lay at that place when
-    the list stood still was brought by the wheel. `elementFromPoint` finds only the ground. */
-function noteWhatLies(its: Turn, list: EventTarget) {
-  its.lay = undefined
+    agent can bring something else there. What the wheel brought is told apart by this: it lies
+    where it lay in the list when that was drawn after the scroll. `elementFromPoint` finds only
+    the ground. */
+function roll(list: Element | Document) {
+  const its = note?.list === list ? note : start(list)
   if (its.drawing !== undefined) cancelAnimationFrame(its.drawing)
   its.drawing = requestAnimationFrame(() => {
     its.drawing = requestAnimationFrame(() => {
       its.drawing = undefined
-      if (!(list instanceof Element || list instanceof Document)) return
-      its.lay = new Map([...list.querySelectorAll(TAKES)].map((one) => [one, { what: whatTakes(one), box: one.getBoundingClientRect() }]))
     })
   })
+  isRolling = true
+  if (!rolled) {
+    rolled = new MessageChannel()
+    rolled.port1.onmessage = () => {
+      isRolling = false
+      writeDown('wheel')
+    }
+  }
+  rolled.port2.postMessage(null)
 }
 
-/** Whether this lay where the pointer is when the list stood still after the wheel. */
-function hasLain(now: Under): boolean {
-  const lay = now.one && turn?.lay?.get(now.one)
-  if (!lay || !last || !isSame(lay.what, now)) return false
-  const { left, right, top, bottom } = lay.box
-  return last.x >= left && last.x <= right && last.y >= top && last.y <= bottom
+function isIn({ left, right, top, bottom }: DOMRect, { x, y }: Place): boolean {
+  return x >= left && x <= right && y >= top && y <= bottom
+}
+
+/** Whether both are the same place, but for a part of a pixel. */
+function isAt(a: DOMRect, b: DOMRect, by: Place = { x: 0, y: 0 }): boolean {
+  return Math.abs(a.left - b.left - by.x) <= 1 && Math.abs(a.top - b.top - by.y) <= 1
+}
+
+/** Writes down anew what lies where, after the wheel or the page has scrolled the list, or after an
+    agent has changed it: then what is new there or has another place in the list was brought by
+    them. What the page scrolls, it brings. The wheel brings all that it scrolls, but not what lay
+    under the pointer before and still does. */
+function writeDown(by: 'wheel' | 'page' | 'agent') {
+  if (!note) return
+  const { list, scrolled, lay, drawing } = note
+  const now = scrolledBy(list)
+  const how = { x: now.x - scrolled.x, y: now.y - scrolled.y }
+  const brought = { at: performance.now(), during: drawing === undefined ? SEEN : LOOKED }
+  const whoBrought = (what: Under, box: DOMRect, before: Lay | undefined): Lay['brought'] => {
+    if (!before || !isSame(before.what, what)) return by === 'wheel' ? undefined : { ...brought, from: undefined }
+    const from = before.brought ? before.brought.from : before.box
+    // If something above it goes, WebKit scrolls the list so that it stays where it was.
+    if (by !== 'agent' && from && isAt(from, box)) return undefined
+    const isThere = isAt(before.box, box, how)
+    if (by === 'page' || (by === 'agent' && !isThere)) return { ...brought, from }
+    return by === 'agent' || (isThere && last && isIn(before.box, last) && isIn(box, last)) ? before.brought : undefined
+  }
+  note.scrolled = now
+  note.lay = new Map([...list.querySelectorAll(TAKES)].map((one) => {
+    const [what, box] = [whatTakes(one), one.getBoundingClientRect()]
+    return [one, { what, box, brought: whoBrought(what, box, lay.get(one)) }]
+  }))
+  // WebKit may have said what the wheel brought before the page heard of the scroll.
+  const its = layOf(under)
+  if (its && !its.brought) goBy(under)
+}
+
+/** What is written about this, if it still lies where the pointer is. The wheel may have rolled the
+    list without the page having heard of it. */
+function layOf(now: Under): Lay | undefined {
+  const lay = now.one ? note?.lay.get(now.one) : undefined
+  if (!note || !lay || !last || !isSame(lay.what, now)) return undefined
+  const to = isByWheel() ? scrolledBy(note.list) : note.scrolled
+  return isIn(lay.box, { x: last.x + to.x - note.scrolled.x, y: last.y + to.y - note.scrolled.y }) ? lay : undefined
 }
 
 /** After a key, the page scrolls by the key. One that is only held belongs to the next press.
@@ -215,8 +343,9 @@ function hasLain(now: Under): boolean {
     it is shown again. The wheel itself begins anew. */
 function endTurn(event: Event) {
   if (event instanceof KeyboardEvent && onlyHeld.has(event.key)) return
-  for (const picture of [turn?.picture, turn?.drawing]) if (picture !== undefined) cancelAnimationFrame(picture)
+  if (turn?.picture !== undefined) cancelAnimationFrame(turn.picture)
   turn = undefined
+  forget()
 }
 
 /** From now on this is what lies under the pointer. If it becomes something else while it
@@ -226,13 +355,12 @@ function see(now: Under) {
   watching?.disconnect()
   const { one } = now
   if (!one) return
-  if (turn) turn.lay = undefined
   watching ??= new MutationObserver(() => {
     const again = whatTakes(under.one)
     if (isSame(again, under)) return
     // While a list rolls, the element of a line that goes out of sight is used again for another
     // one. Nobody brought that one but the wheel. With other words it is the same line, though.
-    if (turn?.drawing !== undefined && again.line !== under.line) see(again)
+    if (isRolling && again.line !== under.line) see(again)
     else comeUp(again)
   })
   watching.observe(one, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['aria-label', 'data-key', 'href'] })
@@ -240,20 +368,17 @@ function see(now: Under) {
   if (line && line !== one) watching.observe(line, { attributes: true, attributeFilter: ['data-key'] })
 }
 
-/** The wheel brought this. So what came up before that has gone by. */
-function seeByWheel(now: Under) {
-  if (now.one && came?.what && !isSame(now, came.what)) came = undefined
-  see(now)
+/** The wheel brought this. So what came up before that has gone by, unless it is this. */
+function goBy(now: Under) {
+  if (came?.what && !isSame(now, came.what)) came = undefined
 }
 
 function comeUp(now: Under, place = last) {
-  if (hasLain(now)) {
-    seeByWheel(now)
-    return
-  }
+  const lay = layOf(now)
   see(now)
+  if (lay && !lay.brought) goBy(now)
   // Nothing that takes a press: then there is nothing to hold back either.
-  if (now.one) came = { at: performance.now(), place, what: now }
+  else if (now.one) came = { at: lay?.brought?.at ?? performance.now(), during: lay?.brought?.during ?? SEEN, place, what: now }
 }
 
 /** The pointer says where it is, and over what. */
@@ -270,8 +395,9 @@ function onPointer(event: PointerEvent) {
     see(now)
     return
   }
-  // Whoever turns the wheel moves the page under the pointer by hand, and looks at it.
-  if (isByWheel()) seeByWheel(now)
+  // Whoever turns the wheel moves the page under the pointer by hand, and looks at it. But where it
+  // is written what the wheel brought, that counts.
+  if (isByWheel() && (!note || (note.drawing !== undefined && !layOf(now)))) see(now)
   // WebKit says by itself that something else lies there now.
   else if (!hasMoved) comeUp(now)
   // A hand is never quite still. Either the pointer went over an edge by a little, or what
@@ -360,7 +486,7 @@ function onUp(event: PointerEvent) {
 }
 
 function isResting(time: number, at: Place): boolean {
-  return came !== undefined && time - came.at < SEEN && (!came.place || apart(came.place, at) <= MOVED)
+  return came !== undefined && time - came.at < came.during && (!came.place || apart(came.place, at) <= MOVED)
 }
 
 /** Everything else that belongs to a press that is held back. */
@@ -379,7 +505,7 @@ function onRest(event: Event) {
     press until the pointer has moved, or 1.5 seconds have gone by. The keys go on at once:
     for those there is `restKeys`. */
 export function restPresses() {
-  came = { at: performance.now(), place: last }
+  came = { at: performance.now(), during: SEEN, place: last }
 }
 
 // Whose doing it was that something went away: whoever sits here, or somebody else. After
