@@ -1,0 +1,28 @@
+{
+  "name": "nonlinear-online",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.23.1"
+  },
+  "scripts": {
+    "style": "node test/check-lines.mjs",
+    "types": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "test": "CLOUDFLARE_CF_FETCH_ENABLED=false vitest run",
+    "licenses": "node ../web/scripts/check-licenses.ts . src/worker.ts src/boxes.ts",
+    "holes": "node ../web/scripts/check-holes.ts ."
+  },
+  "overrides": {
+    "sharp": "$sharp"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.13.2",
+    "@cloudflare/workers-types": "5.20261223.1",
+    "sharp": "file:no-sharp",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "vitest": "5.1.2",
+    "wrangler": "4.177.0"
+  }
+}
