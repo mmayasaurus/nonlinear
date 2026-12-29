@@ -28,6 +28,7 @@ The approved look, and the scripts that draw it.
 - `moving.py`: stage 3, a team moves over from Linear: the rehearsal, the report, the yes, the last minutes, and the way back
 - `yours.py`: stage 4, make it yours: Appearance with own colors, fonts and icon sets, two more themes, calendar, table, timeline, map, saved views and favorites, tabs, the menu bar's list, a new issue from any app. Six icons are in this file and not in `kit.py` yet
 - `rooms.py`: stages 5 and 6: rooms, who is on shift, stopping everything, and the orchestrator: giving a project one, its chat, a goal that becomes a plan, the plan while it runs
+- `rooms_more.py`: stage 5, what `rooms.py` doesn't have: writing `@` and a name, how far each name got, two agents that go back and forth, settled threads, an empty room, the talk between two agents, letters to an agent in another app, a plan that is nearly used up, pausing, how much agents talk with each other, taking back since a time; and the rooms on the phone, inside the tab Inbox
 - `routing.py`: stages 6c and 6d: the page Who does what, choosing the main agent, handing work on in its chat and why, a chat that picks its model itself; the page Ways of working, one way step by step, rules in one's own words, one box for every wish, and an issue on its way; the page Instructions, what one agent really gets, and revising what a company wrote; the little i
 - `tools.py`: tools and skills, the part of stage 9e that moves forward: what the accounts have already and on which of them it works, one tool opened, one sign-in for all accounts, a key that is made by hand, three suggestions and one of them before it is added; skills at the first look, the library, and the skills that one issue got
 - `company.py`: a company's rule, said only where an account is at risk and only when the choice is picked that brings the risk: one part for every company (`companyrule`), while an account is added, at the switch for changing accounts, and a key, where there is none
@@ -259,6 +260,35 @@ The owner said yes to all of these on 2026-12-26. They are on the canvas page "L
 - A room for everyone, one for each project, one for an issue when needed. No free rooms and no votes for now.
 - Nobody new starts on an AI plan that is 90% used.
 - "Stop everything" has both buttons: now, or after the step.
+
+### Stage 5, the rest: rooms, letters and the crew at work
+
+The owner hasn't said yes to these yet.
+
+| What | Drawings |
+|---|---|
+| Writing `@` and choosing a name; how far each name got with a message | `RoomName`, `RoomHeard`, `RoomHeardDark`, `RoomNameSmall`, `RoomHeardSmall` |
+| Two agents that went back and forth 3 times: in the room, and in the Inbox | `RoomCircles`, `RoomCirclesInbox`, `RoomCirclesDark` |
+| Threads that are settled: folded, unfolded, and open again after an answer; an empty room | `RoomSettled`, `RoomEmpty` |
+| Between two agents: the list with their talk, and the same talk on the page of the issue | `PairTalk`, `PairIssue`, `PairTalkSmall` |
+| Letters to an agent in another app; the same agent begins to run in a chat | `Letters`, `LettersChat`, `LettersDark` |
+| A plan that is nearly used up, and who could take over | `CrewNearly`, `CrewNearlyDark`, `CrewNearlySmall` |
+| Pausing; what is paused; a board while its project is paused | `PauseNew`, `PausedCrew`, `PausedBoard`, `PausedBoardDark`, `PauseNewSmall`, `PausedBoardSmall` |
+| Talk between agents; the same with its numbers open | `AgentTalk`, `AgentTalkMore`, `AgentTalkSmall` |
+| The menu of an agent; before anything is taken back | `CrewWays`, `TakeBack`, `TakeBackDark`, `TakeBackSmall` |
+| On the phone: Inbox with its switch, the rooms, one room, writing in it | `PhoneInboxRooms`, `PhoneRooms`, `PhoneRoomOne`, `PhoneRoomAt`, `PhoneRoomsDark`, `PhoneRoomOneDark` |
+
+- **How far a name got** is said in words: "Not told yet", "Told 2:53 PM", "Read 2:54 PM", "Finished at 2:10 PM". One name has one line under the message, several have a small list. Whoever writes `@` reads beside each name when that agent hears of it, before anything is sent.
+- **A name in your own message has no ground of its own** (`me`), because the message has one. In everybody else's it has (`at`).
+- **Two agents that go in circles** are kept, not told, and shown. The same words and buttons stand in the room and in the Inbox. Nothing waits for an answer there, so it isn't under "Waiting on you".
+- **A settled thread** is one line: who settled it, and how many answers it has. At the right stands how it began. "Hide settled" is at the top of the room.
+- **Between two agents** is a group of its own in the list of rooms. The owner reads and writes there, and no other agent does.
+- **`PairIssue` shows more than the plan has.** A talk between two agents isn't tied to an issue yet. The owner decides whether it should be.
+- **Letters** look like a room and not like a chat: each has its time and says how far it got. There is no model to choose, because the other app has that. Where the agent runs stands under its name. When it begins to run in a chat of ours, the letters stay above it under "Before this chat".
+- **`CrewNearly`** names the issue that is in danger, one agent who is free and has room, and never money. Nothing moves by itself.
+- **Paused is not stopped.** Nobody takes something new. Whoever has an issue works on, and the cards on the board look as before. The button is called "Pause…" now, because it asks what and how long.
+- **How much agents talk uses plans, so it stands in sight** on "Who is there" (`CrewWays`), with a page of its own behind it. `CrewList` has it in its folded line, as "On" and "No limit".
+- **Not drawn:** waking a finished agent, agents that wake each other, and an agent's message inside of a chat. They wait for a trial and a yes of their own.
 
 ### Stages 6c and 6d: who does what, and ways of working
 
