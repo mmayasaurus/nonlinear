@@ -60,7 +60,8 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
   const section = useGoesAway<HTMLElement>(undefined, () => saving.trash?.isSaving ?? false)
   const menu = useRef<HTMLButtonElement>(null)
   // The field comes once the menu has given the focus back.
-  const naming = useAfterMenu(() => { setNaming(true) }, (letters) => { writing.write(NAME, letters) }, menu)
+  const begun = useRef('')
+  const naming = useAfterMenu(() => { setNaming(true) }, (letters) => { writing.write(NAME, begun.current + letters) }, menu)
   const place = 'mac' in chat.place || about?.runs ? placeName(chat.place, accounts, about?.runs) : undefined
   const isAway = about?.runs?.is === 'on_computer' && about.runs.away !== undefined
   const last = said.at(-1)
@@ -159,7 +160,10 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
           >
             {moves}
             {moves !== undefined && <MenuRule />}
-            <MenuItem icon="write" off={off} onAction={naming.begin}>
+            <MenuItem icon="write" off={off} onAction={() => {
+              begun.current = textOf(writing, NAME)
+              naming.begin()
+            }}>
               {writing.drafts[NAME] ? 'Go on renaming' : 'Rename'}
             </MenuItem>
             <MenuItem icon="comment" off={off} onAction={() => { setOpens('too') }}>Ask another model too…</MenuItem>

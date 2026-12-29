@@ -136,7 +136,7 @@ test('a number outside of its limits says what they are', () => {
   expect(stepOf({ from: 0, to: 48_000, usual: 100 })).toBe(500)
 })
 
-test('a paid switch goes along with nothing, and neither does one of which nobody says what it costs', () => {
+test('a paid switch is told from the other settings, and so is one of which nobody says what it costs', () => {
   const claude = model(1, 'Model A', at('claude'), can)
   const here = model(4, 'Small One', { mac: { model: 1 } }, can)
   const set = { s: 'High', f: true, n: 1, w: 'x' }

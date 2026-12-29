@@ -220,7 +220,7 @@ export const saysMoney = (model: ModelView | undefined, more: MoreOfModel | unde
   model !== undefined && (more?.money !== undefined || ('mac' in model.place && more?.runs !== undefined && !whereItRuns(model.place, more.runs).isMoney))
 
 /** The settings of a tuning that cost real money, or may, and all others. Only its own switch
-    changes one of the first kind, and the Mac's own yes. So those go along with nothing. */
+    changes one of the first kind, and the Mac's own yes. */
 export const onlyMoney = (tuning: Tuning, model: ModelView | undefined, more: MoreOfModel | undefined): Tuning =>
   Object.fromEntries(Object.entries(tuning).filter(([name, value]) => costsMoney(name, value, model, more)))
 export const besidesMoney = (tuning: Tuning, model: ModelView | undefined, more: MoreOfModel | undefined): Tuning =>

@@ -58,8 +58,8 @@ export interface ChatDoes {
   onAddFiles: (files: File[]) => void
   onLeaveOut: (key: string) => void
   onRename: (name: string, then: () => void) => void
-  /** All of it, always, besides what costs real money or may: the server keeps those switches as
-      they are, and only `onMoney` changes one. It comes only while no other one is on its way: the chat itself keeps what
+  /** All of it, always, besides what costs real money: the server keeps those switches as they are,
+      and only `onMoney` changes one. It comes only while no other one is on its way: the chat itself keeps what
       is set meanwhile, and sends it after that. */
   onTune: (tuning: Tuning, instructions: string, then: () => void) => void
   /** New chats with this model begin like this. */

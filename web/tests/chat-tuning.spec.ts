@@ -203,14 +203,36 @@ for (const [how, does] of orders) {
   }
 }
 
-test('of a model that isn’t listed any more, no switch goes out with the instructions', async ({ page }) => {
+test('a switch of a model that isn’t listed any more stays as it is when the instructions are saved', async ({ page }) => {
   await open(page, 'chats/paid')
   await press(page, /^Model: A model that has gone/)
   await press(page, 'Instructions for this chat…')
   await expect(page.getByRole('textbox', { name: 'Instructions for this chat' })).toBeFocused()
   await page.keyboard.type('Answer briefly.')
   await press(page, 'Save')
-  expect(await did(page)).toEqual([tuned({ effort: 'high' }, 'Answer briefly.')])
+  expect(await did(page)).toEqual([tuned({ effort: 'high', fast_mode: true }, 'Answer briefly.')])
+  await expect(page.locator('.chat-foot')).toContainText('“fast_mode” is on. This may cost money, also on a plan.')
+})
+
+test('a switch of which nobody says what it costs isn’t turned off by another setting', async ({ page }) => {
+  await open(page, 'chats/second', { plain: '1', wait: '1' })
+  await press(page, /^Model: GPT/)
+  const fast = page.getByRole('switch', { name: 'Fast. This may cost money, also on a plan.' })
+  await expect(fast).toBeChecked()
+  await slider(page, 'Effort').focus()
+  await page.keyboard.press('ArrowRight')
+  await answer(page)
+  await expect(slider(page, 'Effort')).toHaveAttribute('aria-valuetext', 'High')
+  await expect(fast).toBeChecked()
+  // It goes along as it is at that moment.
+  await space(page, fast)
+  await answer(page)
+  await expect(fast).not.toBeChecked()
+  await slider(page, 'Effort').focus()
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(async () => (await did(page)).at(-1)).toEqual(tuned({ effort: 'extra_high', fast: false }))
+  await answer(page)
+  await expect(fast).not.toBeChecked()
 })
 
 test('as long as nobody says which switches cost money, each of them may, and the Mac asks', async ({ page }) => {

@@ -33,15 +33,18 @@ interface TunerProps {
 
 /** How one chat is set, for all its windows together: a window can close while a change is still on
     its way. What costs real money is always as the server has it, and never goes out from here:
-    a change that comes late, or a second time, would undo a newer yes or no about it. */
+    a change that comes late, or a second time, would undo a newer yes or no about it. A switch of
+    which nobody says what it costs changes only by itself, too. But the server may not know it
+    either, and would turn it off without it. So it goes along, as it is at that moment. */
 export function useTuner({ page, model, more, writing, drop, saving, onTune }: TunerProps) {
   const money = onlyMoney(page.tuning, model, more)
   const free = (tuning: Tuning) => besidesMoney(tuning, model, more)
   const has = { tuning: free(page.tuning), instructions: page.instructions }
   const of = `${JSON.stringify(page.chat.place)} ${page.chat.model}`
   const { no, want, letGo, isSettled, now } = useWish(settings, has, of, saving, (set, then) => {
+    const unsure = Object.fromEntries(Object.entries(money).filter(([name]) => !more?.money?.includes(name)))
     // What costs money can be known only since it was set.
-    onTune(free(set.tuning), set.instructions, () => {
+    onTune({ ...free(set.tuning), ...unsure }, set.instructions, () => {
       // Whoever has written on meanwhile keeps that.
       writing.putAway(INSTRUCTIONS, set.instructions)
       for (const [name, value] of Object.entries(set.tuning)) {

@@ -322,15 +322,20 @@ test('VoiceOver hears an answer also if it is whole when it comes, and nothing o
   await expect(heard).toHaveText('')
 })
 
-test('older messages fill the room above a short talk, and what one reads stays where it is', async ({ page }) => {
-  await page.setViewportSize(BIG)
-  await open(page, 'chats/short')
-  const first = page.getByText('And this one?')
-  const before = (await first.boundingBox())?.y ?? 0
-  await press(page, 'Show what was said before')
-  await expect(page.getByText('Older words 6')).toBeInViewport({ ratio: 1 })
-  expect(Math.abs(((await first.boundingBox())?.y ?? 0) - before)).toBeLessThanOrEqual(1)
-})
+for (const [how, height] of [['with room for all of it', 900], ['with less room than it needs then', 420]] as const) {
+  test(`older messages fill the room above a short talk, and what one reads stays where it is: ${how}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height })
+    await open(page, 'chats/short')
+    const first = page.getByText('And this one?')
+    expect(await toEnd(page)).toBe(0)
+    const before = (await first.boundingBox())?.y ?? 0
+    await press(page, 'Show what was said before')
+    await expect(page.getByText('Older words 6')).toBeInViewport({ ratio: 1 })
+    expect(Math.abs(((await first.boundingBox())?.y ?? 0) - before)).toBeLessThanOrEqual(1)
+    const reads = page.getByRole('group', { name: 'What was said' })
+    expect(await reads.evaluate((one) => one.scrollHeight > one.clientHeight)).toBe(height < 900)
+  })
+}
 
 test('only the words that were sent go out of the line, and what was written after them stays', async ({ page }) => {
   await open(page, 'chats/second', { wait: '1' })
@@ -875,6 +880,28 @@ test('what is typed right after “Rename” is the new name, and none of it is 
   await field(page).focus()
   await expect(page.getByRole('heading', { name: 'Who wins' })).toBeVisible()
   expect(await did(page)).toEqual([['rename', 'Who wins']])
+})
+
+test('“Go on renaming” goes on at the end of what was written, also for the letters that come at once', async ({ page }) => {
+  await open(page, 'chats/second', { wait: '1' })
+  await choose(page, 'A second opinion', 'Rename')
+  const name = page.getByRole('textbox', { name: 'Name of this chat' })
+  await expect(name).toBeFocused()
+  await page.keyboard.type('Who')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type(' wins')
+  // Another chat, and back: what was written is still a draft. The focus isn't in the chat that
+  // goes, or the keys would rest for a moment.
+  await button(page, 'New chat').focus()
+  await page.evaluate(() => { window.location.hash = 'chats/runs' })
+  await expect(chat(page, 'How a claim runs out')).toBeVisible()
+  await page.evaluate(() => { window.location.hash = 'chats/second' })
+  await press(page, 'More about A second opinion')
+  await page.getByRole('menuitem', { name: 'Go on renaming' }).focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.type(' here')
+  await expect(name).toHaveValue('Who wins here')
+  await expect(name).toBeFocused()
 })
 
 test('to the trash and back', async ({ page }) => {
