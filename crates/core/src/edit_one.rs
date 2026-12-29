@@ -1,7 +1,7 @@
 //! Changing one issue and its relations together.
 
 use nonlinear_wire::{Change, Edit, Field, What};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::edit::{Purpose, edit_in};
 use crate::issues::{clean_area, outside_area, outside_label, touch};
@@ -73,7 +73,7 @@ impl Store {
                 }
             }
             edit_in(tx, &edits, Purpose::Change)?;
-            let marked = outside && set_outside(tx, issue.id, true)?;
+            let marked = outside && set_outside(tx, issue.id, true, changes)?;
             for (kind, (on, off)) in RELATIONS.into_iter().zip(links) {
                 set_relations(tx, &issue, kind, on, off)?;
             }
@@ -89,30 +89,78 @@ impl Store {
                     events.push(row.get(0)?);
                 }
             }
-            // A confirmation needs a change that can take it back.
+            // A second field can need its own warning even if no value changed.
             if outside
                 && !marked
-                && !events.is_empty()
+                && (!events.is_empty() || needs_confirmation(tx, issue.id, changes)?)
                 && tx.conn.query_row(
                     "SELECT EXISTS(SELECT 1 FROM events WHERE issue_id=?1 AND kind='issue.outside')",
                     [issue.id],
                     |row| row.get::<_, bool>(0),
                 )?
             {
-                confirm_outside(tx, issue.id, true)?;
+                confirm_outside(tx, issue.id, true, changes)?;
             }
             Ok(events)
         })
     }
 }
 
-pub(crate) fn confirm_outside(tx: &Tx, issue: i64, outside: bool) -> Result<(), CoreError> {
-    let same = json!({"with":true,"outside":outside});
+fn needs_confirmation(tx: &Tx, issue: i64, changes: &[Change]) -> Result<bool, CoreError> {
+    // A mark on earlier words doesn't cover the ones there now.
+    let mut marks = tx.conn.prepare(
+        "SELECT step FROM events WHERE issue_id=?1 AND kind='issue.outside' AND op='edit'
+         AND after ->> ?2 = 1 AND id > coalesce((
+             SELECT max(id) FROM events WHERE issue_id=?1 AND kind='issue.' || ?2
+         ), 0)",
+    )?;
+    'fields: for change in changes {
+        if !matches!(change.field, Field::Title | Field::Description) {
+            continue;
+        }
+        let mut rows = marks.query((issue, crate::edit_events::name_of(change.field)))?;
+        while let Some(row) = rows.next()? {
+            if crate::undo_rules::last_about(tx.conn, row.get(0)?, i64::MAX, None)?
+                .is_some_and(|(_, holds)| holds)
+            {
+                continue 'fields;
+            }
+        }
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+// An unchanged text has no event of its own. Remember which field was marked
+// without making another copy of the words.
+fn warning(outside: bool, changes: &[Change]) -> Value {
+    let mut mark = json!({"outside":outside});
+    for change in changes {
+        if matches!(change.field, Field::Title | Field::Description) {
+            mark[crate::edit_events::name_of(change.field)] = json!(true);
+        }
+    }
+    mark
+}
+
+pub(crate) fn confirm_outside(
+    tx: &Tx,
+    issue: i64,
+    outside: bool,
+    changes: &[Change],
+) -> Result<(), CoreError> {
+    let mut same = warning(outside, changes);
+    same["with"] = json!(true);
     tx.event("issue.outside", Some(issue), same.clone(), same)
 }
 
 /// Only a change of the mark itself gets a line of its own.
-pub(crate) fn set_outside(tx: &Tx, issue: i64, outside: bool) -> Result<bool, CoreError> {
+pub(crate) fn set_outside(
+    tx: &Tx,
+    issue: i64,
+    outside: bool,
+    changes: &[Change],
+) -> Result<bool, CoreError> {
     if tx.conn.execute(
         "UPDATE issues SET outside = ?2 WHERE id = ?1 AND outside <> ?2",
         (issue, outside),
@@ -123,7 +171,7 @@ pub(crate) fn set_outside(tx: &Tx, issue: i64, outside: bool) -> Result<bool, Co
     touch(tx, issue)?;
     let side = |marked| {
         if marked {
-            json!({"outside":true})
+            warning(true, changes)
         } else {
             json!(null)
         }

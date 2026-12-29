@@ -20,7 +20,7 @@ use common::{Agent, Said, Server, Team, again, in_time, non, program, run, to_st
 use nix::sys::signal::{Signal, kill, killpg};
 use nix::unistd::{Pid, getsid};
 use nonlinear_core::testing::owner_ctx;
-use nonlinear_wire::{AiProgram, NewAccount};
+use nonlinear_wire::{ACCOUNTS_FOLDER, AiProgram, NewAccount};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use uuid::Uuid;
@@ -372,6 +372,61 @@ fn another_program_can_run_as_somebody_else() {
     assert_eq!(said.code, Some(0), "{said:?}");
     let me: Value = serde_json::from_str(&said.out).unwrap();
     assert_eq!(me["ok"]["crew"], b.ok(&["whoami"])["crew"]);
+}
+
+#[test]
+fn a_changed_name_cant_pass_the_old_number_to_the_companion_while_the_lock_is_away() {
+    let (dir, mut command) = stand_in();
+    let home = dir.path().join("home");
+    let lock = home.join("nonlinear.lock");
+    fs::write(&lock, "").unwrap();
+    let folder = nonlinear_wire::FolderId::of(&home).unwrap();
+    fs::rename(&lock, home.join("away")).unwrap();
+    let keys = json!({"crew:1":"AGENT-A","AGENT-A":"first","crew:2":"AGENT-B","AGENT-B":"second"});
+    fs::write(home.join("keys.json"), keys.to_string()).unwrap();
+    command
+        .env("NONLINEAR_CREW", json!([folder, 1, "AGENT-A"]).to_string())
+        .env("NONLINEAR_AGENT", "agent-b")
+        .args([
+            "run",
+            "--stdin",
+            "--",
+            "/bin/sh",
+            "-c",
+            r#"echo "$NONLINEAR_CREW" > started; read -r done"#,
+        ]);
+    let mut program = Running(command.stdin(Stdio::piped()).spawn().unwrap());
+    let inherited = written(&dir.path().join("work/started"));
+    fs::rename(home.join("away"), &lock).unwrap();
+    let fake = Fake::on(&home, |_| Answer::ok(Value::Null));
+    writeln!(program.0.stdin.take().unwrap(), "done").unwrap();
+    assert!(program.0.wait().unwrap().success());
+    until("the end of the program", || !fake.asked().is_empty());
+    assert_eq!(
+        fake.asked()[0].header("authorization"),
+        Some("Bearer second")
+    );
+    assert_eq!(inherited, "\n");
+}
+
+#[test]
+fn a_run_keeps_its_number_when_the_first_disk_lookup_times_out() {
+    let (dir, mut command) = stand_in();
+    let home = dir.path().join("home");
+    fs::write(home.join("nonlinear.lock"), "").unwrap();
+    let folder = nonlinear_wire::FolderId::of(&home).unwrap();
+    let binding = json!([folder, 1, "AGENT-A"]);
+    fs::write(
+        home.join("keys.json"),
+        json!({"crew:1":"AGENT-A","AGENT-A":"key"}).to_string(),
+    )
+    .unwrap();
+    command
+        .env("NONLINEAR_CREW", binding.to_string())
+        .env("NON_TEST_LONGEST", "0")
+        .args(["run", "--", "/bin/sh", "-c", r#"echo "$NONLINEAR_CREW""#]);
+    let said = run(command, None);
+    assert_eq!(said.out.trim(), binding.to_string(), "{said:?}");
 }
 
 #[test]
@@ -1020,8 +1075,23 @@ fn a_server_that_is_closed_keeps_nobody_from_working() {
 /// somebody else can have the old name.
 #[test]
 fn a_companion_keeps_the_key_from_the_start_even_when_the_server_is_away() {
+    companion_after_rename(true);
+}
+
+#[test]
+fn a_run_can_pass_its_number_to_the_companion_before_the_key_file_exists() {
+    companion_after_rename(false);
+}
+
+fn companion_after_rename(has_key: bool) {
     let (dir, mut command) = stand_in();
     let home = dir.path().join("home");
+    if !has_key {
+        fs::rename(home.join("keys.json"), home.join("before")).unwrap();
+        fs::write(home.join("nonlinear.lock"), "").unwrap();
+        let folder = nonlinear_wire::FolderId::of(&home).unwrap();
+        command.env("NONLINEAR_CREW", json!([folder, 1, "AGENT-A"]).to_string());
+    }
     command.args([
         "run",
         "--stdin",
@@ -1034,7 +1104,8 @@ fn a_companion_keeps_the_key_from_the_start_even_when_the_server_is_away() {
     assert_eq!(written(&dir.path().join("work/started")), "yes\n");
     fs::write(
         home.join("keys.json"),
-        json!({"AGENT-A":"another","AGENT-B":"key"}).to_string(),
+        json!({"crew:2":"AGENT-A","AGENT-A":"another","crew:1":"AGENT-B","AGENT-B":"key"})
+            .to_string(),
     )
     .unwrap();
     let fake = Fake::on(&home, |_| {
@@ -1057,13 +1128,14 @@ fn a_run_inside_of_another_isnt_on_its_account_if_nobody_answers() {
     let (dir, mut command) = stand_in();
     let accounts = dir
         .path()
-        .join("work/Library/Application Support/Nonlinear Accounts");
+        .join("work")
+        .join(PathBuf::from_iter(ACCOUNTS_FOLDER));
     command.args(["run", "--", "/bin/sh", "-c", FOLDERS]);
     for (claude, codex, out) in [
         (accounts.join("claude-1"), "/elsewhere", "[][/elsewhere]\n"),
         // One of the owner's own stays, also beside that folder.
         (
-            accounts.with_file_name("Nonlinear Accounts 2"),
+            accounts.with_file_name(format!("{} 2", ACCOUNTS_FOLDER[2])),
             accounts.join("codex-1").to_str().unwrap(),
             &format!("[{} 2][]\n", accounts.display()),
         ),
@@ -1086,7 +1158,9 @@ fn a_run_inside_of_another_isnt_on_its_account_if_nobody_answers() {
     });
     let one = dir
         .path()
-        .join("work/Library/Application Support/Nonlinear Accounts/claude-1");
+        .join("work")
+        .join(PathBuf::from_iter(ACCOUNTS_FOLDER))
+        .join("claude-1");
     command
         .env("CLAUDE_CONFIG_DIR", one)
         .args(["run", "--", "/bin/sh", "-c", FOLDERS]);
@@ -1110,9 +1184,7 @@ fn on_account(agent: &Agent, label: &str, program: AiProgram) -> PathBuf {
     };
     server.store.add_account(&owner_ctx(), &new, &name).unwrap();
     let owner = server.owners_home();
-    let folder = owner
-        .join("Library/Application Support/Nonlinear Accounts")
-        .join(name);
+    let folder = owner.join(PathBuf::from_iter(ACCOUNTS_FOLDER)).join(name);
     fs::create_dir_all(&folder).unwrap();
     runs_on(agent, label);
     folder
@@ -1191,12 +1263,12 @@ fn a_failed_sign_on_still_uses_the_account_folder() {
 
 #[test]
 fn a_run_asks_again_for_the_account_after_going_back_but_only_once() {
-    let accounts = [true, false].map(|during_sign_in| {
+    for (during_sign_in, missing_number) in [(true, false), (false, false), (true, true)] {
         let (dir, mut command) = stand_in();
         let home = dir.path().join("home");
         let here = home.clone();
         let mut before = true;
-        let _fake = Fake::without_proof(&home, move |seen| {
+        let fake = Fake::without_proof(&home, move |seen| {
             if before && seen.is_health() == during_sign_in {
                 before = false;
                 common::fake::go_back(&here);
@@ -1215,10 +1287,16 @@ fn a_run_asks_again_for_the_account_after_going_back_but_only_once() {
             }
             Answer::ok(json!("session-1"))
         });
+        if missing_number {
+            fs::write(home.join("keys.json"), "{}").unwrap();
+            fs::write(home.join("read.key"), "read").unwrap();
+            let binding = json!([fake.file.folder, 1, "AGENT-A"]);
+            command.env("NONLINEAR_CREW", binding.to_string());
+        }
         command.args(["run", "--", "/bin/sh", "-c", r#"echo "$CODEX_HOME""#]);
-        run(command, None).out
-    });
-    assert_eq!(accounts, ["/work/new\n"; 2]);
+        let said = run(command, None);
+        assert_eq!(said.out, "/work/new\n", "{said:?}");
+    }
 
     let stopping = Answer::Json(
         503,
@@ -1279,6 +1357,31 @@ fn a_run_asks_again_for_the_account_after_going_back_but_only_once() {
 }
 
 #[test]
+fn a_lost_crew_number_stops_a_run_even_without_an_answer() {
+    let results = [
+        (false, json!({})),
+        (false, json!({"AGENT-A":"other"})),
+        (true, json!({"crew:2":"AGENT-A", "AGENT-A":"other"})),
+    ]
+    .map(|(silent, keys)| {
+        let (dir, mut command) = stand_in();
+        let home = dir.path().join("home");
+        fs::write(home.join("nonlinear.lock"), "").unwrap();
+        fs::write(home.join("keys.json"), keys.to_string()).unwrap();
+        let _server = silent.then(|| Fake::without_proof(&home, |_| Answer::Silence));
+        let folder = nonlinear_wire::FolderId::of(&home).unwrap();
+        command
+            .env("NONLINEAR_CREW", json!([folder, 1, "AGENT-A"]).to_string())
+            .args(["run", "--", "/bin/echo", "started"]);
+        run(command, None)
+    });
+    for said in &results {
+        assert_eq!((said.code, said.out.as_str()), (Some(1), ""), "{results:?}");
+        assert!(said.err.contains("crew member") && said.err.contains("Nothing was started."));
+    }
+}
+
+#[test]
 fn a_lost_crew_number_needs_no_second_look_by_name() {
     let (dir, mut command) = stand_in();
     let home = dir.path().join("home");
@@ -1303,6 +1406,9 @@ fn a_lost_crew_number_needs_no_second_look_by_name() {
 #[test]
 fn the_design_and_help_say_what_stops_a_run() {
     let design = include_str!("../../../docs/superpowers/specs/2026-12-24-nonlinear-design.md");
+    assert!(
+        design.contains("Only a run without a crew number can use a key file with names alone.")
+    );
     let (_dir, mut command) = stand_in();
     command.args(["run", "--help"]);
     let help = run(command, None).out;
@@ -1787,6 +1893,37 @@ fn a_companion_that_is_told_no_data_folder_follows_nobody() {
 }
 
 #[test]
+fn a_companion_started_before_its_key_exists_signs_on_by_number() {
+    let (dir, command) = stand_in();
+    let home = dir.path().join("home");
+    fs::rename(home.join("keys.json"), home.join("before")).unwrap();
+    fs::write(home.join("nonlinear.lock"), "").unwrap();
+    let folder = nonlinear_wire::FolderId::of(&home).unwrap();
+    let mut program = Running(Command::new("sleep").arg("600").spawn().unwrap());
+    let follow = json!({
+        "crew":[folder, 1, "AGENT-A"], "folder":folder, "signed_on":false, "every":20,
+        "place":{"program":"sleep", "folder":dir.path(), "session":"run-1"},
+    });
+    let mut companion = follows(command, program.0.id(), &follow);
+    let keys = json!({"crew:1":"AGENT-B","AGENT-B":"first","crew:2":"AGENT-A","AGENT-A":"other"});
+    fs::write(home.join("keys.json"), keys.to_string()).unwrap();
+    let fake = Fake::on(&home, |_| Answer::ok(Value::Null));
+    until("a late sign-on", || !fake.asked().is_empty());
+    fs::write(home.join("keys.json"), "{}").unwrap();
+    program.0.kill().unwrap();
+    program.0.wait().unwrap();
+    assert!(companion.0.wait().unwrap().success());
+    let asked = fake.asked();
+    assert_eq!(asked[0].json()["op"]["sign_on"]["wrapped"], true);
+    assert!(asked.len() >= 2);
+    assert!(
+        asked
+            .iter()
+            .all(|s| s.header("authorization") == Some("Bearer first"))
+    );
+}
+
+#[test]
 fn a_companion_without_a_key_never_borrows_one_by_name() {
     let (dir, command) = stand_in();
     let home = dir.path().join("home");
@@ -1918,8 +2055,7 @@ fn without_its_companion_the_program_runs_and_nobody_is_told_that_it_does() {
     while tried.len() < 5 {
         let team = Team::new();
         let a = agent(&team, "agent-a");
-        // No new process can be started, and a shell needs none to become another program.
-        let shell = in_a_shell("ulimit -u 1", &script(&a, &[], "exit 7"));
+        let shell = without_companion(&script(&a, &[], "exit 7"));
         let said = run(shell, None);
         assert_eq!(said.code, Some(7), "{said:?}");
         let first = "Nonlinear won't notice when this program ends";
@@ -1946,7 +2082,7 @@ fn without_its_companion_a_server_that_never_answers_holds_the_program_up_only_b
         _ => Answer::Silence,
     });
     command.args(["run", "--", "/bin/sh", "-c", "exit 7"]);
-    let shell = in_a_shell("ulimit -u 1", &command);
+    let shell = without_companion(&command);
     // Starting `non` at all takes a while on a busy computer, and far longer the first time
     // after it was built. That is no waiting for an answer.
     let most = Duration::from_secs(5) + 2 * to_start();
@@ -2030,16 +2166,34 @@ fn a_pipe_that_nobody_reads_ends_what_the_program_starts() {
     all_over(&a);
 }
 
+/// Runs `command` so that starting the companion fails. On a Mac `ulimit -u 1` stops forks
+/// without stopping threads; on Linux `RLIMIT_NPROC` caps threads too (and `dash` has no `-u`),
+/// so debug builds honor `NON_TEST_NO_FOLLOW`.
+fn without_companion(real: &Command) -> Command {
+    #[cfg(target_os = "macos")]
+    {
+        in_a_shell("ulimit -u 1", real)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let mut command = again(real);
+        command.env("NON_TEST_NO_FOLLOW", "1");
+        command
+    }
+}
+
 /// Whether a test can have a terminal. A sandbox may refuse it, and then there is
 /// nothing to try. Where the checks are run, there has to be one.
 fn there_are_terminals() -> bool {
-    let tried = Command::new("/usr/bin/script")
-        .args(["-q", "/dev/null", "/usr/bin/true"])
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
+    let mut probe = Command::new("/usr/bin/script");
+    #[cfg(target_os = "macos")]
+    probe.args(["-q", "/dev/null", "/usr/bin/true"]);
+    #[cfg(not(target_os = "macos"))]
+    probe.args(["-q", "-e", "-c", "/usr/bin/true", "/dev/null"]);
+    let tried = probe.stdin(Stdio::null()).output().unwrap();
     let why = String::from_utf8_lossy(&tried.stderr).into_owned();
-    let refused = why.contains("openpty: Operation not permitted");
+    let refused = why.contains("openpty: Operation not permitted")
+        || why.contains("failed to create pseudo-terminal");
     assert!(!refused || std::env::var_os("CI").is_none(), "{why}");
     if refused {
         eprintln!("SKIPPED: nothing gets a terminal here. Run this outside of the sandbox.");
@@ -2053,8 +2207,25 @@ fn in_a_terminal(agent: &Agent, text: &str) -> (Running, std::process::ChildStdi
     let real = script(agent, &[], text);
     let mut terminal = Command::new("/usr/bin/script");
     like(&mut terminal, &real);
-    terminal.args(["-q", "/dev/null"]).arg(real.get_program());
-    let child = terminal.args(real.get_args()).stdin(Stdio::piped()).spawn();
+    #[cfg(target_os = "macos")]
+    {
+        terminal
+            .args(["-q", "/dev/null"])
+            .arg(real.get_program())
+            .args(real.get_args());
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let word =
+            |w: &std::ffi::OsStr| format!("'{}'", w.to_str().unwrap().replace('\'', "'\\''"));
+        let cmd = std::iter::once(real.get_program())
+            .chain(real.get_args())
+            .map(word)
+            .collect::<Vec<_>>()
+            .join(" ");
+        terminal.args(["-q", "-e", "-c", &format!("exec {cmd}"), "/dev/null"]);
+    }
+    let child = terminal.stdin(Stdio::piped()).spawn();
     let mut child = Running(child.unwrap());
     let keys = child.0.stdin.take().unwrap();
     (child, keys)

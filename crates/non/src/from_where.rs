@@ -5,15 +5,14 @@
 //! This is about texts that try something, and about mistakes. An agent that wants to can
 //! copy a file first.
 
-use std::env;
 use std::fs::{self, File};
 use std::io;
 use std::os::fd::AsFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
-use nix::fcntl::{FcntlArg, OFlag, fcntl};
-use nonlinear_wire::{EVERYDAY_FOLDER, quoted};
+use nix::fcntl::OFlag;
+use nonlinear_wire::{everyday_folder, quoted};
 
 /// A file that may be attached.
 pub(crate) struct Attachable {
@@ -84,7 +83,7 @@ pub(crate) fn may_be_read(from: impl AsFd, home: &Path) -> Result<(), String> {
 }
 
 fn not_from_the_data_folder(path: &Path, home: &Path) -> Result<(), String> {
-    let usual = env::home_dir().map(|user| user.join(PathBuf::from_iter(EVERYDAY_FOLDER)));
+    let usual = everyday_folder();
     if is_below(path, home) || usual.is_some_and(|usual| is_below(path, &usual)) {
         return Err(
             "That file is in Nonlinear's own data folder. Nothing from there is ever sent, \
@@ -110,10 +109,29 @@ fn opened(given: &Path) -> io::Result<(File, PathBuf)> {
 }
 
 /// Where an open file is without any link, as the system says it.
+#[cfg(target_os = "macos")]
 fn path_of(file: impl AsFd) -> io::Result<PathBuf> {
+    use nix::fcntl::{FcntlArg, fcntl};
     let mut path = PathBuf::new();
     fcntl(file, FcntlArg::F_GETPATH(&mut path))?;
     Ok(path)
+}
+
+/// Where an open file is without any link, from `/proc/self/fd`. Pipes and sockets read as
+/// names like `pipe:[...]` that aren't paths, and are refused as having none.
+#[cfg(target_os = "linux")]
+fn path_of(file: impl AsFd) -> io::Result<PathBuf> {
+    use std::os::fd::AsRawFd;
+    let path = fs::read_link(format!("/proc/self/fd/{}", file.as_fd().as_raw_fd()))?;
+    if !path.is_absolute() {
+        return Err(io::ErrorKind::NotFound.into());
+    }
+    Ok(path)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn path_of(_file: impl AsFd) -> io::Result<PathBuf> {
+    Err(io::ErrorKind::Unsupported.into())
 }
 
 fn about(path: &Path, why: &str) -> String {
