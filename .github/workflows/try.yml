@@ -42,26 +42,28 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [core-1, core-2, server-1, server-2, non, proof, rest]
+        include:
+          - { part: after-two, what: after, at_once: 2, rounds: 24 }
+          - { part: after-four, what: after, at_once: 4, rounds: 12 }
+          - { part: watch-six-a, what: watch, at_once: 6, rounds: 25 }
+          - { part: watch-six-b, what: watch, at_once: 6, rounds: 25 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.branch || github.sha }}
           persist-credentials: false
       - run: rustup toolchain install
-      - run: scripts/rust-part.sh "${{ matrix.part }}"
-      - if: ${{ !cancelled() && matrix.part == 'proof' }}
-        run: cat target/tmp/proof-times.txt || echo "No proof has run."
+      - run: scripts/look.sh "${{ matrix.what }}" "${{ matrix.at_once }}" "${{ matrix.rounds }}"
 
   browser:
     name: browser (${{ matrix.shard }}/8)
-    if: github.event_name == 'push' || inputs.what == 'all' || inputs.what == 'browser'
+    if: inputs.what == 'browser'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3]
     defaults:
       run:
         working-directory: web
@@ -76,17 +78,11 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: rustup toolchain install
-      - if: matrix.shard == 1
-        run: |
-          npm run build
-          cargo test --package nonlinear-server --features pages --locked --test pages
       - id: webkit
         run: ../scripts/install-webkit.sh
-      # Cut look.spec by itself so its long tests spread across all eight computers.
-      - run: npm run e2e -- look.spec --shard="${{ matrix.shard }}/8"
-      # Each run empties its folder first, so this one has its own inside of the other.
-      - if: ${{ !cancelled() && steps.webkit.outcome == 'success' }}
-        run: npx playwright test --grep-invert look.spec --shard="${{ matrix.shard }}/8" --output test-results/rest
+      - run: |
+          npx vite build && npx vite build --mode gallery && npx vite build --mode dev && npx vite build --mode shell && npm run test-copy
+          npx playwright test screens-waiting.spec.ts issue.spec.ts new-and-find.spec.ts --repeat-each=2 --shard="${{ matrix.shard }}/3"
       # What a failed test left, with its trace: `npx playwright show-trace <the trace.zip>`.
       - if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
