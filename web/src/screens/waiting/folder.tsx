@@ -124,7 +124,6 @@ function Ways({ ask, off, returnTo, setAgain, isAgain, useSend, useUnsaved }: Fo
             off={off}
             isPending={isBusy}
             onPress={() => {
-              if (isBusy) return
               // It says so already, and the server would do nothing.
               if (answer === before) {
                 setAgain(null)

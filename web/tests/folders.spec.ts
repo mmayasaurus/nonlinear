@@ -153,7 +153,7 @@ test('one press answers, and then the question stands under “Over”, where it
   await expect(page.getByText('4 things, the oldest since yesterday')).toBeVisible()
   await expect(opened(page)).toContainText('Nonlinear asked you this')
   await expect(opened(page)).toContainText('The agent there goes on under this name by itself.')
-  await expect(opened(page)).toContainText(/You answered today at/)
+  await expect(opened(page)).toContainText(/You answered (today|yesterday) at/)
   await expect(opened(page).getByText(`“${YES}”`)).toBeVisible()
   await expect(answers(page)).toHaveCount(0)
   await expect(page.getByRole('option', { name: /agent-d.*new-front-page.*You: “Yes, that is them”/ })).toBeVisible()
@@ -396,7 +396,7 @@ test('each folder has its answer, and one press is the way to the other one', as
   await expect(printer.getByRole('radio', { name: 'No' })).toBeChecked()
   await expect(row(page, 'label-printer')).not.toContainText('worktree')
   await expect(row(page, 'recipe-box')).toContainText('And every worktree of its project')
-  await expect(row(page, 'label-printer')).toContainText(/You answered today at/)
+  await expect(row(page, 'label-printer')).toContainText(/You answered (today|yesterday) at/)
 
   await meanwhile(page, 'holds')
   await printer.getByRole('radio', { name: 'Yes' }).click()
@@ -406,6 +406,14 @@ test('each folder has its answer, and one press is the way to the other one', as
   // While it is on its way nothing goes after it.
   await printer.getByRole('radio', { name: 'No' }).click()
   await expect(sent(page)).toHaveText([listed(4, true)])
+  // Also not for whoever went away meanwhile and comes back.
+  await button(page, 'Look at something else').click()
+  await button(page, 'Come back').click()
+  await expect(row(page, 'label-printer')).toContainText('Saving…')
+  await expect(printer.getByRole('radio', { name: 'Yes' })).toBeChecked()
+  await printer.getByRole('radio', { name: 'No' }).click()
+  await expect(printer.getByRole('radio', { name: 'Yes' })).toBeChecked()
+  await expect(sent(page)).toHaveCount(1)
   await meanwhile(page, 'answers')
   await expect(row(page, 'label-printer')).not.toContainText('Saving…')
   await expect(printer.getByRole('radio', { name: 'Yes' })).toBeChecked()
@@ -425,7 +433,7 @@ test('a folder without an answer has none marked, leads to its question, and can
   await choice(page, 'garden-planner', 'No').click()
   await expect(choice(page, 'garden-planner', 'No')).toBeChecked()
   await expect(garden.getByRole('link')).toHaveCount(0)
-  await expect(garden).toContainText(/You answered today at/)
+  await expect(garden).toContainText(/You answered (today|yesterday) at/)
   await expect(sent(page)).toHaveText([listed(2, false)])
 })
 
