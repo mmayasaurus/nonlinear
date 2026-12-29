@@ -1,0 +1,167 @@
+@layer screens {
+  .favorites {
+    gap: 1px;
+  }
+  .favorites-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-right: 4px;
+
+    > .side-label {
+      padding-bottom: 0;
+    }
+  }
+  .favorites-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    outline: none;
+  }
+  .favorites-none {
+    padding: 4px 10px;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  .favorite {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 7px;
+    cursor: default;
+    outline: none;
+
+    &[data-folder] {
+      font-weight: 500;
+    }
+    &[data-inside] {
+      padding-left: 28px;
+    }
+    &[data-hovered] {
+      background: color-mix(in srgb, var(--sel) 55%, transparent);
+    }
+    &[data-here] {
+      background: var(--sel);
+      --ko: var(--sel);
+      font-weight: 600;
+    }
+    &[data-dragging] {
+      opacity: 0.4;
+    }
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+    &[data-drop-target] {
+      z-index: 1;
+      background: var(--soft);
+      --ko: var(--soft);
+      box-shadow: inset 0 0 0 2px var(--acc);
+    }
+  }
+  .favorite-mark {
+    display: flex;
+  }
+  .favorite-fold {
+    display: flex;
+
+    &[data-open] {
+      transform: rotate(90deg);
+    }
+  }
+
+  /* What moves it with the keys. The pointer takes hold anywhere on the line. */
+  .favorite-grip {
+    position: absolute;
+    left: -7px;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    color: var(--mut);
+    outline: none;
+    opacity: 0;
+
+    &[data-focus-visible],
+    &[data-press-held] {
+      background: var(--card);
+      outline: 2px solid var(--acc);
+      opacity: 1;
+    }
+  }
+  .favorite[data-inside] .favorite-grip {
+    left: 3px;
+  }
+
+  /* Where it goes, between two lines. */
+  .favorite-between[data-drop-target] {
+    height: 2px;
+    margin: -1px 8px;
+    border-radius: 1px;
+    background: var(--acc);
+  }
+  .favorite-into {
+    position: absolute;
+    z-index: 3;
+    top: calc(100% + 8px);
+    left: 60px;
+    padding: 6px 11px;
+    border-radius: 7px;
+    background: var(--ink);
+    color: var(--card);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .favorite-held {
+    display: inline-block;
+    max-width: 220px;
+    padding: 7px 13px;
+    border: 1px solid var(--acc);
+    border-radius: 8px;
+    background: var(--card);
+    color: var(--ink);
+    font-family: var(--font-side);
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .favorite-star[data-selected] {
+    color: var(--prog);
+
+    path {
+      fill: currentColor;
+    }
+  }
+
+  .on-shift {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 13px;
+    font-weight: 500;
+
+    > :first-child {
+      flex: 1;
+      text-align: left;
+    }
+  }
+  .side .button:has(> .on-shift) {
+    flex: none;
+    padding: 0 10px;
+  }
+  .on-shift-all {
+    padding: 10px;
+  }
+}

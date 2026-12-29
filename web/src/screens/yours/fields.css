@@ -89,3 +89,132 @@
     }
   }
 }
+
+/* The page of a team's settings. */
+@layer screens {
+  .fields-may {
+    width: 128px;
+    margin: 0 57px 6px auto;
+    color: var(--mut);
+    font-size: 13px;
+    text-align: center;
+  }
+  .fields-list {
+    outline: none;
+  }
+  .fields-none {
+    padding: 16px;
+    color: var(--mut);
+  }
+  .field-line {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    min-height: 58px;
+    padding: 8px 12px 8px 14px;
+    border-bottom: 1px solid var(--line);
+    outline: none;
+
+    > .mark {
+      flex: none;
+    }
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+    &[data-dragging] {
+      opacity: 0.4;
+    }
+  }
+  .field-between[data-drop-target] {
+    height: 2px;
+    margin: -1px 0;
+    background: var(--acc);
+  }
+  .field-grip {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 28px;
+    margin: 0 -7px;
+    border-radius: 6px;
+    color: var(--mut);
+    cursor: grab;
+    outline: none;
+
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+    }
+    &[data-disabled] {
+      opacity: 0.4;
+      cursor: default;
+    }
+  }
+  .field-words {
+    flex: 1;
+    min-width: 0;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+
+    > strong {
+      display: block;
+      font-weight: 600;
+    }
+    > span {
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+  .field-used {
+    flex: none;
+    width: 76px;
+    color: var(--mut);
+    font-size: 13px;
+    text-align: right;
+  }
+  .field-link {
+    border-radius: 4px;
+    padding-block: 4px;
+
+    &[data-hovered] {
+      color: var(--ink);
+      text-decoration: underline;
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: 2px;
+    }
+  }
+  .field-may {
+    flex: none;
+    display: flex;
+    justify-content: center;
+    width: 128px;
+  }
+  .fields-add {
+    padding: 8px 10px;
+
+    .button {
+      font-size: 15px;
+    }
+  }
+
+  .rename {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    min-width: 0;
+
+    > .field {
+      flex: 1;
+      min-width: 0;
+    }
+    > .keys {
+      flex: none;
+    }
+  }
+}

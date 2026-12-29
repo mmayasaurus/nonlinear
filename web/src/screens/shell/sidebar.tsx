@@ -1,4 +1,4 @@
-import { createElement, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type KeyboardEvent, type PointerEvent } from 'react'
+import { createElement, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { Link } from 'react-aria-components/Link'
 import { Icon } from '../../icons/icon.tsx'
 import { Logo, ProjectMark } from '../../icons/marks.tsx'
@@ -59,9 +59,13 @@ export interface SidebarProps {
   /** While it is dragged, each width. `isDone`: that one stays. Nothing for the width: back to
       the usual one. */
   onWidth: (width: number | undefined, isDone: boolean) => void
+  /** Above the projects: `Favorites`. */
+  favorites?: ReactNode
+  /** Below them: who is on shift. */
+  onShift?: ReactNode
 }
 
-export function Sidebar({ built, teams, team, onTeam, projects, rows, here, width, isUsual, onWidth }: SidebarProps) {
+export function Sidebar({ built, teams, team, onTeam, projects, rows, here, width, isUsual, onWidth, favorites, onShift }: SidebarProps) {
   const entries = (place: Built['place']) => built.filter((line) => line.place === place)
   const ofProject = built.find((line) => line.place === 'project')
   // Where the projects will be, as long as the team has none.
@@ -93,6 +97,7 @@ export function Sidebar({ built, teams, team, onTeam, projects, rows, here, widt
             ))}
           </ul>
         )}
+        {favorites}
         {((ofProject && projects.length > 0) || firstProject) && (
           <section className="side-group" aria-labelledby="side-projects">
             <h2 id="side-projects" className="side-label">Projects</h2>
@@ -120,6 +125,7 @@ export function Sidebar({ built, teams, team, onTeam, projects, rows, here, widt
             </ul>
           </section>
         )}
+        {onShift}
         {entries('foot').length > 0 && (
           <ul className="side-group side-foot">
             {entries('foot').map((line) => (

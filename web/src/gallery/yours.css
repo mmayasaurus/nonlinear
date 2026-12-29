@@ -6,4 +6,9 @@
     background: var(--panel);
     --ko: var(--panel);
   }
+  .yours-title {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
 }

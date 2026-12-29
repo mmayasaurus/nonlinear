@@ -1,4 +1,5 @@
-import type { Emoji, FilledIn, OwnField, Snoozed } from '../screens/yours/made-of.ts'
+import type { Emoji, Favorite, FavoriteFolder, FilledIn, OwnField, Snoozed } from '../screens/yours/made-of.ts'
+import type { OnShiftAgent } from '../screens/shell/settings-find.ts'
 
 // Made-up data for the pages that make Nonlinear one's own. Nobody and nothing in here is real.
 
@@ -63,4 +64,31 @@ export const asleep = (): [string, Snoozed][] => [
   ['TST-13', { until: null }],
   ['TST-16', { until: null }],
   ['TST-25', { until: dayAway(19) }],
+]
+
+export const folders: readonly FavoriteFolder[] = [
+  { id: 1, name: 'Every morning', position: 1 },
+  { id: 2, name: 'Ideas for later', position: 2 },
+]
+
+const favorite = (id: number, kind: Favorite['kind'], name: string, folder: number | null, position: number, more: Partial<Favorite> = {}): Favorite => ({
+  id, kind, name, href: `/favorite/${String(id)}`, folder, position, ...more,
+})
+
+export const favorites: readonly Favorite[] = [
+  favorite(1, 'view', 'Needs me today', 1, 1, { icon: 'sun', color: 'prog', count: 6 }),
+  favorite(2, 'issue', 'Bring issues over from the old tracker', 1, 2, { status_kind: 'progress', flag: 'stuck' }),
+  favorite(3, 'doc', 'How claims work', 1, 3, { color: 'rev' }),
+  favorite(4, 'label', 'Import', 2, 1, { color: 'prog' }),
+  favorite(5, 'crew', 'agent-a', 2, 2),
+  favorite(6, 'project', 'Phone app', 2, 3, { color: 'rev' }),
+  favorite(7, 'issue', 'Show who read a decision', 2, 4, { status_kind: 'todo' }),
+]
+
+export const onShift: readonly OnShiftAgent[] = [
+  { id: 1, name: 'agent-a', portrait: 'sheep-white', state: 'Working', color: 'mut', loud: false, href: '/crew/1' },
+  { id: 2, name: 'agent-b', portrait: 'sheep-brown', state: 'Working', color: 'mut', loud: false, href: '/crew/2' },
+  { id: 3, name: 'agent-c', portrait: 'sheep-four-horns', state: 'Waiting on you', color: 'ask', loud: true, href: '/crew/3' },
+  { id: 4, name: 'agent-d', portrait: 'skein-yellow', state: 'Stuck', color: 'stuck', loud: true, href: '/crew/4' },
+  { id: 5, name: 'agent-e', portrait: null, state: 'Working', color: 'mut', loud: false, href: '/crew/5' },
 ]

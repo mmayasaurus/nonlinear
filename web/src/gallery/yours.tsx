@@ -2,19 +2,30 @@ import { useEffect, useEffectEvent, useMemo, useState, type ReactNode } from 're
 import { IconsProvider } from '../icons/ink.tsx'
 import { Empty } from '../parts/empty.tsx'
 import { LinksProvider } from '../parts/link.tsx'
+import { PageHead } from '../parts/page-head.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { Issues } from '../screens/issues/issues.tsx'
 import { usualView, type View } from '../screens/issues/view.ts'
-import type { Filled, OwnValue, Reaction, ReactsTo, Snoozed, SnoozeOp } from '../screens/yours/made-of.ts'
+import { screens } from '../screens/all.ts'
+import type { Built } from '../screens/shell/screen.ts'
+import { Sidebar, useSmallWindow } from '../screens/shell/sidebar.tsx'
+import { afterMove } from '../screens/yours/favorites.ts'
+import { Favorites, FavoriteStar, OnShiftLine } from '../screens/yours/favorites-list.tsx'
+import { moved } from '../screens/yours/field-values.ts'
+import { saidInTrash } from '../screens/yours/rename.tsx'
+import { TeamFields } from '../screens/yours/team-fields.tsx'
+import type { Filled, OwnField, OwnValue, Reaction, ReactsTo, Snoozed, SnoozeOp } from '../screens/yours/made-of.ts'
 import type { IssueYours } from '../screens/yours/of-issue.ts'
 import { fieldPlace } from '../screens/yours/own-fields.tsx'
 import type { Snoozing } from '../screens/yours/snoozed-row.tsx'
 import { useLook } from '../theme/look.ts'
+import type { ProjectView } from '../wire/ProjectView.ts'
 import { asked } from './asked.ts'
 import { OneIssue, type YoursTools } from './issue.tsx'
 import { known, madeUp, today } from './made-up.ts'
 import { NamesPage } from './part.tsx'
-import { asleep, dayAway, emoji, fields, filled, moreFields } from './yours-samples.ts'
+import { asleep, dayAway, emoji, favorites, fields, filled, folders, moreFields, onShift } from './yours-samples.ts'
+import '../screens/shell/shell.css'
 import './yours.css'
 
 // What makes Nonlinear one's own, with made-up data: `gallery.html?only=yours&show=snoozed`.
@@ -189,6 +200,120 @@ function SnoozedList() {
 /** So that the tests know that the page is there. */
 const Heading = () => <h1 className="unseen">Gallery: one’s own</h1>
 
+/** The sidebar as the window has it, with every entry that there will be. */
+const built = screens.flatMap((line): Built[] => ('address' in line ? [{ ...line, screen: () => null }] : []))
+const later = [0, 1].map((at): ProjectView => {
+  const [one] = known.projects
+  if (!one) throw new Error('The made-up team has no project.')
+  return { ...one, id: 90 + at, name: ['Look and feel', 'GitHub'][at] ?? '', color: ['check', 'done'][at] ?? null }
+})
+
+/** Favorites with folders: `show=favorites`. */
+function WithFavorites() {
+  const [now, setNow] = useState({ favorites, folders })
+  const [closed, setClosed] = useState<ReadonlySet<number>>(new Set(from.has('open') ? [] : [2]))
+  const [here, setHere] = useState('/favorite/1')
+  const [isStarred, setStarred] = useState(true)
+  const isSmall = useSmallWindow()
+  useOthers({
+    drop: (id: number) => { setNow((all) => ({ ...all, favorites: all.favorites.filter((one) => one.id !== id) })) },
+    dropFolder: (id: number) => {
+      setNow((all) => ({ folders: all.folders.filter((one) => one.id !== id), favorites: all.favorites.map((one) => (one.folder === id ? { ...one, folder: null } : one)) }))
+    },
+    empty: () => { setNow({ favorites: [], folders: [] }) },
+  })
+  const side = (
+    <Sidebar
+      built={built}
+      teams={known.teams}
+      team={known.teams[0]?.prefix}
+      onTeam={() => undefined}
+      projects={[...known.projects.slice(0, 2), ...later]}
+      rows={madeUp}
+      here={undefined}
+      width={isSmall ? 224 : 236}
+      isUsual
+      onWidth={() => undefined}
+      favorites={
+        <Favorites
+          {...now}
+          closed={closed}
+          here={here}
+          off={usualOff}
+          portraitOf={(name) => onShift.find((one) => one.name === name)?.portrait ?? null}
+          onFold={(id, isClosed) => {
+            setClosed((was) => new Set(isClosed ? [...was, id] : [...was].filter((one) => one !== id)))
+          }}
+          onOpen={(href) => { send('open', href); setHere(href) }}
+          onMove={(move) => {
+            send('move', move)
+            setNow((all) => afterMove(all.favorites, all.folders, move))
+          }}
+          onNewFolder={(name, then) => {
+            send('folder', name)
+            if (how !== 'yes') return
+            setNow((all) => ({ ...all, folders: [...all.folders, { id: 10 + all.folders.length, name, position: 99 }] }))
+            then()
+          }}
+        />
+      }
+      onShift={<OnShiftLine agents={onShift} />}
+    />
+  )
+  return (
+    <Around side={side}>
+      <PageHead
+        title={
+          <span className="yours-title">
+            Needs me today
+            <FavoriteStar name="Needs me today" isOn={isStarred} off={usualOff} onChange={(isOn) => { send('star', isOn); setStarred(isOn) }} />
+          </span>
+        }
+      />
+    </Around>
+  )
+}
+
+/** The settings of a team, with its own fields: `show=fields`. */
+function FieldsOfTeam() {
+  const [all, setAll] = useState<readonly OwnField[]>(from.has('none') ? [] : from.has('all') ? [...fields, ...moreFields] : fields)
+  const used: Record<number, number> = { 1: 14, 2: 15, 3: 7, 4: 4, 5: 3, 6: 1 }
+  const change = (id: number, more: Partial<OwnField>) => { setAll((now) => now.map((one) => (one.id === id ? { ...one, ...more } : one))) }
+  useOthers({
+    drop: (id: number) => { setAll((now) => now.filter((one) => one.id !== id)) },
+    name: (id: number, name: string) => { change(id, { name }) },
+  })
+  const tabs = [['general', 'General'], ['statuses', 'Statuses'], ['labels', 'Labels'], ['proof', 'Proof'], ['github', 'GitHub'], ['fields', 'Own fields']] as const
+  return (
+    <Around>
+      <TeamFields
+        team="Nonlinear"
+        tabs={tabs.map(([id, name]) => ({ id, name, href: `#${id}` }))}
+        page="fields"
+        fields={all}
+        off={usualOff}
+        used={(id) => used[id] ?? 0}
+        issuesOf={(id) => `#issues-${String(id)}`}
+        onAdd={() => { send('add') }}
+        onName={(id, name) => { send('name', id, name); change(id, { name }) }}
+        onAgents={(id, may) => { send('agents', id, may); change(id, { agents_may_set: may }) }}
+        onMove={(id, before) => {
+          send('move', id, before)
+          setAll((now) => moved(now, id, before).map((one, i) => ({ ...one, position: i + 1 })))
+        }}
+        onTrash={(field) => {
+          send('trash', field.id)
+          setAll((now) => now.filter((one) => one.id !== field.id))
+          saidInTrash(field.name, () => {
+            send('undo', field.id)
+            setAll((now) => [...now, field])
+          })
+        }}
+      />
+    </Around>
+  )
+}
+
 /** The window of the app, with room for the sidebar. */
 export function Around({ children, side }: { children: ReactNode; side?: ReactNode }) {
   return (
@@ -202,6 +327,8 @@ export function Around({ children, side }: { children: ReactNode; side?: ReactNo
 const shows: Readonly<Record<string, { about: string; show: () => ReactNode; ownLook?: boolean }>> = {
   issue: { about: 'An issue: snoozing, reactions, fields of one’s own', show: () => <OnIssue /> },
   snoozed: { about: 'All that is snoozed', show: () => <SnoozedList /> },
+  favorites: { about: 'Favorites with folders, in the sidebar', show: () => <WithFavorites /> },
+  fields: { about: 'The fields that somebody added to a team', show: () => <FieldsOfTeam /> },
 }
 
 export function Yours() {
