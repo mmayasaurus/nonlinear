@@ -806,6 +806,10 @@ fn a_number_from_before_a_backup_came_back_is_known_by_its_life() {
     let backup = s.store.back_up().unwrap();
     // After this the page has seen an event that the backup doesn't have.
     let second = s.issue("two");
+    // And some more: Nonlinear itself notes a few things after a backup came back.
+    for _ in 0..10 {
+        s.issue("two");
+    }
     let seen = s.follow(0).next().unwrap();
     let at = seen["ok"]["at"].as_i64().unwrap();
     let dir = s.leave();

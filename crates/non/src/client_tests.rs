@@ -7,11 +7,8 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use super::{Client, ClientError, SignedIn};
+use crate::fake::{self, Answer, Fake, Seen};
 use crate::from_where::{Attachable, look};
-use fake::{Answer, Fake, Seen};
-
-#[path = "../tests/common/fake.rs"]
-mod fake;
 
 const SHORT: Duration = Duration::from_millis(600);
 const LONG: Duration = Duration::from_secs(5);
@@ -251,6 +248,27 @@ fn numbered_home(dir: &TempDir) -> PathBuf {
     fs::write(home.join("keys.json"), keys.to_string()).unwrap();
     fs::write(home.join("read.key"), "key-to-read").unwrap();
     home
+}
+
+#[test]
+fn a_stop_after_the_key_was_found_is_a_change_only_if_the_lock_goes_too() {
+    let dir = home();
+    let home = dir.path();
+    let _server = Fake::on(home, |_| Answer::ok(Value::Null));
+    let mut client = Client::new(home.into());
+    client.sign_in(None, LONG).unwrap();
+    assert!(client.local_crew_key("agent-a").unwrap().is_some());
+
+    // A normal stop takes only the server's file away.
+    fs::rename(home.join("server.json"), home.join("before")).unwrap();
+    let sign_in = |client: &mut Client| client.sign_in(Some("agent-a"), Duration::ZERO);
+    assert!(matches!(sign_in(&mut client), Err(ClientError::NotRunning)));
+    fs::rename(home.join("nonlinear.lock"), home.join("old")).unwrap();
+    let answer = sign_in(&mut client);
+    assert!(
+        matches!(answer, Err(ClientError::FolderChanged)),
+        "{answer:?}"
+    );
 }
 
 #[test]

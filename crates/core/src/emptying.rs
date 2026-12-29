@@ -22,12 +22,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use unicode_normalization::UnicodeNormalization;
 
+use crate::asks::close_notice;
 use crate::backup_files::without_name;
 use crate::claims::without_quotes;
 use crate::emptying_ties::Gone;
 use crate::files::{take_away, written_at};
 use crate::issues::issue_name;
 use crate::moved_issues::old_ids;
+use crate::name_folders::question;
 use crate::room::NoRoom;
 use crate::sent::{needed, those_that_stay};
 use crate::sizes::changed_at_once;
@@ -47,6 +49,9 @@ const SETTING: &str = "emptying";
 
 /// What a notice says in the place of a file's name.
 const REMOVED_FILE: &str = "a file that was removed for good";
+
+/// What is left of a question about a folder whose name was removed.
+const REMOVED_FOLDER: &str = "This was about a folder whose name was removed for good.";
 
 /// What is still to be done.
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -960,6 +965,7 @@ fn folders_named_after_it(tx: &Tx, going: &Going) -> Result<Vec<String>, CoreErr
         "id IN (SELECT value FROM json_each(?2))",
         json!([events, files].concat()).to_string(),
     )?;
+    asked_folders_named_so(tx, &branches)?;
     named_so(
         tx.conn,
         "SELECT id, folder, worktree FROM sessions WHERE ended_at IS NULL
@@ -968,6 +974,56 @@ fn folders_named_after_it(tx: &Tx, going: &Going) -> Result<Vec<String>, CoreErr
              JOIN sessions ON sessions.id = after ->> 'session'
              WHERE events.kind IN ('session.start', 'session.continue') AND ended_at IS NULL",
         &branches,
+    )
+}
+
+/// The owner can have been asked about such a folder. What they said for the whole repository
+/// stays, under the name of the repository, because its other worktrees go by it. Without one,
+/// whoever starts in that folder again is asked about again.
+fn asked_folders_named_so(tx: &Tx, branches: &HashSet<String>) -> Result<(), CoreError> {
+    let conn = tx.conn;
+    let repos: Vec<i64> = named_so(conn, "SELECT id, repo, NULL FROM name_folders", branches)?;
+    conn.execute(
+        "UPDATE name_folders SET repo = NULL WHERE id IN (SELECT value FROM json_each(?1))",
+        [json!(repos).to_string()],
+    )?;
+    let folders = "SELECT ask_id, folder, NULL FROM name_folders";
+    let asks: Vec<i64> = named_so(conn, folders, branches)?;
+    let asks = json!(asks).to_string();
+    // Another one can be there under the name of the repository already.
+    conn.execute(
+        "UPDATE OR IGNORE name_folders SET folder = repo
+         WHERE ask_id IN (SELECT value FROM json_each(?1)) AND repo IS NOT NULL",
+        [&asks],
+    )?;
+    for ask in named_so::<i64>(conn, folders, branches)? {
+        let sql = "SELECT closed_at IS NULL FROM asks WHERE id = ?1";
+        if conn.query_row(sql, [ask], |r| r.get(0))? {
+            close_notice(tx, ask, "This no longer applies.")?;
+        }
+        conn.execute("DELETE FROM name_folders WHERE ask_id = ?1", [ask])?;
+        conn.execute(
+            "UPDATE asks SET question = ?1, choices = '[]' WHERE id = ?2",
+            params![REMOVED_FOLDER, ask],
+        )?;
+    }
+    let mut left = conn.prepare(
+        "SELECT ask_id, folder, name FROM name_folders
+         WHERE ask_id IN (SELECT value FROM json_each(?1))",
+    )?;
+    let mut left = left.query([&asks])?;
+    while let Some(row) = left.next()? {
+        let (folder, name): (String, String) = (row.get(1)?, row.get(2)?);
+        conn.execute(
+            "UPDATE asks SET question = ?1 WHERE id = ?2",
+            params![question(&folder, true, &name), row.get::<_, i64>(0)?],
+        )?;
+    }
+    blank(
+        conn,
+        "kind IN ('ask.new', 'folder.name')
+             AND after ->> 'ask' IN (SELECT value FROM json_each(?2))",
+        asks,
     )
 }
 
@@ -1072,9 +1128,11 @@ fn names_in_notices(tx: &Tx, going: &Going) -> Result<(), CoreError> {
     if names.is_empty() {
         return Ok(());
     }
-    let mut statement = tx
-        .conn
-        .prepare("SELECT id, question FROM asks WHERE issue_id IS NULL AND crew_id IS NULL")?;
+    // A question about a folder names somebody of the crew, and never a file of an issue.
+    let mut statement = tx.conn.prepare(
+        "SELECT id, question FROM asks WHERE issue_id IS NULL AND crew_id IS NULL
+             AND id NOT IN (SELECT ask_id FROM name_folders)",
+    )?;
     let notices = statement
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<Vec<(i64, String)>, _>>()?;

@@ -120,8 +120,9 @@ struct Made {
     files: BTreeMap<(i64, i64), Vec<u8>>,
 }
 
-/// How full the plans are, and what was read and written, counted from made-up session files.
-/// Nothing asks for any of this yet, so it is put there without a server.
+/// How full the plans are, and what was read and written, counted from made-up session files. And
+/// that the owner is asked about new folders, which only the window can turn on. Nothing here asks
+/// for any of this, so it is put there without a server.
 fn what_nobody_asks_for_yet(place: &Place) {
     let home = Home::open(&place.data).unwrap();
     let store = Store::open(home, Arc::new(SystemClock)).unwrap();
@@ -140,6 +141,7 @@ fn what_nobody_asks_for_yet(place: &Place) {
         session: None,
         request_id: None,
     };
+    store.ask_about_folders(&owner, true).unwrap();
     store.count_tokens(&owner, true).unwrap();
     let programs = place.top.join("sessions of the programs");
     let sources = [Source {
@@ -168,6 +170,28 @@ fn what_nobody_asks_for_yet(place: &Place) {
     // One that came too late, so the sum of its day isn't known.
     fs::write(project.join("old.jsonl"), format!("{}\n", answer(20))).unwrap();
     assert_eq!(counts().too_old, 1);
+}
+
+/// Somebody in a folder with a file that says they are this agent.
+fn named_by_a_file(place: &Place, name: &str) -> Agent {
+    let mut there = Agent::at(place, None);
+    there.folder = place.top.join("work/with a file");
+    fs::create_dir_all(&there.folder).unwrap();
+    fs::write(there.folder.join(".fleet-agent"), name).unwrap();
+    there
+}
+
+/// The owner is asked whether the name in the file of a new folder counts, and says yes.
+fn a_folder_that_was_asked_about(server: &Running, place: &Place) {
+    let there = named_by_a_file(place, "agent-b");
+    let (code, refused) = there.json(&["mine"]);
+    assert_eq!(code, Some(1), "{refused}");
+    let asked = there.ok(&["ask", "list"]);
+    let asked = asked.as_array().unwrap();
+    let asked = asked.iter().find(|ask| ask["folder"]["name"] == "agent-b");
+    let answer = json!({ "ask": asked.unwrap()["id"], "answer": "Yes, that is them" });
+    owner(server, json!({ "owner": { "answer": answer } }));
+    there.ok(&["mine"]);
 }
 
 /// Sends a file and attaches it nowhere, as an agent whose `non` is stopped in between.
@@ -360,6 +384,7 @@ fn some_of_everything(server: &Running, place: &Place) -> Made {
     owner(server, json!({ "owner": { "undo": { "event": event } } }));
     sends_a_file(server, "nobody has attached this yet");
     a_pull_request(server, place, &free);
+    a_folder_that_was_asked_about(server, place);
 
     // Last, because this one is still being worked on when the backup is made.
     let file = file.to_string();
@@ -614,6 +639,10 @@ fn a_backup_that_is_put_into_a_new_folder_has_everything() {
     let mine = a.ok(&["mine"]);
     assert_eq!(mine[0]["id"], **whole, "{mine}");
     a.ok(&["comment", whole, "Going on where the backup was made"]);
+    // What the owner said about a folder is there too, so nobody is asked again.
+    named_by_a_file(&old, "agent-b")
+        .with_data_in(&new)
+        .ok(&["mine"]);
     b.ok(&["sign-on"]);
     let said = b.says(&["claim", whole]);
     assert_eq!(said.code, Some(2), "{said:?}");

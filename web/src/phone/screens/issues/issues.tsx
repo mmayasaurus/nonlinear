@@ -27,7 +27,7 @@ export interface IssuesProps {
   rows: readonly IssueRow[]
   known: Known
   /** Who is on shift: whoever isn't has an issue, and doesn't work on it. */
-  members: readonly Pick<CrewMember, 'crew' | 'on_shift'>[]
+  members: readonly Pick<CrewMember, 'crew'>[]
   /** What shows. It is this phone's own, and not that of a page on the Mac. */
   view: View
   onView: (view: View) => void
@@ -42,7 +42,7 @@ export function Issues({ around, rows, known, members, view, onView }: IssuesPro
   const found = groups.reduce((sum, group) => sum + group.rows.length, 0)
   const isOn = view.filter.some(({ any }) => any.length > 0)
   const { to } = around
-  const isAway = ({ claim }: IssueRow) => members.some(({ crew, on_shift }) => crew.name === claim?.crew && !on_shift)
+  const isAway = ({ claim }: IssueRow) => members.some(({ crew }) => crew.name === claim?.crew && !crew.on_shift)
   return (
     <>
       <Place

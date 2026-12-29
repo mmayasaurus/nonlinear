@@ -6,7 +6,7 @@
 
 **Architecture:** Three parts that can be used without each other. *Looking* reads names, never values. *The hub* is a part of Nonlinear's own server: it holds the connection to each outside tool, and the sign-in for it in the Keychain. Agents reach it through `non mcp`, which they have anyway, so no agent program ever holds that sign-in. *The library* keeps skills and hands out what fits, by the same `non mcp`. Code decides who gets what. No model sits in between.
 
-**Tech Stack:** That of 1b and 12b. `rmcp` 3.17, which `non mcp` uses already, now also as a client, with its own sign-in by OAuth. The Keychain through the `Safe` of stage 2. SQLite's own text search, which the core has.
+**Tech Stack:** That of 1b and 12b. `rmcp` 3.17, which `non mcp` uses already, now also as a client, with its own sign-in by OAuth. The Keychain through `Safe` (`crates/server/src/safe.rs`). SQLite's own text search, which the core has.
 
 **Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 2.1, 2.4, 2.8, 2.9 and 2.13, and what the owner asked for on 2026-12-27. It takes the place of Task 14 of [stage 9e](2026-12-26-stage-9e-connections.md). It builds on stage 1b (accounts), [12b](2026-12-26-stage-12-chats.md) (runner and pane), [stage 6](2026-12-26-stage-6-the-orchestrator.md) (a key for each run) and, for skills, on the plan "Who does what, and ways of working" (jobs and instructions, on its way into main).
 
@@ -391,7 +391,7 @@ Those of 1b, 3, 6 and 12b, and:
 
 - **Names, never values.** The types that read another program's lists have no field for a header, an argument, an environment or a path. A test holds a marker in each such place and looks for it in memory that is shown, tables, logs, events and errors.
 - **A sign-in of another program is opened in one place only,** `sign_ins/`, after a press for that very question. Everything else here passes by the files that hold them (`mcp_credentials.json`, `mcp_oauth_tokens.json`, `.credentials.json`, `auth.json`), and a test holds that.
-- **A sign-in for a tool** is a `Secret` as in the plan for API keys: never printed, compared or turned into JSON, overwritten when it is dropped. It is in the Keychain, and in memory while it is used.
+- **A sign-in for a tool** is a `Secret` (`safe.rs`): never printed, compared or turned into JSON, overwritten when it is dropped. It is in the Keychain, and in memory while it is used.
 - **The core decides, for each call.** One function, `may_use`, inside the transaction that writes the call down. `non mcp`, the page and the server ask it and have no rule of their own.
 - **Never held up.** No call waits for a person, and none for longer than is set, 45 seconds at first. What waits answers at once, and its answer comes later.
 - **More rights only in the pane.** Adding a tool, allowing an action, an "always", tools for the main agent or for a chat, "also for agents that I open myself", bringing in skills, "Yes, without asking" for another app's sign-in and each single yes, and the command or Keychain item of "Another app". The page can make things narrower or turn them off. The pane has no other wall: whatever a program or a service allows can be chosen there.
@@ -456,7 +456,7 @@ D, last:                                          18 suggestions ────┴
 
 One builder for the core (2, 6, 14, 15), one for the server (3, 7, 8, 11), one for `non` (9, 16), one for pages and pane (4, 10, 12, 17, 18). 13b goes to whoever built the server part, with the pane's builder. `call.rs`, `migrations/` and `mcp.rs` have one owner at a time.
 
-**What it needs from others.** A: 1b's Task 16. B: 12b's Tasks 11 and 12; `Safe` (stage 2's Task 8 or the plan for API keys, whichever is first); a key for each run (stage 6's Task 3; if that isn't built yet, Task 6 here builds `Caller::Run` in the same form). C: Tasks 26 and 29 of "Who does what, and ways of working". **B doesn't wait for 9e.**
+**What it needs from others.** A: 1b's Task 16. B: 12b's Tasks 11 and 12; `Safe`, which is there; a key for each run (stage 6's Task 3; if that isn't built yet, Task 6 here builds `Caller::Run` in the same form). C: Tasks 26 and 29 of "Who does what, and ways of working". **B doesn't wait for 9e.**
 
 ---
 
@@ -734,7 +734,7 @@ what_a_repository_brings_waits_for_12bs_yes_and_then_works()
 ### Task 13b: A sign-in that another app has
 **Files:** Create: `docs/security/sign-ins.md`, `docs/notes/sign-ins-trial.md`, `crates/wire/src/sign_ins.rs`, `crates/core/src/sign_in_asks.rs`, `NNNN_sign_ins.sql`, `crates/core/lists/sign_ins.toml`, `crates/server/src/sign_ins/{mod,apps,take,use_it,clean}.rs`, `web/pane/MaySignIn.tsx`, `docs/mockups/` (one drawing). Modify: `crates/non/src/{outside,mcp_sets,args}.rs`, `inside.rs`, `pane.rs`, the table of the companies' rules. Test: `crates/core/tests/sign_in_asks.rs`, `crates/server/tests/sign_ins.rs`, `web/tests/pane-sign-in.spec.ts`
 
-**Waits for:** Tasks 6, 7, 9 and 10, and for Task 3b of [More AI programs](2026-12-27-more-ai-programs.md), which has the choice (`MaySignIn`, `SignInOf`, `ForWhat::OtherThings`) and the sentences. It has a yes of its own and doesn't hold up Task 13's.
+**Waits for:** Tasks 6, 7, 9 and 10, and for Task 3b of [More AI programs](2026-12-27-more-ai-programs.md), which has the choice (`MaySignIn`, `SignInOf`, `SignInFor::OtherThings`) and the sentences. Its test `only_one_file_may_take_a_sign_in` names `sign_ins/take.rs` and nothing else, so `take` stays in that file and asks for the owner's setting for that account each time. It has a yes of its own and doesn't hold up Task 13's.
 
 **Interfaces. Produces:** tables `sign_in_asks(id, run_id, crew_id, app, account, why, how_many, hash, read_before, state, asked_at, answered_at, answer_number)`, `sign_in_never(app, crew_id, project_id, at)`; and
 ```rust
@@ -960,7 +960,7 @@ Whoever builds a part changes its lines then. What says "When this plan is in ma
 | Stage 6, "It isn't given GitHub's sign-in" (a worker) | Doesn't go with "All your agents, through gh on this Mac" and with "an account can do in a run what it can do in Terminal". In goals Nonlinear does the GitHub part at first, and "Workers use your sign-in at GitHub" is a choice there | Stage 6, Task 13 |
 | Stage 6, the yes for a goal | It can name actions that need no press. Until that is built, "Always", in this project, does it | After Task 13 |
 | "Who does what, and ways of working" | A piece "Skills that fit this work" in what an agent is told, and the place for the main agent's choice in a plan | Task 16 |
-| The plan for API keys | `Safe`, `Secret` and the way in for a typed key are used here. A run on a key gets outside tools like any other. A run on a key has no claude.ai connectors: that is so in Claude Code itself. For tools that run at the AI company, that plan's own choice counts | Task 8 |
+| The plan for API keys | The way in for a typed key is used here. A run on a key gets outside tools like any other. A run on a key has no claude.ai connectors: that is so in Claude Code itself. For tools that run at the AI company, that plan's own choice counts | Task 8 |
 | [`docs/linear-parity.md`](../../linear-parity.md) | "Connecting outside tools to agents (MCP connectors)": from 9e to "Tools and skills, part B". "Skills: a chat that went well is saved as a way of working": from "Not planned yet" to "Tools and skills, part C, without making one from a chat". Making one from a chat stays open | When this plan is in main |
 | The design, 2.13, stage 9e | "tools for other AI apps" stays. Tools for the owner's own agents move here. 2.8 gets the outside tools and `non skill`. 2.9 gets one line: an outside action that can change something is done only after a press in the pane, or an "always" that was pressed there | The same |
 | The design, 2.4 | The picture of the system: the server also speaks to outside tools | Task 7 |
