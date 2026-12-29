@@ -52,6 +52,9 @@ enum Fault {
     LeakCount,
     TooManyAllowances,
     SlowMissing,
+    ForgetStrangers,
+    ForgetCalls,
+    ForgetLook,
 }
 
 struct Broken {
@@ -140,6 +143,16 @@ impl Carrier for Broken {
                 };
                 101
             ];
+        }
+        // The first `about` ends the time in which these still know everything.
+        if self.fault == Fault::ForgetCalls && self.restarted.load(Ordering::Relaxed) {
+            about.requests_today.clear();
+        }
+        if matches!(
+            self.fault,
+            Fault::ForgetStrangers | Fault::ForgetCalls | Fault::ForgetLook
+        ) {
+            self.restarted.store(true, Ordering::Relaxed);
         }
         Ok(about)
     }
@@ -245,6 +258,8 @@ impl Carrier for Broken {
             got.strangers = 0;
         }
         match self.fault {
+            ForgetStrangers if self.restarted.load(Ordering::Relaxed) => got.strangers = 0,
+            ForgetLook if self.restarted.load(Ordering::Relaxed) => got.looking.clear(),
             TakeByNumber => got.mail.retain(|frame| {
                 let head = frame.head().unwrap();
                 !up.taken.iter().any(|it| it.mark.n >= head.n)
@@ -659,4 +674,85 @@ fn the_kit_refuses_a_hundred_and_one_allowances() {
         matches!(result, Err(Stop::Wrong(ref why)) if why.contains("100 allowances")),
         "{result:?}"
     );
+}
+
+#[test]
+fn the_kit_notices_what_a_quiet_time_forgot() {
+    // Each waits 13 seconds, so all at once.
+    thread::scope(|scope| {
+        for (fault, what) in [
+            (Fault::ForgetStrangers, "strangers"),
+            (Fault::ForgetCalls, "requests_today"),
+            (Fault::ForgetLook, "looking"),
+        ] {
+            scope.spawn(move || {
+                let seen = try_fault(fault, "a_quiet_time_forgets_no_count_and_no_look");
+                assert!(
+                    matches!(&seen, Err(Stop::Wrong(why)) if why.contains(what)),
+                    "{fault:?}: {seen:?}"
+                );
+            });
+        }
+    });
+}
+
+/// The kit looks at the app through something that answers two wrong calls by itself.
+fn with_answers(to_post: &'static str, to_escaped: &'static str) -> Result<(), Stop> {
+    use std::io::Write;
+    use std::net::{Shutdown, TcpStream};
+
+    let ours = Ours::new();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let behind = ours.address.trim_start_matches("http://").to_owned();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            // The kit sends no body to a file, so all of it is there after the head.
+            let mut asked = Vec::new();
+            let mut byte = [0];
+            while !asked.ends_with(b"\r\n\r\n") && stream.read(&mut byte).unwrap() == 1 {
+                asked.push(byte[0]);
+            }
+            let mut answer = Vec::new();
+            let own = match &asked {
+                it if it.starts_with(b"POST / ") => to_post,
+                it if it.starts_with(b"GET /index%2Ehtml ") => to_escaped,
+                _ => "",
+            };
+            if own.is_empty() {
+                let mut on = TcpStream::connect(&behind).unwrap();
+                on.write_all(&asked).unwrap();
+                on.read_to_end(&mut answer).unwrap();
+            } else {
+                answer.extend(format!("HTTP/1.1 {own}\r\ncontent-length: 0\r\n\r\n").bytes());
+            }
+            stream.write_all(&answer).unwrap();
+            stream.shutdown(Shutdown::Both).ok();
+        }
+    });
+    let name = "the_app_comes_byte_for_byte_with_the_right_headers";
+    ours.try_with(&over_http(&ours.address), &address, name)
+}
+
+#[test]
+fn a_service_may_answer_wrong_calls_at_files_in_its_own_way() {
+    let there = "307 Temporary Redirect\r\nlocation: /index.html";
+    assert_eq!(with_answers("405 Method Not Allowed", there), Ok(()));
+}
+
+#[test]
+fn the_kit_notices_a_wrong_answer_at_a_file() {
+    let elsewhere = "307 Temporary Redirect\r\nlocation: https://app.example/";
+    for (to_post, to_escaped, what) in [
+        ("200 OK", "", "POST / got 200"),
+        ("", "200 OK", "GET /index%2Ehtml got 200"),
+        ("", elsewhere, "GET /index%2Ehtml got 307"),
+    ] {
+        let seen = with_answers(to_post, to_escaped);
+        assert!(
+            matches!(&seen, Err(Stop::Wrong(why)) if why.contains(what)),
+            "{seen:?}"
+        );
+    }
 }

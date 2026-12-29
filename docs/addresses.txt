@@ -31,7 +31,7 @@ https://api.github.com/* | nonlinear-server via local gh (crates/server/src/gh.r
 
 claude.ai | only text, never called (crates/server/src/programs.rs: matches the authMethod string printed locally by claude auth status)
 cli.github.com | only text, never called (crates/core/src/troubles.rs and crates/server/src/github.rs: help text telling the owner where to install gh)
-https://app.example | only text, never called (crates/carrier/src/boxes.rs: example address in an error message for app_at)
+https://app.example | only text, never called (crates/carrier/src/boxes.rs and online/src/boxes.ts: example address in an error message for app_at)
 https://cli.github.com | only text, never called (web/src/screens/team/github.tsx: the page where GitHub's own program can be had, opened in the browser only when clicked)
 https://docs.z.ai/devpack/tool/claude* | only text, never called (crates/server/src/programs.rs: link to the GLM setup guide for own-key GLM accounts, opened in the browser only when clicked; * covers adjacent binary bytes)
 https://example.org | only text, never called (crates/core/src/pages/samples.rs: a link in a made-up page that only the tests read)
