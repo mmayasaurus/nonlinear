@@ -477,9 +477,8 @@ connection ends.
 **Behind a proxy.** The carrier itself bounds how many strangers wait and how
 much they hold, but behind a proxy on the same computer all of them come from
 one address, so it can't tell a flood from a phone. The proxy in front has to
-limit how many connections each address may open at once and in a second.
-Without that, a few dozen new connections a second can keep phones out, or about
-fifteen if each sends part of a message.
+limit how many connections each address may open at once and in a second, or
+about fifteen new ones a second can keep phones out.
 
 Every other message after the list is a **binary WebSocket message** with one bundle.
 The table gives its JSON part. Only rows that say “frame” carry a second part,

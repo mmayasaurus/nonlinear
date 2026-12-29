@@ -691,13 +691,13 @@ mod tests {
         settings.app = Some(crate::AppFiles::read(&folder).unwrap());
         std::fs::remove_dir_all(&folder).unwrap();
         let app = App::new(settings);
-        let mut at = Vec::new();
+        // Both are held at once, or a second copy could get the address of the first.
+        let mut held = Vec::new();
         for _ in 0..2 {
             let mut body = file(&app, "/").unwrap().into_body();
-            let bytes = body.frame().await.unwrap().unwrap().into_data().unwrap();
-            at.push(bytes.as_ptr());
+            held.push(body.frame().await.unwrap().unwrap().into_data().unwrap());
         }
-        assert_eq!(at[0], at[1]);
+        assert_eq!(held[0].as_ptr(), held[1].as_ptr());
     }
 
     #[tokio::test]
