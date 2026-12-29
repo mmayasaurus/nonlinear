@@ -638,6 +638,8 @@ test('nobody hears that colors are lost if they are saved', async ({ page }) => 
   await page.getByRole('radio', { name: 'Tight' }).click()
   await page.getByRole('radio', { name: 'Theme and colors' }).click()
   await expect(button(page, 'Rainy Sunday, changed, your look')).toBeVisible()
+  // A message would go by itself after a while.
+  await page.clock.pauseAt(STILL)
   await pick(page, 'Rainy Sunday')
   await expect(button(page, 'Rainy Sunday, your look')).toBeVisible()
   await expect(page.locator('.toast')).toHaveCount(0)
@@ -649,6 +651,8 @@ for (const [look, theme, id] of [['Rainy Sunday', 'Fleece', 'fleece'], ['Paper a
     await pick(page, look)
     await expect(button(page, `${look}, your look`)).toBeVisible()
     await page.mouse.move(5, 5)
+    // A message would go by itself after a while.
+    await page.clock.pauseAt(STILL)
     await pick(page, theme)
     await expect(button(page, `${theme}, your look`)).toBeVisible()
     await expect(page.getByRole('radio', { name: theme, exact: true })).toBeChecked()

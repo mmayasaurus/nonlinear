@@ -256,5 +256,8 @@ test('what is held when the server goes away isn’t moved', async ({ page }) =>
   await page.keyboard.press('Enter')
   await page.keyboard.press('Escape')
   await expect(page.locator('[data-drop-target]')).toHaveCount(0)
+  await expect(line(page, 5)).toBeVisible()
+  await page.getByRole('link', { name: '3 issues', exact: true }).focus()
+  await expect(page.getByRole('link', { name: '3 issues', exact: true })).toBeFocused()
   await expectSent(page)
 })
