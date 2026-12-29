@@ -239,7 +239,8 @@ fn nothing_from_the_data_folder_is_ever_attached() {
     symlink(home, a.folder.join("results")).unwrap();
     // The usual folder is Nonlinear's too, whichever one this is about. Here it is a made-up
     // one, in the home folder that the test gives.
-    let usual = "Library/Application Support/Nonlinear/keys.json";
+    let usual = PathBuf::from_iter(nonlinear_wire::EVERYDAY_FOLDER).join("keys.json");
+    let usual = usual.to_str().unwrap();
     file(a.folder.join(usual), "{}");
     let mut given = vec![text(&keys), "notes.txt", "results/keys.json", usual];
     // Most disks of a Mac take capitals and small letters for the same.

@@ -24,11 +24,17 @@ import type { JsonValue } from './wire/serde_json/JsonValue.ts'
     all that is left to say. */
 const isOnlySaid = ({ state, op }: Unsaved) => state === 'refused' && !changesLinks(op) && writtenIn(op).length === 0
 
+// React Aria puts `data-exiting` on `.veil` (ModalOverlay) and `.pop` (Popover).
+// Every `.popup` Dialog lives inside a `.pop` Popover and never gets `data-exiting` itself.
+const OPEN_OVERLAY = '.veil:not([data-exiting]), .pop:not([data-exiting])'
+
 /** Somebody writes, or answers something. A question that came up now would take the keys away
     from them. */
-const isBusy = () =>
-  document.activeElement?.matches('textarea, [contenteditable], input:not([type="checkbox"], [type="radio"])') === true ||
-  document.querySelector('.veil, .popup, .pop') !== null
+export const isBusy = (
+  doc: Pick<Document, 'activeElement' | 'querySelector'> = document,
+) =>
+  doc.activeElement?.matches('textarea, [contenteditable], input:not([type="checkbox"], [type="radio"])') === true ||
+  doc.querySelector(OPEN_OVERLAY) !== null
 
 /** The names of what couldn't be read that were said already, for as long as the page is there. */
 const toldUnread = new Set<string>()

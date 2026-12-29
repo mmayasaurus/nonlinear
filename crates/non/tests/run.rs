@@ -20,7 +20,7 @@ use common::{Agent, Said, Server, Team, again, in_time, non, program, run, to_st
 use nix::sys::signal::{Signal, kill, killpg};
 use nix::unistd::{Pid, getsid};
 use nonlinear_core::testing::owner_ctx;
-use nonlinear_wire::{AiProgram, NewAccount};
+use nonlinear_wire::{ACCOUNTS_FOLDER, AiProgram, NewAccount};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use uuid::Uuid;
@@ -1073,13 +1073,14 @@ fn a_run_inside_of_another_isnt_on_its_account_if_nobody_answers() {
     let (dir, mut command) = stand_in();
     let accounts = dir
         .path()
-        .join("work/Library/Application Support/Nonlinear Accounts");
+        .join("work")
+        .join(PathBuf::from_iter(ACCOUNTS_FOLDER));
     command.args(["run", "--", "/bin/sh", "-c", FOLDERS]);
     for (claude, codex, out) in [
         (accounts.join("claude-1"), "/elsewhere", "[][/elsewhere]\n"),
         // One of the owner's own stays, also beside that folder.
         (
-            accounts.with_file_name("Nonlinear Accounts 2"),
+            accounts.with_file_name(format!("{} 2", ACCOUNTS_FOLDER[2])),
             accounts.join("codex-1").to_str().unwrap(),
             &format!("[{} 2][]\n", accounts.display()),
         ),
@@ -1102,7 +1103,9 @@ fn a_run_inside_of_another_isnt_on_its_account_if_nobody_answers() {
     });
     let one = dir
         .path()
-        .join("work/Library/Application Support/Nonlinear Accounts/claude-1");
+        .join("work")
+        .join(PathBuf::from_iter(ACCOUNTS_FOLDER))
+        .join("claude-1");
     command
         .env("CLAUDE_CONFIG_DIR", one)
         .args(["run", "--", "/bin/sh", "-c", FOLDERS]);
@@ -1126,9 +1129,7 @@ fn on_account(agent: &Agent, label: &str, program: AiProgram) -> PathBuf {
     };
     server.store.add_account(&owner_ctx(), &new, &name).unwrap();
     let owner = server.owners_home();
-    let folder = owner
-        .join("Library/Application Support/Nonlinear Accounts")
-        .join(name);
+    let folder = owner.join(PathBuf::from_iter(ACCOUNTS_FOLDER)).join(name);
     fs::create_dir_all(&folder).unwrap();
     runs_on(agent, label);
     folder
@@ -1990,8 +1991,7 @@ fn without_its_companion_the_program_runs_and_nobody_is_told_that_it_does() {
     while tried.len() < 5 {
         let team = Team::new();
         let a = agent(&team, "agent-a");
-        // No new process can be started, and a shell needs none to become another program.
-        let shell = in_a_shell("ulimit -u 1", &script(&a, &[], "exit 7"));
+        let shell = without_companion(&script(&a, &[], "exit 7"));
         let said = run(shell, None);
         assert_eq!(said.code, Some(7), "{said:?}");
         let first = "Nonlinear won't notice when this program ends";
@@ -2018,7 +2018,7 @@ fn without_its_companion_a_server_that_never_answers_holds_the_program_up_only_b
         _ => Answer::Silence,
     });
     command.args(["run", "--", "/bin/sh", "-c", "exit 7"]);
-    let shell = in_a_shell("ulimit -u 1", &command);
+    let shell = without_companion(&command);
     // Starting `non` at all takes a while on a busy computer, and far longer the first time
     // after it was built. That is no waiting for an answer.
     let most = Duration::from_secs(5) + 2 * to_start();
@@ -2102,16 +2102,34 @@ fn a_pipe_that_nobody_reads_ends_what_the_program_starts() {
     all_over(&a);
 }
 
+/// Runs `command` so that starting the companion fails. On a Mac `ulimit -u 1` stops forks
+/// without stopping threads; on Linux `RLIMIT_NPROC` caps threads too (and `dash` has no `-u`),
+/// so debug builds honor `NON_TEST_NO_FOLLOW`.
+fn without_companion(real: &Command) -> Command {
+    #[cfg(target_os = "macos")]
+    {
+        in_a_shell("ulimit -u 1", real)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let mut command = again(real);
+        command.env("NON_TEST_NO_FOLLOW", "1");
+        command
+    }
+}
+
 /// Whether a test can have a terminal. A sandbox may refuse it, and then there is
 /// nothing to try. Where the checks are run, there has to be one.
 fn there_are_terminals() -> bool {
-    let tried = Command::new("/usr/bin/script")
-        .args(["-q", "/dev/null", "/usr/bin/true"])
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
+    let mut probe = Command::new("/usr/bin/script");
+    #[cfg(target_os = "macos")]
+    probe.args(["-q", "/dev/null", "/usr/bin/true"]);
+    #[cfg(not(target_os = "macos"))]
+    probe.args(["-q", "-e", "-c", "/usr/bin/true", "/dev/null"]);
+    let tried = probe.stdin(Stdio::null()).output().unwrap();
     let why = String::from_utf8_lossy(&tried.stderr).into_owned();
-    let refused = why.contains("openpty: Operation not permitted");
+    let refused = why.contains("openpty: Operation not permitted")
+        || why.contains("failed to create pseudo-terminal");
     assert!(!refused || std::env::var_os("CI").is_none(), "{why}");
     if refused {
         eprintln!("SKIPPED: nothing gets a terminal here. Run this outside of the sandbox.");
@@ -2125,8 +2143,25 @@ fn in_a_terminal(agent: &Agent, text: &str) -> (Running, std::process::ChildStdi
     let real = script(agent, &[], text);
     let mut terminal = Command::new("/usr/bin/script");
     like(&mut terminal, &real);
-    terminal.args(["-q", "/dev/null"]).arg(real.get_program());
-    let child = terminal.args(real.get_args()).stdin(Stdio::piped()).spawn();
+    #[cfg(target_os = "macos")]
+    {
+        terminal
+            .args(["-q", "/dev/null"])
+            .arg(real.get_program())
+            .args(real.get_args());
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let word =
+            |w: &std::ffi::OsStr| format!("'{}'", w.to_str().unwrap().replace('\'', "'\\''"));
+        let cmd = std::iter::once(real.get_program())
+            .chain(real.get_args())
+            .map(word)
+            .collect::<Vec<_>>()
+            .join(" ");
+        terminal.args(["-q", "-e", "-c", &format!("exec {cmd}"), "/dev/null"]);
+    }
+    let child = terminal.stdin(Stdio::piped()).spawn();
     let mut child = Running(child.unwrap());
     let keys = child.0.stdin.take().unwrap();
     (child, keys)

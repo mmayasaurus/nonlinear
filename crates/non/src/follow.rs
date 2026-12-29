@@ -85,6 +85,9 @@ impl Follow {
     /// Starts a companion for the process `pid`, which looks in the data folder `home`,
     /// and says whether it follows it.
     pub(crate) fn start(&self, pid: u32, home: &Path) -> bool {
+        if cfg!(debug_assertions) && env::var_os("NON_TEST_NO_FOLLOW").is_some() {
+            return false;
+        }
         let Ok(what) = serde_json::to_vec(self) else {
             return false;
         };
@@ -252,8 +255,10 @@ fn follow(pid: &str) -> Option<()> {
 struct Program {
     #[cfg(target_os = "macos")]
     news: nix::sys::event::Kqueue,
-    #[cfg(not(target_os = "macos"))]
-    pid: Pid,
+    #[cfg(target_os = "linux")]
+    pidfd: std::os::fd::OwnedFd,
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    pid: nix::unistd::Pid,
 }
 
 #[cfg(target_os = "macos")]
@@ -262,6 +267,7 @@ impl Program {
     /// so looking for that now and again wouldn't do.
     fn find(pid: i32) -> Option<Program> {
         use nix::sys::event::{EvFlags, EventFilter, FilterFlag, KEvent, Kqueue};
+        use nix::unistd::Pid;
         let ends = KEvent::new(
             usize::try_from(Pid::from_raw(pid).as_raw()).ok()?,
             EventFilter::EVFILT_PROC,
@@ -277,6 +283,7 @@ impl Program {
 
     /// Waits for the end, but no longer than this.
     fn has_ended_within(&self, most: Duration) -> bool {
+        use nix::errno::Errno;
         use nix::libc::timespec;
         use nix::sys::event::{EvFlags, EventFilter, FilterFlag, KEvent};
         let nothing = KEvent::new(
@@ -302,17 +309,49 @@ impl Program {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
+impl Program {
+    /// Has the system say when it ends, by a handle to this process itself so another one
+    /// with the same number later doesn't pass for it, and before anybody waits on it.
+    fn find(pid: i32) -> Option<Program> {
+        use rustix::process::{Pid, PidfdFlags, pidfd_open};
+        let pid = Pid::from_raw(pid)?;
+        let pidfd = pidfd_open(pid, PidfdFlags::empty()).ok()?;
+        Some(Program { pidfd })
+    }
+
+    /// Waits for the end, but no longer than this.
+    fn has_ended_within(&self, most: Duration) -> bool {
+        use rustix::event::{PollFd, PollFlags, Timespec, poll};
+        use rustix::io::Errno;
+        let mut fds = [PollFd::new(&self.pidfd, PollFlags::IN)];
+        let most = Timespec {
+            tv_sec: most.as_secs().try_into().unwrap_or(60),
+            tv_nsec: most.subsec_nanos().into(),
+        };
+        match poll(&mut fds, Some(&most)) {
+            Ok(0) => false,
+            Ok(_) => true,
+            // It was woken up for something else.
+            Err(Errno::INTR) => false,
+            // Nothing can be heard any more. Then it is better to say that the program
+            // has ended than to say for ever that it runs.
+            Err(_) => true,
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 impl Program {
     fn find(pid: i32) -> Option<Program> {
         let program = Program {
-            pid: Pid::from_raw(pid),
+            pid: nix::unistd::Pid::from_raw(pid),
         };
         program.is_there().then_some(program)
     }
 
     fn is_there(&self) -> bool {
-        nix::sys::signal::kill(self.pid, None) != Err(Errno::ESRCH)
+        nix::sys::signal::kill(self.pid, None) != Err(nix::errno::Errno::ESRCH)
     }
 
     fn has_ended_within(&self, most: Duration) -> bool {
