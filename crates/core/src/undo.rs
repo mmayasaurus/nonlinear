@@ -121,7 +121,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     let mut said = Told::default();
     let (mut went_too, mut came_back) = (Vec::new(), Vec::new());
     let mut warnings = BTreeMap::new();
-    let mut join_mark = None;
+    let mut extra_marks = Vec::new();
     for (id, way) in &verdict.ways {
         if *way == Way::Trash {
             let_go_first(tx, &Event::read(tx.conn, *id)?)?;
@@ -191,7 +191,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
             Way::Joined => {
                 let (so, mark) = turned_around(tx, &event, &step, &mut went_too)?;
                 said.also.push((None, so));
-                join_mark = mark;
+                extra_marks.extend(mark);
             }
             Way::Called => {
                 let (so, more) = called_again(tx, &event, at)?;
@@ -276,6 +276,11 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     let mut over = said.moving_over(tx.conn, at)?;
     over.extend(went_too);
     for one in since.into_inner() {
+        // The question only shows the beginning of a long proof. Two proofs
+        // can have that in common, even at the same time on the clock.
+        if one.field == Field::DoneMeans {
+            extra_marks.push(json!([one.thing.id, one.now]).to_string());
+        }
         over.push(changed_since(tx.conn, one, at)?);
     }
     without_places(&mut over);
@@ -286,7 +291,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
         over.push(one.said);
         said.ended.push((one.issue, one.crew));
     }
-    let shown = mark_of(&over, step.first().copied(), join_mark);
+    let shown = mark_of(&over, step.first().copied(), extra_marks);
     if !over.is_empty() && anyway != Some(shown.as_str()) {
         return Err(CoreError::ChangedSince {
             changed: over,
@@ -472,6 +477,7 @@ fn changed_since(conn: &Connection, since: Since, at: i64) -> Result<ChangedSinc
     let also = match field {
         // Nobody has put another one on or taken one off, so it is about their groups.
         Field::Labels if by.is_none() => Some(format!("{ONLY_THE_LAST} would be on.")),
+        Field::DoneMeans => proofs_that_go(&was, &back),
         _ => losing_words(&was),
     };
     Ok(ChangedSince {
@@ -486,6 +492,37 @@ fn changed_since(conn: &Connection, since: Since, at: i64) -> Result<ChangedSinc
     })
 }
 
+/// Only the proofs or ticks that taking this step back would remove or replace.
+fn proofs_that_go(was: &Value, back: &Value) -> Option<String> {
+    let back = back.as_array()?;
+    let mut lost = Vec::new();
+    for line in was.as_array()? {
+        let met = &line["met"];
+        if met.is_null()
+            || back
+                .iter()
+                .any(|other| other["id"] == line["id"] && other["met"] == *met)
+        {
+            continue;
+        }
+        let text = given_back(line["text"].as_str()?);
+        let mut words = format!("\"{text}\"");
+        if let Some(proof) = met["proof"].as_str() {
+            words.push_str(&format!(" ({})", given_back(proof)));
+        }
+        if let (Some(file), Some(version)) = (met["attachment"].as_i64(), met["version"].as_u64()) {
+            words.push_str(&format!(" (file {file}, version {version})"));
+        }
+        lost.push(words);
+    }
+    (!lost.is_empty()).then(|| {
+        format!(
+            "Taking this back would remove the current ticks and any proof on these lines: {}.",
+            lost.join(", ")
+        )
+    })
+}
+
 /// A short mark of what somebody is asked about, so that a yes says what it is a yes to: this
 /// list, before this step is taken back. `step` is the first event of that step, because two
 /// steps can lead to the same list.
@@ -497,7 +534,7 @@ fn changed_since(conn: &Connection, since: Since, at: i64) -> Result<ChangedSinc
 /// did that at another time.
 ///
 /// Where an issue stands by now is shown and isn't part of the mark. Where it would go is.
-fn mark_of(over: &[ChangedSince], step: Option<i64>, join: Option<String>) -> String {
+fn mark_of(over: &[ChangedSince], step: Option<i64>, extra: Vec<String>) -> String {
     let one = |one: &ChangedSince| {
         let ChangedSince {
             what,
@@ -517,7 +554,7 @@ fn mark_of(over: &[ChangedSince], step: Option<i64>, join: Option<String>) -> St
         json!([what, field, called, now, back, by, also, at]).to_string()
     };
     let mut all: Vec<String> = over.iter().map(one).collect();
-    all.extend(join);
+    all.extend(extra);
     all.sort_unstable();
     hex(&Sha256::digest(json!([step, all]).to_string())[..8])
 }
