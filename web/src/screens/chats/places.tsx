@@ -2,6 +2,7 @@ import { createContext, use, useCallback, useEffect, useEffectEvent, useLayoutEf
 import { DockviewReact, type DockviewApi, type DockviewReadyEvent, type IDockviewPanelProps } from 'dockview-react'
 import 'dockview-react/dist/styles/dockview.css'
 import { few } from '../../parts/listed.ts'
+import { useLeadsTo } from './leads-to.ts'
 import { GAP, inTabs, leaves, LEAST, type Box, type Line, type Place, type Room, type View } from './layout.ts'
 import './places.css'
 
@@ -92,6 +93,7 @@ export function Places({ view, room, nameOf, children, onLine, onFloat }: Places
   const hidden = inTabs(view).filter((chat) => wasThere.has(chat))
   const shape = shapeOf(view, hidden)
   const shown = useRef('')
+  const { leadTo } = useLeadsTo()
   /** Lets one that has just begun to float get smaller again by a hand. */
   const release = useRef(0)
   useEffect(() => () => { window.clearTimeout(release.current) }, [])
@@ -99,11 +101,11 @@ export function Places({ view, room, nameOf, children, onLine, onFloat }: Places
   const lay = useEffectEvent(() => {
     if (!api || !box.current) return
     const page = asDockview(view, room, hidden)
+    const had = document.activeElement instanceof HTMLElement ? document.activeElement.dataset['line'] : undefined
     if (shown.current === shape) {
       api.layout(room.width, room.height)
       setSizes(api, view)
     } else {
-      const had = document.activeElement instanceof HTMLElement ? document.activeElement.dataset['line'] : undefined
       shown.current = shape
       window.clearTimeout(release.current)
       api.fromJSON(page, { reuseExistingPanels: true })
@@ -116,9 +118,17 @@ export function Places({ view, room, nameOf, children, onLine, onFloat }: Places
       }
       release.current = window.setTimeout(() => { setLeast(api, 'floating') }, 100)
       beQuiet(api)
-      if (had !== undefined) window.queueMicrotask(() => box.current?.querySelector<HTMLElement>(`[data-line="${had}"]`)?.focus())
+
     }
     drawLines(box.current, view, nameOf)
+    // Another window moved something while the keyboard was on a line: it stays on that one, or
+    // on another line, and without any it goes to the chat that was used last.
+    if (had !== undefined && document.activeElement === document.body) {
+      const lines = Array.from(box.current.querySelectorAll<HTMLElement>('[data-line]'))
+      const next = lines.find((one) => one.dataset['line'] === had) ?? lines[0]
+      if (next) next.focus()
+      else if (view.now !== null) leadTo(view.now)
+    }
   })
   const hasFloats = view.page.floats.length > 0
   useEffect(() => {

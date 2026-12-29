@@ -324,6 +324,12 @@ test('the line between two chats is dragged, and moved by the arrow keys in step
   await stands(page, [RUNS], ({ width }) => width > before.width + 100, 'wider')
   await page.keyboard.press('End')
   await stands(page, [SECOND], ({ width }) => Math.abs(width - 320) < 1, 'never under 320 pixels')
+  // Further than that it doesn't go, so one step back counts at once.
+  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight')
+  const most = Number(await upright.getAttribute('aria-valuemax'))
+  await expect(upright).toHaveAttribute('aria-valuenow', String(most))
+  await page.keyboard.press('ArrowLeft')
+  await expect.poll(async () => most - Number(await upright.getAttribute('aria-valuenow'))).toBe(5)
   // With the pointer.
   const at = await upright.boundingBox()
   if (!at) throw new Error('There is no line.')
@@ -500,6 +506,20 @@ test('two windows change the page at the same moment, and nothing of either is l
     for (const window of [one, other]) await expect(window.getByRole('tab')).toHaveCount(2, { timeout: 200 })
   }).toPass()
   expect(((await kept(page)) as { tabs: number[] }).tabs).toHaveLength(2)
+})
+
+test('the keyboard stays somewhere when another window takes away the line that it was on', async ({ page }) => {
+  await page.setViewportSize({ width: 1_300, height: 1_500 })
+  await open(page, 'two/runs,second+letter')
+  const [one, other] = [page.getByRole('main', { name: 'Window 1' }), page.getByRole('main', { name: 'Window 2' })]
+  await one.locator('[role=separator][aria-orientation=horizontal]').focus()
+  const putAway = (name: string) => chat(other, name).getByRole('button', { name: 'Put away, it stays in the tabs' }).evaluate((button: HTMLElement) => { button.click() })
+  await putAway(LETTER)
+  await expect(chat(one, LETTER)).toBeHidden()
+  await expect(one.getByRole('separator')).toBeFocused()
+  await putAway(SECOND)
+  await expect(one.getByRole('separator')).toHaveCount(0)
+  await expect(line(one, RUNS)).toBeFocused()
 })
 
 test('a chat in a window of its own stands there only', async ({ page }) => {

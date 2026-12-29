@@ -84,6 +84,8 @@ test('every chat that is left can be reached, and none is under another', () => 
         setLine([chat], others, luck.next()),
       ])(page)
     }
+    // What was made here can be read again as it was. A chat that stood twice would be mended there.
+    expect(readPage(saves(page)).isBroken, JSON.stringify(saves(page))).toBe(false)
     const chats = new Set([...all(most)].filter(() => luck.next() > 0.3))
     for (const room of [BIG, SMALL, { width: 340, height: 310 }, { width: 200 + luck.up(2000), height: 200 + luck.up(1500) }]) {
       expectShown(mended(saves(page), chats, room, luck.next() > 0.5 ? 1 + luck.up(most) : null), room, chats)
@@ -109,6 +111,11 @@ test('of a page that is broken in one place, everything else is there', () => {
   expect(isBroken).toBe(true)
   expect(page.tabs).toEqual([1, 2, 3])
   expect(leaves(page.places)).toEqual([1])
+  const wide = JSON.parse(JSON.stringify(saves(three))) as { places: { parts: { share: number }[] } }
+  const [first] = wide.places.parts
+  if (first) first.share = 7
+  expect(readPage(wide).isBroken).toBe(true)
+  expect(leaves(readPage(wide).page.places)).toEqual([1, 2, 3])
   // The same chat twice: it stands where it was first.
   const twice = readPage({ v: 1, tabs: [1, 2], places: { along: 'across', parts: [{ is: 1, share: 0.5 }, { is: 1, share: 0.5 }] }, floats: [{ chat: 1, left: 0, top: 0, width: 400, height: 400 }], windows: [1], fills: 9, now: 7, last: [] })
   expect(leaves(twice.page.places)).toEqual([1])
@@ -204,6 +211,9 @@ test('the keys move a chat to the right, left, up and down', () => {
   expect(see(go(row, 2, 'above')).rects.get(2)).toMatchObject({ left: 0, top: 0, width: BIG.width })
   expect(see(go(three, 3, 'right')).rects.get(3)).toMatchObject({ top: 0, height: BIG.height })
   expect(directly(see(after(bringUp(1, null))), 1, 'right')).toBeUndefined()
+  // At the end of a row that is only a part of the page: beside all of the page.
+  const below = beside(3, { side: 'below', of: [1, 2] })(after(bringUp(1, null), beside(2, { side: 'right', of: [1] })))
+  expect(see(go(below, 2, 'right')).rects.get(2)).toMatchObject({ top: 0, height: BIG.height })
 })
 
 test('every place that the pointer can reach has a line for the keyboard, and says itself in words', () => {
@@ -263,6 +273,7 @@ test('a page never gets too big to be kept', () => {
   let page = three
   for (let chat = 10; chat < 3_000; chat++) page = asTab(9_007_199_254_740_991 - chat)(page)
   expect(JSON.stringify(saves(page)).length).toBeLessThan(200_000)
+  expect(page.tabs.length).toBeLessThanOrEqual(500)
   // Those on the page stay.
   expect(page.tabs).toEqual(expect.arrayContaining([1, 2, 3]))
 })
