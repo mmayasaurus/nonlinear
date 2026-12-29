@@ -175,7 +175,8 @@ fn everything_that_opens_something_is_off_until_its_own_switch() {
             "--allowed-origin=https://example.com"
         ]
     );
-    assert_eq!(words.len(), 5);
+    // Each name for itself, so that the owner sees every one.
+    assert_eq!(words.len(), 6);
     // Without a port none of the others means anything.
     for one in [
         json!({ PAGE: true }),

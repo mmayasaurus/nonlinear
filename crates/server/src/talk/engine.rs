@@ -185,8 +185,10 @@ pub struct StartLine {
 pub struct Opens {
     /// Behind the name of the model, such as "may use the internet".
     pub words: String,
-    /// The setting itself with its value. With another value it is another thing.
-    pub with: String,
+    /// What it names, as the owner has to see it: a file, a folder, an address, or an option
+    /// that nobody has looked at. The Mac's own window shows it whole. With another one it is
+    /// another thing. Nothing: the words say it all.
+    pub with: Option<String>,
     /// The setting has nothing to do with being shut in, and nobody has looked at it yet.
     pub is_unknown: bool,
 }

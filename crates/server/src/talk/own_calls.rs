@@ -14,7 +14,7 @@ use nonlinear_wire::{
 use serde_json::{Value, json};
 
 use super::engine::{Doing, Door, Engine, Opens};
-use super::own::{at_once, line_of, opened};
+use super::own::{at_once, in_words, line_of, opened};
 use super::reach;
 use super::run::{Is, Run};
 use crate::App;
@@ -185,13 +185,15 @@ pub(crate) struct Question {
     exactly: String,
 }
 
-/// How much of what comes from the page is shown there: of a name, of one word of the line, and
-/// of the whole line.
+/// How much of what does no harm is shown there: of a name, of one word of the line, and of the
+/// whole line. The rest is cut, and it says so.
 const NAME: usize = 60;
 const WORD: usize = 120;
-const LINE: usize = 1500;
-/// So many options that nobody has looked at are named there. Their names come from the page.
-const UNKNOWN: usize = 5;
+const LINE: usize = 800;
+/// How much of what the yes is about fits into one question, in signs and in lines. None of it
+/// is ever cut. What is more than this isn't asked, and isn't done.
+const SIGNS: usize = 1500;
+const LINES: usize = 30;
 
 /// What has to stand in the Mac's own window before a call is done, or nothing if it needs no
 /// yes. The words are made from exactly what will be saved.
@@ -224,7 +226,7 @@ pub(crate) fn question(app: &App, ctx: &Ctx, op: &ChatOp) -> Result<Option<Quest
         }
         _ => return Ok(None),
     };
-    let new = newly_opened(app, &model, &was)?;
+    let (new, before) = opened_by(app, &model, &was)?;
     if new.is_empty() {
         return Ok(None);
     }
@@ -241,30 +243,105 @@ pub(crate) fn question(app: &App, ctx: &Ctx, op: &ChatOp) -> Result<Option<Quest
                 .map(|word| word.to_string_lossy().into_owned()),
         )
         .collect::<Vec<_>>();
-    let exactly = format!("{:?}", (model.id, &model.name, &new, &words));
-    // What it opens stands first, whole and in words of Nonlinear's own. All that the page has
-    // brought along comes behind it, in quotes, so that nothing there can hide it.
-    let (unknown, known): (Vec<_>, Vec<_>) = new.into_iter().partition(|one| one.is_unknown);
-    let unknown = in_words(unknown);
-    let named = unknown.iter().take(UNKNOWN).cloned();
-    let says = in_words(known).into_iter().chain(named);
-    let mut says: Vec<_> = says.map(|words| format!("It {words}.")).collect();
-    if let Some(more @ 1..) = unknown.len().checked_sub(UNKNOWN) {
-        says.push(format!(
-            "It uses {more} more options that nobody has looked at yet."
-        ));
+    let exactly = format!("{:?}", (model.id, &model.name, &new, &before, &words));
+    let named: Vec<&String> = new
+        .iter()
+        .chain(&before)
+        .filter_map(|one| one.with.as_ref())
+        .collect();
+    let is_named = |word: &str| {
+        let is_it = |one: &&String| word == **one || word.ends_with(&format!("={one}"));
+        named.iter().any(is_it)
+    };
+    // Whatever the program is and gets, also where nothing is opened by it.
+    let mut uses: Vec<&str> = words[1..].iter().map(String::as_str).collect();
+    uses.retain(|word| names_a_place(word) && !is_named(word));
+    uses.insert(0, &words[0]);
+    if let ModelAt::Hub(name) | ModelAt::Named(name) = &model.model {
+        uses.push(name);
+    }
+    // First all that the yes is about, whole. What the page has brought along besides stands
+    // behind it, in quotes, and can be cut: it does no harm.
+    let mut top = says(&new);
+    if !before.is_empty() {
+        top.extend([String::new(), "You allowed this before:".into()]);
+        top.extend(says(&before));
+    }
+    top.extend([String::new(), "It uses:".into()]);
+    top.extend(uses.iter().map(|one| whole(one)));
+    let signs: usize = top.iter().map(|line| line.chars().count()).sum();
+    if signs > SIGNS || top.len() > LINES {
+        let all = named.iter().map(|one| one.as_str()).chain(uses);
+        let all: Vec<&str> = all.collect();
+        let longest = all.iter().max_by_key(|one| one.chars().count());
+        let longest = longest.copied().unwrap_or_default();
+        return Err(Refusal::invalid(format!(
+            "This is too much for one question. The Mac has to show you all of it before you say \
+             yes, and it names {} things. Shorten the longest one, or take some out. The longest \
+             has {} signs: {}",
+            all.len(),
+            longest.chars().count(),
+            seen(longest, NAME)
+        )));
     }
     let words: Vec<_> = words.iter().map(|word| seen(word, WORD)).collect();
     let line = shlex::try_join(words.iter().map(String::as_str)).unwrap_or_default();
     Ok(Some(Question {
         shown: format!(
             "{}\n\nThis is about the model \"{}\", which will start with this line:\n\n\"{}\"",
-            says.join("\n"),
+            top.join("\n"),
             seen(&model.name, NAME).replace('"', "'"),
             seen(&line, LINE)
         ),
         exactly,
     }))
+}
+
+/// What is opened, one sentence for each kind, with all that it names below it. What nobody has
+/// looked at comes last.
+fn says(opens: &[Opens]) -> Vec<String> {
+    let mut all = Vec::new();
+    let mut say = |sentence: &str, of: Vec<&Opens>| {
+        let mut names: Vec<String> = Vec::new();
+        for one in of.iter().filter_map(|one| one.with.as_deref()).map(whole) {
+            if !names.contains(&one) {
+                names.push(one);
+            }
+        }
+        let end = if names.is_empty() { '.' } else { ':' };
+        all.push(format!("{sentence}{end}"));
+        all.append(&mut names);
+    };
+    let (unknown, known): (Vec<_>, Vec<_>) = opens.iter().partition(|one| one.is_unknown);
+    for words in in_words(known.iter().copied()) {
+        let same = known.iter().copied().filter(|one| one.words == words);
+        say(&format!("It {words}"), same.collect());
+    }
+    if !unknown.is_empty() {
+        let sentence = "It uses options that nobody has looked at yet. They may not work";
+        say(sentence, unknown);
+    }
+    all
+}
+
+/// Whether a word of the line leads to a file, a folder or a page on the web.
+fn names_a_place(word: &str) -> bool {
+    let value = word.split_once('=').map_or(word, |(_, value)| value);
+    value.starts_with(['/', '~', '.']) || value.contains(":/")
+}
+
+/// In quotes and never cut. What can't be seen, and what would end the quotes, is written out.
+fn whole(text: &str) -> String {
+    let mut all = String::from('"');
+    for c in text.chars() {
+        match c {
+            '"' => all.push_str("\\\""),
+            c if c.is_control() || is_hidden(c) => all.extend(c.escape_unicode()),
+            c => all.push(c),
+        }
+    }
+    all.push('"');
+    all
 }
 
 /// On one line, without anything that can't be seen, and not longer than this.
@@ -308,30 +385,20 @@ fn engine_of(app: &App, model: &MacModel) -> Result<Arc<dyn Engine>, Refusal> {
     engine.ok_or_else(|| Refusal::invalid(NO_ENGINE))
 }
 
-/// What the settings of a model open that wasn't open before in exactly this way: another
-/// value of the same option is new, too.
-fn newly_opened(app: &App, model: &MacModel, was: &Tuning) -> Result<Vec<Opens>, Refusal> {
+/// What the settings of a model open: first what wasn't open before in exactly this way, then
+/// what was. Another value of the same option is new, too.
+fn opened_by(
+    app: &App,
+    model: &MacModel,
+    was: &Tuning,
+) -> Result<(Vec<Opens>, Vec<Opens>), Refusal> {
     let engine = engine_of(app, model)?;
     let Some(ours) = engine.ours() else {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     };
     let opens = ours.opens(&model.start).map_err(Refusal::invalid)?;
     let before = ours.opens(was).unwrap_or_default();
-    Ok(opens
-        .into_iter()
-        .filter(|one| !before.contains(one))
-        .collect())
-}
-
-/// The same thing once, however many options do it.
-fn in_words(opens: Vec<Opens>) -> Vec<String> {
-    let mut words: Vec<String> = Vec::new();
-    for one in opens {
-        if !words.contains(&one.words) {
-            words.push(one.words);
-        }
-    }
-    words
+    Ok(opens.into_iter().partition(|one| !before.contains(one)))
 }
 
 /// Everything but the dialogs, which `window.rs` shows first. `approved` is what stood in the
@@ -390,7 +457,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
                     start,
                 }) => {
                     let model = new_one(app, engine, name, at, helper, start)?;
-                    let opens = newly_opened(app, &model, &Tuning::default())?;
+                    let (opens, _) = opened_by(app, &model, &Tuning::default())?;
                     json!(store.mac_model_add(
                         ctx,
                         &NewMacModel {
@@ -399,7 +466,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
                             model: model.model,
                             helper: model.helper,
                             start: model.start,
-                            opens: in_words(opens),
+                            opens: in_words(opens.iter()),
                         }
                     )?)
                 }
@@ -431,10 +498,10 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
                 MacChange::Start(start) => {
                     let mut now = store.mac_model(model)?;
                     let was = std::mem::replace(&mut now.start, start.clone());
-                    let opens = newly_opened(app, &now, &was)?;
+                    let (opens, _) = opened_by(app, &now, &was)?;
                     MacModelChange::Start {
                         start,
-                        opens: in_words(opens),
+                        opens: in_words(opens.iter()),
                     }
                 }
             };

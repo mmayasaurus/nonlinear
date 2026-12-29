@@ -363,7 +363,7 @@ pub(super) fn look(start: &Tuning) -> Result<Looked, String> {
 
     // Off unless somebody turned it on.
     if is_on(INTERNET) {
-        looked.open("may use the internet", INTERNET);
+        looked.open("may use the internet", None);
     } else {
         looked.args.push("--offline".into());
     }
@@ -373,7 +373,7 @@ pub(super) fn look(start: &Tuning) -> Result<Looked, String> {
         looked.port = Some(number);
         looked.open(
             &format!("lets other programs use it at port {number}"),
-            port,
+            None,
         );
     }
     let has_a_port = looked.port.is_some();
@@ -383,7 +383,7 @@ pub(super) fn look(start: &Tuning) -> Result<Looked, String> {
     };
     if is_on(PAGE) {
         needs_a_port("A page of its own")?;
-        looked.open("shows a page of its own there", PAGE);
+        looked.open("shows a page of its own there", None);
     } else {
         looked.args.push("--no-webui".into());
     }
@@ -392,7 +392,7 @@ pub(super) fn look(start: &Tuning) -> Result<Looked, String> {
         let address = host.parse::<Ipv4Addr>();
         let address = address.map_err(|_| "Write an address of this Mac, such as 0.0.0.0.")?;
         if !address.is_loopback() {
-            looked.open("lets other computers in", host);
+            looked.open("lets other computers in", Some(host));
             looked.host = Some(address);
         }
     }
@@ -402,9 +402,9 @@ pub(super) fn look(start: &Tuning) -> Result<Looked, String> {
     ] {
         let Some(all) = text(setting) else { continue };
         needs_a_port("Letting others in")?;
-        looked.open(words, all);
         for one in all.lines().map(str::trim).filter(|one| !one.is_empty()) {
             can_be_seen(one)?;
+            looked.open(words, Some(one));
             looked.args.push(format!("{option}={one}"));
         }
     }
@@ -458,10 +458,10 @@ impl Looked {
         all.next()
     }
 
-    fn open(&mut self, words: &str, with: &str) {
+    fn open(&mut self, words: &str, with: Option<&str>) {
         self.opens.push(Opens {
             words: words.into(),
-            with: with.into(),
+            with: with.map(str::to_owned),
             is_unknown: false,
         });
     }
@@ -488,11 +488,11 @@ impl Looked {
                     ));
                 }
             }
-            Some((_, Yes(words))) => self.open(words, &typed.word()),
+            Some((_, Yes(words))) => self.open(words, Some(&typed.word())),
             // One that nobody looked at, or a spelling that Splash may not take.
             _ => self.opens.push(Opens {
                 words: format!("uses `{name}`, which nobody has looked at yet. It may not work"),
-                with: typed.word(),
+                with: Some(typed.word()),
                 is_unknown: true,
             }),
         }

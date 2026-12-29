@@ -26,7 +26,9 @@ use serde_json::{Map, Value};
 use tokio::sync::watch;
 use tokio::time::{Instant, sleep_until, timeout};
 
-use super::engine::{Engine, EngineCan, EngineError, Reach, takes_this_macs_memory, where_line};
+use super::engine::{
+    Engine, EngineCan, EngineError, Opens, Reach, takes_this_macs_memory, where_line,
+};
 use super::forms::{self, End, Form, Picture, Piece, Question, Turn};
 use super::line::{self, Asks, Line};
 use super::reach::{self, NoReach};
@@ -321,8 +323,18 @@ pub(crate) fn line_of(engine: &dyn Engine, model: &MacModel) -> String {
 pub(crate) fn opened(engine: &dyn Engine, model: &MacModel) -> Vec<String> {
     let opens = engine.ours().map(|ours| ours.opens(&model.start));
     let opens = opens.and_then(Result::ok).unwrap_or_default();
-    let opens = opens.into_iter().filter(|one| !one.is_unknown);
-    opens.map(|one| one.words).collect()
+    in_words(opens.iter().filter(|one| !one.is_unknown))
+}
+
+/// The same thing once, however many settings do it.
+pub(crate) fn in_words<'a>(opens: impl Iterator<Item = &'a Opens>) -> Vec<String> {
+    let mut words: Vec<String> = Vec::new();
+    for one in opens {
+        if !words.contains(&one.words) {
+            words.push(one.words.clone());
+        }
+    }
+    words
 }
 
 /// How many models of this Mac may be up at the same time, as the owner set it.

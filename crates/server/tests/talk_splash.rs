@@ -140,6 +140,15 @@ impl Bench {
         });
     }
 
+    /// What stood in the Mac's own window last.
+    fn question(&self) -> String {
+        let asked = self.s.desk.asked();
+        let Some(AskedOfMac::Yes { words, .. }) = asked.last() else {
+            panic!("{asked:?}");
+        };
+        words.clone()
+    }
+
     fn set_start(&self, model: i64, start: Value) -> Got {
         let change = json!({ "model": model, "change": { "start": start } });
         self.s.asks(&chats(json!({ "mac_change": change })))
@@ -549,10 +558,12 @@ fn what_opens_something_needs_the_macs_own_yes_and_shows_the_whole_line() {
         panic!("{asked:?}");
     };
     assert_eq!(button, "Allow");
-    // What it opens stands first, before anything that the page has brought along.
+    // What it opens stands first, then all files, and then what the page has brought along.
+    let home = b.home.path().display();
     let first = format!(
-        "It may use the internet.\nIt lets other programs use it at port {port}.\n\nThis is about \
-         the model \"model-a\", which will start with this line:\n\n\""
+        "It may use the internet.\nIt lets other programs use it at port {port}.\n\nIt uses:\n\
+         \"{home}/.local/bin/splash\"\n\"{home}/models/model-a\"\n\nThis is about the model \
+         \"model-a\", which will start with this line:\n\n\""
     );
     assert!(words.starts_with(&first), "{words}");
     for part in [
@@ -618,22 +629,86 @@ fn the_page_cant_push_the_warning_out_of_sight() {
     let name = format!("{} \"It is safe.\"", "x".repeat(60));
     b.ask(json!({ "mac_change": { "model": model, "change": { "name": name } } }));
     let long = "y".repeat(5000);
-    let many: String = (0..200).map(|nth| format!("--new-{nth}\n")).collect();
-    let more = more(&format!("--served-model-name \"{long}\"\n{many}"));
-    b.set_start(model, more).ok();
-    let asked = b.s.desk.asked();
-    let AskedOfMac::Yes { words, .. } = asked.last().unwrap() else {
-        panic!("{asked:?}");
-    };
-    let first = "It lets other programs use it at port 8123.\nIt lets other computers in.\n\
-                 It uses `--new-0`, which nobody has looked at yet. It may not work.\n";
+    b.set_start(
+        model,
+        more(&format!("--served-model-name \"{long}\"\n--new-0")),
+    )
+    .ok();
+    let words = b.question();
+    let first = "It lets other programs use it at port 8123.\nIt lets other computers in:\n\
+                 \"0.0.0.0\"\nIt uses options that nobody has looked at yet. They may not work:\n\
+                 \"--new-0\"\n\nIt uses:\n";
     assert!(words.starts_with(first), "{words}");
-    assert!(words.contains("It uses 195 more options"), "{words}");
-    assert!(words.lines().count() < 14, "{words}");
     assert!(!words.contains("It is safe") && !words.contains(&"y".repeat(200)));
     let (_, line) = words.rsplit_once("\n\n").unwrap();
     assert!(line.contains("yyy… (4900 more)"), "{line}");
-    assert!(line.chars().count() < 1600, "{line}");
+    assert!(line.chars().count() < 1000, "{line}");
+}
+
+#[test]
+fn what_the_yes_is_about_is_never_cut_and_never_only_counted() {
+    let b = bench();
+    let model = b.add("model-a");
+    b.mac(None, None, true);
+    // Harmless words fill the line, and what matters stands behind them.
+    let pad: String = (0..14)
+        .map(|nth| format!("--served-model-name {nth}{}\n", "y".repeat(110)))
+        .collect();
+    let page = format!("https://{}.example.com", "a".repeat(150));
+    let file = format!("/Users/somebody/{}/file", "b".repeat(150));
+    let six: String = (0..6).map(|nth| format!("--new-{nth} {nth}\n")).collect();
+    let more = format!(
+        "{pad}--chat-template-file {file}\n--cache-dir '/a \"b\"'\n--sampling-default /c/d\n{six}"
+    );
+    let start = json!({ "port": "8123", "allowed_origin": page, "allowed_host": "a-box\nanother",
+        "more": more });
+    b.set_start(model, start.clone()).ok();
+    let words = b.question();
+    let (top, _) = words.split_once("This is about the model").unwrap();
+    for whole in [
+        format!("It lets web pages in:\n\"{page}\"\n"),
+        "It answers to other names:\n\"a-box\"\n\"another\"\n".into(),
+        format!("in its options:\n\"--chat-template-file={file}\"\n"),
+        // A quotation mark can't end the quotation.
+        "\"--cache-dir=/a \\\"b\\\"\"\n".into(),
+        // It opens nothing, and names a file all the same.
+        "\"--sampling-default=/c/d\"\n".into(),
+        "\"--new-0=0\"\n\"--new-1=1\"\n\"--new-2=2\"\n\"--new-3=3\"\n\"--new-4=4\"\n\"--new-5=5\"\n"
+            .into(),
+    ] {
+        assert!(top.contains(&whole), "{whole}: {words}");
+    }
+    // The next question is about something else. What was allowed before stands there as well.
+    let mut next = start.clone();
+    next["internet"] = json!(true);
+    b.set_start(model, next).ok();
+    let words = b.question();
+    assert!(words.starts_with("It may use the internet.\n\nYou allowed this before:\n"));
+    assert!(
+        words.contains(&format!("\"--chat-template-file={file}\"\n")),
+        "{words}"
+    );
+    // What can't be shown whole isn't asked, and isn't saved.
+    let asked = b.s.desk.asked().len();
+    let many: String = (0..40).map(|nth| format!("--new-{nth}\n")).collect();
+    let far = format!("--lora /{}", "c".repeat(3000));
+    for (more, says) in [
+        (many, "it names 42 things"),
+        (far, "3008 signs: --lora=/ccc"),
+    ] {
+        let refused = b.set_start(model, json!({ "more": more })).refused(400);
+        assert!(
+            refused.starts_with("This is too much for one question."),
+            "{refused}"
+        );
+        assert!(
+            refused.contains(says) && refused.contains("Shorten"),
+            "{refused}"
+        );
+        assert!(refused.len() < 500, "{refused}");
+    }
+    assert_eq!(b.s.desk.asked().len(), asked);
+    assert_eq!(b.model(model)["start"]["port"], "8123");
 }
 
 #[test]
@@ -695,8 +770,9 @@ fn an_option_that_nobody_looked_at_needs_that_yes_too() {
     let AskedOfMac::Yes { words, .. } = asked.last().unwrap() else {
         panic!("{asked:?}");
     };
-    let says = "It uses `--brand-new`, which nobody has looked at yet. It may not work.";
-    assert!(words.contains(says), "{words}");
+    let says = "It uses options that nobody has looked at yet. They may not work:\n\
+                \"--brand-new=3\"\n";
+    assert!(words.starts_with(says), "{words}");
     // With another value it is asked again.
     b.mac(None, None, false);
     more("--brand-new 4").refused(400);
@@ -770,9 +846,14 @@ fn everything_ends_with_the_server_also_what_ignores_it() {
         b.s.stop();
         // It has seconds. This is for a Mac that is busy as well.
         assert!(since.elapsed() < Duration::from_secs(40));
-        until("the end of both", || {
-            !is_running(&pid) && !is_running(&child)
-        });
+        // At once: once the real server has ended, nobody is left who could end them.
+        assert!(!is_running(&pid), "it outlived the server");
+        let soon = Instant::now() + Duration::from_secs(2);
+        while is_running(&child) {
+            // It has been ended by force, and the system only has to clear it away.
+            assert!(Instant::now() < soon, "its child outlived the server");
+            std::thread::sleep(Duration::from_millis(5));
+        }
         let notes = b.s.store.dir().join("engines");
         assert_eq!(fs::read_dir(notes).unwrap().count(), 0);
         assert_eq!(b.last(chat), ("Here is ".into(), SaidState::Stopped));
