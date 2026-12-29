@@ -24,7 +24,9 @@ pub(super) struct Live {
     used: u64,
     people: HashMap<PlaceId, Person>,
     sending: HashMap<PlaceId, Ms>,
-    second: VecDeque<Ms>,
+    // Bundles in the same millisecond expire together, even with no limit.
+    second: VecDeque<(Ms, u64)>,
+    in_second: u64,
 }
 
 pub fn elapsed() -> Ms {
@@ -111,16 +113,16 @@ impl Live {
         }
         self.sending.retain(|_, until| *until > now);
         self.sending.insert(id.clone(), now + 1000);
-        while self.second.front().is_some_and(|at| *at <= now - 1000) {
+        while let Some(&(at, count)) = self.second.front()
+            && at <= now - 1000
+        {
+            self.in_second -= count;
             self.second.pop_front();
         }
         let mut ms = minimum;
         let mut accepted = true;
         if let Some(limit) = self.limits.per_second {
-            accepted = (self.second.len() as u64) < limit;
-            if accepted {
-                self.second.push_back(now);
-            }
+            accepted = self.in_second < limit;
             // The steps reveal neither the room nor an exact count. Round larger
             // groups up to the next doubling of the last step.
             let step = match self.sending.len() {
@@ -133,6 +135,14 @@ impl Live {
             ms = ms.max((step * 20).div_ceil(limit.max(1)));
         }
         if accepted {
+            if let Some((at, count)) = self.second.back_mut()
+                && *at == now
+            {
+                *count += 1;
+            } else {
+                self.second.push_back((now, 1));
+            }
+            self.in_second += 1;
             p.used += 1;
             self.used += 1;
         }
@@ -150,4 +160,26 @@ impl Live {
         self.sending.insert(id.clone(), active + 1);
         News::Pace { ms, accepted }
     }
+}
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn a_burst_needs_only_one_count_per_millisecond() {
+    let mut live = Live::default();
+    live.limits.per_second = None;
+    let person = PlaceId::random().unwrap();
+    for now in 0..=1000 {
+        for _ in 0..2 {
+            live.send(&person, &person, &mut 0, (false, 0), now, now);
+        }
+    }
+    assert_eq!(live.second.len(), 1000);
+    live.limits.per_second = Some(2000);
+    assert!(matches!(
+        live.send(&person, &person, &mut 0, (false, 0), 1000, 1000),
+        News::Pace {
+            accepted: false,
+            ..
+        }
+    ));
 }
