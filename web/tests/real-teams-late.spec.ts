@@ -552,10 +552,12 @@ test.describe('words whose place has gone', () => {
     await brain.reload()
     await button(brain, 'Go on writing: add a rule').click()
     await expect(field(brain, 'Add a rule')).toHaveValue(text)
-    const held = await hold(brain, '"learn"')
+    // Also the one that a page sends once more when it goes.
+    const held = await hold(brain, '"learn"', { times: 2 })
     await brain.keyboard.press('Meta+Enter')
     await held.isHeld()
     await brain.reload()
+    held.go('no')
     await expect(brain.locator('.brain-lines')).toContainText(text)
     await expect(button(brain, 'Go on writing: add a rule')).toBeVisible()
     await isKept(nonlinear, text)

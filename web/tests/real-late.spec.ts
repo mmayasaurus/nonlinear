@@ -637,13 +637,14 @@ test.describe('the page is loaded again before the server has answered', () => {
     const [first] = (await there(nonlinear, id)).comments
     if (!first) throw new Error('The first comment is missing.')
     await page.clock.setFixedTime(new Date(first.at + 500))
-    const held = await hold(page, '"comment":{"id"')
+    // Also the one that a page sends once more when it goes.
+    const held = await hold(page, '"comment":{"id"', { times: 2 })
     await field(page, 'Comment').fill(body)
     await expect.poll(() => drafts(nonlinear)).toHaveLength(1)
     await page.keyboard.press('Meta+Enter')
     await held.isHeld()
     await page.reload()
-    held.go('lost')
+    held.go('no')
     await expect.poll(() => page.evaluate(() => sessionStorage.getItem('nonlinear.sent'))).toBeNull()
     await expect(field(page, 'Comment')).toHaveValue(body)
     expect((await there(nonlinear, id)).comments).toHaveLength(1)
