@@ -73,10 +73,29 @@ fn worn(b: &Bench) -> BTreeSet<(String, i64)> {
     }).unwrap()
 }
 
-/// Whether a question is about something in the trash, and says so.
-fn is_in_the_trash(one: &ChangedSince) -> bool {
-    let so = format!("{} is in the trash. ", one.what);
-    one.also.as_ref().is_some_and(|also| also.starts_with(&so))
+/// Whether a question says that something is in the trash, and the database says so too: it is
+/// there, and `before` it had two labels of one group.
+fn no_longer_fits(b: &Bench, before: &BTreeSet<(String, i64)>, one: &ChangedSince) -> bool {
+    let says_so = format!("{} is in the trash. ", one.what);
+    if !(one.also.as_ref()).is_some_and(|also| also.starts_with(&says_so)) {
+        return false;
+    }
+    let is_it = |on: &str| one.what == on || one.what == format!("The project \"{on}\"");
+    let its: Vec<_> = before.iter().filter(|(on, _)| is_it(on)).collect();
+    let Some((name, _)) = its.first() else {
+        return false;
+    };
+    let labels = json!(its.iter().map(|(_, label)| label).collect::<Vec<_>>()).to_string();
+    let sql = "SELECT EXISTS(SELECT 1 FROM issues JOIN teams ON teams.id = team_id
+                             WHERE prefix || '-' || number = ?1 AND issues.trashed_at IS NOT NULL
+                             UNION ALL SELECT 1 FROM projects
+                             WHERE name = ?1 AND trashed_at IS NOT NULL)
+               AND EXISTS(SELECT 1 FROM labels WHERE id IN (SELECT value FROM json_each(?2))
+                          GROUP BY grp HAVING grp IS NOT NULL AND count(*) > 1)";
+    let read = |conn: &rusqlite::Connection| {
+        Ok(conn.query_row(sql, [name, &labels], |r| r.get::<_, bool>(0))?)
+    };
+    b.store.read(read).unwrap()
 }
 
 fn walk(start: [u8; 6], acts: &[Act]) {
@@ -218,7 +237,8 @@ fn walk(start: [u8; 6], acts: &[Act]) {
                         // by now. Joining costs no third label, but parting can cost it the
                         // second. Then the owner is asked, and nothing has changed yet.
                         Err(CoreError::ChangedSince { changed, .. })
-                            if loses || changed.iter().all(is_in_the_trash) =>
+                            if loses
+                                || changed.iter().all(|one| no_longer_fits(&b, &before, one)) =>
                         {
                             if !loses {
                                 assert!(!changed.is_empty());
@@ -270,9 +290,11 @@ fn walk(start: [u8; 6], acts: &[Act]) {
                     Err(why @ (CoreError::Invalid(_) | CoreError::NotFound(_))) => {
                         unchanged();
                         // If a new join would do, only one that was made later can stand in
-                        // the way of doing this one again.
+                        // the way of doing this one again, and not by putting more into the
+                        // label that goes.
                         let anew = b.store.before_join(j.from, j.into);
-                        let later = joins[index + 1..].iter().any(|later| later.holds);
+                        let mut later = joins[index + 1..].iter();
+                        let later = later.any(|later| later.holds && later.into != j.from);
                         assert!(
                             j.holds || event != j.last || anew.is_err() || later,
                             "{why} at {act:?}: {joins:?}"
@@ -284,9 +306,11 @@ fn walk(start: [u8; 6], acts: &[Act]) {
                 // Even when a loss was agreed, bringing an extra label back
                 // later would be wrong. The join that took it off goes first.
                 // Doing one again brings none back. So those that were made before
-                // it stay, and so does one that can never go back.
+                // it stay, and so does one that can never go back, or that put
+                // more into the label that goes.
                 for (n, later) in joins.iter().enumerate() {
-                    let counts = j.holds || n > index && !is_gone(later);
+                    let made_later = n > index && later.into != j.from;
+                    let counts = j.holds || made_later && !is_gone(later);
                     if counts && later.holds && later.last > j.last {
                         assert!(
                             !later.removed.contains(&j.from) && !later.removed.contains(&j.into),
@@ -447,6 +471,40 @@ fn an_older_join_repeated_after_a_newer_one() {
             Undo(1, 1, true),
             Undo(0, 0, true),
             Undo(1, 0, true),
+            Undo(0, 0, true),
+        ],
+    );
+}
+
+#[test]
+fn a_join_repeated_after_its_first_label_got_another_one() {
+    use Act::*;
+    walk(
+        [1, 2, 3, 0, 3, 0],
+        &[
+            Join(1, 2),
+            Undo(0, 0, true),
+            Join(0, 1),
+            Undo(1, 1, true),
+            Undo(1, 1, true),
+            Undo(0, 0, true),
+            Undo(0, 1, true),
+            Undo(1, 1, true),
+        ],
+    );
+}
+
+#[test]
+fn a_join_repeated_after_one_into_its_first_label_took_off_its_second() {
+    use Act::*;
+    walk(
+        [33, 64, 0, 0, 33, 0],
+        &[
+            Join(6, 5),
+            Undo(0, 0, true),
+            Join(0, 6),
+            Undo(1, 1, true),
+            Undo(1, 1, true),
             Undo(0, 0, true),
         ],
     );

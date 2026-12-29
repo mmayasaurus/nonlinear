@@ -166,7 +166,7 @@ fn whose<'a>(root: &Path, file: &'a Path, seen: &mut HashMap<PathBuf, Whose>) ->
 /// Whether a folder is the top of another repository or worktree. Git takes no notice of
 /// anything else that is called `.git`, such as an empty folder, or a file that leads
 /// nowhere.
-fn is_repository(folder: &Path) -> bool {
+pub(crate) fn is_repository(folder: &Path) -> bool {
     let git = folder.join(".git");
     let Ok(found) = fs::metadata(&git) else {
         return false;
