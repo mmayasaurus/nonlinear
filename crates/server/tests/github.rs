@@ -477,7 +477,7 @@ fn one_that_isnt_there_is_looked_for_as_seldom_as_everything_else() {
     // The notice itself is a change too, after which it looks once more.
     thread::sleep(A_WHILE);
     gh.install();
-    // The Mac can hold up the first start of a new script.
+    // Long enough for a call that shouldn't come.
     thread::sleep(4 * A_WHILE);
     assert_eq!(gh.calls().len(), 0);
     // Whoever opens the page doesn't wait for that.
@@ -607,7 +607,6 @@ fn one_that_hangs_isnt_ended_and_no_second_one_starts() {
     let mut s = open_with(&gh, |asking| asking.patience = Duration::from_millis(300));
     link(&s, &[], &[REPO]);
     until("it to be away", || now(&s)["gh"]["away"].is_object());
-    // The first start of a new program can take the Mac longer than anybody is patient here.
     until("it to begin", || gh.calls().len() == 1);
     // Whoever asks meanwhile gets no answer, and no other one starts.
     s.asks(&json!("repos_to_choose")).refused(502);
@@ -1461,8 +1460,8 @@ fn a_backup_that_is_looked_into_asks_nobody() {
     }
 }
 
-/// With the times of the finished app, but for one: the Mac can hold up the first start of a new
-/// script for longer than the app is patient. Then the next try comes a minute later.
+/// With the times of the finished app, but for one: a busy Mac can take longer to start a script
+/// than the app is patient. Then the next try comes a minute later.
 #[test]
 fn nobody_is_asked_before_somebody_wants_to_know() {
     let starts = |gh: &Gh| {

@@ -589,7 +589,9 @@ mod tests {
     async fn reads(stream: &mut Stream) -> io::Result<Vec<u8>> {
         let mut bytes = [0; 64];
         let mut buf = ReadBuf::new(&mut bytes);
-        poll_fn(|cx| Pin::new(&mut *stream).poll_read(cx, &mut buf)).await?;
+        let read = poll_fn(|cx| Pin::new(&mut *stream).poll_read(cx, &mut buf));
+        let read = tokio::time::timeout(Duration::from_secs(10), read).await;
+        read.expect("something to read, or the end")?;
         Ok(buf.filled().to_vec())
     }
 

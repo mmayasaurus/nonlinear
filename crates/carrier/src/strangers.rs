@@ -227,8 +227,9 @@ impl Guest {
     }
 
     /// It was sent away before anybody had read the head that it had begun. Now it counts as one
-    /// that has begun one, and as the oldest of those. So it takes a place only from somebody who
-    /// has done less, or goes itself.
+    /// that has begun one, and as the oldest of those. At its own address it takes a place only from
+    /// somebody who has done less, or goes itself. Otherwise the address that holds the most gives
+    /// way, as always.
     pub(crate) fn comes_back(self: &Arc<Self>) {
         let mut here = self.strangers.here();
         self.is_sent_away.store(false, Ordering::Release);
