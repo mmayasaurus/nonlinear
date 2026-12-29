@@ -1298,10 +1298,12 @@ test('another plan is another question: nothing that was chosen for the last one
   await expect(frame(page).getByRole('button', { name: /The internet/ })).toHaveText('npmjs.org')
   await page.evaluate(() => { window.lead.shown((now) => ({ ...now, seal: 'seal-2', covers: { ...now.covers, addresses: ['pypi.org'], free: 'asks_all' } })) })
   await expect(frame(page).getByRole('button', { name: /The internet/ })).toHaveText('pypi.org')
+  // Nor does it come back with the first thing that is chosen for the new one.
+  await pick(/Merging/, /^By itself/)
   await look(page)
   await button(page, 'Yes, start').focus()
   await page.keyboard.press('Space')
-  expect(await did(page)).toEqual([['yes', 'seal-2', { ...usualCovers, addresses: ['pypi.org'], free: 'asks_all' }]])
+  expect(await did(page)).toEqual([['yes', 'seal-2', { ...usualCovers, addresses: ['pypi.org'], free: 'asks_all', merge: 'by_itself' }]])
 })
 
 test('while a yes is on its way Esc and “Not now” say no no, and the frame stays', async ({ page }) => {
