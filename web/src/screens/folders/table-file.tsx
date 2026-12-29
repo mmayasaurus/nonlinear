@@ -1,7 +1,7 @@
 import { Refused } from '../said/refused.tsx'
 import { FileFrame } from './file-frame.tsx'
 import { Gone } from './gone.tsx'
-import { changedCells, Grid } from './grid.tsx'
+import { changedCells, Grid, rowsWritten } from './grid.tsx'
 import type { OpenTable } from './made-of.ts'
 
 interface TableFileProps {
@@ -32,15 +32,10 @@ export function TableFile({ name, open: { table, changes, onChanges, onSave, isS
     )
   }
   const { heading, rows } = table
-  // Somebody who writes a thing and then the old one again has changed nothing.
-  const isUnsaved = [...changedCells(changes)].some(([cell, to]) => {
-    const [row = 0, column = 0] = cell.split(':').map(Number)
-    return (rows[row]?.[column] ?? '') !== to
-  })
   return (
     <FileFrame
       name={name}
-      isUnsaved={isUnsaved}
+      isUnsaved={rowsWritten(changes, rows).size > 0}
       isSaving={isSaving}
       canUndo={changes.length > 0}
       onUndo={() => {

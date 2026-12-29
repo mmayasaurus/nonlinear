@@ -297,6 +297,22 @@ test.describe('a file as text', () => {
     await expect(page.locator('.file-frame-state')).toHaveText('')
   })
 
+  test('the line that somebody is at has a ground, and its number stands on it', async ({ page }) => {
+    await open(page, { open: CODE })
+    await expect(page.locator('.code-at')).toHaveCount(0)
+    await field(page).focus()
+    await expect(page.locator('.code-at')).toHaveCount(1)
+    // Which of two things that lie on each other is above. Neither takes a press, so for this they do.
+    const isAbove = await page.locator('.code-at').evaluate((ground) => {
+      const numbers = document.querySelector<HTMLElement>('.code-numbers')
+      if (!numbers || !(ground instanceof HTMLElement) || !ground.parentElement) return false
+      ground.parentElement.style.pointerEvents = 'auto'
+      const { left, top } = ground.getBoundingClientRect()
+      return document.elementFromPoint(left + 20, top + 10) === numbers
+    })
+    expect(isAbove).toBe(true)
+  })
+
   test('the numbers go along when a long file is scrolled', async ({ page }) => {
     await open(page, { open: CODE })
     await field(page).fill(Array.from({ length: 400 }, (_, i) => `line ${String(i)}`).join('\n'))
@@ -366,7 +382,11 @@ test.describe('a file that may hold passwords', () => {
 
 test.describe('a table', () => {
   const cell = (page: Page, row: number, column: number) => page.locator(`[data-cell="${String(row)}:${String(column)}"]`)
-  const at = (page: Page) => page.evaluate(() => document.activeElement?.querySelector('[data-cell]')?.getAttribute('data-cell') ?? document.activeElement?.tagName)
+  /** The cell that has the focus. What stands around the table has cells in it, too, and counts by its class. */
+  const at = (page: Page) => page.evaluate(() => {
+    const { activeElement: has } = document
+    return (has?.matches('[role=gridcell], [role=rowheader]') ? has.querySelector('[data-cell]')?.getAttribute('data-cell') : undefined) ?? `${has?.tagName ?? ''} ${has?.className ?? ''}`
+  })
 
   test('the arrows go from cell to cell, a letter begins to write, and Enter goes on below', async ({ page }) => {
     await open(page, { open: COSTS })
@@ -378,6 +398,7 @@ test.describe('a table', () => {
     await expect.poll(() => at(page)).toBe('4:1')
     await page.keyboard.type('28')
     await expect(page.getByRole('textbox', { name: 'How much, Coffee' })).toHaveValue('28')
+    await expect(page.locator('.grid-row[data-written]')).toHaveCount(1)
     // The arrows are the field's own meanwhile.
     await page.keyboard.press('ArrowLeft')
     await page.keyboard.type('.')
@@ -398,6 +419,7 @@ test.describe('a table', () => {
     await cell(page, 0, 0).click()
     await page.keyboard.press('Enter')
     await expect(page.getByRole('textbox', { name: 'What, Internet' })).toHaveValue('Internet')
+    await expect(page.locator('.grid-row[data-written]')).toHaveCount(0)
     await page.keyboard.type('!')
     await page.keyboard.press('Tab')
     await expect(cell(page, 0, 0)).toHaveText('Internet!')
@@ -406,6 +428,15 @@ test.describe('a table', () => {
     await page.keyboard.press('Escape')
     await expect(cell(page, 0, 1)).toHaveText('45')
     await expect.poll(() => at(page)).toBe('0:1')
+    // Whoever writes the old words again has changed nothing.
+    await cell(page, 0, 0).click()
+    await page.keyboard.press('Enter')
+    await page.getByRole('textbox', { name: 'What, Internet!' }).fill('Internet')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.grid-row[data-written]')).toHaveCount(0)
+    await expect(page.locator('.file-frame-state')).toHaveText('')
+    await button(page, 'Undo').click()
+    await expect(cell(page, 0, 0)).toHaveText('Internet!')
     await button(page, 'Undo').click()
     await expect(cell(page, 0, 0)).toHaveText('Internet')
     await expect(page.locator('.file-frame-state')).toHaveText('')
@@ -454,6 +485,39 @@ test.describe('a table', () => {
     await page.keyboard.type('5')
     await meanwhile(page, 'open-goes')
     await expect(page.getByRole('region', { name: 'You were writing' })).toContainText('Row 3, column 2: 285')
+  })
+
+  test('the focus stays in the table at its edges, and when the next row isn’t drawn', async ({ page }) => {
+    await open(page, { open: COSTS, rows: '20000' })
+    await cell(page, 0, 1).click()
+    await page.keyboard.type('1')
+    await page.keyboard.press('Shift+Enter')
+    await expect(page.getByRole('textbox', { name: 'How much, Thing 1' })).toHaveCount(0)
+    await expect.poll(() => at(page)).toBe('0:1')
+    await page.keyboard.type('2')
+    await page.getByRole('grid', { name: 'costs.csv' }).evaluate((one) => { one.scrollTop = 100_000 })
+    await expect(cell(page, 1, 1)).toHaveCount(0)
+    await page.keyboard.press('Enter')
+    await expect.poll(() => at(page)).toBe('0:1')
+    await expect(cell(page, 0, 1)).toHaveText('2')
+  })
+
+  test('whoever goes somewhere else while a cell is open gets there', async ({ page }) => {
+    await open(page, { open: COSTS })
+    await cell(page, 0, 1).click()
+    await page.keyboard.type('46')
+    const find = page.getByRole('textbox', { name: 'Find by name' })
+    await find.click()
+    await expect(cell(page, 0, 1)).toHaveText('46')
+    await expect(find).toBeFocused()
+    await page.keyboard.type('cos')
+    await expect(find).toHaveValue('cos')
+    // A press on nothing keeps the words, too, and the focus isn't lost.
+    await cell(page, 0, 1).click()
+    await page.keyboard.type('47')
+    await page.locator('.file-frame-state').click()
+    await expect(cell(page, 0, 1)).toHaveText('47')
+    await expect.poll(() => at(page)).not.toMatch(/^BODY|^INPUT/)
   })
 
   test('Enter takes a word that is offered, as in Japanese, and doesn’t leave the cell', async ({ page }) => {

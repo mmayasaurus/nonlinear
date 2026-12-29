@@ -427,6 +427,8 @@
     pointer-events: none;
   }
   .code-numbers {
+    /* Above the ground of the line. */
+    position: relative;
     width: 28px;
     margin: 0;
     color: var(--mut);
@@ -460,6 +462,8 @@
       min-width: 0;
       padding: 7px 18px 7px 13px;
       border: 0;
+      /* The ground under the line shows where the focus is. */
+      outline: none;
       background: none;
       color: var(--ink);
       font-family: var(--font-code);

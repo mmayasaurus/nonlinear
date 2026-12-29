@@ -197,8 +197,8 @@ function Opened(props: OpenedProps) {
   const { folder, open, entry: now, seen, hrefOf, settingsHref, onOpen, onLookAgain, onShowInFinder, onOpenIn, useKeys, useText, useTable, showFile, textOff, off } = props
   // What it was stays known when it goes: somebody may have been writing in it.
   const [was, setWas] = useState(now)
-  if (now && now !== was) setWas(now)
-  const entry = now === null && was ? was : now
+  if (now && (was?.path !== now.path || was.kind !== now.kind || was.name !== now.name)) setWas(now)
+  const entry = now === null ? (was ?? null) : now
   const openIn = () => {
     onOpenIn(open).catch((why: unknown) => {
       toast({ text: 'It wasn’t opened', note: why instanceof Error ? why.message : 'Try again in a moment.', wrong: true })
