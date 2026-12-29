@@ -293,7 +293,7 @@ fn names(look: &Look, sql: &str) -> BTreeMap<String, String> {
 
 /// Each record has one event, and each event one record. Nobody has to ask for anything for
 /// that to be so.
-pub fn fits_together(look: &Look) {
+pub fn fits_together(look: &Look, lost: &[&str]) {
     look.is_sound();
     let same = |what, records, events| same(look, what, records, events);
     same(
@@ -361,12 +361,11 @@ pub fn fits_together(look: &Look) {
          GROUP BY issue_id HAVING count(*) > 1",
     );
     // Nobody in these tests is quiet for half an hour, and nobody signs off. So a claim ends only
-    // because its own agent ended it, however often the server is stopped.
-    none(
-        "claims that somebody lost",
-        "SELECT id || ' ' || end_reason FROM claims
-         WHERE end_reason NOT IN ('unclaimed', 'finished', 'checked', 'waiting')",
-    );
+    // because its own agent ended it, however often the server is stopped. `lost` says why the
+    // others ended, if there have to be any.
+    let others = "SELECT end_reason FROM claims
+                  WHERE end_reason NOT IN ('unclaimed', 'finished', 'checked', 'waiting')";
+    assert_eq!(look.texts(others), lost, "claims that somebody lost");
     let events = look.number("SELECT count(*) FROM events");
     assert_eq!(look.number("SELECT min(id) FROM events"), 1);
     assert_eq!(

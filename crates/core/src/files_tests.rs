@@ -41,7 +41,7 @@ fn a_file_over_the_limit_is_refused_and_leaves_nothing_behind() {
     let dir = TempDir::new().unwrap();
     let mut endless = Endless(0);
     let message = save(dir.path(), &mut endless, 1599, &Mutex::default(), |_, _| {
-        Ok(())
+        Ok(None)
     })
     .unwrap_err()
     .to_string();
@@ -86,7 +86,7 @@ fn a_file_of_exactly_the_limit_is_kept() {
         &b"0123456789"[..],
         10,
         &Mutex::default(),
-        |_, _| Ok(()),
+        |_, _| Ok(None),
     )
     .unwrap();
     assert_eq!(size, 10);
@@ -182,9 +182,9 @@ fn if_two_send_the_same_file_the_note_is_about_the_one_that_is_there() {
     let (store, ctx) = (&b.store, &owner_ctx());
     let send = |then: &dyn Fn()| {
         let note = |sha: &str, written| {
-            store.note_sent(ctx, sha, written, false)?;
+            let theirs = store.note_sent(ctx, sha, written, false)?;
             then();
-            Ok(())
+            Ok(theirs)
         };
         save(store.dir(), &b"The same"[..], 100, &store.naming, note).unwrap()
     };
@@ -224,7 +224,7 @@ fn the_pause_waits_for_an_upload_to_get_its_name() {
     let (tell, done) = channel();
     thread::scope(|threads| {
         let note = |sha: &str, written| {
-            store.note_sent(&owner_ctx(), sha, written, false)?;
+            let theirs = store.note_sent(&owner_ctx(), sha, written, false)?;
             threads.spawn(move || {
                 let (paused, _) = store.take_no_changes().unwrap();
                 assert!(tell.send(paused).is_ok());
@@ -238,7 +238,7 @@ fn the_pause_waits_for_an_upload_to_get_its_name() {
                 done.recv_timeout(Duration::from_millis(100)),
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout)
             ));
-            Ok(())
+            Ok(theirs)
         };
         let (sha, _) = save(store.dir(), &b"sent"[..], 10, &store.naming, note).unwrap();
         done.recv_timeout(Duration::from_secs(10)).unwrap();

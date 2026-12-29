@@ -93,26 +93,37 @@ what you lost, leave everything as it is.
    take it from there. In here, each start can take the oldest one away.
 3. Make a new folder outside the data folder. Move nonlinear.db,
    nonlinear.db-wal and nonlinear.db-shm out of the data folder into it, as far
-   as they are there.
+   as they are there. Leave the folder "chats" where it is. A new chat never
+   takes a folder it finds there. A fresh backup leaves chat folders alone,
+   even if the trash was being emptied.
 4. Copy what belongs together into the data folder. The names have to be
    nonlinear.db and nonlinear.db-wal.
 5. Start Nonlinear. It may say that the newest work may be missing. Look whether
    it is there. If it is, you're done. If Nonlinear sent you here, what came
    after that is gone, and no older folder has it.
 
-If you took nonlinear.db from a backup, and an attached file is missing after
-that, look into the folder "backups": the folder "files" in there has the
-attached files. It has the files of chats too. If you took it from a second
-backup folder, the folder "files" is beside the backups there too, in the
-folder whose name begins with nonlinear-backup-. Stop Nonlinear. Move the
-folder "files" out of the data folder, if it is there, and keep it: what was
-attached after that backup may be only in there. Copy the one from "backups",
-or from the second folder, into its place, and start Nonlinear again.
+If you took nonlinear.db from a backup, a notice in Nonlinear says from when
+the last thing in it is. No agent has an issue any more then, and each one
+signs on again before it goes on.
+
+If an attached file is missing after that, look into the folder "backups": the
+folder "files" in there has the attached files. It has the files of chats too.
+If you took it from a second backup folder, the folder "files" is beside the
+backups there too, in the folder whose name begins with nonlinear-backup-. Stop
+Nonlinear. Move the folder "files" out of the data folder, if it is there, and
+keep it: what was attached after that backup may be only in there. Copy the one
+from "backups", or from the second folder, into its place, and start Nonlinear
+again.
 
 If you took nonlinear.db from a folder in here, do that only if the folder
 "files" is gone from the data folder, or empty. If it isn't, leave it where it
 is: it may have newer files that no backup has. What is missing then may still
 be in "backups". Leave that there too: Nonlinear can't put the two together yet.
+
+With a nonlinear.db from a folder in here, Nonlinear goes on without a notice as
+if nothing had happened since then: agents that you have retired can be back,
+what you removed for good can be there again, and a new issue can get an ID that
+another one had.
 
 Don't empty the trash in Nonlinear until you know that you stay with what you
 see there now. The attached files are all in the one folder "files", whichever
