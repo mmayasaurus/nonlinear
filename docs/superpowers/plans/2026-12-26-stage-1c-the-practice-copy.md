@@ -217,7 +217,7 @@ CREATE UNIQUE INDEX one_link ON links(issue_id, url) WHERE emptied_at IS NULL;
 
 ### Task 4: Translating
 
-**Files:** Create: `crates/linear/src/{translate,people,text}.rs`, `crates/server/src/linear_key.rs`. Modify: `crates/linear/src/{key,lib}.rs`, `Cargo.toml` and `crates/linear/Cargo.toml` (`keyring-core` and `apple-native-keyring-store` go, `zeroize` comes), `crates/server/Cargo.toml` (`nonlinear-linear`), `crates/core/src/store.rs` (the word). Test: `crates/linear/tests/translate.rs` with invented records in `crates/linear/tests/records/`, `crates/server/tests/linear_key.rs`
+**Files:** Create: `crates/linear/src/{translate,people,text}.rs`, `crates/server/src/linear_key.rs`. Modify: `crates/linear/src/{key,lib}.rs`, `Cargo.toml` and `crates/linear/Cargo.toml` (`keyring-core` and `apple-native-keyring-store` go, `zeroize` comes), `crates/server/Cargo.toml` (`nonlinear-linear`), `crates/core/src/store.rs` (the word). `crates/linear/tests/ask.rs` (it uses `Keychain::memory()`). Test: `crates/linear/tests/translate.rs` with invented records in `crates/linear/tests/records/`, `crates/server/tests/linear_key.rs`
 
 **Interfaces — Produces:**
 
