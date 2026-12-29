@@ -50,6 +50,15 @@ def side(p, active, waits="7", bare=False):
     html, n = re.subn(r'(<a href="FlagsList\.dc\.html"(?:(?!</a>).)*?>All issues</span></a>)', lambda m: m[1] + "\n" + more, html, count=1, flags=re.S)
     assert n == 1, "The sidebar has changed: look where All issues stands."
     return html
+def phead(p, tab, name=""):
+    """The head of a project with the tabs that it has in the end: Issues, Plan, Room, Pages, Settings. `name`: another project than Claims and status."""
+    html = projhead(p, tab)
+    row = re.search(r'<div style="display: flex; gap: 2px">(.*?)</div>', html, re.S)
+    has_ = {re.sub("<[^>]+>", "", a): a for a in re.findall(r"<a .*?</a>", row[1], re.S)}
+    has_["Pages"] = has_["Docs"].replace(">Docs<", ">Pages<")
+    has_["Settings"] = has_["Room"].replace(">Room<", ">Settings<").replace("Rooms.dc.html", "ProjectSettings.dc.html")
+    html = html.replace(row[1], "".join(has_[t] for t in ("Issues", "Plan", "Room", "Pages", "Settings"))).replace('"Plan.dc.html', '"ProjectPlan.dc.html')
+    return html.replace("Claims and status", name) if name else html
 def switcher(p, label, on, *ways, right=""):
     """A few ways to look at the same thing. It looks like Board and List."""
     one_ = lambda k, ic, t, to: f'<a href="{to}.dc.html" {"aria-current=\"page\"" if k == on else ""} style="display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 6px; {"background: var(--card); --ko: var(--card); box-shadow: 0 0 0 1px var(--line); font-weight: 600" if k == on else MUT}">{p.ic(ic, 16)}{t}</a>'
@@ -181,7 +190,7 @@ def ProjectPlan():
     views_ = switcher(p, "Plan", "overview", ("overview", "stats", "Overview", "ProjectPlan"), ("goal", "goal", "Goal", "GoalRun"), ("updates", "text", "Updates", "ProjectPlan"))
     left = f'<div style="flex: 1; min-width: 0; box-sizing: border-box; padding: 14px 32px 0 18px; overflow: hidden; display: flex; flex-direction: column; gap: 24px">{goal}{steps}{course}</div>'
     aside = f'<aside aria-label="About the project" style="flex: 0 0 372px; box-sizing: border-box; padding: 14px 18px 0 0; overflow: hidden; display: flex; flex-direction: column; gap: 18px">{update(p)}<dl style="margin: 0; padding: 0 16px">{facts}</dl></aside>'
-    return page("A project: how it is going", p, side(p, "plan") + main(projhead(p, "plan").replace('"Plan.dc.html', '"ProjectPlan.dc.html') + views_ + f'<div style="flex: 1; min-height: 0; display: flex">{left}{aside}</div>'))
+    return page("A project: how it is going", p, side(p, "plan") + main(phead(p, "plan") + views_ + f'<div style="flex: 1; min-height: 0; display: flex">{left}{aside}</div>'))
 
 # ------------------------------------------------ The running cycle, and the next one
 CYCLE = 7
