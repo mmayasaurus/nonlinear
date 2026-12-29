@@ -19,14 +19,14 @@ use common::edited::{
 use common::edits::basics;
 use common::kinds::all_kinds;
 use common::{
-    DAY, MINUTE, Step, World, create, led_by, link, new_issue, newest_event, parts, question,
-    row_id, see_a_pull, seed, step,
+    DAY, Step, World, create, led_by, link, new_issue, newest_event, parts, question, row_id,
+    see_a_pull, seed, step,
 };
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
     AccountMove, Actor, AiProgram, Changes, CoreError, Ctx, HistoryLine, Home, IssueRow,
-    NewAccount, NewCrew, NewHandoff, Newest, Part, ProofFile, PullState, QUIET, Report, Rows, Sign,
-    SignOn, Spot, Start, Store, TrashKind, Trouble, WhichAccount,
+    NewAccount, NewCrew, NewHandoff, Part, ProofFile, PullState, QUIET, Report, Rows, Sign, SignOn,
+    Spot, Start, Store, TrashKind, Trouble, WhichAccount,
 };
 use nonlinear_wire::Place;
 use proptest::prelude::*;
@@ -113,27 +113,15 @@ fn an_event_is_there_only_with_its_own_time_and_kind() {
     let b = Bench::quick();
     b.issue("An issue");
     let seen = b.store.newest().unwrap();
-    b.pass(MINUTE);
+    b.pass(common::MINUTE);
     b.issue("Another");
+    let newest = newest_event(&b);
     assert!(b.store.has_event(&seen).unwrap());
-    let others = [
-        Newest {
-            at: seen.at + 1,
-            ..seen.clone()
-        },
-        Newest {
-            what: "issue.title".into(),
-            ..seen.clone()
-        },
-        Newest {
-            event: seen.event + 1,
-            ..seen.clone()
-        },
-        Newest {
-            event: newest_event(&b) + 1,
-            ..seen
-        },
-    ];
+    let mut others = [seen.clone(), seen.clone(), seen.clone(), seen];
+    others[0].at += 1;
+    others[1].what = "issue.title".into();
+    others[2].event += 1;
+    others[3].event = newest + 1;
     for other in others {
         assert!(!b.store.has_event(&other).unwrap(), "{other:?}");
     }
