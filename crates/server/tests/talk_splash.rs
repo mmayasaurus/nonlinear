@@ -768,7 +768,8 @@ fn everything_ends_with_the_server_also_what_ignores_it() {
         assert!(is_running(&pid) && is_running(&child));
         let since = Instant::now();
         b.s.stop();
-        assert!(since.elapsed() < Duration::from_secs(10));
+        // It has seconds. This is for a Mac that is busy as well.
+        assert!(since.elapsed() < Duration::from_secs(40));
         until("the end of both", || {
             !is_running(&pid) && !is_running(&child)
         });

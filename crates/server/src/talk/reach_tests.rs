@@ -31,7 +31,11 @@ fn it_isnt_waited_for_ever_until_somebody_answers() {
     );
     gone.join().unwrap();
     let short = Duration::from_millis(300);
-    assert_eq!(proves(&reach, short, || false), Err(NoReach::NotSaid));
+    let (tell, told) = std::sync::mpsc::channel();
+    let asked = reach.clone();
+    std::thread::spawn(move || tell.send(proves(&asked, short, || false)));
+    let said = told.recv_timeout(SAYS_WHO / 3);
+    assert_eq!(said, Ok(Err(NoReach::NotSaid)));
     // And whoever stops it doesn't wait at all.
     assert_eq!(proves(&reach, SAYS_WHO, || true), Err(NoReach::BrokeOff));
     assert!(since.elapsed() < SAYS_WHO / 2);
