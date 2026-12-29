@@ -108,6 +108,8 @@ export function LeadSet({ project, crew, retired, models, accounts, more = {}, a
   const left = useClock((now) => groups.map(({ account, costs }) => (account ? whatIsLeft(account.limits, now).map((one) => `${one.name}: ${String(one.left)}% left`).join(', ') || 'What is left: Not known' : (costs ?? ''))).join('\n')).split('\n')
 
   const isBusy = sending?.isSaving ?? false
+  // While it is being saved nobody would hear whether it worked. All that was chosen is kept.
+  const canClose = !isBusy || off !== undefined
   const trouble = isBusy || !isNew ? undefined : nameTrouble(name, { crew, retired, own: undefined })
   const waits = isNew ? name.trim() === '' || trouble !== undefined : member === undefined
   const give = () => {
@@ -131,12 +133,12 @@ export function LeadSet({ project, crew, retired, models, accounts, more = {}, a
       title={`Who leads ${project}?`}
       sub="Every project can have its own, or share one with another."
       width={620}
-      onClose={() => { if (!isBusy) onClose() }}
+      onClose={() => { if (canClose) onClose() }}
       returnTo={returnTo}
       note="It does nothing until you give it a goal."
       actions={
         <>
-          <Button isDisabled={isBusy} onPress={onClose}>Cancel</Button>
+          <Button isDisabled={!canClose} onPress={onClose}>Cancel</Button>
           <Button look="primary" type="submit" form={form} isDisabled={waits || !model} isPending={isBusy} off={off}>Give it the lead</Button>
         </>
       }

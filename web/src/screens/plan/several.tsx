@@ -24,7 +24,8 @@ interface SeveralProps<W extends string> {
   about: ReactNode
   /** What the owner has to know before the answer: what was tried, or what fails. */
   children: ReactNode
-  answers: Parameters<typeof Choices<W>>[0]['choices']
+  /** `isBusy`: an answer is on its way, and nothing of it changes any more. */
+  answers: (isBusy: boolean) => Parameters<typeof Choices<W>>[0]['choices']
   way: W | null
   onWay: (way: W) => void
   /** Why it can't be sent yet, although an answer is chosen. */
@@ -63,7 +64,7 @@ function Several<W extends string>({ title, about, children, answers, way, onWay
       </h3>
       <p className="lead-several-about">{about}</p>
       {children}
-      <Choices label="What now?" hideLabel choices={answers} value={way} onChange={(one) => { if (!isBusy) onWay(one) }} off={off} />
+      <Choices label="What now?" hideLabel choices={answers(isBusy)} value={way} onChange={(one) => { if (!isBusy) onWay(one) }} off={off} />
       <p className="lead-several-lost" role="status">{lost}</p>
       <div className="lead-several-foot" onInput={sent.typed}>
         {field}
@@ -126,6 +127,7 @@ export function PlanFailed(props: PlanFailedProps) {
   )
 }
 
+const LOST = 'Whoever you chose isn’t in the crew any more. Choose again.'
 const ways: readonly FailedWay[] = ['again', 'give', 'change', 'leave_out', 'myself']
 
 function Failed({ failed, lead, crew, ownerName, writing, sending, off, onAnswer }: PlanFailedProps) {
@@ -133,8 +135,9 @@ function Failed({ failed, lead, crew, ownerName, writing, sending, off, onAnswer
   const [way, to, typed] = (['way', 'to', 'hint'] as const).map((part) => writing.drafts[failedDraft(failed, part)]?.text)
   const others = crew.filter(({ id }) => id !== who)
   const picked = others.find(({ id }) => String(id) === to)
+  const isHere = crew.some(({ id }) => id === who)
   // Whoever was chosen isn't there any more. Nobody else takes their place without a word.
-  const isLost = way === 'give' && to !== undefined && to !== '' && !picked
+  const isLost = (way === 'give' && to !== undefined && to !== '' && !picked) || (way === 'again' && !isHere)
   const chosen = isLost ? null : (ways.find((one) => one === way) ?? null)
   // As long as its card isn't chosen, it shows whom the orchestrator would take.
   const given = picked ?? (chosen === 'give' ? undefined : others.find(({ id }) => id === suggest?.who))
@@ -145,7 +148,7 @@ function Failed({ failed, lead, crew, ownerName, writing, sending, off, onAnswer
   return (
     <Several<FailedWay>
       title={`${issue} failed ${timesOf(tries.length)}. What now?`}
-      about={<Words>{`${doer} worked on ${quoted(title)}. After ${tries.length === 1 ? 'one try' : `${timesOf(tries.length).replace(/ times$/, '').replace('twice', 'two')} tries`} you decide.`}</Words>}
+      about={<Words>{`${isHere ? doer : 'Somebody who isn’t in the crew'} worked on ${quoted(title)}. After ${tries.length === 1 ? 'one try' : `${timesOf(tries.length).replace(/ times$/, '').replace('twice', 'two')} tries`} you decide.`}</Words>}
       way={chosen}
       onWay={(one) => {
         // Who it is, is what stands there in this moment, and not what is proposed later.
@@ -153,7 +156,7 @@ function Failed({ failed, lead, crew, ownerName, writing, sending, off, onAnswer
         set('way', one)
       }}
       first={chosen === 'give' && !given ? 'Choose somebody first' : undefined}
-      lost={isLost ? 'Whoever you chose isn’t in the crew any more. Choose again.' : undefined}
+      lost={isLost ? LOST : undefined}
       {...{ sending, off }}
       field={
         <Field label="A hint" hideLabel look="medium" placeholder="Add a hint, if you have one" value={typed ?? ''} onChange={(text) => { set('hint', oneLine(text)) }} />
@@ -165,8 +168,8 @@ function Failed({ failed, lead, crew, ownerName, writing, sending, off, onAnswer
           then()
         })
       }}
-      answers={[
-        { id: 'again', name: `Let ${doer} try once more${hint === null ? '' : ', in this way'}`, note: (hint === null ? '' : quoted(hint)) + would(lead, pick === 'again'), icon: <FaceOf {...{ who, crew, ownerName }} size={30} /> },
+      answers={(isBusy) => [
+        { id: 'again', isDisabled: !isHere, name: `Let ${doer} try once more${hint === null ? '' : ', in this way'}`, note: (hint === null ? '' : quoted(hint)) + would(lead, pick === 'again'), icon: <FaceOf {...{ who, crew, ownerName }} size={30} /> },
         {
           id: 'give', name: 'Give it to somebody else',
           note: `${(isSuggested ? quoted(suggest.why) : given?.strengths) ?? ''}${isSuggested ? would(lead, pick === 'give') : ''}`.trim(),
@@ -180,6 +183,7 @@ function Failed({ failed, lead, crew, ownerName, writing, sending, off, onAnswer
                 none="Choose somebody"
                 caret
                 off={off}
+                isDisabled={isBusy}
                 search={others.length > 8 ? 'Find somebody' : undefined}
                 choices={others.map(({ id, name, strengths }) => ({ id, name, ...(strengths.trim() !== '' && { note: strengths }) }))}
                 value={given?.id ?? null}
@@ -230,7 +234,7 @@ function Main({ fails, lead, crew, ownerName, writing, sending, off, onAnswer }:
   const { since, checks, mender, would: pick } = fails
   const name = mainDraft(fails)
   const time = useClock((now) => (since === null ? '' : atTime(since.at, now)))
-  const mends = mender === null ? undefined : nameOf(mender, crew)
+  const mends = crew.find(({ id }) => id === mender)?.name
   const all: readonly MainWay[] = ['mend', 'take_back', 'myself']
   const answers = [
     ...(mender !== null && mends !== undefined ? [{ id: 'mend' as const, name: `Let ${mends} mend it first`, note: `As one more step, before all others.${would(lead, pick === 'mend')}`, icon: <FaceOf who={mender} {...{ crew, ownerName }} size={30} /> }] : []),
@@ -249,7 +253,9 @@ function Main({ fails, lead, crew, ownerName, writing, sending, off, onAnswer }:
       }
       way={chosen}
       onWay={(way) => { writing.write(name, way) }}
-      {...{ sending, off, answers }}
+      lost={mender !== null && mends === undefined && writing.drafts[name]?.text === 'mend' ? LOST : undefined}
+      answers={() => answers}
+      {...{ sending, off }}
       onDo={(way, then) => {
         onAnswer(way, () => {
           writing.putAway(name, way)

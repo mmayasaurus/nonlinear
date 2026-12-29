@@ -94,6 +94,7 @@ function List({ notes, lead, face, project, writing, sending, off, onMake, onNot
             isTicked={isTicked(one)}
             title={textOf(writing, noteDraft(offer, 'title', one.key), one.title)}
             off={off}
+            isBusy={isBusy}
             onTick={(isOn) => { writing.write(noteDraft(offer, 'tick', one.key), isOn ? 'yes' : 'no') }}
             onTitle={(text) => { writing.write(noteDraft(offer, 'title', one.key), oneLine(text)) }}
           />
@@ -108,16 +109,18 @@ interface NoteProps {
   isTicked: boolean
   title: string
   off: string | undefined
+  /** They are being made. What is ticked is what was sent. */
+  isBusy: boolean
   onTick: (isOn: boolean) => void
   onTitle: (text: string) => void
 }
 
-function Note({ note, isTicked, title, off, onTick, onTitle }: NoteProps) {
+function Note({ note, isTicked, title, off, isBusy, onTick, onTitle }: NoteProps) {
   const sentence = useId()
   const [first, ...others] = note.like
   return (
     <li data-key={note.key} data-off={!isTicked || undefined}>
-      <Tick label={`Make an issue of “${title.trim() || note.title}”`} hideLabel isSelected={isTicked} off={off} onChange={onTick} />
+      <Tick label={`Make an issue of “${title.trim() || note.title}”`} hideLabel isSelected={isTicked} off={off} isDisabled={isBusy} onChange={onTick} />
       <div className="lead-line-words" onKeyDown={toNext}>
         <Field label="Title" hideLabel look="bare" lines={1} placeholder={note.title} aria-describedby={sentence} off={off} value={title} onChange={onTitle} />
         <p id={sentence}><Long>{note.sentence}</Long></p>

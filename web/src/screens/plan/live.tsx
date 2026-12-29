@@ -49,9 +49,9 @@ export function Live({ ids, said, issueOf, hrefOf, known }: IssuesHere & { ids: 
               <Leads className="lead-live-link" href={hrefOf(row.id)}>
                 <strong><Title>{row.title}</Title></strong>
                 <span className="lead-live-more">
-                  <span>{calledIn(row)}</span>
+                  <span><Words>{calledIn(row)}</Words></span>
                   <span data-loud={color !== 'mut' || undefined} style={{ color: `var(--${color})` }}>
-                    {words}
+                    <Words>{words}</Words>
                     {since !== null && <>{words === 'Quiet for' ? ' ' : ', '}<Lasting since={since} /></>}
                   </span>
                 </span>

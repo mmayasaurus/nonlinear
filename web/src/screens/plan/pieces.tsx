@@ -50,7 +50,7 @@ export function Pieces({ groups, goal, all, children, ...everybody }: PiecesProp
 function Piece({ piece, goal, at: place, crew, ownerName }: Everybody & { piece: RunningPiece; goal: GoalView['state']; at: Ends }) {
   const { issue, title, status_kind: kind, who, state, model, tries, note, href } = piece
   const { words, since, until, at, color, icon } = runInWords(state, goal)
-  const time = useClock((now) => (until != null ? when(until, now, 'near') : at != null ? (when(at, now, 'on') === 'today' ? atTime(at, now) : when(at, now, 'on')) : ''))
+  const time = useClock((now) => (until != null ? atTime(until, now).replace(/^at /, '') : at != null ? (when(at, now, 'on') === 'today' ? atTime(at, now) : when(at, now, 'on')) : ''))
   const doing = typeof state === 'object' && 'stopped' in state && state.stopped.doing !== null ? `was ${state.stopped.doing}` : null
   return (
     <li data-key={issue} className="lead-piece" {...ends(place)}>

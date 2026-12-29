@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { Portrait } from '../../icons/portraits.tsx'
@@ -106,8 +106,13 @@ function Open({ offer, lead, face, returnTo, off, taking, leaving, onTake, onLea
   const sent = useSentIt(isGoing)
   const box = useGoesAway<HTMLElement>(returnTo, sent.isOwn)
   const isBusy = isGoing || isTaken
-  const send = (how: typeof onTake) => () => {
+  /** The button that was pressed last: that one waits, and the no is to that one. */
+  const [pressed, setPressed] = useState<'take' | 'leave' | null>(null)
+  const last = taking?.isSaving ? 'take' : leaving?.isSaving ? 'leave' : pressed
+  const refused = last === 'leave' ? leaving?.refused : last === 'take' ? taking?.refused : (taking?.refused ?? leaving?.refused)
+  const send = (which: 'take' | 'leave', how: typeof onTake) => () => {
     if (isBusy || off !== undefined) return
+    setPressed(which)
     sent.sent()
     how(() => {
       sent.taken()
@@ -130,10 +135,10 @@ function Open({ offer, lead, face, returnTo, off, taking, leaving, onTake, onLea
         </p>
       )}
       <div className="lead-card-acts">
-        <Button look="primary" isPending={isBusy && !(leaving?.isSaving ?? false)} isDisabled={leaving?.isSaving ?? false} off={off} onPress={send(onTake)}>{offer.words.button}</Button>
-        <Button isPending={leaving?.isSaving ?? false} isDisabled={isBusy && !(leaving?.isSaving ?? false)} off={off} onPress={send(onLeave)}>Leave it</Button>
+        <Button look="primary" isPending={isBusy && last !== 'leave'} isDisabled={isBusy && last === 'leave'} off={off} onPress={send('take', onTake)}>{offer.words.button}</Button>
+        <Button isPending={isBusy && last === 'leave'} isDisabled={isBusy && last !== 'leave'} off={off} onPress={send('leave', onLeave)}>Leave it</Button>
       </div>
-      <Refused what="Nothing was changed.">{taking?.refused ?? leaving?.refused}</Refused>
+      <Refused what="Nothing was changed.">{refused}</Refused>
     </section>
   )
 }
@@ -152,12 +157,20 @@ const TEXT = 600
 export function Long({ children }: { children: string }) {
   const [isAll, setAll] = useState(false)
   const shown = isAll ? children : cut(children, TEXT)
+  const words = useRef<HTMLSpanElement>(null)
   return (
     <>
-      <Words>{quoted(shown)}</Words>
-      {shown !== children && <> <More onPress={() => { setAll(true) }}>Show all of it</More></>}
+      <span ref={words} tabIndex={-1} className="lead-long"><Words>{quoted(shown)}</Words></span>
+      {shown !== children && <> <ShowAll text={words} onPress={() => { setAll(true) }} /></>}
     </>
   )
+}
+
+/** Whoever reads goes on reading with the same keys: in a chat all of it scrolls, elsewhere the text
+    itself has the focus. It stands in a paragraph, so it may be no block. */
+function ShowAll({ text, onPress }: { text: RefObject<HTMLElement | null>; onPress: () => void }) {
+  const box = useGoesAway<HTMLSpanElement>(() => text.current?.closest<HTMLElement>('.chat-said') ?? text.current)
+  return <span ref={box}><Button look="text" onPress={onPress}>Show all of it</Button></span>
 }
 
 /** A question of its own. The answers stand side by side, and none is pushed: an answer allows

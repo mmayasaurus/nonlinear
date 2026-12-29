@@ -289,7 +289,10 @@ function One({ lead, face, project, chat: { page, models, accounts, more = {}, m
             const words = textOf(writing, WORDS)
             if (opens === 'goes_on') other.want(one)
             else if (opens === 'too') does.onAskToo(one, null, () => undefined)
-            else does.onAskToo(one, { words: ask(issue, words), files: files.map(({ key }) => key) }, () => { writing.takeOut(WORDS, words) })
+            else does.onAskToo(one, { words: ask(issue, words), files: files.map(({ key }) => key) }, () => {
+              writing.takeOut(WORDS, words)
+              if (issue !== null) writing.putAway(ABOUT, issue)
+            })
             setOpens(null)
           }}
           onClose={() => { setOpens(null) }}
@@ -327,19 +330,26 @@ function Heard({ said, below, name }: { said: readonly ChatSaid[]; below: BelowA
   const last = said.findLast(({ by }) => by === 'model')
   const [was, setWas] = useState(last)
   const [words, setWords] = useState('')
+  /** What is new in this moment. The same as before isn't said again. */
+  let answer: string | undefined
   if (was !== last) {
     setWas(last)
-    if (last?.state === 'coming' && was?.id !== last.id) setWords(`${name} is writing.`)
-    else if (last && was?.id === last.id && was.state === 'coming' && last.state !== 'coming') setWords(`${name}: ${plainWords(last.words)}`)
+    if (last?.state === 'coming' && was?.id !== last.id) answer = `${name} is writing.`
+    else if (last && last.state !== 'coming' && (was?.id === last.id ? was.state === 'coming' : was === undefined || last.id > was.id)) {
+      // It can also be whole when it comes, or end without a word.
+      const says = plainWords(last.words)
+      answer = says === '' ? '' : `${name}: ${says}`
+    }
   }
+  let came: string[] = []
   const [hadBelow, setHadBelow] = useState(below)
   if (hadBelow !== below) {
     setHadBelow(below)
     const had = new Set(comingOf(hadBelow, name).map(([key]) => key))
-    const came = comingOf(below, name).flatMap(([key, says]) => (had.has(key) ? [] : says))
-    // In the same moment as an answer it stands behind that.
-    if (came.length > 0) setWords((now) => (was !== last && now !== '' ? `${now} ${came.join(' ')}` : came.join(' ')))
+    came = comingOf(below, name).flatMap(([key, says]) => (had.has(key) ? [] : says))
   }
+  // In the same moment as an answer a question stands behind that.
+  if (answer !== undefined || came.length > 0) setWords([answer ?? '', ...came].filter((one) => one !== '').join(' '))
   return <p className="unseen lead-heard" role="status">{words}</p>
 }
 
@@ -360,7 +370,8 @@ function AboutIssue({ issue, kind, onLetGo, field, children }: AboutIssueProps) 
   const onKeyDown = (event: KeyboardEvent) => {
     const line = field()
     if (event.key !== 'Backspace' || issue === null || !line || event.target !== line) return
-    if (line.selectionStart !== 0 || line.selectionEnd !== 0) return
+    // Nothing in the line changes while it only can be read.
+    if (line.readOnly || line.selectionStart !== 0 || line.selectionEnd !== 0) return
     event.preventDefault()
     onLetGo()
   }
