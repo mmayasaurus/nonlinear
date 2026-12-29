@@ -7,7 +7,7 @@ import { useNextLine } from '../../../parts/lines.ts'
 import { Leads } from '../../../parts/link.tsx'
 import { Words } from '../../../parts/long-words.tsx'
 import { Markdown } from '../../../parts/markdown.tsx'
-import { questionOf } from '../../../parts/question.tsx'
+import { questionOf, quoted } from '../../../parts/question.tsx'
 import { Refused } from '../../../parts/refused.tsx'
 import { YouWereWriting } from '../../../parts/you-were-writing.tsx'
 import { goneFrom } from '../../../screens/issue/gone.ts'
@@ -15,6 +15,7 @@ import { called, whatHappened, type Happened } from '../../../screens/issue/happ
 import type { Choices } from '../../../screens/issue/props.ts'
 import { finished } from '../../../screens/waiting/sort.ts'
 import type { AttachmentView } from '../../../wire/AttachmentView.ts'
+import type { DoneMeans } from '../../../wire/DoneMeans.ts'
 import type { HistoryLine } from '../../../wire/HistoryLine.ts'
 import type { IssueView } from '../../../wire/IssueView.ts'
 import type { Around, Waits } from '../../around.ts'
@@ -24,7 +25,7 @@ import { Pill, Round, Say } from '../../parts/press.tsx'
 import { Proof, type ProofState } from '../../parts/proof.tsx'
 import { Back, Screen, Small } from '../../parts/screen.tsx'
 import { Write } from '../../parts/write.tsx'
-import { MeansLine } from '../waiting/one.tsx'
+import { GONE_FILE, MeansLine } from '../waiting/one.tsx'
 import { OnItsWay } from '../waiting/waiting.tsx'
 import { ChangeSheet, type ChangePage, type Hears, type IssueChange } from './change.tsx'
 import '../waiting/waiting.css'
@@ -67,6 +68,7 @@ function One(props: IssueProps) {
   const { around, issue, isCut = false, choices, crew, tell, writing, sending, onChange, onComment } = props
   const [page, setPage] = useState<ChangePage | null>(null)
   const [isTitleGone, setTitleGone] = useState(false)
+  const means = useNextLine()
   // Once its title has gone out of sight, it stands above what scrolls.
   const watch = useCallback((title: HTMLElement | null) => {
     if (!title) return
@@ -125,10 +127,8 @@ function One(props: IssueProps) {
           {issue.done_means.length > 0 && (
             <section className="means-of-phone">
               <h2>Done means<span>{shown} of {issue.done_means.length} shown</span></h2>
-              <ul>
-                {issue.done_means.map((line) => (
-                  <MeansLine key={line.id} line={line} when={line.met_at === null ? undefined : <>Shown{line.by !== null && <> by <Words>{line.by}</Words></>}, <Ago at={line.met_at} short /></>} />
-                ))}
+              <ul ref={means}>
+                {issue.done_means.map((line) => <MeansLine key={line.id} line={line}><ShownBy {...props} line={line} /></MeansLine>)}
               </ul>
             </section>
           )}
@@ -137,6 +137,21 @@ function One(props: IssueProps) {
         </article>
       </Screen>
       <ChangeSheet issue={issue} choices={choices} tell={tell} page={page} onPage={setPage} onChange={onChange} />
+    </>
+  )
+}
+
+/** Who showed a line of "Done means", and when. Below that, what they said and the file that shows it:
+    unlike on the page of a check, that file may stand nowhere else. */
+function ShownBy({ line: { met_at: at, by, proof: words, attachment: file, gone_file: gone }, around, proof, onFetch, onOpen }: IssueProps & { line: DoneMeans }) {
+  if (at === null) return null
+  return (
+    <>
+      <Small>Shown{by !== null && <> by <Words>{by === 'owner' ? 'you' : called(by)}</Words></>}, <Ago at={at} short /></Small>
+      {words && <Small><Words>{quoted(words)}</Words></Small>}
+      {gone && <Small>{GONE_FILE}</Small>}
+      {file && <Proof look="line" name={file.name} state={proof(file)} mac={around.mac} onFetch={() => { onFetch(file) }} onOpen={(url) => { onOpen(file, url) }} />}
+      {file?.outside && <FromOutside />}
     </>
   )
 }
@@ -296,7 +311,7 @@ function Entry({ one, crew, around, proof, onFetch, onOpen }: { one: Happened; c
     ))
   }
   const { body, attachment, outside, kind } = one.comment
-  const file = attachment && <Proof name={attachment.name} state={proof(attachment)} mac={around.mac} onFetch={() => { onFetch(attachment) }} onOpen={(url) => { onOpen(attachment, url) }} isSmall />
+  const file = attachment && <Proof name={attachment.name} state={proof(attachment)} mac={around.mac} onFetch={() => { onFetch(attachment) }} onOpen={(url) => { onOpen(attachment, url) }} look="small" />
   if (by === 'owner') {
     return (
       <>

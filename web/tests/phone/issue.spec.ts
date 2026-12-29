@@ -305,6 +305,52 @@ test('a label in a group isn’t taken for the one with the same name', async ({
   await expect.poll(() => asked(page)).toEqual(['change TST-14 {"is":"labels","to":[9,2]}'])
 })
 
+test('each line of “Done means” says who showed it and when, with the words and the file that show it', async ({ page }) => {
+  await open(page, 'PhoneIssueCheck')
+  const lines = page.locator('.means-of-phone li')
+  await expect(lines).toHaveCount(3)
+  for (const line of await lines.all()) await expect(line).toContainText(/Shown by agent-a, .+ ago/)
+  await expect(lines.nth(1)).toContainText('“40 changes, each one back and forth.”')
+  await tap(page, lines.nth(0).getByRole('button', { name: /^Play undo-on-the-board.mov/ }))
+  await expect(lines.nth(0).locator('video[aria-label="undo-on-the-board.mov"]')).toBeVisible()
+  await tap(page, lines.nth(2).getByRole('button', { name: /^Show both-values.png/ }))
+  await expect(lines.nth(2).getByRole('img', { name: 'both-values.png' })).toBeVisible()
+  await expect.poll(() => asked(page)).toEqual(['fetch undo-on-the-board.mov', 'fetch both-values.png'])
+  await meanwhile(page, 'trashes the film')
+  await expect(lines.nth(0)).toContainText('With a file that isn’t there any more')
+})
+
+test('a line that you showed says so, and its PDF from outside is marked and opened', async ({ page }) => {
+  await open(page, 'PhoneIssuePdf')
+  const line = page.locator('.means-of-phone li').first()
+  await expect(line).toContainText('Shown by you, 9 min ago')
+  await expect(line).toContainText('From outside')
+  const file = line.getByRole('button', { name: /^Open claims.pdf/ })
+  await press(page, file)
+  await expect(file).toContainText('On this phone')
+  await press(page, file)
+  await expect.poll(() => asked(page)).toEqual(['fetch claims.pdf', expect.stringMatching(/^open claims.pdf blob:/)])
+})
+
+test('the focus stays on a line of “Done means” when its file goes', async ({ page }) => {
+  await open(page, 'PhoneIssueCheck')
+  const line = page.locator('.means-of-phone li').first()
+  await line.getByRole('button', { name: /^Play undo-on-the-board.mov/ }).focus()
+  await meanwhile(page, 'trashes the film')
+  await expect(line.getByRole('button')).toHaveCount(0)
+  await expect(line).toBeFocused()
+})
+
+test('the next line of “Done means” has the focus when one is taken away', async ({ page }) => {
+  await open(page, 'PhoneIssueCheck')
+  const lines = page.locator('.means-of-phone li')
+  await lines.first().getByRole('button').focus()
+  await meanwhile(page, 'takes a line away')
+  await expect(lines).toHaveCount(2)
+  await expect(lines.first()).toContainText('An undo can be undone')
+  await expect(lines.first()).toBeFocused()
+})
+
 test('what waits keeps the focus on its line when it can’t be taken back any more', async ({ page }) => {
   for (const [says, key] of [['Priority: High', 'w4'], ['Try it with 500, too.', 'w1']] as const) {
     await open(page, 'PhoneIssueWaits')

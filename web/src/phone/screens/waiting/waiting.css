@@ -226,6 +226,32 @@
         min-height: 124px;
       }
     }
+    /* As words of the line that it belongs to, and still high enough for a finger. */
+    &.proof-line:not(img, video) {
+      display: flex;
+      gap: 8px;
+      min-height: 44px;
+      padding: 0;
+      border: 0;
+      background: none;
+      --ko: inherit;
+
+      .proof-sign {
+        flex: none;
+        width: auto;
+        height: auto;
+        background: none;
+        color: inherit;
+        --ko: inherit;
+      }
+      &:not([data-rests]) :is(.proof-sign, .proof-says) {
+        color: var(--acc);
+      }
+    }
+    &.proof-line:is(img, video) {
+      max-width: 230px;
+      margin-top: 8px;
+    }
     &[data-pressed] {
       filter: brightness(0.94);
     }

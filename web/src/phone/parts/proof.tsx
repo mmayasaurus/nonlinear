@@ -36,8 +36,9 @@ interface ProofProps {
   /** Hands a PDF that is here to the iPhone's own viewer. It has to do that in the very same press,
       or the iPhone refuses. */
   onOpen: (url: string) => void
-  /** Inside a message: not as wide. */
-  isSmall?: boolean
+  /** `small`: inside a message, not as wide. `line`: a line of text for as long as there is nothing
+      to look at. */
+  look?: 'small' | 'line'
 }
 
 /** A film or a picture that shows that something works, where it is talked about. What comes in
@@ -48,9 +49,9 @@ export function Proof(props: ProofProps) {
   return <div ref={place} className="goes"><Shown {...props} shown={shown} /></div>
 }
 
-function Shown({ shown, name, state, mac, onFetch, onOpen, isSmall = false }: ProofProps & { shown: () => HTMLElement | null }) {
+function Shown({ shown, name, state, mac, onFetch, onOpen, look }: ProofProps & { shown: () => HTMLElement | null }) {
   const kind = kindOfProof(name)
-  const className = isSmall ? 'proof-of-phone proof-small' : 'proof-of-phone'
+  const className = look === undefined ? 'proof-of-phone' : `proof-of-phone proof-${look}`
   if (state.is === 'here' && kind === 'film') {
     // It comes up under the finger that pressed "Play". Once it was seen, each press counts.
     return <Goes key="film" returnTo={shown}><video className={className} src={state.url} aria-label={name} tabIndex={0} controls playsInline preload="metadata" data-takes-press data-again /></Goes>
@@ -68,7 +69,7 @@ function Shown({ shown, name, state, mac, onFetch, onOpen, isSmall = false }: Pr
   const canPress = kind !== 'other' && state.is !== 'not' && (canCome || state.is === 'here')
   const inner = (
     <>
-      <span className="proof-sign" aria-hidden="true"><Icon name={icons[kind]} size={29} /></span>
+      <span className="proof-sign" aria-hidden="true"><Icon name={icons[kind]} size={look === 'line' ? 20 : 29} /></span>
       <span className="proof-foot">
         <span className="proof-says">{canPress && <span className="unseen">{verbs[kind]} </span>}<Words>{name}</Words></span>
         <span className="proof-where">{says}</span>

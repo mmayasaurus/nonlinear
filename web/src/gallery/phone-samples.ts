@@ -52,8 +52,12 @@ const sample = (name: string) => {
   return one
 }
 export const page = sample('page')
-/** Its proof is a PDF. */
-export const withPdf: IssueView = { ...page.issue, comments: page.issue.comments.map((one) => (one.attachment ? { ...one, attachment: { ...one.attachment, name: 'claims.pdf' } } : one)) }
+/** Its proof is a PDF. The owner showed its lines with one that somebody outside sent. */
+export const withPdf: IssueView = {
+  ...page.issue,
+  comments: page.issue.comments.map((one) => (one.attachment ? { ...one, attachment: { ...one.attachment, name: 'claims.pdf' } } : one)),
+  done_means: page.issue.done_means.map((one) => (one.attachment ? { ...one, by: 'owner', attachment: { ...one.attachment, name: 'claims.pdf', outside: true } } : one)),
+}
 export const check = sample('check')
 export const outside = sample('outside')
 /** Somebody outside wrote it, and what was said about the work came from there too. */

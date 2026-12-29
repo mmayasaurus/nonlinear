@@ -349,7 +349,7 @@ function Check(props: Inside & { issue: IssueView }) {
               <h2>Done means</h2>
               {wrote.all !== undefined && <Small><Words>{`${wrote.all} wrote ${issue.done_means.length === 1 ? 'this line' : 'these lines'}.`}</Words></Small>}
               <ul>
-                {issue.done_means.map((line) => <MeansLine key={line.id} line={line} first={first?.id} writtenBy={wrote.of(line)} />)}
+                {issue.done_means.map((line) => <MeansLine key={line.id} line={line} writtenBy={wrote.of(line)}><Small><Words>{howShown(line, first?.id)}</Words></Small></MeansLine>)}
               </ul>
               {left !== null && <Small>{left}</Small>}
             </section>
@@ -389,20 +389,26 @@ function Check(props: Inside & { issue: IssueView }) {
 
 const inWords = { film: 'a film', picture: 'a picture', pdf: 'a PDF', other: 'a file' }
 
-/** One line of "Done means", and how it was shown. `first`: the file that stands above. */
-export function MeansLine({ line, first, writtenBy, when: at }: { line: DoneMeans; first?: number | undefined; writtenBy?: string | undefined; when?: ReactNode }) {
-  const { text, met_at: met, proof, attachment, gone_file: gone } = line
-  const how = met === null ? 'Not shown yet'
-    : at ?? (proof ? quoted(proof)
-      : attachment ? (attachment.id === first ? `See ${inWords[kindOfProof(attachment.name)].replace(/^an? /, 'the ')} above` : `With ${inWords[kindOfProof(attachment.name)]}, ${attachment.name}`)
-        : gone ? 'With a file that isn’t there any more' : 'Shown')
+export const GONE_FILE = 'With a file that isn’t there any more'
+
+/** How a line was shown, in a few words. The files stand on the page by themselves, and `first` is
+    the one above. */
+function howShown({ proof, attachment, gone_file: gone }: DoneMeans, first: number | undefined): string {
+  if (proof) return quoted(proof)
+  if (!attachment) return gone ? GONE_FILE : 'Shown'
+  const what = inWords[kindOfProof(attachment.name)]
+  return attachment.id === first ? `See ${what.replace(/^an? /, 'the ')} above` : `With ${what}, ${attachment.name}`
+}
+
+/** One line of "Done means". `children`: how it was shown, if it was. */
+export function MeansLine({ line: { id, text, met_at: met }, writtenBy, children }: { line: DoneMeans; writtenBy?: string | undefined; children: ReactNode }) {
   return (
-    <li>
+    <li data-key={id}>
       <StatusMark kind={met === null ? 'todo' : 'done'} name={met === null ? 'Not shown yet' : 'Shown'} size={22} />
       <div>
         <strong><Words>{text}</Words></strong>
-        {writtenBy !== undefined && <p className="small"><Words>{`Written by ${writtenBy}`}</Words></p>}
-        <p className="small">{typeof how === 'string' ? <Words>{how}</Words> : how}</p>
+        {writtenBy !== undefined && <Small><Words>{`Written by ${writtenBy}`}</Words></Small>}
+        {met === null ? <Small>Not shown yet</Small> : children}
       </div>
     </li>
   )
