@@ -1148,7 +1148,8 @@ test.describe('after the wheel over a long list', () => {
     test(`${name}, by the real clock: what the wheel brought takes the first press, turn after turn`, async ({ page }) => {
       const said = await openGallery(page, look)
       const at = await pointAt(page, page.locator(line).nth(3))
-      for (const wait of [320, 400, 800]) {
+      const waits = [320, 400, 800]
+      for (let wait = waits.shift(); wait !== undefined; wait = waits.shift()) {
         const list = page.locator(box).nth(await page.locator(box).evaluateAll((all, { x, y }) => all.findIndex((one) => one.contains(document.elementFromPoint(x, y))), at))
         const stood = list.evaluate((list, wait) => new Promise<void>((done) => {
           let timer = 0
@@ -1163,9 +1164,13 @@ test.describe('after the wheel over a long list', () => {
         // Until the lines take the pointer again: on a slow Mac that can be later.
         await expect.poll(() => list.locator('[data-key]').first().evaluate((one) => getComputedStyle(one).pointerEvents)).toBe('auto')
         const its = await lineAt(list, at)
+        const from = Date.now()
         await press(page)
+        // On a very slow Mac the button can be down for half a second. To React Aria that is a long
+        // press, which opens nothing. Then this turn says nothing, and there is another one.
+        if (Date.now() - from > 400) waits.unshift(wait)
         // Between two cards there is nothing to press.
-        if (its !== '') await expect.poll(() => opened(page), `${String(wait)} ms`).toEqual([its])
+        else if (its !== '') await expect.poll(() => opened(page), `${String(wait)} ms`).toEqual([its])
         // The page itself scrolls back, and draws all of them anew.
         await list.evaluate((list) => { list.scrollTop = 0 })
         await page.waitForTimeout(400)
