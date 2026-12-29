@@ -285,7 +285,7 @@ fn end_of(code: &str, last: u8) -> Option<usize> {
 
 fn is_test_mark(mark: &str) -> bool {
     let mark: String = mark.split_whitespace().collect();
-    mark == "#[cfg(test)]" || mark.starts_with("#[cfg(all(test,")
+    mark == "#[cfg(test)]" || mark == "#[test]" || mark.starts_with("#[cfg(all(test,")
 }
 
 /// Where this stands as whole words, but not where a function of that name is made.
@@ -493,6 +493,10 @@ fn only_these_files_start_programs() {
             "crates/server/src/gh.rs",
             "crates/server/src/git.rs",
             PROGRAMS,
+            // A made-up program that only a test names. `Asked` in the file above starts it.
+            "crates/server/src/talk/stand_in.rs",
+            // It starts nothing: it takes what could cost money out of a start that it is given.
+            "crates/wire/src/paid.rs",
         ],
         "The server starts AI programs only in {PROGRAMS}. See \"The owner's AI programs\" in \
          AGENTS.md. If this is another program, add its file here and say which one it is."
@@ -512,9 +516,9 @@ fn only_these_files_start_programs() {
         .filter(|(_, function)| function != "a_few_at_a_time")
         .collect();
     assert!(
-        matches!(&started[..], [(_, function)] if function == "ask")
+        matches!(&started[..], [(_, function)] if function == "start")
             && code.contains(".process_group(0)"),
-        "Only `ask` in {PROGRAMS} starts an AI program, in a process group of its own, or \
+        "Only `Asked::start` in {PROGRAMS} starts an AI program, in a process group of its own, or \
          it could outlive the server. See \"The owner's AI programs\" in AGENTS.md. Found: \
          {started:?}"
     );
@@ -543,8 +547,8 @@ fn only_what_nobody_decides_is_saved_without_history() {
         ("backup.rs", "note_second_copy"),
         // What the program notes for itself.
         ("accounts.rs", "note_what_became"),
-        ("chat_says.rs", "chat_take chat_their_id"),
-        ("emptying.rs", "finish_emptying forget_folders note"),
+        ("chat_says.rs", "chat_started chat_take"),
+        ("emptying.rs", "finish_before_pause forget_folders note"),
         ("files.rs", "attach_from"),
         ("go_back.rs", "end_claims_in"),
         ("pulls.rs", "saw_pulls"),
@@ -597,6 +601,9 @@ mod tests {
     const TWO: [u8; 2] = [1, 2];
     fn made_up() { std::fs::write("settings.json", "{").unwrap(); }
 }
+#[test]
+#[allow(clippy::unwrap_used)]
+fn beside_the_others() { std::fs::rename("a", "b").unwrap(); }
 #[cfg(test)]
 use std::fs::{copy, write};
 impl Store {
@@ -609,11 +616,13 @@ struct Seen { #[cfg(test)] pub looked: u8, pub at: u8 }
 fn after() { kept_c(); }
 "##;
     let code = without_tests(&strip_comments(sample, false));
-    assert_eq!(uses(&code, "without_history"), [(19, "one".to_owned())]);
-    assert!(!has(&code, "Command") && !has(&code, "copy"), "{code}");
-    assert_eq!(calls(&code, "write"), [20]);
+    assert_eq!(uses(&code, "without_history"), [(22, "one".to_owned())]);
+    for gone in ["Command", "copy", "rename"] {
+        assert!(!has(&code, gone), "{code}");
+    }
+    assert_eq!(calls(&code, "write"), [23]);
     // The mark stands before no item there, so nothing behind it goes.
-    for (kept, line) in [("kept_a", 22), ("kept_b", 23), ("kept_c", 25)] {
+    for (kept, line) in [("kept_a", 25), ("kept_b", 26), ("kept_c", 28)] {
         assert_eq!(calls(&code, kept), [line], "{code}");
     }
     assert_eq!(code.lines().count(), sample.lines().count());
