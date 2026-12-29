@@ -1,0 +1,68 @@
+import { useState, type ReactNode } from 'react'
+import { Picker } from '../../parts/picker.tsx'
+import { useGoesOn } from '../panes/goes-on.ts'
+
+/** One of some things that an issue can be in. `value: null`: in none. */
+interface OneOf {
+  value: number | null
+  choices: readonly { id: number; name: string }[]
+  /** `from` is what stood there when the choices opened. It gives back what ends with the server's answer. */
+  onChange: (to: number | null, from: number | null) => Promise<unknown>
+}
+
+export interface PlanFactsProps {
+  /** The estimate with its choices. Without it the team has none. */
+  estimate?: ReactNode
+  /** A step of its project. Without it the project has none. */
+  step?: OneOf | undefined
+  /** Without it the team has no cycles. */
+  cycle?: OneOf | undefined
+  off?: string | undefined
+}
+
+/** What planning adds to the column of an issue: its size, its step and its cycle. */
+export function PlanFacts({ estimate, step, cycle, off }: PlanFactsProps) {
+  return (
+    <>
+      {estimate !== undefined && (
+        <div className="issue-about" data-fact="estimate">
+          <dt>Estimate</dt>
+          <dd><span className="issue-value">{estimate}</span></dd>
+        </div>
+      )}
+      {step && <Chosen name="Step" {...step} off={off} />}
+      {cycle && <Chosen name="Cycle" {...cycle} off={off} />}
+    </>
+  )
+}
+
+/** No step and no cycle has this number. */
+const NONE = 0
+
+function Chosen({ name, value, choices, onChange, off }: OneOf & { name: string; off: string | undefined }) {
+  const { now, sent } = useGoesOn(value)
+  const [seen, setSeen] = useState<{ value: number | null } | null>(null)
+  return (
+    <div className="issue-about" data-fact={name.toLowerCase()}>
+      <dt>{name}</dt>
+      <dd>
+        <Picker
+          label={name}
+          look="plain"
+          none="None"
+          side="left top"
+          off={off}
+          choices={[{ id: NONE, name: 'None' }, ...choices]}
+          value={now}
+          onOpenChange={(isOpen) => { setSeen(isOpen ? { value: now } : null) }}
+          onChange={(id) => {
+            const to = id === NONE ? null : id
+            if (to === now) return
+            const over = sent(to)
+            onChange(to, seen ? seen.value : now).then(over, over)
+          }}
+        />
+      </dd>
+    </div>
+  )
+}

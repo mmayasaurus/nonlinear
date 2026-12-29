@@ -9,6 +9,13 @@ import { CycleOver } from '../screens/cycles/over.tsx'
 import { Roadmap } from '../screens/initiatives/roadmap.tsx'
 import { usualView, type View } from '../screens/issues/view.ts'
 import type { PlannedProject, Scope } from '../screens/planning/made-of.ts'
+import { EstimatePick, TooBig } from '../screens/estimates/size.tsx'
+import { PlanFacts } from '../screens/issue/plan-facts.tsx'
+import { Issues } from '../screens/issues/issues.tsx'
+import { Screen } from '../screens/panes/panes.tsx'
+import type { Estimates, RunningVote, VoteResult } from '../screens/planning/made-of.ts'
+import { VoteOver } from '../screens/votes/over.tsx'
+import { VoteRuns } from '../screens/votes/running.tsx'
 import { Overview } from '../screens/project/overview.tsx'
 import { Updates } from '../screens/project/updates.tsx'
 import { draftAfter, type Draft } from '../parts/drafts.ts'
@@ -16,7 +23,8 @@ import type { DraftsOver } from '../screens/planning/pieces.tsx'
 import { ProjectScreen } from '../screens/project/top.tsx'
 import { usualLook, useLook } from '../theme/look.ts'
 import { called } from './called.ts'
-import { known, today } from './made-up.ts'
+import { known, madeUp, today } from './made-up.ts'
+import { OneIssue } from './issue.tsx'
 import { NamesPage } from './part.tsx'
 import { after, came, claims, code, crew, cycleFlow, dayFrom, draft, firstDay, growing, inCycle, initiatives, issues as some, late, looks, more, movedRows, out, over, overFlow, overRows, partlyKnown, past, phone, plannedRows, projectFlow, projectPace, running, since, update, waiting, young } from './planning-samples.ts'
 import './usage.css'
@@ -253,6 +261,87 @@ function OneOver(first: Partial<OverGiven>) {
   )
 }
 
+const fibonacci: Estimates = { scale: 'fibonacci', longer: false, zero: false, split_above: 8 }
+
+interface SizedGiven {
+  today: string
+  estimates: Estimates
+  size: number | null
+  vote: RunningVote | null
+  result: VoteResult | null
+  /** The owner left it as it is. */
+  isLeft: boolean
+}
+
+/** One issue, with its size and the vote on it. */
+function Sized(first: Partial<SizedGiven>) {
+  const [{ estimates, size, vote, result, isLeft, ...given }, change] = useOthers<SizedGiven>({ today, estimates: fibonacci, size: null, vote: null, result: null, isLeft: false, ...first })
+  const [step, setStep] = useState<number | null>(3)
+  const [inCycleOf, setInCycleOf] = useState<number | null>(7)
+  const onAsk: Parameters<typeof EstimatePick>[0]['onAsk'] = (asked) => {
+    called('onAsk', JSON.stringify(asked))
+    return answer(() => { change({ vote: { id: 4, until: null, asked: asked.who.map((name) => ({ crew: name, has_voted: false })), mine: null }, result: null }) })
+  }
+  return (
+    <OneIssue
+      sample="free"
+      around={(page) => page}
+      planning={(writing) => ({
+        vote: vote?.id ?? null,
+        beside: vote && (
+          <VoteRuns
+            {...{ vote, estimates, crew, writing, off }}
+            onVote={(id, mine, why) => { called('onVote', id, mine, why); return answer(() => { change({ vote: { ...vote, mine: { size: mine, why } } }) }) }}
+            onEnd={(id) => { called('onEnd', id); return answer(() => { change({ vote: null, result: { too_few: { said: [], of: 3 } } }) }) }}
+          />
+        ),
+        top: result ? (
+          <VoteOver
+            {...{ result, estimates, crew, off }}
+            onTake={(to) => { called('onTake', to); return answer(() => { change({ size: to, result: null }) }) }}
+            onLeave={() => { called('onLeave'); return answer(() => { change({ result: null }) }) }}
+            onAskAgain={() => { called('onAskAgain') }}
+          />
+        ) : size !== null && size > (estimates.split_above ?? Infinity) && !isLeft && (
+          <TooBig {...{ estimates, off }} value={size} onAddSubIssue={() => { called('onAddSubIssue') }} onLeave={() => { called('onLeave'); change({ isLeft: true }) }} />
+        ),
+        facts: (
+          <PlanFacts
+            off={off}
+            estimate={estimates.scale === 'off' ? undefined : (
+              <EstimatePick
+                {...{ estimates, crew, onAsk, off }}
+                today={given.today}
+                value={size}
+                isVotedOn={vote !== null}
+                suggested={['agent-a', 'agent-b', 'agent-c']}
+                onEstimate={(to, was) => { called('onEstimate', to ?? 'none', 'from', was ?? 'none'); return answer(() => { change({ size: to }) }) }}
+              />
+            )}
+            step={{ value: step, choices: claims.steps, onChange: (to, was) => { called('onStep', to ?? 'none', 'from', was ?? 'none'); return answer(() => { setStep(to) }) } }}
+            cycle={{ value: inCycleOf, choices: [7, 8].map((id) => ({ id, name: `Cycle ${String(id)}` })), onChange: (to, was) => { called('onCycle', to ?? 'none', 'from', was ?? 'none'); return answer(() => { setInCycleOf(to) }) } }}
+          />
+        ),
+      })}
+    />
+  )
+}
+const votes: RunningVote = { id: 3, until: new Date().setHours(18, 0, 0, 0), asked: [{ crew: 'agent-a', has_voted: true }, { crew: 'agent-b', has_voted: true }, { crew: 'agent-c', has_voted: false }], mine: null }
+const five = { all_say: { size: 5, said: [{ who: 'agent-a', size: 5, why: 'Two screens and a table. The rest is there already.' }, { who: 'agent-b', size: 5, why: 'A table, and what reads it.' }, { who: 'agent-c', size: 5, why: '' }] } }
+const apart = { apart: {
+  low: { who: 'agent-a', size: 3, why: 'It is one number in one file. The notes stay with the issue already.' },
+  high: { who: 'agent-b', size: 8, why: 'What if the Mac slept? Then every claim ends at once. That needs a rule and its own tests.' },
+  others: [{ who: 'agent-c', size: 5, why: '' }, { who: 'owner', size: 5, why: '' }],
+} }
+
+const sizes = new Map([['TST-17', 5], ['TST-23', 3], ['TST-19', 8], ['TST-36', 2]])
+
+/** A list of issues that says how big they are. */
+function SizedList() {
+  const list = useList(['TST-17', 'TST-23', 'TST-19', 'TST-35', 'TST-36', 'TST-14'].flatMap((id) => madeUp.find((one) => one.id === id) ?? []), <Empty title="Nothing here" icon="list" />)
+  return <Screen title="All issues"><Issues {...list} label="All issues" today={today} estimates={{ of: sizes, as: fibonacci }} {...(off !== undefined && { off })} /></Screen>
+}
+
 const bare = { ...claims, project: { ...claims.project, goal: '', lead: null, starts_on: null, due_on: null }, steps: [], all: 0, begun: 0, done: 0 }
 
 /** By the names of the drawings. Those with others have no drawing of their own. */
@@ -278,6 +367,14 @@ const states: Record<string, () => ReactNode> = {
   CycleNextAlone: () => <OneNext running={null} usual={null} rows={[]} />,
   CycleOver: () => <OneOver />,
   CycleOverNone: () => <OneOver cycle={null} past={[]} />,
+  Estimates: () => <SizedList />,
+  IssueSize: () => <Sized size={5} />,
+  IssueTooBig: () => <Sized size={13} />,
+  IssueOdd: () => <Sized size={7} />,
+  VoteRuns: () => <Sized vote={votes} />,
+  VoteSame: () => <Sized result={five} />,
+  VoteApart: () => <Sized result={apart} />,
+  VoteFew: () => <Sized result={{ too_few: { said: [{ who: 'agent-a', size: 3, why: '' }], of: 3 } }} />,
   Roadmap: () => <OneRoadmap />,
   RoadmapNone: () => <OneRoadmap initiatives={[]} ways={['list']} />,
   RoadmapDeep: () => (

@@ -1,0 +1,259 @@
+import { expect, test, type Page } from '@playwright/test'
+import { button, called, enter, expectGood, looks, open, others } from './planning.ts'
+
+// How big an issue is, and the vote on it.
+
+for (const look of looks) {
+  test(`${look.theme}, ${look.mode}, ${String(look.size.width)} wide: every state can be read, and fits`, async ({ page }) => {
+    test.slow()
+    await expectGood(page, look, ['Estimates'])
+    // On the page of an issue, what is new there. The buttons at the edge of its other parts reach
+    // out of them a little, on purpose.
+    await expectGood(page, look, ['IssueSize', 'IssueTooBig', 'IssueOdd', 'VoteRuns', 'VoteSame', 'VoteApart', 'VoteFew'], '.issue-aside, .vote-over, .size-big')
+  })
+}
+
+test('what is hidden in the column of an issue doesn’t make the page higher than the window', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 })
+  await open(page, 'VoteRuns')
+  await expect(vote(page)).toBeVisible()
+  expect(await page.locator('main').evaluate((main) => main.scrollHeight - main.clientHeight)).toBeLessThanOrEqual(0)
+})
+
+const vote = (page: Page) => page.getByRole('region', { name: 'Vote on the estimate' })
+const over = (page: Page) => page.locator('[data-vote-over]')
+const size = (page: Page, name: string) => page.getByRole('radio', { name, exact: true })
+const estimate = (page: Page) => page.locator('[data-fact=estimate] button')
+const running = { id: 3, until: null, asked: [{ crew: 'agent-a', has_voted: true }, { crew: 'agent-b', has_voted: false }], mine: null }
+const five = { all_say: { size: 5, said: [{ who: 'agent-a', size: 5, why: 'Two screens.' }, { who: 'agent-b', size: 5, why: '' }] } }
+
+test('one press gives an issue its size, and says what stood there', async ({ page }) => {
+  await open(page, 'IssueSize')
+  await expect(estimate(page)).toHaveText('Estimate: 5')
+  await estimate(page).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('radiogroup', { name: 'How big is it?' }).getByRole('radio')).toHaveText(['1', '2', '3', '5', '8'])
+  await expect(size(page, '5')).toBeChecked()
+  // Going along the numbers chooses none.
+  await size(page, '1').focus()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await expect(size(page, '3')).toBeFocused()
+  expect(await called(page)).toEqual([])
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(estimate(page)).toHaveText('Estimate: 3')
+  await expect(estimate(page)).toBeFocused()
+  await page.keyboard.press('Enter')
+  await enter(page, 'No estimate')
+  await expect(estimate(page)).toHaveText('Estimate: None')
+  expect(await called(page)).toEqual(['onEstimate 3 from 5', 'onEstimate none from 3'])
+})
+
+test('a team writes its sizes in its own way, and can take any number', async ({ page }) => {
+  await open(page, 'IssueSize')
+  await others(page, { estimates: { scale: 'shirts', longer: false, zero: false, split_above: null } })
+  await expect(estimate(page)).toHaveText('Estimate: L')
+  await others(page, { estimates: { scale: 'any', longer: false, zero: false, split_above: null } })
+  await estimate(page).focus()
+  await page.keyboard.press('Enter')
+  const field = page.getByRole('textbox', { name: 'How big is it?' })
+  await field.fill('much')
+  await expect(page.getByText('A number, such as 3 or 0.5.')).toBeVisible()
+  await field.fill('2.5')
+  await page.keyboard.press('Enter')
+  await expect(estimate(page)).toHaveText('Estimate: 2.5')
+  await others(page, { estimates: { scale: 'off', longer: false, zero: false, split_above: null } })
+  await expect(page.locator('[data-fact=estimate]')).toHaveCount(0)
+  expect(await called(page)).toEqual(['onEstimate 2.5 from 5'])
+})
+
+test('a number that isn’t on the scale stays until another one is chosen', async ({ page }) => {
+  await open(page, 'IssueOdd')
+  await expect(estimate(page)).toHaveText('Estimate: 7')
+  await estimate(page).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { name: '7 is not on this team’s scale' })).toBeVisible()
+  await expect(page.getByRole('radio', { checked: true }).filter({ hasText: /^\d$/ })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(estimate(page)).toHaveText('Estimate: 7')
+  expect(await called(page)).toEqual([])
+})
+
+test('an issue that is too big says so, and can be left as it is', async ({ page }) => {
+  await open(page, 'IssueTooBig')
+  await expect(page.getByRole('heading', { name: 'This is estimated at 13. Split it into parts first.' })).toBeVisible()
+  await page.getByRole('region', { name: 'It is too big for one piece' }).getByRole('button', { name: 'Add a sub-issue' }).focus()
+  await page.keyboard.press('Enter')
+  await enter(page, 'Leave it as it is')
+  await expect(page.getByRole('heading', { name: /^This is estimated at/ })).toHaveCount(0)
+  await expect(page.locator('body')).not.toBeFocused()
+  expect(await called(page)).toEqual(['onAddSubIssue', 'onLeave'])
+})
+
+test('a list says how big each issue is, what they come to, and how many have no estimate', async ({ page }) => {
+  await open(page, 'Estimates')
+  const head = page.locator('.issue-group').filter({ hasText: 'To do' })
+  await expect(head.locator('.issue-group-sum')).toHaveText('18 points, and 1 without an estimate')
+  await expect(page.locator('[data-issue="TST-17"] .size')).toHaveText('Estimate 5')
+  await expect(page.locator('[data-issue="TST-35"] .size')).toHaveCount(0)
+  await expect(page.locator('.issue-group').filter({ hasText: 'In progress' }).locator('.issue-group-sum')).toHaveText('1 without an estimate')
+  await expect(page.locator('[data-issue="TST-17"]')).toHaveAttribute('aria-label', /estimate 5$/)
+})
+
+test('step and cycle are chosen like everything else, and say what stood there', async ({ page }) => {
+  await open(page, 'IssueSize')
+  await enter(page, /Step$/)
+  await page.getByRole('option', { name: 'The board without a mouse' }).click()
+  await enter(page, /Cycle$/)
+  await page.getByRole('option', { name: 'None' }).click()
+  await expect(page.locator('[data-fact=cycle]')).toContainText('None')
+  expect(await called(page)).toEqual(['onStep 4 from 3', 'onCycle none from 7'])
+})
+
+test('while a vote runs nobody sees a number, and nothing is chosen before the owner does', async ({ page }) => {
+  await open(page, 'VoteRuns')
+  await expect(vote(page)).toContainText('2 of 3 agents have voted. It ends at 6:00 PM.')
+  await expect(vote(page).getByRole('listitem')).toHaveText(['agent-aHas voted', 'agent-bHas voted', 'agent-cNot yet'])
+  await expect(vote(page)).toContainText('Nobody sees a number before it is over.')
+  await expect(page.locator('[data-fact=estimate]')).toContainText('Being voted on')
+  await expect(vote(page).getByRole('radio', { checked: true })).toHaveCount(0)
+  await expect(button(page, 'Vote')).toBeDisabled()
+
+  await size(page, '3').focus()
+  await page.keyboard.press('Space')
+  await expect(button(page, 'Vote 3')).toBeEnabled()
+  await page.getByRole('textbox', { name: 'Why?' }).fill('One number.')
+  expect(await called(page)).toEqual([])
+  await button(page, 'Vote 3').focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await expect(button(page, 'Vote 3')).toHaveAccessibleDescription('This is your vote already. Choose another size, or change your words.')
+  await expect(button(page, 'Vote 3')).toBeFocused()
+  expect(await called(page)).toEqual(['onVote 3 3 One number.'])
+  // It can be changed until the end.
+  await size(page, '8').focus()
+  await page.keyboard.press('Space')
+  await enter(page, 'Vote 8')
+  expect((await called(page))[1]).toBe('onVote 3 8 One number.')
+})
+
+test('after a no the owner’s vote is still there, and can be sent again', async ({ page }) => {
+  await open(page, 'VoteRuns', { answers: 'no' })
+  await size(page, '3').click()
+  await page.getByRole('textbox', { name: 'Why?' }).fill('One number.')
+  await enter(page, 'Vote 3')
+  await expect.poll(async () => {
+    await page.keyboard.press('Enter')
+    return (await called(page)).length
+  }).toBeGreaterThan(1)
+  await expect(size(page, '3')).toBeChecked()
+  await expect(page.getByRole('textbox', { name: 'Why?' })).toHaveValue('One number.')
+})
+
+test('if it ends by itself while the owner writes, the words are kept, and the focus is at what came of it', async ({ page }) => {
+  await open(page, 'VoteRuns')
+  await size(page, '8').click()
+  await page.getByRole('textbox', { name: 'Why?' }).pressSequentially('What if the Mac slept')
+  await others(page, { vote: null, result: five })
+  await expect(over(page)).toBeFocused()
+  await expect(vote(page)).toHaveCount(0)
+  // The rest of the word is nobody's shortcut.
+  await page.keyboard.type('c')
+  const lost = page.getByRole('region', { name: 'You were writing' })
+  await expect(lost).toContainText('a reason for your size, in a vote that is over')
+  await expect(lost).toContainText('What if the Mac slept')
+  // Nothing of it stands in the next round.
+  await others(page, { vote: { ...running, id: 5 }, result: null })
+  await expect(page.getByRole('textbox', { name: 'Why?' })).toHaveValue('')
+  await expect(vote(page).getByRole('radio', { checked: true })).toHaveCount(0)
+  expect(await called(page)).toEqual([])
+})
+
+test('when all say the same, the press on "Take 5" sets it, and nothing does before', async ({ page }) => {
+  await open(page, 'VoteSame')
+  await expect(over(page).getByRole('heading')).toHaveText('All three say 5')
+  await expect(over(page)).toContainText('“Two screens and a table. The rest is there already.”')
+  await expect(over(page)).toContainText('agent-a. The other two say 5, too.')
+  await expect(over(page)).toContainText('Nothing is set before you press.')
+  await expect(estimate(page)).toHaveText('Estimate: None')
+  expect(await called(page)).toEqual([])
+  await button(page, 'Take 5').focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await expect(over(page)).toHaveCount(0)
+  await expect(estimate(page)).toHaveText('Estimate: 5')
+  await expect(estimate(page)).toBeFocused()
+  expect(await called(page)).toEqual(['onTake 5'])
+  await open(page, 'VoteSame')
+  await enter(page, 'Leave it open')
+  await expect(over(page)).toHaveCount(0)
+  await expect(estimate(page)).toHaveText('Estimate: None')
+})
+
+test('when they don’t agree, both reasons stand beside each other, and no average', async ({ page }) => {
+  await open(page, 'VoteApart')
+  await expect(over(page).getByRole('heading')).toHaveText('They don’t agree')
+  await expect(over(page).getByRole('region', { name: 'The lowest' })).toContainText('“It is one number in one file. The notes stay with the issue already.”')
+  await expect(over(page).getByRole('region', { name: 'The highest' })).toContainText('agent-b')
+  await expect(over(page).getByRole('listitem')).toHaveText([/agent-c says 5$/, /You say 5$/])
+  const [low, high] = [await page.getByRole('region', { name: 'The lowest' }).boundingBox(), await page.getByRole('region', { name: 'The highest' }).boundingBox()]
+  expect(low?.y).toBe(high?.y)
+  await expect(over(page)).not.toContainText(/average|5\.[0-9]/)
+  await enter(page, 'Change the text, and ask again')
+  await enter(page, 'Take 8')
+  expect(await called(page)).toEqual(['onAskAgain', 'onTake 8'])
+})
+
+test('asking: some are proposed, somebody else can be added, and it says how much is read', async ({ page }) => {
+  await open(page, 'IssueSize')
+  await estimate(page).focus()
+  await page.keyboard.press('Enter')
+  await enter(page, 'Let agents vote on it…')
+  const ask = page.getByRole('dialog', { name: 'Let agents vote on it' })
+  await expect(ask.getByRole('listitem')).toHaveCount(3)
+  await expect(ask).toContainText('3 agents read 1 issue.')
+  await expect(ask.getByRole('radio', { name: 'Today' })).toBeChecked()
+  await enter(page, 'Somebody else')
+  await page.getByRole('menuitem', { name: 'agent-d' }).click()
+  await expect(ask).toContainText('4 agents read 1 issue.')
+  await ask.getByRole('checkbox', { name: 'agent-a votes' }).focus()
+  await page.keyboard.press('Space')
+  await ask.getByRole('radio', { name: 'Other…' }).focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('Dec 18 2026')
+  await page.keyboard.press('Enter')
+  await expect(ask.getByRole('radio', { name: 'December 18' })).toBeChecked()
+  await enter(page, /^More options/)
+  await expect(ask).toContainText('If they show at once, whoever votes later follows the first.')
+  await enter(page, 'Ask them')
+  await expect(ask).toHaveCount(0)
+  expect(await called(page)).toEqual(['onAsk {"who":["agent-b","agent-c","agent-d"],"until":{"day":"2026-12-18"},"shows_at_once":false}'])
+  await expect(vote(page)).toContainText('0 of 3 agents have voted. It ends when you end it.')
+})
+
+test('nobody to ask, nobody asked', async ({ page }) => {
+  await open(page, 'IssueSize')
+  await estimate(page).focus()
+  await page.keyboard.press('Enter')
+  await enter(page, 'Let agents vote on it…')
+  const ask = page.getByRole('dialog', { name: 'Let agents vote on it' })
+  for (const name of ['agent-a', 'agent-b', 'agent-c']) {
+    await ask.getByRole('checkbox', { name: `${name} votes` }).focus()
+    await page.keyboard.press('Space')
+  }
+  await expect(ask).toContainText('0 agents read 1 issue.')
+  await expect(button(page, 'Ask them')).toBeDisabled()
+})
+
+test('while Nonlinear doesn’t answer, nothing is set and nobody is asked', async ({ page }) => {
+  await open(page, 'VoteSame', { off: '1' })
+  await enter(page, 'Take 5')
+  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  await estimate(page).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await open(page, 'VoteRuns', { off: '1' })
+  await enter(page, 'End it now')
+  expect(await called(page)).toEqual([])
+})

@@ -26,7 +26,7 @@ export async function open(page: Page, show: string, look: Record<string, string
   page.on('requestfailed', (request) => missing.push(request.url()))
   const query = new URLSearchParams({ only: 'planning', show, mode: 'light', ...look })
   await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}`)
-  await expect(page.locator('main .page-head')).toBeVisible()
+  await expect(page.locator('main :is(.page-head, .issue-head)').first()).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
   expect(missing, 'files that never came').toEqual([])
   return said
@@ -60,13 +60,14 @@ export const looks = [
   { theme: 'black-sheep', mode: 'light', font: 'lexend', size: small },
 ] as const
 
-/** Each of these can be read, fits, and has nothing to complain about. */
-export async function expectGood(page: Page, { size, ...look }: (typeof looks)[number], shows: readonly string[]) {
+/** Each of these can be read, fits, and has nothing to complain about. `inside`: what is looked at
+    for words that are cut off. */
+export async function expectGood(page: Page, { size, ...look }: (typeof looks)[number], shows: readonly string[], inside?: string) {
   await page.setViewportSize(size)
   for (const show of shows) {
     const said = await open(page, show, look)
     await expectNoBarriers(page)
-    await expectNothingCutOff(page, show)
+    await expectNothingCutOff(page, show, inside)
     await expectBigEnough(page, 'main')
     expect(said, show).toEqual([])
   }

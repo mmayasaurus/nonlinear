@@ -89,6 +89,8 @@
     border-top: 1px solid var(--line);
   }
   .issue-aside {
+    /* What only VoiceOver reads hangs on this column, and doesn't make the page around it higher. */
+    position: relative;
     flex: 0 0 300px;
     display: flex;
     flex-direction: column;
@@ -741,8 +743,9 @@
     font-size: inherit;
     font-weight: 500;
   }
-  /* Who checks it can be a whole sentence, and goes over two lines then. */
-  .issue-about[data-fact='proof_level'] .picker-button {
+  /* Who checks it can be a whole sentence, a step has a name as long as somebody likes. Both go
+     over two lines then. */
+  .issue-about:is([data-fact='proof_level'], [data-fact='step']) .picker-button {
     height: auto;
     min-height: 28px;
     padding-block: 4px;

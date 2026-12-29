@@ -1,0 +1,144 @@
+import { useState } from 'react'
+import { Icon } from '../../icons/icon.tsx'
+import { Boxes } from '../../parts/boxes.tsx'
+import { Button, MayBeOff } from '../../parts/button.tsx'
+import { Field } from '../../parts/field.tsx'
+import { useGoesAway } from '../../parts/hanging.ts'
+import { Popup } from '../../parts/popup.tsx'
+import { useGoesOn } from '../panes/goes-on.ts'
+import type { Estimates } from '../planning/made-of.ts'
+import { AskVote, type AskVoteProps } from '../votes/ask.tsx'
+import { isOnScale, sizeName, stepsOf } from './scale.ts'
+import { Size } from './size-mark.tsx'
+import './estimates.css'
+
+interface StepsProps {
+  label: string
+  estimates: Estimates
+  /** `null`: nothing is chosen. */
+  value: number | null
+  onChange: (value: number) => void
+}
+
+/** The steps of a team's scale to choose from, or a field if it takes any number. */
+export function Steps({ label, estimates, value, onChange }: StepsProps) {
+  const steps = stepsOf(estimates)
+  if (steps.length === 0) return <AnyNumber label={label} value={value} onChange={onChange} />
+  return (
+    <Boxes
+      label={label}
+      choices={steps.map((step) => ({ id: String(step.value), name: step.name }))}
+      value={value === null ? null : String(value)}
+      onChange={(to) => { onChange(Number(to)) }}
+    />
+  )
+}
+
+function AnyNumber({ label, value, onChange }: Omit<StepsProps, 'estimates'>) {
+  const [typed, setTyped] = useState(value === null ? '' : String(value))
+  const given = /^\s*\d{1,6}(?:[.,]\d{1,2})?\s*$/.test(typed) ? Number(typed.replace(',', '.')) : null
+  return (
+    <div
+      className="size-any"
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter') return
+        event.preventDefault()
+        if (given !== null) onChange(given)
+      }}
+    >
+      <Field label={label} hideLabel look="medium" inputMode="decimal" value={typed} onChange={setTyped} error={typed.trim() !== '' && given === null ? 'A number, such as 3 or 0.5.' : undefined} />
+      <Button isDisabled={given === null} onPress={() => { if (given !== null) onChange(given) }}>Take it</Button>
+    </div>
+  )
+}
+
+export interface EstimatePickProps extends Pick<AskVoteProps, 'crew' | 'suggested' | 'today' | 'onAsk'> {
+  value: number | null
+  estimates: Estimates
+  /** Somebody votes on it now, so nothing is chosen here meanwhile. */
+  isVotedOn: boolean
+  /** `from` is what stood there when the choices opened. It gives back what ends with the server's answer. */
+  onEstimate: (to: number | null, from: number | null) => Promise<unknown>
+  off?: string | undefined
+}
+
+/** How big an issue is: its number, and the choices that one press opens. */
+export function EstimatePick({ value, estimates, isVotedOn, onEstimate, off, ...voting }: EstimatePickProps) {
+  const { now, sent } = useGoesOn(value)
+  /** What stands in the small window, and what stood there when it opened. */
+  const [open, setOpen] = useState<{ step: 'size' | 'ask'; from: number | null } | null>(null)
+  if (isVotedOn) return <span className="size-none">Being voted on</span>
+  const pick = (to: number | null) => {
+    const from = open ? open.from : now
+    setOpen(null)
+    if (to === now) return
+    const over = sent(to)
+    onEstimate(to, from).then(over, over)
+  }
+  const isOdd = now !== null && !isOnScale(now, estimates)
+  return (
+    <Popup
+      label={open?.step === 'ask' ? 'Let agents vote on it' : 'How big is it?'}
+      side="left top"
+      width={open?.step === 'ask' ? 340 : 300}
+      isOpen={open !== null}
+      onOpenChange={(isOpen) => { setOpen(isOpen ? { step: 'size', from: now } : null) }}
+      button={
+        <Button look="plain" size="small" off={off}>
+          <span className="unseen">Estimate: </span>{now === null ? <span className="size-none">None</span> : sizeName(now, estimates)}
+        </Button>
+      }
+    >
+      {open?.step === 'ask' ? (
+        <AskVote key="ask" {...voting} issues={1} onDone={() => { setOpen(null) }} off={off} />
+      ) : (
+        <div key="size" className="size-pick">
+          {isOdd ? (
+            <div className="size-odd">
+              <Size value={now} estimates={estimates} />
+              <div>
+                <h3>{sizeName(now, estimates)} is not on this team’s scale</h3>
+                <p>The issue had it before, or came from another team. It stays as it is until you choose another one.</p>
+              </div>
+            </div>
+          ) : <h3>How big is it?</h3>}
+          <Steps label="How big is it?" estimates={estimates} value={isOdd ? null : now} onChange={pick} />
+          <div className="size-more">
+            <MayBeOff className="size-line" onPress={() => { setOpen((one) => one && { ...one, step: 'ask' }) }}><Icon name="crew" size={17} />Let agents vote on it…</MayBeOff>
+            <MayBeOff className="size-line" onPress={() => { pick(null) }}><Icon name="close" size={15} />No estimate</MayBeOff>
+          </div>
+        </div>
+      )}
+    </Popup>
+  )
+}
+
+/** What says how big the issue is, on its page: what was about that gives the focus to it. */
+export const estimateButton = () => document.querySelector<HTMLElement>('[data-fact=estimate] button')
+
+interface TooBigProps {
+  value: number
+  estimates: Estimates
+  onAddSubIssue: () => void
+  /** The owner has seen it, and it isn’t said again for this number. */
+  onLeave: () => void
+  off?: string | undefined
+}
+
+/** It is above what the team wants for one piece. */
+export function TooBig({ value, estimates, onAddSubIssue, onLeave, off }: TooBigProps) {
+  const box = useGoesAway<HTMLElement>(estimateButton)
+  return (
+    <section ref={box} aria-label="It is too big for one piece" className="size-big">
+      <Size value={value} estimates={estimates} />
+      <div>
+        <h2>This is estimated at {sizeName(value, estimates)}. Split it into parts first.</h2>
+        <p>An agent reads this, too, before it begins. It can take the issue all the same.</p>
+        <div className="size-ways">
+          <Button off={off} onPress={onAddSubIssue}>Add a sub-issue</Button>
+          <Button off={off} onPress={onLeave}>Leave it as it is</Button>
+        </div>
+      </div>
+    </section>
+  )
+}

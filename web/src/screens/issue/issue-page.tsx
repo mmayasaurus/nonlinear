@@ -45,7 +45,7 @@ export function IssuePage(props: IssuePageProps) {
 
 function OneIssue(props: IssuePageProps) {
   const { issue, flags, history, choices, to, writing, off, onEdit } = props
-  const { crew, owner } = props
+  const { crew, owner, planning } = props
   const people = useMemo(() => ({ crew, owner }), [crew, owner])
   const days = useMemo(() => whatHappened(issue, history), [issue, history])
   const { page, top, isDown } = useScrolled()
@@ -152,6 +152,7 @@ function OneIssue(props: IssuePageProps) {
                   />
                   {waitsForYou && <OnlyYou issue={issue} />}
                 </div>
+                {planning?.top}
                 {open.map((ask) => (
                   <Question
                     key={ask.id}
@@ -196,7 +197,7 @@ function OneIssue(props: IssuePageProps) {
                 <Ties {...ties} />
                 <Files files={issue.attachments} to={to} writing={writing} onAttach={attach} />
                 <FirstTies {...ties} />
-                <YouWereWriting {...writing} drop={throwAway} gone={(name) => goneFrom(issue, waitsForYou ? finishedAt : null, name)} />
+                <YouWereWriting {...writing} drop={throwAway} gone={(name) => goneFrom(issue, waitsForYou ? finishedAt : null, name, planning?.vote ?? null)} />
                 <Activity
                   commentIsGoing={commentOnItsWay(writing.unsaved, issue.id)}
                   days={days}
@@ -227,6 +228,7 @@ function OneIssue(props: IssuePageProps) {
               )}
             </div>
             <aside ref={aside} className="issue-aside" data-place="about" aria-label="About it">
+              {planning?.beside}
               <Holder issue={issue} people={people} statuses={choices.statuses} writing={writing} onEndClaim={props.onEndClaim} onGive={props.onGive} />
               <ClaimQuestion
                 rows={rows}
@@ -238,7 +240,7 @@ function OneIssue(props: IssuePageProps) {
                   for (const { changes } of edits) for (const change of changes) onEdit(change, nothing)
                 }}
               >
-                <Facts issue={issue} choices={choices} people={people} spent={props.spent} to={to} writing={writing} onEdit={onEdit} />
+                <Facts issue={issue} choices={choices} people={people} spent={props.spent} to={to} writing={writing} onEdit={onEdit} planned={planning?.facts} />
               </ClaimQuestion>
             </aside>
           </div>

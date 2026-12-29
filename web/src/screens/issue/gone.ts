@@ -1,5 +1,6 @@
 import { askOfDraft } from '../../parts/question.tsx'
 import { checkOfDraft } from '../../parts/verdict.tsx'
+import { voteOfWhy } from '../votes/drafts.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 
 /** Which check waits for the owner now: when the work was finished. `null`: none does. */
@@ -8,7 +9,9 @@ export type CheckNow = number | null
 /** Where a draft was written, if that place isn't on the page any more. Nothing for a draft
     whose place is still there. The words go on from "You were writing", as `YouWereWriting`
     of the parts wants them. */
-export function goneFrom(issue: Pick<IssueView, 'done_means' | 'comments' | 'asks'>, check: CheckNow, name: string): string | null {
+export function goneFrom(issue: Pick<IssueView, 'done_means' | 'comments' | 'asks'>, check: CheckNow, name: string, vote: number | null = null): string | null {
+  const voted = voteOfWhy(name)
+  if (voted !== null) return voted === vote ? null : 'a reason for your size, in a vote that is over'
   const ask = askOfDraft(name)
   if (ask !== null) return issue.asks.some(({ id, answer }) => id === ask && answer === null) ? null : 'an answer to a question that is answered now'
   const checked = checkOfDraft(name)

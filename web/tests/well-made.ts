@@ -26,8 +26,8 @@ export async function expectWellMade(page: Page) {
 /** No words are wider or higher than what they stand in, where nothing scrolls. None stand outside
     of the window where nobody can scroll to them. And what is in a field of one line has room
     in it. */
-export async function expectNothingCutOff(page: Page, what?: string) {
-  const cut = await page.evaluate(() => {
+export async function expectNothingCutOff(page: Page, what?: string, inside = 'body') {
+  const cut = await page.evaluate((all) => {
     const found: string[] = []
     if (document.documentElement.scrollWidth > document.documentElement.clientWidth) found.push('the page')
     const scrolls = (how: string) => how === 'auto' || how === 'scroll'
@@ -61,7 +61,7 @@ export async function expectNothingCutOff(page: Page, what?: string) {
       }
       return undefined
     }
-    for (const one of document.querySelectorAll('body *')) {
+    for (const one of document.querySelectorAll(`:is(${all}) *`)) {
       if (one.closest('.unseen, svg, [aria-hidden=true]')) continue
       if (one instanceof HTMLInputElement) {
         const hasWords = ['text', 'search', 'url', 'email', 'tel', 'number'].includes(one.type)
@@ -82,7 +82,7 @@ export async function expectNothingCutOff(page: Page, what?: string) {
       }
     }
     return found
-  })
+  }, inside)
   expect(cut, what).toEqual([])
 }
 
