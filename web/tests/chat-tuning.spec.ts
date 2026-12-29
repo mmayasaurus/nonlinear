@@ -428,8 +428,8 @@ test('a model that isn’t on the list any more says so, and another one can be 
   await expect(page.getByRole('dialog', { name: 'Go on with another model' })).toBeVisible()
 })
 
-async function openFine(page: Page, look: Record<string, string> = {}) {
-  const said = await open(page, 'chats/writes', look)
+async function openFine(page: Page, look: Record<string, string> = {}, hash = 'chats/writes') {
+  const said = await open(page, hash, look)
   await press(page, /^Model: Gemma/)
   await press(page, /^Everything there is to set… 9 more/)
   await expect(page.getByRole('dialog', { name: 'Tuning Gemma 27B' })).toBeVisible()
@@ -567,8 +567,8 @@ test('a line that was let go says that it isn’t saved', async ({ page }) => {
 })
 
 /** Writes something into a free line that the server says no to, and closes the window. */
-const refusedLine = async (page: Page) => {
-  await openFine(page, { wait: '1' })
+const refusedLine = async (page: Page, hash?: string) => {
+  await openFine(page, { wait: '1' }, hash)
   await page.getByRole('textbox', { name: 'Anything else it takes' }).fill('tau = 5.0')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -589,7 +589,7 @@ test('“Reset” throws no words away without a way back', async ({ page }) => 
 })
 
 test('words for a setting that the next model doesn’t have can still be read and copied', async ({ page }) => {
-  await refusedLine(page)
+  await refusedLine(page, 'alone/writes')
   const lost = page.getByRole('region', { name: 'You were writing' })
   await expect(lost).toHaveCount(0)
   await press(page, /^Model: Gemma/)
@@ -603,6 +603,13 @@ test('words for a setting that the next model doesn’t have can still be read a
   await expect(lost).toContainText('in “Anything else it takes”, which Qwen 32B doesn’t have')
   await expect(lost).toContainText('tau = 5.0')
   await expect(lost.getByRole('button', { name: 'Copy it' })).toBeInViewport({ ratio: 1 })
+  for (const size of [{ width: 960, height: 640 }, { width: 320, height: 640 }]) {
+    await page.setViewportSize(size)
+    await expectNothingCutOff(page, `lost words, ${String(size.width)} wide`)
+    await expectBigEnough(page)
+    await expect(page.getByRole('textbox', { name: /^Write to/ })).toBeInViewport({ ratio: 1 })
+  }
+  await expectNoBarriers(page)
   await press(page, 'Throw mine away')
   await expect(lost).toHaveCount(0)
   await press(page, 'Undo that')
@@ -732,6 +739,17 @@ test('a model on this Mac: “Back to the usual” lets go of a number that can�
   await press(page, 'Back to the usual')
   await expect(mind(page)).toHaveValue('32,000')
   await expect(page.getByText('A number from 0 to 96,000.')).toHaveCount(0)
+})
+
+test('a model on this Mac: “Back to the usual” throws no words away without a way back', async ({ page }) => {
+  await open(page, 'mac')
+  const line = page.getByRole('textbox', { name: 'Anything else it takes' })
+  await line.fill('--threads 8')
+  await press(page, 'Back to the usual')
+  await expect(line).toHaveValue('')
+  await press(page, 'Undo that')
+  await expect(line).toHaveValue('--threads 8')
+  await expect(mind(page)).toHaveValue('32,000')
 })
 
 test('a model on this Mac: nothing is saved past a number that can’t be used', async ({ page }) => {

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
 import type { Sending } from '../../parts/drafts.ts'
@@ -7,6 +7,7 @@ import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { Refused } from '../../parts/refused.tsx'
+import { useThrowAway } from '../../parts/thrown-away.ts'
 import type { Tuning } from '../../wire/Tuning.ts'
 import type { MacModelSetup } from './not-in-wire.ts'
 import { SettingRow } from './setting-rows.tsx'
@@ -42,6 +43,27 @@ export function MacModel({ model, changed, onChanged, onSave, saving, back, off 
   const canSave = hasChanged || typing.length > 0
   /** How often all lines began anew: it lets go of a number that was typed and isn't one yet. */
   const [anew, setAnew] = useState(0)
+  const latest = useRef(changed)
+  useLayoutEffect(() => {
+    latest.current = changed
+  })
+  const words = groups.flatMap(({ settings }) => settings.map(plainSetting)).filter(({ kind }) => kind === 'words')
+  /** What was written here and isn't saved. "Back to the usual" throws it away, with a way back. */
+  const drafts = Object.fromEntries(words.flatMap(({ name: key }) => {
+    const [text, from] = [changed[key], values[key]]
+    return typeof text === 'string' ? [[key, { from: typeof from === 'string' ? from : '', text }]] : []
+  }))
+  const drop = useThrowAway({
+    drafts,
+    throwAway: () => undefined,
+    write: (key, text) => {
+      // Several can come back at once.
+      latest.current = besidesSame({ ...latest.current, [key]: text })
+      onChanged(latest.current)
+    },
+    // Each is one line.
+    between: () => ' ',
+  })
   const box = useRef<HTMLDivElement>(null)
   const save = (again: boolean) => {
     // Its line has said why.
@@ -64,6 +86,7 @@ export function MacModel({ model, changed, onChanged, onSave, saving, back, off 
             </div>
             <Button onPress={() => {
               setAnew(anew + 1)
+              for (const key of Object.keys(drafts)) drop(key)
               onChanged(usualOf(model))
             }}>Back to the usual</Button>
             <span ref={buttons} className="mac-model-save">
