@@ -74,8 +74,10 @@ let under = NOTHING
     place it counts everywhere. */
 let came: { at: number; place: Place | undefined } | undefined
 let wheeled = -Infinity
-/** The wheel was turned, and the page hasn't been drawn twice since. */
-let isTurning = false
+/** The next picture that a turn of the wheel waits for, until the page has been drawn twice. */
+let turning: number | undefined
+/** What the wheel scrolls hasn't come to its end yet. */
+let isRolling = false
 /** The press that is held back now, until its click. */
 let isHeld = false
 /** What the press that is on now began on, if it wasn't held back. */
@@ -122,27 +124,37 @@ function apart(a: Place, b: Place): number {
 
 /** Whether what scrolls now is moved by the hand, and not by the page. */
 export function isByWheel(): boolean {
-  return isTurning || performance.now() - wheeled < WHEELED
+  return turning !== undefined || performance.now() - wheeled < WHEELED
 }
 
 /** A page hears that it was scrolled right before its next picture, and on a slow Mac that can come
     later than `WHEELED`. WebKit scrolls beside the page, so it can also be the picture after that. */
 function onWheel() {
   wheeled = performance.now()
-  if (isTurning) return
-  isTurning = true
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      isTurning = false
+  isRolling = true
+  if (turning !== undefined) return
+  turning = requestAnimationFrame(() => {
+    turning = requestAnimationFrame(() => {
+      turning = undefined
       // Only now can the page hear of it. What it did in between isn't time that went by.
       wheeled = performance.now()
     })
   })
 }
 
-/** One turn of the wheel can roll on over many pictures. As long as it does, it is the hand. */
-function onRolled() {
-  if (isByWheel()) wheeled = performance.now()
+/** One turn of the wheel can roll on over many pictures. As long as it does, it is the hand.
+    WebKit says once when it has come to its end. What scrolls after that is the page. */
+function onRolled({ type }: Event) {
+  if (type === 'scrollend') isRolling = false
+  else if (isRolling && isByWheel()) wheeled = performance.now()
+}
+
+/** After a key, the page scrolls by the key. While the window is hidden nothing is drawn, so the
+    pictures after a turn would only come when it is shown again. The wheel itself begins anew. */
+function endTurn() {
+  if (turning !== undefined) cancelAnimationFrame(turning)
+  turning = undefined
+  wheeled = -Infinity
 }
 
 /** From now on this is what lies under the pointer. If it becomes something else while it
@@ -352,7 +364,8 @@ function watch() {
   window.addEventListener('pointermove', onPointer, { ...always, passive: true })
   window.addEventListener('wheel', onWheel, { ...always, passive: true })
   // Before anybody asks `isByWheel`: this listens from the start.
-  window.addEventListener('scroll', onRolled, { ...always, passive: true })
+  for (const kind of ['scroll', 'scrollend']) window.addEventListener(kind, onRolled, { ...always, passive: true })
+  for (const kind of ['keydown', 'visibilitychange']) window.addEventListener(kind, endTurn, { ...always, passive: true })
   window.addEventListener('pointerdown', onDown, always)
   // Before the line below, which lets the end of a press through that isn't held back.
   window.addEventListener('pointerup', onUp, always)
