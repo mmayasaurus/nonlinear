@@ -1,0 +1,454 @@
+@layer screens {
+  .chat {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 320px;
+    min-height: 0;
+    background: var(--panel);
+    container: chat / inline-size;
+    --ko: var(--panel);
+
+    &[data-now] {
+      box-shadow: inset 0 2px 0 var(--acc);
+    }
+  }
+
+  .chat-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 42px;
+    padding: 6px 8px 6px 14px;
+    border-bottom: 1px solid var(--line);
+
+    > .mark {
+      flex: none;
+    }
+  }
+
+  .chat-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    font-size: 14px;
+  }
+
+  .chat-place {
+    flex: 0 1 auto;
+    color: var(--mut);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+
+  .chat-panes {
+    flex: none;
+    display: flex;
+    gap: 4px;
+    margin-left: auto;
+  }
+
+  .chat-naming {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .chat-no {
+    flex: none;
+    padding: 8px 14px 0;
+  }
+
+  /* What goes away with the focus in it. It takes no part in how things stand. */
+  .chat-goes {
+    display: contents;
+  }
+
+  /* Words whose setting has gone. What was said keeps its room. */
+  .chat-lost {
+    flex: none;
+    max-height: 40%;
+    overflow: auto;
+
+    > .were-writing {
+      margin: 8px 14px 4px;
+    }
+  }
+
+  /* Every no that has no button in sight any more. */
+  .chat-nos > .refused:not(:empty) {
+    padding: 6px 16px 3px;
+  }
+
+  /* What was said. It stands at the bottom as long as there is little of it. */
+  .chat-said {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: auto;
+
+    &:focus-visible {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+    > div {
+      flex: 1 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 13px;
+      padding: 16px 18px 14px;
+    }
+    > div > .button {
+      align-self: center;
+    }
+    > div > ol {
+      display: flex;
+      flex-direction: column;
+      gap: 13px;
+      margin-top: auto;
+    }
+  }
+
+  .said-model {
+    position: relative;
+    /* The button to copy it stands beside it. */
+    max-width: calc(66ch + 32px);
+    padding-right: 32px;
+    font-size: 15px;
+  }
+
+  .said-parts {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .said-owner {
+    align-self: flex-end;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    max-width: 78%;
+  }
+
+  .said-ground {
+    max-width: 100%;
+    padding: 9px 13px 10px;
+    border-radius: 12px 12px 3px 12px;
+    background: var(--soft);
+    font-family: var(--font-docs);
+    font-size: 15px;
+    line-height: 1.5;
+    --ko: var(--soft);
+  }
+
+  .said-block {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    unicode-bidi: plaintext;
+  }
+
+  .said-coming {
+    font-family: var(--font-docs);
+    line-height: 1.55;
+  }
+
+  .said-caret {
+    display: inline-block;
+    width: 8px;
+    height: 15px;
+    margin-left: 1px;
+    border-radius: 1px;
+    background: var(--ink);
+    vertical-align: -2px;
+  }
+
+  .said-note,
+  .said-state {
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .said-note {
+    align-self: center;
+    max-width: 66ch;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  .said-state {
+    margin-top: 3px;
+  }
+
+  /* It is there all the time, so Tab gets to it. */
+  .said-copy {
+    position: absolute;
+    top: -2px;
+    right: 0;
+    border-radius: 7px;
+    background: var(--panel);
+    opacity: 0;
+
+    .said-model:is(:hover, :focus-within) > & {
+      opacity: 1;
+    }
+  }
+
+  .said-picture {
+    display: block;
+    max-width: 100%;
+    max-height: 240px;
+    margin-bottom: 9px;
+    border-radius: 8px;
+    background: var(--card);
+  }
+
+  .said-file {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-bottom: 6px;
+    font-family: var(--font-app);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+
+    .mark {
+      flex: none;
+    }
+  }
+
+  /* What came in between, where the answer would go on. */
+  .halt {
+    display: flex;
+    gap: 11px;
+    padding: 11px 13px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    line-height: 1.45;
+    --ko: var(--card);
+
+    > .mark {
+      flex: none;
+      margin-top: 1px;
+    }
+  }
+  .halt-words {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .halt-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 9px;
+  }
+  .halt-words > .refused:not(:empty) {
+    margin-top: 7px;
+  }
+
+  .chat-between {
+    display: flex;
+    flex-direction: column;
+
+    &:empty {
+      position: absolute;
+    }
+    /* Above the message that waits, in the middle of what is left. */
+    &[data-first] {
+      order: -1;
+      margin: auto;
+
+      strong {
+        margin: 9px 0 3px;
+        font-family: var(--font-head);
+        font-size: 17px;
+      }
+    }
+  }
+  .chat-said > div:has(> [data-first]) > ol {
+    margin-top: 0;
+  }
+
+  .chat-starts {
+    max-width: 420px;
+    margin: 0 auto;
+    line-height: 1.5;
+    text-align: center;
+    text-wrap: pretty;
+
+    > strong {
+      display: block;
+    }
+  }
+
+  /* The line to write in. */
+  .chat-write {
+    flex: none;
+    padding: 0 14px 12px;
+
+    .field-box {
+      border-radius: 10px;
+      padding: 5px 5px 5px 13px;
+      gap: 6px;
+    }
+    textarea {
+      max-height: 34vh;
+      font-size: 14px;
+
+      /* A model can have a long name. VoiceOver says all of it. */
+      &::placeholder {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+    }
+    .field-box .button-primary,
+    .field-box .button[aria-label='Stop'] {
+      width: 32px;
+      padding: 0;
+    }
+    .field-box > .icon-button {
+      margin-bottom: 2px;
+    }
+  }
+
+  .chat-stop {
+    width: 11px;
+    height: 11px;
+    border-radius: 2px;
+    background: var(--ink);
+  }
+
+  .chat-foot {
+    margin: 6px 2px 0;
+    color: var(--mut);
+    font-size: 13px;
+
+    strong {
+      color: var(--ink);
+      font-weight: 600;
+    }
+  }
+  .costs-money {
+    color: var(--prog);
+    font-weight: 600;
+  }
+
+  .chat-along {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin-bottom: 8px;
+
+    > li {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      min-height: 32px;
+      padding: 2px 3px 2px 10px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--card);
+      color: var(--mut);
+      font-size: 13px;
+      overflow-wrap: anywhere;
+      --ko: var(--card);
+
+      > .mark {
+        flex: none;
+      }
+      strong {
+        color: var(--ink);
+        font-weight: 600;
+      }
+      &[data-wrong] {
+        border-color: var(--prog);
+
+        > .mark {
+          color: var(--prog);
+        }
+      }
+    }
+  }
+
+  .chat-cannot {
+    margin-bottom: 8px;
+    padding: 10px 12px 11px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    line-height: 1.45;
+    --ko: var(--card);
+
+    > div {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 8px;
+    }
+  }
+
+  /* The model and how it is set. */
+  .tune-button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 260px;
+    font-size: 13px;
+    font-weight: 400;
+
+    .mark {
+      flex: none;
+      rotate: 90deg;
+      color: var(--mut);
+    }
+  }
+  .tune-button-words {
+    min-width: 0;
+    white-space: normal;
+    line-height: 1.2;
+    text-align: left;
+
+    strong {
+      font-weight: 600;
+    }
+  }
+  .chat-write .field-box > .button-snug {
+    height: auto;
+    min-height: 32px;
+    padding: 2px 9px;
+  }
+
+  @container chat (width < 480px) {
+    .chat-head {
+      padding-left: 12px;
+      gap: 7px;
+    }
+    .chat-said > div {
+      padding: 11px 13px 10px;
+    }
+    .said-owner {
+      max-width: 86%;
+    }
+    .said-model {
+      padding-right: 0;
+    }
+    /* Where the bar to scroll with comes up, no press gets through to it. */
+    .said-copy {
+      right: 5px;
+    }
+    .tune-button {
+      max-width: 120px;
+    }
+    .tune-button-how {
+      display: none;
+    }
+    .chat-write .field-box {
+      padding-left: 10px;
+      gap: 3px;
+    }
+  }
+}

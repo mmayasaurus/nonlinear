@@ -11,6 +11,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::mem;
 use std::os::unix::fs::MetadataExt;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -306,9 +307,9 @@ fn needs(worktree: &Path) -> u64 {
 struct Watch {
     shared: Arc<Shared>,
     /// Ends by itself if the worktree can't be watched any longer.
-    thread: Option<JoinHandle<Result<(), Why>>>,
+    thread: Option<JoinHandle<()>>,
     begun: Instant,
-    /// When the thread was found to have ended, and why.
+    /// When the watch was found to have failed, and why. Its thread may still be busy.
     ended: Option<(Instant, Why)>,
     /// What was last written down about this worktree.
     said: Option<Why>,
@@ -334,9 +335,14 @@ impl Watch {
         let work = {
             let (worktree, shared) = (worktree.to_owned(), Arc::clone(&shared));
             move || {
-                // However it ends, a round looks at it soon.
-                let _at_the_end = Tell(Arc::clone(&news));
-                follow(&worktree, &how, &shared, &news)
+                // Letting go of the watcher can wait for the system's own thread.
+                // Tell the rounds why we stopped before that, even after a crash.
+                let mut watcher = None;
+                let run = || follow(&worktree, &how, &shared, &news, &mut watcher);
+                if let Err(why) = catch_unwind(AssertUnwindSafe(run)).unwrap_or(Err(Why::Crash)) {
+                    shared.state().failed.get_or_insert(why);
+                }
+                news.notify_one();
             }
         };
         let thread = thread::Builder::new().name("watch".into()).spawn(work);
@@ -358,20 +364,26 @@ impl Watch {
         // If the folder is wanted again before this thread lets go, it starts afresh.
         self.missed = 0;
         self.overflows = 0;
+        self.ended = None;
+        self.said = None;
         self.shared.state().stop = true;
         self.shared.woken.notify_all();
     }
 
     /// Says why it has ended, unless that is known already or it was told to.
     fn has_ended(&mut self) -> Option<Why> {
-        if let Some(thread) = self.thread.take_if(|thread| thread.is_finished()) {
-            let why = match thread.join() {
-                // It was told to stop, and may be wanted again by now.
-                Ok(Ok(())) => return None,
-                Ok(Err(why)) => why,
-                Err(_) => Why::Crash,
-            };
-            self.missed = if why == Why::Git && self.shared.state().in_order.is_none() {
+        if let Some(thread) = self.thread.take_if(|thread| thread.is_finished())
+            && thread.join().is_err()
+        {
+            self.shared.state().failed.get_or_insert(Why::Crash);
+        }
+        let state = self.shared.state();
+        if state.stop {
+            return None;
+        }
+        if self.ended.is_none() {
+            let why = state.failed?;
+            self.missed = if why == Why::Git && state.in_order.is_none() {
                 self.missed.saturating_add(1)
             } else {
                 0
@@ -391,8 +403,9 @@ impl Watch {
 
     /// The same for one that has had nothing to say for too long.
     fn is_silent(&mut self, how: &Watching) -> Option<Why> {
-        let last = self.shared.state().in_order.unwrap_or(self.begun);
-        if self.is_over() || last.elapsed() < how.late() {
+        let state = self.shared.state();
+        let last = state.in_order.unwrap_or(self.begun);
+        if state.stop || state.failed.is_some() || self.is_over() || last.elapsed() < how.late() {
             return None;
         }
         let new = self.said.replace(Why::Silent) != Some(Why::Silent);
@@ -442,7 +455,7 @@ impl Watch {
     fn runs(&self, how: &Watching) -> bool {
         let state = self.shared.state();
         let in_order = state.in_order.is_some_and(|at| at.elapsed() < how.late());
-        in_order && !state.stop && !self.is_over()
+        in_order && !state.stop && state.failed.is_none() && !self.is_over()
     }
 
     /// Whether there are submodules, the first time that it is so.
@@ -494,15 +507,6 @@ impl Drop for Owed<'_> {
     }
 }
 
-/// Tells the rounds that there is something to see, when this goes.
-struct Tell(Arc<Notify>);
-
-impl Drop for Tell {
-    fn drop(&mut self) {
-        self.0.notify_one();
-    }
-}
-
 /// What the round, the thread of a watch and the system's own thread share about one
 /// worktree. Nothing in here ever waits for a disk while it has the lock.
 #[derive(Default)]
@@ -521,8 +525,7 @@ struct State {
     submodules: bool,
     /// Something happened to the worktree itself.
     look: bool,
-    /// The watcher stopped working at runtime, e.g. Linux ran out of inotify watches
-    /// or lost events in an overflow.
+    /// The first reason the watch failed, even while the system is letting go of it.
     failed: Option<Why>,
     /// Files that have changed since git was last asked, by folder.
     changed: BTreeMap<PathBuf, BTreeSet<OsString>>,
@@ -648,7 +651,7 @@ impl Shared {
         let mut state = self.state();
         let why = watch_error_for(error, is_linux);
         if matches!(why, Why::WatchLimit | Why::InstanceLimit) {
-            state.failed = Some(why);
+            state.failed.get_or_insert(why);
         }
         state.look = true;
         self.woken.notify_all();
@@ -953,14 +956,22 @@ fn scan_new_folders(root: &Path, batch: &mut Batch, own: &[PathBuf], apart: &Has
 
 /// Watches one worktree until it is told to stop, or can't any longer. Everything that
 /// waits for its disk happens in here.
-fn follow(root: &Path, how: &Watching, shared: &Arc<Shared>, news: &Notify) -> Result<(), Why> {
+fn follow(
+    root: &Path,
+    how: &Watching,
+    shared: &Arc<Shared>,
+    news: &Notify,
+    watcher: &mut Option<RecommendedWatcher>,
+) -> Result<(), Why> {
     let place = Placed::look_up(root, how.user.as_deref())?;
     // There every sign of life would be the next change.
     if shared.state().own.iter().any(|own| own == root) {
         return Err(Why::Own);
     }
-    // Dropped at the end, which waits for the system's own thread.
-    let _watcher = watch(root, shared)?;
+    watcher
+        .insert(new_watcher(root, shared)?)
+        .watch(root, RecursiveMode::Recursive)
+        .map_err(|e| watch_error(&e))?;
     let git = Git {
         program: &how.git,
         patience: how.patience,
@@ -1021,22 +1032,19 @@ fn watch_config() -> Config {
         .with_follow_symlinks(false)
 }
 
-/// Starts to watch a folder and everything in it.
+/// Makes a watcher for a folder and everything in it.
 ///
 /// Changes of what is only known about a file don't count, such as when it was last
 /// looked at. macOS often says so together with a change of the file itself, if that
 /// was a moment ago. Then it can't be told apart.
-fn watch(root: &Path, shared: &Arc<Shared>) -> Result<RecommendedWatcher, Why> {
+fn new_watcher(root: &Path, shared: &Arc<Shared>) -> Result<RecommendedWatcher, Why> {
     let config = watch_config();
     let (shared, inside) = (Arc::clone(shared), root.to_owned());
     let take_in = move |event: notify::Result<Event>| match event {
         Ok(event) => shared.note(&inside, &event),
         Err(error) => shared.note_error(&error),
     };
-    let mut watcher = RecommendedWatcher::new(take_in, config).map_err(|e| watch_error(&e))?;
-    let begun = watcher.watch(root, RecursiveMode::Recursive);
-    begun.map_err(|e| watch_error(&e))?;
-    Ok(watcher)
+    RecommendedWatcher::new(take_in, config).map_err(|e| watch_error(&e))
 }
 
 fn watch_error(error: &notify::Error) -> Why {

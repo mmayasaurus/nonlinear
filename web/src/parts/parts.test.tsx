@@ -9,6 +9,7 @@ import { MenuSection } from './menu.tsx'
 import { NotSavedBar } from './not-saved.tsx'
 import { Picker } from './picker.tsx'
 import { Ask, Popup } from './popup.tsx'
+import { Slider } from './slider.tsx'
 
 const compared = vi.hoisted(() => vi.fn())
 vi.mock('diff', async (original) => {
@@ -26,6 +27,13 @@ afterEach(() => {
 })
 
 const nothing = () => undefined
+
+test('the track of a slider tells the guard that it takes a press', () => {
+  const html = renderToStaticMarkup(<Slider label="Effort" value={2} from={1} to={3} step={1} onChange={nothing} onChangeEnd={nothing} />)
+  const track = html.match(/<[^>]*class="slider-track"[^>]*>/)?.[0]
+  expect(track).toContain('data-takes-press')
+  expect(track).toContain('data-again')
+})
 
 test('two texts are compared only while they are shown', () => {
   const value = { title: 'Yours', face: <i />, note: 'Now', press: 'Use mine', onPress: nothing }

@@ -2751,7 +2751,7 @@ async fn what_is_said_in_a_chat() {
         chats(ChatOp::Tune {
             chat,
             tuning: tuning.clone(),
-            instructions: "Short answers".into(),
+            instructions: Some("Short answers".into()),
         }),
     )
     .await;
