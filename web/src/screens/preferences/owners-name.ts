@@ -31,7 +31,8 @@ function send(store: Store, name: string, from: string | null, then: Then, mine:
   const typed = store.drafts(ABOUT).drafts[NAME]?.text
   store.send({ owner: { call_owner: { name, from } } }, () => {
     const left = store.drafts(ABOUT).drafts[NAME]
-    if (left && left.text === typed) store.putAway(ABOUT, NAME, left.text)
+    // With another name on its way after this one, the same words were typed once more since.
+    if (left && left.text === typed && !store.unsaved().some(isOnItsWay)) store.putAway(ABOUT, NAME, left.text)
     else if (left) {
       // Somebody has written on. That goes on from the name that is there now.
       store.write(ABOUT, NAME, null)
