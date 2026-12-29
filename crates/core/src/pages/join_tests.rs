@@ -1404,6 +1404,12 @@ fn two_other_beginnings_of_a_list_are_a_place() {
         &three.replace("The end", "The very end"),
         &three.replace("The end", "The very end"),
     );
+    // Both wrote its words anew too. Then it is one place, and both numbers can be seen there.
+    let (shut, bolt) = (
+        three.replace("Close", "Shut"),
+        five.replace("Close", "Bolt"),
+    );
+    assert_eq!(join(base, &shut, &bolt).places.len(), 1);
     // The first point goes on below it. With a wider number, that would have to stand further in.
     let base = "9. Close the windows here.\n10. Lock the front door.\n";
     let first = base.replace("here.\n", "there.\n\n   All of them.\n");
@@ -1449,6 +1455,82 @@ fn each_list_begins_by_itself() {
             joins(&dots(list), &dots(&anew), &dots(&five), &dots(&both));
         }
     }
+}
+
+/// One puts a paragraph into the middle of a list, and the other lets the list begin at five. That
+/// is said about the top of it, and not about what goes on below the paragraph.
+#[test]
+fn half_a_list_doesnt_begin_like_the_whole() {
+    let base = "1. Close the windows here.\n2. Lock the front door.\n3. Put out the lights.\n";
+    let five = "5. Close the windows here.\n6. Lock the front door.\n7. Put out the lights.\n";
+    let cut = |list: &str, new: &str| {
+        let at = list.len() - "3. Put out the lights.\n".len();
+        format!("{}\nMuch later:\n\n{new}{}", &list[..at], &list[at..])
+    };
+    let both = cut(five, "");
+    joins(base, five, &cut(base, ""), &both);
+    joins(base, &cut(base, ""), five, &both);
+    // The first point below the paragraph is written anew too, with the number that it had.
+    let anew = |list: &str| list.replace("Put out", "Blow out");
+    joins(base, five, &anew(&cut(base, "")), &anew(&both));
+    joins(base, &anew(&cut(base, "")), five, &anew(&both));
+    // Below the paragraph, it goes on with a point that only one of them has.
+    let new = "3. Go to the station.\n";
+    let gone = |list: &str| list.replace("3. Put out the lights.\n", "4. Put out the lights.\n");
+    let joined = joins(base, five, &gone(&cut(base, new)), &cut(five, new));
+    assert_eq!(from_second(&joined).len(), 2);
+    joins(
+        base,
+        &gone(&cut(base, new)),
+        five,
+        &cut(five, new).replace("7. Put", "4. Put"),
+    );
+    // The paragraph stands where the first point was, and the other put one in below that.
+    let page = |list: &str| format!("# Evening\n\n{list}");
+    let went = "Much later:\n\n4. Lock the front door.\n5. Put out the lights.\n";
+    let come = base.replace("2. Lock", "2. Go to the station.\n2. Lock");
+    let both = went.replace("4. Lock", "4. Go to the station.\n4. Lock");
+    joins(&page(base), &page(&come), &page(went), &page(&both));
+    // Both have a paragraph, and between them stands the point with which one's lower half begins.
+    let base = "1. Close the windows here.\n2. Water the plants.\n3. Lock the front door.\n4. Put out the lights.\n";
+    let first = "5. Close the windows here.\n\nMuch later:\n\n6. Lock the front door.\n7. Put out the lights.\n";
+    let second = "1. Close the windows here.\n2. Water the plants.\n3. Go to the station.\n3. Lock the front door.\n\nAt night:\n\n4. Put out the lights.\n";
+    let both = "5. Close the windows here.\n\nMuch later:\n\n3. Go to the station.\n6. Lock the front door.\n\nAt night:\n\n7. Put out the lights.\n";
+    joins(base, first, second, both);
+    // Both let it begin elsewhere, below a paragraph that stands where a point was.
+    let points = |points: &[(&str, &str)]| -> String {
+        let point = |(number, words): &(&str, &str)| {
+            let blanks = " ".repeat(number.len() + 2);
+            format!("{number}. {words}\n\n{blanks}more\n")
+        };
+        points.iter().map(point).collect()
+    };
+    let [close, lock, lights, home, sleep] = [
+        "Close windows",
+        "Lock doors",
+        "Put out all the lights",
+        "Go home by the last train",
+        "Sleep until nine",
+    ];
+    let rest = [("2", lock), ("3", lights), ("4", home), ("5", sleep)];
+    let base = points(&[("1", close)]) + &points(&rest);
+    let first = format!(
+        "\nMuch later:\n\n{}{}",
+        points(&[("8", close)]),
+        points(&rest)
+    );
+    let second = points(&[("10", close), ("11", home), ("12", sleep)]);
+    let second = format!("\nMuch later:\n\n{second}");
+    let joined = join(&page(&base), &page(&first), &page(&second));
+    assert!(!joined.places.is_empty(), "{joined:?}");
+    // With a number that is less wide, both moved the same words to the left. The first point went.
+    let base =
+        "9. Close the windows here.\n10. Lock the front door.\n\n    Both of them.\n11. Go home.\n";
+    let went = "9. Lock the front door.\n\n   Both of them.\n10. Go home.\n";
+    let from_eight = "8. Lock the front door.\n\n   Both of them.\n9. Go home.\n";
+    let cut = format!("7. Close the windows here.\n\nMuch later:\n\n{from_eight}");
+    let both = format!("Much later:\n\n{}", from_eight.replace("9. Go", "10. Go"));
+    joins(&page(base), &page(went), &page(&cut), &page(&both));
 }
 
 /// Old Macs ended a line with a return alone.

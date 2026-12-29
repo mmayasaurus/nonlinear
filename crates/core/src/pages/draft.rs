@@ -193,9 +193,9 @@ impl<'a, 't> Work<'a, 't> {
             {
                 places.push(DraftPlace {
                     node: Some(at),
-                    was: spoken(sides[0], &[base]),
-                    first: spoken(sides[1], &[first]),
-                    second: spoken(sides[2], &[second]),
+                    was: spoken(sides[0], base.as_slice()),
+                    first: spoken(sides[1], first.as_slice()),
+                    second: spoken(sides[2], second.as_slice()),
                 });
             }
         }

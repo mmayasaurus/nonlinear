@@ -1,6 +1,8 @@
 //! Random pages on which each of both works in other sections. Between them stand headings that
 //! nobody touches, so the right page is known: each section as the one who changed it has it.
 
+use std::collections::HashMap;
+
 use super::join::join;
 use super::random_tests::{Dice, SHORT, rounds};
 
@@ -183,8 +185,9 @@ fn a_list_that_both_work_on_doesnt_give_up_the_page() {
 }
 
 /// One numbered list. Each side can say that it begins somewhere else, and can write points anew,
-/// put some in and take some out, with and without counting the others anew. Whoever is the only
-/// one to say where the list begins is right, and if both say something else, there is a place.
+/// put some in and take some out, with and without counting the others anew, and can put a
+/// paragraph into the middle. Whoever is the only one to say where the list begins is right, and if
+/// both say something else, there is a place. Each other point has a number that somebody gave it.
 #[test]
 fn a_list_begins_where_somebody_said() {
     /// A point: its number and its words.
@@ -194,18 +197,37 @@ fn a_list_begins_where_somebody_said() {
     let (mut places, mut needless) = (0, 0);
     for _ in 0..all {
         let mut pen = Pen { kind: 1, own: 0 };
+        // Two points that share words can look like one. That is for the other tests.
+        let own_words = |pen: &mut Pen, dice: &mut Dice| -> String {
+            let line = pen.line(dice);
+            let own = line
+                .split(' ')
+                .filter(|word| word.contains(|c: char| c.is_ascii_digit()));
+            own.collect::<Vec<_>>().join(" ")
+        };
         let begin = [0, 1, 1, 1, 7, 9][dice.below(6)];
         let has_more = dice.one_in(4);
         let base: Points = (0..2 + dice.below(5))
-            .map(|at| (begin + at, pen.line(&mut dice)))
+            .map(|at| (begin + at, own_words(&mut pen, &mut dice)))
             .collect();
+        // Which point each words are about, also if they were written anew.
+        let mut about: HashMap<String, usize> = HashMap::new();
+        about.extend(base.iter().cloned().map(|(number, words)| (words, number)));
         let mut side = || {
             let mut points = base.clone();
             for _ in 0..dice.below(3) {
                 let at = dice.below(points.len());
                 match dice.below(4) {
-                    0 => points[at].1 = pen.line(&mut dice),
-                    1 => points.insert(at, (points[at].0, pen.line(&mut dice))),
+                    0 => {
+                        let words = own_words(&mut pen, &mut dice);
+                        about.insert(words.clone(), about[&points[at].1]);
+                        points[at].1 = words;
+                    }
+                    1 => {
+                        let words = own_words(&mut pen, &mut dice);
+                        about.insert(words.clone(), 1_000 + about.len());
+                        points.insert(at, (points[at].0, words));
+                    }
                     _ if points.len() < 2 => {}
                     _ => drop(points.remove(at)),
                 }
@@ -221,44 +243,93 @@ fn a_list_begins_where_somebody_said() {
             }
             // If a point has the number that it had, only those before it were taken out.
             let is_told = !base.contains(&points[0]);
-            (points, said.filter(|&from| from != begin && is_told))
+            let cut = dice.one_in(3).then(|| dice.below(points.len()));
+            (points, said.filter(|&from| from != begin && is_told), cut)
         };
         let (first, second) = (side(), side());
         let end = ["\n", "\r\n", "\r"][dice.below(3)];
-        let write = |points: &Points, last: &str| {
-            let list = points.iter().map(|(number, words)| {
+        let write = |points: &Points, cut: Option<usize>, last: &str| {
+            let list = points.iter().enumerate().map(|(at, (number, words))| {
                 let blanks = " ".repeat(number.to_string().len() + 2);
-                let more = if has_more { "\n\nBLANKSmore of it" } else { "" };
-                format!("{number}. {words}{}\n", more.replace("BLANKS", &blanks))
+                let more = if has_more { "\n\nBLANKSmore" } else { "" };
+                let between = if cut == Some(at) {
+                    "\nMuch later:\n\n"
+                } else {
+                    ""
+                };
+                format!(
+                    "{between}{number}. {words}{}\n",
+                    more.replace("BLANKS", &blanks)
+                )
             });
             let list: String = list.collect();
             format!("## The list\n\n{list}\n## The end\n\n{last}\n").replace('\n', end)
         };
         let texts = [
-            write(&base, "The end."),
-            write(&first.0, "The end."),
-            write(&second.0, "The very end."),
+            write(&base, None, "The end."),
+            write(&first.0, first.2, "The end."),
+            write(&second.0, second.2, "The very end."),
         ];
         let joined = join(&texts[0], &texts[1], &texts[2]);
-        let begins = |text: &str| -> Option<usize> {
-            let mut lines = text.split(['\n', '\r']);
-            lines.find_map(|line| line.split_once(". ")?.0.parse().ok())
+        let numbers = |text: &str| -> Vec<(usize, usize)> {
+            let lines = text.split(['\n', '\r']);
+            let points = lines.filter_map(|line| line.split_once(". "));
+            let known = points
+                .filter_map(|(number, words)| Some((*about.get(words)?, number.parse().ok()?)));
+            known.collect()
         };
-        let is_clash = matches!((first.1, second.1), (Some(a), Some(b)) if a != b);
-        let is_right = match (first.1, second.1) {
-            // Together they took all points out.
-            _ if begins(&joined.text).is_none() => true,
-            _ if is_clash => false,
-            (Some(said), _) | (None, Some(said)) => begins(&joined.text) == Some(said),
-            // Then only points went or came.
-            (None, None) => true,
+        let given: Vec<_> = texts.iter().flat_map(|text| numbers(text)).collect();
+        let points = numbers(&joined.text);
+        // The first point of each list: at the top, and below the paragraph.
+        let lists = joined.text.split("Much later:").map(numbers);
+        let heads: Vec<_> = lists.filter_map(|list| list.first().copied()).collect();
+        // A point has a number that somebody gave it. The first one of a list can also have another
+        // point's, which says where the list begins. But if that point stands further up, it was
+        // said about another list.
+        let is_known = |point: &(usize, usize)| {
+            let is_free = |line: &str| {
+                let number = line.split_once(". ").and_then(|it| it.0.parse().ok());
+                let words = line.split_once(". ").map_or("", |it| it.1);
+                let place = |point: &(usize, usize)| {
+                    let mut all = points.iter();
+                    all.position(|other| other == point)
+                };
+                let above = place(point).unwrap_or(0);
+                let stands = joined.text.split(['\n', '\r']);
+                let mut stands = stands.filter(|line| numbers(line).len() == 1).take(above);
+                number == Some(point.1) && !stands.any(|line| line.ends_with(words))
+            };
+            let mut lines = texts.iter().flat_map(|text| text.split(['\n', '\r']));
+            given.contains(point) || heads.contains(point) && lines.any(is_free)
         };
+        let strange = points.iter().skip(1).find(|point| !is_known(point));
+        let [_, ours, theirs] = texts.each_ref().map(|text| numbers(text));
+        let is_cut = first.2.is_some() || second.2.is_some();
+        // With two lists, what somebody says about another point than the top one is about the
+        // other list. If the point was also written anew, nobody can know that it is the same.
+        let is_anew = first.0[0].1 != second.0[0].1;
+        let is_right = points.first().is_none_or(|top| {
+            let is_other = |side: &[(usize, usize)]| {
+                is_cut && (is_anew || top.0 != side[0].0) && is_known(top)
+            };
+            match (first.1, second.1) {
+                (Some(a), Some(b)) if a != b => is_other(&ours) || is_other(&theirs),
+                (Some(said), _) => top.1 == said || is_other(&ours),
+                (None, Some(said)) => top.1 == said || is_other(&theirs),
+                // Then only points went or came.
+                (None, None) => true,
+            }
+        });
         let has_place = !joined.places.is_empty();
         assert!(
             has_place || is_right,
             "first {:?}, second {:?}\n{texts:?}\n{joined:?}",
             first.1,
             second.1
+        );
+        assert!(
+            has_place || strange.is_none(),
+            "{strange:?}\n{texts:?}\n{joined:?}"
         );
         if end != "\n" {
             let rest = joined.text.replace(end, "");

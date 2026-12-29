@@ -24,8 +24,8 @@ pub(super) struct Beginning {
     /// Its words with the right number, if it has another one, and whether that is the second
     /// one's.
     pub words: Option<(String, bool)>,
-    /// If somebody has to look: the point that the list begins with in each text.
-    pub clash: Option<[usize; 3]>,
+    /// If somebody has to look: the point that the list begins with in each text that has one.
+    pub clash: Option<[Option<usize>; 3]>,
 }
 
 /// For each part that is a point with a number, the first point of its list.
@@ -88,8 +88,11 @@ impl Lists<'_, '_> {
     /// With which points a list of the joined text begins in the base, the first and the second
     /// text, as far as this point of it tells. If the point isn't in one of them, the others of its
     /// list say which list that is.
-    fn begins_with(&self, point: &Point, members: &Members) -> Option<[usize; 3]> {
-        let [base, first, second] = point.parts;
+    fn begins_with(
+        &self,
+        [base, first, second]: [Option<usize>; 3],
+        members: &Members,
+    ) -> Option<[usize; 3]> {
         let all = |text: usize, list: usize| members[text].get(&list).into_iter().flatten();
         let list_in = |text: usize, at: Option<usize>| at.and_then(|at| self.firsts[text][at]);
         let base_of = |text: usize, at: Option<usize>| {
@@ -112,7 +115,10 @@ impl Lists<'_, '_> {
 
     /// Whether this side says that its list begins somewhere else. If it begins with a point that
     /// is as it was, with its number, only those before it were taken out.
-    fn is_changed(&self, text: usize, [base, now]: [usize; 2]) -> bool {
+    fn is_changed(&self, text: usize, points: [Option<usize>; 2]) -> bool {
+        let [Some(base), Some(now)] = points else {
+            return false;
+        };
         let number = self.number(text, now);
         let had_it = match self.compared[text - 1].origins[now] {
             Origin::Same(was) | Origin::Moved(was) => number == self.number(0, was),
@@ -121,9 +127,23 @@ impl Lists<'_, '_> {
         number != self.number(0, base) && !had_it
     }
 
+    /// Which part of each text a point is. The joined text doesn't say all of it: what both changed
+    /// in the same way counts as the first one's there.
+    fn parts_of(&self, point: &Point) -> [Option<usize>; 3] {
+        let [base, first, second] = point.parts;
+        let was = |text: usize, now: Option<usize>| now.and_then(|now| self.was(text, now));
+        let base = base.or(was(1, first)).or(was(2, second));
+        let now = |text: usize| {
+            let now = version(self.compared[text - 1], &[base?]);
+            now.into_iter()
+                .find(|&now| self.firsts[text][now].is_some())
+        };
+        [base, first.or_else(|| now(1)), second.or_else(|| now(2))]
+    }
+
     /// Where the lists of the joined text begin, if that isn't right yet or has to be asked.
     pub fn beginnings(&self, points: &[Point]) -> Vec<Beginning> {
-        let own = firsts(points.iter().map(|point| (point.words, point.kind)));
+        let lists = firsts(points.iter().map(|point| (point.words, point.kind)));
         let members = [0, 1, 2].map(|text| {
             let mut members: HashMap<usize, Vec<usize>> = HashMap::new();
             for (at, first) in self.firsts[text].iter().enumerate() {
@@ -133,9 +153,13 @@ impl Lists<'_, '_> {
             }
             members
         });
+        let parts: Vec<_> = points.iter().map(|point| self.parts_of(point)).collect();
         let mut done = HashSet::new();
+        // The points that lists begin with in the first and second text, as far as they were used.
+        let mut spoke = HashSet::new();
+        let mut above = 0;
         let mut all = Vec::new();
-        for (point, first) in points.iter().zip(own) {
+        for (&point, first) in parts.iter().zip(&lists) {
             let Some(at) = first.filter(|at| !done.contains(at)) else {
                 continue;
             };
@@ -143,22 +167,48 @@ impl Lists<'_, '_> {
                 continue;
             };
             done.insert(at);
-            let (ours, theirs) = (self.number(1, first), self.number(2, second));
-            let is_ours = self.is_changed(1, [base, first]);
-            let is_theirs = self.is_changed(2, [base, second]);
+            // If one put words into the middle of a list, two lists come from one of the other.
+            // Where that one begins is said about the upper one, or where its first point went. In
+            // the other list, the point that it begins with speaks for itself.
+            for before in above..at {
+                if lists[before].is_some() {
+                    let [_, first, second] = parts[before];
+                    spoke.extend([(1, first), (2, second)]);
+                }
+            }
+            above = above.max(at);
+            let is_said = [(1, Some(first)), (2, Some(second))].map(|begin| !spoke.insert(begin));
+            let own = parts[at];
+            let said = |text: usize, begin: usize| match is_said {
+                [false, false] => [Some(base), Some(begin)],
+                _ if is_said[text - 1] => [own[0], own[text]],
+                _ => [self.was(text, begin), Some(begin)],
+            };
+            let (first, second) = (said(1, first), said(2, second));
+            let number = |text: usize, [_, now]: [Option<usize>; 2]| Some(self.number(text, now?));
+            let (ours, theirs) = (number(1, first), number(2, second));
+            let is_ours = self.is_changed(1, first);
+            let is_theirs = self.is_changed(2, second);
             let is_same = ours == theirs;
             if !is_same && !is_ours && !is_theirs {
                 continue;
             }
             let is_second = !is_same && !is_ours;
-            let words = with_number(points, at, if is_second { theirs } else { ours });
+            let Some(number) = (if is_second { theirs } else { ours }) else {
+                continue;
+            };
+            let words = with_number(points, at, number);
             let is_clash = !is_same && is_ours && is_theirs || words.is_err();
             let words = words.unwrap_or_default();
             if is_clash || words.is_some() {
                 all.push(Beginning {
                     at,
                     words: words.map(|words| (words, is_second)),
-                    clash: is_clash.then_some([base, first, second]),
+                    clash: is_clash.then_some([
+                        own[0].or(first[0]).or(second[0]),
+                        first[1],
+                        second[1],
+                    ]),
                 });
             }
         }
