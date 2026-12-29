@@ -21,13 +21,13 @@ fn team(b: &Bench, prefix: &str) -> TeamView {
         .unwrap()
 }
 
-fn label(b: &Bench, team: Option<&str>, name: &str) -> i64 {
+fn label(b: &Bench, team: Option<&str>, group: &str, name: &str) -> i64 {
     b.store
         .add_label_to_team(
             &owner_ctx(),
             NewLabel {
                 team: team.map(String::from),
-                group: Some("Size".into()),
+                group: Some(group.into()),
                 name: name.into(),
                 color: Some("leaf".into()),
             },
@@ -68,8 +68,8 @@ fn statuses_labels_and_proof_rules_come_along() {
         rules,
     )
     .unwrap();
-    let big = label(&b, Some("TST"), "Big");
-    label(&b, Some("TST"), "Small");
+    let big = label(&b, Some("TST"), "Size", "Big");
+    label(&b, Some("TST"), "Size", "Small");
     change_it(
         &b,
         What::Label(big),
@@ -78,9 +78,10 @@ fn statuses_labels_and_proof_rules_come_along() {
         json!(false),
     )
     .unwrap();
-    let old = label(&b, Some("TST"), "Old");
+    let old = label(&b, Some("TST"), "Size", "Old");
     trash(&b, TrashKind::Label, old);
-    label(&b, None, "Shared");
+    label(&b, Some("TST"), "Print", "Large");
+    label(&b, None, "Size", "Shared");
 
     let at = newest_event(&b);
     let id = copy(&b);
@@ -96,15 +97,18 @@ fn statuses_labels_and_proof_rules_come_along() {
         assert_eq!(new, old);
     }
     let labels = basics(&b).labels;
-    assert_eq!(labels.len(), 5);
+    assert_eq!(labels.len(), 7);
     assert_eq!(labels[0].team, None);
-    for (new, old) in labels[3..].iter().zip(&labels[1..3]) {
+    let (first, copied) = labels[1..].split_at(3);
+    assert!(first.iter().any(|label| label.pick_one));
+    assert!(first.iter().any(|label| !label.pick_one));
+    for (new, old) in copied.iter().zip(first) {
         assert_ne!(new.id, old.id);
         assert_eq!(new.team.as_deref(), Some("TSU"));
         assert_eq!(new.name, old.name);
         assert_eq!(new.color, old.color);
         assert_eq!(new.group, old.group);
-        assert!(!new.pick_one);
+        assert_eq!(new.pick_one, old.pick_one);
     }
     let changed = b.store.changes_since(at).unwrap();
     assert!(changed.parts.contains(&Part::Teams));
@@ -151,7 +155,7 @@ fn repositories_people_and_rights_never_do() {
 #[test]
 fn it_says_what_it_took_and_what_not() {
     let b = Bench::quick();
-    label(&b, Some("TST"), "Big");
+    label(&b, Some("TST"), "Size", "Big");
     link(&b, "TST", &["somebody/something"]);
     let made = b
         .store
@@ -162,9 +166,46 @@ fn it_says_what_it_took_and_what_not() {
 }
 
 #[test]
+fn a_label_for_every_team_is_not_copied_or_counted_twice() {
+    let b = Bench::quick();
+    label(&b, Some("TST"), "Size", "Groß");
+    label(&b, None, "SIZE", "GROSS");
+    let before = basics(&b).labels;
+    let made = b
+        .store
+        .add_team_like(&owner_ctx(), "TSU", "Next", "TST")
+        .unwrap();
+    assert_eq!(basics(&b).labels, before);
+    assert_eq!(made.took, ["Statuses", "Proof rules"]);
+}
+
+#[test]
+fn only_a_matching_shared_label_outside_the_trash_stays_behind() {
+    let b = Bench::quick();
+    label(&b, Some("TST"), "Size", "Big");
+    label(&b, Some("TST"), "Size", "Small");
+    label(&b, Some("TST"), "Print", "Big");
+    label(&b, None, "Size", "Big");
+    let gone = label(&b, None, "Size", "Small");
+    trash(&b, TrashKind::Label, gone);
+    let made = b
+        .store
+        .add_team_like(&owner_ctx(), "TSU", "Next", "TST")
+        .unwrap();
+    let labels = basics(&b).labels;
+    let copied: Vec<_> = labels
+        .iter()
+        .filter(|l| l.team.as_deref() == Some("TSU"))
+        .map(|l| (l.group.as_deref(), l.name.as_str()))
+        .collect();
+    assert_eq!(copied, [(Some("Print"), "Big"), (Some("Size"), "Small")]);
+    assert_eq!(made.took, ["Statuses", "Labels", "Proof rules"]);
+}
+
+#[test]
 fn the_first_team_doesnt_change() {
     let b = Bench::quick();
-    label(&b, Some("TST"), "Small");
+    label(&b, Some("TST"), "Size", "Small");
     let before = basics(&b);
     copy(&b);
     let new = status(&b, "TSU", "todo");
@@ -192,7 +233,7 @@ fn one_undo_takes_the_team_away() {
     let b = Bench::quick();
     let old = newest_event(&b);
     assert!(!b.store.history(None, None, 1).unwrap()[0].can_undo);
-    label(&b, Some("TST"), "Big");
+    label(&b, Some("TST"), "Size", "Big");
     let before = basics(&b);
     let at = newest_event(&b);
     copy(&b);
@@ -285,7 +326,7 @@ fn one_request_has_one_answer_and_only_the_owner_gets_it() {
 #[test]
 fn two_callers_can_take_the_prefix_only_once() {
     let b = Bench::quick();
-    label(&b, Some("TST"), "Small");
+    label(&b, Some("TST"), "Size", "Small");
     let at = newest_event(&b);
     let add = |prefix| b.store.add_team_like(&owner_ctx(), prefix, "Next", "TST");
     let (one, two) = thread::scope(|scope| {

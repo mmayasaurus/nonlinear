@@ -63,13 +63,20 @@ impl Store {
     }
 }
 
-/// A label for every team already applies to the new one.
+/// A label for every team can have the same name as an older one of the source team.
+/// The new team already has it.
 pub(crate) fn copy_labels(tx: &Tx, source: i64, team: i64) -> Result<usize, CoreError> {
+    let shared = Labels::of_team(tx.conn, team)?.known;
+    let missing: Vec<_> = Labels::of_team(tx.conn, source)?
+        .known
+        .into_iter()
+        .filter_map(|(key, id)| (!shared.contains_key(&key)).then_some(id))
+        .collect();
     Ok(tx.conn.execute(
         "INSERT INTO labels(team_id, grp, pick_one, name, color)
          SELECT ?2, grp, pick_one, name, color FROM labels
-         WHERE team_id = ?1 AND trashed_at IS NULL ORDER BY id",
-        params![source, team],
+         WHERE id IN (SELECT value FROM json_each(?1)) ORDER BY id",
+        params![serde_json::to_string(&missing)?, team],
     )?)
 }
 
