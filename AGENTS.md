@@ -779,9 +779,11 @@ When you build a screen:
     a fold or a search from here took out of sight or brought.
   - Once a key was held back, what follows is held back too, until there is a pause of 0.4
     seconds.
-  - **These always go through:** the arrows, Home, End and the page keys inside a list,
-    with Shift too, but not with ⌥, which moves a bar of the timeline; Tab and Esc; keys with ⌘ or Control; Shift, Alt and Caps Lock by
-    themselves; a key that an input method takes; and what is typed into a field. Enter in a field of one line is the
+  - **These always go through:** the arrows, Home, End and the page keys inside a list, and on a
+    button with `data-more` that is a line itself, such as "3 more" on a day of the calendar;
+    with Shift too, but not with ⌥, which moves a bar of the timeline; Tab and Esc; keys with ⌘ or
+    Control; Shift, Alt and Caps Lock by themselves; a key that an input method takes; and what is
+    typed into a field. Enter in a field of one line is the
     exception: it chooses a line of a menu, or leads to a card, so it waits. `keepBack`
     in `web/src/parts/hanging.ts` is the one place that says which keys these are.
   - A screen that leads to a line by something of its own, as the first hit of a search
