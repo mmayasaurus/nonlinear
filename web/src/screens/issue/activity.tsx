@@ -81,7 +81,7 @@ function One({ one, people, to, writing, talkHref, underComment, onEditComment, 
   if (one.is === 'talk') {
     return (
       <li data-key={one.key}>
-        <PairHere talk={one.talk} faces={(name) => people.crew.find((agent) => agent.name === name)?.portrait} href={talkHref?.(one.talk) ?? ''} />
+        <PairHere talk={one.talk} faces={(name) => people.crew.find((agent) => agent.name === name)?.portrait} owner={people.owner} href={talkHref?.(one.talk) ?? ''} />
       </li>
     )
   }

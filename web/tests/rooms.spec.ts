@@ -237,6 +237,15 @@ test('while Nonlinear doesn’t answer nothing is sent, and one can still write'
   await enter(page, 'Settle it')
   await expect(sent(page)).toHaveCount(0)
   await expect(field(page)).toHaveValue('Hello')
+  // A file goes to the server at once, so it can't be added now either.
+  const add = button(page, 'Add a file')
+  let isAsked = false
+  page.on('filechooser', () => { isAsked = true })
+  await add.click({ force: true })
+  await enter(page, 'Add a file')
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 200)))
+  expect(isAsked).toBe(false)
+  await expect(page.getByRole('list', { name: 'Goes along' })).toHaveCount(0)
 })
 
 test('an @ opens the names, and Enter takes one and sends nothing', async ({ page }) => {
@@ -347,6 +356,52 @@ test('after a name was taken the list stays closed until a new @', async ({ page
   // Once it is out of the text, a new one in the same place asks again.
   await page.keyboard.type('@')
   await expect(names(page)).toBeVisible()
+})
+
+test('whom a message is for stays with what was written on, also after looking at another room', async ({ page }) => {
+  await open(page, 'room-everyone')
+  await field(page).pressSequentially('@agent-a')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('hi')
+  await meanwhile(page, 'holds')
+  await page.keyboard.press('Enter')
+  await page.getByRole('link', { name: 'Phone app' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Phone app')
+  await page.getByRole('link', { name: 'Everyone' }).click()
+  await expect(field(page)).toHaveValue('@agent-a hi')
+  await field(page).focus()
+  await page.keyboard.press(toEndOfText)
+  await page.keyboard.type(' @agent-b')
+  await expect(counts(page)).toHaveText(['@agent-a', '@agent-b'])
+  await meanwhile(page, 'answers')
+  await expect(field(page)).toHaveValue(' @agent-b')
+  await expect(counts(page)).toHaveText(['@agent-b'])
+  await expect(foot(page)).toContainText('agent-b hears this')
+})
+
+test('a name that was typed on the way to another one doesn’t count later, when it is pasted', async ({ page }) => {
+  await open(page, 'room-everyone', { alike: '1' })
+  await field(page).pressSequentially('@agent-b')
+  await page.keyboard.press('ArrowUp')
+  await expect(marked(page)).toHaveText(/^agent-bb/)
+  await page.keyboard.press('Enter')
+  await expect(field(page)).toHaveValue('@agent-bb ')
+  await field(page).evaluate((one: HTMLTextAreaElement) => { one.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: new DataTransfer() })) })
+  await page.keyboard.insertText('log: @agent-b said hello')
+  await expect(field(page)).toHaveValue('@agent-bb log: @agent-b said hello')
+  await expect(counts(page)).toHaveText(['@agent-bb'])
+})
+
+test('the ground behind a name fits also if the name begins to count without a letter', async ({ page }) => {
+  await open(page, 'room-everyone')
+  await field(page).pressSequentially('@agent-a')
+  await page.keyboard.press('Enter')
+  await meanwhile(page, 'agent-gone')
+  await expect(counts(page)).toHaveCount(0)
+  await meanwhile(page, 'agent-back')
+  await expect(counts(page)).toHaveText(['@agent-a'])
+  const wide = await field(page).evaluate((one) => `${String(one.clientWidth)}px`)
+  expect(await page.locator('.room-marked').evaluate((one: HTMLElement) => one.style.width)).toBe(wide)
 })
 
 test('a press beside the names in their list leaves the keyboard in the field', async ({ page }) => {
@@ -715,6 +770,41 @@ test('two agents went back and forth: say something, leave it, or it ends by its
   await expect(lines(page).last()).toContainText('TST-34, Match labels and people to ours counts.')
 })
 
+test('what the server has taken isn’t sent again before the page shows it, and no key is held back then', async ({ page }) => {
+  const isHeld = () => page.evaluate(() => {
+    const key = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    document.querySelector('.room-scrolls')?.dispatchEvent(key)
+    return key.defaultPrevented
+  })
+  await open(page, 'room-project-1', { late: '1' })
+  const settle = line(page, 'm26').getByRole('button', { name: 'Settle it' })
+  await settle.focus()
+  await page.keyboard.press('Enter')
+  await expect(sent(page)).toHaveCount(1)
+  await page.clock.runFor(600)
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(600)
+  await expect(sent(page)).toHaveCount(1)
+  await meanwhile(page, 'shows')
+  await expect(line(page, 'm26').getByRole('button', { name: /^Settled by you/ })).toBeFocused()
+  expect(await isHeld()).toBe(false)
+
+  await open(page, 'TST-34', { late: '1' })
+  await enter(page, 'Leave it')
+  await expect(sent(page)).toHaveCount(1)
+  await page.clock.runFor(600)
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(600)
+  await expect(sent(page)).toHaveCount(1)
+  await meanwhile(page, 'shows')
+  await expect(page.locator('.room-circle')).toHaveCount(0)
+  expect(await isHeld()).toBe(false)
+  // The next one is another one, and can be left as well.
+  await meanwhile(page, 'circle-begins')
+  await enter(page, 'Leave it')
+  await expect(sent(page)).toHaveCount(2)
+})
+
 test('a question in a room is answered there, and no answer is filled', async ({ page }) => {
   await open(page, 'room-project-1')
   const question = page.getByRole('region', { name: 'agent-d is asking' })
@@ -726,6 +816,36 @@ test('a question in a room is answered there, and no answer is filled', async ({
   await expect(question).toHaveCount(0)
   await expect(line(page, 'ask 7')).toContainText('All 60')
   await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY')
+})
+
+test('words that were begun as an answer stay in the room when the question is over', async ({ page }) => {
+  const words = 'Only those, and one more'
+  const begun = page.getByRole('region', { name: 'You were writing' })
+  const own = page.getByRole('region', { name: 'agent-d is asking' }).getByRole('textbox')
+  // In the room of a project the question is about an issue, and its draft belongs to that one.
+  await open(page, 'room-project-1')
+  await own.fill(words)
+  await expect(begun).toHaveCount(0)
+  await meanwhile(page, 'answered')
+  await expect(begun).toContainText(words)
+  await expect(begun).toContainText('as an answer to “You have 60 labels in the old tracker, and 14 of them are on an issue. Which ones shall come along?”, which is over')
+  await begun.getByRole('button', { name: 'Throw mine away' }).click()
+  await expect(begun).toHaveCount(0)
+  // And in the room of that issue, with a choice pressed beside the words.
+  await open(page, 'room-everyone')
+  await enter(page, 'Room for an issue…')
+  await page.keyboard.type('TST-15')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await own.fill(words)
+  await enter(page, 'All 60')
+  await expect(begun).toContainText(words)
+  // Exactly the words that were sent are over with the answer.
+  await open(page, 'room-project-1')
+  await own.fill(words)
+  await enter(page, 'Answer')
+  await expect(line(page, 'ask 7')).toContainText('All 60')
+  await expect(begun).toHaveCount(0)
 })
 
 test('whoever is at the end goes along, and whoever has scrolled up stays there', async ({ page }) => {
@@ -757,6 +877,20 @@ test('whoever is at the end goes along, and whoever has scrolled up stays there'
   // A word of one's own leads to the end.
   await field(page).fill('Here I am')
   await page.keyboard.press('Enter')
+  await expect.poll(() => fromEnd(page)).toBeLessThan(2)
+})
+
+test('older messages that are asked for at the end lock nobody out of the newest', async ({ page }) => {
+  await open(page, 'room-everyone', { many: '299', first: '290' })
+  await settled(page)
+  // VoiceOver presses without going there, so nothing has scrolled.
+  await button(page, 'Show earlier messages').evaluate((one: HTMLElement) => { one.click() })
+  await expect(page.locator('.room-lines [data-message]').first()).toContainText('Message 1.')
+  await settled(page)
+  // More than are drawn at once: whoever is at the end goes on with the newest.
+  await meanwhile(page, 'agent-writes-much')
+  await expect(lines(page).last()).toContainText('number 12')
+  await expect(button(page, 'Show later messages')).toHaveCount(0)
   await expect.poll(() => fromEnd(page)).toBeLessThan(2)
 })
 
@@ -968,6 +1102,10 @@ test('a press on somebody who is there shows what they work on, and leads back t
   await meanwhile(page, 'agent-gone')
   await expect(page.getByRole('complementary', { name: 'What agent-a is working on' })).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY')
+  // It comes back, and nobody has asked for its work now.
+  await meanwhile(page, 'agent-back')
+  await expect(page.locator('[data-person="1"]')).toBeVisible()
+  await expect(page.getByRole('complementary', { name: 'What agent-a is working on' })).toHaveCount(0)
 })
 
 test('beside something else the talk is 320 pixels wide', async ({ page }) => {

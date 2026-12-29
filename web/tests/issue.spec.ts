@@ -2233,7 +2233,18 @@ test('the talk of two agents about the issue is there to read, folds away by key
   expect(complaints).toEqual([])
 })
 
+test('what the owner wrote to two agents is theirs on the issue too', async ({ page }) => {
+  await open(page, 'page', { talk: '1' })
+  const own = page.locator('.pair-here li').last()
+  await expect(own).toContainText('Both of you: write it down')
+  await expect(own.locator('strong').first()).toHaveText('You')
+  const whole = (one: Locator) => one.evaluate((face) => `${face.style.background} ${face.textContent}`)
+  expect(await whole(own.locator('svg.portrait'))).toBe(await whole(page.locator('.issue-said', { hasText: 'Show me the 200' }).locator('svg.portrait').first()))
+})
+
 test('below the owner’s comment stands how far it got', async ({ page }) => {
+  // Right after midnight ten minutes ago was yesterday.
+  await page.clock.install({ time: new Date(2026, 11, 29, 14, 55, 30) })
   await open(page, 'page', { talk: '1' })
   await expect(page.locator('.issue-said', { hasText: 'Show me the 200' })).toContainText(/agent-a read it at /)
 })

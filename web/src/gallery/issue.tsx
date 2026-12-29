@@ -31,7 +31,7 @@ const began = Date.now()
 
 /** With `talk=1`: two agents talk about the issue, and whoever has it has read the comment. */
 const talked: Partial<IssuePageProps> = {
-  talks: [pairTalk],
+  talks: [{ ...pairTalk, said: [...pairTalk.said, { id: { message: 45 }, by: 'owner', at: began, text: 'Both of you: write it down on the issue, please.', outside: false }] }],
   talkHref: () => '#talk',
   underComment: ({ author }: CommentView) => author === 'owner' && <HowFar names={[{ who: 'holder', to: 1, state: { read: began - 10 * 60_000 } }]} crew={everybody} issue="TST-14" onCopyLine={() => undefined} />,
 }

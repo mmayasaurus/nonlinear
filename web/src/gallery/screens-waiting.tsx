@@ -1,4 +1,4 @@
-import { createContext, use, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
+import { createContext, use, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '../parts/button.tsx'
 import { dayAt } from '../parts/days.ts'
 import { LinksProvider, TextLink } from '../parts/link.tsx'
@@ -334,7 +334,11 @@ function InboxNow({ from }: { from: InboxLine[] }) {
   const [isLong, setLong] = useState(false)
   const { store, isElsewhere, off } = useMade(() => undefined)
   const { all: leaving, send } = useSendings(store)
+  const goesLater = useRef<() => void>(undefined)
   useAgent({
+    shows: () => {
+      goesLater.current?.()
+    },
     'line-gone': () => {
       setLines((all) => all.filter(({ id }) => id !== 12))
     },
@@ -377,8 +381,14 @@ function InboxNow({ from }: { from: InboxLine[] }) {
       waitingHref="#waiting"
       roomHref={(one) => `#room-${one.room_name}`}
       leaving={leaving}
-      onLeaveCircle={(one) => {
-        send(roomKey(one.room), JSON.stringify({ leave_circle: one.room }), () => { setLines((all) => all.filter(({ circle }) => circle !== one)) })
+      onLeaveCircle={(one, then) => {
+        send(roomKey(one.room), JSON.stringify({ leave_circle: one.room }), () => {
+          then()
+          const goes = () => { setLines((all) => all.filter(({ circle }) => circle !== one)) }
+          // With `late` the page hears of it only when a test says so.
+          if (new URLSearchParams(window.location.search).has('late')) goesLater.current = goes
+          else goes()
+        })
       }}
     />
   )

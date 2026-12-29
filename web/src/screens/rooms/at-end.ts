@@ -57,6 +57,8 @@ export function useAtEnd({ hasNewest, last, wrote, onEnd, onMoved }: AtEnd) {
       if (sizeOf(at) === size.current) return
       if (isAtEnd.current) at.scrollTop = at.scrollHeight
       size.current = sizeOf(at)
+      // What came in above can leave somebody at the end who had asked for it there.
+      if (isNear(at)) be(true)
       seen()
     })
     grown.observe(at)
@@ -89,6 +91,9 @@ export function useAtEnd({ hasNewest, last, wrote, onEnd, onMoved }: AtEnd) {
     /** To call right before what is drawn changes: the browser says a moment later that somebody
         scrolled, and that would be too late. */
     lookUp,
+    /** To call when somebody asks for what is further up: they stay with what they see now, and what
+        comes at the end doesn't take them along. `grown` looks where that is afterwards. */
+    leave: () => { goes(false) },
     /** To call when something has just opened or closed by a press: what was pressed stays where it
         is, also if somebody was at the end. */
     toggled: () => {

@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { Portrait } from '../icons/portraits.tsx'
 import type { Sending } from '../parts/drafts.ts'
 import { LinksProvider, TextLink } from '../parts/link.tsx'
@@ -55,7 +55,7 @@ const holders: Record<string, AgentNow> = { 'TST-21': crew.c, 'TST-34': { ...cre
     names begin alike, `&long=1` gives the rooms long names, and with `&strangers=1` people from outside write on TST-14 who call
     themselves as somebody here is called. `&away` is a server that doesn't answer, `&fails` one
     that says no, `&slow` one that takes its time. A test says what somebody else does with the
-    event `gallery-do`. */
+    event `gallery-do`. With `&late=1` the server has taken something before the page shows it. */
 export function RoomsGallery() {
   useLook(askedLook())
   const [store] = useState(madeUp)
@@ -121,6 +121,12 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
   const [making, setMaking] = useState<{ kind: 'decision' | 'fact'; said: SaidView } | null>(null)
   const [retired, setRetired] = useState<readonly number[]>([])
   const { all: sendings, send } = useSendings(store)
+  /** With `&late=1` the page hears of what was taken only when a test says `shows`. */
+  const shows = useRef<() => void>(undefined)
+  const show = (does: () => void) => {
+    if (asked.has('late')) shows.current = does
+    else does()
+  }
   const next = useMemo(() => {
     let last = 5000
     return () => ++last
@@ -162,6 +168,8 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
     'circle-ends': () => { setCircle(null) },
     'circle-begins': () => { setCircle(theCircle) },
     'agent-gone': () => { setRetired([1]) },
+    'agent-back': () => { setRetired([]) },
+    shows: () => { shows.current?.() },
     'answered': () => { answered('All 60') },
     away: () => { setOff(AWAY) },
     fails: () => { store.fail(true) },
@@ -207,6 +215,9 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
     issue: issueOf,
     fileHref: (file) => `#file-${String(file.id)}`,
     madeHref: (made) => `#${JSON.stringify(made)}`,
+    useAllDrafts: store.useAllDrafts,
+    useUnsaved: store.useUnsaved,
+    write: store.write,
     question: (ask) => <Asking key={askKey(ask)} ask={ask} store={store} off={off} onTaken={answered} />,
     onSay: (what, then) => {
       send(`say ${key}`, JSON.stringify({ say: what }), () => {
@@ -223,7 +234,12 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
     },
     onAddFiles: (some) => { setFiles((now) => [...now, ...some.map((file) => ({ key: `${file.name} ${String(next())}`, name: file.name, state: 'here' as const }))]) },
     onLeaveOut: (one) => { setFiles((now) => now.filter((file) => file.key !== one)) },
-    onSettle: (talk, settled) => { send(saidKey(talk), JSON.stringify({ settle: { talk, settled } }), () => { settle(talk, 'owner', settled, Date.now()) }) },
+    onSettle: (talk, settled, then) => {
+      send(saidKey(talk), JSON.stringify({ settle: { talk, settled } }), () => {
+        then()
+        show(() => { settle(talk, 'owner', settled, Date.now()) })
+      })
+    },
     isLoading,
     onEarlier: () => {
       if (!asked.has('slow')) setFirst(first + 50)
@@ -234,7 +250,12 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
       there.seen = [...(there.seen ?? []), `${key} ${saidKey(upto)}`]
       setRooms((now) => (now.some((one) => roomKey(one.room) === key && one.new > 0) ? now.map((one) => (roomKey(one.room) === key ? { ...one, new: 0 } : one)) : now))
     },
-    onLeaveCircle: () => { send('circle', JSON.stringify({ leave_circle: circle?.room }), () => { setCircle(null) }) },
+    onLeaveCircle: (one, then) => {
+      send('circle', JSON.stringify({ leave_circle: one.room }), () => {
+        then()
+        show(() => { setCircle(null) })
+      })
+    },
     onCopyLine: (who) => { say(`Copied a line for ${everybody.find((one) => one.id === who)?.name ?? ''}`) },
     onCopyLink: (one) => { say(`Copied a link to ${saidKey(one)}`) },
     onMake: (kind, one) => { make(kind, one, one.text) },

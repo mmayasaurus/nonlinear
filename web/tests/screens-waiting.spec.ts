@@ -1333,6 +1333,22 @@ test('“Leave it” in the Inbox goes out once, and a no is said beside it', as
   await expect(option(page, /in the room of TST-34/)).toHaveCount(0)
 })
 
+test('“Leave it” in the Inbox isn’t sent again before the line goes', async ({ page }) => {
+  await open(page, 'InboxCircle', { late: '1' })
+  await option(page, /in the room of TST-34/).click()
+  await title(page, 'agent-g and agent-f went back and forth 3 times')
+  await button(page, 'Leave it').focus()
+  await page.keyboard.press('Enter')
+  await expect(sent(page).filter({ hasText: 'leave_circle' })).toHaveCount(1)
+  // The server has answered, and the line is still there.
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 700)))
+  await page.keyboard.press('Enter')
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 200)))
+  await expect(sent(page).filter({ hasText: 'leave_circle' })).toHaveCount(1)
+  await meanwhile(page, 'shows')
+  await expect(option(page, /in the room of TST-34/)).toHaveCount(0)
+})
+
 for (const [look, size] of [[{ mode: 'light' }, { width: 1280, height: 720 }], [{ mode: 'dark' }, { width: 1280, height: 720 }], [{ font: 'lexend' }, { width: 960, height: 640 }]] as const) {
   test(`what two agents said when they went back and forth can be read, ${JSON.stringify(look)}`, async ({ page }) => {
     await page.setViewportSize(size)

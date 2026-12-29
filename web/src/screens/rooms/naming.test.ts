@@ -48,6 +48,8 @@ test('the list for what is typed so far', () => {
 test('a name takes the place of what was typed', () => {
   expect(withName('look @ag', 5, 8, 'agent-a')).toEqual({ text: 'look @agent-a ', caret: 14 })
   expect(withName('look @ag please', 5, 8, 'agent-a')).toEqual({ text: 'look @agent-a please', caret: 14 })
+  // The caret stays in the line in which the name stands.
+  expect(withName('look @ag\nplease', 5, 8, 'agent-a')).toEqual({ text: 'look @agent-a \nplease', caret: 14 })
 })
 
 test('whoever is typed out whole is marked first, then an agent, and never everybody', () => {
