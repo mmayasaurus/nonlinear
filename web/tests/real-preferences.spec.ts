@@ -1206,7 +1206,7 @@ test.describe('the history', () => {
 
   test('a whole part without a single issue is asked for again too', async ({ nonlinear, openWindow }) => {
     // Nothing but what the owner is called. No line of it is about an issue.
-    for (let made = 0; made < 1_000; made++) await nonlinear.call({ owner: { call_owner: { name: `Fred ${String(made)}` } } })
+    for (let made = 0; made < 1_000; made++) await nonlinear.call({ owner: { call_owner: { name: `Captain ${String(made)}` } } })
     const page = await openWindow({ path: '/history', mayComplain: true })
     const earlier = page.getByRole('button', { name: 'Show earlier ones' })
     for (let count = 100; count <= 800; count += 100) {
