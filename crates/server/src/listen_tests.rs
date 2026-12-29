@@ -5,7 +5,7 @@ use std::future::poll_fn;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::TcpStream;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, Barrier};
 use std::time::Duration;
 
 use axum::body::{Body, to_bytes};
@@ -324,6 +324,51 @@ async fn whoever_takes_no_answer_goes_although_they_have_said_more() {
     assert!(here.link.makes_way());
     let flushed = poll_fn(|context| Pin::new(&mut here).poll_flush(context)).await;
     assert_eq!(flushed.unwrap_err().kind(), ErrorKind::ConnectionAborted);
+}
+
+/// More come at once than a short queue holds, while nobody takes them. Each of them says all it
+/// has to say and hangs up. Linux tells them that all went well also if the queue is full, and
+/// then throws some of them away. A Mac lets them wait outside.
+#[tokio::test(flavor = "multi_thread")]
+async fn whoever_got_in_is_heard_however_many_came_at_once() {
+    const MANY: usize = 400;
+    let listener = listen(0).await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let ready = Arc::new(Barrier::new(MANY));
+    let senders: Vec<_> = (0..MANY)
+        .map(|_| {
+            let ready = Arc::clone(&ready);
+            std::thread::spawn(move || {
+                ready.wait();
+                TcpStream::connect(address)?.write_all(b"GET")
+            })
+        })
+        .collect();
+    // Until all of them have hung up, or no more get in.
+    let since = Instant::now();
+    while !senders.iter().all(std::thread::JoinHandle::is_finished) && since.elapsed() < YOUNG {
+        sleep(Duration::from_millis(5)).await;
+    }
+    for heard in 0..MANY {
+        let next = timeout(PATIENCE.silence, listener.accept()).await;
+        let (stream, _) = next
+            .unwrap_or_else(|_| panic!("only {heard} came"))
+            .unwrap();
+        let mut bytes = [0; 3];
+        let mut read = 0;
+        while read < bytes.len() {
+            stream.readable().await.unwrap();
+            match stream.try_read(&mut bytes[read..]) {
+                Ok(0) => panic!("number {heard} was cut off"),
+                Ok(more) => read += more,
+                Err(error) => assert_eq!(error.kind(), ErrorKind::WouldBlock),
+            }
+        }
+        assert_eq!(&bytes, b"GET");
+    }
+    for sender in senders {
+        sender.join().unwrap().unwrap();
+    }
 }
 
 /// Asks how the server is, without a key, and waits for all of the answer. None comes on a

@@ -17,7 +17,7 @@ use futures_util::task::AtomicWaker;
 use nonlinear_core::CoreError;
 use rustix::net::{RecvFlags, recv};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::{Instant, Sleep, sleep, timeout};
 
@@ -48,23 +48,33 @@ const FOR_EVER: Duration = Duration::from_secs(24 * 60 * 60);
 /// How often whoever waits for room asks again.
 const AGAIN: Duration = Duration::from_millis(50);
 
+/// So many connections can wait until the server takes them. Usually it is 128. When Linux has
+/// no room for one more, it tells the sender that all went well, and can throw away what they
+/// send: of 400 at once, about 80 to 115 never came. A Mac lets them wait outside, and never has
+/// more than 128 here.
+const QUEUE: u32 = 1024;
+
 /// Listens on this Mac's own address, where no other computer can reach it.
 pub async fn listen(port: u16) -> Result<TcpListener, CoreError> {
-    TcpListener::bind((Ipv4Addr::LOCALHOST, port))
-        .await
-        .map_err(|error| {
-            CoreError::Invalid(match error.kind() {
-                ErrorKind::AddrInUse => format!(
-                    "Port {port} is already in use on this Mac, so Nonlinear didn't start. If \
-                     another copy of it is running, stop that one first. Otherwise set \
-                     NONLINEAR_PORT to another number."
-                ),
-                _ => format!(
-                    "Nonlinear can't listen on port {port}, so it didn't start. Set \
-                     NONLINEAR_PORT to another number. Details: {error}"
-                ),
-            })
+    let bound = TcpSocket::new_v4().and_then(|socket| {
+        // As `TcpListener::bind` does, so that a new start gets the port at once.
+        socket.set_reuseaddr(true)?;
+        socket.bind((Ipv4Addr::LOCALHOST, port).into())?;
+        socket.listen(QUEUE)
+    });
+    bound.map_err(|error| {
+        CoreError::Invalid(match error.kind() {
+            ErrorKind::AddrInUse => format!(
+                "Port {port} is already in use on this Mac, so Nonlinear didn't start. If \
+                 another copy of it is running, stop that one first. Otherwise set \
+                 NONLINEAR_PORT to another number."
+            ),
+            _ => format!(
+                "Nonlinear can't listen on port {port}, so it didn't start. Set \
+                 NONLINEAR_PORT to another number. Details: {error}"
+            ),
         })
+    })
 }
 
 /// How long a connection may stay open.
