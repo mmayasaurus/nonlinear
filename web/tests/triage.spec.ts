@@ -524,7 +524,24 @@ test('one is put away until a day, and asking back puts it away until somebody w
   expect(await hasFocus(page)).toBe(true)
 })
 
-test('while Nonlinear doesn’t answer, nothing is answered, and what is being written stays', async ({ page }) => {
+test('while Nonlinear doesn’t answer, no key and no button answers anything, and they say why', async ({ page }) => {
+  await openStill(page)
+  await pause(page)
+  await meanwhile(page, 'away')
+  await page.clock.runFor(50)
+  for (const key of ['1', '2', '3', 'h']) {
+    await page.keyboard.press(key)
+    await pause(page)
+  }
+  await expect(page.locator('.pop')).toHaveCount(0)
+  await button(page, 'Take it').click({ force: true })
+  await answered(page)
+  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  await expect(sent(page)).toHaveCount(0)
+  await title(page, first)
+})
+
+test('if Nonlinear goes while somebody writes why not, the words stay and aren’t sent', async ({ page }) => {
   await openStill(page)
   await pause(page)
   await page.keyboard.press('2')
@@ -532,16 +549,10 @@ test('while Nonlinear doesn’t answer, nothing is answered, and what is being w
   await page.keyboard.type('Not now')
   await meanwhile(page, 'away')
   await page.clock.runFor(50)
-  await expect(page.getByRole('textbox', { name: 'Why not' })).toHaveValue('Not now')
   await page.keyboard.press('Meta+Enter')
-  await page.keyboard.press('Escape')
-  await pause(page)
-  await page.keyboard.press('1')
-  await button(page, 'Take it').click({ force: true })
   await answered(page)
+  await expect(page.getByRole('textbox', { name: 'Why not' })).toHaveValue('Not now')
   await expect(sent(page)).toHaveCount(0)
-  await title(page, first)
-  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
 })
 
 test('the first time it asks whether what agents find should wait here', async ({ page }) => {
