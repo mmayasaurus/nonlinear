@@ -581,3 +581,110 @@ fn pieces_without_an_end_go_before_a_phone_that_has_said_little() {
     phone.get_mut().write_all(&list[40..]).unwrap();
     says_open(&mut phone);
 }
+
+/// The body of a request is part of it, also if nobody needs it. What comes after it is the next.
+#[test]
+fn a_body_that_nobody_needs_does_not_stop_the_next_request() {
+    let ours = Ours::new();
+    let chunked = "Transfer-Encoding: chunked\r\n";
+    let bodies = [
+        (chunked, vec!["0\r\n\r\n"]),
+        ("Content-Length: 5\r\n", vec!["a\r\n\r\n"]),
+        (
+            chunked,
+            vec!["2\r\na\n\r", "\n3\r\n\n\r\n\r\n0\r\n", "\r\n"],
+        ),
+        ("Content-Length: 6\r\n", vec!["a", "\r\n\r", "\nb"]),
+    ];
+    let door = door(&ours);
+    let after = format!("/v1/place/{}/after/0/0", door.place.as_str());
+    let requests = [
+        ("/", None),
+        ("/v1/about", Some(ours.home.as_str())),
+        (after.as_str(), Some(door.key.as_str())),
+    ];
+    for (path, key) in requests {
+        for (kind, body) in &bodies {
+            for used in [false, true] {
+                let mut stream = plain(&ours);
+                stream.set_nodelay(true).unwrap();
+                if used {
+                    ask_about(&ours, &mut stream);
+                }
+                let key = key.map_or(String::new(), |k| format!("Authorization: Bearer {k}\r\n"));
+                let head = format!("GET {path} HTTP/1.1\r\nHost: x\r\n{key}{kind}\r\n");
+                stream.write_all((head + body[0]).as_bytes()).unwrap();
+                for piece in &body[1..] {
+                    std::thread::sleep(Duration::from_millis(30));
+                    stream.write_all(piece.as_bytes()).unwrap();
+                }
+                assert_eq!(answer(&mut stream).0, "http/1.1 200 ok", "{path} {body:?}");
+                ask_about(&ours, &mut stream);
+                ask_about(&ours, &mut stream);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_file_asked_for_with_a_body_comes_whole() {
+    let ours = with_big_file(|_| ());
+    for (kind, body) in [
+        ("Content-Length: 2", "ab"),
+        ("Transfer-Encoding: chunked", "0\r\n\r\n"),
+    ] {
+        let mut stream = plain(&ours);
+        write!(
+            stream,
+            "GET /big.js HTTP/1.1\r\nHost: x\r\n{kind}\r\n\r\n{body}"
+        )
+        .unwrap();
+        // Slowly enough that the carrier has to wait with the rest.
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(answer(&mut stream).1.len(), BIG);
+        ask_about(&ours, &mut stream);
+    }
+}
+
+#[test]
+fn a_body_that_never_ends_ends_the_connection() {
+    let ours = Ours::with_limits(None, |s| s.patience = Some(Duration::from_millis(300)));
+    for used in [false, true] {
+        let mut stream = plain(&ours);
+        if used {
+            ask_about(&ours, &mut stream);
+        }
+        stream
+            .write_all(b"GET / HTTP/1.1\r\nHost: x\r\nContent-Length: 9\r\n\r\na")
+            .unwrap();
+        let (first, length) = head(&mut stream);
+        assert!(first.contains("connection: close"), "{first}");
+        stream.read_exact(&mut vec![0; length]).unwrap();
+        assert!(is_over(&mut stream));
+    }
+}
+
+#[test]
+fn an_upgrade_that_brings_a_body_is_refused() {
+    let ours = Ours::new();
+    for used in [false, true] {
+        for (kind, body) in [
+            ("Transfer-Encoding: chunked", "0\r\n\r\n"),
+            ("Content-Length: 2", "ab"),
+        ] {
+            let mut stream = plain(&ours);
+            if used {
+                ask_about(&ours, &mut stream);
+            }
+            write!(
+                stream,
+                "GET /v1/line HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+                 Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\n\
+                 {kind}\r\n\r\n{body}"
+            )
+            .unwrap();
+            assert!(head(&mut stream).0.starts_with("http/1.1 404"), "{kind}");
+            assert!(is_over(&mut stream));
+        }
+    }
+}

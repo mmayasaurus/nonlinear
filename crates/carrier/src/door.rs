@@ -38,6 +38,14 @@ impl Drop for Looking {
     }
 }
 
+/// The body of a request. It has to be read to its end before the answer, also if nobody needs
+/// it, or its rest would be taken for the next request on that connection.
+enum Coming {
+    More(Body),
+    AllHere,
+    GivenUp,
+}
+
 /// The longest JSON that says how a place is.
 const PLACE_MOST: u64 = 1024 * 1024;
 /// What the first part of an exchange, and the lengths of all, may have beside the frames.
@@ -237,23 +245,52 @@ pub(crate) async fn door(State(app): State<Arc<App>>, request: Request) -> Respo
         .extensions()
         .get::<axum::extract::ConnectInfo<Progress>>()
         .map(|info| info.0.clone());
+    let (parts, body) = request.into_parts();
+    let mut body = if body.is_end_stream() {
+        Coming::AllHere
+    } else {
+        Coming::More(body)
+    };
     if let Some(progress) = &progress {
-        progress.asked(!request.body().is_end_stream());
+        progress.asked(!matches!(body, Coming::AllHere));
     }
-    let answer = at_the_door(&app, request, progress.as_ref()).await;
+    let mut answer = at_the_door(&app, parts, &mut body, progress.as_ref()).await;
     if let Some(progress) = &progress {
-        progress.answered();
+        progress.has_shown_no_key();
+    }
+    // Don't close on a sender that is still writing. A reset would hide the
+    // refusal, including when the day starts again.
+    let not_found = answer.status() == StatusCode::NOT_FOUND;
+    let is_stranger = progress.as_ref().is_some_and(|it| it.guest.is_stranger());
+    let wait = if not_found || is_stranger {
+        app.settings.patience.unwrap_or(PATIENCE)
+    } else {
+        PATIENCE
+    };
+    let _ = read_with(&mut body, 0, &app, wait).await;
+    if not_found || matches!(body, Coming::GivenUp) {
+        let close = HeaderValue::from_static("close");
+        answer.headers_mut().insert(CONNECTION, close);
+    }
+    if let Some(progress) = &progress {
+        progress.answered(answer.status() == StatusCode::SWITCHING_PROTOCOLS);
     }
     answer
 }
 
-async fn at_the_door(app: &Arc<App>, request: Request, progress: Option<&Progress>) -> Response {
-    let (mut parts, mut body) = request.into_parts();
+async fn at_the_door(
+    app: &Arc<App>,
+    mut parts: Parts,
+    body: &mut Coming,
+    progress: Option<&Progress>,
+) -> Response {
     if parts.method == Method::GET
         && parts
             .uri
             .path_and_query()
             .is_some_and(|path| path.as_str() == "/v1/line")
+        // What comes with it would be taken for the line's first bytes.
+        && matches!(body, Coming::AllHere)
         && let Some(mut reply) = crate::boxes::lines::upgrade(app, &mut parts, progress).await
     {
         let headers = reply.headers_mut();
@@ -289,7 +326,7 @@ async fn at_the_door(app: &Arc<App>, request: Request, progress: Option<&Progres
     }
     let mut page = None;
     let answer = match Wants::read(&parts) {
-        Some(wants) => answer(app, &parts.headers, wants, &mut body, &mut page, progress).await,
+        Some(wants) => answer(app, &parts.headers, wants, body, &mut page, progress).await,
         None => Err(No::Nobody),
     };
     let mut answer = answer.unwrap_or_else(refusal);
@@ -302,23 +339,9 @@ async fn at_the_door(app: &Arc<App>, request: Request, progress: Option<&Progres
         // Whatever was found out about a page until then isn't said.
         page = None;
     }
-    // Don't close on a sender that is still writing. A reset would hide the
-    // refusal, including when the day starts again.
-    if !answer.status().is_success() {
-        let wait = if answer.status() == StatusCode::NOT_FOUND {
-            app.settings.patience.unwrap_or(PATIENCE)
-        } else {
-            PATIENCE
-        };
-        let _ = read_with(&mut body, 0, app, wait).await;
-    }
-    let not_found = answer.status() == StatusCode::NOT_FOUND;
     let headers = answer.headers_mut();
     headers.insert(CARRY_HEADER, HeaderValue::from(CARRY));
     headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    if not_found {
-        headers.insert(CONNECTION, HeaderValue::from_static("close"));
-    }
     if let Some(page) = page {
         headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, page);
         let ours = HeaderValue::from_static(CARRY_HEADER);
@@ -332,7 +355,7 @@ async fn answer(
     app: &App,
     headers: &HeaderMap,
     wants: Wants,
-    body: &mut Body,
+    body: &mut Coming,
     page: &mut Option<HeaderValue>,
     progress: Option<&Progress>,
 ) -> Result<Response, No> {
@@ -476,14 +499,21 @@ fn before(app: &App, place: &PlaceId, headers: &HeaderMap) -> Result<Response, N
 
 /// The whole body, if it has at most so many bytes. What is too much is read and thrown away,
 /// up to four pieces and a little, or the connection would break before the answer arrives.
-async fn read(body: &mut Body, most: u64, app: &App) -> Result<Bytes, No> {
+async fn read(body: &mut Coming, most: u64, app: &App) -> Result<Bytes, No> {
     read_with(body, most, app, PATIENCE).await
 }
 
-async fn read_with(body: &mut Body, most: u64, app: &App, wait: Duration) -> Result<Bytes, No> {
+async fn read_with(coming: &mut Coming, most: u64, app: &App, wait: Duration) -> Result<Bytes, No> {
     let together = app.settings.limits.together().unwrap_or(0);
-    // Take it once. On a refusal the caller drains only a body we haven't read.
-    let mut body = std::mem::take(body);
+    // Take it once. What wasn't read to its end by then never will be.
+    let mut body = match std::mem::replace(coming, Coming::GivenUp) {
+        Coming::More(body) => body,
+        Coming::AllHere => {
+            *coming = Coming::AllHere;
+            return Ok(Bytes::new());
+        }
+        Coming::GivenUp => return Err(No::Nobody),
+    };
     let patience = together.saturating_add(BESIDE).max(most);
     let all = async {
         let (mut kept, mut count) = (Vec::new(), 0);
@@ -499,6 +529,9 @@ async fn read_with(body: &mut Body, most: u64, app: &App, wait: Duration) -> Res
             } else {
                 kept = Vec::new();
             }
+        }
+        if count <= patience {
+            *coming = Coming::AllHere;
         }
         if count > most {
             return Err(No::TooBig(most));

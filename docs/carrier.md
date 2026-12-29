@@ -118,6 +118,9 @@ Use `application/json` for JSON answers and `application/octet-stream` for bundl
 Read the body before every refusal, including 400, 404, 413, 429 and 507. Throw away what
 remains, up to the largest body allowed (four times `piece` plus 1,048,576 bytes). Beyond that
 the connection may close. Otherwise the sender might never hear the refusal.
+Do the same with a body that you don't need, before any other answer: what is left
+of it would be taken for the next request. If it doesn't end in time, close the
+connection. Refuse an upgrade that brings a body, with the usual 404.
 
 **The key** for HTTP calls comes in the header `Authorization: Bearer <64 letters>`, never in an address. A line takes its keys in the first message only.
 

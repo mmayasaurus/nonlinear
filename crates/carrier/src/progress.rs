@@ -106,13 +106,22 @@ impl Progress {
         }
     }
 
-    /// The answer is made, but it hasn't gone out yet.
-    pub(crate) fn answered(&self) {
+    /// The door has looked at the request. Without a good key it is a stranger's.
+    pub(crate) fn has_shown_no_key(&self) {
         if !self.guest.has_shown_a_key.load(Ordering::Acquire) && !self.guest.is_stranger() {
             self.guest.is_a_stranger_again();
             self.guest.has_done(Done::Asked, 0);
         }
-        self.turn.send_replace(Turn::Answered);
+    }
+
+    /// The answer is made, but it hasn't gone out yet. After an upgrade no other request comes.
+    pub(crate) fn answered(&self, is_line: bool) {
+        if is_line {
+            // The request is gone. From here on the line counts.
+            self.guest.holds_nothing();
+        } else {
+            self.turn.send_replace(Turn::Answered);
+        }
     }
 }
 
