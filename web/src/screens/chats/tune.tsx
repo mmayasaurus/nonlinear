@@ -302,8 +302,8 @@ function Instructions({ page, tuner, writing, saving, returnTo, onBack }: TunePr
           look="primary"
           isPending={isSent && (saving.tune?.isSaving ?? false)}
           onPress={() => {
-            if (text === tuner.instructions && tuner.isTextThere) {
-              writing.throwAway(INSTRUCTIONS)
+            // Nothing was written.
+            if (writing.drafts[INSTRUCTIONS] === undefined) {
               onBack()
               return
             }

@@ -15,12 +15,6 @@ test('of two changes the last word counts for each setting', () => {
   expect(settings.after(has, both)).toEqual({ tuning: { fast: false }, instructions: 'New' })
 })
 
-test('what is so already isn’t sent', () => {
-  expect(settings.left(has, { tuning: { effort: 'medium', fast: false, answers: null }, instructions: 'Old' })).toEqual({ tuning: { fast: false } })
-  expect(settings.left(has, { tuning: {}, instructions: 'New' })).toEqual({ tuning: {}, instructions: 'New' })
-  expect(settings.left(has, { tuning: { effort: 'medium', answers: null } })).toBeUndefined()
-})
-
 test('two tunings are the same whatever comes first in them, and nothing isn’t something', () => {
   expect(isSameTuning({ a: 1, b: 'x' }, { b: 'x', a: 1 })).toBe(true)
   expect(isSameTuning({ a: 1 }, { a: 1, b: false })).toBe(false)

@@ -22,8 +22,6 @@ interface Kind<T, C extends object> {
   after: (has: T, change: C) => T
   /** Both, one after the other. */
   both: (first: C, then: C) => C
-  /** What of a change isn't so already. Nothing if all of it is. */
-  left: (has: T, change: C) => C | undefined
 }
 
 /** Settings after a change, as the server makes them of it. */
@@ -38,11 +36,6 @@ export const settings: Kind<ChatSet, ChatChange> = {
   isSame: (one, other) => one.instructions === other.instructions && isSameTuning(one.tuning, other.tuning),
   after: (has, change) => ({ tuning: changed(has.tuning, change.tuning), instructions: change.instructions ?? has.instructions }),
   both: (first, then) => ({ ...first, ...then, tuning: { ...first.tuning, ...then.tuning } }),
-  left: (has, { tuning, instructions }) => {
-    const other = Object.fromEntries(Object.entries(tuning).filter(([name, value]) => (has.tuning[name] ?? null) !== value))
-    const isNew = instructions !== undefined && instructions !== has.instructions
-    return isNew || Object.keys(other).length > 0 ? { tuning: other, ...(isNew && { instructions }) } : undefined
-  },
 }
 
 interface Wish<T, C> {
@@ -57,13 +50,13 @@ interface Wish<T, C> {
 
 /** What somebody changes in a chat. It shows at once, and stays until the server has it. One change
     goes out at a time, with nothing in it but what was changed: this window may not know yet what
-    somebody else set. What is changed while one is on its way goes out after it. If the server says
-    no, or somebody lets go of a change, only that one goes back.
+    somebody else set. For the same reason all of it goes out, also what seems to be so already: the
+    server knows whether anything changes by it. What is changed while one is on its way goes out
+    after it. If the server says no, or somebody lets go of a change, only that one goes back.
 
-    `has` is what the server has, and `of` is which model that is for: another one has other
-    settings. `send` calls `then` once the server took this. `isThere`: the server has all of this
-    change, whether it was sent or was so already. */
-export function useWish<T, C extends object>(kind: Kind<T, C>, has: T, of: string, saving: Sending | undefined, send: (it: C, then: () => void) => void, isThere?: (it: C) => void) {
+    `has` is what the server had when this window heard of it last, and `of` is which model that is
+    for: another one has other settings. `send` calls `then` once the server took this. */
+export function useWish<T, C extends object>(kind: Kind<T, C>, has: T, of: string, saving: Sending | undefined, send: (it: C, then: () => void) => void) {
   const [wish, setWish] = useState<Wish<T, C>>({})
   /** A no, with what it was about. */
   const [no, setNo] = useState<{ says: string; about: C } | null>(null)
@@ -75,30 +68,22 @@ export function useWish<T, C extends object>(kind: Kind<T, C>, has: T, of: strin
   }
   const isSaving = saving?.isSaving ?? false
   const { taken, sent, next } = wish
-  if (taken && (!kind.isSame(has, taken.had) || !kind.left(has, taken.it))) setWish({ sent, next })
+  if (taken && (!kind.isSame(has, taken.had) || kind.isSame(kind.after(has, taken.it), has))) setWish({ sent, next })
   else if (sent && !isSaving) {
     // A no, or somebody let go of it in the list of what isn't saved. Then no answer ever comes.
     if (saving?.refused !== undefined) setNo({ says: saving.refused, about: sent.it })
     setWish({ taken, next })
   }
 
-  /** What the server has, as far as this window knows. */
-  const there = taken ? kind.after(has, taken.it) : has
   const goOut = useEffectEvent(() => {
     if (next === undefined) return
-    const it = kind.left(there, next)
-    if (it === undefined) {
-      setWish({ taken })
-      isThere?.(next)
-      return
-    }
+    const it = next
     const out = { it }
     setWish({ taken, sent: out })
     send(it, () => {
       setWish((now) => (now.sent === out ? { next: now.next, taken: { it: now.taken ? kind.both(now.taken.it, it) : it, had: now.taken?.had ?? has } } : now))
       // Saved after all, from the list of what isn't saved.
       setNo((before) => (before?.about === it ? null : before))
-      isThere?.(next)
     })
   })
   const isWaiting = next !== undefined && !sent && !isSaving

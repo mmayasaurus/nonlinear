@@ -195,6 +195,32 @@ for (const isTurnedOff of [true, false]) {
   })
 }
 
+test('“New chat” keeps what was set for each model, also after a look at another one', async ({ page }) => {
+  await open(page, 'chats')
+  await press(page, 'New chat')
+  await which(page).fill('sonnet 2')
+  await expect(page.getByRole('option')).toHaveCount(1)
+  const fast = page.getByRole('switch', { name: 'Fast mode. This is real money, also on a plan.' })
+  await fast.focus()
+  await page.keyboard.press('Space')
+  await expect(fast).not.toBeChecked()
+  await which(page).fill('astra')
+  await expect(fast).toHaveCount(0)
+  await press(page, 'Medium')
+  await page.getByRole('slider', { name: 'Effort' }).focus()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Escape')
+  await expect(button(page, 'High')).toBeVisible()
+  await which(page).fill('sonnet 2')
+  await expect(fast).not.toBeChecked()
+  await which(page).fill('astra')
+  await expect(button(page, 'High')).toBeVisible()
+  await which(page).fill('sonnet 2')
+  await press(page, 'Start Sonnet 5.6')
+  expect(await did(page)).toEqual([['new', { model: 4, tuning: { fast_mode: false }, isTab: false }]])
+  await expect(page.locator('.chat-foot')).not.toContainText('Fast mode')
+})
+
 test('nothing is open yet: one press starts a chat, and without a model it says where they come from', async ({ page }) => {
   await open(page, 'chats')
   await expect(page.getByRole('heading', { name: 'Start a chat' })).toBeVisible()

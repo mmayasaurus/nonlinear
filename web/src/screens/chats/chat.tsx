@@ -37,7 +37,6 @@ const aModel = {
   isSame: (one: ModelView | undefined, other: ModelView | undefined) => one?.id === other?.id,
   after: (_: ModelView | undefined, to: ModelView): ModelView | undefined => to,
   both: (_: ModelView, last: ModelView) => last,
-  left: (has: ModelView | undefined, to: ModelView) => (has?.id === to.id ? undefined : to),
 }
 
 /** One chat. It fills what it stands in, from 320 pixels on, and several of them can stand on one

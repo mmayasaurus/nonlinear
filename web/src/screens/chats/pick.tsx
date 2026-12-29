@@ -53,9 +53,9 @@ interface NewChatProps extends PickProps {
 
 /** A new chat: which model, and what for. */
 export function NewChat({ onStart, hasTabs = false, ...pick }: NewChatProps) {
-  /** Only what is changed here. All else is as usual. */
-  const [set, setSet] = useState<{ model: number; change: Tuning } | null>(null)
-  const changeOf = (model: ModelView) => (set?.model === model.id ? set.change : null)
+  /** Only what is changed here, for each model by its number. All else is as usual. */
+  const [set, setSet] = useState<Readonly<Record<number, Tuning>>>({})
+  const changeOf = (model: ModelView) => set[model.id] ?? null
   return (
     <Pick
       {...pick}
@@ -80,7 +80,7 @@ export function NewChat({ onStart, hasTabs = false, ...pick }: NewChatProps) {
         const { free, money } = byMoney(model, about)
         const { small } = inSmallWindow(free)
         const tuning = changed(model.usual, changeOf(model) ?? {})
-        const change = (name: string, value: string | number | boolean) => { setSet({ model: model.id, change: { ...changeOf(model), [name]: value } }) }
+        const change = (name: string, value: string | number | boolean) => { setSet((all) => ({ ...all, [model.id]: { ...all[model.id], [name]: value } })) }
         // It would be on from the first message.
         const paid = money.filter((one) => valueOf(plainSetting(one), model.usual) === true)
         return (

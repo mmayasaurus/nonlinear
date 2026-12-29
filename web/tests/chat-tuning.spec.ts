@@ -10,7 +10,8 @@ async function open(page: Page, hash: string, look: Record<string, string> = {})
   await sayHeld(page)
   page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
-  const query = new URLSearchParams({ only: 'chats', mode: 'light', ...look })
+  // `LATE=1 npx playwright test tests/chat-tuning.spec.ts`: each yes comes before the chat as it is then.
+  const query = new URLSearchParams({ only: 'chats', mode: 'light', ...(process.env['LATE'] && { late: '1' }), ...look })
   await page.goto('about:blank')
   await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}#${hash}`)
   await expect(page.getByRole('main')).toBeVisible()
@@ -80,7 +81,7 @@ test('“Reset” and “Use for new chats”', async ({ page }) => {
   await press(page, 'Reset')
   await expect(small(page)).not.toContainText('New chats with this model begin like this now.')
   await expect(page.getByRole('switch', { name: 'Fast' })).not.toBeChecked()
-  expect(await did(page)).toEqual([['usual', { fast: true }], tuned({ fast: null })])
+  expect(await did(page)).toEqual([['usual', { fast: true }], tuned({ effort: null, fast: null, answers: null })])
 })
 
 test('a no stands in the window, and what the model has comes back', async ({ page }) => {
@@ -267,6 +268,7 @@ for (const [kind, look, says] of [['marked as paid', {}, 'This is real money'], 
       await expect(small(page)).toHaveCount(0)
     }
     await set(first, async () => { await space(page, fast) })
+    await expect(first).toHaveAccessibleName('Model: Opus 5.6, High, Fast mode')
     // Now the second one knows that it is on. Then it is turned off in the first one.
     await tell(page, 'gallery-knows')
     await set(first, async () => { await space(page, fast) })
@@ -279,6 +281,85 @@ for (const [kind, look, says] of [['marked as paid', {}, 'This is real money'], 
     await expect(first).toHaveAccessibleName('Model: Opus 5.6, Extra high')
     await expect(model).toHaveAccessibleName('Model: Opus 5.6, Extra high')
     expect((await did(page)).at(-1)).toEqual(tuned({ effort: 'extra_high' }))
+  })
+}
+
+/** “Fast mode” is asked for, and the effort goes one step up meanwhile. `isSaved`: from “Extra high”,
+    which the server has, and else from its usual. */
+const stepUp = async (page: Page, isSaved: boolean) => {
+  await open(page, 'chats/code', { wait: '1', late: '1' })
+  await press(page, /^Model: Opus/)
+  if (isSaved) {
+    await slider(page, 'Effort').focus()
+    await page.keyboard.press('ArrowRight')
+    await answer(page)
+  }
+  await space(page, page.getByRole('switch', { name: /^Fast mode/ }))
+  await slider(page, 'Effort').focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(slider(page, 'Effort')).toHaveAttribute('aria-valuetext', isSaved ? 'Max' : 'Extra high')
+}
+for (const [how, isSaved, back, sent, says] of [
+  ['one step back', true, (page: Page) => page.keyboard.press('ArrowLeft'), { effort: 'extra_high' }, 'Extra high'],
+  ['“Reset”', false, (page: Page) => press(page, 'Reset'), { effort: null }, 'High'],
+] as const) {
+  test(`the last press goes out as it was pressed, also if a yes is here before the chat: ${how}`, async ({ page }) => {
+    await stepUp(page, isSaved)
+    await back(page)
+    // The yes to the switch, and the chat with it. Then the yes to the step up.
+    await answer(page)
+    await expect(page.getByRole('switch', { name: /^Fast mode/ })).toBeChecked()
+    await answer(page)
+    await expect.poll(async () => (await did(page)).at(-1)).toEqual(tuned(sent))
+    await answer(page)
+    await expect(slider(page, 'Effort')).toHaveAttribute('aria-valuetext', says)
+    // And so it stays.
+    await page.keyboard.press('Escape')
+    await expect(small(page)).toHaveCount(0)
+    await expect(button(page, `Model: Opus 5.6, ${says}, Fast mode`)).toBeVisible()
+    await page.waitForFunction((since) => performance.now() - since > 300, await page.evaluate(() => performance.now()))
+    await expect(button(page, `Model: Opus 5.6, ${says}, Fast mode`)).toBeVisible()
+  })
+}
+
+test('“Reset” in a window that doesn’t know yet what was set in another one still goes out', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await open(page, 'chats/code', { two: '1' })
+  const models = page.getByRole('button', { name: /^Model: Opus/ })
+  await models.first().focus()
+  await page.keyboard.press('Enter')
+  await slider(page, 'Effort').focus()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Escape')
+  await expect(small(page)).toHaveCount(0)
+  await expect(models.last()).toHaveAccessibleName('Model: Opus 5.6, High')
+  await models.last().focus()
+  await page.keyboard.press('Enter')
+  await press(page, 'Reset')
+  await tell(page, 'gallery-hears')
+  await expect(slider(page, 'Effort')).toHaveAttribute('aria-valuetext', 'High')
+  await page.keyboard.press('Escape')
+  await expect(models.first()).toHaveAccessibleName('Model: Opus 5.6, High')
+})
+
+for (const [what, first, last] of [['How many words to pick from, as a number', '50', '64'], ['Stops at', 'The end', '']] as const) {
+  test(`what is typed goes out, also if the old value shows again for a moment: ${what}`, async ({ page }) => {
+    await openFine(page, { wait: '1', late: '1' })
+    const line = page.getByRole('textbox', { name: what })
+    await space(page, page.getByRole('radio', { name: 'Long' }))
+    await line.fill(first)
+    await page.keyboard.press('Enter')
+    // The first yes brings a new chat, and only then the second one goes out.
+    await answer(page)
+    await expect.poll(() => did(page)).toHaveLength(2)
+    await line.fill(last)
+    await page.waitForFunction((since) => performance.now() - since > 300, await page.evaluate(() => performance.now()))
+    await answer(page)
+    await page.keyboard.press('Tab')
+    await expect.poll(() => did(page)).toHaveLength(3)
+    await answer(page)
+    await page.waitForFunction((since) => performance.now() - since > 300, await page.evaluate(() => performance.now()))
+    await expect(line).toHaveValue(last)
   })
 }
 

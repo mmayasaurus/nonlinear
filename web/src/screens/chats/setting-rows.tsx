@@ -253,6 +253,8 @@ function NumberRow({ setting, tuning, onChange, onTyping }: Of<'number'> & Pick<
   const { now, ...drag } = useDragged(Number(valueOf(setting, tuning)), (value) => { onChange(name, value) })
   /** What is typed and isn't a value yet. */
   const [typed, setTyped] = useState<string | null>(null)
+  /** What stood there when the typing began. By now the old value can show again for a moment. */
+  const [began, setBegan] = useState(now)
   const trouble = typed === null ? undefined : numberTrouble(typed, setting)
   const [isTold, setTold] = useState(false)
   const isTyping = typed !== null && asNumber(typed) !== now
@@ -271,7 +273,7 @@ function NumberRow({ setting, tuning, onChange, onTyping }: Of<'number'> & Pick<
     const number = asNumber(typed)
     setTyped(null)
     setTold(false)
-    if (number !== undefined && number !== now) onChange(name, number)
+    if (number !== undefined && (number !== now || number !== began)) onChange(name, number)
   }
   return (
     <Row name={label} says={says}>
@@ -295,7 +297,10 @@ function NumberRow({ setting, tuning, onChange, onTyping }: Of<'number'> & Pick<
           look="medium"
           inputMode="decimal"
           value={typed ?? inNumbers(now)}
-          onChange={setTyped}
+          onChange={(text) => {
+            if (typed === null) setBegan(now)
+            setTyped(text)
+          }}
           onBlur={take}
           onKeyDown={(event) => {
             if (event.key === 'Escape') {
@@ -328,6 +333,13 @@ function WordsRow({ setting, tuning, onChange, lines }: Of<'words'> & Pick<RowPr
   const hint = useId()
   const box = useRef<HTMLDivElement>(null)
   const no = lines?.noTo(name)
+  /** What stood there when the writing began, as with a number. */
+  const [began, setBegan] = useState<string | null>(null)
+  const take = (isPressed: boolean) => {
+    const text = lines?.textOf(name)
+    lines?.take(name, text === value && (began === null || text === began), isPressed)
+    setBegan(null)
+  }
   /** Whoever is in it is still writing. */
   const [isIn, setIn] = useState(false)
   useEffect(() => {
@@ -345,22 +357,23 @@ function WordsRow({ setting, tuning, onChange, lines }: Of<'words'> & Pick<RowPr
           aria-describedby={hint}
           value={lines?.textOf(name) ?? value}
           onChange={(text) => {
+            if (began === null) setBegan(value)
             if (lines) lines.write(name, text)
             else onChange(name, text)
           }}
           onFocus={() => { setIn(true) }}
           onBlur={() => {
             setIn(false)
-            lines?.take(name, value, false)
+            take(false)
           }}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
               event.preventDefault()
-              lines?.take(name, value, true)
+              take(true)
               return
             }
             // A field that goes isn't left first.
-            if (event.key === 'Escape') lines?.take(name, value, false)
+            if (event.key === 'Escape') take(false)
             event.continuePropagation()
           }}
         />

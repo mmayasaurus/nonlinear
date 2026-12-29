@@ -52,6 +52,13 @@ window.addEventListener('gallery-answer', (event) => {
 window.addEventListener('gallery-answer-last', () => { waiting.pop()?.yes() })
 window.addEventListener('gallery-let-go', () => { waiting.shift()?.letGo?.() })
 
+/** With `&late=1` the yes comes first, and the chat as it is then only a moment later. */
+const LATE = 100
+function thenFresh(shows: () => void) {
+  if (asked.has('late')) setTimeout(shows, LATE)
+  else shows()
+}
+
 const quiet: Sending = { isSaving: false, refused: undefined }
 
 /** One made-up chat, as the store of the window would have it. */
@@ -87,7 +94,8 @@ const NOT_NOW = 'Not while Nonlinear doesn’t answer'
     `gallery-chat-goes` and `gallery-model-goes` another window takes one away, by its number. What
     was asked is in `window.did`. `&two=1` shows the chat in a second window, too. That one knows
     how the chat was set at first, with `gallery-knows` how it is at that moment, and with
-    `gallery-hears` all that comes. */
+    `gallery-hears` all that comes. With `&late=1` a
+    yes is here before the chat as it is then. */
 export function ChatScreens() {
   const [place, setPlace] = useState(() => window.location.hash.slice(1))
   useLook(look())
@@ -208,9 +216,11 @@ function All({ place }: { place: string }) {
     const sends = (of: number, place: ChatPlaceOfNo, then: () => void) => { sendsIn(isSecond ? 'second' : 'saving', of, place, then) }
     const name = page.chat.name
     const tune = (tuning: Tuning, instructions: string | null) => {
-      change(id, (it) => {
-        const all = { ...it.page, tuning: changed(it.page.tuning, tuning), instructions: instructions ?? it.page.instructions }
-        return { ...it, page: all, ...(isSecond && { known: all }) }
+      thenFresh(() => {
+        change(id, (it) => {
+          const all = { ...it.page, tuning: changed(it.page.tuning, tuning), instructions: instructions ?? it.page.instructions }
+          return { ...it, page: all, ...(isSecond && { known: all }) }
+        })
       })
     }
     const does: ChatDoes = {
@@ -250,11 +260,11 @@ function All({ place }: { place: string }) {
       onUsual: (tuning, then) => { did('usual', tuning); sends(id, 'usual', then) },
       onMoney: (setting, isOn) => {
         did('money', { setting, isOn })
-        sends(id, 'money', () => { change(id, (it) => ({ ...it, page: { ...it.page, tuning: { ...it.page.tuning, [setting]: isOn } } })) })
+        sends(id, 'money', () => { thenFresh(() => { change(id, (it) => ({ ...it, page: { ...it.page, tuning: { ...it.page.tuning, [setting]: isOn } } })) }) })
       },
       onOtherModel: (model, then) => {
         did('model', model.id)
-        sends(id, 'model', () => { then(); change(id, (it) => ({ ...it, page: { ...it.page, tuning: {}, chat: { ...it.page.chat, model: model.name, place: model.place, state: 'quiet' } } })) })
+        sends(id, 'model', () => { then(); thenFresh(() => { change(id, (it) => ({ ...it, page: { ...it.page, tuning: {}, chat: { ...it.page.chat, model: model.name, place: model.place, state: 'quiet' } } })) }) })
       },
       onAskToo: (model, along, then) => {
         const files = now.files.filter(({ key }) => along?.files.includes(key))
