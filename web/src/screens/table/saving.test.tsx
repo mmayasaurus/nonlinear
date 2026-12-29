@@ -293,3 +293,94 @@ test('several changed issues go to Both one after another, and only the edited i
     wrong: true,
   }])
 })
+
+test('when the edited issue already has the wanted value, its draft is cleared even if another issue conflicts', () => {
+  const a = row('TST-14') // 6
+  const b = row('TST-15') // 4
+  const sent: Edit[][] = []
+  const putAway = vi.fn()
+  // While Several is open, an agent sets TST-14 to 33 (wanted) and changes TST-15 to 9 (conflict).
+  const nextRows = [{ ...a, fields: { ...a.fields, 2: 33 } }, { ...b, fields: { ...b.fields, 2: 9 } }]
+  function Harness() {
+    state.effects.length = 0
+    const [step, setStep] = useState(0)
+    const currentRows = step === 0 ? [a, b] : nextRows
+    const saving = useSaving({
+      its: makeIts(currentRows, ['TST-14', 'TST-15'], (e, then) => {
+        sent.push(e)
+        then?.()
+      }),
+      rows: currentRows,
+      columns,
+      find: () => null,
+      heading: () => null,
+      whereIs: (id) => `${id} isn’t here any more.`,
+      onAsk: () => undefined,
+    })
+    if (step === 0) {
+      saving.save({ id: 'TST-14', column: 'own 2' }, (its) => hoursChange.edits(its, 33), '33', {
+        seen: new Map([['TST-14', '6'], ['TST-15', '4']]),
+        typed: '33',
+        then: putAway,
+      })
+      setStep(1)
+    } else if (step === 1) {
+      flush()
+      severalAnswer(saving.asks)?.('all')
+      setStep(2)
+    }
+    return <>{saving.asks}</>
+  }
+  const html = renderToStaticMarkup(<Harness />)
+  expect(sent).toEqual([])
+  expect(putAway).toHaveBeenCalledOnce()
+  expect(html).toContain('data-both="“Hours saved” has another value by now"')
+  expect(html).toContain('TST-15')
+})
+
+test('when the edited issue already has the wanted value, its draft is cleared without waiting on other issues', () => {
+  const a = row('TST-14') // 6
+  const b = row('TST-15') // 4
+  const sent: Edit[][] = []
+  const pendingThens: ((() => void) | undefined)[] = []
+  const putAway = vi.fn()
+  // While Several is open, an agent sets TST-14 to 33 (wanted); TST-15 stays at 4 (same).
+  const nextRows = [{ ...a, fields: { ...a.fields, 2: 33 } }, b]
+  function Harness() {
+    state.effects.length = 0
+    const [step, setStep] = useState(0)
+    const currentRows = step === 0 ? [a, b] : nextRows
+    const saving = useSaving({
+      its: makeIts(currentRows, ['TST-14', 'TST-15'], (e, then) => {
+        sent.push(e)
+        pendingThens.push(then)
+      }),
+      rows: currentRows,
+      columns,
+      find: () => null,
+      heading: () => null,
+      whereIs: (id) => `${id} isn’t here any more.`,
+      onAsk: () => undefined,
+    })
+    if (step === 0) {
+      saving.save({ id: 'TST-14', column: 'own 2' }, (its) => hoursChange.edits(its, 33), '33', {
+        seen: new Map([['TST-14', '6'], ['TST-15', '4']]),
+        typed: '33',
+        then: putAway,
+      })
+      setStep(1)
+    } else if (step === 1) {
+      flush()
+      severalAnswer(saving.asks)?.('all')
+      setStep(2)
+    }
+    return <>{saving.asks}</>
+  }
+  renderToStaticMarkup(<Harness />)
+  expect(sent).toEqual([[{ what: { issue: 'TST-15' }, changes: [{ field: 'own', from: { 2: 4 }, to: { 2: 33 } }] }]])
+  // Cleared right away even though TST-15's edit hasn't answered yet.
+  expect(putAway).toHaveBeenCalledOnce()
+  // And completing TST-15's edit later doesn't call it again.
+  for (const then of pendingThens) then?.()
+  expect(putAway).toHaveBeenCalledOnce()
+})

@@ -14,6 +14,7 @@ import { useTable, type CellDrafts } from '../screens/table/use-table.tsx'
 import { usualLook, useLook } from '../theme/look.ts'
 import type { Edit } from '../wire/Edit.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
+import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { howMany } from './asked.ts'
 import { changed, useEditsOfOthers } from './issues.tsx'
 import { known as usuallyKnown, today } from './made-up.ts'
@@ -21,11 +22,57 @@ import { fields as usualFields, manyOwn, moreFields, ownRows, type OwnRow } from
 import './issues.css'
 
 /** As the server would do it with the owner's own fields. */
-function withOwn(row: OwnRow, edits: readonly Edit[]): OwnRow {
+export function withOwn(row: OwnRow, edits: readonly Edit[]): OwnRow {
   const mine = edits.filter(({ what }) => 'issue' in what && what.issue === row.id)
   if (mine.length === 0) return row
   const others = mine.map((edit) => ({ ...edit, changes: edit.changes.filter(({ field }) => (field as string) !== 'own') }))
   return { ...changed(row, others), fields: ownWith(row.fields, mine) }
+}
+
+function undoList<T>(now: readonly T[], before: readonly T[], { add, remove }: { add: readonly T[]; remove: readonly T[] }): T[] {
+  const kept = now.filter((one) => !add.includes(one))
+  return [...before.filter((one) => remove.includes(one) || kept.includes(one)), ...kept.filter((one) => !before.includes(one))]
+}
+
+/** Puts back only the fields in `edits` from `before`, keeping anything an agent changed meanwhile. */
+export function undoRows(now: readonly OwnRow[], before: readonly OwnRow[], edits: readonly Edit[]): OwnRow[] {
+  const oldById = new Map(before.map((row) => [row.id, row]))
+  return now.map((row) => {
+    const old = oldById.get(row.id)
+    const mine = old ? edits.filter(({ what }) => 'issue' in what && what.issue === row.id).flatMap(({ changes }) => changes) : []
+    if (!old || mine.length === 0) return row
+    let next: OwnRow = row
+    for (const { field, to } of [...mine].reverse()) {
+      if ((field as string) === 'own') {
+        const fields = new Map(Object.entries(next.fields))
+        for (const [id, value] of Object.entries(to as Record<string, JsonValue>)) {
+          const was = old.fields[id]
+          if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+            const restored = undoList((fields.get(id) ?? []) as number[], (was ?? []) as number[], value as { add: number[]; remove: number[] })
+            if (restored.length === 0) fields.delete(id)
+            else fields.set(id, restored)
+          } else if (was === undefined) {
+            fields.delete(id)
+          } else {
+            fields.set(id, was)
+          }
+        }
+        next = { ...next, fields: Object.fromEntries(fields) }
+      } else if (field === 'status') {
+        next = { ...next, status: old.status, status_kind: old.status_kind, finished_at: old.finished_at }
+      } else if (field === 'flagged') {
+        const was = old.flags.includes('flagged')
+        const rest: IssueRow['flags'] = next.flags.filter((flag) => flag !== 'flagged')
+        const at = old.flags.indexOf('flagged')
+        next = { ...next, flags: was ? rest.toSpliced(Math.min(at, rest.length), 0, 'flagged') : rest }
+      } else if (field === 'owners' || field === 'labels') {
+        next = { ...next, [field]: undoList(next[field] as (string | number)[], old[field] as (string | number)[], to as { add: (string | number)[]; remove: (string | number)[] }) }
+      } else {
+        next = { ...next, [field]: old[field as keyof IssueRow] }
+      }
+    }
+    return next
+  })
 }
 
 interface Given {
@@ -78,7 +125,7 @@ export function TablePage() {
     setRows((now) => now.map((row) => withOwn(row, edits)))
     toast({
       text: `${String(edits.length)} changed in one step`,
-      action: { name: 'Undo it', icon: 'undo', onPress: () => { setRows((now) => now.map((row) => before.find(({ id }) => id === row.id) ?? row)) } },
+      action: { name: 'Undo it', icon: 'undo', onPress: () => { setRows((now) => undoRows(now, before, edits)) } },
     })
   }
   useEditsOfOthers((edits) => {

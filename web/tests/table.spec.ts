@@ -110,8 +110,7 @@ test('in the smallest window, with the widest font, all can be read and pressed'
   const said = await open(page, { font: 'lexend' })
   await expect(row(page, 'TST-21')).toBeVisible()
   await expectNoBarriers(page)
-  // The edge of a heading is narrow, as an edge is. Its keys do the same.
-  for (const inside of ['.issues-bar', '.react-aria-TableBody']) expect(await expectBigEnough(page, inside)).toBeGreaterThan(3)
+  expect(await expectBigEnough(page, '.issues')).toBeGreaterThan(10)
   // What has no room ends with "…". The whole name of a heading is in its small label.
   await expect(heading(page, 'How much it helps').locator('.table-name')).toHaveAttribute('title', 'How much it helps')
   expect(said).toEqual([])
@@ -140,6 +139,19 @@ test('it says itself to VoiceOver: headings, groups with their sums, and each va
   `)
   await expect(page.getByRole('row', { name: /In progress/ }).first()).toContainText('27 hours saved')
   await expect(page.getByRole('button', { name: 'Fold In progress' })).toHaveAttribute('aria-expanded', 'true')
+})
+
+test('a person who listens hears the words of the footer hint, and only the keycaps are hidden', async ({ page }) => {
+  await open(page)
+  await goTo(page, 'TST-14', 'own 2')
+  await page.keyboard.press('Enter')
+  await expect(field(page, 'Hours saved of TST-14')).toBeVisible()
+  const foot = page.locator('.table-foot')
+  await expect(foot).toMatchAriaSnapshot(`
+    - paragraph: Enter saves and goes down Tab saves and goes right Escape leaves it as it was 15 issues
+  `)
+  await expect(foot.locator('.keys')).toHaveCount(3)
+  for (const key of await foot.locator('.keys').all()) await expect(key).toHaveAttribute('aria-hidden', 'true')
 })
 
 test('5,000 issues and 25 columns open within a second, and only what is in sight is drawn', async ({ page }) => {
@@ -306,6 +318,21 @@ for (const { column, keys, sends } of changes) {
     expect((await sent(page))[1]).toEqual(first)
   })
 }
+
+test('Undo puts back only what was changed and keeps what an agent changed meanwhile', async ({ page }) => {
+  await open(page)
+  await typeHours(page, 'TST-14', '99')
+  await expect(cell(page, 'TST-14', 'own 2')).toHaveText('99')
+  await others(page, 'TST-14', { title: 'Changed by an agent', own: { 1: 11 } })
+  await others(page, 'TST-15', { own: { 2: 44 } })
+  await expect(cell(page, 'TST-14', 'title')).toHaveText('Changed by an agent')
+  await expect(cell(page, 'TST-15', 'own 2')).toHaveText('44')
+  await page.getByRole('button', { name: 'Undo it' }).first().click()
+  await expect(cell(page, 'TST-14', 'own 2')).toHaveText('6')
+  await expect(cell(page, 'TST-14', 'title')).toHaveText('Changed by an agent')
+  await expect(cell(page, 'TST-14', 'own 1')).toHaveText('Some')
+  await expect(cell(page, 'TST-15', 'own 2')).toHaveText('44')
+})
 
 test('a status that would end a claim is asked about first, and nothing goes on until then', async ({ page }) => {
   await open(page)
@@ -840,6 +867,40 @@ test('right after an agent changed the rows, Enter doesn’t open the cell that 
   await until(page, () => expect(field(page, 'Hours saved of TST-15')).toBeVisible({ timeout: 100 }))
 })
 
+test('an agent changing another field of one’s own in the same step still triggers the keyboard pause', async ({ page }) => {
+  await still(page, { slow: '' })
+  await give(page, { table: { sort: { by: 'own 1', isDown: false } } })
+  await until(page, async () => {
+    expect((await ids(page)).slice(0, 3)).toEqual(['TST-21', 'TST-14', 'TST-34'])
+  })
+  await goTo(page, 'TST-14', 'own 2')
+  await page.clock.runFor(1000)
+  await page.keyboard.press('Enter')
+  await until(page, () => expect(field(page, 'Hours saved of TST-14')).toBeVisible({ timeout: 100 }))
+  await field(page, 'Hours saved of TST-14').fill('99')
+  await page.keyboard.press('Enter')
+  await until(page, async () => {
+    expect(await at(page)).toBe('TST-34 own 2')
+  })
+  await page.clock.runFor(100)
+  // The local edit (field 2 = 99) arrives together with an agent's change to field 1 (moving TST-14 below TST-34).
+  await others(page, 'TST-14', { own: { 1: 12, 2: 99 } })
+  await until(page, async () => {
+    expect((await ids(page)).slice(0, 2)).toEqual(['TST-21', 'TST-34'])
+  })
+  await page.keyboard.press('ArrowUp')
+  await until(page, async () => {
+    expect(await at(page)).toBe('TST-21 own 2')
+  })
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(100)
+  await expect(page.locator('.table-inside[data-open]')).toHaveCount(0)
+  // After a pause it is seen, and Enter opens it.
+  await page.clock.runFor(1000)
+  await page.keyboard.press('Enter')
+  await until(page, () => expect(field(page, 'Hours saved of TST-21')).toBeVisible({ timeout: 100 }))
+})
+
 // ---------- Several at once ----------
 
 test('a cell of twenty chosen rows changes all of them: asked first, one change, one undo', async ({ page }) => {
@@ -954,6 +1015,25 @@ test('Change all sends what stayed as seen and asks with both values for whateve
   expect(await sent(page)).toEqual([['TST-14 own {"2":33}'], ['TST-34 own {"2":33}']])
   await expect(cell(page, 'TST-15', 'own 2')).toHaveText('9')
   await expect(cell(page, 'TST-34', 'own 2')).toHaveText('33')
+})
+
+test('when the edited issue already has the wanted value, its draft is cleared even if another issue conflicts', async ({ page }) => {
+  await open(page)
+  await choose(page, 'TST-14', 'TST-15')
+  await typeHours(page, 'TST-14', '33')
+  await expect(asked(page, 2)).toBeVisible()
+  expect(await drafts(page)).toEqual(['TST-14 own 2: 33'])
+  // While the question is open, an agent sets TST-14 to 33 (already wanted) and TST-15 to 9 (conflict).
+  await others(page, 'TST-14', { own: { 2: 33 } })
+  await others(page, 'TST-15', { own: { 2: 9 } })
+  await asked(page, 2).getByRole('button', { name: 'Change all 2' }).click()
+  const question = page.getByRole('alertdialog')
+  await expect(question).toContainText('TST-15')
+  await expect.poll(() => drafts(page)).toEqual([])
+  expect(await sent(page)).toEqual([])
+  await question.getByRole('button', { name: /^Keep 9/ }).click()
+  await expect(question).toHaveCount(0)
+  expect(await drafts(page)).toEqual([])
 })
 
 test('labels of several: it says what they get and what they lose', async ({ page }) => {
@@ -1519,6 +1599,77 @@ test('a column is made wider with the pointer and with the keys, and stays so in
   await page.keyboard.press('Enter')
   await expect.poll(width).toBe(was + 70)
   expect(await kept(page)).toEqual({ widths: { due: was + 70 } })
+})
+
+test('dragging a column saves only that column, even when the title width shifts during the drag', async ({ page }) => {
+  await page.setViewportSize({ width: 1160, height: 640 })
+  await open(page)
+  await give(page, { table: { columns: ['due'], hidden: ['own 1', 'own 2', 'own 3'] } })
+  await expect(heading(page, 'Status')).toHaveCount(0)
+  const title = heading(page, 'Issue')
+  const due = heading(page, 'Due')
+  const widthOf = async (one: Locator) => Math.round((await one.boundingBox())?.width ?? 0)
+  await expect.poll(() => widthOf(title)).toBeGreaterThan(800)
+  const titleBefore = await widthOf(title)
+  const was = await widthOf(due)
+  const edge = await due.boundingBox()
+  if (!edge) throw new Error('There is no heading.')
+  await page.mouse.move(edge.x + edge.width - 4, edge.y + 18)
+  await page.mouse.down()
+  await page.mouse.move(edge.x + edge.width + 12, edge.y + 18, { steps: 3 })
+  // Narrowing the window mid-drag clamps the title width, which must not hijack the save.
+  await page.setViewportSize({ width: 1120, height: 640 })
+  await expect.poll(() => widthOf(title)).toBeLessThan(titleBefore - 20)
+  await page.mouse.move(edge.x + edge.width + 26, edge.y + 18, { steps: 3 })
+  await page.mouse.up()
+  await expect.poll(() => widthOf(due)).toBe(was + 30)
+  expect((await kept(page)).widths).toEqual({ due: was + 30 })
+  // The title was not saved and still takes what is left when the window widens.
+  await page.setViewportSize({ width: 1202, height: 640 })
+  await expect.poll(() => widthOf(title)).toBeGreaterThan(titleBefore)
+})
+
+test('the edge between two columns is 24 px wide, its line stays 2 px, and it never covers sorting', async ({ page }) => {
+  await open(page)
+  const metrics = await page.locator('.table-heading:has(.table-resizer)').evaluateAll((all) =>
+    all.map((one) => {
+      const name = one.querySelector<HTMLElement>('.table-name')
+      const resizer = one.querySelector<HTMLElement>('.table-resizer')
+      if (!name || !resizer) throw new Error('Heading is missing its label or resizer.')
+      const [nameBox, resizerBox] = [name.getBoundingClientRect(), resizer.getBoundingClientRect()]
+      const lineWidth = parseFloat(getComputedStyle(resizer, '::after').width)
+      const hitName = document.elementFromPoint(nameBox.right - 2, nameBox.top + nameBox.height / 2)
+      const hitResizer = document.elementFromPoint(resizerBox.left + 2, resizerBox.top + resizerBox.height / 2)
+      return {
+        resizerWidth: Math.round(resizerBox.width),
+        lineWidth,
+        overlaps: nameBox.right > resizerBox.left + 0.5,
+        nameHit: hitName !== null && name.contains(hitName),
+        resizerHit: hitResizer !== null && resizer.contains(hitResizer),
+      }
+    }),
+  )
+  expect(metrics.length).toBeGreaterThan(4)
+  for (const one of metrics) {
+    expect(one).toEqual({ resizerWidth: 24, lineWidth: 2, overlaps: false, nameHit: true, resizerHit: true })
+  }
+  // Clicking the right edge of a heading label sorts, while dragging the left edge of the 24 px resizer widens.
+  const due = heading(page, 'Due')
+  const nameBox = await due.locator('.table-name').boundingBox()
+  if (!nameBox) throw new Error('There is no heading label.')
+  await page.mouse.click(nameBox.x + nameBox.width - 3, nameBox.y + nameBox.height / 2)
+  await expect(due).toHaveAttribute('aria-sort', 'descending')
+
+  const hours = heading(page, 'Hours saved')
+  const was = Math.round((await hours.boundingBox())?.width ?? 0)
+  const resizerBox = await hours.locator('.table-resizer').boundingBox()
+  if (!resizerBox) throw new Error('There is no resizer.')
+  await page.mouse.move(resizerBox.x + 3, resizerBox.y + resizerBox.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(resizerBox.x + 33, resizerBox.y + resizerBox.height / 2, { steps: 4 })
+  await page.mouse.up()
+  await expect.poll(async () => Math.round((await hours.boundingBox())?.width ?? 0)).toBe(was + 30)
+  expect((await kept(page)).widths).toEqual({ 'own 2': was + 30 })
 })
 
 /** With the keys alone: up from a cell to the heading of its column, and on to the edge. */

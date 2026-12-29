@@ -178,11 +178,12 @@ export function useSaving({ its, rows, columns, find, heading, whereIs, onAsk }:
   /** Sends what stayed as seen, and sends whatever an agent changed meanwhile to `<Both>`. */
   const apply = (targets: readonly IssueRow[], asked: Asked): Saved => {
     const { same, other } = splitChanged(targets, asked.make, columnOf(asked.cell)?.change, asked.seen, known)
-    const ownIsOther = other.some(({ id }) => id === asked.cell.id)
+    const ownInSame = same.some(({ id }) => id === asked.cell.id)
+    const ownInOther = other.some(({ id }) => id === asked.cell.id)
+    if (!ownInSame && !ownInOther) asked.then?.()
     const sameEdits = asked.make(same)
     const endsClaim = endings(rows, sameEdits, known).length > 0
-    if (sameEdits.length > 0) send(sameEdits, asked.cell, ownIsOther ? undefined : asked.then)
-    else if (other.length === 0) asked.then?.()
+    if (sameEdits.length > 0) send(sameEdits, asked.cell, ownInSame ? asked.then : undefined)
     if (other.length > 0) {
       const { then, ...rest } = asked
       const added: BothAsked[] = other.map((row) => {

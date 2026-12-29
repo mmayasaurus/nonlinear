@@ -1,6 +1,6 @@
 import { createContext, use, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject, type SetStateAction } from 'react'
 import type { ColumnSize, TableState } from 'react-stately/useTableState'
-import { Cell, Column, ColumnResizer, ResizableTableContainer, Row, Table, TableBody, TableHeader, TableStateContext } from 'react-aria-components/Table'
+import { Cell, Column, ColumnResizer, ResizableTableContainer, Row, Table, TableBody, TableColumnResizeStateContext, TableHeader, TableStateContext } from 'react-aria-components/Table'
 import { Rect, TableLayout, Virtualizer } from 'react-aria-components/Virtualizer'
 import { Icon } from '../../icons/icon.tsx'
 import { IconButton } from '../../parts/button.tsx'
@@ -251,7 +251,7 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
 
   const saidRef = useRef<HTMLParagraphElement>(null)
   useInPlace({ box, say: (what) => { if (saidRef.current) saidRef.current.textContent = what }, lines, rows, groups, known, whereIs, rowHeight: height.rowHeight, openId: given?.id ?? askedOf })
-  const { widths, resizing } = useWidths({ columns, onWidth: (id, width) => { onTable(withWidth(table, id, width)) } })
+  const { widths, onResizing, resizing } = useWidths({ onWidth: (id, width) => { onTable(withWidth(table, id, width)) } })
 
   const cellAt = (target: EventTarget | null): (At & { cell: HTMLElement }) | null => {
     const cell = target instanceof Element ? target.closest<HTMLElement>('[data-column]') : null
@@ -295,6 +295,8 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
           onPointerDownCapture={(event) => {
             around.onPointerDownCapture(event)
             if (event.isPropagationStopped()) return
+            const resizer = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-resizer]')?.dataset['resizer'] : undefined
+            if (resizer !== undefined && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) onResizing(resizer)
             const its = isForCell(event)
             if (!its) return
             event.stopPropagation()
@@ -313,6 +315,8 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
             const { target } = event
             const its = cellAt(target)
             const isKey = event.key === 'Enter' && isPlainKey(event)
+            const resizer = target instanceof Element ? target.closest<HTMLElement>('[data-resizer]')?.dataset['resizer'] : undefined
+            if (resizer !== undefined && isKey) onResizing(resizer)
             if (its && isKey && (target === its.cell || its.column !== TICK)) {
               event.preventDefault()
               event.stopPropagation()
@@ -368,7 +372,7 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
                   {(one) => ('name' in one ? <Heading column={one} width={widths?.get(one.id)} most={most[one.id]} isNarrow={isNarrow} /> : one.id === TICK ? (
                     <Column id={TICK} width={TICK_WIDTH} minWidth={TICK_WIDTH} className="table-heading" data-stays>
                       <span className="unseen">Select</span>
-                      <Hands onState={(state) => { hands.current = state }} />
+                      <Hands onState={(state) => { hands.current = state }} onResizing={onResizing} />
                     </Column>
                   ) : (
                     <Column id={ADD} width={40} minWidth={40} className="table-heading table-add">
@@ -422,9 +426,9 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
           <p className="table-foot">
             {open ?? pending ? (
               <>
-                <span aria-hidden="true"><Keys press={['Enter']} /> saves and goes down</span>
-                <span aria-hidden="true"><Keys press={['Tab']} /> saves and goes right</span>
-                <span aria-hidden="true"><Keys press={['Esc']} /> leaves it as it was</span>
+                <span><Keys press={['Enter']} silent /><span className="unseen">Enter </span>saves and goes down</span>
+                <span><Keys press={['Tab']} silent /><span className="unseen">Tab </span>saves and goes right</span>
+                <span><Keys press={['Esc']} silent /><span className="unseen">Escape </span>leaves it as it was</span>
               </>
             ) : <span>Drag the edge of a heading to make a column wider.</span>}
             <span className="table-count">{isChoosing ? `${String(rows.filter(({ id }) => chosen.has(id)).length)} of ${String(count)} picked` : issues(count)}</span>
@@ -436,12 +440,14 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
   )
 }
 
-/** Hands out what React Aria knows of the table: where the focus is, for example. It is only to be
-    had inside, and the first heading is always drawn. */
-function Hands({ onState }: { onState: (state: TableState<unknown> | null) => void }) {
+/** Hands out what React Aria knows of the table: where the focus is, and which column is being
+    resized. It is only to be had inside, and the first heading is always drawn. */
+function Hands({ onState, onResizing }: { onState: (state: TableState<unknown> | null) => void; onResizing: (column: string | null) => void }) {
   const state = use(TableStateContext)
+  const resize = use(TableColumnResizeStateContext)
   useLayoutEffect(() => {
     onState(state)
+    onResizing(resize?.resizingColumn == null ? null : String(resize.resizingColumn))
   })
   return null
 }
@@ -506,7 +512,7 @@ function Heading({ column: { id, name, icon, width, narrow = width, side, chosen
             {sortDirection && <span className="table-arrow" data-to={sortDirection}><Icon name="chevron" size={13} /></span>}
           </span>
           {isTitle && <HowWide key={String(isNarrow)} />}
-          <ColumnResizer className="table-resizer" aria-label={`Width of ${name}`} />
+          <ColumnResizer className="table-resizer" data-resizer={id} aria-label={`Width of ${name}`} />
         </>
       )}
     </Column>
@@ -599,14 +605,18 @@ function Inside({ row: its, column }: { row: IssueRow; column: ShownColumn }) {
   )
 }
 
-/** The widths while somebody drags the edge of a heading. After that only the one that was
-    dragged is kept: the title goes on taking what the others leave. */
-function useWidths({ columns, onWidth }: { columns: readonly ShownColumn[]; onWidth: (id: string, width: number) => void }) {
+/** The widths while somebody drags the edge of a heading. After that only the one whose edge
+    was dragged is kept: the title goes on taking what the others leave. */
+export function useWidths({ onWidth }: { onWidth: (id: string, width: number) => void }) {
   const [widths, setWidths] = useState<ReadonlyMap<string, ColumnSize> | null>(null)
+  const active = useRef<string | null>(null)
   const began = useRef<ReadonlyMap<string, ColumnSize>>(new Map())
   const all = (sizes: ReadonlyMap<string | number, ColumnSize>) => new Map([...sizes].map(([key, size]) => [String(key), size]))
   return {
     widths,
+    onResizing: (id: string | null) => {
+      if (id !== null) active.current = id
+    },
     resizing: {
       onResizeStart: (sizes: Map<string | number, ColumnSize>) => {
         began.current = all(sizes)
@@ -615,10 +625,10 @@ function useWidths({ columns, onWidth }: { columns: readonly ShownColumn[]; onWi
         setWidths(all(sizes))
       },
       onResizeEnd: (sizes: Map<string | number, ColumnSize>) => {
-        const now = all(sizes)
-        // At the start React Aria says how wide each one is by then, also the title.
-        const one = columns.find(({ id }) => typeof now.get(id) === 'number' && now.get(id) !== began.current.get(id))
-        if (one) onWidth(one.id, Math.round(Number(now.get(one.id))))
+        const id = active.current
+        const now = id === null ? undefined : all(sizes).get(id)
+        if (id !== null && typeof now === 'number' && now !== began.current.get(id)) onWidth(id, Math.round(now))
+        active.current = null
         setWidths(null)
       },
     },
