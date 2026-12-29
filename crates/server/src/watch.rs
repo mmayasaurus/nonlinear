@@ -365,6 +365,7 @@ impl Watch {
         self.missed = 0;
         self.overflows = 0;
         self.ended = None;
+        self.said = None;
         self.shared.state().stop = true;
         self.shared.woken.notify_all();
     }

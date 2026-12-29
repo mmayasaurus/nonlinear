@@ -32,6 +32,9 @@ use crate::{
 };
 
 pub(crate) const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
+/// How long the last save waits once more for a backup of our own. With the first wait it has to
+/// fit into the ten seconds that the server gives all of this when it stops.
+const ONCE_MORE: Duration = Duration::from_secs(3);
 
 /// How many can look at the same time.
 const LOOKS: usize = 4;
@@ -368,7 +371,7 @@ impl Store {
         // Try again only if newer work was kept out. Don't wait for the whole
         // backup, which can go on copying files long after that read.
         if !all_there && copying && self.home.has_its_database() {
-            (in_use, all_there) = self.empty_the_log(BUSY_TIMEOUT)?;
+            (in_use, all_there) = self.empty_the_log(ONCE_MORE)?;
         }
         if !all_there {
             return Err(CoreError::Internal(about_path(

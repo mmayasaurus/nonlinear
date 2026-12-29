@@ -308,6 +308,7 @@ fn a_watch_says_why_before_the_system_lets_go() {
     let soon = Watching {
         look: Duration::ZERO,
         between: Duration::ZERO,
+        patience: Duration::from_secs(1),
         ..quick()
     };
     // The system has said what went wrong, but still holds up the thread.
@@ -319,7 +320,7 @@ fn a_watch_says_why_before_the_system_lets_go() {
     assert!(!watch.runs(&soon));
     assert!(!watch.can_begin_again(&soon));
     let ended = watch.ended;
-    watch.shared.state().in_order = Instant::now().checked_sub(soon.late());
+    watch.shared.state().in_order = Some(Instant::now().checked_sub(soon.late()).unwrap());
     assert_eq!(watch.is_silent(&soon), None);
     assert_eq!(watch.has_ended(), None);
 
@@ -332,10 +333,15 @@ fn a_watch_says_why_before_the_system_lets_go() {
 
 #[test]
 fn a_watch_told_to_stop_says_nothing_even_if_git_fails() {
-    let how = quick();
+    let how = Watching {
+        patience: Duration::from_secs(1),
+        ..quick()
+    };
     let (mut watch, go_on) = watch_that(Err(Why::Git));
+    watch.said = Some(Why::Git);
     watch.stop();
-    watch.shared.state().in_order = Instant::now().checked_sub(how.late());
+    assert_eq!(watch.said, None, "wanted again, it says so again");
+    watch.shared.state().in_order = Some(Instant::now().checked_sub(how.late()).unwrap());
     assert_eq!(watch.is_silent(&how), None);
     drop(go_on);
     wait_for_the_end(&watch);
@@ -934,6 +940,9 @@ fn running_out_of_system_watches_ends_the_watch_and_logs_without_crashing() {
         assert!(b.watches.round());
         assert!(!b.is_watched());
         assert_eq!(b.limit(), QUIET_UNSEEN);
+        // Then the watch lets go by itself, and that isn't said a second time.
+        b.rounds_until("the watch to let go", |b| b.watches.all[&b.tree].is_over());
+        assert!(b.watches.round());
         let lines = b.lines.lock().unwrap();
         let said = lines.iter().filter(|line| line.contains(setting));
         assert_eq!(said.count(), 1, "{lines:?}");
