@@ -1,0 +1,81 @@
+# Web addresses and host names in Nonlinear's built programs and source files.
+#
+# On pull requests and main, guards runs scripts/check-addresses.sh on quoted
+# source strings and crates/app/pages. The web job checks web/dist. The app job
+# checks the Mac app with release non inside, web/dist and crates/app/pages.
+# In both CI and Try on Linux, server-1 checks nonlinear-server, non checks non,
+# and rest checks kit-carrier.
+# Every non-comment line has the form:
+#
+#   <address-or-pattern> | <reason>
+#
+# How to add a line:
+#   - If a program calls the address, write: who asks it, when, what goes along,
+#     and how to change it.
+#   - If it is never called, start the reason with "only text, never called" and
+#     say where it comes from (license, XML namespace, help text, library error).
+#   - Use an exact address whenever possible. Use `*` only when the compiler or
+#     a font table packs adjacent bytes after a literal without a separator, and
+#     keep the pattern as narrow as it can be.
+#   - Keep each section sorted alphabetically. Remove entries when no built
+#     program or source file holds them any more.
+
+# Called by Nonlinear
+
+github.com | nonlinear-server via local gh --hostname github.com; when a repository is linked, when the owner opens the GitHub page, or when the owner lists repositories, and then about once a minute for each linked repository; sends the owner's local gh sign-in and read-only rate_limit, user/repos, and pulls queries; unlink repositories, close the GitHub page, or leave gh unconfigured to stop (no other host setting today)
+http://127.0.0.1 | nonlinear-server, non, and nonlinear-app; on every local command, window load, and owner call; sends the local bearer key and JSON or file body to this Mac only; port is set by NONLINEAR_PORT and the host stays on loopback
+http://127.0.0.1:* | nonlinear-server, non, and nonlinear-app; on every local command, window load, carrier example, and owner call (also in source format templates); sends the local bearer key and JSON or file body to this Mac only; port is set by NONLINEAR_PORT and the host stays on loopback
+https://api.github.com/* | nonlinear-server via local gh (crates/server/src/gh.rs); when following Link: rel="next" pagination while polling a linked repository (about once a minute) or listing repositories from the GitHub page; sends the owner's local gh sign-in, ETag, and read-only repo or pull queries; unlink repositories or leave gh unconfigured to stop (* covers adjacent binary bytes after the / literal)
+
+# Nonlinear: only text, never called
+
+claude.ai | only text, never called (crates/server/src/programs.rs: matches the authMethod string printed locally by claude auth status)
+cli.github.com | only text, never called (crates/core/src/troubles.rs and crates/server/src/github.rs: help text telling the owner where to install gh)
+https://app.example | only text, never called (crates/carrier/src/boxes.rs: example address in an error message for app_at)
+https://docs.z.ai/devpack/tool/claude* | only text, never called (crates/server/src/programs.rs: link to the GLM setup guide for own-key GLM accounts, opened in the browser only when clicked; * covers adjacent binary bytes)
+https://github.com/ | only text, never called (crates/core/src/pulls.rs: prefix for pull-request links shown in the window and opened in the browser only when clicked)
+https://github.com/{repo}/pull/{number} | only text, never called (crates/core/src/pulls.rs source format template for pull-request links shown in the window and opened in the browser only when clicked)
+
+# Fonts: only text, never called
+
+http://www.sansoxygen.com | only text, never called (Nunito.ttf name table: font designer URL)
+https://github.com/JetBrains/JetBrainsMono | only text, never called (JetBrainsMono.ttf name table: font repository URL)
+https://github.com/googlefonts/lexend | only text, never called (Lexend.ttf name table: font repository URL)
+https://github.com/googlefonts/nunito | only text, never called (Nunito.ttf name table: font repository URL)
+https://scripts.sil.org/OFL* | only text, never called (JetBrainsMono.ttf, Lexend.ttf, and Nunito.ttf name tables: SIL Open Font License 1.1 URL; * covers adjacent name-table bytes)
+https://www.jetbrains.com | only text, never called (JetBrainsMono.ttf name table: font vendor URL)
+https://www.lexend.com | only text, never called (Lexend.ttf name table: font project URL)
+
+# Libraries: Apple plist (only text, never called)
+
+http://www.apple.com/DTDs/PropertyList-1.0.dtd | only text, never called (plist crate and Nonlinear.app Info.plist: Apple XML property list DTD)
+
+# Libraries: clap (only text, never called)
+
+https://github.com/clap-rs/clap/issues* | only text, never called (clap crate inside non: bug-report URL in internal panic messages; * covers adjacent binary bytes)
+
+# Libraries: React (only text, never called)
+
+http://www.w3.org/1998/Math/MathML | only text, never called (React DOM in web/dist: W3C MathML XML namespace)
+http://www.w3.org/1999/xlink | only text, never called (React DOM in web/dist: W3C XLink XML namespace)
+http://www.w3.org/2000/svg | only text, never called (React DOM in web/dist and app SVG icons: W3C SVG XML namespace)
+http://www.w3.org/XML/1998/namespace | only text, never called (React DOM in web/dist: W3C XML namespace)
+https://react.dev/errors/ | only text, never called (React in web/dist: error-decoder link in runtime error messages)
+
+# Libraries: React Router (only text, never called)
+
+http://localhost | only text, never called (React Router in web/dist: a stand-in base so that `new URL` can take a path apart)
+https://github.com/ungap/url-search-params | only text, never called (React Router in web/dist: advice in a warning for browsers without URLSearchParams)
+https://reactrouter.com/en/main/routers/picking-a-router | only text, never called (React Router in web/dist: help link in an error message for programmers)
+
+# Libraries: Tauri (only text, never called)
+
+https://github.com/tauri-apps/muda | only text, never called (muda crate inside nonlinear-app: repository URL in accelerator documentation string)
+https://github.com/tauri-apps/tauri/issues/2549#issuecomment-1250036908 | only text, never called (tauri crate inside nonlinear-app: issue comment link in drag script)
+https://github.com/tauri-apps/tauri/issues/8306 | only text, never called (tauri crate inside nonlinear-app: issue link in drag script)
+https://github.com/tauri-apps/wry/blob/a0403b9e2f1ff9d73be7dce1184f058afcaa1d82/src/lib.rs#L1130 | only text, never called (tauri crate inside nonlinear-app: source comment link in IPC script)
+https://github.com/whatwg/html/issues/7428 | only text, never called (tauri crate inside nonlinear-app: HTML spec issue link in IPC script)
+
+# Libraries: urlpattern (only text, never called)
+
+http://dummy.test* | only text, never called (urlpattern crate inside nonlinear-app: placeholder base URL used locally to parse URL patterns; * covers adjacent binary bytes)
