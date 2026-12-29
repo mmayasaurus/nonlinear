@@ -381,6 +381,18 @@ pub(crate) fn count_anew(tx: &Tx, step: i64, checks_before: &[i64]) -> Result<()
             }
         }
     }
+    // An issue waits for one check, however many of its lines are open again: the newest one
+    // is the wait of today. If this step is taken back, the older one opens again.
+    tx.conn.execute(
+        "UPDATE inbox SET done_at = ?1, done_step = ?2
+         WHERE kind = 'needs_your_check' AND done_at IS NULL AND count > 0
+           AND EXISTS(
+             SELECT 1 FROM inbox newer
+             WHERE newer.whose = inbox.whose AND newer.issue_id = inbox.issue_id
+               AND newer.kind = inbox.kind AND newer.id > inbox.id AND newer.count > 0
+               AND newer.done_at IS NULL)",
+        params![tx.now, this_step(tx)],
+    )?;
     Ok(())
 }
 

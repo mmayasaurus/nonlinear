@@ -1930,6 +1930,7 @@ fn inbox_wait_walk(actions: &[WaitAction]) {
     let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-b", "two"));
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
     b.store.add_team(&owner_ctx(), "VRD", "Verdict").unwrap();
+    b.store.add_team(&owner_ctx(), "TWO", "Two waits").unwrap();
     seed(
         &b,
         "seed",
@@ -1937,6 +1938,7 @@ fn inbox_wait_walk(actions: &[WaitAction]) {
              WHERE prefix = 'TST';
            UPDATE teams SET agents_check = 1, proof_rules = '{"*":"agent"}'
              WHERE prefix IN ('OTH', 'VRD');
+           UPDATE teams SET agents_check = 0, proof_rules = '{"*":"agent"}' WHERE prefix = 'TWO';
            UPDATE sessions SET external_id = 'shared';"#,
     );
 
@@ -1968,6 +1970,24 @@ fn inbox_wait_walk(actions: &[WaitAction]) {
     b.store.claim(&z.ctx(), &i3, false, &[]).unwrap();
     b.store.check(&z.ctx(), &i3, true, "Checked 3.").unwrap();
     let verdict_event = newest_event(&b);
+
+    // Issue 4: TWO, which waited by its rule first, and by a same-run pass once agents check.
+    // So it has two lines, and each of them can come back.
+    let mut n4 = new_issue("Waited twice");
+    n4.team = Some("TWO".into());
+    let i4 = create(&b, n4);
+    finishes(&b, &a, &i4, "Built 4.");
+    let rule_event = change_it(
+        &b,
+        What::Team("TWO".into()),
+        Field::AgentsCheck,
+        json!(false),
+        json!(true),
+    )
+    .unwrap()[0];
+    b.store.claim(&z.ctx(), &i4, false, &[]).unwrap();
+    b.store.check(&z.ctx(), &i4, true, "Checked 4.").unwrap();
+    let second_verdict = newest_event(&b);
 
     let db_ids: Vec<i64> = b
         .store
@@ -2036,13 +2056,18 @@ fn inbox_wait_walk(actions: &[WaitAction]) {
         assert_eq!(worth, waiting_checks, "worth_a_notice {step_label}");
     };
 
-    // 14 undoable slots covering every way a check wait can end (plus trashing and same-run pass).
-    const SLOTS: usize = 14;
+    // 16 undoable slots covering every way a check wait can end (plus trashing and same-run pass).
+    const SLOTS: usize = 16;
     let mut first = [None; SLOTS];
     let mut latest = [None; SLOTS];
     // Slot 13 is the same-run check.pass verdict on Issue 3.
     first[13] = Some(verdict_event);
     latest[13] = Some(verdict_event);
+    // Slots 14 and 15 are the rule and the verdict of Issue 4.
+    for (slot, event) in [(14, rule_event), (15, second_verdict)] {
+        first[slot] = Some(event);
+        latest[slot] = Some(event);
+    }
 
     check_invariant("at start");
 
@@ -2207,11 +2232,68 @@ proptest::proptest! {
     #[test]
     fn waiting_check_lines_match_waiting_issues_through_every_ending_and_undo_order(
         actions in proptest::collection::vec(
-            (0..14usize, proptest::bool::ANY)
+            (0..16usize, proptest::bool::ANY)
                 .prop_map(|(slot, original)| WaitAction::Turn { slot, original }),
             10..35,
         )
     ) {
         inbox_wait_walk(&actions);
+    }
+}
+
+/// An issue that waited twice, the second time by a pass from the same run. With both endings
+/// taken back and the pass done again, it still waits once.
+#[test]
+fn an_issue_with_two_waits_stands_there_once_whatever_is_taken_back_first() {
+    use common::edits::change_it;
+    use nonlinear_core::{Field, What};
+    for rule_first in [false, true] {
+        let b = Bench::quick();
+        let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-b", "two"));
+        seed(
+            &b,
+            "seed",
+            r#"UPDATE teams SET agents_check = 0, proof_rules = '{"*":"agent"}';
+               UPDATE sessions SET external_id = 'shared';"#,
+        );
+        let open = || {
+            let open = lines(&b, EVERYTHING).into_iter();
+            let open = open.filter(|l| l.kind == InboxKind::NeedsYourCheck && l.done_at.is_none());
+            open.map(|l| l.id).collect::<Vec<_>>()
+        };
+        let notices = || b.store.worth_a_notice(0, 10).unwrap().len();
+        let undo = |event| b.store.undo(&owner_ctx(), event, None).unwrap().events[0];
+        let id = b.issue("One");
+        finishes(&b, &a, &id, "Ready.");
+        let first = open();
+        assert_eq!(first.len(), 1);
+        let agents = change_it(
+            &b,
+            What::Team("TST".into()),
+            Field::AgentsCheck,
+            json!(false),
+            json!(true),
+        );
+        let rule = agents.unwrap()[0];
+        b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+        b.store.check(&z.ctx(), &id, true, "Looks right.").unwrap();
+        let verdict = newest_event(&b);
+        let second = open();
+        assert!(second.len() == 1 && second != first);
+        let back = if rule_first {
+            undo(rule);
+            undo(verdict)
+        } else {
+            let back = undo(verdict);
+            undo(rule);
+            back
+        };
+        assert_eq!((open(), notices()), (first.clone(), 1), "{rule_first}");
+        let again = undo(back);
+        assert_eq!((open(), notices()), (second, 1), "{rule_first}");
+        assert_eq!(numbers(&b).0, 1);
+        // With that taken back too, the first wait is there again.
+        undo(again);
+        assert_eq!((open(), notices()), (first, 1), "{rule_first}");
     }
 }
