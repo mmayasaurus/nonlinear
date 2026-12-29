@@ -63,9 +63,10 @@ function Plans() {
   const store = useStore()
   const { answer: limits } = useAnswer({ window: 'limits' }, { parts: ['usage', 'crew'] })
   const tokensOp = { window: { tokens: { days: daysOf[props.span] } } } as const
-  // The titles of a few issues are in it, so it goes by those too.
+  // The titles of a few issues are in it, so it goes by those too. One that comes out of the trash
+  // isn't among them yet.
   const named = store.answered(tokensOp).answer as { issues?: { id: string }[] } | undefined
-  const { answer: said } = useAnswer(tokensOp, { parts: ['usage', 'crew'], issues: (named?.issues ?? []).map(({ id }) => id) })
+  const { answer: said } = useAnswer(tokensOp, { parts: ['usage', 'crew', 'trash'], issues: (named?.issues ?? []).map(({ id }) => id) })
   const { answer: folders } = useAnswer({ window: 'session_folders' }, { parts: ['usage', 'crew'] })
   const accounts = useMemo(() => (limits ? plansOf(limits, crew, rows) : null), [limits, crew, rows])
   const tokens = useMemo(() => tokensOf(said, { span: props.span, limits: limits ?? [], folders }), [said, props.span, limits, folders])

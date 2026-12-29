@@ -149,6 +149,21 @@ test.describe('AI plans', () => {
     expect(await isCounting(nonlinear)).toBe(true)
   })
 
+  test('the tokens are asked for again when an issue comes out of the trash, which no number here names yet', async ({ nonlinear, openWindow }) => {
+    answers(nonlinear, 1)
+    await nonlinear.call({ window: { count_tokens: { on: true } } })
+    const id = await file(nonlinear, 'Dye the wool')
+    await nonlinear.call({ owner: { trash: [{ kind: 'issue', id }] } })
+    const page = await openWindow({ path: '/usage' })
+    await expect(tokens(page)).toContainText(': 1,500 on the')
+    // What was on its way when the page opened is over.
+    await page.waitForTimeout(500)
+    let asked = 0
+    page.on('request', (one) => { if (/"window":\s*{\s*"tokens"/.test(one.postData() ?? '')) asked++ })
+    await nonlinear.call({ owner: { put_back: [{ kind: 'issue', id }] } })
+    await expect.poll(() => asked).toBeGreaterThan(0)
+  })
+
   test('new numbers don’t move the page, and while Nonlinear is away those that are there stay', async ({ nonlinear, openWindow }) => {
     answers(nonlinear, 1)
     await nonlinear.call({ window: { count_tokens: { on: true } } })
