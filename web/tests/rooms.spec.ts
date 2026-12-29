@@ -580,14 +580,15 @@ test('beside something else the talk is 320 pixels wide', async ({ page }) => {
   await expect(names(page)).toBeInViewport()
 })
 
-/** Opens a room with 500 messages in sight and writes five letters, and says how long each took. */
-async function measure(page: Page): Promise<{ opens: number; letter: number }> {
-  await open(page, 'TST-21', { many: '500', first: '500' })
-  const took = await page.evaluate(async () => {
+/** Opens a room with so many messages in sight and writes five letters, and says how long the room
+    took, and a letter. */
+async function measure(page: Page, count: number): Promise<{ opens: number; letter: number }> {
+  await open(page, 'TST-21', { many: String(count), first: String(count) })
+  const took = await page.evaluate(async (many) => {
     const drawn = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
     const began = performance.now()
     window.location.hash = 'room-everyone'
-    while (document.querySelectorAll('.room-lines > li[data-key]').length < 450) await drawn()
+    while (document.querySelectorAll('.room-lines > li[data-key]').length < many) await drawn()
     const opens = performance.now() - began
     const one = document.querySelector<HTMLTextAreaElement>('.room-write textarea')
     const all: number[] = []
@@ -601,16 +602,21 @@ async function measure(page: Page): Promise<{ opens: number; letter: number }> {
     }
     // The middle one: something else on a busy computer can come in between.
     return { opens: Math.round(opens), letter: Math.round(all.toSorted((a, b) => a - b)[2] ?? Infinity) }
-  })
-  await expect(lines(page)).toHaveCount(500)
+  }, count)
   await expect(field(page)).toHaveValue('Hello')
+  test.info().annotations.push({ type: `milliseconds with ${String(count)}`, description: JSON.stringify(took) })
   return took
 }
 
-test('a room with 500 messages in sight opens within a second, and a letter in its field takes no time', async ({ page }) => {
-  let took = await measure(page)
-  if (took.opens >= 1000 || took.letter >= 100) took = await measure(page)
-  test.info().annotations.push({ type: 'milliseconds', description: JSON.stringify(took) })
+test('a room with 500 messages in sight opens within a second', async ({ page }) => {
+  let took = await measure(page, 500)
+  if (took.opens >= 1000) took = await measure(page, 500)
   expect(took.opens).toBeLessThan(1000)
+})
+
+test('a letter in the field shows at once, also with 1,000 messages in sight', async ({ page }) => {
+  // If a letter had all messages drawn anew before it shows, it would take longer than this.
+  let took = await measure(page, 1000)
+  if (took.letter >= 100) took = await measure(page, 1000)
   expect(took.letter).toBeLessThan(100)
 })
