@@ -27,6 +27,7 @@ The approved look, and the scripts that draw it.
 - `github_issues.py`: stage 3, a repository and its issues on GitHub, an issue that is on both sides, one from a stranger
 - `moving.py`: stage 3, a team moves over from Linear: the rehearsal, the report, the yes, the last minutes, and the way back
 - `yours.py`: stage 4, make it yours: Appearance with own colors, fonts and icon sets, two more themes, calendar, table, timeline, map, saved views and favorites, tabs, the menu bar's list, a new issue from any app. Six icons are in this file and not in `kit.py` yet
+- `views.py`: stage 4, what `yours.py` left open (set `views`): the table's columns and a cell for several issues, a week and a whole day in the calendar, week and quarter in the timeline, a map that is too big, all four while they are empty; snooze, reactions, a folder of favorites, own fields; the small window from any app, and its keys. The rest of Appearance is at the end of `yours.py`
 - `rooms.py`: stages 5 and 6: rooms, who is on shift, stopping everything, and the orchestrator: giving a project one, its chat, a goal that becomes a plan, the plan while it runs
 - `lead_more.py`: stage 6, what was still missing of the orchestrator: its chat as a panel beside a board and beside an issue, what it changed with an undo for each change, a button that it offers beside a question of its own, notes that become issues, a goal while it is written; the whole plan before the yes, what changed since, a crew that is too small, a pause with an agent that rests, everything stopped, three tries that didn't work, a main branch that fails, and the log with its reasons
 - `rooms_more.py`: stage 5, what `rooms.py` doesn't have: writing `@` and a name, how far each name got, two agents that go back and forth, settled threads, an empty room, the talk between two agents, letters to an agent in another app, a plan that is nearly used up, pausing, how much agents talk with each other, taking back since a time; and the rooms on the phone, inside the tab Inbox
@@ -261,6 +262,31 @@ The owner said yes to all of these on 2026-12-26. They are on the canvas page "L
 - Shift-Option-Command-N opens the small window from any app.
 - With favorites in the sidebar, "On shift now" is one line of faces.
 - In Stamp, the paper clip has a thinner line, the pieces of the dashed square end flat, and the pointer over a screen has a gap around it. With the thick line of the others they lost their shape.
+
+The owner hasn't said yes to these yet. They are the rest of the same stage.
+
+| What | Drawings |
+|---|---|
+| Table: choosing its columns, under Display; one cell changed for several issues | `TableColumns`, `TableCell` |
+| Calendar: a week; "12 more" opened to the whole day | `CalendarWeek`, `CalendarDay`, `CalendarWeekDark`, `CalendarWeekSmall` |
+| Timeline: weeks; a quarter and more | `TimelineWeek`, `TimelineQuarter`, `TimelineWeekDark`, `TimelineSmall` |
+| Map: a piece that is too big, with an issue of another team | `MapBig`, `MapBigDark`, `MapSmall` |
+| All four while they are empty | `ViewsEmpty` |
+| Snooze: until when; how such an issue looks; all of them; small: an agent has it, so it asks first | `Snooze`, `Snoozed`, `SnoozedList`, `SnoozeDark`, `SnoozeSmall` |
+| Reactions; a favorite goes into another folder; small: tabs, two of them pinned | `Reactions`, `FavoriteFolder`, `TabsSmall` |
+| Own fields: in a team's settings, and on an issue | `TeamFields`, `IssueFields`, `IssueFieldsDark` |
+| The small window from any app: just opened, finding, added, not saved; choosing its keys, and what it says to them | `QuickStates`, `QuickStatesDark`, `KeysChoose`, `KeysAnswers` |
+| Appearance: the saved looks and the menu of one; one gets another name, one is in the trash; the dark side while the window is light | `LookSaved`, `LookRename`, `LookDarkSide`, `LookSavedDark`, `LookColorsSmall` |
+| Appearance: the two fonts for code; your Mac's own font, and a file that can't be used | `LookFontsCode`, `LookFontsMac`, `LookFontsSmall` |
+
+- **Today is Wednesday, December 16, 2026 in these,** and December 26 in the approved ones of this stage. So the same issue is due ten days earlier here.
+- **Settings stand in the frame with the list at the left** (`lookframe`). The three pages of Appearance keep their names. The words are those of the newer plan: "Save this look…", "Match this Mac", "tight rows".
+- **Timeline:** a dashed, pale bar begins on the day somebody began, because nobody planned a beginning. A diamond has a day it is due and no beginning. A project that begins later than there is room for is named at the right edge. A folded project says in words that one of its issues is late.
+- **Map:** with more than 500 issues in one piece, only the longest chain and two steps around it are drawn. "31 more" at a box draws what hangs on it. An issue of another team says which team.
+- **Snooze** has four times and "No date". What happens on the issue wakes it early. Its status stays what it was.
+- **Reactions** are the owner's only, for now, so they have no number.
+- **Own fields** stand between two lines on an issue, after its project and before who checks it, as in the plan "One page, several plans". A value that an agent filled in says whose it is.
+- **Not drawn:** two people or agents who change the same cell (it is `BothShort`), and the question whether the beginning moves too when an issue is dragged before it.
 
 ### Stages 5 and 6: rooms and the orchestrator
 
