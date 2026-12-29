@@ -11,7 +11,9 @@ import { useThrowAway } from './thrown-away.ts'
 import { toast } from './toast.tsx'
 import './you-were-writing.css'
 
-interface YouWereWritingProps extends Pick<Drafting, 'drafts' | 'write' | 'throwAway'> {
+interface YouWereWritingProps extends Pick<Drafting, 'drafts' | 'throwAway'> {
+  /** Puts a draft back on Undo, with the `from` it kept. */
+  write: (name: string, text: string, from: string) => void
   /** Says of each draft, by its name, where it was written, if that place isn't on the page
       any more: "in a line of Done means that was taken away since". Nothing for a draft whose
       place is still there. The words go on from "You were writing". */

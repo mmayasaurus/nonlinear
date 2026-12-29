@@ -1191,6 +1191,24 @@ test('a no to a suggestion is said also after another issue was opened', async (
   await expect(page.locator('.toast')).toContainText('Priority High wasn’t set on TST-53.')
 })
 
+test('a no to a suggestion is said also when that suggestion disappears before the answer comes', async ({ page }) => {
+  for (const all of [false, true]) {
+    await openStill(page)
+    await pause(page)
+    await meanwhile(page, 'holds')
+    await use(page, 'Label Database')
+    await meanwhile(page, 'suggestion-gone')
+    if (all) await meanwhile(page, 'suggestion-gone')
+    await page.clock.runFor(100)
+    await expect(page.getByRole('listitem', { name: 'Label Database' })).toHaveCount(0)
+    await meanwhile(page, 'fails')
+    await meanwhile(page, 'answers')
+    await answered(page)
+    await expect(page.locator('.toast')).toContainText('Label Database wasn’t set on TST-53.')
+    await expect(page.locator('.toast')).toContainText('Nonlinear isn’t running.')
+  }
+})
+
 test('putting away never writes over somebody who did it meanwhile', async ({ page }) => {
   await openStill(page)
   await pause(page)

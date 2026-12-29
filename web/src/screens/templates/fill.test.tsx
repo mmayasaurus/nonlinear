@@ -4,10 +4,12 @@ import { expect, test, vi } from 'vitest'
 import type { Draft } from '../../parts/drafts.ts'
 import type { Ask, FormDraft } from './made-of.ts'
 
+import { answerTo } from './words.ts'
+
 interface LostProps {
   drafts: Readonly<Record<string, Draft>>
   gone: (name: string, draft: Draft) => string | null | undefined
-  write: (name: string, text: string) => void
+  write: (name: string, text: string, from?: string) => void
   throwAway: (name: string) => void
 }
 
@@ -83,4 +85,41 @@ test('undoing a thrown-away orphan answer after switching forms restores it into
     'Extra question?': 'More words',
   })
   expect(draft.answers.find((one) => one.template === 7)).toBeUndefined()
+})
+
+test('undoing a thrown-away multi-select orphan answer restores the original array instead of flattened text', () => {
+  let draft: FormDraft = {
+    id: 'one',
+    template: 5,
+    answers: [{ template: 5, answers: { 'Where?': ['Board', 'List'], 'Looks like json': '["Board"]' } }],
+    files: [],
+  }
+  const onChange = (next: FormDraft) => { draft = next }
+
+  const first = draw(form5, draft, onChange)
+  const orphans = Object.entries(first.drafts).filter(([name, one]) => Boolean(first.gone(name, one)))
+  expect(orphans).toHaveLength(2)
+  const whereEntry = orphans.find(([name]) => name.includes('Where?'))
+  const jsonEntry = orphans.find(([name]) => name.includes('Looks like json'))
+  if (!whereEntry || !jsonEntry) throw new Error('Missing orphan entries.')
+  const [whereKey, whereDraft] = whereEntry
+  const [jsonKey, jsonDraft] = jsonEntry
+
+  first.throwAway(whereKey)
+  const afterOne = draw(form5, draft, onChange)
+  afterOne.throwAway(jsonKey)
+
+  // Undo restores the multi-select array and keeps the plain text string as a string.
+  const afterBoth = draw(form5, draft, onChange)
+  afterBoth.write(whereKey, whereDraft.text, whereDraft.from)
+  afterBoth.write(jsonKey, jsonDraft.text, jsonDraft.from)
+
+  const restored = draft.answers.find((one) => one.template === 5)?.answers ?? {}
+  expect(restored['Where?']).toEqual(['Board', 'List'])
+  expect(answerTo({ name: 'Where?', kind: { some_of: ['Board', 'List', 'Phone'] } }, restored)).toEqual(['Board', 'List'])
+  expect(restored['Looks like json']).toBe('["Board"]')
+
+  // If the question returns and a new option was picked before Undo, both stay as an array without duplicates.
+  afterBoth.write(whereKey, 'Board\nList\n\nPhone', whereDraft.from)
+  expect(draft.answers.find((one) => one.template === 5)?.answers['Where?']).toEqual(['Board', 'List', 'Phone'])
 })
