@@ -3,7 +3,7 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import type { WholeLook } from '../src/screens/yours/made-of.ts'
 import { expectNoBarriers } from './gallery.ts'
-import { expectFocusKept, expectSent, openYours, others, sent, ZONE } from './yours.ts'
+import { expectFocusKept, expectKeysInIt, expectSent, openYours, others, sent, ZONE } from './yours.ts'
 
 test.use({ timezoneId: ZONE, viewport: { width: 1440, height: 1000 } })
 
@@ -179,6 +179,7 @@ test('a look is saved with both sides, and has its name at once', async ({ page 
 test('while a look is on its way, its name stays in the field', async ({ page }) => {
   await openYours(page, 'look', { save: 'saving' })
   await button(page, 'Save this look…').click()
+  await expectKeysInIt(page)
   await page.keyboard.type('Violet')
   await page.keyboard.press('Enter')
   await expect.poll(() => saves(page)).toBe(1)
@@ -472,6 +473,7 @@ test('a look whose font is gone says so in the list, and the page shows the usua
   await openYours(page, 'look', { part: 'fonts', own: '1' })
   await page.getByRole('option', { name: 'By hand' }).click()
   await button(page, 'Save this look…').click()
+  await expectKeysInIt(page)
   await page.keyboard.type('Letters')
   await page.keyboard.press('Enter')
   await button(page, 'Letters, your look').click()
@@ -632,17 +634,55 @@ test('nor are they if another saved look was on in between', async ({ page }) =>
   await expect.poll(() => wears(page, 'acc')).toBe('#0a7a3c')
 })
 
-test('nobody hears that colors are lost if they are saved', async ({ page }) => {
+const headings = async (page: Page, name: string) => {
+  await page.getByRole('radio', { name: 'Fonts' }).click()
+  await button(page, /^Font for headings/).click()
+  await page.getByRole('listbox', { name: 'Font for headings' }).getByRole('option', { name }).click()
+  await expect(button(page, `Font for headings: ${name}`)).toBeVisible()
+}
+
+for (const next of ['Rainy Sunday', 'Paper and ink']) {
+  test(`a font that nobody saved comes back with Undo, too: ${next} goes on`, async ({ page }) => {
+    await openYours(page, 'look', { look: 'rainy' })
+    await headings(page, 'Nunito')
+    await page.getByRole('radio', { name: 'Theme and colors' }).click()
+    await expect(button(page, 'Rainy Sunday, changed, your look')).toBeVisible()
+    // Its message goes by itself after a while.
+    await page.clock.pauseAt(STILL)
+    await pick(page, next)
+    await expect(button(page, `${next}, your look`)).toBeVisible()
+    await expect(page.locator('.toast')).toContainText('Your font wasn’t saved as a look.')
+    await button(page, 'Undo').click()
+    await expect(button(page, 'Rainy Sunday, changed, your look')).toBeVisible()
+    expect((await sent(page)).at(-1)).toEqual((await sent(page)).at(-3))
+  })
+}
+
+test('all that is one’s own comes back with one Undo, and what is saved is no loss', async ({ page }) => {
   await openYours(page, 'look', { look: 'rainy' })
+  await typeColor(page, '#0a7a3c')
+  await headings(page, 'Nunito')
   await page.getByRole('radio', { name: 'Icons and rows' }).click()
+  await page.getByRole('radio', { name: /^Stamp/ }).focus()
+  await page.keyboard.press('Space')
   await page.getByRole('radio', { name: 'Tight' }).click()
   await page.getByRole('radio', { name: 'Theme and colors' }).click()
-  await expect(button(page, 'Rainy Sunday, changed, your look')).toBeVisible()
-  // A message would go by itself after a while.
   await page.clock.pauseAt(STILL)
+  const mine = await lastLook(page)
   await pick(page, 'Rainy Sunday')
-  await expect(button(page, 'Rainy Sunday, your look')).toBeVisible()
-  await expect(page.locator('.toast')).toHaveCount(0)
+  await expect(page.locator('.toast')).toContainText('Your colors for Fleece, font, icons and row height weren’t saved as a look.')
+  await button(page, 'Undo').click()
+  await expect.poll(() => lastLook(page)).toEqual(mine)
+  await expect(button(page, 'Rainy Sunday, changed, your look')).toBeVisible()
+  // Nothing of one's own is on now, so nothing is said.
+  await openYours(page, 'look', { look: 'rainy' })
+  await page.clock.pauseAt(STILL)
+  for (const name of ['Paper and ink', 'Night shift', 'Rainy Sunday']) {
+    await page.mouse.move(5, 5)
+    await pick(page, name)
+    await expect(button(page, `${name}, your look`)).toBeVisible()
+    await expect(page.locator('.toast')).toHaveCount(0)
+  }
 })
 
 for (const [look, theme, id] of [['Rainy Sunday', 'Fleece', 'fleece'], ['Paper and ink', 'Black Sheep', 'black-sheep']] as const) {

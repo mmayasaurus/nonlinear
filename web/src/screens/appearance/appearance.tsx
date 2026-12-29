@@ -14,7 +14,7 @@ import { IconsAndRows } from './icons.tsx'
 import { LooksList, SaveLook } from './looks-list.tsx'
 import { Preview } from './preview.tsx'
 import { useWayBack } from './way-back.ts'
-import { chooseSaved, losesColors, nameOfLook, ownOf, themeAlone, useMoreContrast, useSide, wearing, withBothSides, withOwn } from './wear.ts'
+import { chooseSaved, lostBy, nameOfLook, ownOf, saidLost, themeAlone, useMoreContrast, useSide, wearing, withBothSides, withOwn } from './wear.ts'
 import './appearance.css'
 
 export type AppearancePart = 'colors' | 'fonts' | 'icons'
@@ -125,9 +125,10 @@ export function Appearance(props: AppearanceProps) {
     const before = look
     const wasOn = on
     set(chooseSaved(look, its), to)
-    // Colors that nobody saved would be gone.
-    if (losesColors(look, its, saved)) {
-      offerBack(`${called} is on`, `Your colors for ${nameOfTheme(its.theme)} weren’t saved as a look.`, ({ look: { mode } }) => ({ look: { ...before, mode }, on: wasOn }))
+    // What nobody saved would be gone.
+    const lost = lostBy(look, its, saved, on)
+    if (lost.length > 0) {
+      offerBack(`${called} is on`, saidLost(lost), ({ look: { mode } }) => ({ look: { ...before, mode }, on: wasOn }))
     }
   }
   const toTheme = (its: Side) => {

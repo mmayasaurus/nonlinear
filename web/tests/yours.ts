@@ -44,3 +44,12 @@ export const serverIsAway = (page: Page, is: boolean) =>
 
 /** The focus is somewhere on the page, and not lost. */
 export const expectFocusKept = (page: Page) => expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY')
+
+/** What is open has the keyboard. It is there a moment before that, and a key that is pressed then goes
+    nowhere. `only`: so many things are open, one in the other. */
+export async function expectKeysInIt(page: Page, only = 1) {
+  // The list of fonts that stands on the page only looks like one that is open.
+  const open = page.locator('.pop:not(.looks-list-here)')
+  await expect(open).toHaveCount(only)
+  await expect.poll(() => open.last().evaluate((one) => one.contains(document.activeElement))).toBe(true)
+}
