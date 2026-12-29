@@ -921,6 +921,10 @@ When you build a screen:
   (`web/src/screens/issues/another.ts`): search, filter, the bar for several, the question about
   claims and the focus are there already. `useTable` is the example. Its columns are one list,
   `web/src/screens/table/columns.ts`: another column is another entry, and nothing more.
+- **Lines that somebody puts in another order** are a `GridList` of React Aria with `useMoving` and
+  `MoveGrip` from `web/src/screens/table/moving.tsx`: the pointer, the keys and VoiceOver work then.
+  In a test go to the line itself first and then with Tab to its grip, as a person does. React Aria
+  begins to move at the line that had the focus last, and a `focus()` on the grip isn't that.
 - **"Nobody"** is a choice with an `id` of its own, in both directions: it comes out of
   `onChange`, and `value` needs it too, not `null`.
 - **Times:** from `web/src/parts/ago.tsx`, and `useClock` for anything else that

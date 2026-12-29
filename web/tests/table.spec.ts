@@ -798,6 +798,22 @@ test('while it is asked, the cell shows what it would say, and the second answer
   await expect(page.getByText('Drag the edge of a heading to make a column wider.')).toBeVisible()
 })
 
+test('the answer for one issue alone shows both values, if an agent changed that one meanwhile', async ({ page }) => {
+  await open(page)
+  await choose(page, 'TST-14', 'TST-15')
+  await goTo(page, 'TST-14', 'own 2')
+  await page.keyboard.press('Enter')
+  await field(page, 'Hours saved of TST-14').fill('33')
+  await others(page, 'TST-14', { own: { 2: 7 } })
+  await page.keyboard.press('Enter')
+  await asked(page, 2).getByRole('button', { name: 'Only TST-14' }).click()
+  await expect(page.getByRole('alertdialog')).toContainText('“Hours saved” has another value by now')
+  expect(await sent(page)).toEqual([])
+  await page.getByRole('button', { name: /^Keep 7/ }).click()
+  expect(await sent(page)).toEqual([])
+  await expect(cell(page, 'TST-14', 'own 2')).toHaveText('7')
+})
+
 test('labels of several: it says what they get and what they lose', async ({ page }) => {
   await open(page, { all: '' })
   await choose(page, 'TST-14', 'TST-15')
@@ -1082,6 +1098,8 @@ for (const before of ['a column was made wider', 'a column was hidden']) {
     } else {
       await showDisplay(page)
       await shownList(page).getByRole('button', { name: 'Hide Status' }).click()
+      // The line went with its button, so the focus is on the next one, and Esc is heard there.
+      await expect(shownList(page).getByRole('row', { name: 'Who has it' })).toBeFocused()
       await page.keyboard.press('Escape')
     }
     await page.getByRole('button', { name: 'Add a field' }).click()
