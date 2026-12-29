@@ -510,6 +510,10 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.d1",
                 "draft.new.7",
                 "draft.new.title",
+                "draft.new-1c3d.title",
+                "draft.new-1c3d.description",
+                "draft.new-1c3d.done_means",
+                "draft.new-1c3d.picks",
                 "draft.new.one",
                 "draft.new.two",
                 "draft.new.three",
@@ -585,6 +589,9 @@ fn independent(name: &str, from: &str) -> bool {
     matches!(about, "new" | "crew" | "made-up")
         || (about.starts_with("crew-")
             && matches!(field, "name" | "strengths" | "account" | "family"))
+        // screens/new/kept.ts keeps a new issue in parts, under a name of its own.
+        || (about.starts_with("new-")
+            && matches!(field, "title" | "description" | "done_means" | "picks"))
         || (from.is_empty() && !about.is_empty() && field.split('.').next() == Some(about))
 }
 
