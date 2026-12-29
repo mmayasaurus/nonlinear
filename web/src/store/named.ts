@@ -100,6 +100,8 @@ const calls: Record<string, (id: string) => string> = {
   end_claim: (id) => `The end of the work on ${id}`,
   mark_done: (id) => `The word that ${id} is done`,
   set_second_backup_folder: () => 'The second folder for backups',
+  answer_name_folder: () => 'Your answer about a name in a folder',
+  ask_about_folders: () => 'Whether you are asked about new folders',
 }
 
 /** What a change is about, as a sentence begins: "The priority of TST-14". */

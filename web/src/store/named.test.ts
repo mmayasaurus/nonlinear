@@ -25,6 +25,11 @@ test('filing, joining labels and the owner’s name have names of their own', ()
   expect(name({ owner: { call_owner: { name: null } } })).toBe('Your name')
 })
 
+test('what was said about names in folders has a name that tells the two apart', () => {
+  expect(name({ window: { answer_name_folder: { id: 3, counts: true } } })).toBe('Your answer about a name in a folder')
+  expect(name({ window: { ask_about_folders: { on: false } } })).toBe('Whether you are asked about new folders')
+})
+
 test('what a change is about, in words', () => {
   expect(name({ edit: [issue('TST-1', 'priority')] })).toBe('The priority of TST-1')
   expect(name({ edit: [issue('TST-1', 'title', 'description')] })).toBe('The title and the description of TST-1')

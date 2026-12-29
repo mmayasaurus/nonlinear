@@ -170,6 +170,8 @@ export function choiceOf(op: Op): string | undefined {
   if ('window' in op && typeof op.window === 'object') {
     if ('change_hooks' in op.window) return `hooks ${op.window.change_hooks.place}`
     if ('set_pref' in op.window) return prefThing(op.window.set_pref.key)
+    if ('answer_name_folder' in op.window) return `folder ${String(op.window.answer_name_folder.id)}`
+    if ('ask_about_folders' in op.window) return 'ask about folders'
   }
   if (!('owner' in op) || typeof op.owner === 'string') return undefined
   const { owner } = op
@@ -209,7 +211,11 @@ export function issuesOf(op: Op): string[] {
 export function moreOf(op: Op): 'basics' | 'drafts' | 'asks' | 'crew' | 'backups' | 'brain' | undefined {
   if (typeof op === 'string') return undefined
   if ('learn' in op) return 'brain'
-  if ('window' in op && typeof op.window === 'object' && 'change_hooks' in op.window) return 'crew'
+  if ('window' in op && typeof op.window === 'object') {
+    if ('change_hooks' in op.window) return 'crew'
+    // Turned off, it closes the questions that are open. Whoever shows the folders goes by both.
+    if ('answer_name_folder' in op.window || 'ask_about_folders' in op.window) return 'asks'
+  }
   const pref = prefOf(op)
   if ('owner' in op && typeof op.owner === 'object') {
     if ('answer' in op.owner || 'reject_report' in op.owner) return 'asks'

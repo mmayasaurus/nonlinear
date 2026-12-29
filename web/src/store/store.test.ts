@@ -5,9 +5,10 @@ import type { Field } from '../wire/Field.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import type { Op } from '../wire/Op.ts'
 import type { Reply } from '../wire/Reply.ts'
+import { callName } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { fewBasics, filing, Listed, row, type Held } from './listed.ts'
-import { asKept, isKeptIn, prefOf, textOf, writtenIn } from './ops.ts'
+import { asKept, insideOf, isKeptIn, prefOf, textOf, writtenIn } from './ops.ts'
 import { same } from './shown.ts'
 import { Store, type Patience, type PutAway } from './store.ts'
 import { words } from './words.ts'
@@ -381,6 +382,76 @@ test.each(['blocked_by', 'not_blocked_by', 'related', 'not_related', 'duplicate'
   expect(store.unsaved()).toMatchObject([{ state: 'refused', op: { edit_issue: ties } }])
   store.unsaved()[0]?.again()
   expect(held(server).call.op).toEqual({ edit_issue: { ...ties, changes: [] } })
+})
+
+const listOf = { window: 'name_folders' } as const satisfies Op
+const toFolder = (id: number, counts: boolean) => ({ window: { answer_name_folder: { id, counts } } }) satisfies Op
+const asking = (on: boolean) => ({ window: { ask_about_folders: { on } } }) satisfies Op
+
+/** A window that shows the folders, with a server that keeps what is said about them. No news of a
+    change comes to the window: it has to ask by itself. */
+async function withFolders() {
+  const server = one()
+  const now = { ask: true, folders: [{ id: 3, counts: null as boolean | null }, { id: 4, counts: null as boolean | null }] }
+  server.answers = {
+    name_folders: () => structuredClone(now),
+    ask_list: () => [],
+    answer_name_folder: (op) => {
+      const { id, counts } = insideOf(op) as { id: number; counts: boolean }
+      now.folders = now.folders.map((one) => (one.id === id ? { id, counts } : one))
+      return null
+    },
+    ask_about_folders: (op) => {
+      now.ask = insideOf(op)['on'] === true
+      return null
+    },
+  }
+  const store = await open(server)
+  store.watch(listOf, { parts: ['asks', 'prefs', 'crew'] })
+  const shown = () => store.answered(listOf).answer as unknown as typeof now | undefined
+  await until('the folders', () => shown() !== undefined)
+  return { server, store, shown }
+}
+
+test('what is said about a folder stays in the line until the window shows it, and is asked for by itself', async () => {
+  for (const [op, isShown] of [
+    [toFolder(3, true), (now: { folders: { id: number; counts: boolean | null }[] }) => now.folders[0]?.counts === true],
+    [asking(false), (now: { ask: boolean }) => !now.ask],
+  ] as const) {
+    const { server, store, shown } = await withFolders()
+    server.byHand.add('name_folders')
+    await store.call(op)
+    // The server has it, and the window still shows what was there before.
+    expect(store.unsaved()).toMatchObject([{ op, state: 'said', needsYou: false }])
+    await until('the window to ask', () => server.held.length > 0)
+    const now = shown()
+    expect(now && isShown(now)).toBe(false)
+    held(server).answer()
+    // Both in one step: there is no moment in which neither says it.
+    await until('it to be over', () => store.unsaved().length === 0)
+    const then = shown()
+    expect(then && isShown(then)).toBe(true)
+  }
+})
+
+test('a later answer to the same folder replaces the one that the server didn’t take, and no other', async () => {
+  for (const [first, again, other] of [
+    [toFolder(3, true), toFolder(3, false), toFolder(4, true)],
+    [asking(false), asking(true), toFolder(3, true)],
+  ] as const) {
+    const { server, store } = await withFolders()
+    server.byHand.add(callName(first))
+    const refused = outcome(store.call(first))
+    held(server).refuse(400, 'Not now.')
+    await refused
+    server.byHand.clear()
+    expect(store.unsaved()).toMatchObject([{ op: first, needsYou: true }])
+    await store.call(other)
+    expect(store.unsaved().some(({ op, needsYou }) => needsYou && same(op, first))).toBe(true)
+    await store.call(again)
+    expect(store.unsaved().some(({ needsYou }) => needsYou)).toBe(false)
+    await until('all to be here', () => store.unsaved().length === 0)
+  }
 })
 
 test('a title passed on after a conflict leaves the other fields and blockers to retry', async () => {
