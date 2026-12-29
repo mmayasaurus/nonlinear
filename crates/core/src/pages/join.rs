@@ -15,8 +15,8 @@ use super::compare::{
     Change, Compared, Fate, Names, Origin, Part, Side, compare, only_line_end, same_box, says,
     says_enough, tick, tick_at, with_ends,
 };
-use super::numbers;
 use super::pieces::{PieceKind, pieces};
+use super::{numbers, places};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Joined {
@@ -43,6 +43,38 @@ pub struct Place {
 /// one's words. The page keeps the line ends that it has: a program that writes others didn't
 /// change every line.
 pub fn join(base: &str, first: &str, second: &str) -> Joined {
+    let joined = proposal(base, first, second);
+    if first == base || second == base || first == second {
+        return joined;
+    }
+    // Look at the original pages, even if the join reordered whole lists
+    // or set something aside. Never retry a move that fails this check.
+    let sides = Sides::of(cut_all([base, first, second]));
+    let now = Side::of(&joined.text);
+    let unanswered = |now: &Side, joined: &Joined| {
+        places::unanswered(
+            [&sides.base, &sides.first, &sides.second, now],
+            &joined.places,
+        )
+    };
+    let wrong = unanswered(&now, &joined);
+    if wrong.is_empty() {
+        return joined;
+    }
+    let stretches = Stretches::of(&sides, Posts::Any);
+    if let Some(asked) = stretches.ask_about(&now, &joined, &wrong) {
+        let page = Side::of(&asked.text);
+        if unanswered(&page, &asked).is_empty()
+            && check::look([&sides.base, &sides.first, &sides.second], &asked, &page).is_empty()
+        {
+            return asked;
+        }
+    }
+    whole(base, first, second)
+}
+
+/// What the join would save before the independent check of list points.
+pub(super) fn proposal(base: &str, first: &str, second: &str) -> Joined {
     join_if(base, first, second, |sides, joined, now| {
         check::look(sides, joined, now)
     })

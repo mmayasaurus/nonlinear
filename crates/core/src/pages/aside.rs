@@ -4,7 +4,7 @@
 //! lies a stretch. Where something is wrong, the first one's stretch stays as it is, the second
 //! one's lies beside it as one place, and all the rest is joined.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::check::Wrong;
 use super::compare::{Compared, Part, Side, in_order, plain_ends};
@@ -161,6 +161,207 @@ impl<'s, 't> Stretches<'s, 't> {
             }
         }
         stretches
+    }
+
+    /// The final check has no record of moves. Keep everything outside
+    /// the nearest posts that enclose the points and their headings on
+    /// all four pages. Inside, show the first version and ask about both.
+    pub fn ask_about(
+        &self,
+        now: &Side,
+        joined: &Joined,
+        words: &HashSet<String>,
+    ) -> Option<Joined> {
+        let pages = [self.side(BASE), self.side(FIRST), self.side(SECOND), now];
+        let mut titles = HashSet::new();
+        for page in pages {
+            let mut title = None;
+            for part in &page.parts {
+                if matches!(part.kind, PieceKind::Heading(_)) {
+                    title = Some(part.words);
+                } else if matches!(part.kind, PieceKind::Item { .. })
+                    && words.contains(&super::places::words(part))
+                {
+                    titles.insert(title);
+                }
+            }
+        }
+        let spans = pages.map(|page| {
+            let mut heading = None;
+            let mut span = page.parts.len()..0;
+            for (at, part) in page.parts.iter().enumerate() {
+                if titles.len() > 1 && matches!(part.kind, PieceKind::Heading(_)) {
+                    heading = Some(at);
+                }
+                if matches!(part.kind, PieceKind::Item { .. })
+                    && words.contains(&super::places::words(part))
+                {
+                    span.start = span.start.min(heading.unwrap_or(at));
+                    span.end = at + 1;
+                }
+            }
+            span
+        });
+        let mut once = HashMap::new();
+        for (at, part) in now.parts.iter().enumerate() {
+            once.entry(plain_ends(part.words))
+                .and_modify(|one| *one = None)
+                .or_insert(Some(at));
+        }
+        let pairs: Vec<_> = self
+            .posts
+            .iter()
+            .enumerate()
+            .filter_map(|(i, post)| {
+                let name = plain_ends(pages[BASE].parts[post[BASE]].words);
+                Some((i, (*once.get(&name)?)?))
+            })
+            .collect();
+        let posts: Vec<_> = in_order(&pairs)
+            .iter()
+            .map(|&(i, at)| {
+                let [b, a, c] = self.posts[i];
+                [b, a, c, at]
+            })
+            .collect();
+        // A move can cross what looked like a safe cut. A word that
+        // occurs once on each side must stay on the same side of the
+        // cut, even in a paragraph whose other words have changed.
+        let mut locations = HashMap::new();
+        for (i, page) in pages.iter().enumerate() {
+            for (at, part) in page.parts.iter().enumerate() {
+                for word in words_of(part.words) {
+                    let line = &mut locations.entry(word).or_insert([None; 4])[i];
+                    *line = Some(if line.is_some() { usize::MAX } else { at });
+                }
+            }
+        }
+        let mut crossed = vec![0; posts.len() + 1];
+        for line in locations.values() {
+            let stops = line.iter().enumerate().filter_map(|(i, &at)| {
+                let at = at.filter(|&pos| pos != usize::MAX)?;
+                Some(posts.partition_point(|post| post[i] <= at))
+            });
+            if let Some(from) = stops.clone().min()
+                && let Some(to) = stops.max()
+            {
+                crossed[from] = crossed[from].max(to);
+            }
+        }
+        let mut start = [0; 4];
+        let mut end = pages.map(|page| page.parts.len());
+        let mut until = 0;
+        for (i, post) in posts.into_iter().enumerate() {
+            until = until.max(crossed[i]);
+            if i < until {
+                continue;
+            }
+            if post.iter().zip(&spans).all(|(&i, span)| i < span.start) {
+                start = post.map(|i| i + 1);
+            } else if post.iter().zip(&spans).all(|(&i, span)| i >= span.end) {
+                end = post;
+                break;
+            }
+        }
+        if start[3] > end[3] {
+            return None;
+        }
+        // A change just before the list can belong to the other writer.
+        // Leave it alone if the page already has that change.
+        if (0..4).all(|i| {
+            start[i] + 1 < end[i]
+                && start[i] < spans[i].start
+                && pages[i].parts[start[i]].kind == PieceKind::Text
+                && matches!(pages[i].parts[start[i] + 1].kind, PieceKind::Item { .. })
+        }) {
+            let [base, first, second, now] =
+                std::array::from_fn(|i| pages[i].parts[start[i]].words);
+            let moved = locations.values().any(|line| {
+                let mut before = line.iter().enumerate().filter_map(|(i, &at)| {
+                    at.filter(|&pos| pos != usize::MAX)
+                        .map(|pos| pos <= start[i])
+                });
+                before.next().is_some_and(|one| before.any(|b| b != one))
+            });
+            if !moved && (base == first && second == now || base == second && first == now) {
+                start = start.map(|at| at + 1);
+            }
+        }
+        let said = |i: usize| spoken(pages[i], &(start[i]..end[i]).collect::<Vec<_>>());
+        let (first, second) = (said(FIRST), said(SECOND));
+        if first.as_deref().map(plain_ends) == second.as_deref().map(plain_ends) {
+            return None;
+        }
+        let mut text = String::new();
+        for (page, range) in [
+            (now, 0..start[3]),
+            (pages[FIRST], start[FIRST]..end[FIRST]),
+            (now, end[3]..now.parts.len()),
+        ] {
+            for i in range {
+                text.push_str(page.gaps[i]);
+                text.push_str(page.parts[i].words);
+            }
+        }
+        text.push_str(now.gaps.last()?);
+        let old = numbers_of(&pieces(&joined.text));
+        let numbers = numbers_of(&pieces(&text));
+        let inserted = end[FIRST] - start[FIRST];
+        if numbers.len() != start[3] + inserted + old.len() - end[3] {
+            return None;
+        }
+        // Piece numbers include the gaps, which can have changed too.
+        let remap = |piece: u32| {
+            let i = old.binary_search(&piece).ok()?;
+            if i < start[3] {
+                Some(numbers[i])
+            } else if i >= end[3] {
+                Some(numbers[start[3] + inserted + (i - end[3])])
+            } else {
+                None
+            }
+        };
+        let mut places = Vec::new();
+        for place in &joined.places {
+            let mut kept = place.clone();
+            if let Some(piece) = place.piece {
+                let Some(at) = remap(piece) else {
+                    // A question can extend beyond its first piece.
+                    // Don't drop its other end at the boundary.
+                    for (before, after) in [(&place.first, &first), (&place.second, &second)] {
+                        if let Some(before) = before {
+                            let mut lines = after.as_ref()?.split(['\r', '\n']);
+                            if !before
+                                .split(['\r', '\n'])
+                                .filter(|line| !line.is_empty())
+                                .all(|line| lines.any(|s| s == line))
+                            {
+                                return None;
+                            }
+                        }
+                    }
+                    continue;
+                };
+                kept.piece = Some(at);
+            } else if let (Some(all), Some(line)) = (&second, &place.second)
+                && all.contains(line)
+            {
+                continue;
+            }
+            places.push(kept);
+        }
+        places.push(Place {
+            piece: first.as_ref().and_then(|_| numbers.get(start[3]).copied()),
+            was: said(BASE),
+            first,
+            second,
+        });
+        places.sort_by_key(|p| p.piece.unwrap_or(u32::MAX));
+        Some(Joined {
+            text,
+            places,
+            second: joined.second.iter().copied().filter_map(remap).collect(),
+        })
     }
 
     /// The second text with these stretches as the base has them, and what isn't joined by that.

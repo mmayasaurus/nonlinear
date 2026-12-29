@@ -18,6 +18,26 @@ fn joins(base: &str, first: &str, second: &str, text: &str) -> Joined {
     joined
 }
 
+/// The draft can put two changes together. If that gives a label a
+/// tick or a home nobody gave it, both versions must be put to the owner.
+fn proposed_then_asked(base: &str, first: &str, second: &str, text: &str) -> Joined {
+    let draft = super::join::proposal(base, first, second);
+    assert_eq!(draft.text, text);
+    assert!(draft.places.is_empty(), "{draft:?}");
+    let joined = join(base, first, second);
+    let [place] = joined.places.as_slice() else {
+        panic!("{joined:?}")
+    };
+    for (page, named) in [(first, &place.first), (second, &place.second)] {
+        let words = named.as_deref().unwrap();
+        assert!(
+            page.contains(words) && words.lines().any(|l| l.starts_with("- ")),
+            "{joined:?}"
+        );
+    }
+    draft
+}
+
 /// One place with these words, and this is the text.
 fn asks(
     [base, first, second]: [&str; 3],
@@ -734,10 +754,10 @@ fn the_same_long_sentence_in_the_stead_of_two_is_there_twice() {
     );
 }
 
-/// "no" went and "no" came, so counting says nothing. Where each stands does.
+/// One writer has two copies of "no". The draft kept only one.
 #[test]
-fn short_words_that_change_places_are_no_question() {
-    joins(
+fn short_words_that_change_places_can_change_the_count() {
+    proposed_then_asked(
         "# A\n\n- done\n- no\n- done\n\nThe end of it.\n",
         "# A\n\n- no\n- no\n- done\n\nThe end of it.\n",
         "# A\n\n- no\n- done\n- done\n\nThe end of it.\n",
@@ -1046,7 +1066,7 @@ fn a_line_of_a_sorted_list_is_itself() {
     );
     // Two boxes with the same words aren't told apart by their ticks. So nobody sorted these: the
     // first one took a tick off and set one, and the second one set the same.
-    joins(
+    proposed_then_asked(
         &page("- [x] open\n- [ ] open\n"),
         &page("- [ ] open\n- [x] open\n"),
         &page("- [x] open\n- [x] open\n"),
@@ -1162,7 +1182,7 @@ fn a_half_with_many_new_words_is_still_a_half() {
 /// Two boxes say the same. One was ticked, and the other side wrote other words into it.
 #[test]
 fn one_of_two_equal_boxes_is_reworded_and_ticked() {
-    joins(
+    proposed_then_asked(
         "- [ ] Test\n- [ ] Test\n\nThe end.\n",
         "- [x] Test\n- [ ] Test\n\nThe end.\n",
         "- [ ] Try\n- [ ] Test\n\nThe end.\n",
@@ -1833,8 +1853,8 @@ fn a_new_point_above_and_one_less_below_dont_take_a_tick() {
     let ticked = "- [ ] first box\n- [x] box four\n- point five\n";
     let changed = "- new\n- [x] first box\n- [ ] box four seen\n";
     let both = "- new\n- [x] first box\n- [x] box four seen\n";
-    joins(base, changed, ticked, both);
-    joins(base, ticked, changed, both);
+    proposed_then_asked(base, changed, ticked, both);
+    proposed_then_asked(base, ticked, changed, both);
 }
 
 #[test]
@@ -1892,8 +1912,8 @@ fn many_boxes_can_all_be_ticked_and_reworded_in_order() {
     let ticked = base.replace("[ ]", "[x]");
     let changed = base.replace('\n', " seen\n");
     let both = ticked.replace('\n', " seen\n");
-    joins(&base, &ticked, &changed, &both);
-    joins(&base, &changed, &ticked, &both);
+    proposed_then_asked(&base, &ticked, &changed, &both);
+    proposed_then_asked(&base, &changed, &ticked, &both);
 }
 
 #[test]
@@ -1906,7 +1926,10 @@ fn a_tick_isnt_for_an_unrelated_box() {
         assert!(!joined.text.contains("[ ] three"), "{joined:?}");
         assert!(
             joined.places.iter().any(|place| {
-                [place.first.as_deref(), place.second.as_deref()].contains(&Some("- [ ] two"))
+                [&place.first, &place.second]
+                    .into_iter()
+                    .flatten()
+                    .any(|text| text.lines().any(|line| line == "- [ ] two"))
             }),
             "{joined:?}"
         );
@@ -1958,16 +1981,16 @@ fn two_new_paragraphs_below_a_rewritten_heading_both_stay() {
 fn one_ticks_while_the_other_rewords() {
     let (base, ticked, reworded) = ("- [ ] one two\n", "- [x] one two\n", "- [ ] one 2\n");
     let text = "- [x] one 2\n";
-    let joined = joins(base, ticked, reworded, text);
+    let joined = proposed_then_asked(base, ticked, reworded, text);
     assert_eq!(joined.second, [0]);
-    let joined = joins(base, reworded, ticked, text);
+    let joined = proposed_then_asked(base, reworded, ticked, text);
     assert_eq!(joined.second, [0]);
     // The same with a whole sentence in the box.
     let long = "- [ ] ask everybody who was there about the door\n";
     let (ticked, reworded) = (long.replace("[ ]", "[x]"), long.replace("door", "window"));
     let text = ticked.replace("door", "window");
-    joins(long, &ticked, &reworded, &text);
-    joins(long, &reworded, &ticked, &text);
+    proposed_then_asked(long, &ticked, &reworded, &text);
+    proposed_then_asked(long, &reworded, &ticked, &text);
     // Both changed the words, and one of them ticked it: the words are a place, the tick isn't.
     asks(
         [base, "- [ ] one 1\n", "- [x] one 2\n"],
@@ -1979,7 +2002,7 @@ fn one_ticks_while_the_other_rewords() {
         ],
     );
     // Taken off again.
-    joins(
+    proposed_then_asked(
         "- [x] one two\n",
         "- [x] one 2\n",
         "- [ ] one two\n",
@@ -2463,16 +2486,12 @@ fn a_word_in_another_section_doesnt_move_a_new_box() {
     let changed = base.replace("check the build", "check build") + "- [ ] update the docs\n";
     let ticked = base.replacen("[ ]", "[x]", 1);
     let more = base.replace("the build", "the build\n- [ ] run smoke test");
-    for (other, both) in [
-        (ticked, changed.replacen("[ ]", "[x]", 1)),
-        (
-            more,
-            changed.replace("check build", "check build\n- [ ] run smoke test"),
-        ),
-    ] {
-        joins(base, &changed, &other, &both);
-        joins(base, &other, &changed, &both);
-    }
+    let both = changed.replacen("[ ]", "[x]", 1);
+    proposed_then_asked(base, &changed, &ticked, &both);
+    proposed_then_asked(base, &ticked, &changed, &both);
+    let both = changed.replace("check build", "check build\n- [ ] run smoke test");
+    joins(base, &changed, &more, &both);
+    joins(base, &more, &changed, &both);
 }
 
 #[test]
@@ -2565,8 +2584,8 @@ fn a_word_twice_in_the_same_box_still_belongs_to_it() {
     let ticked = "- [x] check check\n- gone\n";
     let changed = "- new\n- [ ] check check now\n";
     let both = "- new\n- [x] check check now\n";
-    joins(base, changed, ticked, both);
-    joins(base, ticked, changed, both);
+    proposed_then_asked(base, changed, ticked, both);
+    proposed_then_asked(base, ticked, changed, both);
 }
 
 #[test]
@@ -2615,7 +2634,7 @@ fn a_box_cant_take_half_a_label_from_a_distant_point() {
     let ticked = base.replace("[ ] check", "[x] check");
     let changed = base.replace("check the build", "check build") + "- [ ] the\n";
     for (a, b) in [(&ticked, &changed), (&changed, &ticked)] {
-        joins(base, a, b, &changed.replace("[ ] check", "[x] check"));
+        proposed_then_asked(base, a, b, &changed.replace("[ ] check", "[x] check"));
     }
 }
 
@@ -2672,16 +2691,13 @@ fn a_new_point_stays_under_its_heading_when_its_neighbour_moves() {
 }
 
 #[test]
-fn a_reworded_box_follows_the_move_across_a_heading() {
+fn a_reworded_box_moved_across_a_heading_needs_a_choice() {
     let base = "# Now\n- [ ] check the server\n# Later\n- [ ] write release notes\n";
     let words = base.replace("the server", "the production server");
     let moved = "# Now\n# Later\n- [ ] write release notes\n- [ ] check the server\n";
     let want = moved.replace("the server", "the production server");
-    let both = [join(base, &words, moved), join(base, moved, &words)];
-    for joined in &both {
-        assert!(joined.places.is_empty(), "{both:?}");
-        assert_eq!(joined.text, want, "{both:?}");
-    }
+    proposed_then_asked(base, &words, moved, &want);
+    proposed_then_asked(base, moved, &words, &want);
 }
 
 #[test]
@@ -2737,11 +2753,8 @@ fn equal_boxes_under_different_headings_keep_their_ticks() {
     let base = "## A\n- [ ] run the tests\n## B\n- [ ] run the tests\n";
     let changed = base.replacen("tests", "tests today", 1);
     let ticked = base.replace("[ ]", "[x]");
-    let both = [join(base, &changed, &ticked), join(base, &ticked, &changed)];
-    for joined in &both {
-        assert_eq!(joined.text, changed.replace("[ ]", "[x]"), "{both:?}");
-        assert!(joined.places.is_empty(), "{both:?}");
-    }
+    proposed_then_asked(base, &changed, &ticked, &changed.replace("[ ]", "[x]"));
+    proposed_then_asked(base, &ticked, &changed, &changed.replace("[ ]", "[x]"));
 }
 
 #[test]
@@ -2749,11 +2762,8 @@ fn two_similar_tasks_each_have_a_better_match() {
     let base = "- [ ] check the full list of changes today for the server\n- [ ] check the full list of changes today for the client\n";
     let changed = base.replace("today", "tomorrow");
     let ticked = base.replacen("[ ]", "[x]", 1);
-    let both = [join(base, &changed, &ticked), join(base, &ticked, &changed)];
-    for joined in &both {
-        assert_eq!(joined.text, changed.replacen("[ ]", "[x]", 1), "{both:?}");
-        assert!(joined.places.is_empty(), "{both:?}");
-    }
+    proposed_then_asked(base, &changed, &ticked, &changed.replacen("[ ]", "[x]", 1));
+    proposed_then_asked(base, &ticked, &changed, &changed.replacen("[ ]", "[x]", 1));
 }
 
 #[test]
@@ -2798,7 +2808,20 @@ fn a_long_twin_under_another_heading_isnt_a_hook_for_the_next_box() {
     let long = "- [ ] write down all the changes since we last checked the list together\n";
     let first = base.replace("## Later", &format!("{long}## Later"));
     let second = format!("{base}{long}- [ ] new\n");
-    let both = [join(base, &first, &second), join(base, &second, &first)];
+    let both = [(&first, &second), (&second, &first)].map(|(a, b)| {
+        let joined = join(base, a, b);
+        assert!(
+            joined
+                .places
+                .iter()
+                .any(|place| [&place.first, &place.second]
+                    .into_iter()
+                    .flatten()
+                    .any(|words| words.contains(long.trim()))),
+            "{joined:?}"
+        );
+        super::join::proposal(base, a, b)
+    });
     for joined in &both {
         assert!(joined.places.is_empty(), "{both:?}");
         assert_eq!(joined.text.matches(long).count(), 1, "{both:?}");
@@ -2812,11 +2835,8 @@ fn both_tick_and_one_rewords_the_second_equal_box() {
     let base = "- [ ] a\n- [ ] a\n";
     let a = "- [x] a\n- [x] a\n";
     let b = "- [x] a\n- [x] a 2\n";
-    let both = [join(base, a, b), join(base, b, a)];
-    for joined in &both {
-        assert_eq!(joined.text, b, "{both:?}");
-        assert!(joined.places.is_empty(), "{both:?}");
-    }
+    proposed_then_asked(base, a, b, b);
+    proposed_then_asked(base, b, a, b);
 }
 
 #[test]
@@ -2824,14 +2844,8 @@ fn both_tick_and_each_rewords_a_different_equal_box() {
     let base = "## A\n- [ ] a\n## B\n- [ ] a\n";
     let a = "## A\n- [x] a\n## B\n- [x] a 2\n";
     let b = "## A\n- [x] a 1\n## B\n- [x] a\n";
-    let both = [join(base, a, b), join(base, b, a)];
-    for joined in &both {
-        assert_eq!(
-            joined.text, "## A\n- [x] a 1\n## B\n- [x] a 2\n",
-            "{both:?}"
-        );
-        assert!(joined.places.is_empty(), "{both:?}");
-    }
+    proposed_then_asked(base, a, b, "## A\n- [x] a 1\n## B\n- [x] a 2\n");
+    proposed_then_asked(base, b, a, "## A\n- [x] a 1\n## B\n- [x] a 2\n");
 }
 
 #[test]
@@ -2900,5 +2914,205 @@ fn a_long_heading_that_both_reworded_still_separates_the_lists() {
             "{both:?}"
         );
         assert_eq!(result.text.matches("## Things").count(), 1, "{both:?}");
+    }
+}
+
+// A question about the heading alone cannot explain where the point went.
+fn under_or_asked(base: &str, other: &str, writer: &str, heading: &str, point: &str) {
+    let both = [join(base, other, writer), join(base, writer, other)];
+    for (i, joined) in both.iter().enumerate() {
+        let mut title = "";
+        let there = joined.text.lines().any(|line| {
+            if line.starts_with('#') {
+                title = line;
+            }
+            line == point && title == heading
+        });
+        let asked = joined.places.iter().any(|p| {
+            [&p.second, &p.first][i]
+                .as_deref()
+                .is_some_and(|text| text.lines().any(|line| line == point))
+        });
+        assert!(there || asked, "{both:?}");
+    }
+}
+
+#[test]
+fn heading_of_a_list_after_prose() {
+    let base = "# Now\nIntro to now.\n\n- [ ] one\n## Later\n- [ ] two\n# End\n";
+    let moved = "## Later\n- [ ] two\n# Now\nIntro to now.\n\n- [ ] one\n# End\n";
+    let added = base.replace("# End", "- [ ] new\n# End");
+    under_or_asked(base, moved, &added, "## Later", "- [ ] new");
+}
+
+#[test]
+fn heading_of_a_point_beside_one_moved_to_a_new_section() {
+    let base = "# Now\n- [ ] one\n## Later\n- [ ] two\n- [ ] three\n";
+    let moved = "# Now\n- [ ] one\n## Later\n- [ ] three\n# Archive\n- [ ] two\n";
+    let added = base.replace("- [ ] three", "- [ ] new\n- [ ] three");
+    under_or_asked(base, moved, &added, "## Later", "- [ ] new");
+}
+
+#[test]
+fn heading_of_a_point_after_a_box_became_prose() {
+    let base = "# Now\n- [ ] one\n## Later\n- [ ] check the build\n- [ ] three\n";
+    let moved = "# Now\n- [ ] one\n\ncheck the build\n\n## Later\n- [ ] three\n";
+    let added = base.replace("- [ ] three", "- [ ] new\n- [ ] three");
+    under_or_asked(base, moved, &added, "## Later", "- [ ] new");
+}
+
+fn ask_about_two(base: &str, a: &str, b: &str) {
+    let both = [join(base, a, b), join(base, b, a)];
+    for joined in &both {
+        assert!(
+            joined.places.iter().any(|p| [&p.first, &p.second]
+                .into_iter()
+                .flatten()
+                .any(|words| words.contains("- [ ] two"))),
+            "{both:?}"
+        );
+    }
+}
+
+#[test]
+fn competing_places_with_a_new_heading() {
+    let base = "# Now\n- [ ] one\n## Later\n- [ ] two\n- [ ] three\n";
+    let a = "# Now\n- [ ] one\n## Later\n- [ ] three\n## New Section\n- [ ] two\n";
+    let b = "# Now\n- [ ] one\n- [ ] two\n## Later\n- [ ] three\n";
+    ask_about_two(base, a, b);
+}
+
+#[test]
+fn competing_places_after_prose() {
+    let base = "# Now\n- [ ] one\n## Later\n- [ ] two\n- [ ] three\n# End\n";
+    let a = "# Now\n- [ ] one\n\nNotes:\n\n- [ ] two\n## Later\n- [ ] three\n# End\n";
+    let b = "# Now\n- [ ] one\n## Later\n- [ ] three\n# End\n- [ ] two\n";
+    ask_about_two(base, a, b);
+}
+
+#[test]
+fn heading_of_a_point_when_a_title_changed_and_another_came() {
+    let base = "# Now\n- [ ] one\n## Later\n- [ ] two\n";
+    let a = "# Now\n- [ ] one\n- [ ] two\n## Later (a)\n# Extra\n";
+    let b = "# Now\n- [ ] one\n## Later (b)\n- [ ] two\n- [ ] new\n";
+    under_or_asked(base, a, b, "## Later (b)", "- [ ] new");
+}
+
+#[test]
+fn heading_of_a_point_when_a_title_changed_level() {
+    let base = "# Now\n- [ ] one\n## Later\n- [ ] two\n";
+    let a = "# Now\n- [ ] one\n- [ ] two\n### Later (a)\n";
+    let b = "# Now\n- [ ] one\n## Later (b)\n- [ ] two\n- [ ] new\n";
+    under_or_asked(base, a, b, "## Later (b)", "- [ ] new");
+}
+
+#[test]
+fn heading_of_a_point_when_a_long_title_changed_and_another_came() {
+    let base = "# Things for today\n- [ ] one\n## Things for later\n- [ ] two\n";
+    let a = "# Things for today\n- [ ] one\n- [ ] two\n## Things for next week\n# Extra\n";
+    let b = "# Things for today\n- [ ] one\n## Things for next month\n- [ ] two\n- [ ] new\n";
+    under_or_asked(base, b, a, "# Things for today", "- [ ] two");
+}
+
+#[test]
+fn doubtful_tick_after_one_of_two_equal_boxes_went() {
+    let base = "- [ ] check the server\n- [ ] write the release notes\n- [ ] check the server\n";
+    let a = "- [x] check the server\n";
+    let b = "- [ ] check the server\n- [ ] write the release notes\n- [ ] check the production server\n";
+    let both = [join(base, a, b), join(base, b, a)];
+    for joined in &both {
+        assert!(
+            joined.places.iter().any(|p| [&p.first, &p.second]
+                .into_iter()
+                .flatten()
+                .any(|s| s.contains("[x] check the server"))),
+            "{both:?}"
+        );
+        assert!(
+            !joined.text.contains("[x] check the production server"),
+            "{both:?}"
+        );
+    }
+}
+
+#[test]
+fn doubtful_tick_with_a_rival_claimed_elsewhere() {
+    let base = "- [ ] check the build script now\n- [ ] check the build script now again today for our whole release pipeline\n";
+    let a = base.replacen("[ ]", "[x]", 1);
+    let b = "- [ ] check the build script now twice over\n- [ ] check the build script now again today for\n- [ ] check the build script now again today for our whole release pipeline soon\n";
+    let both = [join(base, &a, b), join(base, b, &a)];
+    for joined in &both {
+        assert!(
+            joined.places.iter().any(|p| [&p.first, &p.second]
+                .into_iter()
+                .flatten()
+                .any(|s| s.contains("[x] check the build script now"))),
+            "{both:?}"
+        );
+        assert!(
+            !joined.text.contains("[x] check the build script now twice"),
+            "{both:?}"
+        );
+    }
+}
+
+#[test]
+fn list_marks_do_not_contribute_words() {
+    let base = "- [ ] fix x bug\n- [ ] deploy app\n";
+    let a = "- [x] fix bug\n- [ ] deploy app\n- [ ] read x notes\n";
+    let b = "- [x] fix bug\n- [ ] deploy app\n- [ ] write x docs\n";
+    let both = [join(base, a, b), join(base, b, a)];
+    for joined in &both {
+        assert!(joined.places.is_empty(), "{both:?}");
+    }
+}
+
+#[test]
+fn list_marks_do_not_contribute_numbers() {
+    let base = "1. [ ] fix 1 bug\n2. [ ] deploy app\n";
+    let a = "1. [ ] fix bug\n2. [ ] deploy app\n3. [ ] read 1 notes\n";
+    let b = "1. [ ] fix bug\n2. [ ] deploy app\n3. [ ] write 1 docs\n";
+    let both = [join(base, a, b), join(base, b, a)];
+    for joined in &both {
+        assert!(joined.places.is_empty(), "{both:?}");
+    }
+}
+
+#[test]
+fn competing_places_leave_the_edits_outside_the_list_alone() {
+    let base = "Start here.\n\nBefore the list.\n\n# Now\n- [ ] one\n## Later\n- [ ] two\n- [ ] three\n# End\n\nBehind the list.\n\nLast line.\n";
+    let a = base
+        .replace("Start here.", "Start earlier.")
+        .replace("- [ ] two\n", "")
+        .replace("# End", "## New Section\n- [ ] two\n# End");
+    let b = base
+        .replace("Last line.", "Last line changed.")
+        .replace("## Later\n- [ ] two", "- [ ] two\n## Later");
+    let both = [join(base, &a, &b), join(base, &b, &a)];
+    for joined in &both {
+        assert!(
+            joined.text.contains("Start earlier.") && joined.text.contains("Last line changed."),
+            "{both:?}"
+        );
+        let [place] = joined.places.as_slice() else {
+            panic!("{both:?}")
+        };
+        for text in [&place.first, &place.second].into_iter().flatten() {
+            assert!(
+                text.contains("- [ ] two") && !text.contains("the list."),
+                "{both:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_question_about_numbered_points_leaves_the_last_paragraph_alone() {
+    let base = "## The list\r\r0. w1w w2w w3w w4w w5w w6w w7w\r1. w8w w9w w10w w11w\r\r## The end\r\rThe end.\r";
+    let first = base.replace("0. ", "5. ").replace("1. ", "6. ");
+    let second = "## The list\r\r8. w12w w13w w14w w15w\r\rMuch later:\r\r9. w16w w17w w18w w19w w20w\r10. w8w w9w w10w w11w\r\r## The end\r\rThe very end.\r";
+    let both = [join(base, &first, second), join(base, second, &first)];
+    for joined in &both {
+        assert!(joined.text.contains("The very end."), "{both:?}");
     }
 }
