@@ -1121,6 +1121,81 @@ test('a line that goes while the list still rolls from the wheel leads the mark 
   await expect(did(page)).toHaveText(['It would do this with TST-14: copy'])
 })
 
+test('the wheel counts as the hand also if the next picture comes late', async ({ page }) => {
+  await page.setViewportSize(SMALL)
+  await openGallery(page)
+  await enter(page, 'Find or do something')
+  const { x, y } = await rest(page, line(page, 'Change the priority'))
+  // A page hears that it was scrolled right before its next picture. On a slow Mac that takes half
+  // a second. Here the page is held up for so long as soon as it has heard of the wheel.
+  await page.evaluate(() => {
+    window.addEventListener('wheel', () => {
+      const turned = performance.now()
+      while (performance.now() - turned < 500);
+    }, { once: true, passive: true })
+  })
+  await page.mouse.wheel(0, 102)
+  await expect(line(page, /^End agent-a’s claim/)).toHaveAttribute('data-hovered', 'true')
+  await page.mouse.move(x + 1, y)
+  await expect(marked(page)).toHaveText([/^End agent-a’s claim/])
+})
+
+test('the wheel counts as the hand also if the page hears of it only after the scroll', async ({ page }) => {
+  await page.setViewportSize(SMALL)
+  // WebKit scrolls beside the page. So a busy page can hear of the two the wrong way around, once
+  // in many turns of the wheel. Here it always does, from `gallery-turn` on.
+  await page.addInitScript(() => {
+    let isFirst = false
+    let isHeld = false
+    window.addEventListener('gallery-turn', () => (isFirst = true))
+    window.addEventListener('wheel', (event) => {
+      if (!isFirst) return
+      event.stopImmediatePropagation()
+      isHeld = true
+    }, { capture: true, passive: true })
+    window.addEventListener('scroll', ({ target }) => {
+      isFirst = false
+      // Behind everything that listens at the window, as this does.
+      target?.addEventListener('scroll', () => {
+        // Without a distance: WebKit would scroll once more for it.
+        if (isHeld) target.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))
+        isHeld = false
+      }, { once: true })
+    }, true)
+  })
+  await openStill(page)
+  await enter(page, 'Find or do something')
+  await page.clock.runFor(150)
+  const turn = async (by: number) => {
+    const heard = page.evaluate(() => new Promise<void>((done) => {
+      window.dispatchEvent(new Event('gallery-turn'))
+      window.addEventListener('wheel', () => { done() }, { once: true, passive: true })
+    }))
+    // Asked for after that, so the page listens by now.
+    await page.evaluate(() => undefined)
+    await page.mouse.wheel(0, by)
+    await heard
+  }
+  const end = line(page, /^End agent-a’s claim/)
+  let { x, y } = await rest(page, line(page, 'Change the priority'))
+  await turn(102)
+  await expect(end).toHaveAttribute('data-hovered', 'true')
+  await page.mouse.move(x + 1, y)
+  await expect(marked(page)).toHaveText([/^End agent-a’s claim/])
+
+  // Not if a line went right before: nobody looked at what lies there now.
+  await again(page)
+  // By now the wheel was turned long ago.
+  await page.clock.runFor(1000)
+  ;({ x, y } = await rest(page, line(page, 'Copy as Markdown')))
+  await tryThis(page, { row: { claim: null } })
+  await expect(end).toHaveCount(0)
+  await turn(1)
+  await page.mouse.move(x + 1, y)
+  await expect(line(page, 'Put it in the trash')).toHaveAttribute('data-hovered', 'true')
+  await expect(marked(page)).toHaveText(['Copy as Markdown'])
+})
+
 test('a line that means something else by now is gone, and several issues have their own lines', async ({ page }) => {
   await page.setViewportSize(BIG)
   await openGallery(page)

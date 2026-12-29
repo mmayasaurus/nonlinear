@@ -12,7 +12,7 @@ import { Keys } from '../../parts/keys.tsx'
 import { useVirtualLines } from '../../parts/lines.ts'
 import { MenuItem, MenuLines, MenuSection } from '../../parts/menu.tsx'
 import { hasWords } from '../../parts/plain.ts'
-import { isByWheel, MOVED } from '../../parts/press.ts'
+import { isByWheel, MOVED, WHEELED } from '../../parts/press.ts'
 import { Title } from '../../parts/title.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
@@ -108,16 +108,30 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
     const kinds = ['pointerout', 'pointerover', 'pointermove'] as const
     for (const kind of kinds) window.addEventListener(kind, look, true)
     // Whoever scrolls by hand looks at what comes. If the page does it, the lines just move.
+    /** The last scroll that seemed to be the page's, and whether a line had come or gone by then. */
+    let byPage: { at: number; wasOther: boolean } | undefined
     const onScroll = () => {
       if (!isByWheel()) {
+        byPage = { at: performance.now(), wasOther: isOther.current }
         slidAt.current = pointer.current
         isOther.current = false
       } else if (!isOther.current) slidAt.current = undefined
     }
+    // WebKit scrolls beside the page. So a busy page can hear of the wheel only after the scroll.
+    // Then that was the hand as well.
+    const onWheel = () => {
+      if (byPage && performance.now() - byPage.at < WHEELED) {
+        if (byPage.wasOther) isOther.current = true
+        if (!isOther.current) slidAt.current = undefined
+      }
+      byPage = undefined
+    }
     window.addEventListener('scroll', onScroll, true)
+    window.addEventListener('wheel', onWheel, { capture: true, passive: true })
     return () => {
       for (const kind of kinds) window.removeEventListener(kind, look, true)
       window.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('wheel', onWheel, true)
     }
   }, [])
 
