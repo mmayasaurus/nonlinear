@@ -126,7 +126,8 @@ function OneIssue(props: IssuePageProps) {
               </span>
             )}
             <span className="issue-head-more">
-              {props.ask}
+              {/* To look at the panel, nothing has to be saved. It says by itself what is off in it. */}
+              <AllOff value={undefined}>{props.ask}</AllOff>
               <IssueMenu
                 id={issue.id}
                 history={to.history}
@@ -142,7 +143,7 @@ function OneIssue(props: IssuePageProps) {
             </span>
           </header>
           <SavingNote place="trash" writing={writing} />
-          <Beside panel={props.panel}>
+          <Beside panel={props.panel && <AllOff value={undefined}>{props.panel}</AllOff>}>
           <div className="issue-both">
             <div className="issue-main">
               <article ref={page} className="issue-page" data-place="issue" aria-label={issue.id}>
