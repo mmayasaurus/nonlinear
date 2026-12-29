@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { expectNoBarriers, heldIn, palettes, pointAt, press, until } from './gallery.ts'
+import { expectNoBarriers, heldIn, palettes, pointAt, press, typeBehind, until } from './gallery.ts'
 
 const all = ['WaitingAsk', 'WaitingCheck', 'WaitingGone', 'WaitingLines', 'WaitingSaid', 'WaitingNotice', 'WaitingEmpty', 'Inbox', 'InboxEmpty', 'MyIssues', 'BrainPage', 'TeamSwitch', 'ProjectNew', 'ProjectSettings']
 /** The screens with the most colors on them: these are looked at in every palette. */
@@ -54,6 +54,8 @@ const notSaved = (page: Page) => page.getByRole('list', { name: 'What isn’t sa
 const lost = (page: Page) => page.getByRole('region', { name: 'You were writing' })
 /** Something that an agent or the server does meanwhile. */
 const meanwhile = (page: Page, what: string) => page.evaluate((does) => window.dispatchEvent(new CustomEvent('gallery-do', { detail: does })), what)
+/** The same while the owner types, and these letters come right behind it: see `typeBehind`. */
+const typesOn = (page: Page, what: string, isDrawn: () => Promise<unknown>, letters: string) => typeBehind(page, () => meanwhile(page, what), isDrawn, letters)
 /** The keys that got to the page itself, where one could be a shortcut. Call `hearsKeys` first. */
 const hearsKeys = (page: Page) =>
   page.evaluate(() => {
@@ -331,14 +333,13 @@ test('a choice that the server refused takes the next press at once, also from a
 })
 
 test('an answer comes from an agent while one is written here: the words are kept, and neither keys nor a resting pointer do anything else', async ({ page }) => {
+  await page.clock.install()
   const said = await open(page, 'WaitingAsk')
   const reject = JSON.stringify({ owner: { reject_report: { ask: 15 } } })
   await field(page, own).click()
   await page.keyboard.type('Only for an h')
-  await meanwhile(page, 'passed-on')
-  await expect(page.getByText('agent-b passed on an answer of yours')).toBeVisible()
   // Without a pause these letters would lead to another line of the list.
-  await page.keyboard.type('agent-c')
+  await typesOn(page, 'passed-on', () => expect(page.getByText('agent-b passed on an answer of yours')).toBeVisible({ timeout: 100 }), 'agent-c')
   await title(page, question)
   await expect(lost(page)).toContainText('Only for an h')
   // Two presses on the same button are one, and the answers that come up then take none.
@@ -600,6 +601,8 @@ test('while Nonlinear doesn’t answer, words can be written and nothing is sent
   await field(page, 'Name').click()
   await page.keyboard.type(' all')
   await meanwhile(page, 'away')
+  // The page knows it once it says so. Before that, Enter rightly sends the name.
+  await expect(button(page, 'Put this project in the trash…')).toBeDisabled()
   await page.keyboard.press('Enter')
   await page.keyboard.press('Tab')
   await expect(page.locator('.project-saved')).toHaveText('Not everything is saved')
@@ -611,6 +614,7 @@ test('while Nonlinear doesn’t answer, words can be written and nothing is sent
 })
 
 test('the Inbox has what may need a look first, and nothing that waits for an answer', async ({ page }) => {
+  await page.clock.install()
   await open(page, 'Inbox')
   const list = page.getByRole('listbox', { name: 'What happened' })
   const lines = list.locator('.pane-item')
@@ -647,11 +651,12 @@ test('the Inbox has what may need a look first, and nothing that waits for an an
   await page.keyboard.press('Meta+Enter')
   await expect(field(page, 'Write to agent-c')).toHaveValue('')
   await hearsKeys(page)
-  await meanwhile(page, 'claim-ends')
-  await page.keyboard.type('cs')
+  await typesOn(page, 'claim-ends', () => expect(page.locator('.opened').getByRole('textbox')).toHaveCount(0, { timeout: 100 }), 'cs')
   expect(await keysOfThePage(page)).toEqual([])
-  await expect(page.locator('.opened').getByRole('textbox')).toHaveCount(0)
   await expect(page.locator('body')).not.toBeFocused()
+  // After the pause they are the page's again.
+  await page.keyboard.type('c')
+  expect(await keysOfThePage(page)).toEqual(['c'])
   // Nobody has this one, so there is nobody to write to.
   await expect(page.locator('.opened').getByRole('textbox')).toHaveCount(0)
   await button(page, 'Mark all as read').click()
@@ -686,6 +691,7 @@ test('a long Inbox draws only what is in sight, and a line that goes by itself l
 })
 
 test('a comment from the Inbox says where it goes, is sent once, and stays if its line or the server goes', async ({ page }) => {
+  await page.clock.install()
   await open(page, 'Inbox')
   await meanwhile(page, 'holds')
   await expect(page.getByText('agent-c reads it at its next step. It is kept on the issue as a comment.')).toBeVisible()
@@ -729,9 +735,11 @@ test('a comment from the Inbox says where it goes, is sent once, and stays if it
   await expect(page.locator('.refused')).toContainText('Not sent. Nonlinear isn’t running.')
   await expect(write).toHaveValue('Try one page only. Then stop.')
   // The line goes while the owner writes. The words are on the page, and the keys rest.
-  await meanwhile(page, 'line-gone')
-  await page.keyboard.type('cs')
+  await hearsKeys(page)
+  await typesOn(page, 'line-gone', () => expect(write).toHaveCount(0, { timeout: 100 }), 'cs')
+  expect(await keysOfThePage(page)).toEqual([])
   await expect(lost(page)).toContainText('Try one page only. Then stop.')
+  await expect(lost(page)).not.toContainText('Then stop.cs')
   await expect(lost(page)).toContainText('a comment on TST-21, whose line isn’t here any more')
   await expect(page.locator('body')).not.toBeFocused()
 })
@@ -871,6 +879,7 @@ test('a rule and a decision are added as what they are, a line is checked, and o
 })
 
 test('a field stays open for whoever writes on while its words are on their way', async ({ page }) => {
+  await page.clock.install()
   await open(page, 'BrainPage')
   await hearsKeys(page)
   await meanwhile(page, 'holds')
@@ -934,9 +943,7 @@ test('a field stays open for whoever writes on while its words are on their way'
   await page.keyboard.press('Meta+Enter')
   await page.keyboard.type('x')
   await page.keyboard.press('Backspace')
-  await meanwhile(page, 'answers')
-  await expect(decision).toHaveCount(0)
-  await page.keyboard.type('cs')
+  await typesOn(page, 'answers', () => expect(decision).toHaveCount(0, { timeout: 100 }), 'cs')
   expect(await keysOfThePage(page)).toEqual([])
 })
 
@@ -978,6 +985,7 @@ test('the small window for a project stays open for whoever writes on, and for a
 })
 
 test('another project takes nothing over from the one before, and the day window sends nothing while Nonlinear is away', async ({ page }) => {
+  await page.clock.install()
   await open(page, 'BrainPage')
   // An answer is taken back, and its decision goes with it, while the owner writes new words for it.
   const decision = page.locator('.brain-lines').getByRole('listitem').filter({ hasText: 'Undo covers one agent' })
@@ -985,8 +993,7 @@ test('another project takes nothing over from the one before, and the day window
   await page.getByRole('menuitem', { name: 'Change its words' }).click()
   await field(page, 'This decision').fill('Undo covers everybody')
   await hearsKeys(page)
-  await meanwhile(page, 'line-gone')
-  await page.keyboard.type('cs')
+  await typesOn(page, 'line-gone', () => expect(field(page, 'This decision')).toHaveCount(0, { timeout: 100 }), 'cs')
   expect(await keysOfThePage(page)).toEqual([])
   await expect(lost(page)).toContainText('Undo covers everybody')
   await expect(lost(page)).toContainText('new words for a line that was taken away since')
@@ -1000,8 +1007,7 @@ test('another project takes nothing over from the one before, and the day window
   await expect(lost(page)).toContainText('Undo covers everybody')
   await button(page, 'Add a rule').click()
   await page.keyboard.type('Never change the ')
-  await meanwhile(page, 'other-project')
-  await page.keyboard.type('database by hand')
+  await typesOn(page, 'other-project', () => expect(page.locator('.agreement')).toHaveText('Of the other project. Keep it calm.', { timeout: 100 }), 'database by hand')
   await expect(page.getByRole('textbox')).toHaveCount(0)
   await expect(page.locator('.agreement')).toHaveText('Of the other project. Keep it calm.')
   await expect(lost(page)).toHaveCount(0)
@@ -1018,6 +1024,8 @@ test('another project takes nothing over from the one before, and the day window
   await page.getByRole('menuitem', { name: 'Check it again by…' }).click()
   await expect(page.getByRole('textbox', { name: 'Type a day' })).toBeFocused()
   await meanwhile(page, 'away')
+  // The page behind the small window says when it knows.
+  await expect(page.getByRole('button', { name: 'Add a rule', exact: true, includeHidden: true })).toBeDisabled()
   await page.keyboard.type('tomorrow')
   await page.keyboard.press('Enter')
   await page.keyboard.press('Escape')
@@ -1193,6 +1201,7 @@ test('when the lead goes, its name can still be copied or put away after another
 })
 
 test('a setting that isn’t saved says so with a way to save it, and another project takes nothing over', async ({ page }) => {
+  await page.clock.install()
   await open(page, 'ProjectSettings')
   await meanwhile(page, 'fails')
   const goal = field(page, 'What it is for')
@@ -1211,8 +1220,7 @@ test('a setting that isn’t saved says so with a way to save it, and another pr
   const name = field(page, 'Name')
   await name.click()
   await page.keyboard.type(' all')
-  await meanwhile(page, 'other-project')
-  await page.keyboard.type(' of it')
+  await typesOn(page, 'other-project', () => expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings of Claims and status', { timeout: 100 }), ' of it')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings of Claims and status')
   await expect(name).toHaveValue('Claims and status')
   await expect(name).not.toBeFocused()
