@@ -127,6 +127,54 @@ test('the drop preview stands where the chat really lands after moving a docked 
   expect(said).toEqual([])
 })
 
+const picture = (page: Page) => page.evaluate(() => new Promise((then) => requestAnimationFrame(() => requestAnimationFrame(then))))
+/** So much apart at most. The line around one that floats takes a pixel at each side. */
+const isSame = (one: Box, other: Box, by = 3) =>
+  Math.abs(one.x - other.x) < by && Math.abs(one.y - other.y) < by && Math.abs(one.width - other.width) < by && Math.abs(one.height - other.height) < by
+
+for (const by of ['head', 'tab'] as const) {
+  test(`one that will float at the edge is shown where it lands, all of it on the page: by its ${by}`, async ({ page }) => {
+    await page.setViewportSize(BIG)
+    const said = await open(page, 'many/runs,second/letter')
+    const name = by === 'head' ? RUNS : LETTER
+    const room = page.locator('.chats-room')
+    for (const at of [{ x: 0.95, y: 0.92 }, { x: 0.02, y: 0.01 }]) {
+      // The second time it floats already, so it is put back first.
+      if (at.x < 0.5) {
+        await line(page, name).focus()
+        await arrange(page, 'Put it back beside the others')
+        await stands(page, [name], ({ height }) => height > 700, 'beside the others')
+      }
+      await carry(page, by === 'head' ? head(page, name) : tab(page, name), room, at)
+      await page.keyboard.down('Shift')
+      await expect(landing(page)).toContainText('Floats here')
+      const [preview, all] = [await landing(page).boundingBox(), await room.boundingBox()]
+      if (!preview || !all) throw new Error('There is no preview.')
+      expect(preview.x).toBeGreaterThanOrEqual(all.x - 0.5)
+      expect(preview.y).toBeGreaterThanOrEqual(all.y - 0.5)
+      expect(preview.x + preview.width).toBeLessThanOrEqual(all.x + all.width + 0.5)
+      expect(preview.y + preview.height).toBeLessThanOrEqual(all.y + all.height + 0.5)
+      await page.mouse.up()
+      await page.keyboard.up('Shift')
+      await stands(page, [name], (box) => isSame(box, preview), 'where the preview was')
+    }
+    expect(said).toEqual([])
+  })
+}
+
+test('the only chat on the page can’t float, and nothing says that it will', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  await open(page, 'many/runs')
+  const before = await kept(page)
+  await carry(page, head(page, RUNS), chat(page, RUNS), { x: 0.5, y: 0.5 })
+  await page.keyboard.down('Shift')
+  await picture(page)
+  await expect(landing(page)).toHaveCount(0)
+  await page.mouse.up()
+  await page.keyboard.up('Shift')
+  expect(await kept(page)).toEqual(before)
+})
+
 test('a chat takes the place of another one, goes into the tabs, and floats', async ({ page }) => {
   await page.setViewportSize(BIG)
   const said = await open(page, 'many/runs,second/letter')
@@ -935,7 +983,6 @@ test('a floating chat gets another size at its edge, and that is kept', async ({
   await arrange(page, 'Float over the others')
   await stands(page, [RUNS], ({ height }) => height < 500, 'it floats')
   const keptWidth = async () => ((await kept(page)) as { floats: { width: number }[] }).floats[0]?.width ?? 0
-  const picture = () => page.evaluate(() => new Promise((then) => requestAnimationFrame(() => requestAnimationFrame(then))))
   const drag = async (by: number) => {
     const { x, y } = await boxOf(page, RUNS)
     await page.mouse.move(x - 2, y + 200)
@@ -943,9 +990,9 @@ test('a floating chat gets another size at its edge, and that is kept', async ({
     // Dockview takes the first move only for where it begins. The browser makes one of several
     // that come at once, and then nothing would be left of them.
     await page.mouse.move(x - 2 + Math.sign(by), y + 200)
-    await picture()
+    await picture(page)
     await page.mouse.move(x - 2 + by, y + 200)
-    await picture()
+    await picture(page)
     await page.mouse.up()
   }
   await drag(-120)

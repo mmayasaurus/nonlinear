@@ -275,6 +275,32 @@ test('every drag handle disables browser touch panning', () => {
   expect(tabsCss).toMatch(/\.chat-tab\s*\{[^}]*touch-action:\s*none/)
 })
 
+test('the preview of one that will float is held in the room, as where it lands', () => {
+  for (const [page, by, isShift] of [[docked, 'head', true], [docked, 'tab', true], [withFloat, 'head', false], [withFloat, 'corner', false]] as const) {
+    const chat = page === withFloat ? 2 : by === 'tab' ? 3 : 1
+    const { begin, carried, dispatch, dropped, unmount } = mountCarry(page)
+    begin(chat, { clientX: 250, clientY: 120, button: 0 }, by)
+    dispatch('pointermove', { clientX: 950, clientY: 790, shiftKey: isShift })
+    const preview = carried()?.lands
+    if (preview?.at !== 'float') throw new Error('Expected it to float.')
+    const { left, top, width, height } = preview.box
+    expect(left).toBeGreaterThanOrEqual(0)
+    expect(top).toBeGreaterThanOrEqual(0)
+    expect(left + width).toBeLessThanOrEqual(ROOM.width)
+    expect(top + height).toBeLessThanOrEqual(ROOM.height)
+    dispatch('pointerup', { clientX: 950, clientY: 790, shiftKey: isShift })
+    expect(dropped).toEqual([[chat, preview]])
+    expect(viewOf(floatAt(chat, preview.box)(page), undefined, ROOM, [chat]).rects.get(chat)).toEqual(preview.box)
+    unmount()
+  }
+  // The only one on the page can't float, so nothing says that it will.
+  const { begin, carried, dispatch, unmount } = mountCarry(bringUp(1, null)(empty))
+  begin(1, { clientX: 100, clientY: 60, button: 0 }, 'head')
+  dispatch('pointermove', { clientX: 500, clientY: 400, shiftKey: true })
+  expect(carried()?.lands).toBeUndefined()
+  unmount()
+})
+
 test('drop preview matches the prospective layout after putAt', () => {
   const wide: Room = { width: 1_200, height: 800 }
   const two = viewOf(docked, undefined, wide, [])

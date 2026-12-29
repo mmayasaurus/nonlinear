@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react'
-import { LEAST, leaves, putAt, targetHere, type Box, type Change, type Room, type TargetHere, type View } from './layout.ts'
+import { floatAt, LEAST, leaves, putAt, targetHere, type Box, type Change, type Room, type TargetHere, type View } from './layout.ts'
 
 // Moving a chat with the pointer: by its head or by its tab. It ends in the same changes as the
 // commands. Dockview's own drag can only begin at its own tabs, and the page has none of those.
@@ -61,7 +61,7 @@ export function useCarry({ view, room, places, tabs, onDrop, after }: Carrying) 
 
   const landsAt = (one: Begun, x: number, y: number, isShift: boolean): Lands | undefined => {
     const { from } = one
-    if (from && one.by === 'corner') return { at: 'float', box: { ...from, width: Math.max(from.width + x - one.x, LEAST.width), height: Math.max(from.height + y - one.y, LEAST.height) } }
+    if (from && one.by === 'corner') return floatsAt(one.chat, { ...from, width: Math.max(from.width + x - one.x, LEAST.width), height: Math.max(from.height + y - one.y, LEAST.height) }, after)
     const page = places()?.getBoundingClientRect()
     const row = tabs.current?.getBoundingClientRect()
     if (!page || !room) return undefined
@@ -71,7 +71,7 @@ export function useCarry({ view, room, places, tabs, onDrop, after }: Carrying) 
     // One that floats goes on floating, and with Shift it lands. One that stands does it the
     // other way round.
     if (from ? !isShift : isShift) {
-      return { at: 'float', box: from ? { ...from, left: from.left + x - one.x, top: from.top + y - one.y } : { left: left - 120, top: top - 20, width: 510, height: 480 } }
+      return floatsAt(one.chat, from ? { ...from, left: from.left + x - one.x, top: from.top + y - one.y } : { left: left - 120, top: top - 20, width: 510, height: 480 }, after)
     }
     return placeAt(view, one.chat, room, left, top, after)
   }
@@ -165,6 +165,14 @@ function stopClick(waitsForUp: boolean, onEnd: () => void): () => void {
     window.addEventListener('pointerdown', stop, { capture: true, once: true, signal })
   } else soon()
   return stop
+}
+
+/** Where one floats if it is let go at this box: all of it in the room. Nowhere if it stays where it
+    is, as the only chat on the page does. */
+export function floatsAt(chat: number, box: Box, after: After): Lands | undefined {
+  const { page, rects } = after(chat, floatAt(chat, box))
+  const there = rects.get(chat)
+  return there && page.floats.some((one) => one.chat === chat) ? { at: 'float', box: there } : undefined
 }
 
 /** The place under the pointer, and the box in which the chat would stand there. */
