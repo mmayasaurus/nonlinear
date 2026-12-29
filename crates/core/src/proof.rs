@@ -567,7 +567,7 @@ macro_rules! had_the_work {
                       WHERE done_means.issue_id = ?1
                         AND done_means.author = 'crew:' || crew.id)
                   OR EXISTS(SELECT 1 FROM issue_pulls
-                      WHERE issue_pulls.issue_id = ?1
+                      WHERE issue_pulls.issue_id = ?1 AND issue_pulls.kind <> 'not'
                         AND issue_pulls.by = 'crew:' || crew.id)))
           OR EXISTS(SELECT 1 FROM comments
               WHERE issue_id = ?1 AND author = 'crew:' || crew.id AND kind = 'resolution'))"

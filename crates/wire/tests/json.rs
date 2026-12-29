@@ -5,7 +5,7 @@ use nonlinear_wire::{
     AccountView, AiProgram, BY_ITSELF, Became, BeforeTrash, Call, ChatFind, ChatList, ChatPage,
     ChatPlace, ChatState, CopyKind, CrewMember, DraftView, Emptied, ErrorBody, Flag, FolderId,
     GhState, GitHubNow, GoneFile, Health, HistoryLine, HookChange, HookPlace, IssueRow, NewChat,
-    NewChatFile, NextKind, Op, Outcome, OwnerOp, Part, Place, PullState, PullView, Reply,
+    NewChatFile, NextKind, Op, Outcome, OwnerOp, Part, Place, PullKind, PullState, PullView, Reply,
     RepoChoice, Rows, ServerFile, ShownInTrash, Sign, SignedIn, ToTrash, Trash, TrashId, TrashKind,
     Tuning, Undone, WindowOp, hook_command, is_hook_command,
 };
@@ -602,6 +602,14 @@ fn what_is_said_about_github_looks_like_this() {
         "title": "Say hello", "branch": "tst-12",
         "url": "https://github.com/somebody/something/pull/7",
     }));
+    for kind in PullKind::ALL {
+        same::<PullKind>(json!(kind.word()));
+        assert_eq!(to_value(kind).unwrap(), kind.word());
+    }
+    assert_eq!(
+        to_value(PullKind::ALL).unwrap(),
+        json!(["finishes", "part", "related", "not"])
+    );
     for state in PullState::ALL {
         assert_eq!(to_value(state).unwrap(), state.word());
     }

@@ -7,6 +7,32 @@ use serde::{Deserialize, Serialize};
 
 use crate::Ms;
 
+/// How a pull request is tied to one issue. When words disagree, the last kind in
+/// this order wins, so a weaker promise always holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum PullKind {
+    Finishes,
+    Part,
+    Related,
+    Not,
+}
+
+impl PullKind {
+    pub const ALL: [Self; 4] = [Self::Finishes, Self::Part, Self::Related, Self::Not];
+
+    /// The one word for it, as it is stored and sent.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Finishes => "finishes",
+            Self::Part => "part",
+            Self::Related => "related",
+            Self::Not => "not",
+        }
+    }
+}
+
 /// How far along a pull request is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]

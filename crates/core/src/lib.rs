@@ -154,9 +154,9 @@ pub use nonlinear_wire::{
     Lately, Link, ListFilter, MAX_FILE, Me, Ms, NameCounts, NameFolder, NameFolders, NewAccount,
     NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, Newest, NextItem, NextKind,
     Notice, NoticeAsk, NoticeMove, Outcome, Overlap, Part, ProjectLine, ProjectView, ProofFile,
-    PullMark, PullState, PullView, Report, Reported, RetiredView, Role, Rows, RowsPage, Shift,
-    ShownInTrash, Sign, Snapshot, Start, StatusView, TeamView, ToTrash, Trash, TrashId, TrashItem,
-    TrashKind, Undone, UsualSignIn, VersionView, What, WhichAccount,
+    PullKind, PullMark, PullState, PullView, Report, Reported, RetiredView, Role, Rows, RowsPage,
+    Shift, ShownInTrash, Sign, Snapshot, Start, StatusView, TeamView, ToTrash, Trash, TrashId,
+    TrashItem, TrashKind, Undone, UsualSignIn, VersionView, What, WhichAccount,
 };
 pub use nonlinear_wire::{
     AccountTokens, Agent, AgentStats, AgentTokens, Behind, Checks, Counts, HowLong, IssueTokens,

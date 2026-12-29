@@ -12,7 +12,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, PoisonError};
 
-use nonlinear_wire::{PullMark, PullState, PullView, as_seen};
+use nonlinear_wire::{PullKind, PullMark, PullState, PullView, as_seen};
 use rusqlite::{Connection, OptionalExtension, Rows, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -287,7 +287,7 @@ struct Pull<'a> {
     was: Option<PullRow>,
     now: Now,
     /// The issues that it is tied to by now, and before.
-    ties: Ties,
+    ties: Vec<Tie>,
     /// It was closed before anybody here looked at the repository, so it moves nothing.
     is_old: bool,
     times: Times,
@@ -354,22 +354,23 @@ struct PullRow {
     merged_at: When,
 }
 
-#[derive(Default)]
-struct Ties {
-    new: Vec<i64>,
-    /// Those that stay. Each with whether the pull request finishes the issue.
-    stay: Vec<(i64, bool)>,
-    /// The ID doesn't stand in it any more.
-    gone: Vec<i64>,
+/// A missing ID and an explicit "Ignore" are different. Only the latter has a row.
+struct Tie {
+    issue: i64,
+    before: Option<PullKind>,
+    now: Option<PullKind>,
+}
+
+impl Tie {
+    fn shown(&self) -> bool {
+        self.now.is_some_and(|kind| kind != PullKind::Not)
+    }
 }
 
 impl Pull<'_> {
     /// There is something about it that somebody is shown.
     fn tells(&self) -> bool {
-        self.was.is_none()
-            || !self.ties.new.is_empty()
-            || !self.ties.gone.is_empty()
-            || self.is_another()
+        self.was.is_none() || self.ties.iter().any(|tie| tie.before != tie.now) || self.is_another()
     }
 
     /// It was there before, and what is shown of it isn't as it was.
@@ -458,7 +459,7 @@ impl<'a> Look<'a> {
         let from = seen.from.as_deref();
         let from_outside = from.is_none_or(|from| !from.eq_ignore_ascii_case(&facts.name));
         let ties = self.ties(conn, seen, from_outside, was.as_ref(), counts_for)?;
-        let is_tied = !ties.new.is_empty() || !ties.stay.is_empty();
+        let is_tied = ties.iter().any(Tie::shown);
         let text = |text: &str| match is_tied {
             true => clean(text),
             false => String::new(),
@@ -550,47 +551,66 @@ impl<'a> Look<'a> {
         from_outside: bool,
         was: Option<&PullRow>,
         counts_for: impl Fn(&Linked) -> bool,
-    ) -> Result<Ties, CoreError> {
-        let sql = "SELECT issue_id, kind, by IS NULL FROM issue_pulls WHERE pull_id = ?1";
-        let mut before = conn.prepare(sql)?;
-        let before: Vec<(i64, String, bool)> = before
-            .query_map([was.map(|was| was.id)], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-            })?
-            .collect::<Result<_, _>>()?;
-        let mut ties = Ties::default();
-        let mut named = BTreeSet::new();
-        for one in named_in(seen, from_outside) {
+    ) -> Result<Vec<Tie>, CoreError> {
+        let mut eligible = Vec::new();
+        let mut named = HashMap::new();
+        for (one, kind) in named_in(seen, from_outside) {
             // Whoever wrote it may have meant anything. What is no issue's ID says nothing.
             let (issue, shows) = match known_issue(conn, &one.id()) {
                 Ok(found) => found,
                 Err(CoreError::NotFound(_) | CoreError::Invalid(_)) => continue,
                 Err(error) => return Err(error),
             };
-            named.insert(issue.id);
-            // By the letters that stand there: the issue may have gone to another team since.
+            // An old ID and a new one can name the same issue.
+            let said = named.entry(issue.id).or_insert(kind);
+            *said = (*said).max(kind);
             let mut teams = self.teams.iter().filter(|team| team.prefix == one.prefix);
-            let may = teams.next().is_some_and(&counts_for);
-            // Nothing comes to an issue in the trash.
-            let is_there = before.iter().any(|(id, ..)| *id == issue.id);
-            if may && shows && !is_there && !ties.new.contains(&issue.id) {
-                ties.new.push(issue.id);
+            if shows && teams.next().is_some_and(&counts_for) && !eligible.contains(&issue.id) {
+                eligible.push(issue.id);
             }
         }
-        let was_merged = was.is_some_and(|was| was.now.state == PullState::Merged);
-        for (issue, kind, by_a_look) in before {
-            let finishes = kind == "finishes";
-            let may_go = finishes && by_a_look && !was_merged;
-            // What was merged stays with what it was merged for, and what somebody has tied
-            // isn't for a look to take away. If the ID went before anybody here saw the merge,
-            // whoever merged it may not have seen it either.
-            if may_go && !named.contains(&issue) {
-                ties.gone.push(issue);
-            } else if kind != "not" {
-                ties.stay.push((issue, finishes));
+        let mut all = Vec::new();
+        if let Some(was) = was {
+            let sql = "SELECT issue_id, kind, by IS NULL FROM issue_pulls WHERE pull_id = ?1";
+            let mut statement = conn.prepare(sql)?;
+            let mut rows = statement.query([was.id])?;
+            while let Some(row) = rows.next()? {
+                let issue = row.get(0)?;
+                let word: String = row.get(1)?;
+                let kind = PullKind::ALL
+                    .into_iter()
+                    .find(|kind| kind.word() == word)
+                    .ok_or_else(|| {
+                        CoreError::Internal("Unknown kind of link to a pull request.".into())
+                    })?;
+                let by_a_look: bool = row.get(2)?;
+                let said = named.remove(&issue);
+                // Whoever merged it saw the old words. Neither later edits nor a new
+                // reading of the same words can change that, or a choice made by hand.
+                let now = if by_a_look && was.now.state != PullState::Merged {
+                    said
+                } else {
+                    Some(kind)
+                };
+                all.push(Tie {
+                    issue,
+                    before: Some(kind),
+                    now,
+                });
             }
         }
-        Ok(ties)
+        for issue in eligible {
+            if let Some(kind) = named.remove(&issue) {
+                all.push(Tie {
+                    issue,
+                    before: None,
+                    now: Some(kind),
+                });
+            }
+        }
+        // As before, report new links first, then those that went, then those that stayed.
+        all.sort_by_key(|tie| (tie.before.is_some(), tie.now.is_some()));
+        Ok(all)
     }
 
     /// The repository has another name than the one that is known here.
@@ -843,34 +863,27 @@ impl Pull<'_> {
                 [pull, after, tx.now],
             )?;
         }
-        // One that comes late is shown, and finishes nothing.
-        for issue in &self.ties.new {
-            let kind = match self.is_late(conn, *issue)? {
-                true => "related",
-                false => "finishes",
-            };
-            conn.execute(
-                "INSERT INTO issue_pulls(issue_id, pull_id, kind) VALUES(?1, ?2, ?3)",
-                params![issue, pull, kind],
-            )?;
-        }
-        // Nor does one that is merged while the issue's team doesn't have the repository, also if
-        // the team has it again later.
-        let is_merged = now.state == PullState::Merged;
-        for (issue, _) in self.ties.stay.iter().filter(|_| is_merged) {
-            if !moves_issues_of(conn, repo, *issue)? {
+        for tie in &self.ties {
+            let issue = tie.issue;
+            if let Some(mut kind) = tie.now {
+                // A late link and a merge while the team had no repository must
+                // never finish the issue, even after the team links it again.
+                if kind == PullKind::Finishes && self.only_related(conn, repo, tie)? {
+                    kind = PullKind::Related;
+                }
+                if tie.before != Some(kind) {
+                    conn.execute(
+                        "INSERT INTO issue_pulls(issue_id, pull_id, kind) VALUES(?1, ?2, ?3)
+                         ON CONFLICT(issue_id, pull_id) DO UPDATE SET kind = excluded.kind",
+                        params![issue, pull, kind.word()],
+                    )?;
+                }
+            } else {
                 conn.execute(
-                    "UPDATE issue_pulls SET kind = 'related'
-                     WHERE issue_id = ?1 AND pull_id = ?2 AND kind = 'finishes'",
-                    [*issue, pull],
+                    "DELETE FROM issue_pulls WHERE issue_id = ?1 AND pull_id = ?2",
+                    [issue, pull],
                 )?;
             }
-        }
-        for issue in &self.ties.gone {
-            conn.execute(
-                "DELETE FROM issue_pulls WHERE issue_id = ?1 AND pull_id = ?2",
-                [*issue, pull],
-            )?;
         }
         Ok(pull)
     }
@@ -898,42 +911,48 @@ impl Pull<'_> {
             tx.event(kind, issue, before, after)
         };
         let mut changes = Vec::new();
-        for issue in &self.ties.new {
-            let is_late = self.is_late(tx.conn, *issue)?;
-            if !is_late {
-                changes.push((*issue, None, Some(self.now.counts(tx.conn, *issue)?)));
+        let mut told = false;
+        for tie in &self.ties {
+            let issue = tie.issue;
+            let finishes = Some(PullKind::Finishes);
+            let late = tie.now == finishes && self.only_related(tx.conn, repo, tie)?;
+            let (event, what) = match (tie.before, tie.now) {
+                (None, Some(PullKind::Not)) | (Some(PullKind::Not), None) => continue,
+                // A checker must know when the pull first appeared on the issue.
+                (None, _) | (Some(PullKind::Not), _) if tie.shown() => {
+                    ("pull.new", if late { LATE } else { self.how_it_is() })
+                }
+                (_, None) => ("pull.change", "untied"),
+                (before, Some(kind)) if before != Some(kind) => {
+                    ("pull.change", if late { LATE } else { kind.word() })
+                }
+                _ if tie.shown() && self.is_another() => ("pull.change", self.what_changed()),
+                _ => continue,
+            };
+            say(event, Some(issue), what)?;
+            told = true;
+            // Reading different words alone is no change of state. In particular,
+            // dropping a finishing link must not let an older merge end a claim.
+            if late || self.is_old {
+                continue;
             }
-            let what = if is_late { LATE } else { self.how_it_is() };
-            say("pull.new", Some(*issue), what)?;
+            if tie.before.is_none() && tie.now == finishes {
+                changes.push((issue, None, Some(self.now.counts(tx.conn, issue)?)));
+            } else if let Some(old) = &self.was {
+                if tie.before == finishes && tie.now.is_none() {
+                    changes.push((issue, Some(old.now.counts(tx.conn, issue)?), None));
+                } else if tie.now == finishes && self.state_changed() {
+                    let was = old.now.counts(tx.conn, issue)?;
+                    let is = self.now.counts(tx.conn, issue)?;
+                    changes.push((issue, Some(was), Some(is)));
+                }
+            }
         }
-        for issue in &self.ties.gone {
-            say("pull.change", Some(*issue), "untied")?;
-        }
-        // If only another issue came or went, there is nothing to say on this one.
-        for (issue, _) in self.ties.stay.iter().filter(|_| self.is_another()) {
-            say("pull.change", Some(*issue), self.what_changed())?;
-        }
-        let Ties { new, stay, gone } = &self.ties;
-        if new.is_empty() && stay.is_empty() && gone.is_empty() {
+        if !told {
             match was {
                 None => say("pull.new", None, self.how_it_is())?,
+                Some(_) if !self.is_another() => say("pull.change", None, "ignored issues")?,
                 Some(_) => say("pull.change", None, self.what_changed())?,
-            }
-        }
-
-        if self.is_old {
-            return Ok(());
-        }
-        // One that was looked at before counts as it was stored then.
-        if let Some(old) = &self.was {
-            for issue in gone {
-                changes.push((*issue, Some(old.now.counts(tx.conn, *issue)?), None));
-            }
-            let finishes = stay.iter().filter(|(_, finishes)| *finishes);
-            for (issue, _) in finishes.filter(|_| self.state_changed()) {
-                let was = old.now.counts(tx.conn, *issue)?;
-                let is = self.now.counts(tx.conn, *issue)?;
-                changes.push((*issue, Some(was), Some(is)));
             }
         }
         for (issue, was, is) in changes {
@@ -971,10 +990,14 @@ impl Pull<'_> {
     /// Whoever opened it can write into it for ever, also after it was merged. Whoever merged
     /// it hasn't said yes to that. If it is from a copy or a program's, that holds as well for
     /// what was never seen before the merge. Only the branch of a program can't have come later.
-    fn is_late(&self, conn: &Connection, issue: i64) -> Result<bool, CoreError> {
+    fn only_related(&self, conn: &Connection, repo: i64, tie: &Tie) -> Result<bool, CoreError> {
         let is_merged = |state: PullState| state == PullState::Merged;
         if !is_merged(self.now.state) {
             return Ok(false);
+        }
+        let issue = tie.issue;
+        if tie.before == Some(PullKind::Finishes) {
+            return Ok(!moves_issues_of(conn, repo, issue)?);
         }
         let was = self.was.as_ref();
         if self.now.from_outside || was.is_some_and(|was| is_merged(was.now.state)) {
@@ -1026,6 +1049,11 @@ pub(crate) fn about_a_pull(conn: &Connection, side: &Value) -> Result<Option<Str
         Some(LATE) => "names this issue now, and was merged already",
         Some("closed") => "was closed without being merged",
         Some("other words") => "has another title or comes from another branch",
+        Some("ignored issues") => "has a different list of issues to ignore",
+        Some("finishes") => "now finishes this issue when merged",
+        Some("part") => "covers part of this issue",
+        Some("related") => "is related to this issue",
+        Some("not") => "no longer counts for this issue",
         Some("untied") => "doesn't name this issue any more",
         _ => return Ok(None),
     };
