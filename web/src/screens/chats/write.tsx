@@ -10,7 +10,7 @@ import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { Refused } from '../../parts/refused.tsx'
-import { inSmallWindow, isTextPaste, pastedFiles, sayNoFolder, taken } from '../files/drop.tsx'
+import { inSmallWindow, isTextPaste, mayAttach, pastedFiles, taken } from '../files/drop.tsx'
 import { plainSize } from '../files/kinds.ts'
 import { Goes, useKeepsFocus } from './keeps-focus.tsx'
 import { WORDS, type ChatDoes, type ChatSaving, type ChatWriting, type GoingAlong } from './props.ts'
@@ -71,12 +71,11 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
       className="chat-write"
       onPaste={(event) => {
         // The settings hang on a button in here, and what is pasted there isn't for the message.
-        if (around !== undefined || inSmallWindow(event.target) || isTextPaste(event.target, event.clipboardData)) return
+        if (inSmallWindow(event.target) || isTextPaste(event.target, event.clipboardData)) return
         const { files: pasted, folders } = taken(event.clipboardData)
         if (pasted.length === 0 && folders === 0) return
         event.preventDefault()
-        if (folders > 0) sayNoFolder()
-        if (pasted.length > 0) does.onAddFiles(pastedFiles(pasted))
+        if (mayAttach(pasted, folders, around)) does.onAddFiles(pastedFiles(pasted))
       }}
     >
       <div role="status">

@@ -49,7 +49,8 @@ const sameDays = (a: Range, b: Range) => a.from === b.from && a.to === b.to
 const sameList = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((one) => b.includes(one))
 
 /** A project's settings. What somebody picks is saved at once. A text is saved when its field
-    is left, or with Enter, and says what stood there when the writing began. What the server
+    is left, or with Enter (⌘Enter where it can have several lines), and says what stood there when
+    the writing began. What the server
     doesn't take, the window says by itself. */
 export function ProjectSettings(props: ProjectSettingsProps) {
   // Another project begins anew: nothing is carried over, not an open field and not what was typed.
@@ -122,7 +123,7 @@ function Inside({ project, crew, labels, today, onTrash, off, useField, edit, us
             <Text label="Name" writing={name} must="A project needs a name. Until it has one, the old one stays." width={300} off={off} isSaving={isSaving} />
           </SettingsLine>
           <SettingsLine name="What it is for">
-            <Text label="What it is for" writing={goal} off={off} isSaving={isSaving} />
+            <Text label="What it is for" lines={1} writing={goal} off={off} isSaving={isSaving} />
           </SettingsLine>
           <SettingsLine name="Mark">
             <div className="project-set-row">
@@ -204,6 +205,8 @@ function Inside({ project, crew, labels, today, onTrash, off, useField, edit, us
 
 interface TextProps {
   label: string
+  /** It can have several lines: this many at first. Then Enter makes a new one, and ⌘Enter saves. */
+  lines?: number
   writing: Writing
   /** Why it can't be empty. Without it, it can. */
   must?: string
@@ -216,14 +219,14 @@ interface TextProps {
 
 /** A text that is saved when its field is left, or with Enter. Until the server has it, it is
     a draft. One that was left half written says so, with the way to save it. */
-function Text({ label, writing, must, placeholder, width, off, isSaving }: TextProps) {
+function Text({ label, lines, writing, must, placeholder, width, off, isSaving }: TextProps) {
   const [isIn, setIn] = useState(false)
   const isMissing = must !== undefined && writing.value.trim() === ''
   return (
     <div
       className="project-set-text"
       onKeyDown={(event) => {
-        if (event.key !== 'Enter') return
+        if (event.key !== 'Enter' || (lines !== undefined && !event.metaKey)) return
         event.preventDefault()
         if (!isMissing && off === undefined) writing.saveShown()
       }}
@@ -232,6 +235,7 @@ function Text({ label, writing, must, placeholder, width, off, isSaving }: TextP
         label={label}
         hideLabel
         look="medium"
+        {...(lines !== undefined && { lines })}
         {...(placeholder !== undefined && { placeholder })}
         {...(width !== undefined && { width })}
         value={writing.value}
