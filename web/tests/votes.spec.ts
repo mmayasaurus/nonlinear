@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { expectNoBarriers } from './gallery.ts'
 import { button, called, enter, expectGood, expectGoodInside, looks, open, others, smallLooks, take } from './planning.ts'
 
@@ -127,6 +127,13 @@ test('step and cycle are chosen like everything else, and say what stood there',
   await take(page, 'None')
   await expect(page.locator('[data-fact=cycle]')).toContainText('None')
   expect(await called(page)).toEqual(['onStep 4 from 3', 'onCycle none from 7'])
+  // "None" is what is chosen now, and the list says so. It stays as quiet as an empty value.
+  const cycle = page.locator('[data-fact=cycle] .picker-button')
+  const looks = (one: Locator) => one.evaluate((it) => { const { color, fontWeight } = getComputedStyle(it); return `${color} ${fontWeight}` })
+  expect(await looks(cycle)).not.toBe(await looks(page.locator('[data-fact=step] .picker-button')))
+  await enter(page, /Cycle$/)
+  await expect(page.getByRole('option', { name: 'None' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('option', { selected: true })).toHaveCount(1)
 })
 
 test('while a vote runs nobody sees a number, and nothing is chosen before the owner does', async ({ page }) => {

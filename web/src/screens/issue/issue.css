@@ -757,6 +757,7 @@
     }
   }
   .issue-facts .picker-button[data-none],
+  .issue-value-none .picker-button,
   .issue-value-none .button {
     color: var(--mut);
     font-weight: 400;

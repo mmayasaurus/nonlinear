@@ -45,7 +45,7 @@ function Chosen({ name, value, choices, onChange, off }: OneOf & { name: string;
   return (
     <div className="issue-about" data-fact={name.toLowerCase()}>
       <dt>{name}</dt>
-      <dd>
+      <dd className={now === null ? 'issue-value-none' : undefined}>
         <Picker
           label={name}
           look="plain"
@@ -53,7 +53,7 @@ function Chosen({ name, value, choices, onChange, off }: OneOf & { name: string;
           side="left top"
           off={off}
           choices={[{ id: NONE, name: 'None' }, ...choices]}
-          value={now}
+          value={now ?? NONE}
           onOpenChange={(isOpen) => { setSeen(isOpen ? { value: now } : null) }}
           onChange={(id) => {
             const to = id === NONE ? null : id
