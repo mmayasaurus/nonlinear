@@ -38,7 +38,7 @@ Milliseconds, each twice:
 
 "Fails" is `Maximum call stack size exceeded`: dagre calls itself once for each step. The kinds differ little, so its usual one stays.
 
-- **Up to 1,000 issues in one piece: dagre.** More than that, or if it fails: `simply` in `web/src/screens/map/places.ts`. Its chain of 900 is a test of its own. Each issue stands as many columns to the right as there are steps before it. It takes 5,000 in one chain. Its lines can cross more often.
+- **Up to 1,000 issues in one piece: dagre.** More than that, or if it fails: `simply` in `web/src/screens/map/places.ts`. A test holds that for a chain of 900. Each issue stands as many columns to the right as there are steps before it. It takes 5,000 in one chain. Its lines can cross more often.
 - **d3-dag wasn't measured.** It couldn't be installed offline: `get-own-enumerable-keys`, which it needs, isn't in npm's cache.
 
 ## All of it together
