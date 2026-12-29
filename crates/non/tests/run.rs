@@ -1942,6 +1942,23 @@ fn a_companion_says_which_process_its_program_is_until_that_is_noted() {
     assert_eq!(named, vec![json!(process); 3]);
 }
 
+/// A Mac can stand still for some seconds, and then the server can't check it just then. The
+/// companion doesn't wait for its next minute: Nonlinear could be closed by then, and never know.
+#[test]
+fn a_companion_soon_says_again_which_process_it_is() {
+    let (dir, command) = stand_in();
+    let mut answers = [false, false, true].into_iter();
+    let fake = Fake::on(&dir.path().join("home"), move |_| {
+        Answer::ok(json!(answers.next().unwrap_or(true)))
+    });
+    let program = Running(Command::new("sleep").arg("600").spawn().unwrap());
+    let place = json!({ "program": "sleep", "folder": dir.path(), "session": "run-1" });
+    // As in earnest.
+    let follow = json!({ "key": "key", "place": place, "signed_on": true, "every": 60_000 });
+    let _companion = follows(command, program.0.id(), &follow);
+    until("it to be noted", || named_in(&fake).len() == 3);
+}
+
 /// Then the server has that in its log, and goes by what the companion says each minute.
 #[test]
 fn a_companion_that_cant_find_the_process_says_so_once_and_goes_on() {
@@ -2616,6 +2633,9 @@ fn an_agent_that_ended_while_nonlinear_was_closed_starts_again_at_once() {
     fs::rename(old.path().join("data"), new.path().join("data")).unwrap();
 
     let server = Server::on(new);
+    until("the server has looked who is there", || {
+        server.store.launched().unwrap().len() == 1
+    });
     let [ended, still] = next.map(|mut command| {
         command.env("NONLINEAR_HOME", &server.home);
         once_answered(&command)
@@ -2653,6 +2673,10 @@ fn a_program_from_before_the_mac_was_started_again_is_not_at_work() {
         (before, a.command(&["run", "--", "/bin/echo", "ran"]))
     };
     let server = Server::on(Arc::into_inner(server).unwrap().stop());
+    // If the system says nothing at the start, a round looks again.
+    until("the server has looked who is there", || {
+        server.store.launched().unwrap().is_empty()
+    });
     let said = once_answered(&next);
     assert_eq!((said.code, &*said.out), (Some(0), "ran\n"), "{said:?}");
     assert!(before.0.try_wait().unwrap().is_none());

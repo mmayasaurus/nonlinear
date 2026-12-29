@@ -166,6 +166,8 @@ impl Follow {
         let every = Duration::from_millis(self.every);
         let work = move || {
             let mut has_said = false;
+            // Soon at first: a computer that stood still for a moment can answer again by then.
+            let mut pause = every.min(Duration::from_secs(1));
             loop {
                 let is_kept_from_it =
                     cfg!(debug_assertions) && env::var_os("NON_TEST_NO_PROCESS").is_some();
@@ -185,7 +187,8 @@ impl Follow {
                         return;
                     }
                 }
-                thread::sleep(every);
+                thread::sleep(pause);
+                pause = every.min(2 * pause);
             }
         };
         // If it can't begin, the server goes by what the companion says every minute.
