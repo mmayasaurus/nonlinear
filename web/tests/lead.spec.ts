@@ -1345,6 +1345,7 @@ test('right after the plan has changed a press says no yes', async ({ page }) =>
   await standStill(page)
   await page.evaluate(() => { window.lead.shown((now) => ({ ...now, seal: 'seal-2', ready: 'npm ci --all' })) })
   await expect(frame(page)).toContainText('npm ci --all')
+  await expect(frame(page).locator('.lead-yes-first')).toHaveText('')
   await page.keyboard.press('Space')
   expect(await did(page)).toEqual([])
   await look(page)
@@ -1711,6 +1712,8 @@ test('a very long name in the lines of how it is now, and above a goal, is cut n
   await expect(panel(page).getByText('agentagent').first()).toBeAttached()
   const fits = async (boxes: Locator) => { for (const box of await boxes.all()) expect(await box.evaluate((one) => one.scrollWidth - one.clientWidth)).toBeLessThanOrEqual(0) }
   await fits(panel(page).locator('.lead-live-link, .lead-live-more'))
+  // In a long word there are places to break. WebKit is slow without them.
+  await expect(panel(page).locator('.lead-live-more wbr').first()).toBeAttached()
   await open(page, 'run', { lead: 'agent'.repeat(16) })
   await expect(page.getByText(/agentagent.* leads this/)).toBeVisible()
   await fits(page.locator('.lead-top-words, .lead-top-words > p'))
@@ -1753,6 +1756,7 @@ test('a yes that counted is for its own plan: another one can be answered', asyn
   await page.keyboard.press('Space')
   await page.evaluate(() => { window.lead.shown((now) => ({ ...now, seal: 'seal-2', ready: 'npm ci --all' })) })
   await expect(frame(page)).toContainText('npm ci --all')
+  await expect(frame(page).locator('.lead-yes-first')).toHaveText('')
   await look(page)
   await button(page, 'Yes, start').focus()
   await page.keyboard.press('Space')
