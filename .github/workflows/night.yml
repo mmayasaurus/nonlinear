@@ -1,5 +1,5 @@
 # Runs the long random walks, hard-stop tests, and slow Linux tests every night on main.
-# Only runs on this repository, never on forks.
+# Skip known forks. A scheduled event may omit the repository.
 # GitHub automatically disables scheduled workflows in a public repository after 60 days
 # without repository activity. You can also start this workflow by hand at any time.
 
@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       cases:
-        description: Cases or stops per test (the long proofs have their own limits)
+        description: Cases or stops per test (slower tests have lower limits)
         type: string
         required: true
         default: "500"
@@ -27,28 +27,28 @@ concurrency:
 jobs:
   night:
     name: night (${{ matrix.part }})
-    if: github.repository == 'mmayasaurus/nonlinear'
+    if: ${{ !github.event.repository.fork }}
     runs-on: ubuntu-latest
     # Leave time to upload the log even if a test hangs.
-    timeout-minutes: 70
+    timeout-minutes: 285
     strategy:
       fail-fast: false
       matrix:
         include:
           - part: walks
-            minutes: 45
+            minutes: 110
           - part: more-walks
-            minutes: 60
+            minutes: 90
           - part: chats
             minutes: 45
           - part: stops-server
             minutes: 60
           - part: stops-core
-            minutes: 60
+            minutes: 270
           - part: long
-            minutes: 45
+            minutes: 210
           - part: store
-            minutes: 25
+            minutes: 90
     env:
       CASES: ${{ inputs.cases || '500' }}
     steps:

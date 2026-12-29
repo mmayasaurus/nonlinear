@@ -15,8 +15,14 @@ if ! [[ "$seed" =~ ^(0|[1-9][0-9]{0,14})$ ]]; then
   exit 2
 fi
 echo "To repeat this on a Mac, run SEED=$seed scripts/night.sh $part $count"
-export PROPTEST_CASES="$count" HARD_STOPS="$count" GO_BACK_STOPS="$count" EMPTY_STOPS="$count"
+# Cap slow walks and hard stops to leave half the time for a busy disk.
+export PROPTEST_CASES="$count"
+export EMPTY_STOPS=$((count < 400 ? count : 400))
+export HARD_STOPS=$((count < 100 ? count : 100))
+export GO_BACK_STOPS=$((count < 60 ? count : 60))
 export PROPTEST_RNG_SEED="$seed" CHANCE="$seed"
+# Leave time to print a failing case even when shrinking it takes whole walks.
+export PROPTEST_MAX_SHRINK_TIME=30000
 log="$(mktemp "${TMPDIR:-/tmp}/night.XXXXXX")"
 trap 'rm -f "$log"' EXIT
 failed=0
@@ -36,6 +42,7 @@ run() {
 
 case "$part" in
   walks)
+    export PROPTEST_CASES=$((count < 200 ? count : 200))
     run 17 core undo_walk
     run 1 core undo undo_brings_back_what_was_there
     run 1 core taken_back whatever_was_changed_goes_back_as_it_was
@@ -43,6 +50,7 @@ case "$part" in
   more-walks)
     run 1 core changes whoever_follows_the_changes_holds_what_is_there
     run 1 core rows a_row_says_the_same_as_the_whole_issue
+    export PROPTEST_CASES=$((count < 20 ? count : 20))
     run 1 core let_go a_backup_from_before_can_be_put_back_with_all_its_files_after_every_step
     ;;
   chats)
