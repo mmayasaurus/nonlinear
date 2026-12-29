@@ -133,6 +133,10 @@
       align-items: stretch;
       gap: 2px;
       padding: 11px 14px 4px;
+      border: 1px solid var(--line);
+      /* Red words can be read on this one in every theme, and on the other not in all. */
+      background: var(--card);
+      --ko: var(--card);
 
       > .bubble-acts {
         margin-left: -8px;
