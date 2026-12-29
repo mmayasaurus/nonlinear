@@ -958,7 +958,15 @@ fn only_the_latest_join_offers_to_take_back_the_issues_it_changed() {
     assert!(line(latest).can_undo);
     assert_eq!(line(latest).together, 1);
     assert!(!line(first).can_undo, "{:?}", line(first));
-    assert!(line(first).why_not.is_some());
+    // Every line of the older one leads to the newest, also what only came along with it.
+    let all = lines_after(&b, 0);
+    for line in all.iter().filter(|line| line.step == Some(first)) {
+        assert_eq!(
+            line.why_not.as_deref(),
+            Some("Use the newest entry for this join."),
+            "{line:?}"
+        );
+    }
     undo(&b, line(latest).event).unwrap();
     assert_eq!(worn(&b, &other), set_of(&[old]));
 }
