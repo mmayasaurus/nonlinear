@@ -375,6 +375,7 @@ export const icons = {
       'M3.6 15.9c.9.8 1.7 1.7 2.5 2.9.8-1.1 1.7-2.1 2.7-2.9',
       'M15.3 15.9c.9.8 1.8 1.7 2.6 2.9.8-1.1 1.6-2.1 2.6-2.9',
     ],
+    inStamp: { strokeWidth: 2, strokeLinecap: 'round' },
   },
   several: {
     body: [

@@ -108,6 +108,14 @@ for (const [name, size, look] of [
   })
 }
 
+test('its icon stands on the empty page in every set', async ({ page }) => {
+  for (const icons of ['pencil', 'stamp', 'yarn']) {
+    await open(page, 'TriageEmpty', { mode: 'light', icons })
+    await expect(page.locator('.empty > svg')).toBeVisible()
+    await picture(page, `icon-${icons}`)
+  }
+})
+
 test('it says what was found, by whom and where, and what came from outside stands by itself', async ({ page }) => {
   await openStill(page)
   await pause(page)
