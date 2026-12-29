@@ -25,225 +25,49 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  walks:
+  night:
+    name: night (${{ matrix.part }})
     if: github.repository == 'mmayasaurus/nonlinear'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: ${{ matrix.minutes }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: walks
+            minutes: 45
+          - part: more-walks
+            minutes: 60
+          - part: chats
+            minutes: 45
+          - part: stops-server
+            minutes: 60
+          - part: stops-core
+            minutes: 60
+          - part: long
+            minutes: 45
+          - part: store
+            minutes: 25
     env:
       CASES: ${{ inputs.cases || '500' }}
-      NIGHT_OUT: ${{ runner.temp }}/night-out/walks
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install
-      - run: scripts/night.sh walks "$CASES"
-      - if: failure()
-        run: mkdir -p "$NIGHT_OUT"
-      - if: failure()
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/night-out/walks
-          key: night-fail-${{ github.run_id }}-${{ github.run_attempt }}-walks
-
-  more_walks:
-    name: more-walks
-    if: github.repository == 'mmayasaurus/nonlinear'
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      CASES: ${{ inputs.cases || '500' }}
-      NIGHT_OUT: ${{ runner.temp }}/night-out/more-walks
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install
-      - run: scripts/night.sh more-walks "$CASES"
-      - if: failure()
-        run: mkdir -p "$NIGHT_OUT"
-      - if: failure()
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/night-out/more-walks
-          key: night-fail-${{ github.run_id }}-${{ github.run_attempt }}-more-walks
-
-  chats:
-    if: github.repository == 'mmayasaurus/nonlinear'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      CASES: ${{ inputs.cases || '500' }}
-      NIGHT_OUT: ${{ runner.temp }}/night-out/chats
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install
-      - run: scripts/night.sh chats "$CASES"
-      - if: failure()
-        run: mkdir -p "$NIGHT_OUT"
-      - if: failure()
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/night-out/chats
-          key: night-fail-${{ github.run_id }}-${{ github.run_attempt }}-chats
-
-  stops_server:
-    name: stops-server
-    if: github.repository == 'mmayasaurus/nonlinear'
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      CASES: ${{ inputs.cases || '500' }}
-      NIGHT_OUT: ${{ runner.temp }}/night-out/stops-server
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install
-      - run: scripts/night.sh stops-server "$CASES"
-      - if: failure()
-        run: mkdir -p "$NIGHT_OUT"
-      - if: failure()
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/night-out/stops-server
-          key: night-fail-${{ github.run_id }}-${{ github.run_attempt }}-stops-server
-
-  stops_core:
-    name: stops-core
-    if: github.repository == 'mmayasaurus/nonlinear'
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      CASES: ${{ inputs.cases || '500' }}
-      NIGHT_OUT: ${{ runner.temp }}/night-out/stops-core
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install
-      - run: scripts/night.sh stops-core "$CASES"
-      - if: failure()
-        run: mkdir -p "$NIGHT_OUT"
-      - if: failure()
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/night-out/stops-core
-          key: night-fail-${{ github.run_id }}-${{ github.run_attempt }}-stops-core
-
-  long:
-    if: github.repository == 'mmayasaurus/nonlinear'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      CASES: ${{ inputs.cases || '500' }}
-      NIGHT_OUT: ${{ runner.temp }}/night-out/long
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install
-      - run: scripts/night.sh long "$CASES"
-      - if: failure()
-        run: mkdir -p "$NIGHT_OUT"
-      - if: failure()
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/night-out/long
-          key: night-fail-${{ github.run_id }}-${{ github.run_attempt }}-long
-
-  store:
-    if: github.repository == 'mmayasaurus/nonlinear'
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    env:
-      CASES: ${{ inputs.cases || '500' }}
-      NIGHT_OUT: ${{ runner.temp }}/night-out/store
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - if: matrix.part == 'store'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: web/.node-version
           package-manager-cache: false
-      - run: scripts/night.sh store "$CASES"
-      - if: failure()
-        run: mkdir -p "$NIGHT_OUT"
-      - if: failure()
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/night-out/store
-          key: night-fail-${{ github.run_id }}-${{ github.run_attempt }}-store
-
-  report:
-    needs: [walks, more_walks, chats, stops_server, stops_core, long, store]
-    if: always() && github.repository == 'mmayasaurus/nonlinear'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      issues: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - if: needs.walks.result != 'success'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/night-out/walks
-          key: night-fail-${{ github.run_id }}-${{ github.run_attempt }}-walks
-      - if: needs.more_walks.result != 'success'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/night-out/more-walks
-          key: night-fail-${{ github.run_id }}-${{ github.run_attempt }}-more-walks
-      - if: needs.chats.result != 'success'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/night-out/chats
-          key: night-fail-${{ github.run_id }}-${{ github.run_attempt }}-chats
-      - if: needs.stops_server.result != 'success'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/night-out/stops-server
-          key: night-fail-${{ github.run_id }}-${{ github.run_attempt }}-stops-server
-      - if: needs.stops_core.result != 'success'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/night-out/stops-core
-          key: night-fail-${{ github.run_id }}-${{ github.run_attempt }}-stops-core
-      - if: needs.long.result != 'success'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/night-out/long
-          key: night-fail-${{ github.run_id }}-${{ github.run_attempt }}-long
-      - if: needs.store.result != 'success'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/night-out/store
-          key: night-fail-${{ github.run_id }}-${{ github.run_attempt }}-store
+      - if: matrix.part != 'store'
+        run: rustup toolchain install
       - env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NIGHT_OUT: ${{ runner.temp }}/night-out
-          NIGHT_REPO: ${{ github.repository }}
-          NIGHT_SHA: ${{ github.sha }}
-          NIGHT_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          RES_WALKS: ${{ needs.walks.result }}
-          RES_MORE_WALKS: ${{ needs.more_walks.result }}
-          RES_CHATS: ${{ needs.chats.result }}
-          RES_STOPS_SERVER: ${{ needs.stops_server.result }}
-          RES_STOPS_CORE: ${{ needs.stops_core.result }}
-          RES_LONG: ${{ needs.long.result }}
-          RES_STORE: ${{ needs.store.result }}
-        run: |
-          scripts/night.sh report \
-            "walks=$RES_WALKS" \
-            "more-walks=$RES_MORE_WALKS" \
-            "chats=$RES_CHATS" \
-            "stops-server=$RES_STOPS_SERVER" \
-            "stops-core=$RES_STOPS_CORE" \
-            "long=$RES_LONG" \
-            "store=$RES_STORE"
+          NIGHT_OUT: ${{ runner.temp }}/night-out/${{ matrix.part }}
+        run: scripts/night.sh "${{ matrix.part }}" "$CASES"
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: night-${{ matrix.part }}-try-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/night-out/${{ matrix.part }}
+          if-no-files-found: ignore
+          retention-days: 14
