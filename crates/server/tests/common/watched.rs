@@ -5,13 +5,12 @@
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::stand_in;
 use tempfile::TempDir;
@@ -87,27 +86,41 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
 /// A local proxy that writes down every connection it receives and answers 502.
 pub struct Proxy {
     pub port: u16,
-    seen: Arc<Mutex<Vec<String>>>,
-    stop: Arc<AtomicBool>,
+    log: Arc<(Mutex<Log>, Condvar)>,
+}
+
+#[derive(Default)]
+struct Log {
+    lines: Vec<String>,
+    marker: Option<SocketAddr>,
+    reading: usize,
+    stop: bool,
 }
 
 impl Proxy {
     pub fn start() -> Proxy {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        let seen = Arc::new(Mutex::new(Vec::new()));
-        let stop = Arc::new(AtomicBool::new(false));
-        let (log, done) = (Arc::clone(&seen), Arc::clone(&stop));
+        let log = Arc::new((Mutex::new(Log::default()), Condvar::new()));
+        let shared = Arc::clone(&log);
         thread::spawn(move || {
-            for stream in listener.incoming().map_while(Result::ok) {
-                if done.load(Ordering::SeqCst) {
+            while let Ok((stream, peer)) = listener.accept() {
+                let mut log = shared.0.lock().unwrap();
+                if log.stop {
                     break;
                 }
-                let log = Arc::clone(&log);
-                thread::spawn(move || record_connection(stream, &log));
+                if log.marker == Some(peer) {
+                    log.marker = None;
+                    shared.1.notify_all();
+                    continue;
+                }
+                log.reading += 1;
+                drop(log);
+                let shared = Arc::clone(&shared);
+                thread::spawn(move || record_connection(stream, &shared));
             }
         });
-        Proxy { port, seen, stop }
+        Proxy { port, log }
     }
 
     pub fn apply(&self, command: &mut Command) {
@@ -118,18 +131,41 @@ impl Proxy {
     }
 
     pub fn seen(&self) -> Vec<String> {
-        self.seen.lock().unwrap().clone()
+        // Hold the lock until the listener can tell our connection from a real one.
+        // Once it accepts ours, every earlier connection has a reader or a line.
+        let (lock, changed) = &*self.log;
+        let mut log = lock.lock().unwrap();
+        let wait = Duration::from_secs(3);
+        let until = Instant::now() + wait;
+        let marker = TcpStream::connect_timeout(&([127, 0, 0, 1], self.port).into(), wait)
+            .expect("Could not reach the test proxy.");
+        log.marker = Some(marker.local_addr().unwrap());
+        let left = until.saturating_duration_since(Instant::now());
+        let (log, waited) = changed
+            .wait_timeout_while(log, left, |log| log.marker.is_some() || log.reading != 0)
+            .unwrap();
+        if waited.timed_out() {
+            drop(log);
+            panic!("The test proxy did not finish recording calls in three seconds.");
+        }
+        log.lines.clone()
     }
 }
 
 impl Drop for Proxy {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::SeqCst);
-        let _ = TcpStream::connect(("127.0.0.1", self.port));
+        // Connecting to the proxy may already have failed with the lock held.
+        if let Ok(mut log) = self.log.0.lock() {
+            log.stop = true;
+        }
+        let _ = TcpStream::connect_timeout(
+            &([127, 0, 0, 1], self.port).into(),
+            Duration::from_millis(500),
+        );
     }
 }
 
-fn record_connection(mut stream: TcpStream, seen: &Mutex<Vec<String>>) {
+fn record_connection(mut stream: TcpStream, (lock, changed): &(Mutex<Log>, Condvar)) {
     let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
     let mut buf = [0u8; 512];
     let n = stream.read(&mut buf).unwrap_or(0);
@@ -142,7 +178,11 @@ fn record_connection(mut stream: TcpStream, seen: &Mutex<Vec<String>>) {
             .unwrap_or("<non-text>")
             .to_owned()
     };
-    seen.lock().unwrap().push(line);
+    let mut log = lock.lock().unwrap();
+    log.lines.push(line);
+    log.reading -= 1;
+    changed.notify_all();
+    drop(log);
     let _ = stream
         .write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
 }

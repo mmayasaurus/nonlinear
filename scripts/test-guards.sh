@@ -1146,6 +1146,17 @@ printf '\x00https://app.example.This carrier\x00https://allowed.example/ok)Trail
 check_addr "${all_targets[@]}"
 expect "glued binary literals around listed addresses pass" 0
 
+addr_repo
+printf 'https://known.com | only text, never called\n' >>"$repo/docs/addresses.txt"
+printf '\x00https://known.comDay\x00https://known.com.Cloud\x00' >>"$repo/bin/server"
+check_addr bin/server
+expect "a word after a listed host in a binary is trimmed" 0
+put lib.rs 'const URL: &str = "https://known.com.Cloud";'
+put page.html '<a href="https://known.com.Cloud">Link</a>'
+check_addr --source lib.rs page.html
+expect "a mixed-case ending in Rust stays on the host" 1 "lib.rs: https://known.com.Cloud"
+expect "a mixed-case ending in source HTML stays on the host" 1 "page.html: https://known.com.Cloud"
+
 # Listed bare host name passes; unlisted bare host name is found.
 addr_repo
 printf '\x00call api.unlisted-host.com now\x00' >>"$repo/bin/server"
@@ -1232,6 +1243,11 @@ printf 'https://api.github.com/* | github api prefix\n' >>"$repo/docs/addresses.
 printf '\x00https://api.github.com/HTTP/GITHUB_TOKENrate_limituser/reposcrash\x00' >>"$repo/bin/server"
 check_addr "${all_targets[@]}"
 expect "glued gh.rs bytes after api.github.com/ still pass" 0
+
+printf '\x00https://api.github.com/user/emails\x00' >>"$repo/bin/server"
+check_addr bin/server
+expect "api.github.com user path is caught despite star" 1 \
+  "bin/server: https://api.github.com/user/emails"
 
 addr_repo
 printf 'https://api.github.com/* | github api prefix\n' >>"$repo/docs/addresses.txt"
@@ -1328,6 +1344,15 @@ expect "clean source and app pages pass (ignoring comments, tests, gallery, wire
 printf 'fn leak() { let _ = "telemetry.makers.com"; }\n' >>"$repo/crates/server/src/lib.rs"
 check_addr --source crates/server/src
 expect "quoted bare host in Rust source is caught" 1 "crates/server/src/lib.rs: telemetry.makers.com"
+
+addr_repo
+for note in '// #[cfg(test)]' '/* /* nested */ #[cfg(test)] */' \
+  'const NOTE: &str = "#[cfg(test)]";' 'const NOTE: &str = r#"a " #[cfg(test)]"#;'; do
+  put lib.rs "$note
+fn live() { let _ = \"https://live.example\"; }"
+  check_addr --source lib.rs
+  expect "a test attribute in $note leaves the function in the check" 1 "lib.rs: https://live.example"
+done
 
 addr_repo
 mkdir -p "$repo/crates/server/src"

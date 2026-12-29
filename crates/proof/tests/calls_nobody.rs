@@ -32,12 +32,14 @@ mod watched;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
+use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::stand_in;
+use rustix::process::Signal;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use uuid::Uuid;
@@ -484,6 +486,42 @@ fn with_gh_given_it_waits_until_a_repo_is_linked() {
         Vec::<String>::new(),
         "unexpected PATH command"
     );
+}
+
+#[test]
+fn the_sandbox_stops_a_name_lookup() {
+    if !use_sandbox() {
+        return;
+    }
+    // A failed lookup could just mean the Mac is offline. Only SIGKILL counts.
+    let status = command("/usr/bin/python3")
+        .args([
+            "-I",
+            "-c",
+            "import socket; socket.getaddrinfo('example.com', 80)",
+        ])
+        .status()
+        .unwrap();
+    assert_eq!(status.signal(), Some(Signal::KILL.as_raw()), "{status}");
+}
+
+#[test]
+fn the_proxy_counts_connections_closed_just_before_seen() {
+    let proxy = Proxy::start();
+    for count in 1..=100 {
+        drop(TcpStream::connect(("127.0.0.1", proxy.port)).unwrap());
+        let seen = proxy.seen();
+        assert_eq!(seen.len(), count);
+        assert_eq!(seen[count - 1], "<empty connection>");
+    }
+}
+
+#[test]
+fn the_proxy_waits_for_a_connection_still_being_read() {
+    let proxy = Proxy::start();
+    let _silent = TcpStream::connect(("127.0.0.1", proxy.port)).unwrap();
+    drop(TcpStream::connect(("127.0.0.1", proxy.port)).unwrap());
+    assert_eq!(proxy.seen(), ["<empty connection>", "<empty connection>"]);
 }
 
 #[test]

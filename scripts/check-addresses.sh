@@ -136,7 +136,7 @@ IMPORT_CALL_RE = re.compile(r"(?<![A-Za-z0-9_$.])(?:import|require)$")
 
 REVERSE_DNS_PREFIX = ("com.", "org.", "net.", "io.", "gov.", "edu.")
 API_GITHUB_FORBIDDEN_PREFIXES = (
-    "repos/", "repositories/", "orgs/", "users/", "gists/", "graphql",
+    "repos/", "repositories/", "orgs/", "user/", "users/", "gists/", "graphql",
     "search/", "app/", "applications/", "notifications", "feeds", "events",
     "meta", "octocat", "zen", "markdown", "licenses", "gitignore",
     "codes_of_conduct", "emojis", "advisories",
@@ -451,10 +451,12 @@ def cut_unbalanced(url):
     return url
 
 
-def trim_url(url):
+def trim_url(url, source_mode=False):
     url = cut_unbalanced(url).rstrip(".,;:'\"")
     if url.endswith(":"):
         url = url[:-1]
+    if source_mode:
+        return url
     glued = GLUED_TLD_RE.match(url)
     return glued.group(1) if glued else url
 
@@ -512,7 +514,7 @@ def split_embedded_urls(text, source_mode=False):
     out = []
     for i, start in enumerate(starts):
         end = starts[i + 1] if i + 1 < len(starts) else len(text)
-        cleaned = normalize_url(trim_url(text[start:end]))
+        cleaned = normalize_url(trim_url(text[start:end], source_mode=source_mode))
         if "://" in cleaned and has_real_host(cleaned, source_mode=source_mode):
             out.append(cleaned)
     return out
@@ -589,7 +591,7 @@ def scan_ascii_urls(data, found, url_spans, source_mode=False):
         pos = end
 
 
-def scan_wide_urls(data, found, marker, pad_before):
+def scan_wide_urls(data, found, marker, pad_before, source_mode):
     n = len(data)
     pos = 0
     while True:
@@ -611,14 +613,14 @@ def scan_wide_urls(data, found, marker, pad_before):
             chars.append(chr(byte))
             cur += 2
         if cur > end:
-            for url in split_embedded_urls("".join(chars), source_mode=False):
+            for url in split_embedded_urls("".join(chars), source_mode=source_mode):
                 found.add(("url", url))
         pos = max(cur, sep + 6)
 
 
 def scan_scheme_relative_urls(text, found, source_mode=False):
     for m in SCHEME_REL_RE.finditer(text):
-        raw = trim_url(m.group(1))
+        raw = trim_url(m.group(1), source_mode=source_mode)
         if has_real_host(raw, source_mode=source_mode):
             found.add(("url", raw))
 
@@ -769,58 +771,11 @@ def extract_js_quoted_strings(text, skip_imports=False):
     return out
 
 
-def strip_rust_cfg_test(text):
-    """Remove items annotated with #[cfg(test)] from Rust source."""
-    out = []
-    n = len(text)
-    i = 0
-    while i < n:
-        idx = text.find("#[cfg(test)]", i)
-        if idx == -1:
-            out.append(text[i:])
-            break
-        out.append(text[i:idx])
-        j, depth, saw_brace = idx + len("#[cfg(test)]"), 0, False
-        while j < n:
-            ch = text[j]
-            if ch == "/" and j + 1 < n and text[j + 1] == "/":
-                nl = text.find("\n", j + 2)
-                j = n if nl == -1 else nl + 1
-                continue
-            if ch == "/" and j + 1 < n and text[j + 1] == "*":
-                j = skip_block_comment(text, j, nested=True)
-                continue
-            if ch == '"':
-                j += 1
-                while j < n:
-                    if text[j] == "\\":
-                        j += 2
-                    elif text[j] == '"':
-                        j += 1
-                        break
-                    else:
-                        j += 1
-                continue
-            if ch == "{":
-                depth += 1
-                saw_brace = True
-            elif ch == "}":
-                if depth > 0:
-                    depth -= 1
-                    if saw_brace and depth == 0:
-                        j += 1
-                        break
-            elif ch == ";" and not saw_brace and depth == 0:
-                j += 1
-                break
-            j += 1
-        i = j
-    return "".join(out)
-
-
 def extract_rust_quoted_strings(text):
     """Extract normal and raw Rust string literals, skipping comments and #[cfg(test)]."""
-    text = strip_rust_cfg_test(text)
+    # Look for the attribute in the same pass that skips comments and strings.
+    # Zero means we are still looking for the item's opening brace or semicolon.
+    test_depth = None
     out = []
     n = len(text)
     i = 0
@@ -843,7 +798,8 @@ def extract_rust_quoted_strings(text):
                     closing = '"' + "#" * (k - j - 1)
                     end = text.find(closing, k + 1)
                     if end != -1:
-                        out.append(text[k + 1 : end])
+                        if test_depth is None:
+                            out.append(text[k + 1 : end])
                         i = end + len(closing)
                         continue
         if ch == "'":
@@ -875,9 +831,23 @@ def extract_rust_quoted_strings(text):
                     break
                 buf.append(c)
                 j += 1
-            out.append("".join(buf))
+            if test_depth is None:
+                out.append("".join(buf))
             i = j
             continue
+        if test_depth is None:
+            if ch == "#" and text.startswith("#[cfg(test)]", i):
+                test_depth = 0
+                i += len("#[cfg(test)]")
+                continue
+        elif ch == "{":
+            test_depth += 1
+        elif ch == "}" and test_depth:
+            test_depth -= 1
+            if test_depth == 0:
+                test_depth = None
+        elif ch == ";" and test_depth == 0:
+            test_depth = None
         i += 1
     return out
 
@@ -891,22 +861,22 @@ def scan_quoted_string_value(text, found, source_mode=True):
     scan_bare_hosts(raw, found, url_spans, extended_tlds=True, binary_mode=False)
 
 
-def extract_built_findings(path, data):
-    """Extract findings from a compiled program or built web asset."""
+def extract_file_findings(path, data, source_mode=False):
+    """Extract findings from a compiled program or a web asset."""
     data = strip_brotli_dictionary(data)
     found = set()
     url_spans = []
     is_web = os.path.splitext(path)[1].lower() in WEB_ASSET_EXTS
-    scan_ascii_urls(data, found, url_spans, source_mode=False)
-    scan_wide_urls(data, found, b":\x00/\x00/\x00", pad_before=False)
-    scan_wide_urls(data, found, b"\x00:\x00/\x00/", pad_before=True)
+    scan_ascii_urls(data, found, url_spans, source_mode=source_mode)
+    scan_wide_urls(data, found, b":\x00/\x00/\x00", pad_before=False, source_mode=source_mode)
+    scan_wide_urls(data, found, b"\x00:\x00/\x00/", pad_before=True, source_mode=source_mode)
     scan_ip_ports(data, found, url_spans)
     scan_bare_hosts(data, found, url_spans, extended_tlds=False, binary_mode=not is_web)
     if is_web:
         text = data.decode("utf-8", "ignore")
-        scan_scheme_relative_urls(text, found, source_mode=False)
+        scan_scheme_relative_urls(text, found, source_mode=source_mode)
         for quoted in extract_js_quoted_strings(text):
-            scan_quoted_string_value(quoted, found, source_mode=False)
+            scan_quoted_string_value(quoted, found, source_mode=source_mode)
     return sorted(found)
 
 
@@ -914,7 +884,7 @@ def extract_source_findings(path, data):
     """Extract findings from quoted strings in our own source files."""
     ext = os.path.splitext(path)[1].lower()
     if ext in (".html", ".htm", ".css", ".svg"):
-        return extract_built_findings(path, data)
+        return extract_file_findings(path, data, source_mode=True)
     text = data.decode("utf-8", "ignore")
     found = set()
     if ext == ".rs":
@@ -1055,7 +1025,7 @@ def main(argv):
         findings = (
             extract_source_findings(path, data)
             if file_mode == "source"
-            else extract_built_findings(path, data)
+            else extract_file_findings(path, data)
         )
         for kind, value in findings:
             matched = False
