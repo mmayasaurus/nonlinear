@@ -2216,6 +2216,37 @@ test('a change that is on its way for long is said too, and so is what waits beh
   expect(server.rows.get('TST-1')).toMatchObject({ title: 'Mine', priority: 1 })
 })
 
+test('a change that can’t be sent yet is said after a while, also while the window still counts Nonlinear as here', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' }), row('TST-2')])
+  const store = await open(server, { slow: 20 })
+  server.byHand.add('rows')
+  server.change('TST-2', { priority: 1 })
+  await until('the rows to be asked for', () => server.held.length === 1)
+  const first = held(server)
+  // The stream ends. The next one begins, but the rows still don't come.
+  server.cut()
+  await until('the rows to be asked for again', () => server.streams === 1 && server.held.length === 1 && server.held[0] !== first)
+  const saved = outcome(store.edit(edit('TST-1', 'title', 'As it was', 'Mine')))
+  expect(store.unsaved()).toMatchObject([{ state: 'saving', says: words.saving }])
+  // Nobody has to do anything for it to be said.
+  await new Promise<void>((resolve) => {
+    const end = store.subscribe(() => {
+      if (store.unsaved()[0]?.state === 'saving') return
+      end()
+      resolve()
+    })
+  })
+  expect(store.standing().is).toBe('here')
+  expect(server.names()).not.toContain('edit')
+  expect(store.unsaved()).toMatchObject([{ state: 'only_here', says: words.notTakenYet, needsYou: false }])
+  // Closing the window now asks first.
+  expect(store.leave('ask')).not.toBe('done')
+  server.byHand.clear()
+  held(server).answer()
+  expect(await saved).toBe('kept')
+  await until('nothing to be left', () => store.unsaved().length === 0)
+})
+
 test('that is said also if the clock only gets there while the page is drawn', async () => {
   const server = new Listed([row('TST-1', { title: 'As it was' })])
   const store = await open(server, { slow: 20 })

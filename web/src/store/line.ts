@@ -165,6 +165,9 @@ const withExpectations = new Set(['edit', 'edit_issue', 'place', 'set_draft', 'm
 /** It is sent by itself, now or as soon as Nonlinear answers. */
 const isOnItsWay = ({ state, held }: Waiting) => state === 'sending' || (state === 'waiting' && held === undefined)
 
+/** Since when it waits for Nonlinear: since it was sent, or made if it couldn't be sent yet. */
+const since = ({ state, sentAt, at }: Waiting) => (state === 'sending' ? sentAt : at)
+
 // Undo concerns the whole edit, even if just one of its fields changed again.
 const inPieces = (field: Field) => field === 'owners' || field === 'labels'
 const choicesOf = ({ op, choice = choiceOf(op) }: { op: Op; choice?: string }) => choice === undefined
@@ -285,6 +288,7 @@ export class Line {
   /** Sends whatever can go. Of those that change the same thing the first one goes, and the
       next one after its answer: so no two answers can come the wrong way round. */
   send() {
+    this.#lookLater()
     if (!this.#around.canSend()) return
     const busy = new Set<string>()
     for (const one of this.#all) {
@@ -379,21 +383,21 @@ export class Line {
   /** Draws once more when the oldest one that is on its way has been so for long. */
   #lookLater() {
     if (this.#later !== undefined) return
-    const sent = this.#all.filter((one) => one.state === 'sending' && !this.#hasNoAnswer(one)).map(({ sentAt }) => sentAt)
-    if (sent.length === 0) return
+    const waits = this.#all.filter((one) => isOnItsWay(one) && !this.#hasNoAnswer(one)).map(since)
+    if (waits.length === 0) return
     this.#later = setTimeout(() => {
       this.#later = undefined
       // Before it is drawn. If the time were up only after that, nobody would draw it again.
       this.#lookLater()
       this.#around.draw()
       // Never longer than the patience itself, whatever the clock says by now.
-    }, Math.min(this.#around.slow, Math.max(1, Math.min(...sent) + this.#around.slow - Date.now())))
+    }, Math.min(this.#around.slow, Math.max(1, Math.min(...waits) + this.#around.slow - Date.now())))
   }
 
-  /** Nonlinear is asked, and hasn't said yes or no: after the first try, or for long. Also if
-      the Mac's clock was set back since it was sent: then nobody knows how long it has been. */
+  /** Nonlinear hasn't said yes or no to it: after the first try, or for long. Also if the
+      Mac's clock was set back since then: nobody knows how long it has been. */
   #hasNoAnswer(one: Waiting): boolean {
-    return one.unsure || one.isSlow === true || (one.state === 'sending' && Math.abs(Date.now() - one.sentAt) >= this.#around.slow)
+    return one.unsure || one.isSlow === true || Math.abs(Date.now() - since(one)) >= this.#around.slow
   }
 
   /** The same, or it waits behind one of which that is so. */
