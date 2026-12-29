@@ -14,6 +14,8 @@ import type { What } from '../../wire/What.ts'
     its way a second `send` does nothing. `then` comes after the server's yes. */
 export interface Send extends Sending {
   send: (op: Op, then?: () => void) => void
+  /** Lets go of what was refused. */
+  forget: () => void
 }
 
 /** `useField(what, field, shown)` of the store: a field of something that is there. It notes

@@ -6,7 +6,7 @@ import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { callName } from './calls.ts'
 import { Lost, Refused } from './carrier.ts'
-import { asFrom, bothTexts, changedIn, changesLinks, changesOf, choiceOf, claimIn, confirmed, conflictsWithProof, DRAFT, draftAbout, draftsOf, eachChange, isDraftKey, isKeptIn, isTyped, isWritten, keeps, nameAfter, ownerName, prefOf, prefThing, rebase, statusNumber, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
+import { asFrom, bothTexts, changedIn, changesLinks, changesOf, choiceOf, claimIn, confirmed, conflictsWithProof, DRAFT, draftAbout, draftsOf, eachChange, hasSeen, isDraftKey, isKeptIn, isTyped, isWritten, keeps, nameAfter, ownerName, prefOf, prefThing, rebase, statusNumber, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
 import { same } from './shown.ts'
 import { words } from './words.ts'
 
@@ -454,8 +454,8 @@ export class Line {
   }
 
   #isRefused(one: Waiting, why: Refused) {
-    const { field, now, what, draft, changed, done } = (why.detail ?? {}) as {
-      field?: Field; now?: JsonValue; what?: string; draft?: string; changed?: unknown; done?: boolean
+    const { field, now, what, draft, changed, done, answered_at } = (why.detail ?? {}) as {
+      field?: Field; now?: JsonValue; what?: string; draft?: string; changed?: unknown; done?: boolean; answered_at?: number
     }
     if (done === true) {
       this.#isKept(one, why)
@@ -488,6 +488,8 @@ export class Line {
     else if (why.status >= 500 || one.unsure) one.mayBeDone = true
     one.unsure = false
     one.says = why.message
+    // The reason says which answer is there. Whoever saves this one again has read that.
+    if (why.status === 409 && answered_at !== undefined) one.op = hasSeen(one.op, answered_at)
     this.#noes += 1
     one.state = 'refused'
     if (why.status === 409 && field !== undefined && now !== undefined) {

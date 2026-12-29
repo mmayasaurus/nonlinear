@@ -385,7 +385,7 @@ test.each(['blocked_by', 'not_blocked_by', 'related', 'not_related', 'duplicate'
 })
 
 const listOf = { window: 'name_folders' } as const satisfies Op
-const toFolder = (id: number, counts: boolean) => ({ window: { answer_name_folder: { id, counts } } }) satisfies Op
+const toFolder = (id: number, counts: boolean, seen: number | null = null) => ({ window: { answer_name_folder: { id, counts, seen } } }) satisfies Op
 const asking = (on: boolean) => ({ window: { ask_about_folders: { on } } }) satisfies Op
 
 /** A window that shows the folders, with a server that keeps what is said about them. No news of a
@@ -436,6 +436,50 @@ test('what is said about a folder stays in the line until the window shows it, a
     await until('it to be over', () => store.unsaved().length === 0)
     expect(steps.at(-1)).toEqual([false, true])
     expect(steps.filter(([isInLine, isThere]) => !isInLine && !isThere)).toEqual([])
+  }
+})
+
+/** What the server says to an answer that hasn't seen the newest one. */
+const newer = (counts: boolean, answered_at: number) => ({
+  message: `Meanwhile you also answered "${counts ? 'Yes' : 'No'}". It stays so until you answer again.`,
+  detail: { folder: 3, counts, answered_at },
+})
+
+test('an answer that waited in a window without a connection doesn’t win over a later one', async () => {
+  for (const late of [true, false]) {
+    const server = one()
+    const took: boolean[] = []
+    let now: { counts: boolean | null; answered_at: number | null } = { counts: null, answered_at: null }
+    server.answers = {
+      name_folders: () => ({ ask: true, folders: [{ id: 3, ...now }] }),
+      answer_name_folder: (op) => {
+        const { counts, seen } = insideOf(op) as { counts: boolean; seen: number | null }
+        if (now.counts !== null && now.counts !== counts && seen !== now.answered_at) {
+          const { message, detail } = newer(now.counts, now.answered_at ?? 0)
+          throw new Refused(409, { message, detail, life: server.life })
+        }
+        took.push(counts)
+        now = { counts, answered_at: (now.answered_at ?? 0) + 5 }
+        return null
+      },
+    }
+    const way = wayOf(server)
+    const [mine, theirs] = [await open(way.carrier), await open(server)]
+    mine.watch(listOf, { parts: ['asks'] })
+    // The connection breaks as the owner answers here, and they say the other thing over there.
+    way.away()
+    const waited = outcome(mine.call(toFolder(3, late)))
+    await until('the window to notice', () => mine.standing().is === 'away')
+    expect(mine.unsaved()).toMatchObject([{ needsYou: false }])
+    await theirs.call(toFolder(3, !late))
+    way.back()
+    expect(await waited).toBeInstanceOf(Refused)
+    expect(took).toEqual([!late])
+    expect(mine.unsaved()).toMatchObject([{ needsYou: true, says: newer(!late, 5).message, mayBeDone: false }])
+    // Whoever saves it again has read which answer is there. So that counts, once.
+    mine.unsaved()[0]?.again()
+    await until('it to be saved', () => mine.unsaved().length === 0)
+    expect(took).toEqual([!late, late])
   }
 })
 

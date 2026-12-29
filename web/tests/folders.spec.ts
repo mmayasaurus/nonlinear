@@ -50,7 +50,8 @@ const sent = (page: Page) => page.getByRole('list', { name: 'What was sent' }).g
 const notSaved = (page: Page) => page.getByRole('list', { name: 'What isn’t saved' }).getByRole('listitem')
 /** Something that the server or another window does meanwhile. */
 const meanwhile = (page: Page, what: string) => page.evaluate((does) => window.dispatchEvent(new CustomEvent('gallery-do', { detail: does })), what)
-const listed = (id: number, counts: boolean) => JSON.stringify({ window: { answer_name_folder: { id, counts } } })
+/** Each says too which answer the page showed, by its time. */
+const listed = (id: number, counts: boolean) => new RegExp(`^\\{"window":\\{"answer_name_folder":\\{"id":${String(id)},"counts":${String(counts)},"seen":(null|\\d+)\\}\\}\\}$`)
 /** The same call from the question. In the gallery its number is that of the folder and 60. */
 const answered = (ask: number, words: string) => listed(ask - 60, words === YES)
 const asking = (on: boolean) => JSON.stringify({ window: { ask_about_folders: { on } } })
@@ -303,7 +304,9 @@ test('a second window that answered first is said, and so is one that turned the
   await expect(opened(page).getByText(`“${YES}”`)).toBeVisible()
 })
 
-test('two windows that answer at once: the later one counts, and both are said', async ({ page }) => {
+const STAYS = '“No” wasn’t saved. Meanwhile you also answered "Yes". It stays "Yes" until you answer again.'
+
+test('an answer that hasn’t seen the newest one doesn’t win over it, and can be given again', async ({ page }) => {
   await open(page, 'WaitingFolder')
   await meanwhile(page, 'holds')
   await answer(page, NO).click()
@@ -311,10 +314,40 @@ test('two windows that answer at once: the later one counts, and both are said',
   await meanwhile(page, 'other-window-yes')
   await expect(opened(page).getByText(`“${YES}”`, { exact: true })).toBeVisible()
   await meanwhile(page, 'answers')
-  await says(page, `In another window you had just said “${YES}”. This answer came after that, and it counts.`)
+  await expect(refusal(page)).toHaveText(STAYS)
+  // One sentence says it, and both answers are there.
+  await expect(fromElsewhere(page)).toBeEmpty()
+  await expect(opened(page).getByText(`“${YES}”`, { exact: true })).toBeVisible()
+  await expect(answer(page, YES)).toContainText('Your answer so far')
+  await expectNoBarriers(page, '.opened')
+  await answer(page, NO).click()
   await expect(opened(page).getByText('“No”', { exact: true })).toBeVisible()
+  await expect(refusal(page)).toHaveCount(0)
+  await expect(notSaved(page)).toHaveCount(0)
+  // The first one says that no answer was there, and the second which one was.
+  await expect(sent(page)).toHaveText([/"seen":null/, /"seen":\d+/])
+  await expect(sent(page)).toHaveText([answered(62, NO), answered(62, NO)])
+})
 
-  // The same if the other window only turned the question off.
+test('whoever leaves the newer answer as it is lets go of the other one', async ({ page }) => {
+  for (const how of ['Leave it as it is', YES] as const) {
+    await open(page, 'WaitingFolder')
+    // This page hears of the newer answer only after the server has said no to its own.
+    await meanwhile(page, 'other-window-yes-unseen')
+    await answer(page, NO).click()
+    await expect(refusal(page)).toHaveText(STAYS)
+    await expect(button(page, 'Leave it as it is')).toBeFocused()
+    await expect(refusal(page)).toHaveText(STAYS)
+    await expect(answers(page).getByRole('button')).toHaveCount(2)
+    await (how === YES ? answer(page, YES) : button(page, how)).click()
+    await expect(answers(page)).toHaveCount(0)
+    await expect(notSaved(page)).toHaveCount(0)
+    await expect(opened(page).getByText(`“${YES}”`, { exact: true })).toBeVisible()
+    await expect(sent(page)).toHaveCount(1)
+  }
+})
+
+test('a question that another window turned off while an answer was on its way', async ({ page }) => {
   await open(page, 'WaitingFolder')
   await meanwhile(page, 'holds')
   await answer(page, YES).click()
@@ -464,8 +497,10 @@ test('each folder has its answer, and one press is the way to the other one', as
   await expect(page.getByRole('status').filter({ hasText: 'Everything is saved' })).toBeVisible()
   const printer = page.getByRole('radiogroup', { name: 'Is that them? agent-c, /Users/somebody/Downloads/label-printer' })
   await expect(printer.getByRole('radio', { name: 'No' })).toBeChecked()
+  // Each says what its answer counts for, as the question does.
+  await expect(row(page, 'label-printer')).toContainText('And folders inside without such a file · You answered')
   await expect(row(page, 'label-printer')).not.toContainText('worktree')
-  await expect(row(page, 'recipe-box')).toContainText('And every worktree of its project')
+  await expect(row(page, 'recipe-box')).toContainText('And its worktrees, and folders inside without such a file · You answered')
   await expect(row(page, 'label-printer')).toContainText(/You answered (today|yesterday) at/)
 
   await meanwhile(page, 'holds')
@@ -523,6 +558,24 @@ test('a change that failed is taken back, says so at its folder, and can be sent
   await expect(no).toBeEmpty()
   await expect(page.getByRole('status').filter({ hasText: 'Everything is saved' })).toBeVisible()
   await expect(sent(page)).toHaveText([listed(4, true), listed(4, true)])
+})
+
+test('in the list too, the newer answer of another window stays until this one is given again', async ({ page }) => {
+  await open(page, 'CrewFolders')
+  await meanwhile(page, 'holds')
+  await choice(page, 'garden-planner', 'No').click()
+  await expect(row(page, 'garden-planner')).toContainText('Saving…')
+  await meanwhile(page, 'other-window-yes')
+  await meanwhile(page, 'answers')
+  const garden = row(page, 'garden-planner')
+  await expect(refusal(garden)).toHaveText(STAYS)
+  await expect(choice(page, 'garden-planner', 'Yes')).toBeChecked()
+  await expect(fromElsewhere(garden)).toBeEmpty()
+  await choice(page, 'garden-planner', 'No').click()
+  await expect(choice(page, 'garden-planner', 'No')).toBeChecked()
+  await expect(refusal(garden)).toBeEmpty()
+  await expect(page.getByRole('status').filter({ hasText: 'Everything is saved' })).toBeVisible()
+  await expect(sent(page)).toHaveText([/"seen":null/, /"seen":\d+/])
 })
 
 test('what another window does is said where it was done', async ({ page }) => {

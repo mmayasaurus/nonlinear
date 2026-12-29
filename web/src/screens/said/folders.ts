@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import type { UnsavedOp } from '../../parts/on-its-way.ts'
 import type { NameFolder } from '../../wire/NameFolder.ts'
+import type { FromStore } from '../panes/store.ts'
 import { counted } from './said.ts'
 
 // A folder can have a file that says which agent works there, and the owner is asked once whether
@@ -81,10 +82,38 @@ export function sayFolders({ ask, folders, waiting }: { ask: boolean; folders: n
   return `${asks} · ${counted(folders, 'folder')}${waits}`
 }
 
+/** The answer to a folder, wherever it is given. */
+export function useFolderAnswer({ id, counts, answered_at }: NameFolder, useSend: FromStore['useSend']) {
+  const { send, forget, refused, isSaving } = useSend()
+  const [tried, setTried] = useState<boolean>()
+  // It is there by now, from another window. So nothing is left to decide.
+  const isThere = refused !== undefined && tried === counts
+  const letGo = useEffectEvent(forget)
+  useEffect(() => {
+    if (isThere) letGo()
+  }, [isThere])
+  return {
+    isSaving,
+    forget,
+    /** Why the server didn't take the last one. */
+    refused: isThere ? undefined : refused,
+    /** Which one that was. */
+    what: `“${tried ? 'Yes' : 'No'}” wasn’t saved.`,
+    /** Says with it which answer the page shows. If there is a newer one by then, the server keeps
+        that, and this one is refused. */
+    say: (yes: boolean, then?: () => void) => {
+      setTried(yes)
+      send({ window: { answer_name_folder: { id, counts: yes, seen: answered_at } } }, then)
+    },
+  }
+}
+
 interface Seen<T> {
   now: T
   /** What was sent from here, until the page shows it. */
   going: T | undefined
+  /** This window has turned the question about new folders off, and that is on its way. */
+  off: boolean
   /** What came from somewhere else. */
   other: T | undefined
 }
@@ -92,21 +121,20 @@ interface Seen<T> {
 /** One look at an answer: what is there `now`, and what is on its way from here, if anything. The
     store has an answer on its way until the page shows it. So what stops being on its way without
     that was refused, and whatever comes after it isn't from here. */
-export function seenNext<T>(before: Seen<T>, now: T, going: T | undefined): Seen<T> {
-  if (now === before.now && going === before.going) return before
+export function seenNext<T>(before: Seen<T>, now: T, going: T | undefined, off: boolean): Seen<T> {
+  if (now === before.now && going === before.going && off === before.off) return before
   // Whoever answers here has read what came before.
   const other = going !== undefined && going !== before.going ? undefined : before.other
-  const isFromHere = now === before.now || now === (going ?? before.going)
-  return { now, going, other: isFromHere ? other : now }
+  const isFromHere = now === before.now || now === (going ?? before.going) || (now === null && (off || before.off))
+  return { now, going, off, other: isFromHere ? other : now }
 }
 
 /** An answer that came from another window of the owner's while this one showed the same thing.
     Nothing as long as every answer came from here. `now` is what the server has, and `going`
-    what is on its way from here. If both answered at once, the later one counts, and `other`
-    stays what the first one was. */
-export function useSaidElsewhere<T>(now: T, going: T | undefined): T | undefined {
-  const [seen, setSeen] = useState<Seen<T>>({ now, going, other: undefined })
-  const next = seenNext(seen, now, going)
+    what is on its way from here. */
+export function useSaidElsewhere<T>(now: T, going: T | undefined, off = false): T | undefined {
+  const [seen, setSeen] = useState<Seen<T>>({ now, going, off, other: undefined })
+  const next = seenNext(seen, now, going, off)
   if (next !== seen) setSeen(next)
   return next.other
 }
@@ -115,18 +143,12 @@ export function useSaidElsewhere<T>(now: T, going: T | undefined): T | undefined
     closed without an answer, because the owner turned the question off. */
 export type Stands = boolean | null | 'open'
 
-/** How it will stand because of this window, if anything of that is on its way: an answer, or that
-    the question about new folders was turned off, on the page with all folders. */
-export const standsOnItsWay = (unsaved: readonly UnsavedOp[], folder: Which): Stands | undefined =>
-  folderOnItsWay(unsaved, folder) ?? (askingOnItsWay(unsaved) === false ? null : undefined)
-
-/** What is said then. `other` is what the other window said, and `now` what counts. Nothing where
-    that wouldn't be sure. */
+/** What is said then. `other` is what the other window did, and `now` what counts. Nothing where
+    that wouldn't be sure. An answer from here never wins over another one that it hasn't seen. */
 export function sayElsewhere(other: Stands | undefined, now: Stands): string | undefined {
   if (other === undefined || other === 'open' || now === 'open') return undefined
   if (other === now) return now === null ? 'You turned this question off in another window.' : 'You answered this in another window.'
-  if (now === null) return undefined
-  return `In another window you had just ${other === null ? 'turned this question off' : `said “${other ? YES : NO}”`}. This answer came after that, and it counts.`
+  return other === null ? 'In another window you had just turned this question off. This answer came after that, and it counts.' : undefined
 }
 
 /** The same of the switch. If it was turned here after that, nothing is said: it stands as it was

@@ -196,6 +196,15 @@ function useAgent(does: Record<string, () => void>) {
 /** What is said about names in folders, on whichever page. */
 const aboutFolders = (op: Op) => (typeof op === 'object' && 'window' in op && typeof op.window === 'object' ? op.window : undefined)
 
+/** What the server says to an answer that hasn't seen the newest one. Nothing if it has. */
+const isNewer = ({ counts, answered_at }: NameFolder, says: boolean, seen: number | null | undefined) => {
+  if (counts === null || counts === says || seen === answered_at) return undefined
+  const stays = counts ? 'Yes' : 'No'
+  return `Meanwhile you also answered "${stays}". It stays "${stays}" until you answer again.`
+}
+/** Later than the one before, as in the core. */
+const answeredNow = ({ answered_at }: NameFolder) => Math.max(Date.now(), (answered_at ?? 0) + 1)
+
 const elsewhere = <p className="one-screen-alone">Something else is looked at meanwhile.</p>
 const inner = (op: Op, kind: string): Record<string, unknown> | undefined => {
   const from = typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' ? op.owner : op
@@ -212,9 +221,11 @@ function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[
   }
   /** An answer of the owner's. Of a question about a folder, the folder has it too. */
   const say = ({ id, folder }: AskView, words: string) => {
-    const at = Date.now()
+    const at = folder ? answeredNow(folder) : Date.now()
     change(id, { answer: words, answered_at: at, reported_by: null, ...(folder && { folder: { ...folder, counts: words === YES, answered_at: at } }) })
   }
+  /** What the other window has answered, before this page hears of it. */
+  const unseen = useRef<boolean>(undefined)
   const { store, isElsewhere, off } = useMade((op) => {
     const answer = inner(op, 'answer') as { ask: number; answer: string } | undefined
     const reject = inner(op, 'reject_report') as { ask: number } | undefined
@@ -222,9 +233,17 @@ function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[
     const one = all.find(({ id }) => id === (answer ?? reject)?.ask)
     const named = aboutFolders(op)
     if (named && 'answer_name_folder' in named) {
-      const { id, counts } = named.answer_name_folder
+      const { id, counts, seen } = named.answer_name_folder
       const its = all.find(({ folder }) => folder?.id === id)
-      if (!its) return 'There’s no such folder in the list.'
+      if (!its?.folder) return 'There’s no such folder in the list.'
+      if (unseen.current !== undefined) {
+        const there = unseen.current
+        unseen.current = undefined
+        setTimeout(() => { say(its, there ? YES : NO) }, 200)
+        return isNewer({ ...its.folder, counts: there, answered_at: Date.now() }, counts, seen)
+      }
+      const newer = isNewer(its.folder, counts, seen)
+      if (newer !== undefined) return newer
       say(its, counts ? YES : NO)
     } else if (answer) {
       if (!one) return `There is no question ${String(answer.ask)}.`
@@ -257,6 +276,7 @@ function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[
     // The owner has a second window, and answers the first question about a folder there.
     'other-window-yes': () => { inAnother(YES) },
     'other-window-no': () => { inAnother(NO) },
+    'other-window-yes-unseen': () => { unseen.current = true },
     // Or turns such questions off there.
     'other-window-off': () => {
       for (const { id, folder, answered_at } of all) if (folder && answered_at === null) change(id, { answer: 'This no longer applies.', answered_at: Date.now() })
@@ -345,7 +365,7 @@ function FoldersNow({ from = listedFolders, asks: first = true, isClosed = false
   const [all, setAll] = useState<NameFolders>({ ask: first, folders: from })
   const [open, setOpen] = useState(() => (isClosed ? [] : from.flatMap(({ id, counts }) => (counts === null ? [id] : []))))
   const say = (id: number, counts: boolean) => {
-    setAll((before) => ({ ...before, folders: before.folders.map((one) => (one.id === id ? { ...one, counts, answered_at: Date.now() } : one)) }))
+    setAll((before) => ({ ...before, folders: before.folders.map((one) => (one.id === id ? { ...one, counts, answered_at: answeredNow(one) } : one)) }))
     setOpen((before) => before.filter((one) => one !== id))
   }
   const turn = (ask: boolean) => {
@@ -357,8 +377,11 @@ function FoldersNow({ from = listedFolders, asks: first = true, isClosed = false
   const { store, isElsewhere, off } = useMade((op) => {
     const named = aboutFolders(op)
     if (named && 'answer_name_folder' in named) {
-      const { id, counts } = named.answer_name_folder
-      if (!all.folders.some((one) => one.id === id)) return 'There’s no such folder in the list.'
+      const { id, counts, seen } = named.answer_name_folder
+      const its = all.folders.find((one) => one.id === id)
+      if (!its) return 'There’s no such folder in the list.'
+      const newer = isNewer(its, counts, seen)
+      if (newer !== undefined) return newer
       say(id, counts)
     }
     if (named && 'ask_about_folders' in named) {

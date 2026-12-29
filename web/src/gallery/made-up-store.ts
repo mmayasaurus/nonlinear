@@ -139,6 +139,11 @@ export function madeUp(): MadeUp {
     return {
       isSaving: mine !== undefined && mine.refused === undefined,
       refused: mine?.refused,
+      forget: () => {
+        if (mine?.refused === undefined) return
+        setUnsaved(mine.key, null)
+        setMine(undefined)
+      },
       send: (op, then) => {
         if (isOnItsWay.current) return
         isOnItsWay.current = true

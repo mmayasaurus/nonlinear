@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Ago, When } from '../../parts/ago.tsx'
@@ -18,7 +18,7 @@ import type { FromStore } from '../panes/store.ts'
 import { WhatIsSaved } from '../preferences/head.tsx'
 import { About } from '../said/about.tsx'
 import { AsNamed, FolderPath } from '../said/folder-name.tsx'
-import { askingOnItsWay, asOneLine, folderOnItsWay, savedFolders, sayElsewhere, sayFolders, sayTurnedElsewhere, useSaidElsewhere } from '../said/folders.ts'
+import { askingOnItsWay, asOneLine, folderOnItsWay, savedFolders, sayElsewhere, sayFolders, sayTurnedElsewhere, useFolderAnswer, useSaidElsewhere } from '../said/folders.ts'
 import { CrewScreen } from './head.tsx'
 import { crewPages } from './settings-search.ts'
 import './folders.css'
@@ -132,15 +132,14 @@ interface FolderProps extends Sends {
     press is enough. */
 function Folder({ folder, face, asks, isOpen, href, off, useSend, useUnsaved }: FolderProps) {
   const { id, name, folder: path, repo, counts, asked_at, answered_at } = folder
-  const { send, isSaving, refused } = useSend()
+  const { say, isSaving, refused, what } = useFolderAnswer(folder, useSend)
   const going = folderOnItsWay(useUnsaved(), folder)
-  // Which one the server refused.
-  const [tried, setTried] = useState<boolean>()
   const isBusy = isSaving || going !== undefined
   const said = going ?? counts
   const elsewhere = sayElsewhere(useSaidElsewhere<boolean | null>(counts, going), counts)
   const about: ReactNode[] = []
-  if (repo !== null) about.push('And every worktree of its project')
+  // What the question says too, in short: the folder itself stands right above it.
+  about.push(repo === null ? 'And folders inside without such a file' : 'And its worktrees, and folders inside without such a file')
   if (isBusy) about.push('Saving…')
   else if (counts !== null) about.push(<>You answered <When at={answered_at ?? asked_at} form="at" /></>)
   else if (isOpen) {
@@ -156,8 +155,8 @@ function Folder({ folder, face, asks, isOpen, href, off, useSend, useUnsaved }: 
         <p className="folders-about">
           {about.map((one, i) => <span key={i}>{i > 0 && ' · '}{one}</span>)}
         </p>
-        <p className="folders-elsewhere" role="status">{elsewhere}</p>
-        <Refused what={`“${tried ? 'Yes' : 'No'}” wasn’t saved.`}>{refused}</Refused>
+        <p className="folders-elsewhere" role="status">{refused === undefined && elsewhere}</p>
+        <Refused what={what}>{refused}</Refused>
       </div>
       <Segments
         // First the question, and then what it is about: neither the name nor the folder is ever in a sentence of ours.
@@ -166,9 +165,7 @@ function Folder({ folder, face, asks, isOpen, href, off, useSend, useUnsaved }: 
         value={said === null ? null : said ? 'yes' : 'no'}
         onChange={(to) => {
           if (isBusy) return
-          const yes = to === 'yes'
-          setTried(yes)
-          send({ window: { answer_name_folder: { id, counts: yes } } })
+          say(to === 'yes')
         }}
         off={off}
       />

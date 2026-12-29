@@ -126,9 +126,10 @@
     color: var(--mut);
     font-size: 13px;
 
-    /* High enough to press, in a line of small letters. */
+    /* High enough to press, in a line of small letters, and in one piece. */
     .link {
       padding-block: 4px;
+      white-space: nowrap;
     }
   }
   .folders-elsewhere {

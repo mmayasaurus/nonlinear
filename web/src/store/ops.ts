@@ -125,6 +125,12 @@ export const prefThing = (key: string) => `pref ${key}`
 
 const ties = ['blocked_by', 'not_blocked_by', 'related', 'not_related', 'duplicate', 'not_duplicate'] as const
 
+/** The same answer about a folder, from somebody who has read by now which one is there. */
+export function hasSeen(op: Op, answered_at: number): Op {
+  if (typeof op !== 'object' || !('window' in op) || typeof op.window !== 'object' || !('answer_name_folder' in op.window)) return op
+  return { window: { answer_name_folder: { ...op.window.answer_name_folder, seen: answered_at } } }
+}
+
 /** Links belong to the edit too, but aren't fields in changesOf. */
 export function changesLinks(op: Op): boolean {
   return typeof op === 'object' && 'edit_issue' in op && ties.some((key) => op.edit_issue[key]?.length)
