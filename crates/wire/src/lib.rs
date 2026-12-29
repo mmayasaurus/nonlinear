@@ -10,6 +10,7 @@ mod edit;
 mod hooks;
 mod paid;
 mod path;
+pub mod phone;
 mod pulls;
 mod quote;
 mod rows;
@@ -54,8 +55,8 @@ pub use rows::{
     ProjectView, Rows, RowsPage, StatusView, TeamView,
 };
 pub use server_file::{
-    ACCOUNTS_FOLDER, CHALLENGE_HEADER, CREW_FILE, EVERYDAY_FOLDER, FolderId, Health, NoServer,
-    OWNER_FILE, READ_FILE, SERVER_FILE, ServerFile, everyday_folder, hex,
+    ACCOUNTS_FOLDER, CHALLENGE_HEADER, CREW_FILE, CREW_NUMBER, EVERYDAY_FOLDER, FolderId, Health,
+    NoServer, OWNER_FILE, READ_FILE, SERVER_FILE, ServerFile, everyday_folder, hex,
 };
 pub use shell::for_a_shell;
 pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, is_readable_line, name_key};

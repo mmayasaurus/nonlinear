@@ -218,9 +218,14 @@ impl Desk for Mac {
 
     fn sign_in(&self, to: SignInTo, folder: Option<&Path>) -> Result<(), String> {
         let (name, words) = sign_in(to);
+        let mut words = words.to_owned();
+        if matches!(to, SignInTo::Ai { .. }) {
+            let paid = nonlinear_wire::paid().collect::<Vec<_>>().join(" ");
+            words = words.replacen('\n', &format!("\nunset {paid}\n"), 1);
+        }
         let words = match folder {
-            Some(folder) => in_its_folder(to, words, folder)?,
-            None => words.to_owned(),
+            Some(folder) => in_its_folder(to, &words, folder)?,
+            None => words,
         };
         self.sign_in_with(name, &words)
             .map_err(|error| error.to_string())
