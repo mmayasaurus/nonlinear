@@ -4,7 +4,7 @@ import type { OwnField, OwnValues } from '../src/screens/table/own.ts'
 import type { View } from '../src/screens/issues/view.ts'
 import type { Edit } from '../src/wire/Edit.ts'
 import type { IssueRow } from '../src/wire/IssueRow.ts'
-import { expectNoBarriers, isCI, openGallery, openStill, palettes, until } from './gallery.ts'
+import { expectNoBarriers, isCI, MOST, openGallery, openStill, palettes, until } from './gallery.ts'
 import { selectAll } from './keys.ts'
 import { expectBigEnough } from './well-made.ts'
 
@@ -12,6 +12,7 @@ import { expectBigEnough } from './well-made.ts'
 interface ForTests {
   sent: Edit[][]
   opened: string[]
+  drafts: readonly string[]
   rows: readonly (IssueRow & { fields: OwnValues })[]
   table: TableChoice
   view: View
@@ -163,32 +164,51 @@ test('5,000 issues and 25 columns open within a second, and only what is in sigh
 })
 
 test('5,000 issues scroll smoothly both ways, with never more than 80 rows in the page', async ({ page }) => {
+  test.slow()
   await open(page, { rows: '5000', all: '' })
-  await expect(page.locator('[data-issue]').first()).toBeVisible()
-  const roll = () => page.evaluate(async () => {
-    const box = document.querySelector('.table')
-    if (!box) throw new Error('There is no table.')
+  /** So many pixels with each frame. `slow`: 95 frames of 100 took no longer, in milliseconds. */
+  const roll = (what: string, down: number, aside: number) => page.evaluate(async ([its, y, x]) => {
+    const box = document.querySelector(its)
+    if (!box) throw new Error(`There is no ${its}.`)
     const frame = () => new Promise(requestAnimationFrame)
     const gaps: number[] = []
     let most = 0
+    box.scrollTop = 0
+    for (let i = 0; i < 5; i++) await frame()
     let last = performance.now()
     for (let i = 0; i < 90; i++) {
-      box.scrollTop += 190
-      box.scrollLeft += i < 45 ? 30 : -30
+      box.scrollTop += y
+      box.scrollLeft += i < 45 ? x : -x
       await frame()
       const now = performance.now()
       gaps.push(now - last)
       last = now
-      most = Math.max(most, document.querySelectorAll('[role=row]').length)
+      most = Math.max(most, box.querySelectorAll('[role=row]').length)
     }
     gaps.sort((a, b) => a - b)
-    return { middle: Math.round(gaps[45] ?? 0), slow: Math.round(gaps[85] ?? 0), slowest: Math.round(gaps.at(-1) ?? 0), most }
-  })
-  const all = [await roll(), await roll(), await roll()]
+    return { slow: Math.round(gaps[85] ?? 0), slowest: Math.round(gaps.at(-1) ?? 0), most }
+  }, [what, down, aside] as const)
+  const all: Record<string, Awaited<ReturnType<typeof roll>>>[] = []
+  /** No frame of the table takes longer than 32 milliseconds. Others use this computer too, and
+      then every page is slower. So the finished list, rolled right before, says what is usual
+      now. A table that is slow itself is slower than that each time. */
+  const isSmooth = async () => {
+    await give(page, { isTable: false })
+    await expect(page.locator('.issue-list [data-issue]').first()).toBeVisible()
+    const list = await roll('.issue-list', 190, 0)
+    await give(page, { isTable: true })
+    await expect(page.locator('.table [data-issue]').first()).toBeVisible()
+    // Five rows with each frame, and then a column in three or four: as fast as a hand does it.
+    const [down, aside] = [await roll('.table', 190, 0), await roll('.table', 0, 30)]
+    all.push({ list, down, aside })
+    expect(Math.max(down.most, aside.most)).toBeLessThanOrEqual(80)
+    expect(Math.max(down.slowest, aside.slowest)).toBeLessThan(MOST)
+    return Math.max(down.slow, aside.slow) <= Math.max(32, list.slow * 1.5)
+  }
+  let was = false
+  for (let i = 0; i < 6 && !was; i++) was = await isSmooth()
   test.info().annotations.push({ type: 'milliseconds for a frame', description: JSON.stringify(all) })
-  expect(Math.max(...all.map(({ most }) => most))).toBeLessThanOrEqual(80)
-  // The best of three, because others use this computer too. A table that is slow itself is slow each time.
-  expect(Math.min(...all.map(({ middle }) => middle))).toBeLessThanOrEqual(isCI ? 64 : 32)
+  expect(was, JSON.stringify(all)).toBe(true)
 })
 
 test('which issue it is stays in place while the others scroll', async ({ page }) => {
@@ -403,6 +423,88 @@ test('what can’t be kept says why, and the field stays open with the words in 
   await page.keyboard.press('Enter')
   await expect(page.getByText('A title needs at least one word.')).toBeVisible()
   expect(await sent(page)).toEqual([])
+})
+
+const drafts = (page: Page) => page.evaluate(() => (window as unknown as Page_).table.drafts)
+
+test('what is typed is a draft with each letter, until the server has it', async ({ page }) => {
+  // Nothing answers here.
+  await open(page, { slow: '' })
+  await goTo(page, 'TST-14', 'title')
+  await page.keyboard.press('Enter')
+  await field(page, 'Issue of TST-14').fill('Typed')
+  expect(await drafts(page)).toEqual(['TST-14 title: Typed'])
+  await page.keyboard.press('Enter')
+  await isAt(page, 'TST-15 title')
+  expect(await sent(page)).toEqual([['TST-14 title "Typed"']])
+  expect(await drafts(page)).toEqual(['TST-14 title: Typed'])
+  // Whoever comes back finds the words, and Esc gives them up.
+  await goTo(page, 'TST-14', 'title')
+  await page.keyboard.press('Enter')
+  await expect(field(page, 'Issue of TST-14')).toHaveValue('Typed')
+  await page.keyboard.press('Escape')
+  expect(await drafts(page)).toEqual([])
+})
+
+test('once the server has it, it is no draft any more, and neither if what was there stays', async ({ page }) => {
+  await open(page)
+  await goTo(page, 'TST-14', 'title')
+  await page.keyboard.press('Enter')
+  await field(page, 'Issue of TST-14').fill('Typed')
+  await page.keyboard.press('Enter')
+  await expect(cell(page, 'TST-14', 'title')).toHaveText('Typed')
+  expect(await drafts(page)).toEqual([])
+  await goTo(page, 'TST-14', 'title')
+  await page.keyboard.press('Enter')
+  await field(page, 'Issue of TST-14').fill('Mine')
+  await others(page, 'TST-14', { title: 'Theirs' })
+  await page.keyboard.press('Enter')
+  // As long as nobody has answered, both are there.
+  await expect(page.getByRole('alertdialog')).toBeVisible()
+  expect(await drafts(page)).toEqual(['TST-14 title: Mine'])
+  await page.getByRole('button', { name: 'Keep what’s there' }).click()
+  await expect.poll(() => drafts(page)).toEqual([])
+})
+
+test('words in an open cell are still there after somebody scrolled far away and back', async ({ page }) => {
+  await open(page, { rows: '400' })
+  const id = (await ids(page))[2] ?? ''
+  await goTo(page, id, 'title')
+  await page.keyboard.press('Enter')
+  await field(page, `Issue of ${id}`).fill('Half a sent')
+  for (const to of [9000, 0]) {
+    await page.locator('.table').evaluate((one, y) => {
+      one.scrollTop = y
+    }, to)
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  }
+  await expect(field(page, `Issue of ${id}`)).toBeFocused()
+  await page.keyboard.insertText('ence')
+  await expect(field(page, `Issue of ${id}`)).toHaveValue('Half a sentence')
+  expect(await sent(page)).toEqual([])
+})
+
+test('Enter goes down from the last row in sight, and the next one comes into sight', async ({ page }) => {
+  await open(page, { rows: '400' })
+  const box = await page.locator('.table').boundingBox()
+  const all = (await ids(page)).map((one) => one ?? '')
+  if (!box) throw new Error('There is no table.')
+  // The last one that can be seen as a whole.
+  let last = 0
+  for (let i = 0; i < all.length; i++) {
+    const its = await row(page, all[i] ?? '').boundingBox()
+    if (its && its.y + its.height <= box.y + box.height) last = i
+  }
+  const [id = '', next = ''] = all.slice(last)
+  await goTo(page, id, 'own 2')
+  await page.keyboard.press('Enter')
+  await field(page, `Hours saved of ${id}`).fill('99')
+  await page.keyboard.press('Enter')
+  await isAt(page, `${next} own 2`)
+  await expect.poll(async () => {
+    const its = await cell(page, next, 'own 2').boundingBox()
+    return its !== null && its.y >= box.y + 30 && its.y + its.height <= box.y + box.height + 1
+  }).toBe(true)
 })
 
 // ---------- Somebody else at the same time ----------

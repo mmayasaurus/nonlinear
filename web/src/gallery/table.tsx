@@ -56,6 +56,8 @@ interface Given {
 interface ForTests {
   sent: Edit[][]
   opened: string[]
+  /** What was typed and isn't saved, as "TST-14 title: words". */
+  drafts: readonly string[]
   rows: readonly OwnRow[]
   table: TableChoice
   view: View
@@ -81,9 +83,10 @@ export function TablePage() {
   const [isTable, setIsTable] = useState(true)
   const drafts = useMadeUpDrafts()
 
-  const edit = (edits: Edit[]) => {
+  const edit = (edits: Edit[], then?: () => void) => {
     tests.sent.push(edits)
     if (from.has('slow')) return
+    then?.()
     const before = rows
     setRows((now) => now.map((row) => withOwn(row, edits)))
     toast({
@@ -94,7 +97,7 @@ export function TablePage() {
   useEditsOfOthers((edits) => {
     setRows((now) => now.map((row) => withOwn(row, edits)))
   })
-  const tests = useForTests({ rows, table, view }, (given) => {
+  const tests = useForTests({ rows, table, view, drafts: drafts.all }, (given) => {
     if (given.rows) setRows(given.rows as readonly OwnRow[])
     if (given.known) setKnown((now) => ({ ...now, ...given.known }))
     if (given.view) setView((now) => ({ ...now, ...given.view }))
@@ -161,11 +164,12 @@ export function TablePage() {
 }
 
 /** As the store keeps them: by the issue and the name of the field. */
-function useMadeUpDrafts(): CellDrafts {
+function useMadeUpDrafts(): CellDrafts & { all: readonly string[] } {
   const [all, setAll] = useState<Partial<Record<string, { text: string; from: string }>>>({})
   return useMemo(() => {
     const name = (issue: string, column: string) => `${issue} ${column}`
     return {
+      all: Object.entries(all).flatMap(([about, draft]) => (draft ? [`${about}: ${draft.text}`] : [])),
       of: (issue, column) => all[name(issue, column)],
       write: (issue, column, text, from) => {
         setAll((now) => ({ ...now, [name(issue, column)]: { text, from } }))
@@ -177,13 +181,13 @@ function useMadeUpDrafts(): CellDrafts {
   }, [all])
 }
 
-function useForTests(now: Pick<ForTests, 'rows' | 'table' | 'view'>, onGiven: (given: Partial<Given>) => void): ForTests {
+function useForTests(now: Pick<ForTests, 'rows' | 'table' | 'view' | 'drafts'>, onGiven: (given: Partial<Given>) => void): ForTests {
   const give = useEffectEvent(onGiven)
-  const { rows, table, view } = now
-  const [tests] = useState<ForTests>(() => ({ sent: [], opened: [], rows, table, view, give: () => undefined }))
+  const { rows, table, view, drafts } = now
+  const [tests] = useState<ForTests>(() => ({ sent: [], opened: [], rows, table, view, drafts, give: () => undefined }))
   const kept = useRef(tests)
   useEffect(() => {
-    Object.assign(window, { table: Object.assign(kept.current, { rows, table, view, give: (given: Partial<Given>) => { give(given) } }) })
-  }, [rows, table, view])
+    Object.assign(window, { table: Object.assign(kept.current, { rows, table, view, drafts, give: (given: Partial<Given>) => { give(given) } }) })
+  }, [rows, table, view, drafts])
   return tests
 }

@@ -167,7 +167,7 @@ export function Issues(props: IssuesProps) {
     }
     for (const id of trashed.keys()) if (!rows.some((row) => row.id === id)) trashed.delete(id)
   }, [rows])
-  const send = (edits: Edit[]) => {
+  const send = (edits: Edit[], then?: () => void) => {
     const { sent } = mine.current
     for (const edit of edits) {
       const id = 'issue' in edit.what ? edit.what.issue : undefined
@@ -179,7 +179,7 @@ export function Issues(props: IssuesProps) {
       its.edits.push({ edit, at: Date.now() })
       sent.set(id, its)
     }
-    props.onEdit(edits)
+    props.onEdit(edits, then)
   }
   // What is chosen is let go when it can't be seen any more, and the keys rest if those were
   // the last ones and nobody here took them away.

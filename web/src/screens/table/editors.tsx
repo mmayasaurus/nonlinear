@@ -36,7 +36,8 @@ export type Saved = 'sent' | 'asked' | 'gone'
 interface HowSaved {
   /** Somebody else changed the value since the cell was opened. */
   isOther?: boolean
-  /** It went out, or somebody chose what was there. Then what was typed isn't a draft any more. */
+  /** For what was typed: the server has it, or somebody chose what was there. Only then it isn't a
+      draft any more. */
   then?: () => void
 }
 export type Save = (make: Make, says: string, how?: HowSaved) => Saved
@@ -107,8 +108,9 @@ export function useSaving({ its, rows, columns, find }: SavingProps): { save: (c
       setBoth({ cell, make, says, then })
       return 'asked'
     }
-    change(edits, anchorOf(() => find(at(cell))))
-    then?.()
+    // Only a status ends a claim, and nobody types that.
+    if (isAsked) change(edits, anchorOf(() => find(at(cell))))
+    else onEdit(edits, then)
     return isAsked ? 'asked' : 'sent'
   }
 
@@ -134,8 +136,7 @@ export function useSaving({ its, rows, columns, find }: SavingProps): { save: (c
           onAnswer={(isYes) => {
             setSeveral(null)
             if (!isYes) return
-            onEdit(edits)
-            several.then?.()
+            onEdit(edits, several.then)
           }}
         />
       )}
@@ -153,8 +154,9 @@ export function useSaving({ its, rows, columns, find }: SavingProps): { save: (c
           onAnswer={(isMine) => {
             setBoth(null)
             const edits = isMine ? both.make([bothRow]) : []
-            if (edits.length > 0) change(edits, anchorOf(() => find(at(both.cell))))
-            both.then?.()
+            if (edits.length === 0) both.then?.()
+            else if (endings(rows, edits, known).length > 0) change(edits, anchorOf(() => find(at(both.cell))))
+            else onEdit(edits, both.then)
           }}
         />
       )}
