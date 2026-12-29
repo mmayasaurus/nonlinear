@@ -50,6 +50,7 @@ test('at the start the map uses the room beside the words, and no box lies below
 
 test('where the chain goes on out of sight: at the last box that is all there, or instead of the next one', () => {
   const of = (wide: number, aside: number, count = 11) => Array.from({ length: count }, (_, i) => ({ x: i * (wide + aside), y: 200 }))
+  // The map itself, without the strip at the foot.
   const room = { width: 1194, height: 700 }
   // As in the drawing of the big map: the sixth would be cut off, and there is room for the words.
   expect(onward(of(176, 40), 176, { x: 28, y: 0, zoom: 1 }, room)).toEqual({ last: 5, more: 6, isInstead: true })
@@ -60,6 +61,9 @@ test('where the chain goes on out of sight: at the last box that is all there, o
   expect(onward(of(176, 40, 5), 176, { x: 28, y: 0, zoom: 1 }, room)).toBeNull()
   expect(onward(of(176, 40), 176, { x: 28, y: 900, zoom: 1 }, room)).toBeNull()
   expect(onward([], 190, { x: 0, y: 0, zoom: 1 }, room)).toBeNull()
+  // To the last pixel at the lower edge a box is all there.
+  expect(onward(of(190, 46, 5), 190, { x: 28, y: 402, zoom: 1 }, { ...room, width: 748 })).toMatchObject({ last: 3 })
+  expect(onward(of(190, 46, 5), 190, { x: 28, y: 403, zoom: 1 }, { ...room, width: 748 })).toBeNull()
   // The next one lies below, not to the right.
   expect(onward([{ x: 0, y: 0 }, { x: 236, y: 660 }], 190, { x: 28, y: 0, zoom: 1 }, room)).toEqual({ last: 1, more: 1, isInstead: false })
 })

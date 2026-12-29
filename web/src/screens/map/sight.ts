@@ -65,7 +65,8 @@ export function startOf(boxes: readonly Point[], note: { left: number; right: nu
 const ROOM = 67 + 18
 
 /** Where a chain goes on out of sight: `last` is its last step that is all there, from 1, and `more`
-    how many come after it. If the next one would be cut off at the right, and enough of it shows,
+    how many come after it. The room is that of the map itself, without the strip at the foot, as
+    React Flow measures it. If the next one would be cut off at the right, and enough of it shows,
     the words stand there instead of it. Else they hang on the last one. */
 export interface Onward {
   last: number
@@ -74,7 +75,7 @@ export interface Onward {
 }
 export function onward(chain: readonly Point[], wide: number, { x, y, zoom }: View, { width, height }: { width: number; height: number }): Onward | null {
   const leftOf = (box: Point) => box.x * zoom + x
-  const isHigh = (box: Point) => box.y * zoom + y >= 0 && (box.y + HIGH) * zoom + y <= height - STRIP
+  const isHigh = (box: Point) => box.y * zoom + y >= 0 && (box.y + HIGH) * zoom + y <= height
   const last = chain.findLastIndex((box) => leftOf(box) >= 0 && leftOf(box) + wide * zoom <= width && isHigh(box)) + 1
   const next = chain[last]
   if (last === 0 || !next) return null

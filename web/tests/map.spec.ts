@@ -670,6 +670,31 @@ test('in the smallest window it is as drawn: short words, "2 more" on the third 
   }
 })
 
+test('a chain box at the lower edge of the map is all there, so the words hang on that one', async ({ page }) => {
+  await page.setViewportSize({ width: 748, height: 565 })
+  await open(page)
+  await expect(goesOn(page)).toHaveText('2 more')
+  // So far down that its lower edge is 20 pixels above that of the map.
+  const free = await page.evaluate(() => {
+    const [map, box] = ['.react-flow__renderer', '.map-box[data-issue="TST-34"]'].map((what) => document.querySelector(what)?.getBoundingClientRect().bottom ?? 0)
+    return (map ?? 0) - (box ?? 0) - 20
+  })
+  await page.mouse.move(100, 430)
+  // The map moves half as far as the wheel.
+  await page.mouse.wheel(0, -2 * free)
+  await expect.poll(async () => {
+    const [map, its] = [await page.locator('.react-flow__renderer').boundingBox(), await box(page, 'TST-34').boundingBox()]
+    return Math.round((map?.y ?? 0) + (map?.height ?? 0) - (its?.y ?? 0) - (its?.height ?? 0))
+  }).toBe(20)
+  await expect(goesOn(page)).toHaveAccessibleName('2 more of the longest chain, go on to TST-35')
+})
+
+test('a double press on a box opens it once', async ({ page }) => {
+  await open(page)
+  await box(page, 'TST-12').dblclick()
+  expect(await opened(page)).toEqual(['TST-12'])
+})
+
 test('the three dots cover nothing of who has the issue', async ({ page }) => {
   await open(page)
   await box(page, 'TST-14').hover()
