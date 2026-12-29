@@ -310,9 +310,9 @@ function writeDown(by: 'wheel' | 'page' | 'agent') {
   const now = by === 'wheel' ? undefined : { at: performance.now(), during: drawing === undefined ? SEEN : LOOKED }
   note.scrolled = scrolledBy(list)
   note.lay = new Map([...list.querySelectorAll(TAKES)].map((one) => {
-    const [what, box, before] = [whatTakes(one), one.getBoundingClientRect(), lay.get(one)]
-    const hasStayed = before && last && isSame(before.what, what) && isIn(before.box, last) && isIn(box, last)
-    return [one, { what, box, brought: hasStayed ? before.brought : now }]
+    const [what, before] = [whatTakes(one), lay.get(one)]
+    const wasThere = before && last && isSame(before.what, what) && isIn(before.box, last)
+    return [one, { what, box: one.getBoundingClientRect(), brought: wasThere ? before.brought : now }]
   }))
   // WebKit may have said what lies there before the page heard of the scroll.
   const its = layOf(under)

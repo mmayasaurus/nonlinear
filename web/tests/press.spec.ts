@@ -582,12 +582,8 @@ test.describe('after the wheel', () => {
     const said = await openStill(page, { only: 'press' })
     const box = await rolls(page)
     await pointAt(page, page.locator('.gallery-row', { hasText: 'The same element with other words' }).getByRole('button'))
-    // In the very same moment, as what a scroll brings is drawn.
-    await box.evaluate((box) => {
-      box.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))
-      box.dispatchEvent(new Event('scroll'))
-      window.dispatchEvent(new Event('gallery-agent-words'))
-    })
+    await says(box, 'wheel', 'scroll')
+    await page.evaluate(() => window.dispatchEvent(new Event('gallery-agent-words')))
     await expect(button(page, 'Open it again')).toHaveCount(1)
     await press(page)
     await expect(pressed(page)).toHaveCount(0)
@@ -792,6 +788,22 @@ test.describe('the wheel, and an agent in the same list', () => {
     expect(await pressedLines(page)).toEqual([])
   })
 
+  test('a line that comes back waits, also if the page scrolled it away and back', async ({ page }) => {
+    const { list } = await lines(page)
+    await quiet(page)
+    await turn(page, list, 80)
+    await stands(page)
+    for (const by of [40, -40]) {
+      await list.evaluate((list, by) => new Promise<void>((done) => {
+        list.addEventListener('scroll', () => { done() }, { once: true })
+        list.scrollTop += by
+      }), by)
+      if (by > 0) await page.clock.runFor(3000)
+    }
+    await press(page)
+    expect(await pressedLines(page)).toEqual([])
+  })
+
   test('a line that an agent or the page moves by a little under the pointer takes the press', async ({ page }) => {
     for (const isAgent of [true, false]) {
       const { list } = await lines(page)
@@ -846,6 +858,18 @@ test.describe('the wheel, and an agent in the same list', () => {
     })
   }
 
+  test('a line that says something else in the very moment in which the list scrolls waits', async ({ page }) => {
+    const { list } = await lines(page)
+    await list.evaluate((list) => {
+      list.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))
+      list.dispatchEvent(new Event('scroll'))
+      const words = list.children[5]?.firstChild
+      if (words) words.nodeValue = 'something else'
+    })
+    await press(page)
+    expect(await pressedLines(page)).toEqual([])
+  })
+
   test('an agent’s line waits also if the same turn goes on and leaves it there', async ({ page }) => {
     const { list } = await lines(page)
     await quiet(page)
@@ -872,6 +896,11 @@ test.describe('the wheel, and an agent in the same list', () => {
         }
         const now = turned ? 'line 9' : 'line 8'
         const wheel = () => list.evaluate((list) => list.dispatchEvent(new WheelEvent('wheel', { bubbles: true })))
+        // Else they let the pointer through for a while, as the lines of React Aria do.
+        const lets = (through: boolean) => list.evaluate((list, through) => {
+          for (const one of list.children) (one as HTMLElement).style.pointerEvents = through ? 'none' : ''
+        }, through)
+        if (!isSaid) await lets(true)
         await list.evaluate((list) => new Promise<void>((done) => {
           list.addEventListener('scroll', () => { done() }, { once: true })
           list.scrollTop += 80
@@ -882,7 +911,7 @@ test.describe('the wheel, and an agent in the same list', () => {
         }
         await wheel()
         await page.clock.runFor(400)
-        await lies(page, now)
+        if (!isSaid) await lets(false)
         await press(page)
         expect(await pressedLines(page)).toEqual([now])
       })
