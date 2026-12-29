@@ -1,0 +1,19 @@
+/* A no from the server, where the yes was asked for. */
+@layer screens {
+  .refused-box {
+    display: flex;
+    gap: 11px;
+    margin-top: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--stuck);
+    border-radius: 9px;
+    color: var(--ink);
+    font-size: 14px;
+    font-weight: 400;
+    text-align: left;
+
+    > .mark {
+      flex: none;
+    }
+  }
+}

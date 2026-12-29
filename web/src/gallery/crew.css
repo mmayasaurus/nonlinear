@@ -1,0 +1,39 @@
+/* Only for the gallery: a place as in the window, for screens that fill it. */
+@layer screens {
+  .crew-window {
+    display: flex;
+    height: 100vh;
+    padding: 8px 8px 8px 238px;
+
+    > main {
+      flex: 1;
+      display: flex;
+      min-width: 0;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--panel);
+      overflow: hidden;
+      --ko: var(--panel);
+    }
+
+    @media (max-width: 1000px) {
+      padding-left: 224px;
+    }
+  }
+
+  .crew-strips {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 18px;
+    padding: 26px;
+
+    > div {
+      display: flex;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--panel);
+      overflow: hidden;
+    }
+  }
+}

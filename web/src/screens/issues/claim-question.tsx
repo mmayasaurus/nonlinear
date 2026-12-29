@@ -2,6 +2,7 @@ import { createContext, use, useLayoutEffect, useMemo, useState, type ReactNode,
 import { Ago, Lasting } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { restKeys, type ReturnTo } from '../../parts/hanging.ts'
+import { few, listed } from '../../parts/listed.ts'
 import { Ask } from '../../parts/popup.tsx'
 import { toast } from '../../parts/toast.tsx'
 import type { Edit } from '../../wire/Edit.ts'
@@ -9,7 +10,9 @@ import type { IssueRow } from '../../wire/IssueRow.ts'
 import { confirmed, endings, type Ending } from './ends.ts'
 import { finishes } from './flags.ts'
 import type { Known } from './view.ts'
-import { Face, listed, statusOf, whoName } from './words.tsx'
+import { Face, statusOf, whoName } from './words.tsx'
+
+export { few }
 
 /** Changes issues, and asks before that ends somebody's claim. The question hangs on `on`. */
 export type ChangeAsked = (edits: Edit[], on: RefObject<Element | null>) => void
@@ -154,11 +157,6 @@ function Question({ ends, count, known, on, off, returnTo, onAnswer }: Pick<Ques
 function someOf(some: number, all: number): string {
   if (some === all) return all === 2 ? 'both of these' : `all ${String(all)} of these`
   return `${some === 1 ? 'one' : String(some)} of these ${String(all)}`
-}
-
-/** The first three, and how many more there are. */
-export function few(ids: readonly string[]): string {
-  return ids.length > 3 ? `${ids.slice(0, 3).join(', ')} and ${String(ids.length - 3)} more` : listed(ids)
 }
 
 /** Why it ends, as `endsClaim` has it. */

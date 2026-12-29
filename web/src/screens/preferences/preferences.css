@@ -1,0 +1,434 @@
+/* The pages of Preferences, and what the window says before the Mac asks about notices. */
+@layer screens {
+  .prefs {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    container: prefs / inline-size;
+  }
+
+  .prefs-switches:focus-visible {
+    outline: 2px solid var(--acc);
+    outline-offset: 4px;
+    border-radius: 6px;
+  }
+
+  .prefs-saved,
+  .prefs-saved strong {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .prefs-saved {
+    strong {
+      color: var(--stuck);
+      font-weight: 600;
+    }
+  }
+
+  .prefs-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+  }
+  .prefs-column {
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 26px 40px 40px;
+  }
+
+  .prefs-line {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    padding: 13px 0;
+
+    & + & {
+      border-top: 1px solid var(--line);
+    }
+    &:has(.prefs-hint) {
+      align-items: flex-start;
+
+      > h2 {
+        padding-top: 6px;
+      }
+    }
+    > h2 {
+      flex: none;
+      width: 150px;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+    }
+  }
+  .prefs-value {
+    flex: 1;
+    min-width: 0;
+  }
+  .prefs-hint {
+    margin-top: 5px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .prefs-switches {
+    display: grid;
+    justify-items: start;
+    margin-left: -6px;
+  }
+  .prefs-switches-two {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .prefs-non {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+
+    code {
+      overflow-wrap: anywhere;
+    }
+    .button {
+      margin-left: auto;
+    }
+  }
+  .prefs-works {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .prefs-works-not {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .prefs-mac {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 11px;
+    margin-bottom: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--card);
+    --ko: var(--card);
+
+    p {
+      flex: 1 1 220px;
+    }
+  }
+
+  .prefs-font {
+    width: 300px;
+    max-width: 100%;
+  }
+
+  .prefs-themes {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 11px;
+  }
+  .prefs-theme-field {
+    display: grid;
+    min-width: 0;
+  }
+  .prefs-theme {
+    border: 2px solid var(--line);
+    border-radius: 11px;
+    background: var(--card);
+    overflow: hidden;
+    --ko: var(--card);
+
+    &[data-hovered] {
+      border-color: var(--mut);
+    }
+    &[data-selected] {
+      border-color: var(--acc);
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: 2px;
+    }
+  }
+  .prefs-theme-name {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 36px;
+    padding: 0 11px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .prefs-halves {
+    display: flex;
+    height: 70px;
+  }
+  .prefs-half {
+    flex: 1;
+    display: flex;
+    min-width: 0;
+    background: var(--side);
+
+    i {
+      height: 5px;
+      border-radius: 3px;
+      background: var(--line);
+    }
+    b {
+      width: 9px;
+      height: 9px;
+      border-radius: 5px;
+      background: var(--prog);
+
+      & + b {
+        background: var(--rev);
+      }
+      & + b + b {
+        background: var(--done);
+      }
+    }
+  }
+  .prefs-half-side,
+  .prefs-half-page {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .prefs-half-side {
+    width: 26%;
+    padding: 10px 0 0 7px;
+
+    i {
+      width: 90%;
+      background: var(--sel);
+    }
+    i:first-child {
+      width: 80%;
+      background: var(--acc);
+    }
+  }
+  .prefs-half-page {
+    flex: 1;
+    min-width: 0;
+    margin: 6px 6px 6px 5px;
+    padding: 8px;
+    border-radius: 5px;
+    background: var(--panel);
+
+    i:first-child {
+      width: 70%;
+      height: 6px;
+      background: var(--ink);
+    }
+    span {
+      display: flex;
+      gap: 4px;
+    }
+  }
+
+  @container prefs (max-width: 800px) {
+    .prefs-column {
+      padding: 8px 24px 24px;
+    }
+    .prefs-line {
+      padding: 9px 0;
+    }
+    .prefs-themes {
+      grid-template-columns: repeat(2, 1fr);
+    }
+  }
+
+  /* Before the Mac asks. */
+  .tell {
+    display: flex;
+    gap: 22px;
+
+    ol {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      min-width: 0;
+      margin-top: 2px;
+    }
+    li {
+      display: flex;
+      gap: 10px;
+      line-height: 1.45;
+    }
+  }
+  .tell-number {
+    flex: none;
+    width: 21px;
+    height: 21px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 19px;
+    text-align: center;
+  }
+
+  .tell-picture {
+    position: relative;
+    flex: none;
+    width: 292px;
+    height: 164px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--sel);
+    overflow: hidden;
+    font-size: 13px;
+
+    i {
+      height: 8px;
+      border-radius: 4px;
+      background: var(--line);
+    }
+  }
+  .tell-bar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    height: 20px;
+    padding: 0 10px;
+    background: var(--panel);
+  }
+  .tell-app {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--card);
+  }
+  .tell-question {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 7px 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 15px;
+    background: var(--card);
+    box-shadow: var(--shadow-menu);
+    line-height: 1.35;
+
+    > span:last-child {
+      flex: 1;
+      min-width: 0;
+
+      > span {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-top: 3px;
+      }
+    }
+    strong {
+      white-space: nowrap;
+    }
+  }
+  .tell-options {
+    padding: 1px 8px;
+    border-radius: 6px;
+    background: var(--sel);
+    box-shadow: 0 0 0 1.5px var(--acc);
+    font-weight: 600;
+  }
+  .tell-menu {
+    position: absolute;
+    top: 92px;
+    right: 14px;
+    width: 128px;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--card);
+    box-shadow: var(--shadow-menu);
+
+    > span {
+      display: flex;
+      align-items: center;
+      height: 25px;
+      padding: 0 9px;
+      border-radius: 5px;
+      color: var(--mut);
+
+      &:first-child {
+        background: var(--acc);
+        color: var(--onacc);
+        font-weight: 600;
+      }
+    }
+  }
+  .tell-pointer {
+    position: absolute;
+    top: 107px;
+    right: 24px;
+    color: var(--onacc);
+  }
+
+  .tell-settings {
+    padding: 11px 14px 0;
+  }
+  .tell-settings-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 9px;
+    font-weight: 600;
+  }
+  .tell-settings-box {
+    display: block;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--card);
+    overflow: hidden;
+
+    > span {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 30px;
+      padding: 0 12px;
+
+      &:first-child {
+        height: 38px;
+        font-weight: 600;
+      }
+      & + span {
+        border-top: 1px solid var(--line);
+      }
+    }
+  }
+  .tell-on {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    width: 34px;
+    height: 20px;
+    padding: 0 3px;
+    border-radius: 10px;
+    background: var(--acc);
+
+    &::after {
+      content: '';
+      width: 14px;
+      height: 14px;
+      border-radius: 7px;
+      background: var(--onacc);
+    }
+  }
+}
