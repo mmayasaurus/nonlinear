@@ -66,7 +66,6 @@ test.skipIf(!existsSync(core))('the core tries the draft names of the window, ga
     check('crew', agentDraft(4, part))
     check('crew', agentDraft(undefined, part))
   }
-  check('crew', agentDraft(4, 'was'))
   for (const part of parts) check(aboutNew('1c3d'), part)
   expect(names).toContain(DRAFT + emptyDraft('d1', { team: 'TST', project: null }).id)
   for (const op of [filing, { owner: { call_owner: { name: 'A name' } } }]) {

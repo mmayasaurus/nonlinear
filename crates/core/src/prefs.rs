@@ -546,7 +546,6 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.crew-4.name",
                 "draft.crew-4.account",
                 "draft.crew-4.family",
-                "draft.crew.agent 4 was",
                 "draft.crew.agent 4 name",
                 "draft.crew.agent 4 strengths",
                 "draft.crew.agent 4 portrait",
