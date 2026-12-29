@@ -15,6 +15,7 @@
     flex-direction: column;
     min-width: 0;
     min-height: 0;
+    container: lead-page / inline-size;
   }
 
   /* The page of an issue goes by the room that is left for it. */
@@ -887,6 +888,25 @@
     }
   }
 
+  /* Beside the chat there can be little room. What a piece does goes below it then. */
+  @container lead-page (width < 660px) {
+    .lead-piece:has(.lead-piece-state) {
+      flex-wrap: wrap;
+      gap: 2px 12px;
+      padding: 8px 14px 9px;
+
+      > .lead-piece-words {
+        flex-basis: 200px;
+      }
+      > .lead-piece-state {
+        flex-basis: 100%;
+        justify-content: flex-start;
+        padding-left: 31px;
+        text-align: left;
+      }
+    }
+  }
+
   /* The goal has room first. If the buttons don't fit beside it, they go below. */
   .lead-top:has(.lead-top-acts) {
     flex-wrap: wrap;
@@ -937,6 +957,108 @@
   .lead-sheet > .refused:empty,
   .lead-sheet > .unseen {
     position: absolute;
+  }
+
+  /* ---------- A project that nobody leads, and giving somebody the lead ---------- */
+  .lead-none {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    min-height: 0;
+    padding: 24px 40px 40px;
+    overflow: auto;
+
+    > div {
+      width: 760px;
+      max-width: 100%;
+
+      > p {
+        max-width: 62ch;
+        margin: 7px 0 26px;
+        font-size: 15px;
+        line-height: 1.55;
+        text-wrap: pretty;
+      }
+    }
+    h2 {
+      font-size: 23px;
+      line-height: 1.25;
+    }
+    ol {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 22px 26px;
+    }
+    li {
+      > span {
+        display: grid;
+        place-items: center;
+        width: 24px;
+        height: 24px;
+        margin-bottom: 7px;
+        border: 1.5px solid var(--acc);
+        border-radius: 12px;
+        color: var(--acc);
+        font-weight: 700;
+      }
+      > strong {
+        font-size: 15px;
+      }
+      > p {
+        margin-top: 3px;
+        color: var(--mut);
+        line-height: 1.45;
+        text-wrap: pretty;
+      }
+    }
+  }
+  .lead-none-choose {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-top: 30px;
+
+    small {
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+  .lead-set {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 17px;
+
+    .swatches-row {
+      gap: 3px 8px;
+      margin-left: -5px;
+    }
+    .choice {
+      padding: 11px 15px;
+    }
+  }
+  .lead-set-part {
+    align-self: stretch;
+  }
+  /* Above the accounts, so that the model is in sight however many accounts there are. */
+  .lead-set-model {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+
+    > h3 {
+      flex: 1;
+      font-family: var(--font-app);
+      font-size: 14px;
+      font-weight: 600;
+    }
+    > .picker,
+    > .field {
+      flex: 0 1 170px;
+      min-width: 0;
+    }
   }
 
   /* In a small window the plan has all of the room, and the chat is one press away. */

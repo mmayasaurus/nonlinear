@@ -13,6 +13,7 @@ import { ASK_FOR_PLAN, GoalNew, takeLinePlace, takeWishPlace, type UseGoalField 
 import { PlanFrame } from '../screens/plan/frame.tsx'
 import type { BelowAll, GoalView, LiveIssue, NotesView, OfferState, PlanView, RunningPiece } from '../screens/plan/made-of.ts'
 import { Notes, sayMade } from '../screens/plan/notes.tsx'
+import { LeadSet, NobodyLeads } from '../screens/plan/lead-set.tsx'
 import { PAUSE, PlanRuns, STOP } from '../screens/plan/plan-runs.tsx'
 import { LOOK, PlanWaits, whoPlace } from '../screens/plan/plan-waits.tsx'
 import { askAbout, goToLine, Talk, writeInto, type LeadChat, type TalkProps } from '../screens/plan/talk.tsx'
@@ -48,7 +49,8 @@ export interface Others {
 
 /** Everything about a project's orchestrator, with made-up data: `gallery.html?only=lead&show=board`.
     Others: `issue`, and `offers` in a panel that is as wide as a chat, `notes` that become issues,
-    a `goal` that is being written, a `plan` that waits for the yes, and one while it `run`s. `&off=1`, `&wait=1` (nothing is answered before the event `gallery-answer`),
+    a `goal` that is being written, a `plan` that waits for the yes, one while it `run`s,
+    and a project that has `none` (`&signed=0`: no AI account is signed in). `&off=1`, `&wait=1` (nothing is answered before the event `gallery-answer`),
     `&closed=1` (the panel is closed at first), `&unnamed=1` (the owner gave it no name). What was
     asked for is in `window.did`. */
 export function LeadScreens() {
@@ -67,7 +69,7 @@ export function LeadScreens() {
 
 const pages: Readonly<Record<string, () => ReactNode>> = {
   issue: () => <BesideIssue />, offers: () => <Offers />, notes: () => <NotesPage />, goal: () => <GoalPage />,
-  plan: () => <PlanPage />, run: () => <RunPage />,
+  none: () => <NonePage />, plan: () => <PlanPage />, run: () => <RunPage />,
 }
 
 function titleOf(id: string) {
@@ -77,11 +79,11 @@ function titleOf(id: string) {
 
 export const tabs = ['Issues', 'Plan', 'Room', 'Pages', 'Settings'].map((name) => ({ id: name.toLowerCase(), name, href: `#${name.toLowerCase()}` }))
 
-export function Head({ page, children }: { page: string; children?: ReactNode }) {
+export function Head({ page, isLed = true, children }: { page: string; isLed?: boolean; children?: ReactNode }) {
   return (
     <PageHead title={PROJECT} tabs={tabs} page={page}>
       <span className="gallery-lead-faces">
-        <Portrait name={LEAD} face={FACE} size={24} />
+        {isLed && <Portrait name={LEAD} face={FACE} size={24} />}
         {known.crew.map(({ id, name, portrait }) => <Portrait key={id} name={name} face={portrait} size={24} />)}
       </span>
       {children}
@@ -424,6 +426,35 @@ function RunPage() {
           onWrite={(words) => { did('write', words); writeInto(writing, words); goToLine() }}
         />
       </PlanFrame>
+    </>
+  )
+}
+
+function NonePage() {
+  const writing = useMadeUpDrafts()
+  const server = useServer()
+  const [isOpen, setOpen] = useState(false)
+  const [isGiven, setGiven] = useState(false)
+  const isSigned = asked.get('signed') !== '0'
+  const off = asked.has('off') ? NOT_NOW : undefined
+  return (
+    <>
+      <Head page="plan" isLed={isGiven} />
+      {isGiven ? <Empty title="Now somebody leads this project" icon="check" /> : <NobodyLeads off={off} onChoose={() => { setOpen(true) }} />}
+      {isOpen && (
+        <LeadSet
+          {...{ crew, writing, off, more }}
+          project={PROJECT}
+          retired={[]}
+          models={isSigned ? models : []}
+          accounts={isSigned ? accounts : []}
+          accountsHref="#accounts"
+          sending={server.saving['lead']}
+          onGive={(lead, then) => { did('give', lead); server.send('lead', () => { then(); setOpen(false); setGiven(true) }) }}
+          onClose={() => { setOpen(false) }}
+          returnTo={() => document.querySelector<HTMLElement>('.lead-none .button')}
+        />
+      )}
     </>
   )
 }

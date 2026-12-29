@@ -607,9 +607,66 @@ test('in the smallest window the plan has the room, and the chat is one press aw
   expect(await did(page)).toEqual(['talk'])
 })
 
+// ---------------------------------------------------------------- A project that nobody leads
+
+const who = (page: Page) => page.getByRole('dialog', { name: 'Who leads Claims and status?' })
+
+test('somebody new gets the lead, with a name, a face that nobody has, and a model with its effort', async ({ page }) => {
+  await open(page, 'none', { wait: '1' })
+  await expect(page.getByRole('heading', { name: 'Nobody leads this project yet' })).toBeVisible()
+  await press(page, 'Choose an orchestrator…')
+  await expect(who(page).getByRole('textbox', { name: 'What is it called?' })).toBeFocused()
+  await expect(button(page, 'Give it the lead')).toBeDisabled()
+  await expect(who(page).getByRole('radio', { name: 'Red skein' })).toHaveCount(0)
+  await page.keyboard.type('agent-z')
+  await who(page).getByRole('radio', { name: 'Wool on a stick' }).focus()
+  await page.keyboard.press('Space')
+  await who(page).getByRole('radio', { name: /^Codex/ }).focus()
+  await page.keyboard.press('Space')
+  await who(page).getByRole('button', { name: /^Medium Effort|Effort/ }).focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('option', { name: 'High', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await press(page, 'Give it the lead')
+  await page.keyboard.press('Enter')
+  await answer(page, 'Another project was changed at the same moment.')
+  await expect(who(page)).toContainText('It didn’t get the lead. Another project was changed at the same moment. What you wrote is still here.')
+  await press(page, 'Give it the lead')
+  await answer(page)
+  await expect(who(page)).toHaveCount(0)
+  const lead = { who: { new: { name: 'agent-z', face: 'wool-on-stick' } }, place: { account: { program: 'codex', account: null } }, model: 'GPT-6.3-Astra', tuning: { effort: 'high' } }
+  expect(await did(page)).toEqual([['give', lead], ['give', lead]])
+})
+
+test('one of the crew can lead under another name, and what was chosen is there again after “Cancel”', async ({ page }) => {
+  await open(page, 'none')
+  await press(page, 'Choose an orchestrator…')
+  await who(page).getByRole('radio', { name: 'One of my crew' }).focus()
+  await page.keyboard.press('Space')
+  await expect(button(page, 'Give it the lead')).toBeDisabled()
+  await who(page).getByRole('button', { name: /Who is it\?/ }).focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('option', { name: 'agent-b' }).focus()
+  await page.keyboard.press('Enter')
+  await press(page, 'Cancel')
+  await expect(button(page, 'Choose an orchestrator…')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await press(page, 'Give it the lead')
+  const [[, lead]] = (await did(page)) as [[string, { who: unknown }]]
+  expect(lead.who).toEqual({ crew: { id: 2, shown_name: null, face: 'spindle-blue' } })
+})
+
+test('without an account that is signed in it says what to do', async ({ page }) => {
+  await open(page, 'none', { signed: '0' })
+  await press(page, 'Choose an orchestrator…')
+  await expect(who(page).getByRole('link', { name: 'Look at AI accounts' })).toBeVisible()
+  await page.keyboard.type('agent-z')
+  await expect(button(page, 'Give it the lead')).toBeDisabled()
+})
+
 // ---------------------------------------------------------------- How all of it looks
 
-const everything = ['board', 'issue', 'offers', 'notes', 'goal', 'plan', 'run']
+const everything = ['board', 'issue', 'offers', 'notes', 'goal', 'plan', 'run', 'none']
 for (const show of everything) {
   test(`${show}: nothing keeps anybody out in any theme`, async ({ page }) => {
     test.slow()

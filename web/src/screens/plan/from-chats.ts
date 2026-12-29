@@ -3,6 +3,7 @@
 export { Fine } from '../chats/fine.tsx'
 export { useFollowing } from '../chats/following.ts'
 export { plainWords } from '../chats/heard.ts'
+export type { MoreOfModels } from '../chats/not-in-wire.ts'
 export { OtherModel } from '../chats/pick.tsx'
 export { WORDS, type ChatDoes, type ChatProps, type ChatWriting } from '../chats/props.ts'
 export { More, Said } from '../chats/said.tsx'
