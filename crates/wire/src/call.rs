@@ -142,6 +142,22 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         crew: Option<i64>,
     },
+    /// Whether a name counts that stands in the file of a folder. `folder` is where that folder
+    /// really is, and `repo` what git keeps for the whole repository, if the file is at the top
+    /// of one. If the owner has turned that on and hasn't said so yet, this asks them, once.
+    /// When `repo_unknown` says the look didn't finish, a no for this name in any repository
+    /// still counts. Answers a `NameCounts`.
+    ///
+    /// It counts for a run that is on shift under that name already, and for a name that the crew
+    /// never had: there is nobody that somebody could pass for.
+    NameInFolder {
+        name: String,
+        folder: PathBuf,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repo: Option<PathBuf>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        repo_unknown: bool,
+    },
     /// Answers a list of `NextItem`. A limit of 0 is none, here and below.
     Next {
         area: Option<String>,

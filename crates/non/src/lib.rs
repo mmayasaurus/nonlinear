@@ -6,6 +6,9 @@ mod client;
 mod commands;
 mod edit;
 mod ending;
+#[cfg(test)]
+#[path = "../tests/common/fake.rs"]
+mod fake;
 mod follow;
 mod from_where;
 mod hook;
@@ -16,6 +19,7 @@ mod mcp;
 mod mend;
 #[cfg(test)]
 mod mentions_tests;
+mod new_folder;
 mod once;
 mod output;
 mod place;

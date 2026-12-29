@@ -42,8 +42,22 @@ const DEEP: usize = 100;
 
 fn is_too_deep(text: &str) -> bool {
     text.split(['\n', '\r']).any(|line| {
-        let marks = line.len() - line.trim_start_matches([' ', '\t', '>']).len();
-        line[..marks].matches('>').count() > DEEP
+        // List marks can come before quotes and between them. Count before even building
+        // the tree: each quote would need a node of its own.
+        let mark = |c| {
+            matches!(
+                c,
+                ' ' | '\t' | '>' | '-' | '*' | '+' | '0'..='9' | '.' | ')' | '\u{feff}'
+            )
+        };
+        let rest = line.trim_start_matches(mark);
+        // A footnote can open another list. Count the rest too rather than read its label here.
+        let marks = if rest.starts_with("[^") {
+            line
+        } else {
+            &line[..line.len() - rest.len()]
+        };
+        marks.matches('>').nth(DEEP).is_some()
     })
 }
 

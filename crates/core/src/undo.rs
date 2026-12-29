@@ -24,7 +24,7 @@ use crate::edit_issue::{set_proof_level, stays_for_the_owner};
 use crate::edit_rules::{Kind, changed_by};
 use crate::error::{given_back, losing_words, nobody_changed};
 use crate::history::{label_names, one, relation};
-use crate::history_fields::field_words;
+use crate::history_fields::{field_words, people};
 use crate::issues::{is_there, issue_name};
 use crate::label_join::{current_join, held_up_by, lies_in_the_trash, turned_around, worn_again};
 use crate::label_names::OWNER_CHECKS;
@@ -119,6 +119,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     let marks = Marks::of(tx.conn, &step)?;
     let since = RefCell::default();
     let mut said = Told::default();
+    let mut away: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let (mut went_too, mut came_back) = (Vec::new(), Vec::new());
     let mut warnings = BTreeMap::new();
     let mut join_mark = None;
@@ -160,8 +161,17 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 let before = newest_event(tx.conn)?;
                 edit_in(tx, slice::from_ref(&back), purpose)?;
                 // One that was as wanted already isn't spoken of.
-                if newest_event(tx.conn)? > before {
+                let after = newest_event(tx.conn)?;
+                if after > before {
                     said.edited(&back, &event);
+                    if event.kind == "issue.owners"
+                        && let What::Issue(id) = &back.what
+                        && let Some(who) =
+                            people(tx.conn, &Event::read(tx.conn, after)?.after["away"])?
+                    {
+                        let what = if step.len() == 1 { "It" } else { id };
+                        away.entry(who).or_default().push(what.to_owned());
+                    }
                 }
             }
             Way::Outside => {
@@ -250,6 +260,16 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
         if let (Way::Untie | Way::Tie, side) = (way, [&event.before, &event.after]) {
             said.tied(side, *way == Way::Tie);
         }
+    }
+    if !away.is_empty() {
+        let mut gifts = Vec::new();
+        for (who, mut issues) in away {
+            // The undo visited the issues last one first.
+            issues.reverse();
+            gifts.push(format!("{} won't go back to {who}", issues.join(", ")));
+        }
+        let words = format!("{} when they return.", gifts.join(" and "));
+        said.also.push((None, words));
     }
     // Wait for both fields. An undo can bring outside words back even when
     // the step being undone was an edit by hand.

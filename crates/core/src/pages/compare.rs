@@ -401,7 +401,8 @@ fn cost(a: &Look, b: &Look, kinds: [PieceKind; 2], firm: f32) -> Option<f32> {
     if is_beginning(&a.says, &b.says) || is_beginning(&b.says, &a.says) {
         return Some(0.9);
     }
-    Some(1.04 + firm * 0.9 + if is_same_kind { 0.0 } else { 0.5 })
+    // An unrelated change of kind never beats keeping an exact match.
+    Some(1.04 + firm * 0.9 + if is_same_kind { 0.0 } else { 0.9 })
 }
 
 /// Whether the long one is the short one with more behind it: "Buy milk" and "Buy milk, but only
@@ -448,15 +449,21 @@ fn looks<'t>(side: &Side<'t>, parts: &Range<usize>) -> Vec<Look<'t>> {
     some.map(|(at, part)| Look::of(part, at, 0)).collect()
 }
 
+/// The words of a part without a point's number in front.
+fn without_number(says: &str, kind: PieceKind) -> &str {
+    match kind {
+        PieceKind::Item { .. } => &says[number_at(says).map_or(0, |at| at.end)..],
+        _ => says,
+    }
+}
+
 /// How many words a part has, counted up to `most`. The number of a point and the tick in its
 /// box are none.
 fn count_words(part: &Part, most: usize) -> usize {
     let says = says(part);
-    let words = match part.kind {
-        PieceKind::Item { .. } => &says[number_at(&says).map_or(0, |at| at.end)..],
-        _ => &says,
-    };
-    words_of(words).take(most).count()
+    words_of(without_number(&says, part.kind))
+        .take(most)
+        .count()
 }
 
 /// Whether a part says enough to be known by its words alone.
@@ -1054,7 +1061,9 @@ struct Look<'t> {
 impl<'t> Look<'t> {
     fn of(of: &Part<'t>, part: usize, stretch: usize) -> Self {
         let says = says(of);
-        let mut words: Vec<u64> = words_of(&says).map(number_of).collect();
+        let mut words: Vec<u64> = words_of(without_number(&says, of.kind))
+            .map(number_of)
+            .collect();
         words.sort_unstable();
         let mut lines = Vec::new();
         if says.contains('\n') {
