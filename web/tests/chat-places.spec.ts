@@ -251,10 +251,13 @@ test('a chat that got another width while nobody saw it is still read at the sam
 
 // ---------------------------------------------------------------- By the keyboard
 
-test('everything goes by the keyboard too, and says where the chat stands now', async ({ page }) => {
+/** What a screen reader hears after a chat was moved. */
+const nowSaid = (page: Page) => page.getByRole('status').filter({ hasText: /^(How|A second|Thank|Which|Names)/ }).last()
+
+test('a chat goes to every side by the keyboard too, and it says where it stands now', async ({ page }) => {
   await page.setViewportSize(BIG)
   const said = await open(page, 'many/runs,second/letter')
-  const now = page.getByRole('status').filter({ hasText: /^(How|A second|Thank|Which|Names)/ }).last()
+  const now = nowSaid(page)
   await line(page, RUNS).focus()
   await arrange(page, 'Move this chat to the right')
   await stands(page, [SECOND, RUNS], isLeftOf, 'to the right')
@@ -271,6 +274,14 @@ test('everything goes by the keyboard too, and says where the chat stands now', 
   await arrange(page, 'Put another chat beside it', LETTER)
   await expect(chat(page, LETTER)).toBeVisible()
   await expect(now).toContainText('Place 3 of 3')
+  expect(said).toEqual([])
+})
+
+test('floating, filling the page, the next chat, putting away and closing go by the keyboard too', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  const said = await open(page, 'many/second,runs,letter')
+  const now = nowSaid(page)
+  await line(page, LETTER).focus()
   await arrange(page, 'Float over the others')
   await expect(now).toHaveText(`${LETTER}: It floats over the others.`)
   await stands(page, [LETTER], ({ height }) => height < 500, 'it floats')

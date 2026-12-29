@@ -21,8 +21,10 @@ export function useLeadsTo() {
   }, [stop])
   const lead = useCallback((chat: number, takes: Takes) => {
     stop()
-    let left = 60
-    /** A menu that closes gives the focus back a picture later. */
+    let left = 300
+    /** The button of the menu in which this was chosen. A menu that has closed gives the focus back
+        to it, and on a busy Mac that can take many pictures. */
+    const opener = document.querySelector<HTMLElement>('[aria-haspopup][aria-expanded=true]')
     let rests = 0
     const go = () => {
       left -= 1
@@ -30,6 +32,8 @@ export function useLeadsTo() {
       if (document.querySelector('[role=menu], [role=dialog]')) rests = 3
       else if (rests > 0) rests -= 1
       else if (line && getComputedStyle(line).visibility === 'visible') {
+        // As long as that button is there, nobody is lost.
+        if (takes === 'from nowhere' && opener?.isConnected && getComputedStyle(opener).visibility === 'visible') return
         const has = document.activeElement
         const isNowhere = !has || has === document.body || has.matches('main') || getComputedStyle(has).visibility === 'hidden'
         // Whoever goes along the tabs stays there.
