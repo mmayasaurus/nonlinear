@@ -282,7 +282,8 @@ fn claude_cant_fall_back_on_a_saved_profile_unless_asked_to() {
         .with("ANTHROPIC_FEDERATION_RULE_ID", "rule")
         .with("ANTHROPIC_ORGANIZATION_ID", "org");
     runs_on(&a, "Claude");
-    let folder = team.server.folder("programs of our own");
+    // The tests share a server. Another one puts its own `claude` into the folder it uses.
+    let folder = team.server.folder("programs that say what they got");
     let keep = ["--keep-env", "ANTHROPIC_CONFIG_DIR"];
     let start = |a: &Agent, name: &str, options: &[&str]| {
         let path = folder.join(name);
