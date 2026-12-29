@@ -8,7 +8,8 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use nonlinear_core::{CoreError, Ctx, ListFilter, Sign, SignOn, Spot, Store};
 use nonlinear_wire::{
-    BackedUp, Call, Newest, Op, OwnerOp, Place, Report, SettingsOf, WindowOp, is_readable_line,
+    BackedUp, Call, NameCounts, Newest, Op, OwnerOp, Place, Report, SettingsOf, WindowOp,
+    is_readable_line,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -82,6 +83,8 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::AskList => ("ask list", Looks),
         Op::WhoseRun => ("whose run", Looks),
         Op::Retired { .. } => ("retired", Looks),
+        // For whoever asks it only says something. The question is Nonlinear's own.
+        Op::NameInFolder { .. } => ("name in folder", Looks),
         Op::SignOn { .. } => ("sign on", Shift),
         Op::SignOff => ("sign off", Shift),
         Op::Heard { .. } => ("heard", Shift),
@@ -152,6 +155,9 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::RenameAccount { .. }) => ("rename account", Stores),
         Op::Window(WindowOp::RemoveAccount { .. }) => ("remove account", Sets),
         Op::Window(WindowOp::MoveCrew { .. }) => ("move crew", Stores),
+        Op::Window(WindowOp::NameFolders) => ("name folders", Shows),
+        Op::Window(WindowOp::AskAboutFolders { .. }) => ("ask about folders", Stores),
+        Op::Window(WindowOp::AnswerNameFolder { .. }) => ("answer name folder", Stores),
         Op::Window(WindowOp::Hooks) => ("hooks", Shows),
         Op::Window(WindowOp::HookChange { .. }) => ("hook change", Shows),
         Op::Window(WindowOp::ChangeHooks { .. }) => ("change hooks", Sets),
@@ -575,8 +581,12 @@ impl Asked<'_> {
             // Signing on finds its session itself, and may take one over. What is
             // said about a run may be about none that is known, and then it is no
             // sign of life for the one that is here. Which account an agent runs on is asked
-            // before its program is there, and is about no session at all.
-            (_, None) | (Ok(Op::SignOn { .. } | Op::Run(_) | Op::RunsOn), _) => Ok(None),
+            // before its program is there, and is about no session at all. Nor is whether a name
+            // counts, before anybody has it.
+            (_, None)
+            | (Ok(Op::SignOn { .. } | Op::Run(_) | Op::RunsOn | Op::NameInFolder { .. }), _) => {
+                Ok(None)
+            }
             // Check that another run isn't answering for this one. The command or hook
             // that printed the notice already counted. Its receipt says nothing more.
             (Ok(Op::Told { .. }), Some(who)) => Ok(store.session_to_look(who.crew, &who.spot)?),
@@ -654,6 +664,22 @@ impl Asked<'_> {
             Op::Whoami => value(store.whoami(ctx)),
             Op::LeftOut { name } => value(store.left_out_by_going_back(&name)),
             Op::Retired { name, crew } => value(store.retired_name(&name, crew)),
+            // Nothing can be saved in a backup that is only looked into, so nobody is asked.
+            Op::NameInFolder { .. } if self.app.is_only_looked_at() => {
+                value(Ok(NameCounts::NotNow))
+            }
+            Op::NameInFolder {
+                name,
+                folder,
+                repo,
+                repo_unknown,
+            } => value(store.name_in_folder(
+                &name,
+                &folder,
+                repo.as_deref(),
+                repo_unknown,
+                self.place,
+            )),
             Op::SignOn {
                 hooked,
                 wrapped,

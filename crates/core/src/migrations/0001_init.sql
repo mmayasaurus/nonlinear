@@ -137,6 +137,12 @@ CREATE TABLE asks(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER REFEREN
 CREATE INDEX asks_by_issue ON asks(issue_id);                 -- also looked up for every issue in a list
 CREATE INDEX asks_open ON asks(closed_at) WHERE closed_at IS NULL;  -- what lists the open ones
 CREATE INDEX asks_untold ON asks(crew_id) WHERE told_at IS NULL;  -- what every reply looks up
+-- Whether the name in the file ".fleet-agent" of a folder counts there. Each has its question.
+CREATE TABLE name_folders(id INTEGER PRIMARY KEY AUTOINCREMENT, folder TEXT NOT NULL,
+  repo TEXT,                                                  -- what git keeps for all worktrees of its repository
+  name TEXT NOT NULL, name_key TEXT NOT NULL,                 -- as the crew has it, and in the form names are compared in
+  ask_id INTEGER NOT NULL UNIQUE REFERENCES asks, counts INTEGER,  -- counts: nothing until the owner has answered
+  UNIQUE(folder, name_key)) STRICT;
 CREATE TABLE brain(id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INTEGER REFERENCES teams, project_id INTEGER REFERENCES projects,
   kind TEXT NOT NULL CHECK(kind IN ('decision','learned','rule')), text TEXT NOT NULL, source TEXT, author TEXT NOT NULL,
   at INTEGER NOT NULL, checked_by TEXT, check_again_on TEXT,

@@ -21,6 +21,10 @@ non --agent NAME brief ABC-12 # all you need, with the last handoff
 - If `non whoami` says your name, it is known here, and you can leave `--agent NAME` out. The
   examples below do. If it says a name that isn't yours, a file `.fleet-agent` may have come with
   the repository: use `--agent` with your own, and tell the owner.
+- If the owner has turned it on, they are asked before a name in such a file counts in a folder
+  that is new. `non` says so. Until they say yes you can only read. Go on with your work, and don't
+  give that name in another way. If the owner gave you another name, use that one. You don't have
+  to start again after a yes: your next command works, and your hooks say so too.
 - You are on shift in one folder at a time. A git worktree is a folder of its own: sign on
   where you work.
 
