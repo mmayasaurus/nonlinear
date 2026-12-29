@@ -1144,38 +1144,38 @@ test('the wheel counts as the hand also if the next picture comes late', async (
 test('the wheel counts as the hand also if the page hears of it only after the scroll', async ({ page }) => {
   await page.setViewportSize(SMALL)
   // WebKit scrolls beside the page. So a busy page can hear of the two the wrong way around, once
-  // in many turns of the wheel. Here it always does, from `gallery-turn` on.
+  // in many turns of the wheel. Here it always does: `gallery-turn` says after how many scrolls.
   await page.addInitScript(() => {
-    let isFirst = false
-    let isHeld = false
-    window.addEventListener('gallery-turn', () => (isFirst = true))
+    let left = 0
+    window.addEventListener('gallery-turn', (event) => (left = (event as CustomEvent<number>).detail))
     window.addEventListener('wheel', (event) => {
-      if (!isFirst) return
-      event.stopImmediatePropagation()
-      isHeld = true
+      if (left > 0) event.stopImmediatePropagation()
     }, { capture: true, passive: true })
     window.addEventListener('scroll', ({ target }) => {
-      isFirst = false
-      // Behind everything that listens at the window, as this does.
-      target?.addEventListener('scroll', () => {
-        // Without a distance: WebKit would scroll once more for it.
-        if (isHeld) target.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))
-        isHeld = false
-      }, { once: true })
+      if (left === 0) return
+      left -= 1
+      if (left > 0) return
+      // Behind everything that listens at the window, as this does. And without a distance: WebKit
+      // would scroll once more for it.
+      target?.addEventListener('scroll', () => target.dispatchEvent(new WheelEvent('wheel', { bubbles: true })), { once: true })
     }, true)
   })
   await openStill(page)
   await enter(page, 'Find or do something')
   await page.clock.runFor(150)
-  const turn = async (by: number) => {
-    const heard = page.evaluate(() => new Promise<void>((done) => {
-      window.dispatchEvent(new Event('gallery-turn'))
-      window.addEventListener('wheel', () => { done() }, { once: true, passive: true })
-    }))
-    // Asked for after that, so the page listens by now.
-    await page.evaluate(() => undefined)
-    await page.mouse.wheel(0, by)
-    await heard
+  const hears = (kind: string) =>
+    page.evaluate((kind) => new Promise<void>((done) => { window.addEventListener(kind, () => { done() }, { once: true, capture: true, passive: true }) }), kind)
+  const turn = async (by: number, times = 1) => {
+    const wheel = hears('wheel')
+    await page.evaluate((times) => window.dispatchEvent(new CustomEvent('gallery-turn', { detail: times })), times)
+    for (let i = 0; i < times; i++) {
+      const scroll = hears('scroll')
+      // Asked for after that, so the page listens by now.
+      await page.evaluate(() => undefined)
+      await page.mouse.wheel(0, by)
+      await scroll
+    }
+    await wheel
   }
   const end = line(page, /^End agent-a’s claim/)
   let { x, y } = await rest(page, line(page, 'Change the priority'))
@@ -1185,16 +1185,18 @@ test('the wheel counts as the hand also if the page hears of it only after the s
   await expect(marked(page)).toHaveText([/^End agent-a’s claim/])
 
   // Not if a line went right before: nobody looked at what lies there now.
-  await again(page)
-  // By now the wheel was turned long ago.
-  await page.clock.runFor(1000)
-  ;({ x, y } = await rest(page, line(page, 'Copy as Markdown')))
-  await tryThis(page, { row: { claim: null } })
-  await expect(end).toHaveCount(0)
-  await turn(1)
-  await page.mouse.move(x + 1, y)
-  await expect(line(page, 'Put it in the trash')).toHaveAttribute('data-hovered', 'true')
-  await expect(marked(page)).toHaveText(['Copy as Markdown'])
+  for (const times of [1, 2]) {
+    await again(page)
+    // By now the wheel was turned long ago.
+    await page.clock.runFor(1000)
+    ;({ x, y } = await rest(page, line(page, 'Copy as Markdown')))
+    await tryThis(page, { row: { claim: null } })
+    await expect(end).toHaveCount(0)
+    await turn(1, times)
+    await page.mouse.move(x + 1, y)
+    await expect(line(page, 'Put it in the trash')).toHaveAttribute('data-hovered', 'true')
+    await expect(marked(page), `${String(times)} scrolls before the wheel`).toHaveText(['Copy as Markdown'])
+  }
 })
 
 test('a line that means something else by now is gone, and several issues have their own lines', async ({ page }) => {
