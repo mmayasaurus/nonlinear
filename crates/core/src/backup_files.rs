@@ -149,6 +149,18 @@ impl Lacking {
         Ok(())
     }
 
+    pub(crate) fn clear_pending(conn: &Connection) -> Result<(), CoreError> {
+        let mut lacking = Self::of(conn)?;
+        if lacking.pending.take().is_some() {
+            conn.execute(
+                "INSERT INTO settings(key, value) VALUES(?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![SETTING, serde_json::to_string(&lacking)?],
+            )?;
+        }
+        Ok(())
+    }
+
     fn keep(&self, tx: &Tx) -> Result<(), CoreError> {
         tx.conn.execute(
             "INSERT INTO settings(key, value) VALUES(?1, ?2)

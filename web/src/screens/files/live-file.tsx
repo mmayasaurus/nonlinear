@@ -116,13 +116,10 @@ function OneFile({ issue, file, to }: OneFileProps) {
         icon="trash"
         off={off}
         onAction={() => {
-          const answer = store.call({ owner: { trash: [{ kind: 'file', id: String(id) }] } })
-          undoing.sent(answer)
-          answer.then(
-            (events) => { undoing.changed(`“${name}” is in the trash.`, events, [issue.id]) },
-            // What was refused is said by the window, with the server's own words.
-            () => undefined,
-          )
+          // What was refused is said by the window, with the server's own words.
+          undoing.sent(store.send({ owner: { trash: [{ kind: 'file', id: String(id) }] } }, (events) => {
+            undoing.changed(`“${name}” is in the trash.`, events ?? [], [issue.id])
+          }).answer)
         }}
       >
         Put it in the trash

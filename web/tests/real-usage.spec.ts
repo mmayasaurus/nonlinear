@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import type { Page } from '@playwright/test'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, looks, picture, test, type Asks, type Nonlinear } from './nonlinear.ts'
+import { hold as holdCall } from './real-parts.ts'
 
 // "Usage and stats" in the window that ships, on a real server with a real database. The session
 // files of the AI programs are made up, and lie beside the data folder.
@@ -147,6 +148,21 @@ test.describe('AI plans', () => {
     answer()
     await expect(page.locator('.toasts')).toContainText('Not today.')
     expect(await isCounting(nonlinear)).toBe(true)
+  })
+
+  test('the tokens are asked for again when an issue comes out of the trash, which no number here names yet', async ({ nonlinear, openWindow }) => {
+    answers(nonlinear, 1)
+    await nonlinear.call({ window: { count_tokens: { on: true } } })
+    const id = await file(nonlinear, 'Dye the wool')
+    await nonlinear.call({ owner: { trash: [{ kind: 'issue', id }] } })
+    const page = await openWindow({ path: '/usage' })
+    await expect(tokens(page)).toContainText(': 1,500 on the')
+    // What was on its way when the page opened is over.
+    await page.waitForTimeout(500)
+    let asked = 0
+    page.on('request', (one) => { if (/"window":\s*{\s*"tokens"/.test(one.postData() ?? '')) asked++ })
+    await nonlinear.call({ owner: { put_back: [{ kind: 'issue', id }] } })
+    await expect.poll(() => asked).toBeGreaterThan(0)
   })
 
   test('new numbers don’t move the page, and while Nonlinear is away those that are there stay', async ({ nonlinear, openWindow }) => {
@@ -300,8 +316,8 @@ test.describe('the page of a file', () => {
     await choose(page, 'Add a new version', { name: 'a.txt', content: 'two' })
     await expect(going(page)).toHaveAttribute('data-state', 'going')
     await nonlinear.call({ owner: { trash: [{ kind: 'file', id: String(number) }] } })
-    const since = (await nonlinear.call({ window: 'trash' })).items[0]?.at ?? 0
-    await nonlinear.call({ owner: { empty_trash: [{ kind: 'file', id: String(number), at: since }] } })
+    const since = (await nonlinear.call({ window: 'trash' })).items[0]?.event ?? 0
+    await nonlinear.call({ owner: { empty_trash: [{ kind: 'file', id: String(number), event: since }] } })
     await expect(heading(page, `This file isn’t on ${id}`)).toBeVisible()
     go()
     await expect(going(page)).toContainText(`File number ${String(number)} was removed for good, so it got no new version.`)
@@ -426,8 +442,11 @@ test.describe('the page of a file', () => {
     await page.keyboard.press('Enter')
     await expect(page.getByText('This is version 1. Version 3 is newer.')).toBeVisible()
     expect(new URL(page.url()).search).toBe('?version=1')
+    // Each time its text has to be here, or the browser cuts the file off on its way.
+    await expect(text(page)).toHaveText(/two/)
     await page.reload()
     await expect(page.getByText('This is version 1. Version 3 is newer.')).toBeVisible()
+    await expect(text(page)).toHaveText(/two/)
     await page.goBack()
     await expect(text(page)).toHaveText(/four/)
   })
@@ -520,7 +539,7 @@ test.describe('the page of a file', () => {
     await expect(other.locator('.file-screen[tabindex]')).toBeFocused()
     // Removed for good, while it is open.
     await nonlinear.call({ owner: { trash: [{ kind: 'file', id: String(number) }] } })
-    await nonlinear.call({ owner: { empty_trash: [{ kind: 'file', id: String(number), at: (await nonlinear.call({ window: 'trash' })).items[0]?.at ?? 0 }] } })
+    await nonlinear.call({ owner: { empty_trash: [{ kind: 'file', id: String(number), event: (await nonlinear.call({ window: 'trash' })).items[0]?.event ?? 0 }] } })
     for (const window of [page, other]) {
       await expect(window.getByRole('heading', { name: `This file isn’t on ${id}` })).toBeVisible()
       await expect(window.getByText(`File number ${String(number)} was removed for good.`)).toBeVisible()
@@ -545,6 +564,39 @@ test.describe('the page of a file', () => {
 
 test.describe('files on their way to an issue', () => {
   const open = async (page: Page) => { await button(page, 'The files of an issue').click() }
+
+  test('a version from the file page waits for one from the issue page that failed', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear, 'Dye the wool')
+    await attach(nonlinear, id, 'a.txt', 'one')
+    const page = await openWindow({ path: `/issue/${id}`, mayComplain: true })
+    const first = await holdCall(page, '"attach"')
+    await choose(page, 'Attach', { name: 'a.txt', content: 'two' })
+    await first.isHeld()
+    await page.locator('.files-there').getByRole('link', { name: /a\.txt/ }).click()
+    await choose(page, 'Add a new version', { name: 'x.txt', content: 'three' })
+    await expect(going(page).nth(1)).toContainText('Comes next, as version 3')
+    first.go('no')
+    await expect(going(page).nth(1)).toContainText('Waits, because the version before it wasn’t attached.')
+    await button(page, 'Try again: a.txt').click()
+    await expect.poll(() => names(nonlinear, id)).toEqual(['a.txt 3'])
+    await expect(page.getByText('This is version 1. Version 3 is newer.')).toBeVisible()
+    await page.getByRole('link', { name: 'Show the newest' }).click()
+    await expect(text(page)).toContainText('three')
+  })
+
+  test('after a reload another name with the same bytes doesn’t stand for the missing file', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear, 'Dye the wool')
+    await attach(nonlinear, id, 'original.txt', 'one')
+    const page = await openWindow({ path: `/issue/${id}`, mayComplain: true })
+    // Also the one that a page sends once more when it goes.
+    const held = await holdCall(page, '"attach"', { times: 2 })
+    await choose(page, 'Attach', { name: 'copy.txt', content: 'one' })
+    await held.isHeld()
+    await page.reload()
+    held.go('no')
+    await expect(toast(page, '“copy.txt” wasn’t attached.')).toBeVisible()
+    expect(await names(nonlinear, id)).toEqual(['original.txt 1'])
+  })
 
   test('several go one after the other, a name that is there gets a version, and every window sees them', async ({ nonlinear, openWindow }) => {
     const id = await file(nonlinear, 'Dye the wool')

@@ -175,8 +175,10 @@ const issues: Record<string, { title: string; href: string }> = {
 const holds: Holds = {
   open_issues: 0, finished_issues: 0, projects: 0, labels: 0, files: 0, versions: 0, comments: 0, facts: 0, messages: 0,
 }
+/** The line of the made-up history that put it there: 903 for number 3. */
+const lineOf = (id: string) => 900 + Number(id.replace('TST-', ''))
 const thrown = (kind: TrashItem['kind'], id: string, title: string, at: number, more: Partial<TrashItem>): TrashItem => ({
-  kind, id, title, by: 'owner', at, holds, on: null, author: null, fact: null, project: null, outside: false, copy_with: [], ...more,
+  kind, id, title, by: 'owner', at, event: lineOf(id), holds, on: null, author: null, fact: null, project: null, outside: false, copy_with: [], ...more,
 })
 const inTrash: InTrash = {
   items: [
@@ -192,6 +194,7 @@ const inTrash: InTrash = {
     thrown('fact', '8', 'The build needs last year’s tools', now - 9 * DAY, { fact: 'learned', author: 'agent-b' }),
   ],
   in_backups_until: now + 365 * DAY,
+  backup_folder_unreadable: false,
   other_copies: Number(asked.get('copies') ?? '0'),
   unfinished: false,
   files_that_stay: { sent_again: 0, maybe_of_a_newer_copy: 0 },
@@ -839,7 +842,7 @@ function Bin({ nothing = false, emptying = false, withDrafts = false }: { nothin
         }}
         onRemove={(these, question) => {
           const what = these.map(({ kind, id }) => `${kind} ${id}`).join(', ')
-          note(`remove ${what}${question ? ` anyway ${question.shown}` : ''}`, these.map(({ at }) => at - now))
+          note(`remove ${what}${question ? ` anyway ${question.shown}` : ''}`, these.map(({ event }) => event))
           setRefused({})
           // With a no to come, the page knows at once that it has begun. Else only a moment later.
           if (asked.has('refuses')) setIsRemoving(true)

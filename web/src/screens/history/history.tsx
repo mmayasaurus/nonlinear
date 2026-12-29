@@ -14,6 +14,7 @@ import { Scroller } from '../../parts/scroller.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { Title } from '../../parts/title.tsx'
 import { toast } from '../../parts/toast.tsx'
+import { words } from '../../store/words.ts'
 import { Refused } from '../said/refused.tsx'
 import { counted } from '../said/said.ts'
 import {
@@ -38,6 +39,8 @@ export interface HistoryProps {
   above: readonly Above[]
   /** The newest first. */
   lines: readonly PastLine[]
+  /** Which data they are from: another number once the owner has gone back to a backup. */
+  data?: number
   /** For the history of everything: the issue that stands before each line. Leave it out for
       the history of one issue. */
   issueOf?: (id: string) => { title: string; href: string } | undefined
@@ -73,37 +76,68 @@ export interface HistoryProps {
   off?: string | undefined
 }
 
+/** The question about an undo that takes back more than one line. */
+interface Asking {
+  line: PastLine
+  /** Which data the line is from. */
+  data: number
+  goes: GoesWith
+  /** `undefined` until somebody has said which ones. */
+  issues: readonly AboutIssue[] | undefined
+  isWhole: boolean
+  isOpen: boolean
+}
+
 /** The line of the page that has this event. */
 const pastLine = (event: number) => document.querySelector<HTMLElement>(`.past-line[data-key="${String(event)}"]`)
 
 /** The history of an issue, or of everything, with an Undo for what can be taken back. */
 export function History({
-  above, lines, issueOf, ownerName, faceOf, statusKind, onUndo, undoing, togetherOf, error = null, whose: given, onWhose, hasMore,
+  above, lines, data = 0, issueOf, ownerName, faceOf, statusKind, onUndo, undoing, togetherOf, error = null, whose: given, onWhose, hasMore,
   onMore, isLoading = false, problem, off,
 }: HistoryProps) {
   const [picked, setPicked] = useState<Whose>('everyone')
   const whose = given ?? picked
-  // The line whose undo takes back more than itself, and whether it is asked about now. The
-  // question stays on the page when it closes: only so the focus finds its way back.
-  const [asking, setAsking] = useState<{ event: number; goes: GoesWith; isOpen: boolean } | null>(null)
+  // The line whose undo takes back more than itself, what the question said of it when it was
+  // opened, and whether it is asked about now. The line can go out of the page meanwhile, and the
+  // question stays as it is until somebody closes it. It stays on the page when it closes too: only
+  // so the focus finds its way back.
+  const [asking, setAsking] = useState<Asking | null>(null)
   const shown = lines.filter((line) => isOf(whose, line))
   const days = useDays(shown)
   const goesWith = goingBack(lines, issueOf !== undefined)
-  const asked = asking === null ? undefined : lines.find(({ event }) => event === asking.event)
+  const asked = asking === null ? undefined : lines.find(({ event }) => event === asking.line.event)
+  const titled = asking?.issues?.map(({ id, title }) => ({ id, title: issueOf?.(id)?.title ?? title }))
+  // It is asked again only while the question is open. While it closes it still says the same.
+  const issues = asking?.isOpen && togetherOf ? togetherOf(asking.line) : titled
   const close = () => {
-    setAsking((now) => now && { ...now, isOpen: false })
+    setAsking((now) => now && { ...now, issues, isOpen: false })
+  }
+  const ask = (line: PastLine) => {
+    setAsking({
+      line,
+      data,
+      goes: goesWith(line),
+      issues: togetherOf ? undefined : issuesHere(line, lines, issueOf),
+      isWhole: togetherOf !== undefined || isAllHere(line, lines, goesWith),
+      isOpen: true,
+    })
   }
   // Somebody else has taken it back meanwhile, so there is nothing left to say yes to.
-  const [over, setOver] = useState<{ says: string } | null>(null)
-  if (asking?.isOpen && asked?.undone) {
-    setAsking({ ...asking, isOpen: false })
-    setOver({ says: takenBackBy(asked) })
+  const [over, setOver] = useState<{ text: string; note?: string; wrong?: boolean } | null>(null)
+  if (asking?.isOpen && asking.data !== data) {
+    // In other data the same number can be another change.
+    setAsking({ ...asking, issues, isOpen: false })
+    setOver({ text: 'It wasn’t taken back.', note: words.notInThisData, wrong: true })
+  } else if (asking?.isOpen && asked?.undone) {
+    setAsking({ ...asking, issues, isOpen: false })
+    setOver({ text: takenBackBy(asked) })
   }
   useLayoutEffect(() => {
     if (!over) return
     // Somebody may be pressing a key for what was asked.
     restKeys()
-    toast({ text: over.says })
+    toast(over)
   }, [over])
   return (
     <div className="past">
@@ -158,7 +192,7 @@ export function History({
                     ownerName={ownerName}
                     face={faceOf(line.by)}
                     statusKind={statusKind}
-                    onUndo={goesWithOthers(goesWith(line)) ? ({ event }) => { setAsking({ event, goes: goesWith(line), isOpen: true }) } : onUndo}
+                    onUndo={goesWithOthers(goesWith(line)) ? ask : onUndo}
                     isUndoing={undoing.includes(line.event)}
                     off={off}
                   />
@@ -190,20 +224,18 @@ export function History({
           ))}
         </div>
       </Scroller>
-      {asking && asked && (
+      {asking && (
         <UndoAll
           isOpen={asking.isOpen}
-          line={asked}
-          // Once it is taken back nothing goes with it any more. The question still says what it
-          // was about while it closes.
-          goes={asked.undone ? asking.goes : goesWith(asked)}
-          issues={!asking.isOpen ? undefined : togetherOf ? togetherOf(asked) : issuesHere(asked, lines, issueOf)}
-          isWhole={togetherOf !== undefined || isAllHere(asked, lines, goesWith)}
+          line={asking.line}
+          goes={asking.goes}
+          issues={issues}
+          isWhole={asking.isWhole}
           isOfOne={togetherOf === undefined && issueOf === undefined}
           onClose={close}
           onUndo={() => {
             close()
-            onUndo(asked)
+            onUndo(asking.line)
           }}
           off={off}
         />

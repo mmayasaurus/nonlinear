@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { listed } from '../../parts/listed.ts'
+import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useDrafts, useNotNow, useSend, useStore } from '../../store/hooks.tsx'
 import { same } from '../../store/shown.ts'
 import type { SharedBasics, Store } from '../../store/store.ts'
@@ -39,8 +41,16 @@ export function Welcome() {
   const isOver = howFar === 'over'
   useEffect(() => {
     if (!isOver) return
-    // Nothing shows them any more, whichever window they were written in.
-    for (const name of Object.keys(store.drafts(ABOUT).drafts)) store.write(ABOUT, name, null)
+    const unused = lastWords(store)
+    // It stays until somebody has read it: no page shows these words any more.
+    if (unused.length > 0) {
+      toast({
+        text: 'Something you wrote in the first start wasn’t used.',
+        note: `${listed(unused.map((text) => `“${text}”`))}. Copy it if you still need it.`,
+        icon: 'write',
+        stays: true,
+      })
+    }
     go.to('/', { instead: true })
   }, [isOver, go, store])
   switch (howFar) {
@@ -57,6 +67,23 @@ export function Welcome() {
   }
 }
 
+/** Once the first start is over: what was used, or only picked, is no draft any more. Any other words
+    stay as they are, whichever window they were written in, and are given back to be said. */
+function lastWords(store: Store): string[] {
+  const { teams = [], crew = [] } = store.basics() ?? {}
+  const used: Record<string, readonly string[]> = {
+    team: teams.map(({ name }) => name), prefix: teams.map(({ prefix }) => prefix), agent: crew.map(({ name }) => name),
+  }
+  const { drafts } = store.drafts(ABOUT)
+  return ['team', 'prefix', 'folder', 'agent'].flatMap((name) => {
+    const text = drafts[name]?.text.trim()
+    if (text === undefined) return []
+    if (text !== '' && used[name]?.includes(text) === false) return [text]
+    store.write(ABOUT, name, null)
+    return []
+  })
+}
+
 interface Shared {
   left: readonly HowFar[]
   isMoved: () => boolean
@@ -71,7 +98,7 @@ function You({ onNext, ...shared }: Shared) {
   return (
     <StartYou
       {...shared}
-      isGoing={name.isSaving}
+      isGoing={name.isWaiting}
       error={name.refused?.name === name.writing.value.trim() ? name.refused.why : null}
       off={off}
       name={name.writing.value}
@@ -120,7 +147,8 @@ function hearANo(store: Store, op: Op, isThere: IsThere, then: () => void) {
   })
 }
 
-/** What a step sends. A no goes away with the next letter that is written there. */
+/** What a step sends. A no goes away with the next letter that is written there, but for one that
+    may have been done. */
 function useStep() {
   const store = useStore()
   const sending = useSend()
@@ -130,7 +158,7 @@ function useStep() {
     putAway,
     textOf: (name: string) => drafts[name]?.text,
     write: (name: string) => (text: string) => {
-      if (sending.refused !== undefined) sending.forget()
+      sending.changed()
       write(name, text)
     },
     /** Sends what makes something new, unless that is there already: then it was sent before the
@@ -237,9 +265,9 @@ function Backup({ onNext, ...shared }: Shared) {
 const order: readonly FoundProgram['state'][] = ['plan', 'unknown', 'signed_out', 'paid_key', 'missing']
 
 /** What this step calls the states that an account has under "AI accounts". */
-const called = { plan: 'plan', own: 'plan', unknown: 'unknown', out: 'signed_out', paid: 'paid_key', missing: 'missing' } as const satisfies Record<ReturnType<typeof stateOf>['is'], FoundProgram['state']>
+const called = { plan: 'plan', own: 'unknown', unknown: 'unknown', out: 'signed_out', paid: 'paid_key', missing: 'missing' } as const satisfies Record<ReturnType<typeof stateOf>['is'], FoundProgram['state']>
 
-/** How a program is, by its usual sign-in. What nobody can tell is never called a plan.
+/** How a program is, by the account offered here. What nobody can tell is never called a plan.
     `looks`: this Nonlinear looks for the programs on this Mac. A test copy doesn't, and what it
     didn't find may be there all the same. Then the server's own sentence says so. */
 function found(account: AccountView, looks: boolean): FoundProgram {
@@ -253,7 +281,8 @@ function Agent({ onNext, ...shared }: Shared) {
   const off = useNotNow()
   // That asks the programs themselves, so it can take a few seconds.
   const { answer, problem } = useAnswer(ACCOUNTS, byCrew)
-  const accounts = (answer?.accounts ?? []).filter(({ id }) => id === null)
+  // The usual sign-in of each program, or the first other one if that was taken out of the list.
+  const accounts = (answer?.accounts ?? []).filter((one, _, all) => one === (all.find(({ id, program }) => id === null && program === one.program) ?? all.find(({ program }) => program === one.program)))
   const looks = useBasics().copy === 'everyday'
   const programs = accounts.map((one) => found(one, looks)).sort((one, other) => order.indexOf(one.state) - order.indexOf(other.state))
   const text = textOf('agent')
@@ -266,7 +295,13 @@ function Agent({ onNext, ...shared }: Shared) {
       name={text ?? ''}
       onName={write('agent')}
       programs={programs}
-      whyNone={problem === undefined ? 'Looking for the programs…' : `They can’t be looked up now. ${problem}`}
+      whyNone={
+        problem !== undefined
+          ? `They can’t be looked up now. ${problem}`
+          : answer === undefined
+            ? 'Looking for the programs…'
+            : 'No AI program is on the list of your accounts. Do this later, and add one under Crew and accounts first.'
+      }
       // Where the command `non` is linked to, no call says yet.
       nonAt={null}
       onGo={({ name, face, program }) => {

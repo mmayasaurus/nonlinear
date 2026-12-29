@@ -89,7 +89,8 @@ test('what is written is kept from the first letter, and another window begins w
   // Nothing is kept before anybody writes.
   expect(server.drafts.size).toBe(0)
   its.change({ ...its.draft(id), title: 'Dye', project: 7 })
-  await until('the draft', () => kept(server, id) === 'Dye' && server.basics.prefs['new.open'] === id)
+  // The project is in the picks, which are saved by themselves.
+  await until('the draft', () => kept(server, id) === 'Dye' && kept(server, id, 'picks') !== null && server.basics.prefs['new.open'] === id)
   const later = await open(server)
   expect(later.its.now().open).toBe(id)
   expect(later.its.draft(id)).toMatchObject({ title: 'Dye', team: 'TST', project: 7 })
@@ -133,7 +134,7 @@ test('an answer that gets lost files nothing twice, and the fields wake up meanw
   server.cut()
   held.lose({ done: true })
   await until('the fields to wake up', () => its.now().creating === undefined)
-  expect(its.now().unsure[id]).toMatch(/Kept only in this window|hasn’t taken this yet/)
+  expect(its.now().unsure[id]).toMatch(/Kept only in this window|hasn’t said whether this was saved/)
   // Nothing goes twice, whatever somebody presses.
   its.create(false)
   write(its, 'Dye the wool')

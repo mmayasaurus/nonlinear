@@ -1405,6 +1405,36 @@ test('the team’s menu leads to another team, and the sidebar shows what that o
   expect(path(page)).toBe('/team/TST/settings')
 })
 
+test('whoever goes on while an address is put right stays where they went', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/inbox' })
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  // The window learns from the server how the issue is written. Here somebody presses another
+  // link at the moment in which that answer has come and nothing is drawn yet.
+  await page.evaluate(() => {
+    const read = Reflect.get<Response, 'text'>(Response.prototype, 'text')
+    Response.prototype.text = async function (this: Response) {
+      const said = await read.call(this)
+      if (window.location.pathname === '/issue/tst-3' && said.includes('"TST-3"')) {
+        Response.prototype.text = read
+        window.dispatchEvent(new CustomEvent('nonlinear:go', { cancelable: true, detail: '/project/1' }))
+        document.documentElement.dataset.went = 'on'
+      }
+      return said
+    }
+  })
+  await lead(page, '/issue/tst-3')
+  await expect(page.locator('html')).toHaveAttribute('data-went', 'on')
+  await expect(heading(page, 'project 0')).toBeVisible()
+  // The way to the right address would come within the next pictures.
+  await pictures(page, 10)
+  expect(path(page)).toBe('/project/1')
+  await expect(heading(page, 'project 0')).toBeVisible()
+  // Nobody goes on: the address is put right, as before.
+  await lead(page, '/issue/tst-3')
+  await expect(heading(page, 'TST-3')).toBeVisible()
+  await expect.poll(() => path(page)).toBe('/issue/TST-3')
+})
+
 // ---- A second window ----
 
 test('a link pressed with ⌘, or with the middle button, opens the same screen in a second window', async ({ openWindow }) => {

@@ -454,20 +454,29 @@ export class NewIssues {
     // It can be filed long after, from the list of what isn't saved.
     if (!this.#sent.includes(sent)) this.#sent = [sent, ...this.#sent]
     this.#look()
-    this.#store.call({ window: { rows: { these: [filed.id] } } }).then(
+    const known = this.#store.call({ window: { rows: { these: [filed.id] } } }).then(
       ({ gone }) => {
         sent.isLookedUp = false
         if (!gone.includes(filed.id)) this.#ends(sent, filed)
         else if (sent.isAgain === true) this.#goesAnew(sent)
-        else this.#isInTrash(sent, filed.id)
+        else {
+          this.#isInTrash(sent, filed.id)
+          throw new Error('There is nothing to take back.')
+        }
       },
       (why: unknown) => {
         sent.isLookedUp = false
         this.#sent = this.#sent.filter((other) => other !== sent)
         this.#nobodyKnows(sent, why instanceof Error ? why.message : String(why))
         this.#look()
+        throw why
       },
     )
+    // ⌘Z is about this one, and it isn't told of it before that.
+    this.#undoing.sent(known)
+    known.catch(() => {
+      // It is said already.
+    })
   }
 
   /** What was filed is in the trash, and somebody pressed "Create issue" since. */

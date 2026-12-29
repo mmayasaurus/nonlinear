@@ -22,6 +22,7 @@ import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { Op } from '../../wire/Op.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
+import { notesOfThisWindow } from '../new/notes.ts'
 import { useGoesOn } from '../panes/goes-on.ts'
 import { aboutOf, type FromStore } from '../panes/store.ts'
 import { linesOf, shortText, type BrainLine } from './line.ts'
@@ -283,12 +284,18 @@ function Adding({ kind, there, head, sub, words, does, project, off, useSend, us
   })
   const [isOpen, setOpen] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
-  // It is saved: the page was loaded anew before it could put the draft away.
-  const isThere = !isOpen && !isGoing && text.trim() !== '' && there.some((line) => line.text.trim() === text.trim())
+  // After a reload only a send from this field counts. The same rule can be inherited.
+  const key = `${String(project.id)}.${kind}`
+  const [notes] = useState(() => notesOfThisWindow('brain'))
+  const [before, setBefore] = useState(() => notes.all()[key])
+  const isThere = !isOpen && !isGoing && text !== '' && before?.texts.text === text
+    && there.some((line) => line.project === project.id && line.text.trim() === text.trim())
   const { putAway } = writing
   useEffect(() => {
-    if (isThere) putAway(name, text)
-  }, [isThere, putAway, name, text])
+    if (!isThere) return
+    notes.drop(key)
+    putAway(name, text)
+  }, [isThere, putAway, name, text, notes, key])
   const isBegun = text !== '' && !isThere
   return (
     <>
@@ -315,6 +322,10 @@ function Adding({ kind, there, head, sub, words, does, project, off, useSend, us
           value={text}
           onChange={(now) => {
             letGoOfNo(sending)
+            if (before) {
+              notes.drop(key)
+              setBefore(undefined)
+            }
             writing.write(name, now)
           }}
           lines={2}
@@ -324,14 +335,17 @@ function Adding({ kind, there, head, sub, words, does, project, off, useSend, us
           isSaving={isGoing}
           refused={sending.refused}
           onSave={(closes) => {
+            const request = crypto.randomUUID()
+            notes.put(key, { request, op, texts: { text } })
             sending.send(op, () => {
+              notes.drop(key)
               // Whoever has written on meanwhile goes on with what is left.
               const isSame = now.current === text
               writing.putAway(name, text)
               if (!isSame) return
               closes()
               setOpen(false)
-            })
+            }, { request, isRepeat: false })
           }}
           onCancel={() => {
             setOpen(false)

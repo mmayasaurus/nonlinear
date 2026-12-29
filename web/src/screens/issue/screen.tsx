@@ -18,7 +18,7 @@ import { copyLater } from '../copying.ts'
 import { doingNow } from '../crew/words.ts'
 import { toIssue, useIssueFiles } from '../files/live.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
-import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
+import { useIsBuilt, useKept } from '../shell/around.ts'
 import { useGo } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
@@ -181,7 +181,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const [isMoving, setMoving] = useState(false)
   const uploads = useIssueFiles(id, issue.attachments)
 
-  const { saving, send, onAgain, onLeave } = useSendsFrom(id)
+  const { saving, send, onAgain, onLeave } = useSendsFrom(id, issue.comments)
   const drafts = useDrafts(id)
   const unsaved = useUnsaved()
   const writing: Writing = {
@@ -226,11 +226,9 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
     changeTie({ edit: [{ what: { issue: child }, changes: [{ field: 'parent', from, to }] }] })
   }
   const attach = async (file: File) => {
-    const { id: number, version } = await onTheirWay(store).addOne(file, toIssue(id))
+    const { id: number, version } = await onTheirWay(store).addOne(file, toIssue(id), issue.attachments)
     return { id: number, version }
   }
-
-  useScreenKeys(() => 'page', (does) => does === 'undo' && undoing.undoLast(id))
 
   const canShowFile = isBuilt('/issue/:issue/file/:file')
   const at = { issue: id }
@@ -264,7 +262,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
         owner={owner ?? 'You'}
         onEdit={edit}
         onMeans={(change, then) => {
-          undoing.sent(changeMeans({ store, issue: id, shown: issue.done_means, attach }, change, saved(then)).answer)
+          changeMeans({ store, issue: id, shown: issue.done_means, attach, sent: undoing.sent }, change, saved(then))
         }}
         onAnswer={(ask, answer, then) => {
           send(answerDraft(ask), answer, { owner: { answer: { ask, answer } } }, then)

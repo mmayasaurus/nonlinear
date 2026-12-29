@@ -391,8 +391,11 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp>>(['pick_folder', 'save_as'])
 
-/** Those for which the server asks other programs first, or GitHub. That can take seconds. */
-const askOthers: ReadonlySet<string> = new Set<Name<WindowOp>>(['accounts', 'repos_to_choose'])
+/** Those for which the server asks somebody else first: another program, GitHub, the Mac, or a
+    disk that may be slow. That can take minutes. */
+const askOthers: ReadonlySet<string> = new Set<Name<WindowOp>>([
+  'accounts', 'github', 'repos_to_choose', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
+])
 
 function nameOf(op: object | string): string {
   return typeof op === 'string' ? op : (Object.keys(op)[0] ?? '')

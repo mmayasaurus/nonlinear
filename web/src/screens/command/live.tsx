@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react'
 import type { IconName } from '../../icons/icons.ts'
 import { hasWords, plain } from '../../parts/plain.ts'
 import { useBasics, useNotNow, useRows, useStore } from '../../store/hooks.tsx'
-import { nameOfChange } from '../../store/named.ts'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { copyLater } from '../copying.ts'
@@ -12,6 +11,7 @@ import { toFlagged } from '../issues/edits.ts'
 import { useNewIssues } from '../new/live.tsx'
 import { counted } from '../said/said.ts'
 import { useIsBuilt } from '../shell/around.ts'
+import { useSaidEdit } from '../shell/noted.ts'
 import { useAddress, useGo } from '../shell/router.tsx'
 import { addressOf, type AlwaysProps } from '../shell/screen.ts'
 import { useLastChange, useUndoing } from '../shell/undoing.tsx'
@@ -69,16 +69,9 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach }: AlwaysProps) 
 
   const { last, none } = useLastChange()
 
-  const edit = (edits: Edit[]) => {
-    const answer = store.edit(edits)
-    undoing.sent(answer)
-    answer.then(
-      (events) => { undoing.changed(`${nameOfChange({ edit: edits }, basics)} was changed.`, events, edits.flatMap(({ what }) => ('issue' in what ? [what.issue] : []))) },
-      () => {
-        // The window says that it isn't saved, and why.
-      },
-    )
-  }
+  const save = useSaidEdit()
+  // The window says what isn't saved, and why.
+  const edit = (edits: Edit[]) => { save(edits).catch(() => undefined) }
   const copy = (these: readonly string[]) => {
     const text = Promise.all(these.map((id) => store.call({ window: { as_text: { id } } }))).then((each) => each.join('\n\n---\n\n'))
     copyLater(these.length === 1 ? (these[0] ?? '') : counted(these.length, 'issue'), text)

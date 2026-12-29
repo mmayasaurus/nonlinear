@@ -71,7 +71,10 @@ function useFacts(project: number | null | undefined): Pages {
     // The names of the crew and of issues are in it too.
     const ends = (JSON.parse(begins) as (number | null)[]).map((before) => store.watch(asks(project, before), { parts: ['brain', 'asks', 'crew'] }))
     return () => {
-      for (const end of ends) end()
+      // Watch the next pages first, or the store can forget pages we still need.
+      queueMicrotask(() => {
+        for (const end of ends) end()
+      })
     }
   }, [store, project, begins])
   return seen
@@ -118,9 +121,11 @@ function Inside({ project }: { project: ProjectView }) {
       everywhere={everywhere}
       write={store.write}
       onTrash={async (id) => {
-        const answer = send({ owner: { trash: [{ kind: 'fact', id: String(id) }] } })
+        const answer = send({ owner: { trash: [{ kind: 'fact', id: String(id) }] } }, (events) => {
+          undoing.changed('A line of the shared brain is in the trash.', events ?? [], [])
+        })
         undoing.sent(answer)
-        undoing.changed('A line of the shared brain is in the trash.', await answer, [])
+        await answer
       }}
     />
   )

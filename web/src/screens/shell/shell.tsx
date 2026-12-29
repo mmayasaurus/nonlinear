@@ -20,7 +20,7 @@ import { Nowhere, titleOf } from './nowhere.tsx'
 import { GoneIssue } from './gone-issue.tsx'
 import { useOwnKeys } from './own-keys.ts'
 import { moveOn, nameOfFocus, placeOf, staysHere } from './places.ts'
-import { ChoicesBelow, find, keepInEntry, readEntry, Router, useAddress, useGo } from './router.tsx'
+import { ChoicesBelow, entryNow, find, keepInEntry, readEntry, Router, useAddress, useGo } from './router.tsx'
 import { addressOf, entryOf, homeOf, isAlways, isBuilt, lookUp, nameOf, reachOf, teamOf, type Built, type Known, type Leads, type Line } from './screen.ts'
 import { afterNavigation, bringSetting, buildSettingsGroups, isSettingsScreen, onShiftFrom, readReturnPlace, settingsTarget, type ReturnPlace, type SettingHit, type SettingTarget } from './settings-find.ts'
 import { SettingsSide } from './settings-side.tsx'
@@ -42,7 +42,9 @@ export function Shell(props: ShellProps) {
   return (
     <Broke as="window" name="Nonlinear">
       <Router>
-        <Window {...props} />
+        <UndoingProvider>
+          <Window {...props} />
+        </UndoingProvider>
       </Router>
     </Broke>
   )
@@ -264,11 +266,16 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   // ---- Keys ----
 
   const keys = useRef<ScreenKeys>(undefined)
+  const undoing = useUndoing()
   const [open, setOpen] = useState<string>()
   const newWindow = useCallback((to: string) => store.call({ window: { new_window: { address: to } } }), [store])
   useOwnKeys({ ...go, newWindow })
   const press = (does: Does) => {
     if (keys.current?.act(does) === true) return true
+    // The message may have gone, or the change may still be on its way.
+    if (does === 'undo' && shown.to === 'screen' && !isOver && !isAlone) {
+      return undoing.undoLast(shown.at.issue)
+    }
     if (does === 'back' && isSettings && !isOver && !isAlone) {
       const active = document.activeElement
       if (active instanceof Element && main.current?.contains(active) === true && active.closest(WRITING) !== null) {
@@ -337,7 +344,6 @@ function Window({ lines, copy: madeUp }: ShellProps) {
 
   return (
     <LinksProvider openLink={openLink} issue={issue}>
-      <UndoingProvider>
       <Around value={around}>
         <div className="window">
           <div className="unseen skip">
@@ -409,7 +415,6 @@ function Window({ lines, copy: madeUp }: ShellProps) {
         })}
       </Around>
       <FilesFromBefore />
-      </UndoingProvider>
       <NameChanged />
       <Toasts>
         <NotSaved />
@@ -482,9 +487,11 @@ function Shown({ leads, path, choices, home, close, onGone, onTurned, isOver = f
 /** The right address for the same thing: the window goes there, and the wrong one isn't kept. */
 function Elsewhere({ address }: { address: string }) {
   const go = useGo()
+  const { entry } = useAddress()
   useEffect(() => {
-    go.to(address, { instead: true })
-  }, [go, address])
+    // Whoever has gone on meanwhile stays where they went.
+    if (entryNow() === entry) go.to(address, { instead: true })
+  }, [go, address, entry])
   return null
 }
 

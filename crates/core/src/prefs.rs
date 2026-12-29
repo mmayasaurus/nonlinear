@@ -636,7 +636,7 @@ pub(crate) fn remove_drafts(
             .split_once('.')
             .map_or("", |(_, field)| without_copy_number(field));
         let draft = stored_draft(row.get(1)?);
-        let pair = as_draft(&draft);
+        let pair = as_draft(&draft).map(|draft| (draft.from, draft.text));
         // An unknown format can have copied words in either half.
         if subject == Subject::Unknown
             && pair.is_some_and(|(from, text)| {

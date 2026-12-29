@@ -8,6 +8,7 @@ import type { NewIssue } from '../src/wire/NewIssue.ts'
 import type { Op } from '../src/wire/Op.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, looks, picture, test, type Asks, type Nonlinear } from './nonlinear.ts'
 import { toEndOfLine } from './keys.ts'
+import { breaks } from './real-parts.ts'
 
 // "Crew and accounts" on a real server with a real database. The AI programs are small ones of
 // this test, in a home folder that is made up. No real program is started, and no real settings
@@ -96,6 +97,28 @@ async function hold(page: Page, name: string) {
       await page.unroute('**/v1/call', take)
     },
   }
+}
+
+for (const what of ['agent', 'account'] as const) {
+  test(`typing after a fault while adding an ${what} keeps the warning before another is added`, async ({ nonlinear, openWindow }) => {
+    programs(nonlinear)
+    const agent = what === 'agent'
+    const page = await openWindow({ path: agent ? '/crew' : '/crew/accounts', mayComplain: true })
+    const sent = sentBy(page)
+    const call = agent ? 'add_crew' : 'add_account'
+    await button(page, `Add an ${what}`).click()
+    const name = agent ? nameField(page) : dialog(page).getByRole('textbox', { name: 'What do you want to call it?' })
+    await name.fill(agent ? 'agent-c' : 'First')
+    await breaks(page, call)
+    const add = button(page, agent ? 'Add agent-c' : 'Add and sign in…')
+    await expect(add).toBeEnabled()
+    await add.press('Enter')
+    await expect(dialog(page)).toContainText('It broke.')
+    await name.fill(agent ? 'agent-d' : 'Second')
+    await button(page, agent ? 'Add agent-d' : 'Add and sign in…').press('Enter')
+    await expect(dialog(page)).toContainText('The earlier change may already be saved. Check first, then press again to send the new one.')
+    expect(sent.count(call)).toBe(1)
+  })
 }
 
 test.describe('the crew', () => {

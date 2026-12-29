@@ -64,3 +64,14 @@ export async function hold(page: Page, words: string, { reach = false, times = 1
   })
   return { go, isHeld: () => expect.poll(() => count).toBeGreaterThan(0), count: () => count }
 }
+
+/** The server does what the next call with these words says, and then says that it broke. */
+export async function breaks(page: Page, words: string) {
+  let isDone = false
+  await page.route('**/v1/call', async (route) => {
+    if (isDone || !(route.request().postData() ?? '').includes(words)) return route.fallback()
+    isDone = true
+    await route.fetch()
+    await route.fulfill({ status: 500, json: { stand_down: null, message: 'It broke.', detail: null, notice: null } })
+  })
+}

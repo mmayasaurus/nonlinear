@@ -36,12 +36,13 @@ export function GoneIssue({ id, says, home }: GoneIssueProps) {
   useLayoutEffect(() => store.showsItself(({ first, needsYou }) => needsYou && first === call.current), [store])
   const putBack = (it: string) => {
     setGoing(true)
-    const { key, answer } = store.send({ owner: { put_back: [{ kind: 'issue', id: it }] } })
-    call.current = key
+    const { key, answer } = store.send({ owner: { put_back: [{ kind: 'issue', id: it }] } }, (back) => {
+      undoing.noted(back?.events ?? [], [it])
+    })
     undoing.sent(answer)
+    call.current = key
     answer.then(
-      ({ events }) => {
-        undoing.noted(events, [it])
+      () => {
         // Its page stands here again by itself.
         setGoing(false)
       },

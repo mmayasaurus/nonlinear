@@ -152,6 +152,7 @@ fn the_trash_says_what_a_person_wants_to_know() {
     let mut wanted = Vec::new();
     let mut put = |kind, id: String, title: &str, fill: &dyn Fn(&mut TrashItem)| {
         b.clock.advance(1000);
+        let before = newest_event(&b);
         b.store.trash(&owner_ctx(), kind, &id).unwrap();
         let mut item = TrashItem {
             kind,
@@ -159,6 +160,8 @@ fn the_trash_says_what_a_person_wants_to_know() {
             title: title.into(),
             by: "owner".into(),
             at: b.store.now(),
+            // What went along has its lines after that.
+            event: before + 1,
             holds: Holds::default(),
             on: None,
             author: None,
@@ -2100,7 +2103,12 @@ fn the_history_still_says_who_did_what_when() {
     // What a person reads there: who, what and when, and no words.
     let lines = b.store.history(None, None, 100).unwrap();
     let newer = lines.len() - lines_before.len();
-    assert_eq!(lines[newer - 1].after.as_deref(), Some("TST-1"));
+    let new: Vec<_> = lines[..newer].iter().rev().collect();
+    // First what stays loses its tie, then the emptying itself, and then that it is finished.
+    assert_eq!(new.len(), 3, "{new:?}");
+    assert_eq!(new[0].issue.as_deref(), Some(&*other));
+    assert_eq!(new[0].before.as_deref(), Some("TST-1 blocks TST-2"));
+    assert_eq!(new[1].after.as_deref(), Some("TST-1"));
     for (old, new) in lines_before.iter().zip(&lines[newer..]) {
         assert_eq!(
             (old.event, old.at, &old.by, &old.what, &old.issue),
@@ -2119,7 +2127,7 @@ fn the_history_still_says_who_did_what_when() {
     }
     // The other one only knows the ID, and that still means nothing else.
     let theirs = b.store.history(Some(&other), None, 5).unwrap();
-    assert_eq!(theirs[0].after.as_deref(), Some("TST-1 blocks TST-2"));
+    assert_eq!(theirs[1].after.as_deref(), Some("TST-1 blocks TST-2"));
 }
 
 /// Whatever is tried, on a connection that may write.
@@ -2366,8 +2374,13 @@ fn a_request_whose_answer_was_removed_is_not_done_again() {
     // This answer is only a number.
     assert_eq!(b.store.comment(&comment, &ids[0], "Hm.").unwrap(), number);
     let at = newest_event(&b);
+    // Not a no: a window that heard one would call it "Not saved".
+    let CoreError::AlreadyDone(why) = b.store.claim(&claim, &ids[0], false, &[]).unwrap_err()
+    else {
+        panic!("it says that nothing was done");
+    };
     assert_eq!(
-        invalid(b.store.claim(&claim, &ids[0], false, &[])),
+        why,
         "That was done already, and it isn't done again. What was said about it then was removed \
          when the trash was emptied, so look at what is there now."
     );
@@ -3083,6 +3096,18 @@ fn a_sender_receipt_goes_with_the_last_copy_of_the_file() {
         assert_eq!(receipt(&sha), kept);
         assert!(receipt(&pending));
     }
+    let missing = sent(b"Missing");
+    let file = attach(&b, &owner_ctx(), &issue, "three", b"Missing");
+    fs::rename(
+        b.store.blob_path(&missing).unwrap(),
+        b.dir.path().join("aside"),
+    )
+    .unwrap();
+    assert!(receipt(&missing));
+    trash(&b, TrashKind::File, file);
+    empty(&b, &[(TrashKind::File, &file)]);
+    assert!(!receipt(&missing));
+    assert!(receipt(&pending));
     b.clock.advance(DAY);
     b.store.forget_unattached().unwrap();
     assert!(!receipt(&pending));

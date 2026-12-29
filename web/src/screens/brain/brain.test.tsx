@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { known } from '../../gallery/made-up.ts'
+import { notesOfThisWindow } from '../new/notes.ts'
 import { Brain, type BrainProps } from './brain.tsx'
 
 function visit(id: number, everywhere?: ReadonlySet<number>) {
@@ -33,4 +34,35 @@ test('older words with no project are still reachable from either project', () =
 test('older words are only called lost once it is known that no project has their line', () => {
   expect(visit(1)).not.toContain('Older words')
   expect(visit(1, new Set([7]))).not.toContain('Older words')
+})
+
+test('only a rule sent to this project can put the draft away after a reload', () => {
+  const text = 'Take turns.'
+  const resume = 'Go on writing: add a rule'
+  const shown = (project: number | null, team: string | null) => {
+    const props = {
+      project: known.projects.find((one) => one.id === 1), crew: [], today: '2026-12-26',
+      lines: [{ id: 3, kind: 'rule', text, project, team, at: 1, author: null, checked_at: null, check_again_on: null, last_used_at: null }],
+      useAllDrafts: () => [], useField: () => ({ value: '' }), useUnsaved: () => [], useSend: () => ({}),
+      useDrafts: () => ({ drafts: { 'new rule': { text, from: '' } } }),
+    } as unknown as BrainProps
+    return renderToStaticMarkup(<Brain {...props} />)
+  }
+  const box = new Map<string, string>()
+  vi.stubGlobal('sessionStorage', {
+    getItem: (key: string) => box.get(key) ?? null,
+    setItem: (key: string, value: string) => { box.set(key, value) },
+    removeItem: (key: string) => { box.delete(key) },
+  })
+  try {
+    expect(shown(null, null)).toContain(resume)
+    expect(shown(1, 'TST')).toContain(resume)
+    const op = { learn: { project: 1, kind: 'rule', text, source: null } }
+    notesOfThisWindow('brain').put('1.rule', { request: 'one', op, texts: { text } })
+    expect(shown(null, null)).toContain(resume)
+    expect(shown(null, 'TST')).toContain(resume)
+    expect(shown(1, 'TST')).not.toContain(resume)
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })

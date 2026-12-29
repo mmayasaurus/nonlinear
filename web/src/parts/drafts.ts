@@ -2,6 +2,9 @@
 // of the window gives exactly this: `useDrafts(about)` is a `Drafting`, and `useSend()` is a
 // `Sending`. So a screen hands both on as they are.
 
+/** What "Accept" says without words of the owner's, because the server asks for a text. */
+export const ACCEPTED = 'Accepted.'
+
 /** A text that isn't sent yet. */
 export interface Draft {
   /** What stood there when the writing began. A change says it as its `from`, so that the

@@ -1,3 +1,5 @@
+import type { FileView } from '../../wire/FileView.ts'
+
 /** How a file can be shown here. `page`: a web page or an SVG. It could bring a program along,
     so it is only ever shown as text. */
 export type FileKind = 'picture' | 'pdf' | 'sound' | 'film' | 'page' | 'text' | 'other'
@@ -50,8 +52,18 @@ function isKnownText(name: string): boolean {
     way hasn't met the core yet. */
 const turning = /[\u202a-\u202e\u2066-\u2069\u200e\u200f\u061c]/g
 
-/** Two names that the server takes for the same: `name_key` in crates/wire/src/text.rs. */
-export const alike = (name: string) => name.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase()
+/** The last part of the name, as in the core's file_name, compared as in name_key. */
+const alike = (name: string) => (name.split(/[/\\]/).at(-1) ?? '').normalize('NFC').toLowerCase().toUpperCase()
+  .replace(/\p{Default_Ignorable_Code_Point}/gu, '').replace(/\p{White_Space}+/gu, ' ').trim().normalize('NFC')
+
+/** A file goes to the first attachment of its name, unless it was given a number. */
+export function fileKey(files: readonly FileView[], name: string, file?: number): number | string {
+  if (file !== undefined) return file
+  const key = alike(name)
+  let first: number | undefined
+  for (const one of files) if ((first === undefined || one.id < first) && alike(one.name) === key) first = one.id
+  return first ?? key
+}
 
 /** A name as it is shown: its letters in the order in which they are written. */
 export function plainName(name: string): string {

@@ -1,6 +1,14 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { Store } from '../../store/store.ts'
 import { hasWords } from './after-load.ts'
+import type { SendsFrom } from './sent.ts'
+
+vi.mock('react', async (original) => ({
+  ...await original<typeof import('react')>(),
+  useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(),
+}))
 
 const at = 1_000_000
 const comment = (id: number, body: string, more: object = {}) => ({ id, author: 'owner', kind: 'comment', body, outside: false, at, attachment: null, gone_file: null, ...more })
@@ -72,6 +80,65 @@ async function page() {
 }
 const isThere = () => ({ comments: [comment(1, 'It smells.', { at: Date.now() })] })
 const draftOf = (store: Store, id: string, place: string) => store.drafts(id).drafts[place]?.text
+
+/** Send from the issue page, and let the test decide when the answer comes. */
+async function post(comments: typeof issue.comments = []) {
+  const { opens } = await page()
+  const id = 'TST-1'
+  const body = 'It smells.'
+  const { server, store } = await opens(id, 'comment', body, () => ({ comments }))
+  server.byHand.add('comment')
+  const { StoreProvider } = await import('../../store/hooks.tsx')
+  const { useSendsFrom } = await import('./sent.ts')
+  let sends: SendsFrom | undefined
+  function Screen() {
+    sends = useSendsFrom(id, comments)
+    return null
+  }
+  renderToStaticMarkup(createElement(StoreProvider, { store, starting: () => null, children: createElement(Screen) }))
+  if (!sends) throw new Error('The issue did not open.')
+  const { answer } = sends.send('comment', body, { comment: { id, body } })
+  await waitFor(() => { expect(server.held[0]?.name).toBe('comment') })
+  return { server, store, answer }
+}
+
+test('the same comment half a second earlier is no answer to a second send', async () => {
+  const kept = session()
+  const comments = [comment(1, 'It smells.', { at: Date.now() - 500 })]
+  await post(comments)
+  expect(JSON.parse(kept())).toMatchObject([{ had: [1] }])
+  const { takeOutSaved, opens } = await page()
+  const { store } = await opens('TST-1', 'comment', 'It smells.', () => ({ comments: [...comments] }))
+  takeOutSaved(store)
+  await waitFor(() => { expect(kept()).toBe('') })
+  expect(draftOf(store, 'TST-1', 'comment')).toBe('It smells.')
+})
+
+test('a fault leaves the note for the next page, a definite no does not', async () => {
+  const kept = session()
+  const { server, store, answer } = await post()
+  server.held[0]?.refuse(500, 'Try again.')
+  await expect(answer).rejects.toThrow('Try again.')
+  expect(store.unsaved()[0]?.mayBeDone).toBe(true)
+  expect(kept()).toContain('It smells.')
+  store.unsaved()[0]?.again()
+  await waitFor(() => { expect(server.held[0]?.name).toBe('comment') })
+  server.held[0]?.refuse(409, 'It changed.')
+  await waitFor(() => { expect(kept()).toBe('') })
+})
+
+test('if the window loses its answer, the next page can still find the saved comment', async () => {
+  const kept = session()
+  const { server, answer } = await post()
+  server.held[0]?.refuse(401, 'Nonlinear was started again.')
+  await expect(answer).rejects.toThrow()
+  expect(kept()).toContain('It smells.')
+  const { takeOutSaved, opens } = await page()
+  const { store } = await opens('TST-1', 'comment', 'It smells.', isThere)
+  takeOutSaved(store)
+  await waitFor(() => { expect(kept()).toBe('') })
+  expect(draftOf(store, 'TST-1', 'comment')).toBeUndefined()
+})
 
 test('words that got there are taken out of their field after a load', async () => {
   const kept = session()

@@ -3,17 +3,15 @@ import { useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { dayAt } from '../../parts/days.ts'
 import { Empty } from '../../parts/empty.tsx'
-import { nameOfChange } from '../../store/named.ts'
-import { useBasics, useNotNow, useRows, useStore } from '../../store/hooks.tsx'
-import type { Edit } from '../../wire/Edit.ts'
+import { useBasics, useNotNow, useRows } from '../../store/hooks.tsx'
 import { arrange } from '../issues/arrange.ts'
 import { FilterBar, FilterMenu } from '../issues/filter.tsx'
 import { useKeptView } from '../issues/kept-view.ts'
 import { OWNER } from '../issues/words.tsx'
 import { useIsBuilt, useScreenKeys } from '../shell/around.ts'
+import { useSaidEdit } from '../shell/noted.ts'
 import { useGo } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
-import { useUndoing } from '../shell/undoing.tsx'
 import { groupMine } from './group.ts'
 import { MyIssues } from './mine.tsx'
 
@@ -21,13 +19,11 @@ const HOUR = 60 * 60_000
 
 /** "My issues", of all teams, with what the store has. */
 export function Mine() {
-  const store = useStore()
   const known = useBasics()
   const rows = useRows()
   const off = useNotNow()
   const go = useGo()
   const isBuilt = useIsBuilt()
-  const undoing = useUndoing()
   const today = useClock(dayAt)
   // For what got done in the last 2 weeks: to the hour is enough.
   const now = useClock((at) => Math.floor(at / HOUR) * HOUR)
@@ -57,24 +53,14 @@ export function Mine() {
       return true
     },
   )
-  const onEdit = (edits: Edit[]) => {
-    const answer = store.edit(edits)
-    undoing.sent(answer)
-    answer.then(
-      (events) => {
-        undoing.changed(`${nameOfChange({ edit: edits }, known)} was changed.`, events, edits.flatMap(({ what }) => ('issue' in what ? [what.issue] : [])))
-      },
-      () => {
-        // The window says what was refused, and why.
-      },
-    )
-  }
+  const edit = useSaidEdit()
   const filtering = { view, onView, rows: all, known, today, showsProject: true }
   const hasPage = isBuilt('/issue/:issue')
   return (
     <MyIssues
       {...groups}
-      {...{ known, today, onEdit, off }}
+      {...{ known, today, off }}
+      onEdit={(edits) => { edit(edits).catch(() => undefined) }}
       hrefOf={(id) => (hasPage ? addressOf('/issue/:issue', { issue: id }) : undefined)}
       onNew={isBuilt('/new') ? () => { go.to('/new') } : undefined}
       bar={all.length > 0 && (

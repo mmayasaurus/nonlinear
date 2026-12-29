@@ -105,10 +105,10 @@ export function useClosesWithYes(calls: readonly Unsaved[], op: Op, isWriting: b
   })
 }
 
-/** The drafts for a form that shows a refusal: that goes with the next letter. */
-export function useForgets(writing: Drafting, refused: string | undefined, forget: () => void): Drafting {
+/** A refusal goes with the next letter unless the change may already be saved. */
+export function useForgets(writing: Drafting, refused: string | undefined, changed: () => void): Drafting {
   const before = <A extends unknown[]>(does: (...given: A) => void) => (...given: A) => {
-    if (refused !== undefined) forget()
+    if (refused !== undefined) changed()
     does(...given)
   }
   return { ...writing, write: before(writing.write), throwAway: before(writing.throwAway) }

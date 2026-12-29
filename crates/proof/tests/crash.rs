@@ -41,7 +41,7 @@ use common::between::{Answer, Asked, Between, Watch};
 use common::kept::{Kept, Kind, files_are_whole, fits_together, kept, the_last_word_counts};
 use common::running::{LONG, Place, Running, in_short, send};
 use common::timed::Timed;
-use common::{Agent, Look, number, server_program};
+use common::{Agent, Look, number, server_program, starts_alone};
 
 const AGENTS: usize = 8;
 /// How many changes of the agents there are for one of the owner's.
@@ -98,6 +98,8 @@ impl Came {
             Some(1) if said.ends_with(" is already done.") => Came::No,
             // The same, and the owner has put it into the trash.
             Some(1) if said.ends_with(IN_THE_TRASH) => Came::No,
+            // The owner has changed the words since this checker read them. `looks` reads them again.
+            Some(1) if said.contains(" asks for has changed. Read it again ") => Came::No,
             // Nobody here asks for anything that is wrong in itself.
             _ => panic!("exit code {code:?}: {document}"),
         }
@@ -452,16 +454,16 @@ impl Work {
 
     /// Starts the server, with a window that a test can listen in on.
     fn starts(&self) -> Running {
-        let mut child = Command::new(server_program())
+        let mut command = Command::new(server_program());
+        command
             .arg("--window-for-tests")
             .env_clear()
             .env("HOME", &self.place.top)
             .env("NONLINEAR_HOME", &self.place.data)
             .env("NONLINEAR_PORT", "0")
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
+            .stderr(Stdio::piped());
+        let mut child = starts_alone(&mut command);
         let mut address = String::new();
         let mut out = BufReader::new(child.stdout.take().unwrap());
         out.read_line(&mut address).unwrap();
@@ -1094,7 +1096,7 @@ fn run(name: &'static str, goal: usize, stops: usize, longest: Duration) {
     timed.note(format_args!("the changes took {:.1} s", took.as_secs_f64()));
 
     let look = Look::at(&work.place.data);
-    fits_together(&look);
+    fits_together(&look, &[]);
     the_last_word_counts(&look);
     files_are_whole(&look);
     let known = work.known();

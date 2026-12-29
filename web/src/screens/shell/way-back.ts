@@ -95,7 +95,8 @@ const noWay = (op: Op): NoWay | undefined => {
 }
 
 /** `none`: it can't be taken back, and `saysNoWayBack` has the words. */
-export const wayBack = (op: Op): 'none' | undefined => (noWay(op) ? 'none' : undefined)
+export const wayBack = (op: Op): 'none' | 'goes back' | undefined =>
+  noWay(op) ? 'none' : (waysBack as Readonly<Record<string, unknown>>)[changeName(op)] === 'goes back' ? 'goes back' : undefined
 
 /** What ⌘Z says of a change that can't be taken back. */
 export function saysNoWayBack(op: Op, basics: SharedBasics | undefined, calledNow?: (id: string) => string): string | undefined {

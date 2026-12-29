@@ -91,7 +91,7 @@ interface AddingProps {
 }
 
 function Adding({ accounts, writing, off, onClose, onAdded }: AddingProps) {
-  const { send, isSaving, refused, forget } = useSend()
+  const { send, isSaving, refused, changed, forget } = useSend()
   const calls = useUnsaved()
   const wasSent = isOnItsWay(calls, ADDING)
   const afterYes = useAfterYes(onClose)
@@ -99,7 +99,7 @@ function Adding({ accounts, writing, off, onClose, onAdded }: AddingProps) {
   return (
     <AccountAdd
       accounts={accounts}
-      writing={useForgets(writing, refused, forget)}
+      writing={useForgets(writing, refused, changed)}
       isSaving={isSaving || wasSent}
       off={off}
       refused={refused}

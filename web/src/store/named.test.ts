@@ -35,7 +35,7 @@ test('retiring and bringing back say whom, and an account is one', () => {
 })
 
 test('what a change is about, in words', () => {
-  expect(name({ owner: { empty_trash: [{ kind: 'issue', id: 'TST-1', at: 10 }] } })).toBe('Emptying the trash')
+  expect(name({ owner: { empty_trash: [{ kind: 'issue', id: 'TST-1', event: 10 }] } })).toBe('Emptying the trash')
   expect(name({ edit: [issue('TST-1', 'priority')] })).toBe('The priority of TST-1')
   expect(name({ edit: [issue('TST-1', 'title', 'description')] })).toBe('The title and the description of TST-1')
   expect(name({ edit: [issue('TST-1', 'title', 'priority', 'estimate')] })).toBe('3 changes to TST-1')
@@ -110,7 +110,7 @@ test('whatever somebody wrote is found in a call, and nothing else is', () => {
   expect(texts({ owner: { trash: [{ kind: 'issue', id: 'TST-1', held_by: { crew: 'agent-a', since: 1 } }] } })).toEqual([])
   expect(texts({ owner: { join_labels: { from: 1, into: 2, seen: 'a1b2' } } })).toEqual([])
   expect(texts({ owner: { put_back: [{ kind: 'label', id: '7' }] } })).toEqual([])
-  expect(texts({ owner: { empty_trash: [{ kind: 'issue', id: 'TST-1', at: 5 }] } })).toEqual([])
+  expect(texts({ owner: { empty_trash: [{ kind: 'issue', id: 'TST-1', event: 5 }] } })).toEqual([])
   // One issue with what it waits for: its changes are found as those of an edit are.
   const withTies = { edit_issue: { id: 'TST-1', changes: [{ field: 'title' as const, from: 'Old', to: 'New' }], blocked_by: ['TST-2'], not_blocked_by: [] } }
   for (const key of ['related', 'not_related', 'duplicate', 'not_duplicate']) {

@@ -46,6 +46,16 @@ test('no screen changes something without telling ⌘Z', () => {
   expect(silent).toEqual([])
 })
 
+test('⌘Z is told what was saved by whatever stays with the change, and not by its first answer', () => {
+  const screens = join(import.meta.dirname, '..')
+  // The first answer is over with a no, and "Save it again" can still come. `then` of the store hears of that too.
+  const byFirst = /\b(?:answer|sent)\.then\((?:(?!\n {0,4}\S)[\s\S]){0,300}?undoing\.(?:noted|changed)\(|undoing\.(?:noted|changed)\([^\n]*\bawait\b/
+  const found = readdirSync(screens, { recursive: true, encoding: 'utf8' })
+    .filter((path) => /\.tsx?$/.test(path) && !/\.test\.|made-up/.test(path) && byFirst.test(readFileSync(join(screens, path), 'utf8')))
+  expect(found).toEqual([])
+  expect("answer.then(\n      (events) => {\n        undoing.noted(events, [])").toMatch(byFirst)
+})
+
 /** Those that the core calls something else than whoever sends them. */
 const inTheCore: Partial<Record<string, string>> = {
   create: 'create_issue', file_issue: 'create_issue', edit_issue: 'edit', mark_done: 'done', ask_answered: 'report_answer',

@@ -24,7 +24,7 @@ export type Notes<T = Readonly<Record<string, string>>> = {
 }
 
 /** Whoever keeps notes has a place of its own: each reads all that it finds there as its own. */
-const places = { issues: 'nonlinear.new.sent', projects: 'nonlinear.project.sent' } as const
+const places = { issues: 'nonlinear.new.sent', projects: 'nonlinear.project.sent', brain: 'nonlinear.brain.sent' } as const
 type Of = keyof typeof places
 
 /** Nothing of the owner's is kept in the browser, and this is no exception: the words are a draft

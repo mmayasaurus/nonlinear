@@ -12,6 +12,8 @@ use std::time::{Duration, SystemTime};
 
 use nonlinear_wire::SERVER_FILE;
 use rusqlite::{Connection, ErrorCode, OpenFlags};
+use rustix::fs::{FlockOperation, fcntl_lock};
+use rustix::io::Errno;
 use tempfile::NamedTempFile;
 
 use crate::backup_keep::take_away_copy;
@@ -23,6 +25,7 @@ use crate::guarded;
 use crate::home::{INDEX, JOURNAL, LOG};
 use crate::made_here::{has_all_it_had, is_only_ours, is_untouched, note_what_it_holds};
 use crate::store::{BUSY_TIMEOUT, fold_in_by_itself, known_version, rename_in, sync_folder};
+use crate::table_files::TableFile;
 use crate::to_tell::{Kept, ToTell, left_to_tell, note, together};
 use crate::{CantUse, CoreError, Found, Home, Lacking, LastLog, Ms};
 
@@ -76,11 +79,10 @@ enum Step {
 /// If it goes on although the log is gone, there is one of the database: should that log
 /// turn up, it fits only the database as it is now.
 ///
-/// `newest` is the newest version that a database can have here, and `now` is what the
-/// store's clock says.
-pub(crate) fn look(home: &Home, newest: usize, now: Ms) -> Result<Found, CoreError> {
+/// `steps` are the upgrades that there are here, and `now` is what the store's clock says.
+pub(crate) fn look(home: &Home, steps: &[TableFile], now: Ms) -> Result<Found, CoreError> {
     clear_what_was_left(home);
-    look_and(home, newest, now, &|_| ()).map_err(|error| {
+    look_and(home, steps, now, &|_| ()).map_err(|error| {
         // SQLite can say so at any step, not only once it has looked through everything.
         if is_damaged(&error) {
             damaged_before_start(&home.dir)
@@ -91,7 +93,12 @@ pub(crate) fn look(home: &Home, newest: usize, now: Ms) -> Result<Found, CoreErr
 }
 
 /// `look`, which says how far it has come.
-fn look_and(home: &Home, newest: usize, now: Ms, at: &dyn Fn(Step)) -> Result<Found, CoreError> {
+fn look_and(
+    home: &Home,
+    steps: &[TableFile],
+    now: Ms,
+    at: &dyn Fn(Step),
+) -> Result<Found, CoreError> {
     let database = home.database()?;
     let left = Left::by_the_last_run(home)?;
     let earlier = left_to_tell(home, now);
@@ -109,7 +116,7 @@ fn look_and(home: &Home, newest: usize, now: Ms, at: &dyn Fn(Step)) -> Result<Fo
     at(Step::Opened);
     let log = match &conn {
         Some(conn) => what_there_is_of_it(conn, &left),
-        None if lacks_its_log(home, &database, &left, newest)? => Ok(LastLog::Gone),
+        None if lacks_its_log(home, &database, &left, steps)? => Ok(LastLog::Gone),
         None => return Ok(nothing),
     };
     // Before anything else can refuse the start: SQLite has begun the index anew by now, so
@@ -129,7 +136,7 @@ fn look_and(home: &Home, newest: usize, now: Ms, at: &dyn Fn(Step)) -> Result<Fo
     }
     at(Step::Counted);
     if let Some(conn) = conn {
-        look_through(&conn, home, newest)?;
+        look_through(&conn, home, steps)?;
     }
     // What was in the way of counting is gone again then. That is no reason to refuse it.
     let log = log.unwrap_or(LastLog::NotCounted);
@@ -137,7 +144,7 @@ fn look_and(home: &Home, newest: usize, now: Ms, at: &dyn Fn(Step)) -> Result<Fo
     // program has on it (sqlite.org: howtocorrupt.html, 2.2).
     at(Step::LookedThrough);
     // Without a copy, the start goes on all the same, and without the text too.
-    let copy = keep(home, at);
+    let copy = keep(home, &earlier, at);
     let kept = copy.as_ref().map_or(Kept::No, |number| Kept::As(*number));
     let to_tell = together(earlier, missing, kept);
     if to_tell != written {
@@ -154,6 +161,7 @@ fn look_and(home: &Home, newest: usize, now: Ms, at: &dyn Fn(Step)) -> Result<Fo
         no_text: text.err().map(|why| why.to_string()),
         to_tell,
         not_noted: noted.err().map(|why| why.to_string()),
+        kept_chat_folders: Vec::new(),
     })
 }
 
@@ -175,7 +183,7 @@ fn lacks_its_log(
     home: &Home,
     database: &Path,
     left: &Left,
-    newest: usize,
+    steps: &[TableFile],
 ) -> Result<bool, CoreError> {
     // First comes what the index says, because whoever opens the database may begin that
     // anew. The next start couldn't see any more then that something is missing.
@@ -194,16 +202,32 @@ fn lacks_its_log(
         None if must_be_alone => return Err(somebody_has_it_open(home)),
         None => beside_others(database)?,
     };
+    if must_be_alone {
+        // If the database was replaced, the other program has a lock on the old file,
+        // but still shares the index (SQLite's unixLockSharedMemory). Check that lock
+        // too, before SQLite changes a backup to use a log. `alone` never opens the index.
+        let index = File::options().write(true).open(home.dir.join(INDEX));
+        let trouble = |e| CoreError::Invalid(disk_words(&home.dir, &e));
+        match index {
+            Ok(file) => match fcntl_lock(file, FlockOperation::NonBlockingLockExclusive) {
+                Ok(()) => {}
+                Err(Errno::AGAIN | Errno::ACCESS) => return Err(somebody_has_it_open(home)),
+                Err(error) => return Err(trouble(error.into())),
+            },
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(trouble(error)),
+        }
+    }
     if was_cut_off {
-        look_through(&conn, home, newest)?;
+        look_through(&conn, home, steps)?;
     }
     Ok(was_cut_off)
 }
 
-/// Refuses a newer version's database, and one in which SQLite finds anything that isn't
-/// in order. This reads all of it.
-fn look_through(conn: &Connection, home: &Home, newest: usize) -> Result<(), CoreError> {
-    known_version(conn, home, newest)?;
+/// Refuses a newer version's database, one of another shape, and one in which SQLite finds
+/// anything that isn't in order. This reads all of it.
+fn look_through(conn: &Connection, home: &Home, steps: &[TableFile]) -> Result<(), CoreError> {
+    known_version(conn, home, steps)?;
     if is_sound(conn)? {
         Ok(())
     } else {
@@ -227,10 +251,11 @@ fn open(database: &Path) -> rusqlite::Result<Connection> {
 }
 
 /// Keeps a copy of the database as it is now, and of the log if that has something in it.
-/// Gives back its number, or why there can't be one, for a log.
+/// Gives back its number, or why there can't be one, for a log. `untold` is what the owner
+/// still has to hear of earlier starts.
 ///
 /// Only for while this program has no connection to the database.
-fn keep(home: &Home, at: &dyn Fn(Step)) -> Result<u64, Box<dyn Error>> {
+fn keep(home: &Home, untold: &[ToTell], at: &dyn Fn(Step)) -> Result<u64, Box<dyn Error>> {
     // Again, because it refuses links, and none of them is followed here either.
     home.database()?;
     let copies = home.dir.join(COPIES);
@@ -272,7 +297,9 @@ fn keep(home: &Home, at: &dyn Fn(Step)) -> Result<u64, Box<dyn Error>> {
     made?;
     numbers.push(number);
     numbers.sort_unstable_by_key(|number| Reverse(*number));
-    for old in numbers.iter().skip(STAY) {
+    // One that the owner still has to be told of isn't taken away before they could look at it.
+    let named = |number: u64| untold.iter().any(|one| one.copy == Kept::As(number));
+    for old in numbers.iter().skip(STAY).filter(|old| !named(**old)) {
         // Nothing to do about a failure but to leave it.
         let _ = take_away_old(&copies, *old, at);
     }
@@ -525,10 +552,14 @@ fn is_newer(made: SystemTime, began: Option<SystemTime>, now: SystemTime) -> boo
 /// isn't. One that isn't there is as good as an empty one: a start that goes on without a
 /// log leaves an empty one if it is refused later.
 fn same_in(one: &Path, other: &Path, name: &str) -> bool {
-    let (one, other) = (one.join(name), other.join(name));
+    is_the_same(&one.join(name), &other.join(name))
+}
+
+/// The same of any two files.
+pub(crate) fn is_the_same(one: &Path, other: &Path) -> bool {
     let same = || {
-        let long = length(&one)?;
-        Ok::<_, io::Error>(long == length(&other)? && (long == 0 || begins_the_same(&one, &other)?))
+        let long = length(one)?;
+        Ok::<_, io::Error>(long == length(other)? && (long == 0 || begins_the_same(one, other)?))
     };
     same().unwrap_or(false)
 }
@@ -627,8 +658,8 @@ impl Left {
 
 /// Refuses the start if SQLite counts entries in a log that has nothing in it, asked on
 /// the store's own connection before that saves anything. Whoever is first to open the
-/// index begins it anew, so somebody else has it open then. `look` can't always see that:
-/// if another file was put in the place of the database, nobody has a lock on it.
+/// index begins it anew, so somebody else has it open then. Another program could have
+/// opened it since `look` checked.
 pub(crate) fn goes_by_its_own_log(conn: &Connection, home: &Home) -> Result<(), CoreError> {
     if entries_in_the_log(conn)? > 0 && home.size(LOG)?.is_none_or(|size| size == 0) {
         return Err(somebody_has_it_open(home));

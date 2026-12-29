@@ -32,6 +32,14 @@ Read these before you change anything. The project owner is "the owner".
   way, changes that file too.
 - **Never refuse a folder that nobody changed,** whatever moment the last run
   was stopped at. `crates/core/src/before_start.rs` decides that.
+- **The table files** in `crates/core/src/migrations/` are still changed in place, and a start
+  refuses a database that other files built, before it writes anything. On the day of the first
+  release each file gets its line in `FROZEN` in `crates/core/src/shape.rs`: the test
+  `a_frozen_table_file_never_changes` holds it from then on, and every change is a new numbered
+  file. Such a file may build a table anew. SQLite doesn't watch what points to it meanwhile, and
+  all of that is looked at before anything is saved. A step in Rust does nothing but use the
+  connection that it is given, because it is also run on a database in memory. `table_files.rs`
+  runs them, and what has to be saved together with an upgrade belongs into its last step.
 - **Keep the text for people true.** `crates/core/src/before_start_read_me.txt`
   says what to do by hand after a file of the database was swapped. Whoever
   changes what a start does or keeps, or how Nonlinear is stopped, changes it
@@ -51,14 +59,27 @@ Read these before you change anything. The project owner is "the owner".
   for a moment, the data folder from before has such a name. After a change
   there, run `GO_BACK_STOPS=300 cargo test -p nonlinear-core --test go_back`,
   which stops a real process hard that often.
+- **A backup is from another day.** A database that Nonlinear goes back to, or that somebody
+  puts there by hand fresh from a backup, starts without open claims and sessions and without a
+  key that works, and the owner hears it: `crates/core/src/put_back.rs`. A copy that has a log
+  of its own isn't noticed: one from `before-start`, or one out of Time Machine. The text beside
+  the copies says what can come again then. Whoever keeps something else in the database that is only true
+  on the day it was saved ends it there too. When Nonlinear itself goes back, the numbers go on
+  above those that were given out, so a new table whose numbers stand in other places has
+  `AUTOINCREMENT`. If the database before is too damaged to say which those are, the notice says
+  that they can come again.
 - **Exit codes:** 0 worked, 1 error, 2 stand down.
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
   an `events` row. Five exceptions, because they would bury the real history:
   "last heard from" times, readings of usage (how much of an AI plan is used,
   and tokens by day), when the newest second copy of a backup was made,
   what the program notes for itself (which second copy is under way after
-  going back, which files were sent, how far the emptying of the trash has
-  come, that the name of a folder goes with that once its agent has left,
+  going back, which files were sent, that its database was put back from a
+  backup until the owner is told, and that no key from before opens anything
+  then, that the numbers in the copy of a backup go on above those given out
+  (one line in the history says that all the same), from which number on a
+  team goes on that a backup doesn't have, which table files built it, how far
+  the emptying of the trash has come, that the name of a folder goes with that once its agent has left,
   what is left of a removed account’s folder, what it knows of a repository
   on GitHub that nobody is shown, such as the newest commit of a pull
   request, how far back a change on GitHub can move
@@ -544,7 +565,8 @@ however long the server is away. If the server says no, it breaks with a `Refuse
   const number = await store.call({ comment: { id: 'TST-14', body } })
   ```
 - `useSend`: for forms and buttons. The callback runs once saved, even after the form goes.
-  It gets `undefined` if the answer expired. `forget` cancels after a no. A second `send` does
+  It gets `undefined` if the answer expired. `forget` cancels after a no. Call `changed` when
+  something else is written or ticked: the no goes, but not if it may have been done. A second `send` does
   nothing while saving. After a fault the same call keeps its number. If it changed, show
   `refused` before sending again. Two `call`s are two things.
   ```tsx
@@ -638,6 +660,9 @@ else wrote meanwhile may be written over without a question.
   ```tsx
   <Button off={useNotNow()} onPress={save}>Save</Button>
   ```
+- `useWhichData`, and `store.whichData()`: another number once the owner has gone back to a backup.
+  The number of an event means something else there. So whoever keeps one for later, as an "Undo"
+  does, keeps this number beside it, and sends nothing if it is another one by then.
 - `useStanding`: `here`, `away` with the time of what is on the screen, or `over`: Nonlinear was
   started again, and this window can never save anything more. `store.tryNow()` is for "Try now".
   ```tsx
@@ -711,6 +736,8 @@ halves: `npm run e2e -- --shard=1/2`, then `npx playwright test --shard=2/2`. Fo
 
 A new kind of call needs a line in `web/src/store/calls.ts`: what it answers, and whether it may
 be sent again when its answer got lost. It doesn't compile without one.
+If the server asks somebody else for the answer, such as another program, GitHub, the Mac or a
+disk, it also goes into `askOthers` there. Then nothing else in the window waits for it.
 
 **After a change to the store,** also run the random courses by hand. They break it in ways that
 nobody writes a test for: answers that come late or get lost, a server that comes back with a
@@ -872,7 +899,7 @@ When you build a screen:
 - **Off:** what would change something while the server is away gets
   `off="Not while Nonlinear doesn’t answer"`. It can still be reached, says why, and
   does nothing. If it is open, it closes. A `Popup` with a `Field` in it stays instead,
-  and every button in it is off by itself. **A field is never off for that reason:** what is
+  and every button in it is off by itself. A day to pick closes. **A field is never off for that reason:** what is
   written can still be written, only saving waits, and `Field` says so below the words. Give it
   the same `off` as its button, with `whileAway(off)` from `web/src/parts/away.ts` if other
   reasons don't concern it. What only opens a field stays on: `<StillWrites>` around it, or
@@ -887,7 +914,10 @@ When you build a screen:
   says who has the focus then. If it only goes out of sight, below the edge of its list for
   example, that is the same: nobody may change what isn't seen. A small window in which
   somebody has written something is the exception. It stays, and its card comes back into
-  sight. For that take the `line` of `useLines` as its `anchor`. Without `returnTo` the
+  sight. For that take the `line` of `useLines` as its `anchor`. A day to pick stays in the
+  same way. Where a card can also go behind something like "3 more", the `anchor` is one of
+  your own that knows where it is then, as `datingOn` in
+  `web/src/screens/calendar/calendar.tsx`. Without `returnTo` the
   page has the focus: its `<main>` needs `tabIndex={-1}`. A question names its issue. Its
   `onClose` says that it is closed, not that nobody answered. Menus and questions stand beside
   the list, one for all its rows, and not in each row: one that goes away with its row
@@ -923,9 +953,11 @@ When you build a screen:
     a fold or a search from here took out of sight or brought.
   - Once a key was held back, what follows is held back too, until there is a pause of 0.4
     seconds.
-  - **These always go through:** the arrows, Home, End and the page keys inside a list,
-    with Shift too; Tab and Esc; keys with ⌘ or Control; Shift, Alt and Caps Lock by
-    themselves; a key that an input method takes; and what is typed into a field. Enter in a field of one line is the
+  - **These always go through:** the arrows, Home, End and the page keys inside a list, and on a
+    button with `data-more` that is a line itself, such as "3 more" on a day of the calendar;
+    with Shift too, but not with ⌥, which moves a bar of the timeline; Tab and Esc; keys with ⌘ or
+    Control; Shift, Alt and Caps Lock by themselves; a key that an input method takes; and what is
+    typed into a field. Enter in a field of one line is the
     exception: it chooses a line of a menu, or leads to a card, so it waits. `keepBack`
     in `web/src/parts/hanging.ts` is the one place that says which keys these are.
   - A screen that leads to a line by something of its own, as the first hit of a search
@@ -979,6 +1011,16 @@ When you build a screen:
     `page.mouse.move`, or let `page.clock.runFor(1500)` go by. Every press that was held
     back is printed, so look for "A press was held back". `pointAt`, `press` and `twice` in
     `web/tests/gallery.ts` press as a hand does.
+- **Dragging:** `useDragging` and `useTaking` in `web/src/screens/calendar/day.tsx` show how. Three
+  things are easy to miss. The first press after a drag comes without its `pointerdown` in WebKit, so
+  whatever can be dragged imports `web/src/parts/after-drag.ts`. A list of React Aria that takes
+  something chooses it, and there is no way to say no to that, so the place that takes it is a
+  `useDrop`. And while something is picked up by the keyboard, nobody else hears where the focus is, so
+  the screen gives it to the issue afterwards. What was dragged is compared with how it is when it is
+  let go: if an agent finished it meanwhile, it is named, and nothing moves. Something of another window
+  can come down too, so the ID that comes down has to be that of what was taken.
+  If the line that the keyboard holds goes, React Aria tells of an end, but keeps every key and locks
+  the page until Esc. `useDragging` ends that, and the screen says why nothing moved.
 - **Keys that an input method takes,** such as the Enter that takes a Japanese word,
   never reach a part or a screen. There is nothing to do. Only what listens at the window
   before everything else asks `isComposing(event)` from `web/src/parts/composing.ts`.
@@ -1059,6 +1101,13 @@ When you build a screen:
   picture or two after somebody closed a menu, nothing has the focus. A key in that
   moment is lost, so the keys rest then as well. They don't rest whenever nothing has the
   focus, as after the page opens: a key is for the whole window then.
+- **The map of what waits for what** (`web/src/screens/map/`) draws only what is in sight, so what
+  a key leads to may not be on the page yet. `goTo` draws it, `reveal` moves the map to it, and
+  then it gets the focus. `docs/notes/map-trial.md` says what React Flow and dagre can do and what
+  not, and which test to look at when one of them gets a new version.
+- **Work beside the page:** `web/src/screens/map/use-map.ts` is the one file that may start a
+  worker. What runs in there has no `document`. So it takes nothing from `web/src/icons/` or
+  `web/src/parts/` that draws, not even through another file: `finishes.ts` stands alone for that.
 - **"Nobody"** is a choice with an `id` of its own, in both directions: it comes out of
   `onChange`, and `value` needs it too, not `null`.
 - **Times:** from `web/src/parts/ago.tsx`, and `useClock` for anything else that

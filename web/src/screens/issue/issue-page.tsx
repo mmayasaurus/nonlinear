@@ -9,11 +9,11 @@ import { AllOff } from '../../parts/off.tsx'
 import { answerOnItsWay, checkOnItsWay, commentOnItsWay } from '../../parts/on-its-way.ts'
 import { answerDraft, Question } from '../../parts/question.tsx'
 import { useThrowAway } from '../../parts/thrown-away.ts'
-import { toast, useBelowToasts } from '../../parts/toast.tsx'
+import { useBelowToasts } from '../../parts/toast.tsx'
 import { OnlyYou, Verdict } from '../../parts/verdict.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { IssueView } from '../../wire/IssueView.ts'
-import { DropFiles } from '../files/drop.tsx'
+import { DropFiles, mayAttach } from '../files/drop.tsx'
 import { Files } from '../files/files.tsx'
 import { ClaimQuestion } from '../issues/claim-question.tsx'
 import { TrashQuestion } from '../issues/trash-question.tsx'
@@ -79,8 +79,7 @@ function OneIssue(props: IssuePageProps) {
   const ties = { issue, statuses: choices.statuses, to, writing, found, onSearch, onTie, onUntie, onAddSubIssue }
 
   const attach = (files: File[]) => {
-    if (off === undefined) uploads.onAttach(files)
-    else toast({ text: files.length === 1 ? 'The file wasn’t added' : 'The files weren’t added', note: off, wrong: true })
+    if (mayAttach(files, 0, off)) uploads.onAttach(files)
   }
   return (
     <AllOff value={off}>

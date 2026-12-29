@@ -3,10 +3,8 @@ import { useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { dayAt } from '../../parts/days.ts'
 import { Empty } from '../../parts/empty.tsx'
-import { nameOfChange } from '../../store/named.ts'
 import { hadOf } from '../../store/ops.ts'
 import { useBasics, useNotNow, useRows, useStore } from '../../store/hooks.tsx'
-import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
@@ -15,6 +13,7 @@ import { Screen } from '../panes/panes.tsx'
 import { ProjectPlace } from '../project/place.tsx'
 import { counted } from '../said/said.ts'
 import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
+import { useSaidEdit } from '../shell/noted.ts'
 import { useGo } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
@@ -87,27 +86,17 @@ function Place({ place, label, kept, team, project }: PlaceProps) {
   const rows = useWithFinished(current, view.finished === 'all', isHere)
 
   /** What was refused is said by the window, with the server's own words. */
-  const said = (answer: Promise<readonly number[]>, text: string, ids: readonly string[]) => {
-    answer.then(
-      (events) => {
-        undoing.changed(text, events, ids)
-      },
-      () => undefined,
-    )
-    undoing.sent(answer)
-    return answer
-  }
-  const onEdit = (edits: Edit[]) => said(store.edit(edits), `${nameOfChange({ edit: edits }, basics)} was changed.`, edits.flatMap(({ what }) => ('issue' in what ? [what.issue] : [])))
+  const said = (text: string, ids: readonly string[]) => (events: readonly number[] = []) => { undoing.changed(text, events, ids) }
+  const onEdit = useSaidEdit()
   const onTrash = (ids: string[]) => {
     const has = new Map(rows.map(({ id, claim }) => [id, hadOf(claim)]))
     // With whoever the question named: if somebody else has one of them by now, nothing goes.
-    const answer = store.call({ owner: { trash: ids.map((id) => ({ kind: 'issue', id, held_by: has.get(id) ?? null })) } })
-    said(answer, ids.length === 1 ? `${ids[0] ?? ''} is in the trash.` : `${counted(ids.length, 'issue')} are in the trash.`, ids).catch(() => undefined)
+    const then = said(ids.length === 1 ? `${ids[0] ?? ''} is in the trash.` : `${counted(ids.length, 'issue')} are in the trash.`, ids)
+    undoing.sent(store.send({ owner: { trash: ids.map((id) => ({ kind: 'issue', id, held_by: has.get(id) ?? null })) } }, then).answer)
   }
   useScreenKeys(
     () => (document.activeElement?.matches('[data-issue]') === true ? 'list' : 'page'),
     (does) => {
-      if (does === 'undo') return undoing.undoLast()
       if (does !== 'up' && does !== 'down') return false
       // J and K go where the arrows go. The arrows themselves are the list's own.
       document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: does === 'up' ? 'ArrowUp' : 'ArrowDown', bubbles: true, cancelable: true }))
@@ -124,7 +113,11 @@ function Place({ place, label, kept, team, project }: PlaceProps) {
         onOpen={(id) => {
           go.to(addressOf('/issue/:issue', { issue: id }))
         }}
-        onPlace={(to) => said(store.place(to), to.from === to.status ? `${to.id} has another place in its column.` : `The status of ${to.id} was changed.`, [to.id])}
+        onPlace={(to) => {
+          const answer = store.place(to, said(to.from === to.status ? `${to.id} has another place in its column.` : `The status of ${to.id} was changed.`, [to.id]))
+          undoing.sent(answer)
+          return answer
+        }}
         onMove={basics.teams.length > 1 ? setMoving : undefined}
         onCopy={(ids) => {
           const text = Promise.all(ids.map((id) => store.call({ window: { as_text: { id } } }))).then((each) => each.join('\n\n---\n\n'))

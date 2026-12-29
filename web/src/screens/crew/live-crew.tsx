@@ -153,12 +153,12 @@ const ADDING: Op = { owner: { add_crew: { name: '', family: '', portrait: null, 
 const isChanging = (id: number) => (op: Op) => changesOf(op).some(({ what }) => 'crew' in what && what.crew === id)
 
 function Adding({ form, onAdded }: FormProps & { onAdded: (id: number, agent: NewCrew) => void }) {
-  const { send, isSaving, refused, forget } = useSend()
+  const { send, isSaving, refused, changed, forget } = useSend()
   const calls = useUnsaved()
   const wasSent = isOnItsWay(calls, ADDING)
   const afterYes = useAfterYes(form.onClose)
   useClosesWithYes(calls, ADDING, isWritingAbout(form.writing.drafts, undefined), afterYes)
-  const writing = useForgets(form.writing, refused, forget)
+  const writing = useForgets(form.writing, refused, changed)
   const close = () => {
     if (refused !== undefined) forget()
     form.onClose()
@@ -184,7 +184,7 @@ function Adding({ form, onAdded }: FormProps & { onAdded: (id: number, agent: Ne
 function Changing({ id, form }: FormProps & { id: number }) {
   const store = useStore()
   const undoing = useUndoing()
-  const { send, isSaving, refused, forget } = useSend(undoing.sent)
+  const { send, isSaving, refused, changed: onChanged, forget } = useSend(undoing.sent)
   const calls = useUnsaved({ crew: id })
   const afterYes = useAfterYes(form.onClose)
   const changing: Op = { edit: [{ what: { crew: id }, changes: [] }] }
@@ -196,7 +196,7 @@ function Changing({ id, form }: FormProps & { id: number }) {
     for (const { state, drop } of calls) if (state === 'changed') drop()
   }
   const refusedHere = clash ? undefined : refused
-  const writing = useForgets(form.writing, refusedHere, forget)
+  const writing = useForgets(form.writing, refusedHere, onChanged)
   // As it stood when the form opened, if it is retired meanwhile. The form says so then.
   const now = form.crew.find((one) => one.id === id)
   const [last, setLast] = useState(now)

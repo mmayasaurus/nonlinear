@@ -5,9 +5,10 @@ import type { Trash } from '../../wire/Trash.ts'
 import type { TrashItem } from '../../wire/TrashItem.ts'
 import { counted } from '../said/said.ts'
 
-/** The same thing has the same key as long as it isn't put back. */
-export function keyOf({ kind, id, at }: ShownInTrash): string {
-  return `${kind} ${id} ${String(at)}`
+/** The same thing has the same key as long as it isn't put back. The line of the history that put
+    it there never comes a second time, and its time can. */
+export function keyOf({ kind, id, event }: ShownInTrash): string {
+  return `${kind} ${id} ${String(event)}`
 }
 
 export interface DraftQuestion {
@@ -98,16 +99,19 @@ export function goesOnlyWith(items: readonly TrashItem[], chosen: readonly Trash
 }
 
 /** Who still has the words of what is removed for good now. `until` is the day until which the
-    last backup of today is kept, as it is said, or `null` if there is no backup. */
-export function keptElsewhere(until: string | null, copies: number, hasFiles: boolean): string {
+    last backup of today is kept, as it is said, or `null` if none was found. */
+export function keptElsewhere(until: string | null, copies: number, hasFiles: boolean, unreadable: boolean): string {
   const others =
     copies > 0
       ? `${counted(copies, 'other copy', 'other copies')} of the database, from before a start or an upgrade, still ${copies === 1 ? 'has' : 'have'} them`
       : null
-  if (until === null) return others === null ? 'No backup has them.' : `No backup has them. But ${others}.`
+  let backups: string
+  if (unreadable) backups = 'Nonlinear couldn’t read a backup folder, so there may still be copies in it.'
+  else if (until === null) return others === null ? 'No backup has them.' : `No backup has them. But ${others}.`
+  else backups = `Backups made up to now still have them, the last one until ${until}.`
   return [
-    `Backups made up to now still have them, the last one until ${until}.`,
-    others !== null && `${others} too.`,
+    backups,
+    others !== null && (unreadable ? `${others}.` : `${others} too.`),
     hasFiles && 'What was in files stays in the backup folder for as long as that is there.',
   ]
     .filter((one) => one !== false)
@@ -115,17 +119,19 @@ export function keptElsewhere(until: string | null, copies: number, hasFiles: bo
 }
 
 /** Why something of what was removed for good is still on this Mac, a sentence for each
-    reason. Only one of them goes away by being tried again. */
-export function stillThere({ unfinished, files_that_stay: stay }: Pick<Trash, 'unfinished' | 'files_that_stay'>): string[] {
+    reason. Only one of them goes away by being tried again. What the server says of the backups
+    can have words of the owner's in it, such as the name of a file. */
+export function stillThere({ unfinished, files_that_stay: stay, files_may_stay_longer: longer }: Pick<Trash, 'unfinished' | 'files_that_stay' | 'files_may_stay_longer'>): string[] {
   const files = (count: number) => `${counted(count, 'file')} of what you removed for good`
   const [again, newer] = [stay.sent_again, stay.maybe_of_a_newer_copy]
   return [
     unfinished &&
-      'Traces of what you removed for good can still be in Nonlinear’s files. Where something else was reading them, it is tried again by itself.',
+      'Traces of what you removed for good can still be in Nonlinear’s files or in the folders of chats. Nonlinear tries again by itself.',
     again > 0 &&
       `${files(again)} ${again === 1 ? 'is' : 'are'} still there, because somebody sent the same file again and hasn’t attached it yet. If nobody does, ${again === 1 ? 'it goes by itself' : 'they go by themselves'} in a day or two.`,
     newer > 0 &&
       `${files(newer)} ${newer === 1 ? 'stays, because it' : 'stay, because they'} may belong to a newer copy of your data. Nonlinear never removes ${newer === 1 ? 'it' : 'them'} by itself.`,
+    ...longer.map((why) => `Files may stay longer: ${why}`),
   ].filter((one) => one !== false)
 }
 
