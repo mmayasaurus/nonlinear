@@ -16,6 +16,9 @@ interface DisplayProps {
   showsProject?: boolean | undefined
   /** Of a table: its columns, instead of what a row shows. */
   columns?: ColumnsShown | undefined
+  /** Another way to look at the issues that has no groups, or shows the same on each: what
+      would change nothing there isn't offered. */
+  without?: readonly ('groups' | 'show')[]
 }
 
 const sortNames: Record<SortBy, string> = {
@@ -48,12 +51,12 @@ function idOf(by: GroupBy): string {
 
 /** The button "Display" with what it opens: how the issues are grouped and sorted, and what
     shows on each. Flags always show, so nothing here is about them. */
-export function DisplayMenu({ view, onView, usual, kept, known, showsProject = false, columns }: DisplayProps) {
+export function DisplayMenu({ view, onView, usual, kept, known, showsProject = false, columns, without = [] }: DisplayProps) {
   const ways = groupings(known, showsProject)
   return (
     <Popup label="Display" width={columns ? 330 : 312} button={<Button look="quiet" size="snug" icon="display">Display</Button>}>
       <div className="issue-display">
-        <Line name="Group by">
+        {!without.includes('groups') && <Line name="Group by">
           <Picker
             label="Group by" none="Another way" caret width={214} choices={ways}
             value={idOf(view.groupBy)}
@@ -61,7 +64,7 @@ export function DisplayMenu({ view, onView, usual, kept, known, showsProject = f
               onView({ ...view, groupBy: ways.find((way) => way.id === id)?.by ?? 'status' })
             }}
           />
-        </Line>
+        </Line>}
         <Line name="Sort by">
           {/* Sorted by a heading that a list has no order for, it says which one that is. */}
           <Picker
@@ -81,7 +84,7 @@ export function DisplayMenu({ view, onView, usual, kept, known, showsProject = f
             }}
           />
         </Line>
-        {columns ? columns.list : (
+        {columns ? columns.list : !without.includes('show') && (
         <div className="issue-display-part" role="group" aria-label={`Show on each ${view.layout === 'board' ? 'card' : 'row'}`}>
           <p>Show on each {view.layout === 'board' ? 'card' : 'row'}</p>
           <div className="issue-display-chips">
