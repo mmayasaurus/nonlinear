@@ -158,7 +158,10 @@ test('a list of more than three choices in “New chat” goes by the keys', asy
   await expect(tone).toContainText('Brief')
   // It chose there, and started nothing.
   expect(await did(page)).toEqual([])
+  // The keys come back a moment after the list has gone. Before that, nobody hears `Esc`.
+  await expect(tone).toBeFocused()
   await page.keyboard.press('Escape')
+  await expect(tone).toHaveCount(0)
   await press(page, 'Start Sonnet 5.6')
   expect(await did(page)).toEqual([['new', { model: 2, tuning: { tone: 'brief' }, isTab: false }]])
 })
