@@ -596,6 +596,8 @@ test.describe('New issue', () => {
     await title(page).focus()
     for (const name of ['Dye the wool', 'Card the fleece', 'Spin the yarn']) {
       await page.keyboard.type(name)
+      // One after the other: while the one before is on its way, the button works, and a press does nothing.
+      await expect(dialog(page).getByRole('button', { name: 'Create issue' })).not.toHaveAttribute('data-pending', 'true')
       await page.keyboard.press('Meta+Enter')
       await expect(title(page)).toHaveValue('')
       await expect(title(page)).toBeFocused()
