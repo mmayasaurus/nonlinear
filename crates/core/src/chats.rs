@@ -38,10 +38,30 @@ impl Store {
     /// Begins a chat with a model, set as that model usually is. Gives back its number.
     /// Owner only, as everything about chats.
     pub fn chat_new(&self, ctx: &Ctx, new: &NewChat) -> Result<i64, CoreError> {
+        self.new_chat(ctx, new, Some(new))
+    }
+
+    /// A window asked by number. Its list may be gone by the time it asks again.
+    pub fn chat_new_from_list(
+        &self,
+        ctx: &Ctx,
+        choice: u32,
+        new: Option<&NewChat>,
+    ) -> Result<i64, CoreError> {
+        self.new_chat(ctx, &choice, new)
+    }
+
+    fn new_chat(
+        &self,
+        ctx: &Ctx,
+        input: &impl serde::Serialize,
+        new: Option<&NewChat>,
+    ) -> Result<i64, CoreError> {
         owner_only(ctx)?;
-        let model = model_name(&new.model);
-        self.write(ctx, "chat_new", new, |tx| {
-            let model = model?;
+        self.write(ctx, "chat_new", input, |tx| {
+            let new =
+                new.ok_or_else(|| CoreError::Invalid("Choose a model and try again.".into()))?;
+            let model = model_name(&new.model)?;
             let tuning = as_text(&usual_of(tx.conn, &new.place, &model)?)?;
             let (program, account, mac_model) = columns_of(&new.place);
             tx.conn.execute(

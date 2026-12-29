@@ -73,7 +73,8 @@ struct Answer {
     words: String,
     letters: usize,
     ending: Option<SaidState>,
-    stopping: Option<std::sync::mpsc::SyncSender<bool>>,
+    // Stop holds the gate. From this byte on, it saves the words itself.
+    stopping: Option<(std::sync::mpsc::SyncSender<bool>, usize)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -143,7 +144,7 @@ impl App {
                 *current = false;
             }
             for answer in book.answers.values() {
-                if let Some(ack) = &answer.stopping {
+                if let Some((ack, _)) = &answer.stopping {
                     // Stop is waiting with the program in hand. End it now.
                     let _ = ack.try_send(false);
                 }
@@ -288,14 +289,16 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
     };
     let result = match op {
         ChatOp::New { model } => {
-            let m = talks.book().choice(model)?.clone();
-            let chat = store.chat_new(
-                ctx,
-                &NewChat {
+            let new = if repeat {
+                None
+            } else {
+                let m = talks.book().choice(model)?.clone();
+                Some(NewChat {
                     model: m.name,
                     place: m.place,
-                },
-            )?;
+                })
+            };
+            let chat = store.chat_new_from_list(ctx, model, new.as_ref())?;
             let mut book = talks.book();
             if !repeat && !book.paused {
                 book.waiting.push_back((chat, Request::Begin));
@@ -571,14 +574,18 @@ fn changed(app: &App, chat: i64) {
 }
 
 fn finish(app: &App, chat: i64, end: SaidState) -> Result<(), CoreError> {
-    let (id, end) = {
+    let (id, end, last) = {
         let mut book = app.talks.book();
         let Some(answer) = book.answers.get_mut(&chat) else {
             return Ok(());
         };
-        (answer.id, answer.ending.get_or_insert(end).clone())
+        let last = match &answer.stopping {
+            Some((_, at)) => answer.words[*at..].to_owned(),
+            None => String::new(),
+        };
+        (answer.id, answer.ending.get_or_insert(end).clone(), last)
     };
-    app.store.chat_said(id, end)?;
+    app.store.chat_said_with_last(id, end, last)?;
     let mut book = app.talks.book();
     book.save_failed = false;
     if let Some(answer) = book.answers.remove(&chat) {
@@ -631,7 +638,7 @@ fn stop(app: &App, chat: i64, how: Stop) -> Result<(), CoreError> {
                 if answer.ending.is_some() {
                     return false;
                 }
-                answer.stopping = Some(ack);
+                answer.stopping = Some((ack, answer.words.len()));
                 true
             });
         book.set(app, chat, ChatState::Quiet);
@@ -863,7 +870,11 @@ fn send(app: &Arc<App>, chat: i64, request: Request, run: ChatToRun) -> Result<(
         .ok_or_else(problem)?
         .spoke;
     if run.their_id.is_none() && !spoke {
-        let prior = store.chat_so_far(chat, MAX_TEXT).map_err(|_| problem())?;
+        let prior = match request {
+            Request::Again { go_on: false, .. } => store.chat_before(chat, owner.id, MAX_TEXT),
+            _ => store.chat_so_far(chat, MAX_TEXT),
+        }
+        .map_err(|_| problem())?;
         if !prior.is_empty() {
             words = format!("{prior}\n\n{}", Store::chat_new_message(&words));
             store.chat_note(chat, COPY).map_err(|_| problem())?;
@@ -916,6 +927,22 @@ impl Answer {
             ending: None,
             stopping: None,
         }
+    }
+
+    /// Keep only what fits, and say whether it all did.
+    fn append(&mut self, words: &mut String) -> bool {
+        words.retain(|c| c != '\0');
+        let room = MAX_TEXT.saturating_sub(self.letters);
+        let too_long = words.char_indices().nth(room).map(|(at, _)| at);
+        if let Some(at) = too_long {
+            words.truncate(at);
+        }
+        if !words.is_empty() {
+            self.words.push_str(words);
+            self.letters += words.chars().count();
+            self.piece += 1;
+        }
+        too_long.is_none()
     }
 }
 
@@ -1131,15 +1158,22 @@ fn refused_words(app: &App, ids: &[i64]) {
 }
 
 /// Called from the program's reader. A stop waits for the acknowledgement
-/// with this chat's gate held, so let that one reply through first.
+/// with this chat's gate held, so keep the last words and let the reply through.
 pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
     {
-        let book = app.talks.book();
-        if let Some(a) = book.answers.get(&chat)
+        let mut book = app.talks.book();
+        if let Some(a) = book.answers.get_mut(&chat)
             && a.id == id
-            && let Some(ack) = &a.stopping
+            && let Some((ack, _)) = &a.stopping
         {
+            if a.ending.is_some() {
+                return false;
+            }
             match heard {
+                Heard::Words(mut words) => {
+                    a.append(&mut words);
+                    return true;
+                }
                 Heard::TurnEnded => {
                     let _ = ack.try_send(true);
                 }
@@ -1148,6 +1182,7 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
                 }
                 _ => return true,
             }
+            a.ending = Some(SaidState::Stopped);
             return false;
         }
     }
@@ -1183,19 +1218,11 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
         }
         Heard::Thinks => return true,
         Heard::Words(mut words) => {
-            words.retain(|c| c != '\0');
             let Some(answer) = book.answers.get_mut(&chat) else {
                 return false;
             };
-            let room = MAX_TEXT.saturating_sub(answer.letters);
-            let too_long = words.char_indices().nth(room).map(|(at, _)| at);
-            if let Some(at) = too_long {
-                words.truncate(at);
-            }
+            let fits = answer.append(&mut words);
             if !words.is_empty() {
-                answer.words.push_str(&words);
-                answer.letters += words.chars().count();
-                answer.piece += 1;
                 book.save_at = Some(Instant::now() + Duration::from_millis(500));
                 drop(book);
                 app.talks.news.send_replace(());
@@ -1213,7 +1240,7 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
                 }
                 book = app.talks.book();
             }
-            if too_long.is_none() {
+            if fits {
                 return true;
             }
             SaidState::Failed("The answer is too long. Ask for a shorter one.".into())

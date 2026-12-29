@@ -902,6 +902,48 @@ async fn a_pause_after_two_pieces_leaves_both_on_disk() {
 }
 
 #[tokio::test]
+async fn a_repeated_new_chat_needs_no_model_list_but_must_match_the_first_request() {
+    let (s, page, fake) = talking();
+    let models = s.call(&page, chats(json!("models"))).await.ok();
+    let new = |i: usize| chats(json!({"new":{"model":models[i]["id"]}}));
+    let id = Uuid::new_v4();
+    let first = s.repeat(&page, id, new(0)).await.ok();
+    let (s, page) = again(s, &fake);
+    assert_eq!(s.repeat(&page, id, new(0)).await.ok(), first);
+    for changed in [new(1), say(first.as_i64().unwrap(), "different")] {
+        let why = s.repeat(&page, id, changed).await.refused(400);
+        assert!(why.contains("different request"), "{why}");
+    }
+    assert_eq!(fake.looks(), 1);
+    assert_eq!(fake.begun(), [first.as_i64().unwrap()]);
+    assert!(fake.sent().is_empty());
+}
+
+#[tokio::test]
+async fn ask_again_after_a_restart_sends_the_question_once_without_its_old_answer() {
+    let (s, page, fake) = talking();
+    let chat = begin(&s, &page).await;
+    for (question, reply) in [
+        ("first question", "earlier answer"),
+        ("try this", "old answer"),
+    ] {
+        fake.prepare(vec![Heard::Words(reply.into()), Heard::TurnEnded]);
+        s.call(&page, say(chat, question)).await.ok();
+        ended(&s, chat).await;
+    }
+    let (s, page) = again(s, &fake);
+    s.call(&page, chats(json!({"ask_again":{"chat":chat}})))
+        .await
+        .ok();
+    let sent = fake.sent();
+    let words = &sent[2].words;
+    assert!(words.contains("first question") && words.contains("earlier answer"));
+    assert_eq!(words.matches("try this").count(), 1, "{words}");
+    assert!(!words.contains("old answer"), "{words}");
+    assert!(words.ends_with("try this"));
+}
+
+#[tokio::test]
 async fn a_repeated_ask_after_a_restart_does_not_send_anything() {
     let (s, page, fake) = talking();
     let chat = begin(&s, &page).await;
@@ -2418,6 +2460,30 @@ async fn a_crash_in_one_round_of_the_clock_leaves_it_ticking() {
 }
 
 #[test]
+fn words_before_the_stop_acknowledgement_stay_with_the_answer() {
+    let slow = Arc::new(Slow {
+        ignores_stop: true,
+        ..Slow::default()
+    });
+    let s = Open::with(|given| given.talk_with = Some(slow.clone()));
+    slow.inner.prepare(vec![]);
+    let chat = run(&s);
+    slow.inner.reply(chat, Heard::Words("first".into()));
+    let pending = send_without_waiting(&s, &chats(json!({"stop":{"chat":chat}})));
+    common::open::until("a stop", || slow.stopping.load(Ordering::SeqCst));
+    slow.inner.reply(chat, Heard::Words(" and ".into()));
+    slow.inner.reply(chat, Heard::Words("last".into()));
+    slow.inner.reply(chat, Heard::TurnEnded);
+    common::open::got(&mut std::io::BufReader::new(pending))
+        .0
+        .ok();
+    assert!(slow.inner.ended().is_empty());
+    let said = s.store.chat(chat, None).unwrap().said;
+    assert_eq!(said[1].state, SaidState::Stopped);
+    assert_eq!(said[1].words, "first and last");
+}
+
+#[test]
 fn a_program_that_ignores_stop_ends_and_its_words_are_saved() {
     let slow = Arc::new(Slow {
         ignores_stop: true,
@@ -2428,14 +2494,19 @@ fn a_program_that_ignores_stop_ends_and_its_words_are_saved() {
     let chat = run(&s);
     slow.inner.reply(chat, Heard::Words("part".into()));
     let start = Instant::now();
-    s.asks(&json!({"chats":{"stop":{"chat":chat}}})).ok();
+    let pending = send_without_waiting(&s, &chats(json!({"stop":{"chat":chat}})));
+    common::open::until("a stop", || slow.stopping.load(Ordering::SeqCst));
+    slow.inner.reply(chat, Heard::Words(" two".into()));
+    common::open::got(&mut std::io::BufReader::new(pending))
+        .0
+        .ok();
     let took = start.elapsed();
     assert!(
         took >= Duration::from_millis(500) && took < Duration::from_secs(5),
         "{took:?}"
     );
     assert_eq!(slow.inner.ended(), [chat]);
-    assert_eq!(s.store.chat(chat, None).unwrap().said[1].words, "part");
+    assert_eq!(s.store.chat(chat, None).unwrap().said[1].words, "part two");
     assert_eq!(
         s.store.chat(chat, None).unwrap().said[1].state,
         SaidState::Stopped
