@@ -320,6 +320,8 @@ pub enum Since {
         issues: u32,
         /// Comments that were written since and aren't in the trash now, on such issues.
         comments: u32,
+        /// Messages the owner sent in chats that aren't in the trash now.
+        chat_messages: u32,
         /// Everything else in the history.
         others: u32,
     },

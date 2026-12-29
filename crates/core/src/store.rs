@@ -95,11 +95,17 @@ pub struct Store {
 
 /// While this is there, the store that gave it takes no changes. See
 /// `Store::take_no_changes`.
-pub(crate) struct NoChanges(Arc<AtomicBool>);
+pub(crate) struct NoChanges {
+    paused: Arc<AtomicBool>,
+    pub(crate) resume: Option<Box<dyn FnOnce() + Send + Sync>>,
+}
 
 impl Drop for NoChanges {
     fn drop(&mut self) {
-        self.0.store(false, Ordering::SeqCst);
+        self.paused.store(false, Ordering::SeqCst);
+        if let Some(resume) = self.resume.take() {
+            resume();
+        }
     }
 }
 
@@ -312,7 +318,10 @@ impl Store {
         {
             return Err(CoreError::GoingBack);
         }
-        let taken = NoChanges(Arc::clone(&self.no_changes));
+        let taken = NoChanges {
+            paused: Arc::clone(&self.no_changes),
+            resume: None,
+        };
         // An upload that has noted its file must finish giving it its name first.
         let _naming = self.naming.lock().unwrap_or_else(PoisonError::into_inner);
         let writer = lock(&self.writer);

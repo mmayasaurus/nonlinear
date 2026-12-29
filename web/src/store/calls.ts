@@ -137,9 +137,8 @@ interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
   who_works: number[]
 }
 
-type OtherWindowOp = Exclude<WindowOp, { chats: ChatOp }>
-
-interface WindowAnswers extends Record<Name<OtherWindowOp>, unknown> {
+interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
+  chats: ChatAnswers
   rows: RowsPage
   basics: Basics
   history: HistoryLine[]
@@ -270,24 +269,23 @@ const ownerKinds = {
   back_up_now: 'once',
 } as const satisfies Record<Name<OwnerOp>, Kind>
 
-const chatKinds = {
-  models: 'looks',
-  list: 'looks',
-  open: 'looks',
-  new: 'changes',
-  say: 'changes',
-  go_on: 'changes',
-  ask_again: 'changes',
-  // A second stop could end the next answer.
-  stop: 'once',
-  tune: 'changes',
-  model: 'changes',
-  rename: 'changes',
-  usual: 'changes',
-  who_works: 'looks',
-} as const satisfies Record<Name<ChatOp>, Kind>
-
 const windowKinds = {
+  chats: {
+    models: 'looks',
+    list: 'looks',
+    open: 'looks',
+    new: 'changes',
+    say: 'changes',
+    go_on: 'changes',
+    ask_again: 'changes',
+    // A second stop could end the next answer.
+    stop: 'once',
+    tune: 'changes',
+    model: 'changes',
+    rename: 'changes',
+    usual: 'changes',
+    who_works: 'looks',
+  },
   rows: 'looks',
   basics: 'looks',
   history: 'looks',
@@ -335,12 +333,14 @@ const windowKinds = {
   take_away_leftover: 'once',
   before_going_back: 'looks',
   go_back: 'once',
-} as const satisfies Record<Name<OtherWindowOp>, Kind>
+} as const satisfies {
+  [K in Name<WindowOp>]: K extends 'chats' ? Record<Name<ChatOp>, Kind> : Kind
+}
 
 type Looks<O, Table> = O extends unknown ? Table[Name<O> & keyof Table] extends 'looks' ? O : never : never
 export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>, typeof kinds>
-  | { window: Looks<OtherWindowOp, typeof windowKinds> }
-  | { window: { chats: Looks<ChatOp, typeof chatKinds> } }
+  | { window: Looks<WindowOp, typeof windowKinds> }
+  | { window: { chats: Looks<ChatOp, typeof windowKinds.chats> } }
 
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp>>(['pick_folder', 'save_as'])
@@ -358,16 +358,17 @@ export function callName(op: Op): string {
 
 export function kindOf(op: Op): Kind {
   if (typeof op === 'object' && 'window' in op && typeof op.window === 'object' && 'chats' in op.window) {
-    return chatKinds[nameOf(op.window.chats) as Name<ChatOp>]
+    return windowKinds.chats[nameOf(op.window.chats) as Name<ChatOp>]
   }
   const name = callName(op)
-  const of: Partial<Record<string, Kind>> =
+  const of: Partial<Record<string, Kind | typeof windowKinds.chats>> =
     typeof op === 'object' && 'owner' in op
       ? ownerKinds
       : typeof op === 'object' && 'window' in op
         ? windowKinds
         : kinds
-  return of[name] ?? 'once'
+  const kind = of[name]
+  return typeof kind === 'string' ? kind : 'once'
 }
 
 export function takesItsTime(op: Op): boolean {

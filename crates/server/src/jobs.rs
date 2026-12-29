@@ -78,10 +78,7 @@ impl Jobs {
         });
         // Another program can have been in the middle of saving when it was tried at the
         // start. What went wrong then is in the log already.
-        attempt(&self.app, "telling the owner", false, |store| {
-            store.tell_cut_off()
-        });
-        forget_what_was_told(&self.app);
+        tell_and_mark_chats(&self.app, false);
         let now = match catch_unwind(AssertUnwindSafe(|| self.app.store.now())) {
             Ok(now) => now,
             Err(_) => return Folder::InPlace,
@@ -327,7 +324,21 @@ pub(crate) fn tell_what_was_found(app: &App) {
              that hasn't worked yet",
         );
     }
-    attempt(app, "telling the owner", true, |store| store.tell_cut_off());
+    tell_and_mark_chats(app, true);
+}
+
+fn tell_and_mark_chats(app: &App, say_so: bool) {
+    let told = attempt(app, "telling the owner", say_so, |store| {
+        store.tell_cut_off()
+    });
+    let last = app.interrupted_through.load(Ordering::SeqCst);
+    if told && last != 0 {
+        attempt(app, "saving interrupted chats", say_so, |store| {
+            store.chats_cut_off_through(last)?;
+            app.interrupted_through.store(0, Ordering::SeqCst);
+            Ok(())
+        });
+    }
     forget_what_was_told(app);
 }
 

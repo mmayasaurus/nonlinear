@@ -261,8 +261,12 @@ pub struct DecisionStays {
 pub struct Emptied {
     /// How many of the things that were chosen are gone.
     pub removed: u32,
-    /// Nothing of them is left in the database, or in the files of what was attached. If not,
-    /// see `Trash::unfinished` and `Trash::files_that_stay`.
+    /// Nothing is left in the database or among the attached files. What stays is listed
+    /// in `Trash::unfinished` and `Trash::files_that_stay`.
+    ///
+    /// When emptying chats this is also false if a chat folder stays, even from an earlier
+    /// emptying. Neither list shows these folders. Nonlinear tries again at the next start
+    /// and whenever the owner empties chats from the trash.
     ///
     /// Backups and older copies of the database still have them: see `Trash`. And some words
     /// belong to what is still there, so they stay with that:

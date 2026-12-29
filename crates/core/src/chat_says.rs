@@ -44,7 +44,7 @@ const BEGINNING: usize = 2000;
 /// How often `shown` looks for what means nothing before it leaves out everything invisible.
 const ROUNDS: usize = 4;
 /// The answers that are still coming, the oldest first. An index has the same condition.
-const COMING: &str = "SELECT id FROM chat_said WHERE state = 'coming' ORDER BY id";
+const COMING: &str = "SELECT id FROM chat_said WHERE state = 'coming' AND id <= ?1 ORDER BY id";
 
 /// The words of answers that have come and aren't saved yet.
 #[derive(Default)]
@@ -430,6 +430,18 @@ impl Store {
     /// of the words is saved in the same change. Says no if it had ended already, or is
     /// gone. For the server only.
     pub fn chat_said(&self, said: i64, state: SaidState) -> Result<bool, CoreError> {
+        self.chat_said_with_last(said, state, String::new())
+    }
+
+    /// Words heard while waiting for Stop go in the same change as the end.
+    /// If the change fails, the server can give them again without doubling them.
+    pub fn chat_said_with_last(
+        &self,
+        said: i64,
+        state: SaidState,
+        mut last: String,
+    ) -> Result<bool, CoreError> {
+        last.retain(|c| c != '\0');
         let (state, why) = match state {
             SaidState::Whole => ("whole", None),
             SaidState::Stopped => ("stopped", None),
@@ -450,6 +462,9 @@ impl Store {
                     return Ok(false);
                 }
                 taken.save(tx.conn, tx.now, Some(said))?;
+                if !last.is_empty() {
+                    add_words(tx.conn, &BTreeMap::from([(said, last)]))?;
+                }
                 end_answer(tx, said, state, why.as_deref(), false)
             })
         })?;
@@ -515,10 +530,15 @@ impl Store {
     /// Once, at the start of the server, before anything answers. Gives back how many there
     /// were. A message that still waits stays so: nobody sends it by itself after a start.
     pub fn chats_were_cut_off(&self) -> Result<u32, CoreError> {
-        self.write(&SYSTEM, "chats_were_cut_off", &(), |tx| {
+        self.chats_cut_off_through(i64::MAX)
+    }
+
+    /// If a warning had to be saved first, leave answers begun since this start alone.
+    pub fn chats_cut_off_through(&self, last: i64) -> Result<u32, CoreError> {
+        self.write(&SYSTEM, "chats_were_cut_off", &last, |tx| {
             let mut statement = tx.conn.prepare(COMING)?;
             let coming = statement
-                .query_map([], |r| r.get(0))?
+                .query_map([last], |r| r.get(0))?
                 .collect::<Result<Vec<i64>, _>>()?;
             for said in &coming {
                 end_answer(tx, *said, "stopped", None, true)?;
@@ -539,9 +559,14 @@ impl Store {
     /// What still waits to be sent isn't in it, and neither is an answer that is still
     /// coming, nor a line of Nonlinear's own.
     pub fn chat_so_far(&self, id: i64, most: usize) -> Result<String, CoreError> {
+        self.chat_before(id, i64::MAX, most)
+    }
+
+    /// Ask Again needs only what was said before the question.
+    pub fn chat_before(&self, id: i64, before: i64, most: usize) -> Result<String, CoreError> {
         self.read(|conn| {
             there(conn, id)?;
-            so_far(conn, id, most)
+            so_far(conn, id, before, most)
         })
     }
 
@@ -862,12 +887,12 @@ fn indented(text: &str, room: usize) -> String {
 }
 
 /// See `Store::chat_so_far`.
-fn so_far(conn: &Connection, chat: i64, most: usize) -> Result<String, CoreError> {
+fn so_far(conn: &Connection, chat: i64, before: i64, most: usize) -> Result<String, CoreError> {
     // What was sent and what was answered, as far as it has words.
-    const IN_IT: &str = "chat_id = ?1 AND said_by IN ('owner', 'model')
+    const IN_IT: &str = "chat_id = ?1 AND id < ?2 AND said_by IN ('owner', 'model')
          AND state IN ('whole', 'stopped', 'failed') AND words <> ''";
     let count = format!("SELECT count(*) FROM chat_said WHERE {IN_IT}");
-    let all: u32 = conn.query_row(&count, [chat], |r| r.get(0))?;
+    let all: u32 = conn.query_row(&count, [chat, before], |r| r.get(0))?;
     let all = all as usize;
     if all == 0 {
         return Ok(String::new());
@@ -875,7 +900,7 @@ fn so_far(conn: &Connection, chat: i64, most: usize) -> Result<String, CoreError
     let mut statement = conn.prepare(&format!(
         "SELECT said_by, state, words FROM chat_said WHERE {IN_IT} ORDER BY id DESC"
     ))?;
-    let mut rows = statement.query([chat])?;
+    let mut rows = statement.query([chat, before])?;
     let (mut blocks, mut long) = (Vec::new(), 0);
     while let Some(row) = rows.next()? {
         let (by, state): (String, String) = (row.get(0)?, row.get(1)?);

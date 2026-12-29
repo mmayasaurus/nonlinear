@@ -2050,6 +2050,7 @@ fn the_backups_and_going_back_to_one() {
     let since = Since::Counted {
         issues: 1,
         comments: 0,
+        chat_messages: 0,
         others: 0,
     };
     assert_eq!((before.since, before.working), (since, 0));

@@ -35,10 +35,6 @@ impl Store {
             still_here(tx.conn, ctx.actor)?;
             if for_issue {
                 tx.conn.execute(
-                    "DELETE FROM file_senders WHERE at<=?1",
-                    [tx.now - UNATTACHED],
-                )?;
-                tx.conn.execute(
                     "INSERT INTO file_senders(sha,sender,at) VALUES(?1,?2,?3)
                      ON CONFLICT(sha,sender) DO UPDATE SET at=excluded.at",
                     params![sha, ctx.actor.author()?, tx.now],
@@ -57,8 +53,15 @@ impl Store {
     /// since. For whoever runs the store, once in a while.
     pub fn forget_unattached(&self) -> Result<(), CoreError> {
         let now = self.now();
-        let old = self.read(|conn| sent_before(conn, now - UNATTACHED))?;
-        if old.is_empty() || !self.is_in_place() {
+        let (old, receipts) = self.read(|conn| {
+            let receipts: bool = conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM file_senders WHERE at <= ?1)",
+                [now - UNATTACHED],
+                |r| r.get(0),
+            )?;
+            Ok((sent_before(conn, now - UNATTACHED)?, receipts))
+        })?;
+        if (old.is_empty() && !receipts) || !self.is_in_place() {
             return Ok(());
         }
         let taken = self.while_nobody_writes(|conn| {
@@ -75,6 +78,10 @@ impl Store {
             if self.is_going_back() {
                 return Ok(());
             }
+            tx.conn.execute(
+                "DELETE FROM file_senders WHERE at <= ?1",
+                [now - UNATTACHED],
+            )?;
             // A note stays as long as its file, or nobody would ever take that away.
             for (sha, written) in &old {
                 let gone = written_at(self.dir(), sha) != Some(*written);
