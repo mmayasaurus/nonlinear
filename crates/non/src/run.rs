@@ -219,15 +219,14 @@ impl Run<'_> {
         };
         let most = longest(LONGEST, "NON_TEST_LONGEST");
         let mut retried = false;
-        let (follow, crew, runs_on) = loop {
+        let (follow, runs_on) = loop {
             let mut client = Client::hurried(home.clone(), most);
             if let Err(why) = client.inherit_number(&named) {
                 return Err(format!("{why}\nNothing was started.").into());
             }
-            let mut crew = None;
             let mut runs_on = None;
             let mut follow = Follow::new(&place);
-            let mut signed = sign_on(client, &named, &mut follow, most, &mut crew, &mut runs_on);
+            let mut signed = sign_on(client, &named, &mut follow, most, &mut runs_on);
             if follow.folder.is_some() && matches!(signed, Err(Trouble::Later(_))) {
                 // Our wait can end before the client gets to check the folder again.
                 let home = home.clone();
@@ -263,7 +262,7 @@ impl Run<'_> {
                     false
                 }
             };
-            break (follow, crew, runs_on);
+            break (follow, runs_on);
         };
         if !follow.start(process::id(), &home) {
             // Then nothing will be heard of this run by itself, and it mustn't look as if.
@@ -276,7 +275,7 @@ impl Run<'_> {
 
         let mut command = Command::new(program);
         command.env_remove(place::RUN_CREW);
-        if let Some(crew) = crew {
+        if let Some(crew) = follow.crew {
             command.env(
                 place::RUN_CREW,
                 serde_json::to_string(&crew)
@@ -376,7 +375,6 @@ fn sign_on(
     named: &Named,
     follow: &mut Follow,
     most: Duration,
-    crew: &mut Option<crate::client::RunCrew>,
     runs_on: &mut Option<RunsOn>,
 ) -> Result<(), Trouble> {
     let until = Instant::now() + longest(BEFORE, "NON_TEST_BEFORE");
@@ -388,22 +386,30 @@ fn sign_on(
         (client, key)
     })
     .ok_or_else(late)?;
-    follow.key = local;
+    let missing = matches!(local, Ok(None)) && client.crew.is_some();
+    follow.key = local.ok().flatten();
     follow.folder = client.folder;
     let place = &mut follow.place;
-    *crew = client.crew.clone();
+    follow.crew = client.crew.clone();
     let name = named.name.clone();
     let left = || most.saturating_sub(started.elapsed());
-    let (mut client, who) = within(left(), move || {
-        let who = client.sign_in(Some(&name), Duration::ZERO);
-        (client, who)
-    })
-    .ok_or_else(late)?;
-    *crew = client.crew.clone();
-    if who.map_err(trouble)? != SignedIn::Crew {
+    // A missing number already rules out a start. Only retirement is still in question.
+    let who = if missing {
+        SignedIn::Unknown
+    } else {
+        let (back, who) = within(left(), move || {
+            let who = client.sign_in(Some(&name), Duration::ZERO);
+            (client, who)
+        })
+        .ok_or_else(late)?;
+        client = back;
+        follow.crew = client.crew.clone();
+        who.map_err(trouble)?
+    };
+    if who != SignedIn::Crew {
         let here = place.clone();
         let name = named.name.clone();
-        let by_name = crew.is_none();
+        let by_name = follow.crew.is_none();
         let (retired_name, left_out) = within(left(), move || {
             let retired = client.retired(&here, &name);
             let left_out = if retired.is_none() && by_name {
@@ -419,7 +425,7 @@ fn sign_on(
             failed.message.push_str("\nNothing was started.");
             return Err(Trouble::Stop(failed.into()));
         }
-        if crew.is_some() {
+        if follow.crew.is_some() {
             return Err(Trouble::Stop(
                 format!("{}\nNothing was started.", crate::client::LOST_NUMBER).into(),
             ));

@@ -1020,8 +1020,23 @@ fn a_server_that_is_closed_keeps_nobody_from_working() {
 /// somebody else can have the old name.
 #[test]
 fn a_companion_keeps_the_key_from_the_start_even_when_the_server_is_away() {
+    companion_after_rename(true);
+}
+
+#[test]
+fn a_run_can_pass_its_number_to_the_companion_before_the_key_file_exists() {
+    companion_after_rename(false);
+}
+
+fn companion_after_rename(has_key: bool) {
     let (dir, mut command) = stand_in();
     let home = dir.path().join("home");
+    if !has_key {
+        fs::rename(home.join("keys.json"), home.join("before")).unwrap();
+        fs::write(home.join("nonlinear.lock"), "").unwrap();
+        let folder = nonlinear_wire::FolderId::of(&home).unwrap();
+        command.env("NONLINEAR_CREW", json!([folder, 1, "AGENT-A"]).to_string());
+    }
     command.args([
         "run",
         "--stdin",
@@ -1034,7 +1049,8 @@ fn a_companion_keeps_the_key_from_the_start_even_when_the_server_is_away() {
     assert_eq!(written(&dir.path().join("work/started")), "yes\n");
     fs::write(
         home.join("keys.json"),
-        json!({"AGENT-A":"another","AGENT-B":"key"}).to_string(),
+        json!({"crew:2":"AGENT-A","AGENT-A":"another","crew:1":"AGENT-B","AGENT-B":"key"})
+            .to_string(),
     )
     .unwrap();
     let fake = Fake::on(&home, |_| {
@@ -1275,6 +1291,31 @@ fn a_run_asks_again_for_the_account_after_going_back_but_only_once() {
             asks[0].header("authorization"),
             asks[1].header("authorization")
         );
+    }
+}
+
+#[test]
+fn a_lost_crew_number_stops_a_run_even_without_an_answer() {
+    let results = [
+        (false, json!({})),
+        (false, json!({"AGENT-A":"other"})),
+        (true, json!({"crew:2":"AGENT-A", "AGENT-A":"other"})),
+    ]
+    .map(|(silent, keys)| {
+        let (dir, mut command) = stand_in();
+        let home = dir.path().join("home");
+        fs::write(home.join("nonlinear.lock"), "").unwrap();
+        fs::write(home.join("keys.json"), keys.to_string()).unwrap();
+        let _server = silent.then(|| Fake::without_proof(&home, |_| Answer::Silence));
+        let folder = nonlinear_wire::FolderId::of(&home).unwrap();
+        command
+            .env("NONLINEAR_CREW", json!([folder, 1, "AGENT-A"]).to_string())
+            .args(["run", "--", "/bin/echo", "started"]);
+        run(command, None)
+    });
+    for said in &results {
+        assert_eq!((said.code, said.out.as_str()), (Some(1), ""), "{results:?}");
+        assert!(said.err.contains("crew member") && said.err.contains("Nothing was started."));
     }
 }
 
@@ -1784,6 +1825,37 @@ fn a_companion_that_is_told_no_data_folder_follows_nobody() {
             .unwrap();
         assert_eq!(String::from_utf8_lossy(&followers.stdout), "", "{words:?}");
     }
+}
+
+#[test]
+fn a_companion_started_before_its_key_exists_signs_on_by_number() {
+    let (dir, command) = stand_in();
+    let home = dir.path().join("home");
+    fs::rename(home.join("keys.json"), home.join("before")).unwrap();
+    fs::write(home.join("nonlinear.lock"), "").unwrap();
+    let folder = nonlinear_wire::FolderId::of(&home).unwrap();
+    let mut program = Running(Command::new("sleep").arg("600").spawn().unwrap());
+    let follow = json!({
+        "crew":[folder, 1, "AGENT-A"], "folder":folder, "signed_on":false, "every":20,
+        "place":{"program":"sleep", "folder":dir.path(), "session":"run-1"},
+    });
+    let mut companion = follows(command, program.0.id(), &follow);
+    let keys = json!({"crew:1":"AGENT-B","AGENT-B":"first","crew:2":"AGENT-A","AGENT-A":"other"});
+    fs::write(home.join("keys.json"), keys.to_string()).unwrap();
+    let fake = Fake::on(&home, |_| Answer::ok(Value::Null));
+    until("a late sign-on", || !fake.asked().is_empty());
+    fs::write(home.join("keys.json"), "{}").unwrap();
+    program.0.kill().unwrap();
+    program.0.wait().unwrap();
+    assert!(companion.0.wait().unwrap().success());
+    let asked = fake.asked();
+    assert_eq!(asked[0].json()["op"]["sign_on"]["wrapped"], true);
+    assert!(asked.len() >= 2);
+    assert!(
+        asked
+            .iter()
+            .all(|s| s.header("authorization") == Some("Bearer first"))
+    );
 }
 
 #[test]

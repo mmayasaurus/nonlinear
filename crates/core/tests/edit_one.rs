@@ -512,6 +512,30 @@ fn linking_to_an_issue_does_not_confirm_its_outside_mark() {
 }
 
 #[test]
+fn undoing_a_replacement_brings_back_the_warning_on_unchanged_words() {
+    for undo_mark in [false, true] {
+        let b = Bench::quick();
+        let id = b.issue("One");
+        let edit = |to, outside| {
+            let title = change(Field::Title, json!("One"), json!(to));
+            b.store
+                .edit_issue(&owner_ctx(), &id, &[title], Default::default(), outside)
+                .unwrap()[0]
+        };
+        let mark = edit("One", true);
+        let replacement = edit("My words", false);
+        if undo_mark {
+            b.store.undo(&owner_ctx(), mark, None).unwrap();
+            assert!(!view(&b, &id).outside);
+        }
+        b.store.undo(&owner_ctx(), replacement, None).unwrap();
+        let issue = view(&b, &id);
+        assert_eq!(issue.title, "One");
+        assert!(issue.outside, "undo_mark = {undo_mark}");
+    }
+}
+
+#[test]
 fn marking_alone_changes_the_time_and_can_be_undone() {
     let b = Bench::quick();
     let id = b.issue("One");

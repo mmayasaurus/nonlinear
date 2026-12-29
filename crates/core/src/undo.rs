@@ -256,11 +256,11 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     for (issue, change) in warnings {
         let mark = match change {
             _ if standing_warning(tx.conn, issue, taking_back)? => true,
-            _ if holds_outside_words(tx.conn, issue)? => true,
+            _ if holds_outside_words(tx.conn, issue, at)? => true,
             Some(before) => before,
             None => continue,
         };
-        if crate::edit_one::set_outside(tx, issue, mark)? {
+        if crate::edit_one::set_outside(tx, issue, mark, &[])? {
             let name = issue_name(tx.conn, issue)?;
             let what = if mark { "Restored" } else { "Removed" };
             said.also.push((
@@ -269,7 +269,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
             ));
         } else if change.is_some() && newest_event(tx.conn)? > at {
             // Redo must check the warning even if it was already on or off.
-            crate::edit_one::confirm_outside(tx, issue, mark)?;
+            crate::edit_one::confirm_outside(tx, issue, mark, &[])?;
         }
     }
     said.ended.reverse();
@@ -335,7 +335,9 @@ fn standing_warning(
     Ok(false)
 }
 
-fn holds_outside_words(conn: &Connection, issue: i64) -> Result<bool, CoreError> {
+fn holds_outside_words(conn: &Connection, issue: i64, at: i64) -> Result<bool, CoreError> {
+    // For a text marked in place, the first replacement says what was marked.
+    // Only bringing those words back counts, not undoing the mark itself.
     Ok(conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM events e JOIN issues i ON i.id = e.issue_id
            WHERE e.issue_id = ?1 AND e.op = 'edit'
@@ -343,8 +345,17 @@ fn holds_outside_words(conn: &Connection, issue: i64) -> Result<bool, CoreError>
                OR (e.kind = 'issue.description'
                    AND e.after -> 'fields' ->> 'description' = i.description))
              AND EXISTS(SELECT 1 FROM events m WHERE m.step = e.step AND m.issue_id = e.issue_id
-                   AND m.kind = 'issue.outside' AND m.after ->> 'outside' = 1))",
-        [issue],
+                   AND m.kind = 'issue.outside' AND m.after ->> 'outside' = 1)
+         UNION ALL
+         SELECT 1 FROM events r JOIN events m ON m.issue_id = r.issue_id
+           WHERE r.issue_id = ?1 AND r.id > ?2 AND m.kind = 'issue.outside' AND m.op = 'edit'
+             AND ((r.kind = 'issue.title' AND m.after ->> 'title' = 1)
+               OR (r.kind = 'issue.description' AND m.after ->> 'description' = 1))
+             AND r.after -> 'fields' = (
+                 SELECT before -> 'fields' FROM events
+                 WHERE issue_id = ?1 AND kind = r.kind AND id > m.id AND id <= ?2
+                 ORDER BY id LIMIT 1))",
+        [issue, at],
         |row| row.get(0),
     )?)
 }

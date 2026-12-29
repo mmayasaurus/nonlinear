@@ -1,7 +1,7 @@
 //! Changing one issue and its relations together.
 
 use nonlinear_wire::{Change, Edit, Field, What};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::edit::{Purpose, edit_in};
 use crate::issues::{clean_area, outside_area, outside_label, touch};
@@ -73,7 +73,7 @@ impl Store {
                 }
             }
             edit_in(tx, &edits, Purpose::Change)?;
-            let marked = outside && set_outside(tx, issue.id, true)?;
+            let marked = outside && set_outside(tx, issue.id, true, changes)?;
             for (kind, (on, off)) in RELATIONS.into_iter().zip(links) {
                 set_relations(tx, &issue, kind, on, off)?;
             }
@@ -99,20 +99,43 @@ impl Store {
                     |row| row.get::<_, bool>(0),
                 )?
             {
-                confirm_outside(tx, issue.id, true)?;
+                confirm_outside(tx, issue.id, true, changes)?;
             }
             Ok(events)
         })
     }
 }
 
-pub(crate) fn confirm_outside(tx: &Tx, issue: i64, outside: bool) -> Result<(), CoreError> {
-    let same = json!({"with":true,"outside":outside});
+// An unchanged text has no event of its own. Remember which field was marked
+// without making another copy of the words.
+fn warning(outside: bool, changes: &[Change]) -> Value {
+    let mut mark = json!({"outside":outside});
+    for change in changes {
+        if matches!(change.field, Field::Title | Field::Description) {
+            mark[crate::edit_events::name_of(change.field)] = json!(true);
+        }
+    }
+    mark
+}
+
+pub(crate) fn confirm_outside(
+    tx: &Tx,
+    issue: i64,
+    outside: bool,
+    changes: &[Change],
+) -> Result<(), CoreError> {
+    let mut same = warning(outside, changes);
+    same["with"] = json!(true);
     tx.event("issue.outside", Some(issue), same.clone(), same)
 }
 
 /// Only a change of the mark itself gets a line of its own.
-pub(crate) fn set_outside(tx: &Tx, issue: i64, outside: bool) -> Result<bool, CoreError> {
+pub(crate) fn set_outside(
+    tx: &Tx,
+    issue: i64,
+    outside: bool,
+    changes: &[Change],
+) -> Result<bool, CoreError> {
     if tx.conn.execute(
         "UPDATE issues SET outside = ?2 WHERE id = ?1 AND outside <> ?2",
         (issue, outside),
@@ -123,7 +146,7 @@ pub(crate) fn set_outside(tx: &Tx, issue: i64, outside: bool) -> Result<bool, Co
     touch(tx, issue)?;
     let side = |marked| {
         if marked {
-            json!({"outside":true})
+            warning(true, changes)
         } else {
             json!(null)
         }

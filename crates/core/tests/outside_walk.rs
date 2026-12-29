@@ -35,6 +35,8 @@ fn walk(b: &Bench, steps: &[Step]) -> IssueView {
     }
     let mut events = Vec::new();
     let mut stands = vec![false; steps.len()];
+    let mut marked = Vec::new();
+    let mut had_outside_words = false;
     let mut issue = b.store.view_issue(&id).unwrap();
     for (n, step) in steps.iter().enumerate() {
         let edit = |field, outside, to: String| {
@@ -97,6 +99,11 @@ fn walk(b: &Bench, steps: &[Step]) -> IssueView {
             }
         };
         if let Some(&event) = made.first() {
+            match step {
+                Mark | Priority { outside: true } => marked.push((Title, issue.title.clone())),
+                MarkAndLabel => marked.push((Description, issue.description.clone())),
+                _ => {}
+            }
             // Each undo reverses its parent. The latest step on any branch
             // decides whether the original edit stands.
             events.push((event, decision));
@@ -108,10 +115,17 @@ fn walk(b: &Bench, steps: &[Step]) -> IssueView {
                 Outside(_) | Mark | MarkAndLabel | Priority { outside: true }
             )
         });
+        let before = issue;
         issue = b.store.view_issue(&id).unwrap();
-        let words = issue.title.starts_with("OUT ") || issue.description.starts_with("OUT ");
-        // With only marks and no outside words, the warning must also go away.
-        if outside || words || !steps[..=n].iter().any(|s| matches!(s, Outside(_))) {
+        let returned = matches!(step, Undo(_))
+            && ((issue.title != before.title && marked.contains(&(Title, issue.title.clone())))
+                || (issue.description != before.description
+                    && marked.contains(&(Description, issue.description.clone()))));
+        let words =
+            returned || issue.title.starts_with("OUT ") || issue.description.starts_with("OUT ");
+        had_outside_words |= words;
+        // Until outside words have appeared, undoing all the marks must clear the warning.
+        if outside || words || !had_outside_words {
             assert_eq!(issue.outside, outside || words, "{:?}", &steps[..=n]);
         }
     }
@@ -194,6 +208,15 @@ fn redoing_the_label_alone_restores_its_warning() {
     );
     assert_eq!(issue.labels, ["bug"]);
     assert!(issue.outside);
+}
+
+#[test]
+fn undo_only_brings_back_a_mark_on_the_text_that_returns() {
+    let b = Bench::quick();
+    for field in [Title, Description] {
+        let issue = walk(&b, &[MarkAndLabel, Own(field), Undo(0), Undo(1)]);
+        assert_eq!(issue.outside, field == Description);
+    }
 }
 
 #[test]
