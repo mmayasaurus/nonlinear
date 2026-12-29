@@ -183,7 +183,7 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 |---|---|---|---|
 | Top actions | `Add an agent` · `Pause all` · `Stop everything` | 1b (16), 5 (9, 13) | In sight |
 | Crew list & live strip | Agents grouped by shift (`On shift`, `Working`, `Resting`, `Out of plan`, `Off`, `Stopped`); live spend beside agents on an API key; clicking an agent opens its work strip and profile | 1b (16), 5 (8, 13), API keys (9), 9f (11d) | In sight (money) |
-| Talk between agents | `May agents talk to each other in rooms?` (`On` / `Off`) · `Limit back-and-forth` (turns / `No limit`) | 5 (4, 8) | Under "More options" |
+| Talk between agents | `May agents talk to each other in rooms?` (`On` / `Off`) · `Limit back-and-forth` (turns / `No limit`) | 5 (3, 13) | Under "More options" |
 | Cloud agents (Stage 10) | `Agents from outside` (active tickets, stays, `New ticket...`, time limit / `No limit`) | 10 (9) | In sight once used (rights) |
 
 #### 2.2 Who does what
@@ -366,28 +366,28 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 
 | Order | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|---|
-| 1 | Header bar | Breadcrumb (`Project > TST-14`) · Tabs (`Issue` / `Code`) · Bell (2) · `Who can see this` (9f) · `Ask about this` (6a) · Menu `...` (`Snooze`, `Copy as Markdown`, `Open in…` and `Copy for an agent` (9h), `History`, `Move team`, `Trash`) | 1b (11), 2 (11), 4 (3, 9), 6a (5), 9f (11e), 9h (19), 11 (6) | In sight (extra actions in `...` menu) |
-| 2 | Title & active status bars | Editable title · Active bars only when present: `From outside` (Stranger, 3), `Also on GitHub` conflict (3), `Nobody checked this` (own model alone, 12), `Who goes first` overlap (3), `Went on with [key]` (API keys), `Stuck` / `Needs your check` / `Open question` (1b), `Triage` (9a), `Passed to [person]` (`I'm on it` / `Ask [person]`, 9f), `Reminds you on...` (9h) | 1b (11), 3 (8, 9), 9a (5), 9f (7f), 9h (12), 12 (8), API keys (8) | In sight only when active |
-| 3 | Description & reactions | Full page description (Markdown -> Milkdown editor) · Reaction chips · Notes on some words (9h) | 1b (11), 4 (5, 9), 7 (11), 9h (18) | In sight |
+| 1 | Header bar | Breadcrumb (`Project > TST-14`) · Tabs (`Issue` / `Code`) · Bell (2) · `Who can see this` (9f) · `Ask about this` (6a) · Menu `...` (`Snooze`, `Copy as Markdown`, `Open in…` and `Copy for an agent` (9h), `History`, `Move team`, `Trash`) | 1b (10), 2 (11), 4 (3, 9), 6a (5), 9f (11e), 9h (19), 11 (6) | In sight (extra actions in `...` menu) |
+| 2 | Title & active status bars | Editable title · Active bars only when present: `From outside` (Stranger, 3), `Also on GitHub` conflict (3), `Nobody checked this` (own model alone, 12), `Who goes first` overlap (3), `Went on with [key]` (API keys), `Stuck` / `Needs your check` / `Open question` (1b), `Triage` (9a), `Passed to [person]` (`I'm on it` / `Ask [person]`, 9f), `Reminds you on...` (9h) | 1b (10), 3 (8, 9), 9a (5), 9f (7f), 9h (12), 12 (8), API keys (8) | In sight only when active |
+| 3 | Description & reactions | Full page description (Markdown -> Milkdown editor) · Reaction chips · Notes on some words (9h) | 1b (10), 4 (5, 9), 7 (11), 9h (18) | In sight |
 | 4 | Its way (`<Steps>`) | Steps bar (Plan, Build, Review, Merge, Afterwards), active round, findings, `Change the way...` | 6d (54) | In sight when a way is set |
 | 5 | Pull request & where the work is | Branch/worktree, PR state, checks, review threads, conflicts, preview link, PR chain & risk badge (9c), `Let [agent] merge it...` / `Merge` (3, 9c) | 3 (2, 4), 9b (15), 9c (2, 6, 10) | In sight when linked |
 | 6 | Done means | Checklist of proof items and their check state, with pictures before and after (9h) | 1b (10), 9h (24) | In sight |
 | 7 | Canvases | Attached canvases strip (preview thumbnails, open canvas) | 8 (7) | In sight when present |
-| 8 | Files & links | Attached files with versions, inline preview, edit-in-app, quiet `On this Mac` / place label · External links (1c) | 1b (11), 1c (4), 7 (18), Where work is saved (11e) | In sight when present |
+| 8 | Files & links | Attached files with versions, inline preview, edit-in-app, quiet `On this Mac` / place label · External links (1c) | 1b (10), 1c (4), 7 (18), Where work is saved (11e) | In sight when present |
 | 9 | Requests | `N people asked for this` (opens linked customer requests) | 9d (7) | In sight when present |
-| 10 | Relations | `Blocks`, `Is blocked by`, `Belongs to`, `Sub-issues` (with Hill position, 9b), `Same as`, `Has to do with` · `Named in` (9h) | 1b (11), 9b (18), 9h (10) | In sight when present (Add button always there) |
+| 10 | Relations | `Blocks`, `Is blocked by`, `Belongs to`, `Sub-issues` (with Hill position, 9b), `Same as`, `Has to do with` · `Named in` (9h) | 1b (10), 9b (18), 9h (10) | In sight when present (Add button always there) |
 | 11 | Pinned chats, cloud run & helper notes | Pinned chats (12) · Cloud run status (API keys Part B) · Folded `Helper asked` lines (12b) | 12 (9b, 15b), API keys (15) | Pinned chats & live cloud run in sight; helper lines folded |
-| 12 | Talk and history (Issue's room) | Comments with `@name` delivery states, reactions (4), `Make an issue / decision / fact` (5), `Hide settled` toggle (5), the answer that settled it and `Sum up` (9h), composer with the `Also on GitHub` switch (3; for whoever may, see A repository's page), handoffs & history link | 1b (11), 3 (8), 4 (5, 9), 5 (5, 11, 11b), 9h (17) | In sight (settled threads folded) |
+| 12 | Talk and history (Issue's room) | Comments with `@name` delivery states, reactions (4), `Make an issue / decision / fact` (5), `Hide settled` toggle (5), the answer that settled it and `Sum up` (9h), composer with the `Also on GitHub` switch (3; for whoever may, see A repository's page), handoffs & history link | 1b (10), 3 (8), 4 (5, 9), 5 (5, 11, 11b), 9h (17) | In sight (settled threads folded) |
 
 ### 6.2 Right side panel (top to bottom)
 
 | Order | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|---|
-| 1 | Claim card | Who has it, since when, last heard, key & live run spend (API keys), joined agents (6d), `Away until...` (9f), `End claim`, `Give it to...`, `Go on with somebody else now` (6c) | 1b (11), 5 (13), 6c (38), 6d (53), 9f (7f), API keys (9) | In sight |
-| 2 | Core properties | `Status`, `Priority`, `Owner`, `Labels`, `Project`, `Area`, `Type`, `Due` | 1b (11) | In sight |
+| 1 | Claim card | Who has it, since when, last heard, key & live run spend (API keys), joined agents (6d), `Away until...` (9f), `End claim`, `Give it to...`, `Go on with somebody else now` (6c) | 1b (10), 5 (13), 6c (38), 6d (53), 9f (7f), API keys (9) | In sight |
+| 2 | Core properties | `Status`, `Priority`, `Owner`, `Labels`, `Project`, `Area`, `Type`, `Due` | 1b (10) | In sight |
 | 3 | Planning & schedule | `Estimate` (+ vote, 9a), `Milestone` (9a), `Cycle` (9a), `Starts on` (4), `Snoozed until` (4, when active), `Recurring` (9a, when active), `Own fields` (4) | 4 (3, 4, 9), 9a (2, 8, 12, 13, 15) | In sight when enabled for the team |
-| 4 | Work & cost properties | `Way` (6d), `Runs on` (`Plan only` / `Plan first, then API` / `Only on API` + key & per-issue limit, API keys / 6c), `Spent` (when on key), `Skills` (`Got N, opened M`, Tools and skills), `Save to` (Where work is saved), `Checked by` (Proof level, 1b/3) | 1b (11), 3 (2), 6c (39), 6d (54), API keys (8), Tools and skills (17), Where work is saved (11e) | In sight (only when relevant, e.g. `Runs on`/`Spent` once a key exists; `Save to` once a second place exists) |
-| 5 | Targets, GitHub, sharing & time | `Target` & `Release` (9b), `On GitHub` + `Also on GitHub` switch (3), `Changes` / `Same files` / `Branch` / `Preview` (1b, 3), `Who can see this` (9f), `Time spent` (1b), time in each status (9h) | 1b (11), 3 (2, 5, 8), 9b (7, 15), 9f (11e), 9h (8) | In sight when active |
+| 4 | Work & cost properties | `Way` (6d), `Runs on` (`Plan only` / `Plan first, then API` / `Only on API` + key & per-issue limit, API keys / 6c), `Spent` (when on key), `Skills` (`Got N, opened M`, Tools and skills), `Save to` (Where work is saved), `Checked by` (Proof level, 1b/3) | 1b (10), 3 (2), 6c (39), 6d (54), API keys (8), Tools and skills (17), Where work is saved (11e) | In sight (only when relevant, e.g. `Runs on`/`Spent` once a key exists; `Save to` once a second place exists) |
+| 5 | Targets, GitHub, sharing & time | `Target` & `Release` (9b), `On GitHub` + `Also on GitHub` switch (3), `Changes` / `Same files` / `Branch` / `Preview` (1b, 3), `Who can see this` (9f), `Time spent` (1b), time in each status (9h) | 1b (10), 3 (2, 5, 8), 9b (7, 15), 9f (11e), 9h (8) | In sight when active |
 
 ---
 
@@ -509,13 +509,13 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 
 | Order | Group | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|---|
-| 1 | Search bar | `Search or jump to...` (`Esc`) · With nothing typed: `Lately` (9h) | 1b (15) | In sight |
-| 2 | Direct matches & actions | Matching commands (`New issue`, `Start a chat`, `Ask about this`, `Start a goal`, `Snooze`, `Switch look`, `How am I set up?`) | 1b (15), 4 (8c, 9), 6a (5), 12a (5), 13 (12) | In sight |
-| 3 | Issues, projects, views, triage, cycles | Matching issues (with status and ID), projects, saved views, cycles | 1b (15), 4 (9), 9a (7, 17) | In sight |
+| 1 | Search bar | `Search or jump to...` (`Esc`) · With nothing typed: `Lately` (9h) | 1b (11) | In sight |
+| 2 | Direct matches & actions | Matching commands (`New issue`, `Start a chat`, `Ask about this`, `Start a goal`, `Snooze`, `Switch look`, `How am I set up?`) | 1b (11), 4 (8c, 9), 6a (5), 12a (5), 13 (12) | In sight |
+| 3 | Issues, projects, views, triage, cycles | Matching issues (with status and ID), projects, saved views, cycles | 1b (11), 4 (9), 9a (7, 17) | In sight |
 | 4 | Pages, files, canvases, rooms, chats | Matching docs/pages (7), canvases (8), rooms (5), chats (12a), requests (9d) | 5 (11), 7 (5, 9), 8 (7), 9d (7), 12a (7) | In sight |
 | 5 | Code & symbols | `Made in` / `Used in` (from code map, capped with `Show N more places`, Finding things / 11) | 11 (6), Finding things (9, 10) | In sight when query matches code |
 | 6 | Settings | Matching settings with plain path (`Preferences > Phones > Notices at night`, 13) | 13 (1) | In sight |
-| 7 | Full search footer | `Not there? Search everything for "[query]"` (opens hybrid search) · Footer hints (`↑↓ Choose`, `Enter Open`, `? All shortcuts`) | 1b (15), Finding things (7) | In sight |
+| 7 | Full search footer | `Not there? Search everything for "[query]"` (opens hybrid search) · Footer hints (`↑↓ Choose`, `Enter Open`, `? All shortcuts`) | 1b (11), Finding things (7) | In sight |
 
 ---
 
@@ -546,10 +546,10 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 
 | Area | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|---|
-| Top view bar | Switcher, Filter, Display, New | View switcher (`Board`, `List`, `Calendar`, `Table`, `Timeline`, `Map`, 4) · `Filter` · `Display` · `Save view` (4) · `New issue` | 1b (10), 4 (9, 10, 11, 12, 13) | In sight |
-| Card / row (always quiet) | Core lines | Priority + ID (`TST-14`) · Title · Claim/owner face + active alert (`Waiting`, `Stuck`, `Stranger`, `Overlap`, or `$1.85` when running on a key) · PR & check dot when linked | 1b (10), 3 (2, 8), API keys (9) | In sight (money and blockers) |
-| Card / row (optional via Display) | Toggleable badges | `Labels`, `Done means` progress, `Due` / `Starts on` (4), `Own fields` (4), `Also on GitHub` (3), `Snoozed` (4), `Step / review round` (6d), `Canvas` (8), `Estimate` / `Cycle` / `Milestone` (9a), `Target` / `Release` (9b), `Risk` / `Findings` (9c), `Only me` / `Away` (9f), how long in its status (9h) | 1b (10), 3 (8), 4 (3, 4, 9), 6d (54), 8 (7), 9a (2, 8, 15), 9b (7, 15), 9c (2), 9f (11e), 9h (8) | Under `Display` menu (per view) |
-| Filter & Grouping | Filter & group choices | Filter by status, priority, owner, claim, label, project, PR state, snoozed, own fields, way, estimate, cycle, milestone, risk, sharing, runs-on · Group by status, owner, priority, project, cycle, milestone, own field · A second grouping as rows, parts under their issue, groups that fold, "and" and "or" inside each other, days in a status, a filter from a sentence (9h) | 1b (10), 3 (2), 4 (3, 4, 9), 6d (54), 9a (2, 8, 15), 9c (2), 9f (11e), 9h (5, 6, 8, 33), API keys (8) | In `Filter` and `Display` menus |
+| Top view bar | Switcher, Filter, Display, New | View switcher (`Board`, `List`, `Calendar`, `Table`, `Timeline`, `Map`, 4) · `Filter` · `Display` · `Save view` (4) · `New issue` | 1b (9), 4 (9, 10, 11, 12, 13) | In sight |
+| Card / row (always quiet) | Core lines | Priority + ID (`TST-14`) · Title · Claim/owner face + active alert (`Waiting`, `Stuck`, `Stranger`, `Overlap`, or `$1.85` when running on a key) · PR & check dot when linked | 1b (9), 3 (2, 8), API keys (9) | In sight (money and blockers) |
+| Card / row (optional via Display) | Toggleable badges | `Labels`, `Done means` progress, `Due` / `Starts on` (4), `Own fields` (4), `Also on GitHub` (3), `Snoozed` (4), `Step / review round` (6d), `Canvas` (8), `Estimate` / `Cycle` / `Milestone` (9a), `Target` / `Release` (9b), `Risk` / `Findings` (9c), `Only me` / `Away` (9f), how long in its status (9h) | 1b (9), 3 (8), 4 (3, 4, 9), 6d (54), 8 (7), 9a (2, 8, 15), 9b (7, 15), 9c (2), 9f (11e), 9h (8) | Under `Display` menu (per view) |
+| Filter & Grouping | Filter & group choices | Filter by status, priority, owner, claim, label, project, PR state, snoozed, own fields, way, estimate, cycle, milestone, risk, sharing, runs-on · Group by status, owner, priority, project, cycle, milestone, own field · A second grouping as rows, parts under their issue, groups that fold, "and" and "or" inside each other, days in a status, a filter from a sentence (9h) | 1b (9), 3 (2), 4 (3, 4, 9), 6d (54), 9a (2, 8, 15), 9c (2), 9f (11e), 9h (5, 6, 8, 33), API keys (8) | In `Filter` and `Display` menus |
 
 ---
 
