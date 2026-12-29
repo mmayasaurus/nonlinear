@@ -311,6 +311,9 @@ a_text_of_1_mb_is_joined_in_no_time()                // 250 ms, 1 s if one side 
 - [x] **Step 2: Run them.** `cargo test -p nonlinear-core pages`. Expected: they don't compile. **Step 3: Implement. Step 4: Run them.** Expected: 114 passed. **Step 5: Commit.** `git commit -m "core: join two texts of a page piece by piece"`
 
 ### Task 4: Core: writing a page, with nothing lost
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 22 adds a third choice for a page: "Agents suggest here".*
+
 **Files:** Create: `crates/core/src/pages/{write,versions}.rs`, `crates/wire/src/pages.rs`, `NNNN_pages.sql`. Modify: `crates/wire/src/{call,edit}.rs`, `lib.rs`, `changes.rs`, `history.rs`, `undo_rules.rs`, `replies.rs` (`request_changed_nothing` knows only the crew today), `crates/server/src/call.rs`, `crates/core/src/pages/pieces_tests.rs` (the 60 notes of `web/tests/notes/` go through `pieces`, too: no Rust test reads them yet). Test: `crates/core/tests/page_writing.rs`, `crates/server/tests/page_calls.rs`
 **Interfaces — Consumes:** Task 3, with the mends named below. **Produces:**
 ```sql
@@ -369,6 +372,9 @@ events_name_versions_and_never_texts()   a_text_nobody_names_goes_after_a_day() 
 - [ ] **Step 2: Implement, run, commit.** Expected: 25 passed in `page_writing.rs`, 1 in `crates/server/tests/page_calls.rs` (`a_refusal_says_whether_an_earlier_try_did_anything`), and in `pages` as many as before: the 60 notes go into `the_pieces_are_the_whole_text()`, each once as it is and once with Windows line ends. Not each beginning of them, as the samples do: for 3,000 lines that never ends. `git commit -m "core: write pages from what was read, and keep what both wrote"`
 
 ### Task 5: Core: the tree, who looks after it, links, search, trash
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 19 marks a page whose code changed, its Task 22 lists pages by their fields, and its Task 23 gives pages the labels of issues.*
+
 **Files:** Create: `crates/core/src/pages/{tree,checked,links}.rs`. Modify: `edit.rs`, `search.rs`, `trash.rs`, `brief_parts.rs`, `brief_warnings.rs`, `inbox.rs`. Test: `crates/core/tests/pages.rs`
 **Interfaces — Produces:** `What::Page(i64)` with `Field::{Name, Icon, Project, Parent, Position, PageOwner, Private, OnlyOwnerWrites}`; `Op::{Pages { project, words }, Page { page, version }, NewPage(NewPage), CheckPage { page, until, how }}`; `PageLine { id, name, icon, parent, owner, checked: Checked, writer, at, inside: u32 }`; `enum Checked { No, Until(String), Due(String), ChangedSince { by: String }, Wrong { words: String, by: String, at: String } }`; `Op::PageWrong { page, words }`; `page_links(page_id, to_page, to_issue, name)`, made anew at each version; `TrashKind::Page`; `InboxKind::PageDue`; `Part::Pages`, one more name in the list of what the live stream tells (`crates/wire/src/rows.rs`); the part `pages` of a briefing.
 **"Only keep my words" (added on 2026-12-29).** `PageWrong` asks "What is wrong with it?" and can keep the answer without an issue. The page then says "Needs a fresh look", as `Due` does, and the words stand beside it with who wrote them and when: `Checked::Wrong`. The table `pages` gets `wrong_words`, `wrong_by` and `wrong_at` for it, in a numbered file of its own if Task 4's is merged by then. Whoever may check a page may write them. The next check takes them off the page, and the history keeps them. "Make an issue of it…" puts the same words into a new issue, linked with the page, and the page says "Needs a fresh look" until it is checked.
@@ -408,6 +414,9 @@ The owner is writing in it right now, under "When it ends".
 - [ ] **Step 2: Implement, run, commit.** `git commit -m "non: let agents read and write pages"`
 
 ### Task 7: Web: the page editor
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 20 adds asking about marked text, and its Task 23 a width for pictures.*
+
 **Files:** Create: `web/src/parts/page/`. Modify: `keys.ts`. Test: `parts/page/markdown.test.ts`, `web/tests/page-editor.spec.ts`
 **Interfaces — Produces:** `<PageText text onText readOnly name blocks />`; `openPage(root, text, { onChange, onLeave }): { text(): string, show(text: string, by: string | null): { changed: number, waits: number }, chosen(): [number, number] | null, undo(): void }`. `chosen` gives the first and the last piece that the cursor or the choice is in. `show` changes only the blocks that differ, never those with the cursor or a half-typed word, and with `addToHistory: false`. `onChange` is called after every change of the page, whatever made it: a key, a paste, dictation, a ticked box, a menu. `onLeave` is called when a block that the cursor or the choice was in is out of it, also if a choice only gets smaller, and when the page loses the cursor. The editor shows nothing by itself: Task 8 decides when `show` is called.
 
@@ -519,6 +528,11 @@ What was tried and how is in [the note](../../notes/stage-7-trial.md), "The rule
 - [ ] **Step 2: Implement, run, commit.** `git commit -m "web: write a page together with agents"`
 
 ### Task 9: Web: Docs, the tree, a page's side, versions
+
+*(The guide, 2026-12-29: "How Nonlinear works" stands first in this tree, as a book that can be read and not changed. It comes from the articles that are built into the app, so no table here has it: [the guide](2026-12-29-the-guide.md), Task 8.)*
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 20 adds the outline of a page, and its Task 21 "To tidy up" and the list of what was asked and not found.*
+
 **Files:** Create: `web/src/screens/docs/{Home,Tree,Page,Side,Versions}.tsx`. Modify: `screens/shell/`, the project page. Test: `web/tests/docs.spec.ts`
 - [ ] **Step 1: Write the failing tests:** Docs lists everything, by kind, yours, and what needs a check; a page is made, named, moved in the tree by mouse and by keyboard, given an owner and a date; "Checked, good until" is one press, and says how it was checked; a private page says "Only me" and "no agent either", and becomes open after one question; `⌘K` and search find pages and jump to the piece; "Pages that link here"; versions with who wrote what, two side by side, words marked, "Put this one back"; moving a page to the trash says what goes along; a project has its pages under "Docs"; 5,000 pages scroll without a frame over 32 ms.
 - [ ] **Step 2: Implement** as drawn. **Commit.** `git commit -m "web: add Docs with its pages"`
@@ -535,6 +549,9 @@ What was tried and how is in [the note](../../notes/stage-7-trial.md), "The rule
 - [ ] **Step 2: Implement, run, commit.** `git commit -m "web, core: write issues with the page editor"`
 
 ### Task 12: Web: issues from the board, and diagrams
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 22 adds a live block of pages, and its Task 23 lets status and owner change in the live list.*
+
 **Files:** Create: `web/src/parts/page/blocks/{issues,diagram,card}.tsx`, `web/diagram/` (a page of its own), `crates/server/src/diagram.rs`. Test: `blocks/issues.test.ts`, `web/tests/page-blocks.spec.ts`
 **Interfaces — Produces:** `readIssuesBlock(text): { filter: Filter, view?: string, unknown: string[] }`, pure, with 1b's `Filter` and, from stage 4 on, its saved views; `non page … --live` puts the rows under the block.
 - [ ] **Step 1: Write the failing tests:** the block shows rows as the list does, at most 50 and then the number of the rest, and changes within a second; it is built with menus, not by typing; an unknown line is shown and kept; an agent sees only issues it may see; a link to Loom, YouTube, Descript or Figma is a card, a picture from the internet is a link with "Show it", and as it is at first nothing is asked of the internet; a diagram is drawn in a frame without the key, comes back as a picture, and a broken one shows its text with the reason; a diagram with a script in it runs nothing; Mermaid is loaded only on a page that has one.
@@ -632,6 +649,9 @@ a_note_in_another_encoding_is_only_shown()
 **Taking it away** ends the looking. No file there is touched, and what Nonlinear changed can still be put back.
 
 ### Task 17: Tables
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 23 adds the sum, count or average under a column.*
+
 **Files:** Create: `crates/core/src/table.rs`, `web/src/screens/folders/Grid.tsx`. Test: `table_tests.rs`, `web/tests/grid.spec.ts`
 **Interfaces — Produces,** pure: `read_table(text: &str) -> Table { separator: u8, heading: bool, rows: Vec<RowAt { from, to, cells }> }`; `change_table(text: &str, changes: &[TableChange]) -> String`, `TableChange::{Cell { row, column, to }, AddRow, TakeRow, MoveRow, AddColumn, TakeColumn}`.
 - [ ] **Step 1: Write the failing tests:** a row that nobody changed keeps its bytes, with its quotes and line end; commas, semicolons and tabs are told apart; a line break and quotes inside a cell; rows of different length stay so; a byte-order mark; `=1+1` and `00123` are texts and stay; two people change different rows: joined, the same row: a place; a file that is no table opens as text; in the window: arrows, `Enter`, `Tab`, `Esc`, copy and paste of a block of cells, sorting only what is shown and never the file, undo; 20,000 rows without a frame over 32 ms.

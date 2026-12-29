@@ -580,7 +580,10 @@ fn only_what_nobody_decides_is_saved_without_history() {
         // What the program notes for itself.
         ("accounts.rs", "note_what_became"),
         ("chat_says.rs", "chat_started chat_take"),
-        ("emptying.rs", "finish_before_pause forget_folders note"),
+        (
+            "emptying.rs",
+            "clear_chat_folders finish_before_pause forget_folders note",
+        ),
         ("files.rs", "attach_from"),
         ("go_back.rs", "end_claims_in"),
         ("mac_models.rs", "mac_model_started"),
@@ -602,7 +605,11 @@ fn only_what_nobody_decides_is_saved_without_history() {
     may.sort();
     let mut found = Vec::new();
     for (name, code) in code() {
-        for what in ["without_history", "without_history_untold"] {
+        for what in [
+            "before_housekeeping",
+            "without_history",
+            "without_history_untold",
+        ] {
             let functions = uses(&code, what).into_iter();
             found.extend(functions.map(|(_, function)| format!("{name} {function}")));
         }

@@ -27,7 +27,7 @@ use crate::chat_search;
 use crate::chats::{kept, owner_only, there};
 use crate::files::{file_name, whole_file};
 use crate::search::{cut, one_line};
-use crate::sent::is_attached;
+use crate::sent::is_named_from_now;
 use crate::sizes::{CHAT_FILES, LINE, MESSAGE, PATH, SHORTER, at_most, at_most_if_any};
 use crate::store::SYSTEM;
 use crate::{CoreError, Ctx, Ms, Store, Tx};
@@ -174,7 +174,9 @@ impl Store {
         let checked = fits(words, files);
         // Before the change, which makes everyone else wait.
         let looked: Vec<_> = files.iter().map(|file| self.checked(&file.sha)).collect();
-        self.write(ctx, "chat_say", &(chat, words, files), |tx| {
+        let hashes: Vec<&str> = files.iter().map(|file| file.sha.as_str()).collect();
+        let input = (chat, words, files);
+        self.write_naming(ctx, "chat_say", &input, &hashes, |tx| {
             let names = checked?;
             there(tx.conn, chat)?;
             let waiting = waiting_messages(tx.conn, chat)?;
@@ -186,12 +188,11 @@ impl Store {
             let said = tx.conn.last_insert_rowid();
             for ((file, name), looked) in files.iter().zip(names).zip(looked) {
                 let (sha, size) = whole_file(tx.conn, self.dir(), &file.sha, looked)?;
+                is_named_from_now(tx, self.dir(), &sha)?;
                 tx.conn.execute(
                     "INSERT INTO chat_files(said_id, name, sha, size) VALUES(?1, ?2, ?3, ?4)",
                     params![said, name, sha, i64::try_from(size).unwrap_or(i64::MAX)],
                 )?;
-                // It isn't one that was only sent any more.
-                is_attached(tx, &sha)?;
             }
             chat_search::said_row(tx.conn, chat, said, words)?;
             let sql = "SELECT name = '' AND NOT named FROM chats WHERE id = ?1";
@@ -545,14 +546,7 @@ impl Store {
     /// If a warning had to be saved first, leave answers begun since this start alone.
     pub fn chats_cut_off_through(&self, last: i64) -> Result<u32, CoreError> {
         self.write(&SYSTEM, "chats_were_cut_off", &last, |tx| {
-            let mut statement = tx.conn.prepare(COMING)?;
-            let coming = statement
-                .query_map([last], |r| r.get(0))?
-                .collect::<Result<Vec<i64>, _>>()?;
-            for said in &coming {
-                end_answer(tx, *said, "stopped", None, true)?;
-            }
-            Ok(u32::try_from(coming.len()).unwrap_or(u32::MAX))
+            end_coming_through(tx, Some(last))
         })
     }
 
@@ -629,6 +623,19 @@ impl Store {
             Ok((ChatFile { id, name, size }, sha))
         })
     }
+}
+
+/// Marks answers that were still coming as stopped, with the words that were saved: those up to
+/// the number `through`, or all of them.
+pub(crate) fn end_coming_through(tx: &Tx, through: Option<i64>) -> Result<u32, CoreError> {
+    let mut statement = tx.conn.prepare(COMING)?;
+    let coming = statement
+        .query_map([through.unwrap_or(i64::MAX)], |r| r.get(0))?
+        .collect::<Result<Vec<i64>, _>>()?;
+    for said in &coming {
+        end_answer(tx, *said, "stopped", None, true)?;
+    }
+    Ok(u32::try_from(coming.len()).unwrap_or(u32::MAX))
 }
 
 /// What a message is given, checked without the database: the name of each file. Words
