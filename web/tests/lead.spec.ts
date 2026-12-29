@@ -1286,14 +1286,16 @@ test('in the frame no text hides a letter: the goal, the wishes, the steps, name
 
 test('another plan is another question: nothing that was chosen for the last one goes along', async ({ page }) => {
   await openYes(page)
-  const pick = async (what: RegExp, option: string | RegExp) => {
+  const pick = async (what: RegExp, option: string | RegExp, staysOpen = false) => {
     await frame(page).getByRole('button', { name: what }).focus()
     await page.keyboard.press('Space')
     await page.getByRole('option', { name: option }).first().focus()
     await page.keyboard.press('Space')
-    if (await page.getByRole('listbox').count() > 0) await page.keyboard.press('Escape')
+    // Only the list with several answers stays open. Esc would close the frame after any other.
+    if (staysOpen) await page.keyboard.press('Escape')
+    await expect(page.getByRole('listbox')).toHaveCount(0)
   }
-  await pick(/The internet/, 'crates.io')
+  await pick(/The internet/, 'crates.io', true)
   await pick(/Without asking/, /^Everything Also/)
   await expect(frame(page).getByRole('button', { name: /The internet/ })).toHaveText('npmjs.org')
   await page.evaluate(() => { window.lead.shown((now) => ({ ...now, seal: 'seal-2', covers: { ...now.covers, addresses: ['pypi.org'], free: 'asks_all' } })) })
