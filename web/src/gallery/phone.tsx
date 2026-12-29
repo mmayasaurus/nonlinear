@@ -273,7 +273,7 @@ function MadeUpPhone({ show }: { show: Show }) {
     /** agent-a is retired. */
     retires: () => { setCrew((now) => now.filter((one) => one.crew.id !== 1)) },
     /** agent-a signs off, with its issue. */
-    leaves: () => { setCrew((now) => now.map((one) => (one.crew.id === 1 ? { ...one, crew: { ...one.crew, on_shift: false } } : one))) },
+    leaves: () => { setCrew((now) => now.map((one) => (one.crew.id === 1 ? { ...one, crew: { ...one.crew, on_shift: false }, working: false } : one))) },
     rests: () => { setCrew((now) => now.map((one) => (one.crew.id === 1 ? { ...one, work: { ...one.work, has: [] } } : one))) },
     /** The Mac takes all that waits. */
     takes: () => { setWaits([]) },
