@@ -955,6 +955,9 @@ test('when all of them go while it is asked, it says that nothing was changed, a
   expect(await sent(page)).toEqual([])
 })
 
+/** The issues from the top down. While the table scrolls, that isn't their order in the page. */
+const asSeen = (page: Page) => page.locator('[data-issue]').evaluateAll((all) =>
+  all.map((one) => ({ id: one.getAttribute('data-issue') ?? '', y: one.getBoundingClientRect().y })).sort((a, b) => a.y - b.y).map(({ id }) => id))
 /** Longer than anything needs to close that hangs on what went away. */
 const pictures = (page: Page) => page.evaluate(async () => {
   for (let i = 0; i < 12; i++) await new Promise(requestAnimationFrame)
@@ -986,6 +989,9 @@ for (const { what, rows, does: agent, shows } of meanwhile) {
     await pictures(page)
     await expect(asked(page, 4)).toBeVisible()
     expect(Math.abs((await top(row(page, own))) - before)).toBeLessThan(2)
+    // It stands between the same two, and the table didn't only scroll after it.
+    const now = await asSeen(page)
+    expect(now.slice(now.indexOf(own) - 1, now.indexOf(own) + 2)).toEqual(four.slice(0, 3))
     await asked(page, 4).getByRole('button', { name: 'Change all 4' }).click()
     expect((await sent(page)).map((edits) => edits.length)).toEqual([4])
     await expect(asked(page, 4)).toHaveCount(0)
@@ -1023,7 +1029,7 @@ for (const rows of ['0', '200']) {
   })
 }
 
-test('a row stays in place as well while it is asked about its claim, or shown with both values', async ({ page }) => {
+test('a row stays in place as well while it is asked about its claim', async ({ page }) => {
   await open(page, { rows: '200' })
   const all = await page.evaluate(() => (window as unknown as Page_).table.rows.filter(({ claim, status_kind }) => claim && status_kind === 'progress').map(({ id }) => id))
   const id = (await ids(page)).find((one) => one !== null && all.includes(one)) ?? ''
@@ -1046,6 +1052,7 @@ test('a row stays in place as well while it is asked about its claim, or shown w
   await pictures(page)
   await expect(question).toBeVisible()
   expect(Math.abs((await top(row(page, id))) - before)).toBeLessThan(2)
+  expect(await below()).toBe(next)
   // Once it is answered, the row goes where it belongs.
   await page.keyboard.press('Escape')
   await expect(question).toHaveCount(0)
