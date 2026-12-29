@@ -36,7 +36,7 @@ const fields: Record<Field, string> = {
   lead: 'lead',
   starts_on: 'first day',
   health: 'health',
-  agreement: 'agreement',
+  agreement: 'text “How to work here”',
   orchestrator: 'orchestrator',
   shown_name: 'name that is shown',
   state: 'state',
@@ -53,7 +53,7 @@ const fields: Record<Field, string> = {
   account: 'account',
   teams: 'list of teams',
   text: 'text',
-  checked_by: 'name of who checked it',
+  checked_by: 'last check',
   check_again_on: 'day of the next check',
   body: 'text',
 }
@@ -73,7 +73,7 @@ function nameOfThing(what: What, { teams, projects, labels, crew }: Named, calle
   if ('status' in what) return nameOfStatus(what.status, teams) ?? 'a status'
   if ('label' in what) return labels.find(({ id }) => id === what.label)?.name ?? 'a label'
   if ('crew' in what) return crew.find(({ id }) => id === what.crew)?.name ?? 'a crew member'
-  return 'fact' in what ? 'something in the shared brain' : 'a comment'
+  return 'fact' in what ? 'a line of the shared brain' : 'a comment'
 }
 
 const nameOfStatus = (status: number, teams: Named['teams']) =>
@@ -93,7 +93,7 @@ const calls: Record<string, (id: string) => string> = {
   ask: (id) => `A question about ${id}`,
   stuck: (id) => `The word that ${id} is stuck`,
   resolve: (id) => `What was found out about ${id}`,
-  learn: () => 'A fact for the shared brain',
+  learn: () => 'A new line of the shared brain',
   add_team: () => 'A new team',
   add_project: () => 'A new project',
   add_status: () => 'A new status',

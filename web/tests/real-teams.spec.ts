@@ -364,6 +364,132 @@ test.describe('the shared brain', () => {
     expect((await projectNow(nonlinear, id))?.agreement).toBe('Theirs.')
   })
 
+  const undo = async (page: Page) => {
+    await page.locator('main').focus()
+    await page.keyboard.press('Meta+z')
+  }
+  const priorityOf = async (nonlinear: Nonlinear, issue: string) => (await nonlinear.call({ view: { id: issue } })).priority
+  const linesNow = async (nonlinear: Nonlinear, id: number) => (await nonlinear.call({ window: { brain: { project: id, before: null, limit: 50 } } })).lines
+
+  test('⌘Z takes back what was changed there, one after the other, before anything older', async ({ nonlinear, openWindow }) => {
+    const id = await project(nonlinear, 'Look and feel')
+    const issue = await file(nonlinear.call, 'Dye the wool', { project: id })
+    await nonlinear.call({ learn: { kind: 'rule', text: 'Keep it calm.', source: null, project: id } })
+    const lineNow = async () => (await linesNow(nonlinear, id))[0]
+    const page = await openWindow({ path: `/issue/${issue}` })
+    await page.locator('[data-fact=priority]').getByRole('button').click()
+    await page.getByRole('option', { name: 'High' }).click()
+    await expect.poll(() => priorityOf(nonlinear, issue)).toBe(2)
+    await page.getByRole('link', { name: 'Look and feel' }).first().click()
+    await page.getByRole('link', { name: 'Shared brain' }).click()
+
+    await button(page, 'Write it').click()
+    await page.keyboard.type('Write in plain English.')
+    await page.keyboard.press('Meta+Enter')
+    await expect.poll(async () => (await projectNow(nonlinear, id))?.agreement).toBe('Write in plain English.')
+    const more = lines(page).getByRole('button', { name: /^More about/ })
+    await more.click()
+    await inMenu(page, 'Change its words').click()
+    await field(page, 'This rule').fill('Keep it very calm.')
+    await page.keyboard.press('Meta+Enter')
+    await expect.poll(async () => (await lineNow())?.text).toBe('Keep it very calm.')
+    await away(page)
+    await more.click()
+    await inMenu(page, 'I checked it: still right').click()
+    await expect.poll(async () => (await lineNow())?.checked_by).toBe('owner')
+    await away(page)
+    // The answer to this one is still on its way when somebody presses ⌘Z.
+    const letGo = await holdAnswer(page, '"field":"check_again_on"')
+    await more.click()
+    await inMenu(page, 'Check it again by…').click()
+    await field(page, 'Type a day').fill('2099-12-31')
+    await page.keyboard.press('Enter')
+    await expect.poll(async () => (await lineNow())?.check_again_on).toBe('2099-12-31')
+    // The core can take back each of them, and the history offers it.
+    const past = await nonlinear.call({ window: { history: { by: 'everyone', issue: null, before: null, limit: 20 } } })
+    const ofIt = past.filter(({ what }) => /^brain\.(?!add)|^project\.agreement$/.test(what))
+    expect(ofIt.map(({ what, can_undo, why_not }) => [what, can_undo, why_not])).toEqual(
+      ['brain.check_again_on', 'brain.checked_by', 'brain.text', 'project.agreement'].map((what) => [what, true, null]),
+    )
+
+    await page.getByRole('link', { name: 'All issues' }).first().click()
+    await expect(heading(page, 'All issues')).toBeVisible()
+    await undo(page)
+    letGo()
+    await expect.poll(async () => (await lineNow())?.check_again_on).toBe(null)
+    expect(await lineNow()).toMatchObject({ checked_by: 'owner', text: 'Keep it very calm.' })
+    await page.locator(`[data-issue="${issue}"]`).focus()
+    await page.keyboard.press('Enter')
+    await expect(heading(page, 'Dye the wool')).toBeVisible()
+    const elsewhere = page.getByRole('alertdialog', { name: 'Undo a change that isn’t on this page?' })
+    for (const [says, isBack] of [
+      ['The last check of a line of the shared brain was changed.', async () => (await lineNow())?.checked_by === null],
+      ['The text of a line of the shared brain was changed.', async () => (await lineNow())?.text === 'Keep it calm.'],
+      ['The text “How to work here” of Look and feel was changed.', async () => (await projectNow(nonlinear, id))?.agreement === ''],
+    ] as const) {
+      await undo(page)
+      await expect(elsewhere).toContainText(`The last change of this window was on no issue: ${says}`)
+      await away(page)
+      await elsewhere.getByRole('button', { name: 'Undo it' }).click()
+      await expect.poll(isBack).toBe(true)
+      await expect(elsewhere).toHaveCount(0)
+    }
+    expect(await priorityOf(nonlinear, issue)).toBe(2)
+    await undo(page)
+    await expect.poll(() => priorityOf(nonlinear, issue)).toBe(0)
+  })
+
+  test('⌘Z says that a new line can’t be taken back, and waits for one that goes to the trash', async ({ nonlinear, openWindow }) => {
+    const id = await project(nonlinear, 'Look and feel')
+    const issue = await file(nonlinear.call, 'Dye the wool', { project: id })
+    const page = await openWindow({ path: `/project/${String(id)}/issues` })
+    const line = page.locator(`[data-issue="${issue}"]`)
+    await expect(line).toBeVisible()
+    // Keys of a line rest for a moment after it has come.
+    await page.waitForTimeout(500)
+    await line.focus()
+    await page.keyboard.press('p')
+    await away(page)
+    await page.locator('.pop').getByRole('menuitemradio', { name: 'High' }).click()
+    await expect.poll(() => priorityOf(nonlinear, issue)).toBe(2)
+    const changed = message(page, `The priority of ${issue} was changed.`)
+    await expect(changed).toBeVisible()
+    // The message about the older change is still there all the time.
+    await page.getByRole('link', { name: 'Shared brain' }).click()
+    await button(page, 'Add a rule').click()
+    await page.keyboard.type('Keep it calm.')
+    await page.keyboard.press('Meta+Enter')
+    await expect(lines(page)).toContainText(['Keep it calm.'])
+    await page.getByRole('link', { name: 'Issues', exact: true }).click()
+    await expect(line).toBeVisible()
+    await undo(page)
+    const no = message(page, 'It wasn’t taken back.')
+    await expect(no).toContainText('A new line of the shared brain was added last. What is new can’t be taken back. Put it in the trash instead.')
+    expect(await priorityOf(nonlinear, issue)).toBe(2)
+    expect(await linesNow(nonlinear, id)).toHaveLength(1)
+
+    await page.getByRole('link', { name: 'Shared brain' }).click()
+    const letGo = await holdAnswer(page, '"trash":[{"kind":"fact"')
+    await lines(page).getByRole('button', { name: /^More about/ }).click()
+    await inMenu(page, 'Put it in the trash').click()
+    await expect.poll(async () => (await linesNow(nonlinear, id)).length).toBe(0)
+    await page.getByRole('link', { name: 'Issues', exact: true }).click()
+    await expect(line).toBeVisible()
+    await undo(page)
+    letGo()
+    await expect.poll(async () => (await linesNow(nonlinear, id)).length).toBe(1)
+    expect(await priorityOf(nonlinear, issue)).toBe(2)
+    await expect(message(page, 'A line of the shared brain is in the trash.')).toHaveCount(0)
+    // Done again, it is the last change once more.
+    await button(page, 'Do it again').click()
+    await expect.poll(async () => (await linesNow(nonlinear, id)).length).toBe(0)
+    await undo(page)
+    await expect.poll(async () => (await linesNow(nonlinear, id)).length).toBe(1)
+    await undo(page)
+    await expect.poll(() => priorityOf(nonlinear, issue)).toBe(0)
+    await expect(changed).toHaveCount(0)
+  })
+
   test('a line that can’t go to the trash says why beside it', async ({ nonlinear, openWindow }) => {
     const id = await project(nonlinear, 'Look and feel')
     await nonlinear.call({ learn: { kind: 'rule', text: 'Keep it calm.', source: null, project: id } })

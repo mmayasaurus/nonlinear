@@ -237,8 +237,9 @@ export interface Sending {
 }
 
 /** For a form that sends one thing: what its parts ask for. If the form goes before the answer
-    is there, `<NotSaved />` shows what was refused. */
-export function useSend(): Sending {
+    is there, `<NotSaved />` shows what was refused. `onSent` gets the answer of each call that is
+    sent from here. */
+export function useSend(onSent?: (answer: Promise<unknown>, op: Op) => void): Sending {
   const store = useStore()
   const [sent, setSent] = useState<{ key: number | undefined; refused?: string; retry?: boolean; warned?: Op }>()
   /** Not the state: a second press can come before anything is drawn again. */
@@ -290,6 +291,7 @@ export function useSend(): Sending {
       // still save it again from the list, when this form is long gone.
       if (as?.isRepeat) for (const other of store.unsaved()) if (other.before === undefined && other.needsYou && same(other.op, op)) other.drop()
       const { key: number, answer } = store.send(op, then, as)
+      onSent?.(answer, op)
       const mine = { key: number }
       setSent(mine)
       // The form may have let go of it by then, or have sent another.

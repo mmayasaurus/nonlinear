@@ -1,6 +1,6 @@
 import { useCallback } from 'react'
 import { nameOfChange } from '../../store/named.ts'
-import { useField, useStore } from '../../store/hooks.tsx'
+import { useField, useSend, useStore, type Sending } from '../../store/hooks.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import { useUndoing } from './undoing.tsx'
 
@@ -37,3 +37,6 @@ export function useNotedEdit(): (edits: Edit[]) => Promise<number[]> {
 
 /** `useField` of the store. */
 export const useNotedField: typeof useField = (what, field, shown, draftName) => useField(what, field, shown, draftName, useNoted())
+
+/** `useSend` of the store, for something new. */
+export const useNotedNew = (): Sending => useSend(useUndoing().isNew)

@@ -37,6 +37,12 @@ test('what a change is about, in words', () => {
   expect(name({ edit: [{ what: { project: 8 }, changes: [{ field: 'goal', from: '', to: 'x' }] }] })).toBe(
     'The goal of a project',
   )
+  const ofLine = (field: 'text' | 'checked_by' | 'check_again_on') => name({ edit: [{ what: { fact: 4 }, changes: [{ field, from: null, to: null }] }] })
+  expect(ofLine('text')).toBe('The text of a line of the shared brain')
+  expect(ofLine('checked_by')).toBe('The last check of a line of the shared brain')
+  expect(ofLine('check_again_on')).toBe('The day of the next check of a line of the shared brain')
+  expect(name({ edit: [{ what: { project: 7 }, changes: [{ field: 'agreement', from: '', to: 'x' }] }] })).toBe('The text “How to work here” of The window')
+  expect(name({ learn: { kind: 'rule', text: 'x', source: null, project: 7 } })).toBe('A new line of the shared brain')
   expect(name({ owner: { place: { id: 'TST-3', from: 1, status: 2, after: null, had: null } } })).toBe('The status of TST-3')
   expect(name({ comment: { id: 'TST-1', body: 'x' } })).toBe('A comment on TST-1')
   expect(name({ owner: { move_to_team: { ids: ['TST-1'], team: 'ABC', had: {} } } })).toBe('The move to ABC')
