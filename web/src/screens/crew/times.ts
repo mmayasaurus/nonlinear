@@ -47,32 +47,36 @@ export function untilSaid(at: Ms | null, now: Ms): string {
   return at === null ? 'you say “Go on”' : atTime(at, now).replace(/^(at|on) /, '')
 }
 
-/** What somebody means by "6:30 PM", "6 pm", "18:30" or "noon", in minutes after midnight. A
-    number alone can be both halves of the day, so it is none. */
-export function typedTime(text: string): number | undefined {
+/** What somebody can mean by "6:30 PM", "6 pm", "18:30" or "noon", in minutes after midnight. "2:00"
+    without a half of the day can be both, so those are two. A number alone is none: it is the
+    beginning of a time. */
+export function typedTimes(text: string): number[] {
   const words = text.trim().toLowerCase()
-  if (words === 'noon') return 12 * 60
-  if (words === 'midnight') return 0
+  if (words === 'noon') return [12 * 60]
+  if (words === 'midnight') return [0]
   const [, hour = '', minute, half] = /^(\d{1,2})(?:[:.](\d\d))?(?: ?([ap])\.?(?:m\.?)?)?$/.exec(words) ?? []
-  if (hour === '' || (minute === undefined && half === undefined)) return undefined
+  if (hour === '' || (minute === undefined && half === undefined)) return []
   const [h, m] = [Number(hour), Number(minute ?? 0)]
-  if (m > 59 || (half === undefined ? h > 23 : h < 1 || h > 12)) return undefined
-  return (half === undefined ? h : (h % 12) + (half === 'p' ? 12 : 0)) * 60 + m
+  const isHalf = h >= 1 && h <= 12
+  if (m > 59 || h > 23 || (half !== undefined && !isHalf)) return []
+  if (!isHalf) return [h * 60 + m]
+  const morning = (h % 12) * 60 + m
+  if (half !== undefined) return [half === 'p' ? morning + 12 * 60 : morning]
+  return [morning, morning + 12 * 60]
 }
 
 /** Whether it can still become a time: "6", "6:3", "6:30 p". Nobody is told that it is wrong while
     they are in the middle of it. */
 export function beginsTime(text: string): boolean {
   const words = text.trim().toLowerCase()
-  return typedTime(words) === undefined && (/^\d{1,2}(?:[:.]\d?)?$/.test(words) || (words !== '' && ('noon'.startsWith(words) || 'midnight'.startsWith(words))))
+  return typedTimes(words).length === 0 && (/^\d{1,2}(?:[:.]\d?)?$/.test(words) || (words !== '' && ('noon'.startsWith(words) || 'midnight'.startsWith(words))))
 }
 
-/** That time on a day as the core keeps it, "2026-12-30". Nothing if one of them isn't there. */
-export function atTyped(day: string, text: string): Ms | undefined {
-  const minutes = typedTime(text)
+/** Those times on a day as the core keeps it, "2026-12-30". None if one of the two isn't there. */
+export function atTyped(day: string, text: string): Ms[] {
   const [year, month, date] = day.split('-').map(Number)
-  if (minutes === undefined || year === undefined || month === undefined || date === undefined) return undefined
-  return new Date(year, month - 1, date, 0, minutes).getTime()
+  if (year === undefined || month === undefined || date === undefined) return []
+  return typedTimes(text).map((minutes) => new Date(year, month - 1, date, 0, minutes).getTime())
 }
 
 export interface SinceChoice {

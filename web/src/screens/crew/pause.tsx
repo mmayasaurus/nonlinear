@@ -166,7 +166,7 @@ export function PauseNew({ start = 'all', isFixed = false, saving, onPause, onCl
         <section>
           <h3>How long?</h3>
           <Choices label="How long?" hideLabel look="lines" choices={lines} value={until?.id ?? null} onChange={setChosen} />
-          {until?.id === 'own' && <OwnTime value={own} onChange={setOwn} error={'wrong' in read ? read.wrong : undefined} />}
+          {until?.id === 'own' && <OwnTime value={own} onChange={setOwn} read={read} />}
         </section>
         <p><strong><Words>{first}</Words></strong> {rest}</p>
       </div>

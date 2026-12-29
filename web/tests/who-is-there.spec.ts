@@ -403,6 +403,24 @@ test.describe('taking back', () => {
     await expect(page.getByRole('button', { name: /Since when/ })).toContainText('Today, 10:20 AM')
   })
 
+  test('a time that can be both halves of the day is asked about, and the keyboard stays with it', async ({ page }) => {
+    await open(page)
+    await takeBack(page)
+    await page.getByRole('button', { name: /Since when/ }).focus()
+    await page.keyboard.press('Enter')
+    await page.getByRole('option', { name: 'Another time…' }).focus()
+    await page.keyboard.press('Enter')
+    const time = page.getByRole('textbox', { name: 'Time' })
+    await time.fill('2:00')
+    await expect(dialog(page)).toContainText('Such as 6:30 PM, or 18:30.')
+    await expect(button(page, 'Look since then')).toBeDisabled()
+    await time.fill('2:00 pm')
+    await button(page, 'Look since then').focus()
+    await page.keyboard.press('Enter')
+    await expect(sent(page).last()).toHaveText(JSON.stringify({ look: 'agent-a', since: at(14) }))
+    await expect(page.getByRole('button', { name: /Since when/ })).toBeFocused()
+  })
+
   test('nothing was changed, and Nonlinear can’t look', async ({ page }) => {
     await open(page, 'who', { quiet: '1' })
     await choose(page, 1, 'Take back since…')

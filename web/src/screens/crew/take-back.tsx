@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { PriorityMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
@@ -7,7 +7,7 @@ import { Button } from '../../parts/button.tsx'
 import { dayAt } from '../../parts/days.ts'
 import { Dialog } from '../../parts/dialog.tsx'
 import type { Sending } from '../../parts/drafts.ts'
-import type { ReturnTo } from '../../parts/hanging.ts'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Segments } from '../../parts/segments.tsx'
@@ -152,9 +152,10 @@ function Since({ name, portrait, since, now, own, onOwn, onSince, off }: SincePr
     { id: OWN, name: 'Another time…' },
   ]
   const read = own && readOwnTime(own, 'behind', now)
+  const box = useRef<HTMLDivElement>(null)
   return (
     <div className="take-back-since">
-      <div>
+      <div ref={box}>
         <Portrait name={name} face={portrait} size={36} silent />
         <span><Words>{`What ${name} changed since`}</Words></span>
         <Picker
@@ -177,8 +178,8 @@ function Since({ name, portrait, since, now, own, onOwn, onSince, off }: SincePr
         />
       </div>
       {own && (
-        <div className="take-back-own">
-          <OwnTime value={own} onChange={onOwn} error={read && 'wrong' in read ? read.wrong : undefined} />
+        <Own returnTo={() => box.current?.querySelector('button')}>
+          <OwnTime value={own} onChange={onOwn} read={read} />
           <Button
             isDisabled={!read || !('at' in read)}
             onPress={() => {
@@ -189,10 +190,15 @@ function Since({ name, portrait, since, now, own, onOwn, onSince, off }: SincePr
           >
             Look since then
           </Button>
-        </div>
+        </Own>
       )}
     </div>
   )
+}
+
+/** Goes once a time was chosen, and the focus goes to where that stands from then on. */
+function Own({ returnTo, children }: { returnTo: ReturnTo; children: ReactNode }) {
+  return <div ref={useGoesAway<HTMLDivElement>(returnTo)} className="take-back-own">{children}</div>
 }
 
 function GoesBack({ lines }: { lines: UndoAll['back'] }) {
