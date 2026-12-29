@@ -60,6 +60,9 @@ rustix = { version = "1.1", features = ["fs", "process"] }
 security-framework = { version = "3.7", default-features = false }
 # Overwrites a key in memory once nobody needs it any more.
 zeroize = "1.9"
+# Each phone message has its own seal. Use the same P-256 library for mail signatures.
+hpke = { version = "=0.15.3", default-features = false, features = ["aes", "nistp", "alloc", "getrandom"] }
+p256 = { version = "=0.14.0", default-features = false, features = ["ecdsa"] }
 # The window's files, inside the program. In a debug build too, so that both hand out the
 # same, and neither ever looks for one on the disk.
 rust-embed = { version = "8.14", features = ["debug-embed"] }

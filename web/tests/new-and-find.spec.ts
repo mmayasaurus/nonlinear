@@ -1162,6 +1162,25 @@ test('the wheel counts as the hand also if the page was drawn once before it hea
   await expect(marked(page)).toHaveText([/^End agent-a’s claim/])
 })
 
+test('one turn of the wheel counts as the hand as long as it rolls on', async ({ page }) => {
+  await page.setViewportSize(SMALL)
+  await openGallery(page)
+  await enter(page, 'Find or do something')
+  const { x, y } = await rest(page, line(page, 'Change the priority'))
+  // On Linux WebKit scrolls by a little in each picture. On a slow computer that goes on for a
+  // while after the page has heard of the wheel. Here it takes more than half a second.
+  await menu(page).getByRole('menu').evaluate(async (list) => {
+    list.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))
+    for (let i = 0; i < 6; i++) {
+      await new Promise((done) => setTimeout(done, 100))
+      list.scrollTop += 17
+    }
+  })
+  await expect(line(page, /^End agent-a’s claim/)).toHaveAttribute('data-hovered', 'true')
+  await page.mouse.move(x + 1, y)
+  await expect(marked(page)).toHaveText([/^End agent-a’s claim/])
+})
+
 test('the wheel counts as the hand also if the page hears of it only after the scroll', async ({ page }) => {
   await page.setViewportSize(SMALL)
   // WebKit scrolls beside the page. So a busy page can hear of the two the wrong way around, once

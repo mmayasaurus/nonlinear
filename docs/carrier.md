@@ -169,7 +169,8 @@ same call twice has to do no harm.
   in `piece`. A whole has at most 65,535 pieces.
 - `fresh`: explained at "Exchange".
 
-All seven fields are required, including `fresh` and `piece`. Each may occur only once.
+The head is one JSON object in UTF-8. Write the direction as text. All seven fields are required,
+including `fresh` and `piece`. Each may occur only once. Keep the exact bytes, including spaces. The seal covers them too.
 Write whole numbers as digits alone. For a whole number written another way, such as
 `"n": 7.0`, a carrier may take it or answer 400. The Rust carrier answers 400.
 A frame that isn't like that is refused with 400. **Don't judge the order.** Numbers may be missing
