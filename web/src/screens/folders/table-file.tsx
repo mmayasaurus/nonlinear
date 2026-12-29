@@ -5,7 +5,7 @@ import { FileFrame } from './file-frame.tsx'
 import { Gone } from './gone.tsx'
 import { Grid } from './grid.tsx'
 import type { CellChange, OpenTable } from './made-of.ts'
-import { placed, placeOf, unsaved } from './rows.ts'
+import { bringBackChanges, placed, unsaved } from './rows.ts'
 
 interface TableFileProps {
   name: string
@@ -18,12 +18,19 @@ interface TableFileProps {
 export function TableFile({ name, open: { table, changes, onChanges, onSave, isSaving, problem }, onOpenIn, off }: TableFileProps) {
   /** What was thrown away, for its Undo: the changes themselves, and not only the words for them. */
   const thrown = useRef(new Map<string, readonly CellChange[]>())
+  /** Keeps several calls to `bringBack` from one Undo from writing over each other. */
+  const batch = useRef<{ from: readonly CellChange[]; now: readonly CellChange[] } | null>(null)
+  const current = () => (batch.current?.from === changes ? batch.current.now : changes)
+  const apply = (next: readonly CellChange[]) => {
+    batch.current = { from: changes, now: next }
+    onChanges(next)
+  }
   const throwAway = (which: string, its: readonly CellChange[]) => {
     thrown.current.set(which, its)
-    onChanges(changes.filter((one) => !its.includes(one)))
+    apply(current().filter((one) => !its.includes(one)))
   }
   const bringBack = (which: string) => {
-    onChanges([...changes, ...(thrown.current.get(which) ?? [])])
+    apply(bringBackChanges(current(), thrown.current.get(which) ?? [], table?.rows))
   }
   if (table === undefined) return <p className="docs-waits" aria-busy="true">Opening the file…</p>
   if (table === null) {
@@ -43,7 +50,7 @@ export function TableFile({ name, open: { table, changes, onChanges, onSave, isS
   const { heading, rows } = table
   const cells = unsaved(rows, changes)
   const { lost } = placed(rows, changes)
-  const lastOne = changes.findLast(({ row }) => placeOf(rows, row) !== null)
+  const lastOne = changes.findLast((one) => !lost.includes(one))
   return (
     <FileFrame
       name={name}
@@ -70,7 +77,9 @@ export function TableFile({ name, open: { table, changes, onChanges, onSave, isS
           drafts={Object.fromEntries(lost.map(({ id, to }) => [String(id), { from: '', text: to === '' ? 'You emptied this cell.' : to }]))}
           gone={(id) => {
             const its = lost.find((one) => String(one.id) === id)
-            return its && `in “${heading[its.column] || `Column ${String(its.column + 1)}`}” of the row “${its.row.cells[0] ?? ''}”, which was changed or taken away since`
+            if (!its) return undefined
+            const where = `in “${heading[its.column] || `Column ${String(its.column + 1)}`}” of the row “${its.row.cells[0] ?? ''}”`
+            return its.onlyCopy ? `${where}, where you wrote something newer since` : `${where}, which was changed or taken away since`
           }}
           write={bringBack}
           throwAway={(id) => { throwAway(id, lost.filter((one) => String(one.id) === id)) }}

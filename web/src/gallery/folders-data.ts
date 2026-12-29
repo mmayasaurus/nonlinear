@@ -51,7 +51,7 @@ export const code = [
   '// How many words does each note have?', 'import { readdir, readFile } from "node:fs/promises"', '', 'const folder = "Daily"', '', 'for (const name of await readdir(folder)) {',
   '  const text = await readFile(folder + "/" + name, "utf8")', '  const words = text.split(" ").length', '  show(name, words)', '}', '',
 ].join('\n')
-export const keys = 'SERVICE=example\nPASSWORD=not-a-real-one\n'
+export const keys = 'SERVICE=example\nPASSWORD=not-a-real-password\n'
 
 export const costs: NonNullable<OpenTable['table']> = {
   heading: ['What', 'How much', 'How often', 'Since', 'Note'],

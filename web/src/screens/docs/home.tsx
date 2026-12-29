@@ -83,7 +83,7 @@ export function Docs({ pages, projects, hrefOf, projectHref, onNew, ownerName, f
             <h2 id="docs-wikis">Project wikis</h2>
             <ul className="docs-wikis">
               {projects.flatMap(({ id, name, goal, color }) => {
-                const first = tree.filter(({ page }) => page.project === id).slice(0, ON_CARD)
+                const first = order.filter((page) => page.project === id).slice(0, ON_CARD)
                 if (first.length === 0) return []
                 return [
                   <li key={id}>
@@ -93,7 +93,7 @@ export function Docs({ pages, projects, hrefOf, projectHref, onNew, ownerName, f
                         <Title>{name}</Title>
                       </span>
                       {goal !== '' && <span className="docs-wiki-goal"><Title>{goal}</Title></span>}
-                      {first.map(({ page }) => (
+                      {first.map((page) => (
                         <span key={page.id} className="docs-wiki-page">
                           <Icon name="file" size={17} />
                           <Title lines={1}>{page.name}</Title>

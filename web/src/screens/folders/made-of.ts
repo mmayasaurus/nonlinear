@@ -131,6 +131,9 @@ export interface CellChange {
   /** From 0. */
   column: number
   to: string
+  /** It came back after something newer stood in the same cell, so it only shows above the table
+      to be copied and never goes back into a cell. */
+  onlyCopy?: true
 }
 
 /** A change as it is saved, as `TableChange::Cell` of Task 17 names it: the row has the number that it

@@ -1222,7 +1222,8 @@ test.describe('Docs, all projects together', () => {
   test('shows each project with its first pages, and every page with whose it is and how far it can be trusted', async ({ page }) => {
     await open(page, { home: '' })
     await expect(page.getByRole('heading', { level: 1, name: 'Docs' })).toBeVisible()
-    await expect(page.getByRole('link', { name: /^Claims and status/ })).toContainText('How claims workWriting a good brief')
+    await expect(page.getByRole('link', { name: /^Claims and status/ })).toContainText('How claims workWhen a claim ends')
+    await expect(page.getByRole('link', { name: /^Look and feel/ })).toContainText('Colors and iconsWhich blue is ours')
     await expect(rows(page)).toHaveCount(12)
     await expect(rows(page).nth(1)).toContainText('Page with 2 inside')
     await expect(rows(page).nth(1)).toContainText('Until ')

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { CellChange } from './made-of.ts'
-import { afterSaving, linesOf, placeOf, rowAt, unsaved, type Rows } from './rows.ts'
+import { afterSaving, bringBackChanges, linesOf, placed, placeOf, rowAt, unsaved, type Rows } from './rows.ts'
 
 const rows: Rows = [['a', '1'], ['b', '2'], ['a', '1'], ['c', '3']]
 const change = (id: number, row: number, column: number, to: string, of = rows): CellChange => ({ id, row: rowAt(of, row), column, to })
@@ -32,14 +32,64 @@ test('the last change of a cell counts', () => {
 test('after saving, what was sent goes, and what was written meanwhile finds its row again', () => {
   const sent = [change(1, 1, 1, '9')]
   const now: Rows = [['new', '0'], ['a', '1'], ['b', '9'], ['a', '1'], ['c', '3']]
-  const [left, ...others] = afterSaving([...sent, change(2, 1, 0, 'B')], sent, rows, now)
+  const [left, ...others] = afterSaving([...sent, change(2, 1, 0, 'B')], sent, rows)
   expect(others).toEqual([])
   expect(left && placeOf(now, left.row)).toBe(2)
   // The same cell, written on since.
-  expect(afterSaving([{ ...change(1, 1, 1, '99') }], sent, rows, now).map(({ to, row }) => [to, placeOf(now, row)])).toEqual([['99', 2]])
+  expect(afterSaving([{ ...change(1, 1, 1, '99') }], sent, rows).map(({ to, row }) => [to, placeOf(now, row)])).toEqual([['99', 2]])
   // Somebody else changed that row at the same time: nobody guesses.
   const other: Rows = [['a', '1'], ['b', '9!'], ['a', '1'], ['c', '3']]
-  expect(afterSaving([change(2, 1, 0, 'B')], sent, rows, other).map(({ row }) => placeOf(other, row))).toEqual([null])
+  expect(afterSaving([change(2, 1, 0, 'B')], sent, rows).map(({ row }) => placeOf(other, row))).toEqual([null])
+})
+
+test('a row saved to match another keeps its own place, and ambiguous duplicates wait above the table', () => {
+  // Second row saved to match the first: edits typed meanwhile stay on row 1, never row 0.
+  const pair: Rows = [['A', '1'], ['B', '2']]
+  const toFirst = [change(1, 1, 0, 'A', pair), change(2, 1, 1, '1', pair)]
+  const alike: Rows = [['A', '1'], ['A', '1']]
+  const [kept] = afterSaving([...toFirst, change(3, 1, 1, '9', pair)], toFirst, pair)
+  expect(kept && placeOf(alike, kept.row)).toBe(1)
+  expect(unsaved(alike, kept ? [kept] : [])).toEqual([{ row: 1, column: 1, to: '9' }])
+
+  // Two rows both saved to the same words: row 1 stays row 1, never reattached to row 0.
+  const three: Rows = [['a', '1'], ['b', '2'], ['a', '1']]
+  const both = [change(1, 0, 0, 'b', three), change(2, 0, 1, '9', three), change(3, 1, 1, '9', three)]
+  const savedBoth: Rows = [['b', '9'], ['b', '9'], ['a', '1']]
+  const [second] = afterSaving([...both, change(4, 1, 1, '8', three)], both, three)
+  expect(second && placeOf(savedBoth, second.row)).toBe(1)
+
+  // Another program also made an alike row meanwhile: it can't be known which is which, so it waits as lost.
+  const onlyOne = [change(1, 1, 1, '9', three)]
+  const withOther: Rows = [['b', '9'], ['b', '9'], ['a', '1']]
+  const [ambiguous] = afterSaving([...onlyOne, change(2, 1, 1, '8', three)], onlyOne, three)
+  expect(ambiguous && placeOf(withOther, ambiguous.row)).toBeNull()
+
+  // Swapped/shifted words: row 0 saved as C and row 1 saved as A, pending edit on row 0 stays on row 0.
+  const swapped = [change(1, 0, 0, 'C', pair), change(2, 0, 1, '3', pair), change(3, 1, 0, 'A', pair), change(4, 1, 1, '1', pair)]
+  const afterSwap: Rows = [['C', '3'], ['A', '1']]
+  const [stillFirst] = afterSaving([...swapped, change(5, 0, 1, '9', pair)], swapped, pair)
+  expect(stillFirst && placeOf(afterSwap, stillFirst.row)).toBe(0)
+
+  // Row 0 saved to match untouched row 1: pending edit on row 1 stays on row 1.
+  const reversed: Rows = [['B', '2'], ['A', '1']]
+  const firstToSecond = [change(1, 0, 0, 'A', reversed), change(2, 0, 1, '1', reversed)]
+  const [untouched] = afterSaving([...firstToSecond, change(3, 1, 1, '9', reversed)], firstToSecond, reversed)
+  expect(untouched && placeOf(alike, untouched.row)).toBe(1)
+})
+
+test('bringing back thrown-away changes never overwrites newer edits in the same cell', () => {
+  const newer = change(2, 1, 1, '55')
+  const older = change(1, 1, 1, '99')
+  const other = change(3, 1, 0, 'B')
+  const merged = bringBackChanges([newer], [older, other], rows)
+  expect(unsaved(rows, merged)).toEqual([{ row: 1, column: 1, to: '55' }, { row: 1, column: 0, to: 'B' }])
+  expect(placed(rows, merged).lost.map(({ to, onlyCopy }) => [to, onlyCopy])).toEqual([['99', true]])
+  // Saving the newer change leaves the copy-only old words above the table.
+  const remaining = afterSaving(merged, [newer, other], rows)
+  expect(placed([['a', '1'], ['B', '55'], ['a', '1'], ['c', '3']], remaining).lost.map(({ to }) => to)).toEqual(['99'])
+  // Same id after remount still gets a distinct id.
+  const sameId = bringBackChanges([change(1, 1, 1, '55')], [change(1, 1, 1, '99')], rows)
+  expect(new Set(sameId.map(({ id }) => id)).size).toBe(2)
 })
 
 test('a line of the screen stays with its row, also with one that was changed where it stood', () => {

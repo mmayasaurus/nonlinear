@@ -3,6 +3,7 @@ import { Input } from 'react-aria-components/Input'
 import { Cell, Column, Row, Table, TableBody, TableHeader, TableStateContext } from 'react-aria-components/Table'
 import { TableLayout, Virtualizer } from 'react-aria-components/Virtualizer'
 import { restKeys } from '../../parts/hanging.ts'
+import { useLines } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Title } from '../../parts/title.tsx'
 import type { CellChange } from './made-of.ts'
@@ -17,7 +18,7 @@ const wideFor = (letters: number) => Math.min(340, Math.max(110, 26 + letters * 
 
 /** By what they say, and not as objects: a store may read its draft anew for each picture. */
 const isSame = (one: CellChange, other: CellChange | undefined) =>
-  one.id === other?.id && one.column === other.column && one.to === other.to && one.row.nth === other.row.nth && one.row.of === other.row.of && one.row.cells.every((cell, i) => cell === other.row.cells[i])
+  one.id === other?.id && one.column === other.column && one.to === other.to && one.onlyCopy === other.onlyCopy && one.row.nth === other.row.nth && one.row.of === other.row.of && one.row.cells.every((cell, i) => cell === other.row.cells[i])
 
 /** So many rows down, and so many columns to the right. */
 type Goes = readonly [number, number]
@@ -92,6 +93,8 @@ export function Grid({ name, heading, rows, changes: all, onChanges, off }: Grid
   // Not the number alone: React Aria takes a row called 0 for none, and lets go of it when it
   // scrolls out of sight, with the field that somebody writes in.
   const shown = useMemo(() => lines.ids.map((line, i) => ({ id: `r${String(line)}`, row: i })), [lines])
+  const lineKeys = useMemo(() => [{ id: name, keys: shown.map(({ id }) => id) }], [name, shown])
+  useLines({ around, shown: lineKeys, isOwn: () => false })
   const valueOf = (one: number, column: number) => cells.get(`${String(one)}:${String(column)}`)?.to ?? rows[one]?.[column] ?? ''
   useLayoutEffect(() => {
     if (at !== null || next.current === null) return

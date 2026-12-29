@@ -16,6 +16,9 @@ export interface WrittenKeys {
 }
 
 const all = new Map<string, WrittenKeys>()
+/** How many saves are on their way for each file. While one is, writing back what stood in the
+    file before stays kept, so the finished save can't write over it. */
+const inFlight = new Map<string, number>()
 const heard = new Set<() => void>()
 const keyOf = (folder: number, path: string) => `${String(folder)}:${path}`
 
@@ -78,15 +81,31 @@ export function useWrittenKeys(folder: number, path: string) {
   const written = useSyncExternalStore(listen, () => all.get(key), () => all.get(key))
   return {
     written,
-    /** With each letter. What the file has already is nothing to keep, and neither is `null`. */
+    /** With each letter. What the file has already is nothing to keep unless a save is on its
+        way, and neither is `null`. */
     write: (now: WrittenKeys | null) => {
-      set(key, now?.text === now?.from ? null : now)
+      set(key, now && now.text === now.from && !inFlight.has(key) ? null : now)
     },
-    /** Once this text is saved. What was typed since stays. */
-    putAway: (text: string) => {
-      const now = all.get(key)
-      if (now?.text === text) set(key, null)
-      else if (now) set(key, { ...now, from: text })
+    /** Runs a save for this text. What was typed since stays, also if it is the same as before
+        the save. */
+    save: async (text: string, run: () => Promise<void>) => {
+      inFlight.set(key, (inFlight.get(key) ?? 0) + 1)
+      let isSaved = false
+      try {
+        await run()
+        isSaved = true
+      } finally {
+        const left = (inFlight.get(key) ?? 1) - 1
+        if (left <= 0) inFlight.delete(key)
+        else inFlight.set(key, left)
+        const now = all.get(key)
+        if (isSaved) {
+          if (now?.text === text) set(key, null)
+          else if (now) set(key, { ...now, from: text })
+        } else if (now && now.text === now.from && !inFlight.has(key)) {
+          set(key, null)
+        }
+      }
     },
   }
 }

@@ -263,9 +263,9 @@ export function Article(props: ArticleProps) {
             )}
             {note && note.properties.length > 0 && !isAsText && (
               <dl className="docs-properties" aria-label="Properties">
-                {note.properties.map((one) => (
-                  <div key={one.name}>
-                    <dt><Words>{one.name}</Words></dt>
+                {note.properties.map((one, i) => (
+                  <div key={`${String(i)} ${one.name}`}>
+                    <dt className={one.name === '' ? 'unseen' : undefined}>{one.name === '' ? 'Line' : <Words>{one.name}</Words>}</dt>
                     <dd><Words>{one.value}</Words></dd>
                   </div>
                 ))}
@@ -298,7 +298,9 @@ export function Article(props: ArticleProps) {
                 <PageText
                   name={page.name}
                   text={cut(text.value)}
-                  onText={text.onChange}
+                  onText={(now) => {
+                    text.onChange(above === 0 ? now : value.slice(0, begins) + (isOnlyTags && now !== '' ? '\n' : '') + now)
+                  }}
                   readOnly={textOff !== undefined}
                   blocks={none}
                   pages={pages}

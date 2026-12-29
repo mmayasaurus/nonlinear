@@ -104,9 +104,10 @@ let wasOnOne = false
 let tapped: { at: number; place: Place; under: Under; takesOne: boolean } | undefined
 let watching: MutationObserver | undefined
 
-/** The line of a list that this is, or that it stands in. React Aria writes it there. */
+/** The line of a list that this is, or that it stands in. React Aria writes it there. In a table
+    each cell has a `data-key` of its own, too, and its row is the line. */
 export function lineOf(one: Element | null | undefined): string | null {
-  return one?.closest<HTMLElement>('[data-key]')?.dataset['key'] ?? null
+  return (one?.closest<HTMLElement>('[role=row][data-key]') ?? one?.closest<HTMLElement>('[data-key]'))?.dataset['key'] ?? null
 }
 
 /** What it says to whoever looks at it. A name that is only for VoiceOver counts where there
@@ -197,7 +198,7 @@ function see(now: Under) {
     if (!isSame(again, under)) comeUp(again)
   })
   watching.observe(one, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['aria-label', 'data-key', 'href'] })
-  const line = one.closest('[data-key]')
+  const line = one.closest('[role=row][data-key]') ?? one.closest('[data-key]')
   if (line && line !== one) watching.observe(line, { attributes: true, attributeFilter: ['data-key'] })
 }
 

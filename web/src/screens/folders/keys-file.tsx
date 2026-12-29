@@ -39,7 +39,7 @@ const nothing = () => undefined
     in this window, and nowhere else, until it is saved. */
 export function KeysFile({ folder, path, name, isGone = false, useKeys, onShowInFinder, onOpenIn, onClose, off, textOff }: KeysFileProps) {
   const [step, setStep] = useState<Step>('asks')
-  const { written, write, putAway } = useWrittenKeys(folder.id, path)
+  const { written, write, save } = useWrittenKeys(folder.id, path)
   const [keepsOld, setKeepsOld] = useState(written?.keepsOld ?? true)
   const { onSave, ...open } = useKeys(path, step !== 'asks' && !isGone)
   const text = isGone ? null : open.text
@@ -107,7 +107,7 @@ export function KeysFile({ folder, path, name, isGone = false, useKeys, onShowIn
             onSave={() => {
               if (!written) return
               const { text: sent, from } = written
-              send('save', () => onSave({ text: sent, from, keeps_old: keepsOld }), () => { putAway(sent) })
+              send('save', () => save(sent, () => onSave({ text: sent, from, keeps_old: keepsOld })))
             }}
             onOpenIn={onOpenIn}
             off={textOff}

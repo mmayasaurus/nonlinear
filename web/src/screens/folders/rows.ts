@@ -46,12 +46,12 @@ export function placeOf(rows: Rows, { cells, nth, of }: RowAt): number | null {
 }
 
 /** What is changed, by the number that its row has now. The last change of a cell counts. `lost`: the
-    changes whose row isn't there any more. */
+    changes whose row isn't there any more, or that only wait above the table to be copied. */
 export function placed(rows: Rows, changes: readonly CellChange[]): { cells: ReadonlyMap<string, CellAt>; lost: readonly CellChange[] } {
   const cells = new Map<string, CellAt>()
   const lost: CellChange[] = []
   for (const change of changes) {
-    const row = placeOf(rows, change.row)
+    const row = change.onlyCopy ? null : placeOf(rows, change.row)
     if (row === null) lost.push(change)
     else cells.set(`${String(row)}:${String(change.column)}`, { row, column: change.column, to: change.to })
   }
@@ -63,20 +63,50 @@ export function placed(rows: Rows, changes: readonly CellChange[]): { cells: Rea
 export const unsaved = (rows: Rows, changes: readonly CellChange[]): CellAt[] =>
   [...placed(rows, changes).cells.values()].filter(({ row, column, to }) => (rows[row]?.[column] ?? '') !== to)
 
+/** Puts thrown-away changes back without letting any of them win over newer words in the same cell.
+    One whose cell already has a change comes back as lost words above the table, to be copied. */
+export function bringBackChanges(changes: readonly CellChange[], back: readonly CellChange[], rows: Rows | undefined): CellChange[] {
+  const taken = rows ? new Set(placed(rows, changes).cells.keys()) : undefined
+  const next = [...changes]
+  let top = next.reduce((most, { id }) => Math.max(most, id), 0)
+  const used = new Set(next.map(({ id }) => id))
+  for (const one of back) {
+    const row = rows && !one.onlyCopy ? placeOf(rows, one.row) : null
+    const cell = row === null ? null : `${String(row)}:${String(one.column)}`
+    const isTaken = cell !== null && taken?.has(cell) === true
+    const id = used.has(one.id) ? ++top : one.id
+    used.add(id)
+    next.push(isTaken ? { ...one, id, onlyCopy: true } : { ...one, id })
+    if (cell !== null && !isTaken) taken?.add(cell)
+  }
+  return next
+}
+
 /** For whoever keeps the changes: what is left of them once some are saved. `sent`: those that were
-    there when it was saved. `was` and `now`: the table before and after. A row that was just saved has
-    something else in it now, so what was written in it meanwhile names it anew. */
-export function afterSaving(changes: readonly CellChange[], sent: readonly CellChange[], was: Rows, now: Rows): CellChange[] {
+    there when it was saved. `was`: the table as it stood then. A row that was saved keeps being that
+    row by where it stood in `was` and what `sent` put into it: if another program changed the table
+    meanwhile so that two rows are alike and it can't be known, `placeOf` finds none and the change
+    waits above the table. */
+export function afterSaving(changes: readonly CellChange[], sent: readonly CellChange[], was: Rows): CellChange[] {
   const saved = new Map(sent.map(({ id, to }) => [id, to]))
   // One that was written on since stays, with what it says now.
   const left = changes.filter(({ id, to }) => saved.get(id) !== to)
+  if (left.length === 0) return []
+  const changed = new Map<number, string[]>()
+  for (const one of sent) {
+    if (one.onlyCopy) continue
+    const at = placeOf(was, one.row)
+    if (at === null) continue
+    const cells = changed.get(at) ?? [...(was[at] ?? [])]
+    while (cells.length <= one.column) cells.push('')
+    cells[one.column] = one.to
+    changed.set(at, cells)
+  }
+  const expected = was.map((row, i) => changed.get(i) ?? row)
   return left.map((change) => {
-    if (placeOf(now, change.row) !== null) return change
-    const cells = [...change.row.cells]
+    if (change.onlyCopy) return change
     const before = placeOf(was, change.row)
-    for (const one of sent) if (before !== null && placeOf(was, one.row) === before) cells[one.column] = one.to
-    const row = now.findIndex((its) => keyOf(its) === keyOf(cells))
-    return row < 0 ? change : { ...change, row: rowAt(now, row) }
+    return before === null ? change : { ...change, row: rowAt(expected, before) }
   })
 }
 

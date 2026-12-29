@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefCallback, type RefObject } from 'react'
 import type { FocusEvent as ReactFocusEvent, KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { keepBack, lineOf, MOVES, PAUSE, restKeys, type Anchor } from './hanging.ts'
+import { isWrittenIn, keepBack, lineOf, MOVES, PAUSE, restKeys, type Anchor } from './hanging.ts'
 import { wasPressedOn } from './press.ts'
 import { changedByOthers, isUnseen, type Came, type Change, type ShownLines } from './seen.ts'
 
@@ -171,6 +171,12 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
     bring: () => at.current !== null && bring(at.current.key),
   }
 
+  /** In a table focus lives on a cell of the row, so keep the same column when moving to a row. */
+  const toFocus = (one: HTMLElement) => {
+    const column = at.current?.had.one instanceof Element ? at.current.had.one.closest<HTMLElement>('[data-column-index]')?.dataset['columnIndex'] : undefined
+    return column === undefined ? one : ([...one.querySelectorAll<HTMLElement>('[data-column-index]')].find((cell) => cell.dataset['columnIndex'] === column) ?? one)
+  }
+
   /** Gives the focus to the first of these that shows, as soon as it is drawn. */
   const give = (keys: readonly string[]) => {
     cancelAnimationFrame(frame.current)
@@ -192,8 +198,9 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
       const line = key === undefined ? undefined : find(key)
       if (line) {
         wanted.current = null
-        line.focus()
-        line.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        const target = toFocus(line)
+        target.focus()
+        target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       } else if (++tries > TRIES) {
         leave()
         document.querySelector('main')?.focus()
@@ -263,6 +270,9 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
         // If it was taken away, the focus stays.
         line.hasLeft = false
       }
+      // If the list itself handed focus to a neighbor before `onShown` ran because the line went
+      // away by somebody else's hand, rest the keys at once.
+      if (line?.hasFocus && line.key !== key && !listOf(shown, line.key) && !isOwn(line.key)) restKeys()
       // It comes to another line than the one that had it, from a line or from outside.
       if (seen.current?.key !== key) {
         const left = relatedTarget instanceof Element && around.current?.contains(relatedTarget) ? lineOf(relatedTarget) : null
@@ -327,8 +337,11 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
       // again with it. So a run of arrows without a pause stays one run.
       if (isUnseen(performance.now(), seen.current, changes.current, now.current.map(({ id }) => id))) keepBack(event)
       // Such a key means the line that stands where it leads. So with it the focus comes
-      // anew, also if it leads nowhere now and the same line keeps it.
-      if (MOVES.includes(key) && !metaKey && !ctrlKey && !altKey) seen.current = { key: has, at: performance.now(), from: list.id, to: list.id }
+      // anew, also if it leads nowhere now and the same line keeps it. Inside a text input the
+      // arrows move the caret, not the row.
+      if (MOVES.includes(key) && !metaKey && !ctrlKey && !altKey && !isWrittenIn(document.activeElement, key)) {
+        seen.current = { key: has, at: performance.now(), from: list.id, to: list.id }
+      }
     }
     window.addEventListener('keydown', onKey, true)
     // The note that a line left its list is only for the way back. Whoever presses something,
@@ -409,10 +422,10 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
     const its = first === undefined ? undefined : find(first)
     // A list of React Aria doesn't let the focus come back to a line that it is told. It
     // gives it to the one that had it last in that list, or to none. So this does it.
-    if (its) its.focus()
+    if (its) toFocus(its).focus()
     // It isn't drawn yet, or it is far down. The page itself has the focus until then.
     else give(keys)
-    return its ?? null
+    return its ? toFocus(its) : null
   }
   return {
     line,

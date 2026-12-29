@@ -93,6 +93,18 @@ test('what was taken out stands where it was: as a paragraph, a row, a point', (
   expect(all(html, 'mark')).toEqual([])
 })
 
+test('what was taken out at the very end stands behind the last line, and nothing past that counts', () => {
+  const atEnd: ChangedPlace = { line: 2, was: '- Three', now: null }
+  const tooFar: ChangedPlace = { line: 3, was: '- Four', now: null }
+  expect(stillThere('- One\n- Two', [atEnd, tooFar])).toEqual([atEnd])
+  const list = drawn('- One\n- Two', [atEnd, tooFar])
+  expect(all(list, 'del')).toEqual(['Three'])
+  expect(list).toMatch(/One.*Two.*Three/s)
+  const table = drawn('| a | b |\n|---|---|\n| 1 | 2 |', [{ line: 3, was: '| 3 | 4 |', now: null }])
+  expect(all(table, 'del')).toEqual(['3', '4'])
+  expect(table).toMatch(/<tr data-changed="1"><td[^>]*>.*?3/)
+})
+
 test('new words in bold, code and a link are marked, and stay what they are', () => {
   const now = 'It **ends** after `30` minutes, see [the page](https://a.example/b) &amp; more.'
   const html = drawn(now, [{ line: 0, was: null, now }])

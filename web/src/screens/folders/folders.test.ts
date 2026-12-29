@@ -20,6 +20,21 @@ test('a line of dashes that ends nowhere, or stands further down, is a part of t
   expect(propertiesOf('---\na: b\n  c: d\n---\n', today).properties).toEqual([{ name: 'a', value: 'b, c: d' }])
 })
 
+test('unrecognized lines and comments at the head of a note are shown too, not dropped', () => {
+  expect(propertiesOf('---\n# kept for Obsidian\ntags: [phone]\n# second comment\n---\n\nBody', today)).toEqual({
+    above: 6,
+    properties: [
+      { name: '', value: '# kept for Obsidian' },
+      { name: 'tags', value: 'phone' },
+      { name: '', value: '# second comment' },
+    ],
+  })
+  expect(propertiesOf('---\njust a line\n---\nBody', today)).toEqual({
+    above: 3,
+    properties: [{ name: '', value: 'just a line' }],
+  })
+})
+
 test('the lines that the file doesn’t have are found, in short files and in long ones', () => {
   const file = 'a\nb\nc\nd\n'
   expect(writtenLines(file, file)).toEqual([])

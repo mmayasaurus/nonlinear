@@ -34,7 +34,22 @@ const from = new URLSearchParams(window.location.search)
 const AWAY = 'Not while Nonlinear doesn’t answer'
 const faceOf = (name: string) => crew.find((one) => one.name === name)?.portrait ?? null
 const IDEAS = 'Work/Ideas for the phone.md'
+const CODE = 'Work/count-words.js'
 const fileOf = (path: string) => path.slice(path.lastIndexOf('/') + 1)
+
+/** Gives each made-up file a page number of its own, so drafts never cross from one file to
+    another. Keep the known numbers for the two files the browser tests name. */
+function fileIds() {
+  const ids = new Map<string, number>([[IDEAS, 100], [CODE, 200]])
+  let next = 201
+  return (path: string) => {
+    const has = ids.get(path)
+    if (has !== undefined) return has
+    const id = next++
+    ids.set(path, id)
+    return id
+  }
+}
 
 const viewOf = (entry: FolderEntry, id: number, text: string): PageView => ({
   id, name: entry.name, parent: null, project: null, owner: 'owner', checked: 'no', writer: 'owner', at: entry.at, private: false, only_owner_writes: false,
@@ -44,6 +59,7 @@ const viewOf = (entry: FolderEntry, id: number, text: string): PageView => ({
 export function FolderScreens() {
   useLook(asked())
   const [store] = useState(madeUp)
+  const [idOf] = useState(fileIds)
   const isAway = from.has('away')
   const [folder, setFolder] = useState(() => ({ ...(isAway ? oldNotes : notes), ...(from.has('look') && { write: false }), ...(from.has('agents') && { agents: 'read' as const, agents_see_keys: true }) }))
   const [seen, setSeen] = useState<Seen>(from.has('later') ? {} : from.has('turned') ? { ...firstSeen, Work: [turned] } : isAway ? seenOld : howMany(from.get('entries')) > 0 ? { ...firstSeen, Work: manyEntries(howMany(from.get('entries'))) } : firstSeen)
@@ -106,6 +122,11 @@ export function FolderScreens() {
     'phone-goes': () => {
       setTable({ ...table, rows: table.rows.filter(([what]) => what !== 'Phone') })
     },
+    'phone-back': () => {
+      if (table.rows.some(([what]) => what === 'Phone')) return
+      const phone = costs.rows.find(([what]) => what === 'Phone')
+      if (phone) setTable({ ...table, rows: [...table.rows.slice(0, 1), phone, ...table.rows.slice(1)] })
+    },
     'colors-goes': () => {
       goes('Work/Colors.md')
     },
@@ -136,22 +157,24 @@ export function FolderScreens() {
   })
 
   const useNote = (path: string, needsAbout: boolean): OpenNote => {
+    const id = idOf(path)
     const its = all.find((one) => one.path === path)
     const text = texts[path] ?? `This is the note “${its?.name ?? ''}”.\n`
-    const name = useWriting(store, 100, 'name', its?.name ?? '', (to) => {
+    const name = useWriting(store, id, 'name', its?.name ?? '', (to) => {
       setSeen((before) => Object.fromEntries(Object.entries(before).map(([at, some]) => [at, some.map((one) => (one.path === path ? { ...one, name: to } : one))])))
     })
-    const writing = useWriting(store, 100, 'text', text, (to) => {
+    const writing = useWriting(store, id, 'text', text, (to) => {
       setText(path, to)
     })
     return {
-      page: its ? { ...viewOf(its, 100, text), ...views[path] } : null, name, text: writing, isSaving: name.isSaving || writing.isSaving,
-      about: needsAbout ? about : undefined, writing: store.useDrafts('page-100'),
+      page: its ? { ...viewOf(its, id, text), ...views[path] } : null, name, text: writing, isSaving: name.isSaving || writing.isSaving,
+      about: needsAbout ? about : undefined, writing: store.useDrafts(`page-${String(id)}`),
     }
   }
   const useText = (path: string): OpenText => {
+    const id = idOf(path)
     const text = all.some((one) => one.path === path) ? (texts[path] ?? '') : null
-    const writing = useWriting(store, 200, 'text', text ?? '', (to) => {
+    const writing = useWriting(store, id, 'text', text ?? '', (to) => {
       setText(path, to)
     })
     return { text, writing, isSaving: writing.isSaving }
@@ -169,7 +192,7 @@ export function FolderScreens() {
       does({ change_table: { path, changes: some } }, () => {
         const next = { ...table, rows: table.rows.map((row, i) => row.map((cell, j) => some.find((one) => one.row === i && one.column === j)?.to ?? cell)) }
         setTable(next)
-        setCells((now) => afterSaving(now, sent, table.rows, next.rows))
+        setCells((now) => afterSaving(now, sent, table.rows))
       })
         .catch((why: unknown) => { setProblem(why instanceof Error ? why.message : String(why)) })
         .finally(() => { setSaving(false) })
@@ -256,16 +279,16 @@ export function FolderScreens() {
       faceOf={faceOf}
       off={off}
       onTakeBack={async () => { await nothing(); return { stayed: 0 } }}
-      onPutPiecesBack={(_page, version) => does({ take_back_pieces: { page: 100, version } }, () => { setText(IDEAS, ideasWhole); change(IDEAS, { left_out: null }) })}
-      onLeaveOut={(_page, version) => does({ leave_out: { page: 100, version } }, () => { change(IDEAS, { left_out: null }) })}
+      onPutPiecesBack={(page, version) => does({ take_back_pieces: { page, version } }, () => { setText(IDEAS, ideasWhole); change(IDEAS, { left_out: null }) })}
+      onLeaveOut={(page, version) => does({ leave_out: { page, version } }, () => { change(IDEAS, { left_out: null }) })}
       onSettle={nothing}
-      onCheck={(_page, until, how) => does({ check_page: { page: 100, until, how } }, () => { change(open, { checked: { until }, checked_at: Date.now() }) })}
+      onCheck={(page, until, how) => does({ check_page: { page, until, how } }, () => { change(open, { checked: { until }, checked_at: Date.now() }) })}
       onKeepWords={nothing}
       onIssue={async () => { await nothing(); return true }}
-      onOwner={(_page, owner) => does({ page_owner: { page: 100, owner } }, () => { change(open, { owner }) })}
-      onOnlyOwnerWrites={(_page, isOn) => does({ only_owner_writes: { page: 100, isOn } }, () => { change(open, { only_owner_writes: isOn }) })}
+      onOwner={(page, owner) => does({ page_owner: { page, owner } }, () => { change(open, { owner }) })}
+      onOnlyOwnerWrites={(page, isOn) => does({ only_owner_writes: { page, isOn } }, () => { change(open, { only_owner_writes: isOn }) })}
       onShowToAgents={nothing}
-      onPutBack={(_page, version) => does({ put_back: { page: 100, version } }, () => undefined)}
+      onPutBack={(page, version) => does({ put_back: { page, version } }, () => undefined)}
       onTrash={() => does({ to_trash: open }, () => { goes(open) })}
     />
   )

@@ -67,7 +67,7 @@ export function keepBack(event: KeyboardEvent) {
 /** Whether this key only writes into what has the focus: a field or a text. A box to tick is
     none. Enter is a new line in a text of several lines. In a field of one line it does
     something: it chooses a line of a menu, or leads to what was found. */
-function isWrittenIn(target: EventTarget | null, key: string): boolean {
+export function isWrittenIn(target: EventTarget | null, key: string): boolean {
   if (target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable)) return true
   return target instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'range'].includes(target.type) && key !== 'Enter'
 }

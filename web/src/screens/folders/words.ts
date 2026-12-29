@@ -66,9 +66,12 @@ export function propertiesOf(text: string, today: string): { above: number; prop
     const [, name, value = ''] = /^([^\s:#-][^:]*):(?:\s+(.*))?$/.exec(line) ?? []
     const last = properties.at(-1)
     if (name !== undefined) properties.push({ name: name.trim(), value: plainValue(value, today) })
-    else if (last && line.trim() !== '') {
+    else if (line.trim() === '') continue
+    else if (last && last.name !== '' && !line.trimStart().startsWith('#') && (/^\s/.test(line) || /^-\s+/.test(line))) {
       const point = plainValue(line.trim().replace(/^-\s+/, ''), today)
       last.value = last.value === '' ? point : `${last.value}, ${point}`
+    } else {
+      properties.push({ name: '', value: line.trim() })
     }
   }
   // The empty lines below it aren't a part of the text either.

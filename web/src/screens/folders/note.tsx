@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo } from 'react'
+import { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { useClock } from '../../parts/ago.tsx'
 import { dayAt } from '../../parts/days.ts'
 import type { ReturnTo } from '../../parts/hanging.ts'
@@ -41,10 +41,15 @@ export function Note({ folder, file, open, page, textOff, off, ...rest }: NotePr
   const { text } = open
   const today = useClock(dayAt)
   const { above, properties } = useMemo(() => propertiesOf(text.value, today), [text.value, today])
+  /** The text that was last sent by itself, so a refusal doesn't send the same words in a loop. */
+  const [tried, setTried] = useState<string | null>(null)
+  const isOffline = textOff !== undefined || off !== undefined
+  if (tried !== null && (!text.isWritten || isOffline || text.value !== tried)) setTried(null)
   const save = useEffectEvent(() => {
+    setTried(text.value)
     text.saveTyped()
   })
-  const isWaiting = text.isWritten && textOff === undefined && off === undefined
+  const isWaiting = text.isWritten && !open.isSaving && !isOffline && text.value !== tried
   useEffect(() => {
     if (!isWaiting) return
     const stops = setTimeout(save, STOPS)
