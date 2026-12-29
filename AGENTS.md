@@ -287,6 +287,13 @@ The tries have a build folder of their own. A build without `trial` takes no ord
 window would stand on the screen until somebody closes it. Each try looks at what is there before
 it starts it, and refuses anything else.
 
+How long a start takes with 5,000 issues is only measured if you ask for it. Do that after a
+change to the start. Add this at the end of the line above:
+
+```sh
+--ignored --nocapture how_long_a_start_takes_with_5000_issues
+```
+
 A failure also prints what was in front. "Couldn't be tried" is no yes and no no: the Mac
 didn't let the app have the keys. CI runs only the tries about what a page can reach, by
 their names: if you add or rename one of them, do the same in the job `page` in
