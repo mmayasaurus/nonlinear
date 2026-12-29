@@ -6,6 +6,7 @@ import { AnyTexts } from './any-texts.tsx'
 import { asked } from './asked.ts'
 import { CrewScreens } from './crew.tsx'
 import { DocsScreens } from './docs.tsx'
+import { FolderScreens } from './folders.tsx'
 import { Gallery } from './gallery.tsx'
 import { IconSets } from './icon-sets.tsx'
 import { IssueGallery } from './issue.tsx'
@@ -27,6 +28,7 @@ export const pages: Readonly<Record<string, { about: string; show: () => ReactNo
   issue: { about: 'The page of one issue', show: () => <IssueGallery /> },
   crew: { about: 'Crew, one agent, adding one, AI accounts and hooks', show: () => <CrewScreens /> },
   docs: { about: 'The pages of a project, one page with what an agent changed, and Docs', show: () => <DocsScreens /> },
+  folders: { about: 'A folder of the Mac in Docs, its files, adding one, and the way back', show: () => <FolderScreens /> },
   settings: { about: 'The settings left list, search, and pages', show: () => <SettingsSideGallery /> },
   usage: { about: 'Usage and stats, and the files of an issue', show: () => <UsageAndFiles /> },
   prefs: { about: 'Preferences, history, backups, trash and the first start', show: () => <PrefsScreens /> },

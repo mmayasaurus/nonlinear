@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
-import { Ago } from '../../parts/ago.tsx'
+import { Ago, useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
@@ -40,6 +40,7 @@ export function LeftOutStrip({ leftOut, face, onPutBack, onLeave, returnTo, off 
   const box = useGoesAway<HTMLDivElement>(returnTo, isOwn)
   const isOne = pieces.length === 1
   const much = muchOf(leftOut)
+  const isNew = useClock((now) => now - at < 60_000)
   const does = (which: 'back' | 'leave', what: () => Promise<void>, then: () => void) => {
     if (isSending) return
     sent()
@@ -92,7 +93,7 @@ export function LeftOutStrip({ leftOut, face, onPutBack, onLeave, returnTo, off 
           </>
         }
       >
-        <strong><Words>{`${whoIs(by)} took out ${much}`}</Words></strong>, <Ago at={at} />.
+        <strong><Words>{`${whoIs(by)} took out ${much}`}</Words></strong>, {isNew ? 'just now' : <Ago at={at} />}.
       </Strip>
       {problem !== undefined && <Refused what="Nothing was changed.">{problem}</Refused>}
     </div>

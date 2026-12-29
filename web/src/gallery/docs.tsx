@@ -268,7 +268,7 @@ export function DocsScreens() {
 }
 
 /** As `useField` of the store: what is being written stays, whatever comes meanwhile. */
-function useWriting(store: MadeUp, id: number, field: 'name' | 'text', shown: string, onSaved: (to: string) => void): Writing & { isSaving: boolean } {
+export function useWriting(store: MadeUp, id: number, field: 'name' | 'text', shown: string, onSaved: (to: string) => void): Writing & { isSaving: boolean } {
   const about = `page-${String(id)}`
   const { drafts, putAway, throwAway } = store.useDrafts(about)
   const [problem, setProblem] = useState<string>()
@@ -321,7 +321,7 @@ function useWriting(store: MadeUp, id: number, field: 'name' | 'text', shown: st
   }
 }
 
-function useAgents(store: MadeUp, does: Record<string, () => void>) {
+export function useAgents(store: MadeUp, does: Record<string, () => void>) {
   const take = useEffectEvent((what: string) => {
     if (what === 'fails' || what === 'works') store.fail(what === 'fails')
     else if (what === 'holds' || what === 'answers') store.hold(what === 'holds')
@@ -339,7 +339,7 @@ function useAgents(store: MadeUp, does: Record<string, () => void>) {
   }, [])
 }
 
-function Said({ store }: { store: MadeUp }) {
+export function Said({ store }: { store: MadeUp }) {
   return (
     <div className="one-screen-said">
       <ol aria-label="What was sent">

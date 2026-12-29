@@ -1,0 +1,506 @@
+import { expect, test, type Page } from '@playwright/test'
+import { enter, expectNoBarriers, MOST, openGallery, openStill, palettes, until } from './gallery.ts'
+import { toEndOfLine } from './keys.ts'
+import { expectBigEnough, expectNothingCutOff, looks } from './well-made.ts'
+
+// A folder of the Mac in Docs, with its files. A made-up one in the gallery.
+
+const open = (page: Page, look: Record<string, string> = {}) => openGallery(page, { only: 'folders', ...look })
+/** The same with a clock that stands still. */
+const still = (page: Page, look: Record<string, string> = {}) => openStill(page, { only: 'folders', ...look })
+const IDEAS = 'Work/Ideas for the phone.md'
+const CODE = 'Work/count-words.js'
+const COSTS = 'Work/costs.csv'
+const KEYS = 'Work/keys.env'
+
+const tree = (page: Page) => page.getByRole('treegrid', { name: 'Notes', exact: true })
+const line = (page: Page, name: string) => tree(page).getByRole('row', { name, exact: true })
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const sent = (page: Page) => page.getByRole('list', { name: 'What was sent' }).getByRole('listitem')
+const meanwhile = (page: Page, what: string) => page.evaluate((does) => window.dispatchEvent(new CustomEvent('gallery-do', { detail: does })), what)
+const where = (page: Page) => page.getByRole('heading', { level: 1 })
+const save = process.platform === 'darwin' ? 'Meta+s' : 'Control+s'
+
+test.beforeEach(async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+})
+
+const states: Record<string, string>[] = [
+  { add: '' }, { open: 'Work' }, { open: KEYS }, { open: IDEAS }, { open: CODE }, { changes: '' }, { open: COSTS }, { open: IDEAS, out: '' }, { away: '' },
+]
+for (const { theme, mode } of palettes) {
+  test(`${theme}, ${mode}: the folders can be read, and have nothing to complain about`, async ({ page }) => {
+    test.slow()
+    for (const state of theme === palettes[0]?.theme ? states : [{ open: COSTS }, { add: '' }]) {
+      const said = await open(page, { theme, mode, ...state })
+      await expect(where(page)).toBeVisible()
+      await expectNoBarriers(page)
+      expect(said).toEqual([])
+    }
+  })
+}
+
+for (const { name, size, ...look } of looks) {
+  test(`${name}: nothing is cut off, and all can be pressed`, async ({ page }) => {
+    test.slow()
+    if (size === 'least') await page.setViewportSize({ width: 960, height: 640 })
+    for (const state of [...states, {}]) {
+      await open(page, { mode: look.colorScheme, ...('theme' in look && { theme: look.theme }), ...('font' in look && { font: look.font }), ...state })
+      await expect(where(page)).toBeVisible()
+      await expectNothingCutOff(page, `${name}, ${JSON.stringify(state)}`)
+      expect(await expectBigEnough(page)).toBeGreaterThan(4)
+    }
+  })
+}
+
+test.describe('adding a folder', () => {
+  const answer = (page: Page, name: string) => page.getByRole('radio', { name: new RegExp(`^${name}`) })
+
+  test('“no” is chosen for both questions, and is what is sent', async ({ page }) => {
+    await open(page, { add: '' })
+    await expect(answer(page, 'Only look')).toBeChecked()
+    await expect(answer(page, 'No')).toBeChecked()
+    await expect(answer(page, 'They can read and write')).toBeDisabled()
+    await button(page, 'Add this folder').focus()
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Enter')
+    await expect(sent(page)).toHaveText(['{"add_folder":{"write":false,"agents":"no","agents_see_keys":false,"project":null,"hidden":false}}'])
+  })
+
+  test('agents see files that may hold passwords only with a switch of its own', async ({ page }) => {
+    await open(page, { add: '' })
+    const keys = page.getByRole('switch', { name: 'They see files that may hold passwords, too' })
+    await expect(keys).toHaveCount(0)
+    await answer(page, 'Read and write').press('Space')
+    await answer(page, 'They can read and write').press('Space')
+    await expect(keys).not.toBeChecked()
+    // Whoever takes back that Nonlinear may write takes it back for agents, too.
+    await answer(page, 'Only look').press('Space')
+    await expect(answer(page, 'They can read it')).toBeChecked()
+    await keys.press('Space')
+    await button(page, 'Add this folder').click()
+    await expect(sent(page)).toHaveText(['{"add_folder":{"write":false,"agents":"read","agents_see_keys":true,"project":null,"hidden":false}}'])
+  })
+
+  test('what most people never need is folded', async ({ page }) => {
+    await open(page, { add: '' })
+    await expect(page.getByRole('switch', { name: 'Show hidden files' })).toBeHidden()
+    await page.getByRole('button', { name: /^More options/ }).press('Enter')
+    await page.getByRole('switch', { name: 'Show hidden files' }).press('Space')
+    await page.getByRole('button', { name: /Which project it belongs to$/ }).click()
+    await page.getByRole('option', { name: 'Phone app' }).click()
+    await button(page, 'Add this folder').click()
+    await expect(sent(page)).toHaveText([/"project":2,"hidden":true/])
+  })
+
+  test('a no keeps the answers, and says why', async ({ page }) => {
+    await open(page, { add: '', fails: '' })
+    await answer(page, 'Read and write').press('Space')
+    await button(page, 'Add this folder').click()
+    await expect(page.getByRole('alert')).toContainText('The folder wasn’t added.')
+    await expect(answer(page, 'Read and write')).toBeChecked()
+  })
+})
+
+test.describe('looking through a folder', () => {
+  test('it opens folder by folder with the arrows, and Enter opens what the line stands for', async ({ page }) => {
+    await open(page)
+    await expect(tree(page).getByRole('row')).toHaveCount(5)
+    await line(page, 'Daily').focus()
+    await page.keyboard.press('ArrowRight')
+    // Nobody had looked into it yet.
+    await expect(sent(page)).toHaveText(['{"folder":{"id":1,"path":"Daily"}}'])
+    await expect(line(page, 'Monday')).toHaveAttribute('aria-level', '2')
+    await page.keyboard.press('ArrowDown')
+    await expect(line(page, 'Monday')).toBeFocused()
+    await page.keyboard.press('ArrowLeft')
+    await expect(line(page, 'Daily')).toBeFocused()
+    await page.keyboard.press('ArrowLeft')
+    await expect(line(page, 'Monday')).toHaveCount(0)
+    await expect(line(page, 'Daily')).toHaveAttribute('aria-expanded', 'false')
+    await line(page, 'Work').click()
+    await expect(where(page)).toHaveText('Work')
+    await expect(line(page, 'Work')).toHaveAttribute('aria-current', 'page')
+  })
+
+  test('the sign before a folder unfolds it and opens nothing', async ({ page }) => {
+    await open(page)
+    await line(page, 'Work').getByRole('button').click()
+    await expect(line(page, 'Colors')).toBeVisible()
+    await expect(where(page)).toHaveText('Notes')
+  })
+
+  test('says what each thing is, and only the name of what may hold passwords', async ({ page }) => {
+    await open(page, { open: 'Work' })
+    const rows = page.getByRole('table').getByRole('row')
+    await expect(rows).toHaveCount(8)
+    await expect(rows.nth(4)).toContainText('Table, 14 rows')
+    await expect(rows.nth(7)).toContainText('May hold passwords')
+    await expect(rows.nth(7).getByRole('link')).toHaveCount(0)
+    await expect(page.locator('.folder-who')).toContainText('Nonlinear can write here. Agents don’t see this folder.')
+    await rows.nth(7).getByRole('button').click()
+    await expect(page.getByRole('region', { name: 'Show this file?' })).toBeVisible()
+  })
+
+  test('finds by name, wherever something lies, and leads there', async ({ page }) => {
+    await open(page)
+    await page.getByRole('textbox', { name: 'Find by name' }).fill('colors')
+    const found = page.getByRole('treegrid', { name: 'Found in Notes' }).getByRole('row')
+    await expect(found).toHaveCount(2)
+    await expect(found.nth(1)).toContainText('Daily/Old')
+    await found.nth(1).click()
+    await expect(where(page)).toHaveText('Colors')
+    await page.getByRole('textbox', { name: 'Find by name' }).fill('nothing like it')
+    await expect(page.getByText('Nothing here has this name.')).toBeVisible()
+    // Without words the folders are there again, unfolded down to what is open.
+    await page.getByRole('textbox', { name: 'Find by name' }).fill('')
+    await expect(tree(page).locator('[aria-current]')).toHaveText('Colors')
+    await expect(line(page, 'Old')).toHaveAttribute('aria-level', '2')
+  })
+
+  test('a new note comes where one is, once, and its name has the focus', async ({ page }) => {
+    await open(page, { open: IDEAS })
+    await button(page, 'New note').focus()
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('textbox', { name: 'Name of this page' })).toBeFocused()
+    await expect(sent(page)).toHaveText(['{"new_note":{"folder":"Work","name":"New note"}}'])
+  })
+
+  test('where Nonlinear only looks, nothing can be written, and it says what to do', async ({ page }) => {
+    await open(page, { open: IDEAS, look: '' })
+    await enter(page, 'New note')
+    await expect(page.getByRole('tooltip')).toHaveText('First let Nonlinear write here, in the settings of this folder')
+    await enter(page, 'Ideas for the phone')
+    await expect(page.getByRole('textbox', { name: 'Name of this page' })).toHaveCount(0)
+    await expect(page.locator('.docs-page-facts')).toContainText('Only to look at')
+    await expect(sent(page)).toHaveCount(0)
+  })
+
+  test('in the smallest window either the list or what is open shows, and the way at the top leads back', async ({ page }) => {
+    await page.setViewportSize({ width: 960, height: 640 })
+    await open(page, { open: 'Work' })
+    await expect(tree(page)).toBeHidden()
+    await expect(page.getByRole('navigation', { name: 'Where you are' }).getByRole('link')).toHaveText(['Docs', 'Notes'])
+    await button(page, 'The folder itself').click()
+    await expect(tree(page)).toBeVisible()
+  })
+})
+
+test.describe('a note', () => {
+  const field = (page: Page) => page.getByRole('textbox', { name: 'Ideas for the phone, as text' })
+  const asText = async (page: Page) => {
+    await button(page, 'More about this note').click()
+    await page.getByRole('menuitem', { name: 'Show as text' }).click()
+    await expect(field(page)).toBeFocused()
+  }
+
+  test('shows what is written above its text, and its links lead to other notes', async ({ page }) => {
+    await open(page, { open: IDEAS })
+    await expect(page.locator('.docs-properties')).toContainText('phone, ideas')
+    const text = page.getByRole('group', { name: 'Ideas for the phone, the text' })
+    await expect(text).not.toContainText('tags')
+    await expect(text.getByRole('link', { name: 'Colors' })).toHaveAttribute('href', '#Work/Colors.md')
+    await expect(page.locator('.save-bar')).toContainText('This is the file Ideas for the phone.md.')
+  })
+
+  test('saves itself two seconds after the last letter, and says how far it is', async ({ page }) => {
+    await still(page, { open: IDEAS })
+    await page.getByRole('button', { name: 'More about this note' }).click()
+    await page.getByRole('menuitem', { name: 'Show as text' }).click()
+    await until(page, () => expect(field(page)).toBeFocused({ timeout: 1 }))
+    await page.keyboard.type('A')
+    await page.clock.runFor(1_900)
+    await page.keyboard.type('B')
+    await page.clock.runFor(1_900)
+    await expect(sent(page)).toHaveCount(0)
+    await expect(page.locator('.docs-page-facts')).toContainText('Not saved yet')
+    await page.clock.runFor(200)
+    await expect(sent(page)).toHaveText([/^{"page":100,"text":"AB---/])
+    await page.clock.runFor(200)
+    await expect(page.locator('.docs-page-facts')).toContainText('Saved in the file')
+    // The field is still there: nobody has left it.
+    await expect(field(page)).toBeFocused()
+  })
+
+  test('what another program took out stands where it was, and comes back with one press', async ({ page }) => {
+    await open(page, { open: IDEAS, out: '' })
+    await expect(page.locator('.docs-strip')).toContainText('Another program took out 2 of your lines, just now.')
+    const gone = page.getByRole('region', { name: 'What you wrote, and was taken out' })
+    await expect(gone).toContainText('You wrote this here 4 minutes ago. It isn’t in the file any more.')
+    expect((await gone.boundingBox())?.y ?? 0).toBeGreaterThan((await page.getByText('It should look like the Mac').boundingBox())?.y ?? 9_999)
+    await button(page, 'Put them back').click()
+    await expect(gone).toHaveCount(0)
+    await expect(page.getByRole('group', { name: 'Ideas for the phone, the text' })).toContainText('One press answers, and the phone can stay locked.')
+    await expect(sent(page)).toHaveText(['{"take_back_pieces":{"page":100,"version":4}}'])
+  })
+
+  test('another program takes out lines while somebody writes: no letter goes, and it is said', async ({ page }) => {
+    await open(page, { open: IDEAS, slow: '4000' })
+    await asText(page)
+    await page.keyboard.type('Mine ')
+    await meanwhile(page, 'takes-out')
+    await expect(page.locator('.docs-strip')).toContainText('Another program took out 2 of your lines')
+    await expect(field(page)).toHaveValue(/^Mine ---/)
+    await expect(field(page)).toBeFocused()
+  })
+
+  test('is put in the Mac’s trash after a question, and the folder is looked at then', async ({ page }) => {
+    await open(page, { open: IDEAS })
+    await button(page, 'More about this note').click()
+    await page.getByRole('menuitem', { name: 'Put it in the Mac’s trash…' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Put in the Mac’s trash' }).click()
+    await expect(where(page)).toHaveText('Work')
+    await expect(line(page, 'Ideas for the phone')).toHaveCount(0)
+    await expect(sent(page)).toHaveText([`{"to_trash":"${IDEAS}"}`])
+    expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY')
+  })
+
+  test('if it goes while somebody writes in it, the words can still be had', async ({ page }) => {
+    await open(page, { open: IDEAS, slow: '4000' })
+    await asText(page)
+    await page.keyboard.type('Only mine ')
+    await meanwhile(page, 'open-goes')
+    await expect(page.getByText('This note isn’t there any more')).toBeVisible()
+    await expect(page.getByRole('region', { name: 'You were writing' })).toContainText('Only mine')
+  })
+})
+
+test.describe('a file as text', () => {
+  const field = (page: Page) => page.getByRole('textbox', { name: 'count-words.js, as text' })
+  const bars = (page: Page) => page.locator('.code-written').evaluateAll((all) => all.map((one) => [(one as HTMLElement).offsetTop / 21, (one as HTMLElement).offsetHeight / 21]))
+
+  test('says that it isn’t saved, marks the lines, and is saved with ⌘S', async ({ page }) => {
+    await open(page, { open: CODE })
+    await expect(button(page, 'Save')).toBeDisabled()
+    await field(page).press(toEndOfLine)
+    await page.keyboard.type(' And more.')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.file-frame-state')).toHaveText('Not saved yet')
+    await expect.poll(() => bars(page)).toEqual([[0, 2]])
+    await page.keyboard.press(save)
+    await page.keyboard.press(save)
+    await expect(sent(page)).toHaveText([/^{"page":200,"text":"\/\/ How many words does each note have\? And more\.\\n\\n/])
+    await expect(page.locator('.file-frame-state')).toHaveText('')
+    await expect(page.locator('.code-written')).toHaveCount(0)
+    await expect(field(page)).toBeFocused()
+  })
+
+  test('Undo takes back what was written', async ({ page }) => {
+    await open(page, { open: CODE })
+    const before = await field(page).inputValue()
+    await field(page).press(toEndOfLine)
+    await page.keyboard.type('xyz')
+    await button(page, 'Undo').click()
+    await expect(field(page)).toHaveValue(before)
+    await expect(field(page)).toBeFocused()
+    await expect(page.locator('.file-frame-state')).toHaveText('')
+  })
+
+  test('the numbers go along when a long file is scrolled', async ({ page }) => {
+    await open(page, { open: CODE })
+    await field(page).fill(Array.from({ length: 400 }, (_, i) => `line ${String(i)}`).join('\n'))
+    await field(page).evaluate((one) => { one.scrollTop = 2_100 })
+    await expect.poll(() => page.locator('.code-beside').evaluate((one) => new DOMMatrix(getComputedStyle(one).transform).m42)).toBe(-2_100)
+  })
+
+  test('a no keeps what was written and says why, and what another program writes takes no letter away', async ({ page }) => {
+    await open(page, { open: CODE, fails: '' })
+    await field(page).press(toEndOfLine)
+    await page.keyboard.type(' Mine')
+    await button(page, 'Save').click()
+    await expect(page.getByRole('alert')).toContainText('It isn’t saved.')
+    await meanwhile(page, 'code-changes')
+    await expect(field(page)).toHaveValue(/have\? Mine\n/)
+    await expect(button(page, 'Save')).toBeEnabled()
+  })
+
+  test('if it goes meanwhile, that is said', async ({ page }) => {
+    await open(page, { open: CODE })
+    await field(page).focus()
+    await page.keyboard.type('Only mine')
+    await meanwhile(page, 'open-goes')
+    await expect(page.getByText('This file isn’t there any more')).toBeVisible()
+    await expect(page.getByRole('region', { name: 'You were writing' })).toContainText('Only mine')
+  })
+})
+
+test.describe('a file that may hold passwords', () => {
+  const ask = (page: Page) => page.getByRole('region', { name: 'Show this file?' })
+
+  test('is only a name until somebody says so, and is closed again after something else was opened', async ({ page }) => {
+    await open(page, { open: KEYS })
+    await expect(ask(page).locator('.button-primary')).toHaveCount(0)
+    await expect(page.getByText(/PASSWORD=/)).toHaveCount(0)
+    await button(page, 'Show it anyway').press('Enter')
+    await expect(page.getByRole('group', { name: 'keys.env' })).toContainText('PASSWORD=not-a-real-one')
+    await expect(page.getByRole('textbox', { name: /as text/ })).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'keys.env' })).toBeFocused()
+    await line(page, 'Colors').click()
+    await line(page, 'keys.env, may hold passwords').click()
+    await expect(ask(page)).toBeVisible()
+    await expect(page.getByText(/PASSWORD=/)).toHaveCount(0)
+    await button(page, 'Leave it closed').click()
+    await expect(where(page)).toHaveText('Work')
+  })
+
+  for (const [press, keeps, says] of [
+    ['Keep the old one, and change it', true, 'The file as it was is kept, so you can put it back.'],
+    ['Keep none, and change it', false, 'Nothing of the file as it was is kept.'],
+  ] as const) {
+    test(`“Change it” says first that the old one is kept: “${press}”`, async ({ page }) => {
+      await open(page, { open: KEYS })
+      await button(page, 'Show it anyway').click()
+      await button(page, 'Change it…').press('Enter')
+      await expect(page.getByRole('region', { name: 'Change this file?' })).toContainText('The file as it is now is kept in the history, so you can put it back.')
+      await button(page, press).press('Enter')
+      await expect(page.locator('.save-bar')).toContainText(says)
+      const field = page.getByRole('textbox', { name: 'keys.env, as text' })
+      await field.fill('PASSWORD=another')
+      await field.press(save)
+      await expect(sent(page)).toHaveText([`{"save_file":{"path":"${KEYS}","keeps_old":${String(keeps)}}}`])
+      await expect(page.locator('.file-frame-state')).toHaveText('')
+    })
+  }
+})
+
+test.describe('a table', () => {
+  const cell = (page: Page, row: number, column: number) => page.locator(`[data-cell="${String(row)}:${String(column)}"]`)
+  const at = (page: Page) => page.evaluate(() => document.activeElement?.querySelector('[data-cell]')?.getAttribute('data-cell') ?? document.activeElement?.tagName)
+
+  test('the arrows go from cell to cell, a letter begins to write, and Enter goes on below', async ({ page }) => {
+    await open(page, { open: COSTS })
+    await cell(page, 4, 1).click()
+    await expect.poll(() => at(page)).toBe('4:1')
+    await page.keyboard.press('ArrowRight')
+    await expect.poll(() => at(page)).toBe('4:2')
+    await page.keyboard.press('ArrowLeft')
+    await expect.poll(() => at(page)).toBe('4:1')
+    await page.keyboard.type('28')
+    await expect(page.getByRole('textbox', { name: 'How much, Coffee' })).toHaveValue('28')
+    // The arrows are the field's own meanwhile.
+    await page.keyboard.press('ArrowLeft')
+    await page.keyboard.type('.')
+    await page.keyboard.press('Enter')
+    await expect(cell(page, 4, 1)).toHaveText('2.8')
+    await expect.poll(() => at(page)).toBe('5:1')
+    await expect(page.locator('.file-frame-state')).toHaveText('Not saved yet')
+    await expect(page.locator('.grid-row[data-written]')).toHaveCount(1)
+    await expect(sent(page)).toHaveCount(0)
+    await page.keyboard.press(save)
+    await expect(sent(page)).toHaveText([`{"change_table":{"path":"${COSTS}","changes":[{"row":4,"column":1,"to":"2.8"}]}}`])
+    await expect(page.locator('.file-frame-state')).toHaveText('')
+    await expect(cell(page, 4, 1)).toHaveText('2.8')
+  })
+
+  test('Enter begins with what is there, Tab goes to the right, and Esc leaves it as it was', async ({ page }) => {
+    await open(page, { open: COSTS })
+    await cell(page, 0, 0).click()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('textbox', { name: 'What, Internet' })).toHaveValue('Internet')
+    await page.keyboard.type('!')
+    await page.keyboard.press('Tab')
+    await expect(cell(page, 0, 0)).toHaveText('Internet!')
+    await expect.poll(() => at(page)).toBe('0:1')
+    await page.keyboard.type('9')
+    await page.keyboard.press('Escape')
+    await expect(cell(page, 0, 1)).toHaveText('45')
+    await expect.poll(() => at(page)).toBe('0:1')
+    await button(page, 'Undo').click()
+    await expect(cell(page, 0, 0)).toHaveText('Internet')
+    await expect(page.locator('.file-frame-state')).toHaveText('')
+  })
+
+  test('a press beside the cell keeps what was written, and ⌘S saves it from within', async ({ page }) => {
+    await open(page, { open: COSTS })
+    await cell(page, 1, 4).dblclick()
+    await page.getByRole('textbox', { name: 'Note, Phone' }).fill('Mine')
+    await cell(page, 6, 0).click()
+    await expect(cell(page, 1, 4)).toHaveText('Mine')
+    await cell(page, 2, 1).dblclick()
+    await page.keyboard.type('0')
+    await page.keyboard.press(save)
+    await expect(cell(page, 2, 1)).toHaveText('110')
+  })
+
+  test('what looks like a sum stays a text, and a no keeps every change', async ({ page }) => {
+    await open(page, { open: COSTS, fails: '' })
+    await cell(page, 0, 1).click()
+    await page.keyboard.type('=1+1')
+    await page.keyboard.press('Enter')
+    await expect(cell(page, 0, 1)).toHaveText('=1+1')
+    await button(page, 'Save').click()
+    await expect(page.getByRole('alert')).toContainText('It isn’t saved.')
+    await expect(cell(page, 0, 1)).toHaveText('=1+1')
+  })
+
+  test('if it goes meanwhile, what was written can still be had', async ({ page }) => {
+    await open(page, { open: COSTS })
+    await cell(page, 4, 1).click()
+    await page.keyboard.type('28')
+    await page.keyboard.press('Enter')
+    await meanwhile(page, 'open-goes')
+    await expect(page.getByRole('region', { name: 'You were writing' })).toContainText('Row 5, column 2: 28')
+  })
+
+  test('20,000 rows: only what is in sight is drawn, and a letter is drawn within a second', async ({ page }) => {
+    await open(page, { open: COSTS, rows: '20000' })
+    const rows = page.locator('.grid-row')
+    await expect(cell(page, 0, 1)).toBeVisible()
+    expect(await rows.count()).toBeGreaterThan(5)
+    expect(await rows.count()).toBeLessThan(80)
+    await cell(page, 0, 1).click()
+    await expect.poll(() => at(page)).toBe('0:1')
+    const took = await page.evaluate(async () => {
+      const began = performance.now()
+      document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: '7', bubbles: true, cancelable: true }))
+      await new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
+      return performance.now() - began
+    })
+    test.info().annotations.push({ type: 'milliseconds', description: String(took) })
+    expect(took).toBeLessThan(MOST)
+    await expect(page.getByRole('textbox', { name: 'How much, Thing 1' })).toHaveValue('7')
+  })
+})
+
+test.describe('what Nonlinear changed here', () => {
+  const back = (page: Page) => page.locator('.folder-go').getByRole('button')
+
+  test('stands by day, and those that are ticked are put back together', async ({ page }) => {
+    await open(page, { changes: '' })
+    await expect(page.getByRole('region', { name: 'Yesterday' }).getByRole('listitem').first()).toContainText('You put it in the Mac’s trash')
+    await expect(back(page)).toBeDisabled()
+    await page.getByRole('checkbox', { name: 'Ideas for the phone. You added 2 lines' }).press('Space')
+    await expect(back(page)).toHaveText('Put 1 back as it was')
+    await page.getByRole('checkbox', { name: /^Colors/ }).press('Space')
+    await expect(back(page)).toHaveText('Put 2 back as they were')
+    await back(page).focus()
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Enter')
+    await expect(sent(page)).toHaveText(['{"put_back_outside":[9,7]}'])
+    await expect(page.getByText('You put it back as it was')).toHaveCount(2)
+    await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(0)
+    await expect(page.locator('.toast')).toContainText('2 are as they were')
+  })
+
+  test('a no puts none back, says why, and keeps what is ticked', async ({ page }) => {
+    await open(page, { changes: '', fails: '' })
+    await page.getByRole('checkbox', { name: /^costs/ }).press('Space')
+    await back(page).click()
+    await expect(page.getByRole('alert')).toContainText('Nothing was put back.')
+    await expect(page.getByRole('checkbox', { name: /^costs/ })).toBeChecked()
+  })
+})
+
+test('the disk is away: all can be read, nothing can be changed, and "Look again" says how it is', async ({ page }) => {
+  await open(page, { away: '' })
+  await expect(page.locator('.folder-column .docs-strip')).toContainText(/The disk “Blue disk” isn’t here\. You see the notes as they were on \w+ \d+\./)
+  await enter(page, 'New note')
+  await expect(page.getByRole('tooltip')).toHaveText('Not while the disk “Blue disk” isn’t here')
+  await expect(button(page, 'Show in Finder')).toHaveCount(0)
+  await page.locator('.folder-column').getByRole('button', { name: 'Look again' }).click()
+  await expect(page.locator('.folder-column').getByRole('alert')).toContainText('still isn’t here')
+  await meanwhile(page, 'disk-back')
+  await expect(page.locator('.docs-strip')).toHaveCount(0)
+  await expect(button(page, 'Show in Finder')).toBeVisible()
+})

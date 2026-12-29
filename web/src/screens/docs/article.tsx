@@ -63,8 +63,9 @@ export interface ArticleProps extends Omit<OpenPage, 'page'>, PageChanges {
   returnTo: ReturnTo
   note?: AsNote | undefined
   off?: string | undefined
-  /** Nothing can be written here, whatever else is so: a folder that is only looked at. */
-  isReadOnly?: boolean
+  /** Why nothing can be written, if only that can't be done: the note lies in a folder that is only
+      looked at. */
+  textOff?: string | undefined
 }
 
 const none = {}
@@ -72,7 +73,7 @@ const none = {}
 /** One page: its name, whose it is, how far it can be trusted, and then only the text. Give it the
     `key` of its page: nothing is carried over to another one. */
 export function Article(props: ArticleProps) {
-  const { page, name, text, isSaving, about, writing, isNew, onSeen, isAboutOpen, onAbout, onVersions, onList, pages, crew, ownerName, faceOf, returnTo, note, off } = props
+  const { page, name, text, isSaving, about, writing, isNew, onSeen, isAboutOpen, onAbout, onVersions, onList, pages, crew, ownerName, faceOf, returnTo, note, off, textOff = off } = props
   const { id, owner, checked, here, beside, left_out: leftOut, needs_work: needsWork } = page
   const what = note ? 'note' : 'page'
   // Only what is still there: the owner can have written in one of the places since.
@@ -121,7 +122,7 @@ export function Article(props: ArticleProps) {
         ownerName={ownerName}
         onSettle={(how) => props.onSettle(id, one.id, how)}
         returnTo={() => box.current?.querySelector<HTMLElement>('.docs-both') ? box.current.querySelector<HTMLElement>('.docs-panel') : toName()}
-        off={off}
+        off={textOff}
       />
     ),
   }))
@@ -140,7 +141,7 @@ export function Article(props: ArticleProps) {
                 <IconButton icon="list" iconSize={19} label="Show the list of pages" onPress={onList} />
               </span>
             )}
-            <NameInPlace writing={name} name={page.name} startsHere={isNew} back={nameWords} onWriting={(isWriting) => { setIn(isWriting ? 'name' : null) }} off={off} />
+            <NameInPlace writing={name} name={page.name} startsHere={isNew} back={nameWords} onWriting={(isWriting) => { setIn(isWriting ? 'name' : null) }} off={textOff} />
             <div className="docs-page-facts">
               <span className="docs-fact">
                 {owner !== null && <Portrait name={owner === 'owner' ? ownerName : owner} face={faceOf(owner)} owner={owner === 'owner'} silent />}
@@ -170,10 +171,11 @@ export function Article(props: ArticleProps) {
                 </span>
                 <More
                   {...props}
+                  off={textOff}
                   isAsText={isAsText}
                   onAsText={setAsText}
                   onLetters={(letters) => {
-                    if (off === undefined) text.onChange(letters + page.text)
+                    if (textOff === undefined) text.onChange(letters + page.text)
                   }}
                 />
               </span>
@@ -185,7 +187,7 @@ export function Article(props: ArticleProps) {
                 <Words>{needsWork.text}</Words>
               </p>
             )}
-            <NotSavedYet writing={name} what="The new name" isQuiet={isSaving || isIn === 'name' || name.value.trim() === ''} off={off} />
+            <NotSavedYet writing={name} what="The new name" isQuiet={isSaving || isIn === 'name' || name.value.trim() === ''} off={textOff} />
             {/* Always there, so that VoiceOver says what comes. It says it once: the time beside it
                 moves on every minute. */}
             <p role="status" className="unseen">
@@ -224,7 +226,7 @@ export function Article(props: ArticleProps) {
                 onPutBack={() => props.onPutPiecesBack(id, leftOut.version)}
                 onLeave={() => props.onLeaveOut(id, leftOut.version)}
                 returnTo={toName}
-                off={off}
+                off={textOff}
               />
             )}
             {changed && (
@@ -236,7 +238,7 @@ export function Article(props: ArticleProps) {
                 onTakeBack={(version) => props.onTakeBack(id, version)}
                 isWritten={text.isWritten}
                 returnTo={toName}
-                off={off}
+                off={textOff}
               />
             )}
             {note && note.properties.length > 0 && !isAsText && (
@@ -262,10 +264,10 @@ export function Article(props: ArticleProps) {
                   }}
                   onLeave={() => {
                     setIn(null)
-                    if (off === undefined) text.saveTyped()
+                    if (textOff === undefined) text.saveTyped()
                   }}
                   startsAt={asText}
-                  off={off}
+                  off={textOff}
                 />
               ) : isMarked ? (
                 <ChangedText name={page.name} text={cut(page.text)} places={changed.places.map((place) => ({ ...place, line: place.line - above }))} {...placed} />
@@ -274,14 +276,14 @@ export function Article(props: ArticleProps) {
                   name={page.name}
                   text={cut(text.value)}
                   onText={text.onChange}
-                  readOnly={off !== undefined}
+                  readOnly={textOff !== undefined}
                   blocks={none}
                   pages={pages}
                   {...(canMark && placed)}
                 />
               )}
             </div>
-            <NotSavedYet writing={text} what="What you wrote" isQuiet={isSaving || isIn === 'text'} off={off} />
+            <NotSavedYet writing={text} what="What you wrote" isQuiet={isSaving || isIn === 'text'} off={textOff} />
           </div>
         </Scroller>
       </article>

@@ -1,0 +1,249 @@
+import { useState, type ReactNode } from 'react'
+import { Button } from '../parts/button.tsx'
+import { Empty } from '../parts/empty.tsx'
+import { LinksProvider, TextLink } from '../parts/link.tsx'
+import { Toasts } from '../parts/toast.tsx'
+import type { PageView } from '../screens/docs/made-of.ts'
+import { AddFolder } from '../screens/folders/add-folder.tsx'
+import { Folders } from '../screens/folders/folders.tsx'
+import type { CellChange, FolderEntry, OpenKeys, OpenNote, OpenTable, OpenText } from '../screens/folders/made-of.ts'
+import type { Seen } from '../screens/folders/tree.tsx'
+import { Quiet } from '../screens/panes/panes.tsx'
+import { useLook } from '../theme/look.ts'
+import { asked, howMany } from './asked.ts'
+import { about, compared, crew, now, projects } from './docs-data.ts'
+import { Said, useAgents, useWriting } from './docs.tsx'
+import { changes as allChanges, code, costs, ideas, ideasOut, ideasWhole, keys, manyRows, notes, oldNotes, out, seen as firstSeen, seenOld, unseen } from './folders-data.ts'
+import { madeUp } from './made-up-store.ts'
+import './screens-waiting.css'
+
+// A folder of the Mac in Docs, with made-up files: `gallery.html?only=folders`. In the address:
+// - `open=Work` or `open=Work/costs.csv` opens something, and `open=` the folder itself
+// - `add`: adding a folder. `changes`: what Nonlinear changed there. `out`: another program took out two lines
+// - `away`: its disk isn't here. `look`: Nonlinear may only look. `rows=20000`: a long table
+// - `off`, `slow` and `fails`, as in the other pages
+// A test says what happens meanwhile with the event `gallery-do`.
+
+const from = new URLSearchParams(window.location.search)
+const AWAY = 'Not while Nonlinear doesn’t answer'
+const faceOf = (name: string) => crew.find((one) => one.name === name)?.portrait ?? null
+const IDEAS = 'Work/Ideas for the phone.md'
+const fileOf = (path: string) => path.slice(path.lastIndexOf('/') + 1)
+
+const viewOf = (entry: FolderEntry, id: number, text: string): PageView => ({
+  id, name: entry.name, parent: null, project: null, owner: 'owner', checked: 'no', writer: 'owner', at: entry.at, private: false, only_owner_writes: false,
+  text, changed: null, here: [], checked_at: null, beside: [], left_out: null, needs_work: null,
+})
+
+export function FolderScreens() {
+  useLook(asked())
+  const [store] = useState(madeUp)
+  const isAway = from.has('away')
+  const [folder, setFolder] = useState(() => ({ ...(isAway ? oldNotes : notes), ...(from.has('look') && { write: false }) }))
+  const [seen, setSeen] = useState<Seen>(isAway ? seenOld : firstSeen)
+  const [open, setOpen] = useState(from.get('open') ?? '')
+  const [isAtChanges, setAtChanges] = useState(from.has('changes'))
+  const [isAdding, setAdding] = useState(from.has('add'))
+  const [isAboutOpen, setAbout] = useState(false)
+  const [off, setOff] = useState(from.has('off') ? AWAY : undefined)
+  const [changes, setChanges] = useState(allChanges)
+  const [texts, setTexts] = useState<Readonly<Record<string, string>>>({ [IDEAS]: from.has('out') ? ideasOut : ideas, 'Work/count-words.js': code, 'Work/keys.env': keys })
+  const [views, setViews] = useState<Readonly<Record<string, Partial<PageView>>>>({
+    [IDEAS]: from.has('out') ? { left_out: { by: 'outside', at: now - 5_000, version: 4, pieces: out.texts.map((text) => ({ line: out.line, text, written_at: now - 4 * 60_000 })) } } : {},
+  })
+  const rows = howMany(from.get('rows'))
+  const [table, setTable] = useState(rows > 0 ? manyRows(rows) : costs)
+  const [cells, setCells] = useState<readonly CellChange[]>([])
+  const [problem, setProblem] = useState<string>()
+  const [isSaving, setSaving] = useState(false)
+
+  const all = Object.values(seen).flat()
+  const entry = all.find(({ path }) => path === open) ?? null
+  const setText = (path: string, text: string) => {
+    setTexts((before) => ({ ...before, [path]: text }))
+  }
+  const goes = (path: string) => {
+    setSeen((before) => Object.fromEntries(Object.entries(before).map(([at, its]) => [at, its.filter((one) => one.path !== path)])))
+  }
+  const does = (said: object, then: () => void) =>
+    store.ask(JSON.stringify(said), () => {
+      then()
+      return undefined
+    })
+  const change = (path: string, more: Partial<PageView>) => {
+    setViews((before) => ({ ...before, [path]: { ...before[path], ...more } }))
+  }
+  useAgents(store, {
+    'takes-out': () => {
+      setText(IDEAS, ideasOut)
+      change(IDEAS, { left_out: { by: 'outside', at: Date.now(), version: 4, pieces: out.texts.map((text) => ({ line: out.line, text, written_at: Date.now() - 4 * 60_000 })) } })
+    },
+    'open-goes': () => {
+      goes(open)
+    },
+    'code-changes': () => {
+      setText('Work/count-words.js', `${code}// More\n`)
+    },
+    back: () => {
+      setOff(undefined)
+    },
+    away: () => {
+      setOff(AWAY)
+    },
+    'disk-back': () => {
+      setFolder({ ...folder, away: null })
+    },
+  })
+
+  const useNote = (path: string, needsAbout: boolean): OpenNote => {
+    const its = all.find((one) => one.path === path)
+    const text = texts[path] ?? `This is the note “${its?.name ?? ''}”.\n`
+    const name = useWriting(store, 100, 'name', its?.name ?? '', (to) => {
+      setSeen((before) => Object.fromEntries(Object.entries(before).map(([at, some]) => [at, some.map((one) => (one.path === path ? { ...one, name: to } : one))])))
+    })
+    const writing = useWriting(store, 100, 'text', text, (to) => {
+      setText(path, to)
+    })
+    return {
+      page: its ? { ...viewOf(its, 100, text), ...views[path] } : null, name, text: writing, isSaving: name.isSaving || writing.isSaving,
+      about: needsAbout ? about : undefined, writing: store.useDrafts('page-100'),
+    }
+  }
+  const useText = (path: string): OpenText => {
+    const text = all.some((one) => one.path === path) ? (texts[path] ?? '') : null
+    const writing = useWriting(store, 200, 'text', text ?? '', (to) => {
+      setText(path, to)
+    })
+    return { text, writing, isSaving: writing.isSaving }
+  }
+  const useKeys = (path: string, isShown: boolean): OpenKeys => {
+    const text = texts[path] ?? ''
+    const [written, setWritten] = useState<string>()
+    const [says, setSays] = useState<string>()
+    const [isGoing, setGoing] = useState(false)
+    return {
+      text: isShown ? text : undefined,
+      isSaving: isGoing,
+      writing: {
+        value: written ?? text, isWritten: written !== undefined && written !== text, state: says === undefined ? undefined : { state: 'refused', says },
+        onChange: setWritten, saveTyped: () => undefined, saveShown: () => undefined, reset: () => { setWritten(undefined) },
+      },
+      onSave: (keepsOld) => {
+        setGoing(true)
+        setSays(undefined)
+        // Nobody reads the words of such a file in what was sent.
+        does({ save_file: { path, keeps_old: keepsOld } }, () => { setText(path, written ?? text) })
+          .then(() => { setWritten(undefined) }, (why: unknown) => { setSays(why instanceof Error ? why.message : String(why)) })
+          .finally(() => { setGoing(false) })
+      },
+    }
+  }
+  const useTable = (path: string): OpenTable => ({
+    table: all.some((one) => one.path === path) ? table : null, changes: cells, onChanges: setCells, isSaving, problem,
+    onSave: () => {
+      setSaving(true)
+      setProblem(undefined)
+      does({ change_table: { path, changes: cells } }, () => {
+        setTable({ ...table, rows: table.rows.map((row, i) => row.map((cell, j) => cells.findLast((one) => one.row === i && one.column === j)?.to ?? cell)) })
+      })
+        .then(() => { setCells([]) }, (why: unknown) => { setProblem(why instanceof Error ? why.message : String(why)) })
+        .finally(() => { setSaving(false) })
+    },
+  })
+  const useFound = (words: string) => (words === '' ? undefined : [...all, ...Object.values(unseen).flat()].filter((one, i, some) => some.findIndex(({ path }) => path === one.path) === i && one.name.toLowerCase().includes(words.toLowerCase())))
+
+  const go = (path: string) => {
+    setAtChanges(false)
+    setOpen(path)
+    // What was found lies in a folder that nobody has looked into.
+    const more = Object.fromEntries(Object.entries(unseen).filter(([at]) => path.startsWith(`${at}/`) && !seen[at]))
+    if (Object.keys(more).length > 0) setSeen({ ...seen, ...more })
+  }
+  const nothing = () => does({}, () => undefined)
+  const screen: ReactNode = isAdding ? (
+    <AddFolder
+      choice={{ name: 'Notes', path: '~/Documents/Notes', notes: 148 }}
+      projects={projects}
+      docsHref="#docs"
+      onChoose={() => does({ choose_folder: {} }, () => undefined)}
+      onAdd={(folder) => does({ add_folder: folder }, () => { setAdding(false) })}
+      onCancel={() => { setAdding(false) }}
+      off={off}
+    />
+  ) : (
+    <Folders
+      folder={folder}
+      open={open}
+      entry={entry}
+      isAtChanges={isAtChanges}
+      onOpen={go}
+      seen={seen}
+      onLook={(path) => {
+        store.ask(JSON.stringify({ folder: { id: folder.id, path } }), () => {
+          setSeen((before) => ({ ...before, [path]: unseen[path] ?? [] }))
+          return undefined
+        }).catch(() => undefined)
+      }}
+      changes={changes}
+      docsHref="#docs"
+      settingsHref="#folder-1"
+      changesHref="#changes"
+      hrefOf={(path) => `#${encodeURI(path)}`}
+      onNewNote={async (at, name) => {
+        const path = `${at === '' ? '' : `${at}/`}${name}.md`
+        await does({ new_note: { folder: at, name } }, () => {
+          setTexts((before) => ({ ...before, [path]: '' }))
+          setSeen((before) => ({ ...before, [at]: [...(before[at] ?? []), { path, name, kind: 'note', at: Date.now(), count: null }] }))
+        })
+        return path
+      }}
+      onAddFolder={() => does({ choose_folder: {} }, () => { setAdding(true) })}
+      onShowInFinder={(path) => does({ show_in_finder: path }, () => undefined)}
+      onOpenIn={(path) => does({ open_in: path }, () => undefined)}
+      onPutFilesBack={(ids) => does({ put_back_outside: ids }, () => {
+        setChanges((before) => [...before.filter(({ id }) => ids.includes(id)).map((one) => ({ ...one, id: one.id + 100, at: Date.now(), did: 'put_back' as const })), ...before])
+      })}
+      onLookAt={(id) => { does({ look_at: id }, () => undefined).catch(() => undefined) }}
+      onLookAgain={() => store.ask(JSON.stringify({ look_again: folder.id }), () => 'The disk “Blue disk” still isn’t here. Connect it, and look again.')}
+      showFile={(one) => <Quiet><Empty icon="proof" title={fileOf(one.path)}>The finished page of a file stands here.</Empty></Quiet>}
+      useNote={useNote}
+      useText={useText}
+      useTable={useTable}
+      useKeys={useKeys}
+      useFound={useFound}
+      usePageVersions={(_page, version) => ({ versions: about.versions, compare: version === null ? undefined : compared(version) })}
+      isAboutOpen={isAboutOpen}
+      onAbout={setAbout}
+      crew={crew.map((one) => one.name)}
+      ownerName="Owner"
+      faceOf={faceOf}
+      off={off}
+      onTakeBack={async () => { await nothing(); return { stayed: 0 } }}
+      onPutPiecesBack={(_page, version) => does({ take_back_pieces: { page: 100, version } }, () => { setText(IDEAS, ideasWhole); change(IDEAS, { left_out: null }) })}
+      onLeaveOut={(_page, version) => does({ leave_out: { page: 100, version } }, () => { change(IDEAS, { left_out: null }) })}
+      onSettle={nothing}
+      onCheck={(_page, until, how) => does({ check_page: { page: 100, until, how } }, () => { change(open, { checked: { until }, checked_at: Date.now() }) })}
+      onKeepWords={nothing}
+      onIssue={async () => { await nothing(); return true }}
+      onOwner={(_page, owner) => does({ page_owner: { page: 100, owner } }, () => { change(open, { owner }) })}
+      onOnlyOwnerWrites={(_page, isOn) => does({ only_owner_writes: { page: 100, isOn } }, () => { change(open, { only_owner_writes: isOn }) })}
+      onShowToAgents={nothing}
+      onPutBack={(_page, version) => does({ put_back: { page: 100, version } }, () => undefined)}
+      onTrash={() => does({ to_trash: open }, () => { goes(open) })}
+    />
+  )
+  return (
+    <LinksProvider openLink={() => undefined} issue={() => undefined}>
+      <div className="one-screen">
+        <nav aria-label="Where the sidebar is">
+          <h2 className="unseen">Gallery: folders</h2>
+          <TextLink href="/gallery.html">Back to the gallery</TextLink>
+          <Button size="small" again onPress={() => { go('') }}>The folder itself</Button>
+          <Said store={store} />
+        </nav>
+        <main tabIndex={-1}>{screen}</main>
+      </div>
+      <Toasts />
+    </LinksProvider>
+  )
+}
