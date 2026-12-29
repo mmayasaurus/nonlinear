@@ -5,6 +5,7 @@ import type { Call } from '../src/wire/Call.ts'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import type { JsonValue } from '../src/wire/serde_json/JsonValue.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, looks, picture, test, type Asks, type Nonlinear } from './nonlinear.ts'
+import { toEndOfLine } from './keys.ts'
 
 // Preferences, the history, the trash and the first start, on a real server with a real
 // database: the page that ships.
@@ -128,7 +129,7 @@ test.describe('Preferences', () => {
     await page.reload()
     await expect(name(page)).toHaveValue('Sa')
     await expect(saved(page)).toHaveText('Your name isn’t saved yet')
-    await name(page).press('Meta+ArrowRight')
+    await name(page).press(toEndOfLine)
     await name(page).pressSequentially('m')
     // Another page of Preferences says it too.
     await page.getByRole('link', { name: 'Appearance' }).click()
@@ -167,7 +168,7 @@ test.describe('Preferences', () => {
     await name(page).press('Enter')
     await expect.poll(answers.asked).toBe(1)
     await expect(saved(page)).toHaveText('Saving…')
-    await name(page).press('Meta+ArrowRight')
+    await name(page).press(toEndOfLine)
     await name(page).pressSequentially('my')
     answers.letGo()
     await owner(nonlinear).toBe('Sam')
@@ -184,7 +185,7 @@ test.describe('Preferences', () => {
     await name(page).fill('Sam')
     await name(page).press('Enter')
     await expect.poll(first.asked).toBe(1)
-    await name(page).press('Meta+ArrowRight')
+    await name(page).press(toEndOfLine)
     await name(page).pressSequentially('uel')
     await name(page).press('Enter')
     // What is typed after Enter isn't sent.
@@ -204,7 +205,7 @@ test.describe('Preferences', () => {
     await name(page).fill('Sam')
     await name(page).press('Enter')
     await expect.poll(first.asked).toBe(1)
-    await name(page).press('Meta+ArrowRight')
+    await name(page).press(toEndOfLine)
     await name(page).pressSequentially('uel')
     await name(page).press('Enter')
     await name(page).pressSequentially(' Ha')
@@ -250,7 +251,7 @@ test.describe('Preferences', () => {
     await expect(saved(page)).toHaveText('Everything is saved')
 
     // The other way: theirs stays, and mine is put away with a way back.
-    await name(page).press('Meta+ArrowRight')
+    await name(page).press(toEndOfLine)
     await name(page).pressSequentially('my')
     await nonlinear.call({ owner: { call_owner: { name: 'Kim' } } })
     await owner(nonlinear).toBe('Kim')
@@ -328,7 +329,7 @@ test.describe('Preferences', () => {
     // It is said once: not at the bottom of the window as well.
     await expect(page.locator('.toast')).toHaveCount(0)
     await expect(page.getByRole('region', { name: /Not saved/ })).toHaveCount(0)
-    await name(page).press('Meta+ArrowRight')
+    await name(page).press(toEndOfLine)
     await name(page).press('x')
     await expect(no).toHaveCount(0)
     await name(page).press('Backspace')
