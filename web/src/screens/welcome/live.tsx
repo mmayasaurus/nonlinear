@@ -68,7 +68,7 @@ function You({ onNext, ...shared }: Shared) {
   return (
     <StartYou
       {...shared}
-      isGoing={name.isSaving}
+      isGoing={name.isWaiting}
       error={name.refused?.name === name.writing.value.trim() ? name.refused.why : null}
       off={off}
       name={name.writing.value}
@@ -117,7 +117,8 @@ function hearANo(store: Store, op: Op, isThere: IsThere, then: () => void) {
   })
 }
 
-/** What a step sends. A no goes away with the next letter that is written there. */
+/** What a step sends. A no goes away with the next letter that is written there, but for one that
+    may have been done. */
 function useStep() {
   const store = useStore()
   const sending = useSend()
@@ -127,7 +128,7 @@ function useStep() {
     putAway,
     textOf: (name: string) => drafts[name]?.text,
     write: (name: string) => (text: string) => {
-      if (sending.refused !== undefined) sending.forget()
+      sending.changed()
       write(name, text)
     },
     /** Sends what makes something new, unless that is there already: then it was sent before the
@@ -261,7 +262,13 @@ function Agent({ onNext, ...shared }: Shared) {
       name={text ?? ''}
       onName={write('agent')}
       programs={programs}
-      whyNone={problem === undefined ? 'Looking for the programs…' : `They can’t be looked up now. ${problem}`}
+      whyNone={
+        problem !== undefined
+          ? `They can’t be looked up now. ${problem}`
+          : answer === undefined
+            ? 'Looking for the programs…'
+            : 'No AI program is on the list of your accounts. Do this later, and add one under Crew and accounts first.'
+      }
       // Where the command `non` is linked to, no call says yet.
       nonAt={null}
       onGo={({ name, face, program }) => {

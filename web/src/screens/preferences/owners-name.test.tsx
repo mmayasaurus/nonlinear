@@ -8,8 +8,11 @@ import { NameChanged } from './name-changed.tsx'
 import { ABOUT, NAME, useOwnersName } from './owners-name.ts'
 
 let store: Store
+let notNow: string | undefined
 beforeEach(() => {
   store = new Store(new Listed([]))
+  notNow = undefined
+  vi.spyOn(store, 'notNow').mockImplementation(() => notNow)
 })
 afterEach(() => { store.close() })
 
@@ -40,6 +43,22 @@ test('Undo leaves a newer name in the field and shows the one put away', () => {
   expect(notice).toContain('A newer name is in the field.')
   expect(notice).toContain('Earlier')
   expect(notice).toContain('data-stays')
+})
+
+test('Keep puts away what the question was about, and never what was typed since', () => {
+  function Keep({ text }: { text: string }) {
+    store.write(ABOUT, NAME, null)
+    store.write(ABOUT, NAME, text)
+    const question = NameChanged() as ReactElement<{ answers: [{ onPress: () => void }] }>
+    question.props.answers[0].onPress()
+    return null
+  }
+  renderToStaticMarkup(<Keep text="Earlier and more" />)
+  // It goes on from the name that is there, so the next Enter asks nobody.
+  expect(store.drafts(ABOUT).drafts[NAME]).toEqual({ text: 'Earlier and more', from: 'Kept' })
+  // Spaces are no other name.
+  renderToStaticMarkup(<Keep text=" Earlier " />)
+  expect(store.drafts(ABOUT).drafts[NAME]).toBeUndefined()
 })
 
 test('leaving still saves what was typed here while the previous name was on its way', () => {
@@ -76,3 +95,23 @@ for (const [text, from] of [['More', ''], ['Here', 'Changed']] as const) {
     renderToStaticMarkup(<Field />)
   })
 }
+
+test('while nothing can be changed no name is sent, and it is still what was typed here afterwards', () => {
+  const sent = vi.spyOn(store, 'send')
+  function Field() {
+    const { writing, leave, save } = useOwnersName(true)
+    writing.onChange('Here')
+    notNow = 'Not while Nonlinear doesn’t answer'
+    writing.saveShown()
+    writing.saveTyped()
+    leave()
+    save(() => { throw new Error('It isn’t saved.') })
+    expect(sent).not.toHaveBeenCalled()
+    expect(store.drafts(ABOUT).drafts[NAME]).toEqual({ text: 'Here', from: '' })
+    notNow = undefined
+    leave()
+    expect(sent).toHaveBeenCalledExactlyOnceWith({ owner: { call_owner: { name: 'Here', from: null } } }, expect.any(Function))
+    return null
+  }
+  renderToStaticMarkup(<Field />)
+})
