@@ -1,0 +1,228 @@
+#!/usr/bin/env python3
+"""Tests how bring-plans.py reads the plans: made-up ones, and at the end those that are there.
+No server and no `non`. The run against a real server is crates/proof/tests/own_plans.rs."""
+
+import importlib.util
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location("bring_plans", HERE / "bring-plans.py")
+bring = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(bring)
+
+FIRST = """# One plan
+
+**Goal:** Somebody can do **one** thing, as [the design](design.md) says.
+
+## What can run side by side
+
+### Task 1: Core: the ground
+
+- [ ] **Step 1: Write the failing tests:**
+```rust
+a_cup_is_kept()            // also after a restart
+nobody_can_lose_it()
+it_isnt_there_twice()
+```
+- [ ] **Step 2: Implement. Step 3: Commit.** `git commit -m "core: keep each cup"`
+
+### Task 2: Web: the page *(second half)*
+**Waits for:** Task 1, and 12a.
+
+- [ ] **Step 1: Write the failing tests:** a cup shows within a second (not later; not sooner); it can be washed; it goes away with `Esc`.
+- [ ] **Step 2: Commit.** `git commit -m "web: show the cups"`
+
+```
+### Task 9: this one only looks like a task
+```
+
+### Task 2b: Prove it
+- [ ] **Step 1: A person drinks from it.** Then more.
+- [ ] **Step 2 (owner):** Say yes to it.
+- [ ] **Step 3: Commit.** `git commit -m "docs: record what the cups proved"`
+"""
+
+SECOND = """# Another plan
+
+**Goal:** Tea.
+
+### Tasks 1 and 2: Green, black
+- [ ] **Step 1: Write the failing tests:** it is hot; it isn't bitter; it is there in time.
+
+**Task 1: Green.** `git commit -m "Green tea: brew it"`
+**Task 2: Black.** `git commit -m "Black tea: brew it"`
+"""
+
+DONE = "| 1b/1 | finished | #3 | |\n"
+ISSUES = """
+| 1b/2b | Prove that a cup holds | 1b/2 |
+| 2/1 | | nothing |
+| 2/2 | | 2/1, 1b/1 to 2b |
+
+### 1b/2b
+- Question: Which color has the cup?
+- Pick: Blue
+- Choice: Red
+- Because: It is there already.
+"""
+
+MADE_UP = {
+    "FILES": {"1b": ("first.md", ()), "2": ("second.md", ()), "12": ("third.md", ())},
+    "PROJECTS": [("Cups", "1b", "1-2b", "2b", ""), ("Tea", "2", "1-2", "2", "Hot tea."),
+                 ("Talk", "12", "1-1", "1", "")],
+    "PARTS": {"12a": "12/1"},
+}
+THIRD = "**Goal:** Talk.\n### Task 1: Talk\n**Waits for:** nothing\n- [ ] **Step 1:** Somebody says a word to somebody.\n"
+
+
+class Reading(unittest.TestCase):
+    def setUp(self):
+        patched = mock.patch.multiple(bring, **MADE_UP)
+        patched.start()
+        self.addCleanup(patched.stop)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    def read(self, first=FIRST, second=SECOND, third=THIRD, done=DONE, issues=ISSUES, **more):
+        files = {"first": first, "second": second, "third": third, "done": done, "issues": issues, **more}
+        for name, text in files.items():
+            (self.folder / f"{name}.md").write_text(text, encoding="utf-8")
+        return bring.Everything(self.folder)
+
+    def test_a_finished_task_is_no_issue_and_the_rest_is_in_order(self):
+        read = self.read()
+        self.assertEqual(read.problems, [])
+        self.assertEqual(list(read.issues), ["12/1", "1b/2", "1b/2b", "2/1", "2/2"])
+        self.assertEqual(read.issues["1b/2"].project, "Cups")
+        self.assertEqual(read.goals["Cups"], "Somebody can do one thing, as the design says.")
+
+    def test_a_title_comes_from_the_commit_and_a_better_one_from_the_list(self):
+        issues = self.read().issues
+        self.assertEqual(issues["1b/2"].title, "Show the cups")
+        self.assertEqual(issues["1b/2b"].title, "Prove that a cup holds")
+        self.assertEqual(issues["2/2"].title, "Black tea: brew it")
+
+    def test_done_means_comes_from_the_names_of_tests(self):
+        task = self.read().tasks["1b/1"]
+        self.assertEqual(bring.done_means(task),
+                         ["A cup is kept.", "Nobody can lose it.", "It isn't there twice."])
+
+    def test_done_means_comes_from_what_tests_look_at_and_a_bracket_stays_whole(self):
+        self.assertEqual(self.read().issues["1b/2"].lines,
+                         ["A cup shows within a second (not later; not sooner).", "It can be washed.",
+                          "It goes away with Esc."])
+
+    def test_without_tests_done_means_comes_from_the_steps_but_for_the_commit(self):
+        self.assertEqual(self.read().issues["1b/2b"].lines,
+                         ["A person drinks from it.", "The owner: Say yes to it."])
+
+    def test_more_than_eight_lines_become_eight_that_dont_change_with_one_more(self):
+        listed = "; ".join(f"the cup number {number} is there" for number in range(12))
+        many = FIRST.replace("it can be washed", listed)
+        lines = self.read(first=many).issues["1b/2"].lines
+        self.assertEqual(len(lines), 8)
+        more = self.read(first=many.replace(listed, listed + "; one more cup is there")).issues["1b/2"].lines
+        self.assertEqual(lines, more)
+
+    def test_a_question_has_its_pick_first(self):
+        self.assertEqual(self.read().issues["1b/2b"].questions,
+                         [{"question": "Which color has the cup?", "choices": ["Blue", "Red"], "pick": "Blue",
+                           "because": "It is there already."}])
+
+    def test_the_text_names_the_plan_and_the_line_and_what_is_missing(self):
+        read = self.read(done=DONE + "| 1b/2 | begun | #7 | The handle. |\n")
+        text = read.text(read.issues["1b/2"])
+        self.assertIn("`docs/superpowers/plans/first.md`, Task 2 (\"Web: the page\"), line 17.", text)
+        self.assertIn("It is begun (#7). Still missing: The handle.", text)
+
+    def test_only_what_is_said_counts_and_not_the_line(self):
+        def number(read):
+            issue = read.issues["1b/2"]
+            return bring.number_of_text(issue.title, read.text(issue))
+        before = number(self.read())
+        self.assertEqual(before, number(self.read(first="\n\nOne more line.\n" + FIRST)))
+        self.assertNotEqual(before, number(self.read(first=FIRST.replace("Web: the page", "Web: a page"))))
+
+    def test_the_mark_is_found_again(self):
+        described = bring.with_mark("9e/10b", "A title", "A text.", "0123abcd")
+        self.assertEqual(bring.MARKED.search(described).groups(),
+                         ("9e", "10b", bring.number_of_text("A title", "A text."), "0123abcd"))
+
+    def waits(self, words, number="2"):
+        plans = {"1b": ("", [bring.Task("1b", str(one), "", 1) for one in (1, 2, "2b", 3, 4, 5, "5a")]),
+                 "2": ("", [bring.Task("2", str(one), "", 1) for one in (1, 2)]), "12": ("", [])}
+        return bring.waits_in(bring.Task("1b", number, "", 1), words, plans)
+
+    def test_what_a_task_waits_for(self):
+        for words, found in (
+            ("Task 1.", ["1b/1"]),
+            ("4, and 5 for `Thing`", ["1b/4", "1b/5"]),
+            ("Tasks 2b to 4 and 5a", ["1b/2b", "1b/3", "1b/4", "1b/5a"]),
+            ("stage 2's Tasks 1 and 2, and 12a", ["2/1", "2/2", "12/1"]),
+            ("Task 4 (as in Task 5), Task 1, Step 3", ["1b/4", "1b/1"]),
+            ("Task 4, and stage 2, live", ["1b/4", "2/2"]),
+            ("Task 4; its page for stage 2's Task 1", ["1b/4"]),
+            ("nothing; its page for Task 4", []),
+            ("Task 4. Nothing of 12a waits for it", ["1b/4"]),
+            ("Task 4 and decision 2.", ["1b/4"]),
+            ("Task 4. **Interfaces, consumes:** `Thing` of Task 5", ["1b/4"]),
+        ):
+            with self.subTest(words):
+                self.assertEqual(self.waits(words), (found, []))
+
+    def test_a_wait_that_isnt_there_is_named_with_the_way_to_mend_it(self):
+        read = self.read(first=FIRST.replace("Task 1, and 12a", "Task 7"))
+        self.assertEqual(read.problems, ["Task 2 of first.md waits for 1b/7, and there is no such task. Mend the "
+                                         "plan, or the row 1b/2 of issues.md."])
+
+    def test_a_circle_is_refused_and_names_its_lines(self):
+        with self.assertRaises(bring.Wrong) as wrong:
+            self.read(third=THIRD.replace("nothing", "stage 1b's Task 2"))
+        self.assertIn("first.md, line 17 (Task 2)", str(wrong.exception))
+        self.assertIn("waits for third.md, line 2 (Task 1)", str(wrong.exception))
+
+    def test_a_plan_a_row_or_a_task_that_belongs_nowhere_is_named(self):
+        read = self.read(done=DONE + "| 2/7 | finished | #1 | |\n", fourth="# A new plan\n",
+                         first=FIRST + "\n### Task 3: Core: milk\n- [ ] **Step 1:** There is enough milk for all.\n")
+        self.assertEqual(len(read.problems), 3, read.problems)
+        self.assertIn("fourth.md is in no project", read.problems[0])
+        self.assertIn("Task 3 is in no project", read.problems[1])
+        self.assertIn("done.md names 2/7", read.problems[2])
+
+    def test_the_same_title_twice_is_named(self):
+        read = self.read(issues=ISSUES.replace("| 2/1 | |", "| 2/1 | black tea: Brew it |"))
+        self.assertEqual(len(read.problems), 1)
+        self.assertIn("have the same title", read.problems[0])
+
+    def test_a_broken_row_says_its_line(self):
+        for given, says in (({"done": "| 1b/1 | ready | #3 | |\n"}, "done.md, line 1"),
+                            ({"done": DONE + DONE}, "done.md, line 2"),
+                            ({"issues": "| 1b/2 | A title |\n"}, "issues.md, line 1"),
+                            ({"issues": "- Pick: Blue\n"}, "issues.md, line 1")):
+            with self.subTest(given), self.assertRaises(bring.Wrong) as wrong:
+                self.read(**given)
+            self.assertIn(says, str(wrong.exception))
+
+    def test_a_question_that_was_only_worded_better_is_the_same(self):
+        self.assertTrue(bring.alike("Which color has the cup?", "Which color does the cup have?"))
+        self.assertFalse(bring.alike("Which color has the cup?", "May the cup go into the machine?"))
+
+
+class ThePlans(unittest.TestCase):
+    """What a pull request that changes a plan can break. Each message says what to do."""
+
+    def test_the_plans_fit_together(self):
+        read = bring.Everything(HERE.parent / bring.PLANS)
+        self.assertEqual(read.problems, [], "\n" + "\n".join(read.problems))
+        for issue in read.issues.values():
+            self.assertLessEqual(len(issue.title), 100, f"{issue.key}: give it a shorter title in issues.md")
+            for question in issue.questions:
+                self.assertTrue(question["pick"], f"{issue.key}: a question in issues.md has no \"- Pick:\"")
+
+
+if __name__ == "__main__":
+    unittest.main()
