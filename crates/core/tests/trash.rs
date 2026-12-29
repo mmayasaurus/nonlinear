@@ -288,6 +288,10 @@ fn putting_back_restores_every_link() {
         }
         all["basics"] = json!(b.store.basics(nonlinear_core::CopyKind::Test).unwrap());
         all["basics"]["at"].take();
+        // Whoever comes back out of retirement has to sign on again.
+        for one in all["basics"]["crew"].as_array_mut().unwrap() {
+            one["on_shift"].take();
+        }
         all
     };
     let before = there(&b);
@@ -1866,7 +1870,8 @@ fn every_column_with_a_text_is_thought_of() {
     // Who, what and when, and what is about something else.
     const STAYS: &[(&str, &str)] = &[
         // The words of a fact are gone. Who looked at them isn't.
-        ("brain", "author checked_by kind"),
+        // Nor who had them in a brief last.
+        ("brain", "author checked_by kind last_used_by"),
         // The reasons are Nonlinear's own words. The agent's are in the handoff.
         ("claims", "end_reason ended_by kind session_id"),
         ("comments", "author kind"),
@@ -1899,11 +1904,15 @@ fn every_column_with_a_text_is_thought_of() {
             "account cleared_in crew_id external_id folder id program program_run run_before
              worktree",
         ),
+        ("name_folders", "folder name name_key repo"),
         // What the owner chose, and what Nonlinear keeps for itself.
         ("prefs", "key value"),
         ("settings", "key value"),
         // Until it is attached it is about nothing.
         ("sent_files", "sha"),
+        // The receipt goes with the last copy. A separate upload can still
+        // need the same bytes for up to a day. See a_sender_receipt_goes_with_the_last_copy_of_the_file.
+        ("file_senders", "sha sender"),
         // Who said it and how far it came, and with which program a chat was.
         ("chat_said", "said_by state"),
         ("chats", "program"),
@@ -3019,4 +3028,57 @@ fn an_issue_comes_back_to_its_column() {
     trash(&b, TrashKind::Issue, &id);
     put_back(&b, TrashKind::Issue, &id);
     assert_eq!(row(&b, &id).status, review);
+}
+
+#[test]
+fn a_sender_receipt_goes_with_the_last_copy_of_the_file() {
+    let b = Bench::quick();
+    let sent = |bytes: &[u8]| b.store.save_for_issue(&owner_ctx(), bytes).unwrap().0;
+    let receipt = |sha: &str| {
+        b.store
+            .read(|conn| {
+                Ok(conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM file_senders WHERE sha=?1)",
+                    [sha],
+                    |r| r.get::<_, bool>(0),
+                )?)
+            })
+            .unwrap()
+    };
+    let issue = b.issue("One");
+    let sha = sent(b"Shared");
+    let one = attach(&b, &owner_ctx(), &issue, "one", b"Shared");
+    let two = attach(&b, &owner_ctx(), &issue, "two", b"Shared");
+    let pending = sent(b"Waiting");
+    for (file, kept) in [(one, true), (two, false)] {
+        trash(&b, TrashKind::File, file);
+        empty(&b, &[(TrashKind::File, &file)]);
+        assert_eq!(receipt(&sha), kept);
+        assert!(receipt(&pending));
+    }
+    b.clock.advance(DAY);
+    b.store.forget_unattached().unwrap();
+    assert!(!receipt(&pending));
+}
+
+#[test]
+fn a_sender_receipt_expires_even_when_the_file_stays_attached() {
+    let b = Bench::quick();
+    let issue = b.issue("One");
+    b.store
+        .save_for_issue(&owner_ctx(), &b"Shared"[..])
+        .unwrap();
+    attach(&b, &owner_ctx(), &issue, "one", b"Shared");
+    b.clock.advance(DAY);
+    b.store.forget_unattached().unwrap();
+    assert_eq!(
+        b.store
+            .read(|conn| Ok(
+                conn.query_row("SELECT count(*) FROM file_senders", [], |r| r
+                    .get::<_, i64>(0))?
+            ))
+            .unwrap(),
+        0
+    );
+    assert_eq!(files(b.dir.path()), ["Shared"]);
 }

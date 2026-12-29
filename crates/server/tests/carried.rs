@@ -18,15 +18,15 @@ use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
     AccountMove, AccountRemoved, Accounts, AiProgram, AskView, Attached, AttachedFile, BackedUp,
-    BackupsView, Basics, BeforeGoingBack, BeforeTrash, Change, ChangedSince, Changes, ClaimReply,
-    Cloud, CommentView, CopyKind, CrewMember, DraftView, Edit, Emptied, Field, Filed, GO_BACK_PAGE,
-    GhState, GitHubNow, Had, HeldIssue, HistoryLine, Hit, HookChange, HookDoes, HookPlace,
-    IssueView, Joining, KeptCopies, ListFilter, MacShows, Me, MovedToTeam, NewAccount, NewAsk,
-    NewCrew, NewFile, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op,
-    Outcome, OwnerOp, Part, PlaceKind, PlaceState, ProjectLine, ProofFile, RepoChoice, Report,
-    Reported, Role, Rows, RowsPage, RunsOn, Saved, SecondPlace, ShownInTrash, Sign, SignInTo,
-    Since, Start, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What, WhichAccount,
-    WindowOp,
+    BackupsView, Basics, BeforeGoingBack, BeforeTrash, BrainPage, Change, ChangedSince, Changes,
+    ClaimReply, Cloud, CommentView, CopyKind, CrewMember, DraftView, Edit, Emptied, Field, Filed,
+    GO_BACK_PAGE, GhState, GitHubNow, Had, HeldIssue, HistoryBy, HistoryLine, Hit, HookChange,
+    HookDoes, HookPlace, IssueRow, IssueView, Joining, KeptCopies, ListFilter, MacShows, Me,
+    MovedToTeam, NameCounts, NameFolders, NewAccount, NewAsk, NewCrew, NewFile, NewHandoff,
+    NewIssue, NewLabel, NewProject, Newest, NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part,
+    PlaceKind, PlaceState, ProjectLine, ProofFile, RepoChoice, Report, Reported, Role, Rows,
+    RowsPage, RunsOn, Saved, SecondPlace, ShownInTrash, Sign, SignInTo, Since, Spent, Start,
+    ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What, WhichAccount, WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -62,6 +62,7 @@ fn seen_by(op: &Op) -> fn() {
         Op::Run(_) => what_is_said_about_a_run,
         Op::WhoseRun => whose_run_it_is,
         Op::Retired { .. } => who_was_retired,
+        Op::NameInFolder { .. } => whether_a_name_in_a_folder_counts,
         Op::Edit(_) => what_is_changed,
         Op::EditIssue { .. } => an_issue_and_what_it_waits_for,
         Op::Relate { .. } | Op::Unrelate { .. } => how_issues_are_tied,
@@ -85,9 +86,11 @@ fn seen_by(op: &Op) -> fn() {
             OwnerOp::Trash(_) | OwnerOp::PutBack(_) | OwnerOp::EmptyTrash(_) => what_goes_away,
         },
         Op::Window(op) => match op {
+            WindowOp::Chats(_) => what_is_said_in_a_chat,
             WindowOp::Rows(_)
             | WindowOp::Basics
             | WindowOp::History { .. }
+            | WindowOp::HasEvent(_)
             | WindowOp::ChangesSince { .. }
             | WindowOp::SetPref { .. }
             | WindowOp::SetDraft { .. }
@@ -103,7 +106,14 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::Hooks
             | WindowOp::HookChange { .. }
             | WindowOp::ChangeHooks { .. } => which_account_and_which_hooks,
+            WindowOp::NameFolders
+            | WindowOp::AskAboutFolders { .. }
+            | WindowOp::AnswerNameFolder { .. } => whether_a_name_in_a_folder_counts,
             WindowOp::Trash | WindowOp::BeforeTrash(_) => what_goes_away,
+            WindowOp::Brain { .. }
+            | WindowOp::Alike { .. }
+            | WindowOp::TimeSpent { .. }
+            | WindowOp::AsText { .. } => what_the_screens_read,
             WindowOp::BeforeJoin { .. } => two_labels_that_become_one,
             WindowOp::GitHub | WindowOp::ReposToChoose => what_is_linked_to_github,
             WindowOp::PickFolder { .. }
@@ -866,6 +876,153 @@ async fn whose_run_it_is() {
     assert_eq!(whose, Value::Null);
 }
 
+/// Whoever asks has no name yet, so the key that only looks has to be enough. It is enough to
+/// ask, and never to say yes.
+#[tokio::test]
+async fn whether_a_name_in_a_folder_counts() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let (a, b) = (s.agent("agent-a").await, s.agent("agent-b").await);
+    let folder = s.folder("somebody-elses");
+    let reader = s.reader().at(&folder).run("run-1");
+    let name_in = |name: &str| Op::NameInFolder {
+        name: name.into(),
+        folder: folder.clone(),
+        repo: Some(folder.join(".git")),
+        repo_unknown: false,
+    };
+    let counts = async |who: &Agent| -> NameCounts { ask(&s, who, name_in("agent-a")).await };
+    let folders =
+        async || -> NameFolders { ask(&s, &window, Op::Window(WindowOp::NameFolders)).await };
+    let turned = |on| Op::Window(WindowOp::AskAboutFolders { on });
+    // Off until the owner turns it on.
+    assert!(!folders().await.ask);
+    assert_eq!(counts(&reader).await, NameCounts::Yes);
+    let () = ask(&s, &window, turned(true)).await;
+    assert_eq!(counts(&reader).await, NameCounts::Asked);
+    // Also with somebody else's key, and that is no work of theirs: nobody comes on shift.
+    assert_eq!(counts(&b.at(&folder)).await, NameCounts::Asked);
+    assert_eq!(s.sessions(), 0);
+    // Nor is it refused as another run of somebody who is at work there.
+    let _: String = ask(&s, &b.run("run-8"), sign_on()).await;
+    assert_eq!(counts(&b.run("run-9")).await, NameCounts::Asked);
+
+    // The page gets the question like any other, with what it is about.
+    let open: Vec<AskView> = ask(&s, &window, Op::AskList).await;
+    let [asked] = open.as_slice() else {
+        panic!("{open:?}");
+    };
+    let answers = asked.choices.iter().map(|choice| choice.lines().next());
+    assert!(answers.eq([Some("Yes, that is them"), Some("No")]));
+    let now = folders().await;
+    assert!(now.ask);
+    assert_eq!(asked.folder.as_ref(), now.folders.first());
+    let its = &now.folders[0];
+    assert_eq!(
+        (&*its.name, &*its.folder, its.repo.as_deref(), its.counts),
+        (
+            "agent-a",
+            folder.to_str().unwrap(),
+            folder.join(".git").to_str(),
+            None
+        )
+    );
+
+    // Nobody but the owner can answer, with whatever call. The agent that is named least of all.
+    let yes = "Yes, that is them".to_owned();
+    let say = |counts| Op::Window(WindowOp::AnswerNameFolder { id: its.id, counts });
+    let answer = |answer: &str| {
+        Op::Owner(OwnerOp::Answer {
+            ask: asked.id,
+            answer: answer.into(),
+        })
+    };
+    let passed_on = Op::AskAnswered {
+        issue: asked.id.to_string(),
+        answer: Some(yes.clone()),
+    };
+    let off = turned(false);
+    for who in [&reader, &a.at(&folder), &b] {
+        for op in [say(true), answer(&yes), off.clone()] {
+            assert_eq!(refused(&s, who, op).await, "403");
+        }
+        refused(&s, who, passed_on.clone()).await;
+    }
+    // Nor is the owner's key in a script the window. It answers questions, and no more.
+    assert_eq!(refused(&s, &s.owner(), say(true)).await, "403");
+    assert_eq!(refused(&s, &window, answer("You closed it.")).await, "400");
+    assert_eq!(counts(&reader).await, NameCounts::Asked);
+
+    let () = ask(&s, &window, answer(&yes)).await;
+    assert_eq!(counts(&reader).await, NameCounts::Yes);
+    let () = ask(&s, &window, say(false)).await;
+    assert_eq!(counts(&reader).await, NameCounts::No);
+    let other: NameCounts = ask(&s, &reader, name_in("agent-b")).await;
+    assert_eq!(other, NameCounts::Asked);
+    let () = ask(&s, &window, off).await;
+    let now = folders().await;
+    assert!(!now.ask);
+    let said: Vec<_> = now
+        .folders
+        .iter()
+        .map(|one| (&*one.name, one.counts))
+        .collect();
+    assert_eq!(said, [("agent-b", None), ("agent-a", Some(false))]);
+    let open: Vec<AskView> = ask(&s, &window, Op::AskList).await;
+    assert_eq!(open, []);
+}
+
+#[tokio::test]
+async fn when_the_repository_is_unknown_only_a_no_carries_over() {
+    for (on, usual) in [(false, "yes"), (true, "asked")] {
+        for elsewhere in [None, Some(true), Some(false)] {
+            let (s, window, _) = with_a_window(CopyKind::Test);
+            s.agent("agent-a").await;
+            let turn = |on| Op::Window(WindowOp::AskAboutFolders { on });
+            let () = ask(&s, &window, turn(true)).await;
+            let there = s.folder("there");
+            let reader = s.reader();
+            if let Some(counts) = elsewhere {
+                let op = json!({"name_in_folder": {
+                    "name": "agent-a", "folder": there, "repo": there.join(".git")
+                }});
+                assert_eq!(s.call(&reader, op).await.ok(), "asked");
+                let id = s.store.name_folders().unwrap().folders[0].id;
+                let say = WindowOp::AnswerNameFolder { id, counts };
+                let () = ask(&s, &window, Op::Window(say)).await;
+            }
+            let () = ask(&s, &window, turn(on)).await;
+            let here = s.folder("here");
+            let op = json!({"name_in_folder": {
+                "name": "AGENT-A", "folder": here, "repo_unknown": true
+            }});
+            let answer = s.call(&reader.at(&here), op).await.ok();
+            let expected = if elsewhere == Some(false) {
+                "no"
+            } else {
+                usual
+            };
+            assert_eq!(answer, expected, "asking: {on}, elsewhere: {elsewhere:?}");
+            let folders = s.store.name_folders().unwrap().folders;
+            let new = folders.iter().find(|f| Path::new(&f.folder) == here);
+            assert_eq!(new.is_some(), expected == "asked");
+            assert!(new.is_none_or(|f| f.repo.is_none()));
+            // An older program can leave the field out. A known other repository
+            // and a folder outside any repository both stand on their own.
+            let other = s.folder("other");
+            for (folder, repo) in [
+                (s.folder("plain"), None),
+                (other.clone(), Some(other.join(".git"))),
+            ] {
+                let op = json!({"name_in_folder": {
+                    "name": "agent-a", "folder": folder, "repo": repo
+                }});
+                let answer = s.call(&reader.at(&folder), op).await.ok();
+                assert_eq!(answer, usual);
+            }
+        }
+    }
+}
+
 /// The key that only looks is enough to ask: whoever was retired has no other.
 #[tokio::test]
 async fn who_was_retired() {
@@ -1545,6 +1702,7 @@ async fn who_works_here() {
     // What the agents call the owner stands in the owner's own line there.
     let call = |name: Option<&str>| OwnerOp::CallOwner {
         name: name.map(str::to_owned),
+        from: None,
     };
     let events: Vec<i64> = owner(&s, call(Some("Skipper"))).await;
     assert_eq!(events.len(), 1);
@@ -1561,6 +1719,17 @@ async fn who_works_here() {
     let _: Vec<i64> = owner(&s, call(None)).await;
     let me: Me = ask(&s, &s.reader(), Op::Whoami).await;
     assert_eq!(me.owner_name, None);
+    // Whoever says what was shown is told if it is another one by now.
+    let _: Vec<i64> = owner(&s, call(Some("Skipper"))).await;
+    let late = json!({ "owner": { "call_owner": { "name": "Mate", "from": null } } });
+    let why = s.call(&s.owner(), late).await.refused(409);
+    assert!(
+        why.starts_with("The owner has another name by now"),
+        "{why}"
+    );
+    let seen = json!({ "owner": { "call_owner": { "name": null, "from": "Skipper" } } });
+    let op: Op = serde_json::from_value(seen).unwrap();
+    let _: Vec<i64> = ask(&s, &s.owner(), op).await;
     // Nobody of the crew can be called what the owner is, nor the other way round.
     let taken = serde_json::to_value(Op::Owner(call(Some("Agent-B")))).unwrap();
     let why = s.call(&s.owner(), taken).await.refused(400);
@@ -1736,7 +1905,10 @@ fn with_a_window(of: CopyKind) -> (Server, Agent, Arc<StandIn>) {
     let desk = Arc::new(StandIn::default());
     let window = Window::new(desk.clone(), of).unwrap();
     let key = window.key.clone();
-    let s = Server::with(|settings| settings.window = Some(window));
+    let s = Server::with(|settings| {
+        settings.window = Some(window);
+        settings.talk_with = Some(Arc::new(nonlinear_server::talk::Prepared::default()));
+    });
     let window = Agent {
         key,
         folder: "/".into(),
@@ -1795,9 +1967,31 @@ async fn what_the_window_shows() {
             issue,
             before,
             limit,
+            by: HistoryBy::Everyone,
         };
         ask(&s, &window, Op::Window(history)).await
     };
+    // Whose lines are wanted goes along, and so does why a line can't be taken back.
+    let by = async |by: HistoryBy| -> Vec<HistoryLine> {
+        let history = WindowOp::History {
+            issue: None,
+            before: None,
+            limit: 100,
+            by,
+        };
+        ask(&s, &window, Op::Window(history)).await
+    };
+    assert_eq!(by(HistoryBy::Agents).await, []);
+    let mine = by(HistoryBy::Owner).await;
+    assert!(!mine.is_empty() && mine.iter().all(|line| line.by == "owner"));
+    let new = mine
+        .iter()
+        .find(|line| line.what == "issue.create")
+        .unwrap();
+    assert_eq!(
+        new.why_not.as_deref(),
+        Some("To remove this issue, put it in the trash.")
+    );
     let all = history(None, None, 100).await;
     assert_eq!(all[0].event, basics.at);
     assert_eq!(history(None, None, 2).await, all[..2]);
@@ -1828,6 +2022,22 @@ async fn what_the_window_shows() {
         value: json!({ "from": "", "text": "Hm" }),
     };
     let _: Value = ask(&s, &window, Op::Window(write)).await;
+    // After a restart the window still needs to recognise a draft as the last event it saw.
+    let Newest { event, at, what } = s.store.newest().unwrap();
+    assert_eq!(what, "draft.set");
+    assert_eq!(history(None, None, 1).await[0].event, after.at);
+    let has = async |event, at, what: &str| -> bool {
+        let seen = Newest {
+            event,
+            at,
+            what: what.into(),
+        };
+        ask(&s, &window, Op::Window(WindowOp::HasEvent(seen))).await
+    };
+    assert!(has(event, at, &what).await);
+    assert!(!has(event + 1, at, &what).await);
+    assert!(!has(event, at + 1, &what).await);
+    assert!(!has(event, at, "pref.set").await);
     let drafts: Vec<DraftView> = ask(&s, &window, Op::Window(WindowOp::Drafts)).await;
     let [draft] = drafts.as_slice() else {
         panic!("one draft: {drafts:?}")
@@ -1940,6 +2150,140 @@ async fn what_the_window_asks_of_the_mac() {
     }
     let expected = (Value::Null, AskedOfMac::OpenNoticeSettings);
     assert_eq!(asks(WindowOp::OpenNoticeSettings).await, expected);
+}
+
+#[tokio::test]
+async fn what_the_screens_read() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let agent = s.agent("agent-a").await;
+    let mut ids = Vec::new();
+    for title in ["Fix the login page", "Fix the login page on phones"] {
+        let issue = plain(title);
+        let anyway = true;
+        let create = Op::Create {
+            issue,
+            anyway,
+            blocked_by: Vec::new(),
+        };
+        let id: String = ask(&s, &window, create).await;
+        ids.push(id);
+    }
+
+    // What a new issue would likely be a copy of, without its own parent.
+    let alike = async |title: &str, parent: Option<&str>| -> Vec<String> {
+        let op = WindowOp::Alike {
+            team: "TST".into(),
+            title: title.into(),
+            parent: parent.map(str::to_owned),
+        };
+        let rows: Vec<IssueRow> = ask(&s, &window, Op::Window(op)).await;
+        rows.into_iter().map(|row| row.id).collect()
+    };
+    assert_eq!(alike("Fix the login page", None).await, ids);
+    assert_eq!(alike("Fix the login page", Some(&ids[0])).await, ids[1..]);
+    assert_eq!(alike("Water the plants", None).await, [""; 0]);
+
+    // How long somebody has worked on it.
+    let spent = async || -> Spent {
+        let id = ids[0].clone();
+        ask(&s, &window, Op::Window(WindowOp::TimeSpent { id })).await
+    };
+    let nothing = Spent {
+        ms: 0,
+        counting: false,
+    };
+    assert_eq!(spent().await, nothing);
+    let _: ClaimReply = ask(&s, &agent, claim(&ids[0])).await;
+    s.clock.advance(60_000);
+    let now = Spent {
+        ms: 60_000,
+        counting: true,
+    };
+    assert_eq!(spent().await, now);
+
+    // The whole issue as a text to copy.
+    let id = ids[0].clone();
+    let text: String = ask(&s, &window, Op::Window(WindowOp::AsText { id })).await;
+    let expected = format!("{}: In progress. \"agent-a\" has it, since ", ids[0]);
+    assert!(text.starts_with(&expected), "{text}");
+    assert!(text.contains("\n> Fix the login page\n"), "{text}");
+
+    // The shared brain of a project, a page at a time.
+    let project = OwnerOp::AddProject(NewProject {
+        team: "TST".into(),
+        name: "A project".into(),
+        goal: String::new(),
+        color: None,
+        state: None,
+        priority: 0,
+        lead: None,
+        starts_on: None,
+        due_on: None,
+    });
+    let project: i64 = ask(&s, &window, Op::Owner(project)).await;
+    let mut facts = Vec::new();
+    for (text, project) in [("Be kind.", Some(project)), ("Be honest.", None)] {
+        let learn = Op::Learn {
+            kind: "rule".into(),
+            text: text.into(),
+            source: Some("The owner said so.".into()),
+            project,
+        };
+        let fact: i64 = ask(&s, &window, learn).await;
+        facts.push(fact);
+    }
+    let brain = async |project: Option<i64>, before: Option<i64>, limit: u32| -> BrainPage {
+        let op = WindowOp::Brain {
+            project,
+            before,
+            limit,
+        };
+        ask(&s, &window, Op::Window(op)).await
+    };
+    let page = brain(Some(project), None, 10).await;
+    assert!(!page.more);
+    let lines = page.lines;
+    let texts: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
+    assert_eq!(texts, ["Be honest.", "Be kind."]);
+    assert_eq!(lines[1].project, Some(project));
+    assert_eq!(lines[1].source.as_deref(), Some("The owner said so."));
+    // A page says whether there are older lines, and those come with `before`.
+    let first = brain(Some(project), None, 1).await;
+    assert_eq!((&first.lines[..], first.more), (&lines[..1], true));
+    let rest = brain(Some(project), Some(facts[1]), 10).await;
+    assert_eq!((&rest.lines[..], rest.more), (&lines[1..], false));
+    assert_eq!(brain(None, None, 10).await.lines, lines);
+
+    // Nobody but the window may ask any of these: not an agent, and not a key that only looks.
+    let id = || ids[0].clone();
+    let only_the_windows = [
+        WindowOp::Brain {
+            project: None,
+            before: None,
+            limit: 10,
+        },
+        WindowOp::Alike {
+            team: "TST".into(),
+            title: "Fix the login page".into(),
+            parent: None,
+        },
+        WindowOp::TimeSpent { id: id() },
+        WindowOp::AsText { id: id() },
+        WindowOp::History {
+            issue: None,
+            before: None,
+            limit: 10,
+            by: HistoryBy::Agents,
+        },
+    ];
+    for op in only_the_windows {
+        let op = serde_json::to_value(Op::Window(op)).unwrap();
+        for who in [&agent, &s.reader()] {
+            let why = s.call(who, op.clone()).await.refused(403);
+            let only = "Only Nonlinear's own window can do that.";
+            assert!(why.starts_with(only), "{op}: {why}");
+        }
+    }
 }
 
 /// On a real port, because the copy of the backup is shown by a server of its own.
@@ -2062,6 +2406,7 @@ fn the_backups_and_going_back_to_one() {
     let since = Since::Counted {
         issues: 1,
         comments: 0,
+        chat_messages: 0,
         others: 0,
     };
     assert_eq!((before.since, before.working), (since, 0));
@@ -2356,4 +2701,92 @@ async fn the_view_and_history_each_name_their_own_moment() {
         assert_eq!(history["newest"]["event"], history["ok"][0]["event"]);
     }
     writer.join().unwrap();
+}
+
+#[tokio::test]
+async fn what_is_said_in_a_chat() {
+    use nonlinear_wire::{ChatFind, ChatList, ChatOp, ChatPage, ModelView, Tuning};
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let chats = |op| Op::Window(WindowOp::Chats(op));
+    let models: Vec<ModelView> = ask(&s, &window, chats(ChatOp::Models)).await;
+    let model = models[1].id;
+    let chat: i64 = ask(&s, &window, chats(ChatOp::New { model })).await;
+    let working: Vec<i64> = ask(&s, &window, chats(ChatOp::WhoWorks)).await;
+    assert_eq!(working, [chat]);
+    let tuning = Tuning(BTreeMap::from([("effort".into(), json!("high"))]));
+    let _: () = ask(
+        &s,
+        &window,
+        chats(ChatOp::Usual {
+            model,
+            tuning: tuning.clone(),
+        }),
+    )
+    .await;
+    let choices: Vec<ModelView> = ask(&s, &window, chats(ChatOp::Models)).await;
+    assert_eq!(choices[1].usual, tuning);
+    let _: () = ask(
+        &s,
+        &window,
+        chats(ChatOp::Model {
+            chat,
+            model: models[0].id,
+        }),
+    )
+    .await;
+    let _: () = ask(
+        &s,
+        &window,
+        chats(ChatOp::Tune {
+            chat,
+            tuning: tuning.clone(),
+            instructions: "Short answers".into(),
+        }),
+    )
+    .await;
+    let _: () = ask(
+        &s,
+        &window,
+        chats(ChatOp::Rename {
+            chat,
+            name: "Quarters".into(),
+        }),
+    )
+    .await;
+    let say = ChatOp::Say {
+        chat,
+        words: "How many?".into(),
+        files: Vec::new(),
+    };
+    let said: nonlinear_wire::ChatSent = ask(&s, &window, chats(say)).await;
+    let _: () = ask(&s, &window, chats(ChatOp::Stop { chat })).await;
+    let again: Option<i64> = ask(&s, &window, chats(ChatOp::AskAgain { chat })).await;
+    let _: () = ask(&s, &window, chats(ChatOp::Stop { chat })).await;
+    let on: Option<i64> = ask(&s, &window, chats(ChatOp::GoOn { chat })).await;
+    assert!(on.unwrap() > again.unwrap());
+    let page: ChatPage = ask(
+        &s,
+        &window,
+        chats(ChatOp::Open {
+            chat,
+            before: again,
+        }),
+    )
+    .await;
+    assert_eq!(page.chat.model, models[0].name);
+    assert_eq!(page.instructions, "Short answers");
+    assert_eq!(page.tuning, tuning);
+    assert_eq!(page.said[0].id, said.said);
+    assert_eq!(page.said[0].words, "How many?");
+    assert!(page.said.last().unwrap().id < again.unwrap());
+    let list: ChatList = ask(
+        &s,
+        &window,
+        chats(ChatOp::List(ChatFind {
+            words: "Quarters".into(),
+            limit: 1,
+        })),
+    )
+    .await;
+    assert_eq!(list.chats[0].id, chat);
 }

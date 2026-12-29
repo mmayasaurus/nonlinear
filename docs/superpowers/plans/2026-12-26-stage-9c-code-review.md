@@ -18,7 +18,7 @@
 
 | Part of a code review | Where it is |
 |---|---|
-| Files and changes of a worktree, live; folded generated files; password files never shown | 11a, Tasks 3, 4, 6 |
+| Files and changes of a worktree, live; folded generated files; password files hidden at first | 11a, Tasks 3, 4, 6 |
 | Notes on lines that stay on their lines, answered by the agent through `non` | 11a, Tasks 3, 5 |
 | Changes and notes on the phone | 11a, Task 8 |
 | GitHub's review threads at their lines; reply, resolve and send a review, collected, after one question by the Mac | 11d, Task 20 |
@@ -73,7 +73,7 @@
 
 ### What it uses of your plan
 
-A guess can't be made honestly before the trial (Task 1), so no number stands here. The page says before each press what will be sent, in words ("9 files, about 14 pages"), and after it what was used, from "Usage and stats". At first a review calls stage 1b's `may_begin` at 80 % (the number "Share of a plan" of stage 6): every covering `Holds::Together` allowance must pass by itself, never hidden behind an average or `room_for_time_left`. It goes on with paid `Holds::After` allowances only where the account's "Paid credits" says so, or on a key that you set for it.
+A guess can't be made honestly before the trial (Task 1), so no number stands here. The page says before each press what will be sent, in words ("9 files, about 14 pages"), and after it what was used, from "Usage and stats". At first a review calls stage 1b's `may_begin` at 80 % (the number "Share of a plan" of stage 6): every covering `AllowanceHolds::Together` allowance must pass by itself, never hidden behind an average or `room_for_time_left`. It goes on with paid `AllowanceHolds::After` allowances only where the account's "Paid credits" says so, or on a key that you set for it.
 
 ### What can be set
 
@@ -127,9 +127,9 @@ Those of 3, 11 and 12a, and:
 
 ```
 crates/core/src/review/   sorts.rs risk.rs guide.rs reviews.rs rules.rs chains.rs;   migrations/ NNNN_reviews.sql
-crates/wire/src/          review.rs merge.rs
+crates/wire/src/          review.rs;  merge.rs is there (3)
 crates/server/src/review/ gather.rs quick.rs turn.rs;   github/questions/look.graphql grows;   code/review.rs grows (11d)
-crates/non/src/           review.rs merge.rs;  start.rs and pull.rs grow (3)
+crates/non/src/           review.rs;  start.rs, pull.rs and merge.rs grow (3)
 web/src/screens/code/     Guide.tsx Findings.tsx Chain.tsx;   screens/settings/ReviewRules.tsx;   phone/Guide.tsx
 docs/notes/               stage-9c-trial.md stage-9c-results.md
 ```
@@ -296,13 +296,10 @@ a_question_gets_one_finding_and_its_lines()   a_second_look_gets_the_open_ones_a
 
 ### Task 7: Chains: core, GitHub and `non`
 
-**Files:** Create: `crates/core/src/review/chains.rs`, `NNNN_chains.sql`, `crates/wire/src/merge.rs`, `crates/non/src/merge.rs`. Modify: `look.graphql`, `pulls.rs`, `ready.rs`, `merged.rs`, `crates/non/src/{start,pull,show,args,mcp}.rs`, `help.txt`. Test: `crates/core/tests/chains.rs`, `crates/non/tests/{chains,merge}.rs`
-**Interfaces. Produces:** columns `pull_requests.stack_number`, `stack_place`, `stack_base`; `chain_of(&self, pull: PullRef) -> Result<Vec<InChain>, CoreError>`, the lowest first, with `InChain { pull, place, how: Native | ByBranch, in_line: bool, ready }`; `Why::{Below(Vec<u32>), ChainNotInLine}`; `non start TST-13 --on TST-12`; `non merge [33]`; and in `merge.rs`, pure, for everybody who merges:
-```rust
-pub fn ask_to_merge(repo: &str, number: u32, commit: &str, how: &str, past_rules: bool) -> (String, String);      // PUT /repos/{repo}/pulls/{number}/merge-async with `sha`, `merge_method`, `merge_action: "default"`; `bypass_rules` only by stage 6's setting, and for the lowest of a chain
-pub enum MergeSays { Waits { uuid: String }, Merged, InTheQueue, Refused(String) }      pub fn read_answer(status: u16, body: &str) -> Result<MergeSays, String>;
-```
-**One way to merge.** `mergePullRequest`, the older REST call and so `gh pr merge` refuse what is in GitHub's own chains. `merge-async` takes them, and everything else, also into a merge queue. It answers at once with a number (202, or 409 with that of the one under way), and `GET …/merge-async/{uuid}` says for 24 hours what became of it, the repository's rules included. Stage 6's driver and Task 10 use the same two functions.
+**Files:** Create: `crates/core/src/review/chains.rs`, `NNNN_chains.sql`. Modify: `look.graphql`, `pulls.rs`, `ready.rs`, `merged.rs`, stage 3's `crates/wire/src/merge.rs`, `crates/non/src/{start,pull,merge,show,args,mcp}.rs`, `help.txt`. Test: `crates/core/tests/chains.rs`, `crates/non/tests/{chains,merge}.rs`
+**Interfaces. Produces:** columns `pull_requests.stack_number`, `stack_place`, `stack_base`; `chain_of(&self, pull: PullRef) -> Result<Vec<InChain>, CoreError>`, the lowest first, with `InChain { pull, place, how: Native | ByBranch, in_line: bool, ready }`; `Why::{Below(Vec<u32>), ChainNotInLine}`; `non start TST-13 --on TST-12`, which hands the other's branch to `Op::Started` as `on`, so that stage 3's `claims.begun_on` has it. **Consumes:** `non merge`, `ask_to_merge`, `read_answer` and `branch_can_go` of stage 3's Task 5. In a chain `bypass_rules` counts only for the lowest one.
+
+**One way to merge.** `mergePullRequest`, the older REST call and so `gh pr merge` refuse what is in GitHub's own chains. `merge-async` takes them, and everything else, also into a merge queue, and says what became of it, the repository's rules included. So stage 3 has it from the start. Stage 6's driver and Task 10 use the same functions.
 
 - [ ] **Step 1: Write the failing tests for the core:**
 ```rust
@@ -320,7 +317,7 @@ its_change_is_what_it_adds()                     // the files of the second, and
 the_question_still_costs_one_point()             // `stack`, `stackEntry { position }` and `compare` are no lists
 ```
 - [ ] **Step 2: For `non start` and `non pr`:** `start --on` begins the branch at the other's branch and says so; it needs that one's branch on GitHub or here; `pr` takes that branch as `--base`; if the one below was merged meanwhile, the base is the main branch; it prints the chain; a changed lower branch: "TST-12 changed. Bring your branch up to date before you go on"; a branch that GitHub moved: "GitHub moved the branch of TST-13 when 31 was merged. Commit what you have, then run `git pull --rebase`. Don't push by force." Each once for each change, and nothing is rebased by us. Tested in real repositories: a commit that wasn't pushed is there once, and nothing that was merged comes back. `gh stack` is an extra that we neither need nor install; an agent that has it can close a gap with it.
-- [ ] **Step 3: For `non merge`,** which runs `gh api` in the agent's own shell, with the stand-in: only what is `Clean` and what the team's rule lets this agent merge, else exit 2 with the reason; it looks for 2 minutes, then "GitHub is still merging. `non merge 33` looks again"; merged, in the queue, or refused in GitHub's words, and then every member is looked at again, because the lower ones can be in; a push in between: refused; the branch stays, because this call can't take it away. Stage 3's line "Merge it: …" names `non merge 33` for whatever is in GitHub's own chain.
+- [ ] **Step 3: For `non merge` in a chain,** with the stand-in: before it asks, it names each one that goes along, and each one needs what it would need alone: `Clean` at its newest commit, and what the rule of its own team lets this agent merge. If one lacks it, nothing is merged: exit 2, with its number and the reason (`one_below_that_only_the_owner_may_merge_holds_up_the_chain`, `a_push_to_one_below_holds_up_the_chain`); after any answer, also a refusal, every member is looked at again, because the lower ones can be in; with "Goes" the branch of the lowest one stays as long as the next one still goes into it, or a live claim was begun on it (`claims.begun_on`).
 - [ ] **Step 4: Implement, run.** Expected: 12 in the core. **Commit.** `git commit -m "core, server, non: know, judge and merge pull requests that build on each other"`
 
 ### Task 7b: Web: the chain (after 11d)
@@ -351,7 +348,7 @@ the_question_still_costs_one_point()             // `stack`, `stackEntry { posit
 Waits for stage 2, 11a's Task 8, Task 7, and decision 4; what needs the level `AlsoStart` also for 12b's Task 15.
 
 **Files:** Create: `web/src/phone/Guide.tsx`. Modify: `crates/wire/src/{phone,call}.rs`, `phone_copy.rs`, `phone_mail.rs`, `code/review.rs`, `Review.tsx`. Test: `crates/core/tests/phone_guide.rs`, `crates/server/tests/merge.rs`, `web/tests/phone-guide.spec.ts`
-**Interfaces. Produces:** guides, risk, findings and verdicts in the phone's copy, by 11a's yes for each repository (without it only risk and verdict); `PhoneOp::{WaveThrough, Seen, AskToMerge { pull }}` from `DailyWork` on, `ExplainThis { pull }` from `AlsoStart` on; and after its own yes `PhoneOp::Merge { pull, commit }`, also from `AlsoStart` on, and `OwnerOp::Merge { pull, commit }`, in the way of Task 7 with `sha`, so GitHub itself refuses if somebody pushed meanwhile.
+**Interfaces. Produces:** guides, risk, findings and verdicts in the phone's copy, by 11a's yes for each repository (without it only risk and verdict); `PhoneOp::{WaveThrough, Seen, AskToMerge { pull }}` from `DailyWork` on, `ExplainThis { pull }` from `AlsoStart` on; and after its own yes `PhoneOp::Merge { pull, commit }`, also from `AlsoStart` on, and `OwnerOp::Merge { pull, commit }`, by `ask_to_merge` of stage 3's Task 5 with `sha`, so GitHub itself refuses if somebody pushed meanwhile.
 
 - [ ] **Step 1: Write the failing tests:** without the yes there is no `Merge`, neither in the list of the phone nor in the window (Nonlinear never merges by itself outside of a goal, and in a goal only where turned on for that repository; see [One page, several plans](2026-12-28-one-page-several-plans.md)); "Ask agent-a to merge it" is a comment of the owner's to whoever has the issue; with the yes: only `Clean`, looked at again at that moment; another commit than the one on the screen: refused, and says what is new; pressed twice, or sent again after a break: once; pressed in the evening, taken by the Mac in the morning: only if it still is the same commit and clean, else the phone says why not; the way of merging is one that the repository allows and the owner picked for it; the middle of one of GitHub's chains names those that go with it; the last button takes a second press, "Merge 3 into main", which counts only after 600 ms; then "GitHub is merging", "Waits its turn at GitHub", merged, or GitHub's reason and which of them are in; what was read here is read on the Mac; a preview link of an earlier commit says so; "Explain this to me" says what will be sent, and to whom; nothing passes a rule of the repository (no "bypass"); then stage 3's `merged.rs` judges as for every merge.
 - [ ] **Step 2: Implement. Step 3: The attack of Task 9 once more, on this alone. Step 4 (owner): the yes, in your own words. Step 5: Commit.** `git commit -m "core, server, web: read a guide on the phone and finish from there"`
@@ -366,7 +363,7 @@ None of this helps one person. It is here so that nothing of Linear is missing. 
 | Labels of GitHub on a pull request: show, filter, change | `github/`, `code/review.rs`, `Review.tsx` | `a_label_changes_there_after_the_question` | 11d |
 | A draft becomes ready when a review is asked for | `code/review.rs` | `only_the_owners_own_drafts_and_only_if_switched_on` | 11d |
 | "Make an issue of this" for a pull request that belongs to none, with likely ones first | `pulls.rs`, `Review.tsx` | `an_unlinked_one_is_offered_and_never_linked_by_itself` | 3 |
-| An address that opens a pull request of GitHub here | `crates/app/src/link.rs` | `only_repositories_that_were_added_open` | 11d |
+| An address that opens a pull request of GitHub here, `nonlinear://pull?page=…` | `crates/app/src/from_browser.rs` (9e, Task 11) | `only_repositories_that_were_added_open` | 11d, 9e's Task 11 |
 | Which findings were mended, for each reviewer and each rule | `review/reviews.rs`, 9b's reports | `each_way_out_is_counted_apart` | 9b |
 | For whom an agent spoke, and how risky another tool calls a change, from the hidden mark that Linear's page describes. We read it and write none. One wrong field, and it counts for nothing | `github/`, `quote.rs`, `review/risk.rs` | `a_false_mark_changes_no_right_and_is_shown_as_said`, `a_reported_risk_raises_and_never_lowers` (only from people you trust) | 11d |
 | **Approving by itself.** It stays off and says why (see the table at the top). It makes sense once an agent has a GitHub account of its own that may write there, and where a repository asks for an approval. Then: only "small" risk, never "be careful", only without open findings. At first it only shows what it would have approved, with how often something was still changed after that. You switch it on, not the calendar | `review/turn.rs` | `off_as_long_as_the_author_has_the_same_account` | 9f, and a yes of its own |

@@ -230,7 +230,8 @@ fn before_going_back_the_window_is_told_what_the_backup_doesnt_have() {
     let before = json!({ "before_going_back": { "backup": snapshot.dir } });
     let told = s.asks(&before).ok();
     assert_eq!(told["to"], json!(snapshot.at));
-    let counted = json!({ "counted": { "issues": 1, "comments": 1, "others": 0 } });
+    let counted =
+        json!({ "counted": { "issues": 1, "comments": 1, "chat_messages": 0, "others": 0 } });
     assert_eq!(told["since"], counted);
     assert_eq!(told["working"], json!(1));
     let kept_as = told["kept_as"].as_str().unwrap();
