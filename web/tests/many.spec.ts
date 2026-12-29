@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test, type Nonlinear } from './nonlinear.ts'
+import { hold, row, statusNamed } from './real-parts.ts'
 
 test.use({ issues: 5_000 })
 
@@ -165,4 +166,53 @@ test('5,000 issues: a card is dragged over the board without a picture that take
   // also while everything else on this Mac is busy. A board that needs longer than one of those for
   // each of its pictures never has such a round.
   expect(best).toBeLessThan(25 * slow)
+})
+
+test.describe('what was finished long ago', () => {
+  // 800 more were finished 20 days ago. The server gives a thousand finished ones at once.
+  test.use({ issues: 4_000 })
+
+  test('all of it stays in the list, whatever is finished, opened again or comes back out of the trash', async ({ nonlinear, openWindow }) => {
+    const [done, canceled, todo] = await Promise.all(['Done', 'Canceled', 'To do'].map((name) => statusNamed(nonlinear, name)))
+    await keepsView(nonlinear, { finished: 'all', filter: [{ by: 'status', is: true, any: [done, canceled] }] })
+    const page = await openWindow({ path: '/team/TST/issues?view=list' })
+    const count = page.locator('.issue-filters-count')
+    await expect(count).toHaveText(/^1,?600 of 4,?800 issues$/)
+    const change = (issue: string, field: 'title' | 'status', from: string | number, to: string | number) =>
+      nonlinear.call({ edit: [{ what: { issue }, changes: [{ field, from, to }] }] })
+    const find = async (words: string) => {
+      await page.getByRole('searchbox', { name: 'Search in this view' }).fill(words)
+    }
+
+    // One more is finished. The first page hears of that when one of its own changes, and then its
+    // last one belongs to the second page.
+    await change('TST-4', 'status', todo ?? 0, done ?? 0)
+    await expect(count).toHaveText(/^1,?601 of 4,?800 issues$/)
+    const second = await hold(page, '"finished":{"before":1')
+    await change('TST-1', 'title', 'An issue with the number 1', 'Another title')
+    await page.getByRole('button', { name: 'Search in this view' }).click()
+    await find('Another title')
+    await expect(row(page, 'TST-1')).toBeVisible()
+    await second.isHeld()
+    // As long as the second page is on its way, nothing goes out of the list.
+    await find('An issue with the number 4200')
+    await expect(row(page, 'TST-4200')).toBeVisible()
+    second.go('on')
+    await page.getByRole('button', { name: 'Close the search' }).click()
+    await expect(count).toHaveText(/^1,?601 of 4,?800 issues$/)
+    await page.getByRole('button', { name: 'Search in this view' }).click()
+    await find('An issue with the number 4200')
+    await expect(row(page, 'TST-4200')).toBeVisible()
+    await page.getByRole('button', { name: 'Close the search' }).click()
+
+    // Out of the trash, and opened by mistake: it comes back with the time that it had.
+    const [gone] = await nonlinear.call({ owner: { trash: [{ kind: 'issue', id: 'TST-4500', held_by: null }] } })
+    await expect(count).toHaveText(/^1,?600 of 4,?799 issues$/)
+    await nonlinear.call({ owner: { undo: { event: gone ?? 0, anyway: null } } })
+    await expect(count).toHaveText(/^1,?601 of 4,?800 issues$/)
+    const [opened] = await change('TST-4300', 'status', done ?? 0, todo ?? 0)
+    await expect(count).toHaveText(/^1,?600 of 4,?800 issues$/)
+    await nonlinear.call({ owner: { undo: { event: opened ?? 0, anyway: null } } })
+    await expect(count).toHaveText(/^1,?601 of 4,?800 issues$/)
+  })
 })
