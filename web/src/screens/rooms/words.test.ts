@@ -143,6 +143,9 @@ test('who is in a room, and what they do', () => {
   expect(groupsOf({ project: 1 }, [])).toEqual([])
   expect(whoIsIn('everyone', [working, { ...other, family: 'Codex' }, { ...off, family: 'GLM' }])).toEqual({ many: '3 agents', makers: ' from 3 makers' })
   expect(whoIsIn({ project: 1 }, [working])).toEqual({ many: '1 agent', makers: '' })
+  // Two makers are nothing to mention, and in a project it isn't said at all.
+  expect(whoIsIn('everyone', [working, { ...other, family: 'Codex' }]).makers).toBe('')
+  expect(whoIsIn({ project: 1 }, [working, { ...other, family: 'Codex' }, { ...off, family: 'GLM' }]).makers).toBe('')
   expect(whoIsIn({ issue: 'TST-1' }, []).many).toBe('Only you')
 })
 
