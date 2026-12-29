@@ -78,7 +78,7 @@ function Plans() {
         {...props}
         accounts={accounts}
         asking={[]}
-        accountsHref={isBuilt('/crew/:page?') ? addressOf('/crew/:page?', { page: 'accounts' }) : ''}
+        accountsHref={isBuilt('/crew/:page?') ? addressOf('/crew/:page?', { page: 'accounts' }) : undefined}
         tokens={tokens}
         by={by}
         onBy={onBy}
