@@ -6,6 +6,7 @@ import { Button, IconButton } from '../../parts/button.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
 import { TextLink } from '../../parts/link.tsx'
+import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { Refused } from '../../parts/refused.tsx'
@@ -20,7 +21,7 @@ const fields: Record<SuggestedField, string> = { type: 'Type', project: 'Project
 
 /** The value in words, with its mark. Nothing if it isn't there any more, such as a label that
     was taken away: then there is nothing left to suggest. */
-function valueOf({ field, to }: Suggestion, known: ShownProps['known']): { mark: ReactElement | null; name: string } | undefined {
+function valueOf({ field, to }: Pick<Suggestion, 'field' | 'to'>, known: ShownProps['known']): { mark: ReactElement | null; name: string } | undefined {
   switch (field) {
     case 'labels': {
       const label = known.labels.find(({ id }) => id === to)
@@ -36,6 +37,13 @@ function valueOf({ field, to }: Suggestion, known: ShownProps['known']): { mark:
   }
 }
 
+/** What stands in a field now, in words. */
+function standsThere(issue: ShownProps['issue'], field: SuggestedField, known: ShownProps['known']): string {
+  const now = issue[field]
+  const names = (Array.isArray(now) ? now : [now]).flatMap((to) => valueOf({ field, to }, known)?.name ?? [])
+  return names.length === 0 ? 'nothing' : listed(names)
+}
+
 /** What was pressed at one suggestion. `isDone`: the server has it, and the page doesn't show
     that yet. */
 interface Pressed {
@@ -48,6 +56,8 @@ interface Pressed {
     field by now than what was seen, the server says no, and that is said at this suggestion. */
 export function Suggestions({ issue, known, row, hrefOf, onSettle, onRelate, off, seen }: ShownProps & { seen: Seen }) {
   const { send, stateOf } = useSending()
+  /** What stands there now, where the owner was told instead of sending it. */
+  const [told, setTold] = useState<Readonly<Record<string, string>>>({})
   const [pressed, setPressed] = useState<Readonly<Record<string, Pressed>>>({})
   // One that is gone can come back, after an Undo for example. Then it is a new one.
   if (Object.keys(pressed).some((id) => !issue.suggestions.some((one) => one.id === id))) {
@@ -59,17 +69,22 @@ export function Suggestions({ issue, known, row, hrefOf, onSettle, onRelate, off
     return value ? [{ one, value }] : []
   })
   if (some.length === 0) return null
-  const settle = ({ id, field }: Suggestion, take: boolean) => {
+  const settle = ({ id, field }: Suggestion, name: string, take: boolean) => {
     if (off !== undefined || pressed[id]?.isDone || stateOf(id).isSending) return
+    // The server said no, and nobody can tell from its words whether that was about this value.
+    // So before it is written over, the owner reads what stands there now.
+    if (take && stateOf(id).problem !== undefined && told[id] === undefined && seen.isOther(field)) {
+      seen.renew(field)
+      setTold({ ...told, [id]: `${fields[field]} is ${standsThere(issue, field, known)} now. Press “Use it” again to change that to ${name}.` })
+      return
+    }
+    setTold(Object.fromEntries(Object.entries(told).filter(([one]) => one !== id)))
     setPressed((before) => ({ ...before, [id]: { take, isDone: false } }))
     const from = seen.fromOf(field)
     send(id, async () => {
-      try {
-        await onSettle({ id: issue.id, suggestion: id, take, from })
-      } finally {
-        // Taken: it is our own change. Refused: the no says what stands there now.
-        seen.renew(field)
-      }
+      await onSettle({ id: issue.id, suggestion: id, take, from })
+      // Our own change is no surprise. After a no it stays as it was seen.
+      if (take) seen.renew(field)
     }, () => {
       setPressed((before) => (before[id] ? { ...before, [id]: { take, isDone: true } } : before))
     })
@@ -107,13 +122,13 @@ export function Suggestions({ issue, known, row, hrefOf, onSettle, onRelate, off
                     </>
                   )}
                 </p>
-                <Refused what="Nothing was changed.">{pressed[id] ? problem : undefined}</Refused>
+                {told[id] === undefined ? <Refused what="Nothing was changed.">{pressed[id] ? problem : undefined}</Refused> : <Refused what="">{told[id]}</Refused>}
               </div>
               <span className="triage-idea-acts">
-                <Button off={off} isPending={isBusy && isTaking} isDisabled={isBusy && !isTaking} label={`Use it, ${what}`} onPress={() => { settle(one, true) }}>
+                <Button off={off} isPending={isBusy && isTaking} isDisabled={isBusy && !isTaking} label={`Use it, ${what}`} onPress={() => { settle(one, name, true) }}>
                   Use it
                 </Button>
-                <IconButton icon="close" iconSize={15} off={off} isPending={isBusy && !isTaking} isDisabled={isBusy && isTaking} label={`No, not this, ${what}`} onPress={() => { settle(one, false) }} />
+                <IconButton icon="close" iconSize={15} off={off} isPending={isBusy && !isTaking} isDisabled={isBusy && isTaking} label={`No, not this, ${what}`} onPress={() => { settle(one, name, false) }} />
               </span>
             </li>
           )

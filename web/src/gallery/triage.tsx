@@ -4,6 +4,7 @@ import type { FoundIssue } from '../screens/issue/props.ts'
 import type { InTriage, Need, SentAnswer, Settle, TriageAnswer, TriageSettings } from '../screens/triage/made-of.ts'
 import { Triage } from '../screens/triage/triage.tsx'
 import { useShortcuts } from '../screens/shortcuts/use-shortcuts.ts'
+import type { TeamView } from '../wire/TeamView.ts'
 import { known, madeUp as issues } from './made-up.ts'
 import { changed } from './made-up-store.ts'
 import { elsewhere, useAgent, useMade } from './screens-waiting.tsx'
@@ -49,6 +50,13 @@ const waits: InTriage[] = [
   issue(44, 'Show the size of a file before it is opened', 'agent-b', 5 * DAY, { found_at: 'TST-12', away: { until: later(today, { days: 3 }) } }),
   issue(41, 'Name the backup folder after the Mac', 'agent-d', 9 * DAY, { found_at: 'TST-3', away: { until: null } }),
 ]
+const web = { ...team, id: 2, prefix: 'WEB', name: 'Website' }
+const phone = { ...team, id: 3, prefix: 'PHO', name: 'Phone' }
+/** Of another team that has Triage as well. */
+const ofWeb = [
+  { ...issue(7, 'The page about prices is empty on a phone', 'agent-b', HOUR, { found_at: 'TST-12' }), id: 'WEB-7' },
+  { ...issue(5, 'Which browsers does it need?', 'visitor-c', DAY, { outside: true }), id: 'WEB-5' },
+]
 const others = waits.slice(1, 5)
 const many = (count: number) =>
   Array.from({ length: count }, (_, i) => {
@@ -68,7 +76,7 @@ function settled(one: InTriage, { suggestion, take, from }: Settle): InTriage | 
   return changed(one, [{ field: its.field, from, to }], one.id)
 }
 
-function TriageNow({ from, isAsking: first = false, open: opened = null }: { from: InTriage[]; isAsking?: boolean; open?: string | null }) {
+function TriageNow({ from, isAsking: first = false, open: opened = null, teams = [team as TeamView] }: { from: InTriage[]; isAsking?: boolean; open?: string | null; teams?: readonly TeamView[] }) {
   const [waiting, setWaiting] = useState(from)
   /** As the server has it when it answers. */
   const now = useRef(waiting)
@@ -77,8 +85,10 @@ function TriageNow({ from, isAsking: first = false, open: opened = null }: { fro
   })
   const [sent, setSent] = useState<Readonly<Record<string, SentAnswer>>>({})
   const [open, setOpen] = useState<string | null>(opened)
-  const [isAsking, setAsking] = useState(first)
-  const [settings, setSettings] = useState<TriageSettings>({ on: true, agents_wait: !first, needs: (asked.get('needs')?.split(',') ?? []) as Need[], sorted_by: null })
+  const [asking, setAsking] = useState(first ? (teams[1]?.prefix ?? teams[0]?.prefix) : undefined)
+  const [settings, setSettings] = useState<Readonly<Record<string, TriageSettings>>>(() => Object.fromEntries(teams.map(({ prefix }) => [prefix, {
+    on: true, agents_wait: !first, needs: prefix === 'WEB' ? ['type'] : (asked.get('needs')?.split(',') ?? []) as Need[], sorted_by: null,
+  }])))
   const [found, setFound] = useState<readonly FoundIssue[] | null>(null)
   const change = (id: string, more: (one: InTriage) => Partial<InTriage>) => {
     setWaiting((all) => all.map((one) => (one.id === id ? { ...one, ...more(one) } : one)))
@@ -153,13 +163,13 @@ function TriageNow({ from, isAsking: first = false, open: opened = null }: { fro
       useDrafts={store.useDrafts}
       useAllDrafts={store.useAllDrafts}
       write={store.write}
-      team={team as NonNullable<typeof team>}
-      settings={settings}
-      isAsking={isAsking}
+      teams={teams.flatMap((one) => {
+        const { [one.prefix]: its } = settings
+        return its ? [{ team: one, settings: its, isAsking: asking === one.prefix, types: ['bug', 'feature', 'docs'], rulesHref: teams.length > 1 ? `#rules-${one.prefix}` : '#rules' }] : []
+      })}
       waiting={waiting}
       sent={sent}
       known={known}
-      types={['bug', 'feature', 'docs']}
       row={rowOf}
       hrefOf={(id) => `#${id}`}
       today={today}
@@ -185,24 +195,20 @@ function TriageNow({ from, isAsking: first = false, open: opened = null }: { fro
           return undefined
         })
       }
-      onWait={(waits) =>
-        store.ask(JSON.stringify({ agents_wait: waits }), () => {
-          setSettings((all) => ({ ...all, agents_wait: waits }))
-          setAsking(false)
+      onWait={(its, waits) =>
+        store.ask(JSON.stringify({ agents_wait: waits, ...(teams.length > 1 && { team: its }) }), () => {
+          setSettings((all) => Object.fromEntries(Object.entries(all).map(([one, now]) => [one, one === its ? { ...now, agents_wait: waits } : now])))
+          setAsking(undefined)
           return undefined
         })
       }
-      onEdit={(edits) => {
-        // The window says it by itself if the server says no.
-        store.edit(edits).catch(() => undefined)
-      }}
+      onEdit={store.edit}
       found={found}
       onSearch={(typed) => {
         const words = typed.trim().toLowerCase()
         setFound(allFound.filter(({ id, title }) => `${id} ${title}`.toLowerCase().includes(words)).slice(0, 8))
       }}
       useKeys={useShortcuts}
-      rulesHref="#rules"
       off={off}
     />
   )
@@ -216,4 +222,6 @@ export const triageScreens: Record<string, () => ReactNode> = {
   TriageOnlyAway: () => <TriageNow from={waits.filter(({ away }) => away !== null)} />,
   TriageEmpty: () => <TriageNow from={[]} isAsking />,
   TriageQuiet: () => <TriageNow from={[]} />,
+  TriageTeams: () => <TriageNow from={[...waits, ...ofWeb]} teams={[team, web, phone]} />,
+  TriageTeamsEmpty: () => <TriageNow from={[]} teams={[team, web, phone]} isAsking />,
 }

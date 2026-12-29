@@ -6,8 +6,11 @@ import type { InTriage, SuggestedField } from './made-of.ts'
 export interface Seen {
   /** As a change writes its `from`. */
   fromOf: (field: SuggestedField) => JsonValue
-  /** From now on what stands there counts: it was changed here, or a no has said it. */
-  renew: (field: string) => void
+  /** From now on what stands there counts: it was changed here, or the owner was told. What it
+      gives back undoes that, if the server didn't take the change. */
+  renew: (field: string) => () => void
+  /** Whether something else stands there now than what was seen. */
+  isOther: (field: SuggestedField) => boolean
 }
 
 const valueIn = (issue: InTriage, field: SuggestedField): JsonValue => {
@@ -22,10 +25,16 @@ export function useSeen(issue: InTriage): Seen {
     type: valueIn(issue, 'type'), project: valueIn(issue, 'project'), priority: valueIn(issue, 'priority'),
     labels: valueIn(issue, 'labels'), owners: valueIn(issue, 'owners'),
   })
+  const fromOf = (field: SuggestedField) => (Object.hasOwn(first.current, field) ? (first.current[field] ?? null) : valueIn(issue, field))
   return {
-    fromOf: (field) => (Object.hasOwn(first.current, field) ? (first.current[field] ?? null) : valueIn(issue, field)),
+    fromOf,
+    isOther: (field) => JSON.stringify(fromOf(field)) !== JSON.stringify(valueIn(issue, field)),
     renew: (field) => {
-      first.current = Object.fromEntries(Object.entries(first.current).filter(([name]) => name !== field))
+      const { [field]: was, ...others } = first.current
+      first.current = others
+      return () => {
+        if (was !== undefined) first.current = { ...first.current, [field]: was }
+      }
     },
   }
 }

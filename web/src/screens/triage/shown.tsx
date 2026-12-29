@@ -3,17 +3,19 @@ import { FromOutside, StatusMark } from '../../icons/marks.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
+import type { Change } from '../../wire/Change.ts'
+import type { Edit } from '../../wire/Edit.ts'
 import { Opened, Quote } from '../panes/panes.tsx'
 import { useSmallWindow } from '../shell/sidebar.tsx'
 import { Answers } from './answers.tsx'
 import { Filed, filedBy } from './filed.tsx'
-import type { InTriage, TriageAnswer } from './made-of.ts'
+import type { InTriage, TriageAnswer, TriageTeam } from './made-of.ts'
 import { Picks } from './picks.tsx'
 import { useSeen } from './seen.ts'
 import { Suggestions } from './suggestions.tsx'
-import type { TriageProps } from './triage.tsx'
+import type { OfTeams } from './triage.tsx'
 
-export interface ShownProps extends TriageProps {
+export interface ShownProps extends Omit<OfTeams, 'onEdit'>, TriageTeam {
   issue: InTriage
   /** Why the server said no to the last answer. */
   refused: string | undefined
@@ -21,19 +23,25 @@ export interface ShownProps extends TriageProps {
   returnTo: ReturnTo
   /** Whether the keys rest, because the last answer was given just now. */
   rests: () => boolean
-  /** `then` comes once the server has it. */
-  onAnswer: (answer: TriageAnswer, then?: () => void) => void
+  /** `then` comes once the server has it. `first`: what was missing. The answer goes out only
+      after the server has taken that. */
+  onAnswer: (answer: TriageAnswer, then?: () => void, first?: Change[]) => void
+  /** For what is picked. If the server says no, the window says it. */
+  onEdit: (edits: Edit[]) => void
 }
 
 /** The issue that is open. Where it is used it has a `key`: nothing is carried over to
     another one. */
-export function Shown(given: ShownProps) {
+export function Shown(given: Omit<ShownProps, 'onEdit'> & Pick<OfTeams, 'onEdit'>) {
   const seen = useSeen(given.issue)
   const props: ShownProps = {
     ...given,
     onEdit: (edits) => {
-      for (const { changes } of edits) for (const { field } of changes) seen.renew(field)
-      given.onEdit(edits)
+      // It shows at once. If the server doesn't take it, what stands there wasn't seen after all.
+      const undo = edits.flatMap(({ changes }) => changes.map(({ field }) => seen.renew(field)))
+      given.onEdit(edits).catch(() => {
+        for (const back of undo) back()
+      })
     },
   }
   const { issue, known, row, hrefOf } = props

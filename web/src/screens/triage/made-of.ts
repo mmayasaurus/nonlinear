@@ -1,6 +1,7 @@
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
+import type { TeamView } from '../../wire/TeamView.ts'
 
 // The core has nothing of Triage yet. These are the forms that its plan names for it, as the
 // window would get them. Once they are in `src/wire/`, whoever connects the screen takes them
@@ -18,6 +19,19 @@ export interface TriageSettings {
   needs: readonly Need[]
   /** Somebody of the crew who may sort it, too. */
   sorted_by: string | null
+}
+
+/** A team that has Triage. */
+export interface TriageTeam {
+  team: TeamView
+  settings: TriageSettings
+  /** Whether to ask if what agents find should wait here: it doesn't, and nobody has said yet
+      that it may stay so. */
+  isAsking: boolean
+  /** The types that an issue of this team can have. */
+  types: readonly string[]
+  /** Where its rules are. Without it there is no button for them. */
+  rulesHref?: string
 }
 
 /** The three answers that end the waiting. `to` is the name of a status of its team. */

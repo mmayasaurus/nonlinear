@@ -26,6 +26,9 @@ export function sortTriage(all: readonly InTriage[]) {
   }
 }
 
+/** Whether an issue is of this team, by its ID. */
+export const isOf = (id: string, { prefix }: { prefix: string }) => id.slice(0, id.lastIndexOf('-')) === prefix
+
 /** How many wait for the owner, on the page and beside its entry in the sidebar. */
 export const countTriage = (all: readonly InTriage[], sent: Readonly<Record<string, SentAnswer>>) =>
   all.filter(({ id, away }) => away === null && !isGone(sent[id])).length

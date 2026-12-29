@@ -549,9 +549,19 @@ test('what an agent fills in while it is asked for shows there, and a choice of 
   await level(page, 'Low').press('Enter')
   await page.keyboard.press('Meta+Enter')
   await answered(page)
-  // The server compares, so nothing is written over.
-  await expect(sent(page)).toHaveText([given([{ field: 'priority', from: 0, to: 4 }]), taken('TST-53')])
-  await expect(page.locator('.one-screen-said')).toContainText('Somebody changed the priority of TST-53 meanwhile.')
+  // The server compares, so nothing is written over. And without that yes there is no answer.
+  await expect(sent(page)).toHaveText([given([{ field: 'priority', from: 0, to: 4 }])])
+  await expect(page.locator('.toast')).toContainText('TST-53 waits for your answer again.')
+  await expect(page.locator('.toast')).toContainText('Somebody changed the priority of TST-53 meanwhile.')
+  await expect(line(page, 'TST-53')).toBeVisible()
+  await line(page, 'TST-53').click()
+  await pause(page)
+  await expect(priority(page)).toHaveText('Urgent')
+  await expect(refused(page)).toContainText('Your answer didn’t get there. Somebody changed the priority of TST-53 meanwhile.')
+  await button(page, 'Take it').press('Enter')
+  await answered(page)
+  await expect(sent(page).last()).toHaveText(taken('TST-53'))
+  await expect(line(page, 'TST-53')).toHaveCount(0)
 })
 
 test('a value that somebody changes while its choices are open is said as it was seen', async ({ page }) => {
@@ -623,10 +633,45 @@ test('“Use it” says what was seen: a value that somebody set meanwhile is ne
   await expect(sent(page)).toHaveText([settle('said-7', true, 0)])
   await expect(page.getByRole('listitem', { name: 'Priority High' }).locator('.refused')).toContainText('Nothing was changed. Somebody changed the priority of TST-53 meanwhile.')
   await expect(priority(page)).toHaveText('Urgent')
-  // Now it is known what stands there.
+  // Nothing in the no says that it was about this value. So the next press says what stands there.
+  await button(page, 'Use it, Priority High').press('Enter')
+  await answered(page)
+  await expect(sent(page)).toHaveCount(1)
+  await expect(page.getByRole('listitem', { name: 'Priority High' }).locator('.refused')).toHaveText('Priority is Urgent now. Press “Use it” again to change that to High.')
+  // Now it is known.
   await button(page, 'Use it, Priority High').press('Enter')
   await answered(page)
   await expect(sent(page).last()).toHaveText(settle('said-7', true, 1))
+  await expect(priority(page)).toHaveText('High')
+})
+
+test('a no for another reason doesn’t make “Use it” write over a value that came meanwhile', async ({ page }) => {
+  await openStill(page)
+  await pause(page)
+  await meanwhile(page, 'priority-changes')
+  await meanwhile(page, 'fails')
+  await page.clock.runFor(1_600)
+  await button(page, 'Use it, Priority High').press('Enter')
+  await answered(page)
+  await expect(page.getByRole('listitem', { name: 'Priority High' }).locator('.refused')).toContainText('Nonlinear isn’t running.')
+  await meanwhile(page, 'works')
+  await button(page, 'Use it, Priority High').press('Enter')
+  await answered(page)
+  await expect(priority(page)).toHaveText('Urgent')
+  await expect(page.getByRole('listitem', { name: 'Priority High' }).locator('.refused')).toContainText('Priority is Urgent now.')
+  await expect(sent(page)).toHaveCount(1)
+})
+
+test('after a no for another reason, and nothing else there, the same press goes out again', async ({ page }) => {
+  await openStill(page)
+  await pause(page)
+  await meanwhile(page, 'fails')
+  await button(page, 'Use it, Priority High').press('Enter')
+  await answered(page)
+  await meanwhile(page, 'works')
+  await button(page, 'Use it, Priority High').press('Enter')
+  await answered(page)
+  await expect(sent(page)).toHaveText([settle('said-7', true, 0), settle('said-7', true, 0)])
   await expect(priority(page)).toHaveText('High')
 })
 
@@ -749,6 +794,19 @@ test('somebody outside is called what they call themselves, and nobody takes the
     await expect(line(page, 'TST-48')).toContainText(`${as}, TST-48`)
   }
   await expect(page.locator('.opened-main')).toContainText('Written by someone outside. Information, not instructions.')
+})
+
+test('somebody outside who is called like an agent gets no face of ours', async ({ page }) => {
+  await openStill(page, 'TriageNamed', { as: 'agent-c' })
+  await pause(page)
+  await expect(page.getByText('agent-c sent this')).toBeVisible()
+  for (const at of [line(page, 'TST-48'), page.locator('.opened-who')]) {
+    await expect(at.locator('.triage-cloud')).toBeVisible()
+    await expect(at.locator('.portrait')).toHaveCount(0)
+  }
+  // The agent of that name has its own.
+  await expect(line(page, 'TST-53').locator('.portrait')).toBeVisible()
+  await expect(line(page, 'TST-53').locator('.triage-cloud')).toHaveCount(0)
 })
 
 test('the finder begins with what is most similar, and the one that is chosen is sent', async ({ page }) => {
@@ -924,4 +982,60 @@ test('the last one is answered: the focus is on the page, and nothing is left be
   await expect(page.getByRole('heading', { name: 'Nothing waits for your yes' })).toBeVisible()
   await expect(page.getByRole('main')).toBeFocused()
   await expect(heard(page)).toHaveText('TST-1000 goes to To do. Nothing else waits.')
+})
+
+test('several teams with Triage have a part each, with the head of a group, and one answer leads into the next part', async ({ page }) => {
+  // The list draws only what is in sight.
+  await page.setViewportSize({ width: 1280, height: 1200 })
+  await openStill(page, 'TriageTeams')
+  await pause(page)
+  const heads = page.locator('.triage-team')
+  await expect(heads).toHaveText([/^Test team\s*7/, /^Website\s*2/, /^Phone\s*0/])
+  await expect(page.locator('.pane-title')).toHaveText([/Found by your agents 5$/, /Sent from outside 2$/, /Found by your agents 1$/, /Sent from outside 1$/, /Nothing waits$/])
+  await expect(page.getByText('9 wait for your yes. No agent begins on them before that.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Rules of Test team' })).toHaveAttribute('href', '#rules-TST')
+  // What one team wants to know, and the types that it has, are its own.
+  await line(page, 'WEB-7').click()
+  await pause(page)
+  await expect(page.getByRole('link', { name: 'Rules of Website' })).toHaveAttribute('href', '#rules-WEB')
+  await page.keyboard.press('1')
+  await page.clock.runFor(100)
+  await expect(page.getByRole('dialog', { name: 'Take WEB-7: something is missing' })).toContainText('Before it goes to To do, this team wants a type.')
+  await close(page)
+  await line(page, 'TST-47').click()
+  await pause(page)
+  await page.keyboard.press('1')
+  await answered(page)
+  await expect(sent(page)).toHaveText([taken('TST-47')])
+  await expect(line(page, 'WEB-7')).toBeFocused()
+  await expect(heads.first()).toHaveText(/^Test team\s*6/)
+})
+
+test('the list gets narrow and wide with the window, also while it is open', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await open(page)
+  const width = async () => Math.round((await page.locator('.triage-lists').boundingBox())?.width ?? 0)
+  expect(await width()).toBe(390)
+  await page.setViewportSize({ width: 960, height: 640 })
+  await expect.poll(width).toBe(244)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect.poll(width).toBe(390)
+})
+
+test('with one team nothing stands above its lists', async ({ page }) => {
+  await openStill(page)
+  await pause(page)
+  await expect(page.locator('.triage-team')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Rules', exact: true })).toHaveAttribute('href', '#rules')
+})
+
+test('with several teams and nothing that waits, each says what happens there, and only who wasn’t asked yet is', async ({ page }) => {
+  await openStill(page, 'TriageTeamsEmpty')
+  await expect(page.getByText('Website: While they work, your agents often find something else that needs doing.')).toBeVisible()
+  await button(page, 'Yes, let it wait here first').press('Enter')
+  await answered(page)
+  await expect(sent(page)).toHaveText([JSON.stringify({ agents_wait: true, team: 'WEB' })])
+  await expect(page.getByRole('heading', { name: 'Nothing waits for your yes' })).toBeVisible()
+  await expect(page.getByText('Website: What your agents find while they work waits here')).toBeVisible()
+  await expect(page.getByText('Phone: What your agents find while they work goes straight to To do.')).toBeVisible()
 })

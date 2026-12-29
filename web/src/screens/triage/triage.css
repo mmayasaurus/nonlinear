@@ -2,14 +2,16 @@
   /* The list, and below it what is put away. Each is as high as its lines, as long as there is
      room for both. */
   .triage-lists {
-    flex: 0 0 390px;
+    /* Not as a `flex-basis`: WebKit doesn't lay that one out anew when the window gets smaller. */
+    flex: none;
+    width: 390px;
     display: flex;
     flex-direction: column;
     min-height: 0;
     border-right: 1px solid var(--line);
 
     @container screen (max-width: 860px) {
-      flex-basis: 244px;
+      width: 244px;
     }
 
     .pane-list-around {
@@ -20,6 +22,29 @@
 
   .triage-outside {
     margin-top: 2px;
+  }
+
+  /* A line of its own, as wide as the list, over the lists of a team. */
+  .triage-team {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+    min-height: 36px;
+    margin: -8px -12px 0;
+    padding: 4px 12px;
+    background: var(--well);
+    --ko: var(--well);
+    color: var(--ink);
+    font-family: var(--font-app);
+  }
+  .triage-nothing {
+    display: block;
+
+    & + & {
+      margin-top: 8px;
+    }
   }
 
   /* The narrow list says who, since when and what. The rest is said at the right. */

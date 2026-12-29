@@ -26,7 +26,7 @@ type Asking = 'take' | 'decline' | 'duplicate' | 'away' | 'day' | 'back'
 
 /** The five answers. Three of them and "Take it" have a key, which means what is open. */
 export function Answers(props: ShownProps) {
-  const { issue, team, today, refused, settings, returnTo, rests, off, found, onSearch, onAnswer, onEdit, useKeys, useDrafts, hrefOf, known, types } = props
+  const { issue, team, today, refused, settings, returnTo, rests, off, found, onSearch, onAnswer, useKeys, useDrafts, hrefOf, known, types } = props
   const { id } = issue
   const writing = useDrafts(id)
   const [asking, setAsking] = useState<Asking | null>(null)
@@ -205,9 +205,7 @@ export function Answers(props: ShownProps) {
             opens('take').onOpenChange(false)
           }}
           onTake={(changes) => {
-            // First what was missing, and then the answer that needs it.
-            if (changes.length > 0) onEdit([{ what: { issue: id }, changes }])
-            onAnswer({ take: { to: to.name } })
+            onAnswer({ take: { to: to.name } }, undefined, changes)
           }}
         />
       )}
