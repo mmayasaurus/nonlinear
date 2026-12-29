@@ -15,7 +15,7 @@ import { OnlyYou, Verdict } from '../../parts/verdict.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { FileView } from '../../wire/FileView.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
-import { isTextPaste, pastedFiles, sayNoFolder, taken } from '../files/drop.tsx'
+import { inSmallWindow, isTextPaste, pastedFiles, sayNoFolder, taken } from '../files/drop.tsx'
 import { ClaimQuestion } from '../issues/claim-question.tsx'
 import { finished } from '../waiting/sort.ts'
 import { Activity, OneFile } from './activity.tsx'
@@ -86,17 +86,20 @@ function OneIssue(props: IssuePageProps) {
   }
   const dropped = {
     onDragOver: (event: DragEvent) => {
-      if (event.dataTransfer.types.includes('Files')) event.preventDefault()
+      if (!event.dataTransfer.types.includes('Files')) return
+      event.preventDefault()
+      if (inSmallWindow(event.target)) event.dataTransfer.dropEffect = 'none'
     },
     onDrop: (event: DragEvent) => {
       const { files, folders } = taken(event.dataTransfer)
       if (files.length + folders === 0) return
+      // Or the web view would leave the page and open the file.
       event.preventDefault()
-      attach(files, folders)
+      if (!inSmallWindow(event.target)) attach(files, folders)
     },
     onPaste: (event: ClipboardEvent) => {
       const { files, folders } = taken(event.clipboardData)
-      if (files.length + folders === 0 || isTextPaste(event.target, event.clipboardData)) return
+      if (files.length + folders === 0 || inSmallWindow(event.target) || isTextPaste(event.target, event.clipboardData)) return
       event.preventDefault()
       attach(pastedFiles(files), folders)
     },

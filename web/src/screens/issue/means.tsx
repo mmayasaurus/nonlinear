@@ -15,6 +15,7 @@ import { AllOff } from '../../parts/off.tsx'
 import { Ask } from '../../parts/popup.tsx'
 import type { DoneMeans } from '../../wire/DoneMeans.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
+import { isTextPaste, pastedFiles, sayNoFolder, taken } from '../files/drop.tsx'
 import { NoFile } from '../files/no-file.tsx'
 import { called } from './happened.ts'
 import { useAfterMenu, useInPlace, useLeaving } from './in-place.tsx'
@@ -541,6 +542,15 @@ function Show({ line: { id, text }, at, anchor, writing, isGoing, file, onFile, 
           onChange={(now) => {
             if (now === '') forget(writing, place)
             else writing.write(place, now)
+          }}
+          // A picture of what they saw is proof for this line.
+          onPaste={(event) => {
+            const { files, folders } = taken(event.clipboardData)
+            if (files.length + folders === 0 || isTextPaste(event.target, event.clipboardData)) return
+            event.preventDefault()
+            if (folders > 0) sayNoFolder()
+            const [one] = pastedFiles(files)
+            if (one) onFile(one)
           }}
           end={
             <Attach
