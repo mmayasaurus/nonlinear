@@ -82,6 +82,30 @@ test('a choice in a menu beside it closes both', async ({ page }) => {
   await expect(card(page, 'TST-1')).toBeFocused()
 })
 
+test('a choice in a menu beside one that is still fading in finds the way back to the card', async ({ page }) => {
+  await openGallery(page)
+  // Closed before it has faded in, a menu only goes when that is over. Here it takes the first one an hour.
+  await page.evaluate(() => {
+    const slow = new CSSStyleSheet()
+    slow.replaceSync('.pop[data-pop] { transition-duration: 3600s !important }')
+    document.adoptedStyleSheets.push(slow)
+  })
+  await card(page, 'TST-1').focus()
+  await keys(page, 's', 'End', 'ArrowRight')
+  await expect(page.getByRole('menuitem', { name: 'agent-b' })).toBeFocused()
+  await keys(page, 'Enter')
+  await expect(page.getByText('agent-b has TST-1')).toBeVisible()
+  await expect(page.locator('.pop')).toHaveCount(1)
+  await expect(page.locator('.pop')).toHaveAttribute('data-exiting')
+  // The one beside gives the focus back with the next picture, if it does.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  await page.locator('.pop').evaluate((menu) => {
+    for (const fading of menu.getAnimations()) fading.finish()
+  })
+  await expect(page.locator('.pop')).toHaveCount(0)
+  await expect(card(page, 'TST-1')).toBeFocused()
+})
+
 test('a menu beside another one takes nobody back who has gone on after both have closed', async ({ page }) => {
   await openGallery(page)
   await card(page, 'TST-1').focus()

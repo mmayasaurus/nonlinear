@@ -30,7 +30,8 @@ export function Lines() {
   useLook({ ...usualLook, mode: 'light' })
   const [lines, setLines] = useState(all)
   const [open, setOpen] = useState<{ what: 'menu' | 'note'; id: string } | null>(null)
-  const [isAlone, setAlone] = useState(false)
+  /** What became of the line "Give it to". */
+  const [giving, setGiving] = useState<'off' | 'gone'>()
   const around = useRef<HTMLDivElement>(null)
   /** What was taken away by hand here. */
   const own = useRef(new Set<string>())
@@ -50,14 +51,14 @@ export function Lines() {
         return to === null ? others : [...others, { id, where: to }]
       })
     }
-    const onAlone = () => {
-      setAlone(true)
+    const onGiving = (event: Event) => {
+      setGiving((event as CustomEvent<'off' | 'gone'>).detail)
     }
     window.addEventListener('gallery-line', onLine)
-    window.addEventListener('gallery-alone', onAlone)
+    window.addEventListener('gallery-giving', onGiving)
     return () => {
       window.removeEventListener('gallery-line', onLine)
-      window.removeEventListener('gallery-alone', onAlone)
+      window.removeEventListener('gallery-giving', onGiving)
     }
   }, [])
 
@@ -116,19 +117,26 @@ export function Lines() {
         >
           Change it
         </MenuItem>
-        <SubMenu label="Give it to" off={isAlone ? 'Nobody is on shift' : undefined}>
-          <MenuItem
-            onAction={() => {
-              toast({ text: `Gave ${open?.id ?? ''} away` })
-            }}
-          >
-            agent-b
-          </MenuItem>
-        </SubMenu>
+        {giving !== 'gone' && (
+          <SubMenu label="Give it to" off={giving && 'Nobody is on shift'}>
+            <MenuItem
+              onAction={() => {
+                toast({ text: `Gave ${open?.id ?? ''} away` })
+              }}
+            >
+              agent-b
+            </MenuItem>
+          </SubMenu>
+        )}
       </Menu>
       <Popup {...hung} isOpen={open?.what === 'note'}>
         <div style={{ padding: 14 }}>
           <Field label="Words for it" />
+          <Menu label="More" button={<Button>More</Button>}>
+            <SubMenu label="Show it to">
+              <MenuItem>agent-b</MenuItem>
+            </SubMenu>
+          </Menu>
         </div>
       </Popup>
       <Toasts />

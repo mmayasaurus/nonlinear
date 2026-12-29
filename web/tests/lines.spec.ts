@@ -502,22 +502,68 @@ test('if a menu and the one beside it have both gone, the first one gives the fo
   // The one beside closes by itself, as its line goes off. Before the next picture somebody presses
   // beside the other one, and an agent moves the line. Its element shows another line by then.
   await page.evaluate(() => {
+    const open = () => document.querySelectorAll('.pop').length
+    let isPressed = false
     const watch = new MutationObserver(() => {
-      if (document.querySelectorAll('.pop').length > 1) return
+      if (open() === 1 && !isPressed) {
+        isPressed = true
+        requestAnimationFrame(() => {
+          document.body.dataset['open'] = String(open())
+        })
+        const ground = document.elementFromPoint(5, 5)
+        ground?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, isPrimary: true, pointerType: 'mouse' }))
+        ground?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+      }
+      if (open() > 0) return
       watch.disconnect()
-      const ground = document.elementFromPoint(5, 5)
-      ground?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, isPrimary: true, pointerType: 'mouse' }))
-      ground?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
-      document.body.dataset['open'] = String(document.querySelectorAll('.pop').length)
       window.dispatchEvent(new CustomEvent('gallery-line', { detail: { id: 'LIN-61', to: 'open' } }))
     })
     watch.observe(document.body, { childList: true, subtree: true })
-    window.dispatchEvent(new Event('gallery-alone'))
+    window.dispatchEvent(new CustomEvent('gallery-giving', { detail: 'off' }))
   })
-  await expect(page.locator('body')).toHaveAttribute('data-open')
+  // Nothing but that press has closed it, and it was gone before the next picture.
+  await expect(page.locator('body')).toHaveAttribute('data-open', '0')
   await expect(pop(page)).toHaveCount(0)
   await expect(line(page, 'LIN-61')).toBeFocused()
   await expect.poll(() => inSight(page, 'LIN-61')).toBe(true)
+})
+
+test('if the line of a menu goes while the menu beside it is open, the keys go on in the first one', async ({ page }) => {
+  await open(page)
+  await line(page, 'LIN-61').focus()
+  for (const key of ['s', 'ArrowDown', 'ArrowRight']) await page.keyboard.press(key)
+  await expect(page.getByRole('menuitem', { name: 'agent-b' })).toBeFocused()
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('gallery-giving', { detail: 'gone' })))
+  await expect(pop(page)).toHaveCount(1)
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('[role=menu]')?.getAttribute('aria-label'))).toBe('For LIN-61')
+})
+
+test('a menu in a small window takes nobody back who has gone on after it and the one beside it have closed', async ({ page }) => {
+  await open(page)
+  await line(page, 'LIN-61').focus()
+  await page.keyboard.press('n')
+  await page.getByRole('button', { name: 'More' }).focus()
+  for (const key of ['Enter', 'ArrowRight']) await page.keyboard.press(key)
+  await expect(page.getByRole('menuitem', { name: 'agent-b' })).toBeFocused()
+  // Before the next picture somebody goes on to something in the small window, and that is gone by then.
+  await page.evaluate(() => {
+    const watch = new MutationObserver(() => {
+      if (document.querySelectorAll('.pop').length > 1) return
+      watch.disconnect()
+      const other = document.querySelector('.popup')?.appendChild(document.createElement('button'))
+      other?.focus()
+      document.body.dataset['went'] = String(document.activeElement === other)
+      other?.remove()
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        document.body.dataset['then'] = document.activeElement?.textContent ?? ''
+      }))
+    })
+    watch.observe(document.body, { childList: true, subtree: true })
+  })
+  await page.keyboard.press('Enter')
+  await expect(page.locator('body')).toHaveAttribute('data-went', 'true')
+  await expect(page.locator('body')).toHaveAttribute('data-then')
+  await expect(page.locator('body')).not.toHaveAttribute('data-then', 'More')
 })
 
 test('what hangs on a line closes when that line goes out of sight, and the keys rest', async ({ page }) => {

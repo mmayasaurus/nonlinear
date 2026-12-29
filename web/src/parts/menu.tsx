@@ -1,4 +1,5 @@
 import {
+  createContext,
   use,
   useEffect,
   useEffectEvent,
@@ -151,6 +152,9 @@ export function MenuLines({ onClose, ...list }: AloneProps) {
   )
 }
 
+/** The lines of the menu that a menu beside it belongs to. Nothing once they have gone. */
+const MenuAround = createContext<RefObject<HTMLDivElement | null> | null>(null)
+
 interface LinesProps extends ListProps {
   startsAtFirst?: boolean
   lines?: string
@@ -158,6 +162,7 @@ interface LinesProps extends ListProps {
 }
 
 function List({ label, children, head, startsAtFirst = false, lines, onClose, ...searching }: LinesProps) {
+  const its = useRef<HTMLDivElement>(null)
   const opened = useEffectEvent(() => searching.onSearch?.(''))
   useEffect(() => {
     opened()
@@ -166,18 +171,21 @@ function List({ label, children, head, startsAtFirst = false, lines, onClose, ..
     <>
       {head && <div className="pop-head"><AnyWords inRow>{head}</AnyWords></div>}
       <Searched {...searching}>
-        <Lines
-          // New lines are a new list. React Aria has no other way to take a mark away, and
-          // would mark the first line again as soon as another line comes.
-          key={lines}
-          aria-label={label}
-          className="pop-lines"
-          renderEmptyState={() => <Nothing>{searching.nothing}</Nothing>}
-          {...(startsAtFirst && (!searching.search || lines !== undefined) && { autoFocus: 'first' as const })}
-          {...(onClose && { onClose })}
-        >
-          {children}
-        </Lines>
+        <MenuAround value={its}>
+          <Lines
+            // New lines are a new list. React Aria has no other way to take a mark away, and
+            // would mark the first line again as soon as another line comes.
+            key={lines}
+            ref={its}
+            aria-label={label}
+            className="pop-lines"
+            renderEmptyState={() => <Nothing>{searching.nothing}</Nothing>}
+            {...(startsAtFirst && (!searching.search || lines !== undefined) && { autoFocus: 'first' as const })}
+            {...(onClose && { onClose })}
+          >
+            {children}
+          </Lines>
+        </MenuAround>
       </Searched>
     </>
   )
@@ -438,6 +446,7 @@ export function SubMenu({ label, icon, note, right, off, width = 220, ...list }:
 /** The window of a menu beside another one. It closes when its line goes off. */
 function Beside({ isOff, width, children }: { isOff: boolean; width: number; children: ReactNode }) {
   const state = use(OverlayTriggerStateContext)
+  const around = use(MenuAround)
   const close = useEffectEvent(() => {
     if (!state?.isOpen) return
     restKeys()
@@ -452,15 +461,19 @@ function Beside({ isOff, width, children }: { isOff: boolean; width: number; chi
       offset={12}
       crossOffset={-7}
       style={{ width }}
+      // Asked with the next picture, so everything has to be looked up here: `isOff` would be from
+      // before this one closed.
       restoreFocus={({ defaultTarget }) => {
-        // If the menu around it has gone too, that one gives the focus back. It knows where to, and
-        // whether somebody has gone on.
-        if (!defaultTarget?.closest('.pop, .pop-alone')) return document.body
-        // The line can't have the focus while it is off, but the menu around it can. React
-        // Aria itself would only ask that menu for the line again.
-        const menu = isOff ? defaultTarget.closest<HTMLElement>('[role=menu]') : null
-        menu?.focus()
-        return menu ?? defaultTarget
+        const menu = around?.current
+        // If the menu around it has gone too, or is just going, that one gives the focus back. It
+        // knows where to, and whether somebody has gone on.
+        if (!menu || menu.closest('[data-exiting]')) return document.body
+        const isIn = menu.closest('.pop, .pop-alone')?.contains(defaultTarget) === true
+        if (defaultTarget && isIn && !defaultTarget.matches('[aria-disabled=true]')) return defaultTarget
+        // The line can't have the focus while it is off, or it is gone. But the menu around it
+        // can. React Aria itself would only ask that menu for the line again.
+        menu.focus()
+        return menu
       }}
     >
       {children}
