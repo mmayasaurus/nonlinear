@@ -866,7 +866,13 @@ impl Asked<'_> {
             }
             OwnerOp::PutBack(these) => value(keys.put_back(store, ctx, &these)),
             OwnerOp::EmptyTrash(these) => {
+                let check = store.before_pause();
                 let copies = Copies::of_what_is_attached(store)?;
+                if let Err(why) = check()
+                    && !store.has_answered(ctx)?
+                {
+                    return Err(why.into());
+                }
                 let mut emptied = store.empty_trash(ctx, &these)?;
                 if these
                     .iter()

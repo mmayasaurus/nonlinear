@@ -42,6 +42,8 @@ pub(crate) struct Talks {
 
 #[derive(Default)]
 struct Book {
+    #[cfg(test)]
+    waiting_for_end: Option<std::sync::mpsc::Sender<()>>,
     paused: bool,
     // Calls and words in one chat have an order. Other chats never wait for it.
     gates: BTreeMap<i64, Weak<Mutex<()>>>,
@@ -150,12 +152,22 @@ impl Talks {
 }
 
 impl App {
+    /// Close the door before a window can hear that the server is stopping.
+    pub(crate) fn stop_programs(&self) {
+        let _book = self.talks.book();
+        self.store.pause_removals(true);
+        self.asked.stop();
+        self.talks.ended.notify_all();
+    }
+
     /// Call before preparing to go back to a backup, on the same blocking thread.
     /// Even if saving fails, nothing more starts until explicitly allowed.
     pub fn stop_chats(&self) -> Result<(), CoreError> {
         let (chats, running) = {
             let mut book = self.talks.book();
+            self.store.pause_removals(self.asked.is_over());
             book.paused = true;
+            self.talks.ended.notify_all();
             for current in book.starting.values_mut() {
                 *current = false;
             }
@@ -229,6 +241,7 @@ impl App {
     pub fn allow_chats(self: &Arc<Self>) {
         let mut book = self.talks.book();
         if !self.asked.is_over() && !self.store.is_going_back() {
+            self.store.allow_removals();
             book.paused = false;
             // A first message can have been saved just as the pause began.
             if !book.waiting.is_empty() && book.clock(self).is_err() {
@@ -291,6 +304,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         | ChatOp::Tune { chat, .. }
         | ChatOp::Model { chat, .. } => *chat,
     };
+    let before = store.before_pause();
     // This look only warms the list. The first call may finish and the
     // chat go to the trash before we reach the gate.
     if matches!(op, ChatOp::Tune { .. })
@@ -383,6 +397,9 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
                 check(talks.book().model_of(&run)?, &tuning)?;
                 run.tuning != tuning || run.instructions != instructions
             };
+            if !repeat {
+                before()?;
+            }
             store.chat_tune(ctx, chat, &tuning, &instructions)?;
             if different {
                 changed(app, chat);
@@ -1230,6 +1247,10 @@ fn refused_words(app: &App, ids: &[i64]) {
     // when the gate is free, even if a different chat caused the save.
     for answer in app.talks.book().answers.values_mut() {
         if ids.contains(&answer.id) {
+            if let Some((ack, _)) = &answer.stopping {
+                // The reader stops here too, so no later reply can wake Stop.
+                let _ = ack.try_send(false);
+            }
             answer.refused = true;
             answer.ending.get_or_insert(SaidState::Stopped);
         }
@@ -1449,7 +1470,14 @@ impl Talks {
             .wait_timeout_while(
                 self.book(),
                 until.saturating_duration_since(Instant::now()),
-                |book| busy(book),
+                |book| {
+                    let wait = busy(book);
+                    #[cfg(test)]
+                    if wait && let Some(tell) = book.waiting_for_end.take() {
+                        let _ = tell.send(());
+                    }
+                    wait
+                },
             )
             .unwrap_or_else(PoisonError::into_inner);
         !busy(&book)
@@ -1457,12 +1485,14 @@ impl Talks {
 
     pub(crate) fn clear_folders(&self, app: &App, these: &[nonlinear_wire::ShownInTrash]) -> bool {
         let until = Instant::now() + WAIT_FOR_PROGRAM;
+        let check = app.store.before_pause();
         let free = |chat| {
             self.wait_for_programs(until, |book| {
-                book.starting.contains_key(&chat)
-                    || book.running.contains_key(&chat)
-                    || book.stopping.contains_key(&chat)
-            })
+                check().is_ok()
+                    && (book.starting.contains_key(&chat)
+                        || book.running.contains_key(&chat)
+                        || book.stopping.contains_key(&chat))
+            }) && check().is_ok()
         };
         // A start may not even have made its folder yet. The sweep can
         // also meet folders left by an earlier emptying.
@@ -1485,17 +1515,30 @@ impl Talks {
         remove: impl FnOnce() -> Result<(), CoreError>,
     ) -> Result<(), Refusal> {
         let until = Instant::now() + WAIT_FOR_PROGRAM;
+        let before = app.store.before_pause();
+        let refused = |why| match why {
+            CoreError::GoingBack => {
+                Refusal::invalid("The account is still on the list. Wait a moment, then try again.")
+            }
+            other => Refusal::from(other),
+        };
+        let check = || {
+            if app.asked.is_over() {
+                return Err(CoreError::Stopping.into());
+            }
+            before().map_err(refused)
+        };
         let closing = |book: &Book| {
             book.stopping
                 .values()
                 .any(|account| *account == Some(which))
         };
         loop {
-            let alone = app.asked.changing_accounts(until).ok_or_else(|| {
-                Refusal::invalid("The account folders are busy. Wait a moment, then try again.")
-            })?;
+            check()?;
+            let alone = app.asked.changing_accounts(until, || check().is_err());
             let (chats, mut busy) = {
                 let book = self.book();
+                check()?;
                 let chats = book
                     .running
                     .iter()
@@ -1504,6 +1547,9 @@ impl Talks {
                 let sending = book.answers.values().any(|a| a.sending == Some(which));
                 (chats, sending || closing(&book))
             };
+            let alone = alone.ok_or_else(|| {
+                Refusal::invalid("The account folders are busy. Wait a moment, then try again.")
+            })?;
             let mut active = Vec::new();
             for chat in chats {
                 let gate = self.gate(chat);
@@ -1543,12 +1589,17 @@ impl Talks {
                 )));
             }
             if !busy && !closing(&self.book()) {
-                return Ok(remove()?);
+                // The store checks again once it has the writer.
+                check()?;
+                return remove().map_err(refused);
             }
             // Let other accounts start while we wait. Check again afterwards:
             // a program may have started, or Stop may have kept one running.
             drop(alone);
-            if Instant::now() >= until || !self.wait_for_programs(until, closing) {
+            let ended = Instant::now() < until
+                && self.wait_for_programs(until, |book| check().is_ok() && closing(book));
+            check()?;
+            if !ended {
                 return Err(Refusal::invalid(
                     "A chat is still using this account. Wait for it to finish, then try again.",
                 ));
@@ -1804,6 +1855,60 @@ mod between_calls {
     }
 
     #[test]
+    fn refused_words_tell_a_waiting_stop_to_end_the_program() {
+        let b = Bench::new();
+        let (app, chat) = refused(b.store);
+        let gate = app.talks.gate(chat);
+        let one = lock(&gate);
+        let (ack, receive) = mpsc::sync_channel(1);
+        app.talks.book().answers.get_mut(&chat).unwrap().stopping = Some((ack, 0));
+        tick(&app);
+        assert_eq!(receive.try_recv(), Ok(false));
+        drop(one);
+        app.stop_chats().unwrap();
+    }
+
+    #[test]
+    fn shutdown_interrupts_the_wait_for_an_account_folder() {
+        let b = Bench::new();
+        let (app, _, which) = quiet(b.store);
+        let (tell, reply) = mpsc::channel();
+        thread::scope(|scope| {
+            let folder = app.asked.using_folder();
+            scope.spawn(|| {
+                tell.send(app.talks.without_account(&app, which, || Ok(())))
+                    .unwrap()
+            });
+            app.asked.stop();
+            let result = reply.recv_timeout(Duration::from_secs(2));
+            drop(folder);
+            assert_eq!(
+                result.unwrap().unwrap_err().message,
+                CoreError::Stopping.to_string()
+            );
+        });
+        app.stop_chats().unwrap();
+    }
+
+    #[test]
+    fn an_account_stays_when_a_pause_ends_its_program() {
+        let b = Bench::new();
+        let (app, _, which) = quiet(b.store);
+        app.stop_chats().unwrap();
+        let result = crate::removed::from_the_list(&app, &owner_ctx(), which, &[]);
+        app.allow_chats();
+        assert!(
+            app.store
+                .accounts()
+                .unwrap()
+                .iter()
+                .any(|a| a.which() == which)
+        );
+        let why = result.unwrap_err().message;
+        assert!(why.contains("still") && why.contains("try again"), "{why}");
+    }
+
+    #[test]
     fn the_clock_retries_refused_words_after_the_gate_opens() {
         let b = Bench::new();
         let (app, chat) = refused(b.store);
@@ -1956,6 +2061,161 @@ mod going_back {
             heard.recv_timeout(WAIT).unwrap();
             app.stop_chats().unwrap();
         });
+    }
+
+    #[test]
+    fn an_account_waiting_for_the_writer_stays_when_going_back() {
+        let b = Bench::new();
+        let (app, _, _) = chat_without_a_program(b.store);
+        let which = app.store.accounts().unwrap()[0].which();
+        pause_at_write(&app, || {
+            let result = crate::removed::from_the_list(&app, &owner_ctx(), which, &[]);
+            assert!(result.is_err(), "the account went during the pause");
+        });
+        app.allow_chats();
+        assert!(
+            app.store
+                .accounts()
+                .unwrap()
+                .iter()
+                .any(|a| a.which() == which)
+        );
+    }
+
+    fn at_event(app: &Arc<App>, action: fn(&Arc<App>)) {
+        use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+        let mut once = Some((Arc::downgrade(app), action));
+        // The change and its history are in the same transaction.
+        let listen = move |event: AuthContext<'_>| {
+            if let AuthAction::Insert {
+                table_name: "events",
+            } = event.action
+                && let Some((app, action)) = once.take()
+            {
+                action(&app.upgrade().unwrap());
+            }
+            Authorization::Allow
+        };
+        app.store
+            .with_writer(|conn| Ok(conn.authorizer(Some(listen))?))
+            .unwrap();
+    }
+
+    #[test]
+    fn shutdown_as_the_store_notes_a_tune_keeps_the_old_settings() {
+        let b = Bench::new();
+        let (app, _, chat) = chat_without_a_program(b.store);
+        at_event(&app, |app| app.stop_programs());
+        let op = ChatOp::Tune {
+            chat,
+            tuning: Tuning::default(),
+            instructions: "new".into(),
+        };
+        let reply = answer(&app, &owner_ctx(), op);
+        assert!(app.store.chat_to_run(chat).unwrap().instructions.is_empty());
+        assert_eq!(reply.unwrap_err().message, CoreError::Stopping.to_string());
+    }
+
+    #[test]
+    fn shutdown_as_the_store_notes_an_emptying_leaves_the_chat_in_the_trash() {
+        let b = Bench::new();
+        let (app, _, chat) = chat_without_a_program(b.store);
+        let kind = nonlinear_wire::TrashKind::Chat;
+        let id = chat.to_string();
+        app.store.trash(&owner_ctx(), kind, &id).unwrap();
+        let rows = [nonlinear_wire::ShownInTrash {
+            kind,
+            id,
+            at: app.store.now(),
+        }];
+        at_event(&app, |app| app.stop_programs());
+        let reply = app.store.empty_trash(&owner_ctx(), &rows);
+        assert_eq!(app.store.trashed().unwrap().items.len(), 1);
+        assert!(matches!(reply, Err(CoreError::Stopping)));
+    }
+
+    #[test]
+    fn calling_off_the_pause_does_not_revive_a_removal() {
+        let b = Bench::new();
+        let (app, _, _) = chat_without_a_program(b.store);
+        let which = app.store.accounts().unwrap()[0].which();
+        at_event(&app, |app| {
+            app.stop_chats().unwrap();
+            app.allow_chats();
+        });
+        let result = crate::removed::from_the_list(&app, &owner_ctx(), which, &[]);
+        assert!(
+            result.is_err(),
+            "the old request took the account off the list"
+        );
+        assert!(
+            app.store
+                .accounts()
+                .unwrap()
+                .iter()
+                .any(|a| a.which() == which)
+        );
+    }
+
+    #[test]
+    fn a_tune_waiting_for_the_writer_stops_at_a_pause() {
+        let b = Bench::new();
+        let (app, _, chat) = chat_without_a_program(b.store);
+        pause_at_write(&app, || {
+            let op = ChatOp::Tune {
+                chat,
+                tuning: Tuning::default(),
+                instructions: "new".into(),
+            };
+            assert!(
+                answer(&app, &owner_ctx(), op).is_err(),
+                "saved during the pause"
+            );
+        });
+        assert!(app.store.chat_to_run(chat).unwrap().instructions.is_empty());
+    }
+
+    fn emptied_chat(store: Store) -> (Arc<App>, i64, PathBuf, [nonlinear_wire::ShownInTrash; 1]) {
+        let (app, _, chat) = chat_without_a_program(store);
+        let path = folder(&app.store, chat).unwrap();
+        let kind = nonlinear_wire::TrashKind::Chat;
+        let id = chat.to_string();
+        app.store.trash(&owner_ctx(), kind, &id).unwrap();
+        let rows = [nonlinear_wire::ShownInTrash {
+            kind,
+            id,
+            at: app.store.now(),
+        }];
+        app.store.empty_trash(&owner_ctx(), &rows).unwrap();
+        (app, chat, path, rows)
+    }
+
+    #[test]
+    fn emptying_waits_for_the_program_before_taking_the_folder() {
+        let b = Bench::new();
+        let (app, chat, path, rows) = emptied_chat(b.store);
+        let (tell, waiting) = mpsc::channel();
+        app.talks.book().waiting_for_end = Some(tell);
+        app.talks.book().stopping.insert(chat, None);
+        let place = Place::Stopping(&app.talks, chat);
+        thread::scope(|scope| {
+            let done = scope.spawn(|| app.talks.clear_folders(&app, &rows));
+            // Let the program finish only once the emptying has met it.
+            waiting.recv_timeout(WAIT).unwrap();
+            assert!(path.exists());
+            drop(place);
+            assert!(done.join().unwrap());
+            assert!(!path.exists());
+        });
+    }
+
+    #[test]
+    fn a_pause_leaves_an_emptied_chat_folder_for_the_next_start() {
+        let b = Bench::new();
+        let (app, _, path, rows) = emptied_chat(b.store);
+        app.stop_chats().unwrap();
+        assert!(!app.talks.clear_folders(&app, &rows));
+        assert!(path.exists());
     }
 
     #[test]

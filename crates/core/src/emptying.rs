@@ -134,15 +134,13 @@ impl Store {
         changed_at_once(these.len())?;
         // Before the first row is touched. It costs time with every change, so it goes off
         // again once all is done.
-        let paused = self.is_going_back();
+        let check = self.before_pause();
+        let paused = check().is_err();
         if !paused {
             self.overwrite_what_goes(true)?;
         }
         let removed = self.write(ctx, "empty_trash", &these, |tx| {
-            // If the pause ended meanwhile, we still didn't turn on overwriting.
-            if paused {
-                return Err(CoreError::GoingBack);
-            }
+            check()?;
             let (mut chosen, mut came_again) = (Vec::new(), Vec::new());
             for ShownInTrash { kind, id, at } in these {
                 let one = Binned::find(tx.conn, *kind, id)?.inside()?;
@@ -169,6 +167,7 @@ impl Store {
                 )));
             }
             empty(tx, self.dir(), &chosen)?;
+            check()?;
             Ok(u32::try_from(chosen.len()).unwrap_or(u32::MAX))
         });
         if !paused && removed.is_err() {
@@ -200,7 +199,8 @@ impl Store {
     /// at work in.
     pub fn finish_emptying(&self) -> Result<bool, CoreError> {
         // Even a saved reply can bring us here again.
-        self.takes_changes()?;
+        let check = self.before_pause();
+        check()?;
         let Some(todo) = self.read(Unfinished::of)? else {
             return Ok(true);
         };
@@ -211,15 +211,13 @@ impl Store {
         let Some(todo) = self.forget_folders(todo)? else {
             return Ok(true);
         };
-        self.takes_changes()?;
+        check()?;
         if todo.only_folders {
             return Ok(true);
         }
         // Whatever comes of the files: one that is locked holds up nothing else.
         let files = self.take_files_away(&todo);
-        if matches!(files, Err(CoreError::GoingBack)) {
-            return Err(CoreError::GoingBack);
-        }
+        check()?;
         if !todo.only_files {
             if !todo.written_anew && !self.leaves_no_words(&todo)? {
                 return Ok(false);
@@ -243,7 +241,7 @@ impl Store {
                     now.gone += all - now.files.len();
                 })?;
             }
-            self.takes_changes()?;
+            check()?;
             return files.map(|()| false);
         }
         // Before the change, because it looks at the disk.
@@ -252,7 +250,7 @@ impl Store {
         // only a note of the program's own. Whatever changes either of the two has another round.
         let is_said = !(todo.told && !todo.sessions.is_empty());
         let finish = |tx: &Tx| {
-            self.takes_changes()?;
+            check()?;
             // Somebody may have emptied more of it meanwhile, and finishes that.
             let now = Unfinished::of(tx.conn)?.filter(|now| now.round == todo.round);
             let Some(mut now) = now else {
@@ -383,13 +381,14 @@ impl Store {
 
     /// Takes away the files of what was removed, if nothing else needs them.
     fn take_files_away(&self, todo: &Unfinished) -> Result<(), CoreError> {
+        let check = self.before_pause();
         // Nobody has to wait for a file that is another one by now, or gone.
         let is_there = |(sha, at): (&String, &i64)| written_at(self.dir(), sha) == Some(*at);
         if !todo.files.iter().any(is_there) {
             return Ok(());
         }
         self.while_nobody_writes(|conn| {
-            self.takes_changes()?;
+            check()?;
             let needed = needed(conn, self.now())?;
             let files = todo.files.iter().filter(|(sha, _)| !needed.contains(*sha));
             take_away(self, files.map(|(sha, written)| (sha.as_str(), *written)))

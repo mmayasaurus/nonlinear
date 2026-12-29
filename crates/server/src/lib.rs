@@ -203,8 +203,8 @@ pub async fn serve_until(
     };
     log.line("stopping");
     // The streams never end by themselves, and neither does a dialog that is still open.
+    app.stop_programs();
     live.end();
-    app.asked.stop();
     // Give the programs the same time as open calls. In particular don't
     // leave them running while we wait for the last connection.
     let chats = Arc::clone(&app);

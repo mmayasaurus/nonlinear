@@ -94,6 +94,25 @@ fn telling_the_owner_later_marks_only_the_answers_cut_off_before_this_start() {
 }
 
 #[test]
+fn a_pause_leaves_unattached_files_until_the_next_round() {
+    use nonlinear_core::testing::{Bench, owner_ctx};
+    let b = Bench::new();
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"words"[..]).unwrap();
+    let path = b.store.blob_path(&sha).unwrap();
+    b.clock.advance(super::DAY);
+    let app = Arc::new(App::new(Arc::new(b.store), 1, Settings::default()).unwrap());
+    let mut jobs = super::Jobs::new(app.clone());
+    // Only the daily clearing is due.
+    jobs.last_backup = Some(app.store.now());
+    app.stop_chats().unwrap();
+    jobs.round();
+    assert!(path.exists());
+    app.allow_chats();
+    jobs.round();
+    assert!(!path.exists());
+}
+
+#[test]
 fn a_pause_in_the_middle_of_a_job_is_quiet() {
     use nonlinear_core::CoreError::GoingBack;
     let (_dir, app, lines) = with_log();

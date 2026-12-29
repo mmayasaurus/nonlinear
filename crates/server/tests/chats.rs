@@ -291,7 +291,9 @@ async fn until(mut so: impl FnMut() -> bool) {
 async fn ended(s: &Server, chat: i64) {
     until(|| {
         let said = s.store.chat(chat, None).unwrap().said;
-        said.last()
+        // Go on can add a note below an answer that is still coming.
+        said.iter()
+            .rfind(|one| one.by != nonlinear_wire::SaidBy::Note)
             .is_some_and(|one| !matches!(one.state, SaidState::Coming | SaidState::Waits))
     })
     .await;
@@ -3231,6 +3233,84 @@ fn held_during_removal(s: &Open, pending: std::net::TcpStream, hold: &AtomicBool
     assert!(why.contains("try again"), "{why}");
     s.asks(&remove).ok();
     why
+}
+
+#[tokio::test]
+async fn calling_off_a_pause_does_not_apply_a_tune_waiting_for_models() {
+    let (s, page, slow) = with_slow(1);
+    let chat = kept(&s);
+    slow.models_only.store(true, Ordering::SeqCst);
+    slow.wait.store(true, Ordering::SeqCst);
+    let app = s.app.clone();
+    let pause = std::thread::spawn(move || {
+        common::open::until("asking", || slow.asking.load(Ordering::SeqCst));
+        app.stop_chats().unwrap();
+        app.allow_chats();
+        slow.wait.store(false, Ordering::SeqCst);
+    });
+    let tune = chats(json!({"tune":{"chat":chat,"tuning":{},"instructions":"new"}}));
+    let reply = s.call(&page, tune).await;
+    pause.join().unwrap();
+    assert!(s.store.chat_to_run(chat).unwrap().instructions.is_empty());
+    reply.refused(503);
+}
+
+#[tokio::test]
+async fn emptying_stops_at_a_pause_during_the_file_list_or_the_write() {
+    use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+    for listing in [false, true] {
+        let (s, page) = window();
+        let chat = kept(&s);
+        s.store
+            .trash(
+                &owner_ctx(),
+                nonlinear_wire::TrashKind::Chat,
+                &chat.to_string(),
+            )
+            .unwrap();
+        let mut pause = Some(Arc::downgrade(&s.app));
+        if listing {
+            let listen = move |event: AuthContext<'_>| {
+                if let AuthAction::Read {
+                    table_name: "attachment_versions",
+                    ..
+                } = event.action
+                    && let Some(app) = pause.take().and_then(|app| app.upgrade())
+                {
+                    app.stop_chats().unwrap();
+                    app.allow_chats();
+                }
+                Authorization::Allow
+            };
+            s.store
+                .with_reader(|conn| Ok(conn.authorizer(Some(listen))?))
+                .unwrap();
+        } else {
+            s.store
+                .with_writer(|conn| {
+                    conn.progress_handler(
+                        1,
+                        Some(move || {
+                            if let Some(app) = pause.take() {
+                                app.upgrade().unwrap().stop_chats().unwrap();
+                            }
+                            false
+                        }),
+                    )?;
+                    Ok(())
+                })
+                .unwrap();
+        }
+        let empty = json!({"owner":{"empty_trash":[{"kind":"chat","id":chat.to_string(),"at":s.store.now()}]}});
+        let reply = s.call(&page, empty).await;
+        assert_eq!(
+            s.store.trashed().unwrap().items.len(),
+            1,
+            "{:?}",
+            reply.body
+        );
+        reply.refused(503);
+    }
 }
 
 #[test]

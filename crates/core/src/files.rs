@@ -681,6 +681,7 @@ pub(crate) fn take_away<'a>(
     let failed = |error| write_failed(dir, error);
     let mut folders = BTreeSet::new();
     let mut done = Ok(());
+    let check = store.before_pause();
     for (sha, written) in files {
         // Asked before each: somebody may have just put another folder in the place of this
         // one, and its files are of a database that isn't open here.
@@ -690,6 +691,7 @@ pub(crate) fn take_away<'a>(
         let Some(path) = kept_at(dir, sha) else {
             continue;
         };
+        check()?;
         match fs::remove_file(&path) {
             Ok(()) => folders.extend(path.parent().map(Path::to_owned)),
             Err(error) => done = done.and(Err(failed(error))),

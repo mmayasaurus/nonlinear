@@ -62,8 +62,15 @@ impl Asked {
         self.folders.read().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(crate) fn changing_accounts(&self, until: Instant) -> Option<RwLockWriteGuard<'_, ()>> {
+    pub(crate) fn changing_accounts(
+        &self,
+        until: Instant,
+        interrupted: impl Fn() -> bool,
+    ) -> Option<RwLockWriteGuard<'_, ()>> {
         loop {
+            if self.is_over() || interrupted() {
+                return None;
+            }
             match self.folders.try_write() {
                 Ok(guard) => return Some(guard),
                 Err(TryLockError::Poisoned(error)) => return Some(error.into_inner()),
@@ -78,10 +85,15 @@ impl Asked {
         Checking { asked: self, id }
     }
 
-    pub(crate) fn wait_for_sign_ins(&self, id: i64, most: Duration) -> bool {
+    pub(crate) fn wait_for_sign_ins(
+        &self,
+        id: i64,
+        most: Duration,
+        interrupted: impl Fn() -> bool,
+    ) -> bool {
         let since = Instant::now();
         while locked(&self.checking).contains_key(&id) {
-            if self.is_over() || since.elapsed() >= most {
+            if self.is_over() || interrupted() || since.elapsed() >= most {
                 return false;
             }
             thread::sleep(AGAIN);
@@ -91,9 +103,27 @@ impl Asked {
 
     /// Nobody asks any of them for as long as this is held, because an account goes. What they
     /// said last is forgotten.
-    pub(crate) fn alone(&self, which: WhichAccount) -> Option<Alone<'_>> {
-        let folders = self.changing_accounts(Instant::now() + crate::chats::WAIT_FOR_PROGRAM)?;
-        let mut last = locked(&self.last);
+    pub(crate) fn alone(
+        &self,
+        which: WhichAccount,
+        interrupted: impl Fn() -> bool,
+    ) -> Option<Alone<'_>> {
+        let until = Instant::now() + crate::chats::WAIT_FOR_PROGRAM;
+        let folders = self.changing_accounts(until, &interrupted)?;
+        let mut last = loop {
+            if self.is_over() || interrupted() {
+                return None;
+            }
+            match self.last.try_lock() {
+                Ok(last) => break last,
+                Err(TryLockError::Poisoned(error)) => break error.into_inner(),
+                Err(TryLockError::WouldBlock) if Instant::now() >= until => return None,
+                Err(TryLockError::WouldBlock) => thread::sleep(AGAIN),
+            }
+        };
+        if self.is_over() || interrupted() {
+            return None;
+        }
         *locked(&self.going) = Some((which, last.take().map(|(_, answer)| answer)));
         Some(Alone {
             of: self,

@@ -71,7 +71,7 @@ fn a_mac_that_never_answers_holds_nobody_up() {
 
 /// The list in a data folder that was moved away can be an old one by now.
 #[tokio::test]
-async fn nothing_goes_on_once_the_data_folder_is_elsewhere() {
+async fn nothing_goes_on_while_the_data_folder_is_away_or_chats_are_paused() {
     let dir = TempDir::new().unwrap();
     let (data, away) = (dir.path().join("data"), dir.path().join("away"));
     let desk = Arc::new(StandIn::default());
@@ -123,6 +123,10 @@ async fn nothing_goes_on_once_the_data_folder_is_elsewhere() {
     once_more(&app);
     assert!(is_there(&folder) && desk.asked().is_empty());
     fs::rename(&away, &data).unwrap();
+    app.stop_chats().unwrap();
+    once_more(&app);
+    assert!(is_there(&folder) && desk.asked().is_empty());
+    app.allow_chats();
     once_more(&app);
     assert!(!is_there(&folder));
 }

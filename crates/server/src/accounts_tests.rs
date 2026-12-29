@@ -42,7 +42,7 @@ fn what_was_said_before_an_account_went_answers_nobody_after_it() {
     app.store
         .remove_account(&nonlinear_core::testing::owner_ctx(), going, &[])
         .unwrap();
-    let alone = app.asked.alone(going).unwrap();
+    let alone = app.asked.alone(going, || false).unwrap();
     let meanwhile = ask(&app, since).unwrap();
     assert_eq!(meanwhile.going, Some(going));
     assert_eq!(meanwhile.accounts, first.accounts);

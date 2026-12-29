@@ -179,7 +179,9 @@ impl Store {
             "Make them shorter.",
         )
         .and_then(|()| as_text(tuning));
+        let check = self.before_pause();
         self.write(ctx, "chat_tune", &(chat, tuning, instructions), |tx| {
+            check()?;
             let text = checked?;
             let was = there(tx.conn, chat)?;
             if from_text(&was.tuning) == *tuning && was.instructions == instructions {
@@ -189,7 +191,8 @@ impl Store {
                 "UPDATE chats SET tuning = ?1, instructions = ?2 WHERE id = ?3",
                 params![text, instructions, chat],
             )?;
-            said_of(tx, "chat.tune", chat)
+            said_of(tx, "chat.tune", chat)?;
+            check()
         })
     }
 

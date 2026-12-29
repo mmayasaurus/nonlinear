@@ -67,7 +67,9 @@ impl Jobs {
             return Folder::Moved;
         }
         // A backup that is looked into stays as it was.
-        if self.app.is_only_looked_at() || self.app.store.is_going_back() {
+        let app = Arc::clone(&self.app);
+        let check = app.store.before_pause();
+        if self.app.is_only_looked_at() || check().is_err() {
             return Folder::InPlace;
         }
         self.job("housekeeping", Trouble::Housekeeping, |app| {
@@ -85,14 +87,14 @@ impl Jobs {
         };
         self.finish_emptying(now);
         self.look_at_the_backups(now);
-        if is_due(self.last_clearing, now, DAY) && !self.app.store.is_going_back() {
+        if is_due(self.last_clearing, now, DAY) && check().is_ok() {
             self.job("clearing old replies", Trouble::OldReplies, |app| {
                 app.store.forget_old_replies()
             });
             // The owner doesn't know of any of them, so only the log has it if that fails.
             let name = "clearing away files that nobody attached";
             attempt(&self.app, name, true, |store| store.forget_unattached());
-            if !self.app.store.is_going_back() {
+            if check().is_ok() {
                 self.last_clearing = Some(now);
             }
         }
