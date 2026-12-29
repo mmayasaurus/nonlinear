@@ -6,7 +6,7 @@
 
 **Architecture:** Two steps that know nothing of each other. *Fetching* saves every record that Linear returns, whole and unchanged. *Translating* turns those records into Nonlinear's own, without the internet. So a mistake in translating never means fetching again, and what Nonlinear can't show yet is still there when a later stage can. The copy is served and shown with the "second folder" of stage 1b.
 
-**Tech Stack:** Rust, ureq with the Mac's own TLS, keyring-core with the Mac's Keychain, Linear's GraphQL API. The window as in 1b.
+**Tech Stack:** Rust, ureq with the Mac's own TLS, the Mac's Keychain through `Safe` (`crates/server/src/safe.rs`), Linear's GraphQL API. The window as in 1b.
 
 **Held against the code and Linear's public pages on 2026-12-26, in the evening.** What is said about Linear here was read, not tried: nobody has signed in or sent a request. The sources are at the end.
 
@@ -32,7 +32,7 @@ Those of 1b, and:
 - **Limits,** as Linear's pages have them on 2026-12-26: 2,500 requests and 3,000,000 points an hour for one person, 10,000 points for one query, pages of 50, at most 250. The Business plan has twice that by the hour, Enterprise five times. **All keys of one person share it,** so a copy also takes from what the owner's other programs ask Linear for, and they take from the copy.
 - **What a query costs:** 0.1 for each property, 1 for each object, and a list counts its `first` times, or 50 times if it has none. So every list in a query says its `first`.
 - **TLS comes from the Mac:** ureq's feature `native-tls-no-default`, with `TlsProvider::NativeTls` and `RootCerts::PlatformVerifier` set on the agent, and ureq pinned to `=3.6.0`, because ureq calls that feature unstable. Its usual `rustls` brings `webpki-roots` under CDLA-Permissive-2.0, which `deny.toml` doesn't allow. The plan of stage 2 chose the same. Cargo gives a feature to everything that is built together, so the server and the app get it too. Only an agent that is told to use TLS does, and those that talk to this Mac aren't. `non` stays without: a test looks at `cargo tree -p nonlinear-non -e features`.
-- **The Keychain:** `keyring-core` `1.1` and `apple-native-keyring-store` `1.0` with the feature `keychain` (both MIT or Apache-2.0). The documentation of `keyring` itself says that an app shouldn't link to it, but to these two.
+- **The Keychain** is reached through `Safe` in `crates/server/src/safe.rs`, as for every other key. `crates/linear/src/key.rs` still has a way of its own, `Keychain`, with `keyring-core` `1.1` and `apple-native-keyring-store` `1.0`. No program ever used it, so no key was saved by it and none has to be moved. Task 4 takes it out, with both packages.
 - For tests only: `graphql-parser` `0.4` (MIT or Apache-2.0), so that the made-up Linear reads a query and doesn't guess.
 
 ## Review Focus
@@ -66,7 +66,7 @@ Those of 1b, and:
 
 ```
 crates/linear/src/             everything that knows Linear; nothing else does
-  key.rs                        the Keychain, and one in memory for tests
+  key.rs                        `Secret` and `Keys`, which the server hands in; one in memory for tests
   ask.rs                        one request: limits, waiting, trying again
   queries/*.graphql             one file for each kind of record
   fetch.rs                      all pages of everything, into linear_raw
@@ -94,7 +94,7 @@ drawings (7, Step 1) ───────────────────�
 - **At once:** 2 and the drawings of 7. 2 needs nothing but `main`, because the made-up Linear answers as the documentation says. The trial needs ten minutes of the owner, and only corrects numbers and the few things that the documentation leaves open. So nobody waits for it, but **the first real run does.**
 - **3 waits for 1b's Task 5** (undo and trash, branch `window-undo`), which changes the same tables and empties the trash, **and for whoever has `0001_init.sql` open.**
 - 4 after 3. It needs the kinds of 2, which 2 commits first. 6 after 2 and 4.
-- **5 waits for the server's part of 1b's Task 17** (`look.rs`, which nobody has begun). What `non` does and who may do what can be built before that.
+- **5 waits for step 4 of 4** (the key, which itself waits for nothing) **and for the server's part of 1b's Task 17** (`look.rs`, which nobody has begun). What `non` does and who may do what can be built before that.
 - **7 waits for 1b's Task 8** (the store and the frame of the window) and for 5 and 6.
 - 1c doesn't depend on stages 2 to 4. Stage 3's Task 11, the real move, takes `fetch`, `translate`, `compare`, `Store::import` and `Choices` from here: their names stay.
 
@@ -217,7 +217,7 @@ CREATE UNIQUE INDEX one_link ON links(issue_id, url) WHERE emptied_at IS NULL;
 
 ### Task 4: Translating
 
-**Files:** Create: `crates/linear/src/{translate,people,text}.rs`. Test: `crates/linear/tests/translate.rs` with invented records in `crates/linear/tests/records/`
+**Files:** Create: `crates/linear/src/{translate,people,text}.rs`, `crates/server/src/linear_key.rs`. Modify: `crates/linear/src/{key,lib}.rs`, `Cargo.toml` and `crates/linear/Cargo.toml` (`keyring-core` and `apple-native-keyring-store` go, `zeroize` comes), `crates/server/Cargo.toml` (`nonlinear-linear`), `crates/core/src/store.rs` (the word). `crates/linear/tests/ask.rs` (it uses `Keychain::memory()`). Test: `crates/linear/tests/translate.rs` with invented records in `crates/linear/tests/records/`, `crates/server/tests/linear_key.rs`
 
 **Interfaces — Produces:**
 
@@ -263,6 +263,7 @@ no_text_is_changed_but_links_and_mentions()          // proptest: everything els
 
 - [ ] **Step 2: Implement.** In the order teams, statuses, labels, people, projects, issues, parents, relations, comments, links, history, files. In batches of 200.
 - [ ] **Step 3: Commit.** `git commit -m "linear: turn what was fetched into issues of our own"`
+- [ ] **Step 4: The key for Linear goes to the place for keys,** in a pull request of its own. It waits for nothing of this task, and Task 5 needs it. `Keychain` in `key.rs` goes, with its two packages. The server gives `crates/linear` its `Keys` over the one `Safe` that it made with `safe_for`. `Secret` in `key.rs` overwrites what it holds. **The name of the item** is made as `safe.rs` says: a random word, `key.` and 16 hex letters, which `settings` keeps under `linear.key`, beside `safe.word`, the word of the database that `Safe` puts in front by itself. It is saved without a line in the history, as that one is. Both are those of the everyday database, never of the practice copy: a new run replaces the copy, and a `Safe` for the copy would only be in memory. **Tests first,** with `InMemory`: `the_key_is_saved_read_and_forgotten_through_safe`; `its_name_says_nothing_and_stays_after_a_start`; `a_new_run_of_the_copy_keeps_the_key`; `crates_linear_knows_no_keychain` (its source and `cargo tree -p nonlinear-linear`). **Commit.** `git commit -m "server, linear: keep the key for Linear where all keys are"`
 
 ---
 

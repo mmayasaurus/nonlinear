@@ -1,22 +1,22 @@
 //! Times as a person reads them, in this Mac's time zone.
 
+use crate::Ms;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
-use nonlinear_wire::Ms;
 
 /// Says when something was, as seen from one moment in one zone.
-pub(crate) struct Times {
+pub struct Times {
     today: Option<Date>,
     zone: TimeZone,
 }
 
 impl Times {
-    pub(crate) fn here() -> Times {
+    pub fn here() -> Times {
         Times::new(Timestamp::now().as_millisecond(), TimeZone::system())
     }
 
-    pub(crate) fn new(now: Ms, zone: TimeZone) -> Times {
+    pub fn new(now: Ms, zone: TimeZone) -> Times {
         Times {
             today: zoned(now, &zone).map(|now| now.date()),
             zone,
@@ -25,7 +25,7 @@ impl Times {
 
     /// Such as `3:40 PM`, with the day in front if that isn't today, and the year
     /// after the day if that isn't this one.
-    pub(crate) fn at(&self, ms: Ms) -> String {
+    pub fn at(&self, ms: Ms) -> String {
         let Some(at) = zoned(ms, &self.zone) else {
             return "at an unknown time".into();
         };

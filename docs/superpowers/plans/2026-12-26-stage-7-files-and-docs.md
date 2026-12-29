@@ -147,6 +147,7 @@ The first choice is in bold. Rights are in sight, on or off; the rest is folded 
 | Films | **A card** / Play them here | The same, and "Its code runs in a window beside your work." | The same place, folded. Playing waits for stage 11b's view for the running app, which is shut off from everything else |
 | "Only I write here" | **Off** / On, for each page | | On the page. Task 5 |
 | May agents see a folder that I add? | **No** / Read / Read and write | "What agents read goes to their company." | At the folder, in sight. Task 14 |
+| May they see files in it that may hold passwords? (added on 2026-12-29) | **No** / Yes | "What is in there goes to their company, too." | At the folder, in sight as soon as agents see the folder. Task 14 |
 
 **"Add it anyway"** stands at a folder that Nonlinear advises against, and is saved nowhere: "Nonlinear then sees all that is in there, and it can be slow." A page, a table or a folder that is bigger than the numbers below opens whole after one press, "This can get slow".
 
@@ -167,6 +168,11 @@ Those of 1b, 8 and 11, and:
 - **"Only me" is the word for whatever nobody else sees,** a page too. It then also says "and no agent". 9f uses the same word for everything that can be shared.
 - **No function writes, moves or removes a file outside our own folder except `outside::put`, `outside::rename` and `outside::to_trash`.** A test reads the source of `crates/` for every other call of its kind and knows each by name.
 - **A path outside goes through stage 11's fence.** `Fenced` is the only thing that `outside` takes. Files that usually hold passwords, and files that start programs by themselves, are treated as there.
+- **A file that may hold passwords is the owner's own file (changed on 2026-12-29).** Before, it was a name and nothing else. Now:
+  - *Reading:* Nonlinear hides it only at first. Its name stands there, and "Show it anyway" opens it to be read, until it is closed. Nothing of it goes into the search, into the history or to an agent.
+  - *Changing:* "Change it" says first: "Nonlinear keeps the old version in the history, and so in your backups. What is in it stays there." The answers are "Keep the old version", "Keep none" and "Back", and none is filled. "Keep none" says: "Then nobody can put it back." With it no version, no draft and no backup of ours has anything of that file.
+  - *Agents:* for them it isn't there. Letting them see such files is a switch of its own at the folder, off at first. "They can read it" doesn't turn it on, and says that such files stay hidden.
+  - *In a pull request* the owner is asked, and an agent is refused (Task 19).
 - **Folders that are asked about once more** ("Add it anyway"): the whole disk, the home folder itself, `~/Library`, the folder of another program's settings, one inside a repository (7c is the better way for it). **Folders that can't be added,** because a file would then have two truths: our own data folder, and one inside another added one. A link inside a folder is shown and never followed.
 - **The text is the truth.** No block has a number, a color or a state that isn't in the Markdown.
 - **Text on a page is somebody's words.** Agents get it quoted, with who wrote it. What came from outside is marked.
@@ -341,7 +347,8 @@ events_name_versions_and_never_texts()   a_text_nobody_names_goes_after_a_day() 
 
 ### Task 5: Core: the tree, who looks after it, links, search, trash
 **Files:** Create: `crates/core/src/pages/{tree,checked,links}.rs`. Modify: `edit.rs`, `search.rs`, `trash.rs`, `brief_parts.rs`, `brief_warnings.rs`, `inbox.rs`. Test: `crates/core/tests/pages.rs`
-**Interfaces — Produces:** `What::Page(i64)` with `Field::{Name, Icon, Project, Parent, Position, PageOwner, Private, OnlyOwnerWrites}`; `Op::{Pages { project, words }, Page { page, version }, NewPage(NewPage), CheckPage { page, until, how }}`; `PageLine { id, name, icon, parent, owner, checked: Checked, writer, at, inside: u32 }`; `enum Checked { No, Until(String), Due(String), ChangedSince { by: String } }`; `page_links(page_id, to_page, to_issue, name)`, made anew at each version; `TrashKind::Page`; `InboxKind::PageDue`; `Part::Pages`, one more name in the list of what the live stream tells (`crates/wire/src/rows.rs`); the part `pages` of a briefing.
+**Interfaces — Produces:** `What::Page(i64)` with `Field::{Name, Icon, Project, Parent, Position, PageOwner, Private, OnlyOwnerWrites}`; `Op::{Pages { project, words }, Page { page, version }, NewPage(NewPage), CheckPage { page, until, how }}`; `PageLine { id, name, icon, parent, owner, checked: Checked, writer, at, inside: u32 }`; `enum Checked { No, Until(String), Due(String), ChangedSince { by: String }, Wrong { words: String, by: String, at: String } }`; `Op::PageWrong { page, words }`; `page_links(page_id, to_page, to_issue, name)`, made anew at each version; `TrashKind::Page`; `InboxKind::PageDue`; `Part::Pages`, one more name in the list of what the live stream tells (`crates/wire/src/rows.rs`); the part `pages` of a briefing.
+**"Only keep my words" (added on 2026-12-29).** `PageWrong` asks "What is wrong with it?" and can keep the answer without an issue. The page then says "Needs a fresh look", as `Due` does, and the words stand beside it with who wrote them and when: `Checked::Wrong`. The table `pages` gets `wrong_words`, `wrong_by` and `wrong_at` for it, in a numbered file of its own if Task 4's is merged by then. Whoever may check a page may write them. The next check takes them off the page, and the history keeps them. "Make an issue of it…" puts the same words into a new issue, linked with the page, and the page says "Needs a fresh look" until it is checked.
 **The search index has names and texts apart,** so that a new name doesn't index the text again. Measured in 1b with 1,000 issues of 20 KB each, changed in one request: another status took 0.3 seconds, another title 1.5, and 0.45 of that is left if the index has them apart. A search for one word of the name and one of the text still finds the page.
 
 **[Finding things](2026-12-27-finding-things.md)** uses the pieces of Task 3 here for passages of about 300 words. Its Tasks 3 and 4 use the [trial](../../notes/finding-trial.md)'s two rules. While meaning is off or a passage waits, any word is enough if the matches weigh enough. As soon as a passage is ready, use every word with EmbeddingGemma 2. A new name leaves the word index of the text alone but changes the title sent with each passage, so make its numbers anew. Its Tasks 5 and 6 bring this search, the map of all pages and pages that a briefing names because they fit.
@@ -361,8 +368,9 @@ trash_takes_the_pages_inside_along_and_back()   emptying_removes_texts_that_noth
 search_finds_a_piece_and_names_its_heading()   five_thousand_pages_list_in_under_100_ms()
 one_word_of_the_name_and_one_of_the_text_find_the_page()   // each word may stand in either
 a_new_name_doesnt_index_the_text_again()        // a page of 1 MB is renamed as quickly as one of 1 KB
+words_about_a_wrong_page_stand_beside_it()      // with who and when; also on a page that was good until March; a check takes them off, the history keeps them, a brief quotes them
 ```
-- [ ] **Step 2: Implement, run, commit.** Linear's documents that 1c keeps in `linear_raw` become pages here, by the same `translate` function, with their author and date, if 1c is in by then. Expected: 17 passed. `git commit -m "core: put pages in a tree, with owners, checks and links"`
+- [ ] **Step 2: Implement, run, commit.** Linear's documents that 1c keeps in `linear_raw` become pages here, by the same `translate` function, with their author and date, if 1c is in by then. Expected: 18 passed. `git commit -m "core: put pages in a tree, with owners, checks and links"`
 
 ### Task 6: `non` and MCP: agents read and write pages
 **Files:** Create: `crates/non/src/pages.rs`. Modify: `args.rs`, `mcp.rs`, `help.txt`. Test: `crates/non/tests/pages.rs`
@@ -445,11 +453,12 @@ The slash menu: text, three headings, list, numbered list, boxes, quote, callout
 **Files:** Create: `crates/core/src/{folders,outside_log}.rs`, `crates/wire/src/folders.rs`, `crates/server/src/outside.rs`, `NNNN_folders.sql`. Modify: `code/{fence,save}.rs`, `files.rs`, `backup_files.rs`, `trash.rs`, `desk.rs`. Test: `crates/server/tests/outside.rs`, `crates/core/tests/folders.rs`
 **Interfaces — Consumes:** `Store::fence`, `Fenced`, the swap of stage 11's Task 9 and what it does with a file that a program still has open. **Produces:**
 ```rust
-pub enum Agents { No, Read, Write }   pub struct Folder { pub id: i64, pub name: String, pub path: PathBuf, pub write: bool, pub agents: Agents, pub project: Option<i64>, pub away: bool }
+pub enum Agents { No, Read, Write }   pub struct Folder { pub id: i64, pub name: String, pub path: PathBuf, pub write: bool, pub agents: Agents, pub agents_see_passwords: bool, pub project: Option<i64>, pub away: bool }
 OwnerOp::{ChangeFolder, RemoveFolder, PutBackOutside { change: i64 }};  WindowOp::AddFolder      // the folder is picked in a window of the Mac, never sent by the page
 // outside_changes(id AUTOINCREMENT, folder_id, path, before_sha, after_sha, state 'begun'|'done'|'not done', by, at)
 pub struct Outside { /* private */ }                                       // crates/server/src/outside.rs
-impl Outside { pub fn put(&self, file: &Fenced, expected: &str, bytes: &[u8]) -> Result<Put, NotPut>;     // Put::{Done, Moved { now: Vec<u8> }}
+pub enum Keep { Before, Nothing }                                          // Nothing: only for a file that may hold passwords, and only by the owner
+impl Outside { pub fn put(&self, file: &Fenced, expected: &str, bytes: &[u8], keep: Keep) -> Result<Put, NotPut>;     // Put::{Done, Moved { now: Vec<u8> }}
   pub fn rename(&self, file: &Fenced, to: &Fenced) -> Result<(), NotPut>;   pub fn to_trash(&self, file: &Fenced) -> Result<(), NotPut>; }
 ```
 - [ ] **Step 1: Try first, and add it to `stage-7-trial.md`:**
@@ -466,6 +475,7 @@ impl Outside { pub fn put(&self, file: &Fenced, expected: &str, bytes: &[u8]) ->
 ```rust
 every_write_outside_can_be_put_back()              // 60 notes, 20 texts, each written five times: each earlier state comes back byte for byte
 nothing_is_written_if_it_couldnt_be_kept()         // disk full, no rights on our store, a store whose bytes don't read back
+keeping_none_is_only_for_a_password_file()         // refused for any other file, and for an agent; the row in `outside_changes` then has who and when, and no hash
 a_hard_stop_at_any_step_leaves_a_whole_file()      // 300 stops; what was begun is named at the next start
 somebody_elses_write_in_that_moment_is_kept()      // a stand-in between each two steps
 a_file_that_isnt_text_is_never_written()           // by its bytes, not its name
@@ -476,12 +486,12 @@ putting_back_a_file_that_moved_on_shows_both()
 a_backup_holds_the_way_back()   the_sweep_never_takes_it()
 folders_that_cant_be_added_say_why()               // table of the constraint above; through a link too; those that are asked about go in after the second press, and never by an agent
 a_folder_only_looked_at_keeps_nothing_and_writes_nothing()
-more_rights_for_a_folder_need_the_macs_yes()       // writing, agents, the phone: `Desk::ask`; fewer rights don't
-an_agent_gets_only_what_the_switch_says()          // No: the same answer as for a folder that doesn't exist
+more_rights_for_a_folder_need_the_macs_yes()       // writing, agents, password files for agents, the phone: `Desk::ask`; fewer rights don't
+an_agent_gets_only_what_the_switch_says()          // No: the same answer as for a folder that doesn't exist; a password file the same, until its own switch is on
 one_place_writes_outside()                         // reads the source of crates/
 removing_a_folder_from_nonlinear_touches_no_file() // and it can still be put back
 ```
-- [ ] **Step 3: Implement, run, commit.** Expected: 17 passed. `git commit -m "server: write files outside only with a way back"`
+- [ ] **Step 3: Implement, run, commit.** Expected: 18 passed. `git commit -m "server: write files outside only with a way back"`
 
 ### Task 15: Server: notes that work both ways
 **Files:** Create: `crates/server/src/folders/{look,follow}.rs`. Modify: `pages/write.rs`, `jobs.rs`. Test: `crates/server/tests/notes_folder.rs`, in throwaway folders, with real files
@@ -507,8 +517,8 @@ a_note_in_another_encoding_is_only_shown()
 
 ### Task 16: Web: looking through folders, and files as text
 **Files:** Create: `web/src/screens/folders/{Folder,File}.tsx`. Modify: `web/src/parts/text/`, `screens/docs/Tree.tsx`, `keys.ts`. Test: `web/tests/folders.spec.ts`
-- [ ] **Step 1: Write the failing tests:** adding a folder asks two things, may Nonlinear write there and may agents see it, with "no" chosen; the tree opens folder by folder, by keyboard too, and finds by name; a note opens in the page editor, a code file in CodeMirror with its colors, a picture, PDF, film and sound as in 1b; a file is made, renamed and put in the Mac's trash; `⌘S` saves a text file, a draft survives a hard stop; both texts are shown if both changed the same lines; "Versions" and "What Nonlinear changed here" put back one file, or those that are ticked; "Show in Finder" and "Open in…"; a password file is a name and nothing else, with "Show it once" as in stage 11; a folder that is away, only looked at or closed to agents says so in one line; 50,000 files.
-- [ ] **Step 2: Implement** as drawn. A file in a worktree of an issue opens stage 11b's screen. **Commit.** `git commit -m "web: look through folders and edit files"`
+- [ ] **Step 1: Write the failing tests:** adding a folder asks two things, may Nonlinear write there and may agents see it, with "no" chosen; the tree opens folder by folder, by keyboard too, and finds by name; a note opens in the page editor, a code file in CodeMirror with its colors, a picture, PDF, film and sound as in 1b; a file is made, renamed and put in the Mac's trash; `⌘S` saves a text file, a draft survives a hard stop; both texts are shown if both changed the same lines; "Versions" and "What Nonlinear changed here" put back one file, or those that are ticked; "Show in Finder" and "Open in…"; a file that may hold passwords is only a name at first, and "Show it anyway" opens it to be read (changed on 2026-12-29, before: "a name and nothing else, with 'Show it once'"); while it is only read, no reply, no index and no table has a word of it, and it is closed again after a restart; "Change it" asks before the first letter can be typed, and says that the old version is kept; after "Keep the old version" it saves like any other text file; after "Keep none" there is no version, no draft and no backup of it, "What Nonlinear changed here" has its name and the time without "Look", and closing it unsaved asks first; the switch for agents stands at the folder as soon as they see it, off, and says what goes to their company; a folder that is away, only looked at or closed to agents says so in one line; 50,000 files.
+- [ ] **Step 2: Implement** as drawn. What "Change it" asks, and the switch for agents, aren't drawn yet: draw them first (Task 2), and wait for the owner's yes. `DocsFolderKeys` stays true as it is, because it is about reading. While the switch for agents is on, its last line leaves the agent out. A file in a worktree of an issue opens stage 11b's screen. **Commit.** `git commit -m "web: look through folders and edit files"`
 
 **The walks `folder` and `notes`,** in the form of [stage 2](2026-12-26-stage-2-the-phone.md)'s Task 10b, chapter `Projects`. If that part isn't there yet, the page shows the same steps as one plain list. `Connection` gets `Folder`; `notes` is the same connection with one step more. For a folder of notes Task 15 comes first.
 
@@ -540,21 +550,24 @@ a_note_in_another_encoding_is_only_shown()
 **Files:** Create: `crates/server/src/repo_file.rs`. Modify: `worktrees/git.rs`, `desk.rs`. Test: `crates/server/tests/repo_file.rs`, in throwaway repositories with a folder as "GitHub", and a stand-in for `gh`
 **Interfaces — Consumes:** `clones`, the fence, `join` for Markdown, `similar` for the rest, `Desk::ask`, `code_drafts` (stage 11). **Produces:** `WindowOp::{RepoFile { clone, path }, KeepRepoDraft { … }}`; `OwnerOp::RepoPull { clone: i64, files: Vec<i64>, title: String, text: String, draft: bool } -> RepoPulled { branch, address }`.
 
-**How.** Read the file as it is on the main branch at GitHub (`git fetch`, `git cat-file`). When the owner presses the button: fetch again, and join if the file changed meanwhile. Then `Desk::ask`. Then `hash-object -w --no-filters`, a list of files of our own (`GIT_INDEX_FILE` in our folder: `read-tree`, `update-index --cacheinfo`, `write-tree`), `commit-tree`, `push --no-verify origin <commit>:refs/heads/<branch>` without force, and `gh pr create --repo --head --base --title --body-file -`. The checked-out files, the index and the branches in the owner's folder stay as they are.
+**How.** Read the file as it is on the main branch at GitHub (`git fetch`, `git cat-file`). When the owner presses the button: fetch again, and join if the file changed meanwhile. Then `hash-object -w --no-filters` keeps exactly these bytes, once for each file, and from here on everything goes by their numbers: what the question says, the look for passwords and the commit. If an agent changes the file while the question is open, nothing of that goes along. Then `Desk::ask`. If one of the files may hold passwords, that question begins with it: "keys.env may hold passwords. It goes to fred/notes on GitHub, and everybody can see that." Then a list of files of our own (`GIT_INDEX_FILE` in our folder: `read-tree`, `update-index --cacheinfo`, `write-tree`), `commit-tree`, `push --no-verify origin <commit>:refs/heads/<branch>` without force, and `gh pr create --repo --head --base --title --body-file -`. The checked-out files, the index and the branches in the owner's folder stay as they are.
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 no_file_index_or_branch_of_the_folder_changes()    // every byte and time but `.git/objects` and what `fetch` writes
+what_changes_during_the_question_isnt_in_the_pull_request()    // an agent writes into the file while the question is open
 no_program_of_the_repository_runs()                // pre-commit, pre-push, a filter, `core.fsmonitor`, an alias: each would write a file
 main_moved_on_and_both_are_in()   the_same_lines_ask_first()
 without_the_macs_yes_nothing_leaves()              // the question names repository, files, and "Everybody can see it"
 one_that_exists_gets_another_commit()              // while its pull request is open; a branch that moved on is said, never forced
 a_refused_push_keeps_the_draft()                   // no rights, a rule for signed commits, no internet: GitHub's words
 rights_of_a_script_stay()   a_link_and_a_file_kept_elsewhere_are_refused()   // symbolic links, submodules, Git LFS
-a_password_file_and_one_that_starts_programs_are_refused()   // `.github/workflows` asks with its own words
+a_password_file_asks_the_owner_first()             // decided on 2026-12-29, before: refused. The Mac's question names the file, the repository, and whether everybody can see it; "no" sends nothing and keeps the draft
+an_agent_never_gets_a_password_file_into_one()     // refused, also when it may read such files, and when the file is one of several: "Only the owner can send this file"
+one_that_starts_programs_is_refused()              // `.github/workflows` asks with its own words
 two_files_are_one_pull_request()   nothing_changed_makes_nothing()   the_title_and_text_arrive_exactly()
 a_hard_stop_between_push_and_pull_request_is_finished_or_named()
 ```
-- [ ] **Step 2: Implement, run, commit.** Expected: 14 passed. It is tried once whether `commit-tree` signs when the owner's settings ask for it; its page names only its own switch `-S`. `git commit -m "server: turn a changed file into a pull request"`
+- [ ] **Step 2: Implement, run, commit.** Expected: 16 passed. It is tried once whether `commit-tree` signs when the owner's settings ask for it; its page names only its own switch `-S`. `git commit -m "server: turn a changed file into a pull request"`
 
 ### Task 20: Web: a repository's file
 **Files:** Create: `web/src/screens/folders/ToGitHub.tsx`. Modify: `File.tsx`, `Tree.tsx`. Test: `web/tests/repo-file.spec.ts`
@@ -574,7 +587,7 @@ a_hard_stop_between_push_and_pull_request_is_finished_or_named()
 - [ ] **Step 2: Implement, run, commit.** `git commit -m "core, web, non: write notes on a page"`
 
 ### Task 23: Attack and prove 7b and 7c
-- [ ] **Step 1: A fresh agent attacks,** in throwaway folders and repositories: links that lead out and are swapped in between; a folder that becomes a link; a note that asks an agent to write elsewhere; hooks, filters and settings of a repository; a stolen window key: what could it write, read and push? It may write a file in a folder with "Nonlinear may write here", which is kept and put back. It may not push, because the Mac asks.
+- [ ] **Step 1: A fresh agent attacks,** in throwaway folders and repositories: links that lead out and are swapped in between; a folder that becomes a link; a note that asks an agent to write elsewhere; hooks, filters and settings of a repository; a stolen window key: what could it write, read and push? It may write a file in a folder with "Nonlinear may write here", which is kept and put back. It may not push, because the Mac asks. And the marker word of stage 11's Task 7, in a password file that was only read and in one that was changed with "Keep none": it is in no reply, table, log, brief or backup.
 - [ ] **Step 2: A copy of a real vault,** made by the owner. A day with Obsidian open on it. After that, every file differs only where somebody changed it, and "What Nonlinear changed here" brings back the first state, compared by hash.
 - [ ] **Step 3 (owner):** Add the real folder, first only to look. Then write. Then change a README on GitHub from here. Each stop is a finding.
 - [ ] **Step 4:** Set the rows in `docs/linear-parity.md`. **Commit.** `git commit -m "docs: record what folders and repository files proved"`
@@ -596,4 +609,4 @@ a_hard_stop_between_push_and_pull_request_is_finished_or_named()
 **Three places differ from the design,** and need its text changed after the owner's word: the editor (2.3 and 2.14 name BlockNote), a repository's file without a worktree (2.1, 6 asks for one for each piece of work: here no file on the disk changes, so there is nothing to keep apart), and embeds as cards. The design's "Which code editor" (2.15) is answered by stage 11: CodeMirror.
 
 ## What this plan leaves for later
-**Sharing a folder of notes** (after 9f, Task 7b): a note then counts as a page. It is a choice at the folder, "Not shared" at first, with "What they change is changed in the files on your Mac." Asking an agent from the slash menu, and rooms on a page (5, 6a). A canvas as a block (8). Sharing a page with somebody outside, templates and pages that change by themselves (9b, 9d). Databases with columns of one's own, as Notion has: when somebody misses them; own fields (4) and live issues may be enough. Bringing in an export from Notion, formulas, Excel files. Several people in one page at the same moment, with cursors: stage 9g, Task 3. There a live text (Yjs) stands beside the Markdown while they are in it.
+**Pages of a team, and a page for the team itself:** 9f, Task 11 draws them, and they can be built right after this stage. **Sharing a folder of notes** (after 9f, Task 7b): a note then counts as a page. It is a choice at the folder, "Not shared" at first, with "What they change is changed in the files on your Mac." Asking an agent from the slash menu, and rooms on a page (5, 6a). A canvas as a block (8). Sharing a page with somebody outside, templates and pages that change by themselves (9b, 9d). Databases with columns of one's own, as Notion has: when somebody misses them; own fields (4) and live issues may be enough. Bringing in an export from Notion, formulas, Excel files. Several people in one page at the same moment, with cursors: stage 9g, Task 3. There a live text (Yjs) stands beside the Markdown while they are in it.

@@ -626,7 +626,7 @@ test('a question that had to wait doesn’t come up over somebody who has begun 
   await page.keyboard.type('sentence')
   await expect(field).toHaveValue('Half a sentence')
   // Long enough for the two answers to be there: the question could come now, and doesn't.
-  await expect.poll(() => page.evaluate(() => (window as unknown as { store: Store }).store.answered({ window: { history: { issue: 'TST-3', before: null, limit: 50 } } }).answer !== undefined)).toBe(true)
+  await expect.poll(() => page.evaluate(() => (window as unknown as { store: Store }).store.answered({ window: { history: { by: 'everyone', issue: 'TST-3', before: null, limit: 50 } } }).answer !== undefined)).toBe(true)
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
   await expect(bar(page)).toContainText('1 change isn’t saved')
   // It is one press away.

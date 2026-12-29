@@ -1,8 +1,20 @@
 /* The first start. */
 @layer screens {
+  /* It has the steps at the left on the ground of the window, as the sidebar is elsewhere. So
+     the frame around it is only that of the step. */
+  .main:has(> .start) {
+    margin: 0 0 var(--stays-below, 0px);
+    border: 0;
+    border-radius: 0;
+    background: none;
+    --ko: var(--side);
+  }
+
   .start {
     display: flex;
-    height: 100vh;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
 
     > nav {
       flex: none;
@@ -19,7 +31,7 @@
         font-size: 13px;
       }
     }
-    > main {
+    > .start-page {
       flex: 1;
       display: flex;
       min-width: 0;
@@ -27,7 +39,9 @@
       border: 1px solid var(--line);
       border-radius: 10px;
       background: var(--panel);
+      --ko: var(--panel);
       overflow: hidden;
+      outline: none;
     }
     ol {
       display: flex;
@@ -51,6 +65,11 @@
         color: var(--ink);
         font-weight: 600;
         --ko: var(--sel);
+      }
+      > small {
+        margin-left: auto;
+        color: var(--mut);
+        font-size: 13px;
       }
     }
   }
