@@ -155,7 +155,11 @@ impl Show {
             let issue = &item.issue;
             let why = match item.why {
                 NextKind::Answered => format!(
-                    " A question on it was answered since. To read the answer: non view {}",
+                    " A question{} on it was answered since. To read the answer: non view {}",
+                    item.asked_by
+                        .as_ref()
+                        .map(|name| format!(" {} asked", self.who(name)))
+                        .unwrap_or_default(),
                     issue.id
                 ),
                 NextKind::Check => " Somebody finished it. Claiming it means checking it.".into(),
@@ -268,15 +272,16 @@ impl Show {
 
     // ---- One issue ----
 
+    pub fn description(&self, issue: &IssueView) -> String {
+        let by = issue.described_by.as_ref().unwrap_or(&issue.created_by);
+        quoted_by(&issue.description, issue.outside, self.another(by))
+    }
+
     pub fn view(&self, issue: &IssueView) -> String {
         let id = &issue.id;
         let mut parts = vec![self.top(issue)];
         if !issue.description.trim().is_empty() {
-            let by = issue.described_by.as_ref().unwrap_or(&issue.created_by);
-            parts.push(format!(
-                "## Description\n{}",
-                quoted_by(&issue.description, issue.outside, self.another(by))
-            ));
+            parts.push(format!("## Description\n{}", self.description(issue)));
         }
         parts.push(self.done_means(issue));
         if !issue.attachments.is_empty() {
@@ -391,7 +396,7 @@ impl Show {
             lines.push(field(
                 "Labels",
                 &issue.labels.join("\n"),
-                outside || issue.labels_outside.contains(&true),
+                issue.labels_outside.contains(&true),
             ));
         }
         if let Some(project) = issue.project {
@@ -689,16 +694,19 @@ impl Show {
         let is_title = is_file || matches!(hit.kind.as_str(), "issue" | "comment");
         let by = if is_title { "owner" } else { &hit.by };
         let mut lines = self.said(&label, &hit.title, hit.outside, by);
-        if !hit.snippet.trim().is_empty() && hit.snippet != hit.title {
-            // Of a file that is its name, which has no author's mark anywhere.
+        let question = hit.kind == "decision" && hit.authors.iter().any(|author| author != &hit.by);
+        if !hit.snippet.trim().is_empty() && (question || hit.snippet != hit.title) {
+            let another = hit.authors.iter().find_map(|by| self.another(by));
+            let by = another
+                .filter(|_| (is_title && !is_file) || hit.kind == "decision")
+                .unwrap_or("owner");
             let label = if is_file {
                 "The file is called"
+            } else if question && hit.authors.len() == 1 {
+                "Found in the question"
             } else {
                 "Found in"
             };
-            let another = hit.authors.iter().find_map(|by| self.another(by));
-            let by = another.filter(|_| is_title && !is_file);
-            let by = by.unwrap_or("owner");
             let found = self.said(label, &hit.snippet, hit.outside, by);
             lines = format!("{lines}\n{found}");
         }

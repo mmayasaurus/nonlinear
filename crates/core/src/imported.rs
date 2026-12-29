@@ -579,7 +579,7 @@ impl Copying<'_> {
             "issue" => "SELECT EXISTS(SELECT 1 FROM events WHERE issue_id=?1 AND id>?2
                 AND kind IN ('issue.title','issue.description','issue.type','issue.area','issue.status',
                     'issue.priority','issue.estimate','issue.due_on','issue.project','issue.owners',
-                    'issue.label','issue.order','issue.team','issue.stuck'))",
+                    'issue.label','issue.order','issue.team','issue.stuck','issue.outside'))",
             "parent" => "SELECT EXISTS(SELECT 1 FROM events WHERE issue_id=?1 AND id>?2 AND kind='issue.parent')",
             "comment" => "SELECT EXISTS(SELECT 1 FROM events WHERE issue_id=(SELECT issue_id FROM comments WHERE id=?1)
                 AND id>?2 AND kind='comment.body' AND ?1 IN (before ->> 'comment', after ->> 'comment'))",
@@ -1459,15 +1459,7 @@ impl Copying<'_> {
                     .conn
                     .execute("DELETE FROM relations WHERE id=?1", [id])?;
             }
-            if t.kind == "blocks"
-                && crate::relations::blocking_chain(self.tx.conn, to, from)?.is_some()
-            {
-                return Err(invalid(&format!(
-                    "{} and {} would block each other. Check the relation.",
-                    issues::issue_name(self.tx.conn, from)?,
-                    issues::issue_name(self.tx.conn, to)?
-                )));
-            }
+            crate::relations::check_circle(self.tx.conn, &t.kind, from, to)?;
             Ok(self.tx.conn.query_row(
                 "INSERT INTO relations(id,from_id,to_id,kind) VALUES(?1,?2,?3,?4) RETURNING id",
                 (old, from, to, &t.kind),

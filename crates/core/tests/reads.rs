@@ -211,6 +211,111 @@ fn the_history_gives_the_lines_of_whoever_is_wanted() {
     );
 }
 
+#[test]
+fn draft_saves_leave_room_for_a_full_page_of_history() {
+    let b = Bench::quick();
+    let id = b.issue("An issue");
+    let filed = newest_event(&b);
+    let mut comments = Vec::new();
+    for words in ["First", "Second"] {
+        b.store.comment(&owner_ctx(), &id, words).unwrap();
+        comments.push(newest_event(&b));
+        for n in 0..30 {
+            let draft = json!({"from": "", "text": format!("{words} {n}")});
+            common::keep(&b, "draft.TST-1.comment", draft).unwrap();
+        }
+    }
+    let newest = b.store.newest().unwrap();
+    assert_eq!(newest.what, "draft.set");
+    for by in [HistoryBy::Everyone, HistoryBy::Owner] {
+        let (page, at) = b.store.history_at(None, None, 2, by).unwrap();
+        assert_eq!(at.event, newest.event);
+        assert_eq!(
+            page.iter().map(|line| line.event).collect::<Vec<_>>(),
+            [comments[1], comments[0]]
+        );
+        let older = b
+            .store
+            .history_by(None, Some(page[1].event), 1, by)
+            .unwrap();
+        assert_eq!(older[0].event, filed);
+    }
+}
+
+#[test]
+fn only_a_change_of_the_outside_warning_takes_a_line_of_history() {
+    let b = Bench::quick();
+    let id = b.issue("Mine");
+    for (from, to) in [("Mine", "Outside"), ("Outside", "Still outside")] {
+        let title = common::edits::change(Field::Title, json!(from), json!(to));
+        b.store
+            .edit_issue(&owner_ctx(), &id, &[title], Default::default(), true)
+            .unwrap();
+    }
+    // The second warning confirms the first one without changing it.
+    let confirmed = b.store.newest().unwrap();
+    assert_eq!(confirmed.what, "issue.outside");
+    common::keep(
+        &b,
+        "draft.TST-1.comment",
+        json!({"from": "", "text": "Writing"}),
+    )
+    .unwrap();
+    for issue in [None, Some(id.as_str())] {
+        for by in [HistoryBy::Everyone, HistoryBy::Owner] {
+            let page = b.store.history_by(issue, None, 2, by).unwrap();
+            assert_eq!(page.len(), 2);
+            assert_eq!(page[0].after.as_deref(), Some("Still outside"));
+            assert!(page[0].outside);
+            assert_eq!(page[1].what, "issue.outside");
+            assert!(page[1].event < confirmed.event);
+        }
+    }
+}
+
+#[test]
+fn a_filtered_page_skips_other_authors_and_looks_for_no_undo_of_a_comment() {
+    let b = Bench::quick();
+    common::seed(
+        &b,
+        "seed",
+        "WITH RECURSIVE n(i) AS (
+        SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 100000)
+        INSERT INTO events(id, at, actor, kind, before, after, op, step)
+        SELECT i+100, i, CASE i % 2000 WHEN 1 THEN 'owner' WHEN 2 THEN 'crew:1' ELSE 'system' END,
+               'comment.add', 'null', 'null', 'comment', i+100 FROM n",
+    );
+    let asked = common::listen_to_reading(&b);
+    for by in [HistoryBy::Owner, HistoryBy::Agents] {
+        let lines = b.store.history_by(None, Some(100101), 50, by).unwrap();
+        assert_eq!(lines.len(), 50);
+        assert!(lines.iter().all(|line| !line.can_undo && !line.undone));
+    }
+    let queries = asked.lock().unwrap().clone();
+    let pages: Vec<_> = queries
+        .iter()
+        .filter(|q| q.contains("ORDER BY events.id DESC LIMIT"))
+        .collect();
+    assert_eq!(pages.len(), 2);
+    for sql in pages {
+        let plan = common::plan(&b, sql, Some(100101));
+        assert!(
+            plan.iter().any(
+                |s| s.contains("SEARCH events USING INDEX history_by") && s.contains("rowid<?")
+            ),
+            "{plan:?}"
+        );
+        assert!(!plan.iter().any(|s| s.contains("TEMP B-TREE")), "{plan:?}");
+    }
+    assert!(!queries.iter().any(|q| q.contains("WHERE undoes =")));
+    // All fifty comments from the crew have the same author.
+    let names = queries
+        .iter()
+        .filter(|q| q.contains("SELECT name FROM crew WHERE id"))
+        .count();
+    assert!(names <= 1, "{names} lookups for one author");
+}
+
 // ---- Likely duplicates ----
 
 fn alike(b: &Bench, title: &str, parent: Option<&str>) -> Vec<String> {
@@ -470,6 +575,27 @@ fn after_a_sleep_whoever_counts_the_time_is_told_that_it_stood_still() {
     let after = b.store.spent(&id).unwrap();
     assert!(after.counting && after.ms < 15 * MINUTE, "{after:?}");
     assert!(ends() > ended + 5 * 60 * MINUTE, "{}", ends());
+}
+
+#[test]
+fn setting_the_clock_back_keeps_work_already_done_before_the_next_tick() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.pass(10 * MINUTE);
+    b.clock.advance(-60 * MINUTE);
+    for _ in 0..2 {
+        assert_eq!(
+            b.store.spent(&id).unwrap(),
+            Spent {
+                ms: 10 * MINUTE,
+                counting: true
+            }
+        );
+        assert_eq!(b.store.time_spent(&id).unwrap(), 10 * MINUTE);
+        b.store.tick().unwrap();
+    }
 }
 
 // ---- An issue as Markdown ----

@@ -32,9 +32,8 @@ type Label = (Option<String>, String);
 const TRASHED_FILE: &str = "a file that is in the trash";
 
 impl Store {
-    /// What happened to an issue, or without one everything that did, the newest
-    /// first. `before` is the number of an event: only what came before that one is
-    /// given.
+    /// The history of one issue or all of it, newest first, leaving out draft saves.
+    /// `before` is the number of an event. Only earlier lines are given.
     pub fn history(
         &self,
         issue: Option<&str>,
@@ -65,17 +64,11 @@ impl Store {
         by: HistoryBy,
     ) -> Result<(Vec<HistoryLine>, crate::Newest), CoreError> {
         at_once(limit as usize, "lines of the history")?;
-        // Who did something is kept as a comment's author is.
-        let theirs = match by {
-            HistoryBy::Everyone | HistoryBy::Local => "",
-            HistoryBy::Agents => "AND actor LIKE 'crew:%'",
-            HistoryBy::Owner => "AND actor = 'owner'",
-        };
         self.read(|conn| {
             let issue = issue
                 .map(|id| find_issue(conn, id).map(|i| i.id))
                 .transpose()?;
-            // The window checks a restart by local event number, even after a clock change.
+            // Local event numbers stay in order even when the clock goes backwards.
             let timed = by != HistoryBy::Local
                 && conn.query_row(
                     "SELECT max(id) IS NOT NULL FROM imported_history",
@@ -102,40 +95,58 @@ impl Store {
             // Read at most one page from each index. The batch itself already appears
             // in the full history, so only an issue needs the extra lookup.
             let mut history = Vec::new();
-            let mut read = |table: &str, event: &str, past: bool| -> Result<(), CoreError> {
-                let (columns, step, filter) = if past {
-                    (
-                        "who,what,before,after,e.outside",
-                        "NULL",
-                        theirs.replace("actor", "who"),
-                    )
+            let mut read = |table: &str, event: &str| -> Result<(), CoreError> {
+                let past = table == "imported_history";
+                let from = if table == "import_issues" {
+                    "import_issues JOIN events ON events.id=import_issues.event"
+                } else {
+                    table
+                };
+                // One issue has its own index. For all local events, use history_by.
+                // Earlier lines can also be by people outside the crew.
+                let theirs = match (past, issue, by) {
+                    (_, _, HistoryBy::Everyone | HistoryBy::Local) => "",
+                    (true, _, HistoryBy::Agents) => "AND who LIKE 'crew:%'",
+                    (true, _, HistoryBy::Owner) => "AND who = 'owner'",
+                    (false, Some(_), HistoryBy::Agents) => "AND actor LIKE 'crew:%'",
+                    (false, Some(_), HistoryBy::Owner) => "AND actor = 'owner'",
+                    (false, None, HistoryBy::Agents) => "AND actor <> 'system' AND (actor = 'owner') = 0",
+                    (false, None, HistoryBy::Owner) => "AND actor <> 'system' AND (actor = 'owner') = 1",
+                };
+                // Even after undo clears the warning, later lines can quote the old words.
+                // The first text of the edit can precede its warning in the same step.
+                let (columns, step, visible) = if past {
+                    ("who,what,before,after,imported_history.outside", "NULL", "")
                 } else {
                     (
-                        "actor,kind,before,after,coalesce(i.outside,0)",
+                        "actor,kind,before,after,coalesce(i.outside,0) OR EXISTS(
+                            SELECT 1 FROM events m WHERE m.issue_id=events.issue_id
+                            AND m.kind='issue.outside' AND m.step <= events.id)",
                         "step",
-                        theirs.to_owned(),
+                        "AND kind <> 'draft.set' AND NOT (kind='issue.outside' AND before=after
+                            AND iif(json_valid(before), before -> 'with' IS NOT NULL, 0))",
                     )
                 };
                 let order = if past {
-                    "e.id ASC".into()
+                    "imported_history.id ASC".into()
                 } else {
                     format!("{event} DESC")
                 };
                 let one = if issue.is_some() {
-                    "AND e.issue_id = ?4"
+                    format!("AND {table}.issue_id = ?4")
                 } else {
-                    ""
+                    String::new()
                 };
                 let (range, sort) = if timed {
-                    (format!("e.at<=?1 AND (e.at,{event})<(?1,?2)"), "e.at DESC,")
+                    (format!("{table}.at<=?1 AND ({table}.at,{event})<(?1,?2)"), format!("{table}.at DESC,"))
                 } else {
-                    (format!("{event}<?2"), "")
+                    (format!("{event}<?2"), String::new())
                 };
                 let sql = format!(
-                    "SELECT {event},e.at,{columns},t.prefix||'-'||i.number,{step},e.issue_id
-                     FROM {table}
-                     LEFT JOIN issues i ON i.id=e.issue_id LEFT JOIN teams t ON t.id=i.team_id
-                     WHERE {range} {one} {filter}
+                    "SELECT {event},{table}.at,{columns},t.prefix||'-'||i.number,{step},{table}.issue_id
+                     FROM {from}
+                     LEFT JOIN issues i ON i.id={table}.issue_id LEFT JOIN teams t ON t.id=i.team_id
+                     WHERE {range} {one} {theirs} {visible}
                      ORDER BY {sort}{order} LIMIT ?3"
                 );
                 let part = match issue {
@@ -145,16 +156,12 @@ impl Store {
                 history.extend(part);
                 Ok(())
             };
-            read("events e", "e.id", false)?;
+            read("events", "events.id")?;
             if issue.is_some() && by != HistoryBy::Agents {
-                read(
-                    "import_issues e JOIN events b ON b.id=e.event",
-                    "e.event",
-                    false,
-                )?;
+                read("import_issues", "import_issues.event")?;
             }
             if timed {
-                read("imported_history e", "-e.id", true)?;
+                read("imported_history", "-imported_history.id")?;
                 history.sort_by_key(|line| std::cmp::Reverse((line.at, line.event)));
             } else if issue.is_some() {
                 history.sort_by_key(|line| std::cmp::Reverse(line.event));
@@ -166,11 +173,21 @@ impl Store {
 }
 
 fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<HistoryLine>, CoreError> {
-    let mut statement = conn.prepare(sql)?;
+    let mut statement = conn.prepare_cached(sql)?;
     let mut rows = statement.query(values)?;
     let mut lines = Vec::new();
     // What one call did stands together, and is judged once.
     let mut verdicts: HashMap<i64, Verdict> = HashMap::new();
+    // An agent can have many lines on one page, all under the same current name.
+    let mut authors = HashMap::<String, String>::new();
+    let mut author = |actor: String| -> Result<String, CoreError> {
+        if let Some(name) = authors.get(&actor) {
+            return Ok(name.clone());
+        }
+        let name = shown(conn, actor.clone())?;
+        authors.insert(actor, name.clone());
+        Ok(name)
+    };
     while let Some(row) = rows.next()? {
         let what: String = row.get(3)?;
         let (event, step): (i64, Option<i64>) = (row.get(0)?, row.get(8)?);
@@ -181,7 +198,7 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
                 event,
                 step: None,
                 at: row.get(1)?,
-                by: shown(conn, row.get(2)?)?,
+                by: author(row.get(2)?)?,
                 issue: row.get(7)?,
                 what,
                 before: side(row.get(4)?),
@@ -211,7 +228,7 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
         let undone_by = verdict
             .as_ref()
             .and_then(|v| v.undone_by.clone())
-            .map(|actor| shown(conn, actor))
+            .map(&mut author)
             .transpose()?;
         let why_not = why_not_in_history(verdict.as_deref(), event);
         let issues = if what == "import.batch" {
@@ -235,7 +252,7 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
             event,
             step,
             at: row.get(1)?,
-            by: shown(conn, row.get(2)?)?,
+            by: author(row.get(2)?)?,
             issue: row.get(7)?,
             outside: was_outside || is_outside || named,
             what,
@@ -366,6 +383,9 @@ fn words(
         };
     }
     let ours = match kind {
+        "issue.outside" => side["outside"]
+            .as_bool()
+            .map(|_| "Includes text from outside the crew".into()),
         "import.batch" => records().map(|n| format!("Imported {n}")),
         "import.page" => records()
             .zip(text("kind"))
@@ -382,7 +402,8 @@ fn words(
             };
             return Ok((said, outside));
         }
-        "account.add" | "project.add" | "status.add" | "crew.add" => text("name"),
+        "account.add" | "account.remove" | "account.rename" | "project.add" | "status.add"
+        | "crew.add" => text("name"),
         "hooks.add" | "hooks.take_away" => text("place"),
         "issue.status" => text("status").map(|status| match (stuck(side), number("pull")) {
             (Some(why), _) => format!("{status}, stuck: {why}"),
@@ -462,7 +483,7 @@ fn words(
             1 => "1 reply older than 7 days".into(),
             _ => format!("{replies} replies older than 7 days"),
         }),
-        "draft.set" | "pref.set" => text("pref"),
+        "pref.set" => text("pref"),
         "owner.name" => text("name"),
         // Before it the one that went, and after it the one that everything has instead.
         "label.join" | "label.unjoin" => {

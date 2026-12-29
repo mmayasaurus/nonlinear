@@ -31,18 +31,19 @@ export interface Asks {
 export class Nonlinear implements Asks {
   #there: There
   #process: ChildProcess
+  /** The finished folder that this one began as a copy of. */
+  readonly finished: string
 
-  private constructor(there: There, process: ChildProcess) {
+  private constructor(there: There, process: ChildProcess, finished: string) {
     this.#there = there
     this.#process = process
+    this.finished = finished
   }
 
-  /** `issues`: how many the bench makes, 5 at least. Without any there are only the team
-      `TST`, `agent-a` and `agent-b`. */
-  static async start(scratch: string, issues = 0): Promise<Nonlinear> {
-    if (issues > 0 && issues < 5) throw new Error('The bench makes 5 issues at least. For fewer, take none and create them.')
-    const { process, there } = await run(scratch, ['new', String(issues)])
-    return new Nonlinear(there, process)
+  /** On a copy of a finished folder, which nobody else has. */
+  static async start(scratch: string, finished: string): Promise<Nonlinear> {
+    const { process, there } = await run(scratch, ['copy', finished, join(scratch, 'data')])
+    return new Nonlinear(there, process, finished)
   }
 
   /** As the app does it: whatever is asked is still answered. */
@@ -50,7 +51,7 @@ export class Nonlinear implements Asks {
     await this.#end('SIGTERM')
   }
 
-  /** As a power cut does it. */
+  /** Stops the server at once, without giving it time to close the database. */
   async kill() {
     await this.#end('SIGKILL')
   }
@@ -131,6 +132,34 @@ export class Nonlinear implements Asks {
   }
 }
 
+/** So long tests get copies of the same finished folder, in milliseconds. All that is in it
+    happened until it was made. After two minutes without a server the core takes it that the Mac
+    was asleep, and counts from anew (`GAP` in crates/core/src/clock.rs). A run takes far longer. */
+const FRESH = 60_000
+
+/** Finished data folders, one for each number of issues, made when a test first needs one. */
+class Finished {
+  readonly scratch: string
+  #made = new Map<number, { folder: string; at: number }>()
+
+  constructor(scratch: string) {
+    this.scratch = scratch
+  }
+
+  /** `issues`: how many the bench makes, 5 at least. Without any there are only the team
+      `TST`, `agent-a` and `agent-b`. */
+  async with(issues: number): Promise<string> {
+    if (issues > 0 && issues < 5) throw new Error('The bench makes 5 issues at least. For fewer, take none and create them.')
+    const there = this.#made.get(issues)
+    if (there && Date.now() - there.at < FRESH) return there.folder
+    const { process, there: { folder } } = await run(this.scratch, ['finish', String(issues)])
+    if (process.exitCode === null) await new Promise((resolve) => process.once('exit', resolve))
+    this.#made.set(issues, { folder, at: Date.now() })
+    if (there) rmSync(there.folder, { recursive: true, force: true })
+    return folder
+  }
+}
+
 async function run(scratch: string, words: string[]): Promise<{ process: ChildProcess; there: There }> {
   if (!existsSync(program)) {
     throw new Error('The server for these tests isn’t built. Run `npm run test-copy` in web/ first.')
@@ -141,7 +170,8 @@ async function run(scratch: string, words: string[]): Promise<{ process: ChildPr
   process.stderr.on('data', (piece: Buffer) => (log = (log + piece.toString()).slice(-4_000)))
   const line = await new Promise<string>((resolve, reject) => {
     createInterface(process.stdout).once('line', resolve)
-    process.once('exit', (code) => {
+    // Not `exit`: that can come before its last line has been read.
+    process.once('close', (code) => {
       reject(new Error(`the test copy ended with ${String(code)}: ${log}`))
     })
   })
@@ -150,15 +180,15 @@ async function run(scratch: string, words: string[]): Promise<{ process: ChildPr
 
 const kinds: Record<string, string> = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.ttf': 'font/ttf', '.woff2': 'font/woff2' }
 
-/** The page for development comes from its own folder, but at the server's address and under
+/** A page for development comes from its own folder, but at the server's address and under
     the server's rules. */
-async function takeDevPage(page: Page, address: string) {
-  const folder = join(web, 'node_modules/.dev')
+async function takeDevPage(page: Page, address: string, shows: 'dev' | 'shell') {
+  const folder = join(web, `node_modules/.${shows}`)
   await page.route(
     (url) => url.origin === address && !url.pathname.startsWith('/v1/'),
     async (route) => {
       const { pathname } = new URL(route.request().url())
-      const file = pathname.startsWith('/assets/') ? pathname.slice(1) : 'dev.html'
+      const file = pathname.startsWith('/assets/') ? pathname.slice(1) : `${shows}.html`
       const ending = /\.\w+$/.exec(file)?.[0] ?? ''
       if (!existsSync(join(folder, file))) return route.fulfill({ status: 404, headers: { 'Content-Security-Policy': POLICY } })
       await route.fulfill({
@@ -171,8 +201,9 @@ async function takeDevPage(page: Page, address: string) {
 
 interface OpenWindow {
   path?: string
-  /** `dev`: the page that tries out the store. Else it is the one that ships. */
-  shows?: 'window' | 'dev'
+  /** `dev`: the page that tries out the store. `shell`: the window around screens that are
+      made up. Else it is the one that ships. */
+  shows?: 'window' | 'dev' | 'shell'
   /** The size of the page: the usual one, or the smallest that a window can have. */
   size?: 'usual' | 'least'
   /** Light or dark, as the Mac is. */
@@ -230,15 +261,33 @@ interface Tools {
   openWindow: (how?: OpenWindow) => Promise<Page>
 }
 
-export const test = base.extend<Tools>({
-  issues: [0, { option: true }],
-  nonlinear: async ({ issues }, use) => {
-    const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'nonlinear-window-')))
-    const nonlinear = await Nonlinear.start(scratch, issues)
-    await use(nonlinear)
-    await nonlinear.stop()
+/** What the tests of one worker share. */
+interface Shared {
+  finished: Finished
+}
+
+async function inScratch(parent: string, use: (scratch: string) => Promise<void>) {
+  const scratch = realpathSync(mkdtempSync(join(parent, 'nonlinear-window-')))
+  try {
+    await use(scratch)
+  } finally {
     rmSync(scratch, { recursive: true, force: true })
-  },
+  }
+}
+
+export const test = base.extend<Tools, Shared>({
+  finished: [
+    // eslint-disable-next-line no-empty-pattern -- Playwright wants to see what it takes
+    async ({}, use) => inScratch(tmpdir(), (scratch) => use(new Finished(scratch))),
+    { scope: 'worker' },
+  ],
+  issues: [0, { option: true }],
+  nonlinear: async ({ issues, finished }, use) =>
+    inScratch(finished.scratch, async (scratch) => {
+      const nonlinear = await Nonlinear.start(scratch, await finished.with(issues))
+      await use(nonlinear)
+      await nonlinear.stop()
+    }),
   openWindow: async ({ browser, nonlinear }, use) => {
     const complaints: string[] = []
     const open: Page[] = []
@@ -270,7 +319,7 @@ export const test = base.extend<Tools>({
       page.on('pageerror', (error) => {
         says(`error: ${error.message}`)
       })
-      if (shows === 'dev') await takeDevPage(page, nonlinear.address)
+      if (shows !== 'window') await takeDevPage(page, nonlinear.address, shows)
       await page.goto(nonlinear.address + path)
       open.push(page)
       return page

@@ -5,20 +5,21 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use axum::http::{StatusCode, Uri};
-use nonlinear_core::{CoreError, Ctx, new_key};
-use nonlinear_wire::{CopyKind, WindowOp, is_readable_line};
+use nonlinear_core::{CoreError, Ctx, FOR_OTHERS, new_key, others_in_copy};
+use nonlinear_wire::{CopyKind, GO_BACK_PAGE, KeptCopies, Part, WindowOp, is_readable_line};
 use serde_json::{Value, json};
 use tokio::task;
 
 use crate::auth::Address;
+use crate::backups;
 use crate::copies::{For, plain_name};
 use crate::desk::{AtIt, Desk};
 use crate::door::{App, blocking};
-use crate::github;
+use crate::inside::Inside;
 use crate::listen::Link;
 use crate::programs::Places;
 use crate::refusal::Refusal;
-use crate::{accounts, hooks};
+use crate::{accounts, github, hooks, removed};
 
 /// What the window's key starts with.
 pub(crate) const STARTS: &str = "nlw_";
@@ -84,6 +85,9 @@ pub(crate) async fn answer(
             .await?;
             *newest = Some(at);
             value(Ok(lines))
+        }
+        WindowOp::HasEvent(seen) => {
+            at_the_store(app, move |app| value(app.store.has_event(&seen))).await
         }
         WindowOp::ChangesSince { at } => {
             at_the_store(app, move |app| value(app.live.since(&app.store, at))).await
@@ -178,6 +182,35 @@ pub(crate) async fn answer(
         WindowOp::AddAccount(new) => {
             at_the_store(app, move |app| Ok(json!(accounts::add(app, &ctx, &new)?))).await
         }
+        WindowOp::RenameAccount { account, label } => {
+            at_the_store(app, move |app| {
+                value(app.store.rename_account(&ctx, account, &label))
+            })
+            .await
+        }
+        WindowOp::MoveCrew { crew, account } => {
+            at_the_store(app, move |app| {
+                value(app.store.move_crew(&ctx, &crew, account))
+            })
+            .await
+        }
+        WindowOp::RemoveAccount { account, moves } => {
+            // All of it in one piece of work, which goes on if nobody waits for it any more. But
+            // it keeps its place among the calls only until the list has changed.
+            let place = Arc::clone(&app.at_once).acquire_owned().await.ok();
+            let its = Arc::clone(&app);
+            let work = blocking(move || {
+                its.in_place()?;
+                let done = removed::from_the_list(&its, &ctx, account, &moves);
+                drop(place);
+                done?;
+                Ok(json!(removed::clear_away(&its, account)))
+            });
+            tokio::select! {
+                answer = work => answer?,
+                () = app.live.over() => Err(CoreError::Stopping.into()),
+            }
+        }
         WindowOp::Hooks => {
             at_the_store(app, |app| {
                 let Some(places) = &app.settings.places else {
@@ -259,6 +292,13 @@ pub(crate) async fn answer(
             .await
         }
         WindowOp::NewWindow { address } => {
+            // The Mac would show that address in the Nonlinear of every day.
+            if app.is_only_looked_at() {
+                return Err(Refusal::invalid(
+                    "A backup that is looked into has only this one window, so no other was \
+                     opened.",
+                ));
+            }
             is_ours(&address)?;
             let turn = app.busy.with("new window")?;
             ask(&app, window, turn, nothing_first, move |desk, ()| {
@@ -285,6 +325,100 @@ pub(crate) async fn answer(
             })
             .await
         }
+        WindowOp::LookInside { backup } => {
+            // A large backup takes a while to copy.
+            takes_its_time(link);
+            let turn = app.busy.with("look inside")?;
+            let desk = Arc::clone(&window.desk);
+            let looked = task::spawn_blocking(move || {
+                let looked = Inside::look(&app, &desk, &backup);
+                drop(turn);
+                looked
+            });
+            looked.await.map_err(|_| Refusal::crashed())??;
+            Ok(Value::Null)
+        }
+        WindowOp::KeptInCopies => {
+            only_in_a_copy(&app)?;
+            at_the_store(app, |app| {
+                let folder = app.store.dir().join(FOR_OTHERS);
+                let files = app.copies.changed_by_the_owner(&app.store);
+                let others = others_in_copy(app.store.dir());
+                Ok(json!(KeptCopies {
+                    folder,
+                    files: u32::try_from(files).unwrap_or(u32::MAX),
+                    others: u32::try_from(others).unwrap_or(u32::MAX),
+                }))
+            })
+            .await
+        }
+        WindowOp::AskToGoBack => {
+            only_in_a_copy(&app)?;
+            let CopyKind::Backup { of } = window.copy else {
+                return Err(not_a_copy());
+            };
+            let turn = app.busy.with("ask to go back")?;
+            ask(&app, window, turn, nothing_first, move |desk, ()| {
+                desk.new_window(&format!("{GO_BACK_PAGE}{of}"))
+                    .map(|()| Value::Null)
+            })
+            .await
+        }
+        WindowOp::Backups => at_the_store(app, |app| value_of(backups::view(app))).await,
+        WindowOp::LookAtFolder { folder } => {
+            at_the_store(app, move |app| value_of(Ok(backups::look_at(app, &folder)))).await
+        }
+        WindowOp::ShowBackups => {
+            let turn = app.busy.with("show backups")?;
+            let folder = |app: &App| Ok(app.store.dir().join("backups"));
+            ask(&app, window, turn, folder, |desk, folder| {
+                desk.show_in_finder(&folder).map(|()| Value::Null)
+            })
+            .await
+        }
+        WindowOp::ShowFromBefore { name } => {
+            let turn = app.busy.with("show from before")?;
+            let folder = move |app: &App| backups::from_before(app, &name);
+            ask(&app, window, turn, folder, |desk, folder| {
+                desk.show_in_finder(&folder).map(|()| Value::Null)
+            })
+            .await
+        }
+        WindowOp::TakeAwayLeftover => {
+            at_the_store(app, |app| {
+                let stay = app.store.take_away_what_going_back_left()?;
+                app.live.name(Part::Backups);
+                Ok(json!(stay.len()))
+            })
+            .await
+        }
+        WindowOp::BeforeGoingBack { backup } => {
+            at_the_store(app, move |app| {
+                value_of(backups::before_going_back(app, &backup))
+            })
+            .await
+        }
+        WindowOp::GoBack { backup } => {
+            // A large backup takes a while to copy.
+            takes_its_time(link);
+            let turn = app.busy.with("go back")?;
+            let desk = Arc::clone(&window.desk);
+            let gone = task::spawn_blocking(move || {
+                let gone = backups::go_back(&app, &desk, &backup);
+                drop(turn);
+                gone
+            });
+            gone.await.map_err(|_| Refusal::crashed())??;
+            Ok(Value::Null)
+        }
+        WindowOp::CloseCopy => {
+            only_in_a_copy(&app)?;
+            let (desk, port) = (Arc::clone(&window.desk), app.here.port);
+            // Nobody waits for it: this server ends with its window, and whoever asked gets
+            // the answer first.
+            task::spawn_blocking(move || desk.close_copy(port));
+            Ok(Value::Null)
+        }
         WindowOp::MacShows => {
             let turn = app.busy.soon_with("look at notices").await?;
             ask(&app, window, turn, nothing_first, |desk, ()| {
@@ -308,6 +442,25 @@ pub(crate) async fn answer(
             .await
         }
     }
+}
+
+/// Refuses what only the window of a backup can ask for.
+fn only_in_a_copy(app: &App) -> Result<(), Refusal> {
+    if app.is_only_looked_at() {
+        return Ok(());
+    }
+    Err(not_a_copy())
+}
+
+fn not_a_copy() -> Refusal {
+    Refusal::invalid(
+        "Only the window of a backup that was opened to look into can do that, and this isn't \
+         one. Nothing was done.",
+    )
+}
+
+fn value_of<T: serde::Serialize>(result: Result<T, Refusal>) -> Result<Value, Refusal> {
+    Ok(serde_json::to_value(result?).map_err(CoreError::from)?)
 }
 
 /// Where the AI programs and their settings are, for whoever changes something there.

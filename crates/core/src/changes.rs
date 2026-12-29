@@ -133,7 +133,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         | "pull.new" => (&[], Others::None),
         // The name is on the mark of each of its pull requests.
         "repo.name" => (&[], Others::OfRepo),
-        "issue.create" | "issue.status" => (&[], Others::Tied),
+        "issue.create" | "issue.outside" | "issue.status" => (&[], Others::Tied),
         "issue.parent" => (&[], Others::Parents),
         "claim.end" | "claim.start" => (&[], Others::SameFiles),
         "issue.touches" => (&[], Others::AtWork),
@@ -163,12 +163,11 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         | "project.shown_name"
         | "project.starts_on"
         | "project.state" => (&[Part::Projects], Others::None),
-        "account.add" | "crew.account" | "crew.add" | "crew.family" | "crew.key"
-        | "crew.portrait" | "crew.strengths" | "crew.teams" | "hooks.add" | "hooks.take_away"
-        | "session.clear" | "session.continue" | "session.end" | "session.lapse"
-        | "session.run" | "session.run_end" | "session.start" | "session.take_over" => {
-            (&[Part::Crew], Others::None)
-        }
+        "account.add" | "account.remove" | "account.rename" | "crew.account" | "crew.add"
+        | "crew.family" | "crew.key" | "crew.portrait" | "crew.strengths" | "crew.teams"
+        | "hooks.add" | "hooks.take_away" | "session.clear" | "session.continue"
+        | "session.end" | "session.lapse" | "session.run" | "session.run_end" | "session.start"
+        | "session.take_over" => (&[Part::Crew], Others::None),
         // The name is also on what they lead, wrote and asked.
         "crew.rename" => (
             &[
@@ -285,10 +284,18 @@ pub(crate) fn newest(conn: &Connection) -> Result<Newest, CoreError> {
 }
 
 impl Store {
-    /// The newest event, with when it was and of which kind it is, as its line of the
-    /// history says it. Event 0 if nothing has happened yet.
+    /// The newest event, including draft saves, with its time and kind.
+    /// Event 0 if nothing has happened yet.
     pub fn newest(&self) -> Result<Newest, CoreError> {
         self.read(newest)
+    }
+
+    /// After a restart the last event a window saw might be a draft, absent from history.
+    pub fn has_event(&self, seen: &Newest) -> Result<bool, CoreError> {
+        self.read(|conn| {
+            let sql = "SELECT EXISTS(SELECT 1 FROM events WHERE id = ?1 AND at = ?2 AND kind = ?3)";
+            Ok(conn.query_row(sql, (seen.event, seen.at, &seen.what), |r| r.get(0))?)
+        })
     }
 
     /// Which issues and which other parts changed after this event. It names whatever

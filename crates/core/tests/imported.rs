@@ -1311,6 +1311,50 @@ fn a_local_issue_marks_each_name_from_outside() {
 }
 
 #[test]
+fn the_label_warning_follows_the_labels_on_an_outside_issue() {
+    let b = loaded();
+    let s = &b.store;
+    let mut n = new_issue("From outside");
+    n.outside = true;
+    let id = s.create_issue(&owner_ctx(), n, true).unwrap();
+    for (name, marked) in [("Here", false), ("Small", true)] {
+        s.add_label(&owner_ctx(), &id, name).unwrap();
+        let v = s.view_issue(&id).unwrap();
+        assert!(v.outside);
+        assert_eq!(v.labels_outside.contains(&true), marked);
+        let labels = format!(
+            "Labels:\n{}",
+            nonlinear_wire::quoted_from(&v.labels.join("\n"), marked)
+        );
+        for text in [
+            nonlinear_wire::Show::new(None).view(&v),
+            s.brief(&owner_ctx(), &id, None).unwrap(),
+        ] {
+            assert!(text.contains(&labels), "{text}");
+        }
+    }
+}
+
+#[test]
+fn a_local_outside_warning_survives_a_changed_copy() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = batch();
+    d.issues[0].by = By::Owner;
+    s.import(&owner_ctx(), d.clone()).unwrap();
+    let title = json!(d.issues[0].title);
+    let mark = common::edits::change(Field::Title, title.clone(), title);
+    s.edit_issue(&owner_ctx(), ID, &[mark], Default::default(), true)
+        .unwrap();
+    assert!(s.view_issue(ID).unwrap().outside);
+    d.issues[0].title.push('!');
+    s.import(&owner_ctx(), d).unwrap();
+    let v = s.view_issue(ID).unwrap();
+    assert!(v.outside);
+    assert_eq!(v.title, "Vanishingtitle");
+}
+
+#[test]
 fn a_person_is_quoted_only_once() {
     let b = loaded();
     let text = nonlinear_wire::Show::new(None).view(&b.store.view_issue(ID).unwrap());
@@ -1371,6 +1415,12 @@ fn only_the_author_marks_these_words() {
     let v = s.view_issue(ID).unwrap();
     let link = &s.links(ID).unwrap()[0];
     let history = s.history(Some(ID), None, 10).unwrap();
+    let hits = s.search("test", 10).unwrap();
+    let file = hits
+        .iter()
+        .find(|hit| hit.file == Some(v.attachments[0].id))
+        .unwrap();
+    assert!(file.outside);
     assert_eq!(
         [
             v.outside,
@@ -1787,29 +1837,32 @@ fn a_waiting_relation_warns_once_even_if_its_end_goes_for_good() {
 
 #[test]
 fn local_circles_name_both_ends_and_leave_the_rest() {
-    let b = Bench::empty();
-    let s = &b.store;
-    s.import(&owner_ctx(), two_issues()).unwrap();
-    set(&b, "TST-8", Field::Parent, json!(null), json!(ID)).unwrap();
-    s.relate(&owner_ctx(), "TST-8", "blocks", ID).unwrap();
-    let mut d = ties();
-    d.comments = batch().comments;
-    d.comments[0].body = "More".into();
-    let r = s.import(&owner_ctx(), d.clone()).unwrap();
-    assert_eq!((r.changed, r.warnings.len()), (1, 2), "{r:?}");
-    assert!(
-        r.warnings
-            .iter()
-            .all(|w| w.contains(ID) && w.contains("TST-8")),
-        "{r:?}"
-    );
-    assert_eq!(s.view_issue(ID).unwrap().comments[0].body, "More");
-    let mut relation = d.clone();
-    relation.parents.clear();
-    quiet_copy(&b, &relation);
-    set(&b, "TST-8", Field::Parent, json!(ID), json!(null)).unwrap();
-    s.unrelate(&owner_ctx(), "TST-8", "blocks", ID).unwrap();
-    assert_eq!(s.import(&owner_ctx(), d).unwrap().changed, 2);
+    for kind in ["blocks", "duplicate"] {
+        let b = Bench::empty();
+        let s = &b.store;
+        s.import(&owner_ctx(), two_issues()).unwrap();
+        set(&b, "TST-8", Field::Parent, json!(null), json!(ID)).unwrap();
+        s.relate(&owner_ctx(), "TST-8", kind, ID).unwrap();
+        let mut d = ties();
+        d.relations[0].kind = kind.into();
+        d.comments = batch().comments;
+        d.comments[0].body = "More".into();
+        let r = s.import(&owner_ctx(), d.clone()).unwrap();
+        assert_eq!((r.changed, r.warnings.len()), (1, 2), "{r:?}");
+        assert!(
+            r.warnings
+                .iter()
+                .all(|w| w.contains(ID) && w.contains("TST-8")),
+            "{r:?}"
+        );
+        assert_eq!(s.view_issue(ID).unwrap().comments[0].body, "More");
+        let mut relation = d.clone();
+        relation.parents.clear();
+        quiet_copy(&b, &relation);
+        set(&b, "TST-8", Field::Parent, json!(ID), json!(null)).unwrap();
+        s.unrelate(&owner_ctx(), "TST-8", kind, ID).unwrap();
+        assert_eq!(s.import(&owner_ctx(), d).unwrap().changed, 2);
+    }
 }
 
 #[test]

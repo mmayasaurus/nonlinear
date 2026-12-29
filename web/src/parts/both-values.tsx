@@ -5,6 +5,7 @@ import { AnyWords } from './any-words.tsx'
 import { Button } from './button.tsx'
 import { Answer } from './choices.tsx'
 import { Dialog } from './dialog.tsx'
+import type { ReturnTo } from './hanging.ts'
 import { endOfPart } from './in-parts.ts'
 import { Words } from './long-words.tsx'
 import './both-values.css'
@@ -15,6 +16,12 @@ interface Value {
   onPress: () => void
   /** Whose it is and since when, such as "agent-a set it 1 minute ago". */
   note: ReactNode
+  /** Why this answer can't be given now, such as "Not while Nonlinear doesn’t answer". */
+  off?: string | undefined
+  /** This answer is on its way. It keeps the focus, and can't be pressed again. */
+  isPending?: boolean
+  /** The other answer is on its way. */
+  isDisabled?: boolean
 }
 
 interface LongValue extends Value {
@@ -36,6 +43,8 @@ type BothValuesProps = {
   isOpen: boolean
   /** Closed without an answer. Nothing may be lost then. */
   onClose: () => void
+  /** Where the focus goes if what had it before is gone. Without it: the page itself. */
+  returnTo?: ReturnTo | undefined
 } & (
   | {
       /** Two texts, side by side: what is there, and the other one. */
@@ -57,16 +66,16 @@ type BothValuesProps = {
 
 /** Somebody changed what the owner is changing, or is undoing. Both values are shown, and
     neither goes without a word. No answer has the focus at first, so Enter picks none. */
-export function BothValues({ title, sub, isOpen, onClose, ...values }: BothValuesProps) {
-  const window = { title, isOpen, onClose, close: null, role: 'alertdialog', stays: true } as const
+export function BothValues({ title, sub, isOpen, onClose, returnTo, ...values }: BothValuesProps) {
+  const window = { title, isOpen, onClose, close: null, role: 'alertdialog', stays: true, ...(returnTo && { returnTo }) } as const
   const both = isOpen && 'texts' in values ? values.texts : undefined
   const pieces = useDiffering(both?.[0].text ?? '', both?.[1].text ?? '')
   if ('answers' in values) {
     return (
       <Dialog {...window} sub={sub} width={460}>
         <div className="both-answers">
-          {values.answers.map(({ press, onPress, note, icon }) => (
-            <Answer key={press} icon={icon} note={note} onPress={onPress}>
+          {values.answers.map(({ press, onPress, note, icon, off, isPending, isDisabled }) => (
+            <Answer key={press} icon={icon} note={note} onPress={onPress} off={off} isPending={isPending} isDisabled={isDisabled}>
               {press}
             </Answer>
           ))}
@@ -80,7 +89,7 @@ export function BothValues({ title, sub, isOpen, onClose, ...values }: BothValue
   return (
     <Dialog {...window} sub={sub ?? (about === undefined ? usual : <>{about} {usual}</>)} width={860}>
       <div className="both-texts">
-        {texts.map(({ title: name, face, note, text, press, onPress }, side) => (
+        {texts.map(({ title: name, face, note, text, press, onPress, off, isPending, isDisabled }, side) => (
           <section key={press} className="both-text" aria-label={name}>
             <header>
               {face}
@@ -100,7 +109,9 @@ export function BothValues({ title, sub, isOpen, onClose, ...values }: BothValue
                 pieces={pieces?.[side as 0 | 1]}
               />
             )}
-            <Button onPress={onPress}>{press}</Button>
+            <Button onPress={onPress} off={off} isPending={isPending} isDisabled={isDisabled}>
+              {press}
+            </Button>
           </section>
         ))}
       </div>

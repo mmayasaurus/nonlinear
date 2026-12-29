@@ -142,12 +142,14 @@ export interface Writing {
     field shows from the server, at every draw. The store notes it at the first letter, and the
     edit expects to find that. So what somebody else changes while the owner types comes up as a
     question, and is never written over. What is written is a draft until the server has it. */
-export function useField(what: What, field: Field, shown: string): Writing {
+export function useField(what: What, field: Field, shown: string, draftName: string = field): Writing {
   const store = useStore()
   const about = draftAbout(what)
   const { drafts, states } = useSeen((from) => from.drafts(about))
   const named = JSON.stringify(what)
-  const [draft, state] = [drafts[field], states[field]]
+  // Keep an older draft at its original place until it is sent.
+  const name = drafts[field] ? field : draftName
+  const [draft, state] = [drafts[name], states[name]]
   return useMemo(() => {
     const save = (which: 'typed' | 'shown') => () => {
       store.saveField(JSON.parse(named) as What, field, which)?.catch(() => {
@@ -159,15 +161,15 @@ export function useField(what: What, field: Field, shown: string): Writing {
       isWritten: draft !== undefined,
       state,
       onChange: (text) => {
-        store.write(about, field, text, shown)
+        store.write(about, name, text, shown)
       },
       saveTyped: save('typed'),
       saveShown: save('shown'),
       reset: () => {
-        store.write(about, field, null)
+        store.write(about, name, null)
       },
     }
-  }, [store, about, named, field, shown, draft, state])
+  }, [store, about, named, field, name, shown, draft, state])
 }
 
 /** Every draft there is, for a list of them. The one that was saved last comes first. */
@@ -175,11 +177,11 @@ export function useAllDrafts(): readonly DraftLine[] {
   return useSeen((store) => store.allDrafts())
 }
 
-/** Everything that isn't saved, or only what is about one thing. */
+/** Only this data. The same ID can belong to something else in the earlier data. */
 export function useUnsaved(about?: What): readonly Unsaved[] {
   const all = useSeen((store) => store.unsaved())
   const named = about && JSON.stringify(about)
-  return useMemo(() => (named === undefined ? all : all.filter(({ op }) => isAbout(op, named))), [all, named])
+  return useMemo(() => all.filter(({ before, op }) => before === undefined && (named === undefined || isAbout(op, named))), [all, named])
 }
 
 /** The same of one thing, for a screen that shows all of it by itself: what it is, why, and what
@@ -212,12 +214,12 @@ export interface Sending {
     is there, `<NotSaved />` shows what was refused. */
 export function useSend(): Sending {
   const store = useStore()
-  const unsaved = useUnsaved()
   const [sent, setSent] = useState<{ key: number | undefined; refused?: string; retry?: boolean; warned?: Op }>()
   /** Not the state: a second press can come before anything is drawn again. */
   const isOnItsWay = useRef(false)
-  const one = unsaved.find(({ key }) => key === sent?.key)
   const key = sent?.key
+  // This form still owns its message when the change moves to Not saved.
+  const one = useSeen((store) => store.unsaved().find((change) => change.key === key))
   // Only a no. What waits for Nonlinear is said by the window, and two values are asked about there.
   useLayoutEffect(
     () => (key === undefined ? undefined : store.showsItself((other) => other.key === key && other.needsYou && other.state !== 'changed')),
@@ -228,12 +230,12 @@ export function useSend(): Sending {
   useLayoutEffect(() => {
     if (sent?.retry && !retrying) isOnItsWay.current = false
   }, [sent, retrying])
-  // A refusal goes away if somebody decided about it elsewhere.
-  const refused = sent?.retry
+  // An expired reply counts as saved. The window already says when it was saved.
+  const refused = sent?.retry || one?.before !== undefined
     ? (one?.needsYou ? one.says : undefined)
-    : one || sent?.key === undefined ? sent?.refused : undefined
+    : one?.needsYou || sent?.key === undefined ? sent?.refused : undefined
   const forget = () => {
-    if (one?.needsYou === true) one.drop()
+    if (one?.needsYou && one.before === undefined) one.drop()
     setSent(undefined)
   }
   return {
@@ -242,7 +244,9 @@ export function useSend(): Sending {
     forget,
     send: (op, then) => {
       if (isOnItsWay.current) return
-      if (one?.mayBeDone && one.needsYou) {
+      // Only the owner in Not saved can take an earlier change along or let it go.
+      if (one?.before !== undefined && same(one.op, op)) return
+      if (one?.before === undefined && one?.mayBeDone && one.needsYou) {
         if (same(one.op, op)) {
           isOnItsWay.current = true
           setSent({ key: one.key, retry: true })

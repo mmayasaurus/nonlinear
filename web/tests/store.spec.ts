@@ -78,6 +78,9 @@ test('the server is stopped hard and comes back: what was typed meanwhile is sav
   await twoIssues(nonlinear.call)
   const page = await openWindow({ shows: 'dev', mayComplain: true })
   await expect(page.getByRole('status').first()).toHaveText('here')
+  // This is the last event the window saw. It is absent from the history after a restart.
+  await page.getByRole('textbox', { name: 'A comment' }).fill('Half')
+  await expect(page.getByLabel('The draft')).toHaveText('saved')
   await nonlinear.kill()
   await expect(page.getByRole('status').first()).toHaveText('away')
   await expect(page.getByRole('row', { name: 'TST-2' })).toContainText('The second')

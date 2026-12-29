@@ -144,12 +144,14 @@ fn what_starts_the_tools_is_shown_beside_the_hooks() {
         "claude mcp add --scope user --transport stdio nonlinear -- '/a folder/non' mcp"
     );
     let codex = Program::Codex.shown(NON, |name| name == "CODEX_HOME");
+    assert!(codex.text.contains("add `NONLINEAR_CREW`"));
+    assert!(codex.text.contains("sandbox") && codex.text.contains("whole internet"));
     // Codex hands on nothing that isn't named here, not even where the data is.
     assert_eq!(
         codex.mcp,
         "[mcp_servers.nonlinear]\ncommand = \"/a folder/non\"\nargs = [\"mcp\"]\nenv_vars = \
          [\"NONLINEAR_HOME\",\"NONLINEAR_AGENT\",\"FLEET_AGENT\",\"NONLINEAR_SESSION\",\
-         \"NONLINEAR_PROGRAM\",\"CLAUDE_CODE_SESSION_ID\"]"
+         \"NONLINEAR_CREW\",\"NONLINEAR_PROGRAM\",\"CLAUDE_CODE_SESSION_ID\"]"
     );
     assert!(
         codex.text.contains("$CODEX_HOME/config.toml"),
@@ -190,8 +192,9 @@ fn it_says_where_to_type_the_command_and_how_to_see_that_it_worked() {
     for part in [
         "in a terminal, not in a conversation",
         "/mcp in a new conversation",
-        "Without that hook they change nothing, and `next`, `mine` and `whoami` don't work",
-        "unless `non run` has started Claude Code",
+        "Without that hook, give `folder` each time you change something",
+        "If neither the hook nor `non run` is there",
+        "`next`, `mine`, `list --mine` or `whoami`",
     ] {
         assert!(text.contains(part), "{part}: {text}");
     }

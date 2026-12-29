@@ -42,8 +42,9 @@ pub use chats::{
     ChatWait, NewChat, NewChatFile, SaidBy, SaidState, Tuning,
 };
 pub use crew::{
-    AccountView, Accounts, AgentWork, Became, CrewMember, HookChange, HookDoes, HookPlace,
-    HookedPart, Lately, NewAccount, RunsOn, SignedIn,
+    AccountMove, AccountRemoved, AccountView, Accounts, AgentWork, AtWorkOn, Became, CrewMember,
+    CrewName, HookChange, HookDoes, HookPlace, HookedPart, Lately, NewAccount, RunsOn, SignedIn,
+    UsualSignIn, WhichAccount,
 };
 pub use edit::{Change, Edit, Field, Moved, MovedToTeam, NewLabel, NewProject, What};
 pub use hooks::{HOOK, hook_command, hook_groups, is_hook_command};
@@ -60,8 +61,8 @@ pub use rows::{
 };
 pub use seen::number_of;
 pub use server_file::{
-    ACCOUNTS_FOLDER, CHALLENGE_HEADER, CREW_FILE, EVERYDAY_FOLDER, FolderId, Health, NoServer,
-    OWNER_FILE, READ_FILE, SERVER_FILE, ServerFile, hex,
+    ACCOUNTS_FOLDER, CHALLENGE_HEADER, CREW_FILE, CREW_NUMBER, EVERYDAY_FOLDER, FolderId, Health,
+    NoServer, OWNER_FILE, READ_FILE, SERVER_FILE, ServerFile, hex,
 };
 pub use shell::for_a_shell;
 pub use show::{Show, counted, size};
@@ -69,7 +70,7 @@ pub use shown::{hides_in, is_plain, line_shown, text_shown};
 pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, is_readable_line, name_key};
 pub use time::Times;
 pub use trash::{
-    BeforeTrash, DecisionStays, Emptied, FilesThatStay, GoneFile, Holds, RetiredView,
+    BeforeTrash, CameBack, DecisionStays, Emptied, FilesThatStay, GoneFile, Holds, RetiredView,
     SharedProject, ShownInTrash, ToTrash, Trash, TrashId, TrashItem, TrashKind,
 };
 pub use undone::{ChangedSince, HadIt, Undone};
@@ -84,7 +85,10 @@ pub use views::{
     NoticeMove, Outcome, Overlap, ProjectLine, Reported, Role, STATUSES, Shift, Snapshot,
     VersionView, WebLink, status_word,
 };
-pub use window::{AiProgram, MacShows, SignInTo, ToldInPage, WindowOp};
+pub use window::{
+    AiProgram, BackupsView, BeforeGoingBack, Cloud, FromBefore, GO_BACK_PAGE, KeptCopies, Leftover,
+    MacShows, PlaceKind, PlaceState, SecondPlace, SignInTo, Since, ToldInPage, WindowOp,
+};
 // What the screens asked for.
 pub use asked::{Filed, NewFile};
 pub use edit::{Had, Joining};

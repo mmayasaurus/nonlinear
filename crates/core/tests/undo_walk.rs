@@ -861,6 +861,14 @@ fn has_happened(why: &str) -> bool {
         && why.ends_with(" Put it into the trash instead: there you see first what goes along.")
 }
 
+/// The first label might have been brought back by hand since the later join.
+fn a_later_join(why: &str) -> bool {
+    why.starts_with("The label \"")
+        && why.contains("\" was joined into \"")
+        && (why.ends_with("\" since then. Take that back first, then this.")
+            || why.ends_with("\" in the trash again, then take that join back first."))
+}
+
 // ---- With something else in between ----
 
 /// What can stand in the way of a call that is taken back, once others did something. Each of
@@ -912,13 +920,12 @@ fn is_in_the_way(b: &Bench, event: i64, why: &str) -> bool {
         // It is finished by now.
         " is finished, so it can't be stuck.",
         // Two labels were joined, and the second one went on since.
-        " Take that back first, then this.",
-        " in the trash again, then take that join back first.",
         " in the trash again, then take this join back.",
         " Put it back first, then take this back.",
     ];
     has_the_name(why)
         || has_happened(why)
+        || a_later_join(why)
         || ends.iter().any(|end| why.ends_with(end))
         || why.contains("\" belongs to another team than ")
         || why.starts_with("That would make a circle: ")
@@ -1275,9 +1282,16 @@ proptest! {
         // A refusal leaves the earlier calls in place. Replay only what went back.
         let done = &done[done.len() - undone.len()..];
         let mut again = Vec::new();
-        for ((which, .., after), event) in done.iter().zip(undone.iter().rev()) {
+        for ((which, _, there, after), event) in done.iter().zip(undone.iter().rev()) {
+            let at = newest_event(b);
             let events = match goes_back(&walk, *event, retired) {
                 Ok(events) => events,
+                // Replaying the first join makes it newer than the undo of the second.
+                Err(why) if a_later_join(&why) => {
+                    prop_assert_eq!(newest_event(b), at);
+                    prop_assert_eq!(another(there, &values(b), retired), [""; 0]);
+                    break;
+                }
                 Err(why) if has_the_name(&why) || has_happened(&why) => break,
                 Err(why) => panic!("{why}"),
             };
@@ -1353,8 +1367,11 @@ proptest! {
             let mut undone = undo(b, event);
             if happened_to_it {
                 let why = undone.as_ref().map_err(ToString::to_string);
-                let refused =
-                    |why: &String| has_happened(why) || why.ends_with(" is in the trash already.");
+                let refused = |why: &String| {
+                    has_happened(why)
+                        || why.ends_with(" is in the trash already.")
+                        || (why.contains(" is in the trash, and ") && why.ends_with(" went there with it."))
+                };
                 prop_assert!(why.as_ref().is_err_and(refused), "{:?}", why);
             }
             let mut asked = Vec::new();
@@ -1402,7 +1419,11 @@ proptest! {
                     let into = apart.after["into"].as_i64().unwrap();
                     let seen = b.store.before_join(from, into).unwrap();
                     let fresh = b.store.join_labels(&owner_ctx(), from, into, Some(&seen.mark)).unwrap();
-                    let expected = values(b);
+                    let mut expected = values(b);
+                    // A fresh join takes today's rule into the trash. Undoing the
+                    // return puts back the rule the label had there before.
+                    let rule = ["labels".into(), from.to_string(), "pick_one".into()];
+                    expected.insert(rule.clone(), theirs[&rule].clone());
                     undo(b, fresh[0]).unwrap();
                     prop_assert_eq!(another(&now, &values(b), false), [""; 0]);
                     expected
@@ -1866,7 +1887,9 @@ impl Walk {
                             kind: TrashKind::Issue,
                             id,
                         };
-                        b.store.put_all_back(&owner_ctx(), &[one])
+                        b.store
+                            .put_all_back(&owner_ctx(), &[one])
+                            .map(|back| back.events)
                     }
                 };
             }
@@ -2225,6 +2248,25 @@ fn joined_walk(chain: bool, three: bool, turns: &[Turn]) {
         .collect();
     let mut next = first.clone();
     let mut holds = vec![true; joins.len()];
+    let check = |holds: &[bool], when: &str| {
+        let became = |mut label| {
+            for (&(from, into), &active) in joins.iter().zip(holds) {
+                if active && label == from {
+                    label = into;
+                }
+            }
+            label
+        };
+        for (id, labels) in &untouched {
+            let expected: BTreeSet<_> = labels.iter().copied().map(became).collect();
+            let actual: BTreeSet<_> = row(&b, id).labels.into_iter().collect();
+            assert_eq!(actual, expected, "{id} {when}, {holds:?}");
+        }
+        assert!(
+            row(&b, &both).labels.contains(&became(a)),
+            "lost A {when}, {holds:?}"
+        );
+    };
     for turn in turns {
         match *turn {
             Turn::Restore(n) => {
@@ -2267,27 +2309,47 @@ fn joined_walk(chain: bool, three: bool, turns: &[Turn]) {
                         next[n] = done.events[0];
                         holds[n] = !holds[n];
                     }
-                    Err(why) => assert!(is_in_the_way(&b, event, &why.to_string()), "{why}"),
+                    Err(why) => {
+                        assert!(is_in_the_way(&b, event, &why.to_string()), "{why}");
+                        // If a new join would do, only one that was made later can stand in
+                        // the way of doing this one again.
+                        let (from, into) = joins[n];
+                        let anew = b.store.before_join(from, into);
+                        let later = holds[n + 1..].contains(&true);
+                        assert!(holds[n] || anew.is_err() || later, "{why}");
+                    }
                 }
             }
         }
-        let became = |mut label| {
-            for (&(from, into), &active) in joins.iter().zip(&holds) {
-                if active && label == from {
-                    label = into;
-                }
-            }
-            label
-        };
-        for (id, labels) in &untouched {
-            let expected: BTreeSet<_> = labels.iter().copied().map(became).collect();
-            let actual: BTreeSet<_> = row(&b, id).labels.into_iter().collect();
-            assert_eq!(actual, expected, "{id} after {turn:?}, {holds:?}");
+        check(&holds, &format!("after {turn:?}"));
+    }
+    // Wherever that ended: all of it goes back, is done again in the order in which it was made,
+    // and goes back once more. Nothing else stands in the way of that.
+    for (&(from, _), &active) in joins.iter().zip(&holds) {
+        if active && basics(&b).labels.iter().any(|label| label.id == from) {
+            common::bin::trash(&b, TrashKind::Label, from);
         }
-        assert!(
-            row(&b, &both).labels.contains(&became(a)),
-            "lost A after {turn:?}, {holds:?}"
-        );
+    }
+    let turn_around = |event: i64| match undo(&b, event) {
+        Err(CoreError::ChangedSince { shown, .. }) => {
+            b.store.undo(&owner_ctx(), event, Some(&shown))
+        }
+        other => other,
+    };
+    while holds.contains(&true) {
+        // The last one that was done goes first.
+        let (n, _) = (next.iter().enumerate())
+            .filter(|(n, _)| holds[*n])
+            .max_by_key(|(_, event)| **event)
+            .unwrap();
+        next[n] = turn_around(next[n]).unwrap().events[0];
+        holds[n] = false;
+        check(&holds, "on the way back");
+    }
+    for n in (0..joins.len()).chain((0..joins.len()).rev()) {
+        next[n] = turn_around(next[n]).unwrap().events[0];
+        holds[n] = !holds[n];
+        check(&holds, "at the end");
     }
 }
 

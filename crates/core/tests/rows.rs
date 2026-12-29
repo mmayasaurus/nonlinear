@@ -211,6 +211,7 @@ fn what_the_window_asks_reads_no_long_table_through() {
     let heard = std::mem::take(&mut *heard.lock().unwrap());
     assert!(heard.len() > 30, "it was listened to");
     let mut counted = false;
+    let mut history_lookups = 0;
     let with_values = |sql| [plan(&b, sql, None), plan(&b, sql, Some(1))].concat();
     for sql in &heard {
         for step in with_values(sql) {
@@ -219,10 +220,18 @@ fn what_the_window_asks_reads_no_long_table_through() {
             // An index that is made for one look reads all of it too.
             assert!(!step.contains("AUTOMATIC"), "{step}\n{sql}");
             // By event number for local history, by time when there are earlier lines.
-            if sql.contains("AND e.issue_id = ?4") && step.starts_with("SEARCH e ") {
-                let range = if sql.contains("e.at<=") {
+            if let Some(table) =
+                ["events", "import_issues", "imported_history"]
+                    .iter()
+                    .find(|table| {
+                        sql.contains(&format!("AND {table}.issue_id = ?4"))
+                            && step.starts_with(&format!("SEARCH {table} "))
+                    })
+            {
+                history_lookups += 1;
+                let range = if sql.contains(".at<=") {
                     "(issue_id=? AND at<?)"
-                } else if sql.contains("FROM import_issues") {
+                } else if *table == "import_issues" {
                     "(issue_id=? AND event<?)"
                 } else {
                     "events_by_issue (issue_id=? AND rowid<?)"
@@ -236,6 +245,8 @@ fn what_the_window_asks_reads_no_long_table_through() {
         }
     }
     assert!(counted, "nobody counted the comments");
+    // Two local lookups, then the same two and the earlier history, each planned twice.
+    assert_eq!(history_lookups, 10);
 }
 
 /// Nor does whoever opens the trash, though it is looked for in everything.
@@ -786,7 +797,7 @@ fn the_basics_have_everything_that_rows_name_and_no_trash() {
         family: "one".into(),
         portrait: Some("cat".into()),
         strengths: "Tests".into(),
-        account_label: Some("work".into()),
+        account_label: Some("Claude".into()),
         teams: teams.iter().map(|team| (*team).into()).collect(),
     };
     let crew = [
@@ -903,7 +914,7 @@ fn the_basics_have_everything_that_rows_name_and_no_trash() {
         member,
         json!({
             "id": crew[0], "name": "agent-b", "family": "one", "portrait": "cat",
-            "strengths": "Tests", "account": "work", "teams": ["OTH", "TST"],
+            "strengths": "Tests", "account": "Claude", "teams": ["OTH", "TST"],
             "teams_in_trash": ["BIN"],
             "on_shift": false,
         })

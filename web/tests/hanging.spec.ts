@@ -205,12 +205,12 @@ test('what is typed in something that hangs on a card is not for the card', asyn
   await expect(page.getByRole('menu', { name: 'TST-1' })).toBeVisible()
   await keys(page, 'Escape')
   await expect(page.getByRole('menu')).toHaveCount(0)
-  // But one that picks something on a button by its first letter isn't.
+  // On a value too: a letter never picks "agent-a" there while the list is closed.
   const owner = card(page, 'TST-1').getByRole('button', { name: /Owner of TST-1/ })
   await owner.focus()
   await keys(page, 'a')
-  await expect(owner).toContainText('agent-a')
-  await expect(page.locator('.pop')).toHaveCount(0)
+  await expect(page.getByRole('dialog', { name: 'Put it in the trash?' })).toBeVisible()
+  await expect(owner).toHaveText('Nobody')
 })
 
 test('Esc on a picker in a dialog closes the dialog', async ({ page }) => {

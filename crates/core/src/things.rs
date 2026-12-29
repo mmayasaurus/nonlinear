@@ -25,6 +25,17 @@ pub(crate) struct Thing {
 }
 
 impl Thing {
+    /// Somebody of the crew whose row is known already, retired or not.
+    pub(crate) fn crew(id: i64, name: &str) -> Thing {
+        Thing {
+            kind: Kind::Crew,
+            id,
+            team: None,
+            name: format!("\"{name}\""),
+            issue: None,
+        }
+    }
+
     /// Finds it, unless it is in the trash.
     pub(crate) fn find(conn: &Connection, what: &What) -> Result<Thing, CoreError> {
         match what {

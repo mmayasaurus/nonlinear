@@ -1181,6 +1181,8 @@ fn what_each_reply_looks_up_about_questions_uses_an_index() {
 /// The index for the one thing asked about claims that have ended, how a crew
 /// member's last claim on an issue went, used to look at that issue's only.
 const PAST: &str = "claims_by_issue (issue_id=?)";
+/// Of a program whose companion may still report.
+const COMPANIONS: &str = "open_companions";
 
 /// The indexes that hold only what hasn't ended.
 const LIVE: [&str; 4] = [
@@ -1220,9 +1222,34 @@ fn listen(b: &Bench) -> Arc<Mutex<Vec<String>>> {
     heard
 }
 
+#[test]
+fn an_outside_area_uses_the_first_spelling_without_sorting_the_team() {
+    let b = Bench::quick();
+    let mut new = new_issue("First");
+    new.area = Some("Here".into());
+    b.store.create_issue(&owner_ctx(), new, true).unwrap();
+    let statements = listen(&b);
+    let mut new = new_issue("Report");
+    new.area = Some("HERE".into());
+    new.outside = true;
+    let id = b.store.create_issue(&owner_ctx(), new, true).unwrap();
+    assert_eq!(view(&b, &id).area.as_deref(), Some("Here"));
+    let statements = std::mem::take(&mut *statements.lock().unwrap());
+    let sql = statements
+        .iter()
+        .find(|s| s.contains("SELECT area FROM issues"))
+        .unwrap();
+    let how = plan(&b, sql, []);
+    assert!(
+        how.contains("inside_areas (team_id=?)") && !how.contains("TEMP B-TREE"),
+        "{how}"
+    );
+}
+
 /// Every write, tick and sign does the housekeeping first, so none of it may
 /// take longer as ended claims and sessions pile up. Only an agent acting on an
 /// issue nobody has asks about ended claims, and then only that issue's.
+/// An end hook can also look up past sessions of the run it names.
 #[test]
 fn no_write_tick_or_sign_reads_what_has_ended() {
     let b = Bench::new();
@@ -1251,6 +1278,26 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
     b.store
         .end_claim(&owner_ctx(), &id, Some(z.id), b.shown(&id).as_ref())
         .unwrap();
+    let spot = nonlinear_core::Spot::look_up(&nonlinear_wire::Place {
+        program: "program".into(),
+        folder: b.dir.path().into(),
+        worktree: None,
+        session: Some("unknown".into()),
+        program_run: None,
+        settings: None,
+    })
+    .unwrap();
+    for report in [
+        nonlinear_core::Report::Ended,
+        nonlinear_core::Report::Cleared,
+    ] {
+        assert!(
+            !b.store
+                .report(&a.ctx(), "program", &spot, report)
+                .unwrap()
+                .known
+        );
+    }
     // Asleep, a clock set back, and then a claim that runs out.
     b.sleep(GAP + 1);
     b.store.tick().unwrap();
@@ -1296,12 +1343,18 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
         for step in plan(&b, sql, []).lines() {
             // Such as "SEARCH claims USING INDEX ...".
             let table = step.split_whitespace().nth(1).unwrap_or_default();
+            if table == "session_runs" {
+                assert!(step.contains("PRIMARY KEY (run=?)"), "{step}\n{sql}");
+            }
             if !["claims", "sessions"].contains(&table) {
                 continue;
             }
             // What asks for live claims must not go through the ended ones too.
             let indexes = if sql.contains("ended_at IS NULL") {
                 &LIVE[..]
+            } else if sql.contains("companion_heard IS NOT NULL") {
+                // A companion can go on after its shift. This index holds only those.
+                &[COMPANIONS]
             } else {
                 &[PAST]
             };
@@ -1312,7 +1365,7 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
             assert!(index.is_some() || one_row, "{step}\n{sql}");
         }
     }
-    let all = LIVE.iter().chain([&PAST]);
+    let all = LIVE.iter().chain([&PAST, &COMPANIONS]);
     assert_eq!(used, all.collect(), "all of them are needed");
     for index in LIVE {
         let made: String = b

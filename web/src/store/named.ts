@@ -97,7 +97,6 @@ const calls: Record<string, (id: string) => string> = {
   add_label_to_team: () => 'A new label',
   add_crew: () => 'A new crew member',
   rename_crew: () => 'A new name for a crew member',
-  answer: () => 'An answer',
   end_claim: (id) => `The end of the work on ${id}`,
   mark_done: (id) => `The word that ${id} is done`,
   set_second_backup_folder: () => 'The second folder for backups',
@@ -122,7 +121,15 @@ export function nameOfChange(op: Op, basics: Named): string {
     return things.length === 1 ? `${String(names.length)} changes to ${all}` : `Changes to ${all}`
   }
   const name = callName(op)
-  const { id: number, issue, team } = insideOf(op)
+  const { id: number, issue, team, ask, from, to, line, does } = insideOf(op)
+  if (typeof from === 'string' && typeof to === 'string') {
+    if (name === 'relate') return `Linking ${from} and ${to}`
+    if (name === 'unrelate') return `Removing the link between ${from} and ${to}`
+  }
+  if (name === 'change_hooks') return does === 'add' ? 'Adding hooks' : 'Removing hooks'
+  if (name === 'prove' && typeof number === 'string' && typeof line === 'number') return `The proof for line ${String(line)} of ${number}`
+  if (name === 'answer' && typeof ask === 'number') return `Your answer to question ${String(ask)}`
+  if (name === 'reject_report' && typeof ask === 'number') return `Turning down the reported answer to question ${String(ask)}`
   if (name === 'move_to_team' && typeof team === 'string') return `The move to ${team}`
   const id = [number, issue].find((one) => typeof one === 'string')
   return calls[name]?.(id ?? 'an issue') ?? (id === undefined ? 'A change' : `A change to ${id}`)
