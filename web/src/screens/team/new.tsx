@@ -23,8 +23,9 @@ export interface TeamNewProps extends Pick<FromStore, 'useSend' | 'useUnsaved' |
   off?: string | undefined
 }
 
-/** Under these names what was begun is kept, as long as there is no such team. */
-const ABOUT = 'new-team'
+/** Under these names what was begun is kept, as long as there is no such team. Not `new-`, because
+    that is how the drafts of a new issue begin. */
+const ABOUT = 'add-team'
 const NAME = 'name'
 const PREFIX = 'prefix'
 const RULE = 'It takes 1 to 7 letters or digits, and starts with a letter. It can’t be changed later.'

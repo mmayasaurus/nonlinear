@@ -57,6 +57,8 @@ test('what can’t be read in the picks is left out, and takes nothing else alon
 test('a new issue is never taken for an issue that is there', () => {
   expect(idOfNew(aboutNew('a-1'))).toBe('a-1')
   expect(idOfNew('TST-1')).toBeUndefined()
+  // A team that somebody has begun to add.
+  expect(idOfNew('add-team')).toBeUndefined()
   // The store and the core go by dots.
   expect(aboutNew(crypto.randomUUID())).not.toContain('.')
   expect(isNothing(textsIn({}))).toBe(true)
