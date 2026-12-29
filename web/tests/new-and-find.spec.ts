@@ -15,8 +15,17 @@ async function picture(page: Page, name: string) {
 }
 const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click()
 const lastDone = (page: Page) => page.locator('#last-shortcut')
-/** Says what a test asks of the gallery: see `Tried` there. */
-const tryThis = (page: Page, detail: object) => page.evaluate((it) => window.dispatchEvent(new CustomEvent('gallery-try', { detail: it })), detail)
+/** Says what a test asks of the gallery: see `Tried` there. It is back once the page has drawn it,
+    so whatever comes right behind it finds the page as it was asked for. */
+const tryThis = (page: Page, detail: object) =>
+  page.evaluate(
+    (it) =>
+      new Promise<void>((done) => {
+        window.addEventListener('gallery-tried', () => { done() }, { once: true })
+        window.dispatchEvent(new CustomEvent('gallery-try', { detail: it }))
+      }),
+    detail,
+  )
 /** A key as WebKit sends it while an input method takes it: with the code 229, and not as
     one that is being put together. */
 const taken = (page: Page, key: string) =>
