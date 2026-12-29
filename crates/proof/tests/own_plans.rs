@@ -73,10 +73,15 @@ impl Board {
     }
 
     fn runs(&self, words: &[&str]) -> Said {
+        self.runs_from(&Path::new(REPOSITORY).join("scripts/bring-plans.py"), words)
+    }
+
+    /// The same with a copy of the script, for what stands in the script itself.
+    fn runs_from(&self, script: &Path, words: &[&str]) -> Said {
         let mut command = self.agent.command_of("python3", &[]);
         let output = command
             .env("PATH", std::env::var_os("PATH").unwrap())
-            .arg(Path::new(REPOSITORY).join("scripts/bring-plans.py"))
+            .arg(script)
             .arg("--plans")
             .arg(&self.plans)
             .args(["--non", non_program()])
@@ -127,11 +132,16 @@ impl Board {
         let (rows, sections) = text.split_once("\n### ").unwrap();
         let theirs = |section: &&str| !section.starts_with("15/");
         let sections = sections.split("\n### ").filter(theirs);
-        let ours = "15/1\n\n- Question: Which kind of computer does it have to run on?\n\
+        let ours = "15/1\n\n- For: Nobody has to guess what it does there.\n\
+             - Done: Each question has an answer.\n- Done: What failed is mended.\n\
+             - Done: The owner has tried it on their own computer.\n- Question: Which kind of computer does it have to run on?\n\
              - Pick: An ordinary one\n- Choice: Every one\n- Because: Most people have it.\n\
              - Question: May it be tried for an hour?\n- Pick: Yes\n- Choice: No\n\n\
              ### 15/8\n\n- Done: Every test runs there.\n- Done: It takes no longer.\n\
-             - Done: What can't run there is named.\n";
+             - Done: What can't run there is named.\n\n\
+             ### 15/6\n\n- Done: A command works there as it does here.\n\
+             - Done: The owner has used the board there for an hour.\n\n\
+             ### 15/10\n\n- Done: The owner has used all of it there.\n";
         let all: Vec<&str> = [rows, ours].into_iter().chain(sections).collect();
         fs::write(path, all.join("\n### ")).unwrap();
     }
@@ -334,6 +344,194 @@ fn the_plans_come_in_once_and_what_changes_in_them_later_is_told_apart() {
     fs::write(board.plans.join("done.md"), &finished).unwrap();
     let left = board.brings(&[WINDOWS]);
     assert!(left.contains("0 issues were added,"), "{left}");
+}
+
+/// A small board of two projects, brought once, with a server of its own.
+fn brought() -> (Board, BTreeMap<String, Value>) {
+    let board = Board::new();
+    let done = fs::read_to_string(board.plans.join("done.md")).unwrap();
+    let ours = |line: &&str| !["| 15/", "| 1c/"].iter().any(|one| line.starts_with(one));
+    let open = done.lines().filter(ours).collect::<Vec<_>>().join("\n");
+    fs::write(board.plans.join("done.md"), open).unwrap();
+    board.asks_and_says();
+    let row = "| 15/7 | The keys and words of Windows | 15/2 |";
+    board.changes("issues.md", "| 15/7 |", row);
+    board.adds_project(WINDOWS, "");
+    board.adds_project(COPY, "");
+    board.brings(&[WINDOWS]);
+    let issues = board.issues();
+    (board, issues)
+}
+
+const NOTHING: &str = "0 issues were added, 0 changed, 0 questions asked.";
+
+#[test]
+fn what_the_owner_wrote_below_the_line_stays_when_the_plan_changes() {
+    let (board, issues) = brought();
+    let edits = |issue: &Value, to: String| {
+        let change = json!({ "field": "description", "from": issue["description"], "to": to });
+        let edit = json!([{ "what": { "issue": issue["id"] }, "changes": [change] }]);
+        board.owner(json!({ "edit": edit }));
+    };
+    let text = |issue: &Value| issue["description"].as_str().unwrap().to_owned();
+    assert!(text(&issues["15 1"]).starts_with("Nobody has to guess what it does there.\n"));
+
+    let note = "\n\nMy own note.\n\nIt has two parts.";
+    edits(&issues["15 4"], format!("{}{note}", text(&issues["15 4"])));
+    let again = board.brings(&[WINDOWS]);
+    assert!(
+        again.trim().starts_with(NOTHING),
+        "a note is no change: {again}"
+    );
+    board.changes(
+        WINDOWS_PLAN,
+        "### Task 4:",
+        "### Task 4: Programs, one by one",
+    );
+    let changed = board.brings(&[WINDOWS]);
+    assert!(
+        changed.contains("0 issues were added, 1 changed,"),
+        "{changed}"
+    );
+    let now = text(&board.issues()["15 4"]);
+    assert!(now.contains("(\"Programs, one by one\")"), "{now}");
+    assert!(now.ends_with(note), "{now}");
+    let again = board.brings(&[WINDOWS]);
+    assert!(again.trim().starts_with(NOTHING), "{again}");
+
+    // The part above was changed, too: then all of it stays, and that is said each time.
+    let theirs = now.replace("one by one", "all at once");
+    edits(&board.issues()["15 4"], theirs.clone());
+    board.changes(WINDOWS_PLAN, "### Task 4:", "### Task 4: Programs and more");
+    for _ in 0..2 {
+        let left = board.brings(&[WINDOWS]);
+        assert!(left.contains("was changed by somebody"), "{left}");
+        assert!(left.contains(NOTHING), "{left}");
+    }
+    assert_eq!(text(&board.issues()["15 4"]), theirs);
+}
+
+#[test]
+fn two_tasks_that_trade_their_numbers_change_no_issue() {
+    let (board, issues) = brought();
+    let plan = board.plans.join(WINDOWS_PLAN);
+    let text = fs::read_to_string(&plan).unwrap();
+    let traded = text
+        .replace("### Task 4:", "### Task FOUR:")
+        .replace("### Task 5:", "### Task 4:")
+        .replace("### Task FOUR:", "### Task 5:");
+    assert_ne!(text, traded);
+    fs::write(&plan, traded).unwrap();
+    for _ in 0..2 {
+        let said = board.brings(&[WINDOWS]);
+        for task in ["15 4", "15 5"] {
+            let identity = issues[task]["id"].as_str().unwrap();
+            assert!(
+                said.contains(&format!("look     {identity} was brought for")),
+                "{said}"
+            );
+        }
+        assert!(said.contains(NOTHING), "{said}");
+    }
+    let now = board.issues();
+    for task in ["15 4", "15 5"] {
+        for field in ["title", "description", "done_means"] {
+            assert_eq!(now[task][field], issues[task][field], "{task}");
+        }
+    }
+
+    // A new task that takes a number, with the old one behind it under the next.
+    let text = text.replace("### Task 4:", "### Task 4: Something new\n\n### Task 4x:");
+    fs::write(&plan, text.replace("Task 4x:", "Task 4b:")).unwrap();
+    let rows = "| 15/4 | Something that nobody has thought of | nothing |\n| 15/4b | | nothing |";
+    board.changes("issues.md", "| 15/4 |", rows);
+    let lines = "### 15/4\n\n- Done: It is new.\n\n### 15/4b\n\n- Done: It is there.\n\n### 15/8";
+    board.changes("issues.md", "### 15/8", lines);
+    let said = board.brings(&[WINDOWS]);
+    assert!(said.contains("look     15/4b wasn't added"), "{said}");
+    assert!(said.contains(NOTHING), "{said}");
+    assert_eq!(board.issues().len(), issues.len());
+}
+
+#[test]
+fn what_comes_back_from_the_trash_blocks_again_and_never_twice() {
+    let (board, issues) = brought();
+    let waits = |issues: &BTreeMap<String, Value>| issues["15 7"]["blocked_by"].clone();
+    assert_eq!(waits(&issues), json!([issues["15 2"]["id"]]));
+    let thrown = json!([{ "kind": "issue", "id": issues["15 2"]["id"] }]);
+    board.owner(json!({ "owner": { "trash": thrown } }));
+    // The issue comes again as another one, and whoever waited for the first waits for it.
+    let said = board.brings(&[WINDOWS]);
+    assert!(said.contains("1 issues were added, "), "{said}");
+    let now = board.issues();
+    assert_ne!(now["15 2"]["id"], issues["15 2"]["id"]);
+    let blocked = waits(&now);
+    assert!(
+        blocked.as_array().unwrap().contains(&now["15 2"]["id"]),
+        "{blocked}"
+    );
+    let again = board.brings(&[WINDOWS]);
+    assert!(again.trim().starts_with(NOTHING), "{again}");
+
+    // Taken out of the trash, there are two for one task. The script stops and names both.
+    board.owner(json!({ "owner": { "put_back": thrown } }));
+    let both = board.runs(&["--do", "--only", WINDOWS]);
+    assert_eq!(both.code, Some(1), "{both:?}");
+    for one in [&now["15 2"]["id"], &issues["15 2"]["id"]] {
+        assert!(both.err.contains(one.as_str().unwrap()), "{both:?}");
+    }
+    assert!(both.err.contains("left out"), "{both:?}");
+}
+
+#[test]
+fn a_task_that_belongs_to_another_project_takes_its_issue_along() {
+    let (board, issues) = brought();
+    // Which project a task is in stands in the script. So this one gets a copy of the script.
+    let script = fs::read_to_string(Path::new(REPOSITORY).join("scripts/bring-plans.py")).unwrap();
+    let row = "(\"Nonlinear on Windows\", \"15\", \"1-10\", \"10\", \"\")";
+    assert_eq!(script.matches(row).count(), 1);
+    let split = "(\"Nonlinear on Windows\", \"15\", \"1-8\", \"8\", \"\"), \
+                 (\"The app on Windows\", \"15\", \"9-10\", \"10\", \"\")";
+    let copy = board.plans.join("bring-plans.py");
+    fs::write(&copy, script.replace(row, split)).unwrap();
+    board.adds_project("The app on Windows", "");
+    let number = |name: &str| {
+        let projects = board.agent.ok(&["projects"]);
+        let all = projects.as_array().unwrap();
+        all.iter().find(|one| one["name"] == name).unwrap()["id"].clone()
+    };
+    // The owner has moved one of the two to a third project. That stays.
+    let elsewhere = json!([{ "what": { "issue": issues["15 10"]["id"] }, "changes": [
+        { "field": "project", "from": issues["15 10"]["project"], "to": number(COPY) },
+    ] }]);
+    board.owner(json!({ "edit": elsewhere }));
+    let words = ["--do", "--only", WINDOWS, "--only", "The app on Windows"];
+    let said = board.runs_from(&copy, &words);
+    assert_eq!(said.code, Some(0), "{said:?}");
+    assert!(
+        said.out
+            .contains("goes to the project \"The app on Windows\""),
+        "{said:?}"
+    );
+    let now = board.issues();
+    assert_eq!(now["15 9"]["project"], number("The app on Windows"));
+    assert_eq!(now["15 8"]["project"], issues["15 8"]["project"]);
+    assert_eq!(now["15 10"]["project"], number(COPY));
+    let again = board.runs_from(&copy, &words);
+    assert!(again.out.trim().starts_with(NOTHING), "{again:?}");
+}
+
+#[test]
+fn nothing_is_brought_as_long_as_a_line_says_too_little() {
+    let board = Board::new();
+    board.adds_project(WINDOWS, "");
+    board.asks_and_says();
+    let line = "- Done: It goes only with decision 5.";
+    board.changes_after("issues.md", "### 15/8", "- Done:", line);
+    let said = board.runs(&["--do", "--only", WINDOWS]);
+    assert_eq!(said.code, Some(1), "{said:?}");
+    assert!(said.err.contains("decision 5"), "{said:?}");
+    assert!(board.issues().is_empty());
 }
 
 /// What the owner sees before the real run. Prints ten issues, and how long it took.
