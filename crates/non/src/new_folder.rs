@@ -1,7 +1,8 @@
 //! A name that stands in the file of a folder counts there only once the owner has said so.
 //! Such a file can come along with somebody else's repository. So before anything is done under
 //! that name, the server is asked about it, with the key that only looks. The server knows what
-//! the owner has said, and asks them if they haven't said anything yet.
+//! the owner has said. If they haven't said anything yet, it asks them, or lets the name count if
+//! they haven't turned that on.
 //!
 //! A name that was said in any other way isn't asked about.
 

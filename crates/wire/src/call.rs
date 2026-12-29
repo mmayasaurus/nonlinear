@@ -138,10 +138,11 @@ pub enum Op {
     },
     /// Whether a name counts that stands in the file of a folder. `folder` is where that folder
     /// really is, and `repo` what git keeps for the whole repository, if the file is at the top
-    /// of one. If the owner has to say so first, this asks them, once. Answers a `NameCounts`.
+    /// of one. If the owner has turned that on and hasn't said so yet, this asks them, once.
+    /// Answers a `NameCounts`.
     ///
     /// It counts for a run that is on shift under that name already, and for a name that the crew
-    /// doesn't have: there is nobody that somebody could pass for.
+    /// never had: there is nobody that somebody could pass for.
     NameInFolder {
         name: String,
         folder: PathBuf,

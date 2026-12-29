@@ -100,7 +100,8 @@ pub enum WindowOp {
     /// whether they are asked about new ones. Answers `NameFolders`.
     NameFolders,
     /// Whether the owner is asked before a name counts that stands in the file of a new folder.
-    /// If it is turned off, the open questions close, and such a name counts at once.
+    /// Off until they turn it on. If it is turned off again, the open questions close, and such a
+    /// name counts at once.
     AskAboutFolders { on: bool },
     /// Whether the name in the file of a folder counts, by the number of the `NameFolder`. It
     /// answers the question, or gives it another answer. For who starts from now on: whoever is
