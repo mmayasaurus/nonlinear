@@ -14,6 +14,7 @@ import { NamesPage } from './part.tsx'
 import { PrefsScreens } from './prefs.tsx'
 import { Presses } from './presses.tsx'
 import { OneScreen, screens, WaitingList } from './screens-waiting.tsx'
+import { SettingsSideGallery } from './settings-side.tsx'
 import { Shared } from './shared.tsx'
 import { Screens as UsageAndFiles } from './usage.tsx'
 
@@ -23,6 +24,7 @@ export const pages: Readonly<Record<string, { about: string; show: () => ReactNo
   issues: { about: 'All issues: the list and the board', show: () => <Issues /> },
   issue: { about: 'The page of one issue', show: () => <IssueGallery /> },
   crew: { about: 'Crew, one agent, adding one, AI accounts and hooks', show: () => <CrewScreens /> },
+  settings: { about: 'The settings left list, search, and pages', show: () => <SettingsSideGallery /> },
   usage: { about: 'Usage and stats, and the files of an issue', show: () => <UsageAndFiles /> },
   prefs: { about: 'Preferences, history, backups, trash and the first start', show: () => <PrefsScreens /> },
   waiting: { about: 'Waiting on you, Inbox, My issues, How to work here, teams and projects', show: () => <WaitingList /> },

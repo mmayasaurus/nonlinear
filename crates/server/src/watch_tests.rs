@@ -1019,16 +1019,21 @@ fn a_new_folder_younger_than_the_gathering_pause_waits_for_the_next_batch() {
     };
     let now = Instant::now();
     shared.note_event(Path::new(ROOT), &created("first"), true);
-    thread::sleep(Duration::from_millis(120));
-    let second_at = Instant::now();
+    thread::sleep(GATHERING);
     shared.note_event(Path::new(ROOT), &created("second"), true);
+    // As if it had come a second later: a slow Mac can take longer than the pause to get from
+    // here to the first look.
+    let second_at = Instant::now() + Duration::from_secs(1);
+    let mut state = shared.state();
+    *state.folders.get_mut(Path::new("second")).unwrap() = second_at;
+    drop(state);
 
     let first_batch = shared.wait(&how, now).unwrap();
     assert_eq!(first_batch.folders, [PathBuf::from("first")].into());
 
     let second_batch = shared.wait(&how, now).unwrap();
     assert_eq!(second_batch.folders, [PathBuf::from("second")].into());
-    assert!(second_at.elapsed() >= GATHERING);
+    assert!(Instant::now() >= second_at + GATHERING);
 }
 
 #[test]

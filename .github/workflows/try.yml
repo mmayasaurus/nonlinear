@@ -84,5 +84,14 @@ jobs:
         run: ../scripts/install-webkit.sh
       # Cut look.spec by itself so its long tests spread across all eight computers.
       - run: npm run e2e -- look.spec --shard="${{ matrix.shard }}/8"
+      # Each run empties its folder first, so this one has its own inside of the other.
       - if: ${{ !cancelled() && steps.webkit.outcome == 'success' }}
-        run: npx playwright test --grep-invert look.spec --shard="${{ matrix.shard }}/8"
+        run: npx playwright test --grep-invert look.spec --shard="${{ matrix.shard }}/8" --output test-results/rest
+      # What a failed test left, with its trace: `npx playwright show-trace <the trace.zip>`.
+      - if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-${{ matrix.shard }}-try-${{ github.run_attempt }}
+          path: web/test-results
+          if-no-files-found: ignore
+          retention-days: 5
