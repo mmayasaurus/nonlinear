@@ -83,4 +83,10 @@ test('what others did meanwhile is named, and then nothing moves', () => {
   // One that was finished before can be moved.
   const done = { ...a, status_kind: 'done' }
   expect(changedMeanwhile([done], [done])).toBeNull()
+  // One that left the view or the selection stays where it is, and is named.
+  expect(changedMeanwhile([a, b], [a, b], { inView: new Set(['TST-1']) })).toBe('TST-2 isn’t in sight any more, so nothing was moved.')
+  expect(changedMeanwhile([a, b], [a, b], { inView: new Set() })).toBe('TST-1 and TST-2 aren’t in sight any more, so nothing was moved.')
+  expect(changedMeanwhile([a, b], [a, b], { inView: new Set(['TST-1', 'TST-2']), chosen: new Set(['TST-1']) })).toBe('TST-2 isn’t chosen any more, so nothing was moved.')
+  // Finishing an issue in a view that hides finished ones still says it was finished, not just out of sight.
+  expect(changedMeanwhile([a, b], [{ ...a, status_kind: 'done' }, b], { inView: new Set(['TST-2']), chosen: new Set(['TST-2']) })).toBe('TST-1 was finished meanwhile, so nothing was moved.')
 })
