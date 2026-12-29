@@ -428,6 +428,33 @@ test('while somebody is in another app, a line that an agent moves keeps the foc
   await expect(list(page, 'Done lines').locator('[data-key="LIN-2"]')).toBeFocused()
 })
 
+test('whoever goes to another line while the focus is on its way back from a menu stays there', async ({ page }) => {
+  await openStill(page, { only: 'lines' })
+  await line(page, 'LIN-61').focus()
+  await page.keyboard.press('s')
+  await until(page, () => expect(page.getByRole('menu', { name: 'For LIN-61' })).toBeVisible({ timeout: 100 }))
+  // React Aria tells a list that the focus comes back, and the list takes it when it is drawn next.
+  // On a slow computer somebody can be on another line by then. Here they always are.
+  await page.evaluate(() => {
+    window.addEventListener('react-aria-focus-scope-restore', () => {
+      queueMicrotask(() => {
+        document.querySelector<HTMLElement>('.gallery-line[data-key="LIN-2"]')?.focus()
+        document.body.dataset['went'] = document.activeElement?.getAttribute('data-key') ?? ''
+      })
+    }, { once: true, capture: true })
+  })
+  await page.keyboard.press('Escape')
+  await until(page, () => expect(page.locator('body')).toHaveAttribute('data-went', 'LIN-2', { timeout: 100 }))
+  await page.clock.runFor(200)
+  expect(await focused(page)).toBe('LIN-2')
+  // The next key is for that line, and what it opens hangs there.
+  await page.keyboard.press('s')
+  await until(page, () => expect(page.getByRole('menu', { name: 'For LIN-2' })).toBeVisible({ timeout: 100 }))
+  await agent(page, 'LIN-2', 'done')
+  await until(page, () => expect(pop(page)).toHaveCount(0, { timeout: 100 }))
+  await comes(page, 'LIN-2')
+})
+
 test('what hangs on a line closes when that line goes out of sight, and the keys rest', async ({ page }) => {
   await openStill(page, { only: 'lines' })
   const open = async (id: string) => {

@@ -200,12 +200,18 @@ for (const size of ['usual', 'least'] as const) {
 
 test('only what scrolls has a place that the window keeps, and no two have the same name', async ({ openWindow }) => {
   const page = await openWindow({ shows: 'shell', path: '/real/issue' })
-  for (const address of ['/real/issue', '/real/list', '/real/panes', '/team/TST/issues']) {
+  // The address changes first, and the page from before stands there for one more picture. So this
+  // waits for what only the new one has.
+  for (const [address, its] of [
+    ['/real/issue', '.issue-page'], ['/real/list', '[aria-label="Real issues"]'], ['/real/panes', '[aria-label="Lines"]'], ['/team/TST/issues', '[aria-label="Issues"]'],
+  ] as const) {
     await lead(page, address)
     await expect.poll(() => path(page)).toBe(address)
-    await expect(page.locator('main [role=row], main [role=option], main .issue-page').first()).toBeVisible()
-    const places = await page.locator('main [data-place]').evaluateAll((all) =>
-      all.map((one) => ({ name: (one as HTMLElement).dataset['place'], scrolls: /auto|scroll/.test(getComputedStyle(one).overflowY) })))
+    await expect(page.locator(`main ${its}`)).toBeVisible()
+    // In one step: `evaluateAll` finds them first and asks them later, and one that has gone by
+    // then says that it doesn't scroll.
+    const places = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('main [data-place]')].map((one) => (
+      { name: one.dataset['place'], scrolls: /auto|scroll/.test(getComputedStyle(one).overflowY) })))
     expect(places.filter(({ scrolls }) => !scrolls), address).toEqual([])
     expect(new Set(places.map(({ name }) => name)).size, address).toBe(places.length)
   }
