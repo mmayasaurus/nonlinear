@@ -56,7 +56,8 @@ export interface IssueMapProps {
   /** The other ways to look at the same issues, at the left of the bar. */
   ways?: ReactNode
   onOpen: (id: string) => void
-  /** Every change goes out here. */
+  /** Every change goes out here. The map sends nothing by itself: whoever shows it does, and tells
+      ⌘Z of it (`undoing.sent`). */
   onSend: (op: MapOp) => void
   /** Why nothing can be changed now. */
   off?: string | undefined
@@ -266,14 +267,14 @@ export function IssueMap(props: IssueMapProps) {
 
   // ---------- Lines ----------
 
-  const send = (op: MapOp) => {
+  const handOn = (op: MapOp) => {
     if ('edit' in op) own.noteSent(op.edit)
     onSend(op)
   }
   const sendTie = (tie: Tie, isOn: boolean) => {
     tied.current.set(wayOf(tie), { ...tie, isOn, at: Date.now() })
     const its = { from: tie.from, kind: 'blocks', to: tie.to }
-    send(isOn ? { relate: its } : { unrelate: its })
+    handOn(isOn ? { relate: its } : { unrelate: its })
     say(isOn ? `${tieSaid(tie)} now.` : tieGoneSaid(tie))
   }
   const goneSaid = (id: string) => `${id} ${byId.has(id) ? 'was finished' : 'went into the trash'} meanwhile, so no line was drawn.`
@@ -342,7 +343,7 @@ export function IssueMap(props: IssueMapProps) {
 
   const boxRows = useMemo(() => order.flatMap((id) => byId.get(id) ?? []), [order, byId])
   const { around: keys } = useRows({
-    known, today, show: view.show, onEdit: (edits: Edit[]) => { send({ edit: edits }) }, onOpen,
+    known, today, show: view.show, onEdit: (edits: Edit[]) => { handOn({ edit: edits }) }, onOpen,
     groups: useMemo(() => [{ id: 'map', of: { by: 'nothing' as const }, rows: boxRows }], [boxRows]),
     chosen: nobody, onChoose: () => undefined,
     onChange: (what, { id }) => {
@@ -513,7 +514,7 @@ export function IssueMap(props: IssueMapProps) {
   const button = () => opener.current?.querySelector('button') ?? returnTo()
   const single = open !== null && 'id' in open && open.what !== 'lines' && open.what !== 'pick' ? { what: open.what, row: byId.get(open.id) } : null
   return (
-    <ClaimQuestion {...{ rows: all, shown: boxRows, known, returnTo, off }} onEdit={(edits) => { send({ edit: edits }) }}>
+    <ClaimQuestion {...{ rows: all, shown: boxRows, known, returnTo, off }} onEdit={(edits) => { handOn({ edit: edits }) }}>
       <div className="issues map" ref={around}>
         <div className="issues-bar">
           {ways}
