@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers, heldIn, MOST, palettes, pointAt } from './gallery.ts'
+import { expectNoBarriers, heldIn, MOST, palettes, paste, pointAt, sayHeld } from './gallery.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
 
 // Chats with made-up models and no server: `gallery.html?only=chats`. Everything is done with
@@ -10,6 +10,7 @@ const SMALL = { width: 960, height: 640 }
 
 async function open(page: Page, hash: string, look: Record<string, string> = {}): Promise<string[]> {
   const said: string[] = []
+  await sayHeld(page)
   page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   const query = new URLSearchParams({ only: 'chats', mode: 'light', ...look })
@@ -235,7 +236,7 @@ for (const [what, text] of [
   ['many short parts', Array.from({ length: 2_500 }, (_, i) => `Part ${String(i)} has a **word** in bold and \`some code\` in it, and more.\n\n`).join('')],
   ['one line of 200 KB', 'word '.repeat(40_000)],
 ] as const) {
-  test(`an answer of 200 KB doesn’t make the page stand still: ${what}`, async ({ page }) => {
+  test(`an answer of 200 KB doesn’t make the page stand still: ${what}`, async ({ page }, { annotations }) => {
     await open(page, 'chats/writes')
     // It comes in 50 pieces, as fast as the page takes them.
     const longest = await page.evaluate(async (all) => {
@@ -250,7 +251,7 @@ for (const [what, text] of [
       }
       return longest
     }, text)
-    console.log(`    ${what}: ${String(Math.round(longest))} ms at the most`)
+    annotations.push({ type: 'at the most', description: `${String(Math.round(longest))} ms` })
     expect(longest).toBeLessThan(MOST)
     await expect.poll(() => toEnd(page)).toBeLessThan(5)
     // What was read already stays as it is when the answer is over, and isn't read again.
@@ -263,7 +264,7 @@ for (const [what, text] of [
       await new Promise((done) => setTimeout(done))
       return performance.now() - began
     })
-    console.log(`    ${what}, its end: ${String(Math.round(end))} ms`)
+    annotations.push({ type: 'its end', description: `${String(Math.round(end))} ms` })
     expect(end).toBeLessThan(MOST)
     await expect(page.locator('.said-coming')).toHaveCount(0)
     if (count > 1) expect(await first?.evaluate((one) => one === [...document.querySelectorAll('.said-model')].at(-1)?.querySelector('.markdown'))).toBe(true)
@@ -304,6 +305,31 @@ test('VoiceOver hears an answer once, when it is whole', async ({ page }) => {
   await tell(page, 'gallery-words', ' **Rain Barrel**.')
   await tell(page, 'gallery-end')
   await expect(heard).toHaveText(/^Gemma 27B: Moss Hour,.* Juniper, Deep Kale, Rain Barrel\.$/)
+})
+
+test('VoiceOver hears an answer also if it is whole when it comes, and nothing of one without words', async ({ page }) => {
+  await open(page, 'chats/second')
+  const heard = page.locator('.chat > [role=status]')
+  await expect(heard).toHaveText('')
+  await tell(page, 'gallery-comes', 'All of it **at once**.')
+  await expect(heard).toHaveText('GPT-6.3-Astra: All of it at once.')
+  await field(page).focus()
+  await page.keyboard.type('More?')
+  await page.keyboard.press('Enter')
+  await expect(heard).toHaveText('GPT-6.3-Astra is writing.')
+  await press(page, 'Stop')
+  await expect(button(page, 'Stop')).toHaveCount(0)
+  await expect(heard).toHaveText('')
+})
+
+test('older messages fill the room above a short talk, and what one reads stays where it is', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  await open(page, 'chats/short')
+  const first = page.getByText('And this one?')
+  const before = (await first.boundingBox())?.y ?? 0
+  await press(page, 'Show what was said before')
+  await expect(page.getByText('Older words 6')).toBeInViewport({ ratio: 1 })
+  expect(Math.abs(((await first.boundingBox())?.y ?? 0) - before)).toBeLessThanOrEqual(1)
 })
 
 test('only the words that were sent go out of the line, and what was written after them stays', async ({ page }) => {
@@ -399,6 +425,62 @@ test('a model on “Start a chat” leads into the line of its chat', async ({ p
   await expect(chat(page, 'New chat')).toBeVisible()
   await expect(field(page)).toBeFocused()
 })
+
+test('what goes by itself with the focus in it gives it to the line to write in', async ({ page }) => {
+  // The answer is over, and “Stop” with it.
+  await open(page, 'chats/writes')
+  await button(page, 'Stop').focus()
+  await tell(page, 'gallery-end')
+  await expect(button(page, 'Stop')).toHaveCount(0)
+  await expect(field(page)).toBeFocused()
+
+  // The words are gone, and an answer is still being written: nothing is there to send.
+  await open(page, 'chats/writes', { wait: '1' })
+  await field(page).fill('And ten for gray.')
+  await field(page).press('Enter')
+  await button(page, 'Send').focus()
+  await answer(page)
+  await expect(button(page, 'Send')).toHaveCount(0)
+  await expect(field(page)).toBeFocused()
+})
+
+for (const [what, holds] of [['the button that asked', 'Ask a model that sees pictures…'], ['“Send”', 'Send']] as const) {
+  test(`once the picture went to another model, the focus is in the line and not nowhere: from ${what}`, async ({ page }) => {
+    await open(page, 'chats/yarn', { wait: '1' })
+    await press(page, 'Ask a model that sees pictures…')
+    await expect(which(page)).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    // The window gives the focus back first.
+    await expect(button(page, 'Ask a model that sees pictures…')).toBeFocused()
+    await button(page, holds).focus()
+    await answer(page)
+    await expect(page.getByRole('list', { name: 'Goes along' })).toHaveCount(0)
+    await expect(field(page)).toBeFocused()
+  })
+}
+
+test('the last file that is left out leaves the focus in the line', async ({ page }) => {
+  await open(page, 'chats/charts')
+  await press(page, 'Leave out numbers.csv')
+  await expect(page.getByRole('listitem').filter({ hasText: 'chart-2.png' })).toBeFocused()
+  await press(page, 'Leave out chart-2.png')
+  await expect(page.getByRole('list', { name: 'Goes along' })).toHaveCount(0)
+  await expect(field(page)).toBeFocused()
+})
+
+for (const [name, what] of [['New chat', 'Models'], ['All chats', 'All chats']] as const) {
+  test(`Tab leads into the list of “${name}”, and one sees that`, async ({ page }) => {
+    await page.setViewportSize(SMALL)
+    await open(page, 'chats/second')
+    await press(page, name)
+    await expect(page.getByRole('searchbox')).toBeFocused()
+    await page.keyboard.press('Tab')
+    const list = page.getByRole('listbox', { name: what })
+    await expect(list).toBeFocused()
+    await expect(list).toHaveCSS('outline-style', 'solid')
+  })
+}
 
 // ---------------------------------------------------------------- “New chat”, and a slow server
 
@@ -563,6 +645,34 @@ test('files that are let go over a chat go along with that chat, and a folder do
   await expect(chat(page, 'A second opinion').getByRole('list', { name: 'Goes along' })).toHaveCount(0)
 })
 
+test('what is let go or pasted in a small window isn’t for the chat behind it', async ({ page }) => {
+  const along = page.getByRole('list', { name: 'Goes along' })
+  await open(page, 'chats/writes')
+  await press(page, /^Model: /)
+  await press(page, 'Instructions for this chat…')
+  await expect(page.getByRole('textbox', { name: 'Instructions for this chat' })).toBeFocused()
+  await paste(page, ['shot.png'], '.tune-text textarea')
+  await press(page, 'Back')
+  await press(page, /^Everything there is to set…/)
+  await expect(page.getByRole('dialog', { name: 'Tuning Gemma 27B' })).toBeVisible()
+  const letGo = (at: string) =>
+    page.evaluate((where) => {
+      const data = new DataTransfer()
+      data.items.add(new File(['x'], 'plan.txt', { type: 'text/plain' }))
+      return ['dragover', 'drop'].map((kind) => {
+        const event = new DragEvent(kind, { bubbles: true, cancelable: true, dataTransfer: data })
+        document.querySelector(where)?.dispatchEvent(event)
+        // Or the web view would leave the page and open the file.
+        return event.defaultPrevented
+      })
+    }, at)
+  expect(await letGo('.fine-row')).toEqual([true, true])
+  expect(await letGo('.veil')).toEqual([true, true])
+  await press(page, 'Done')
+  expect(await did(page)).toEqual([])
+  await expect(along).toHaveCount(0)
+})
+
 test('while an answer is written, one more message can be sent', async ({ page }) => {
   await open(page, 'chats/writes')
   await expect(button(page, 'Send')).toHaveCount(0)
@@ -639,7 +749,28 @@ test('the line below says where the words go, and never more than somebody knows
   }
   // Only what the server says today.
   await open(page, 'chats/stuck', { plain: '1' })
-  await expect(foot).toHaveText('Runs on this Mac. Just talks, and costs nothing.')
+  await expect(foot).toHaveText('Runs on this Mac. Just talks. It can’t open files or run anything. May cost money.')
+  // A switch that nobody lists any more is on.
+  await open(page, 'chats/paid')
+  await expect(foot).toContainText('“fast_mode” is on. This may cost money, also on a plan.')
+})
+
+test('where nobody said whether a model costs money, the list says that it may', async ({ page }) => {
+  await open(page, 'chats', { plain: '1' })
+  await expect(button(page, /^Gemma 27B/)).toContainText('May cost money.')
+  await press(page, 'New chat')
+  await expect(page.getByRole('group', { name: 'On this Mac' })).toContainText('May cost money')
+  await expect(page.getByRole('dialog')).not.toContainText('Costs nothing')
+})
+
+test('“Sign in…” can be read with the pointer on its line, too', async ({ page }) => {
+  await open(page, 'chats')
+  await press(page, 'New chat')
+  await expect(option(page, /^Gemini/)).toBeVisible()
+  await pointAt(page, page.getByText('Not signed in'))
+  await expect(option(page, /^Gemini/)).toHaveAttribute('data-hovered', 'true')
+  const color = (what: string) => page.locator(what).evaluate((one) => getComputedStyle(one).color)
+  expect(await color('.pick-sign-in')).toBe(await color('.pick-off .pick-name'))
 })
 
 // ---------------------------------------------------------------- The menu
@@ -668,6 +799,82 @@ test('Esc takes the old name back', async ({ page }) => {
   await page.keyboard.press('Escape')
   await expect(page.getByRole('heading', { name: 'A second opinion' })).toBeVisible()
   expect(await did(page)).toEqual([])
+})
+
+test('a name that was refused isn’t sent again by leaving it, and Esc ends the no as well', async ({ page }) => {
+  await open(page, 'chats/second', { wait: '1' })
+  await choose(page, 'A second opinion', 'Rename')
+  const name = page.getByRole('textbox', { name: 'Name of this chat' })
+  await expect(name).toBeFocused()
+  await page.keyboard.type('Who wins')
+  await page.keyboard.press('Enter')
+  await answer(page, 'That name is too long.')
+  const no = page.getByText('Not renamed. That name is too long.')
+  await expect(no).toBeVisible()
+  await field(page).focus()
+  expect(await did(page)).toEqual([['rename', 'Who wins']])
+  await expect(name).toHaveValue('Who wins')
+  await expect(no).toBeVisible()
+  // Enter asks again, and so does leaving it with another name.
+  await name.press('Enter')
+  await answer(page, 'That name is too long.')
+  await name.fill('Who')
+  await field(page).focus()
+  expect(await did(page)).toEqual([['rename', 'Who wins'], ['rename', 'Who wins'], ['rename', 'Who']])
+  await answer(page, 'That name is too short.')
+  await name.press('Escape')
+  await expect(page.getByRole('heading', { name: 'A second opinion' })).toBeVisible()
+  await expect(page.getByText('Not renamed.')).toHaveCount(0)
+  await choose(page, 'A second opinion', 'Rename')
+  await expect(name).toHaveValue('A second opinion')
+  await expect(page.getByText('Not renamed.')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+})
+
+test('a no to a new name still comes if Esc was pressed before it', async ({ page }) => {
+  await open(page, 'chats/second', { wait: '1' })
+  await choose(page, 'A second opinion', 'Rename')
+  await expect(page.getByRole('textbox', { name: 'Name of this chat' })).toBeFocused()
+  await page.keyboard.type('Who wins')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Escape')
+  await answer(page, 'The disk is full.')
+  await expect(page.getByText('Not renamed. The disk is full.')).toBeInViewport({ ratio: 1 })
+})
+
+test('“Rename” opens nothing any more if somebody went somewhere else meanwhile', async ({ page }) => {
+  await open(page, 'chats/second')
+  await press(page, 'More about A second opinion')
+  await expect(page.getByRole('menuitem', { name: 'Rename' })).toBeVisible()
+  await page.evaluate(() => {
+    const line = [...document.querySelectorAll<HTMLElement>('[role=menuitem]')].find((one) => one.textContent.includes('Rename'))
+    // As soon as the menu is gone, and before it has given the focus back.
+    new MutationObserver((_, watch) => {
+      if (document.querySelector('[role=menu]')) return
+      watch.disconnect()
+      document.querySelector<HTMLElement>('.chat-write textarea')?.focus()
+    }).observe(document.body, { childList: true, subtree: true })
+    line?.click()
+  })
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(field(page)).toBeFocused()
+  await button(page, 'More about A second opinion').focus()
+  await expect(page.getByRole('textbox', { name: 'Name of this chat' })).toHaveCount(0)
+  await expect(button(page, 'More about A second opinion')).toBeFocused()
+})
+
+test('what is typed right after “Rename” is the new name, and none of it is lost', async ({ page }) => {
+  await open(page, 'chats/second')
+  await press(page, 'More about A second opinion')
+  await page.getByRole('menuitem', { name: 'Rename' }).focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('Who wins')
+  const name = page.getByRole('textbox', { name: 'Name of this chat' })
+  await expect(name).toHaveValue('Who wins')
+  await expect(name).toBeFocused()
+  await field(page).focus()
+  await expect(page.getByRole('heading', { name: 'Who wins' })).toBeVisible()
+  expect(await did(page)).toEqual([['rename', 'Who wins']])
 })
 
 test('to the trash and back', async ({ page }) => {
@@ -774,6 +981,79 @@ test('a chat is found by its words, and Enter opens it', async ({ page }) => {
   await expect(chat(page, 'Names for yarns')).toBeVisible()
   expect(said).toEqual([])
 })
+
+test('“All chats” begins anew each time, also after a search', async ({ page }) => {
+  await open(page, 'chats/second')
+  const search = page.getByRole('searchbox', { name: 'Find a chat by its words' })
+  await press(page, 'All chats')
+  await page.keyboard.type('green yarn')
+  await expect(page.getByRole('option')).toHaveCount(3)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await press(page, 'All chats')
+  await expect(search).toHaveValue('')
+  await expect(page.getByRole('dialog').getByRole('status')).not.toContainText('Searching')
+  await expect(page.getByRole('option').first()).toContainText('Open')
+  await page.keyboard.press('Enter')
+  expect(await did(page)).toEqual([['open', 1]])
+})
+
+test('a search that was refused says why, and doesn’t go on searching for ever', async ({ page }) => {
+  await open(page, 'chats/second', { wait: '1' })
+  await press(page, 'All chats')
+  await page.keyboard.type('g')
+  await answer(page, 'A search can have 200 letters at most. Look for fewer words.')
+  const box = page.getByRole('dialog')
+  await expect(box).toContainText('Not searched. A search can have 200 letters at most. Look for fewer words.')
+  await expect(box).not.toContainText('Searching…')
+  // What stands there was found for other words, so Enter opens none of it.
+  await page.keyboard.press('Enter')
+  expect(await did(page)).toEqual([])
+  await page.keyboard.type('r')
+  await expect(box).toContainText('Searching…')
+  await expect(box).not.toContainText('Not searched.')
+})
+
+for (const isTab of [false, true]) {
+  for (const [name, does] of [['All chats', [isTab ? 'open as a tab' : 'open', 1]], ['New chat', ['new', { model: 5, tuning: null, isTab }]]] as const) {
+    test(`with the keys in the list of “${name}” itself, ${isTab ? 'Shift and Enter opens a tab' : 'Enter opens a chat'}`, async ({ page }) => {
+      await page.setViewportSize(SMALL)
+      await open(page, 'chats/second', { tabs: '1' })
+      await press(page, name)
+      await expect(page.getByRole('searchbox')).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(page.getByRole('listbox')).toBeFocused()
+      await page.keyboard.press(isTab ? 'Shift+Enter' : 'Enter')
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      expect(await did(page)).toEqual([does])
+    })
+  }
+}
+
+// The clock stands still, so that Enter comes right after the change also on a busy Mac.
+for (const [name, line, goes, first, then] of [
+  ['All chats', 'Find a chat by its words', ['gallery-chat-goes', '1'], 'A second opinion', ['open', 2]],
+  ['New chat', 'Which model?', ['gallery-model-goes', '5'], 'GPT-6.3-Astra', ['new', { model: 6, tuning: null, isTab: false }]],
+] as const) {
+  test(`“${name}”: Enter waits if somebody else just took the marked line away`, async ({ page }) => {
+    await page.clock.install()
+    await open(page, 'chats/writes')
+    await press(page, name)
+    await expect(page.getByRole('searchbox', { name: line })).toBeFocused()
+    await expect(option(page, new RegExp(`^${first}`))).toHaveCount(1)
+    await page.clock.pauseAt(Date.now() + 60_000)
+    await tell(page, goes[0], goes[1])
+    await expect(async () => {
+      await page.clock.runFor(8)
+      await expect(option(page, new RegExp(`^${first}`))).toHaveCount(0, { timeout: 50 })
+    }).toPass({ intervals: [5] })
+    await page.keyboard.press('Enter')
+    expect(await did(page)).toEqual([])
+    await page.clock.runFor(1_000)
+    await page.keyboard.press('Enter')
+    expect(await did(page)).toEqual([then])
+  })
+}
 
 test('each chat has the sign of where its model runs', async ({ page }) => {
   await open(page, 'chats/second')
@@ -928,8 +1208,8 @@ for (const [name, hash, does] of screens) {
     await expectNoBarriers(page, inside)
     await expectNothingCutOff(page, name)
     await expectBigEnough(page, does ? '.dialog' : undefined)
-    expect(said).toEqual([])
     expect(heldIn(said)).toEqual([])
+    expect(said).toEqual([])
   })
 }
 

@@ -10,7 +10,7 @@ import { Choices } from '../../parts/choices.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
-import { useVirtualLines } from '../../parts/lines.ts'
+import { isWholeList, useVirtualLines } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Reached } from '../../parts/menu.tsx'
 import { Popup } from '../../parts/popup.tsx'
@@ -22,7 +22,7 @@ import type { ModelView } from '../../wire/ModelView.ts'
 import type { Tuning } from '../../wire/Tuning.ts'
 import type { MoreOfModel, MoreOfModels, RunsAt } from './not-in-wire.ts'
 import { SmallSetting } from './setting-rows.tsx'
-import { byMoney } from './tune.tsx'
+import { byMoney, paidSays } from './tune.tsx'
 import { Where } from './where.tsx'
 import { besidesMoney, inPicker, inSmallWindow, LITTLE, modelOf, placeIcon, tuningWords, whatIsLeft, type ChatAccount, type ModelGroup, type NoTalk, type OffAccount } from './words.ts'
 import './pick.css'
@@ -52,6 +52,7 @@ interface NewChatProps extends PickProps {
 
 /** A new chat: which model, and what for. */
 export function NewChat({ onStart, hasTabs = false, ...pick }: NewChatProps) {
+  const { more = {} } = pick
   const [set, setSet] = useState<{ model: number; tuning: Tuning } | null>(null)
   const tuningOf = (model: ModelView) => (set?.model === model.id ? set.tuning : null)
   return (
@@ -59,7 +60,11 @@ export function NewChat({ onStart, hasTabs = false, ...pick }: NewChatProps) {
       {...pick}
       label="New chat"
       verb={({ name }) => `Start ${name}`}
-      onPick={(model, isTab) => { onStart(model, tuningOf(model), isTab && hasTabs) }}
+      onPick={(model, isTab) => {
+        const tuning = tuningOf(model)
+        // What costs money can be known only since it was set here.
+        onStart(model, tuning && besidesMoney(tuning, model, more[model.id]), isTab && hasTabs)
+      }}
       keys={hasTabs}
       above={
         <Choices
@@ -72,19 +77,23 @@ export function NewChat({ onStart, hasTabs = false, ...pick }: NewChatProps) {
           ]}
         />
       }
-      settings={(model, more) => {
-        const { free } = byMoney(model, more)
+      settings={(model, about) => {
+        const { free } = byMoney(model, about)
         const { small } = inSmallWindow(free)
-        if (small.length === 0) return null
-        const tuning = tuningOf(model) ?? besidesMoney(model.usual, more)
+        const paid = paidSays(model, about, tuningOf(model) ?? model.usual)
+        const costs = paid !== undefined && <p className="costs-money"><Words>{paid}</Words></p>
+        if (small.length === 0) return costs
+        const tuning = tuningOf(model) ?? besidesMoney(model.usual, model, about)
         return (
+          <>
+          {costs}
           <Popup
             label={`How ${model.name} is set`}
             side="top end"
             width={300}
             button={
               <Button icon="display">
-                <span className="pick-how"><Words>{tuningWords(free, tuning, more?.sets) || 'As usual'}</Words></span>
+                <span className="pick-how"><Words>{tuningWords(free, tuning, about?.sets) || 'As usual'}</Words></span>
                 <Icon name="chevron" size={12} />
               </Button>
             }
@@ -100,6 +109,7 @@ export function NewChat({ onStart, hasTabs = false, ...pick }: NewChatProps) {
               ))}
             </div>
           </Popup>
+          </>
         )
       }}
     />
@@ -228,7 +238,7 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
       onKeyDownCapture={(event) => {
         virtual.onKeyDownCapture(event)
         const { key, shiftKey, target } = event
-        const isAtLines = target instanceof HTMLInputElement ? target.type === 'search' : target instanceof Element && target.closest('[role=option]') !== null
+        const isAtLines = target instanceof HTMLInputElement ? target.type === 'search' : isWholeList(target) || (target instanceof Element && target.closest('[role=option]') !== null)
         if (key !== 'Enter' || event.isDefaultPrevented() || !isAtLines) return
         event.preventDefault()
         event.stopPropagation()

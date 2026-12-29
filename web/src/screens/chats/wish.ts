@@ -41,7 +41,8 @@ export const settings: Kind<ChatSet> = { isSame: isSameSet, sinceThen }
 
 /** What a chat has, as whoever sits here wants it. It shows at once, and stays until the server
     has just that. One change goes out at a time, and always as it is then: what is set while one
-    is on its way goes out after it. If the server says no, only that change goes back.
+    is on its way goes out after it. If the server says no, or somebody lets go of a change, only
+    that one goes back.
 
     `has` is what the server has, and `of` is which model that is for: another one has other
     settings. `send` calls `then` once the server took this. */
@@ -62,9 +63,10 @@ export function useWish<T>({ isSame, sinceThen: rest }: Kind<T>, has: T, of: str
       if (!isSame(wish.now, sent.it)) setWish({ now: wish.now })
       // A yes can be here before the chat as it is now.
       else if (isSame(wish.now, has) || !isSame(has, sent.had)) setWish(null)
-    } else if (saving?.refused !== undefined) {
+    } else {
+      // A no, or somebody let go of it in the list of what isn't saved. Then no answer ever comes.
       const left = rest(has, sent.it, wish.now)
-      setNo({ says: saving.refused, about: sent.it })
+      if (saving?.refused !== undefined) setNo({ says: saving.refused, about: sent.it })
       setWish(isSame(left, has) ? null : { now: left })
     }
   }

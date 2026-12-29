@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { Autocomplete } from 'react-aria-components/Autocomplete'
 import { ListBox, ListBoxItem } from 'react-aria-components/ListBox'
 import { Input, SearchField } from 'react-aria-components/SearchField'
@@ -7,7 +7,7 @@ import { When } from '../../parts/ago.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
-import { useVirtualLines } from '../../parts/lines.ts'
+import { isWholeList, useVirtualLines } from '../../parts/lines.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Reached } from '../../parts/menu.tsx'
@@ -26,6 +26,8 @@ export interface FindChatProps {
   /** What was found, and for which words. Until the answer to what is typed now is here, the old
       one stays, and it says that it is searching. */
   found: { words: string; list: ChatList }
+  /** Why the server looks for nothing, and for which words it said that. */
+  noSearch?: { words: string; says: string } | undefined
   /** What tells where a chat's model runs. */
   models: readonly ModelView[]
   more?: MoreOfModels | undefined
@@ -49,18 +51,24 @@ export function FindChat(props: FindChatProps) {
   )
 }
 
-function Inside({ onSearch, found, models, more = {}, open, onOpen, hasTabs = false, trash, onClose }: FindChatProps) {
+function Inside({ onSearch, found, noSearch, models, more = {}, open, onOpen, hasTabs = false, trash, onClose }: FindChatProps) {
   const [typed, setTyped] = useState('')
   const { chats, in_trash: inTrash } = found.list
   const words = typed.trim()
-  const isSearching = found.words.trim() !== words
+  /** What stands here isn't what was found for these words. */
+  const isOld = found.words.trim() !== words
+  const no = isOld && noSearch?.words.trim() === words ? noSearch.says : undefined
+  const isSearching = isOld && no === undefined
+  // What was found last time was for other words.
+  const begin = useEffectEvent(() => { onSearch('') })
+  useEffect(() => { begin() }, [])
   const has = (key: string) => chats.some(({ id }) => String(id) === key)
-  const lines = useVirtualLines(typed, chats.map(({ id }) => String(id)), !isSearching)
+  const lines = useVirtualLines(typed, chats.map(({ id }) => String(id)), !isOld)
   const [went, setWent] = useState<string | null>(null)
   const isOpened = (key: string, isTab: boolean) => {
     const one = chats.find(({ id }) => String(id) === key)
     // What was found for other words isn't what somebody is waiting for.
-    if (one && !isSearching) onOpen(one, isTab)
+    if (one && !isOld) onOpen(one, isTab)
   }
   const count = `${String(chats.length)} ${chats.length === 1 ? 'chat' : 'chats'}`
   return (
@@ -73,7 +81,9 @@ function Inside({ onSearch, found, models, more = {}, open, onOpen, hasTabs = fa
       }}
       onKeyDownCapture={(event) => {
         lines.onKeyDownCapture(event)
-        if (event.key !== 'Enter' || event.isDefaultPrevented() || !(event.target instanceof HTMLInputElement)) return
+        // The keys can also be in the list itself.
+        const isAtLines = event.target instanceof HTMLInputElement || isWholeList(event.target) || (event.target instanceof Element && event.target.closest('[role=option]') !== null)
+        if (event.key !== 'Enter' || event.isDefaultPrevented() || !isAtLines) return
         event.preventDefault()
         event.stopPropagation()
         const key = went !== null && has(went) ? went : String(chats[0]?.id ?? '')
@@ -117,14 +127,14 @@ function Inside({ onSearch, found, models, more = {}, open, onOpen, hasTabs = fa
           </Reached>
         ) : (
           <p className="pick-nothing">
-            {isSearching ? 'Searching…' : words === '' ? 'There is no chat yet.' : <>No chat has “<Words>{words}</Words>” in it.</>}
+            {isSearching ? 'Searching…' : isOld ? null : words === '' ? 'There is no chat yet.' : <>No chat has “<Words>{words}</Words>” in it.</>}
           </p>
         )}
       </Autocomplete>
       <div className="find-foot">
         <span role="status">
-          {isSearching ? 'Searching…' : `${count}.`}
-          {!isSearching && inTrash > 0 && (
+          {isSearching ? 'Searching…' : !isOld ? `${count}.` : <><strong>Not searched.</strong> <Words>{no ?? ''}</Words></>}
+          {!isOld && inTrash > 0 && (
             <> {inTrash === 1 ? '1 more is' : `${String(inTrash)} more are`} in the <TextLink href={trash}>trash</TextLink>.</>
           )}
         </span>

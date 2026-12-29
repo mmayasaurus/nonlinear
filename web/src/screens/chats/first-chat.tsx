@@ -4,7 +4,8 @@ import { Answer } from '../../parts/choices.tsx'
 import type { ChatRow } from '../../wire/ChatRow.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
 import type { MoreOfModels } from './not-in-wire.ts'
-import { inPicker, modelOf, placeIcon, placeName, whereItRuns, type ChatAccount } from './words.ts'
+import { paidSays } from './tune.tsx'
+import { inPicker, modelOf, placeIcon, placeName, whereItRuns, whereKey, type ChatAccount } from './words.ts'
 import './chats.css'
 
 interface FirstChatProps {
@@ -24,10 +25,11 @@ const FEW = 3
 /** Nothing is open yet: one press starts a chat. The model that was used last stands first, and
     then the first one of each company and of this Mac. */
 export function FirstChat({ models, accounts, more = {}, last, onStart, onEvery, isPending = false, off }: FirstChatProps) {
-  const firsts = inPicker(models, accounts, more, '').groups.flatMap((group) => group.models.slice(0, 1))
-  const used = last && modelOf(last, models)
-  // Two accounts of one company have the same models.
-  const where = ({ id, place }: ModelView) => ('account' in place ? place.account.program : placeName(place, accounts, more[id]?.runs))
+  const { groups } = inPicker(models, accounts, more, '')
+  const firsts = groups.flatMap((group) => group.models.slice(0, 1))
+  // Nobody can talk with one whose account isn't signed in any more.
+  const used = last && modelOf(last, groups.flatMap((group) => group.models))
+  const where = (model: ModelView) => whereKey(model, accounts, more)
   const some = [...(used ? [used] : []), ...firsts].filter((one, i, all) => all.findIndex((other) => where(other) === where(one)) === i).slice(0, FEW)
   return (
     <div className="first-chat">
@@ -41,7 +43,7 @@ export function FirstChat({ models, accounts, more = {}, last, onStart, onEvery,
             <Answer
               key={model.id}
               icon={<Icon {...placeIcon(model.place, runs)} size={22} />}
-              note={`${at ?? `${placeName(model.place, accounts)}.`} ${costs}`}
+              note={[at ?? `${placeName(model.place, accounts)}.`, costs, paidSays(model, more[model.id], model.usual)].filter(Boolean).join(' ')}
               off={off}
               isPending={isPending}
               onPress={() => { onStart(model) }}

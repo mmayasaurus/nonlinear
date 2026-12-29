@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
 import type { Sending } from '../../parts/drafts.ts'
@@ -9,7 +10,8 @@ import { Refused } from '../../parts/refused.tsx'
 import type { Tuning } from '../../wire/Tuning.ts'
 import type { MacModelSetup } from './not-in-wire.ts'
 import { SettingRow } from './setting-rows.tsx'
-import { plainSetting } from './words.ts'
+import { useKeepsFocus } from './keeps-focus.tsx'
+import { plainSetting, usualValue } from './words.ts'
 import './mac-model.css'
 
 export interface MacModelProps {
@@ -31,27 +33,49 @@ export function MacModel({ model, changed, onChanged, onSave, saving, back, off 
   const { name, runningFor, groups, values, wouldWait, always } = model
   const isRunning = runningFor !== null
   const now = { ...values, ...changed }
-  const hasChanged = Object.keys(changed).length > 0
+  const usual = Object.fromEntries(groups.flatMap(({ settings }) => settings.map(plainSetting)).map((one) => [one.name, usualValue(one)]))
+  /** Without what is as it was again. */
+  const besidesSame = (some: Tuning): Tuning => Object.fromEntries(Object.entries(some).filter(([key, value]) => value !== (values[key] ?? usual[key])))
+  const hasChanged = Object.keys(besidesSame(changed)).length > 0
+  /** Numbers that are typed and don't count yet. A press on "Save" leaves their field, and then they do. */
+  const [typing, setTyping] = useState<readonly string[]>([])
+  const canSave = hasChanged || typing.length > 0
+  /** How often all lines began anew: it lets go of a number that was typed and isn't one yet. */
+  const [anew, setAnew] = useState(0)
+  const box = useRef<HTMLDivElement>(null)
+  const save = (again: boolean) => {
+    // Its line has said why.
+    const wrong = box.current?.querySelector<HTMLElement>('input[aria-invalid=true]')
+    if (wrong) wrong.focus()
+    else if (hasChanged) onSave(again)
+  }
+  const head = useRef<HTMLHeadingElement>(null)
+  const buttons = useKeepsFocus<HTMLSpanElement>(!canSave, () => head.current)
   const state = !isRunning ? 'Not running.' : runningFor === 0 ? 'Running, and no chat uses it.' : `Running, for ${String(runningFor)} ${runningFor === 1 ? 'chat' : 'chats'}.`
   return (
     <AllOff value={off}>
-      <div className="mac-model">
+      <div ref={box} className="mac-model">
         <div>
           <header>
             <div>
               <Leads href={back} className="mac-model-back">Your own models</Leads>
-              <h1><Words>{name}</Words></h1>
+              <h1 ref={head} tabIndex={-1}><Words>{name}</Words></h1>
               <p>{state} What you change counts from its next start.</p>
             </div>
-            <Button onPress={() => { onChanged(usualOf(model)) }}>Back to the usual</Button>
-            {isRunning && (
-              <Button isDisabled={!hasChanged} isPending={saving.isSaving} onPress={() => { onSave(false) }}>
-                Save
+            <Button onPress={() => {
+              setAnew(anew + 1)
+              onChanged(usualOf(model))
+            }}>Back to the usual</Button>
+            <span ref={buttons} className="mac-model-save">
+              {isRunning && (
+                <Button isDisabled={!canSave} isPending={saving.isSaving} onPress={() => { save(false) }}>
+                  Save
+                </Button>
+              )}
+              <Button look="primary" isDisabled={!canSave} isPending={saving.isSaving} onPress={() => { save(isRunning) }}>
+                {isRunning ? 'Save and start again' : 'Save'}
               </Button>
-            )}
-            <Button look="primary" isDisabled={!hasChanged} isPending={saving.isSaving} onPress={() => { onSave(isRunning) }}>
-              {isRunning ? 'Save and start again' : 'Save'}
-            </Button>
+            </span>
           </header>
           {isRunning && hasChanged && wouldWait.length > 0 && (
             <p className="mac-model-waits">
@@ -67,7 +91,13 @@ export function MacModel({ model, changed, onChanged, onSave, saving, back, off 
               <h2><Words>{title}</Words></h2>
               <ul>
                 {settings.map(plainSetting).map((setting) => (
-                  <SettingRow key={setting.name} setting={setting} tuning={now} onChange={(key, value) => { onChanged({ ...changed, [key]: value }) }} />
+                  <SettingRow
+                    key={`${setting.name} ${String(anew)}`}
+                    setting={setting}
+                    tuning={now}
+                    onChange={(key, value) => { onChanged(besidesSame({ ...changed, [key]: value })) }}
+                    onTyping={(key, isTyping) => { setTyping((before) => [...before.filter((one) => one !== key), ...(isTyping ? [key] : [])]) }}
+                  />
                 ))}
               </ul>
             </section>
@@ -89,7 +119,7 @@ function usualOf({ groups, values }: MacModelSetup): Tuning {
   const all = groups.flatMap(({ settings }) => settings.map(plainSetting))
   return Object.fromEntries(
     all.flatMap((setting) => {
-      const usual = setting.kind === 'switch' ? setting.on : setting.usual
+      const usual = usualValue(setting)
       return (values[setting.name] ?? usual) === usual ? [] : [[setting.name, usual]]
     }),
   )

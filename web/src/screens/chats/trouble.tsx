@@ -28,10 +28,12 @@ export function whyNoSending(page: ChatPage, more?: MoreOfModel): string | undef
   return 'limit' in waits ? 'Not before the plan starts again' : undefined
 }
 
-/** "It starts again tomorrow at 9:00 AM", and "on Tuesday at 9:00 AM". */
+/** "It starts again tomorrow at 9:00 AM", and "on Tuesday at 9:00 AM". The moment can be over: the
+    chat waits until its program says so, too. */
 function StartsAgain({ at }: { at: number }) {
-  const isNear = useClock((now) => /^to/.test(when(at, now, 'on')))
-  return <>It starts again {!isNear && 'on '}<When at={at} form="at" />.</>
+  const isNear = useClock((now) => /^(?:to|yesterday)/.test(when(at, now, 'on')))
+  const isOver = useClock((now) => at <= now)
+  return <>{isOver ? 'It should have started again' : 'It starts again'} {!isNear && 'on '}<When at={at} form="at" />.</>
 }
 
 interface TroubleProps {

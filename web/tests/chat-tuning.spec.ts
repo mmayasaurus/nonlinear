@@ -1,11 +1,13 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers, palettes } from './gallery.ts'
+import { expectNoBarriers, palettes, sayHeld } from './gallery.ts'
+import { toEndOfText } from './keys.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
 
 // How a model is set, with made-up models: `gallery.html?only=chats`.
 
 async function open(page: Page, hash: string, look: Record<string, string> = {}): Promise<string[]> {
   const said: string[] = []
+  await sayHeld(page)
   page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   const query = new URLSearchParams({ only: 'chats', mode: 'light', ...look })
@@ -136,9 +138,9 @@ test('what costs real money never goes along: not into new chats, and no “Rese
   await press(page, 'Reset')
   await expect(page.getByRole('switch', { name: /^Fast mode/ })).toBeChecked()
   expect((await did(page)).slice(1)).toEqual([
-    ['tune', { tuning: { fast_mode: true, effort: 'medium' }, instructions: '' }],
+    ['tune', { tuning: { effort: 'medium' }, instructions: '' }],
     ['usual', { effort: 'medium' }],
-    ['tune', { tuning: { fast_mode: true }, instructions: '' }],
+    ['tune', { tuning: {}, instructions: '' }],
   ])
 })
 
@@ -151,6 +153,137 @@ const space = async (page: Page, one: ReturnType<Page['getByRole']>) => {
 }
 const answer = (page: Page, no?: string) => tell(page, 'gallery-answer', no)
 const tuned = (tuning: Record<string, unknown>, instructions = '') => ['tune', { tuning, instructions }]
+
+const paidFast = (page: Page) => page.getByRole('switch', { name: 'Fast mode. This is real money, also on a plan.' })
+/** Another setting first, or the paid switch first, and a no to the other setting that is tried again. */
+const orders: [string, (page: Page) => Promise<void>][] = [
+  ['the other setting is answered last', async (page) => {
+    await space(page, paidFast(page))
+    await slider(page, 'Effort').focus()
+    await page.keyboard.press('ArrowRight')
+    await answer(page)
+    await answer(page)
+  }],
+  ['the other setting goes out first', async (page) => {
+    await slider(page, 'Effort').focus()
+    await page.keyboard.press('ArrowRight')
+    await space(page, paidFast(page))
+    await answer(page)
+    await answer(page)
+  }],
+  ['the other setting waits for one more, and is refused once', async (page) => {
+    await slider(page, 'Effort').focus()
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('ArrowLeft')
+    await space(page, paidFast(page))
+    await answer(page, 'The disk is full.')
+    await answer(page)
+    await page.waitForFunction(() => (window as unknown as { did: unknown[] }).did.length >= 2)
+    await slider(page, 'Effort').focus()
+    await page.keyboard.press('ArrowRight')
+    await answer(page)
+  }],
+]
+for (const [how, does] of orders) {
+  for (const isOn of [true, false]) {
+    test(`a paid switch stays as it was set last, and no other setting takes it along: ${isOn ? 'on' : 'off'}, ${how}`, async ({ page }) => {
+      await open(page, 'chats/code', { wait: '1' })
+      await press(page, /^Model: Opus/)
+      if (!isOn) {
+        await space(page, paidFast(page))
+        await answer(page)
+        await expect(paidFast(page)).toBeChecked()
+      }
+      await does(page)
+      await expect(paidFast(page)).toBeChecked({ checked: isOn })
+      const all = (await did(page)) as [string, { tuning?: Record<string, unknown> }][]
+      expect(all.filter(([what]) => what === 'tune').length).toBeGreaterThan(0)
+      for (const [what, given] of all) if (what === 'tune') expect(Object.keys(given.tuning ?? {})).not.toContain('fast_mode')
+    })
+  }
+}
+
+test('of a model that isn’t listed any more, no switch goes out with the instructions', async ({ page }) => {
+  await open(page, 'chats/paid')
+  await press(page, /^Model: A model that has gone/)
+  await press(page, 'Instructions for this chat…')
+  await expect(page.getByRole('textbox', { name: 'Instructions for this chat' })).toBeFocused()
+  await page.keyboard.type('Answer briefly.')
+  await press(page, 'Save')
+  expect(await did(page)).toEqual([tuned({ effort: 'high' }, 'Answer briefly.')])
+})
+
+test('as long as nobody says which switches cost money, each of them may, and the Mac asks', async ({ page }) => {
+  await open(page, 'chats/code', { plain: '1' })
+  await press(page, /^Model: Opus/)
+  const money = small(page).getByRole('region', { name: 'What costs money' })
+  await expect(money).toContainText('This may cost money, also on a plan.')
+  await expect(money.getByRole('switch')).toHaveCount(2)
+  await expect(small(page).getByRole('switch')).toHaveCount(2)
+  await space(page, page.getByRole('switch', { name: 'Fast mode. This may cost money, also on a plan.' }))
+  expect(await did(page)).toEqual([['money', { setting: 'fast_mode', isOn: true }]])
+})
+
+// ---------------------------------------------------------------- What was let go
+
+const letGo = (page: Page) => tell(page, 'gallery-let-go')
+
+test('a setting that was let go goes back, and the next one is sent', async ({ page }) => {
+  await open(page, 'chats/second', { wait: '1' })
+  await press(page, /^Model: GPT/)
+  await slider(page, 'Effort').focus()
+  await page.keyboard.press('ArrowRight')
+  await letGo(page)
+  await expect(slider(page, 'Effort')).toHaveAttribute('aria-valuetext', 'Medium')
+  await space(page, page.getByRole('radio', { name: 'Long' }))
+  await expect.poll(() => did(page)).toEqual([tuned({ fast: true, effort: 'high' }), tuned({ fast: true, answers: 'long' })])
+  await answer(page)
+  await expect(page.getByRole('radio', { name: 'Long' })).toBeChecked()
+  await expect(slider(page, 'Effort')).toHaveAttribute('aria-valuetext', 'Medium')
+})
+
+test('what was set after one that was let go still goes out', async ({ page }) => {
+  await open(page, 'chats/second', { wait: '1' })
+  await press(page, /^Model: GPT/)
+  await slider(page, 'Effort').focus()
+  await page.keyboard.press('ArrowRight')
+  await space(page, page.getByRole('radio', { name: 'Long' }))
+  await letGo(page)
+  await expect.poll(() => did(page)).toEqual([tuned({ fast: true, effort: 'high' }), tuned({ fast: true, answers: 'long' })])
+  await expect(slider(page, 'Effort')).toHaveAttribute('aria-valuetext', 'Medium')
+})
+
+test('instructions that were let go are still a draft, and can be saved', async ({ page }) => {
+  await open(page, 'chats/second', { wait: '1' })
+  await press(page, /^Model: GPT/)
+  await press(page, 'Instructions for this chat…')
+  await expect(page.getByRole('textbox', { name: 'Instructions for this chat' })).toBeFocused()
+  await page.keyboard.type('Answer briefly.')
+  await press(page, 'Save')
+  await letGo(page)
+  await expect(page.getByRole('textbox', { name: 'Instructions for this chat' })).toHaveValue('Answer briefly.')
+  await press(page, 'Save')
+  await expect.poll(() => did(page)).toHaveLength(2)
+  await answer(page)
+  await expect(small(page)).toContainText('There are some')
+})
+
+test('a model that was let go isn’t the chat’s, and another one can be chosen', async ({ page }) => {
+  await open(page, 'chats/code', { wait: '1' })
+  for (const name of ['Astra', 'Gemma']) {
+    await press(page, /^Model: Opus/)
+    await press(page, /Choose another model$/)
+    await expect(page.getByRole('searchbox')).toBeFocused()
+    await page.keyboard.type(name)
+    await expect(page.getByRole('option')).toHaveCount(1)
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    if (name === 'Astra') await letGo(page)
+  }
+  await expect.poll(() => did(page)).toEqual([['model', 5], ['model', 6]])
+  await answer(page)
+  await expect(button(page, /^Model: Gemma 27B/)).toBeVisible()
+})
 
 test('what is set while the last change is on its way counts, and goes out after it', async ({ page }) => {
   await open(page, 'chats/second', { wait: '1' })
@@ -217,7 +350,7 @@ test('what is written on after “Save” of the instructions stays', async ({ p
   await press(page, 'Save')
   const text = page.getByRole('textbox', { name: 'Instructions for this chat' })
   await text.focus()
-  await page.keyboard.press('End')
+  await page.keyboard.press(toEndOfText)
   await page.keyboard.type(' And kindly.')
   await answer(page)
   await expect(text).toHaveValue('Answer briefly. And kindly.')
@@ -385,6 +518,117 @@ test('a no keeps the free line as it was typed, and stands at this line', async 
   await expect(line).toHaveValue('')
 })
 
+test('a no stays at its line until that changes, also if something else is set meanwhile', async ({ page }) => {
+  await openFine(page, { wait: '1' })
+  const line = page.getByRole('textbox', { name: 'Anything else it takes' })
+  const row = page.locator('.fine-row').filter({ hasText: 'Anything else it takes' })
+  await line.focus()
+  await page.keyboard.type('tau = 5.0')
+  await page.keyboard.press('Enter')
+  await answer(page, 'It doesn’t know “tau”.')
+  await expect(row).toContainText('It doesn’t know “tau”.')
+  await slider(page, 'Imagination').focus()
+  await page.keyboard.press('ArrowRight')
+  await answer(page)
+  await expect(slider(page, 'Imagination')).toHaveValue('1.22')
+  await expect(line).toHaveValue('tau = 5.0')
+  await expect(row).toContainText('It doesn’t know “tau”.')
+  // Also in the chat, once the window is closed.
+  await press(page, 'Done')
+  await expect(page.getByText('Not changed. It doesn’t know “tau”.')).toBeInViewport({ ratio: 1 })
+  await press(page, /^Model: Gemma/)
+  await press(page, /^Everything there is to set… 9 more/)
+  await expect(row).toContainText('It doesn’t know “tau”.')
+  await line.fill('mirostat = 2')
+  await expect(row).not.toContainText('It doesn’t know “tau”.')
+})
+
+test('a no to a choice says why, and sends nobody to a line that doesn’t', async ({ page }) => {
+  await openFine(page, { wait: '1' })
+  await space(page, page.getByRole('radio', { name: 'Long' }))
+  await answer(page, 'It can’t think for that long.')
+  await expect(page.locator('.dialog-note')).toContainText('Not changed. It can’t think for that long.')
+})
+
+test('a line that was let go says that it isn’t saved', async ({ page }) => {
+  await openFine(page, { wait: '1' })
+  const line = page.getByRole('textbox', { name: 'Stops at' })
+  const row = page.locator('.fine-row').filter({ hasText: 'Stops at' })
+  await line.fill('The end')
+  await page.keyboard.press('Tab')
+  await expect(row).not.toContainText('Not saved yet')
+  await letGo(page)
+  await expect(line).toHaveValue('The end')
+  await expect(row).toContainText('Not saved yet. Press Enter in it to save it.')
+  await line.press('Enter')
+  await answer(page)
+  await expect(row).not.toContainText('Not saved yet')
+  expect(await did(page)).toHaveLength(2)
+})
+
+/** Writes something into a free line that the server says no to, and closes the window. */
+const refusedLine = async (page: Page) => {
+  await openFine(page, { wait: '1' })
+  await page.getByRole('textbox', { name: 'Anything else it takes' }).fill('tau = 5.0')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await answer(page, 'It doesn’t know “tau”.')
+}
+
+test('“Reset” throws no words away without a way back', async ({ page }) => {
+  await refusedLine(page)
+  await press(page, /^Model: Gemma/)
+  await press(page, 'Reset')
+  await expect(page.getByText('Your words were thrown away')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(small(page)).toHaveCount(0)
+  await press(page, 'Undo that')
+  await press(page, /^Model: Gemma/)
+  await press(page, /^Everything there is to set… 9 more/)
+  await expect(page.getByRole('textbox', { name: 'Anything else it takes' })).toHaveValue('tau = 5.0')
+})
+
+test('words for a setting that the next model doesn’t have can still be read and copied', async ({ page }) => {
+  await refusedLine(page)
+  const lost = page.getByRole('region', { name: 'You were writing' })
+  await expect(lost).toHaveCount(0)
+  await press(page, /^Model: Gemma/)
+  await press(page, /Choose another model$/)
+  await expect(page.getByRole('searchbox')).toBeFocused()
+  await page.keyboard.type('Qwen 32B')
+  await expect(page.getByRole('option')).toHaveCount(1)
+  await page.keyboard.press('Enter')
+  await answer(page)
+  await expect(button(page, /^Model: Qwen 32B/)).toBeVisible()
+  await expect(lost).toContainText('in “Anything else it takes”, which Qwen 32B doesn’t have')
+  await expect(lost).toContainText('tau = 5.0')
+  await expect(lost.getByRole('button', { name: 'Copy it' })).toBeInViewport({ ratio: 1 })
+  await press(page, 'Throw mine away')
+  await expect(lost).toHaveCount(0)
+  await press(page, 'Undo that')
+  await expect(lost).toContainText('tau = 5.0')
+})
+
+test('when Nonlinear stops answering, nothing in the big window can be set, and it can be closed', async ({ page }) => {
+  await openFine(page)
+  await tell(page, 'gallery-off')
+  const box = page.getByRole('dialog', { name: 'Tuning Gemma 27B' })
+  for (const name of ['Back to the model’s own', 'Use for new chats']) {
+    await box.getByRole('button', { name }).focus()
+    await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+    await page.keyboard.press('Enter')
+  }
+  await slider(page, 'Imagination').focus()
+  await page.keyboard.press('ArrowRight')
+  await space(page, page.getByRole('radio', { name: 'Careful' }))
+  await space(page, page.getByRole('radio', { name: 'Long' }))
+  await expect(page.getByRole('textbox', { name: 'Stops at' })).not.toBeEditable()
+  expect(await did(page)).toEqual([])
+  await box.getByRole('button', { name: 'Done' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(box).toHaveCount(0)
+})
+
 test('a no comes into sight below its line, also if that was the last one in sight', async ({ page }) => {
   await openFine(page, { wait: '1' })
   await page.getByRole('textbox', { name: 'The same answer again' }).focus()
@@ -476,6 +720,59 @@ test('a model on this Mac: what is changed counts from its next start, and the c
   expect(await did(page)).toEqual([false, true].map((again) => ['save', { again, changed: { pictures: true } }]))
   await press(page, 'Back to the usual')
   await expect(page.getByRole('textbox', { name: 'Keeps in mind, as a number' })).toHaveValue('32,000')
+})
+
+const mind = (page: Page) => page.getByRole('textbox', { name: 'Keeps in mind, as a number' })
+
+test('a model on this Mac: “Back to the usual” lets go of a number that can’t be used', async ({ page }) => {
+  await open(page, 'mac')
+  await mind(page).fill('999999')
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('A number from 0 to 96,000.')).toBeVisible()
+  await press(page, 'Back to the usual')
+  await expect(mind(page)).toHaveValue('32,000')
+  await expect(page.getByText('A number from 0 to 96,000.')).toHaveCount(0)
+})
+
+test('a model on this Mac: nothing is saved past a number that can’t be used', async ({ page }) => {
+  await open(page, 'mac')
+  await space(page, page.getByRole('switch', { name: 'Looks at pictures' }))
+  await mind(page).fill('999999')
+  await press(page, 'Save and start again')
+  await expect(page.getByText('A number from 0 to 96,000.')).toBeVisible()
+  await expect(mind(page)).toBeFocused()
+  expect(await did(page)).toEqual([])
+})
+
+for (const by of ['the keys', 'the pointer']) {
+  test(`a model on this Mac: the first number that is typed can be saved at once: with ${by}`, async ({ page }) => {
+    await open(page, 'mac')
+    await mind(page).fill('64000')
+    if (by === 'the keys') await press(page, 'Save')
+    else await button(page, 'Save').click()
+    expect(await did(page)).toEqual([['save', { again: false, changed: { mind: 64_000 } }]])
+  })
+}
+
+test('a model on this Mac: what is put back as it was is no change', async ({ page }) => {
+  await open(page, 'mac')
+  const pictures = page.getByRole('switch', { name: 'Looks at pictures' })
+  await space(page, pictures)
+  await expect(button(page, 'Save and start again')).toBeEnabled()
+  await space(page, pictures)
+  await expect(button(page, 'Save and start again')).toBeDisabled()
+  await expect(page.getByText(/^If it starts again now/)).toHaveCount(0)
+  await mind(page).fill('48000')
+  await expect(button(page, 'Save')).toBeDisabled()
+})
+
+test('a model on this Mac: once all of it is saved, the focus isn’t nowhere', async ({ page }) => {
+  await open(page, 'mac', { wait: '1', takes: '1' })
+  await space(page, page.getByRole('switch', { name: 'Looks at pictures' }))
+  await press(page, 'Save')
+  await answer(page)
+  await expect(button(page, 'Save')).toBeDisabled()
+  await expect(page.getByRole('heading', { name: 'Gemma 27B' })).toBeFocused()
 })
 
 test('before a big model starts it says what it takes and who has to make room', async ({ page }) => {

@@ -6,6 +6,7 @@ import { Button } from '../../parts/button.tsx'
 import { textOf, type Drafting, type Sending } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { Refused } from '../../parts/refused.tsx'
@@ -20,22 +21,32 @@ import { SmallSetting } from './setting-rows.tsx'
 import type { Tuner } from './tuner.ts'
 import { Where } from './where.tsx'
 import { isSameTuning } from './wish.ts'
-import { besidesMoney, inSmallWindow, placeIcon, placeName, plainSetting, tuningWords, valueOf, whatIsLeft, type ChatAccount } from './words.ts'
+import { besidesMoney, costsMoney, inSmallWindow, onlyMoney, placeIcon, placeName, plainSetting, saysMoney, tuningWords, valueOf, whatIsLeft, type ChatAccount } from './words.ts'
 import './settings.css'
 
-export const REAL_MONEY = 'This is real money, also on a plan.'
+const REAL_MONEY = 'This is real money, also on a plan.'
+const MAY_BE_MONEY = 'This may cost money, also on a plan.'
 export const NOT_KEPT = 'Not kept for new chats.'
 
-/** The settings of a model that cost nothing beyond the plan, and those that do. */
-export function byMoney({ can }: Pick<ModelView, 'can'>, more: MoreOfModel | undefined) {
-  const isMoney = (one: ModelView['can'][number]) => more?.money?.includes(plainSetting(one).name) ?? false
+/** The settings of a model that cost nothing beyond the plan, and those that do, or may. */
+export function byMoney(model: ModelView | undefined, more: MoreOfModel | undefined) {
+  const can = model?.can ?? []
+  const isMoney = (one: ModelView['can'][number]) => costsMoney(plainSetting(one).name, undefined, model, more)
   return { free: can.filter((one) => !isMoney(one)), money: can.filter(isMoney) }
 }
 
-/** The names of the switches that cost real money and are on now. */
+/** The names of the switches that cost real money, or may, and are on now. One that isn't on the
+    list any more has only the name that its program gave it. */
 export function paidNow(model: ModelView | undefined, more: MoreOfModel | undefined, tuning: Tuning): string[] {
-  const paid = model ? byMoney(model, more).money.map(plainSetting) : []
-  return paid.filter((one) => valueOf(one, tuning) === true).map(({ label }) => label)
+  const known = byMoney(model, more).money.map(plainSetting)
+  const others = Object.entries(onlyMoney(tuning, model, more)).filter(([name, value]) => value === true && !known.some((one) => one.name === name))
+  return [...known.filter((one) => valueOf(one, tuning) === true).map(({ label }) => label), ...others.map(([name]) => `“${name}”`)]
+}
+
+/** The same as a sentence. Nothing if none is on. */
+export function paidSays(model: ModelView | undefined, more: MoreOfModel | undefined, tuning: Tuning): string | undefined {
+  const paid = paidNow(model, more, tuning)
+  return paid.length === 0 ? undefined : `${listed(paid)} ${paid.length === 1 ? 'is' : 'are'} on. ${saysMoney(model, more) ? REAL_MONEY : MAY_BE_MONEY}`
 }
 
 interface TuneProps {
@@ -115,10 +126,10 @@ type SheetProps = TuneProps & { hasDraft: boolean; textButton: Ref<HTMLButtonEle
 function Sheet({ page, tuner, model, accounts, more, saving, does, onOther, onFine, textButton, onText, hasDraft }: SheetProps) {
   const { chat } = page
   const { tuning, instructions, refused, change, begin } = tuner
-  const { free, money } = byMoney(model ?? { can: [] }, more)
+  const { free, money } = byMoney(model, more)
   const { small, more: others } = inSmallWindow(free)
   const [usual, setUsual] = useState<Tuning | null>(null)
-  const isKept = usual !== null && isSameTuning(usual, besidesMoney(tuning, more))
+  const isKept = usual !== null && isSameTuning(usual, besidesMoney(tuning, model, more))
   const { name: icon, color } = placeIcon(chat.place, more?.runs)
   return (
     <div className="tune">
@@ -152,7 +163,7 @@ function Sheet({ page, tuner, model, accounts, more, saving, does, onOther, onFi
         {small.length > 0 && <p className="tune-says">This counts from your next message on.</p>}
         <Refused what="Not changed.">{refused}</Refused>
         {money.length > 0 && (
-          <Money settings={money} tuning={page.tuning} onMoney={does.onMoney} asking={saving.money} />
+          <Money settings={money} isSure={saysMoney(model, more)} tuning={page.tuning} onMoney={does.onMoney} asking={saving.money} />
         )}
         {others > 0 && (
           <Further icon="display" onPress={onFine}>
@@ -168,7 +179,7 @@ function Sheet({ page, tuner, model, accounts, more, saving, does, onOther, onFi
             isPending={saving.usual?.isSaving ?? false}
             onPress={() => {
               // A new chat never begins with what costs money.
-              const usual = besidesMoney(tuning, more)
+              const usual = besidesMoney(tuning, model, more)
               does.onUsual(usual, () => { setUsual(usual) })
             }}
           >
@@ -209,10 +220,11 @@ function Further({ icon, buttonRef, onPress, children }: { icon: IconName; butto
   )
 }
 
-/** What costs money beyond the plan. It is off at first, and in sight also while it is off. The
+/** What costs money beyond the plan, or may: `isSure`. It is off at first, and in sight also while it is off. The
     Mac asks in a window of its own before anything changes. */
-export function Money({ settings, tuning, onMoney, asking }: { settings: ModelView['can']; tuning: Tuning; onMoney: ChatDoes['onMoney']; asking: Sending | undefined }) {
+export function Money({ settings, isSure, tuning, onMoney, asking }: { settings: ModelView['can']; isSure: boolean; tuning: Tuning; onMoney: ChatDoes['onMoney']; asking: Sending | undefined }) {
   const isAsking = asking?.isSaving ?? false
+  const says = isSure ? REAL_MONEY : MAY_BE_MONEY
   return (
     <section className="tune-money" aria-label="What costs money">
       {settings.map(plainSetting).map((setting) => (
@@ -222,7 +234,7 @@ export function Money({ settings, tuning, onMoney, asking }: { settings: ModelVi
             {'says' in setting && setting.says !== '' && <p className="tune-says"><Words>{setting.says}</Words></p>}
           </div>
           <Switch
-            label={`${setting.label}. ${REAL_MONEY}`}
+            label={`${setting.label}. ${says}`}
             isSelected={valueOf(setting, tuning) === true}
             onChange={(isOn) => {
               // One question at a time.
@@ -235,7 +247,7 @@ export function Money({ settings, tuning, onMoney, asking }: { settings: ModelVi
       ))}
       <p>
         <Icon name="key" size={16} />
-        <strong>{REAL_MONEY}</strong>
+        <strong>{says}</strong>
       </p>
       <span role="status" className={isAsking ? 'tune-says' : 'unseen'}>
         {isAsking && 'Say yes in the small window of the Mac. Nothing changes before that.'}
