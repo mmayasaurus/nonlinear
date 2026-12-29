@@ -257,7 +257,17 @@ test.describe('a note', () => {
     await expect(where(page)).toHaveText('Work')
     await expect(line(page, 'Ideas for the phone')).toHaveCount(0)
     await expect(sent(page)).toHaveText([`{"to_trash":"${IDEAS}"}`])
-    expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY')
+    await expect(line(page, 'Work')).toBeFocused()
+  })
+
+  test('in the smallest window, where there is no list then, the folder has the focus after that', async ({ page }) => {
+    await page.setViewportSize({ width: 960, height: 640 })
+    await open(page, { open: IDEAS })
+    await button(page, 'More about this note').click()
+    await page.getByRole('menuitem', { name: 'Put it in the Mac’s trash…' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Put in the Mac’s trash' }).click()
+    await expect(where(page)).toHaveText('Work')
+    await expect(page.locator('.folder-open')).toBeFocused()
   })
 
   test('if it goes while somebody writes in it, the words can still be had', async ({ page }) => {

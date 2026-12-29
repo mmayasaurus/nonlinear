@@ -250,6 +250,13 @@ function WithTable({ path, useTable, ...rest }: WithProps & Pick<FileHooks, 'use
   return <TableFile {...rest} open={useTable(path)} />
 }
 
+/** Who has the focus once the note is gone: its folder in the list, which is open then, or what is
+    open where there is no room for a list. */
+const afterNote = () =>
+  ['.folder-list [aria-current]', '.folder-list [role=treegrid]', '.folder-open']
+    .map((one) => document.querySelector<HTMLElement>(one))
+    .find((one) => one?.checkVisibility() === true)
+
 function OpenedNote({ entry, useNote, usePageVersions, onGone, seen, hrefOf, ...props }: OpenedProps & { entry: FolderEntry }) {
   const { path } = entry
   const [isAtVersions, setAtVersions] = useState(false)
@@ -312,7 +319,7 @@ function OpenedNote({ entry, useNote, usePageVersions, onGone, seen, hrefOf, ...
         setAtVersions(true)
       }}
       pages={linked}
-      returnTo={() => document.querySelector<HTMLElement>('.folder-list [role=treegrid] [tabindex="0"]')}
+      returnTo={afterNote}
       onTrash={async (id) => {
         await props.onTrash(id)
         toast({ text: `“${page.name}” is in the Mac’s trash`, icon: 'trash' })
