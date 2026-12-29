@@ -265,6 +265,9 @@ a_note_of_another_kind_needs_no_new_table()    // a made-up `pin_kind` in a test
 - [ ] **Step 4: Run the tests.** Expected: 13 passed. **Step 5: Commit.** `git commit -m "server: add the canvas's doors, waiting and pictures"`
 
 ### Task 6: `non` and MCP
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 11 gives `non wait` two more reasons to end: an issue is done, or the checks of a pull request are through.*
+
 **Files:** Create: `crates/non/src/{canvas,notes,wait}.rs`. Modify: `args.rs`, `commands.rs`, `mcp.rs`, `help.txt`. Test: `crates/non/tests/{canvas,mcp}.rs`
 
 | Command | MCP tool | Does |
@@ -322,6 +325,9 @@ Their plans don't exist yet. So these two tasks say what must hold, not with whi
 - [ ] **Step 3: Implement, and commit.** `git commit -m "core, non: let a message point at a spot on a canvas"`
 
 ### Task 13: Talking beside the canvas (needs stage 6a)
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): the chip above the text box is the one part that its Task 8 uses for marked passages of an answer.*
+
 *(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): model and effort sit beside the text box rather than in the chat head of `CanvasTalk` / `CanvasTalkSmall`; and 6a needs 12a and crew without waiting for Stage 5.)*
 - [ ] **Step 2: Write the failing tests:** the chat stands beside the canvas, with `<AgentWork crew={id} />` for the agent being talked to: its issues and pull requests, current without a reload, and another agent's as soon as the owner talks to that one; what is selected shows as a chip above the text field ("About: button keep") that can be taken off; it goes along as it was when Send was pressed, not as it is when the agent reads it; the reply shows as it is written, and changes to the canvas appear while it is; every change of that reply is one line in the chat with "Take back all"; with two agents in the room, only the one that is named answers; "Ask for more versions" sends one message with the picked screen, and says who will be asked and that it uses the plan; stopping a reply keeps what is already on the canvas; the Mac's Dictation types into the field, and `Escape` ends it without closing anything.
 - [ ] **Step 3 (owner):** One real talk of 15 minutes about one screen. Each stop is a finding. **Step 4: Commit.** `git commit -m "web: talk beside the canvas"`

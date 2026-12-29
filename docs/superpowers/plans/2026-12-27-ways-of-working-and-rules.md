@@ -266,6 +266,8 @@ One builder for the core (44 to 46, 48, 53, 57), one for the server (47, 49 to 5
 
 ### Task 44: Core: ways, versions, and which issue goes which way
 
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 9 adds the step "Ask me first".*
+
 **Files:** Create: `crates/wire/src/ways.rs`, `crates/core/src/own_ways.rs`, `NNNN_ways.sql`. Modify: `issues.rs`, `history.rs`, `undo_rules.rs`. Test: `crates/core/tests/own_ways.rs`
 
 **Waits for:** Task 43, 9c's Task 2 (`Risk`), stage 4's Task 5.
@@ -310,6 +312,8 @@ only_the_owner_saves()                                 // `non`, agents, templat
 - [ ] **Step 2: Run, implement, run.** Expected: 13 passed. **Step 3: Commit.** `git commit -m "core: keep ways of working, each with its version"`
 
 ### Task 45: Core: rules, and what protects the owner
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 6 adds the checked rule "No keys in what is pushed", its Task 5 the last stop, and its Task 10 "No new work while this many things wait for you".*
 
 **Files:** Create: `crates/core/src/{house_rules,protections}.rs`, `NNNN_house_rules.sql`. Modify: `brief_parts.rs`, `goals/{plan,yes,covered,brief,tries}.rs`, `goals/limits.rs`, `ready.rs`. Test: `crates/core/tests/{house_rules,protections}.rs`
 
@@ -418,6 +422,8 @@ what_cant_work_is_gray_with_its_reason()               // each `NotHere` once: "
 - [ ] **Step 3: Run, implement, run.** Expected: 7 passed. **Step 4: Commit.** `git commit -m "core: decide how agents hear of a rule"`
 
 ### Task 47: Server and `non`: saying it
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 5 uses the hook that waits, for the last stop with agents that the owner opens.*
 
 **Files:** Create: `crates/core/src/{moments,rule_seen}.rs`, `crates/non/src/rule.rs`, `NNNN_rules_said.sql`. Modify: `crates/non/src/hook.rs`, `crates/server/src/telling.rs`, `told.rs`, `brief_parts.rs`, `remains.rs`. Test: `crates/server/tests/{rules_told,left}.rs`, `crates/non/tests/hook.rs`
 
