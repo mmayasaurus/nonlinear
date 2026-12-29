@@ -1061,6 +1061,35 @@ fn an_editor_changes_the_spelling_and_somebody_changes_the_words() {
         lined += &list(after, other, false);
         edited += &list(after, other, true);
         wanted += &list(before, mark, true);
+        // Move blanks between the mark and the words, or just change them on the mark.
+        let (mark, words) = match dice.below(6) {
+            0 => (
+                "-",
+                dice.pick(&["  words", "  # Heading", "  ---", "  [a]: /x", "  ```"]),
+            ),
+            1 => ("1.", "   words"),
+            2 => ("- - ", "    words"),
+            3 => ("- >", "  > words"),
+            4 => ("- [^2]:", "      words"),
+            _ => ("- > [!tip]", "  > words"),
+        };
+        let blanks = dice.pick(&[" ", "  ", "   "]);
+        let below = if matches!(mark, "-" | "1.") {
+            blanks
+        } else {
+            ""
+        };
+        let on_mark = format!("\nnext\n\n{mark}{blanks}\n{words}\n");
+        let off_mark = format!("\nnext\n\n{mark}\n{words}{below}\n");
+        let (before, after) = if dice.one_in(2) {
+            (on_mark, off_mark)
+        } else {
+            (off_mark, on_mark)
+        };
+        old += &before;
+        lined += &before;
+        edited += &after;
+        wanted += &after;
         assert_eq!(keep_spelling(&old, &lined), old, "lined {lined:?}");
         assert_eq!(
             keep_spelling(&old, &edited),

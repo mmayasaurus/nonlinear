@@ -549,6 +549,68 @@ fn a_point_with_its_words_below_keeps_blanks_after_the_mark() {
     keeps("- \n  one\n", "-\t  \n  one\n", "-\t  \n  one\n");
 }
 
+fn keeps_blanks_both_ways(a: &str, b: &str) {
+    assert_eq!([keep_spelling(a, b), keep_spelling(b, a)], [b, a]);
+}
+
+#[test]
+fn a_blank_can_move_from_a_bullet_to_its_words() {
+    keeps_blanks_both_ways("- \n  one\n", "-\n  one \n");
+}
+
+#[test]
+fn two_blanks_can_move_from_a_bullet_to_its_words() {
+    keeps_blanks_both_ways("-  \n  one\n", "-\n  one  \n");
+}
+
+#[test]
+fn blanks_can_move_from_a_number_to_its_words() {
+    keeps_blanks_both_ways("1.  \n   one\n", "1.\n   one  \n");
+}
+
+#[test]
+fn a_blank_can_move_from_a_bullet_to_a_heading() {
+    keeps_blanks_both_ways("- \n  # Heading\n", "-\n  # Heading \n");
+}
+
+#[test]
+fn a_blank_can_move_from_a_bullet_to_a_rule() {
+    keeps_blanks_both_ways("- \n  ---\n", "-\n  --- \n");
+}
+
+#[test]
+fn a_blank_can_move_from_a_bullet_to_a_link_definition() {
+    keeps_blanks_both_ways("- \n  [a]: /x\n", "-\n  [a]: /x \n");
+}
+
+#[test]
+fn a_blank_can_move_from_a_bullet_to_a_fence() {
+    keeps_blanks_both_ways("- \n  ```\n  x\n  ```\n", "-\n  ``` \n  x\n  ```\n");
+}
+
+#[test]
+fn blanks_after_a_nested_bullet_stay() {
+    keeps_blanks_both_ways("- - \n    one\n", "- -   \n    one\n");
+}
+
+#[test]
+fn blanks_after_a_quote_mark_in_a_point_stay() {
+    keeps_blanks_both_ways("- >\n  > one\n", "- >   \n  > one\n");
+}
+
+#[test]
+fn blanks_after_a_footnote_label_in_a_point_stay() {
+    keeps_blanks_both_ways("- [^1]:\n      one\n", "- [^1]:   \n      one\n");
+}
+
+#[test]
+fn blanks_after_a_callout_without_a_title_in_a_point_stay() {
+    let a = "- > [!tip]\n  > words\n";
+    let b = "- > [!tip]  \n  > words\n";
+    assert_eq!(means(a), means(b));
+    keeps_blanks_both_ways(a, b);
+}
+
 #[test]
 fn a_point_can_look_ahead_past_a_table() {
     keeps(

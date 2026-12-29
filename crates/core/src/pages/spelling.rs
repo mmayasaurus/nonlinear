@@ -127,30 +127,25 @@ struct Meaning {
     /// The address of the list node, used only within this reading of the page.
     list: Option<usize>,
     /// Blanks that Markdown trims, by where the block starts in the XML
-    /// and the line within it. A fence on an earlier block can shift the source lines.
-    ends: Vec<(usize, usize, String)>,
+    /// and the line within it. The mark itself has no block in the XML.
+    ends: Vec<(Option<usize>, usize, String)>,
+}
+
+fn trailing_blanks(line: &str) -> &str {
+    &line[line.trim_end_matches([' ', '\t']).len()..]
 }
 
 impl Meaning {
     fn line_ends(&mut self, node: Node, lines: &[&str]) {
         let data = node.data();
         let first = data.sourcepos.start.line.saturating_sub(1);
-        let mut end = data.sourcepos.end.line.min(lines.len());
+        let end = data.sourcepos.end.line.min(lines.len());
         let fence = match &data.value {
             NodeValue::Paragraph
             | NodeValue::Heading(_)
             | NodeValue::ThematicBreak(_)
             | NodeValue::LinkReferenceDefinition(_) => false,
             NodeValue::CodeBlock(code) if code.fenced => true,
-            // When the words start below the mark, no block counts its trailing blanks.
-            NodeValue::Item(_) | NodeValue::TaskItem(_)
-                if node
-                    .first_child()
-                    .is_some_and(|child| child.data().sourcepos.start.line > first + 1) =>
-            {
-                end = first + 1;
-                false
-            }
             // Code already includes its blanks. A table can be lined up anew.
             _ => return,
         };
@@ -169,17 +164,17 @@ impl Meaning {
             if fence && i != 0 && i + 1 != block.len() {
                 continue;
             }
-            let blanks = &line[line.trim_end_matches([' ', '\t']).len()..];
             let suffix = if i + 1 < block.len()
                 && breaks.next_if_eq(&(first + i + 1)).is_some()
                 && line.ends_with('\\')
             {
                 "\\"
             } else {
-                blanks
+                trailing_blanks(line)
             };
             if !suffix.is_empty() {
-                self.ends.push((self.text.len(), i, suffix.to_owned()));
+                self.ends
+                    .push((Some(self.text.len()), i, suffix.to_owned()));
             }
         }
     }
@@ -207,14 +202,27 @@ impl<'t> Read<'t> {
         let page = parse_document(arena, &plain, &options());
         let lines: Vec<_> = plain.lines().collect();
         let mut of_piece: HashMap<usize, Meaning> = HashMap::new();
+        let mut mark = None;
         let pieces = cut(text, page, |piece, node| {
             let meaning = of_piece.entry(piece).or_default();
-            meaning.line_ends(node, &lines);
             if let NodeValue::Item(_) | NodeValue::TaskItem(_) = node.data().value {
                 meaning.list = node.parent().map(|list| std::ptr::from_ref(list).addr());
-                // The blocks inside the point give us its words.
+                mark = Some((piece, node.data().sourcepos.start.line));
                 return;
             }
+            // cut skips the lists, quotes, footnotes and callouts around the first block.
+            // If it starts below the mark, the mark's line has its own blanks.
+            if let Some((point, line)) = mark.take()
+                && point == piece
+                && line < node.data().sourcepos.start.line
+                && let Some(text) = lines.get(line.saturating_sub(1))
+            {
+                let blanks = trailing_blanks(text);
+                if !blanks.is_empty() {
+                    meaning.ends.push((None, 0, blanks.to_owned()));
+                }
+            }
+            meaning.line_ends(node, &lines);
             let says = &mut meaning.text;
             // What a block lies in isn't in the block.
             for around in node.ancestors().skip(1) {
