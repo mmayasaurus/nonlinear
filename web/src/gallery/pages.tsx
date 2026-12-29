@@ -18,6 +18,7 @@ import { OneScreen, screens, WaitingList } from './screens-waiting.tsx'
 import { SettingsSideGallery } from './settings-side.tsx'
 import { Shared } from './shared.tsx'
 import { Screens as UsageAndFiles } from './usage.tsx'
+import { WalkGallery } from './walk.tsx'
 
 /** Everything that the gallery can show alone, by its name: `gallery.html?only=crew`. This is the
     one list of them. Whoever adds a page adds its name here. */
@@ -28,6 +29,7 @@ export const pages: Readonly<Record<string, { about: string; show: () => ReactNo
   settings: { about: 'The settings left list, search, and pages', show: () => <SettingsSideGallery /> },
   usage: { about: 'Usage and stats, and the files of an issue', show: () => <UsageAndFiles /> },
   prefs: { about: 'Preferences, history, backups, trash and the first start', show: () => <PrefsScreens /> },
+  walk: { about: 'The guided way to whatever gets connected', show: () => <WalkGallery /> },
   waiting: { about: 'Waiting on you, Inbox, My issues, How to work here, teams and projects', show: () => <WaitingList /> },
   ...Object.fromEntries(Object.keys(screens).map((name) => [name, { about: 'One of “waiting”', show: () => <OneScreen name={name} /> }])),
   new: { about: 'New issue, the command menu, Search and the shortcuts', show: () => <NewAndFindAlone /> },

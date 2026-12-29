@@ -252,6 +252,8 @@ fn what_is_no_limit_is_refused_and_not_repeated() {
         limit("", 4.0),
         limit("for somebody@example.com", 4.0),
         limit("two\nlines", 4.0),
+        limit("5\u{e0067}\u{e006f} hours", 4.0),
+        limit("5 hours\u{200d}\u{fe0f}", 4.0),
         limit(&"long".repeat(50), 4.0),
         limit("5 hours", f64::NAN),
         limit("5 hours", -3.0),
