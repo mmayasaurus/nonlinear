@@ -254,6 +254,7 @@ pub fn see_a_pull(b: &Bench, repo: &str, number: u32, branch: &str, state: PullS
         body: String::new(),
         branch: branch.into(),
         base: "main".into(),
+        stack_base: None,
         commit: "1234567".into(),
         state,
         from: Some(repo.into()),

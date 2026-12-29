@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { openGallery } from './gallery.ts'
+import { openGallery, openStill } from './gallery.ts'
 
 // What can't be used now, and says why.
 
@@ -210,6 +210,25 @@ test('what goes off while it is open closes, and says why', async ({ page }) => 
   await keys(page, 'Escape')
   await expect(page.locator('.pop')).toHaveCount(0)
   await expect(part(page).getByRole('button', { name: 'What is behind it' })).toBeFocused()
+})
+
+test('if the line of a menu goes off right after the menu beside it was closed, the keys go on in the first one', async ({ page }) => {
+  await openStill(page)
+  const change = () => page.evaluate(() => window.dispatchEvent(new Event('gallery-answers')))
+  await change()
+  await part(page).getByRole('button', { name: 'What is behind it' }).focus()
+  await keys(page, 'Enter', 'ArrowDown', 'ArrowDown', 'ArrowRight')
+  await page.clock.runFor(100)
+  await expect(page.getByRole('menuitem', { name: 'agent-a' })).toBeFocused()
+  // Closed by a key, the line has the focus at once. VoiceOver closes it with a button that nobody
+  // sees. Then it only comes back with the next picture, and none comes while the clock stands still.
+  await page.locator('.pop').last().getByRole('button', { name: 'Dismiss' }).last().dispatchEvent('click')
+  await expect(page.locator('.pop')).toHaveCount(1)
+  expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('BODY')
+  await change()
+  await expect(page.getByRole('menuitem', { name: 'Give it to' })).toContainText(words)
+  await page.clock.runFor(100)
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('[role=menu]')?.getAttribute('aria-label'))).toBe('More')
 })
 
 test('a small window that hangs in another one is off for the reason of that one too', async ({ page }) => {

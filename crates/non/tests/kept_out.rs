@@ -168,7 +168,9 @@ fn non_run_says_what_to_do_after_a_claim_by_hand() {
     assert_eq!(
         said.err,
         "This agent has no AI account, so claude starts on the usual sign-in of Claude. The owner \
-         can choose an account for it on the page of the crew.\n"
+         can choose an account for it on the page of the crew.\n\
+         Claude Code won't see saved Anthropic profiles. To use one, add --keep-env \
+         ANTHROPIC_CONFIG_DIR before --. Each request can cost money.\n"
     );
     assert!(mark.exists());
 }
@@ -438,6 +440,7 @@ fn a_pull(team: &Team, id: &str, state: PullState, at: i64) -> SeenPull {
         body: String::new(),
         branch: format!("{}-say-hello", team.real(id).to_lowercase()),
         base: "main".into(),
+        stack_base: None,
         commit: "1234567".into(),
         state,
         from: Some(repository(team).0),

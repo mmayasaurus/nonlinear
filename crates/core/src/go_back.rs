@@ -239,11 +239,17 @@ pub struct GoingBack {
     data: PathBuf,
     ending: String,
     /// Until this is gone, the store that it came from takes no changes.
-    _no_changes: NoChanges,
+    no_changes: NoChanges,
     github: Arc<Mutex<Option<crate::pulls::GitHubTime>>>,
 }
 
 impl GoingBack {
+    /// The Mac may still call this off after the server has answered.
+    /// Wake anything waiting on this store only once it can save again.
+    pub fn when_changes_resume(&mut self, resume: impl FnOnce() + Send + Sync + 'static) {
+        self.no_changes.resume = Some(Box::new(resume));
+    }
+
     /// Takes away what was prepared, because nothing comes of it. The data folder is as it
     /// was, and changes go on.
     pub fn give_up(self) {
@@ -528,7 +534,7 @@ impl Store {
             copy,
             data: self.dir().to_owned(),
             ending,
-            _no_changes: no_changes,
+            no_changes,
             github: Arc::clone(&self.github_time),
         })
     }
@@ -1469,6 +1475,8 @@ pub struct NotInIt {
     pub issues: u32,
     /// Comments that were written since and aren't in the trash now, on such issues.
     pub comments: u32,
+    /// Messages the owner sent in chats that aren't in the trash now.
+    pub chat_messages: u32,
     /// Everything else in the history.
     pub others: u32,
 }
@@ -1518,16 +1526,23 @@ impl Store {
                               JOIN teams t ON t.id = i.team_id
                             WHERE c.id = events.after ->> '$.comment' AND c.trashed_at IS NULL
                               AND i.trashed_at IS NULL AND t.trashed_at IS NULL)),
+                        count(*) FILTER (WHERE kind = 'chat.say' AND EXISTS(
+                            SELECT 1 FROM chats c WHERE c.id = events.after ->> '$.chat'
+                              AND c.trashed_at IS NULL AND c.emptied_at IS NULL)),
                         count(*)
                  FROM events WHERE id > ?1 AND actor <> 'system'",
                 [after],
                 |row| {
-                    let (issues, comments, all): (u32, u32, u32) =
-                        (row.get(0)?, row.get(1)?, row.get(2)?);
+                    let (issues, comments, chat_messages, all): (u32, u32, u32, u32) =
+                        (row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?);
                     Ok(NotInIt {
                         issues,
                         comments,
-                        others: all.saturating_sub(issues).saturating_sub(comments),
+                        chat_messages,
+                        others: all
+                            .saturating_sub(issues)
+                            .saturating_sub(comments)
+                            .saturating_sub(chat_messages),
                     })
                 },
             )?;

@@ -4,7 +4,7 @@ import type { Field } from '../wire/Field.ts'
 import type { Op } from '../wire/Op.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
-import { callName } from './calls.ts'
+import { callName, changeName } from './calls.ts'
 import { changesOf, draftPlace, insideOf, isDraftKey, prefOf, statusNumber } from './ops.ts'
 import type { SharedBasics } from './seen.ts'
 
@@ -100,6 +100,10 @@ const calls: Record<string, (id: string) => string> = {
   add_label_to_team: () => 'A new label',
   add_crew: () => 'A new crew member',
   rename_crew: () => 'A new name for a crew member',
+  'chat new': () => 'A new chat',
+  'chat say': () => 'What you said in a chat',
+  'chat go_on': () => 'Letting a model go on',
+  'chat ask_again': () => 'Asking a model again',
   remove_account: () => 'Removing an account',
   empty_trash: () => 'Emptying the trash',
   end_claim: (id) => `The end of the work on ${id}`,
@@ -147,7 +151,7 @@ export function nameOfChange(op: Op, basics: Named, calledNow = asItWas): string
   if (name === 'move_to_team' && typeof team === 'string') return `The move to ${team}`
   const issued = [number, issue].find((one) => typeof one === 'string')
   const id = issued === undefined ? undefined : calledNow(issued)
-  return calls[name]?.(id ?? 'an issue') ?? (id === undefined ? 'A change' : `A change to ${id}`)
+  return calls[changeName(op)]?.(id ?? 'an issue') ?? (id === undefined ? 'A change' : `A change to ${id}`)
 }
 
 const kindOfThings = (changes: readonly { what: What }[]) => (changes.every(({ what }) => 'issue' in what) ? 'issues' : 'things')
