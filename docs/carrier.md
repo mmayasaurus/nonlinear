@@ -495,9 +495,10 @@ connection that has done the least for the longest. If bytes run out, that is th
 that holds the most without coming closer to the end of its first message. If nobody
 but the one that asks is at that address, the next address is looked at. One with more than half of
 its first message here stays while there is another, but a few bytes are enough to
-look like that. So if more than half of those who wait have come that far, or
-hold more than half of the bytes, that counts for nothing. Half a head counts for
-more than silence. Once a key is checked, the connection leaves that pool until a
+look like that. So if more than half of those at that one address have come that
+far, or hold more than half of its bytes, that counts for nothing. Half a head counts
+for more than silence, until more than half of them have sent at least that. Once a
+key is checked, the connection leaves that pool until a
 request without one, and while the next head arrives nobody takes its place away:
 it only has its clock. (The beginning of a head that came in one packet with the
 body before it has none. It holds 8 KB at most.) Each request and each line on a connection that is used
