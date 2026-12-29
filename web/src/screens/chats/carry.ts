@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState, type RefObject } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react'
 import { LEAST, leaves, targetHere, type Box, type Room, type TargetHere, type View } from './layout.ts'
 
 // Moving a chat with the pointer: by its head or by its tab. It ends in the same changes as the
@@ -51,6 +51,9 @@ type Grip = 'tab' | 'head' | 'corner'
 export function useCarry({ view, room, places, tabs, onDrop }: Carrying) {
   const [begun, setBegun] = useState<Begun | null>(null)
   const [carried, setCarried] = useState<Carried | null>(null)
+  const stops = useRef<(() => void) | undefined>(undefined)
+
+  useEffect(() => () => { stops.current?.() }, [])
 
   const landsAt = (one: Begun, x: number, y: number, isShift: boolean): Lands | undefined => {
     const { from } = one
@@ -68,19 +71,32 @@ export function useCarry({ view, room, places, tabs, onDrop }: Carrying) {
     }
     return placeAt(view, one.chat, room, left, top)
   }
+  const carryAt = (one: Begun, x: number, y: number, isShift: boolean): Carried => ({
+    chat: one.chat,
+    x,
+    y,
+    isFloat: one.from !== undefined && (one.by === 'corner' || !isShift),
+    lands: landsAt(one, x, y, isShift),
+  })
   const go = useEffectEvent((event: PointerEvent) => {
     if (!begun) return
     const { clientX: x, clientY: y } = event
     if (!carried && Math.hypot(x - begun.x, y - begun.y) < FAR) return
-    setCarried({ chat: begun.chat, x, y, isFloat: begun.from !== undefined && (begun.by === 'corner' || !event.shiftKey), lands: landsAt(begun, x, y, event.shiftKey) })
+    setCarried(carryAt(begun, x, y, event.shiftKey))
   })
-  const end = useEffectEvent((isDone: boolean) => {
-    if (isDone && carried?.lands) onDrop(carried.chat, carried.lands)
+  const shift = useEffectEvent((isShift: boolean) => {
+    if (!begun || !carried) return
+    setCarried(carryAt(begun, carried.x, carried.y, isShift))
+  })
+  const end = useEffectEvent((isDone: boolean, up?: PointerEvent, waitsForUp = false) => {
+    if (isDone && begun && carried) {
+      const lands = up ? landsAt(begun, up.clientX, up.clientY, up.shiftKey) : carried.lands
+      if (lands) onDrop(carried.chat, lands)
+    }
     // The press that comes with letting go is the end of the move, and no press on a tab.
     if (carried) {
-      const none = (event: Event) => { event.stopPropagation(); event.preventDefault() }
-      window.addEventListener('click', none, { capture: true, once: true })
-      window.setTimeout(() => { window.removeEventListener('click', none, true) }, 0)
+      stops.current?.()
+      stops.current = stopClick(waitsForUp, () => { stops.current = undefined })
     }
     setBegun(null)
     setCarried(null)
@@ -91,14 +107,21 @@ export function useCarry({ view, room, places, tabs, onDrop }: Carrying) {
     const listening = new AbortController()
     const { signal } = listening
     window.addEventListener('pointermove', (event) => { go(event) }, { signal })
-    window.addEventListener('pointerup', () => { end(true) }, { signal })
+    window.addEventListener('pointerup', (event) => { end(true, event) }, { signal })
     window.addEventListener('pointercancel', () => { end(false) }, { signal })
     window.addEventListener('blur', () => { end(false) }, { signal })
     window.addEventListener('keydown', (event) => {
+      if (event.key === 'Shift') {
+        if (!event.repeat) shift(true)
+        return
+      }
       if (event.key !== 'Escape') return
       event.preventDefault()
       event.stopPropagation()
-      end(false)
+      end(false, undefined, true)
+    }, { signal, capture: true })
+    window.addEventListener('keyup', (event) => {
+      if (event.key === 'Shift') shift(event.shiftKey)
     }, { signal, capture: true })
     return () => { listening.abort() }
   }, [isBegun])
@@ -111,6 +134,32 @@ export function useCarry({ view, room, places, tabs, onDrop }: Carrying) {
       setBegun({ chat, x: event.clientX, y: event.clientY, from: isFloat && by !== 'tab' ? view.rects.get(chat) : undefined, by })
     },
   }
+}
+
+/** Stops the click that comes when the button is let go. After Esc the button is still held, so
+    this waits until it is let go (or until a new press starts if it was let go outside). */
+function stopClick(waitsForUp: boolean, onEnd: () => void): () => void {
+  const listening = new AbortController()
+  const { signal } = listening
+  let timer: number | undefined
+  const stop = () => {
+    window.clearTimeout(timer)
+    listening.abort()
+    onEnd()
+  }
+  window.addEventListener('click', (event) => {
+    event.stopPropagation()
+    event.preventDefault()
+    stop()
+  }, { capture: true, signal })
+  const soon = () => { timer = window.setTimeout(stop, 0) }
+  if (waitsForUp) {
+    window.addEventListener('pointerup', soon, { capture: true, once: true, signal })
+    window.addEventListener('pointercancel', stop, { capture: true, once: true, signal })
+    window.addEventListener('blur', stop, { once: true, signal })
+    window.addEventListener('pointerdown', stop, { capture: true, once: true, signal })
+  } else soon()
+  return stop
 }
 
 /** The place under the pointer, and the box in which the chat would stand there. */

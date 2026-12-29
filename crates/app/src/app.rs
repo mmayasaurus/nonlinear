@@ -894,11 +894,11 @@ impl Nonlinear {
         };
         let shows = shows.ok_or("That isn't a page of Nonlinear's, so no window was opened.")?;
         let there = self.app.webview_windows();
-        if let Shows::Page { url, .. } = &shows
-            && windows::is_a_chat(url)
-            && let Some(window) = there
-                .values()
-                .find(|one| one.url().is_ok_and(|at| at == *url))
+        if let Shows::Page { ours, url, .. } = &shows
+            && let Some(window) = there.values().find(|one| {
+                one.url()
+                    .is_ok_and(|at| windows::is_same_chat(*ours, url, &at))
+            })
         {
             return self.bring_into_sight(window).map_err(|error| {
                 format!("The window with this chat couldn't be shown. Try again. Details: {error}")

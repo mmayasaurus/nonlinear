@@ -1,0 +1,273 @@
+import { type DependencyList, type EffectCallback } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { afterEach, expect, test, vi } from 'vitest'
+import { useCarry, type Carried, type Lands } from './carry.ts'
+import { asTab, beside, bringUp, empty, floatAt, viewOf, type Page, type Room } from './layout.ts'
+import placesCss from './places.css?raw'
+import tabsCss from './tabs.css?raw'
+
+// Minimal React hook harness so `useCarry` runs with real state, effects and window events.
+interface HookState {
+  states: unknown[]
+  refs: { current: unknown }[]
+  events: { current: (...args: never[]) => unknown }[]
+  effects: { deps: DependencyList | undefined; cleanup: (() => void) | undefined; pending?: EffectCallback | undefined }[]
+  cursor: { state: number; ref: number; event: number; effect: number }
+}
+
+let current: HookState | undefined
+let rerender: (() => void) | undefined
+
+function hooks(): HookState {
+  if (!current) throw new Error('Hooks called outside Host.')
+  return current
+}
+
+vi.mock('react', async (original) => ({
+  ...await original<typeof import('react')>(),
+  useState: <T,>(initial: T | (() => T)) => {
+    const h = hooks()
+    const i = h.cursor.state++
+    if (!(i in h.states)) h.states[i] = typeof initial === 'function' ? (initial as () => T)() : initial
+    const set = (next: T | ((was: T) => T)) => {
+      const value = typeof next === 'function' ? (next as (was: T) => T)(h.states[i] as T) : next
+      if (Object.is(h.states[i], value)) return
+      h.states[i] = value
+      rerender?.()
+    }
+    return [h.states[i] as T, set] as const
+  },
+  useRef: <T,>(initial: T) => {
+    const h = hooks()
+    const i = h.cursor.ref++
+    if (!(i in h.refs)) h.refs[i] = { current: initial }
+    return h.refs[i] as { current: T }
+  },
+  useEffectEvent: <T extends (...args: never[]) => unknown>(fn: T) => {
+    const h = hooks()
+    const i = h.cursor.event++
+    const box = (h.events[i] ??= { current: fn })
+    box.current = fn
+    return ((...args: Parameters<T>) => box.current(...args)) as T
+  },
+  useEffect: (start: EffectCallback, deps?: DependencyList) => {
+    const h = hooks()
+    const i = h.cursor.effect++
+    const prev = h.effects[i]
+    const changed = !prev || !deps || !prev.deps || deps.length !== prev.deps.length || deps.some((d, j) => !Object.is(d, prev.deps?.[j]))
+    if (changed) h.effects[i] = { deps, cleanup: prev?.cleanup, pending: start }
+  },
+}))
+
+const ROOM: Room = { width: 1_000, height: 800 }
+const rect = (left: number, top: number, width: number, height: number) => ({
+  left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}),
+})
+
+interface Entry {
+  type: string
+  fn: EventListener
+  capture: boolean
+  once: boolean
+}
+
+/** Browser-like window event dispatcher supporting capture phase, `once`, `signal` and `stopPropagation`. */
+function fakeWindow() {
+  let listeners: Entry[] = []
+  const isCapture = (opt?: boolean | AddEventListenerOptions) => (typeof opt === 'boolean' ? opt : Boolean(opt?.capture))
+  const remove = (type: string, fn: EventListener, capture: boolean) => {
+    listeners = listeners.filter((one) => !(one.type === type && one.fn === fn && one.capture === capture))
+  }
+  const dispatch = (type: string, props: Record<string, unknown> = {}, onTarget?: () => void) => {
+    const state = { stopped: false }
+    const event = new Event(type, { cancelable: true })
+    const origStop = event.stopPropagation.bind(event)
+    event.stopPropagation = () => {
+      state.stopped = true
+      origStop()
+    }
+    Object.assign(event, props)
+    for (const phase of [true, false]) {
+      if (!phase && state.stopped) break
+      for (const entry of [...listeners]) {
+        if (entry.type !== type || entry.capture !== phase) continue
+        if (entry.once) remove(entry.type, entry.fn, entry.capture)
+        entry.fn(event)
+      }
+      if (phase && !state.stopped) onTarget?.()
+    }
+    return event
+  }
+  return {
+    addEventListener(type: string, fn: EventListener, opt?: boolean | AddEventListenerOptions) {
+      const capture = isCapture(opt)
+      const once = typeof opt === 'object' && Boolean(opt.once)
+      const signal = typeof opt === 'object' ? opt.signal : undefined
+      if (signal?.aborted) return
+      listeners.push({ type, fn, capture, once })
+      signal?.addEventListener('abort', () => { remove(type, fn, capture) }, { once: true })
+    },
+    removeEventListener(type: string, fn: EventListener, opt?: boolean | EventListenerOptions) {
+      remove(type, fn, isCapture(opt))
+    },
+    dispatch,
+    setTimeout: (fn: () => void, ms?: number) => globalThis.setTimeout(fn, ms),
+    clearTimeout: (id?: number) => { globalThis.clearTimeout(id) },
+  }
+}
+
+function mountCarry(page: Page) {
+  const win = fakeWindow()
+  vi.stubGlobal('window', win)
+
+  const dropped: [number, Lands][] = []
+  const view = viewOf(page, undefined, ROOM, [])
+  const placesEl = { getBoundingClientRect: () => rect(0, 40, ROOM.width, ROOM.height) } as unknown as HTMLElement
+  const tabsEl = { getBoundingClientRect: () => rect(0, 0, ROOM.width, 40) } as unknown as HTMLElement
+  const state: HookState = { states: [], refs: [], events: [], effects: [], cursor: { state: 0, ref: 0, event: 0, effect: 0 } }
+  let result: ReturnType<typeof useCarry> | undefined
+
+  function Host() {
+    state.cursor = { state: 0, ref: 0, event: 0, effect: 0 }
+    result = useCarry({ view, room: ROOM, places: () => placesEl, tabs: { current: tabsEl }, onDrop: (chat, lands) => { dropped.push([chat, lands]) } })
+    return null
+  }
+  const flushEffects = () => {
+    for (const effect of state.effects) {
+      if (!effect.pending) continue
+      const start = effect.pending
+      effect.pending = undefined
+      effect.cleanup?.()
+      effect.cleanup = start() ?? undefined
+    }
+  }
+  const render = () => {
+    current = state
+    renderToStaticMarkup(<Host />)
+    flushEffects()
+  }
+  rerender = render
+  render()
+
+  const unmount = () => {
+    for (const effect of state.effects) effect.cleanup?.()
+  }
+  return {
+    dropped,
+    carried: (): Carried | null => result?.carried ?? null,
+    begin: (...args: Parameters<ReturnType<typeof useCarry>['begin']>) => { result?.begin(...args) },
+    dispatch: win.dispatch,
+    unmount,
+  }
+}
+
+afterEach(() => {
+  rerender = undefined
+  current = undefined
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+const docked = [bringUp(1, null), beside(2, { side: 'right', of: [1] }), asTab(3)].reduce((p, fn) => fn(p), empty)
+const withFloat = floatAt(2, { left: 200, top: 100, width: 400, height: 400 })([bringUp(1, null), beside(2, { side: 'right', of: [1] }), beside(3, { side: 'right', of: [2] })].reduce((p, fn) => fn(p), empty))
+
+test('Shift updates the preview while the pointer stands still and counts on pointerup', () => {
+  const { begin, carried, dispatch, dropped, unmount } = mountCarry(docked)
+  begin(1, { clientX: 100, clientY: 60, button: 0 }, 'head')
+  dispatch('pointermove', { clientX: 900, clientY: 440, shiftKey: false })
+  expect(carried()?.lands?.at).toBe('place')
+
+  // Holding Shift without moving the pointer turns the preview into floating right away.
+  dispatch('keydown', { key: 'Shift', shiftKey: true, repeat: false })
+  expect(carried()?.lands?.at).toBe('float')
+
+  // Letting Shift go without moving returns to docking.
+  dispatch('keyup', { key: 'Shift', shiftKey: false })
+  expect(carried()?.lands?.at).toBe('place')
+
+  // Holding Shift again without moving, then releasing the mouse, floats the chat.
+  dispatch('keydown', { key: 'Shift', shiftKey: true, repeat: false })
+  expect(carried()?.lands?.at).toBe('float')
+  dispatch('pointerup', { clientX: 900, clientY: 440, shiftKey: true })
+  expect(dropped).toHaveLength(1)
+  expect(dropped[0]?.[1].at).toBe('float')
+
+  // A pointerup whose shiftKey disagrees with the last pointermove still wins.
+  begin(1, { clientX: 100, clientY: 60, button: 0 }, 'head')
+  dispatch('pointermove', { clientX: 900, clientY: 440, shiftKey: false })
+  expect(carried()?.lands?.at).toBe('place')
+  dispatch('pointerup', { clientX: 900, clientY: 440, shiftKey: true })
+  expect(dropped).toHaveLength(2)
+  expect(dropped[1]?.[1].at).toBe('float')
+  unmount()
+})
+
+test('Shift switches a floating chat drag between floating and docking without pointer movement', () => {
+  const { begin, carried, dispatch, dropped, unmount } = mountCarry(withFloat)
+  begin(2, { clientX: 250, clientY: 120, button: 0 }, 'head')
+  dispatch('pointermove', { clientX: 900, clientY: 440, shiftKey: false })
+  expect(carried()?.isFloat).toBe(true)
+  expect(carried()?.lands?.at).toBe('float')
+
+  dispatch('keydown', { key: 'Shift', shiftKey: true, repeat: false })
+  expect(carried()?.isFloat).toBe(false)
+  expect(carried()?.lands?.at).toBe('place')
+
+  dispatch('keyup', { key: 'Shift', shiftKey: false })
+  expect(carried()?.isFloat).toBe(true)
+  expect(carried()?.lands?.at).toBe('float')
+
+  dispatch('keydown', { key: 'Shift', shiftKey: true, repeat: false })
+  dispatch('pointerup', { clientX: 900, clientY: 440, shiftKey: true })
+  expect(dropped[0]?.[1].at).toBe('place')
+  unmount()
+})
+
+test('a tab drag cancelled with Esc suppresses the click when the button is let go later', () => {
+  vi.useFakeTimers()
+  const { begin, carried, dispatch, dropped, unmount } = mountCarry(docked)
+  let tabClicks = 0
+  const clickTab = () => dispatch('click', {}, () => { tabClicks += 1 })
+
+  begin(3, { clientX: 100, clientY: 16, button: 0 }, 'tab')
+  dispatch('pointermove', { clientX: 110, clientY: 16, shiftKey: false })
+  expect(carried()?.chat).toBe(3)
+
+  dispatch('keydown', { key: 'Escape' })
+  expect(carried()).toBeNull()
+  expect(dropped).toEqual([])
+
+  // Time passes while the mouse button is still held down.
+  vi.advanceTimersByTime(500)
+
+  // Releasing the mouse button over the tab fires pointerup and click: the click must not reach the tab.
+  dispatch('pointerup', { clientX: 110, clientY: 16, shiftKey: false })
+  const releaseClick = clickTab()
+  expect(releaseClick.defaultPrevented).toBe(true)
+  expect(tabClicks).toBe(0)
+
+  // A subsequent normal click on the tab works as usual.
+  vi.advanceTimersByTime(10)
+  dispatch('pointerdown', { clientX: 100, clientY: 16, button: 0 })
+  dispatch('pointerup', { clientX: 100, clientY: 16, shiftKey: false })
+  const nextClick = clickTab()
+  expect(nextClick.defaultPrevented).toBe(false)
+  expect(tabClicks).toBe(1)
+
+  // If the button is released outside the window after Esc, the next fresh press still works.
+  begin(3, { clientX: 100, clientY: 16, button: 0 }, 'tab')
+  dispatch('pointermove', { clientX: 110, clientY: 16, shiftKey: false })
+  dispatch('keydown', { key: 'Escape' })
+  dispatch('pointerdown', { clientX: 100, clientY: 16, button: 0 })
+  dispatch('pointerup', { clientX: 100, clientY: 16, shiftKey: false })
+  const outsideNextClick = clickTab()
+  expect(outsideNextClick.defaultPrevented).toBe(false)
+  expect(tabClicks).toBe(2)
+  unmount()
+})
+
+test('every drag handle disables browser touch panning', () => {
+  expect(placesCss).toMatch(/\.chat-head\s*\{[^}]*touch-action:\s*none/)
+  expect(placesCss).toMatch(/\.chat-grip\s*\{[^}]*touch-action:\s*none/)
+  expect(tabsCss).toMatch(/\.chat-tab\s*\{[^}]*touch-action:\s*none/)
+})

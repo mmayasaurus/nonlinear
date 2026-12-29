@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { readPage, REMEMBERED, saves, type Change, type Page } from './layout.ts'
 
@@ -6,7 +6,7 @@ import { readPage, REMEMBERED, saves, type Change, type Page } from './layout.ts
     much sooner. */
 const WATCHED = 10_000
 
-const aWord = () => crypto.randomUUID().slice(0, 8)
+const aWord = () => crypto.randomUUID()
 
 /** Whether the same would be kept, apart from the words of the last changes. */
 const isSame = (one: Page, other: Page) => one === other || JSON.stringify(saves({ ...one, last: [] })) === JSON.stringify(saves({ ...other, last: [] }))
@@ -103,14 +103,28 @@ export interface KeptPage {
 
 /** The page that is kept, and what changes it. `change` stays the same. */
 export function useKeptPage({ page, onKeep, onSetAside }: KeptPage): { page: Page; change: (change: Change) => void } {
-  const keep = useEffectEvent(onKeep)
-  const setAside = useEffectEvent(onSetAside)
-  const [keeper] = useState(() => ({ is: undefined as Keeper | undefined }))
+  const latest = useRef({ page, onKeep, onSetAside })
+  useLayoutEffect(() => {
+    latest.current = { page, onKeep, onSetAside }
+  })
+  const heard = useRef<{ done: boolean; page: JsonValue | undefined }>({ done: false, page: undefined })
+  const [keeper] = useState(() => new Keeper({
+    keep: (value) => { latest.current.onKeep(value) },
+    setAside: (value) => { latest.current.onSetAside(value) },
+    now: () => performance.now(),
+  }))
+  const hear = useCallback((kept: JsonValue | undefined) => {
+    if (heard.current.done && Object.is(heard.current.page, kept)) return
+    heard.current = { done: true, page: kept }
+    keeper.hear(kept)
+  }, [keeper])
   useEffect(() => {
-    keeper.is ??= new Keeper({ keep: (value) => { keep(value) }, setAside: (value) => { setAside(value) }, now: () => performance.now() })
-    keeper.is.hear(page)
-  }, [keeper, page])
-  const change = useCallback((by: Change) => { keeper.is?.change(by) }, [keeper])
+    hear(page)
+  }, [hear, page])
+  const change = useCallback((by: Change) => {
+    hear(latest.current.page)
+    keeper.change(by)
+  }, [hear, keeper])
   const read = useMemo(() => readPage(page).page, [page])
   return { page: read, change }
 }

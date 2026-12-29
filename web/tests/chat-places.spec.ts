@@ -143,6 +143,8 @@ test('a chat takes the place of another one, goes into the tabs, and floats', as
 test('Esc while a chat is held leaves everything as it was', async ({ page }) => {
   await page.setViewportSize(BIG)
   await open(page, 'many/runs,second/letter')
+  await expect(chat(page, RUNS).locator('.chat-head')).toHaveCSS('touch-action', 'none')
+  await expect(tab(page, LETTER)).toHaveCSS('touch-action', 'none')
   const before = await kept(page)
   await carry(page, head(page, RUNS), chat(page, SECOND), { x: 0.5, y: 0.9 })
   await expect(landing(page)).toBeVisible()
@@ -150,6 +152,48 @@ test('Esc while a chat is held leaves everything as it was', async ({ page }) =>
   await expect(landing(page)).toHaveCount(0)
   await page.mouse.up()
   expect(await kept(page)).toEqual(before)
+  // Also when a tab is dragged over itself and cancelled with Esc before the button is let go.
+  const box = await tab(page, LETTER).boundingBox()
+  if (!box) throw new Error('There is no tab.')
+  await page.mouse.move(box.x + 12, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 24, box.y + box.height / 2)
+  await expect(page.locator('.chats-held')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.chats-held')).toHaveCount(0)
+  await page.waitForTimeout(50)
+  await page.mouse.up()
+  await expect(chat(page, LETTER)).toBeHidden()
+  expect(await kept(page)).toEqual(before)
+  // A fresh click on that tab afterwards opens it as usual.
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height + 40)
+  await tab(page, LETTER).click()
+  await expect(chat(page, LETTER)).toBeVisible()
+})
+
+test('Shift counts at the moment it is pressed or let go, also while the pointer stands still', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  const said = await open(page, 'many/runs,second/letter')
+  await carry(page, tab(page, LETTER), chat(page, SECOND), { x: 0.9, y: 0.5 })
+  await expect(landing(page)).toContainText(`Right of ${SECOND}`)
+  await page.keyboard.down('Shift')
+  await expect(landing(page)).toContainText('Floats here')
+  await page.keyboard.up('Shift')
+  await expect(landing(page)).toContainText(`Right of ${SECOND}`)
+  await page.keyboard.down('Shift')
+  await expect(landing(page)).toContainText('Floats here')
+  await page.mouse.up()
+  await page.keyboard.up('Shift')
+  await expect(chat(page, LETTER).getByRole('button', { name: 'Put it back beside the others' })).toBeVisible()
+  // And the other way round: holding Shift over a docking spot without moving docks a floating chat.
+  await carry(page, head(page, LETTER), chat(page, SECOND), { x: 0.9, y: 0.5 })
+  await expect(landing(page)).toHaveCount(0)
+  await page.keyboard.down('Shift')
+  await expect(landing(page)).toContainText(`Right of ${SECOND}`)
+  await page.mouse.up()
+  await page.keyboard.up('Shift')
+  await stands(page, [SECOND, LETTER], isLeftOf, 'docked at the right')
+  expect(said).toEqual([])
 })
 
 test('where there is no room it says so, and nothing happens', async ({ page }) => {
@@ -406,6 +450,27 @@ test('⇧⌘Enter: one that floats floats again after it filled the page, and on
   await stands(page, [RUNS, LETTER], isLeftOf, 'there is room beside it')
   expect((await did(page)).filter((one) => Array.isArray(one) && one[0] === 'keep')).toHaveLength(1)
   expect(alone).toMatchObject({ fills: null })
+})
+
+test('a docked chat that fills the page hides what floated over it, keeps it in the tabs, and brings it back after', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  const said = await open(page, 'many/runs,second,letter')
+  await line(page, LETTER).focus()
+  await arrange(page, 'Float over the others')
+  await stands(page, [LETTER], ({ height }) => height > 0 && height < 500, 'it floats')
+  const before = await boxOf(page, LETTER)
+  await line(page, RUNS).focus()
+  await page.keyboard.press('Shift+Meta+Enter')
+  await stands(page, [RUNS], ({ width }) => width > 1_000, 'it fills the page')
+  await expect(chat(page, SECOND)).toBeHidden()
+  await expect(chat(page, LETTER)).toBeHidden()
+  await expect(tab(page, LETTER)).toBeVisible()
+  await expect(tab(page, LETTER)).toHaveAttribute('aria-selected', 'false')
+  await page.keyboard.press('Shift+Meta+Enter')
+  await expect(chat(page, SECOND)).toBeVisible()
+  await expect(chat(page, LETTER)).toBeVisible()
+  await stands(page, [LETTER], (box) => Math.abs(box.x - before.x) < 2 && Math.abs(box.y - before.y) < 2 && Math.abs(box.width - before.width) < 2 && Math.abs(box.height - before.height) < 2, 'back at its floating place')
+  expect(said).toEqual([])
 })
 
 /** The chats as Tab and a screen reader go through them. */
@@ -703,6 +768,31 @@ test('the tabs: one stop for Tab, the arrows go on, Enter brings up, and Delete 
   await page.keyboard.press('Delete')
   await expect(tab(page, SECOND)).toHaveCount(0)
   await expect(tab(page, LETTER)).toBeFocused()
+})
+
+test('a tab with the focus stays in an overflowing row until focus leaves it', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 640 })
+  await open(page, 'many/runs/second,letter')
+  await expect(tab(page, RUNS)).toBeVisible()
+  await expect(tab(page, SECOND)).toBeVisible()
+  await expect(tab(page, LETTER)).toHaveCount(0)
+  await tab(page, RUNS).focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(tab(page, SECOND)).toBeFocused()
+  const current = (await kept(page)) as { tabs: number[] }
+  const letter = current.tabs[2]
+  await tell(page, 'gallery-kept', JSON.stringify({
+    ...current, floats: [{ chat: letter, left: 40, top: 40, width: 400, height: 400 }], last: ['floats'],
+  }))
+  await expect(chat(page, LETTER)).toBeVisible()
+  // Even though Letter now stands on the page, Second stays in the row as long as it has focus.
+  await expect(tab(page, SECOND)).toBeVisible()
+  await expect(tab(page, SECOND)).toBeFocused()
+  await page.keyboard.press('ArrowLeft')
+  await expect(tab(page, RUNS)).toBeFocused()
+  // Once focus leaves Second, Letter takes its place in the row.
+  await expect(tab(page, LETTER)).toBeVisible()
+  await expect(tab(page, SECOND)).toHaveCount(0)
 })
 
 test('the line between two chats is dragged, and moved by the arrow keys in steps of 5 percent', async ({ page }) => {

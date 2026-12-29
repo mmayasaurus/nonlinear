@@ -53,8 +53,10 @@ export function Tabs({ tabs, now, carried, onPress, onClose, onHold, ref }: Tabs
     look()
     return () => { sizes.disconnect() }
   }, [])
-  const { here, more } = split(tabs, now, width)
-  const stop = here.find(({ chat }) => chat.id === went) ?? here.find(({ chat }) => chat.id === now) ?? here[0]
+  const focused = went !== null && tabs.some(({ chat }) => chat.id === went) ? went : null
+  if (went !== null && focused === null) setWent(null)
+  const { here, more } = split(tabs, now, width, focused)
+  const stop = here.find(({ chat }) => chat.id === focused) ?? here.find(({ chat }) => chat.id === now) ?? here[0]
   const focusOn = (chat: number | undefined) => {
     if (chat === undefined) return
     setWent(chat)
@@ -141,15 +143,15 @@ export function Tabs({ tabs, now, carried, onPress, onClose, onHold, ref }: Tabs
   )
 }
 
-/** Those that have room, in their order. The ones on the page come first, then what needs
-    somebody, then what is new or on its way. */
-function split(tabs: readonly TabHere[], now: number | null, width: number): { here: readonly TabHere[]; more: readonly TabHere[] } {
+/** Those that have room, in their order. A tab with the focus stays as long as it has it; then
+    the ones on the page, then what needs somebody, then what is new or on its way. */
+export function split(tabs: readonly TabHere[], now: number | null, width: number, focused: number | null = null): { here: readonly TabHere[]; more: readonly TabHere[] } {
   if (width === 0) return { here: [], more: [] }
   const all = Math.floor((width + 6) / TAB)
   if (tabs.length <= all) return { here: tabs, more: [] }
   const most = Math.max(Math.floor((width - MORE) / TAB), 1)
   const rank = ({ chat, says: what, isShown }: TabHere) =>
-    chat.id === now ? 0 : isShown ? 1 : what === 'asks' || what === 'waits' ? 2 : what === undefined ? 4 : 3
+    chat.id === focused ? 0 : chat.id === now ? 1 : isShown ? 2 : what === 'asks' || what === 'waits' ? 3 : what === undefined ? 5 : 4
   const first = new Set([...tabs].sort((a, b) => rank(a) - rank(b)).slice(0, most))
   return { here: tabs.filter((tab) => first.has(tab)), more: tabs.filter((tab) => !first.has(tab)) }
 }

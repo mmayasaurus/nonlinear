@@ -27,19 +27,28 @@ const CHAT: LogicalSize<f64> = LogicalSize::new(620.0, 640.0);
 /// Room for that bar.
 const BAR: f64 = 40.0;
 
-/// Whether an address is that of one chat alone: `/chat/12`, and nothing else that looks like it.
-pub fn is_a_chat(url: &Url) -> bool {
-    let number = url.path().strip_prefix("/chat/").unwrap_or_default();
+/// The chat that an address shows on its own: `/chat/12`, whatever stands behind it (`?…` or
+/// `#…`), and nothing else that looks like it.
+pub fn chat_of(url: &Url) -> Option<u64> {
+    let number = url.path().strip_prefix("/chat/")?;
     // The largest number that a page can hold has 16 digits.
-    url.scheme() == "http"
+    let valid = url.scheme() == "http"
         && !number.starts_with('0')
         && (1..=16).contains(&number.len())
-        && number.bytes().all(|byte| byte.is_ascii_digit())
+        && number.bytes().all(|byte| byte.is_ascii_digit());
+    valid.then(|| number.parse().ok()).flatten()
+}
+
+/// Whether two addresses of this run belong to the same chat's own window.
+pub fn is_same_chat(ours: Ours, one: &Url, other: &Url) -> bool {
+    ours.holds(one)
+        && ours.holds(other)
+        && chat_of(one).is_some_and(|chat| chat_of(other) == Some(chat))
 }
 
 /// How big a window is at first that shows this address, and how small it can be.
 fn sizes_at(url: Option<&Url>) -> (LogicalSize<f64>, LogicalSize<f64>) {
-    if url.is_some_and(is_a_chat) {
+    if url.and_then(chat_of).is_some() {
         (CHAT, CHAT)
     } else {
         (USUAL, LEAST)

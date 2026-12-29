@@ -179,3 +179,14 @@ test('a change that was written over is made again, also if it was heard of once
   all.goesOn([one, other, third])
   for (const window of [one, other, third]) expect([...window.page().tabs].sort()).toEqual([1, 2, 3, 7, 8, 9])
 })
+
+test('change words keep full UUID entropy', () => {
+  const all = server(saves(three))
+  const one = all.open()
+  one.does(asTab(7))
+  all.goesOn([one])
+  const { last } = readPage(all.at.kept).page
+  expect(last).toHaveLength(2)
+  for (const word of last) expect(word).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
+  expect(readPage(all.at.kept).isBroken).toBe(false)
+})

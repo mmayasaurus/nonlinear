@@ -126,6 +126,10 @@ test('of a page that is broken in one place, everything else is there', () => {
   const twice = readPage({ v: 1, tabs: [1, 2], places: { along: 'across', parts: [{ is: 1, share: 0.5 }, { is: 1, share: 0.5 }] }, floats: [{ chat: 1, left: 0, top: 0, width: 400, height: 400 }], windows: [1], fills: 9, now: 7, last: [] })
   expect(leaves(twice.page.places)).toEqual([1])
   expect(twice.page).toMatchObject({ floats: [], windows: [], fills: null, now: null })
+  // An empty split is broken too: it is set aside and a readable tab opens.
+  const emptySplit = readPage({ v: 1, tabs: [1, 2], places: { along: 'across', parts: [] }, floats: [], windows: [], fills: null, now: null, last: [] })
+  expect(emptySplit.isBroken).toBe(true)
+  expect(leaves(emptySplit.page.places)).toEqual([1])
 })
 
 test('a page that is nested without an end holds nothing up', () => {
@@ -295,7 +299,38 @@ test('one that floats fills the page, and floats again at the same place after t
   expect([...see(other).rects.keys()]).toEqual([7])
   expect(see(dockAgain(7)(other)).rects.get(7)).toEqual(box)
   expect(inTabs(see(other))).toContain(2)
-  expect(inTabs(see(bringUp(3, 2)(filled)))).toEqual([1])
+  expect([...see(bringUp(3, 2)(filled)).rects.keys()]).toEqual([3])
+  expect(inTabs(see(bringUp(3, 2)(filled)))).toEqual([1, 2])
+})
+
+test('while one chat fills the page, what floated over it is hidden in the tabs and comes back after', () => {
+  const box = { left: 300, top: 120, width: 510, height: 480 }
+  const secondBox = { left: 100, top: 80, width: 420, height: 400 }
+  const page = floatAt(2, box)(three)
+  const filled = fillPage(1)(page)
+  expect([...see(filled).rects]).toEqual([[1, { left: 0, top: 0, ...BIG }]])
+  expect(see(filled).page.floats).toEqual([])
+  expect(see(filled).above).toEqual([])
+  expect(inTabs(see(filled))).toEqual([2, 3])
+  expect(see(dockAgain(1)(filled)).rects.get(2)).toEqual(box)
+  expect([...see(dockAgain(1)(filled)).rects.keys()]).toEqual([1, 3, 2])
+  // Pressing the hidden floating chat's tab fills the page with it, and back restores all of them.
+  const byTab = bringUp(2, 1)(filled)
+  expect([...see(byTab).rects.keys()]).toEqual([2])
+  expect(see(byTab).floatsAgain).toBe(true)
+  expect(inTabs(see(byTab))).toEqual([1, 3])
+  expect(see(dockAgain(2)(byTab)).rects.get(2)).toEqual(box)
+  // Bringing up another tab replaces the filled chat, not a hidden float.
+  const swapped = bringUp(7, 2)(asTab(7)(filled))
+  expect([...see(swapped).rects.keys()]).toEqual([7])
+  expect(see(dockAgain(7)(swapped)).rects.get(2)).toEqual(box)
+  // When one floating chat fills the page, other floating chats are hidden too and come back after.
+  const twoFloats = floatAt(4, secondBox)(page)
+  const filledFloat = fillPage(2)(twoFloats)
+  expect([...see(filledFloat).rects.keys()]).toEqual([2])
+  expect(inTabs(see(filledFloat))).toEqual([1, 3, 4])
+  expect(see(dockAgain(2)(filledFloat)).rects.get(2)).toEqual(box)
+  expect(see(dockAgain(2)(filledFloat)).rects.get(4)).toEqual(secondBox)
 })
 
 test('those that float keep their order whoever is used, and the ones used last lie on top', () => {

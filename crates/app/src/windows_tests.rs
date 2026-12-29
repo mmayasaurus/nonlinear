@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex};
 
 use tauri::{Url, WebviewUrl};
 
-use super::{CHAT, LEAST, Shows, USUAL, key_script, sizes_at};
+use super::{CHAT, LEAST, Shows, USUAL, chat_of, is_same_chat, key_script, sizes_at};
 use crate::address::Ours;
 use crate::problem::WayOut;
 use crate::reasons;
@@ -163,4 +163,40 @@ fn a_window_knows_its_size_before_it_is_made() {
     assert_eq!(begins("/chats").sizes(), (USUAL, LEAST));
     assert_eq!(Shows::Licenses.sizes(), (USUAL, LEAST));
     assert_eq!(problem().0.sizes(), (USUAL, LEAST));
+}
+
+/// A chat's own window is known by its number, whatever stands behind it (`?…` or `#…`).
+#[test]
+fn a_chats_window_is_known_by_its_number() {
+    let ours = Ours::on(47400);
+    let at = |address: &str| ours.page(address).unwrap();
+    let plain = at("/chat/12");
+    for same in [
+        "/chat/12",
+        "/chat/12?view=x",
+        "/chat/12#part",
+        "/chat/12?view=x#part",
+    ] {
+        assert_eq!(chat_of(&at(same)), Some(12), "{same}");
+        assert!(is_same_chat(ours, &plain, &at(same)), "{same}");
+        assert!(is_same_chat(ours, &at(same), &plain), "{same}");
+    }
+    assert!(is_same_chat(ours, &at("/chat/12?a=1"), &at("/chat/12#b")));
+    // Another chat, another page, or a backup copy on another port is not the same window.
+    assert!(!is_same_chat(ours, &plain, &at("/chat/13")));
+    assert!(!is_same_chat(
+        ours,
+        &at("/issues/TST-1"),
+        &at("/issues/TST-1")
+    ));
+    assert!(!is_same_chat(
+        ours,
+        &plain,
+        &Ours::on(47401).page("/chat/12").unwrap()
+    ));
+    assert!(!is_same_chat(
+        ours,
+        &plain,
+        &url("tauri://localhost/chat/12")
+    ));
 }

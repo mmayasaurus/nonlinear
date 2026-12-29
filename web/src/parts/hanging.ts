@@ -268,20 +268,21 @@ if (typeof window !== 'undefined') {
 /** Knows whether somebody has gone on since something closed. Going from one line of a menu to
     another isn't that, if the menu has gone with both. The line that was pressed can go before the
     menu does, and then the menu itself has the focus for a moment. */
-function sinceItClosed() {
+export function sinceItClosed(focused: () => typeof latest = () => latest) {
   let atEnd: typeof latest | undefined
   return {
     opens: () => {
       atEnd = undefined
     },
     closes: () => {
-      atEnd = latest
+      atEnd = focused()
     },
     hasGoneOn: () => {
-      if (!atEnd || latest.one === atEnd.one) return false
-      if (latest.one?.isConnected !== false) return true
-      if (latest.pop !== null && latest.pop === atEnd.pop) return false
-      return latest.one.getRootNode() !== atEnd.one?.getRootNode()
+      const now = focused()
+      if (!atEnd || now.one === atEnd.one) return false
+      if (now.pop !== null && now.pop === atEnd.pop) return false
+      if (now.one?.isConnected !== false) return true
+      return now.one.getRootNode() !== atEnd.one?.getRootNode()
     },
   }
 }

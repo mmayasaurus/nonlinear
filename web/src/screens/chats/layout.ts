@@ -72,8 +72,8 @@ export interface Line {
 }
 
 export interface View {
-  /** The page with only what has room, and only the chats that there are. One that fills it isn't
-      among those that float. */
+  /** The page with only what has room, and only the chats that there are. While one fills it,
+      nothing floats over it. */
   page: Page
   /** Whether the one that fills the page floated before, and does so again after that. */
   floatsAgain: boolean
@@ -199,6 +199,7 @@ export function readPage(saved: JsonValue | undefined): { page: Page; isBroken: 
       broken()
       return null
     }
+    if (parts.length < 2) broken()
     return split(along, parts.flatMap((part) => {
       const { is, share } = asObject(part) ?? {}
       const inside = place(is, depth + 1)
@@ -297,11 +298,10 @@ export const beside = putAt
 export const bringUp = (chat: number, now: number | null): Change => (page) => {
   const docked = leaves(page.places)
   const floats = (one: number | null) => page.floats.some((float) => float.chat === one)
-  if (docked.includes(chat)) return tidy({ ...page, fills: page.fills === null ? null : chat, now: chat })
-  if (floats(chat)) return tidy({ ...page, now: chat })
+  if (docked.includes(chat) || floats(chat)) return tidy({ ...page, fills: page.fills === null ? null : chat, now: chat })
   const tabs = page.tabs.includes(chat) ? page.tabs : [...page.tabs, chat]
   const next = { ...page, tabs, windows: page.windows.filter((one) => one !== chat), now: chat }
-  const goes = now !== null && (floats(now) || (page.fills === null && docked.includes(now))) ? now : page.fills ?? docked.at(-1) ?? null
+  const goes = now !== null && page.fills === null && (floats(now) || docked.includes(now)) ? now : page.fills ?? docked.at(-1) ?? null
   if (page.places === null || goes === null) return tidy({ ...next, places: chat })
   const there = { ...next, fills: page.fills === goes ? chat : page.fills }
   if (floats(goes)) return tidy({ ...there, floats: page.floats.map((one) => (one.chat === goes ? { ...one, chat } : one)) })
@@ -463,7 +463,7 @@ export function viewOf(kept: Page, chats: ReadonlySet<number> | undefined, room:
   const standing = new Set([...leaves(page.places), ...page.floats.map(({ chat }) => chat)])
   const wanted = [...used, page.now].find((chat) => chat !== null && standing.has(chat)) ?? null
   const places = page.fills === null ? thatFits(page.places, room, wanted === null ? used : [wanted, ...used]) : page.places
-  const floats = page.floats.filter(({ chat }) => chat !== page.fills).map((one) => ({ chat: one.chat, ...inside(one, room) }))
+  const floats = page.fills === null ? page.floats.map((one) => ({ chat: one.chat, ...inside(one, room) })) : []
   // The one that is used lies above the others, then the one before it. Their order stays: Tab goes
   // by it, and would never come out of them if it changed with each step.
   const rank = (chat: number) => (chat === wanted ? -1 : used.includes(chat) ? used.indexOf(chat) : used.length)
