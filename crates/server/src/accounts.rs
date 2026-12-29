@@ -229,7 +229,16 @@ pub(crate) fn runs_on(
     crew: Option<i64>,
 ) -> Result<RunsOn, Refusal> {
     let (label, account) = match crew {
-        Some(crew) => store.account_of(crew)?,
+        Some(crew) => match store.account_of(crew) {
+            // The owner can retire this member after the key was accepted.
+            Err(CoreError::NotFound(message)) => {
+                return Err(Refusal {
+                    detail: serde_json::json!({"crew_gone":true}),
+                    ..CoreError::NotFound(message).into()
+                });
+            }
+            other => other?,
+        },
         None => (None, None),
     };
     let folder = match &account {
@@ -252,15 +261,31 @@ fn own_folder(places: Option<&Places>, account: &Account) -> Result<Option<PathB
         return Ok(None);
     }
     let folder = places.and_then(|places| places.folder_of(account));
-    match folder {
-        Some(folder) if is_own_folder(&folder) => Ok(Some(folder)),
-        Some(folder) if folder.is_symlink() => Err(Refusal::invalid(LINK)),
-        _ => Err(Refusal::invalid(format!(
+    let why = match folder {
+        Some(folder) if is_own_folder(&folder) => return Ok(Some(folder)),
+        Some(folder) if folder.is_symlink() => LINK.to_owned(),
+        _ => format!(
             "The folder of the account \"{}\" isn't there, so its sign-in isn't either. The owner \
              has to put it back, or choose another account for this agent.",
             account.label
-        ))),
-    }
+        ),
+    };
+    Err(CoreError::AccountFolderGone(why).into())
+}
+
+#[test]
+fn retired_between_the_key_and_the_account_stops_the_run() {
+    use nonlinear_core::TrashKind;
+    use nonlinear_core::testing::{Bench, owner_ctx};
+
+    let b = Bench::quick();
+    let id = b.agent("agent-a", "one").id;
+    b.store
+        .trash(&owner_ctx(), TrashKind::Crew, &id.to_string())
+        .unwrap();
+    let refused = runs_on(&b.store, None, Some(id)).unwrap_err();
+    assert_eq!(refused.detail["crew_gone"], true);
+    assert!(refused.message.contains("retired"));
 }
 
 #[cfg(test)]

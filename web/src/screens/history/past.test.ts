@@ -13,6 +13,8 @@ describe('what happened, in words', () => {
   test('says who did it', () => {
     expect(says('issue.priority')).toBe('agent-a changed the priority')
     expect(says('issue.priority', { by: 'owner' })).toBe('You changed the priority')
+    expect(says('folder.name', { by: 'owner' })).toBe('You said whether the name in a folder counts')
+    expect(says('folders.ask', { by: 'owner' })).toBe('You changed whether you are asked about new folders')
     expect(says('claim.end')).toBe('agent-a let it go')
     expect(says('claim.end', { by: 'system' })).toBe('Nonlinear ended the claim')
     expect(says('claim.end', { by: 'owner' })).toBe('You ended the claim')
@@ -32,6 +34,8 @@ describe('what happened, in words', () => {
     expect(says('issue.flag', { before: 'Flagged' })).toBe('agent-a took the flag off')
     expect(says('issue.stuck', { after: 'No idea.' })).toBe('agent-a said that it is stuck')
     expect(says('issue.stuck', { before: 'No idea.' })).toBe('agent-a said that it isn’t stuck any more')
+    expect(says('issue.outside', { after: 'Includes text from outside the crew' })).toBe('agent-a marked that it includes text from outside the crew')
+    expect(says('issue.outside', { before: 'Includes text from outside the crew', by: 'owner' })).toBe('You took off the mark that it includes text from outside the crew')
     expect(says('issue.project', { before: 'Look and feel', after: 'Browser version' })).toBe('agent-a moved it to another project')
     expect(says('issue.project', { before: 'Look and feel' })).toBe('agent-a took it out of its project')
     expect(says('issue.project', { after: 'Look and feel' })).toBe('agent-a put it into a project')
@@ -80,6 +84,7 @@ test('what went into the trash shows no value that it has since, and a new prior
   expect(hasValues(line('label.put_back', { after: 'Maybe later' }))).toBe(false)
   expect(hasValues(line('issue.priority', { before: 'High', after: 'Medium' }))).toBe(true)
   expect(hasValues(line('claim.start'))).toBe(false)
+  expect(hasValues(line('issue.outside', { after: 'Includes text from outside the crew' }))).toBe(false)
   // The server gives the key that the draft is kept under. That says nothing to anybody.
   expect(hasValues(line('draft.set', { after: 'draft.TST-14.description' }))).toBe(false)
   expect(hasValues(line('draft.set', { before: 'draft.TST-14.description', after: 'draft.TST-14.description' }))).toBe(false)
@@ -172,6 +177,10 @@ test('why something can’t be undone is said once for all that have it, and not
     'A new account can’t be undone. Remove it on the page “AI accounts” instead.',
     'A removed account can’t be undone. Add it again on the page “AI accounts”.',
     'Hooks can’t be undone here, because they are in the settings of another program. Add them or take them away on the page “Hooks”.',
+  ])
+  expect(whyNotUndone([line('folder.name'), line('folders.ask')])).toEqual([
+    'What you said about a folder can’t be undone. Give the folder the other answer instead.',
+    'Settings can’t be undone here. Set them back in Preferences.',
   ])
   expect(whyNotUndone([line('issue.priority', { can_undo: true }), line('claim.start', { undone: true })])).toEqual([])
 })

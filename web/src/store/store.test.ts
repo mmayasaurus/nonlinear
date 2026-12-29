@@ -367,7 +367,7 @@ test('of two edits to one field the last one counts, also if the first is slow o
   }
 })
 
-test.each(['blocked_by', 'not_blocked_by'] as const)('a later title leaves a refused change to %s in the list', async (which) => {
+test.each(['blocked_by', 'not_blocked_by', 'related', 'not_related', 'duplicate', 'not_duplicate'] as const)('a later title leaves a refused change to %s in the list', async (which) => {
   const server = one()
   const store = await open(server)
   server.byHand.add('edit_issue')
@@ -493,6 +493,7 @@ test('a name for the owner that is another one by now is asked about, and a yes 
   server.byHand.add('call_owner')
   const saved = outcome(store.call(called('A', null)))
   for (const now of ['B', 'C']) {
+    server.changePart('crew', { owner_name: now })
     held(server).refuse(409, 'The owner has another name by now.', { what: 'the owner', field: 'name', now, changed: null })
     await until('the question', () => store.unsaved()[0]?.state === 'changed')
     const [asked] = store.unsaved()
@@ -502,6 +503,25 @@ test('a name for the owner that is another one by now is asked about, and a yes 
   }
   held(server).answer([1])
   await until('saved', () => !store.hasUnsaved())
+  await saved
+})
+
+test('the question about the owner’s name shows the one that is there now, also after a third one', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('call_owner')
+  const saved = outcome(store.call(called('A', null)))
+  server.changePart('crew', { owner_name: 'B' })
+  held(server).refuse(409, 'The owner has another name by now.', { what: 'the owner', field: 'name', now: 'B', changed: null })
+  await until('the question', () => store.unsaved()[0]?.both?.now === 'B')
+  server.changePart('crew', { owner_name: 'C' })
+  await until('the third name', () => store.unsaved()[0]?.both?.now === 'C')
+  // Somebody took the name away again.
+  server.changePart('crew', { owner_name: null })
+  await until('no name', () => store.unsaved()[0]?.both?.now === null)
+  store.unsaved()[0]?.answer('mine', null)
+  expect(held(server).call.op).toEqual(called('A', null))
+  held(server).answer([1])
   await saved
 })
 
@@ -2261,6 +2281,23 @@ test('a change that is on its way for long is said too, and so is what waits beh
   held(server).answer()
   await until('both to be here', () => store.unsaved().length === 0)
   expect(server.rows.get('TST-1')).toMatchObject({ title: 'Mine', priority: 1 })
+})
+
+test('that is said also if the clock only gets there while the page is drawn', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  const store = await open(server, { slow: 20 })
+  server.byHand.add('edit')
+  vi.useFakeTimers()
+  store.edit(edit('TST-1', 'title', 'As it was', 'Mine')).catch(() => undefined)
+  // A timer can be early by a part of a millisecond, and by the clock that is a whole one.
+  vi.setSystemTime(Date.now() - 1)
+  const seen: string[] = []
+  store.subscribe(() => {
+    seen.push(...store.unsaved().map(({ state }) => state))
+    if (seen.length === 1) vi.setSystemTime(Date.now() + 1)
+  })
+  await vi.advanceTimersByTimeAsync(25)
+  expect(seen.at(-1)).toBe('only_here')
 })
 
 const heldEdits = (server: Listed): Held[] => server.held.filter(({ name }) => name === 'edit')

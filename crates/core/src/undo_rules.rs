@@ -6,7 +6,7 @@
 
 use std::collections::HashSet;
 
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::CoreError;
 use crate::accounts::why_it_stays;
@@ -18,6 +18,8 @@ use crate::label_join::{is_of_a_join, wears};
 pub(crate) enum Way {
     /// An edit that goes from what is after to what is before.
     Edit(Kind),
+    /// Undo the warning with the edit that first marked the issue.
+    Outside,
     /// Two issues are no longer tied to each other.
     Untie,
     /// They are again.
@@ -193,6 +195,11 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     // What is said of it goes by what has become of it since.
     ("remove_account", Err(GONE_ACCOUNT)),
     // ---- Settings ----
+    (
+        "answer_name_folder",
+        Err("This can't be taken back. Give the folder the other answer instead."),
+    ),
+    ("ask_about_folders", Err(SETTING)),
     ("count_tokens", Err(SETTING)),
     ("set_pref", Err(SETTING)),
     (
@@ -213,6 +220,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("go_back", Err(OWN)),
     ("note_hooks", Err(HOOKS)),
     ("note_watched", Err(OWN)),
+    ("name_in_folder", Err(OWN)),
     ("replace_keys", Err(OWN)),
     ("run_cleared", Err(OWN)),
     ("run_ended", Err(OWN)),
@@ -249,7 +257,7 @@ const CAME_ALONG: &str =
 pub(crate) const GONE: &str = r#"{"removed":true}"#;
 
 /// The way back from an event of this kind, if the call that made it can be taken back.
-fn way(kind: &str) -> Way {
+pub(crate) fn way(kind: &str) -> Way {
     if let Some((of, _)) = changed_by(kind) {
         return Way::Edit(of);
     }
@@ -274,6 +282,7 @@ fn way(kind: &str) -> Way {
         | "label.put_back"
         | "project.put_back"
         | "team.put_back" => Way::Trash,
+        "issue.outside" => Way::Outside,
         // The claim that a drag ended, and what its session did then. A label that was made
         // on the way stays, and a column that was numbered anew has the same order. A file
         // that a new issue was filed with goes where the issue goes. What the owner began to
@@ -375,6 +384,13 @@ impl Verdict {
             }
             match kind.as_str() {
                 "issue.status" => moved.push((id, issue)),
+                // An unchanged warning is written last. If it came first, it stands alone.
+                "issue.outside" if along && id == step => {
+                    refused = refused.or(Some(
+                        "The issue was already marked as having outside text. This only confirmed \
+                         the warning, so there is no separate change to take back.",
+                    ));
+                }
                 "account.remove" if refused == Some(GONE_ACCOUNT) => {
                     refused = Some(why_it_stays(conn, row.get(9)?)?);
                 }
@@ -509,7 +525,7 @@ pub(crate) fn held_after(conn: &Connection, step: i64, at: i64) -> Result<bool, 
     let Some(first) = original_step(conn, step)? else {
         return Ok(false);
     };
-    Ok(last_about(conn, first, at)?.is_some_and(|(_, holds)| holds))
+    Ok(last_about(conn, first, at, None)?.is_some_and(|(_, holds)| holds))
 }
 
 /// The last step about a decision and whether it left that decision in force.
@@ -517,16 +533,21 @@ pub(crate) fn last_about(
     conn: &Connection,
     first: i64,
     at: i64,
+    // A pending undo has the last word even before it writes its first event.
+    taking_back: Option<i64>,
 ) -> Result<Option<(i64, bool)>, CoreError> {
     let sql = "WITH RECURSIVE
                  about_it(step, holds) AS (
                    SELECT ?1, 1
                    UNION SELECT it.step, NOT holds FROM about_it
                    JOIN events it ON it.undoes = about_it.step)
-               SELECT step, holds FROM about_it WHERE step <= ?2 ORDER BY step DESC LIMIT 1";
+               SELECT step, iif(step = ?3, NOT holds, holds) FROM about_it
+               WHERE step <= ?2 ORDER BY step IS ?3 DESC, step DESC LIMIT 1";
     let mut statement = conn.prepare_cached(sql)?;
     Ok(statement
-        .query_row([first, at], |r| Ok((r.get(0)?, r.get(1)?)))
+        .query_row(params![first, at, taking_back], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
         .optional()?)
 }
 

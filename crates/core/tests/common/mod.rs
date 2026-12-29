@@ -25,6 +25,16 @@ use serde_json::json;
 pub const MINUTE: i64 = 60_000;
 pub const DAY: i64 = 24 * 60 * MINUTE;
 
+/// A few cases here, or as many as the night asks for. Failures stay in the log.
+pub fn proptest_cases(usual: u32) -> ProptestConfig {
+    let mut config = ProptestConfig::default();
+    if std::env::var_os("PROPTEST_CASES").is_none() {
+        config.cases = usual;
+    }
+    config.failure_persistence = None;
+    config
+}
+
 const AGENTS: usize = 3;
 
 /// Changes the database the way a later call will, and says so in the history as
@@ -147,9 +157,12 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
                 crew.iter_mut().for_each(|one| one.on_shift = false);
                 format!("{crew:?} {:?} {:?}", basics.retired, basics.owner_name)
             }
-            Part::Prefs => format!("{:?}", basics.prefs),
+            Part::Prefs => format!("{:?} {}", basics.prefs, b.store.name_folders().unwrap().ask),
             Part::Drafts => format!("{:?}", b.store.drafts().unwrap()),
-            Part::Asks => format!("{:?}", b.store.open_asks().unwrap()),
+            Part::Asks => {
+                let folders = b.store.name_folders().unwrap().folders;
+                format!("{:?} {folders:?}", b.store.open_asks().unwrap())
+            }
             // With the names that stand for its numbers.
             Part::Brain => {
                 whole_brain(b)

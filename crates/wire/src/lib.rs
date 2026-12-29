@@ -7,6 +7,7 @@ pub mod carry;
 mod chats;
 mod crew;
 mod edit;
+mod folders;
 mod hooks;
 mod paid;
 mod path;
@@ -28,6 +29,7 @@ mod types_tests;
 mod undone;
 mod usage;
 mod views;
+mod walk;
 mod window;
 mod words;
 
@@ -48,6 +50,7 @@ pub use crew::{
     UsualSignIn, WhichAccount,
 };
 pub use edit::{Change, Edit, Field, Moved, MovedToTeam, NewLabel, NewProject, What};
+pub use folders::{NameCounts, NameFolder, NameFolders};
 pub use hooks::{HOOK, hook_command, hook_groups, is_hook_command};
 pub use paid::{PAID, before_the_folder, paid};
 pub use path::plain;
@@ -62,8 +65,8 @@ pub use rows::{
 };
 pub use seen::number_of;
 pub use server_file::{
-    ACCOUNTS_FOLDER, CHALLENGE_HEADER, CREW_FILE, EVERYDAY_FOLDER, FolderId, Health, NoServer,
-    OWNER_FILE, READ_FILE, SERVER_FILE, ServerFile, everyday_folder, hex,
+    ACCOUNTS_FOLDER, CHALLENGE_HEADER, CREW_FILE, CREW_NUMBER, EVERYDAY_FOLDER, FolderId, Health,
+    NoServer, OWNER_FILE, READ_FILE, SERVER_FILE, ServerFile, everyday_folder, hex,
 };
 pub use shell::for_a_shell;
 pub use show::{Show, counted, size};
@@ -84,6 +87,9 @@ pub use views::{
     AskView, Attached, AttachedFile, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans,
     FileView, Handoff, HeldIssue, Hit, IssueView, Link, Me, NextItem, NextKind, Notice, NoticeAsk,
     NoticeMove, Outcome, Overlap, ProjectLine, Reported, Role, Shift, Snapshot, VersionView,
+};
+pub use walk::{
+    Ask, AskForm, Away, Chapter, CheckSaid, Fail, Go, MacPane, Step, StepCheck, Walk, named_there,
 };
 pub use window::{
     AiProgram, BackupsView, BeforeGoingBack, Cloud, FromBefore, GO_BACK_PAGE, KeptCopies, Leftover,

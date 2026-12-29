@@ -194,7 +194,10 @@ impl Server {
 
     /// The crew's keys as an agent finds them.
     pub fn keys(&self) -> BTreeMap<String, String> {
-        serde_json::from_str(&self.read("keys.json")).unwrap()
+        let mut keys: BTreeMap<String, String> =
+            serde_json::from_str(&self.read("keys.json")).unwrap();
+        keys.retain(|name, _| !name.starts_with(nonlinear_wire::CREW_NUMBER));
+        keys
     }
 
     pub fn key_of(&self, name: &str) -> String {

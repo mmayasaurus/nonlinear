@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use nonlinear_wire::{name_key, quoted};
 
 /// The file that can hold an agent's name, in the folder it works in or above.
-const FILE: &str = ".fleet-agent";
+pub(crate) const FILE: &str = ".fleet-agent";
 
 const VARIABLES: [&str; 2] = ["NONLINEAR_AGENT", "FLEET_AGENT"];
 

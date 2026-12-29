@@ -144,6 +144,15 @@ fn every_kind_of_edit_goes_back_and_there_again() {
     the_rest_is_edited(&b, agents[0].id, &mut says);
     an_issue_goes_to_another_team(&b, [&one, &other], &mut says);
     let (first, second) = (b.issue("One"), b.issue("Two"));
+    says(
+        &|| {
+            let same = change(Field::Title, json!("One"), json!("One"));
+            b.store
+                .edit_issue(&owner_ctx(), &first, &[same], Default::default(), true)
+                .unwrap();
+        },
+        &[],
+    );
     let relate = || b.store.relate(&owner_ctx(), &first, "blocks", &second);
     says(&|| drop(relate().unwrap()), &[]);
     let unrelate = || b.store.unrelate(&owner_ctx(), &first, "blocks", &second);
@@ -180,7 +189,7 @@ fn every_kind_of_edit_goes_back_and_there_again() {
 const GO_BACK: &str = "account.rename brain.check_again_on brain.checked_by brain.text comment.body
     crew.account crew.family crew.portrait crew.rename crew.strengths crew.teams
     issue.area issue.description issue.done_means issue.due_on issue.estimate issue.flag
-    issue.label issue.order issue.owners issue.parent issue.priority issue.project
+    issue.label issue.order issue.outside issue.owners issue.parent issue.priority issue.project
     issue.proof_level issue.relate issue.status issue.stuck issue.team issue.title
     issue.touches issue.type issue.unrelate label.color label.group label.join label.name
     label.pick_one label.unjoin owner.name project.agreement project.color project.due_on project.goal project.health project.labels
@@ -202,7 +211,7 @@ const NOT_OFFERED: &str = "issue.create";
 const STAY: &str = "account.add account.remove ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
     backup.not_copied backup.second_folder board.renumber brain.add check.fail
     check.pass claim.ask_handoff claim.end claim.override claim.start claim.told clock.gap comment.add crew.add
-    crew.key draft.set handoff.add hooks.add hooks.take_away issue.create label.create pref.set project.add
+    crew.key draft.set folder.name folders.ask handoff.add hooks.add hooks.take_away issue.create label.create pref.set project.add
     proof.add pull.change pull.new repo.name
     requests.forget session.clear session.continue session.end session.lapse session.run
     session.run_end session.start session.take_over session.watch status.add team.add tokens.count
@@ -335,11 +344,9 @@ fn event_by(b: &Bench, call: &str) -> i64 {
 
 proptest! {
     #![proptest_config(ProptestConfig {
-        // What fails is printed. No file is kept.
-        failure_persistence: None,
         // Each try is a whole world, and that is what takes time.
         max_shrink_iters: 300,
-        ..ProptestConfig::with_cases(24)
+        ..common::proptest_cases(24)
     })]
 
     /// Whatever came before: all that a call changed goes back by any of its lines, and
