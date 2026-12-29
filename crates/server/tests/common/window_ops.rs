@@ -106,24 +106,6 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             value: json!({ "from": word, "text": word }),
         },
         WindowOp::BeforeJoin { from: 1, into: 2 },
-        // ---- What the screens read beside the rows ----
-        WindowOp::Alike {
-            team: "TST".into(),
-            title: word.into(),
-            parent: Some("TST-1".into()),
-        },
-        WindowOp::TimeSpent { id: "TST-1".into() },
-        WindowOp::AsText { id: "TST-1".into() },
-        WindowOp::Brain {
-            project: None,
-            before: None,
-            limit: 10,
-        },
-        WindowOp::HasEvent(Newest {
-            event: 1,
-            at: 2,
-            what: word.into(),
-        }),
         // ---- The backups ----
         WindowOp::LookInside {
             backup: format!("/{word}").into(),
@@ -159,6 +141,24 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             account: SECOND,
             moves: Vec::new(),
         },
+        // ---- What the screens read beside the rows ----
+        WindowOp::Alike {
+            team: "TST".into(),
+            title: word.into(),
+            parent: Some("TST-1".into()),
+        },
+        WindowOp::TimeSpent { id: "TST-1".into() },
+        WindowOp::AsText { id: "TST-1".into() },
+        WindowOp::Brain {
+            project: None,
+            before: None,
+            limit: 10,
+        },
+        WindowOp::HasEvent(Newest {
+            event: 1,
+            at: 2,
+            what: word.into(),
+        }),
     ]
 }
 
