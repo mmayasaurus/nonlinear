@@ -1,6 +1,8 @@
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::Duration;
 
 use tempfile::TempDir;
 
@@ -102,6 +104,20 @@ fn what_is_no_repository_of_its_own_says_nothing() {
     let whole = top.to_str().unwrap();
     git(&around, &["submodule", "--quiet", "add", whole, "part"]).unwrap();
     assert_eq!(repository_at(&around.join("part")), None);
+}
+
+/// A pipe wouldn't wait here: looking at it doesn't open it, and line_in skips it.
+#[test]
+fn a_slow_repository_leaves_the_question_for_the_folder_alone() {
+    let path = Path::new("/work/.fleet-agent");
+    let file = InFile::from_file("agent-a", path, |folder| {
+        thread::sleep(Duration::from_secs(2));
+        Some(folder.join(".git"))
+    })
+    .unwrap();
+    assert_eq!(file.repo, None);
+    assert_eq!(file.path(), path);
+    assert_eq!(file.name, "agent-a");
 }
 
 #[test]

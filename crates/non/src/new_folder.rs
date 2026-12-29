@@ -15,10 +15,14 @@ use nonlinear_wire::{NameCounts, Op, Place};
 use serde::{Deserialize, Serialize};
 
 use crate::client::{Client, ClientError, shaped};
+use crate::hook::within;
 use crate::identity::{FILE, Named, Source};
 
 /// How much is read of a file in which git says where something is.
 const LOOKED_AT: u64 = 8 * 1024;
+
+/// Leave time in a hook to ask about the folder even if git points to a disk that's away.
+const LOOK_FOR: Duration = Duration::from_millis(250);
 
 /// A name in the file of a folder, and all that the owner's answer goes by.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,11 +38,17 @@ impl InFile {
         let Source::File(file) = &named.source else {
             return None;
         };
+        Self::from_file(&named.name, file, repository_at)
+    }
+
+    fn from_file(name: &str, file: &Path, lookup: fn(&Path) -> Option<PathBuf>) -> Option<InFile> {
         let folder = file.parent()?;
+        let top = folder.to_owned();
+        let repo = within(LOOK_FOR, move || lookup(&top)).flatten();
         Some(InFile {
-            name: named.name.clone(),
+            name: name.into(),
             folder: folder.into(),
-            repo: repository_at(folder),
+            repo,
         })
     }
 

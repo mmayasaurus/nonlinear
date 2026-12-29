@@ -174,8 +174,9 @@ impl Follow {
             }
         }
         // The yes can have come since the last look, and the program's own hooks have signed on.
-        self.may_sign_on();
-        let _ = self.say(Op::Run(Report::Ended), WAIT);
+        if self.may_sign_on() {
+            let _ = self.say(Op::Run(Report::Ended), WAIT);
+        }
     }
 
     /// Whether anything keeps it from signing on. If the owner had to say yes to the name first,
@@ -186,6 +187,8 @@ impl Follow {
             return true;
         };
         let Some((key, folder)) = self.key_after_a_yes(file) else {
+            self.key = None;
+            self.folder = None;
             return false;
         };
         self.key = Some(key);

@@ -464,6 +464,9 @@ fn sign_on(
         (client, key)
     })
     .ok_or_else(late)?;
+    if matches!(local, Err(ClientError::FolderChanged)) {
+        return Err(Trouble::Changed);
+    }
     let missing = matches!(local, Ok(None)) && client.crew.is_some();
     follow.key = local.ok().flatten();
     follow.folder = client.folder;

@@ -147,3 +147,22 @@ fn a_start_that_is_late_still_knows_the_data_folder_of_the_yes() {
     assert!(matches!(signed, Err(Trouble::Later(_))));
     assert_eq!(follow.folder, Some(folder));
 }
+
+/// The old lock has gone and the next server hasn't written its file yet.
+#[test]
+fn a_change_seen_while_looking_for_the_key_calls_for_a_new_answer() {
+    let dir = TempDir::new().unwrap();
+    let lock = dir.path().join("nonlinear.lock");
+    fs::write(&lock, "").unwrap();
+    let most = Duration::from_secs(60);
+    let mut client = Client::hurried(dir.path().into(), most);
+    client.folder = Some(FolderId::of(dir.path()).unwrap());
+    fs::rename(lock, dir.path().join("old")).unwrap();
+    let named = Named {
+        name: "agent-a".into(),
+        source: Source::File(dir.path().join(".fleet-agent")),
+    };
+    let place = crate::place::of_a_hook(dir.path(), "test", "run-1").unwrap();
+    let signed = sign_on(client, &named, &mut Follow::new(&place), most, &mut None);
+    assert!(matches!(signed, Err(Trouble::Changed)));
+}

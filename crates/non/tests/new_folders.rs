@@ -722,6 +722,35 @@ fn the_companion_uses_no_key_of_the_agent_before_the_yes() {
     assert_eq!(questions.count(), 4, "{calls:?}");
 }
 
+#[test]
+fn a_companion_doesnt_say_ended_after_a_failed_sign_on_and_a_no() {
+    let (dir, _) = with_a_stand_in(|| Answer::HangUp);
+    let (home, work) = (dir.path().join("home"), dir.path().join("work"));
+    let mut first = true;
+    let fake = Fake::on(&home, move |seen| {
+        if seen.json()["op"].get("name_in_folder").is_some() {
+            return Answer::ok(json!(if first { "yes" } else { "no" }));
+        }
+        first = false;
+        Answer::Json(503, json!({"message":"Try later.","detail":null}))
+    });
+    let mut program = Running(Command::new("/bin/sleep").arg("600").spawn().unwrap());
+    let mut companion = companion_of(&program.0, &home, &work, "agent-a", "run-1");
+    until("it tries to sign on", || fake.asked().len() >= 2);
+    program.0.kill().unwrap();
+    program.0.wait().unwrap();
+    assert!(companion.0.wait().unwrap().success());
+    let calls = calls(&fake);
+    assert_eq!(calls[1], ("sign_on".into(), "Bearer key".into()));
+    assert!(calls.len() >= 3);
+    assert!(
+        calls[2..]
+            .iter()
+            .all(|(op, key)| op == "name_in_folder" && key == "Bearer read"),
+        "{calls:?}"
+    );
+}
+
 /// A folder with a file and a server that stands in. It knows `agent-a`, and gives this answer
 /// to the question whether the name counts.
 fn with_a_stand_in(says: impl Fn() -> Answer + Send + Sync + 'static) -> (TempDir, Fake) {
@@ -754,6 +783,24 @@ fn calls(fake: &Fake) -> Vec<(String, String)> {
 /// The look whether a server is there, and which one. It comes before everything else.
 const HEALTH: &str = "health";
 
+fn health_here(here: &Path, seen: &Seen) -> Answer {
+    // A companion can still be asking after its test has finished.
+    ServerFile::read(here).map_or(Answer::HangUp, |file| common::fake::health(&file, seen))
+}
+
+#[test]
+fn a_late_health_check_after_the_test_folder_is_gone_gets_no_answer() {
+    let dir = TempDir::new().unwrap();
+    let home = dir.path().to_owned();
+    let seen = Seen {
+        line: "GET /v1/health".into(),
+        headers: vec![],
+        body: vec![],
+    };
+    drop(dir);
+    assert!(matches!(health_here(&home, &seen), Answer::HangUp));
+}
+
 /// A folder with a file and a server that stands in. The first answer about its name is from
 /// before Nonlinear goes back to a backup, which it does in the middle of this call. In the backup
 /// the owner has said the second one.
@@ -769,7 +816,7 @@ fn that_goes_back(during: &'static str, says: [&'static str; 2]) -> (TempDir, Fa
             name => op == name || op.get(name).is_some(),
         };
         let answer = match () {
-            () if is(HEALTH) => common::fake::health(&ServerFile::read(&here).unwrap(), seen),
+            () if is(HEALTH) => health_here(&here, seen),
             () if is("name_in_folder") => Answer::ok(json!(says[usize::from(went_back)])),
             () if is("runs_on") => Answer::ok(json!({
                 "label": null, "known": true, "program": null, "folder": null, "all": "/work",
@@ -906,7 +953,7 @@ fn after_a_yes_a_run_keeps_who_it_is_without_a_key_file_and_without_an_answer() 
                 if looks == 2 && what == "no answer to the sign-in" {
                     return Answer::Silence;
                 }
-                return common::fake::health(&ServerFile::read(&here).unwrap(), seen);
+                return health_here(&here, seen);
             }
             if op.get("name_in_folder").is_some() {
                 return Answer::ok(json!("yes"));
