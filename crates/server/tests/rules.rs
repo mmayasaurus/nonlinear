@@ -476,6 +476,10 @@ fn only_settings_file_writes_settings_of_ai_programs() {
 #[test]
 fn only_these_files_start_programs() {
     const PROGRAMS: &str = "crates/server/src/programs.rs";
+    // A made-up program that only a test names. `Asked` in the file above starts it.
+    const STAND_IN: &str = "crates/server/src/talk/stand_in.rs";
+    // It takes what could cost money out of a start that it is given.
+    const PAID: &str = "crates/wire/src/paid.rs";
     let all = code();
     // Whatever `Command` is called there, these two words lead to it.
     let starters: Vec<&str> = all
@@ -493,14 +497,32 @@ fn only_these_files_start_programs() {
             "crates/server/src/gh.rs",
             "crates/server/src/git.rs",
             PROGRAMS,
-            // A made-up program that only a test names. `Asked` in the file above starts it.
-            "crates/server/src/talk/stand_in.rs",
-            // It starts nothing: it takes what could cost money out of a start that it is given.
-            "crates/wire/src/paid.rs",
+            STAND_IN,
+            PAID,
         ],
         "The server starts AI programs only in {PROGRAMS}. See \"The owner's AI programs\" in \
          AGENTS.md. If this is another program, add its file here and say which one it is."
     );
+    for name in [STAND_IN, PAID] {
+        let code = &all[name];
+        let own: Vec<_> = [
+            "Command::new",
+            "Command as",
+            ".output(",
+            ".status(",
+            ".exec(",
+        ]
+        .iter()
+        .flat_map(|how| uses(code, how))
+        .collect();
+        assert!(
+            // What is left are threads.
+            own.is_empty()
+                && uses(code, ".spawn(").len() == uses(code, "thread::Builder::new()").len(),
+            "{name} only passes on a command that it was given, and starts nothing by itself. \
+             That is for {PROGRAMS}. Found: {own:?}"
+        );
+    }
     let code = &all[PROGRAMS];
     let made = uses(code, "Command::new");
     assert!(
@@ -515,12 +537,13 @@ fn only_these_files_start_programs() {
         .flat_map(|how| uses(code, how))
         .filter(|(_, function)| function != "a_few_at_a_time")
         .collect();
+    let grouped = uses(code, ".process_group(0)");
     assert!(
         matches!(&started[..], [(_, function)] if function == "start")
-            && code.contains(".process_group(0)"),
+            && matches!(&grouped[..], [(_, function)] if function == "start"),
         "Only `Asked::start` in {PROGRAMS} starts an AI program, in a process group of its own, or \
          it could outlive the server. See \"The owner's AI programs\" in AGENTS.md. Found: \
-         {started:?}"
+         {started:?}, {grouped:?}"
     );
 }
 
