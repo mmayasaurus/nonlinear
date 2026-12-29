@@ -1,4 +1,4 @@
-import { callName, type ChangeName } from '../../store/calls.ts'
+import { changeName, type ChangeName } from '../../store/calls.ts'
 import { nameOfChange } from '../../store/named.ts'
 import { insideOf } from '../../store/ops.ts'
 import type { SharedBasics } from '../../store/store.ts'
@@ -59,6 +59,11 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   check: wentOn('Give the issue another status instead.'),
   mark_done: wentOn('Give the issue another status instead.'),
   end_claim: wentOn('Give the issue to somebody instead.'),
+  // A model may have read it, or begun to answer.
+  'chat new': isNew(),
+  'chat say': isGone,
+  'chat go_on': isGone,
+  'chat ask_again': isGone,
   remove_account: isGone,
   empty_trash: isGone,
 
@@ -68,6 +73,10 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   ask_about_folders: 'passed over',
   answer_name_folder: 'passed over',
   change_hooks: 'passed over',
+  'chat tune': 'passed over',
+  'chat model': 'passed over',
+  'chat rename': 'passed over',
+  'chat usual': 'passed over',
   sign_on: 'passed over',
   sign_off: 'passed over',
   claim: 'passed over',
@@ -80,7 +89,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
 }
 
 const noWay = (op: Op): NoWay | undefined => {
-  const way = (waysBack as Readonly<Record<string, (typeof waysBack)[ChangeName] | undefined>>)[callName(op)]
+  const way = (waysBack as Readonly<Record<string, (typeof waysBack)[ChangeName] | undefined>>)[changeName(op)]
   return typeof way === 'object' ? way : undefined
 }
 
