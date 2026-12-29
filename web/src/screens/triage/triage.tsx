@@ -19,11 +19,12 @@ import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import type { FoundIssue } from '../issue/props.ts'
 import { PaneLines, Panes, Quiet, Screen, usePaneLines, useStaysOpen, type PaneGroup, type PaneItem, type PaneListRef } from '../panes/panes.tsx'
-import { useSending } from '../panes/sending.tsx'
+import { useSendingTold } from '../panes/sending.tsx'
 import type { FromStore } from '../panes/store.ts'
 import type { InTriage, SentAnswer, Settle, TriageAnswer, TriageTeam, TriageVerdict } from './made-of.ts'
 import { Filed, filedBy } from './filed.tsx'
 import { Shown } from './shown.tsx'
+import { TAKE, takingIn, takingSaid } from './taking.ts'
 import { awaySays, comesBack, countTriage, isGone, isOf, nextOf, QUESTION, sortTriage, WHY } from './sort.ts'
 // The lines of the list look as those of "Waiting on you" do.
 import '../waiting/waiting.css'
@@ -45,6 +46,10 @@ export interface OfTeams extends Pick<FromStore, 'useDrafts' | 'useAllDrafts' | 
       stays in it until `waiting` shows what became of it, or until the next answer if the
       server said no. It is kept outside, so it is still known after a look at something else. */
   sent: Readonly<Record<string, SentAnswer>>
+  /** Puts an answer into `sent`, and with `null` takes it out. The other calls do that by
+      themselves. This is for "Take it" with something that was missing: that goes first, and until
+      it is taken the answer only waits. */
+  onSent: (issue: string, answer: SentAnswer | null) => void
   known: Pick<Basics, 'projects' | 'labels' | 'crew'>
   /** Another issue as it is now: one that something was found at, or that is similar. */
   row: (issue: string) => IssueRow | undefined
@@ -57,9 +62,12 @@ export interface OfTeams extends Pick<FromStore, 'useDrafts' | 'useAllDrafts' | 
   /** Each of these gives a promise, as `call` of the store does. It is kept once the server has
       it, and breaks with the server's sentence if that says no. */
   onJudge: (issues: readonly string[], verdict: TriageVerdict) => Promise<unknown>
-  onPutAway: (issue: string, until: string | null) => Promise<unknown>
-  /** A comment with the question. Until somebody writes, the issue is put away without a day. */
-  onAskBack: (issue: string, question: string) => Promise<unknown>
+  /** `from`: how it was put away when the owner chose the day, and nothing if it wasn't. If that is
+      something else by then, the server says no: somebody else has put it away meanwhile. */
+  onPutAway: (issue: string, until: string | null, from: InTriage['away']) => Promise<unknown>
+  /** A comment with the question. Until somebody writes, the issue is put away without a day.
+      `from`: as with `onPutAway`. */
+  onAskBack: (issue: string, question: string, from: InTriage['away']) => Promise<unknown>
   /** Takes a suggestion, or turns it down. It says what the owner saw in that field. */
   onSettle: (settle: Settle) => Promise<unknown>
   /** Links the issue to one that has to do with it. */
@@ -85,10 +93,7 @@ export interface OfTeams extends Pick<FromStore, 'useDrafts' | 'useAllDrafts' | 
     An answer goes out at the press, and the next issue is open at once. If the server says no,
     the issue is back in its place, a message says why, and nothing that was written is lost. */
 export function Triage(props: TriageProps) {
-  const { teams, waiting, known: { crew }, today, open, onOpen } = props
-  /** Answers that wait for the yes to what was missing. Nobody outside knows of them yet. */
-  const [before, setBefore] = useState<TriageProps['sent']>({})
-  const sent = { ...props.sent, ...before }
+  const { teams, waiting, sent, known: { crew }, today, open, onOpen } = props
   const here = waiting.filter(({ id }) => !isGone(sent[id]))
   const parts = teams.map((its) => ({ its, ...sortTriage(here.filter(({ id }) => isOf(id, its.team))) }))
   const { away } = sortTriage(here)
@@ -167,23 +172,17 @@ export function Triage(props: TriageProps) {
 
   /** What was missing goes first. Without a yes to it there is no answer. */
   const takeWith = async (id: string, answer: TriageVerdict, changes: Change[]) => {
-    const say = (one: SentAnswer | null) => {
-      setBefore((all) => Object.fromEntries([...Object.entries(all).filter(([its]) => its !== id), ...(one ? [[id, one] as const] : [])]))
-    }
-    say({ answer })
+    props.onSent(id, { answer })
     try {
       await props.onEdit([{ what: { issue: id }, changes }])
     } catch (why) {
-      say({ answer, refused: why instanceof Error ? why.message : String(why) })
+      props.onSent(id, { answer, refused: why instanceof Error ? why.message : String(why) })
       throw why
     }
-    const judged = props.onJudge([id], answer)
-    // From here on it is known outside.
-    say(null)
-    await judged
+    await props.onJudge([id], answer)
   }
 
-  const lost = <Lost {...props} sent={sent} />
+  const lost = <Lost {...props} />
   const status = <p className="unseen" role="status">{said}</p>
   const count = countTriage(waiting, sent)
   const several = teams.length > 1
@@ -247,11 +246,10 @@ export function Triage(props: TriageProps) {
               refused={sent[shown.id]?.refused}
               returnTo={goOn}
               rests={rests}
-              onAnswer={(answer, then, first = []) => {
+              onAnswer={(answer, then, first = [], away = null) => {
                 const { id } = shown
-                setBefore((all) => Object.fromEntries(Object.entries(all).filter(([one]) => one !== id)))
-                if ('put_away' in answer) send(shown, answer, () => props.onPutAway(id, answer.put_away.until), then)
-                else if ('ask_back' in answer) send(shown, answer, () => props.onAskBack(id, answer.ask_back.question), then)
+                if ('put_away' in answer) send(shown, answer, () => props.onPutAway(id, answer.put_away.until, away), then)
+                else if ('ask_back' in answer) send(shown, answer, () => props.onAskBack(id, answer.ask_back.question, away), then)
                 else if (first.length > 0) send(shown, answer, () => takeWith(id, answer, first), then)
                 else send(shown, answer, () => props.onJudge([id], answer), then)
               }}
@@ -340,12 +338,14 @@ function Goes({ returnTo, isOwn, children }: { returnTo: ReturnTo; isOwn: () => 
 }
 
 /** What somebody began to write to an issue that isn't in Triage any more. */
-function Lost({ waiting, sent, teams, useAllDrafts, write }: TriageProps) {
+function Lost({ waiting, sent, teams, known, useAllDrafts, write }: TriageProps) {
   const all = useAllDrafts()
-  const places: Record<string, string> = { [WHY]: 'why you decline', [QUESTION]: 'a question about' }
+  const places: Record<string, string> = { [WHY]: 'why you decline', [QUESTION]: 'a question about', [TAKE]: 'what you chose for' }
+  const inWords = (name: string, text: string) => (name === TAKE ? takingSaid(takingIn(text), known.projects) : text)
   const mine = all.filter(({ about, name }) => Object.hasOwn(places, name) && teams.some(({ team }) => isOf(about, team)))
-  const drafts = Object.fromEntries(mine.map(({ about, name, from, text }) => [JSON.stringify([about, name]), { from, text }]))
+  const drafts = Object.fromEntries(mine.map(({ about, name, from, text }) => [JSON.stringify([about, name]), { from: name === TAKE ? text : from, text: inWords(name, text) }]))
   const of = (key: string) => JSON.parse(key) as [string, string]
+  const thrown = useRef<Record<string, string>>({})
   return (
     <div className="pane-lost">
       <YouWereWriting
@@ -356,9 +356,12 @@ function Lost({ waiting, sent, teams, useAllDrafts, write }: TriageProps) {
           return `${places[name] ?? ''} ${about}, which isn’t in Triage any more`
         }}
         write={(key, text) => {
-          write(...of(key), text)
+          const [about, name] = of(key)
+          // What was chosen is kept as it was written.
+          write(about, name, name === TAKE ? (drafts[key]?.from ?? thrown.current[key] ?? null) : text)
         }}
         throwAway={(key) => {
+          thrown.current[key] = drafts[key]?.from ?? ''
           write(...of(key), null)
         }}
       />
@@ -410,15 +413,13 @@ function Nothing({ teams, onWait, off }: TriageProps) {
 const todoOf = (team: TeamView) => team.statuses.find(({ kind }) => kind === 'todo')?.name ?? 'To do'
 
 function FirstQuestion({ words, onWait, off }: { words: string; onWait: (waits: boolean) => Promise<unknown> } & Pick<TriageProps, 'off'>) {
-  const { send, stateOf } = useSending()
+  const { send, stateOf } = useSendingTold()
   const [asked, setAsked] = useState<boolean | null>(null)
   const { isSending, problem } = stateOf('waits')
   const box = useGoesAway<HTMLDivElement>(undefined, () => asked !== null)
   const say = (waits: boolean) => {
     setAsked(waits)
-    send('waits', async () => {
-      await onWait(waits)
-    })
+    send('waits', { no: 'What your agents find goes on as before.' }, () => onWait(waits))
   }
   return (
     <div ref={box}>

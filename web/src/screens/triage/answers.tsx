@@ -17,6 +17,7 @@ import { readerOf } from './filed.tsx'
 import type { ShownProps } from './shown.tsx'
 import { awayDays, missing, QUESTION, WHY } from './sort.ts'
 import { AskWhatIsMissing } from './take.tsx'
+import { hasGiven, TAKE, takingIn, textOfTaking, type Taking } from './taking.ts'
 
 /** A team can hide both statuses that an issue could go to from here. */
 const NOWHERE = 'This team shows neither To do nor Backlog. Show one of them in the settings of the team.'
@@ -42,18 +43,40 @@ export function Answers(props: ShownProps) {
   const opens = (what: Asking) => ({
     isOpen: asking === what,
     onOpenChange: (isOpen: boolean) => {
-      setAsking((now) => (isOpen ? what : now === what ? null : now))
+      if (isOpen) ask(what)
+      else setAsking((now) => (now === what ? null : now))
     },
   })
+  /** Whether it was put away when the days were opened. Somebody can do it meanwhile. */
+  const [seenAway, setSeenAway] = useState(issue.away)
+  const ask = (what: Asking) => {
+    if (what === 'away' || what === 'back') setSeenAway(issue.away)
+    setAsking(what)
+  }
 
   const ways = team.statuses.filter(({ kind, hidden }) => !hidden && (kind === 'todo' || kind === 'backlog'))
-  const [picked, setPicked] = useState<number | null>(null)
-  const to = ways.find((one) => one.id === picked) ?? ways.find(({ kind }) => kind === 'todo') ?? ways[0]
+  const { [TAKE]: begun } = writing.drafts
+  const taking = takingIn(begun?.text)
+  const choose = (now: Taking) => {
+    const text = textOfTaking(now)
+    if (text === null) writing.throwAway(TAKE)
+    else writing.write(TAKE, text)
+  }
+  /** Once the server has the answer. Only where it goes means nothing after that. */
+  const isOver = (then?: () => void) => () => {
+    then?.()
+    if (begun && !hasGiven(taking)) writing.putAway(TAKE, begun.text)
+  }
+  const taken = () => {
+    if (begun) writing.putAway(TAKE, begun.text)
+  }
+  const to = ways.find((one) => one.name === taking.to) ?? ways.find(({ kind }) => kind === 'todo') ?? ways[0]
   const take = () => {
     if (!to) return
     // Only the way to To do asks. What waits in the backlog needn't be complete.
-    if (to.kind === 'todo' && missing(issue, settings.needs).length > 0) setAsking('take')
-    else onAnswer({ take: { to: to.name } })
+    // What was chosen for it before is shown first: it goes along.
+    if (to.kind === 'todo' && (missing(issue, settings.needs).length > 0 || hasGiven(taking))) setAsking('take')
+    else onAnswer({ take: { to: to.name } }, isOver())
   }
 
   useKeys(
@@ -64,11 +87,14 @@ export function Answers(props: ShownProps) {
       // Nobody can have seen yet what this key would be for.
       if (rests()) return true
       if (does === 'take') take()
-      else setAsking(does === 'put-away' ? 'away' : does)
+      else ask(does === 'put-away' ? 'away' : does)
       return true
     },
   )
 
+  const putAway = (until: string | null) => {
+    onAnswer({ put_away: { until } }, isOver(), [], seenAway)
+  }
   const reader = readerOf(issue)
   const isWritten = (name: string) => textOf(writing, name).trim() !== ''
   const similar = (found ?? []).filter((one) => one.id !== id)
@@ -88,7 +114,7 @@ export function Answers(props: ShownProps) {
           act="Decline it"
           button={<Button ref={declineButton} keys="2" off={off}>{isWritten(WHY) ? 'Go on declining…' : 'Decline…'}</Button>}
           onSay={(why, then) => {
-            onAnswer({ decline: { why } }, then)
+            onAnswer({ decline: { why } }, isOver(then))
           }}
         />
         <Menu
@@ -115,7 +141,7 @@ export function Answers(props: ShownProps) {
                   text={`${one.id} ${one.title}`}
                   icon={foundMark(one)}
                   onAction={() => {
-                    onAnswer({ duplicate: { of: one.id } })
+                    onAnswer({ duplicate: { of: one.id } }, isOver())
                   }}
                 >
                   <FoundLine issue={one} typed={typed} />
@@ -140,7 +166,7 @@ export function Answers(props: ShownProps) {
               icon="calendar"
               right={dayInWords(day, today, 'plain')}
               onAction={() => {
-                onAnswer({ put_away: { until: day } })
+                putAway(day)
               }}
             >
               {name}
@@ -157,7 +183,7 @@ export function Answers(props: ShownProps) {
           <MenuItem
             icon="away"
             onAction={() => {
-              onAnswer({ put_away: { until: null } })
+              putAway(null)
             }}
           >
             No end
@@ -175,7 +201,7 @@ export function Answers(props: ShownProps) {
           act={reader === null ? 'Ask' : `Ask ${reader}`}
           button={<Button ref={askButton} off={off}>{isWritten(QUESTION) ? 'Go on asking…' : 'Ask back…'}</Button>}
           onSay={(question, then) => {
-            onAnswer({ ask_back: { question } }, then)
+            onAnswer({ ask_back: { question } }, isOver(then), [], seenAway)
           }}
         />
       </div>
@@ -190,13 +216,15 @@ export function Answers(props: ShownProps) {
         anchor={awayButton}
         returnTo={() => awayButton.current ?? returnTo()}
         onChange={(until) => {
-          if (off === undefined) onAnswer({ put_away: { until } })
+          if (off === undefined) putAway(until)
         }}
       />
       {to && (
         <AskWhatIsMissing
           {...{ issue, team, known, types, hrefOf, off }}
           needs={settings.needs}
+          taking={taking}
+          onChoose={choose}
           to={to.name}
           anchor={takeButton}
           isOpen={asking === 'take'}
@@ -205,7 +233,7 @@ export function Answers(props: ShownProps) {
             opens('take').onOpenChange(false)
           }}
           onTake={(changes) => {
-            onAnswer({ take: { to: to.name } }, undefined, changes)
+            onAnswer({ take: { to: to.name } }, taken, changes)
           }}
         />
       )}
@@ -227,9 +255,13 @@ export function Answers(props: ShownProps) {
             }))}
             foot="The next one is open at once."
             value={to.id}
-            onChange={setPicked}
+            onChange={(picked) => {
+              const now = ways.find((one) => one.id === picked)
+              if (now) choose({ ...taking, to: now.kind === 'todo' ? null : now.name })
+            }}
           />
           {to.kind === 'todo' ? 'and an agent can begin on it.' : 'and no agent begins on it yet.'}
+          {taking.to !== null && taking.to !== to.name && <strong><Words>{`You chose ${taking.to}, which this team doesn’t show any more.`}</Words></strong>}
         </div>
       )}
     </>

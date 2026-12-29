@@ -11,7 +11,7 @@ import { Answers } from './answers.tsx'
 import { Filed, filedBy } from './filed.tsx'
 import type { InTriage, TriageAnswer, TriageTeam } from './made-of.ts'
 import { Picks } from './picks.tsx'
-import { useSeen } from './seen.ts'
+import { isSuggested, useSeen } from './seen.ts'
 import { Suggestions } from './suggestions.tsx'
 import type { OfTeams } from './triage.tsx'
 
@@ -24,8 +24,8 @@ export interface ShownProps extends Omit<OfTeams, 'onEdit'>, TriageTeam {
   /** Whether the keys rest, because the last answer was given just now. */
   rests: () => boolean
   /** `then` comes once the server has it. `first`: what was missing. The answer goes out only
-      after the server has taken that. */
-  onAnswer: (answer: TriageAnswer, then?: () => void, first?: Change[]) => void
+      after the server has taken that. `away`: for putting it away, what was seen of that. */
+  onAnswer: (answer: TriageAnswer, then?: () => void, first?: Change[], away?: InTriage['away']) => void
   /** For what is picked. If the server says no, the window says it. */
   onEdit: (edits: Edit[]) => void
 }
@@ -38,7 +38,7 @@ export function Shown(given: Omit<ShownProps, 'onEdit'> & Pick<OfTeams, 'onEdit'
     ...given,
     onEdit: (edits) => {
       // It shows at once. If the server doesn't take it, what stands there wasn't seen after all.
-      const undo = edits.flatMap(({ changes }) => changes.map(({ field }) => seen.renew(field)))
+      const undo = edits.flatMap(({ changes }) => changes.flatMap(({ field, to }) => (isSuggested(field) ? [seen.chose(field, to)] : [])))
       given.onEdit(edits).catch(() => {
         for (const back of undo) back()
       })

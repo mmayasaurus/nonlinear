@@ -90,6 +90,8 @@ function TriageNow({ from, isAsking: first = false, open: opened = null, teams =
     on: true, agents_wait: !first, needs: prefix === 'WEB' ? ['type'] : (asked.get('needs')?.split(',') ?? []) as Need[], sorted_by: null,
   }])))
   const [found, setFound] = useState<readonly FoundIssue[] | null>(null)
+  /** A status that somebody hides. */
+  const [hidden, setHidden] = useState<string>()
   const change = (id: string, more: (one: InTriage) => Partial<InTriage>) => {
     setWaiting((all) => all.map((one) => (one.id === id ? { ...one, ...more(one) } : one)))
   }
@@ -110,15 +112,16 @@ function TriageNow({ from, isAsking: first = false, open: opened = null, teams =
   const forget = (id: string) => {
     setSent((all) => Object.fromEntries(Object.entries(all).filter(([one]) => one !== id)))
   }
+  const isAwaySince = (id: string, was: InTriage['away']) => JSON.stringify(now.current.find((one) => one.id === id)?.away ?? null) !== JSON.stringify(was)
   /** Sends an answer. It is known here, outside of the screen, until the server has it. */
-  const answer = (id: string, what: TriageAnswer, does: () => void) => {
+  const answer = (id: string, what: TriageAnswer, does: () => string | undefined) => {
     setSent((all) => ({ ...all, [id]: { answer: what } }))
     return store
       .ask(JSON.stringify({ id, ...what }), () => {
         if (id === 'TST-52' && asked.has('late')) return 'Agent-b has answered it already: TST-52 is in To do.'
-        does()
-        forget(id)
-        return undefined
+        const no = does()
+        if (no === undefined) forget(id)
+        return no
       })
       .catch((why: unknown) => {
         setSent((all) => ({ ...all, [id]: { answer: what, refused: why instanceof Error ? why.message : String(why) } }))
@@ -140,6 +143,15 @@ function TriageNow({ from, isAsking: first = false, open: opened = null, teams =
     },
     'priority-changes': () => {
       change('TST-53', () => ({ priority: 1 }))
+    },
+    'backlog-hidden': () => {
+      setHidden('Backlog')
+    },
+    'priority-low': () => {
+      change('TST-53', () => ({ priority: 4 }))
+    },
+    'labels-change': () => {
+      change('TST-53', () => ({ labels: [3] }))
     },
     'open-away': () => {
       change('TST-53', () => ({ away: { until: later(today, { days: 5 }) } }))
@@ -165,7 +177,7 @@ function TriageNow({ from, isAsking: first = false, open: opened = null, teams =
       write={store.write}
       teams={teams.flatMap((one) => {
         const { [one.prefix]: its } = settings
-        return its ? [{ team: one, settings: its, isAsking: asking === one.prefix, types: ['bug', 'feature', 'docs'], rulesHref: teams.length > 1 ? `#rules-${one.prefix}` : '#rules' }] : []
+        return its ? [{ team: { ...one, statuses: one.statuses.map((status) => (status.name === hidden ? { ...status, hidden: true } : status)) }, settings: its, isAsking: asking === one.prefix, types: ['bug', 'feature', 'docs'], rulesHref: teams.length > 1 ? `#rules-${one.prefix}` : '#rules' }] : []
       })}
       waiting={waiting}
       sent={sent}
@@ -175,9 +187,25 @@ function TriageNow({ from, isAsking: first = false, open: opened = null, teams =
       today={today}
       open={open}
       onOpen={setOpen}
-      onJudge={([id = ''], verdict) => answer(id, verdict, () => { without(id) })}
-      onPutAway={(id, until) => answer(id, { put_away: { until } }, () => { change(id, () => ({ away: { until } })) })}
-      onAskBack={(id, question) => answer(id, { ask_back: { question } }, () => { change(id, () => ({ away: { until: null } })) })}
+      onJudge={([id = ''], verdict) => answer(id, verdict, () => { without(id); return undefined })}
+      onPutAway={(id, until, was) =>
+        answer(id, { put_away: { until } }, () => {
+          if (isAwaySince(id, was)) return `Somebody put ${id} away meanwhile.`
+          change(id, () => ({ away: { until } }))
+          return undefined
+        })
+      }
+      onAskBack={(id, question, was) =>
+        answer(id, { ask_back: { question } }, () => {
+          if (isAwaySince(id, was)) return `Somebody put ${id} away meanwhile.`
+          change(id, () => ({ away: { until: null } }))
+          return undefined
+        })
+      }
+      onSent={(id, its) => {
+        if (its) setSent((all) => ({ ...all, [id]: its }))
+        else forget(id)
+      }}
       onSettle={(settle) =>
         store.ask(JSON.stringify({ settle }), () => {
           const { id, suggestion } = settle

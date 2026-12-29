@@ -9,12 +9,10 @@ import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import type { Change } from '../../wire/Change.ts'
-import type { InTriage, Need } from './made-of.ts'
+import type { Need } from './made-of.ts'
 import { ProjectPick, TypePick, type PicksProps } from './picks.tsx'
 import { missing, wantsSays } from './sort.ts'
-
-/** The fields that can be given right here. The rest is on the page of the issue. */
-type Given = Partial<Pick<InTriage, 'type' | 'project' | 'priority'>>
+import { cameBetween, chosenOf, givenChanges, type Given, type Taking } from './taking.ts'
 
 interface AskWhatIsMissingProps extends Omit<PicksProps, 'onEdit'> {
   needs: readonly Need[]
@@ -26,6 +24,9 @@ interface AskWhatIsMissingProps extends Omit<PicksProps, 'onEdit'> {
   isOpen: boolean
   onClose: () => void
   returnTo: ReturnTo
+  /** What was chosen here and isn't sent. */
+  taking: Taking
+  onChoose: (taking: Taking) => void
   /** With what was given here, as changes to the issue. */
   onTake: (changes: Change[]) => void
 }
@@ -52,24 +53,30 @@ export function AskWhatIsMissing({ anchor, isOpen, onClose, returnTo, ...inside 
 
 const levels = [1, 2, 3, 4] as const
 
-function Missing({ issue, needs, to, hrefOf, onTake, onClose, off, ...known }: Omit<AskWhatIsMissingProps, 'anchor' | 'isOpen' | 'returnTo'>) {
-  // What is asked stays while this is open, also if an agent fills some of it in meanwhile.
-  const [asked] = useState(() => missing(issue, needs))
+function Missing({ issue, needs, to, hrefOf, taking, onChoose, onTake, onClose, off, ...known }: Omit<AskWhatIsMissingProps, 'anchor' | 'isOpen' | 'returnTo'>) {
+  // What is asked stays while this is open, also if an agent fills some of it in meanwhile. What was
+  // chosen before is shown again.
+  const [asked] = useState(() => missing(issue, needs).concat(chosenOf(taking).filter((field) => !missing(issue, needs).includes(field))))
   const [first] = useState(issue)
-  const [given, setGiven] = useState<Given>({})
+  const { given } = taking
+  // What somebody else set since it was chosen. From here on the owner knows of it.
+  const [between] = useState(() => cameBetween(taking, issue, known.known.projects))
+  const setGiven = (now: Given) => {
+    const fresh = chosenOf({ given: now }).filter((field) => now[field] !== given[field])
+    onChoose({ ...taking, given: now, from: { ...taking.from, ...Object.fromEntries(fresh.map((field) => [field, first[field]])) } })
+  }
   const now = { ...issue, ...given }
   const lacks = missing(now, asked)
   const isElsewhere = asked.includes('estimate') || asked.includes('done_means')
   const box = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
-    box.current?.querySelector<HTMLElement>('.triage-wants button, .triage-wants a, .ask-text a')?.focus()
+    // On what was chosen before, or else on the first thing that is asked.
+    const its = box.current?.querySelector<HTMLElement>('.triage-wants [aria-checked="true"]') ?? box.current?.querySelector<HTMLElement>('.triage-wants button, .triage-wants a, .ask-text a')
+    its?.focus()
   }, [])
   const take = () => {
     if (off !== undefined || lacks.length > 0) return
-    onTake((['type', 'project', 'priority'] as const).flatMap((field): Change[] => {
-      const value = given[field]
-      return value === undefined || value === issue[field] ? [] : [{ field, from: first[field], to: value }]
-    }))
+    onTake(givenChanges(given, first, issue))
   }
   return (
     <div
@@ -84,6 +91,7 @@ function Missing({ issue, needs, to, hrefOf, onTake, onClose, off, ...known }: O
       }}
     >
       <Heading className="triage-missing-title" level={3}><Words>{wantsSays(to, asked)}</Words></Heading>
+      {between.length > 0 && <p className="triage-between"><Words>{between.join(' ')}</Words></p>}
       <div className="triage-wants">
         {asked.includes('type') && <TypePick {...known} off={off} value={now.type} onPick={(type) => { setGiven({ ...given, type }) }} />}
         {asked.includes('project') && <ProjectPick {...known} off={off} value={now.project} onPick={(project) => { setGiven({ ...given, project }) }} />}

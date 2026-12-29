@@ -12,7 +12,7 @@ import { Popup } from '../../parts/popup.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { FoundLine, foundMark } from '../issue/found-line.tsx'
 import { Face, whoName } from '../issues/words.tsx'
-import { useSending } from '../panes/sending.tsx'
+import { useSendingTold } from '../panes/sending.tsx'
 import type { Suggestion, SuggestedField } from './made-of.ts'
 import type { Seen } from './seen.ts'
 import type { ShownProps } from './shown.tsx'
@@ -55,7 +55,7 @@ interface Pressed {
     one, another turns it down, and nothing changes before that. If something else stands in the
     field by now than what was seen, the server says no, and that is said at this suggestion. */
 export function Suggestions({ issue, known, row, hrefOf, onSettle, onRelate, off, seen }: ShownProps & { seen: Seen }) {
-  const { send, stateOf } = useSending()
+  const { send, stateOf } = useSendingTold()
   /** What stands there now, where the owner was told instead of sending it. */
   const [told, setTold] = useState<Readonly<Record<string, string>>>({})
   const [pressed, setPressed] = useState<Readonly<Record<string, Pressed>>>({})
@@ -69,22 +69,22 @@ export function Suggestions({ issue, known, row, hrefOf, onSettle, onRelate, off
     return value ? [{ one, value }] : []
   })
   if (some.length === 0) return null
-  const settle = ({ id, field }: Suggestion, name: string, take: boolean) => {
+  const settle = ({ id, field, to }: Suggestion, name: string, take: boolean) => {
     if (off !== undefined || pressed[id]?.isDone || stateOf(id).isSending) return
-    // The server said no, and nobody can tell from its words whether that was about this value.
-    // So before it is written over, the owner reads what stands there now.
-    if (take && stateOf(id).problem !== undefined && told[id] === undefined && seen.isOther(field)) {
-      seen.renew(field)
-      setTold({ ...told, [id]: `${fields[field]} is ${standsThere(issue, field, known)} now. Press “Use it” again to change that to ${name}.` })
+    // Something else stands there than what was seen. So the owner reads that first.
+    if (take && seen.isOther(field)) {
+      seen.told(field)
+      const isList = field === 'labels' || field === 'owners'
+      setTold({ ...told, [id]: `${fields[field]} is ${standsThere(issue, field, known)} now. Press “Use it” again to ${isList ? `add ${name}` : `change that to ${name}`}.` })
       return
     }
     setTold(Object.fromEntries(Object.entries(told).filter(([one]) => one !== id)))
     setPressed((before) => ({ ...before, [id]: { take, isDone: false } }))
     const from = seen.fromOf(field)
-    send(id, async () => {
+    const what = `${fields[field]} ${name}`
+    send(id, { no: take ? `${what} wasn’t set on ${issue.id}.` : `The suggestion “${what}” is still at ${issue.id}.` }, async () => {
       await onSettle({ id: issue.id, suggestion: id, take, from })
-      // Our own change is no surprise. After a no it stays as it was seen.
-      if (take) seen.renew(field)
+      if (take) seen.chose(field, field === 'labels' || field === 'owners' ? { add: [to], remove: [] } : to)
     }, () => {
       setPressed((before) => (before[id] ? { ...before, [id]: { take, isDone: true } } : before))
     })
@@ -153,7 +153,7 @@ function Similar({ of, have, ids, issue, row, hrefOf, onRelate, off }: SimilarPr
               {one && foundMark(one)}
               <div>
                 <TextLink href={hrefOf(id)}>{one ? <FoundLine issue={one} /> : id}</TextLink>
-                {!isLinked && <Relate id={id} off={off} onRelate={() => onRelate(issue.id, id)} />}
+                {!isLinked && <Relate id={id} off={off} no={`${issue.id} and ${id} don’t link to each other.`} onRelate={() => onRelate(issue.id, id)} />}
                 <p className="triage-linked" role="status">{isLinked && 'They link to each other'}</p>
               </div>
             </li>
@@ -165,8 +165,8 @@ function Similar({ of, have, ids, issue, row, hrefOf, onRelate, off }: SimilarPr
 }
 
 /** Links one of them. Once it is linked, its own link has the focus. */
-function Relate({ id, off, onRelate }: { id: string; off: string | undefined; onRelate: () => Promise<unknown> }) {
-  const { send, stateOf } = useSending()
+function Relate({ id, no, off, onRelate }: { id: string; no: string; off: string | undefined; onRelate: () => Promise<unknown> }) {
+  const { send, stateOf } = useSendingTold()
   const { isSending, problem } = stateOf(id)
   const box = useGoesAway<HTMLDivElement>(() => document.querySelector<HTMLElement>(`[data-similar="${CSS.escape(id)}"] .link`), () => true)
   return (
@@ -178,9 +178,7 @@ function Relate({ id, off, onRelate }: { id: string; off: string | undefined; on
         isPending={isSending}
         label={`${id}: it has to do with this`}
         onPress={() => {
-          send(id, async () => {
-            await onRelate()
-          })
+          send(id, { no }, onRelate)
         }}
       >
         It has to do with this

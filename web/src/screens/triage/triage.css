@@ -39,6 +39,11 @@
     color: var(--ink);
     font-family: var(--font-app);
   }
+  .triage-between {
+    color: var(--ink);
+    font-size: 13px;
+    line-height: 1.45;
+  }
   .triage-nothing {
     display: block;
 
