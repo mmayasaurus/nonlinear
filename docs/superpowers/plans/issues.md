@@ -537,7 +537,7 @@ Each task has a heading of its own. The first answer is the pick.
 - For: The owner sees all issues as a list or a board, and it stays quick with thousands of them.
 - Done: Every filter works by itself and two together: status, who has it, owner, priority, label, project, area, type, due and flag, also as "is not" and "has none".
 - Done: Issues can be grouped by status, who has it, project, priority, label group, area and parent.
-- Done: Sorting by hand, priority, updated, created, due, title.
+- Done: Issues can be put in order by hand, by priority, by when they were made, changed or due, and by title.
 - Done: Stuck issues are a group of their own at the top of a list, and on a board they stay in their column with a red edge.
 - Done: A press that moves less than 6 pixels is a click and not a drag.
 - Done: A card can be moved with the keyboard, and VoiceOver says where it is.
@@ -699,7 +699,7 @@ Each task has a heading of its own. The first answer is the pick.
 - For: Everything that came from Linear is kept with where it came from, so that bringing it again changes nothing.
 - Done: An issue can be in a project of any of its teams and in no other. It stays there if the project loses the team.
 - Done: A database from the version before upgrades and says the same afterwards.
-- Done: An issue that is emptied from the trash leaves no word of it in the raw record, the links or the imported history.
+- Done: An issue that is emptied from the trash leaves no word of itself, also not in what was kept from Linear.
 - Done: Nothing imported can be undone, and the history says so.
 - Done: A person's name from Linear shows wherever an author does, and is never taken for a crew member with that name.
 - Done: Bringing the same part twice changes nothing.
@@ -726,7 +726,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: `non --practice claim` is refused with words that say how to work on the real board.
 - Done: The practice copy and the real board run at once and never mix, also when both have an issue with the same ID.
 - Done: A new run leaves the old copy usable until it is complete.
-- Done: Closing the app during a run and opening it again goes on.
+- Done: If the app is closed during a run, the run goes on when it is opened again.
 - Done: The key for Linear is kept in the Keychain only, and is found in no file, log, database or answer.
 - Done: All other tests that the plan names for this task pass, too.
 
@@ -1210,7 +1210,7 @@ Each task has a heading of its own. The first answer is the pick.
 - For: The owner's own views and fields are in the window, not only in the commands.
 - Done: ⌥V saves what is on the screen as a view.
 - Done: A changed view says "Save" and "Save as new", and never saves by itself.
-- Done: A view copies as a Markdown list.
+- Done: A view can be copied as a Markdown list.
 - Done: The star and ⌥F add a favorite, and dragging or the keyboard puts it into a folder.
 - Done: An own field shows at once on the issue, in filters, in groups and in the order of a list.
 - Done: A value that an agent set says so.
@@ -1238,7 +1238,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: With 5,000 issues another month shows within 100 ms.
 - Done: Dragging an issue to a day sets its due date, and dragging it to the list at the side takes the date away.
 - Done: An issue without a date can be found in the list at the side and dragged in.
-- Done: The calendar shows the real issues.
+- Done: The calendar has its place in the app and shows the real issues.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 4/12
@@ -1250,7 +1250,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Dragging a bar moves both dates in one change, and dragging an end moves one.
 - Done: ⌥← and ⌥→ move a bar by a day.
 - Done: VoiceOver says the dates in words, such as "14 to 18 January".
-- Done: The timeline shows the real issues and projects.
+- Done: The timeline has its place in the app and shows the real issues and projects.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 4/13
@@ -1574,9 +1574,9 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The orchestrator's reason stands under it as its own words.
 - Done: Taking an offer counts as done by the owner and can be undone.
 - Done: If the issue has changed since, the offer is refused and says what changed.
-- Done: Pressing twice does it once.
 - Done: An offer ends when a new one for the same issue comes, after 24 hours, or when its issue is gone.
 - Done: An agent can't take an offer.
+- Done: Nothing that starts agents, merges, approves a plan or changes a rule can be offered.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 6/5
@@ -1891,7 +1891,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Texts that companies publish come only from the company's own address, for the installed version, and at most 1 MB.
 - Done: A new version of a program is noticed at its next start, and for Claude the page says "Read it again" with a button.
 - Done: The text of Claude's instructions is found in no database, backup, export or log, and in no answer to an agent.
-- Done: The page's own answer has it, because the owner reads it there.
+- Done: The owner can read the whole text on the page.
 - Done: A text in an unexpected form is called "Not understood", and adding one's own to it goes on working.
 - Done: Without internet the last text stays, with its version.
 
@@ -2305,7 +2305,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A link to a film or a drawing on the internet is a card, and nothing is loaded before the owner asks for it.
 - Done: A diagram shows as a picture, and a broken one shows its text with the reason.
 - Done: A diagram with a script in it runs nothing.
-- Done: Mermaid is loaded only on a page that has one.
+- Done: What draws the diagrams is loaded only on a page that has one.
 
 ### 7/13
 
@@ -2351,12 +2351,12 @@ Each task has a heading of its own. The first answer is the pick.
 
 - For: The owner opens and changes their own files in Nonlinear, and decides for each folder who may see it.
 - Done: Adding a folder asks whether Nonlinear may write there and whether agents may see it, and both begin with "no".
-- Done: The tree opens folder by folder, also by keyboard, and finds files by name.
 - Done: A note opens in the editor for pages, code opens with its colors, and pictures, PDF files, films and sound are shown.
 - Done: ⌘S saves a text file, and what wasn't saved yet survives a hard stop.
 - Done: "Versions" and "What Nonlinear changed here" put back one file or several.
 - Done: The owner has said yes to the drawings of what the switches for a folder ask.
 - Done: The pages show and change real files.
+- Done: A file that may hold passwords shows only its name at first, and "Show it anyway" opens it to be read.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 7/17
@@ -4248,7 +4248,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Search finds who knows about something.
 - Done: Whoever has left isn't in it.
 - Done: 5,000 people are there within a second.
-- Done: It stands in the sidebar once there is more than one person.
+- Done: It stands in Preferences under "People" once there is more than one person.
 - Done: It can be sorted by team and by project.
 - Done: From a person's page one comes back to the same place in the list.
 - Done: It works by keyboard, with VoiceOver and in the smallest window.
@@ -4350,11 +4350,11 @@ Each task has a heading of its own. The first answer is the pick.
 - For: In a company nobody has to remember one more password.
 - Done: An answer from the sign-in service that is false in any way is refused.
 - Done: The service's keys come only from its own address.
-- Done: An answer works once.
 - Done: A mail address counts only if the service has checked it.
 - Done: A second person with the address of somebody who left gets nothing of theirs.
 - Done: If nobody was named who may come in, nobody comes in.
 - Done: A sign-in makes somebody an admin only if the owner chose that.
+- Done: Somebody who is there already is joined with their account only after the owner's yes.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 9f/15
@@ -4823,7 +4823,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A status, label or person that doesn't exist is named and left out.
 - Done: It adds to the conditions that are there.
 - Done: The model gets only names, and no issue.
-- Done: Without a model the entry isn't there.
+- Done: Without a model this isn't offered.
 - Done: An answer in the chat has a button that opens the list.
 
 ### 9h/34
@@ -4906,11 +4906,11 @@ Each task has a heading of its own. The first answer is the pick.
 - For: An agent in the cloud gets in for one team and some days, and never by itself.
 - Done: A cloud agent can do what is on its list and nothing else.
 - Done: It gets no word of another team.
-- Done: No answer names a folder, an account or somebody on shift.
 - Done: If two agents want the same issue, one gets it.
 - Done: Its first stay waits for the owner's yes, and a no ends the ticket.
 - Done: No more than two stays run at once on one ticket.
 - Done: A ticket that has used up its day stops, and says until when.
+- Done: If a ticket is ended, its stays end and their issues are free again.
 - Done: All other tests that the plan names for this task pass, too.
 - Question: May an agent in the cloud write facts into the shared brain, or check others' work?
 - Pick: Facts wait for my yes, and it checks nothing at first
@@ -5108,7 +5108,6 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The largest repository on this Mac was measured, also during a full build.
 - Done: A made-up word in every kind of file with passwords is found in no answer, no log and no backup.
 - Done: Everything works by keyboard alone, with VoiceOver and in the smallest window.
-- Done: The owner: use it for a day.
 - Done: The owner has watched both sessions and written the notes.
 - Done: The owner has used it for a day.
 - Done: All other steps of this task in the plan are done, too.
@@ -5251,12 +5250,12 @@ Each task has a heading of its own. The first answer is the pick.
 
 - For: The owner talks with Claude on their own plan, and it can do nothing but talk.
 - Done: The answer, the thinking and the used tokens show as Claude Code sends them.
-- Done: Half a line, a line of 5 MB and bytes that aren't text do no harm.
 - Done: Claude Code is started with exactly the expected command, for every setting.
 - Done: The owner's words and files are not in the command and not in a log.
 - Done: If the program has any tool, it is ended, shows nothing of an answer and says why.
 - Done: The owner has said yes to one real message, and it was answered.
 - Done: No hook of the owner's or of a project runs in such a chat.
+- Done: An account without a plan isn't started, and the owner is told before the first message.
 - Done: All other tests that the plan names for this task pass, too.
 - Question: Claude Code and Codex keep a copy of each chat of their own. What does Nonlinear say when you empty the trash?
 - Pick: That they are there and where, so that I can remove them
@@ -5266,13 +5265,13 @@ Each task has a heading of its own. The first answer is the pick.
 ### 12/4
 
 - For: The owner talks with ChatGPT's models on their own plan, and they can do nothing but talk.
-- Done: If the installed version of Codex doesn't fit, the page says that it is too old or too new.
 - Done: Every tool and tool server is switched off by name when a chat begins.
 - Done: If the program does anything but talk, its answer is ended.
 - Done: A line that it writes to the owner stands in the chat as the model's words.
 - Done: Only a sign-in with a ChatGPT plan is used.
 - Done: Models, effort steps and "Fast" are those that Codex itself lists.
 - Done: Effort steps that need helpers aren't offered.
+- Done: What costs money beyond the plan is off at first and says so.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 12/5
@@ -5517,10 +5516,10 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Every setting has a place in one table that says whether it shows at first.
 - Done: Every setting can be changed, read again and put back to how it was at first.
 - Done: A value outside of its limits is refused in words.
-- Done: A setting that is as it was at first isn't marked as changed.
 - Done: For each setting it is written down why it begins as it does.
 - Done: The owner can take every choice, also one that isn't advised.
 - Done: No highest number is set by Nonlinear itself.
+- Done: Every length of time has "Never" or "For good".
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 13/2
@@ -5566,9 +5565,9 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A file that was built from another state of the code is refused.
 - Done: Making a version stops at the first thing that fails, and can be started again.
 - Done: Without Apple's own stamp of the time there is no release.
-- Done: If Apple refuses the file, the reason is shown in words.
 - Done: The owner has made the second key, which proves that an update is real, and keeps it with its password in two places.
 - Done: The owner has said yes or no to releases on GitHub that nobody can change later.
+- Done: Nothing is published before the owner says so.
 - Done: All other tests that the plan names for this task pass, too.
 - Question: Does the name "Nonlinear" stay?
 - Pick: Yes, while only people I know use it. Then somebody who knows the law looks
@@ -6058,8 +6057,8 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: If several settings speak about a call, all of them have to allow it.
 - Done: An action that is new counts as one that can change things, whatever it says of itself.
 - Done: If the description of an action changes by a single letter, that action rests, and the others go on.
-- Done: If the old description comes back, the action is allowed again.
 - Done: An action that only reads goes at once and is in the history.
+- Done: An action that changes something asks first, and nothing is sent until then.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### tools/7
@@ -6149,10 +6148,10 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: With "Ask me each time" each use is a question of its own.
 - Done: With "Yes" it goes on and is in the history.
 - Done: A yes never covers an address that doesn't belong to that app.
-- Done: With "No" nothing is asked and nothing is used.
 - Done: What an agent wants to send is kept in no database.
 - Done: The owner has made the trial with a small program, one press for each line, and what it showed is written down.
 - Done: The owner has read one page of what was tried and what stays open, and has said yes to turning it on. Without it, it stays off.
+- Done: Only the owner can say yes, and only in the app's own pane.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### tools/14
