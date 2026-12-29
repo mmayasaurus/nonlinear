@@ -6,7 +6,8 @@
 //!
 //! If there is no more room, somebody has to go. First the address that holds the most is
 //! looked for, and then whoever has done the least there for the longest. Behind a proxy on the
-//! same computer all have one address, so there only the second part tells them apart.
+//! same computer all have one address, so there only the second part tells them apart. Anybody
+//! can look far along with a few bytes, so if more than half do, it counts for nothing.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap};
@@ -39,6 +40,7 @@ struct Stranger {
     /// How many of those bytes bring its first message closer to its end.
     useful: u64,
     done: Done,
+    came: u64,
     moved: u64,
 }
 
@@ -47,6 +49,8 @@ struct Stranger {
 pub(crate) enum Done {
     /// It has asked for nothing yet, or was refused.
     Nothing,
+    /// Some of a request's head is here.
+    HeadBegun,
     /// It has asked for a file or a line.
     Asked,
     /// Some of its first message is here.
@@ -64,6 +68,8 @@ pub(crate) struct Guest {
     is_sent_away: AtomicBool,
     /// Whether the present request came with a good key.
     pub(crate) has_shown_a_key: AtomicBool,
+    /// Whether any request on this connection did.
+    has_ever_shown_a_key: AtomicBool,
     /// Wakes the connection when it is sent away, and when it may read on.
     pub(crate) waker: AtomicWaker,
 }
@@ -94,22 +100,35 @@ impl Here {
 
     /// Who has to go when places or bytes run out. Never whoever asks for them.
     fn who_goes(&self, asks: u64, bytes: bool) -> Option<u64> {
+        let holds = |it: &Stranger| if bytes { it.bytes } else { 1 };
         let mut held: HashMap<IpAddr, u64> = HashMap::new();
         for it in self.all.values() {
-            *held.entry(it.guest.from).or_default() += if bytes { it.bytes } else { 1 };
+            *held.entry(it.guest.from).or_default() += holds(it);
         }
-        let others = self.all.iter().filter(|(id, _)| **id != asks);
-        others
-            .filter(|(_, it)| !bytes || it.bytes > 0)
+        let most = *held.values().max()?;
+        let mut there: Vec<_> = self.all.iter().collect();
+        there.retain(|(_, it)| held[&it.guest.from] == most);
+        // How far those have come who hold more than half. Whoever hasn't is no worse for it.
+        there.sort_by_key(|(_, it)| Reverse(it.done));
+        let half = there.iter().map(|(_, it)| holds(it)).sum::<u64>() / 2;
+        let mut sum = 0;
+        let usual = there.iter().find_map(|(_, it)| {
+            sum += holds(it);
+            (sum > half).then_some(it.done)
+        })?;
+        let far_is_usual = usual == Done::MostlyHere;
+        there
+            .into_iter()
+            .filter(|(id, it)| **id != asks && holds(it) > 0)
             .min_by_key(|(_, it)| {
-                let useless = if bytes { it.bytes - it.useful } else { 0 };
-                (
-                    Reverse(held[&it.guest.from]),
-                    it.done == Done::MostlyHere,
-                    Reverse(useless),
-                    it.done,
-                    it.moved,
-                )
+                let done = it.done.max(usual);
+                let useless = match (bytes, far_is_usual) {
+                    (false, _) => 0,
+                    (true, false) => it.bytes - it.useful,
+                    (true, true) => it.bytes,
+                };
+                let stays = done == Done::MostlyHere && !far_is_usual;
+                (stays, Reverse(useless), done, it.moved)
             })
             .map(|(id, _)| *id)
     }
@@ -144,6 +163,7 @@ impl Guest {
             is_stranger: AtomicBool::new(false),
             is_sent_away: AtomicBool::new(false),
             has_shown_a_key: AtomicBool::new(false),
+            has_ever_shown_a_key: AtomicBool::new(false),
             waker: AtomicWaker::new(),
         });
         guest.is_a_stranger_again();
@@ -188,6 +208,7 @@ impl Guest {
             bytes: 0,
             useful: 0,
             done: Done::Nothing,
+            came: here.clock,
             moved: here.clock,
         };
         here.all.insert(self.id, stranger);
@@ -196,9 +217,23 @@ impl Guest {
 
     /// It has shown a good key, so nothing here is about it any more.
     pub(crate) fn is_known(&self) {
+        self.has_shown_a_key.store(true, Ordering::Release);
+        self.has_ever_shown_a_key.store(true, Ordering::Release);
+        self.leaves();
+    }
+
+    /// Its answer has gone out, so what it held is gone too. If it has ever shown a good key,
+    /// nobody may send it away before the door has seen the next request.
+    pub(crate) fn begins_again(&self) {
+        self.holds_nothing();
+        if self.has_ever_shown_a_key.load(Ordering::Acquire) {
+            self.leaves();
+        }
+    }
+
+    fn leaves(&self) {
         let mut here = self.strangers.here();
         here.leave(self.id);
-        self.has_shown_a_key.store(true, Ordering::Release);
         self.is_stranger.store(false, Ordering::Release);
         self.is_sent_away.store(false, Ordering::Release);
     }
@@ -249,6 +284,14 @@ impl Guest {
         it.useful = 0;
         let bytes = std::mem::take(&mut it.bytes);
         here.bytes -= bytes;
+    }
+
+    /// Its request got it nothing, so it is as if it had said nothing since it came.
+    pub(crate) fn is_refused(&self) {
+        if let Some(it) = self.strangers.here().all.get_mut(&self.id) {
+            it.done = Done::Nothing;
+            it.moved = it.came;
+        }
     }
 
     /// It has come this far, with so many bytes of its first message.
@@ -305,40 +348,83 @@ mod tests {
         assert_eq!(crowd.iter().filter(|g| !g.is_sent_away()).count(), 2);
     }
 
+    /// Somebody who has come this far.
+    fn far(strangers: &Arc<Strangers>, done: Done) -> Arc<Guest> {
+        let guest = from(strangers, PROXY);
+        guest.has_done(done, 0);
+        guest
+    }
+
     #[test]
     fn whoever_did_the_least_for_the_longest_goes_first() {
-        let strangers = at_most(5, 1000);
-        let mostly = line(&strangers, PROXY, 60, 100);
-        let begun = line(&strangers, PROXY, 40, 100);
-        let asked = from(&strangers, PROXY);
-        asked.has_done(Done::Asked, 0);
-        let first = from(&strangers, PROXY);
-        let second = from(&strangers, PROXY);
-        for goes in [&first, &second] {
-            assert!(!goes.is_sent_away());
-            line(&strangers, PROXY, 3, 4);
-            assert!(goes.is_sent_away());
+        let all = [
+            Done::Nothing,
+            Done::HeadBegun,
+            Done::Asked,
+            Done::Begun,
+            Done::MostlyHere,
+        ];
+        for further in 1..all.len() {
+            let strangers = at_most(5, 1000);
+            let old: Vec<_> = (0..2).map(|_| far(&strangers, all[further])).collect();
+            let less: Vec<_> = (0..3).map(|_| far(&strangers, all[further - 1])).collect();
+            // It has asked for a place, so it isn't the one that goes.
+            let _new = from(&strangers, PROXY);
+            assert!(old.iter().all(|it| !it.is_sent_away()));
+            let gone: Vec<_> = less.iter().map(|it| it.is_sent_away()).collect();
+            assert_eq!(gone, [true, false, false]);
         }
-        for goes in [&asked, &begun, &mostly] {
-            assert!(!goes.is_sent_away());
-            // These come further than all before them, so nobody else is left to go.
-            line(&strangers, PROXY, 3, 4);
-            assert!(goes.is_sent_away());
+    }
+
+    #[test]
+    fn a_refused_request_makes_nobody_younger() {
+        let strangers = at_most(2, 1000);
+        let (first, second) = (from(&strangers, PROXY), from(&strangers, PROXY));
+        for guest in [&second, &first] {
+            guest.has_done(Done::Asked, 0);
+            guest.is_refused();
         }
+        let _new = from(&strangers, PROXY);
+        assert!(first.is_sent_away() && !second.is_sent_away());
+    }
+
+    #[test]
+    fn looking_far_counts_for_nothing_once_more_than_half_do() {
+        for (many, phone_goes) in [(2, true), (3, false)] {
+            let strangers = at_most(4, 1000);
+            let look: Vec<_> = (0..many).map(|_| line(&strangers, PROXY, 2, 3)).collect();
+            let phones: Vec<_> = (many..4).map(|_| far(&strangers, Done::Asked)).collect();
+            let _new = from(&strangers, PROXY);
+            assert_eq!(phones[0].is_sent_away(), phone_goes);
+            assert_eq!(look[0].is_sent_away(), !phone_goes);
+        }
+    }
+
+    #[test]
+    fn nobody_keeps_half_of_all_bytes_by_sending_almost_all() {
+        let strangers = at_most(10, 1000);
+        let greedy = [0, 1].map(|_| line(&strangers, PROXY, 399, 400));
+        let phone = line(&strangers, PROXY, 60, 190);
+        let asks = from(&strangers, PROXY);
+        assert!(asks.holds(20));
+        assert!(greedy[0].is_sent_away());
+        assert!(!phone.is_sent_away());
     }
 
     #[test]
     fn whoever_claims_the_most_and_sends_the_least_gives_its_bytes_back() {
         let strangers = at_most(10, 1000);
         let phone = line(&strangers, PROXY, 60, 200);
-        let honest = line(&strangers, PROXY, 300, 400);
-        let claims = line(&strangers, PROXY, 0, 350);
+        // Less of the phone's bytes are useless, but more than half of this one is here.
+        let honest = line(&strangers, PROXY, 155, 300);
+        let claims = line(&strangers, PROXY, 0, 250);
         let asks = from(&strangers, PROXY);
+        assert!(asks.holds(200));
         assert!(asks.holds(100));
         assert!(claims.is_sent_away());
         assert!(!phone.is_sent_away() && !honest.is_sent_away());
-        // Now only these two are left. The one with more than half stays.
-        assert!(asks.holds(400));
+        // Of these two, the one with more than half of its message stays.
+        assert!(asks.holds(250));
         assert!(phone.is_sent_away());
         assert!(!honest.is_sent_away());
     }

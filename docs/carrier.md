@@ -466,9 +466,13 @@ bytes, across plain requests, files of the app and waiting lines. In Rust,
 `CARRIER_STRANGERS` and `CARRIER_STRANGER_BYTES` bound them together. When a
 ceiling is reached, somebody goes: from the address that holds the most, the
 connection that has done the least for the longest. One with more than half of
-its first message here goes only if all others there have that too. Once a key
-is checked, the connection leaves that pool until its next request. Each request
-and each line on a connection that is used again counts for itself. A waiting
+its first message here stays while there is another, but a few bytes are enough to
+look like that. So if more than half of those who wait have come that far, or
+hold more than half of the bytes, only the time counts. Half a head counts for
+more than silence. Once a key is checked, the connection leaves that pool until a
+request without one, and while the next head arrives nobody takes its place away:
+it only has its clock. Each request and each line on a connection that is used
+again counts for itself. A waiting
 line refused or evicted before admission closes with 1008 and no reason, and
 counts in `strangers`. Unfinished HTTP request heads also time out after
 `CARRIER_PATIENCE`, counted from the moment when the answer before them has gone

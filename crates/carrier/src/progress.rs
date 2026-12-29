@@ -249,7 +249,8 @@ impl Stream {
         if guest.is_sent_away() {
             return Err(io::ErrorKind::ConnectionAborted.into());
         }
-        if guest.is_stranger() && self.turn() == Turn::Head {
+        // After a good key only what has begun has a clock.
+        if self.turn() == Turn::Head && (guest.is_stranger() || self.head.bytes > 0) {
             in_time(&mut self.asking, self.patience, cx)?;
         }
         Ok(())
@@ -280,15 +281,14 @@ impl Stream {
                 return Poll::Pending;
             }
             let guest = &self.progress.guest;
+            let had_begun = self.head.began;
             let size = self.head.add(part.filled());
-            // After a good key, only the door can say whose the next whole request is. Until
-            // then nobody may send it away.
-            let is_known = !guest.is_stranger() && self.head.is_whole;
-            if !is_known {
-                guest.is_a_stranger_again();
-            }
-            if self.head.is_too_much() || !is_known && !guest.holds(size as u64) {
+            if self.head.is_too_much() || guest.is_stranger() && !guest.holds(size as u64) {
                 return Poll::Ready(Err(io::ErrorKind::ConnectionAborted.into()));
+            }
+            // Only the beginning counts, or a head that drips would never get older.
+            if self.head.began && !had_begun {
+                guest.has_done(Done::HeadBegun, 0);
             }
             part = ReadBuf::new(buf.initialize_unfilled_to(size));
         }
@@ -456,7 +456,7 @@ impl AsyncWrite for Stream {
             self.progress.turn.send_replace(Turn::Head);
             self.head = Head::new();
             self.asking = None;
-            self.progress.guest.holds_nothing();
+            self.progress.guest.begins_again();
             // Reading was put off until now.
             cx.waker().wake_by_ref();
         }

@@ -28,7 +28,7 @@ use tokio::time::{Instant, timeout, timeout_at};
 use crate::Settings;
 use crate::boxes::{Boxes, No};
 use crate::progress::Progress;
-use crate::strangers::{Done, Strangers};
+use crate::strangers::Strangers;
 
 /// A connection can go away while the request is asleep.
 struct Looking(Arc<std::sync::atomic::AtomicI64>);
@@ -334,7 +334,7 @@ async fn at_the_door(
         app.refused();
         if let Some(progress) = progress {
             progress.guest.is_a_stranger_again();
-            progress.guest.has_done(Done::Nothing, 0);
+            progress.guest.is_refused();
         }
         // Whatever was found out about a page until then isn't said.
         page = None;

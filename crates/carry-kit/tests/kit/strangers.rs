@@ -688,3 +688,100 @@ fn an_upgrade_that_brings_a_body_is_refused() {
         }
     }
 }
+
+/// Two bytes of three are more than half.
+fn looks_far(ours: &Ours) -> WebSocket<TcpStream> {
+    let mut line = connect(ours);
+    claim(&mut line, 3);
+    line.get_mut().write_all(b"ab").unwrap();
+    line
+}
+
+#[test]
+fn many_that_only_look_far_do_not_keep_a_phone_out() {
+    let ours = Ours::with_limits(None, |s| {
+        s.patience = None;
+        s.strangers = Some(10);
+    });
+    let list = list(&door(&ours));
+    let mut others: Vec<_> = (0..12).map(|_| looks_far(&ours)).collect();
+    is_refused(&mut others[1]);
+    let mut phone = connect(&ours);
+    // The phone waits a moment before it sends its list, and more of them come.
+    for _ in 0..5 {
+        others.push(looks_far(&ours));
+    }
+    is_refused(&mut others[7]);
+    phone.get_mut().write_all(&list).unwrap();
+    says_open(&mut phone);
+}
+
+#[test]
+fn many_that_only_look_far_do_not_cut_off_half_a_head() {
+    let ours = Ours::with_limits(None, |s| {
+        s.patience = None;
+        s.strangers = Some(10);
+    });
+    let mut others: Vec<_> = (0..12).map(|_| looks_far(&ours)).collect();
+    is_refused(&mut others[1]);
+    // One that is new, and one that has shown its key before.
+    let (mut new, mut used) = (plain(&ours), plain(&ours));
+    ask_about(&ours, &mut used);
+    let head = format!(
+        "GET /v1/about HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {}\r\n\r\n",
+        ours.home.as_str()
+    );
+    for stream in [&mut new, &mut used] {
+        stream.write_all(&head.as_bytes()[..30]).unwrap();
+    }
+    for _ in 0..5 {
+        others.push(looks_far(&ours));
+    }
+    is_refused(&mut others[6]);
+    for stream in [&mut new, &mut used] {
+        stream.write_all(&head.as_bytes()[30..]).unwrap();
+        assert_eq!(answer(stream).0, "http/1.1 200 ok");
+    }
+}
+
+#[test]
+fn half_a_head_after_a_good_key_only_has_its_clock() {
+    let patience = Duration::from_millis(1500);
+    let ours = Ours::with_limits(None, |s| {
+        s.patience = Some(patience);
+        s.strangers = Some(1);
+    });
+    let head = format!(
+        "GET /v1/about HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {}\r\n\r\n",
+        ours.home.as_str()
+    );
+    let mut used = plain(&ours);
+    ask_about(&ours, &mut used);
+    // A stranger's request in between, as behind a proxy, changes nothing.
+    used.write_all(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+        .unwrap();
+    assert_eq!(answer(&mut used).0, "http/1.1 200 ok");
+    used.write_all(&head.as_bytes()[..30]).unwrap();
+    // There is one place. Each of these takes it from the one before.
+    let mut others: Vec<_> = (0..4).map(|_| connect(&ours)).collect();
+    is_refused(&mut others[2]);
+    used.write_all(&head.as_bytes()[30..]).unwrap();
+    assert_eq!(answer(&mut used).0, "http/1.1 200 ok");
+    // The clock does run.
+    used.write_all(&head.as_bytes()[..30]).unwrap();
+    assert!(is_over(&mut used));
+}
+
+#[test]
+fn whoever_has_begun_a_head_stays_before_those_who_say_nothing() {
+    let ours = Ours::with_limits(None, |s| {
+        s.patience = None;
+        s.strangers = Some(6);
+    });
+    let mut begun = plain(&ours);
+    begun.write_all(b"GET / HTTP/1.1\r\n").unwrap();
+    let mut silent: Vec<_> = (0..20).map(|_| plain(&ours)).collect();
+    assert!(is_over(&mut silent[14]));
+    begun.write_all(b"Host: x\r\n\r\n").unwrap();
+    assert_eq!(answer(&mut begun).0, "http/1.1 200 ok");
+}
