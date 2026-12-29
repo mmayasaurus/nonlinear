@@ -400,6 +400,46 @@ fn only_the_words_of_the_comment_go_from_the_history_of_the_lines() {
     assert!(lines.iter().all(|line| line.met_at.is_some()));
 }
 
+/// Whoever checked it had shown one line by themselves before, in the same moment and with the
+/// same words. That is no copy of the comment, so it stays when the comment goes, also in the
+/// history. It makes no difference that the lines stand in another order by then.
+#[test]
+fn a_proof_with_the_same_words_as_the_check_stays() {
+    const WORDS: &str = "I saw it.";
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = with_lines(&b, "An issue", &["It is quick.", "It is small."]);
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.done(&a.ctx(), &id, "Done.").unwrap();
+    b.store
+        .prove(&owner_ctx(), &id, Some(2), WORDS, None)
+        .unwrap();
+    b.store.check(&owner_ctx(), &id, true, WORDS).unwrap();
+    b.store.set_status(&owner_ctx(), &id, "todo").unwrap();
+    let lines = b.store.view_issue(&id).unwrap().done_means;
+    assert_eq!(lines[0].met_at, lines[1].met_at);
+    let order = |of: [usize; 2]| -> Value {
+        let all = of.iter().map(|at| json!({ "id": lines[*at].id }));
+        all.collect()
+    };
+    set(&b, &id, Field::DoneMeans, order([0, 1]), order([1, 0])).unwrap();
+    // Both are proven anew, so only the history has what was there before.
+    let since = newest_event(&b);
+    for line in [1, 2] {
+        b.store
+            .prove(&owner_ctx(), &id, Some(line), "Measured it.", None)
+            .unwrap();
+    }
+    let comments = b.store.view_issue(&id).unwrap().comments;
+    let comment = comments.iter().find(|one| one.body == WORDS).unwrap().id;
+    trash(&b, TrashKind::Comment, comment);
+    empty(&b, &[(TrashKind::Comment, &comment)]);
+    let events = events_after(&b, since);
+    let anew = events.iter().filter(|event| event.kind == "proof.add");
+    let before: Vec<_> = anew.map(|event| event.before["proof"].clone()).collect();
+    assert_eq!(before, [json!(WORDS), json!(null)]);
+}
+
 /// The database lets nobody change the history, but for the words of a proof that go.
 #[test]
 fn nothing_else_of_the_history_can_be_changed() {
@@ -497,6 +537,12 @@ fn what_stays_says_which_ties_the_emptying_took() {
     let parent = of("issue.parent", Some(&below));
     assert_eq!(parent.before["fields"]["parent"], json!(above));
     assert_eq!(parent.after["fields"]["parent"], json!(null));
+    // The tie itself is gone too, and isn't only left out where the issue is shown.
+    let tied = "SELECT count(*) FROM issues WHERE parent_id IS NOT NULL";
+    let tied = b
+        .store
+        .read(|c| Ok(c.query_row(tied, [], |r| r.get::<_, i64>(0))?));
+    assert_eq!(tied.unwrap(), 0);
     let untied = of("issue.unrelate", Some(&waits));
     let tie = json!({ "from": above, "kind": "blocks", "to": waits });
     assert_eq!((&untied.before, &untied.after), (&tie, &json!(null)));

@@ -848,14 +848,18 @@ fn proofs_of_checks(tx: &Tx, going: &Going) -> Result<(), CoreError> {
             });
             its.map(|line| line["met"]["proof"].take()).count()
         })?;
-        // One of a new proof has the old one before it, and beside that the new one.
+        // One of a new proof has the old one before it, and beside that the new one. If it
+        // doesn't say which line that was, it is from before that was noted.
         let sql = "SELECT id, before, after FROM events WHERE issue_id = ?1 AND kind = 'proof.add'";
-        proofs_go(tx.conn, sql, issue, |side| match its(side, "met_at") {
-            true => {
-                side["proof"].take();
-                1
+        proofs_go(tx.conn, sql, issue, |side| {
+            let one_of_them = side["id"].as_i64().is_none_or(|id| lines.contains(&id));
+            match one_of_them && its(side, "met_at") {
+                true => {
+                    side["proof"].take();
+                    1
+                }
+                false => 0,
             }
-            false => 0,
         })?;
     }
     Ok(())

@@ -951,6 +951,8 @@ fn prove_line(
         |r| {
             Ok(json!({
                 "line": line,
+                // The place of a line changes, and this doesn't.
+                "id": id,
                 "met_at": r.get::<_, Option<Ms>>(0)?,
                 "proof": r.get::<_, Option<String>>(1)?,
                 "attachment": r.get::<_, Option<i64>>(2)?,
