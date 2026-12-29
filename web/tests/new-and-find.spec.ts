@@ -760,6 +760,39 @@ test('CommandFind: issues, and what to do if it isn’t there', async ({ page })
 const marked = (page: Page) => menu(page).locator('[role=menuitem][data-focused]')
 const did = (page: Page) => page.getByText(/^It would do this|^This would open/)
 
+test('the line to search with names no line that is gone', async ({ page }) => {
+  await openStill(page)
+  await enter(page, 'Find or do something')
+  /** VoiceOver reads out the line that the field names: the one that is marked. */
+  const named = () =>
+    menu(page).getByRole('searchbox').evaluate((field) => {
+      const id = field.getAttribute('aria-activedescendant')
+      return id === null ? '' : (document.getElementById(id)?.textContent ?? 'a line that is gone')
+    })
+  await expect.poll(named).toMatch(/^Change the status/)
+
+  // The answer comes between two letters, as for whoever types slowly. The next letter brings new
+  // lines, and React Aria says only half a second later which one is marked.
+  await page.keyboard.type('tracke')
+  await page.clock.runFor(700)
+  await expect.poll(named).toMatch(/^TST-21/)
+  await page.keyboard.type('r')
+  await expect(line(page, 'New issue called “tracker”')).toBeVisible()
+  expect(await named()).toBe('')
+  await page.clock.runFor(700)
+  await expect.poll(named).toMatch(/^TST-21/)
+
+  // Nothing is marked for these words, so the field names nothing, however long that is so.
+  for (let left = 'tracker'.length; left > 0; left--) await page.keyboard.press('Backspace')
+  await page.keyboard.type('claim')
+  await expect(line(page, 'New issue called “claim”')).toBeVisible()
+  await expect(marked(page)).toHaveCount(0)
+  expect(await named()).toBe('')
+  await page.clock.runFor(700)
+  await expect(marked(page)).toHaveCount(0)
+  expect(await named()).toBe('')
+})
+
 test('the command menu never does what nobody chose', async ({ page }) => {
   await page.setViewportSize(BIG)
   await openGallery(page)
