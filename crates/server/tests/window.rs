@@ -288,7 +288,8 @@ fn nothing_is_told_or_forgotten_in_a_backup_that_is_looked_into() {
 /// Only the owner can look into a backup. The assignment stays unheard there.
 #[test]
 fn what_an_agent_is_told_isnt_noted_in_a_backup_that_is_looked_into() {
-    for (copy, only_looks) in LOOKED_INTO {
+    // The same copy as another kind, so that it is the kind that decides.
+    for (copy, only_looks) in [(CopyKind::Backup { of: 1 }, true), (CopyKind::Test, false)] {
         let s = open();
         let key = s.crew_key();
         let on = json!({ "sign_on": { "hooked": false, "wrapped": false, "take_over": false } });

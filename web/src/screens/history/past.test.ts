@@ -82,6 +82,8 @@ test('an external person is no agent, imported lines have words, and import cann
   expect(whyNotUndone([line('import.batch'), line('import.page'), outside])).toEqual([
     'An import can’t be undone. Check the original and make another copy.',
   ])
+  // Its own event says so too, without another line of the source beside it.
+  expect(whyNotUndone([line('import.batch')])).toEqual(['An import can’t be undone. Check the original and make another copy.'])
 })
 
 test('a check that came with an import is said as one, and other imported lines keep their own words', () => {
