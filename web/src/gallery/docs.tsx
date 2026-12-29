@@ -102,7 +102,12 @@ export function DocsScreens() {
       setAll((now) => now.map((one) => (one.id === 1 ? { ...one, beside: [...one.beside, { id: 8, line: 0, was: null, now: one.text.split('\n')[0] ?? '', text: 'A claim is a promise.', author: 'agent-c', at: Date.now() }] } : one)))
     },
     'both-below': () => {
-      setAll((now) => now.map((one) => (one.id === 1 ? { ...one, beside: [...one.beside, { id: 10, line: 6, was: null, now: one.text.split('\n')[6] ?? '', text: 'Nobody asks twice.', author: 'agent-c', at: Date.now() }] } : one)))
+      setAll((now) => now.map((one) => {
+        if (one.id !== 1) return one
+        const lines = one.text.split('\n')
+        const line = lines.findLastIndex((it) => it !== '')
+        return { ...one, beside: [...one.beside, { id: 10, line, was: null, now: lines[line] ?? '', text: 'Nobody asks twice.', author: 'agent-c', at: Date.now() }] }
+      }))
     },
     'both-row': () => {
       setAll((now) => now.map((one) => (one.id === 1 ? { ...one, beside: [{ id: 9, line: 6, was: null, now: '| One | Two |', text: '| safe\u202Egnp.exe | Three |', author: 'agent-c', at: Date.now() }] } : one)))
