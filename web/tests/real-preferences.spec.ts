@@ -1215,6 +1215,32 @@ test.describe('the history', () => {
     await expect(page.getByRole('alert')).toHaveCount(0)
   })
 
+  test('a whole part without a single issue is asked for again too', async ({ nonlinear, openWindow }) => {
+    // Nothing but what the owner is called. No line of it is about an issue.
+    for (let made = 0; made < 1_000; made++) await nonlinear.call({ owner: { call_owner: { name: `Captain ${String(made)}` } } })
+    const page = await openWindow({ path: '/history', mayComplain: true })
+    const earlier = page.getByRole('button', { name: 'Show earlier ones' })
+    for (let count = 100; count <= 800; count += 100) {
+      await expect(lines(page)).toHaveCount(count)
+      if (count < 800) await earlier.press('Enter')
+    }
+    let [isBroken, asked] = [true, 0]
+    await page.route('**/v1/call', (route) => {
+      if (inside(route).name !== 'history') return route.fallback()
+      asked++
+      return isBroken ? route.fulfill(refusal('The disk is asleep.')) : route.fallback()
+    })
+    await earlier.press('Enter')
+    await expect(page.getByRole('alert')).toContainText('The disk is asleep.')
+    isBroken = false
+    const before = asked
+    await earlier.press('Enter')
+    // By this press, and not when the window tries again by itself a while later.
+    await expect.poll(() => asked, { timeout: 400, intervals: [20] }).toBeGreaterThan(before)
+    await expect(lines(page)).toHaveCount(900)
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  })
+
   test.describe('and very long', () => {
     test.use({ issues: 100 })
     test('a whole part that can’t be read is asked for again with the button', async ({ nonlinear, openWindow }) => {
@@ -2190,6 +2216,33 @@ test.describe('the first start', () => {
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('nonlinear:go', { cancelable: true, detail: '/welcome' })))
     await expect(page.locator('.start-program')).toContainText('No AI program is on the list of your accounts.')
     await expect(page.locator('.start-program')).not.toContainText('Looking for')
+  })
+
+  test('a program whose usual sign-in was taken out of the list can be chosen all the same', async ({ nonlinear, openWindow }) => {
+    await fresh(nonlinear)
+    await at(nonlinear, 'agent')
+    const page = await openWindow({ path: '/preferences', mayComplain: true })
+    let count = 0
+    await page.route('**/v1/call', async (route) => {
+      if (inside(route).name !== 'accounts') return route.fallback()
+      const response = await route.fetch()
+      const said = (await response.json()) as { ok: { accounts: { id: number | null; label: string }[] } }
+      // Two more accounts of the first program, and its usual one is gone.
+      const [first] = said.ok.accounts
+      if (!first) throw new Error('There is no program at all.')
+      const accounts = [{ ...first, id: 7, label: 'work' }, { ...first, id: 8, label: 'home' }, ...said.ok.accounts.slice(1)]
+      count = said.ok.accounts.length
+      await route.fulfill({ response, json: { ...said, ok: { ...said.ok, accounts } } })
+    })
+    await expect(heading(page, 'General')).toBeVisible()
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('nonlinear:go', { cancelable: true, detail: '/welcome' })))
+    const program = page.locator('.start-program')
+    await expect(program).toBeVisible()
+    await expect(program).not.toContainText('Looking for')
+    await expect(program).not.toContainText('No AI program')
+    await program.locator('.picker-button').press('Enter')
+    // Each program once, also the one with two accounts.
+    await expect(page.getByRole('option')).toHaveCount(count)
   })
 
   test('a slow answer doesn’t bring it back after it was over', async ({ nonlinear, openWindow }) => {

@@ -404,6 +404,9 @@ undo_from_the_phone_touches_issues_only()                  /* below `Everything`
 - [ ] **Step 3: Use it in the Simulator,** each screen once, with a picture in the pull request. **Commit,** once for each screen: `git commit -m "web: add <the screen> on the phone"`
 
 ### Task 10b: One part for every guided way
+
+*(The guide, 2026-12-29: an article of [the guide](2026-12-29-the-guide.md) about something that gets connected has no steps of its own. `walk:` in its head names the walk by its `id`, and "Show me" opens it. So the `id` of a walk stays for ever.)*
+
 **Waits for:** 1b's screens; Task 1 of stage 13, which has `Chapter`, `About` and the families of `NOT_SETTINGS`; a chat without tools (12a) for "Ask an agent". **Files:** Create: `crates/wire/src/walk.rs`, `crates/wire/walks/`, `crates/server/src/walks/mod.rs`, `web/src/walk/`, `scripts/walks.sh`. Modify: `crates/wire/src/{window,settings}.rs`, the command menu, `web/src/gallery/any-parts.tsx`, `AGENTS.md`. Test: `crates/wire/tests/walks.rs`, `crates/server/tests/walks.rs`, `web/tests/walk.spec.ts`. **Interfaces, produces:**
 ```rust
 // A walk is data: one JSON file for each, built into the app. Putting a step right changes no code
