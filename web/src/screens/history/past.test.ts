@@ -32,6 +32,8 @@ describe('what happened, in words', () => {
     expect(says('issue.flag', { before: 'Flagged' })).toBe('agent-a took the flag off')
     expect(says('issue.stuck', { after: 'No idea.' })).toBe('agent-a said that it is stuck')
     expect(says('issue.stuck', { before: 'No idea.' })).toBe('agent-a said that it isn’t stuck any more')
+    expect(says('issue.outside', { after: 'Includes text from outside the crew' })).toBe('agent-a marked that it includes text from outside the crew')
+    expect(says('issue.outside', { before: 'Includes text from outside the crew', by: 'owner' })).toBe('You took off the mark that it includes text from outside the crew')
     expect(says('issue.project', { before: 'Look and feel', after: 'Browser version' })).toBe('agent-a moved it to another project')
     expect(says('issue.project', { before: 'Look and feel' })).toBe('agent-a took it out of its project')
     expect(says('issue.project', { after: 'Look and feel' })).toBe('agent-a put it into a project')
@@ -81,6 +83,7 @@ test('what went into the trash shows no value that it has since, and a new prior
   expect(hasValues(line('label.put_back', { after: 'Maybe later' }))).toBe(false)
   expect(hasValues(line('issue.priority', { before: 'High', after: 'Medium' }))).toBe(true)
   expect(hasValues(line('claim.start'))).toBe(false)
+  expect(hasValues(line('issue.outside', { after: 'Includes text from outside the crew' }))).toBe(false)
   // The server gives the key that the draft is kept under. That says nothing to anybody.
   expect(hasValues(line('draft.set', { after: 'draft.TST-14.description' }))).toBe(false)
   expect(hasValues(line('draft.set', { before: 'draft.TST-14.description', after: 'draft.TST-14.description' }))).toBe(false)

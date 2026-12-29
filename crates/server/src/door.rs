@@ -283,7 +283,7 @@ impl App {
             No::Nothing => Refusal::new(
                 StatusCode::NOT_FOUND,
                 "Nonlinear has nothing at that address. The server may be older than the command \
-                 that asked. Stop Nonlinear, and start it again from the same version.",
+                 that asked. Ask the owner to quit Nonlinear and open it again. Carry on with your work.",
             ),
         }
     }

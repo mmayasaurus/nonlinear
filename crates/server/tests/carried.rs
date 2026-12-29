@@ -306,6 +306,7 @@ async fn who_and_where() {
     assert_eq!(s.sessions(), 0);
     // The same goes for a session that starts by itself.
     let comment = Op::Comment {
+        outside: false,
         id: s.issue("One").await,
         body: "Hello".into(),
     };
@@ -595,6 +596,7 @@ async fn what_is_read() {
     let a = s.agent("agent-a").await;
     for (issue, body) in [(&id, "First"), (&id, "Second"), (&other, "Elsewhere")] {
         let comment = Op::Comment {
+            outside: false,
             id: issue.clone(),
             body: body.into(),
         };
@@ -699,6 +701,7 @@ async fn what_is_said_on_an_issue() {
     let a = s.agent("agent-a").await;
     let _: ClaimReply = ask(&s, &a, claim(&id)).await;
     let comment = Op::Comment {
+        outside: false,
         id: id.clone(),
         body: "It is dark".into(),
     };
@@ -877,7 +880,7 @@ async fn who_was_retired() {
     let reader = s.reader();
     let asks = async |name: &str| -> Option<String> {
         let name = name.into();
-        ask(&s, &reader, Op::Retired { name }).await
+        ask(&s, &reader, Op::Retired { name, crew: None }).await
     };
     assert_eq!(asks("agent-a").await, None);
     let it = TrashId {
@@ -889,6 +892,14 @@ async fn who_was_retired() {
     assert_eq!(asks("AGENT-A").await.as_deref(), Some("agent-a"));
     assert_eq!(asks("agent-b").await, None);
     assert_eq!(asks("agent-x").await, None);
+    for (crew, name, expected) in [(1, "agent-b", Some("agent-a")), (2, "agent-a", None)] {
+        let op = Op::Retired {
+            name: name.into(),
+            crew: Some(crew),
+        };
+        let found: Option<String> = ask(&s, &reader, op).await;
+        assert_eq!(found.as_deref(), expected);
+    }
     let _: nonlinear_wire::CameBack = owner(&s, OwnerOp::PutBack(vec![it])).await;
     assert_eq!(asks("agent-a").await, None);
 }
@@ -1190,6 +1201,7 @@ async fn an_issue_and_what_it_waits_for() {
     let mine: String = ask(&s, &a, file(plain("Mine"), false, &[&one])).await;
     assert_eq!(view(&s, &mine).await.blocked_by, [one.as_str()]);
     let edit = |id: &str, on: &str, off: &str| Op::EditIssue {
+        outside: false,
         id: id.into(),
         changes: vec![Change {
             field: Field::Priority,
@@ -1197,6 +1209,10 @@ async fn an_issue_and_what_it_waits_for() {
             to: json!(2),
         }],
         blocked_by: vec![on.into()],
+        related: Vec::new(),
+        not_related: Vec::new(),
+        duplicate: Vec::new(),
+        not_duplicate: Vec::new(),
         not_blocked_by: vec![off.into()],
     };
     assert_eq!(refused(&s, &a, edit(&one, &two, &mine)).await, "403");

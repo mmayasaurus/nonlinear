@@ -74,14 +74,23 @@ impl Store {
         };
         self.read(|conn| {
             let before = before.unwrap_or(i64::MAX);
+            // Even after undo clears the warning, later lines can quote the old words.
+            // The first text of the edit can precede its warning in the same step.
             let columns = "SELECT events.id, at, actor, kind, before, after,
-                               coalesce(outside, 0), prefix || '-' || number, step, issue_id
+                               coalesce(outside, 0) OR EXISTS(
+                                   SELECT 1 FROM events m WHERE m.issue_id=events.issue_id
+                                   AND m.kind='issue.outside' AND m.step <= events.id
+                               ), prefix || '-' || number, step, issue_id
                            FROM events
                            LEFT JOIN issues ON issues.id = issue_id
                            LEFT JOIN teams ON teams.id = team_id";
             // Other windows need draft events, but they must never crowd out a page of history.
-            let last =
-                format!("AND events.kind <> 'draft.set' {theirs} ORDER BY events.id DESC LIMIT");
+            let last = format!(
+                "AND events.kind <> 'draft.set' {theirs}
+                 AND NOT (kind='issue.outside' AND before=after
+                          AND iif(json_valid(before), before -> 'with' IS NOT NULL, 0))
+                 ORDER BY events.id DESC LIMIT"
+            );
             let history = match issue {
                 Some(issue) => {
                     let issue = find_issue(conn, issue)?.id;
@@ -244,6 +253,9 @@ fn words(
         };
     }
     let ours = match kind {
+        "issue.outside" => side["outside"]
+            .as_bool()
+            .map(|_| "Includes text from outside the crew".into()),
         "issue.create" => return its(text("title"), Text::Own),
         "attachment.add" => {
             let file = number("attachment").map(|id| file(conn, id)).transpose()?;
