@@ -41,7 +41,7 @@ const isIn = ({ word, within }: Mine, { last }: Page) => last.some((one) => one 
  *  its page, and a change also counts as there if the page has the word of a writing that had
  *  it. That the change was there once isn't enough: a third window can still write over it. */
 export class Keeper {
-  readonly #to: Keeping
+  #to: Keeping
   #page: Page = readPage(undefined).page
   #mine: Mine[] = []
   /** Every word that was here. A page that ends with one of them is no news: a change was
@@ -51,6 +51,11 @@ export class Keeper {
 
   constructor(to: Keeping) {
     this.#to = to
+  }
+
+  /** From now on it saves with these. */
+  savesWith(to: Pick<Keeping, 'keep' | 'setAside'>) {
+    this.#to = { ...this.#to, ...to }
   }
 
   change(change: Change) {
@@ -103,16 +108,14 @@ export interface KeptPage {
 
 /** The page that is kept, and what changes it. `change` stays the same. */
 export function useKeptPage({ page, onKeep, onSetAside }: KeptPage): { page: Page; change: (change: Change) => void } {
-  const latest = useRef({ page, onKeep, onSetAside })
-  useLayoutEffect(() => {
-    latest.current = { page, onKeep, onSetAside }
-  })
+  const latest = useRef(page)
   const heard = useRef<{ done: boolean; page: JsonValue | undefined }>({ done: false, page: undefined })
-  const [keeper] = useState(() => new Keeper({
-    keep: (value) => { latest.current.onKeep(value) },
-    setAside: (value) => { latest.current.onSetAside(value) },
-    now: () => performance.now(),
-  }))
+  // It is there from the first moment, and knows how to save before anybody can press anything.
+  const [keeper] = useState(() => new Keeper({ keep: () => undefined, setAside: () => undefined, now: () => performance.now() }))
+  useLayoutEffect(() => {
+    latest.current = page
+    keeper.savesWith({ keep: onKeep, setAside: onSetAside })
+  })
   const hear = useCallback((kept: JsonValue | undefined) => {
     if (heard.current.done && Object.is(heard.current.page, kept)) return
     heard.current = { done: true, page: kept }
@@ -122,7 +125,7 @@ export function useKeptPage({ page, onKeep, onSetAside }: KeptPage): { page: Pag
     hear(page)
   }, [hear, page])
   const change = useCallback((by: Change) => {
-    hear(latest.current.page)
+    hear(latest.current)
     keeper.change(by)
   }, [hear, keeper])
   const read = useMemo(() => readPage(page).page, [page])
