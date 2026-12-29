@@ -104,13 +104,19 @@ function onceHere(store: Store, then: () => void) {
 
 /** Takes the words out of their fields that the page before this one sent, and that are saved. They
     stay noted until the server has said whether they are: else a second press after the next load
-    would send them again. */
-export function takeOutSaved(store: Store, issue: string) {
-  const now = store.calledNow(issue)
+    would send them again. Those of every issue: one can have gone to another team since, and only
+    the server knows which page it has now. */
+export function takeOutSaved(store: Store) {
+  for (const issue of new Set(before.map((one) => one.issue))) takeOut(store, issue)
+}
+
+/** Those that were sent from the page of one issue. `issue`: the ID that it had then. */
+function takeOut(store: Store, issue: string) {
   const look = async (isLast: boolean) => {
-    const its = before.filter((one) => store.calledNow(one.issue) === now)
+    const its = before.filter((one) => one.issue === issue)
     if (its.length === 0) return
-    const view = await store.call({ view: { id: now } })
+    const view = await store.call({ view: { id: issue } })
+    const now = view.id
     for (const one of its) {
       // Another look can have been quicker.
       if (!before.includes(one)) continue

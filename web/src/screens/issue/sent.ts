@@ -183,8 +183,8 @@ export function useSendsFrom(issue: string): SendsFrom {
     }
   }, [store, issue])
   useEffect(() => {
-    takeOutSaved(store, issue)
-  }, [store, issue])
+    takeOutSaved(store)
+  }, [store])
   const saving = useMemo(
     () => Object.fromEntries(sent.filter(isOf(store, issue)).flatMap((one) => {
       const its = savingOf(one, unsaved)
