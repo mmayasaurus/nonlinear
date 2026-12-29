@@ -62,6 +62,11 @@ http://www.w3.org/2000/svg | only text, never called (React DOM in web/dist and 
 http://www.w3.org/XML/1998/namespace | only text, never called (React DOM in web/dist: W3C XML namespace)
 https://react.dev/errors/ | only text, never called (React in web/dist: error-decoder link in runtime error messages)
 
+# Libraries: React Router (only text, never called)
+
+http://localhost | only text, never called (React Router in web/dist: a stand-in base so that `new URL` can take a path apart)
+https://reactrouter.com/en/main/routers/picking-a-router | only text, never called (React Router in web/dist: help link in an error message for programmers)
+
 # Libraries: Tauri (only text, never called)
 
 https://github.com/tauri-apps/muda | only text, never called (muda crate inside nonlinear-app: repository URL in accelerator documentation string)
