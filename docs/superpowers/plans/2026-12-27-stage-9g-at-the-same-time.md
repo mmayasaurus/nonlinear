@@ -124,7 +124,7 @@ All of it counts for both kinds of people, with a Nonlinear and in the browser o
 | One copy each of `yjs` and of ProseMirror in the built page? | `overrides`, and a test that counts them |
 | `updateScene({ collaborators })` 10 times a second with 2,000 things and 10 pointers: no frame over 32 ms? | 5 times a second, then our own layer for pointers above the canvas |
 | Does an iPhone keep a signing key that can't be copied out as well as the one for opening (stage 2, Task 3: 7, 14 and 30 days)? | Pair again, as there |
-| How long do locking, signing, checking and opening take for each bundle, on the slowest Mac and an iPhone? | Over 2 ms: one HPKE setup for each sender and minute, by the standard's own counter |
+| How long do locking, signing, checking and opening take for each bundle, on the slowest Mac and an iPhone? | Over 2 ms: one HPKE setup for each sender and minute, by the standard's own counter. It is never written down, and each start makes a new one: a counter that goes back locks two things with the same key and number |
 | What does one object at Cloudflare do with 20 bundles a second to 100 lines, in computing time on the free plan? (no page says a number for free) | Fewer bundles, and the table is corrected |
 
 - [ ] **Step 2: Decide, and correct Tasks 2 to 5.** **Commit:** `git commit -m "docs: record what the trial of working together showed"`

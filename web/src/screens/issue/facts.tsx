@@ -1,0 +1,402 @@
+import { useRef, useState, type ReactNode, type RefObject } from 'react'
+import { Icon } from '../../icons/icon.tsx'
+import { LabelDot, priorities, PriorityMark, priorityName, ProjectMark, StatusMark } from '../../icons/marks.tsx'
+import { Day, daysOver, useClock } from '../../parts/ago.tsx'
+import { Button } from '../../parts/button.tsx'
+import { DayPick } from '../../parts/day-pick.tsx'
+import { Field as Line } from '../../parts/field.tsx'
+import { TextLink } from '../../parts/link.tsx'
+import { Words } from '../../parts/long-words.tsx'
+import { Picker, type PickerChoice } from '../../parts/picker.tsx'
+import { FieldAsk } from '../../parts/field-ask.tsx'
+import type { Change } from '../../wire/Change.ts'
+import type { Field } from '../../wire/Field.ts'
+import type { IssueView } from '../../wire/IssueView.ts'
+import type { LabelView } from '../../wire/LabelView.ts'
+import { useAsked } from '../issues/claim-question.tsx'
+import { onAndOff, pickedLabels } from '../issues/edits.ts'
+import { Face, type People } from './pieces.tsx'
+import { isOnItsWay, sentFrom, type Choices, type Place, type To, type Writing } from './props.ts'
+import { forget, SavingNote } from './saving.tsx'
+
+/** For a change that has no words to put away. */
+const nothing = () => undefined
+
+interface FactsProps {
+  issue: IssueView
+  choices: Choices
+  people: People
+  spent: string | null
+  to: To
+  writing: Writing
+  onEdit: (change: Change, then: () => void) => void
+}
+
+/** "Nobody", "None" and so on are choices too, with a name that no other one has. */
+const NONE = ' none'
+const levels = { checks: 'The checks', agent: 'Another agent', owner: 'You' } as const
+const levelName = (level: string) => (Object.hasOwn(levels, level) ? levels[level as keyof typeof levels] : level)
+
+const inGroup = ({ group, name }: LabelView) => (group === null ? name : `${group} › ${name}`)
+
+/** A value as it was when its choices opened. An agent can change it while they are open, and
+    then the change still says what the owner saw, so that the server can ask about it. Also if
+    the owner chooses just what they saw: that is a change by then. */
+function useAsSeen<T>(value: T) {
+  const [seen, setSeen] = useState<{ value: T } | null>(null)
+  return {
+    from: seen ? seen.value : value,
+    onOpenChange: (isOpen: boolean) => {
+      setSeen(isOpen ? { value } : null)
+    },
+  }
+}
+
+/** The lines of the column stay in sight while a value is chosen: its choices hang beside it. */
+const BESIDE = 'left top'
+
+/** What the issue is set to. A press on a value opens the choices. Something that isn't one
+    of them can't be typed. */
+export function Facts({ issue, choices, people, spent, to, writing, onEdit }: FactsProps) {
+  const { statuses, labels, projects } = choices
+  const status = statuses.find(({ name }) => name === issue.status)
+  const shown = statuses.filter((one) => !one.hidden || one === status)
+  const own = labels.filter((label) => issue.labels.includes(inGroup(label))).map(({ id }) => id)
+  /** Before a status ends the claim of whoever has it, that is asked: as the list does it. */
+  const ask = useAsked()
+  const statusAt = useRef<HTMLDivElement>(null)
+  const [isTouching, setTouching] = useState(false)
+  /** `there`: what stands there now. */
+  const edit = (field: Field, there: Change['from'], from: Change['from'], now: Change['to']) => {
+    if (there !== now) onEdit({ field, from, to: now }, nothing)
+  }
+  const seen = {
+    status: useAsSeen(status?.id ?? null),
+    priority: useAsSeen(issue.priority),
+    type: useAsSeen(issue.type),
+    area: useAsSeen(issue.area),
+    project: useAsSeen(issue.project),
+    proof: useAsSeen(issue.own_proof_level),
+  }
+  /** A text that is one of a few, or nothing. */
+  const words = (field: 'type' | 'area', label: string, all: readonly string[]) => {
+    const value = issue[field]
+    const known = value === null || all.includes(value) ? all : [value, ...all]
+    return (
+      <Fact name={label} place={field} writing={writing} outside={issue.outside && value !== null}>
+        <Picker
+          label={label}
+          look="plain"
+          none="None"
+          side={BESIDE}
+          {...(known.length > 8 && { search: 'Find one' })}
+          choices={[{ id: NONE, name: 'None' }, ...known.map((name) => ({ id: name, name }))]}
+          value={value}
+          onOpenChange={seen[field].onOpenChange}
+          onChange={(now) => {
+            edit(field, value, seen[field].from, now === NONE ? null : now)
+          }}
+        />
+      </Fact>
+    )
+  }
+  const touches = useTouches(issue.touches, writing, onEdit)
+  const owners: PickerChoice<string>[] = [
+    { id: 'owner', name: 'You', icon: <Face of="owner" people={people} size={20} /> },
+    ...people.crew.map(({ name }) => ({ id: name, name, icon: <Face of={name} people={people} size={20} /> })),
+  ]
+  return (
+    <dl className="issue-facts">
+      <Fact name="Status" place="status" writing={writing} at={statusAt}>
+        <Picker
+          label="Status"
+          look="plain"
+          none={issue.status}
+          icon={<StatusMark kind={issue.status_kind} silent />}
+          choices={shown.map(({ id, name, kind }) => ({ id, name, icon: <StatusMark kind={kind} silent /> }))}
+          value={status?.id ?? null}
+          side={BESIDE}
+          onOpenChange={seen.status.onOpenChange}
+          onChange={(now) => {
+            const from = seen.status.from
+            if (now !== status?.id) ask([{ what: { issue: issue.id }, changes: [{ field: 'status', from, to: now }] }], statusAt)
+          }}
+        />
+      </Fact>
+      <Fact name="Priority" place="priority" writing={writing}>
+        <Picker
+          label="Priority"
+          look="plain"
+          none="No priority"
+          choices={priorities.map((level) => ({ id: level, name: priorityName(level), icon: <PriorityMark level={level} silent /> }))}
+          value={priorities.find((level) => level === issue.priority) ?? 0}
+          side={BESIDE}
+          onOpenChange={seen.priority.onOpenChange}
+          onChange={(now) => {
+            edit('priority', issue.priority, seen.priority.from, now)
+          }}
+        />
+      </Fact>
+      <Fact name="Owner" place="owners" writing={writing}>
+        <Picker
+          several
+          label="Owner"
+          look="plain"
+          none="Nobody"
+          search="Find somebody"
+          side={BESIDE}
+          choices={owners}
+          value={issue.owners}
+          onChange={(now) => {
+            onEdit({ field: 'owners', from: null, to: onAndOff(issue.owners, now) }, nothing)
+          }}
+        />
+      </Fact>
+      <Fact name="Labels" place="labels" writing={writing}>
+        <Picker
+          several
+          label="Labels"
+          look="plain"
+          none="None"
+          search="Find a label"
+          side={BESIDE}
+          width={262}
+          choices={labels.map((label) => ({
+            id: label.id,
+            name: label.name,
+            icon: <LabelDot color={label.color} />,
+            ...(label.group !== null && { group: label.group }),
+          }))}
+          value={own}
+          onChange={(now) => {
+            // What was shown goes along: a label of the same group that came meanwhile is asked about.
+            onEdit({ field: 'labels', from: { add: own, remove: [] }, to: onAndOff(own, pickedLabels(labels, now, own)) }, nothing)
+          }}
+          foot={
+            <>
+              New labels are made in the <TextLink href={to.labels}>settings of the team</TextLink>.
+            </>
+          }
+        />
+      </Fact>
+      <Fact name="Due" place="due_on" writing={writing}>
+        <Due
+          issue={issue}
+          onChange={(now) => {
+            edit('due_on', issue.due_on, issue.due_on, now)
+          }}
+        />
+      </Fact>
+      {words('type', 'Type', choices.types)}
+      {words('area', 'Area', choices.areas)}
+      <Fact name="Project" place="project" writing={writing}>
+        <Picker
+          label="Project"
+          look="plain"
+          none="None"
+          choices={[
+            { id: 0, name: 'None' },
+            ...projects.map(({ id, name, color }) => ({ id, name, icon: <ProjectMark color={color} size={17} /> })),
+          ]}
+          value={issue.project}
+          side={BESIDE}
+          onOpenChange={seen.project.onOpenChange}
+          onChange={(now) => {
+            edit('project', issue.project, seen.project.from, now === 0 ? null : now)
+          }}
+        />
+      </Fact>
+      <Fact name="Checked by" place="proof_level" writing={writing}>
+        <Picker
+          label="Checked by"
+          look="plain"
+          none={levelName(issue.proof_level)}
+          width={270}
+          choices={[
+            {
+              id: NONE,
+              // Never the same name as the choice below it. What its team has is only known
+              // while nothing was chosen for this issue.
+              name: issue.own_proof_level === null ? `As its team has it (${levelName(issue.owner_accepts ? 'owner' : issue.proof_level)})` : 'As its team has it',
+              note: 'The rules of its team decide',
+            },
+            { id: 'checks', name: levels.checks, note: 'Done as soon as each line is shown' },
+            { id: 'agent', name: levels.agent, note: 'One that didn’t work on it' },
+            { id: 'owner', name: levels.owner, note: 'Only you can say that it is done' },
+          ]}
+          value={issue.own_proof_level ?? NONE}
+          side={BESIDE}
+          onOpenChange={seen.proof.onOpenChange}
+          onChange={(now) => {
+            edit('proof_level', issue.own_proof_level, seen.proof.from, now === NONE ? null : now)
+          }}
+        />
+      </Fact>
+      <Fact
+        name="It changes"
+        place="touches"
+        writing={writing}
+        outside={issue.outside && issue.touches.length > 0}
+        isWriting={isTouching}
+        onGoOn={() => {
+          setTouching(true)
+        }}
+        onAgain={touches.again}
+      >
+        <Touches touches={issue.touches} {...touches} isOpen={isTouching} onOpenChange={setTouching} />
+      </Fact>
+      {spent !== null && (
+        <div className="issue-about">
+          <dt>Time spent</dt>
+          <dd>
+            <span className="issue-about-only">{spent}</span>
+          </dd>
+        </div>
+      )}
+    </dl>
+  )
+}
+
+interface FactProps {
+  name: string
+  place: Place
+  writing: Writing
+  /** Somebody outside wrote the value. */
+  outside?: boolean
+  /** For what hangs on this line. */
+  at?: RefObject<HTMLDivElement | null>
+  /** Its field is open now. */
+  isWriting?: boolean
+  /** Opens its field again, if it has one that isn't on the page. */
+  onGoOn?: () => void
+  /** "Try again", where there are words that can have changed since. */
+  onAgain?: () => void
+  children: ReactNode
+}
+
+function Fact({ name, place, writing, outside = false, at, isWriting = false, onGoOn, onAgain, children }: FactProps) {
+  return (
+    <div ref={at} className="issue-about" data-fact={place}>
+      <dt>{name}</dt>
+      <dd>
+        {children}
+        {outside && <Icon name="cloud" size={15} color="mut" label="From outside" />}
+        <SavingNote place={place} writing={writing} isWriting={isWriting} onGoOn={onGoOn} onAgain={onAgain} />
+      </dd>
+    </div>
+  )
+}
+
+function Due({ issue: { due_on: on, finished_at: finished }, onChange }: { issue: IssueView; onChange: (day: string | null) => void }) {
+  const isOver = useClock((now) => on !== null && finished === null && daysOver(on, now) > 0)
+  return (
+    <span className={on === null ? 'issue-value issue-value-none' : isOver ? 'issue-value issue-value-over' : 'issue-value'}>
+      <DayPick
+        label="Due"
+        value={on}
+        onChange={onChange}
+        button={
+          <Button look="plain" size="small" {...(on !== null && { icon: 'calendar' })}>
+            <span className="unseen">Due: </span>
+            {on === null ? 'No date' : <Day on={on} form="plain" />}
+          </Button>
+        }
+      />
+    </span>
+  )
+}
+
+/** Whoever opens the list wants to add to it, so the caret stands behind the last path. One
+    and the same function, or it would move the caret with each letter. */
+function caretAtEnd(field: HTMLTextAreaElement | null) {
+  field?.setSelectionRange(field.value.length, field.value.length)
+}
+
+const paths = (text: string) => text.split('\n').map((path) => path.trim()).filter((path) => path !== '')
+
+/** What is written in the list of its files, one on each line, and what sends it. */
+function useTouches(touches: readonly string[], writing: Writing, onEdit: FactsProps['onEdit']) {
+  const shown = touches.join('\n')
+  const draft = writing.drafts['touches']
+  const text = draft?.text ?? shown
+  const sent = sentFrom(writing, 'touches')
+  const isGoing = isOnItsWay(writing, 'touches')
+  // While a change is on its way, the next one begins where that one ends.
+  const from = isGoing && sent !== null ? sent : (draft?.from ?? shown)
+  const save = () => {
+    onEdit({ field: 'touches', from: paths(from), to: paths(text) }, () => {
+      writing.putAway('touches', text)
+    })
+  }
+  return {
+    text,
+    save,
+    isSame: paths(text).join('\n') === paths(from).join('\n'),
+    /** "Try again": sends what stands there now. */
+    again: () => {
+      if (!draft || sent === paths(text).join('\n')) writing.onAgain('touches')
+      else save()
+    },
+    onChange: (now: string) => {
+      if (now === from && !isGoing) forget(writing, 'touches')
+      else writing.writeOver('touches', now, shown)
+    },
+  }
+}
+
+type TouchesProps = Omit<ReturnType<typeof useTouches>, 'again'> & {
+  touches: readonly string[]
+  isOpen: boolean
+  onOpenChange: (isOpen: boolean) => void
+}
+
+/** Its files. They are saved with the button, because a small window closes more easily than a
+    page. "Cancel" only closes it: what was typed stays a draft. */
+function Touches({ touches, text, isSame, save, onChange, isOpen, onOpenChange }: TouchesProps) {
+  return (
+    <span className={touches.length === 0 ? 'issue-value issue-value-none' : 'issue-value'}>
+      <FieldAsk
+        title="Which files it changes"
+        side="left top"
+        width={360}
+        isOpen={isOpen}
+        onOpenChange={onOpenChange}
+        button={
+          <Button look="plain" size="small">
+            <span className="unseen">It changes: </span>
+            <span className="issue-value-words">
+              {touches.length === 0 ? 'No files named' : <Words>{touches.map((path) => path.split('/').at(-1) || path).join(', ')}</Words>}
+            </span>
+          </Button>
+        }
+        answers={(close) => (
+          <>
+            <Button
+              look="primary"
+              isDisabled={isSame}
+              onPress={() => {
+                save()
+                close()
+              }}
+            >
+              Save
+            </Button>
+            <Button look="quiet" onPress={close}>
+              Cancel
+            </Button>
+          </>
+        )}
+      >
+        <Line
+          label="One path on each line"
+          lines={4}
+          autoFocus
+          inputRef={caretAtEnd}
+          value={text}
+          hint="Agents see it when two issues change the same files."
+          onChange={onChange}
+        />
+      </FieldAsk>
+    </span>
+  )
+}

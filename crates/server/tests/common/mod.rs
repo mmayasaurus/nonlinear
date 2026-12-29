@@ -2,6 +2,7 @@
 //! and everything the server writes down.
 #![allow(clippy::unwrap_used, clippy::expect_used, dead_code)]
 
+pub mod ai;
 pub mod open;
 pub mod window_ops;
 
@@ -146,6 +147,8 @@ impl Server {
         let lines = Lines::default();
         let mut settings = Settings {
             log: lines.log(),
+            // Never the owner's own iCloud Drive.
+            cloud: None,
             ..Settings::default()
         };
         change(&mut settings);
@@ -191,7 +194,10 @@ impl Server {
 
     /// The crew's keys as an agent finds them.
     pub fn keys(&self) -> BTreeMap<String, String> {
-        serde_json::from_str(&self.read("keys.json")).unwrap()
+        let mut keys: BTreeMap<String, String> =
+            serde_json::from_str(&self.read("keys.json")).unwrap();
+        keys.retain(|name, _| !name.starts_with(nonlinear_wire::CREW_NUMBER));
+        keys
     }
 
     pub fn key_of(&self, name: &str) -> String {

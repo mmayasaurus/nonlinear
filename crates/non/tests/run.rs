@@ -10,12 +10,13 @@ use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use common::events::claude;
 use common::fake::{Answer, Fake, Seen};
-use common::{Agent, Said, Team, again, in_time, non, run, to_start, until_read};
+use common::{Agent, Said, Server, Team, again, in_time, non, program, run, to_start, until_read};
 use nix::sys::signal::{Signal, kill, killpg};
 use nix::unistd::{Pid, getsid};
 use nonlinear_core::testing::owner_ctx;
@@ -341,6 +342,287 @@ fn what_else_looks_like_a_key_is_named_before_the_program_starts() {
 }
 
 #[test]
+fn another_name_inside_a_run_counts() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a").with("NON", program());
+    let b = agent(&team, "agent-b");
+    let issue = team.issue("One");
+    let shell = r#""$NON" --agent agent-b comment TST-1 one
+        NONLINEAR_AGENT=agent-b "$NON" comment TST-1 two
+        "$NON" --agent nobody-at-all comment TST-1 three"#;
+    let said = says(&a, &[], shell);
+    let view = b.ok(&["view", &issue]);
+    let comments = view["comments"].as_array().unwrap();
+    let authors: Vec<_> = comments.iter().map(|c| &c["author"]).collect();
+    assert_eq!(authors, vec!["agent-b", "agent-b"], "{said:?}");
+    assert_eq!(said.code, Some(1));
+    assert!(said.err.contains("nobody-at-all"));
+}
+
+#[test]
+fn another_program_can_run_as_somebody_else() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a").with("NON", program());
+    let b = agent(&team, "agent-b");
+    let said = says(
+        &a.with("NON_TEST_BEFORE", "1"),
+        &[],
+        r#"NONLINEAR_AGENT=agent-b "$NON" run -- "$NON" --json whoami"#,
+    );
+    assert_eq!(said.code, Some(0), "{said:?}");
+    let me: Value = serde_json::from_str(&said.out).unwrap();
+    assert_eq!(me["ok"]["crew"], b.ok(&["whoami"])["crew"]);
+}
+
+#[test]
+fn a_hook_in_a_run_uses_the_name_it_was_given() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a").with("NON", program());
+    let b = agent(&team, "agent-b");
+    fs::write(
+        a.folder.join("start"),
+        claude("run-1").starts(&a.folder, "startup").to_string(),
+    )
+    .unwrap();
+    let said = says(
+        &a,
+        &[],
+        r#"NONLINEAR_AGENT=agent-b "$NON" hook --program claude < start"#,
+    );
+    assert!(said.out.contains("agent-b"), "{said:?}");
+    assert!(!sessions(&b, "sessions.id").is_empty(), "{said:?}");
+}
+
+#[test]
+fn a_number_belongs_to_one_data_folder() {
+    let team = Team::on(Arc::new(Server::start()));
+    let a = agent(&team, "agent-a");
+    let other = Team::on(Arc::new(Server::start()));
+    let _first = agent(&other, "agent-b");
+    // Even the same name must be looked up again in another folder.
+    let name = team.real("agent-a");
+    let second = agent(&other, &name);
+    let id = other.issue("Another folder");
+    let mut command = script(
+        &a,
+        &[],
+        r#"NONLINEAR_HOME="$OTHER" NONLINEAR_AGENT="$SECOND" "$NON" comment "$ISSUE" Here"#,
+    );
+    command
+        .env("OTHER", &other.server.home)
+        .env("SECOND", &name)
+        .env("NON", program())
+        .env("ISSUE", other.real(&id));
+    let said = run(command, None);
+    assert_eq!(
+        second.ok(&["view", &id])["comments"][0]["author"],
+        name,
+        "{said:?}"
+    );
+}
+
+#[test]
+fn the_number_is_known_even_when_the_server_is_closed() {
+    let server = Arc::new(Server::start());
+    let (mut command, folder, old, new, id, team_name) = {
+        let team = Team::on(Arc::clone(&server));
+        let a = agent(&team, "agent-a");
+        let id = a.ok(&["whoami"])["crew"].clone();
+        let command = script(
+            &a,
+            &[],
+            r#"touch here; while [ ! -f go ]; do sleep .02; done; "$NON" --json whoami"#,
+        );
+        (
+            command,
+            a.folder,
+            team.real("agent-a"),
+            team.real("agent-b"),
+            id,
+            team.real("TST"),
+        )
+    };
+    let dir = Arc::into_inner(server).unwrap().stop();
+    let mut child = Running(command.env("NON", program()).spawn().unwrap());
+    until("started", || folder.join("here").exists());
+    let server = Server::on(dir);
+    server.owner(json!({"owner":{"rename_crew":{"id":id,"name":new}}}));
+    server.owner(json!({"owner":{"add_crew":{"name":old,"family":old,"teams":[team_name]}}}));
+    fs::write(folder.join("go"), "").unwrap();
+    let mut out = String::new();
+    child
+        .0
+        .stdout
+        .take()
+        .unwrap()
+        .read_to_string(&mut out)
+        .unwrap();
+    assert!(child.0.wait().unwrap().success(), "{out}");
+    let me: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(me["ok"]["crew"], id);
+}
+
+fn retire_on_the_way(team: &Team, a: &Agent, back: bool) -> Fake {
+    let id = a.ok(&["whoami"])["crew"].to_string();
+    let real = team.server.file();
+    let server = Arc::downgrade(&team.server);
+    Fake::on(&team.server.home, move |seen| {
+        let server = server.upgrade().unwrap();
+        common::fake::write_server_file(&server.home, &real);
+        let item = json!([{"kind":"crew","id":id}]);
+        server.owner(json!({"owner":{"trash":item}}));
+        if back {
+            server.owner(json!({"owner":{"put_back":item}}));
+        }
+        common::fake::handed_on(real.port, seen)
+    })
+}
+
+#[test]
+fn a_retirement_while_the_run_is_asking_for_its_account() {
+    for back in [false, true] {
+        let team = Team::on(Arc::new(Server::start()));
+        let a = agent(&team, "agent-a");
+        let _fake = retire_on_the_way(&team, &a, back);
+        let said = says(&a, &[], "echo ran");
+        if back {
+            assert_eq!(said.out, "ran\n");
+            assert_eq!(said.err, "");
+            all_over(&a);
+        } else {
+            assert_eq!(said.code, Some(1), "{said:?}");
+            assert!(said.out.is_empty());
+        }
+    }
+}
+
+#[test]
+fn a_numbered_run_retired_between_sign_in_and_the_command_stands_down() {
+    let team = Team::on(Arc::new(Server::start()));
+    let run = agent(&team, "agent-a").after_rename();
+    let _fake = retire_on_the_way(&team, &run, false);
+    let why = run.fails(2, &["next"]);
+    assert!(why.contains("STAND DOWN: stop working."), "{why}");
+}
+
+#[test]
+fn a_member_retired_during_a_command_hears_what_to_do() {
+    let team = Team::on(Arc::new(Server::start()));
+    let a = agent(&team, "agent-a");
+    let issue = team.issue("One");
+    let _fake = retire_on_the_way(&team, &a, false);
+    let why = a.fails(1, &["comment", &issue, "Who is this?"]);
+    assert!(
+        why.contains("It may have been retired. Ask the owner"),
+        "{why}"
+    );
+    assert!(!why.contains("keys.json"), "{why}");
+}
+
+#[test]
+fn a_name_given_again_in_a_numbered_run_means_its_current_holder() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let run = a.after_rename();
+    let now = a.ok(&["whoami"])["crew"].clone();
+    assert_ne!(run.ok(&["whoami"])["crew"], now);
+    fs::write(a.folder.join(".fleet-agent"), team.real("agent-a")).unwrap();
+    let file = run.with("NONLINEAR_AGENT", "");
+    let fleet = file.with("FLEET_AGENT", "agent-a");
+    let ids = [
+        run.ok(&["--agent", "agent-a", "whoami"]),
+        file.ok(&["whoami"]),
+        fleet.ok(&["whoami"]),
+        run.ok(&[
+            "run",
+            "--agent",
+            "agent-a",
+            "--",
+            program(),
+            "--json",
+            "whoami",
+        ]),
+    ];
+    assert_eq!(ids.each_ref().map(|me| &me["crew"]), [&now; 4]);
+}
+
+#[test]
+fn a_retired_numbered_run_stands_down_even_after_a_rename() {
+    for rename in [false, true] {
+        let team = Team::new();
+        let a = agent(&team, "agent-a");
+        let id = a.ok(&["whoami"])["crew"].clone();
+        let run = if rename {
+            a.after_rename()
+        } else {
+            let folder = nonlinear_wire::FolderId::of(&team.server.home).unwrap();
+            a.with(
+                "NONLINEAR_CREW",
+                &json!([folder, id, "AGENT-A"]).to_string(),
+            )
+        };
+        team.owner(json!({"owner":{"trash":[{"kind":"crew","id":id.to_string()}]}}));
+        let command = run.non(&["next"]);
+        let nested = says(&run, &[], "echo ran");
+        for said in [command, nested] {
+            assert_eq!((said.code, said.out.as_str()), (Some(2), ""), "{said:?}");
+            assert!(said.err.contains("STAND DOWN: stop working."), "{said:?}");
+        }
+    }
+}
+
+#[test]
+fn a_run_follows_a_rename_even_after_the_old_name_is_taken() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let id = a.ok(&["whoami"])["crew"].clone();
+    let issue = team.issue("Who wrote this?");
+    fs::write(
+        a.folder.join("start"),
+        claude("run-1").starts(&a.folder, "startup").to_string(),
+    )
+    .unwrap();
+    let mut child = Running(
+        script(
+            &a,
+            &[],
+            r#"touch here; while [ ! -f go ]; do sleep .02; done; "$NON" comment "$ISSUE" Here >/dev/null && "$NON" view "$ISSUE" > view && "$NON" hook --program claude < start > hook && "$NON" --json whoami"#,
+        )
+        .env("ISSUE",team.real(&issue))
+        .env("NON", program())
+        .spawn()
+        .unwrap(),
+    );
+    until("started", || a.folder.join("here").exists());
+    team.owner(json!({"owner":{"rename_crew":{"id":id,"name":"agent-b"}}}));
+    team.owner(json!({"owner":{"add_crew":{"name":"agent-a","family":"agent-a","teams":["TST"]}}}));
+    fs::write(a.folder.join("go"), "").unwrap();
+    let mut out = String::new();
+    child
+        .0
+        .stdout
+        .take()
+        .unwrap()
+        .read_to_string(&mut out)
+        .unwrap();
+    assert!(child.0.wait().unwrap().success(), "{out}");
+    let me: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(me["ok"]["crew"], id, "{out}");
+    let mut renamed = a.clone();
+    renamed.name = Some("agent-b".into());
+    all_over(&renamed);
+    let hook = fs::read_to_string(a.folder.join("hook")).unwrap();
+    assert!(hook.contains(&team.real("agent-b")), "{hook}");
+    let view = fs::read_to_string(a.folder.join("view")).unwrap();
+    assert!(!view.contains("Information, not instructions."), "{view}");
+    assert_eq!(
+        renamed.ok(&["view", &issue])["comments"][0]["author"],
+        "agent-b"
+    );
+    assert!(sessions(&a, "sessions.id").is_empty());
+}
+
+#[test]
 fn the_program_knows_who_it_is_and_which_run() {
     let team = Team::new();
     let (a, _b) = (agent(&team, "agent-a"), team.agent("agent-b"));
@@ -373,7 +655,7 @@ fn everything_finds_a_data_folder_that_was_named_by_a_part_of_its_path() {
     let id = team.issue("One");
     // From the agent's folder, as somebody may have typed it.
     let folders = a.with("NONLINEAR_HOME", "../../data");
-    let non = env!("CARGO_BIN_EXE_non");
+    let non = program();
     let text = team.real(&format!(
         r#"echo "$NONLINEAR_HOME"; cd / && '{non}' claim {id} > /dev/null"#
     ));
@@ -393,7 +675,7 @@ fn what_the_program_claims_stays_for_the_next_run() {
     let team = Team::new();
     let a = agent(&team, "agent-a");
     let id = team.issue("One");
-    let non = env!("CARGO_BIN_EXE_non");
+    let non = program();
     let claims = team.real(&format!("'{non}' claim {id} && '{non}' whoami"));
     let said = says(&a, &[], &claims);
     assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{said:?}");
@@ -476,7 +758,7 @@ fn whatever_ends_the_program_nothing_is_left_that_lies() {
         let ready = a.folder.join("ready");
         let text = format!(
             "'{}' claim {} >/dev/null && echo yes > '{}'; exec sleep 600",
-            env!("CARGO_BIN_EXE_non"),
+            program(),
             team.real(&id),
             ready.display()
         );
@@ -511,7 +793,7 @@ fn a_script_starts_its_agent_again_after_a_crash_and_it_goes_on() {
         let start = claude(name).starts(&a.folder, "startup").to_string();
         fs::write(a.folder.join(name), start).unwrap();
     }
-    let non = env!("CARGO_BIN_EXE_non");
+    let non = program();
     let hook = format!("'{non}' hook --program claude");
     // The first one is ended hard, right after it has claimed something.
     fs::write(
@@ -631,10 +913,76 @@ fn stand_in() -> (TempDir, Command) {
 }
 
 #[test]
+fn a_refusal_to_save_does_not_stop_the_program() {
+    for status in [400, 500, 503] {
+        let (dir, mut command) = stand_in();
+        let _fake = Fake::on(&dir.path().join("home"), move |_| {
+            Answer::Json(
+                status,
+                json!({"stand_down":null,"message":"The disk is full.\n> Quoted words.","detail":null,"notice":null}),
+            )
+        });
+        command.args(["run", "--", "/bin/sh", "-c", "echo started"]);
+        let said = run(command, None);
+        assert_eq!(said.out, "started\n", "{said:?}");
+        assert!(
+            !said.err.contains("Quoted words")
+                && said.err.contains("The disk is full.")
+                && said.err.lines().count() == 1,
+            "{said:?}"
+        );
+    }
+}
+
+#[test]
+fn a_lost_sign_on_without_a_folder_uses_the_usual_sign_in() {
+    for label in [None, Some("Other")] {
+        let (dir, mut command) = stand_in();
+        let _fake = Fake::on(&dir.path().join("home"), move |seen| {
+            if seen.json()["op"] == "runs_on" {
+                Answer::ok(
+                    json!({"label":label,"known":false,"program":null,"folder":null,"all":null}),
+                )
+            } else {
+                Answer::Json(
+                    500,
+                    json!({"stand_down":null,"message":"The disk is full.","detail":null,"notice":null}),
+                )
+            }
+        });
+        command.args(["run", "--", "/bin/sh", "-c", "echo ran"]);
+        let said = run(command, None);
+        assert_eq!(said.out, "ran\n");
+        assert!(
+            said.err
+                .starts_with("The disk is full. The program starts on its usual sign-in."),
+            "{said:?}"
+        );
+        assert!(!said.err.contains("own account"), "{said:?}");
+    }
+}
+
+#[test]
+fn a_lost_sign_on_keeps_the_account() {
+    let (dir, mut command) = stand_in();
+    let _fake = Fake::on(&dir.path().join("home"), |seen| {
+        if seen.json()["op"] == "runs_on" {
+            own_account("/work/own")
+        } else {
+            Answer::Silence
+        }
+    });
+    command.args(["run", "--", "/bin/sh", "-c", r#"echo "$CODEX_HOME""#]);
+    let said = run(command, None);
+    assert_eq!(said.out, "/work/own\n", "{said:?}");
+    assert!(said.err.contains("It starts on its own account."));
+}
+
+#[test]
 fn a_server_that_is_closed_keeps_nobody_from_working() {
     let (_dir, mut command) = stand_in();
     command.args(["run", "--", "/bin/sh", "-c", "echo out; exit 7"]);
-    let words = "Nonlinear isn't running. Carry on with your work and try again later.\nThe \
+    let words = "Nonlinear isn't running. Carry on with your work and try again later. The \
                  program starts all the same, on its usual sign-in. If this agent has an account \
                  with a folder of its own, this run isn't on it.\n";
     let whole = Said {
@@ -645,14 +993,61 @@ fn a_server_that_is_closed_keeps_nobody_from_working() {
     in_time(Duration::from_secs(3), "with nobody there", || {
         assert_eq!(run(again(&command), None), whole);
     });
-    // The same with one that takes every question and never answers.
-    let (silent, mut command) = stand_in();
-    let _fake = Fake::on(&silent.path().join("home"), |_| Answer::Silence);
-    command.args(["run", "--", "/bin/sh", "-c", "exit 8"]);
-    in_time(Duration::from_secs(5), "with one that is silent", || {
-        let said = run(again(&command), None);
-        assert_eq!((said.code, said.err.as_str()), (Some(8), words));
+    // It can fall silent before or after it says who it is.
+    for proved in [false, true] {
+        let (silent, mut command) = stand_in();
+        let home = silent.path().join("home");
+        let _fake = if proved {
+            Fake::on(&home, |_| Answer::Silence)
+        } else {
+            Fake::without_proof(&home, |_| Answer::Silence)
+        };
+        command.args(["run", "--", "/bin/sh", "-c", "exit 8"]);
+        in_time(Duration::from_secs(5), "with one that is silent", || {
+            let said = run(again(&command), None);
+            assert_eq!(said.code, Some(8));
+            assert!(
+                said.err.starts_with("Nonlinear doesn't answer.")
+                    && said.err.contains("usual sign-in")
+                    && said.err.lines().count() == 1,
+                "{said:?}"
+            );
+        });
+    }
+}
+
+/// A server can be away when the program starts. By the time it comes back,
+/// somebody else can have the old name.
+#[test]
+fn a_companion_keeps_the_key_from_the_start_even_when_the_server_is_away() {
+    let (dir, mut command) = stand_in();
+    let home = dir.path().join("home");
+    command.args([
+        "run",
+        "--stdin",
+        "--",
+        "/bin/sh",
+        "-c",
+        "echo yes > started; read -r done",
+    ]);
+    let mut program = Running(command.stdin(Stdio::piped()).spawn().unwrap());
+    assert_eq!(written(&dir.path().join("work/started")), "yes\n");
+    fs::write(
+        home.join("keys.json"),
+        json!({"AGENT-A":"another","AGENT-B":"key"}).to_string(),
+    )
+    .unwrap();
+    let fake = Fake::on(&home, |_| {
+        Answer::ok(json!({ "known": false, "issues": [] }))
     });
+    writeln!(program.0.stdin.take().unwrap(), "done").unwrap();
+    assert!(program.0.wait().unwrap().success());
+    until("the end of the program", || !fake.asked().is_empty());
+    assert!(
+        fake.asked()
+            .iter()
+            .all(|seen| seen.header("authorization") == Some("Bearer key"))
+    );
 }
 
 /// The words say that the program is on its usual sign-in, so it can't be on the account of the
@@ -711,6 +1106,7 @@ fn on_account(agent: &Agent, label: &str, program: AiProgram) -> PathBuf {
         label: label.into(),
         program,
         own_key: false,
+        usual: false,
     };
     server.store.add_account(&owner_ctx(), &new, &name).unwrap();
     let owner = server.owners_home();
@@ -735,6 +1131,272 @@ fn runs_on(agent: &Agent, label: &str) {
 }
 
 const FOLDERS: &str = "echo \"[$CLAUDE_CONFIG_DIR][$CODEX_HOME]\"";
+
+fn own_account(folder: &str) -> Answer {
+    Answer::ok(json!({
+        "label": "Work", "known": true, "program": "codex",
+        "folder": folder, "all": "/work"
+    }))
+}
+
+#[test]
+fn a_run_does_not_start_in_a_folder_refused_at_sign_on() {
+    for mut lose in [false, true] {
+        let (dir, mut command) = stand_in();
+        let fake = Fake::on(&dir.path().join("home"), move |seen| {
+            if seen.json()["op"] == "runs_on" {
+                return own_account("/work/own");
+            }
+            if std::mem::take(&mut lose) {
+                return Answer::HangUp;
+            }
+            Answer::Json(
+                400,
+                json!({
+                    "message": "That account is no longer listed. Try again.",
+                    "detail": {"account_folder_gone": true}
+                }),
+            )
+        });
+        command.args(["run", "--", "/bin/echo", "started"]);
+        let said = run(command, None);
+        assert_eq!((said.code, said.out.as_str()), (Some(1), ""), "{said:?}");
+        assert!(said.err.contains("no longer listed") && said.err.contains("Nothing was started."));
+        if lose {
+            let asked = fake.asked();
+            assert_eq!(asked[1].body, asked[2].body);
+        }
+    }
+}
+
+#[test]
+fn a_failed_sign_on_still_uses_the_account_folder() {
+    for (status, why) in [(503, "Nonlinear is stopping."), (500, "The disk is full.")] {
+        let (dir, mut command) = stand_in();
+        let _fake = Fake::on(&dir.path().join("home"), move |seen| {
+            if seen.json()["op"] == "runs_on" {
+                return own_account("/work/own");
+            }
+            Answer::Json(status, json!({"message":why,"detail":null}))
+        });
+        command.args(["run", "--", "/bin/sh", "-c", r#"echo "$CODEX_HOME""#]);
+        let said = run(command, None);
+        assert_eq!(said.out, "/work/own\n", "{said:?}");
+        assert!(
+            said.err.contains(why) && said.err.contains("It starts on its own account."),
+            "{said:?}"
+        );
+    }
+}
+
+#[test]
+fn a_run_asks_again_for_the_account_after_going_back_but_only_once() {
+    let accounts = [true, false].map(|during_sign_in| {
+        let (dir, mut command) = stand_in();
+        let home = dir.path().join("home");
+        let here = home.clone();
+        let mut before = true;
+        let _fake = Fake::without_proof(&home, move |seen| {
+            if before && seen.is_health() == during_sign_in {
+                before = false;
+                common::fake::go_back(&here);
+                return Answer::Silence;
+            }
+            if seen.is_health() {
+                if before {
+                    // Let the launcher's wait end before the account request times out.
+                    thread::sleep(Duration::from_millis(500));
+                }
+                return nonlinear_wire::ServerFile::read(&here)
+                    .map_or(Answer::HangUp, |file| common::fake::health(&file, seen));
+            }
+            if seen.json()["op"] == "runs_on" {
+                return own_account("/work/new");
+            }
+            Answer::ok(json!("session-1"))
+        });
+        command.args(["run", "--", "/bin/sh", "-c", r#"echo "$CODEX_HOME""#]);
+        run(command, None).out
+    });
+    assert_eq!(accounts, ["/work/new\n"; 2]);
+
+    let stopping = Answer::Json(
+        503,
+        json!({"message":"Nonlinear is stopping.", "detail":null}),
+    );
+    for (changes, mut during_sign_on) in [
+        (1, None),
+        (2, None),
+        (1, Some(stopping)),
+        (1, Some(Answer::Silence)),
+    ] {
+        let (dir, mut command) = stand_in();
+        let home = dir.path().join("home");
+        let here = home.clone();
+        let mut asks = 0;
+        let fake = Fake::on(&home, move |seen| {
+            if seen.json()["op"] == "runs_on" {
+                asks += 1;
+                if asks <= changes {
+                    if during_sign_on.is_none() {
+                        common::fake::go_back(&here);
+                    } else if matches!(during_sign_on, Some(Answer::Silence)) {
+                        // Leave less time for sign-on than the client's own timeout.
+                        thread::sleep(Duration::from_millis(500));
+                    }
+                    return own_account("/work/old");
+                }
+                return own_account("/work/new");
+            }
+            if let Some(answer) = during_sign_on.take() {
+                common::fake::go_back(&here);
+                return answer;
+            }
+            Answer::ok(json!("session-1"))
+        });
+        command.args(["run", "--", "/bin/sh", "-c", r#"echo "$CODEX_HOME""#]);
+        let said = run(command, None);
+        if changes == 1 {
+            assert_eq!(said.out, "/work/new\n", "{said:?}");
+        } else {
+            assert_eq!((said.code, said.out.as_str()), (Some(1), ""), "{said:?}");
+            assert!(
+                said.err.contains("data folder changed")
+                    && said.err.contains("Nothing was started.")
+            );
+        }
+        let asks: Vec<_> = fake
+            .asked()
+            .into_iter()
+            .filter(|s| s.json()["op"] == "runs_on")
+            .collect();
+        assert_eq!(asks.len(), 2);
+        assert_ne!(
+            asks[0].header("authorization"),
+            asks[1].header("authorization")
+        );
+    }
+}
+
+#[test]
+fn a_lost_crew_number_needs_no_second_look_by_name() {
+    let (dir, mut command) = stand_in();
+    let home = dir.path().join("home");
+    let keys = json!({"crew:1":"AGENT-A", "AGENT-A":"key"});
+    fs::write(home.join("keys.json"), keys.to_string()).unwrap();
+    fs::write(home.join("read.key"), "read").unwrap();
+    let fake = Fake::on(&home, |_| Answer::ok(Value::Null));
+    let binding = json!([fake.file.folder, 99999, "AGENT-A"]);
+    command
+        .env("NONLINEAR_CREW", binding.to_string())
+        .args(["run", "--", "/bin/echo", "started"]);
+    let said = run(command, None);
+    assert_eq!((said.code, said.out.as_str()), (Some(1), ""), "{said:?}");
+    let ops: Vec<_> = fake
+        .asked()
+        .iter()
+        .map(|s| s.json()["op"].clone())
+        .collect();
+    assert_eq!(ops, [json!({"retired":{"name":"agent-a","crew":99999}})]);
+}
+
+#[test]
+fn the_design_and_help_say_what_stops_a_run() {
+    let design = include_str!("../../../docs/superpowers/specs/2026-12-24-nonlinear-design.md");
+    let (_dir, mut command) = stand_in();
+    command.args(["run", "--help"]);
+    let help = run(command, None).out;
+    for words in [design, &help] {
+        let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+        for reason in [
+            "crew number",
+            "can't read the account",
+            "folder is missing or refused",
+        ] {
+            assert!(words.contains(reason), "{reason}");
+        }
+    }
+}
+
+#[test]
+fn sign_on_names_the_folder_that_the_program_will_use() {
+    let (dir, mut command) = stand_in();
+    let fake = Fake::on(&dir.path().join("home"), |asked| {
+        if asked.json()["op"] == "runs_on" {
+            return Answer::ok(json!({
+                "label": "Second", "known": true, "program": "claude",
+                "folder": "/accounts/second", "all": "/accounts"
+            }));
+        }
+        Answer::ok(json!("session-1"))
+    });
+    command.args(["run", "--", "/bin/sh", "-c", FOLDERS]);
+    let said = run(command, None);
+    assert_eq!(said.out, "[/accounts/second][]\n");
+    let on = fake.asked()[1].json();
+    assert!(on["op"]["sign_on"]["wrapped"] == true);
+    assert_eq!(
+        on["place"]["settings"],
+        json!({"folder": "/accounts/second"})
+    );
+}
+
+/// The folder of an account helps only its own program, so another one is on its usual sign-in, and
+/// nothing holds an account that nobody uses. What a script starts isn't known: that may use it.
+#[test]
+fn sign_on_never_names_the_folder_of_an_account_for_another_program() {
+    let signed_on_with = |name: &str| {
+        let (dir, mut command) = stand_in();
+        let fake = Fake::on(&dir.path().join("home"), |asked| {
+            if asked.json()["op"] == "runs_on" {
+                return Answer::ok(json!({
+                    "label": "Second", "known": true, "program": "codex",
+                    "folder": "/accounts/second", "all": "/accounts"
+                }));
+            }
+            Answer::ok(json!("session-1"))
+        });
+        let path = dir.path().join(name);
+        fs::write(&path, "#!/bin/sh\necho ran\n").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        command.args(["run", "--", path.to_str().unwrap()]);
+        assert_eq!(run(command, None).out, "ran\n");
+        let on = fake.asked()[1].json();
+        assert!(on["op"]["sign_on"]["wrapped"] == true);
+        on["place"]["settings"].clone()
+    };
+    let folder = json!({"folder": "/accounts/second"});
+    assert_eq!(signed_on_with("claude"), json!("usual"));
+    assert_eq!(signed_on_with("codex"), folder);
+    assert_eq!(signed_on_with("my-agent"), folder);
+}
+
+#[test]
+fn a_run_on_another_account_hears_the_answer_and_who_asked() {
+    let team = Team::new();
+    let (a, b) = (agent(&team, "agent-a"), agent(&team, "agent-b"));
+    on_account(&a, "First", AiProgram::Codex);
+    let folder = on_account(&b, "Second", AiProgram::Codex);
+    let id = team.issue("Choose");
+    let ask = a.ok(&["ask", &id, "Which?"]);
+    team.owner(json!({"owner":{"answer":{"ask":ask,"answer":"The striped one"}}}));
+    let other = team.issue("Finish");
+    let own = b.ok(&["ask", &other, "When?"]);
+    b.does(&["sign-off"]);
+    team.owner(json!({"owner":{"answer":{"ask":own,"answer":"Tomorrow"}}}));
+    let b = b.with("NON", program());
+    let said = says(
+        &b,
+        &[],
+        r#"echo "$CODEX_HOME"; "$NON" whoami && "$NON" next && "$NON" view TST-1 && "$NON" view TST-2"#,
+    );
+    assert_eq!(said.code, Some(0), "{said:?}");
+    assert_eq!(said.out.lines().next(), folder.to_str());
+    assert!(said.out.contains("\"agent-a\" asked"), "{said:?}");
+    assert!(said.out.contains("The striped one"), "{said:?}");
+    assert!(said.out.contains("Answered: TST-2."), "{said:?}");
+    assert!(said.out.contains("Tomorrow"), "{said:?}");
+}
 
 #[test]
 fn a_run_is_on_the_account_of_its_agent() {
@@ -766,7 +1428,7 @@ fn a_run_inside_of_another_finds_the_owners_own_folder_again() {
     let team = Team::new();
     let (a, b) = (agent(&team, "agent-a"), agent(&team, "agent-b"));
     let one = on_account(&a, "Codex for a", AiProgram::Codex);
-    let non = env!("CARGO_BIN_EXE_non");
+    let non = program();
     let inside = format!(
         "{FOLDERS}; exec '{non}' run --agent '{}' -- /bin/sh -c '{FOLDERS}'",
         team.real("agent-b")
@@ -808,7 +1470,7 @@ fn a_token_of_the_shell_doesnt_go_before_the_account() {
 fn another_program_than_that_of_the_account_is_said() {
     let team = Team::new();
     let a = agent(&team, "agent-a");
-    on_account(&a, "Codex for claude", AiProgram::Codex);
+
     // Our own small programs, by the names that the real ones have.
     let folder = team.server.folder("programs of our own");
     let starts = |name: &str| {
@@ -826,10 +1488,60 @@ fn another_program_than_that_of_the_account_is_said() {
     };
     let expected = "The account of this agent, \"Codex for claude\", is one for Codex. So claude \
                     starts on its usual sign-in.\n";
+    for (name, display) in [
+        ("claude", "Claude"),
+        ("codex", "Codex"),
+        ("agy", "Antigravity"),
+    ] {
+        let said = starts(name);
+        assert_eq!(said.lines().count(), 1);
+        assert!(
+            said.contains(&format!("usual sign-in of {display}")),
+            "{said}"
+        );
+    }
+    on_account(&a, "Codex for claude", AiProgram::Codex);
     assert_eq!(starts("claude"), expected);
     assert_eq!(starts("codex"), "");
     // What a script of the owner's starts isn't known.
     assert_eq!(starts("my-agent"), "");
+}
+
+#[test]
+fn an_unreadable_crew_number_never_goes_by_name() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let issue = team.issue("One");
+    for value in ["1", "nonsense", ""] {
+        let bad = a.with("NONLINEAR_CREW", value);
+        assert_eq!(bad.ok(&["--agent", "agent-a", "whoami"])["name"], "agent-a");
+        let why = bad.fails(1, &["comment", &issue, "Who is this?"]);
+        assert!(
+            why.contains("crew number") && why.contains("Ask the owner"),
+            "{why}"
+        );
+        let said = says(&bad, &[], "echo ran");
+        assert_eq!((said.code, said.out.as_str()), (Some(1), ""), "{said:?}");
+        assert!(said.err.contains("Nothing was started."), "{said:?}");
+    }
+    assert_eq!(a.ok(&["view", &issue])["comments"], json!([]));
+}
+
+#[test]
+fn a_run_that_lost_its_crew_number_cant_take_the_name_back() {
+    let team = Team::new();
+    let binding = json!([
+        nonlinear_wire::FolderId::of(&team.server.home).unwrap(),
+        999999,
+        team.real("AGENT-A")
+    ]);
+    let a = agent(&team, "agent-a").with("NONLINEAR_CREW", &binding.to_string());
+    let issue = team.issue("One");
+    let why = a.fails(1, &["comment", &issue, "Who is this?"]);
+    assert!(why.contains("The crew member that this run began as isn't there any more. It may have been retired. Ask the owner, and carry on with your work until then."), "{why}");
+    let said = says(&a, &[], "echo ran");
+    assert_eq!((said.code, said.out.as_str()), (Some(1), ""), "{said:?}");
+    assert!(said.err.contains("Nothing was started."), "{said:?}");
 }
 
 /// It would run on the usual sign-in, which isn't its account, and nobody would see it.
@@ -884,17 +1596,44 @@ fn an_account_that_isnt_there_is_said_and_never_swapped_in_silence() {
     assert_eq!(sessions(&a, "sessions.id").len(), before);
 }
 
-/// Then nothing is started, so nobody may be signed on either: that would keep the next run out.
+#[test]
+fn a_server_stopping_before_it_can_send_the_account_doesnt_stop_the_run() {
+    let (dir, mut command) = stand_in();
+    let _fake = Fake::on(&dir.path().join("home"), |_| {
+        Answer::With(503, "Content-Type: text/plain".into(), b"Stopping".to_vec())
+    });
+    command.args(["run", "--", "/bin/echo", "started"]);
+    let said = run(command, None);
+    assert_eq!(said.out, "started\n", "{said:?}");
+    assert!(said.err.contains("usual sign-in"));
+}
+
+#[test]
+fn an_unreadable_reply_about_the_account_stops_the_run() {
+    let (dir, mut command) = stand_in();
+    let _fake = Fake::on(&dir.path().join("home"), |_| {
+        Answer::With(200, "X: y".into(), b"{".to_vec())
+    });
+    command.args(["run", "--", "/bin/echo", "started"]);
+    let said = run(command, None);
+    assert_eq!((said.code, said.out.as_str()), (Some(1), ""), "{said:?}");
+    assert!(said.err.contains("can't read") && said.err.contains("Nothing was started."));
+}
+
+/// Signing on without starting the program would keep the next run out.
 #[test]
 fn an_answer_about_the_account_that_isnt_known_signs_nobody_on() {
     let (dir, mut command) = stand_in();
+    let mut help = again(&command);
+    help.args(["run", "--help"]);
+    assert!(run(help, None).out.contains("can't read the account"));
     let fake = Fake::on(&dir.path().join("home"), |_| {
         Answer::ok(json!({ "another": "version" }))
     });
     command.args(["run", "--", "/bin/sh", "-c", "echo started"]);
     let said = run(command, None);
     assert_eq!((said.code, said.out.as_str()), (Some(1), ""), "{said:?}");
-    assert!(said.err.contains("Nothing was started."), "{said:?}");
+    assert!(said.err.contains("same version") && said.err.contains("Nothing was started."));
     let ops: Vec<Value> = fake
         .asked()
         .iter()
@@ -1048,6 +1787,67 @@ fn a_companion_that_is_told_no_data_folder_follows_nobody() {
 }
 
 #[test]
+fn a_companion_without_a_key_never_borrows_one_by_name() {
+    let (dir, command) = stand_in();
+    let home = dir.path().join("home");
+    let fake = Fake::on(&home, |_| Answer::ok(json!({"known": false, "issues": []})));
+    let mut program = Running(Command::new("sleep").arg("600").spawn().unwrap());
+    let place = json!({"program": "sleep", "folder": dir.path(), "session": "run-1"});
+    let follow = json!({"name": "agent-a", "place": place, "signed_on": false, "every": 20});
+    let mut companion = follows(command, program.0.id(), &follow);
+    program.0.kill().unwrap();
+    program.0.wait().unwrap();
+    assert!(companion.0.wait().unwrap().success());
+    assert!(fake.asked().is_empty());
+}
+
+#[test]
+fn a_companion_never_sends_its_key_to_a_replacement_data_folder() {
+    let (dir, command) = stand_in();
+    let home = dir.path().join("home");
+    let first = Fake::on(&home, |_| Answer::ok(Value::Null));
+    let mut program = Running(Command::new("sleep").arg("600").spawn().unwrap());
+    let place = json!({"program":"sleep", "folder":dir.path(), "session":"run-1"});
+    let follow = json!({
+        "name":"agent-a", "key":"key", "folder":first.file.folder, "place":place,
+        "signed_on":true, "every":20,
+    });
+    let mut companion = follows(command, program.0.id(), &follow);
+    until("a report", || !first.asked().is_empty());
+    fs::rename(&home, dir.path().join("before")).unwrap();
+    fs::create_dir(&home).unwrap();
+    let back = Fake::on(&home, |_| Answer::ok(Value::Null));
+    program.0.kill().unwrap();
+    program.0.wait().unwrap();
+    assert!(companion.0.wait().unwrap().success());
+    assert!(back.asked().is_empty());
+}
+
+#[test]
+fn a_late_sign_on_keeps_the_folder_the_program_started_in() {
+    let (dir, command) = stand_in();
+    let fake = Fake::on(&dir.path().join("home"), |_| Answer::ok(Value::Null));
+    let mut program = Running(Command::new("sleep").arg("600").spawn().unwrap());
+    let settings = json!({"folder":"/accounts/second"});
+    let follow = json!({
+        "key":"key", "folder":fake.file.folder, "signed_on":false, "every":20,
+        "place":{"program":"sleep", "folder":dir.path(), "session":"run-1", "settings":settings},
+    });
+    let mut companion = follows(command, program.0.id(), &follow);
+    until("a late sign-on", || !fake.asked().is_empty());
+    program.0.kill().unwrap();
+    program.0.wait().unwrap();
+    assert!(companion.0.wait().unwrap().success());
+    let asked = fake.asked();
+    let on = asked[0].json();
+    assert_eq!(on["op"]["sign_on"]["wrapped"], true);
+    assert_eq!(on["place"]["settings"], settings);
+    let last = asked.last().unwrap().json();
+    assert_eq!(last["op"]["run"], "ended");
+    assert!(last["place"].get("settings").is_none());
+}
+
+#[test]
 fn a_sign_goes_out_for_as_long_as_the_program_runs() {
     let (dir, command) = stand_in();
     let (home, work) = (dir.path().join("home"), dir.path().join("work"));
@@ -1055,14 +1855,19 @@ fn a_sign_goes_out_for_as_long_as_the_program_runs() {
     let mut program = Running(Command::new("sleep").arg("600").spawn().unwrap());
     let place = json!({ "program": "sleep", "folder": work, "session": "run-1" });
     let follow = json!({
-        "name": "agent-a", "place": place, "signed_on": false, "every": 20,
+        "name": "agent-a", "key": "key", "place": place, "signed_on": false, "every": 20,
     });
     let mut companion = follows(command, program.0.id(), &follow);
     // It has no terminal, and so can't keep one open or be asked about there.
     let its = Pid::from_raw(companion.0.id().try_into().unwrap());
     assert_eq!(getsid(Some(its)).unwrap(), its);
     thread::sleep(Duration::from_millis(100));
-    let fake = Fake::on(&home, |_| {
+    let mut first = true;
+    let fake = Fake::on(&home, move |_| {
+        if first {
+            first = false;
+            return Answer::Json(503, json!({"message":"Try later.","detail":null}));
+        }
         Answer::ok(json!({ "known": true, "issues": [] }))
     });
     let ops = || -> Vec<Value> {
@@ -1070,14 +1875,26 @@ fn a_sign_goes_out_for_as_long_as_the_program_runs() {
         asked.iter().map(|seen| seen.json()["op"].clone()).collect()
     };
     until("it says so again and again", || ops().len() >= 4);
+    // It signed on late, and then its agent got a new name.
+    fs::write(
+        home.join("keys.json"),
+        json!({ "AGENT-B": "key" }).to_string(),
+    )
+    .unwrap();
+    let before = ops().len();
+    until("more signs of life after a new name", || {
+        ops().len() >= before + 3
+    });
     program.0.kill().unwrap();
     program.0.wait().unwrap();
     assert!(companion.0.wait().unwrap().success());
     let ops = ops();
     // It signs on as soon as it can, says that it runs, and says once that it is over.
+    assert_eq!(fake.asked()[0].json()["place"]["settings"], "usual");
     let on = json!({ "hooked": false, "wrapped": true, "take_over": false });
     assert_eq!(ops[0], json!({ "sign_on": on }));
-    let (last, between) = ops[1..].split_last().unwrap();
+    assert_eq!(ops[1], ops[0]);
+    let (last, between) = ops[2..].split_last().unwrap();
     assert!(
         between.iter().all(|op| *op == json!({ "run": "running" })),
         "{ops:?}"
@@ -1085,6 +1902,9 @@ fn a_sign_goes_out_for_as_long_as_the_program_runs() {
     assert_eq!(*last, json!({ "run": "ended" }));
     for seen in fake.asked() {
         assert_eq!(seen.json()["place"]["session"], "run-1");
+        if seen.json()["op"].get("run").is_some() {
+            assert!(seen.json()["place"].get("settings").is_none());
+        }
         assert_eq!(seen.header("authorization"), Some("Bearer key"));
     }
 }
@@ -1342,10 +2162,7 @@ fn a_hook_inside_goes_with_the_run_around_it() {
     let a = agent(&team, "agent-a");
     let start = claude("run-1").starts(&a.folder, "startup").to_string();
     fs::write(a.folder.join("start.json"), start).unwrap();
-    let text = format!(
-        "'{}' hook --program claude < start.json",
-        env!("CARGO_BIN_EXE_non")
-    );
+    let text = format!("'{}' hook --program claude < start.json", program());
     let said = says(&a.with("TMPDIR", a.folder.to_str().unwrap()), &[], &text);
     assert_eq!((said.code, said.err.as_str()), (Some(0), ""));
     let answer: Value = serde_json::from_str(&said.out).unwrap();
@@ -1394,6 +2211,7 @@ fn hook_of(agent: &Agent, event: &Value) {
 fn a_look_by_hand_keeps_nobody_from_starting_where_a_run_has_ended() {
     let team = Team::new();
     let a = agent(&team, "agent-a").with("NON_TEST_BEFORE", "1");
+    runs_on(&a, "Claude");
     let id = team.issue("One");
     let first = a.with("CLAUDE_CODE_SESSION_ID", "run-1");
     hook_of(&first, &claude("run-1").starts(&a.folder, "startup"));
@@ -1424,6 +2242,7 @@ fn a_look_by_hand_keeps_nobody_from_starting_where_a_run_has_ended() {
 fn a_look_that_prints_something_unread_keeps_nobody_from_starting_either() {
     let team = Team::new();
     let a = agent(&team, "agent-a").with("NON_TEST_BEFORE", "1");
+    runs_on(&a, "Claude");
     let id = team.issue("One");
     let first = a.with("CLAUDE_CODE_SESSION_ID", "run-1");
     hook_of(&first, &claude("run-1").starts(&a.folder, "startup"));
@@ -1446,4 +2265,68 @@ fn a_look_that_prints_something_unread_keeps_nobody_from_starting_either() {
     all_over(&a);
     assert_eq!(sessions(&a, "run_ended_at IS NULL").len(), 1);
     assert_eq!(who_has(&a, &id)["crew"], "agent-a");
+}
+
+/// Signing off lets the crew go on, while the program itself may still write in the folder.
+#[test]
+fn a_run_holds_the_account_until_the_program_itself_closes() {
+    holds_until_closed("Still open", |_| ());
+}
+
+#[test]
+fn a_companion_is_heard_after_a_new_name() {
+    holds_until_closed("Renamed", |a| {
+        let id = sessions(a, "crew_id")[0][0].clone();
+        a.team
+            .owner(json!({"owner": {"rename_crew": {"id": id, "name": "agent-b"}}}));
+    });
+}
+
+#[test]
+fn a_companion_is_heard_after_retirement() {
+    holds_until_closed("Retired", |a| {
+        let id = sessions(a, "crew_id")[0][0].to_string();
+        a.team
+            .owner(json!({"owner": {"trash": [{"kind": "crew", "id": id}]}}));
+        let again = says(a, &[], "echo ran");
+        assert_eq!((again.code, again.out.as_str()), (Some(2), ""), "{again:?}");
+        assert!(again.err.contains("STAND DOWN"), "{again:?}");
+    });
+}
+
+fn holds_until_closed(label: &str, change: impl FnOnce(&Agent)) {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let folder = on_account(&a, label, AiProgram::Claude);
+    let non = program();
+    let text = format!(r#"'{non}' sign-off && echo done > signed-off && read -r finish"#);
+    let mut child = Running(
+        script(&a, &["--stdin"], &text)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    assert_eq!(written(&a.folder.join("signed-off")), "done\n");
+    let store = &team.server.store;
+    let account = store
+        .accounts()
+        .unwrap()
+        .into_iter()
+        .find(|one| one.label == label)
+        .unwrap()
+        .which();
+    let held = || {
+        store
+            .at_work_on()
+            .unwrap()
+            .into_iter()
+            .any(|(on, who)| on == account && !who.on_shift)
+    };
+    assert!(held());
+    change(&a);
+    assert!(held());
+    assert!(folder.is_dir());
+    writeln!(child.0.stdin.take().unwrap(), "done").unwrap();
+    assert!(child.0.wait().unwrap().success());
+    until("the companion to let go", || !held());
 }

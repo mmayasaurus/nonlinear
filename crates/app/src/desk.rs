@@ -8,7 +8,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use nonlinear_server::{Desk, MacNotice, Told};
+use nonlinear_core::GoingBack;
+use nonlinear_server::{Desk, MacNotice, Opened, Told};
 use nonlinear_wire::{
     AiProgram, MacShows, SignInTo, before_the_folder, for_a_shell, is_readable_line,
 };
@@ -26,6 +27,16 @@ pub trait Front: Send + Sync {
     fn waiting(&self, waiting: u32);
     /// The owner is asked first, if there is a reason.
     fn quit(&self);
+    /// Opens a window on a copy of a backup, which another server of this app shows. When
+    /// that window is gone, `closed` in there is called.
+    fn look_inside(&self, copy: Opened) -> Result<(), String>;
+    /// Closes the window on the copy at this port.
+    fn close_copy(&self, port: u16);
+    /// Asks the pages while they can still save.
+    fn before_going_back(&self) -> Result<Vec<String>, String>;
+    /// Stops the server, puts the copy of a backup that is ready in the place of the data
+    /// folder, and starts again. Only begins that, and comes back at once.
+    fn go_back(&self, ready: GoingBack, silent: Vec<String>) -> Result<(), String>;
 }
 
 pub struct Mac {
@@ -92,8 +103,19 @@ fn in_its_folder(to: SignInTo, words: &str, folder: &Path) -> Result<String, Str
     let (first, rest) = words.split_once('\n').unwrap_or((words, ""));
     let folder = for_a_shell(folder);
     let unset = before.join(" ");
+    // Terminal starts later and can outlive the app. Hold the same lock as
+    // removal for the whole login. Never create or unlink the folder.
+    let login = for_a_shell(&format!(
+        "test -d \"${variable}\" && test ! -L \"${variable}\" || exit 1\n{rest}"
+    ));
     Ok(format!(
-        "{first}\nexport {variable}={folder}\nunset {unset}\n{rest}"
+        r#"{first}
+export {variable}={folder}
+unset {unset}
+/usr/bin/lockf -kns -t 0 "${variable}" /bin/sh -c {login} && exit 0
+echo "Sign-in didn't finish. Check the account in Nonlinear and try again."
+exit 1
+"#
     ))
 }
 
@@ -141,6 +163,11 @@ impl Desk for Mac {
         self.outside.show_in_finder(path).map_err(|error| {
             format!("The Finder couldn't show that file. Try again. Details: {error}")
         })
+    }
+
+    fn to_the_trash(&self, folder: &Path) -> Result<(), String> {
+        // The server says the rest, and where the folder still is.
+        self.outside.to_the_trash(folder)
     }
 
     fn tell(&self, notice: &MacNotice) -> Result<Told, String> {
@@ -191,9 +218,14 @@ impl Desk for Mac {
 
     fn sign_in(&self, to: SignInTo, folder: Option<&Path>) -> Result<(), String> {
         let (name, words) = sign_in(to);
+        let mut words = words.to_owned();
+        if matches!(to, SignInTo::Ai { .. }) {
+            let paid = nonlinear_wire::paid().collect::<Vec<_>>().join(" ");
+            words = words.replacen('\n', &format!("\nunset {paid}\n"), 1);
+        }
         let words = match folder {
-            Some(folder) => in_its_folder(to, words, folder)?,
-            None => words.to_owned(),
+            Some(folder) => in_its_folder(to, &words, folder)?,
+            None => words,
         };
         self.sign_in_with(name, &words)
             .map_err(|error| error.to_string())
@@ -217,6 +249,22 @@ impl Desk for Mac {
 
     fn quit(&self) {
         self.front.quit();
+    }
+
+    fn look_inside(&self, copy: Opened) -> Result<(), String> {
+        self.front.look_inside(copy)
+    }
+
+    fn close_copy(&self, port: u16) {
+        self.front.close_copy(port);
+    }
+
+    fn before_going_back(&self) -> Result<Vec<String>, String> {
+        self.front.before_going_back()
+    }
+
+    fn go_back(&self, ready: GoingBack, silent: Vec<String>) -> Result<(), String> {
+        self.front.go_back(ready, silent)
     }
 }
 

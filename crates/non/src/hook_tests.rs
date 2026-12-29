@@ -124,6 +124,34 @@ fn each_event_is_told_for_what_it_is() {
 }
 
 #[test]
+fn only_both_signs_together_show_a_grok_session() {
+    let claudes = json!({ "hook_event_name": "Stop", "session_id": "run-1" });
+    let mut groks = claudes.clone();
+    groks["hookEventName"] = json!("stop");
+    let mut about_hooks = claudes.clone();
+    about_hooks["tool_input"] = json!({ "hookEventName": "stop" });
+    let mut odd = claudes.clone();
+    odd["hookEventName"] = Value::Null;
+    for (event, set, expected) in [
+        (&groks, Some("stop"), true),
+        (&groks, Some(""), false),
+        (&groks, None, false),
+        // It was started in a Grok session.
+        (&claudes, Some("stop"), false),
+        (&about_hooks, Some("stop"), false),
+        (&odd, Some("stop"), false),
+        (&claudes, None, false),
+    ] {
+        let read = Event::read(event.to_string().as_bytes()).unwrap();
+        let is_from_grok = read.is_from_grok(|name| {
+            assert_eq!(name, "GROK_HOOK_EVENT");
+            set.map(Into::into)
+        });
+        assert_eq!(is_from_grok, expected, "{event} {set:?}");
+    }
+}
+
+#[test]
 fn what_takes_too_long_is_left_behind() {
     let since = Instant::now();
     let never = within(Duration::from_millis(50), || {

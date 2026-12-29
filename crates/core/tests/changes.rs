@@ -24,9 +24,9 @@ use common::{
 };
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
-    Actor, AiProgram, Changes, CoreError, Ctx, HistoryLine, Home, IssueRow, NewAccount, NewCrew,
-    NewHandoff, Part, ProofFile, PullState, QUIET, Report, Rows, Sign, SignOn, Spot, Start, Store,
-    TrashKind, Trouble,
+    AccountMove, Actor, AiProgram, Changes, CoreError, Ctx, HistoryLine, Home, IssueRow,
+    NewAccount, NewCrew, NewHandoff, Part, ProofFile, PullState, QUIET, Report, Rows, Sign, SignOn,
+    Spot, Start, Store, TrashKind, Trouble, WhichAccount,
 };
 use nonlinear_wire::Place;
 use proptest::prelude::*;
@@ -1184,10 +1184,34 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         label: "Second".into(),
         program: AiProgram::Claude,
         own_key: false,
+        usual: false,
     };
     says(
         &|| done(b.store.add_account(&owner(), &account, "x").unwrap()),
         &[("owner", "account.add", "", "Second")],
+    );
+    let second = WhichAccount {
+        program: AiProgram::Claude,
+        id: Some(1),
+    };
+    says(
+        &|| done(b.store.move_crew(&owner(), &[id(1)], second).unwrap()),
+        &[("owner", "crew.account", "", "Second")],
+    );
+    says(
+        &|| done(b.store.rename_account(&owner(), second, "Third").unwrap()),
+        &[("owner", "account.rename", "Second", "Third")],
+    );
+    let moves = [AccountMove {
+        crew: id(1),
+        account: WhichAccount { id: None, ..second },
+    }];
+    says(
+        &|| b.store.remove_account(&owner(), second, &moves).unwrap(),
+        &[
+            ("owner", "crew.account", "Third", "Claude"),
+            ("owner", "account.remove", "Third", ""),
+        ],
     );
     let hooks = |added| b.store.note_hooks(&owner(), "claude", "Claude", added);
     says(
@@ -1220,6 +1244,33 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     says(
         &|| b.store.sign_off(&ctx(1)).unwrap(),
         &[("agent-b", "session.end", &there, "")],
+    );
+    let title = b.store.view_issue(two).unwrap().title;
+    let same = nonlinear_wire::Change {
+        field: nonlinear_wire::Field::Title,
+        from: json!(title),
+        to: json!(title),
+    };
+    says(
+        &|| {
+            done(
+                b.store
+                    .edit_issue(
+                        &owner(),
+                        two,
+                        slice::from_ref(&same),
+                        Default::default(),
+                        true,
+                    )
+                    .unwrap(),
+            )
+        },
+        &[(
+            "owner",
+            "issue.outside",
+            "",
+            "Includes text from outside the crew",
+        )],
     );
     let replies = "SELECT count(*) || ' replies older than 7 days' FROM requests";
     let replies: String = b
@@ -1412,6 +1463,35 @@ fn notice_text(b: &Bench) -> String {
     other.store.tell_trouble(Trouble::OldReplies, true).unwrap();
     assert!(b.store.open_asks().unwrap().is_empty());
     other.store.open_asks().unwrap().remove(0).question
+}
+
+#[test]
+fn history_warns_on_both_sides_of_an_outside_title_after_undo() {
+    let b = Bench::quick();
+    let id = b.issue("Mine");
+    let title = |from: &str, to: &str, outside| {
+        let change = common::edits::change(nonlinear_core::Field::Title, json!(from), json!(to));
+        b.store
+            .edit_issue(&owner_ctx(), &id, &[change], Default::default(), outside)
+            .unwrap()[0]
+    };
+    let outside = title("Mine", "From outside", true);
+    let clean = title("From outside", "Clean", false);
+    for event in [clean, outside] {
+        b.store.undo(&owner_ctx(), event, None).unwrap();
+    }
+    assert!(!b.store.view_issue(&id).unwrap().outside);
+    for issue in [Some(id.as_str()), None] {
+        let lines = b.store.history(issue, None, 20).unwrap();
+        let quoted: Vec<_> = lines
+            .iter()
+            .filter(|line| {
+                [line.before.as_deref(), line.after.as_deref()].contains(&Some("From outside"))
+            })
+            .collect();
+        assert_eq!(quoted.len(), 4);
+        assert!(quoted.iter().all(|line| line.outside), "{quoted:?}");
+    }
 }
 
 #[test]

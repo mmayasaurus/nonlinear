@@ -132,7 +132,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         | "issue.unrelate" | "proof.add" | "pull.change" | "pull.new" => (&[], Others::None),
         // The name is on the mark of each of its pull requests.
         "repo.name" => (&[], Others::OfRepo),
-        "issue.create" | "issue.status" => (&[], Others::Tied),
+        "issue.create" | "issue.outside" | "issue.status" => (&[], Others::Tied),
         "issue.parent" => (&[], Others::Parents),
         "claim.end" | "claim.start" => (&[], Others::SameFiles),
         "issue.touches" => (&[], Others::AtWork),
@@ -162,12 +162,11 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         | "project.shown_name"
         | "project.starts_on"
         | "project.state" => (&[Part::Projects], Others::None),
-        "account.add" | "crew.account" | "crew.add" | "crew.family" | "crew.key"
-        | "crew.portrait" | "crew.strengths" | "crew.teams" | "hooks.add" | "hooks.take_away"
-        | "session.clear" | "session.continue" | "session.end" | "session.lapse"
-        | "session.run" | "session.run_end" | "session.start" | "session.take_over" => {
-            (&[Part::Crew], Others::None)
-        }
+        "account.add" | "account.remove" | "account.rename" | "crew.account" | "crew.add"
+        | "crew.family" | "crew.key" | "crew.portrait" | "crew.strengths" | "crew.teams"
+        | "hooks.add" | "hooks.take_away" | "session.clear" | "session.continue"
+        | "session.end" | "session.lapse" | "session.run" | "session.run_end" | "session.start"
+        | "session.take_over" => (&[Part::Crew], Others::None),
         // The name is also on what they lead, wrote and asked.
         "crew.rename" => (
             &[

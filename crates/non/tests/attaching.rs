@@ -10,7 +10,7 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
-use common::{Agent, Team};
+use common::{Agent, Team, program};
 use serde_json::Value;
 
 /// Every file that the server keeps, by its content.
@@ -144,8 +144,8 @@ fn going_to_another_folder_makes_it_no_place_of_the_work() {
     fs::create_dir(a.folder.join(".git")).unwrap();
     let below = file(a.folder.join("shots/a.png"), "a picture");
     let elsewhere = team.server.folder(&team.real("a folder of TST"));
-    let key = file(elsewhere.join("id_x"), "a secret of elsewhere");
-    let non = env!("CARGO_BIN_EXE_non");
+    let key = file(elsewhere.join("id_x"), "a secret in another folder");
+    let non = program();
     let in_a_run = |script: &str| {
         let script = format!("alias non='{non}'\n{script}");
         a.non(&["run", "--", "/bin/sh", "-c", &script])
@@ -176,7 +176,10 @@ fn to_ask_from_another_repository_makes_it_no_place_of_the_work() {
     for repository in [&a.folder, &elsewhere] {
         fs::create_dir(repository.join(".git")).unwrap();
     }
-    let secret = file(elsewhere.join("notes.txt"), "a secret of elsewhere");
+    let secret = file(
+        elsewhere.join("notes.txt"),
+        "a secret in another repository",
+    );
     a.does(&["claim", &id]);
     let there = a.at(&elsewhere);
     let why = there.fails(1, &["attach", &id, "notes.txt"]);

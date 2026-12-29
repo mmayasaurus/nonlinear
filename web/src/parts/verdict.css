@@ -12,10 +12,18 @@
     align-items: center;
     gap: 8px;
 
-    > .field,
     > p {
       flex: 1 1 220px;
       min-width: 0;
+    }
+    /* Narrow enough to stand in one line with both buttons in the smallest window. */
+    > .field {
+      flex: 1 1 130px;
+      min-width: 0;
+
+      input:placeholder-shown {
+        text-overflow: ellipsis;
+      }
     }
   }
 
@@ -24,18 +32,6 @@
     font-size: 13px;
     line-height: 1.45;
     text-wrap: pretty;
-  }
-
-  /* Without words it takes no room, but it is there: VoiceOver only reads words that come
-     into something that it knows already. */
-  .verdict-said {
-    color: var(--stuck);
-    font-size: 13px;
-    line-height: 1.4;
-
-    &:empty {
-      position: absolute;
-    }
   }
 
   .only-you {

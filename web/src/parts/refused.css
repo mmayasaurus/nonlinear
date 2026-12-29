@@ -1,0 +1,12 @@
+@layer parts {
+  .refused {
+    max-width: 640px;
+    color: var(--stuck);
+    font-size: 13px;
+    line-height: 1.4;
+
+    &:empty {
+      position: absolute;
+    }
+  }
+}

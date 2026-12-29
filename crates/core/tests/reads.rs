@@ -243,6 +243,37 @@ fn draft_saves_leave_room_for_a_full_page_of_history() {
 }
 
 #[test]
+fn only_a_change_of_the_outside_warning_takes_a_line_of_history() {
+    let b = Bench::quick();
+    let id = b.issue("Mine");
+    for (from, to) in [("Mine", "Outside"), ("Outside", "Still outside")] {
+        let title = common::edits::change(Field::Title, json!(from), json!(to));
+        b.store
+            .edit_issue(&owner_ctx(), &id, &[title], Default::default(), true)
+            .unwrap();
+    }
+    // The second warning confirms the first one without changing it.
+    let confirmed = b.store.newest().unwrap();
+    assert_eq!(confirmed.what, "issue.outside");
+    common::keep(
+        &b,
+        "draft.TST-1.comment",
+        json!({"from": "", "text": "Writing"}),
+    )
+    .unwrap();
+    for issue in [None, Some(id.as_str())] {
+        for by in [HistoryBy::Everyone, HistoryBy::Owner] {
+            let page = b.store.history_by(issue, None, 2, by).unwrap();
+            assert_eq!(page.len(), 2);
+            assert_eq!(page[0].after.as_deref(), Some("Still outside"));
+            assert!(page[0].outside);
+            assert_eq!(page[1].what, "issue.outside");
+            assert!(page[1].event < confirmed.event);
+        }
+    }
+}
+
+#[test]
 fn a_filtered_page_skips_other_authors_and_looks_for_no_undo_of_a_comment() {
     let b = Bench::quick();
     common::seed(

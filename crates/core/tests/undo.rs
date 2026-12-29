@@ -18,8 +18,8 @@ use common::kinds::{all_calls, all_kinds};
 use common::{LABELS, World, create, led_by, new_issue, newest_event, question, seed, step};
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
-    Actor, ChangedSince, CoreError, Ctx, Edit, Field, HadIt, HistoryLine, NewHandoff, NewLabel,
-    Undone, What,
+    Actor, AiProgram, ChangedSince, CoreError, Ctx, Edit, Field, HadIt, HistoryLine, NewHandoff,
+    NewLabel, Undone, What, WhichAccount,
 };
 use proptest::prelude::*;
 use serde_json::{Value, json};
@@ -144,6 +144,15 @@ fn every_kind_of_edit_goes_back_and_there_again() {
     the_rest_is_edited(&b, agents[0].id, &mut says);
     an_issue_goes_to_another_team(&b, [&one, &other], &mut says);
     let (first, second) = (b.issue("One"), b.issue("Two"));
+    says(
+        &|| {
+            let same = change(Field::Title, json!("One"), json!("One"));
+            b.store
+                .edit_issue(&owner_ctx(), &first, &[same], Default::default(), true)
+                .unwrap();
+        },
+        &[],
+    );
     let relate = || b.store.relate(&owner_ctx(), &first, "blocks", &second);
     says(&|| drop(relate().unwrap()), &[]);
     let unrelate = || b.store.unrelate(&owner_ctx(), &first, "blocks", &second);
@@ -153,6 +162,17 @@ fn every_kind_of_edit_goes_back_and_there_again() {
         &[],
     );
     let rename = || b.store.rename_crew(&owner_ctx(), agents[1].id, "agent-x");
+    says(&|| drop(rename().unwrap()), &[]);
+    let usual = |program| WhichAccount { program, id: None };
+    let move_it = || {
+        b.store
+            .move_crew(&owner_ctx(), &[agents[1].id], usual(AiProgram::Codex))
+    };
+    says(&|| drop(move_it().unwrap()), &[]);
+    let rename = || {
+        b.store
+            .rename_account(&owner_ctx(), usual(AiProgram::Codex), "Another")
+    };
     says(&|| drop(rename().unwrap()), &[]);
 
     let missed: Vec<String> = all_kinds()
@@ -166,10 +186,10 @@ fn every_kind_of_edit_goes_back_and_there_again() {
 }
 
 /// Every kind of event that can be taken back, if somebody made it by hand.
-const GO_BACK: &str = "brain.check_again_on brain.checked_by brain.text comment.body
+const GO_BACK: &str = "account.rename brain.check_again_on brain.checked_by brain.text comment.body
     crew.account crew.family crew.portrait crew.rename crew.strengths crew.teams
     issue.area issue.description issue.done_means issue.due_on issue.estimate issue.flag
-    issue.label issue.order issue.owners issue.parent issue.priority issue.project
+    issue.label issue.order issue.outside issue.owners issue.parent issue.priority issue.project
     issue.proof_level issue.relate issue.status issue.stuck issue.team issue.title
     issue.touches issue.type issue.unrelate label.color label.group label.join label.name
     label.pick_one label.unjoin owner.name project.agreement project.color project.due_on project.goal project.health project.labels
@@ -188,7 +208,7 @@ const OF_THE_TRASH: &str = "attachment.put_back attachment.trash brain.put_back 
 const NOT_OFFERED: &str = "issue.create";
 
 /// And every kind that can't, or only goes along with another one.
-const STAY: &str = "account.add ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
+const STAY: &str = "account.add account.remove ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
     backup.not_copied backup.second_folder board.renumber brain.add check.fail
     check.pass claim.ask_handoff claim.end claim.override claim.start claim.told clock.gap comment.add crew.add
     crew.key draft.set handoff.add hooks.add hooks.take_away issue.create label.create pref.set project.add

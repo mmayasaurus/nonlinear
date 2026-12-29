@@ -59,6 +59,8 @@ pub enum CoreError {
     NotFound(String),
     #[error("{0}")]
     Invalid(String),
+    #[error("{0}")]
+    AccountFolderGone(String),
     /// The request was carried out, but its answer is gone.
     #[error("{0}")]
     AlreadyDone(String),
@@ -116,6 +118,10 @@ pub enum CoreError {
     /// The server is at its last step. See `Store::stop_saving`.
     #[error("Nonlinear is stopping, so nothing was saved. Try again once it runs again.")]
     Stopping,
+    /// Nonlinear takes no changes while it goes back to a backup. See
+    /// `Store::get_ready_to_go_back`.
+    #[error("Nonlinear is going back to a backup, so nothing was saved. Try again in a minute.")]
+    GoingBack,
 }
 
 impl CoreError {
@@ -234,12 +240,16 @@ const AGAINST_A_RULE: &str =
 /// Used where the folder isn't known. `name_folder` replaces it.
 const CANT_WRITE: &str = "Nonlinear can't write to its data folder, so nothing was saved.";
 
-/// Agents read this too, so it says who goes back to a backup.
+/// Agents read this too, so it says who goes back to a backup. It is the way by hand: the
+/// app can go back to a backup while it runs, but no page offers that yet, and no message
+/// names a screen that isn't there. The attached files belong to a backup as much as its
+/// database does.
 const DAMAGED: &str = "The database file is damaged, so nothing was saved. Stop work now, so that \
                        nothing more is lost. The owner can go on from the newest backup: stop \
                        Nonlinear, move every file whose name begins with nonlinear.db out of its \
                        data folder, keep them, and put a copy of nonlinear.db from that backup in \
-                       their place.";
+                       their place. If the folder \"files\" is gone from the data folder too, copy \
+                       the one from \"backups\" as well: it has the attached files.";
 
 /// The word for names in the Keychain isn't one that Nonlinear makes. The keys are still there,
 /// but only the right word finds them.
@@ -273,9 +283,10 @@ pub(crate) fn damaged_before_start(dir: &Path) -> CoreError {
     ))
 }
 
-/// What people can do today if they can't have the database back. Nothing restores a backup
-/// for them yet, so it is by hand. The files that are there are only moved: the newest work
-/// may be in the log beside the database.
+/// What people can do by hand if they can't have the database back. The app can go back to a
+/// backup while it runs, but no page offers that yet, so no message says so. And this is
+/// what is left when a start is refused. The files that are there are only moved: the newest
+/// work may be in the log beside the database.
 ///
 /// The newest copy can be newer than any backup.
 pub(crate) fn go_on_from(there: ToGoBackTo) -> String {

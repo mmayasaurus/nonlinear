@@ -349,6 +349,9 @@ pub struct NextItem {
     pub issue: IssueView,
     /// As a claim would report them. None for a check, which changes no files.
     pub overlaps: Vec<Overlap>,
+    // Who asked the question that brought this issue to the top.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_by: Option<String>,
 }
 
 /// A project as somebody needs it who wants to put an issue into it.

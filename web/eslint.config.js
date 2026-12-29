@@ -122,6 +122,21 @@ export default defineConfig(
     rules: onlyNoStorage,
   },
   {
+    // One file knows the router, so that another one can take its place without any screen
+    // noticing. What a screen needs of an address it gets from that file.
+    files: ['src/**'],
+    ignores: ['src/screens/shell/router.tsx'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [{ name: 'react-router', message: 'Take what you need of an address from src/screens/shell/router.tsx. See AGENTS.md.' }],
+          patterns: [{ group: ['react-router/*'], message: 'Take what you need of an address from src/screens/shell/router.tsx. See AGENTS.md.' }],
+        },
+      ],
+    },
+  },
+  {
     files: ['src/parts/**', 'src/icons/**'],
     // One says only words of ours, and the other sees to its texts by itself.
     ignores: ['src/parts/day-pick.tsx', 'src/parts/markdown.tsx'],

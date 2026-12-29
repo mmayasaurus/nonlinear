@@ -10,10 +10,11 @@ use std::path::{Path, PathBuf};
 
 use rand::TryRng;
 use rand::rngs::SysRng;
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 
 use crate::backup_files::copy_files;
 use crate::backup_keep::{PARTIAL, name_of, take_away_partial, take_away_unfinished};
+use crate::disk::wait_for_the_disk;
 use crate::files::{StoredFile, files_in_use, look, remove_unfinished, write_failed};
 use crate::guarded;
 use crate::store::rename_in;
@@ -103,7 +104,7 @@ fn fill(
         .ok_or_else(damaged)?;
     let missing = copy_files(copy.files().map_err(|_| damaged())?, order)?;
     File::open(partial)
-        .and_then(|folder| folder.sync_all())
+        .and_then(|folder| wait_for_the_disk(&folder))
         .map_err(failed)?;
     Ok((fs::metadata(&db).map_err(failed)?.len(), missing))
 }
@@ -157,7 +158,7 @@ pub(crate) fn copy_file(from: &Path, to: &Path, dir: &Path) -> Result<(), CoreEr
     let copy = || {
         let mut to = File::options().write(true).open(to)?;
         io::copy(&mut File::open(from)?, &mut to)?;
-        to.sync_all()
+        wait_for_the_disk(&to)
     };
     copy().map_err(|error| write_failed(dir, error))
 }
@@ -195,6 +196,48 @@ impl Checked {
     }
 }
 
+/// One entry in the history, with all that it says.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Event {
+    pub id: i64,
+    at: i64,
+    said: [Option<String>; 6],
+    issue: Option<i64>,
+}
+
+const EVENT: &str = "SELECT id, at, actor, session_id, request_id, kind, before, after, issue_id
+                     FROM events";
+
+fn read_event(row: &rusqlite::Row) -> rusqlite::Result<Event> {
+    Ok(Event {
+        id: row.get(0)?,
+        at: row.get(1)?,
+        said: [
+            row.get(2)?,
+            row.get(3)?,
+            row.get(4)?,
+            row.get(5)?,
+            row.get(6)?,
+            row.get(7)?,
+        ],
+        issue: row.get(8)?,
+    })
+}
+
+/// The entry in the history with this number, if there is one.
+pub(crate) fn event(conn: &Connection, id: i64) -> rusqlite::Result<Option<Event>> {
+    let found = conn.query_row(&format!("{EVENT} WHERE id = ?1"), [id], read_event);
+    found.optional()
+}
+
+impl Checked {
+    /// The last entry in the history of this copy, if it has any.
+    pub(crate) fn last_event(&self) -> rusqlite::Result<Option<Event>> {
+        let last = format!("{EVENT} ORDER BY id DESC LIMIT 1");
+        self.conn.query_row(&last, [], read_event).optional()
+    }
+}
+
 /// Whether SQLite finds everything in a database in order. It reads all of it.
 ///
 /// Only for a connection that was opened for this. One that has been open for longer can say
@@ -210,7 +253,7 @@ pub(crate) fn is_sound(conn: &Connection) -> rusqlite::Result<bool> {
 
 /// Opens a database that nobody is changing. `immutable` keeps SQLite from
 /// putting anything beside it, which it may otherwise do even to read.
-fn open_as_it_is(db: &Path) -> rusqlite::Result<Connection> {
+pub(crate) fn open_as_it_is(db: &Path) -> rusqlite::Result<Connection> {
     let mut address = String::from("file:");
     for byte in db.as_os_str().as_bytes() {
         // Anything else could mean something in an address.

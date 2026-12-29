@@ -4,7 +4,7 @@ import { ListLayout, Virtualizer } from 'react-aria-components/Virtualizer'
 import { Button } from '../parts/button.tsx'
 import { useChosen } from '../parts/chosen.ts'
 import { Field } from '../parts/field.tsx'
-import { useLines } from '../parts/lines.ts'
+import { lettersAreShortcuts, useLines } from '../parts/lines.ts'
 import { Menu, MenuItem } from '../parts/menu.tsx'
 import { Popup } from '../parts/popup.tsx'
 import { Tick } from '../parts/tick.tsx'
@@ -96,7 +96,7 @@ export function Lines() {
       >
         {columns.map(({ id, name }) => (
           <Virtualizer key={id} layout={ListLayout} layoutOptions={{ rowSize: 34 }}>
-            <GridList aria-label={name} items={lines.filter(({ where }) => where === id)} disallowTypeAhead>
+            <GridList aria-label={name} items={lines.filter(({ where }) => where === id)} {...lettersAreShortcuts}>
               {(line) => <GridListItem id={line.id} textValue={line.id} className="gallery-line">{line.id}</GridListItem>}
             </GridList>
           </Virtualizer>

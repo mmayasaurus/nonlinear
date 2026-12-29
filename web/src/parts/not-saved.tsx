@@ -1,5 +1,6 @@
 import { StatusMark } from '../icons/marks.tsx'
 import { Icon } from '../icons/icon.tsx'
+import { When } from './ago.tsx'
 import { AnyWords } from './any-words.tsx'
 import { InParts } from './both-values.tsx'
 import { Button, Lead } from './button.tsx'
@@ -12,6 +13,7 @@ export interface NotSavedLine {
   id: number
   /** "The title of TST-14". */
   what: string
+  before?: number
   /** Why it isn't saved. If the server refused it, that is its own sentence. */
   says: string
   /** What somebody wrote there. It can be selected and copied. */
@@ -81,9 +83,10 @@ export function NotSavedList({
       onClose={onClose}
     >
       <ul className="not-saved">
-        {lines.map(({ id, what, says, texts, onBoth, onAgain, onDrop }) => (
+        {lines.map(({ id, what, before, says, texts, onBoth, onAgain, onDrop }) => (
           <li key={id} aria-label={what}>
             <h3><AnyWords>{what}</AnyWords></h3>
+            {before !== undefined && <When at={before} form="line" />}
             <p><AnyWords>{says}</AnyWords></p>
             {texts.map(({ name, text }, i) => (
               <div key={i}>

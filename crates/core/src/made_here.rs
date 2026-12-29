@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::backup_keep::holds_only;
+use crate::disk::wait_for_the_disk;
 
 /// The file in each copy that says it. It is hidden, because nobody who uses a copy needs it.
 pub(crate) const MADE_HERE: &str = ".made-by-nonlinear";
@@ -30,29 +31,41 @@ struct Made {
 /// somebody has copied the whole data folder. And the beginning of a database isn't enough.
 /// SQLite doesn't have to count each change there while there is a log (sqlite.org:
 /// fileformat2.html, 1.3.6), so another one that is as long can begin with the same bytes.
-#[derive(Serialize, Deserialize)]
-struct Held {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Held {
     name: String,
     bytes: u64,
     sha256: String,
 }
 
-/// Writes down what a new copy holds, which is these files.
-pub(crate) fn note_what_it_holds(copy: &Path, number: u64, names: &[&str]) -> io::Result<()> {
-    let held = |name: &&str| {
-        let (bytes, sha256) = length_and_hash(&copy.join(name))?;
-        let name = (*name).into();
-        Ok::<_, io::Error>(Held {
-            name,
+impl Held {
+    pub(crate) fn read(folder: &Path, name: &str) -> io::Result<Self> {
+        let (bytes, sha256) = length_and_hash(&folder.join(name))?;
+        Ok(Self {
+            name: name.into(),
             bytes,
             sha256,
         })
-    };
-    let files = names.iter().map(held).collect::<Result<_, _>>()?;
+    }
+
+    pub(crate) fn matches(&self, folder: &Path, name: &str) -> bool {
+        let path = folder.join(name);
+        self.name == name
+            && fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() == self.bytes)
+            && length_and_hash(&path).is_ok_and(|(_, hash)| hash == self.sha256)
+    }
+}
+
+/// Writes down what a new copy holds, which is these files.
+pub(crate) fn note_what_it_holds(copy: &Path, number: u64, names: &[&str]) -> io::Result<()> {
+    let files = names
+        .iter()
+        .map(|name| Held::read(copy, name))
+        .collect::<Result<_, _>>()?;
     let made = serde_json::to_vec(&Made { number, files })?;
     let mut file = File::create_new(copy.join(MADE_HERE))?;
     file.write_all(&made)?;
-    file.sync_all()
+    wait_for_the_disk(&file)
 }
 
 /// Whether this is a copy with this number that still has all it had. There can be something
@@ -98,10 +111,7 @@ impl Made {
     }
 
     fn is_still_the_same(&self, copy: &Path) -> bool {
-        self.files.iter().all(|held| {
-            length_and_hash(&copy.join(&held.name))
-                .is_ok_and(|(bytes, sha256)| bytes == held.bytes && sha256 == held.sha256)
-        })
+        self.files.iter().all(|held| held.matches(copy, &held.name))
     }
 }
 
