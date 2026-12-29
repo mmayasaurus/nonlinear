@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
-import { useDragAndDrop } from 'react-aria-components/useDragAndDrop'
 import { Icon } from '../../icons/icon.tsx'
 import { Grip, StatusMark } from '../../icons/marks.tsx'
 import { useClock, when } from '../../parts/ago.tsx'
 import { Button, MayBeOff } from '../../parts/button.tsx'
+import { useDragList } from '../../parts/drag.ts'
 import { Field } from '../../parts/field.tsx'
 import type { Draft } from '../../parts/drafts.ts'
 import { useGoesAway } from '../../parts/hanging.ts'
@@ -254,11 +254,37 @@ export function Rules(props: RulesProps) {
       }
     }, undefined, true)
   }
-  const { dragAndDropHooks } = useDragAndDrop({
+  /** The rule currently held by a drag, with its name and neighbors right before it might vanish. */
+  const held = useRef<{ id: number; name: string; next: readonly number[] } | null>(null)
+  /** Latest list and connection state for a drag that ends during unmount cleanup. */
+  const dragNow = useRef({ rules, off })
+  /** A keyboard move that ended because the held rule went away (or dragging was turned off). */
+  const [stopped, setStopped] = useState<{ id: number; name: string; next: readonly number[] } | null>(null)
+  useLayoutEffect(() => {
+    dragNow.current = { rules, off }
+    const current = held.current && rules.find((one) => one.id === held.current?.id)
+    if (current) held.current = { id: current.id, name: current.name, next: neighborsOf(rules, current.id) }
+  })
+  useEffect(() => {
+    if (!stopped) return
+    const { rules: current } = dragNow.current
+    const still = current.some((one) => one.id === stopped.id)
+    const targetId = still ? stopped.id : (stopped.next.find((id) => current.some((one) => one.id === id)) ?? current[0]?.id)
+    const row = targetId === undefined ? null : box.current?.querySelector<HTMLElement>(`[data-rule="${String(targetId)}"]`)?.closest<HTMLElement>('[role="row"]')
+    ;(row ?? box.current?.querySelector<HTMLElement>('.rules-add'))?.focus()
+  }, [stopped])
+  const { dragAndDropHooks } = useDragList({
     // The hooks stay, or the list would forget where it is.
     isDisabled: off !== undefined,
     pointerDragSource: 'handle',
     getItems: (keys) => [...keys].map((id) => ({ 'nonlinear-rule': String(id) })),
+    onDragStart: ({ keys }) => {
+      const [id] = keys
+      const one = id === undefined ? undefined : rules.find((rule) => rule.id === Number(id))
+      if (!one) return
+      setSaid('')
+      held.current = { id: one.id, name: one.name, next: neighborsOf(rules, one.id) }
+    },
     onReorder: ({ keys, target }) => {
       const [id] = keys
       if (id === undefined || off !== undefined) return
@@ -266,6 +292,16 @@ export function Rules(props: RulesProps) {
       const at = others.findIndex((rule) => rule.id === target.key)
       const before = target.dropPosition === 'before' ? target.key : (others[at + 1]?.id ?? null)
       move(Number(id), before === null ? null : Number(before))
+    },
+    onDragEnd: (_event, wasCutShort) => {
+      const was = held.current
+      held.current = null
+      if (!was || !wasCutShort) return
+      const { rules: current, off: whyOff } = dragNow.current
+      const still = current.some((one) => one.id === was.id)
+      if (!still) setSaid(`The rule “${was.name}” isn’t there any more, so nothing was moved.`)
+      else if (whyOff !== undefined) setSaid(`${whyOff}, so nothing was moved.`)
+      setStopped(was)
     },
   })
   const { problem } = stateOf('move')
@@ -351,6 +387,13 @@ export function Rules(props: RulesProps) {
 
 /** Rules that came meanwhile stand at the end. */
 const place = (order: readonly number[], id: number) => (order.includes(id) ? order.indexOf(id) : order.length)
+
+/** Which rules come after this one if it goes: those below it, then those above it. */
+function neighborsOf(rules: readonly RuleView[], id: number): number[] {
+  const ids = rules.map((one) => one.id)
+  const i = ids.indexOf(id)
+  return i < 0 ? [] : [...ids.slice(i + 1), ...ids.slice(0, i).reverse()]
+}
 
 /** A change that was begun and isn't saved. */
 interface Begun {

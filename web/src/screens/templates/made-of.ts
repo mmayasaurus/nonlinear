@@ -70,8 +70,9 @@ export interface FormDraft {
   id: string
   template: number
   /** What was answered in each form, the one that was written in last at the end. Each has its
-      own: what somebody does in one changes nothing in another. */
-  answers: readonly { template: number; answers: Answers }[]
+      own: what somebody does in one changes nothing in another. `kept`: earlier choices for a
+      question that had no place in it any more when somebody chose something else. */
+  answers: readonly { template: number; answers: Answers; kept?: Answers }[]
   /** Sent already. */
   files: readonly { sha: string; name: string }[]
 }

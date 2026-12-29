@@ -54,9 +54,7 @@ function replacedBy(label: number, labels: readonly LabelView[]) {
 
 /** A label as an issue names it: with its group, if it is in one. Two groups can have a label of
     the same name. */
-export function labelInFull({ group, name }: Pick<LabelView, 'group' | 'name'>): string {
-  return group === null ? name : `${group} › ${name}`
-}
+export { labelName as labelInFull } from '../../icons/marks.tsx'
 
 /** A picker gives menu order, so put the new choices on last. A draft already has them
     in the order they were picked. In either case the last one of a pick-one group stays. */

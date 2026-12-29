@@ -1312,3 +1312,20 @@ for (const how of ['declined', 'called a duplicate', 'put away'] as const) {
     await expect(level(page, 'Low')).toHaveAttribute('aria-checked', 'true')
   })
 }
+
+test('a grouped-label suggestion names its group, also when another grouped label came meanwhile', async ({ page }) => {
+  await openStill(page)
+  await pause(page)
+  await meanwhile(page, 'grouped-suggestion')
+  await answered(page)
+  const item = page.getByRole('listitem', { name: 'Label Kind › Bug' })
+  await expect(item).toBeVisible()
+  await expect(item).toContainText('Kind › Bug')
+  await meanwhile(page, 'grouped-label-comes')
+  await page.clock.runFor(1_600)
+  await use(page, 'Label Kind › Bug')
+  await expect(sent(page)).toHaveCount(0)
+  await expect(idea(page, 'Label Kind › Bug')).toHaveText('Label is Kind › Idea now. Press “Use it” again to add Kind › Bug.')
+  await use(page, 'Label Kind › Bug')
+  await expect(sent(page)).toHaveText([settle('label-1', true, { add: [2], remove: [] })])
+})

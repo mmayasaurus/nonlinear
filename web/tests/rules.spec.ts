@@ -966,3 +966,73 @@ test('throwing away a refused hand-on number offers “Undo that” and never wr
   await expect(field).toHaveValue('about twelve')
   await expect(messages(page)).toContainText('Your earlier words didn’t come back.')
 })
+
+test('a rule with grouped labels names their groups in the editor, the label menu and the sentence', async ({ page }) => {
+  await openStill(page, 'TriageRulesNone')
+  await button(page, 'Add a rule').press('Enter')
+  await answered(page)
+  await nameOf(page).fill('Bugs get tagged')
+  const closeMenus = async () => {
+    while (await page.locator('.pop:not([data-exiting])').count() > 0) {
+      await page.keyboard.press('Escape')
+      await answered(page)
+    }
+    await expect(page.locator('.pop')).toHaveCount(0)
+  }
+  await dialog(page).getByRole('group', { name: 'If', exact: true }).getByRole('button', { name: 'Add' }).press('Enter')
+  await page.getByRole('menuitem', { name: 'Label' }).press('ArrowRight')
+  await answered(page)
+  await page.getByRole('menuitemcheckbox', { name: 'Bug', exact: true }).press('Enter')
+  await answered(page)
+  await closeMenus()
+  await dialog(page).getByRole('group', { name: 'Then', exact: true }).getByRole('button', { name: 'Add' }).press('Enter')
+  await page.getByRole('menuitem', { name: 'Label' }).press('ArrowRight')
+  await answered(page)
+  await expect(page.locator('.pop-title')).toHaveText(['Kind'])
+  await page.getByRole('menuitemradio', { name: 'Idea', exact: true }).press('Enter')
+  await answered(page)
+  await closeMenus()
+  await expect(dialog(page).locator('.rule-fit')).toHaveText(['Label is Kind › Bug', 'Label becomes Kind › Idea'])
+  await turnOn(page).press('Enter')
+  await answered(page)
+  await expect(rule(page, 'Bugs get tagged')).toContainText('If the label is Kind › Bug, it gets the label Kind › Idea.')
+})
+
+test('if the rule held by the keyboard goes away, the page unlocks at once, focus moves to a neighbor, and VoiceOver hears why', async ({ page }) => {
+  await openStill(page)
+  const hold = async (name: string) => {
+    await rule(page, name).getByRole('button', { name: new RegExp(name) }).first().focus()
+    await page.keyboard.press('Enter')
+    await answered(page)
+    await expect(page.locator('[inert]')).not.toHaveCount(0)
+  }
+  // Middle rule disappears -> neighbor below gets focus and keys work immediately.
+  await hold(database)
+  await meanwhile(page, 'rule-gone')
+  await answered(page)
+  await expect(page.locator('[inert]')).toHaveCount(0)
+  await expect(rule(page, website)).toBeFocused()
+  await expect(page.locator('.team-step-said')).toHaveText('The rule “Database work” isn’t there any more, so nothing was moved.')
+  await expect(sent(page)).toHaveCount(0)
+  await page.keyboard.press('ArrowDown')
+  await expect(rule(page, texts)).toBeFocused()
+
+  // Last rule disappears -> neighbor above gets focus.
+  await hold(texts)
+  await meanwhile(page, 'last-rule-gone')
+  await answered(page)
+  await expect(page.locator('[inert]')).toHaveCount(0)
+  await expect(rule(page, website)).toBeFocused()
+  await expect(page.locator('.team-step-said')).toHaveText('The rule “Texts can wait” isn’t there any more, so nothing was moved.')
+
+  // All remaining rules disappear -> focus falls back to "Add a rule", and pressing Enter opens it.
+  await hold(website)
+  await meanwhile(page, 'all-rules-gone')
+  await answered(page)
+  await expect(page.locator('[inert]')).toHaveCount(0)
+  await expect(button(page, 'Add a rule')).toBeFocused()
+  await expect(page.locator('.team-step-said')).toHaveText('The rule “Website things” isn’t there any more, so nothing was moved.')
+  await page.keyboard.press('Enter')
+  await answered(page)
+  await expect(dialog(page)).toBeVisible()
+})

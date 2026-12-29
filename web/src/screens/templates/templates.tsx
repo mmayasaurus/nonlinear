@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
-import { LabelDot, priorities, PriorityMark, priorityName, ProjectMark, StatusMark } from '../../icons/marks.tsx'
+import { LabelDot, labelName, priorities, PriorityMark, priorityName, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button, IconButton, MayBeOff } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
@@ -29,7 +29,7 @@ import type { StepWriting } from '../team/written.tsx'
 import { InPlace, WithHoles } from './in-place.tsx'
 import { saveTemplateInTurn } from './in-turn.ts'
 import type { Ask, DefaultFor, IssueShape, ProjectShape, TemplateView } from './made-of.ts'
-import { besideName, forWhom, labelName, linesOf, partsOf, usedSays } from './words.ts'
+import { besideName, forWhom, linesOf, partsOf, usedSays } from './words.ts'
 import './templates.css'
 
 /** In the store a draft of a template is about `template-1-3`: the number of its team, and its

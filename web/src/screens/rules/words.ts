@@ -1,4 +1,4 @@
-import { priorityName } from '../../icons/marks.tsx'
+import { labelName, priorityName } from '../../icons/marks.tsx'
 import type { Known } from '../issues/view.ts'
 import { whoName } from '../issues/words.tsx'
 import type { Effect, RuleBy, RuleCondition, RuleDraft, RuleValue, RuleView } from './made-of.ts'
@@ -20,7 +20,10 @@ export function added(to: unknown): unknown {
 /** What a value of a condition is called. */
 export function valueName(by: RuleBy, value: RuleValue, known: Known): string {
   if (value === null) return 'nothing'
-  if (by === 'label') return known.labels.find(({ id }) => id === value)?.name ?? GONE
+  if (by === 'label') {
+    const label = known.labels.find(({ id }) => id === value)
+    return label ? labelName(label) : GONE
+  }
   if (by === 'project') return known.projects.find(({ id }) => id === value)?.name ?? GONE
   if (by === 'priority') return typeof value === 'number' ? priorityName(value) : GONE
   if (by !== 'filed_by') return String(value)
@@ -47,7 +50,10 @@ export function effectName(effect: Effect, known: Known): string {
   const { field } = effect.set
   const to = added(effect.set.to)
   if (to === null) return 'nothing'
-  if (field === 'labels') return known.labels.find(({ id }) => id === to)?.name ?? GONE
+  if (field === 'labels') {
+    const label = known.labels.find(({ id }) => id === to)
+    return label ? labelName(label) : GONE
+  }
   if (field === 'project') return known.projects.find(({ id }) => id === to)?.name ?? GONE
   if (field === 'priority') return typeof to === 'number' ? priorityName(to) : GONE
   return typeof to !== 'string' ? GONE : field === 'owners' ? whoName(to) : to
