@@ -919,6 +919,9 @@ fn a_hard_stop_leaves_no_program_behind_and_the_last_save_stays() {
         &script,
         r#"
     IFS= read -r message || exit 1
+    # An empty folder in the place of the usual one, so that no paid profile is found.
+    [ "$ANTHROPIC_CONFIG_DIR" = /var/empty ] || exit 4
+    unset ANTHROPIC_CONFIG_DIR
     env | cut -d= -f1 > "$HOME/names"
     sleep 60 & child=$!
     echo "$$ $child" > "$HOME/pids"
