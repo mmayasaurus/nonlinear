@@ -118,7 +118,7 @@ test('a text that is refused stays, until it is saved or let go', async ({ nonli
   await expect(list(page).getByRole('heading', { name: 'The title of TST-3' })).toBeVisible()
   await expect(list(page)).toContainText(long.trim())
   // It doesn't promise more than is so.
-  await expect(list(page)).toContainText('This is only in this window, and it is gone if the window closes before it is saved.')
+  await expect(list(page)).toContainText('This window keeps changes until they are saved or you let them go. If you close it sooner, you may lose them.')
   // Closing decides nothing.
   await page.keyboard.press('Escape')
   await expect(list(page)).toHaveCount(0)
@@ -780,7 +780,7 @@ test('while Nonlinear is away the window says how much is only here', async ({ n
   await nonlinear.stop()
   await expect(page.getByText('away', { exact: true })).toBeVisible()
   await edit(page, change('title', title, 'Typed meanwhile'))
-  await expect(bar(page)).toContainText('1 change is only in this window until Nonlinear answers')
+  await expect(bar(page)).toContainText('1 change is kept in this window until Nonlinear answers')
   // What only waits can't be sent again: it goes by itself. It can be let go, or a window
   // could never be closed while Nonlinear is away.
   const leave = () => page.evaluate(() => (window as unknown as { store: Store }).store.leave())
@@ -795,7 +795,7 @@ test('while Nonlinear is away the window says how much is only here', async ({ n
   await expect(said.locator('.toast-note')).toHaveText('It isn’t saved, and won’t be.')
   expect(await leave()).toBe('done')
   await said.getByRole('button', { name: 'Undo' }).click()
-  await expect(bar(page)).toContainText('1 change is only in this window until Nonlinear answers')
+  await expect(bar(page)).toContainText('1 change is kept in this window until Nonlinear answers')
   await nonlinear.startAgain()
   await expect(bar(page)).toHaveCount(0)
   // Now it is on its way.
@@ -970,7 +970,7 @@ test('what a form has sent while Nonlinear is away is in the bar, and saved late
   await nonlinear.stop()
   await expect(page.getByText('away', { exact: true })).toBeVisible()
   await form.getByRole('button', { name: 'Add it' }).click()
-  await expect(bar(page)).toContainText('1 change is only in this window until Nonlinear answers')
+  await expect(bar(page)).toContainText('1 change is kept in this window until Nonlinear answers')
   await nonlinear.startAgain()
   // It closes by itself once the team is there.
   await expect(form).toHaveCount(0)

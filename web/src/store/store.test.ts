@@ -427,7 +427,7 @@ test('an answer that got lost: it is sent again as the same request, and done on
     held(server).lose({ done })
     server.goAway()
     await until('the window to notice', () => store.standing().is === 'away')
-    expect(store.unsaved()).toMatchObject([{ state: 'only_here', says: words.onlyHere }])
+    expect(store.unsaved()).toMatchObject([{ state: 'only_here', says: words.notTakenYet, mayBeDone: true }])
     server.byHand.clear()
     server.comeBack('two')
     expect(await saved).toBe(1)
@@ -951,15 +951,24 @@ test('a window whose stream has ended doesn’t wait for what it had asked befor
   expect(store.row('TST-2')?.priority).toBe(1)
 })
 
-test('a server that is just stopping says no to nothing: it is saved by the next one', async () => {
+test.each([false, true])('stopping leaves the answer open, even after a lost reply (saved before: %s)', async (done) => {
   const server = one()
   server.byHand.add('edit')
   const store = await open(server)
   const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
-  held(server).refuse(503, 'Nonlinear is stopping, so nothing was saved.')
+  const request = held(server).call.request_id
+  if (done) {
+    held(server).lose({ done })
+    await until('the repeat', () => server.held.length === 1)
+    expect(server.rows.get('TST-1')?.title).toBe('Mine')
+  }
+  held(server).refuse(503, 'Nonlinear is stopping. Check what was saved once it runs again.')
   await until('the next try', () => server.held.length === 1)
-  // It goes by itself, and the window says that it isn't there yet.
-  expect(store.unsaved()).toMatchObject([{ state: 'only_here', says: words.notTakenYet, needsYou: false }])
+  expect(held(server).call.request_id).toBe(request)
+  expect(store.unsaved()).toMatchObject([{
+    state: 'only_here', needsYou: false, mayBeDone: true,
+    says: 'Nonlinear hasn’t said whether this was saved. This window keeps it and tries again.',
+  }])
   held(server).answer()
   expect(await saved).toBe('kept')
 })

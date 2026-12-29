@@ -374,7 +374,7 @@ export class Line {
       (why: unknown) => {
         if (this.#before) return
         if (why instanceof Refused && why.status === 401) this.#around.isOver(why)
-        // It is stopping, or its folder has moved. Nothing was done.
+        // A 503 can come before the server looks up the earlier try.
         else if (why instanceof Refused && why.status !== 503) this.#isRefused(one, why)
         else this.#isUnknown(one)
       },
@@ -896,7 +896,7 @@ export class Line {
     if (one.state === 'said') return { state: 'said', says: words.savedThere }
     if (one.state === 'refused' || one.state === 'changed') return { state: one.state, says: one.says }
     if (one.held !== undefined) return { state: 'only_here', says: one.held }
-    if (!this.#around.isHere()) return { state: 'only_here', says: words.onlyHere }
+    if (!one.unsure && !this.#around.isHere()) return { state: 'only_here', says: words.onlyHere }
     return this.#isSlow(one) ? { state: 'only_here', says: words.notTakenYet } : { state: 'saving', says: words.saving }
   }
 
