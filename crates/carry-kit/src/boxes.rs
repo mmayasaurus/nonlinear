@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 
 use nonlinear_server::carry::{Asking, CarryError};
 use nonlinear_wire::carry::{
-    CarrierLimits, CarrierPart, DoorKey, Frame, Frames, Mark, May, NotTaken, PlaceId, Taken, Up,
-    Way, WhyNot, unbundle,
+    CARRY, CARRY_HEADER, CarrierLimits, CarrierPart, DoorKey, Frame, Frames, Mark, May, NotTaken,
+    PlaceId, Taken, Up, Way, WhyNot, unbundle,
 };
 use serde_json::Value;
 
@@ -120,11 +120,17 @@ pub(crate) fn without_a_key_with_a_wrong_one_and_with_anothers_the_answer_is_the
     let first = first.ok_or(Stop::Wrong("nothing was asked".into()))?;
     same("its status", &first.status, &404)?;
     same("its body", &first.body, &vec![])?;
-    same(
-        "the header nonlinear",
-        &first.header("nonlinear"),
-        &Some("1"),
-    )?;
+    let nonlinear = first
+        .headers
+        .iter()
+        .filter(|(name, _)| name == CARRY_HEADER)
+        .map(|(_, value)| value.as_str());
+    if !crate::raw::speaks_carry(nonlinear) {
+        return wrong(format!(
+            "the header {CARRY_HEADER}: got {:?}, and it doesn't include {CARRY}",
+            first.header(CARRY_HEADER)
+        ));
+    }
     let kept = first.header("cache-control");
     same("the header cache-control", &kept, &Some("no-store"))
 }

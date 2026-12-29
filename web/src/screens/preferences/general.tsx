@@ -165,7 +165,9 @@ function Name({ name, refused, off }: { name: Writing; refused: string | null; o
       }}
       // A key that an input method takes never gets here.
       onKeyDown={(event) => {
-        onNameKeyDown(event, name)
+        // A field that takes no letters now keeps what is written, whatever is pressed.
+        if ((event.target as HTMLInputElement).readOnly) event.continuePropagation()
+        else onNameKeyDown(event, name)
       }}
       error={
         isEmpty && name.isWritten ? (
