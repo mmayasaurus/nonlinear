@@ -512,6 +512,43 @@ fn linking_to_an_issue_does_not_confirm_its_outside_mark() {
 }
 
 #[test]
+fn a_mark_can_be_taken_back_after_the_title_returns() {
+    take_back_mark_after_return(Field::Title);
+}
+
+#[test]
+fn a_mark_can_be_taken_back_after_the_description_returns() {
+    take_back_mark_after_return(Field::Description);
+}
+
+fn take_back_mark_after_return(field: Field) {
+    let b = Bench::quick();
+    let mut new = new_issue("X");
+    new.description = "X".into();
+    let id = common::create(&b, new);
+    let edit = |to, outside| {
+        let words = change(field, json!("X"), json!(to));
+        b.store
+            .edit_issue(&owner_ctx(), &id, &[words], Default::default(), outside)
+            .unwrap()[0]
+    };
+    let mark = edit("X", true);
+    let replacement = edit("Y", false);
+    b.store.undo(&owner_ctx(), replacement, None).unwrap();
+    let issue = view(&b, &id);
+    assert_eq!((&*issue.title, &*issue.description), ("X", "X"));
+    assert!(issue.outside);
+    let undone = b.store.undo(&owner_ctx(), mark, None).unwrap();
+    assert!(!undone.events.is_empty(), "{}", undone.message);
+    assert!(
+        undone
+            .message
+            .contains("Removed the warning about outside text")
+    );
+    assert!(!view(&b, &id).outside);
+}
+
+#[test]
 fn undoing_a_replacement_brings_back_the_warning_on_unchanged_words() {
     for undo_mark in [false, true] {
         let b = Bench::quick();

@@ -256,7 +256,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     for (issue, change) in warnings {
         let mark = match change {
             _ if standing_warning(tx.conn, issue, taking_back)? => true,
-            _ if holds_outside_words(tx.conn, issue)? => true,
+            _ if holds_outside_words(tx.conn, issue, taking_back)? => true,
             Some(before) => before,
             None => continue,
         };
@@ -335,7 +335,11 @@ fn standing_warning(
     Ok(false)
 }
 
-fn holds_outside_words(conn: &Connection, issue: i64) -> Result<bool, CoreError> {
+fn holds_outside_words(
+    conn: &Connection,
+    issue: i64,
+    taking_back: Option<i64>,
+) -> Result<bool, CoreError> {
     if conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM events e JOIN issues i ON i.id = e.issue_id
            WHERE e.issue_id = ?1 AND e.op = 'edit'
@@ -365,9 +369,22 @@ fn holds_outside_words(conn: &Connection, issue: i64) -> Result<bool, CoreError>
     )?;
     let mut rows = marks.query([issue])?;
     while let Some(row) = rows.next()? {
-        if crate::undo_rules::last_about(conn, row.get(0)?, row.get(1)?, None)?
-            .is_some_and(|(_, holds)| holds)
-        {
+        let Some((last, holds)) =
+            crate::undo_rules::last_about(conn, row.get(0)?, i64::MAX, taking_back)?
+        else {
+            continue;
+        };
+        // The next change shows which words were there at the last undo.
+        // With no later change, or for this undo, they are the words here now.
+        let there = Some(last) == taking_back
+            || conn.query_row(
+                "SELECT coalesce((SELECT e.before -> 'fields' = r.before -> 'fields'
+                     FROM events r JOIN events e ON e.issue_id = r.issue_id AND e.kind = r.kind
+                     WHERE r.id = ?1 AND e.id > ?2 ORDER BY e.id LIMIT 1), 1)",
+                [row.get::<_, i64>(1)?, last],
+                |row| row.get::<_, bool>(0),
+            )?;
+        if holds || !there {
             return Ok(true);
         }
     }
