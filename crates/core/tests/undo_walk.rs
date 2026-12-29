@@ -898,7 +898,7 @@ fn is_in_the_way(b: &Bench, event: i64, why: &str) -> bool {
         " What it lost on the way, such as its project, has to be set by hand.",
         // Nobody who left the crew gets anything.
         " isn't in the crew any more.",
-        " can't go back to it. Bring it back first.",
+        " can't go back to it, so nothing was changed. Bring it back first, or choose the owners yourself.",
         " is retired already.",
         // It is in another team by now.
         ", and this team has no such label.",
@@ -2378,6 +2378,9 @@ proptest! {
         joined_walk(chain,three,&turns);
     }
 }
+
+#[path = "undo_walk/owners.rs"]
+mod owners;
 
 #[path = "undo_walk/joins.rs"]
 mod joins;
