@@ -39,10 +39,14 @@
       min-width: 0;
       font-size: 17px;
     }
-    /* WebKit rounds the width that a title needs, sometimes down, and its last word is on a second
-       line then, which nobody sees. */
+    /* WebKit cuts the names of two agents after "and", although there is space and nothing says so.
+       A line that can't break isn't cut before its end. */
     .title {
-      padding-right: 1px;
+      display: block;
+      -webkit-line-clamp: none;
+      line-clamp: none;
+      white-space: nowrap;
+      text-overflow: ellipsis;
     }
     p {
       flex: 1 0 auto;

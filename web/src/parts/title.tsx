@@ -13,6 +13,8 @@ interface TitleProps {
 /** WebKit says the same height for all of it and for what shows. So this asks without the limit,
     and nothing of that is ever drawn. */
 function isCut(one: HTMLElement): boolean {
+  // A line that doesn't break is wider than what shows of it.
+  if (one.scrollWidth > one.clientWidth) return true
   const { clientHeight } = one
   one.style.webkitLineClamp = 'none'
   const isMore = one.clientHeight > clientHeight

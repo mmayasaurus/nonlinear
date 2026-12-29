@@ -409,17 +409,21 @@ test('whoever writes from outside looks neither like the owner nor like an agent
   await expect(news(page).last()).toHaveText('Somebody outside wrote something')
 })
 
-test('the names of two agents stand whole in the heading', async ({ page }) => {
+test('the names of two agents stand whole in the heading, and one that is too long says all of it', async ({ page }) => {
   for (const room of ['room-pair-1-5', 'room-pair-2-3']) {
     await open(page, room)
-    // Without its limit a title is as high as all of it.
-    const heights = await page.getByRole('heading', { level: 1 }).locator('.title').evaluate((one: HTMLElement) => {
-      const shown = one.clientHeight
-      one.style.webkitLineClamp = 'none'
-      return { shown, all: one.clientHeight }
-    })
-    expect(heights.all, room).toBe(heights.shown)
+    // What is laid out says nothing about it: only what is drawn is cut. Without its limit there is
+    // nothing to cut, and it has to look the same.
+    const title = page.getByRole('heading', { level: 1 }).locator('.title')
+    const shown = await title.screenshot()
+    await title.evaluate((one: HTMLElement) => { one.style.webkitLineClamp = 'none' })
+    expect(shown.equals(await title.screenshot()), room).toBe(true)
   }
+  await page.setViewportSize({ width: 960, height: 640 })
+  await open(page, 'room-project-1', { font: 'lexend', long: '1' })
+  const long = page.getByRole('heading', { level: 1 }).locator('.title')
+  await long.hover()
+  await expect(long).toHaveAttribute('title', /^Claims and status, .* told$/)
 })
 
 test('the button for earlier messages goes with the last ones, and the focus stays in the talk', async ({ page }) => {

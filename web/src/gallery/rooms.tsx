@@ -52,7 +52,7 @@ const holders: Record<string, AgentNow> = { 'TST-21': crew.c, 'TST-34': { ...cre
     stands behind the #, and without one none was chosen. `&small=1` is the talk alone, 320 pixels
     wide. `&many=200` puts so many messages into "Everyone", and `&first=200` shows so many of
     them at once. With `&chain=1` each of them answers the one before. `&alike=1` is a crew whose
-    names begin alike, and with `&strangers=1` people from outside write on TST-14 who call
+    names begin alike, `&long=1` gives the rooms long names, and with `&strangers=1` people from outside write on TST-14 who call
     themselves as somebody here is called. `&away` is a server that doesn't answer, `&fails` one
     that says no, `&slow` one that takes its time. A test says what somebody else does with the
     event `gallery-do`. */
@@ -111,7 +111,7 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
     ...(howMany(asked.get('many')) > 0 && { 'room-everyone': manyLines(howMany(asked.get('many')), asked.has('chain')) }),
     ...(asked.has('strangers') && { 'TST-14': strangers }),
   }))
-  const [rooms, setRooms] = useState(allRooms)
+  const [rooms, setRooms] = useState(() => (asked.has('long') ? allRooms.map((one) => ({ ...one, name: `${one.name}, ${'and everything that belongs to it '.repeat(4)}told` })) : allRooms))
   const [circle, setCircle] = useState<typeof theCircle | null>(theCircle)
   const [off, setOff] = useState(asked.has('away') ? AWAY : undefined)
   const [hides, setHides] = useState(false)
