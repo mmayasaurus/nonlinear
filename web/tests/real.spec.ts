@@ -395,6 +395,31 @@ test.describe('the page of an issue', () => {
     await expect(heading(page, 'Dye it dark blue')).toBeVisible()
   })
 
+  test('a line of “Done means” that was saved before a fault is there once after “Try again”', async ({ nonlinear, openWindow }) => {
+    const { id, page } = await opened({ nonlinear, openWindow }, {}, true)
+    const requests: string[] = []
+    await page.route('**/v1/call', async (route) => {
+      const call = route.request().postDataJSON() as { request_id: string }
+      if (!route.request().postData()?.includes('"field":"done_means"')) return route.continue()
+      requests.push(call.request_id)
+      if (requests.length > 1) return route.continue()
+      await route.fetch()
+      await route.fulfill({ status: 500, json: { message: 'A fault.', detail: null } })
+    })
+    const means = part(page, 'Done means')
+    await means.getByRole('button', { name: 'Add a line' }).click()
+    await page.keyboard.type('It is sent')
+    await page.keyboard.press('Enter')
+    await expect(means.getByText('Not saved. A fault.')).toBeVisible()
+    await page.mouse.move(3, 3)
+    await means.getByRole('button', { name: 'Try again' }).click()
+    await expect(means.locator('.issue-line-text')).toHaveText(['It is blue', 'It is dry', 'It is packed', 'It is sent'])
+    await expect(means.getByText('Not saved.')).toHaveCount(0)
+    expect(requests).toEqual([requests[0], requests[0]])
+    expect(await linesOf(nonlinear, id)).toEqual(['It is blue', 'It is dry', 'It is packed', 'It is sent'])
+    await expect.poll(async () => (await nonlinear.call({ window: 'drafts' })).length).toBe(0)
+  })
+
   test('the lines of “Done means”: added quickly, reworded, moved, ticked with words and with a file, and taken away', async ({ nonlinear, openWindow }) => {
     const { id, page } = await opened({ nonlinear, openWindow })
     const means = part(page, 'Done means')

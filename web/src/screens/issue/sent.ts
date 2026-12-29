@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
 import { useStore, useUnsaved } from '../../store/hooks.tsx'
 import type { AnswerTo } from '../../store/calls.ts'
-import type { Unsaved } from '../../store/store.ts'
+import type { Store, Unsaved } from '../../store/store.ts'
 import type { Op } from '../../wire/Op.ts'
 import type { Place, Saving } from './props.ts'
 
@@ -25,7 +25,7 @@ export interface Sent {
   readonly place: Place
   /** What was written, exactly as the page said it. `null`: the change has no words. */
   readonly words: string | null
-  /** Does the same once more. Without it the store sends the very same call again. */
+  /** Does the same once more, if the store has let go of it. */
   readonly again?: (() => void) | undefined
   readonly stage: Stage
 }
@@ -83,6 +83,15 @@ export function savingOf(one: Sent, unsaved: readonly Unsaved[]): Saving | undef
   return now.state === 'only_here' ? { state: 'only_here', says: now.says, sent } : { state: 'saving', sent }
 }
 
+/** "Try again" of a place. As long as the store has the change, that is for the store: maybe
+    nobody knows whether it was done, and only the store asks for it under the same number. */
+export function sendAgain(store: Store, issue: string, place: Place) {
+  const one = all.find(isAt(issue, place))
+  const its = one && inStore(store.unsaved(), one)
+  if (its) its.again()
+  else if (one?.stage.is === 'refused') one.again?.()
+}
+
 export interface SendsFrom {
   saving: Readonly<Partial<Record<Place, Saving>>>
   /** Sends something from a place. `then` comes once the server has it, also after a later "Try
@@ -124,9 +133,7 @@ export function useSendsFrom(issue: string): SendsFrom {
     saving,
     send,
     onAgain: (place) => {
-      const one = at(place)
-      if (one?.again) one.again()
-      else if (one) inStore(store.unsaved(), one)?.again()
+      sendAgain(store, issue, place)
     },
     onLeave: (place) => {
       const one = at(place)

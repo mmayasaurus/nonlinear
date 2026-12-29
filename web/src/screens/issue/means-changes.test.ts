@@ -1,9 +1,14 @@
-import { expect, test } from 'vitest'
-import type { Store, Unsaved } from '../../store/store.ts'
+import { afterEach, expect, test, vi } from 'vitest'
+import { Refused } from '../../store/carrier.ts'
+import { Listed, row, type Held } from '../../store/listed.ts'
+import { Store, type Unsaved } from '../../store/store.ts'
+import type { Op } from '../../wire/Op.ts'
+import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import type { Change } from '../../wire/Change.ts'
 import type { DoneMeans } from '../../wire/DoneMeans.ts'
 import { changeMeans, listWith, Outdated, type MeansOf } from './means-changes.ts'
 import type { MeansChange } from './props.ts'
+import { sendAgain } from './sent.ts'
 
 const line = (id: number, text: string, met_at: number | null = null): DoneMeans => ({ id, text, met_at, proof: null, by: met_at === null ? null : 'agent-a', attachment: null, gone_file: null })
 const lines = [line(1, 'It is dyed'), line(2, 'It is dry', 5), line(3, 'It is packed')]
@@ -56,14 +61,17 @@ function madeUp(first: readonly DoneMeans[]) {
   const store = {
     call: () => Promise.resolve({ done_means: there }),
     unsaved: () => unsaved,
-    send: (op: { edit: { changes: Change[] }[] }) => {
+    subscribe: () => () => undefined,
+    send: (op: { edit: { changes: Change[] }[] }, then: (events: number[]) => void) => {
       const key = sent.length + 1
       sent.push(op.edit[0]?.changes[0] as Change)
       const isRight = JSON.stringify((sent.at(-1)?.from as { id: number }[]).map(({ id }) => id)) === JSON.stringify(there.map(({ id }) => id))
       const answer = new Promise<number[]>((kept, broken) => {
         answers.push(() => {
-          if (isRight) kept([key])
-          else {
+          if (isRight) {
+            kept([key])
+            then([key])
+          } else {
             unsaved = [{ first: key, state: 'changed', needsYou: true, drop: () => { unsaved = []; return () => undefined } }]
             broken(new Error('Changed'))
           }
@@ -112,4 +120,176 @@ test('if an agent added a line right before, the change is made once more, and t
   expect(isThere).toBe(false)
   await answer()
   expect(isThere).toBe(true)
+})
+
+// ---- With the real store, on a server that says what it did, or doesn't ----
+
+/** Waits for something, and never for a time. */
+async function until(what: string, so: () => boolean) {
+  const began = Date.now()
+  while (!so()) {
+    if (Date.now() - began > 4_000) throw new Error(`waited too long for: ${what}`)
+    await new Promise((resolve) => setTimeout(resolve, 1))
+  }
+}
+const stores: Store[] = []
+afterEach(() => {
+  for (const store of stores.splice(0)) store.close()
+})
+const FAULT = 'Nonlinear ran into a fault. Look whether what you asked for was done before you ask again.'
+
+/** The issue `id` on a server that has its lines, and that says no as the core does if they aren't
+    those that a change names. Each test has an issue of its own: the window remembers what was sent. */
+async function aServer(id: string) {
+  const server = new Listed([row(id)])
+  let there = lines
+  const idsOf = (all: JsonValue) => (all as { id?: number }[]).map((one) => one.id).join()
+  server.answers['view'] = () => ({ id, done_means: there, links: [], comments: [] })
+  server.answers['edit'] = (op: Op) => {
+    const { from, to } = (op as { edit: { changes: { from: JsonValue; to: JsonValue }[] }[] }).edit[0]?.changes[0] ?? { from: [], to: [] }
+    if (idsOf(from) !== idsOf(there)) {
+      const now = there.map(({ id: number, text }) => ({ id: number, text, met: null }))
+      throw new Refused(409, { message: 'Somebody else changed the lines first.', detail: { what: id, field: 'done_means', now, changed: { issue: id } }, life: server.life })
+    }
+    there = (to as { id?: number; text?: string }[]).map((one) => there.find((other) => other.id === one.id) ?? line(Math.max(...there.map((other) => other.id)) + 1, one.text ?? ''))
+    server.change(id, {})
+    return [server.at]
+  }
+  server.byHand.add('edit')
+  const store = new Store(server, { first: 2, longest: 5, typing: 5 })
+  stores.push(store)
+  store.start()
+  await until('the store to be there', () => store.standing().is === 'here')
+  const waiting = async (): Promise<Held> => {
+    await until('the change', () => server.held.length > 0)
+    return server.held[0] as Held
+  }
+  return {
+    store,
+    of: { store, issue: id, shown: lines, attach: () => Promise.reject(new Error('No file')) } satisfies MeansOf,
+    waiting,
+    /** The server runs into a fault, before or after it has saved the change. Gives back the call. */
+    fault: async ({ saved }: { saved: boolean }) => {
+      const first = await waiting()
+      // The window asks again by itself, as the same request, and gets the fault for that.
+      if (saved) first.lose({ done: true })
+      const held = await waiting()
+      expect(held.call).toEqual(first.call)
+      held.refuse(500, FAULT)
+      await until('the fault', () => store.unsaved().every(({ needsYou }) => needsYou))
+      return first.call
+    },
+    texts: () => there.map(({ text }) => text),
+    agentAdds: (text: string) => { there = [...there, line(Math.max(...there.map((other) => other.id)) + 1, text)] },
+  }
+}
+const add = (text: string, place = 'new line'): MeansChange => ({ do: 'add', text, place })
+const before = lines.map(({ text }) => text)
+
+test('a fault that came after the line was saved: "Try again" is the same request, and the line is there once', async () => {
+  const { store, of, waiting, fault, texts } = await aServer('TST-1')
+  const then = vi.fn()
+  changeMeans(of, add('It is sent'), then)
+  const first = await fault({ saved: true })
+  expect(texts()).toEqual([...before, 'It is sent'])
+  // Until somebody decides, the window doesn't close over it.
+  expect(store.hasUnsaved()).toBe(true)
+  expect(then).not.toHaveBeenCalled()
+  sendAgain(store, 'TST-1', 'new line')
+  const again = await waiting()
+  expect(again.call).toEqual(first)
+  again.answer()
+  await until('the end', () => then.mock.calls.length > 0)
+  expect(texts()).toEqual([...before, 'It is sent'])
+  expect(then).toHaveBeenCalledExactlyOnceWith([2])
+  expect(store.hasUnsaved()).toBe(false)
+})
+
+test('a fault that came before: "Try again" saves it, also if an agent has added a line since', async () => {
+  for (const [id, isChanged] of [['TST-2', false], ['TST-3', true]] as const) {
+    const { store, of, waiting, fault, texts, agentAdds } = await aServer(id)
+    const then = vi.fn()
+    changeMeans(of, add('It is sent'), then)
+    const first = await fault({ saved: false })
+    if (isChanged) agentAdds('From an agent')
+    sendAgain(store, id, 'new line')
+    const again = await waiting()
+    expect(again.call).toEqual(first)
+    again.answer()
+    if (isChanged) {
+      // Now it is known that it wasn't done. So it is made anew, from the lines as they are.
+      const anew = await waiting()
+      expect(anew.call.request_id).not.toBe(first.request_id)
+      anew.answer()
+    }
+    await until('the end', () => then.mock.calls.length > 0)
+    expect(texts()).toEqual([...before, ...(isChanged ? ['From an agent'] : []), 'It is sent'])
+    expect(then).toHaveBeenCalledOnce()
+    expect(store.hasUnsaved()).toBe(false)
+  }
+})
+
+test('the next change asks for the one before first, if nobody knows whether that was done', async () => {
+  const { store, of, waiting, fault, texts } = await aServer('TST-4')
+  const [then, next] = [vi.fn(), vi.fn()]
+  changeMeans(of, add('It is sent'), then)
+  const first = await fault({ saved: true })
+  changeMeans(of, add('It is paid', 'new line 2'), next)
+  const again = await waiting()
+  expect(again.call).toEqual(first)
+  again.refuse(500, FAULT)
+  await until('the second fault', () => store.unsaved()[0]?.needsYou === true)
+  // The words of the first are in no draft of another name, as they are once a newer list takes its place.
+  expect(store.unsaved()).toHaveLength(1)
+  expect(store.allDrafts()).toEqual([])
+  sendAgain(store, 'TST-4', 'new line');
+  (await waiting()).answer()
+  await until('the first', () => then.mock.calls.length > 0)
+  const second = await waiting()
+  expect(second.call.request_id).not.toBe(first.request_id)
+  second.answer()
+  await until('the second', () => next.mock.calls.length > 0)
+  expect(texts()).toEqual([...before, 'It is sent', 'It is paid'])
+  expect([then.mock.calls.length, next.mock.calls.length]).toEqual([1, 1])
+})
+
+test('once somebody has let go of one that may be saved, the next one goes', async () => {
+  const { store, of, waiting, fault, texts } = await aServer('TST-5')
+  const [then, next] = [vi.fn(), vi.fn()]
+  changeMeans(of, add('It is sent'), then)
+  await fault({ saved: true })
+  store.unsaved()[0]?.drop()
+  await new Promise((done) => setTimeout(done))
+  // Nothing stands there any more that could be tried again.
+  sendAgain(store, 'TST-5', 'new line')
+  changeMeans({ ...of, shown: [] }, { do: 'take_away', id: 1 }, next);
+  (await waiting()).answer()
+  await until('the next one', () => next.mock.calls.length > 0)
+  expect(texts()).toEqual(['It is dry', 'It is packed', 'It is sent'])
+  expect(then).not.toHaveBeenCalled()
+})
+
+test('a yes that is too old to say what was done is a yes', async () => {
+  for (const [id, isFirst] of [['TST-6', true], ['TST-7', false]] as const) {
+    const { store, of, waiting, fault, texts } = await aServer(id)
+    const then = vi.fn()
+    changeMeans(of, add('It is sent'), then)
+    if (isFirst) (await waiting()).lose({ done: true })
+    else {
+      await fault({ saved: true })
+      sendAgain(store, id, 'new line')
+    }
+    (await waiting()).refuse(409, 'This was done on 1 December.', { done: true })
+    await until('the end', () => then.mock.calls.length > 0)
+    expect(then).toHaveBeenCalledExactlyOnceWith(undefined)
+    expect(store.hasUnsaved()).toBe(false)
+    // It is no refusal either, so nothing is there to be tried again.
+    sendAgain(store, id, 'new line')
+    const next = vi.fn()
+    // The page has loaded the lines anew by then.
+    changeMeans({ ...of, shown: [] }, add('It is paid', 'new line 2'), next);
+    (await waiting()).answer()
+    await until('the next one', () => next.mock.calls.length > 0)
+    expect(texts()).toEqual([...before, 'It is sent', 'It is paid'])
+  }
 })
