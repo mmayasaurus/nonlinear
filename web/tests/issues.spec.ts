@@ -2154,6 +2154,106 @@ for (const [layout, rows] of [['list', '22'], ['board', '62']] as const) {
   })
 }
 
+/** Agents make so many new issues at once. They come first in the first column, or in the list. */
+const comeInAbove = (page: Page, many: number) =>
+  page.evaluate((count) => {
+    const { rows, give } = window.gallery
+    const like = rows.find(({ status_kind }) => status_kind === 'backlog')
+    if (!like) throw new Error('No issue is in the first column.')
+    give({ rows: [...Array.from({ length: count }, (_, i) => ({ ...like, id: `NEW-${String(i)}`, order: -1000 - i, claim: null, flags: [] })), ...rows] })
+  }, many)
+/** So many arrows between two pictures, so that the list can't scroll after them. */
+const manyArrows = (page: Page, key: 'ArrowDown' | 'ArrowUp', many: number) =>
+  page.evaluate(async ([key, count]) => {
+    for (let i = 0; i < count; i++) {
+      document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, repeat: i > 0, bubbles: true, cancelable: true }))
+      for (let turn = 0; turn < 20; turn++) await Promise.resolve()
+    }
+  }, [key, many] as const)
+
+for (const layout of ['list', 'board']) {
+  const first = (page: Page) => page.locator(layout === 'list' ? '.issue-list' : '.issue-cards').first()
+
+  test(`${layout}: End leads to the last one also after issues came in above`, async ({ page }) => {
+    await open(page, { layout, rows: '200' })
+    await first(page).locator('[data-issue]').first().focus()
+    // Somebody has been down there, so the list knows the last one from then.
+    for (const key of ['End', 'Home']) {
+      await page.keyboard.press(key)
+      await pictures(page)
+    }
+    const { of } = await place(page)
+    await comeInAbove(page, 15)
+    await expect(first(page)).toHaveAttribute('aria-rowcount', String(of + 15))
+    await page.keyboard.press('End')
+    await expect.poll(() => place(page)).toEqual({ at: of + 15, of: of + 15 })
+  })
+
+  test(`${layout}: issues that come in above leave the focus on its issue, and that in sight`, async ({ page }) => {
+    await open(page, { layout, rows: '200' })
+    await first(page).locator('[data-issue]').first().focus()
+    await page.keyboard.press('End')
+    await pictures(page)
+    for (let i = 0; i < 8; i++) {
+      await page.keyboard.press('ArrowUp')
+      await pictures(page)
+    }
+    const [id, { at, of }] = [await focused(page), await place(page)]
+    await comeInAbove(page, 15)
+    await expect(first(page)).toHaveAttribute('aria-rowcount', String(of + 15))
+    await pictures(page)
+    expect([await focused(page), await place(page)]).toEqual([id, { at: at + 15, of: of + 15 }])
+    await expect(row(page, id ?? '')).toBeInViewport()
+  })
+
+  test(`${layout}: whoever has scrolled away from the focus stays there when issues come in, and it stays on its issue`, async ({ page }) => {
+    await open(page, { layout, rows: '200' })
+    await goDown(page, first(page), 0.8)
+    const [id, { of }] = [await focused(page), await place(page)]
+    await first(page).evaluate((one) => {
+      one.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -5000 }))
+      one.scrollTop = 0
+    })
+    await expect(row(page, id ?? '')).not.toBeInViewport()
+    await pictures(page)
+    await comeInAbove(page, 15)
+    await expect(first(page)).toHaveAttribute('aria-rowcount', String(of + 15))
+    await pictures(page)
+    expect(await focused(page)).toBe(id)
+    expect(await first(page).evaluate((one) => one.scrollTop)).toBe(0)
+  })
+}
+
+test('after many fast arrows, S is for the card that they led to, the first time', async ({ page }) => {
+  await open(page, { layout: 'board', rows: '200' })
+  await page.locator('.issue-cards [data-issue]').first().focus()
+  await pictures(page)
+  await manyArrows(page, 'ArrowDown', 20)
+  await pictures(page)
+  const id = await focused(page)
+  expect((await place(page)).at).toBe(21)
+  await page.keyboard.press('s')
+  await expect(page.getByRole('menu', { name: `Status of ${id ?? ''}` })).toBeVisible()
+})
+
+test('after many fast arrows, the focus that comes back to a card stays on it', async ({ page }) => {
+  await open(page, { layout: 'board', rows: '200' })
+  await page.locator('.issue-cards [data-issue]').first().focus()
+  await pictures(page)
+  await manyArrows(page, 'ArrowDown', 20)
+  await pictures(page)
+  const id = await focused(page)
+  // When a list has scrolled, React Aria puts its cards into their order. The one with the focus
+  // can lose it by that, and React gives it back in the same moment. This does the same, for sure.
+  await page.evaluate(() => {
+    const has = document.activeElement as HTMLElement
+    has.blur()
+    has.focus()
+  })
+  await pictures(page)
+  expect([await focused(page), (await place(page)).at]).toEqual([id, 21])
+})
+
 test('a press doesn’t move the list, also on a row that is cut by its edge', async ({ page }) => {
   await open(page, { rows: '200' })
   const list = page.locator('.issue-list')
