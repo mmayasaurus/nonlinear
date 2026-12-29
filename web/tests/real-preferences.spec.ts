@@ -1204,18 +1204,21 @@ test.describe('the history', () => {
     await expect(page.getByRole('alert')).toHaveCount(0)
   })
 
-  test('a part without a single issue is asked for again too', async ({ nonlinear, openWindow }) => {
+  test('a whole part without a single issue is asked for again too', async ({ nonlinear, openWindow }) => {
     // Nothing but what the owner is called. No line of it is about an issue.
-    for (let i = 0; i < 130; i++) await nonlinear.call({ owner: { call_owner: { name: `Fred ${String(i)}` } } })
+    for (let made = 0; made < 1_000; made++) await nonlinear.call({ owner: { call_owner: { name: `Fred ${String(made)}` } } })
     const page = await openWindow({ path: '/history', mayComplain: true })
-    await expect(lines(page)).toHaveCount(100)
+    const earlier = page.getByRole('button', { name: 'Show earlier ones' })
+    for (let count = 100; count <= 800; count += 100) {
+      await expect(lines(page)).toHaveCount(count)
+      if (count < 800) await earlier.press('Enter')
+    }
     let [isBroken, asked] = [true, 0]
     await page.route('**/v1/call', (route) => {
       if (inside(route).name !== 'history') return route.fallback()
       asked++
       return isBroken ? route.fulfill(refusal('The disk is asleep.')) : route.fallback()
     })
-    const earlier = page.getByRole('button', { name: 'Show earlier ones' })
     await earlier.press('Enter')
     await expect(page.getByRole('alert')).toContainText('The disk is asleep.')
     isBroken = false
@@ -1223,8 +1226,8 @@ test.describe('the history', () => {
     await earlier.press('Enter')
     // By this press, and not when the window tries again by itself a while later.
     await expect.poll(() => asked, { timeout: 400, intervals: [20] }).toBeGreaterThan(before)
+    await expect(lines(page)).toHaveCount(900)
     await expect(page.getByRole('alert')).toHaveCount(0)
-    await expect.poll(() => lines(page).count()).toBeGreaterThan(129)
   })
 
   test.describe('and very long', () => {
