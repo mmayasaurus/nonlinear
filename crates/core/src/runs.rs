@@ -43,6 +43,12 @@ pub struct Launched {
     pub process: Process,
 }
 
+impl Nameless {
+    pub fn is_run_of(&self, crew: i64, run: &str) -> bool {
+        self.crew == crew && self.run == run
+    }
+}
+
 impl Store {
     /// Notes which process the program of `non run` is, for as long as nobody has said that it
     /// ended. Whoever asks has made sure that it is there. Says whether there is such a run.

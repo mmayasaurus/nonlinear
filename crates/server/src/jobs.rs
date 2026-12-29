@@ -80,6 +80,8 @@ impl Jobs {
         self.job("housekeeping", Trouble::Housekeeping, |app| {
             app.store.tick()
         });
+        // As closely as at the start, until that was answered once.
+        end_what_has_gone(&self.app);
         attempt(&self.app, LOOKING, true, still_runs::look_again);
         let (quiet, most) = (&mut self.quiet, self.app.settings.companion);
         attempt(&self.app, LOOKING, true, |store| quiet.listen(store, most));
@@ -342,11 +344,16 @@ pub(crate) fn tell_what_was_found(app: &App) {
 }
 
 /// Ends the run of every program that has ended while Nonlinear was closed. Whatever goes wrong,
-/// the server goes on, and its rounds look again.
+/// the server goes on, and its rounds do this again until it has worked once.
 pub(crate) fn end_what_has_gone(app: &App) {
     // Nobody works in a backup that is looked into, and it stays as it was.
-    if !app.is_only_looked_at() {
-        attempt(app, LOOKING, true, still_runs::look_at_all);
+    if !app.is_only_looked_at() && !app.has_looked.load(Ordering::SeqCst) {
+        let what_runs = app.settings.what_runs;
+        attempt(app, LOOKING, true, |store| {
+            let was_answered = still_runs::look_at_all(store, what_runs)?;
+            app.has_looked.store(was_answered, Ordering::SeqCst);
+            Ok(())
+        });
     }
 }
 

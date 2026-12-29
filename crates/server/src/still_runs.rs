@@ -13,6 +13,8 @@ use nonlinear_wire::Process;
 use rustix::io::Errno;
 use rustix::process::{Pid, test_kill_process};
 
+use crate::door::WhatRuns;
+
 /// How long the system may take to say what runs. A start waits for that.
 const LONGEST: Duration = Duration::from_secs(5);
 
@@ -21,29 +23,28 @@ pub(crate) const NAMELESS: &str = "couldn't find out which process an agent's pr
                                    ends while Nonlinear is closed, that is noticed a few minutes \
                                    after the next start";
 
-/// The process that somebody says it is, if that is so. In a container it can be another one
-/// by the same number, whose end would say nothing about this one's.
-pub(crate) fn checked(said: Process) -> Option<Process> {
-    let found = in_time(move || {
-        let found = Process::find(said.pid);
-        found.filter(|found| *found == said)
-    });
-    found.flatten()
+/// Whether the process that somebody says it is runs here. In a container it can be another one
+/// by the same number, whose end would say nothing about this one's. If the system doesn't say,
+/// it isn't known to.
+pub(crate) fn is_there(what_runs: WhatRuns, said: Process) -> bool {
+    let found = in_time(move || what_runs(&[said.pid]).is_some_and(|there| there.contains(&said)));
+    found == Some(true)
 }
 
 /// At a start. The computer can have been started anew since, and then the number of one that has
-/// ended is most likely another one's. So this goes by when each began, too.
-pub(crate) fn look_at_all(store: &Store) -> Result<(), CoreError> {
+/// ended is most likely another one's. So this goes by when each began, too. Says whether the
+/// system has answered. If not, the next round does the same again.
+pub(crate) fn look_at_all(store: &Store, what_runs: WhatRuns) -> Result<bool, CoreError> {
     let launched = store.launched()?;
     if launched.is_empty() {
-        return Ok(());
+        return Ok(true);
     }
     let pids: Vec<u32> = launched.iter().map(|it| it.process.pid).collect();
-    let Some(there) = in_time(move || Process::find_all(&pids)).flatten() else {
-        // Nobody can tell. The rounds go on looking, and the time that a shift has is there too.
-        return Ok(());
+    let Some(there) = in_time(move || what_runs(&pids)).flatten() else {
+        return Ok(false);
     };
-    end(store, &launched, |it| !there.contains(&it.process))
+    end(store, &launched, |it| !there.contains(&it.process))?;
+    Ok(true)
 }
 
 /// In each round, which costs next to nothing. A number that is free has no process.

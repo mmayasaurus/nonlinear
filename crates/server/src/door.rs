@@ -1,10 +1,11 @@
 //! The one way in. Every request goes through `door`: where it was sent, which page
 //! it comes from, whose key it brought, what it asks for, what is written down about it.
 
+use std::collections::BTreeSet;
 use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::body::{Body, Bytes};
@@ -20,7 +21,7 @@ use http_body_util::{BodyExt, LengthLimitError, Limited};
 use nonlinear_core::{Actor, CoreError, Spot, Store, cloud_folder, random_bytes, without_path};
 use nonlinear_wire::{
     CHALLENGE_HEADER, CopyKind, ErrorBody, FolderId, Health, MAX_CALL, MAX_FILE, Newest, Notice,
-    Place, Reply, ServerFile, hex,
+    Place, Process, Reply, ServerFile, hex,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -55,6 +56,9 @@ const FILES_AT_ONCE: usize = 16;
 /// the next one, but what it asked for is still done.
 const CALLS_AT_ONCE: usize = 100;
 
+/// See `Process::find_all`.
+pub type WhatRuns = fn(&[u32]) -> Option<Vec<Process>>;
+
 /// What can differ from one server to another. The usual values are what the
 /// program uses. Tests need others.
 #[derive(Debug, Clone)]
@@ -81,6 +85,8 @@ pub struct Settings {
     /// How often a page that follows the changes gets a sign that all is well, while
     /// nothing changes.
     pub beat: Duration,
+    /// Asks the system which of these processes run. Nothing if it doesn't say.
+    pub what_runs: WhatRuns,
     /// Looks up where a request comes from.
     pub look_up: fn(&Place) -> Result<Spot, CoreError>,
     /// How the files are watched where agents work.
@@ -110,6 +116,7 @@ impl Default for Settings {
             every: Duration::from_secs(30),
             companion: Duration::from_secs(3 * 60),
             beat: Duration::from_secs(15),
+            what_runs: Process::find_all,
             look_up: Spot::look_up,
             watching: Watching::default(),
             window: None,
@@ -139,8 +146,11 @@ pub struct App {
     /// The note about what the owner has been told couldn't be taken away, and the log says
     /// why.
     pub(crate) couldnt_forget: AtomicBool,
-    /// Nobody could say which process a program is, and the log says so.
-    pub(crate) couldnt_name: AtomicBool,
+    /// The runs of which nobody can say which process they are. The log has a line about each.
+    pub(crate) unnamed: Mutex<BTreeSet<String>>,
+    /// The system has answered once, since this start, which of the programs from before still
+    /// run, and what came of that is saved.
+    pub(crate) has_looked: AtomicBool,
     /// What `server.json` says about this server.
     pub(crate) here: ServerFile,
     /// Says to every page what changed.
@@ -201,7 +211,8 @@ impl App {
             moved: Arc::default(),
             news: Arc::default(),
             couldnt_forget: AtomicBool::default(),
-            couldnt_name: AtomicBool::default(),
+            unnamed: Mutex::default(),
+            has_looked: AtomicBool::default(),
             here,
             live,
             busy: Busy::default(),

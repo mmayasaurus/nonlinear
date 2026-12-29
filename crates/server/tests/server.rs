@@ -248,8 +248,7 @@ async fn a_process_that_isnt_the_one_it_is_said_to_be_is_not_followed() {
 }
 
 /// Where `ps` isn't allowed, or says nothing, only the companion shows that the program is there.
-/// While it does, the run goes on. Once it says nothing any more, the next one can start. The log
-/// says once that it is like this.
+/// While it does, the run goes on. Once it says nothing any more, the next one can start.
 #[tokio::test]
 async fn a_run_whose_process_nobody_can_name_goes_by_what_its_companion_says() {
     let s = Server::with(|settings| settings.companion = Duration::from_millis(1));
@@ -257,13 +256,6 @@ async fn a_run_whose_process_nobody_can_name_goes_by_what_its_companion_says() {
     let a = s.agent("agent-a").await.run("run-1");
     let on = json!({"sign_on": {"wrapped": true}});
     s.call(&a, on.clone()).await.ok();
-    let nobody_can_say = json!({"runs_as": {"process": null}});
-    for _ in 0..2 {
-        assert_eq!(s.call(&a, nobody_can_say.clone()).await.ok(), false);
-    }
-    let lines = s.lines.all();
-    let about = lines.iter().filter(|line| line.contains("which process"));
-    assert_eq!(about.count(), 1, "{lines:?}");
     let next = a.run("run-2");
     for _ in 0..3 {
         // It was heard since the last round, so its time begins anew in this one.
@@ -274,6 +266,81 @@ async fn a_run_whose_process_nobody_can_name_goes_by_what_its_companion_says() {
         let refused = s.call(&next, on.clone()).await;
         assert_eq!(refused.stand_down(), Some("name_in_use"));
     }
+    jobs.round();
+    s.call(&next, on).await.ok();
+}
+
+/// The log says so for each program that runs and that nobody can name, and once for each. Not if
+/// this server only couldn't check what it heard: the companion says that again. And not about a
+/// program that is over, or whose process is known by now.
+#[tokio::test]
+async fn the_log_says_once_of_each_running_program_that_nobody_can_name_it() {
+    let s = Server::with(|settings| settings.what_runs = |_| None);
+    let about = || {
+        let lines = s.lines.all();
+        let about = lines.iter().filter(|line| line.contains("which process"));
+        about.count()
+    };
+    let on = json!({"sign_on": {"wrapped": true}});
+    let nobody_can_say = json!({"runs_as": {"process": null}});
+    let mut runs = Vec::new();
+    for (at, name) in ["agent-a", "agent-b", "agent-c"].into_iter().enumerate() {
+        let run = s.agent(name).await.run(&format!("run of {name}"));
+        s.call(&run, on.clone()).await.ok();
+        let named = Process {
+            pid: 7,
+            began: "at some time".into(),
+        };
+        let named = json!(Op::RunsAs {
+            process: Some(named)
+        });
+        assert_eq!(s.call(&run, named).await.ok(), false);
+        runs.push(run);
+        if at == 2 {
+            break;
+        }
+        assert_eq!(
+            about(),
+            at,
+            "this server couldn't check it, and that is all"
+        );
+        for _ in 0..2 {
+            assert_eq!(s.call(&runs[at], nobody_can_say.clone()).await.ok(), false);
+        }
+        assert_eq!(about(), at + 1);
+    }
+    s.call(&runs[2], json!(Op::Run(Report::Ended))).await.ok();
+    assert_eq!(s.call(&runs[2], nobody_can_say).await.ok(), false);
+    assert_eq!(about(), 2);
+}
+
+/// The Mac was started again, and the number of a program from before is another one's by now. If
+/// the system says nothing at the first look, the next round looks again as closely.
+#[tokio::test]
+async fn the_close_look_is_repeated_until_the_system_has_answered() {
+    static ANSWERS: AtomicBool = AtomicBool::new(false);
+    let s = Server::with(|settings| {
+        settings.what_runs = |pids| match ANSWERS.load(Ordering::SeqCst) {
+            true => Process::find_all(pids),
+            false => None,
+        };
+    });
+    let mut jobs = Jobs::new(Arc::clone(&s.app));
+    let a = s.agent("agent-a").await.run("run-1");
+    let on = json!({"sign_on": {"wrapped": true}});
+    s.call(&a, on.clone()).await.ok();
+    let from_before = Process {
+        pid: std::process::id(),
+        began: "before the Mac was started again".into(),
+    };
+    assert!(s.store.runs_as(1, "run-1", &from_before).unwrap());
+    let next = a.run("run-2");
+    for _ in 0..2 {
+        jobs.round();
+        let refused = s.call(&next, on.clone()).await;
+        assert_eq!(refused.stand_down(), Some("name_in_use"));
+    }
+    ANSWERS.store(true, Ordering::SeqCst);
     jobs.round();
     s.call(&next, on).await.ok();
 }

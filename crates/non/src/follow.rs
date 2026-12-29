@@ -169,7 +169,10 @@ impl Follow {
             loop {
                 let is_kept_from_it =
                     cfg!(debug_assertions) && env::var_os("NON_TEST_NO_PROCESS").is_some();
-                let process = (!is_kept_from_it).then(|| Process::find(pid)).flatten();
+                let there = (!is_kept_from_it).then(|| Process::find_all(&[pid]));
+                let Some(process) = which_one(there.flatten()) else {
+                    return;
+                };
                 // Its number can be another one's by now.
                 if has_ended.load(Ordering::SeqCst) {
                     return;
@@ -255,6 +258,16 @@ impl Follow {
         }
         client.sign_in(Some(&file.name), Duration::ZERO).ok()?;
         Some((client.signed_key()?, client.folder))
+    }
+}
+
+/// What there is to say after a look at the one process of a program: which one it is, or that
+/// nobody can say. Nothing at all if it isn't there: then the program has ended, and that is
+/// said in a moment.
+fn which_one(there: Option<Vec<Process>>) -> Option<Option<Process>> {
+    match there {
+        Some(there) => there.into_iter().next().map(Some),
+        None => Some(None),
     }
 }
 

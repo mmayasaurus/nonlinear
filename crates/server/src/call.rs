@@ -245,6 +245,8 @@ pub(crate) struct Arrived {
     request_id: Uuid,
     place: Place,
     op: Result<Op, serde_json::Error>,
+    /// Whether the process that it names, if it names one, is there and is that one.
+    is_there: bool,
 }
 
 impl Arrived {
@@ -261,6 +263,7 @@ impl Arrived {
             request_id: call.request_id,
             place: call.place,
             op,
+            is_there: false,
         })
     }
 }
@@ -327,20 +330,16 @@ pub(crate) async fn answer(
     let visitor = visitor(app, caller, &call.place).await;
     // So is the process that it speaks of. That can take a while on a busy Mac, and the agent's
     // next command doesn't wait for it.
-    let call = match call {
-        Arrived {
-            op: Ok(Op::RunsAs {
-                process: Some(said),
-            }),
-            ..
-        } => Arrived {
-            op: Ok(Op::RunsAs {
-                process: blocking(move || still_runs::checked(said)).await?,
-            }),
-            ..call
-        },
-        call => call,
+    let is_there = match &call.op {
+        Ok(Op::RunsAs {
+            process: Some(said),
+        }) => {
+            let (what_runs, said) = (app.settings.what_runs, said.clone());
+            blocking(move || still_runs::is_there(what_runs, said)).await?
+        }
+        _ => false,
     };
+    let call = Arrived { is_there, ..call };
     // Then comes its turn, from finding its session to the end, and only then a
     // place among those that are worked on. So whoever has a place waits for no
     // turn, and the places can't fill up with calls that wait for one without a
@@ -397,6 +396,7 @@ fn work_on(
             app,
             caller,
             place: &call.place,
+            is_there: call.is_there,
             visitor: None,
             ctx: Ctx {
                 actor: caller.actor(),
@@ -632,6 +632,8 @@ struct Asked<'a> {
     app: &'a App,
     caller: Caller,
     place: &'a Place,
+    /// As in `Arrived`.
+    is_there: bool,
     /// The agent, if one asks and it is known where it is.
     visitor: Option<Visitor>,
     ctx: Ctx,
@@ -746,20 +748,26 @@ impl Asked<'_> {
         }
     }
 
-    /// Notes which process the program of `non run` is, if anybody can say. If not, that is a line
-    /// in the log, and one is enough: then the server goes by what the companion says.
+    /// Notes which process the program of `non run` is. If this server couldn't check that just
+    /// now, the companion says it again. If even that one can't say it, the log has a line about
+    /// this run, as long as it isn't over: from then on only its companion shows that it is there.
     fn runs_as(&self, process: Option<Process>) -> Result<bool, Refusal> {
         let who = self.visitor.as_ref().ok_or_else(not_an_agent)?;
         let Some(run) = &self.place.session else {
             return Ok(false);
         };
+        let store = &self.app.store;
         let Some(process) = process else {
-            if !self.app.couldnt_name.swap(true, Ordering::SeqCst) {
+            let nameless = store.nameless()?;
+            let runs = nameless.iter().any(|it| it.is_run_of(who.crew, run));
+            let told = self.app.unnamed.lock();
+            let mut told = told.unwrap_or_else(PoisonError::into_inner);
+            if runs && told.insert(run.clone()) {
                 self.app.settings.log.line(still_runs::NAMELESS);
             }
             return Ok(false);
         };
-        Ok(self.app.store.runs_as(who.crew, run, &process)?)
+        Ok(self.is_there && store.runs_as(who.crew, run, &process)?)
     }
 
     fn carry_out(&self, op: Op, newest: &mut Option<Newest>) -> Result<Value, Refusal> {
