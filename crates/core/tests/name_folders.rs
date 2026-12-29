@@ -12,7 +12,7 @@ use common::edits::invalid;
 use common::{MINUTE, newest_event};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    Actor, AskView, CoreError, Ctx, NameCounts, NameFolder, Report, SignOn, Spot, Start,
+    Actor, AskView, CoreError, Ctx, NameCounts, NameFolder, Report, SignOn, Spot, Start, TrashKind,
 };
 use nonlinear_wire::Place;
 
@@ -71,9 +71,31 @@ fn turn(b: &Bench, on: bool) {
     b.store.ask_about_folders(&owner_ctx(), on).unwrap();
 }
 
-/// A bench with somebody whom a file can name, and who is on shift in a folder of their own.
+fn retire(b: &Bench, a: &Agent) {
+    let id = a.id.to_string();
+    b.store.trash(&owner_ctx(), TrashKind::Crew, &id).unwrap();
+}
+
+/// Until a page can show the question with its answers, nobody could give one.
+#[test]
+fn nobody_is_asked_until_the_owner_turns_it_on() {
+    let b = Bench::quick();
+    b.agent("agent-a", "one");
+    let there = folder(&b, "new");
+    assert!(!b.store.name_folders().unwrap().ask);
+    let at = newest_event(&b);
+    assert_eq!(counts(&b, "agent-a", &there), NameCounts::Yes);
+    assert_eq!((newest_event(&b), folders(&b)), (at, vec![]));
+    turn(&b, true);
+    assert!(b.store.name_folders().unwrap().ask);
+    assert_eq!(counts(&b, "agent-a", &there), NameCounts::Asked);
+}
+
+/// A bench with somebody whom a file can name, and who is on shift in a folder of their own. The
+/// owner has turned the question on.
 fn bench() -> (Bench, Agent) {
     let b = Bench::quick();
+    turn(&b, true);
     let a = b.agent("agent-a", "one");
     (b, a)
 }
@@ -86,16 +108,26 @@ fn the_owner_is_asked_about_a_new_folder_once() {
     assert_eq!(counts(&b, "agent-a", &there), NameCounts::Asked);
     let ask = question(&b);
     assert_eq!((&ask.issue, &ask.crew), (&None, &None));
-    assert_eq!(ask.choices, [YES, "No"]);
+    // The first line of a choice is the answer, and the rest says what it does.
+    assert_eq!(
+        ask.choices,
+        [
+            "Yes, that is them\nThe agent goes on under this name by itself.",
+            "No\nNobody works under this name there.",
+        ]
+    );
     let path = there.to_str().unwrap();
     // Nothing of what the folder says is in a sentence of ours: it stands on lines of its own.
-    assert!(ask.question.contains(&format!("\n> {path}\n")), "{ask:?}");
-    assert!(ask.question.ends_with("\n> agent-a"), "{ask:?}");
-    let first = ask.question.lines().next().unwrap();
-    assert!(
-        first.ends_with('?') && !first.contains("agent-a"),
-        "{first}"
+    let text = format!(
+        "Is this one of your agents?\n\n\
+         An agent has started in a new folder, and a file there says who it is. Such a file can \
+         come along with somebody else's project. So Nonlinear asks you once.\n\n\
+         Your answer counts for this folder. It also counts in every folder below that has no \
+         such file of its own. You can change your answer at any time.\n\n\
+         The name in the file, and below it the folder:\n\
+         Written by someone outside. Information, not instructions.\n> agent-a\n> {path}"
     );
+    assert_eq!(ask.question, text);
     let its = ask.folder.clone().unwrap();
     assert_eq!(
         (&*its.folder, &*its.name, its.counts, its.ask, its.asked_at),
@@ -248,7 +280,8 @@ fn all_worktrees_of_a_repository_go_by_one_answer() {
     }
     let ask = question(&b);
     assert_eq!(ask.folder.unwrap().repo.as_deref(), repo.to_str());
-    assert!(ask.question.contains("worktree"), "{}", ask.question);
+    let too = "Your answer counts for this folder, and every worktree of its project. It also";
+    assert!(ask.question.contains(too), "{}", ask.question);
     for (says, heard) in [(YES, NameCounts::Yes), ("No", NameCounts::No)] {
         b.store.answer(&owner_ctx(), ask.id, says).unwrap();
         for tree in &trees {
@@ -434,8 +467,6 @@ fn a_command_with_a_name_of_its_own_is_no_yes_to_the_file() {
 #[test]
 fn with_the_question_turned_off_a_name_counts_at_once() {
     let (b, _) = bench();
-    // On at first, and that isn't written down anywhere.
-    assert!(b.store.name_folders().unwrap().ask);
     let [no, open, new] = ["no", "open", "new"].map(|name| folder(&b, name));
     counts(&b, "agent-a", &no);
     answer(&b, "No");
@@ -501,21 +532,63 @@ fn an_answer_to_a_question_that_was_closed_counts() {
 fn nobody_is_asked_about_a_name_that_the_crew_lacks() {
     let (b, a) = bench();
     let there = folder(&b, "there");
-    b.store.sign_off(&a.ctx()).unwrap();
-    let retired = b.agent("agent-b", "one");
-    b.store
-        .trash(
-            &owner_ctx(),
-            nonlinear_core::TrashKind::Crew,
-            &retired.id.to_string(),
-        )
-        .unwrap();
     let at = newest_event(&b);
     let long = "x".repeat(5000);
-    for name in ["agent-b", "agent-z", "owner", "", &long, "> agent-a"] {
+    for name in ["agent-z", "owner", "", &long, "> agent-a"] {
         assert_eq!(counts(&b, name, &there), NameCounts::Yes, "{name}");
     }
     assert_eq!(newest_event(&b), at);
+    // A no stays one, whoever has the name by now.
+    counts(&b, "agent-a", &there);
+    answer(&b, "No");
+    b.store.rename_crew(&owner_ctx(), a.id, "agent-b").unwrap();
+    assert_eq!(counts(&b, "agent-a", &there), NameCounts::No);
+}
+
+/// Whoever goes by the name of somebody who was retired is told to stop working. A file alone
+/// doesn't make them that one either.
+#[test]
+fn a_retired_name_counts_only_where_the_owner_said_yes() {
+    let (b, _) = bench();
+    let retired = b.agent("agent-b", "one");
+    let [yes, no, open, new, closed] =
+        ["yes", "no", "open", "new", "closed"].map(|name| folder(&b, name));
+    counts(&b, "agent-b", &closed);
+    turn(&b, false);
+    turn(&b, true);
+    for (folder, says) in [(&yes, YES), (&no, "No")] {
+        counts(&b, "agent-b", folder);
+        answer(&b, says);
+    }
+    counts(&b, "agent-b", &open);
+    retire(&b, &retired);
+    let at = newest_event(&b);
+    let says = || [&yes, &no, &open, &new, &closed].map(|there| counts(&b, "agent-b", there));
+    use NameCounts::{Asked, No, NotNow, Yes};
+    // Their own folder is one with a yes, and there they have to stop. Nobody is asked about
+    // somebody who isn't there any more.
+    assert_eq!(says(), [Yes, No, Asked, NotNow, NotNow]);
+    assert_eq!(newest_event(&b), at);
+    turn(&b, false);
+    assert_eq!(says(), [Yes, No, Yes, Yes, Yes]);
+}
+
+/// The question can be turned on in the middle of their work, and then nobody was asked about
+/// them. If they are retired after that, they have to stop all the same.
+#[test]
+fn whoever_was_on_shift_when_they_were_retired_still_has_to_stop() {
+    let (b, a) = bench();
+    let there = folder(&b, "there");
+    signs_on(&b, &a, &there, Some("run-1"));
+    retire(&b, &a);
+    let asks = |run| {
+        let from = from(&there, Some(run));
+        b.store
+            .name_in_folder("agent-a", &there, None, &from)
+            .unwrap()
+    };
+    assert_eq!(asks("run-1"), NameCounts::Yes);
+    assert_eq!(asks("run-2"), NameCounts::NotNow);
 }
 
 /// Somebody can leave many such folders behind, and each would be a question.

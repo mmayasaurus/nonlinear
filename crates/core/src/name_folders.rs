@@ -1,6 +1,7 @@
 //! Names that stand in the file `.fleet-agent` of a folder. Such a file can come along with
 //! somebody else's repository, and whoever started there would be signed on under that name. So
-//! the owner is asked, once for each folder and name, and what they say is kept here.
+//! the owner is asked, once for each folder and name, and what they say is kept here. They have
+//! to turn that on.
 //!
 //! This is no wall against an agent. Every program of the owner can do what `non` does. It is
 //! there so that a file alone never says who somebody is.
@@ -27,15 +28,18 @@ use crate::sizes::{PATH, SHORTER, at_most};
 use crate::store::SYSTEM;
 use crate::{Actor, CoreError, Ctx, Ms, NameCounts, NameFolder, NameFolders, Spot, Store, Tx};
 
-/// The setting that says whether the owner is asked. On until they turn it off.
+/// The setting that says whether the owner is asked. Off until they turn it on.
 const ASKING: &str = "ask_about_folders";
 
 /// How many of these questions can be open at once. Whoever fills a disk with such folders
 /// shouldn't fill the owner's list too.
 const OPEN: i64 = 50;
 
+/// The two answers, and what each does. A choice has that in its second line.
 const YES: &str = "Yes, that is them";
+const AFTER_A_YES: &str = "The agent goes on under this name by itself.";
 const NO: &str = "No";
+const AFTER_A_NO: &str = "Nobody works under this name there.";
 
 /// What can be said about a name in a folder, as it is asked.
 struct Asked<'a> {
@@ -215,21 +219,21 @@ pub(crate) fn of_asks(conn: &Connection, asks: &[i64]) -> Result<Vec<NameFolder>
     )
 }
 
-/// What is asked about a folder. The first line is ours, and all that anybody may have written
-/// is quoted below it.
+/// What is asked about a folder. Everything is ours but the two lines at the end: anybody may have
+/// written those, so they are quoted.
 pub(crate) fn question(folder: &str, in_a_repo: bool, name: &str) -> String {
     let too = match in_a_repo {
-        true => " It counts for every worktree of its repository.",
+        true => ", and every worktree of its project",
         false => "",
     };
     format!(
-        "Does the name in the file of this folder count?\n\n\
-         A program has started in a folder that you weren't asked about yet. The file \
-         \".fleet-agent\" there says who of your crew it is. Such a file can come along with \
-         somebody else's repository, so nobody works under that name there until you say yes. \
-         You are asked once for this folder and this name, and can change your answer later.{too}\n\n\
-         The folder, and below it the name in its file:\n{}",
-        quoted_from(&format!("{folder}\n{name}"), true),
+        "Is this one of your agents?\n\n\
+         An agent has started in a new folder, and a file there says who it is. Such a file can \
+         come along with somebody else's project. So Nonlinear asks you once.\n\n\
+         Your answer counts for this folder{too}. It also counts in every folder below that has no \
+         such file of its own. You can change your answer at any time.\n\n\
+         The name in the file, and below it the folder:\n{}",
+        quoted_from(&format!("{name}\n{folder}"), true),
     )
 }
 
@@ -265,22 +269,23 @@ fn whole_path(path: &Path) -> Result<&str, CoreError> {
 fn is_asking(conn: &Connection) -> Result<bool, CoreError> {
     let sql = "SELECT value FROM settings WHERE key = ?1";
     let value: Option<String> = conn.query_row(sql, [ASKING], |r| r.get(0)).optional()?;
-    // Whatever else is there, the safe one of the two counts.
-    Ok(value.as_deref() != Some("false"))
+    Ok(value.as_deref() == Some("true"))
 }
 
 fn look_up(conn: &Connection, asked: &Asked, now: Ms) -> Result<Known, CoreError> {
     let says = |says| Ok(Known::Says(says));
     let key = name_key(asked.name);
-    let sql = "SELECT id, name FROM crew WHERE name_key = ?1 AND trashed_at IS NULL";
-    let crew: Option<(i64, String)> = conn
-        .query_row(sql, [&key], |r| Ok((r.get(0)?, r.get(1)?)))
+    let sql = "SELECT id, name, trashed_at IS NOT NULL FROM crew WHERE name_key = ?1";
+    let crew: Option<(i64, String, bool)> = conn
+        .query_row(sql, [&key], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
         .optional()?;
-    // There is nobody that somebody could pass for.
-    let Some((crew, name)) = crew else {
-        return says(NameCounts::Yes);
+    let is_them = match crew {
+        // They have to hear that they were retired, whoever asked about the folder.
+        Some((id, _, true)) => was_on_shift_in(conn, id, &asked.from)?,
+        Some((id, _, false)) => is_on_shift_at(conn, id, &asked.from, now)?,
+        None => false,
     };
-    if is_on_shift_at(conn, crew, &asked.from, now)? {
+    if is_them {
         return says(NameCounts::Yes);
     }
     // There can be several, if a folder was asked about before it was in the repository. An answer
@@ -295,14 +300,34 @@ fn look_up(conn: &Connection, asked: &Asked, now: Ms) -> Result<Known, CoreError
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()?;
+    // An answer stays one, whoever has the name by now.
+    if let Some((_, Some(counts), _)) = row {
+        return says(match counts {
+            true => NameCounts::Yes,
+            false => NameCounts::No,
+        });
+    }
+    let Some((_, name, is_retired)) = crew else {
+        // There is nobody that somebody could pass for.
+        return says(NameCounts::Yes);
+    };
+    if !is_asking(conn)? {
+        return says(NameCounts::Yes);
+    }
     match row {
-        Some((_, Some(true), _)) => says(NameCounts::Yes),
-        Some((_, Some(false), _)) => says(NameCounts::No),
-        _ if !is_asking(conn)? => says(NameCounts::Yes),
-        Some((_, None, true)) => says(NameCounts::Asked),
-        Some((id, None, false)) => Ok(Known::Again(id)),
+        Some((_, _, true)) => says(NameCounts::Asked),
+        // Whoever goes by such a name is told to stop working, and a file alone mustn't do that.
+        // But the owner isn't asked about somebody whom they have retired.
+        _ if is_retired => says(NameCounts::NotNow),
+        Some((id, _, false)) => Ok(Known::Again(id)),
         None => Ok(Known::New(name)),
     }
+}
+
+/// Whether the run that asks was ever on shift as this crew member.
+fn was_on_shift_in(conn: &Connection, crew: i64, spot: &Spot) -> Result<bool, CoreError> {
+    let sql = "SELECT EXISTS(SELECT 1 FROM sessions WHERE crew_id = ?1 AND external_id = ?2)";
+    Ok(conn.query_row(sql, params![crew, spot.run], |r| r.get(0))?)
 }
 
 fn open_questions(conn: &Connection) -> Result<i64, CoreError> {
@@ -314,9 +339,13 @@ fn open_questions(conn: &Connection) -> Result<i64, CoreError> {
 /// Asks the owner about a crew member's name in a folder.
 fn ask(tx: &Tx, asked: &Asked, name: &str) -> Result<(), CoreError> {
     let text = question(asked.folder, asked.repo.is_some(), name);
+    let choices = json!([
+        format!("{YES}\n{AFTER_A_YES}"),
+        format!("{NO}\n{AFTER_A_NO}")
+    ]);
     tx.conn.execute(
         "INSERT INTO asks(question, choices, asked_at) VALUES(?1, ?2, ?3)",
-        params![text, json!([YES, NO]).to_string(), tx.now],
+        params![text, choices.to_string(), tx.now],
     )?;
     let ask = tx.conn.last_insert_rowid();
     tx.conn.execute(

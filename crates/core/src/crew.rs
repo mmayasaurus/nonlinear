@@ -1019,7 +1019,9 @@ fn belongs_to<'a>(sessions: &'a [Session], spot: &Spot) -> Option<&'a Session> {
 /// Whether this crew member is on shift where a request comes from, and that can be the run that
 /// asks. Also if its conversation was cleared a moment ago and goes on there, or if it waits to get
 /// its place back. If its run is over, it isn't, and neither is it by a single command that was
-/// given its name. This notes nothing.
+/// given its name. A shift that somebody began by name and without a run is there for whoever
+/// comes next: nobody can tell whether that is the same one, and to ask would throw out whoever
+/// it is. This notes nothing.
 pub(crate) fn is_on_shift_at(
     conn: &Connection,
     crew: i64,

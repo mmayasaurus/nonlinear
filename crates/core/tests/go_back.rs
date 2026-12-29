@@ -1122,6 +1122,7 @@ fn name_counts(p: &Place, folder: &str) -> NameCounts {
 #[test]
 fn nobody_is_asked_about_a_folder_while_nonlinear_goes_back() {
     let p = place();
+    p.store.ask_about_folders(&owner_ctx(), true).unwrap();
     let snapshot = worked(&p.store, p.top.path());
     p.clock.advance(61_000);
     let before: i64 = one(&p.store, "SELECT count(*) FROM asks");
@@ -1138,6 +1139,7 @@ fn nobody_is_asked_about_a_folder_while_nonlinear_goes_back() {
 #[test]
 fn what_the_owner_said_about_folders_is_that_of_the_backup() {
     let mut p = place();
+    p.store.ask_about_folders(&owner_ctx(), true).unwrap();
     worked(&p.store, p.top.path());
     let answer = |p: &Place, counts| {
         let id = p.store.name_folders().unwrap().folders[0].id;

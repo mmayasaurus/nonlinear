@@ -884,6 +884,13 @@ async fn whether_a_name_in_a_folder_counts() {
         repo: Some(folder.join(".git")),
     };
     let counts = async |who: &Agent| -> NameCounts { ask(&s, who, name_in("agent-a")).await };
+    let folders =
+        async || -> NameFolders { ask(&s, &window, Op::Window(WindowOp::NameFolders)).await };
+    let turned = |on| Op::Window(WindowOp::AskAboutFolders { on });
+    // Off until the owner turns it on.
+    assert!(!folders().await.ask);
+    assert_eq!(counts(&reader).await, NameCounts::Yes);
+    let () = ask(&s, &window, turned(true)).await;
     assert_eq!(counts(&reader).await, NameCounts::Asked);
     // Also with somebody else's key, and that is no work of theirs: nobody comes on shift.
     assert_eq!(counts(&b.at(&folder)).await, NameCounts::Asked);
@@ -897,9 +904,8 @@ async fn whether_a_name_in_a_folder_counts() {
     let [asked] = open.as_slice() else {
         panic!("{open:?}");
     };
-    assert_eq!(asked.choices, ["Yes, that is them", "No"]);
-    let folders =
-        async || -> NameFolders { ask(&s, &window, Op::Window(WindowOp::NameFolders)).await };
+    let answers = asked.choices.iter().map(|choice| choice.lines().next());
+    assert!(answers.eq([Some("Yes, that is them"), Some("No")]));
     let now = folders().await;
     assert!(now.ask);
     assert_eq!(asked.folder.as_ref(), now.folders.first());
@@ -927,7 +933,7 @@ async fn whether_a_name_in_a_folder_counts() {
         issue: asked.id.to_string(),
         answer: Some(yes.clone()),
     };
-    let off = Op::Window(WindowOp::AskAboutFolders { on: false });
+    let off = turned(false);
     for who in [&reader, &a.at(&folder), &b] {
         for op in [say(true), answer(&yes), off.clone()] {
             assert_eq!(refused(&s, who, op).await, "403");

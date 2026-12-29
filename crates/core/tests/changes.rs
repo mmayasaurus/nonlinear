@@ -1175,6 +1175,14 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         program_run: None,
         settings: None,
     };
+    let (on, off) = (
+        "You are asked about new folders",
+        "You aren't asked about new folders",
+    );
+    says(
+        &|| b.store.ask_about_folders(&owner(), true).unwrap(),
+        &[("owner", "folders.ask", off, on)],
+    );
     let asked = b
         .store
         .name_in_folder("agent-b", Path::new("/work"), None, &nobody);
@@ -1193,10 +1201,6 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             &[("owner", "folder.name", before, after)],
         );
     }
-    let (on, off) = (
-        "You are asked about new folders",
-        "You aren't asked about new folders",
-    );
     says(
         &|| b.store.ask_about_folders(&owner(), false).unwrap(),
         &[("owner", "folders.ask", on, off)],

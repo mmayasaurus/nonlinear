@@ -385,6 +385,7 @@ fn left_of(b: &Bench, word: &str) -> Vec<String> {
 #[test]
 fn a_folder_that_was_asked_about_goes_with_the_issue_that_it_is_called_like() {
     let b = Bench::quick();
+    b.store.ask_about_folders(&owner_ctx(), true).unwrap();
     agent_in(&b, "agent-a", &[]);
     let id = b.issue(&format!("Find the {WORD}"));
     let branch = b.store.view_issue(&id).unwrap().branch_name;
@@ -450,7 +451,7 @@ fn a_folder_that_was_asked_about_goes_with_the_issue_that_it_is_called_like() {
     let [of_the_repo, gone, closed] = &texts.unwrap()[..] else {
         panic!("not three of them")
     };
-    let end = "\n> /work/repo/.git\n> agent-a";
+    let end = "\n> agent-a\n> /work/repo/.git";
     assert!(of_the_repo.ends_with(end), "{of_the_repo}");
     let nothing = "This was about a folder whose name was removed for good.";
     assert_eq!([gone, closed], [nothing; 2]);
@@ -465,6 +466,7 @@ fn a_folder_that_was_asked_about_goes_with_the_issue_that_it_is_called_like() {
 #[test]
 fn a_question_about_a_folder_keeps_its_name_when_a_file_is_removed_that_was_called_so() {
     let b = Bench::quick();
+    b.store.ask_about_folders(&owner_ctx(), true).unwrap();
     let a = agent_in(&b, "agent-a", &[]);
     let id = b.issue("An issue");
     attach(&b, &a.ctx(), &id, "agent-a", b"1");
