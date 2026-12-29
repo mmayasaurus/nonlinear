@@ -670,24 +670,28 @@ fn while_waiting(
         let (got, started, ended) = waiting
             .join()
             .map_err(|_| Stop::Wrong("The kit itself broke off.".into()))?;
-        let full = wait > 0 && ended.duration_since(started) >= Duration::from_secs(wait);
-        if full
-            && matches!(&got, Ok(reply) if reply.frames.is_empty())
-            && changed.duration_since(started) >= Duration::from_secs(wait)
-        {
-            // A carrier called directly may have no timeout of its own.
-            if changing.duration_since(started) > LONG || changed.duration_since(changing) > LONG {
-                return wrong("the home couldn't get through while a request waited");
-            }
-            return not_looked_at("the wait may have ended before the change. Try again");
-        }
-        Ok((
-            got,
-            Waited {
-                after_change: ended.duration_since(changed),
-                full,
-            },
-        ))
+        let nothing = matches!(&got, Ok(reply) if reply.frames.is_empty());
+        let times = [started, changing, changed, ended];
+        let waited = waited(times, Duration::from_secs(wait), nothing)?;
+        Ok((got, waited))
+    })
+}
+
+/// What the times say: when the reader began to wait, when the home began its change and had
+/// made it, and when the reader had its answer. `nothing` if that was no frame.
+fn waited(times: [Instant; 4], wait: Duration, nothing: bool) -> Result<Waited, Stop> {
+    let [started, changing, changed, ended] = times;
+    // Whatever the reader was given. A carrier called directly may have no timeout of its own.
+    if changing.duration_since(started) > LONG || changed.duration_since(changing) > LONG {
+        return wrong("the home couldn't get through while a request waited");
+    }
+    let full = !wait.is_zero() && ended.duration_since(started) >= wait;
+    if full && nothing && changed.duration_since(started) >= wait {
+        return not_looked_at("the wait may have ended before the change. Try again");
+    }
+    Ok(Waited {
+        after_change: ended.duration_since(changed),
+        full,
     })
 }
 
@@ -883,26 +887,74 @@ pub(crate) fn a_box_takes_no_frame_to_all_and_a_log_no_other(kit: &Kit) -> Seen 
     Ok(())
 }
 
-// A single slow answer says nothing. Look for a large difference every time,
-// alternating which place is asked about first.
+/// Asks about both in turns, and compares the fastest answer of each: a busy computer only ever
+/// adds time. Four times at least, or one slow answer could hide that the other place is always
+/// slower. If they still differ, it goes on, so that a slow moment counts for nothing.
 pub(crate) fn same_time<T>(
     here: &T,
     away: &T,
     timed: impl Fn(&T) -> Result<Duration, Stop>,
 ) -> Seen {
-    for i in 0..8 {
-        let (here, away) = if i % 2 == 0 {
-            (timed(here)?, timed(away)?)
-        } else {
-            let away = timed(away)?;
-            (timed(here)?, away)
-        };
-        if here.abs_diff(away) < Duration::from_millis(35) {
-            break;
+    let mut fastest = [Duration::MAX; 2];
+    for i in 0..32 {
+        // Who comes first changes, too.
+        for which in [i % 2, 1 - i % 2] {
+            fastest[which] = fastest[which].min(timed([here, away][which])?);
         }
-        if i == 7 {
-            return wrong("a stranger can tell the places apart by the time it takes to answer");
+        if i >= 3 && fastest[0].abs_diff(fastest[1]) < Duration::from_millis(35) {
+            return Ok(());
         }
     }
-    Ok(())
+    wrong("a stranger can tell the places apart by the time it takes to answer")
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use super::*;
+
+    fn seconds(n: u64) -> Duration {
+        Duration::from_secs(n)
+    }
+
+    #[test]
+    fn a_home_that_was_held_up_counts_whatever_the_reader_was_given() {
+        let start = Instant::now();
+        let at = |[a, b, c, d]: [u64; 4]| [a, b, c, d].map(|n| start + seconds(n));
+        for nothing in [false, true] {
+            let held_up = waited(at([0, 1, 33, 35]), seconds(35), nothing);
+            assert!(matches!(held_up, Err(Stop::Wrong(_))), "nothing: {nothing}");
+        }
+        let fine = waited(at([0, 1, 2, 3]), seconds(35), false).unwrap();
+        assert_eq!((fine.after_change, fine.full), (seconds(1), false));
+        let late = waited(at([0, 25, 36, 36]), seconds(35), true);
+        assert!(matches!(late, Err(Stop::NotLookedAt(_))));
+    }
+
+    /// Asks two places that answer after these times, over and over.
+    fn told_apart(here: &[u64], away: &[u64]) -> bool {
+        let asked = RefCell::new([0, 0]);
+        let seen = same_time(&0, &1, |which: &usize| {
+            let times = [here, away][*which];
+            let n = &mut asked.borrow_mut()[*which];
+            *n += 1;
+            Ok(Duration::from_millis(times[(*n - 1) % times.len()]))
+        });
+        seen.is_err()
+    }
+
+    #[test]
+    fn one_slow_answer_never_hides_that_the_other_place_is_always_slower() {
+        assert!(told_apart(&[1], &[71]));
+        assert!(told_apart(&[80, 1, 1, 90, 1], &[71]));
+        assert!(told_apart(&[71], &[1, 1, 1, 80]));
+    }
+
+    #[test]
+    fn a_busy_computer_makes_no_difference_between_two_places() {
+        assert!(!told_apart(&[1], &[1]));
+        assert!(!told_apart(&[200, 90, 5], &[10, 300, 150, 60]));
+        assert!(!told_apart(&[1], &[90, 90, 90, 90, 90, 90, 90, 90, 90, 1]));
+    }
 }
