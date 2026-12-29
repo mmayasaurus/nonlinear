@@ -301,6 +301,8 @@ Task 1 is one builder for a few days, and nobody else touches `parts/`, `prefs.r
 
 ### Task 1: One table for all settings, easy first, and the little "i"
 
+*(The guide, 2026-12-29: this task goes first, and [the guide](2026-12-29-the-guide.md) waits for it. Its articles name a setting by its `id` and take its name, its sentence and its page from this table, and a word from `web/src/words/about.ts`. So an `id` and a word stay for ever. `GONE` says what an old `id` is called now. In `about.ts` a word that is called something else now keeps the old one in `was: string[]`, and `no_word_disappears` compares with the list of the last version, as the test for `GONE` does. The guide's Task 2 adds a mark to that list, "used in the guide only", and such a word needs no "i" on a page. The "i" keeps its one sentence. How to do something is the article's.)*
+
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 20 adds "What does this mean here?" for any marked words, and its Task 28 the switch "Only issues, no AI" and the line at the old place of whatever moved, which it reads from `GONE` here.*
 
 **Waits for:** 1b's Tasks 9 to 18b, because it changes pages that are being built. **Has to be in before** 1b's Task 20: from then on names of settings are in a real database.
@@ -542,6 +544,8 @@ the_workflow_has_no_secret              # reads release.yml: only contents: read
 
 ### Task 5: New versions
 
+*(The guide, 2026-12-29: as drawn in `GuideNew`, each line of "What is new" leads to an article of [the guide](2026-12-29-the-guide.md) by its ID, and its head to the book in Docs. In the signed `news` a line ends with `[Read more](guide:claims)`, the form that the articles have for a link, and the script that writes the news from the notes refuses an ID that no article of this version has. A line without one, or with one that this Mac doesn't know, is shown as plain words. The same holds for the head as long as Docs isn't built. The articles come with each version, so they always fit the one that runs.)*
+
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 28 asks for one first choice for "Look for new versions" here and in "One page, several plans", adds "Only versions that are a week old", and lets "What is new" begin with what moved (`GONE`).*
 
 **Waits for:** Task 4, which has made the second key and signed a file for updates with it, and 1b's going back to a backup.
@@ -680,6 +684,8 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 
 ### Task 10: Examples, and a setup as a file
 
+*(The guide, 2026-12-29: an example says for whom it is and what it sets, and no more. "More about this" leads to its article in [the guide](2026-12-29-the-guide.md).)*
+
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 28, Step 4, makes "Only issues, no AI" a switch that can be turned at any time.*
 
 **Files:** Create: `crates/core/src/{examples,setup_file}.rs`, `crates/core/examples/*.json`. Test: `crates/core/tests/setup_file.rs`. **Interfaces, consumes:** `way_file` of the plan for ways of working, whose form it takes into its own; the instructions of the same plan. **Produces,** pure: `setup_file::write(settings, ways, texts: &[Ticked]) -> String`; `setup_file::read(text: &str) -> Result<ReadSetup, Vec<SetupProblem>>`; `ReadSetup { wanted: Vec<Wanted>, ways: Vec<Way>, texts: Vec<OutsideText>, asks: Vec<Ask> }`; `examples::all() -> &[Example]` with `Example { name, for_whom, file }`.
@@ -702,12 +708,16 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 
 ### Task 11: The practice project
 
+*(The guide, 2026-12-29: once this is there, it is where "Show me" in [the guide](2026-12-29-the-guide.md) runs, and where a helper who hasn't seen the code tries what an article says.)*
+
 **Files:** Create: `crates/core/src/practice.rs`. Modify: `NNNN_setup.sql` (`teams.practice_since`), `settings.rs` (`practice.agents`, at first no), `next.rs`, `search.rs`, `stats.rs`, `inbox.rs`, `overlaps.rs`, `duplicates.rs`, the phone's bundles. Test: `crates/core/tests/practice.rs`. **Interfaces, produces:** `Store::add_practice(&self, ctx: &Ctx) -> Result<i64, CoreError>`; `Store::put_practice_away(&self, ctx: &Ctx, move_out: &[String]) -> Result<Vec<i64>, CoreError>`; `practice::next_act(so_far: &[Seen]) -> Option<Act>`, pure: what "Agent one" does next, from a list in the code (`Takes`, `Asks`, `WantsToRun { text }`, `HandsIn`, `Mends`); `practice::small_copy(&self, to: &Path) -> Result<PathBuf, CoreError>`, a folder with the practice project alone and two backups.
 
 - [ ] **Step 1: Write the failing tests:** "Agent one" goes on only after what somebody does, without a model, an account or the internet, says "Made up" at each step, and can be stopped, sent back and begun anew; the text that it "wants to run" is never handed to anything that starts programs, whichever button is pressed; "stop all of them" in there names the real agents that are at work and leaves them; going back to a backup happens in the small copy only, in a window of its own, and the real board is the same byte for byte; it is a team of its own with a project "Practice", whose letters are `TRY`, or the next free ones; twelve made-up issues in every status, a question, a check with its proof, a stuck one, two that block each other, and comments of "Agent one" and "Agent two", who aren't in the crew and can't sign on; no real number is used up; it wears a mark on every screen and says "Made up" beside its name; at first no real agent gets anything of it from `next`, a brief, a warning about the same files or a likely duplicate, and `non view TRY-3` says what it is; it isn't in the statistics, a notice, the badge, the phone or an export; what the owner does in it works like the real thing, with undo; it can be made anew at any time, also beside an older one. **With "Agents may work in it, too"** they get it from `next` and can claim in it like anywhere, and it still isn't in the statistics. **Away with one press:** it goes to the trash as a team does, all of it and nothing else. Issues that the owner wrote in there are named first, with "Move them to a real team". If an agent works in it, putting it away names the agent and ends the claim after the press, as for every team.
 - [ ] **Step 2: Run, implement, run.** Each place that leaves it out asks one function, `is_practice(team)`. **Commit:** `git commit -m "core: add a practice project that real work never meets by itself"`
 
 ### Task 12: The pages of the setup
+
+*(The guide, 2026-12-29: a page of the setup stays at one sentence. Behind the "i" is the word, and behind "More about this" the article. Each chapter names its article in [the guide](2026-12-29-the-guide.md), and a test says which don't. The last page says once where the "?" is. When `welcome/` goes, what its article `first-start` says goes into the articles of the setup.)*
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 28, Step 4, keeps 1b's question for a second backup folder in the setup, at the end of its first pages.*
 
