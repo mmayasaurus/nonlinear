@@ -21,7 +21,8 @@ export interface Span {
 }
 
 export type Bar =
-  | { kind: 'project'; id: string; project: ProjectView | null; span: Span; late: number; count: number }
+  /** `lateOnes`: how many of its issues are late. A folded project says so in their place. */
+  | { kind: 'project'; id: string; project: ProjectView | null; span: Span; late: number; count: number; lateOnes: number }
   | { kind: 'issue'; id: string; row: PlannedRow; span: Span; late: number }
   /** The issues of a project that have no date at all. */
   | { kind: 'loose'; id: string; rows: PlannedRow[] }
@@ -45,12 +46,15 @@ const isOver = ({ state }: ProjectView) => state === 'completed' || state === 'c
 /** The lines of the timeline: each project with its issues below it, in the order of the view.
     The issues without a date are one line at its end. */
 export function bars(groups: readonly Group[], projects: readonly ProjectView[], today: string): Bar[] {
+  const known = new Set(projects.map(({ id }) => id))
   const by = new Map<number | null, PlannedRow[]>()
   for (const { rows } of groups) {
     for (const row of rows) {
-      const its = by.get(row.project)
+      // A project that nobody knows any more has no name here, but its issues are there.
+      const project = row.project !== null && known.has(row.project) ? row.project : null
+      const its = by.get(project)
       if (its) its.push(row)
-      else by.set(row.project, [row])
+      else by.set(project, [row])
     }
   }
   const ofProject = (project: ProjectView | null): Bar[] => {
@@ -58,7 +62,7 @@ export function bars(groups: readonly Group[], projects: readonly ProjectView[],
     const rows = by.get(id) ?? []
     const key = projectKey(id)
     const late = project?.due_on != null && !isOver(project) ? Math.max(0, daysTo(today, project.due_on)) : 0
-    const lines: Bar[] = [{ kind: 'project', id: key, project, span: spanOf(project ?? { due_on: null }, today), late, count: rows.length }]
+    const lines: Bar[] = [{ kind: 'project', id: key, project, span: spanOf(project ?? { due_on: null }, today), late, count: rows.length, lateOnes: rows.filter((row) => isOverdue(row, today)).length }]
     const loose: PlannedRow[] = []
     for (const row of rows) {
       const span = spanOf(row, today)
@@ -68,11 +72,7 @@ export function bars(groups: readonly Group[], projects: readonly ProjectView[],
     if (loose.length > 0) lines.push({ kind: 'loose', id: `${key} loose`, rows: loose })
     return lines
   }
-  const known = new Set<number | null>(projects.map(({ id }) => id))
-  // A project that nobody knows any more has no name here, but its issues are there.
-  const others = [...by].filter(([id]) => !known.has(id)).flatMap(([, rows]) => rows)
-  by.set(null, others)
-  return [...projects.flatMap(ofProject), ...(others.length > 0 ? ofProject(null) : [])]
+  return [...projects.flatMap(ofProject), ...(by.has(null) ? ofProject(null) : [])]
 }
 
 /** The issues of no project are folded under this number. No project has it. */
@@ -110,10 +110,35 @@ export function shiftedSpan(span: Span, days: number, which: Which): Span {
   return { from, to: from !== null && moved < from ? from : moved, begin, end: 'due' }
 }
 
-/** The change that moves an issue or a project, or `null` if nothing moves. */
+/** Both dates are there, and the due one is before the start. Only one's own doing elsewhere, or
+    an agent's, can bring that about. The bar is one day then, on the due date. */
+export function isUpsideDown({ starts_on = null, due_on }: Planned): boolean {
+  return starts_on !== null && due_on !== null && due_on < starts_on
+}
+
+/** Where only the end moves, whether it would still be before the start then. */
+function endsTooEarly({ starts_on = null, due_on }: Planned, now: Span, which: Which): boolean {
+  return which === 'end' && isUpsideDown({ starts_on, due_on }) && now.to !== null && isUpsideDown({ starts_on, due_on: now.to })
+}
+
+/** Why nothing moves, in words. `null` if something does, or if nobody asked for anything. */
+export function whyNot(what: PlannedRow | ProjectView, days: number, which: Which, today: string): string | null {
+  const before = spanOf(what, today)
+  if (!movable(before)[which]) return 'It has no date there that can be moved.'
+  const now = shiftedSpan(before, days, which)
+  const name = 'title' in what ? what.id : what.name
+  const day = (on: string | null | undefined) => dayInWords(on ?? '', today, 'plain')
+  if (endsTooEarly(what, now, which)) return `${name} would be due ${day(now.to)}, before it starts on ${day(what.starts_on)}, so nothing was moved.`
+  if (days < 0 && which === 'end' && before.from !== null && before.to === before.from) return `${name} ends on the day it begins, so its end can’t go back any further.`
+  return null
+}
+
+/** The change that moves an issue or a project, or `null` if nothing moves. An end that would be
+    before the start is never sent. */
 export function shifted(what: PlannedRow | ProjectView, days: number, which: Which, today: string): Edit | null {
   const before = spanOf(what, today)
   const now = shiftedSpan(before, days, which)
+  if (endsTooEarly(what, now, which)) return null
   const start: Change[] = before.begin === 'planned' && now.from !== before.from ? [{ field: 'starts_on', from: what.starts_on ?? null, to: now.from }] : []
   const due: Change[] = now.end === 'due' && now.to !== what.due_on ? [{ field: 'due_on', from: what.due_on, to: now.to }] : []
   // An end that is only drawn at today isn't a date yet. Where it doesn't move, it stays none.

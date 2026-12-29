@@ -11,7 +11,7 @@ import { useLook } from '../theme/look.ts'
 import type { Edit } from '../wire/Edit.ts'
 import type { ProjectView } from '../wire/ProjectView.ts'
 import { asked, howMany } from './asked.ts'
-import { known as usuallyKnown, manyPlanned, planned, projects as someProjects, today } from './plan-samples.ts'
+import { known as usuallyKnown, manyPlanned, planned, projects as someProjects, today, undated } from './plan-samples.ts'
 import './issues.css'
 
 /** What the tests read here and give to the screen, as `window.plan`. */
@@ -47,7 +47,8 @@ function changedProject(project: ProjectView, edits: readonly Edit[]): ProjectVi
 
 /** The calendar as big as the window: `gallery.html?only=calendar`. `rows=5000` has so many
     issues, `region=en-AT` a week that begins on Monday, and `finished=none` shows nothing that is
-    finished. `project=1` is the place of one project. With `off` the server is away, and with
+    finished. `project=1` is the place of one project, `zoom=week` begins with a week, and with `undated`
+    nothing has a date. With `off` the server is away, and with
     `slow` nothing answers, so what is changed by hand is only sent. The tests make changes of
     agents with the event `gallery-edit`. */
 export function PlanCalendar() {
@@ -64,10 +65,11 @@ function Plan({ what }: { what: 'calendar' | 'timeline' }) {
   useLook(asked())
   const count = howMany(from.get('rows'))
   const only = Number(from.get('project'))
-  const [rows, setRows] = useState<readonly PlannedRow[]>(() => (from.has('empty') ? [] : count > 0 ? manyPlanned(count) : planned))
-  const [projects, setProjects] = useState<readonly ProjectView[]>(() => someProjects.filter(({ id }) => (only > 0 ? id === only : what === 'timeline' || id <= 2)))
+  const [rows, setRows] = useState<readonly PlannedRow[]>(() => (from.has('empty') ? [] : from.has('undated') ? undated : count > 0 ? manyPlanned(count) : planned))
+  const [projects, setProjects] = useState<readonly ProjectView[]>(() => someProjects.filter(({ id }) => (only > 0 ? id === only : what === 'timeline' || id <= 2)).map((one) => (from.has('undated') ? { ...one, starts_on: null, due_on: null } : one)))
   const [view, setView] = useState<View>({ ...usualView, finished: from.get('finished') === 'none' ? 'none' : 'all' })
   const [off, setOff] = useState<string | null>(from.has('off') ? 'Not while Nonlinear doesn’t answer' : null)
+  const [zoom, setZoom] = useState(from.get('zoom') ?? 'month')
   const [folded, setFolded] = useState<readonly number[]>(what === 'timeline' ? [4, 5] : [])
   const known: Known = { ...usuallyKnown, projects: usuallyKnown.projects.map((one) => projects.find(({ id }) => id === one.id) ?? one) }
   const tests = useForTests(rows, projects, (given) => {
@@ -107,13 +109,22 @@ function Plan({ what }: { what: 'calendar' | 'timeline' }) {
           {what === 'calendar' ? (
             <Calendar
               {...shared}
+              zoom={zoom === 'week' ? 'week' : 'month'}
+              onZoom={setZoom}
               onTrash={(ids) => {
                 tests.trashed.push(ids)
                 setRows((now) => now.filter(({ id }) => !ids.includes(id)))
               }}
             />
           ) : (
-            <Timeline {...shared} folded={folded} onFolded={setFolded} />
+            <Timeline
+              {...shared}
+              zoom={zoom === 'week' || zoom === 'quarter' ? zoom : 'month'}
+              onZoom={setZoom}
+              folded={folded}
+              onFolded={setFolded}
+              onDates={() => { say('This would ask for a project and its dates') }}
+            />
           )}
         </main>
         <Toasts />

@@ -64,6 +64,12 @@ test('a day before the start is found, and the start can come along', () => {
   expect(said(toDay([none], none, '2026-12-30').withStarts)).toEqual(['TST-3: starts_on "2027-01-02" > "2026-12-30", due_on null > "2026-12-30"'])
 })
 
+test('if nothing moves, it says so, and names what stayed out', () => {
+  const [held, none] = [issue('TST-1', '2026-12-28'), issue('TST-2', null)]
+  expect(moveSaid(toDay([held, none], held, '2026-12-28'), '2026-12-26')).toBe('Nothing was moved. TST-2 has no date, so it stayed as it was.')
+  expect(moveSaid(toDay([held], held, '2026-12-28'), '2026-12-26')).toBe('Nothing was moved.')
+})
+
 test('what others did meanwhile is named, and then nothing moves', () => {
   const [a, b] = [issue('TST-1', '2026-12-28'), issue('TST-2', '2026-12-29')]
   expect(changedMeanwhile([a, b], [b, a])).toBeNull()

@@ -1,4 +1,4 @@
-import { useRef, type CSSProperties, type ReactElement } from 'react'
+import { useRef, useState, type CSSProperties, type ReactElement } from 'react'
 import { useDrop } from 'react-aria/useDrop'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
@@ -6,7 +6,7 @@ import { useDragAndDrop } from 'react-aria-components/useDragAndDrop'
 import { Grip, StatusMark } from '../../icons/marks.tsx'
 import { dayInWords } from '../../parts/ago.tsx'
 import '../../parts/after-drag.ts'
-import { Button } from '../../parts/button.tsx'
+import { Button, IconButton } from '../../parts/button.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { TickBox } from '../../parts/tick.tsx'
@@ -15,8 +15,9 @@ import type { IssueRow } from '../../wire/IssueRow.ts'
 import { finishes } from '../issues/flags.ts'
 import type { useRows } from '../issues/rows.ts'
 import type { Known } from '../issues/view.ts'
-import { issues as counted, rowSaid, statusOf } from '../issues/words.tsx'
+import { Face, issues as counted, rowSaid, statusOf } from '../issues/words.tsx'
 import type { OneDay } from './by-day.ts'
+import { moreKey } from './keys.ts'
 
 /** What an issue is while it is dragged. Nothing else can be dropped on a day. */
 const KIND = 'nonlinear-issue'
@@ -58,13 +59,16 @@ export function useDragging(rows: readonly IssueRow[], { onTake, onEnd, countOf,
 }
 
 /** For a place that takes what is held, such as a day. It is no list of React Aria that takes
-    it: such a list chooses what was dropped, and then a press on an issue wouldn't open it. */
-export function useTaking(label: string, isHeld: boolean, onDrop: () => void) {
+    it: such a list chooses what was dropped, and then a press on an issue wouldn't open it.
+    `onDrop` hears which issues came down. They can also be from another window. */
+export function useTaking(label: string, isHeld: boolean, onDrop: (ids: Promise<string[]>) => void) {
   const ref = useRef<HTMLDivElement>(null)
   const { dropProps, isDropTarget } = useDrop({
     ref,
     getDropOperation: (types) => (types.has(KIND) ? 'move' : 'cancel'),
-    onDrop,
+    onDrop: ({ items }) => {
+      onDrop(Promise.all(items.flatMap((item) => (item.kind === 'text' && item.types.has(KIND) ? [item.getText(KIND)] : []))))
+    },
   })
   return {
     ref,
@@ -104,8 +108,8 @@ interface DayProps {
   isStop: boolean
   list: ReturnType<typeof useRows>['list']
   dragging: Dragging
-  /** What is held came down here. */
-  onDrop: () => void
+  /** These came down here. */
+  onDrop: (ids: Promise<string[]>) => void
   onOpen: (id: string) => void
 }
 
@@ -142,7 +146,8 @@ export function Day({ one: { day, issues, more }, all, today, known, isFar, isFi
         // So that the arrow keys to the left and right are free for the other days.
         keyboardNavigationBehavior="tab"
         dragAndDropHooks={dragAndDropHooks}
-        render={(props) => <div {...props} {...(!isStop && { tabIndex: -1 })} />}
+        // A list with nothing in it isn't where Tab should stop: "3 more" below it is.
+        render={(props) => <div {...props} {...((!isStop || issues.length === 0) && { tabIndex: -1 })} />}
       >
         {(row) => (
           <GridListItem
@@ -166,7 +171,7 @@ export function Day({ one: { day, issues, more }, all, today, known, isFar, isFi
       </GridList>
       {more > 0 && (
         <span className="calendar-more" style={{ '--above': issues.length } as CSSProperties}>
-          <More name={name} more={more} isStop={isStop} known={known} onOpen={onOpen} all={all} />
+          <More day={day} name={name} more={more} isStop={isStop} known={known} onOpen={onOpen} all={all} />
         </span>
       )}
       {/* Only while something is held over this day. */}
@@ -182,14 +187,15 @@ export function markOf({ status_kind, flags }: IssueRow): string {
 
 const shortMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
-function More({ name, more, isStop, known, onOpen, all }: Pick<DayProps, 'isStop' | 'known' | 'onOpen' | 'all'> & { name: string; more: number }) {
+function More({ day, name, more, isStop, known, onOpen, all }: Pick<DayProps, 'isStop' | 'known' | 'onOpen' | 'all'> & { day: string; name: string; more: number }) {
   return (
     <IssuesMenu
       title={name}
       rows={all()}
       {...{ known, onOpen }}
+      side="left"
       button={
-        <Button look="text" size="small" label={`${String(more)} more on ${name}, show all`} excludeFromTabOrder={!isStop}>
+        <Button look="text" size="small" data-key={moreKey(day)} data-more label={`${String(more)} more on ${name}, show all`} excludeFromTabOrder={!isStop}>
           {more} more
         </Button>
       }
@@ -198,20 +204,37 @@ function More({ name, more, isStop, known, onOpen, all }: Pick<DayProps, 'isStop
 }
 
 /** Issues that have no room where they belong: a press on a button shows them all. */
-export function IssuesMenu({ title, rows, known, onOpen, button }: {
+export function IssuesMenu({ title, rows, known, onOpen, button, side = 'bottom start' }: {
   title: string
   rows: readonly IssueRow[]
   known: Known
   onOpen: (id: string) => void
   button: ReactElement
+  side?: 'bottom start' | 'left'
 }) {
+  const [isOpen, setIsOpen] = useState(false)
   return (
-    <Menu label={`${title}, ${counted(rows.length)}`} side="bottom start" width={320} head={title} button={button}>
+    <Menu
+      label={`${title}, ${counted(rows.length)}`}
+      side={side}
+      width={386}
+      isOpen={isOpen}
+      onOpenChange={setIsOpen}
+      head={
+        <>
+          <h3 className="calendar-all-title"><Words>{title}</Words></h3>
+          <span className="calendar-all-count">{counted(rows.length)}</span>
+          <IconButton icon="close" iconSize={14} size={28} label="Close" onPress={() => { setIsOpen(false) }} />
+        </>
+      }
+      button={button}
+    >
       {rows.map((row) => (
         <MenuItem
           key={row.id}
           text={row.title}
           icon={<StatusMark kind={markOf(row)} name={statusOf(row, known)} size={16} />}
+          {...(row.claim && { right: <Face name={row.claim.crew} known={known} /> })}
           onAction={() => {
             onOpen(row.id)
           }}

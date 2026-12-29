@@ -515,6 +515,29 @@ test('what somebody has written stays, and its line comes back into sight', asyn
   await expect(words).toBeFocused()
 })
 
+test('a day that somebody types stays too, and is for the line wherever that is by then', async ({ page }) => {
+  await open(page)
+  await line(page, 'LIN-2').focus()
+  await page.keyboard.press('t')
+  const day = page.getByRole('textbox', { name: 'Type a day' })
+  await expect(day).toBeFocused()
+  await page.keyboard.type('jan')
+  await agent(page, 'LIN-2', 'done')
+  await expect.poll(() => inSight(page, 'LIN-2')).toBe(true)
+  await page.keyboard.type(' 9')
+  await expect(day).toHaveValue('jan 9')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('region', { name: 'Messages' })).toContainText('LIN-2 on 2027-01-09')
+  await expect(line(page, 'LIN-2')).toBeFocused()
+  // Nobody can pick a day for what isn't there any more. The keys can still rest after the agent.
+  await expect(async () => {
+    await page.keyboard.press('t')
+    await expect(day).toBeFocused({ timeout: 300 })
+  }).toPass()
+  await agent(page, 'LIN-2', null)
+  await expect(pop(page)).toHaveCount(0)
+})
+
 test('a part of the line in sight is enough', async ({ page }) => {
   await open(page)
   await line(page, 'LIN-63').focus()

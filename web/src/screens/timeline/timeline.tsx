@@ -8,8 +8,11 @@ import { ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { dayInWords } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { later, weekBegins } from '../../parts/days.ts'
+import { Empty } from '../../parts/empty.tsx'
+import { useGoesAway } from '../../parts/hanging.ts'
 import { lettersAreShortcuts, useLines } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
+import { Segments } from '../../parts/segments.tsx'
 import { Title } from '../../parts/title.tsx'
 import { toast } from '../../parts/toast.tsx'
 import type { Color } from '../../theme/palettes.ts'
@@ -30,9 +33,9 @@ import { useRows, type Changing } from '../issues/rows.ts'
 import type { Known, View } from '../issues/view.ts'
 import { Face, issues as counted, rowSaid, statusOf, whoName } from '../issues/words.tsx'
 import '../issues/issues.css'
-import { bars, movable, NO_PROJECT, outside, shifted, shiftedSpan, spanSaid, unfolded, type Bar, type Span, type Which } from './bars.ts'
+import { bars, isUpsideDown, movable, NO_PROJECT, outside, shifted, shiftedSpan, spanOf, spanSaid, unfolded, whyNot, type Bar, type Span, type Which } from './bars.ts'
 import { barColors, colorOf, ISSUE, over, PALE, PART } from './looks.ts'
-import { leftOf, monthsIn, monthsSaid, PIXELS, weeksIn, type Scale } from './scale.ts'
+import { cutsIn, headingsIn, leftOf, middleAt, monthsSaid, numbersIn, PIXELS, turned, type Scale, type Zoom } from './scale.ts'
 import './timeline.css'
 
 export interface TimelineProps {
@@ -57,18 +60,29 @@ export interface TimelineProps {
   /** The other ways to look at the same issues, at the left of the bar. */
   ways?: ReactNode
   begins?: Begins | undefined
+  /** How much time shows at once. Without these two it is forgotten when the screen goes. */
+  zoom?: Zoom | undefined
+  onZoom?: ((zoom: Zoom) => void) | undefined
   /** The projects whose issues are folded away. Without these two it is forgotten when the
       screen goes. */
   folded?: readonly number[] | undefined
   onFolded?: ((folded: readonly number[]) => void) | undefined
   onOpen: (id: string) => void
+  /** Somebody wants to give a project its dates, while nothing here has any. */
+  onDates?: (() => void) | undefined
+  /** Instead of the lines, if the place has no project and no issue: an `Empty`. */
   empty: ReactNode
 }
 
 /** In pixels, as timeline.css has them. */
 const ROW = 37
-/** So many days after today is the middle at first: what comes is more than what was. */
-const AHEAD = 20
+/** With less room than this for the days, what stands beside a bar is shorter. */
+const NARROW = 480
+/** Less than this of a project's bar at the right edge says nothing. */
+const SLIVER = 40
+/** A bar that is shorter than this can only be taken as a whole. By the keyboard its end moves too. */
+const GRASP = 10
+const zooms = [{ id: 'week', name: 'Week' }, { id: 'month', name: 'Month' }, { id: 'quarter', name: 'Quarter' }] as const
 /** A drag of less than this is a press. */
 const PRESS = 6
 
@@ -76,6 +90,7 @@ const PRESS = 6
     draws only those in sight, and the list doesn't begin anew. */
 interface Around {
   scale: Scale
+  isNarrow: boolean
   known: Known
   today: string
   off: string | undefined
@@ -101,12 +116,14 @@ export function Timeline(props: TimelineProps) {
   const { ref: daysBox, width } = useWidth()
   /** Before anybody turns the page it goes by today, also after midnight. */
   const [middle, setMiddle] = useState<string | null>(null)
-  const pixels = PIXELS.month
-  const scale = useMemo((): Scale => {
-    // In a narrow window today would be at the edge.
-    const ahead = Math.min(AHEAD, Math.floor(width / pixels / 4))
-    return { middle: middle ?? later(today, { days: ahead }), width, pixels }
-  }, [middle, today, width, pixels])
+  const [ownZoom, setOwnZoom] = useState<Zoom>('month')
+  const zoom = props.zoom ?? ownZoom
+  const scale = useMemo((): Scale => ({ middle: middle ?? middleAt(today, zoom, width), width, pixels: PIXELS[zoom] }), [middle, today, width, zoom])
+  const setZoom = (next: Zoom) => {
+    // The day in the middle stays where it is.
+    setMiddle(scale.middle)
+    ;(props.onZoom ?? setOwnZoom)(next)
+  }
 
   // ---------- What shows ----------
 
@@ -119,7 +136,12 @@ export function Timeline(props: TimelineProps) {
     [rows, view, today, known],
   )
   const all = useMemo(() => bars(groups, projects, today), [groups, projects, today])
-  const lines = useMemo(() => unfolded(all, folded), [all, folded])
+  /** Somebody saw a bar once: from then on the days stay, also if the last date goes. */
+  const [isBegun, setIsBegun] = useState(false)
+  const hasDates = useMemo(() => isBegun || [...projects, ...rows].some((one) => spanOf(one, today).to !== null), [isBegun, projects, rows, today])
+  if (!isBegun && hasDates) setIsBegun(true)
+  const isNone = !isBegun && !hasDates
+  const lines = useMemo(() => (isNone ? [] : unfolded(all, folded)), [isNone, all, folded])
   // All of its issues count, also those that the view leaves out.
   const done = useMemo(() => {
     const counts = new Map<number | null, [number, number]>()
@@ -174,7 +196,11 @@ export function Timeline(props: TimelineProps) {
       return
     }
     const edit = shifted(before, days, which, today)
-    if (!edit) return
+    if (!edit) {
+      const stopped = whyNot(before, days, which, today)
+      if (stopped !== null) setSaid(({ at }) => ({ text: stopped, at: at + 1 }))
+      return
+    }
     send([edit])
     const to = Object.fromEntries(edit.changes.map(({ field, to }) => [field, to]))
     const moved = { ...before, ...to }
@@ -196,10 +222,7 @@ export function Timeline(props: TimelineProps) {
     const what = bar.kind === 'issue' ? bar.row : bar.kind === 'project' ? bar.project : null
     const which = shiftKey ? 'end' : 'all'
     if (off !== undefined) toast({ text: off })
-    else if (what) {
-      if (bar.kind !== 'loose' && !movable(bar.span)[which]) setSaid(({ at }) => ({ text: 'It has no date there that can be moved.', at: at + 1 }))
-      else move(what, key === 'ArrowRight' ? 1 : -1, which)
-    }
+    else if (what) move(what, key === 'ArrowRight' ? 1 : -1, which)
     return true
   }
 
@@ -219,7 +242,7 @@ export function Timeline(props: TimelineProps) {
     onChange: (what, row) => { setOpen({ what, on: row.id }) },
   })
   const filtering = { view, onView: setView, rows, known, today, showsProject }
-  const shared: Around = { scale, known, today, off, done, isFolded: (project) => folded.includes(project?.id ?? NO_PROJECT), onOpen, onMoved: move }
+  const shared: Around = { scale, isNarrow: width < NARROW, known, today, off, done, isFolded: (project) => folded.includes(project?.id ?? NO_PROJECT), onOpen, onMoved: move }
   return (
     <ClaimQuestion {...{ rows, shown, known, returnTo, off }} onEdit={send}>
       <div className="issues timeline">
@@ -232,7 +255,8 @@ export function Timeline(props: TimelineProps) {
         </div>
         <FilterBar {...filtering} found={inView} of={inPlace} />
         {lines.length > 0 && (
-          <Turner name={monthsSaid(scale)} onTurn={(by) => { setMiddle(later(scale.middle, { months: by })) }} onToday={() => { setMiddle(null) }}>
+          <Turner name={monthsSaid(scale)} step={zoom} onTurn={(by) => { setMiddle(turned(scale.middle, zoom, by)) }} onToday={() => { setMiddle(null) }}>
+            <span className="calendar-zoom"><Segments label="How much shows at once" choices={zooms} value={zoom} onChange={setZoom} /></span>
             <span className="timeline-hint">Drag a bar to move it, or its end to give it more time.</span>
           </Turner>
         )}
@@ -244,9 +268,9 @@ export function Timeline(props: TimelineProps) {
             if (!onMoveKey(event)) around.onKeyDownCapture(event)
           }}
         >
-          {lines.length === 0 ? <div className="issues-empty">{empty}</div> : (
+          {lines.length === 0 ? <div className="issues-empty">{isNone && all.length > 0 ? <NoBars off={off} onDates={props.onDates} /> : empty}</div> : (
             <>
-              <Days scale={scale} today={today} begins={begins} />
+              <Days {...{ scale, zoom, today, begins }} />
               <div className="timeline-lines">
                 <Shared value={shared}>
                   <Virtualizer layout={ListLayout} layoutOptions={{ rowSize: ROW }}>
@@ -295,6 +319,17 @@ export function Timeline(props: TimelineProps) {
 }
 
 const NOTHING: ReadonlySet<string> = new Set()
+
+/** There are projects or issues, and none has a day. */
+function NoBars({ off, onDates }: { off: string | undefined; onDates: (() => void) | undefined }) {
+  return (
+    <div className="calendar-none" ref={useGoesAway<HTMLDivElement>()}>
+      <Empty title="Nothing to draw yet" icon="timeline" {...(onDates && { actions: <Button off={off} onPress={onDates}>Give a project its dates…</Button> })}>
+        A bar goes from the day something begins to the day it is due. Give a project or an issue its dates.
+      </Empty>
+    </div>
+  )
+}
 function isSamePlan(before: ProjectView, now: PlannedRow | ProjectView | undefined): boolean {
   return now !== undefined && before.starts_on === now.starts_on && before.due_on === now.due_on
 }
@@ -324,12 +359,20 @@ function spanInWords({ from, to, begin, end }: Span, today: string): string {
   return end === 'open' ? `from ${day(from)}, ${until}` : spanSaid(from, to, today)
 }
 
+/** Both dates are there, and they can't be right. */
+function upsideDownSaid({ starts_on, due_on }: PlannedRow | ProjectView, today: string): string {
+  return `due ${dayInWords(due_on ?? '', today, 'plain')}, before it starts on ${dayInWords(starts_on ?? '', today, 'plain')}`
+}
+
 /** What VoiceOver says of a whole line. */
 function barSaid(bar: Bar, known: Known, today: string, isFolded: boolean): string {
   if (bar.kind === 'loose') return `${counted(bar.rows.length)} without dates`
   const late = bar.late > 0 && lateSaid(bar.late)
-  if (bar.kind === 'issue') return [rowSaid(bar.row, known, today), spanInWords(bar.span, today), late].filter(Boolean).join(', ')
-  return [bar.project?.name ?? 'No project', spanInWords(bar.span, today), late, counted(bar.count), isFolded ? 'folded' : 'open'].filter(Boolean).join(', ')
+  const what = bar.kind === 'issue' ? bar.row : bar.project
+  const span = what && isUpsideDown(what) ? upsideDownSaid(what, today) : spanInWords(bar.span, today)
+  if (bar.kind === 'issue') return [rowSaid(bar.row, known, today), span, late].filter(Boolean).join(', ')
+  const lateOnes = isFolded && bar.lateOnes > 0 && `${String(bar.lateOnes)} of them late`
+  return [bar.project?.name ?? 'No project', span, late, counted(bar.count), lateOnes, isFolded ? 'folded' : 'open'].filter(Boolean).join(', ')
 }
 
 // ---------- One line ----------
@@ -389,6 +432,14 @@ function Drawn({ bar }: { bar: Extract<Bar, { kind: 'project' | 'issue' }> }) {
   const isHeld = off === undefined
   const late = held ? 0 : bar.late
   const now = leftOf(today, scale) + scale.pixels / 2
+  const isProject = bar.kind === 'project'
+  if (isProject && !held && left > scale.width - SLIVER) {
+    const day = dayInWords(from ?? to, today, 'plain')
+    return <span className="timeline-ahead">{from === null ? `Until ${day}` : `From ${day}`}<Icon name="chevron" size={13} /></span>
+  }
+  // It goes on past the right edge, so its words stand on it.
+  const isCut = isProject && !isMark && right > scale.width
+  const said = held ? (isMark ? `Due ${dayInWords(to, today, 'plain')}` : spanSaid(from, to, today)) : <Beside bar={bar} part={part} isInside={isCut} />
   return (
     <>
       {isMark ? (
@@ -408,23 +459,28 @@ function Drawn({ bar }: { bar: Extract<Bar, { kind: 'project' | 'issue' }> }) {
           data-end={span.end}
           data-can={(isHeld && can.all) || undefined}
           data-held={held !== null || undefined}
-          style={{ left, width: right - left, borderColor: `var(--${color})`, background: over(color, bar.kind === 'issue' ? ISSUE : PALE) }}
+          style={{ left, width: right - left, borderColor: `var(--${color})`, background: over(color, isProject || span.begin === 'began' ? PALE : ISSUE) }}
           {...(isHeld && can.all && whole.props)}
           onClick={() => { if (bar.kind === 'issue' && !whole.wasMoved() && !end.wasMoved()) onOpen(bar.id) }}
         >
           {part > 0 && <span className="timeline-part" style={{ width: `${String(part * 100)}%`, background: over(color, PART) }} />}
-          {isHeld && can.end && <span className="timeline-end" {...end.props} />}
+          {isHeld && can.end && right - left >= GRASP && <span className="timeline-end" style={{ width: Math.min(12, (right - left) / 2 + 5) }} {...end.props} />}
         </span>
       )}
       {late > 0 && now > right && <span className="timeline-late" style={{ left: right, width: now - right }} />}
-      <span className="timeline-beside" data-late={late > 0 || undefined} style={{ left: Math.max(right, late > 0 ? now : right) + (isMark ? 8 : 9) }}>
-        {held ? (isMark ? `Due ${dayInWords(to, today, 'plain')}` : spanSaid(from, to, today)) : <Beside bar={bar} part={part} />}
-      </span>
+      {isCut ? (
+        <span className="timeline-inside" style={{ left: Math.max(left, 0) + 12, maxWidth: scale.width - Math.max(left, 0) - 18 }}>{said}</span>
+      ) : (
+        <span className="timeline-beside" data-late={late > 0 || undefined} style={{ left: late > 0 && now > right ? now + 9 : isMark ? left + scale.pixels / 2 + 15 : right + 9 }}>
+          {said}
+        </span>
+      )}
     </>
   )
 }
 
-/** Holds a bar, or its end, with the pointer. The keys are the line's own: ⌥ and the arrows. */
+/** Holds a bar, or its end, with the pointer. Esc lets go of it, and it stays where it was. The keys
+    that move it are the line's own: ⌥ and the arrows. */
 function useHolding(
   which: Which,
   what: PlannedRow | ProjectView | null,
@@ -432,79 +488,112 @@ function useHolding(
   onMoved: Around['onMoved'],
   scale: Scale,
 ) {
-  const state = useRef<{ before: PlannedRow | ProjectView | null; pixels: number }>({ before: null, pixels: 0 })
+  /** `isLetGo`: the pointer is still down, but nothing is held any more. */
+  const state = useRef<{ before: PlannedRow | ProjectView | null; pixels: number; isLetGo: boolean }>({ before: null, pixels: 0, isLetGo: false })
+  const listening = useRef<AbortController>(null)
+  useEffect(() => () => { listening.current?.abort() }, [])
+  const letGo = () => {
+    state.current.isLetGo = true
+    setHeld(null)
+  }
   const { moveProps } = useMove({
     onMoveStart: () => {
-      state.current = { before: what, pixels: 0 }
+      state.current = { before: what, pixels: 0, isLetGo: false }
+      listening.current?.abort()
+      listening.current = new AbortController()
+      const first = { capture: true, signal: listening.current.signal }
+      window.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape' || state.current.isLetGo) return
+        // It is only for this, and closes nothing else.
+        event.preventDefault()
+        event.stopPropagation()
+        letGo()
+      }, first)
+      // The system took the pointer away. Nobody has put it down there.
+      window.addEventListener('pointercancel', letGo, first)
     },
     onMove: ({ deltaX, pointerType }) => {
-      if (pointerType === 'keyboard') return
+      if (pointerType === 'keyboard' || state.current.isLetGo) return
       state.current.pixels += deltaX
       setHeld({ which, pixels: state.current.pixels })
     },
     onMoveEnd: () => {
+      listening.current?.abort()
       setHeld(null)
-      const { before, pixels } = state.current
-      if (before && Math.abs(pixels) >= PRESS) onMoved(before, Math.round(pixels / scale.pixels), which)
+      const { before, pixels, isLetGo } = state.current
+      if (before && !isLetGo && Math.abs(pixels) >= PRESS) onMoved(before, Math.round(pixels / scale.pixels), which)
     },
   })
   const props: typeof moveProps = {
     ...moveProps,
     onPointerDown: (event) => {
-      state.current.pixels = 0
+      state.current = { ...state.current, pixels: 0, isLetGo: false }
       moveProps.onPointerDown?.(event)
     },
   }
   return {
     props,
     /** Whether the press that has just ended moved something. */
-    wasMoved: () => Math.abs(state.current.pixels) >= PRESS,
+    wasMoved: () => state.current.isLetGo || Math.abs(state.current.pixels) >= PRESS,
   }
 }
 
-/** What stands behind a bar. */
-function Beside({ bar, part }: { bar: Extract<Bar, { kind: 'project' | 'issue' }>; part: number }) {
-  const { known, today } = useShared()
-  const { span: { from, to, end }, late } = bar
+const short = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+
+/** What stands behind a bar, or on it if it goes on past the edge. */
+function Beside({ bar, part, isInside }: { bar: Extract<Bar, { kind: 'project' | 'issue' }>; part: number; isInside: boolean }) {
+  const { known, today, isNarrow, isFolded } = useShared()
+  const { span: { from, to, begin, end }, late } = bar
   if (to === null) return null
+  const what = bar.kind === 'issue' ? bar.row : bar.project
+  if (what && isUpsideDown(what)) {
+    const start = dayInWords(what.starts_on ?? '', today, 'plain')
+    return late > 0 ? `${lateSaid(late)}, and due before it starts on ${start}` : `Due ${dayInWords(to, today, 'plain')}, before it starts on ${start}`
+  }
   if (late > 0) return lateSaid(late)
   const day = dayInWords(to, today, 'plain')
   if (bar.kind === 'project') {
     const state = bar.project?.state
     if (state === 'completed') return 'Finished'
     if (state === 'canceled') return 'Canceled'
-    return [end === 'open' ? 'No end yet' : `Until ${day}`, part > 0 && part < 1 && `${String(Math.floor(part * 100))}% done`].filter(Boolean).join(', ')
+    // The year stays where it has to be said.
+    const until = end === 'open' ? 'no end yet' : `until ${isNarrow && !isInside && !day.includes(',') ? short.format(Date.parse(`${to}T12:00Z`)) : day}`
+    const words = [until, part > 0 && part < 1 && `${String(Math.floor(part * 100))}% done`].filter(Boolean).join(', ')
+    // While it is folded nobody sees which of its issues are late.
+    if (bar.lateOnes === 0 || !isFolded(bar.project)) return `${words.charAt(0).toUpperCase()}${words.slice(1)}`
+    return <span><strong className="timeline-late-ones">{counted(bar.lateOnes)} {bar.lateOnes === 1 ? 'is' : 'are'} late</strong>, {words}</span>
   }
   const { claim, status_kind } = bar.row
   const isWaiting = ['triage', 'backlog', 'todo'].includes(status_kind)
   if (finishes(status_kind)) return statusOf(bar.row, known)
-  if (from === null) return `Due ${day}${isWaiting ? ', nobody has begun' : ''}`
-  return claim ? <><Face name={claim.crew} known={known} size={18} />{whoName(claim.crew)}</> : 'Nobody yet'
+  if (from === null) return `Due ${day}${isWaiting && !isNarrow ? ', nobody has begun' : ''}`
+  const began = begin === 'began' ? `, began ${dayInWords(from, today, 'plain')}` : ''
+  return claim ? <><Face name={claim.crew} known={known} size={18} />{whoName(claim.crew)}{began}</> : `Nobody yet${began}`
 }
 
 // ---------- The days ----------
 
-/** The months and the weeks above the lines, and the lines down from them. */
-function Days({ scale, today, begins }: { scale: Scale; today: string; begins: Begins }) {
-  const weeks = weeksIn(scale, begins)
+/** The months and the days above the lines, and the lines down from them. */
+function Days({ scale, zoom, today, begins }: { scale: Scale; zoom: Zoom; today: string; begins: Begins }) {
   const now = leftOf(today, scale) + scale.pixels / 2
   const isIn = now >= 0 && now <= scale.width
   const number = (day: string) => Number(day.slice(8))
+  /** Today stands above its line, and a number under it couldn't be read. */
+  const isUnder = (day: string, left: number) => isIn && (zoom === 'week' ? day === today : left > now - 34 && left < now + 14)
   return (
     <>
       <div className="timeline-head" aria-hidden="true">
         <span className="timeline-head-days">
-          {monthsIn(scale).map(({ day, words, left }) => <strong key={day} style={{ left: left + 5 }}>{words}</strong>)}
-          {weeks.map((day) => {
-            const left = leftOf(day, scale) + 5
-            // Today stands above its line, and a number under it couldn't be read.
-            return isIn && left > now - 34 && left < now + 14 ? null : <span key={day} style={{ left }}>{number(day)}</span>
+          {headingsIn(scale, zoom, begins).map(({ day, words, left }) => <strong key={day} style={{ left: left + 5 }}>{words}</strong>)}
+          {numbersIn(scale, zoom, begins).map((day) => {
+            const left = leftOf(day, scale) + (zoom === 'week' ? 8 : 5)
+            return isUnder(day, left) ? null : <span key={day} style={{ left }}>{number(day)}</span>
           })}
           {isIn && <span className="timeline-now" style={{ left: now }}>{number(today)}</span>}
         </span>
       </div>
       <div className="timeline-rules" aria-hidden="true">
-        {weeks.map((day) => <span key={day} style={{ left: leftOf(day, scale) }} />)}
+        {cutsIn(scale, zoom, begins).map((day) => <span key={day} style={{ left: leftOf(day, scale) }} />)}
         {isIn && <span className="timeline-now-line" style={{ left: now - 1 }} />}
       </div>
     </>
@@ -516,9 +605,12 @@ function useWidth() {
   const ref = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(860)
   const measured = useEffectEvent(setWidth)
+  // Before the first picture. What watches it tells only after that, and all bars would jump.
+  useLayoutEffect(() => {
+    if (ref.current) measured(ref.current.getBoundingClientRect().width)
+  }, [])
   useEffect(() => {
     if (!ref.current) return
-    // It tells the first time too, before anything is seen.
     const watching = new ResizeObserver(([one]) => {
       if (one) measured(one.contentRect.width)
     })

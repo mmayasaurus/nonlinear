@@ -70,6 +70,9 @@ export const planned: PlannedRow[] = [
   ].map((title, i) => issue(40 + i, i === 2 ? 'backlog' : 'todo', title, null)),
 ]
 
+/** Five issues, and none has a day. */
+export const undated: PlannedRow[] = planned.filter(({ due_on }) => due_on === null).slice(0, 5)
+
 /** So many issues, their days spread over half a year around today. */
 export function manyPlanned(count: number): PlannedRow[] {
   return Array.from({ length: count }, (_, i) => {

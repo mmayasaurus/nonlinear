@@ -18,8 +18,42 @@
     white-space: nowrap;
   }
 
+  .calendar-zoom {
+    display: flex;
+    margin-left: 14px;
+  }
+  .calendar-besides {
+    display: flex;
+    margin-left: auto;
+  }
+
   .calendar-place {
     min-height: 0;
+  }
+  /* Nothing has a date yet. It stands in the middle, below the line of the bar. */
+  .issues-empty:has(> .calendar-none) {
+    align-items: center;
+    padding: 0 40px 14px;
+    border-top: 1px solid var(--line);
+  }
+  .calendar-none .empty {
+    align-items: center;
+    text-align: center;
+
+    h2 {
+      margin-top: 9px;
+      font-size: 18px;
+    }
+    .empty-words {
+      max-width: 44ch;
+      margin-top: 5px;
+      color: var(--mut);
+      line-height: 1.5;
+      text-wrap: balance;
+    }
+    .empty-actions {
+      margin-top: 17px;
+    }
   }
   .calendar-beside {
     flex: 1;
@@ -192,7 +226,29 @@
     .button {
       height: 22px;
       padding: 0 5px;
+
+      &[data-focus-visible],
+      &[data-press-held] {
+        outline-offset: -2px;
+      }
+      /* What it opens is open. */
+      &[aria-expanded='true'] {
+        background: var(--sel);
+        color: var(--ink);
+      }
     }
+  }
+  /* The head of all that a day has. */
+  .calendar-all-title {
+    padding: 3px 0 5px;
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .calendar-all-count {
+    flex: 1;
+    padding: 3px 0 5px 10px;
+    color: var(--mut);
+    font-weight: 400;
   }
 
   /* Where what is held would land. */
@@ -226,6 +282,132 @@
   }
   .calendar-day:has(> .calendar-issues[data-empty]) .calendar-aim {
     inset: calc(32px + var(--lanes) * 20px) 7px auto;
+  }
+
+  /* ---------- A week ---------- */
+
+  .calendar-week-heads {
+    flex: none;
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    font-size: 13px;
+
+    > span {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+      padding: 0 8px 7px 7px;
+      white-space: nowrap;
+    }
+    &[data-narrow] > span {
+      padding-inline: 4px;
+    }
+    strong {
+      display: grid;
+      flex: none;
+      place-items: center;
+      min-width: 26px;
+      height: 24px;
+      border-radius: 12px;
+      font-weight: 600;
+    }
+    span > span {
+      overflow: hidden;
+      color: var(--mut);
+      text-overflow: ellipsis;
+    }
+    [data-over] > strong {
+      color: var(--mut);
+    }
+    [data-now] > strong {
+      background: var(--acc);
+      color: var(--onacc);
+      font-weight: 700;
+    }
+    [data-now] > span {
+      color: var(--ink);
+      font-weight: 600;
+    }
+  }
+  .calendar-one-week {
+    /* The lines of the projects, and what is above and below them. */
+    --above: calc(7px + var(--lanes) * 26px + min(var(--lanes), 1) * 6px);
+    --beside: 7px;
+    position: relative;
+    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    min-height: 0;
+
+    &[data-narrow] {
+      --above: calc(7px + var(--lanes) * 26px + min(var(--lanes), 1) * 1px);
+      --beside: 5px;
+    }
+    .calendar-day[data-now] {
+      background: var(--well);
+      --ko: var(--well);
+    }
+    .calendar-bands {
+      inset: 7px 0 auto;
+      grid-auto-rows: 24px;
+    }
+    .calendar-band {
+      gap: 7px;
+      padding: 0 10px;
+    }
+  }
+  /* The cards of a day scroll below the lines of the projects. */
+  .calendar-week-cards {
+    position: absolute;
+    /* The list works out how wide its cards are, and knows nothing of a padding. */
+    inset: var(--above) calc(var(--beside) - 1px) 0 var(--beside);
+    overflow: hidden auto;
+    padding-bottom: 7px;
+    outline: none;
+  }
+  .calendar-week-card {
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 9px 9px;
+
+    [data-narrow] & {
+      gap: 4px;
+      padding: 6px 6px 6px 7px;
+      font-size: 13px;
+    }
+    > .title {
+      font-weight: 600;
+    }
+    &[data-done] {
+      color: var(--mut);
+    }
+    /* Beside the ID, and not over the title. */
+    .calendar-take {
+      top: 18px;
+    }
+  }
+  .calendar-week-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    align-self: stretch;
+    min-height: 18px;
+  }
+  .calendar-week-id {
+    margin-left: auto;
+    color: var(--mut);
+    font-size: 13px;
+    font-weight: 400;
+  }
+  .calendar-week-who {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    color: var(--mut);
+    font-size: 13px;
+    font-weight: 400;
   }
 
   /* ---------- Projects ---------- */

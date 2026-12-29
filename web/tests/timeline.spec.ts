@@ -27,12 +27,20 @@ const agent = (page: Page, what: object, field: string, to: unknown) =>
 const DONE = 7
 /** Takes something with the pointer and moves it sideways. */
 async function hold(page: Page, what: Locator, by: number) {
+  await what.scrollIntoViewIfNeeded()
   const box = await what.boundingBox()
   if (!box) throw new Error('It is not on the page.')
   const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
   await page.mouse.move(x, y)
   await page.mouse.down()
   await page.mouse.move(x + by, y, { steps: 5 })
+}
+/** For a key that changes nothing. It can still rest for a moment after what an agent did. */
+async function pressUntil(page: Page, key: string, words: string) {
+  await expect(async () => {
+    await page.keyboard.press(key)
+    await expect(status(page)).toHaveText(words, { timeout: 300 })
+  }).toPass()
 }
 async function drag(page: Page, what: Locator, by: number) {
   await hold(page, what, by)
@@ -144,7 +152,7 @@ test('projects fold by a press and by Enter, and stay folded', async ({ page }) 
   await expect(line(page, 'project 1')).toHaveAttribute('aria-label', /open$/)
   await line(page, 'project 1').getByText('Claims and status').click()
   await expect(line(page, 'TST-15')).toHaveCount(0)
-  await expect(line(page, 'project 1')).toHaveAttribute('aria-label', 'Claims and status, December 14 to January 3, 23 issues, folded')
+  await expect(line(page, 'project 1')).toHaveAttribute('aria-label', 'Claims and status, December 14 to January 3, 23 issues, 1 of them late, folded')
   await page.getByRole('button', { name: 'The month after' }).click()
   await agent(page, { issue: 'TST-15' }, 'due_on', '2027-01-02')
   await expect(line(page, 'project 1')).toHaveAttribute('aria-label', /folded$/)
@@ -286,7 +294,147 @@ test('in the smallest window there is room for the days, and nothing is wider th
   await open(page)
   await expect(page.locator('.timeline-now')).toBeInViewport()
   await expect(bar(page, 'TST-15')).toBeInViewport()
+  // Where there is little room the words are shorter.
+  await expect(beside(page, 'project 1')).toHaveText('Until Jan 3, 21% done')
+  await expect(beside(page, 'TST-36')).toHaveText('Due January 4')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(740)
+})
+
+test('Esc lets go of a bar that is held, and it stays where it was', async ({ page }) => {
+  await open(page)
+  for (const what of [bar, end]) {
+    await hold(page, what(page, 'TST-15'), 60)
+    await expect(beside(page, 'TST-15')).toContainText('January 3')
+    await page.keyboard.press('Escape')
+    await expect(beside(page, 'TST-15')).toContainText('agent-b')
+    // Going on with the pointer takes it up no more.
+    await page.mouse.move(300, 300, { steps: 3 })
+    await expect(beside(page, 'TST-15')).toContainText('agent-b')
+    await page.mouse.up()
+  }
+  expect(await sent(page)).toEqual([])
+  expect(await page.evaluate(() => window.plan.opened)).toEqual([])
+  await drag(page, bar(page, 'TST-15'), 20)
+  expect(await sent(page)).toHaveLength(1)
+})
+
+test('at the stop it is said why the end goes no further', async ({ page }) => {
+  await open(page)
+  await agent(page, { issue: 'TST-15' }, 'due_on', '2026-12-23')
+  await expect(line(page, 'TST-15')).toHaveAttribute('aria-label', /, December 23, 3 days late$/)
+  await line(page, 'TST-15').focus()
+  await pressUntil(page, 'Alt+Shift+ArrowLeft', 'TST-15 ends on the day it begins, so its end can’t go back any further.')
+  expect(await sent(page)).toEqual([])
+})
+
+test('an issue that is due before it starts says so, and an end that would still be too early isn’t sent', async ({ page }) => {
+  await open(page)
+  await page.evaluate(() => {
+    window.plan.give({ rows: window.plan.rows.map((row) => (row.id === 'TST-15' ? { ...row, starts_on: '2027-01-10', due_on: '2026-12-31' } : row)) })
+  })
+  await expect(beside(page, 'TST-15')).toHaveText('Due December 31, before it starts on January 10')
+  await expect(line(page, 'TST-15')).toHaveAttribute('aria-label', /, due December 31, before it starts on January 10$/)
+  await line(page, 'TST-15').focus()
+  await pressUntil(page, 'Alt+Shift+ArrowRight', 'TST-15 would be due January 1, before it starts on January 10, so nothing was moved.')
+  expect(await sent(page)).toEqual([])
+  // As a whole it moves to where both fit.
+  await page.keyboard.press('Alt+ArrowRight')
+  await expect(status(page)).toHaveText('TST-15: January 1.')
+  expect(await sent(page)).toEqual([['TST-15 due_on 2027-01-01', 'TST-15 starts_on 2027-01-01']])
+})
+
+test('week, month and quarter: the day in the middle stays, and a step goes as far as its name says', async ({ page }) => {
+  const said = await open(page)
+  const name = page.getByRole('heading', { level: 2 })
+  const zoom = page.getByRole('radiogroup', { name: 'How much shows at once' })
+  const pixels = async () => Math.round((await bar(page, 'TST-15').boundingBox())?.width ?? 0)
+  const lines = page.locator('.timeline-rules > span:not(.timeline-now-line)')
+  expect(await pixels()).toBe(60)
+  /** The day in the middle of what shows, going by the bar of December 23 to 28. */
+  const middle = async () => {
+    const [box, its] = [await page.locator('.timeline-head-days').boundingBox(), await bar(page, 'TST-15').boundingBox()]
+    return Math.floor(((box?.x ?? 0) + (box?.width ?? 0) / 2 - (its?.x ?? 0)) / ((its?.width ?? 1) / 6))
+  }
+  const before = await middle()
+  await zoom.getByRole('radio', { name: 'Quarter' }).click()
+  await expect.poll(pixels).toBe(24)
+  expect(await middle()).toBe(before)
+  await expect(page.locator('.timeline-head-days > span')).toHaveText(['26'])
+  await page.getByRole('button', { name: 'Today' }).click()
+  await expect(name).toHaveText('December to June')
+  await expect(lines).toHaveCount(7)
+  await page.getByRole('button', { name: 'The quarter after' }).click()
+  await expect(name).toHaveText('March to September')
+  await page.getByRole('button', { name: 'Today' }).click()
+  await zoom.getByRole('radio', { name: 'Week' }).click()
+  await page.getByRole('button', { name: 'Today' }).click()
+  await expect.poll(pixels).toBe(192)
+  await expect(page.locator('.timeline-head strong').nth(1)).toHaveText('December 20')
+  await page.getByRole('button', { name: 'The week after' }).click()
+  await expect(page.locator('.timeline-head strong').nth(1)).toHaveText('December 27')
+  expect(said).toEqual([])
+})
+
+test('in the zoom of weeks a drag goes by days too', async ({ page }) => {
+  await open(page, { zoom: 'week' })
+  await drag(page, bar(page, 'TST-15'), 64)
+  expect(await sent(page)).toEqual([['TST-15 due_on 2026-12-30', 'TST-15 starts_on 2026-12-25']])
+})
+
+test('in the zoom of quarters a bar of a day or two is taken as a whole', async ({ page }) => {
+  await open(page, { zoom: 'quarter' })
+  await line(page, 'project 1').getByText('Claims and status').click()
+  await expect(line(page, 'TST-15')).toHaveCount(0)
+  // January 4 to 5.
+  await expect(end(page, 'TST-17')).toHaveCount(0)
+  await drag(page, bar(page, 'TST-17'), 8)
+  expect(await sent(page)).toEqual([['TST-17 due_on 2027-01-07', 'TST-17 starts_on 2027-01-06']])
+})
+
+test('a project that goes on past the edge has its words on its bar, and one that begins later is named there', async ({ page }) => {
+  await open(page, { zoom: 'week' })
+  // So that the others are in sight. Only those are drawn.
+  for (const name of ['Claims and status', 'Phone app']) await page.locator('.timeline-line').getByText(name).click()
+  // From December 28 to January 25.
+  await expect(line(page, 'project 3').locator('.timeline-inside')).toHaveText(/^Until January 25/)
+  await expect(beside(page, 'project 3')).toHaveCount(0)
+  await expect(line(page, 'project 5').locator('.timeline-ahead')).toHaveText('From January 20')
+  await expect(bar(page, 'project 5')).toHaveCount(0)
+  // While it is held it says there where it would be.
+  await hold(page, bar(page, 'project 3'), 32)
+  await expect(line(page, 'project 3').locator('.timeline-inside')).toHaveText('December 29 to January 26')
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  expect(await sent(page)).toEqual([])
+})
+
+test('a folded project says that some of its issues are late', async ({ page }) => {
+  await open(page)
+  await expect(beside(page, 'project 1')).toHaveText('Until January 3, 21% done')
+  await line(page, 'project 1').getByText('Claims and status').click()
+  await expect(beside(page, 'project 1')).toHaveText('1 issue is late, until January 3, 21% done')
+  await expect(line(page, 'project 1')).toHaveAttribute('aria-label', /, 1 of them late, folded$/)
+})
+
+test('a beginning that nobody planned has a dashed, pale bar, and words', async ({ page }) => {
+  await open(page)
+  await expect(beside(page, 'TST-14')).toHaveText('agent-a, began December 21')
+  await expect(beside(page, 'TST-15')).toHaveText('agent-b')
+  const look = (key: string) => bar(page, key).evaluate((one) => [getComputedStyle(one).borderTopStyle, getComputedStyle(one).backgroundColor])
+  const [begun, planned] = [await look('TST-14'), await look('TST-15')]
+  expect([begun[0], planned[0]]).toEqual(['dashed', 'solid'])
+  expect(begun[1]).not.toBe(planned[1])
+})
+
+test('while nothing has a date the page says so, and hands on who wants to give one', async ({ page }) => {
+  await open(page, { undated: '1' })
+  await expect(page.getByRole('heading', { name: 'Nothing to draw yet' })).toBeVisible()
+  await expect(page.locator('.timeline-line')).toHaveCount(0)
+  await expectNoBarriers(page)
+  await page.getByRole('button', { name: 'Give a project its dates…' }).click()
+  await expect(message(page)).toContainText('This would ask for a project and its dates')
+  await agent(page, { project: 1 }, 'due_on', '2027-01-20')
+  await expect(bar(page, 'project 1')).toBeVisible()
 })
 
 for (const { theme, mode } of palettes) {
@@ -294,6 +442,16 @@ for (const { theme, mode } of palettes) {
     test.slow()
     const said = await open(page, { theme, mode })
     await expect(bar(page, 'TST-15')).toBeVisible()
+    await expectNoBarriers(page)
+    // Here the words of one project stand on the part of its bar that is done.
+    await page.evaluate(() => {
+      window.plan.give({ rows: window.plan.rows.map((row) => (row.project === 3 && row.id !== 'TST-23' ? { ...row, status_kind: 'done' } : row)) })
+    })
+    await page.getByRole('radio', { name: 'Week' }).click()
+    await page.getByRole('button', { name: 'Today' }).click()
+    await line(page, 'project 1').getByText('Claims and status').click()
+    await expect(line(page, 'project 3').locator('.timeline-inside')).toContainText('% done')
+    await expect(line(page, 'project 3').locator('.timeline-inside')).toBeInViewport()
     await expectNoBarriers(page)
     expect(said).toEqual([])
   })

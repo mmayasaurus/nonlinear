@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type FocusEvent } from 'react'
 import { GridList, GridListItem, type Selection } from 'react-aria-components/GridList'
 import { ListLayout, Virtualizer } from 'react-aria-components/Virtualizer'
 import { StatusMark } from '../../icons/marks.tsx'
@@ -13,15 +13,11 @@ import type { IssueRow } from '../../wire/IssueRow.ts'
 import { useRows, type RowsProps } from '../issues/rows.ts'
 import { marksIn } from '../issues/search.ts'
 import { issues as counted, rowSaid, statusOf } from '../issues/words.tsx'
+import { idOfKey, lateKey } from './keys.ts'
 import { markOf, TakeIt, useDragging, useTaking, type Dragging } from './day.tsx'
 
 /** So many without a date show until somebody asks for all. */
 export const FEW = 3
-
-/** An issue that is late stands on its day too. So its line here has a key of its own. */
-const LATE = 'late '
-export const lateKey = (id: string) => `${LATE}${id}`
-export const idOfKey = (key: string) => (key.startsWith(LATE) ? key.slice(LATE.length) : key)
 
 interface SideProps extends Omit<RowsProps, 'groups'> {
   late: readonly IssueRow[]
@@ -35,7 +31,7 @@ interface SideProps extends Omit<RowsProps, 'groups'> {
   onAll: () => void
   dragging: Dragging
   /** What is held comes down here, and has no date then. */
-  onNoDate: () => void
+  onNoDate: (ids: Promise<string[]>) => void
   onFirst: () => void
 }
 
@@ -43,6 +39,7 @@ interface SideProps extends Omit<RowsProps, 'groups'> {
 export function Side({ late, loose, looseCount, found, typed, onType, onAll, dragging, onNoDate, onFirst, ...props }: SideProps) {
   const word = typed.trim()
   const taking = useTaking('Without a date', dragging.isHeld, onNoDate)
+  const [isWriting, setIsWriting] = useState(false)
   return (
     <aside className="calendar-side" aria-label="Late, and without a date">
       {late.length > 0 && (
@@ -55,8 +52,16 @@ export function Side({ late, loose, looseCount, found, typed, onType, onAll, dra
       <h3 className="calendar-side-head">
         Without a date <span role="status">{word === '' ? looseCount : `${String(found)} of ${String(looseCount)}`}</span>
       </h3>
-      {looseCount > 0 && (
+      {/* An agent can give the last one a date while somebody writes here. The field stays then, or
+          the rest of the word would be keys of the page. */}
+      {(looseCount > 0 || typed !== '' || isWriting) && (
         <div
+          onFocus={() => { setIsWriting(true) }}
+          onBlur={({ currentTarget, relatedTarget }: FocusEvent) => {
+            // In another app now: it has the focus again when they are back.
+            const isStill = relatedTarget === null && currentTarget.contains(document.activeElement)
+            if (!isStill && !currentTarget.contains(relatedTarget)) setIsWriting(false)
+          }}
           onKeyDown={(event) => {
             if (event.key === 'Escape' && typed !== '') onType('')
             else if (event.key === 'ArrowDown' || event.key === 'Enter') {
@@ -68,7 +73,7 @@ export function Side({ late, loose, looseCount, found, typed, onType, onAll, dra
           <Field label="Find one without a date" hideLabel placeholder="Find one" look="medium" icon="search" value={typed} onChange={onType} />
         </div>
       )}
-      {word !== '' && found === 0 && <p className="calendar-side-note">None of them has “<Words>{word}</Words>” in it.</p>}
+      {word !== '' && found === 0 && looseCount > 0 && <p className="calendar-side-note">None of them has “<Words>{word}</Words>” in it.</p>}
       <Cards {...props} label={`Without a date, ${counted(looseCount)}`} rows={loose} words={word} dragging={dragging} />
       {found > loose.length && (
         <Button look="text" size="small" onPress={onAll} label={`${String(found - loose.length)} more without a date, show all`}>
@@ -117,7 +122,11 @@ function Cards({ label, rows, isLate = false, dragging, ...props }: CardsProps) 
             list.onSelectionChange(now === 'all' ? now : new Set([...others, ...[...now].map((key) => idOfKey(String(key)))]))
           }}
           onAction={(key) => {
-            list.onAction(idOfKey(String(key)))
+            const id = idOfKey(String(key))
+            // This list knows only what is chosen in it. Without any of that a press would open the
+            // issue, although the box beside it says that it chooses.
+            if (chosen.size > 0) props.onChoose(new Set([...chosen, id]))
+            else list.onAction(id)
           }}
         >
           {(row) => (

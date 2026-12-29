@@ -6,6 +6,14 @@ import type { Group } from '../issues/arrange.ts'
 /** The day that a week begins with, as `weekBegins` says it for a region. */
 export type Begins = ReturnType<typeof weekBegins>
 
+/** What the calendar shows at once. */
+export type CalendarZoom = 'month' | 'week'
+
+/** The first day of the week in which a day is. */
+export function weekShown(day: string, begins: Begins): string {
+  return startOfWeek(parseDate(day), 'en-US', begins).toString()
+}
+
 /** Always six weeks, so that nothing jumps from month to month. */
 export const SHOWN = 6 * 7
 

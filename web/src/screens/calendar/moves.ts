@@ -71,7 +71,8 @@ export function moveSaid({ edits, out, outAs, day, by }: Move, today: string): s
   const [is, has] = ids.length === 1 ? ['is', 'has'] : ['are', 'have']
   const days = by === null ? '' : `${String(Math.abs(by))} ${Math.abs(by) === 1 ? 'day' : 'days'}`
   let said: string
-  if (day === null) said = `${who} ${has} no due date now.`
+  if (ids.length === 0) said = 'Nothing was moved.'
+  else if (day === null) said = `${who} ${has} no due date now.`
   else if (ids.length > 1 && by !== null) said = `${who} ${is} due ${days} ${by > 0 ? 'later' : 'earlier'} now.`
   else said = `${who} ${is} due ${dayInWords(day, today, 'date')} now.`
   if (out.length === 0) return said

@@ -14,6 +14,9 @@ interface LinesProps {
   shown: readonly ShownLines[]
   /** Whether whoever sits here took this line away, and not an agent. */
   isOwn: (key: string) => boolean
+  /** The other lists of this one, by their ids, the nearest first: for the focus, if the last line
+      of a list goes. Without it they come in the order in which they stand. */
+  nearest?: (list: string) => readonly string[]
 }
 
 /** So many pictures long it looks for a line that isn't drawn yet. */
@@ -103,7 +106,7 @@ export function useVirtualLines(list: string, keys: readonly string[], isAnswere
 
     `line` and `returnTo` are for what hangs on the line that had the focus, as its `anchor`,
     and for the focus after it: that finds the line wherever it is by then, or the next one. */
-export function useLines({ around, shown, isOwn }: LinesProps) {
+export function useLines({ around, shown, isOwn, nearest }: LinesProps) {
   /** The line that somebody works on, in which list it is, and what comes after it if it goes.
       `had` is where it had the focus: the element, and the list. */
   const at = useRef<{
@@ -260,7 +263,7 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
         if (line?.isGone) changes.current.push({ at: performance.now(), lists: [line.list] })
       }
       const had = { list: list.id, box: (target as Element).closest('[role=grid]'), one: target }
-      at.current = { key, list: list.id, next: after(shown, key), hasFocus: true, had }
+      at.current = { key, list: list.id, next: after(shown, key, nearest), hasFocus: true, had }
       // Nothing may move under the pointer while somebody presses.
       stayInSight(() => (target as Element).closest('[data-key]')?.hasAttribute('data-focus-visible') === true)
     } else if (line) {
@@ -362,7 +365,7 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
     // the list meanwhile. So it is noted here that it left, and `onFocus` looks at that.
     const isMeant = line !== null && !line.hasFocus && (isNowhere() || document.activeElement?.closest(HANGS) != null)
     if (line && list) {
-      at.current = { ...line, list: list.id, next: after(shown, line.key), hasLeft: line.hasLeft === true || (isMeant && list.id !== line.list), isGone: false }
+      at.current = { ...line, list: list.id, next: after(shown, line.key, nearest), hasLeft: line.hasLeft === true || (isMeant && list.id !== line.list), isGone: false }
     }
     if (line && !list && !isOwn(line.key)) {
       // Nobody pressed anything for that. What is typed in this moment was for the line that
@@ -429,11 +432,12 @@ function listOf(shown: readonly ShownLines[], key: string): ShownLines | undefin
 
 /** Which lines come after this one if it goes: those below it, those above it, and then what
     the other lists have. */
-function after(shown: readonly ShownLines[], key: string): string[] {
+function after(shown: readonly ShownLines[], key: string, nearest?: LinesProps['nearest']): string[] {
   const mine = listOf(shown, key)
   if (!mine) return []
   const i = mine.keys.indexOf(key)
-  return [...mine.keys.slice(i + 1), ...mine.keys.slice(0, i).reverse(), ...shown.flatMap((list) => (list === mine ? [] : list.keys))]
+  const others = nearest ? nearest(mine.id).flatMap((id) => shown.filter((list) => list.id === id)) : shown
+  return [...mine.keys.slice(i + 1), ...mine.keys.slice(0, i).reverse(), ...others.flatMap((list) => (list === mine ? [] : list.keys))]
 }
 
 /** Scrolls the list to about where the line must be, going by those that are drawn. After a

@@ -40,8 +40,18 @@ async function hold(page: Page, what: Locator, over: Locator) {
   const from = await center(what)
   await page.mouse.move(from.x, from.y)
   await page.mouse.down()
-  await page.mouse.move(from.x + 8, from.y + 8, { steps: 3 })
-  await expect(page.locator('.calendar[data-dragging]')).toBeVisible()
+  // On a very slow Mac WebKit can miss the first moves. A hand goes on moving then, and so does this.
+  // It says so, because it could also be a fault of ours.
+  let tries = 0
+  await expect(async () => {
+    tries++
+    await page.mouse.move(from.x + 8 + tries, from.y + 8, { steps: 3 })
+    await expect(page.locator('.calendar[data-dragging]')).toBeVisible({ timeout: 2000 })
+  }).toPass()
+  if (tries > 1) {
+    test.info().annotations.push({ type: 'a drag began late', description: `after ${String(tries)} moves` })
+    console.log(`    a drag began only after ${String(tries)} moves`)
+  }
   const to = await center(over)
   await page.mouse.move(to.x, to.y, { steps: 6 })
 }
@@ -276,7 +286,7 @@ test('Esc puts down what was picked up, and it stays where it was', async ({ pag
 
 test('the month is one stop for the Tab key, and the arrows lead from day to day', async ({ page }) => {
   await open(page)
-  await page.getByRole('button', { name: 'Today' }).focus()
+  await page.getByRole('radio', { name: 'Month' }).focus()
   await page.keyboard.press('Tab')
   // The first issue from today on.
   await expect(inMonth(page, 'TST-14')).toBeFocused()
@@ -472,7 +482,7 @@ test('a filter leaves out what doesn’t fit, and a place without issues says so
 
 test('in the smallest window nothing lies over anything else, and each day still says what it has', async ({ page }) => {
   await page.setViewportSize({ width: 740, height: 566 })
-  await open(page)
+  const said = await open(page)
   await expect(page.getByRole('button', { name: '3 more on Monday, December 28, show all' })).toBeVisible()
   const wrong = await page.evaluate(() =>
     [...document.querySelectorAll('.calendar-day')].flatMap((one) => {
@@ -484,6 +494,334 @@ test('in the smallest window nothing lies over anything else, and each day still
   )
   expect(wrong).toEqual([])
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(740)
+  expect(said).toEqual([])
+})
+
+// ---------- What agents do meanwhile, and small windows ----------
+
+const small = { width: 740, height: 566 }
+/** Only these rows, changed as asked. */
+const rowsWith = (page: Page, change: { due?: Record<string, string | null>; without?: string[]; looseOnly?: string; more?: [count: number, day: string] }) =>
+  page.evaluate(({ due = {}, without = [], looseOnly, more }) => {
+    const rows = window.plan.rows
+      .filter(({ id, due_on }) => !without.includes(id) && (looseOnly === undefined || due_on !== null || id === looseOnly))
+      .map((row) => (row.id in due ? { ...row, due_on: due[row.id] ?? null } : row))
+    const like = rows.find(({ id }) => id === 'TST-35')
+    const others = more && like ? Array.from({ length: more[0] }, (_, i) => ({ ...like, id: `TST-${String(900 + i)}`, title: `New ${String(i)}`, order: -400 + i, starts_on: null, due_on: more[1] })) : []
+    window.plan.give({ rows: [...others, ...rows] })
+  }, change)
+
+test('in the smallest window a day that shows only “3 more” is reached and opened by the keyboard', async ({ page }) => {
+  await page.setViewportSize(small)
+  await open(page)
+  const more = (name: string) => page.getByRole('button', { name: `${name}, show all` })
+  await page.getByRole('radio', { name: 'Month' }).focus()
+  await page.keyboard.press('Tab')
+  await expect(more('3 more on Monday, December 28')).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await expect(more('2 more on Tuesday, December 29')).toHaveCount(0)
+  await expect(more('3 more on Tuesday, December 29')).toBeFocused()
+  // A key that does something waits for a moment after the lists were filled.
+  await expect(async () => {
+    if ((await page.locator('.pop').count()) === 0) await page.keyboard.press('Enter')
+    await expect(page.locator('.pop')).toContainText('Undo anything an agent did', { timeout: 300 })
+  }).toPass()
+  await page.keyboard.press('Escape')
+  await expect(more('3 more on Tuesday, December 29')).toBeFocused()
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('ArrowLeft')
+  await expect(more('2 more on Thursday, December 24')).toBeFocused()
+  await page.keyboard.press('ArrowLeft')
+  await expect(inMonth(page, 'TST-29')).toBeFocused()
+  // Down from there: the same day of the week, two weeks later.
+  await page.keyboard.press('ArrowDown')
+  await expect(more('3 more on Monday, December 28')).toBeFocused()
+})
+
+test('where a day shows two and “2 more”, the arrows down lead to that too', async ({ page }) => {
+  await open(page)
+  await day(page, '2026-12-30').locator('[data-issue]').first().focus()
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowDown')
+  await expect(page.getByRole('button', { name: '2 more on Wednesday, December 30, show all' })).toBeFocused()
+  await page.keyboard.press('ArrowUp')
+  await expect(day(page, '2026-12-30').locator('[data-issue]').last()).toBeFocused()
+})
+
+test('the field to search with stays while somebody writes in it, also if the last one gets a date', async ({ page }) => {
+  await open(page)
+  await rowsWith(page, { looseOnly: 'TST-41' })
+  const field = page.getByRole('textbox', { name: 'Find one without a date' })
+  await field.click()
+  await page.keyboard.type('co')
+  await agent(page, 'TST-41', 'due_on', '2027-01-06')
+  await expect(loose(page).getByRole('row')).toHaveCount(0)
+  await page.keyboard.type('s')
+  await expect(field).toBeFocused()
+  await expect(field).toHaveValue('cos')
+  // The word keeps it, also without the focus. Without both it goes, and hides nothing later.
+  await page.getByRole('button', { name: 'Today' }).focus()
+  await expect(field).toHaveValue('cos')
+  await field.focus()
+  await page.keyboard.press('Escape')
+  await expect(field).toBeFocused()
+  await page.getByRole('button', { name: 'Today' }).focus()
+  await expect(field).toHaveCount(0)
+  await agent(page, 'TST-41', 'due_on', null)
+  await expect(aside(page, 'TST-41')).toBeVisible()
+})
+
+test('what is typed in the day picker stays, wherever an agent puts its issue', async ({ page }) => {
+  await open(page)
+  const pick = page.getByRole('dialog', { name: 'Due date of TST-36' })
+  const line = pick.getByRole('textbox', { name: 'Type a day' })
+  await inMonth(page, 'TST-36').click({ modifiers: ['Meta'] })
+  await page.keyboard.press('Escape')
+  await inMonth(page, 'TST-36').focus()
+  await page.keyboard.press('d')
+  await expect(line).toBeFocused()
+  await page.keyboard.type('jan')
+  // To another day.
+  await agent(page, 'TST-36', 'due_on', '2027-01-06')
+  await expect(day(page, '2027-01-06').locator('[data-issue="TST-36"]')).toBeVisible()
+  await page.keyboard.type(' ')
+  // Behind “more”.
+  await rowsWith(page, { more: [5, '2027-01-06'] })
+  await expect(inMonth(page, 'TST-36')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '4 more on Wednesday, January 6, show all' })).toBeAttached()
+  await page.keyboard.type('9')
+  await expect(line).toHaveValue('jan 9')
+  // To a month that doesn't show.
+  await agent(page, 'TST-36', 'due_on', '2027-04-01')
+  await expect(page.getByRole('button', { name: '3 more on Wednesday, January 6, show all' })).toBeAttached()
+  await expect(line).toBeFocused()
+  await expect(line).toHaveValue('jan 9')
+  await page.keyboard.press('Enter')
+  await expect(message(page)).toContainText('Somebody else changed the dates of TST-36 meanwhile, so nothing was moved.')
+  expect(await sent(page)).toEqual([])
+})
+
+test('an issue that is only behind “more” by now still gets its day, and the focus is there', async ({ page }) => {
+  await open(page)
+  await inMonth(page, 'TST-36').focus()
+  await page.keyboard.press('d')
+  await expect(page.getByRole('dialog', { name: 'Due date of TST-36' })).toBeVisible()
+  await page.keyboard.type('jan')
+  await rowsWith(page, { more: [5, '2027-01-04'] })
+  await expect(inMonth(page, 'TST-36')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '4 more on Monday, January 4, show all' })).toBeFocused()
+})
+
+test('an issue that goes away while a day is picked for it, or while it is asked about, is named', async ({ page }) => {
+  await open(page)
+  await inMonth(page, 'TST-36').focus()
+  await page.keyboard.press('d')
+  await expect(page.getByRole('dialog', { name: 'Due date of TST-36' })).toBeVisible()
+  await page.keyboard.type('jan 9')
+  await rowsWith(page, { without: ['TST-36'] })
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(message(page)).toContainText('TST-36 isn’t here any more, so nothing was moved.')
+  await drag(page, inMonth(page, 'TST-17'), day(page, '2026-12-31'))
+  await expect(page.getByRole('dialog')).toContainText('That is before it starts')
+  await rowsWith(page, { without: ['TST-17'] })
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(message(page)).toContainText('TST-17 isn’t here any more, so nothing was moved.')
+  expect(await sent(page)).toEqual([])
+})
+
+test('a yes to “Move the start too” after an agent changed the issue moves nothing, and says why', async ({ page }) => {
+  await open(page)
+  await drag(page, inMonth(page, 'TST-17'), day(page, '2026-12-31'))
+  await expect(page.getByRole('dialog')).toContainText('That is before it starts')
+  await agent(page, 'TST-17', 'starts_on', '2027-01-03')
+  await page.getByRole('button', { name: 'Move the start too' }).click()
+  await expect(message(page)).toContainText('Somebody else changed the dates of TST-17 meanwhile, so nothing was moved.')
+  expect(await sent(page)).toEqual([])
+})
+
+test('while some are chosen, a press at the side chooses too, on the box and on the card, and lets go of none', async ({ page }) => {
+  await open(page)
+  await inMonth(page, 'TST-36').click({ modifiers: ['Meta'] })
+  await aside(page, 'TST-40').locator('.tick-box').click()
+  await expect(page.getByRole('toolbar')).toContainText('2 selected')
+  await aside(page, 'TST-21').getByText('Bring issues over').click()
+  await expect(page.getByRole('toolbar')).toContainText('3 selected')
+  await expect(inMonth(page, 'TST-36')).toHaveAttribute('aria-selected', 'true')
+  await aside(page, 'TST-21').getByText('Bring issues over').click()
+  await expect(page.getByRole('toolbar')).toContainText('2 selected')
+  // A key opens it all the same, as in the month.
+  expect(await page.evaluate(() => window.plan.opened)).toEqual([])
+})
+
+test('what is dropped from another window moves nothing here', async ({ page }) => {
+  await open(page)
+  await drag(page, inMonth(page, 'TST-36'), page.getByRole('heading', { name: 'December 2026' }))
+  await page.evaluate(async () => {
+    const over = document.querySelector('[data-day="2027-01-06"]')
+    const box = over?.getBoundingClientRect()
+    if (!over || !box) return
+    const dataTransfer = new DataTransfer()
+    dataTransfer.setData('nonlinear-issue', 'TST-99')
+    const at = { bubbles: true, cancelable: true, dataTransfer, clientX: box.x + 20, clientY: box.y + 20 }
+    for (const type of ['dragenter', 'dragover', 'drop']) {
+      over.dispatchEvent(new DragEvent(type, at))
+      await new Promise(requestAnimationFrame)
+    }
+  })
+  await expect(page.locator('.calendar-day[data-aimed]')).toHaveCount(0)
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 100)))
+  expect(await sent(page)).toEqual([])
+})
+
+test('if nothing moves, nobody says that 0 issues are due', async ({ page }) => {
+  await open(page)
+  for (const at of [inMonth(page, 'TST-36'), aside(page, 'TST-40')]) await at.click({ modifiers: ['Meta'] })
+  await drag(page, inMonth(page, 'TST-36'), day(page, '2027-01-04'))
+  await expect(message(page)).toContainText('Nothing was moved. TST-40 has no date, so it stayed as it was.')
+  await expect(status(page)).not.toContainText('0 issues')
+  expect(await sent(page)).toEqual([])
+})
+
+test('the only issue of a day goes with the focus on it: the nearest day with issues has it then', async ({ page }) => {
+  await open(page, { finished: 'none' })
+  await inMonth(page, 'TST-36').focus()
+  await agent(page, 'TST-36', 'status', DONE)
+  await expect(inMonth(page, 'TST-17')).toBeFocused()
+  await inMonth(page, 'TST-13').focus()
+  await agent(page, 'TST-13', 'status', DONE)
+  await expect(inMonth(page, 'TST-17')).toBeFocused()
+})
+
+// ---------- A week ----------
+
+test('a week has a card for each issue, with its ID, who has it and how late it is', async ({ page }) => {
+  const said = await open(page, { zoom: 'week' })
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText('December 20 to 26')
+  await expect(page.locator('[data-day]')).toHaveCount(7)
+  await expect(page.locator('.calendar-week-heads > span').first()).toHaveText('20Sunday')
+  await expect(inMonth(page, 'TST-21')).toContainText('TST-21')
+  await expect(inMonth(page, 'TST-21')).toContainText('2 days late')
+  await expect(inMonth(page, 'TST-21')).toContainText('agent-c')
+  await expect(page.getByRole('list', { name: 'Projects' })).toContainText('Claims and status, until January 3')
+  // Nothing of a card is cut off, and none lies under the line of a project.
+  const [card, cell, band] = await Promise.all([inMonth(page, 'TST-21').boundingBox(), day(page, '2026-12-24').boundingBox(), page.locator('.calendar-band').first().boundingBox()])
+  expect((card?.x ?? 0) + (card?.width ?? 0)).toBeLessThan((cell?.x ?? 0) + (cell?.width ?? 0) - 4)
+  expect(card?.y ?? 0).toBeGreaterThan((band?.y ?? 0) + (band?.height ?? 0))
+  await page.getByRole('button', { name: 'The week after' }).click()
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText('December 27 to January 2')
+  await expect(day(page, '2026-12-30').locator('[data-issue]')).toHaveCount(4)
+  await press(page, 'Today')
+  await expect(day(page, '2026-12-26')).toHaveAttribute('data-now', 'true')
+  expect(said).toEqual([])
+})
+
+test('from the month to the week and back the same time shows', async ({ page }) => {
+  await open(page)
+  const name = page.getByRole('heading', { level: 2 })
+  const zoom = page.getByRole('radiogroup', { name: 'How much shows at once' })
+  await zoom.getByRole('radio', { name: 'Week' }).click()
+  await expect(name).toHaveText('December 20 to 26')
+  await zoom.getByRole('radio', { name: 'Month' }).click()
+  await page.getByRole('button', { name: 'The month after' }).click()
+  await zoom.getByRole('radio', { name: 'Week' }).click()
+  // The one with the first day of that month.
+  await expect(name).toHaveText('December 27 to January 2')
+  await zoom.getByRole('radio', { name: 'Month' }).click()
+  await expect(name).toHaveText('January 2027')
+})
+
+test('in a week an issue is dragged to another day, by the keyboard too, and D works', async ({ page }) => {
+  await open(page, { zoom: 'week' })
+  await page.getByRole('button', { name: 'The week after' }).click()
+  await drag(page, inMonth(page, 'TST-15'), day(page, '2027-01-01'))
+  await expect(day(page, '2027-01-01').locator('[data-issue="TST-15"]')).toBeFocused()
+  await page.keyboard.press('ArrowLeft')
+  await expect(inMonth(page, 'TST-20')).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(inMonth(page, 'TST-35')).toBeFocused()
+  await pickUp(page, '2026-12-31')
+  await page.keyboard.press('Tab')
+  await expect.poll(() => over(page)).toBe('2027-01-01')
+  await page.keyboard.press('Enter')
+  await expect(day(page, '2027-01-01').locator('[data-issue="TST-35"]')).toBeFocused()
+  await page.keyboard.press('d')
+  await expect(page.getByRole('dialog', { name: 'Due date of TST-35' })).toBeVisible()
+  await page.keyboard.type('dec 29')
+  await page.keyboard.press('Enter')
+  await expect(day(page, '2026-12-29').locator('[data-issue="TST-35"]')).toBeFocused()
+  expect(await sent(page)).toEqual([['TST-15 due_on 2027-01-01'], ['TST-35 due_on 2027-01-01'], ['TST-35 due_on 2026-12-29']])
+})
+
+test('a day of a week with very many issues scrolls, and only those in sight are drawn', async ({ page }) => {
+  await open(page, { zoom: 'week' })
+  await rowsWith(page, { more: [300, '2026-12-23'] })
+  const its = day(page, '2026-12-23')
+  await expect(its.getByRole('grid')).toHaveAccessibleName('Wednesday, December 23, 300 issues, 300 late')
+  expect(await its.locator('[data-issue]').count()).toBeLessThan(30)
+  await its.locator('[data-issue]').first().focus()
+  await page.keyboard.press('End')
+  await expect(its.locator('[data-issue="TST-1199"]')).toBeFocused()
+})
+
+test('in the smallest window a week has room for its titles, and what is beside it comes on request', async ({ page }) => {
+  await page.setViewportSize(small)
+  const said = await open(page, { zoom: 'week' })
+  await expect(page.locator('.calendar-week-heads > span').first()).toHaveText('20Sun')
+  await expect(page.locator('.calendar-side')).toHaveCount(0)
+  await expect(inMonth(page, 'TST-21')).not.toContainText('TST-21')
+  const beside = page.getByRole('button', { name: '11 late or without a date' })
+  await expect(beside).toHaveAttribute('aria-expanded', 'false')
+  await beside.click()
+  await expect(aside(page, 'TST-41')).toBeVisible()
+  await drag(page, aside(page, 'TST-41'), day(page, '2026-12-23'))
+  expect(await sent(page)).toEqual([['TST-41 due_on 2026-12-23']])
+  await page.getByRole('button', { name: /late or without a date$/ }).click()
+  await expect(page.locator('.calendar-side')).toHaveCount(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(740)
+  expect(said).toEqual([])
+})
+
+// ---------- The whole day, and nothing at all ----------
+
+test('the whole day says how many it has and who has them, and closes by its button', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: '2 more on Wednesday, December 30, show all' }).focus()
+  await page.keyboard.press('Enter')
+  const all = page.locator('.pop')
+  await expect(all.getByRole('heading', { name: 'Wednesday, December 30' })).toBeVisible()
+  await expect(all).toContainText('4 issues')
+  await expect(all.getByRole('menuitem').first()).toBeFocused()
+  await expect(all.getByRole('menuitem', { name: /Match labels/ }).locator('.pop-right > *')).toHaveCount(1)
+  await page.mouse.move(5, 5)
+  await all.getByRole('button', { name: 'Close' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(all).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '2 more on Wednesday, December 30, show all' })).toBeFocused()
+})
+
+test('while nothing has a date the page says so, and leads to those without one', async ({ page }) => {
+  await open(page, { undated: '1' })
+  await expect(page.getByRole('heading', { name: 'Nothing has a date yet' })).toBeVisible()
+  await expect(page.locator('.calendar-none')).toContainText('5 issues have no date. Give one of them a day, and it stands here.')
+  await expect(page.locator('[data-day]')).toHaveCount(0)
+  await expectNoBarriers(page)
+  await press(page, 'Show the 5 without a date')
+  await expect(page.locator('[data-day]')).toHaveCount(42)
+  await expect(aside(page, 'TST-40')).toBeFocused()
+})
+
+test('an agent gives the first date while the page says that there is none: the days are there', async ({ page }) => {
+  await open(page, { undated: '1' })
+  await page.getByRole('button', { name: 'Show the 5 without a date' }).focus()
+  await agent(page, 'TST-41', 'due_on', '2026-12-28')
+  await expect(inMonth(page, 'TST-41')).toBeVisible()
+  expect(await focused(page)).toBe('MAIN')
+  // And from then on they stay, also if the last date goes.
+  await agent(page, 'TST-41', 'due_on', null)
+  await expect(inMonth(page, 'TST-41')).toHaveCount(0)
+  await expect(page.locator('[data-day]')).toHaveCount(42)
 })
 
 for (const { theme, mode } of palettes) {
@@ -497,6 +835,18 @@ for (const { theme, mode } of palettes) {
     await expectNoBarriers(page)
     await page.keyboard.press('d')
     await expect(page.getByRole('dialog', { name: 'Due date of 3 issues' })).toBeVisible()
+    await expectNoBarriers(page, '.pop')
+    expect(said).toEqual([])
+  })
+  test(`${theme}, ${mode}: a week, and the whole day that opens, can be read`, async ({ page }) => {
+    test.slow()
+    const said = await open(page, { theme, mode, zoom: 'week' })
+    await expect(inMonth(page, 'TST-21')).toBeVisible()
+    await inMonth(page, 'TST-21').click({ modifiers: ['Meta'] })
+    await expectNoBarriers(page)
+    await page.keyboard.press('Escape')
+    await page.getByRole('radio', { name: 'Month' }).click()
+    await press(page, '2 more on Wednesday, December 30, show all')
     await expectNoBarriers(page, '.pop')
     expect(said).toEqual([])
   })

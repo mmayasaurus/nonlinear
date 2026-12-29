@@ -1,8 +1,5 @@
 /* Projects and their issues as bars. The height of a line is in timeline.tsx too. */
 @layer screens {
-  .timeline {
-    --names: 334px;
-  }
   .timeline-hint {
     overflow: hidden;
     margin-left: auto;
@@ -12,7 +9,13 @@
     white-space: nowrap;
   }
   .timeline-place {
+    --names: 375px;
     min-height: 0;
+  }
+  .timeline-place > * {
+    @container issues (max-width: 900px) {
+      --names: 334px;
+    }
   }
   .timeline-width {
     position: absolute;
@@ -171,7 +174,7 @@
     }
     /* Somebody began then, and nobody planned it. */
     &[data-begin='began'] {
-      border-left-style: dashed;
+      border-style: dashed;
     }
     /* It goes on. */
     &[data-end='open'] {
@@ -194,8 +197,8 @@
   }
   .timeline-end {
     position: absolute;
+    /* As wide as there is room for, so that a short bar can still be taken as a whole. */
     inset: -4px -5px -4px auto;
-    width: 12px;
     cursor: ew-resize;
   }
   .timeline-mark {
@@ -234,10 +237,38 @@
     }
   }
 
+  /* Words on a bar that goes on past the edge. */
+  .timeline-inside {
+    position: absolute;
+    top: 8px;
+    height: 22px;
+    overflow: hidden;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 22px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .timeline-beside .timeline-late-ones {
+    color: var(--prog);
+    font-weight: 600;
+  }
+  /* A project that begins later than there is room for. */
+  .timeline-ahead {
+    position: absolute;
+    top: 4px;
+    right: 14px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    color: var(--mut);
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
   @media (width <= 1000px) {
-    .timeline {
-      --names: 230px;
-    }
     .timeline-hint {
       display: none;
     }

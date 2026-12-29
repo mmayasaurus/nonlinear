@@ -1,15 +1,18 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { useLocale } from 'react-aria-components/I18nProvider'
 import { ProjectMark, pickedColors } from '../../icons/marks.tsx'
 import { dayInWords } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { useChosen } from '../../parts/chosen.ts'
 import { DayPick } from '../../parts/day-pick.tsx'
-import { later, weekBegins } from '../../parts/days.ts'
+import { daysTo, later, weekBegins } from '../../parts/days.ts'
+import { Empty } from '../../parts/empty.tsx'
+import { useGoesAway, type Anchor } from '../../parts/hanging.ts'
 import { useLines } from '../../parts/lines.ts'
 import { few } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Ask } from '../../parts/popup.tsx'
+import { Segments } from '../../parts/segments.tsx'
 import { toast } from '../../parts/toast.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
@@ -27,13 +30,16 @@ import { search } from '../issues/search.ts'
 import { SeveralBar } from '../issues/several.tsx'
 import type { View } from '../issues/view.ts'
 import { issues as counted } from '../issues/words.tsx'
+import { spanSaid } from '../timeline/bars.ts'
 import '../issues/issues.css'
 import { bandsIn, type Band } from './bands.ts'
-import { byDay, monthShown, SHOWN, type Begins } from './by-day.ts'
+import { byDay, monthShown, SHOWN, weekShown, type Begins, type CalendarZoom } from './by-day.ts'
 import { Day, type Dragging } from './day.tsx'
+import { idOfKey, isMoreKey, lateKey, moreKey } from './keys.ts'
 import { changedMeanwhile, moveSaid, toDay, type Move, type PlannedRow } from './moves.ts'
-import { FEW, idOfKey, lateKey, Side, useLoose } from './side.tsx'
+import { FEW, Side, useLoose } from './side.tsx'
 import { Turner } from './turner.tsx'
+import { WeekDay, WeekHeads } from './week.tsx'
 import './calendar.css'
 
 export interface CalendarProps extends Omit<RowsLook, 'show' | 'words' | 'returnTo' | 'onWho' | 'whoIsOpen' | 'why'> {
@@ -52,6 +58,9 @@ export interface CalendarProps extends Omit<RowsLook, 'show' | 'words' | 'return
   ways?: ReactNode
   /** The day that a week begins with. Without it, it is as in the Mac's region. */
   begins?: Begins | undefined
+  /** A month at once, or a week. Without these two it is forgotten when the screen goes. */
+  zoom?: CalendarZoom | undefined
+  onZoom?: ((zoom: CalendarZoom) => void) | undefined
   onOpen: (id: string) => void
   /** They go into the trash, all at once. It was asked already. */
   onTrash: (ids: string[]) => void
@@ -66,12 +75,26 @@ export interface CalendarProps extends Omit<RowsLook, 'show' | 'words' | 'return
 const [HEAD, LANE, LOW, HIGH] = [28, 20, 22, 34]
 /** More than this don't show on a day, however high it is. */
 const MOST = 3
+/** So many projects show over a week. The last line says how many more there are. */
+const LANES = 4
+/** Where the calendar has less room than this, a week leaves out what stands beside it. */
+const NARROW = 900
+/** Until it is measured. */
+const USUAL = { width: 1194, height: (SHOWN / 7) * (HEAD + LANE + MOST * LOW) }
+const zooms = [{ id: 'month', name: 'Month' }, { id: 'week', name: 'Week' }] as const
 
 interface Held {
   /** As they were when somebody took them. */
   rows: readonly PlannedRow[]
   /** The one whose day decides. */
   held: PlannedRow
+}
+
+/** Somebody picks a day for these, by the key D. */
+interface Dating extends Held {
+  /** The issue that had the focus, and the day that it stood on. */
+  on: string
+  day: string | null
 }
 
 /** The issues of a view on the days that they are due, with those that are late or have no date
@@ -82,10 +105,29 @@ export function Calendar(props: CalendarProps) {
   const begins = props.begins ?? weekBegins(locale)
   const place = useRef<HTMLDivElement>(null)
   const weeksBox = useRef<HTMLDivElement>(null)
-  /** The first day of the month that shows. */
-  const [month, setMonth] = useState(() => `${today.slice(0, 7)}-01`)
+  const [ownZoom, setOwnZoom] = useState<CalendarZoom>('month')
+  const zoom = props.zoom ?? ownZoom
+  const isWeek = zoom === 'week'
+  /** The month or the week with this day shows. Before anybody turns the page it goes by today,
+      also after midnight. */
+  const [turned, setTurned] = useState<string | null>(null)
+  const at = turned ?? today
+  const month = `${at.slice(0, 7)}-01`
+  const turnTo = (day: string) => {
+    const isNow = isWeek ? weekShown(day, begins) === weekShown(today, begins) : day.slice(0, 7) === today.slice(0, 7)
+    setTurned(isNow ? null : day)
+  }
   const { typed, setTyped, isAll, setIsAll } = useLoose()
-  const height = useWeekHeight(weeksBox, rows.length > 0)
+  const isNarrow = useSize(place, true, USUAL).width < NARROW
+  /** In a narrow window a week leaves it out, until somebody asks for it. */
+  const [isSideOpen, setIsSideOpen] = useState(false)
+  const hasSide = !isWeek || !isNarrow || isSideOpen
+  /** Somebody saw the days once: from then on they stay, also if the last date goes. */
+  const [isBegun, setIsBegun] = useState(false)
+  const hasDates = useMemo(() => rows.some(({ due_on }) => due_on !== null) || projects.some(({ starts_on, due_on }) => (due_on ?? starts_on) !== null), [rows, projects])
+  if (!isBegun && hasDates) setIsBegun(true)
+  const isEmpty = rows.length === 0 || (!isBegun && !hasDates)
+  const height = Math.floor(useSize(weeksBox, !isEmpty && !isWeek, USUAL).height / (SHOWN / 7))
 
   // ---------- What shows ----------
 
@@ -95,11 +137,16 @@ export function Calendar(props: CalendarProps) {
     () => arrange(rows, { ...view, layout: 'list', groupBy: 'nothing', filter: [] }, today, known).reduce((sum, group) => sum + group.rows.length, 0),
     [rows, view, today, known],
   )
-  const from = monthShown(month, begins)
-  const bands = useMemo(() => bandsIn(projects, from, SHOWN / 7, today), [projects, from, today])
+  const from = isWeek ? weekShown(at, begins) : monthShown(month, begins)
+  const bands = useMemo(() => bandsIn(projects, from, isWeek ? 1 : SHOWN / 7, today), [projects, from, isWeek, today])
   const weeks = useMemo(
     () =>
       bands.map((its, i) => {
+        // There the cards of a day scroll, so all of them are in.
+        if (isWeek) {
+          const lanes = Math.max(0, ...its.map(({ lane }) => lane + 1))
+          return { bands: its, lanes: Math.min(lanes, LANES), isCut: lanes > LANES, room: 0, days: byDay(groups, from, 7) }
+        }
         // What has no room for one issue and "2 more" shows fewer projects, and says so.
         const lanes = Math.max(0, ...its.map(({ lane }) => lane + 1))
         const fit = Math.max(1, Math.min(lanes, Math.floor((height - HEAD - 2 * LOW) / LANE)))
@@ -108,7 +155,7 @@ export function Calendar(props: CalendarProps) {
         const most = Math.min(MOST, Math.max(1, Math.floor(room / LOW)))
         return { bands: its, lanes: shown, isCut: lanes > shown, room, days: byDay(groups, later(from, { days: i * 7 }), 7, most) }
       }),
-    [bands, groups, from, height],
+    [bands, groups, from, isWeek, height],
   )
   const days = useMemo(() => weeks.flatMap((week) => week.days), [weeks])
   const late = useMemo(
@@ -120,15 +167,20 @@ export function Calendar(props: CalendarProps) {
   const hits = useMemo(() => search(loose, typed), [loose, typed])
   const shownLoose = useMemo(() => (isAll || typed.trim() !== '' ? hits : hits.slice(0, FEW)), [hits, isAll, typed])
   const lines = useMemo(
-    () => [
-      ...days.map(({ day, issues }) => ({ id: day, keys: issues.map(({ id }) => id) })),
-      { id: 'late', keys: late.map(({ id }) => lateKey(id)) },
-      { id: 'loose', keys: shownLoose.map(({ id }) => id) },
-    ],
-    [days, late, shownLoose],
+    () => (isEmpty ? [] : [
+      ...days.map(({ day, issues, more }) => ({ id: day, keys: [...issues.map(({ id }) => id), ...(more > 0 ? [moreKey(day)] : [])] })),
+      ...(hasSide ? [{ id: 'late', keys: late.map(({ id }) => lateKey(id)) }, { id: 'loose', keys: shownLoose.map(({ id }) => id) }] : []),
+    ]),
+    [isEmpty, days, hasSide, late, shownLoose],
   )
-  /** The same by the IDs of the issues: what is late counts once. */
-  const seen = useMemo(() => [{ id: 'all', keys: [...new Set(lines.flatMap(({ keys }) => keys.map(idOfKey)))] }], [lines])
+  /** The same by the IDs of the issues: what is late counts once, and "2 more" isn't one. */
+  const seen = useMemo(() => [{ id: 'all', keys: [...new Set(lines.flatMap(({ keys }) => keys.filter((key) => !isMoreKey(key)).map(idOfKey)))] }], [lines])
+  /** From a day to the others: the nearest first, and of two the later one. */
+  const nearest = (list: string) => {
+    if (list === 'late' || list === 'loose') return lines.map(({ id }) => id)
+    const far = (day: string) => Math.abs(daysTo(day, list)) - (day > list ? 0.5 : 0)
+    return [...days.map(({ day }) => day).sort((one, other) => far(one) - far(other)), 'late', 'loose']
+  }
   const shown = useMemo(() => {
     const ids = new Set(seen[0]?.keys)
     return inView.filter(({ id }) => ids.has(id))
@@ -146,15 +198,25 @@ export function Calendar(props: CalendarProps) {
       what is searched for. An agent's change always brings new rows. */
   const wasHere = useRef(false)
   const was = useRef({ rows, known, today, height, view })
+  /** The rows before the last change of them. */
+  const rowsBefore = useRef(rows)
   useLayoutEffect(() => {
     const before = was.current
     wasHere.current =
       rows === before.rows && known === before.known && today === before.today && height === before.height &&
       (view === before.view || view === asked.current)
+    if (rows !== before.rows) rowsBefore.current = before.rows
     was.current = { rows, known, today, height, view }
   })
-  const isOwn = (key: string) => wasHere.current || own.isOwnChange(idOfKey(key))
-  const { line, returnTo, focusBack, focusOn, stayInSight } = useLines({ around: place, shown: lines, isOwn })
+  /** "2 more" comes and goes with other issues. It is one's own doing if all of those were. */
+  const isAllOwn = () => {
+    const before = new Map(rowsBefore.current.map((row) => [row.id, row]))
+    const changed = rows.filter((row) => before.get(row.id) !== row).map(({ id }) => id)
+    const there = new Set(rows.map(({ id }) => id))
+    return [...changed, ...[...before.keys()].filter((id) => !there.has(id))].every((id) => own.isOwnChange(id))
+  }
+  const isOwn = (key: string) => wasHere.current || (isMoreKey(key) ? isAllOwn() : own.isOwnChange(idOfKey(key)))
+  const { line, returnTo, focusBack, focusOn, stayInSight } = useLines({ around: place, shown: lines, isOwn, nearest })
   const { chosen, choose } = useChosen({ shown: seen, isOwn })
   const picked = shown.filter(({ id }) => chosen.has(id))
   const wasChosen = useRef(false)
@@ -171,7 +233,7 @@ export function Calendar(props: CalendarProps) {
       meanwhile ends it early, and what is let go after that has to be named. */
   const taken = useRef<Held>(null)
   const [isDragging, setIsDragging] = useState(false)
-  const [dating, setDating] = useState<Held | null>(null)
+  const [dating, setDating] = useState<Dating | null>(null)
   const [asking, setAsking] = useState<(Held & { move: Move }) | null>(null)
   const send = (edits: Edit[]) => {
     own.noteSent(edits)
@@ -191,6 +253,10 @@ export function Calendar(props: CalendarProps) {
   }
   /** Says whether it asks something first. */
   const put = (what: Held, day: string | null): boolean => {
+    if (off !== undefined) {
+      toast({ text: off })
+      return false
+    }
     if (!isAsBefore(what.rows)) return false
     const move = toDay(what.rows, what.held, day)
     if (move.early.length > 0) setAsking({ ...what, move })
@@ -227,10 +293,19 @@ export function Calendar(props: CalendarProps) {
     isHeld: isDragging,
     off: off !== undefined,
   }
-  const drop = (day: string | null) => {
+  const drop = (day: string | null, ids: Promise<string[]>) => {
     const { current } = taken
     taken.current = null
-    if (current && !put(current, day)) setLanded({ id: current.held.id })
+    if (!current) return
+    ids.then(
+      (dropped) => {
+        // An issue of another window of Nonlinear can come down here too. That isn't what was taken.
+        if (dropped.includes(current.held.id) && !put(current, day)) setLanded({ id: current.held.id })
+      },
+      () => {
+        toast({ text: `${current.held.id} couldn’t be put down here, so nothing was moved. Try it again.`, wrong: true })
+      },
+    )
   }
   const onDate = (event: KeyboardEvent) => {
     const { target, key, metaKey, ctrlKey, altKey, shiftKey } = event
@@ -245,7 +320,42 @@ export function Calendar(props: CalendarProps) {
     target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     // While some are chosen, a key is for those.
     const [first] = picked
-    setDating(together(chosen.has(issue) || !first ? issue : first.id))
+    const what = together(chosen.has(issue) || !first ? issue : first.id)
+    setDating(what && { ...what, on: issue, day: what.held.due_on })
+  }
+  const inPlaceOf = (what: string) => place.current?.querySelector(what) ?? null
+  /** The button "2 more" of the day that an issue is behind, if it is behind one. */
+  const moreOf = (id: string) => {
+    if (seen[0]?.keys.includes(id)) return null
+    const due = rows.find((row) => row.id === id)?.due_on
+    return due == null ? null : inPlaceOf(`[data-key="${moreKey(due)}"]`)
+  }
+  /** What the day picker hangs on. Somebody may have typed in it, so it stays as long as the issue
+      is there at all, wherever an agent puts that: at its line, at "2 more", or at the day where it
+      stood. */
+  const seat = (): Element | null => {
+    if (!dating || !rows.some(({ id }) => id === dating.held.id)) return null
+    const its = line.current
+    if (its instanceof HTMLElement && its.dataset['issue'] === dating.on) return its
+    return inPlaceOf(`[data-issue="${CSS.escape(dating.on)}"]`) ?? moreOf(dating.on) ?? inPlaceOf(`[data-day="${dating.day ?? ''}"]`) ?? place.current
+  }
+  const seatBefore = useRef<Element>(null)
+  const datingOn: Anchor = {
+    get current() {
+      return seat()
+    },
+    bring: () => {
+      const now = seat()
+      if (now && !line.bring?.() && now !== seatBefore.current) now.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      seatBefore.current = now
+      return now !== null
+    },
+  }
+  const afterDating = () => {
+    const more = dating && moreOf(dating.on)
+    if (!(more instanceof HTMLElement)) return returnTo()
+    more.focus()
+    return more
   }
 
   // ---------- What the keys of the other screens open ----------
@@ -269,9 +379,10 @@ export function Calendar(props: CalendarProps) {
   // ---------- The way through the month ----------
 
   const [stop, setStop] = useState<string | null>(null)
-  const full = days.filter(({ issues }) => issues.length > 0)
-  const stopDay = full.some(({ day }) => day === stop) ? stop : ((full.find(({ day }) => day >= today && day.startsWith(month.slice(0, 7))) ?? full[0])?.day ?? null)
-  const monthSaid = monthName(month)
+  const full = days.filter(({ issues, more }) => issues.length + more > 0)
+  const stopDay = full.some(({ day }) => day === stop) ? stop : ((full.find(({ day }) => day >= today && (isWeek || day.startsWith(month.slice(0, 7)))) ?? full[0])?.day ?? null)
+  const shownSaid = isWeek ? spanSaid(from, later(from, { days: 6 }), today) : monthName(month)
+  const besides = late.length + loose.length
   const filtering = { view, onView: setView, rows, known, today, showsProject }
   const heldAt = asking?.held.id
   const asksOn = {
@@ -290,28 +401,73 @@ export function Calendar(props: CalendarProps) {
           </span>
         </div>
         <FilterBar {...filtering} found={inView.length} of={inPlace} />
-        {rows.length > 0 && (
+        {!isEmpty && (
           <Turner
-            name={monthSaid}
-            onTurn={(by) => { setMonth(later(month, { months: by })) }}
-            onToday={() => { setMonth(`${today.slice(0, 7)}-01`) }}
-          />
+            name={shownSaid}
+            step={zoom}
+            onTurn={(by) => { turnTo(isWeek ? later(from, { weeks: by }) : later(month, { months: by })) }}
+            onToday={() => { setTurned(null) }}
+          >
+            <span className="calendar-zoom"><Segments label="How much shows at once" choices={zooms} value={zoom} onChange={props.onZoom ?? setOwnZoom} /></span>
+            {isWeek && isNarrow && (besides > 0 || isSideOpen) && (
+              <span className="calendar-besides">
+                <Button size="small" aria-expanded={isSideOpen} onPress={() => { setIsSideOpen(!isSideOpen) }}>
+                  {besides} late or without a date
+                </Button>
+              </span>
+            )}
+          </Turner>
         )}
             <div className="calendar-place issues-place" ref={place} onKeyDown={onDate}>
-              {rows.length === 0 ? <div className="issues-empty">{empty}</div> : (
+              {isEmpty ? (
+                <div className="issues-empty">
+                  {rows.length === 0 ? empty : (
+                    <NoDates
+                      count={loose.length}
+                      onShow={() => {
+                        setIsBegun(true)
+                        setIsSideOpen(true)
+                        const [first] = shownLoose
+                        if (first) setLanded({ id: first.id })
+                      }}
+                    />
+                  )}
+                </div>
+              ) : (
               <div className="calendar-beside">
                 <section
                   className="calendar-month"
-                  aria-label={monthSaid}
+                  aria-label={shownSaid}
+                  data-zoom={zoom}
                   {...around}
                   onKeyDownCapture={(event) => {
                     if (!toOtherDay(event)) around.onKeyDownCapture(event)
                   }}
                   onFocusCapture={({ target }) => {
                     const day = target.closest<HTMLElement>('[data-day]')?.dataset['day']
-                    if (day !== undefined && target.closest('[data-issue]')) setStop(day)
+                    if (day !== undefined && target.closest('[data-key]')) setStop(day)
                   }}
                 >
+                  {isWeek ? (
+                    <>
+                      <WeekHeads days={days.map(({ day }) => day)} today={today} isNarrow={isNarrow} />
+                      {weeks.map((week) => (
+                        <div className="calendar-one-week" key={from} data-narrow={isNarrow || undefined} style={{ '--lanes': week.lanes } as CSSProperties}>
+                          <Bands week={week} />
+                          {week.days.map((one) => (
+                            <WeekDay
+                              key={one.day}
+                              {...{ one, today, known, chosen, list, dragging, isNarrow }}
+                              late={countLate(late, one.day)}
+                              isStop={one.day === stopDay}
+                              onDrop={(ids) => { drop(one.day, ids) }}
+                            />
+                          ))}
+                        </div>
+                      ))}
+                    </>
+                  ) : (
+                  <>
                   <div className="calendar-names" aria-hidden="true">
                     {(weeks[0]?.days ?? []).map(({ day }) => <span key={day}>{weekday(day)}</span>)}
                   </div>
@@ -333,15 +489,17 @@ export function Calendar(props: CalendarProps) {
                             isStop={one.day === stopDay}
                             all={() => byDay(groups, one.day, 1)[0]?.issues ?? []}
                             dragging={dragging}
-                            onDrop={() => { drop(one.day) }}
+                            onDrop={(ids) => { drop(one.day, ids) }}
                           />
                         ))}
                       </div>
                     ))}
                   </div>
                   </div>
+                  </>
+                  )}
                 </section>
-                <Side
+                {hasSide && <Side
                   {...looks}
                   late={late}
                   loose={shownLoose}
@@ -359,8 +517,8 @@ export function Calendar(props: CalendarProps) {
                     if (first) focusOn(first.id)
                   }}
                   dragging={dragging}
-                  onNoDate={() => { drop(null) }}
-                />
+                  onNoDate={(ids) => { drop(null, ids) }}
+                />}
               </div>
               )}
               <SeveralBar
@@ -385,11 +543,16 @@ export function Calendar(props: CalendarProps) {
             label={dating.rows.length === 1 ? `Due date of ${dating.held.id}` : `Due date of ${counted(dating.rows.length)}`}
             value={dating.held.due_on}
             today={today}
-            anchor={line}
+            anchor={datingOn}
             isOpen
             side="bottom start"
-            returnTo={returnTo}
-            onOpenChange={(isOpen) => { if (!isOpen) setDating(null) }}
+            returnTo={afterDating}
+            onOpenChange={(isOpen) => {
+              if (isOpen) return
+              setDating(null)
+              // It closes by itself only if the issue is gone. Whoever was typing hears why.
+              if (!rows.some(({ id }) => id === dating.held.id)) isAsBefore(dating.rows)
+            }}
             onChange={(day) => { put(dating, day) }}
           />
         )}
@@ -400,15 +563,39 @@ export function Calendar(props: CalendarProps) {
             anchor={asksOn}
             returnTo={returnTo}
             off={off}
-            onClose={(isYes) => {
+            onAnswer={(isYes) => {
               setAsking(null)
               setLanded({ id: asking.held.id })
               if (isYes && isAsBefore(asking.rows)) go(asking.move.withStarts, asking.move)
+            }}
+            onClose={() => {
+              setAsking(null)
+              setLanded({ id: asking.held.id })
+              // Somebody closed it, or what it hangs on went. Then the page says why.
+              if (isAsBefore(asking.rows) && asksOn.current === null) toast({ text: `${asking.held.id} isn’t in sight any more, so nothing was moved.` })
             }}
           />
         )}
       </div>
     </ClaimQuestion>
+  )
+}
+
+/** Every issue is there, and none has a day yet. */
+function NoDates({ count, onShow }: { count: number; onShow: () => void }) {
+  const isOne = count === 1
+  return (
+    <div className="calendar-none" ref={useGoesAway<HTMLDivElement>()}>
+      <Empty
+        title="Nothing has a date yet"
+        icon="calendar"
+        {...(count > 0 && { actions: <Button onPress={onShow}>Show the {isOne ? 'one' : count} without a date</Button> })}
+      >
+        {count === 0
+          ? 'Give an issue a day, and it stands here.'
+          : `${counted(count)} ${isOne ? 'has no date. Give it a day' : 'have no date. Give one of them a day'}, and it stands here.`}
+      </Empty>
+    </div>
   )
 }
 
@@ -441,14 +628,21 @@ function Bands({ week: { bands, lanes, isCut } }: { week: { bands: readonly Band
 }
 
 /** A due date before the start: that can't be, so it asks. */
-function EarlyAsk({ move, rows, held, today, anchor, returnTo, off, onClose }: Held & {
+function EarlyAsk({ move, rows, held, today, anchor, returnTo, off, onAnswer, onClose }: Held & {
   move: Move
   today: string
   anchor: { readonly current: Element | null }
   returnTo: () => HTMLElement | null
   off: string | undefined
-  onClose: (isYes: boolean) => void
+  onAnswer: (isYes: boolean) => void
+  /** It closed without an answer. */
+  onClose: () => void
 }) {
+  const wasAnswered = useRef(false)
+  const answer = (isYes: boolean) => {
+    wasAnswered.current = true
+    onAnswer(isYes)
+  }
   const [first] = move.early
   if (!first) return null
   const isAlone = rows.length === 1
@@ -461,11 +655,11 @@ function EarlyAsk({ move, rows, held, today, anchor, returnTo, off, onClose }: H
       anchor={anchor}
       isOpen
       returnTo={returnTo}
-      onClose={() => { onClose(false) }}
+      onClose={() => { if (!wasAnswered.current) onClose() }}
       answers={
         <>
-          <Button look="primary" off={off} onPress={() => { onClose(true) }}>Move the {early.length === 1 ? 'start' : 'starts'} too</Button>
-          <Button onPress={() => { onClose(false) }}>Leave {isAlone ? held.id : `all ${String(rows.length)}`}</Button>
+          <Button look="primary" off={off} onPress={() => { answer(true) }}>Move the {early.length === 1 ? 'start' : 'starts'} too</Button>
+          <Button onPress={() => { answer(false) }}>Leave {isAlone ? held.id : `all ${String(rows.length)}`}</Button>
         </>
       }
     >
@@ -487,44 +681,66 @@ const noon = (day: string) => Date.parse(`${day}T12:00Z`)
 const monthName = (day: string) => months.format(noon(day))
 const weekday = (day: string) => weekdays.format(noon(day))
 
-/** How high a week is, so that a day shows as many issues as fit. */
-function useWeekHeight(box: { current: HTMLElement | null }, isThere: boolean): number {
-  const [height, setHeight] = useState(HEAD + LANE + MOST * LOW)
-  const measured = useEffectEvent((all: number) => {
-    setHeight(Math.floor(all / (SHOWN / 7)))
-  })
+/** How high and how wide something is. It is measured before the first picture: what watches it
+    tells only after that, and lines would come and go. */
+function useSize(box: RefObject<HTMLElement | null>, isThere: boolean, first: { width: number; height: number }) {
+  const [width, setWidth] = useState(first.width)
+  const [height, setHeight] = useState(first.height)
+  const wide = useEffectEvent(setWidth)
+  const high = useEffectEvent(setHeight)
+  useLayoutEffect(() => {
+    if (!box.current) return
+    wide(box.current.getBoundingClientRect().width)
+    high(box.current.getBoundingClientRect().height)
+  }, [box, isThere])
   useEffect(() => {
     if (!box.current) return
-    // It tells the first time too, before anything is seen.
     const watching = new ResizeObserver(([one]) => {
-      if (one) measured(one.contentRect.height)
+      if (!one) return
+      wide(one.contentRect.width)
+      high(one.contentRect.height)
     })
     watching.observe(box.current)
     return () => {
       watching.disconnect()
     }
   }, [box, isThere])
-  return height
+  return { width, height }
 }
 
-/** The arrows to the left and right go to the next day that has issues. Up and down go on from
-    the first and the last line of a day to the same day of another week. Says whether it did. */
+/** The arrows to the left and right go to the next day that has something. Up and down go through a
+    day, with "2 more" as its last line, and on from there to the same day of another week. Says
+    whether it did. */
 function toOtherDay(event: KeyboardEvent<HTMLElement>): boolean {
   const { key, target, currentTarget, metaKey, ctrlKey, altKey, shiftKey } = event
   if (metaKey || ctrlKey || altKey || shiftKey) return false
-  if (!(target instanceof HTMLElement) || target.dataset['issue'] === undefined) return false
+  // Issues, and "2 more" below them. The buttons inside of an issue keep their keys.
+  if (!(target instanceof HTMLElement) || target.dataset['key'] === undefined) return false
   const days = [...currentTarget.querySelectorAll<HTMLElement>('[data-day]')]
   const at = days.findIndex((one) => one.contains(target))
-  const its = (day: HTMLElement | undefined) => [...(day?.querySelectorAll<HTMLElement>('[data-issue]') ?? [])]
-  const line = its(days[at]).indexOf(target)
-  let ways: HTMLElement[]
-  if (key === 'ArrowRight') ways = days.slice(at + 1)
-  else if (key === 'ArrowLeft') ways = days.slice(0, at).reverse()
-  else if (key === 'ArrowDown' && line === its(days[at]).length - 1) ways = days.filter((_, i) => i > at && (i - at) % 7 === 0)
-  else if (key === 'ArrowUp' && line === 0) ways = days.filter((_, i) => i < at && (at - i) % 7 === 0).reverse()
-  else return false
-  const lines = its(ways.find((day) => its(day).length > 0))
-  const next = key === 'ArrowUp' ? lines.at(-1) : lines[key === 'ArrowDown' ? 0 : Math.min(line, lines.length - 1)]
+  if (at < 0) return false
+  const its = (day: HTMLElement | undefined) => [...(day?.querySelectorAll<HTMLElement>('[data-issue], .calendar-more [data-key]') ?? [])]
+  const mine = its(days[at])
+  const line = mine.indexOf(target)
+  const isMore = target.dataset['issue'] === undefined
+  let next: HTMLElement | undefined
+  // From issue to issue inside of a day the list leads. It doesn't know "2 more".
+  if (key === 'ArrowDown' && line < mine.length - 1) {
+    if (mine[line + 1]?.dataset['issue'] !== undefined) return false
+    next = mine[line + 1]
+  } else if (key === 'ArrowUp' && line > 0) {
+    if (!isMore) return false
+    next = mine[line - 1]
+  } else {
+    let ways: HTMLElement[]
+    if (key === 'ArrowRight') ways = days.slice(at + 1)
+    else if (key === 'ArrowLeft') ways = days.slice(0, at).reverse()
+    else if (key === 'ArrowDown') ways = days.filter((_, i) => i > at && (i - at) % 7 === 0)
+    else if (key === 'ArrowUp') ways = days.filter((_, i) => i < at && (at - i) % 7 === 0).reverse()
+    else return false
+    const lines = its(ways.find((day) => its(day).length > 0))
+    next = key === 'ArrowUp' ? lines.at(-1) : lines[key === 'ArrowDown' ? 0 : Math.min(line, lines.length - 1)]
+  }
   if (!next) return false
   event.preventDefault()
   event.stopPropagation()

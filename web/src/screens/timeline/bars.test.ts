@@ -4,7 +4,7 @@ import type { Edit } from '../../wire/Edit.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { PlannedRow } from '../calendar/moves.ts'
 import type { Group } from '../issues/arrange.ts'
-import { bars, outside, shifted, spanOf, spanSaid, unfolded, type Bar } from './bars.ts'
+import { bars, outside, shifted, spanOf, spanSaid, unfolded, whyNot, type Bar } from './bars.ts'
 
 const [[like], [first]] = [madeUp, known.projects]
 if (!like || !first) throw new Error('There is nothing made up.')
@@ -58,6 +58,10 @@ describe('the lines', () => {
   test('each project in the order that it has, with its issues, and those without dates counted at its end', () => {
     expect(said(bars(groups, projects, today))).toEqual(['Project 1', 'TST-1', 'TST-3', '2 without dates', 'Project 2', 'TST-5', 'Project 3', 'No project', 'TST-6'])
   })
+  test('issues of a project that nobody knows stand with those of none, all in the order of the view', () => {
+    const mixed: Group = { id: 'all', of: { by: 'nothing' }, rows: [8, null, 9, 8, null].map((of, i) => issue(`TST-${String(i + 1)}`, { due_on: '2026-12-30', project: of })) }
+    expect(said(bars([mixed], [], today))).toEqual(['No project', 'TST-1', 'TST-2', 'TST-3', 'TST-4', 'TST-5'])
+  })
   test('what is folded away isn’t there, and its project is', () => {
     expect(said(unfolded(bars(groups, projects, today), [1, 0]))).toEqual(['Project 1', 'Project 2', 'TST-5', 'Project 3', 'No project'])
   })
@@ -94,6 +98,23 @@ describe('moving', () => {
     const open = issue('TST-1', { starts_on: '2026-12-14' })
     expect(changes(shifted(open, 4, 'end', today))).toEqual(['due_on null > "2026-12-30"'])
     expect(changes(shifted(open, 1, 'all', today))).toEqual(['starts_on "2026-12-14" > "2026-12-15"'])
+  })
+  test('an end that would still be before the start isn’t moved, and it says why', () => {
+    const early = issue('TST-1', { starts_on: '2027-01-10', due_on: '2026-12-31' })
+    expect(shifted(early, 1, 'end', today)).toBeNull()
+    expect(whyNot(early, 1, 'end', today)).toBe('TST-1 would be due January 1, before it starts on January 10, so nothing was moved.')
+    // Far enough it is in time, and as a whole it always is.
+    expect(changes(shifted(early, 10, 'end', today))).toEqual(['due_on "2026-12-31" > "2027-01-10"'])
+    expect(changes(shifted(early, 1, 'all', today))).toEqual(['due_on "2026-12-31" > "2027-01-01"', 'starts_on "2027-01-10" > "2027-01-01"'])
+    expect(whyNot(early, 1, 'all', today)).toBeNull()
+  })
+  test('why an end goes no further back', () => {
+    const oneDay = issue('TST-1', { starts_on: '2026-12-28', due_on: '2026-12-28' })
+    expect(whyNot(oneDay, -1, 'end', today)).toBe('TST-1 ends on the day it begins, so its end can’t go back any further.')
+    expect(whyNot(project(7, { starts_on: '2026-12-28', due_on: '2026-12-28' }), -1, 'end', today)).toBe('Project 7 ends on the day it begins, so its end can’t go back any further.')
+    expect(whyNot(both, -9, 'end', today)).toBeNull()
+    expect(whyNot(both, 0, 'end', today)).toBeNull()
+    expect(whyNot(issue('TST-1', { began_at: noon('2026-12-15') }), 1, 'all', today)).toBe('It has no date there that can be moved.')
   })
   test('a project moves alone', () => {
     const one = project(7, { starts_on: '2026-12-28', due_on: '2027-01-25' })
