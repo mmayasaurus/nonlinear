@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { useStore } from '../../store/hooks.tsx'
-import { Refused } from '../../store/carrier.ts'
 import type { Store } from '../../store/store.ts'
 import type { FileView } from '../../wire/FileView.ts'
 import { staysWithNext, type FilesProps } from '../files/files.tsx'
@@ -143,7 +142,9 @@ async function goOn(store: Store, issue: string, isOver: () => void) {
       if (!stop.signal.aborted) {
         const call = byKey(key)?.call
         const its = call === undefined ? undefined : store.unsaved().find(({ first }) => first === call)
-        if (its?.needsYou && why instanceof Refused) its.drop()
+        // Its line here has the file itself, so that one counts. The store's own would be a second
+        // one for the same file, and each could be sent again.
+        if (its?.needsYou) its.drop()
         const says = why instanceof Error ? why.message : String(why)
         put(key, {}, { state: 'refused', why: says })
         countRefused(store, key, says, its?.mayBeDone === true)

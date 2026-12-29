@@ -1,6 +1,7 @@
 import { expect, test, vi } from 'vitest'
 import { Listed, row } from '../../store/listed.ts'
 import { Store } from '../../store/store.ts'
+import { words } from '../../store/words.ts'
 import { MOST } from '../files/kinds.ts'
 import { attaching, goingOf } from './attaching.ts'
 
@@ -197,5 +198,43 @@ test('an issue goes to another team while its files are on their way: they stay 
     expect(attached()).toEqual(['WEB-1', 'WEB-1', 'WEB-1'])
   } finally {
     store.close()
+  }
+})
+
+test('one whose answer got lost stands once in what isn’t saved, and is attached once', async () => {
+  // Its window can never save anything more, and it was on its way.
+  const { server, store } = await window('TST-9')
+  try {
+    server.byHand.add('attach')
+    attaching(store, 'TST-9', []).onAttach([file('a.png')])
+    await vi.waitFor(() => { expect(server.held).toHaveLength(1) })
+    server.isOver = true
+    server.cut()
+    await vi.waitFor(() => { expect(store.standing().is).toBe('over') })
+    await vi.waitFor(() => { expect(states('TST-9', store)).toEqual(['a.png refused']) })
+    expect(store.unshown()).toMatchObject([{ op: { attach: { issue: 'TST-9', name: 'a.png' } }, state: 'refused', needsYou: true, says: words.overUnsure }])
+  } finally {
+    store.close()
+  }
+
+  // The server has other data by now.
+  const other = await window('TST-10')
+  try {
+    other.server.byHand.add('attach')
+    attaching(other.store, 'TST-10', []).onAttach([file('b.png')])
+    await vi.waitFor(() => { expect(other.server.held).toHaveLength(1) })
+    other.server.goAway()
+    other.server.byHand.delete('attach')
+    other.server.comeBack('two', { rows: [row('TST-10')], at: 3 })
+    await vi.waitFor(() => { expect(states('TST-10', other.store)).toEqual(['b.png refused']) })
+    await vi.waitFor(() => { expect(other.store.standing().is).toBe('here') })
+    expect(other.store.unshown()).toMatchObject([{ op: { attach: { issue: 'TST-10', name: 'b.png' } }, needsYou: true }])
+    const before = other.attached().length
+    for (const one of other.store.unshown()) one.again()
+    await vi.waitFor(() => { expect(states('TST-10', other.store)).toEqual(['b.png attached']) })
+    expect(other.attached()).toHaveLength(before + 1)
+    expect(other.store.unsaved()).toEqual([])
+  } finally {
+    other.store.close()
   }
 })
