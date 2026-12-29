@@ -206,13 +206,14 @@ function DifferentWords({ step: { does, see, go, different }, wentThrough, isAbo
 /** What Nonlinear would do in place of the person. All of it stands there before the press. */
 function DoIt({ walk: { company, costs }, step: { id }, would, isDoing, looking, doing, refused, onDo, off }: WalkProps & { step: Step; isDoing: boolean }) {
   const lines = would[id]
+  const left = lines === undefined ? (refused?.step === id ? NO_IDEA : ASKING) : lines.length === 0 ? NOTHING : undefined
   return (
     <section className="walk-do" aria-labelledby="walk-do">
       <h2 id="walk-do">Do it for me</h2>
       {lines === undefined ? (
-        <p role="status">{refused?.step === id ? 'Nonlinear couldn’t work out what it would do.' : ASKING}</p>
+        <p role="status">{left}</p>
       ) : lines.length === 0 ? (
-        <p>There is nothing left to do here.</p>
+        <p>{left}</p>
       ) : (
         <>
           <p>Before you press, here is everything that Nonlinear will do{company !== null && ` at ${company}`}:</p>
@@ -223,10 +224,9 @@ function DoIt({ walk: { company, costs }, step: { id }, would, isDoing, looking,
         <Button
           look="primary"
           size="tall"
-          isDisabled={lines === undefined || lines.length === 0}
           isPending={isDoing}
           onPress={() => { onDo(id) }}
-          off={off ?? (isDoing ? undefined : busy({ looking, doing }))}
+          off={off ?? (isDoing ? undefined : left ?? busy({ looking, doing }))}
         >
           Do it for me
         </Button>
@@ -238,6 +238,8 @@ function DoIt({ walk: { company, costs }, step: { id }, would, isDoing, looking,
 
 /** As long as nobody knows what it would do. */
 export const ASKING = 'One moment. Nonlinear is working out what it would do.'
+const NO_IDEA = 'Nonlinear couldn’t work out what it would do.'
+const NOTHING = 'There is nothing left to do here.'
 
 export function WouldDo({ lines }: { lines: readonly string[] }) {
   return <ol className="walk-would">{lines.map((line, i) => <li key={i}><span><Say explain>{line}</Say></span></li>)}</ol>

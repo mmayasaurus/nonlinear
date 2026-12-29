@@ -61,7 +61,7 @@ export function Sheet(props: WalkProps) {
             )}
             {does.length > 0 && (
               <Goes returnTo={headHere}>
-                <Button look="primary" size="tall" isDisabled={isAsking} isPending={doing !== null} onPress={onDoAll} off={off ?? (doing === null ? busy(props) : undefined)}>
+                <Button look="primary" size="tall" isPending={doing !== null} onPress={onDoAll} off={off ?? (doing !== null ? undefined : isAsking ? ASKING : busy(props))}>
                   Check and do the rest
                 </Button>
               </Goes>

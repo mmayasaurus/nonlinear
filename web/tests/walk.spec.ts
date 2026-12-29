@@ -424,7 +424,7 @@ test('“It looks different here” has the step in words, without the picture a
 test('“Do it for me” says all that it would do, and does nothing before the press', async ({ page }) => {
   await open(page, 'step-asking')
   await expect(button(page, 'Do it for me')).toBeDisabled()
-  await expect(page.getByText('One moment. Nonlinear is working out what it would do.')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Do it for me' }).getByRole('status')).toHaveText('One moment. Nonlinear is working out what it would do.')
 
   await open(page, 'step')
   const would = page.getByRole('region', { name: 'Do it for me' })
@@ -452,6 +452,8 @@ test('when the chat keeps a step open, the head takes the focus from “Do it fo
 
 test('“Do it for me” is off as long as it can’t say what it would do', async ({ page }) => {
   await open(page, 'step')
+  // Whoever stands on the button stays there, whatever becomes of it, and it does nothing.
+  await button(page, 'Do it for me').focus()
   await set(page, { would: { 'put-up': [] } })
   const box = page.getByRole('region', { name: 'Do it for me' })
   await expect(box).toContainText('There is nothing left to do here.')
@@ -461,6 +463,22 @@ test('“Do it for me” is off as long as it can’t say what it would do', asy
   await expect(box).toContainText('Nonlinear couldn’t work out what it would do.')
   await expect(box).not.toContainText('One moment')
   await expect(button(page, 'Do it for me')).toBeDisabled()
+  await expect(button(page, 'Do it for me')).toBeFocused()
+  await page.keyboard.press('Enter')
+  expect(await did(page)).toEqual([])
+  await set(page, { would: { 'put-up': ['Put it up.'] } })
+  await expect(button(page, 'Do it for me')).toBeEnabled()
+  await expect(button(page, 'Do it for me')).toBeFocused()
+})
+
+test('on the sheet, “Check and do the rest” keeps the keyboard while nobody knows what it would do', async ({ page }) => {
+  await open(page, 'sheet')
+  await button(page, 'Check and do the rest').focus()
+  await set(page, { would: {} })
+  await expect(button(page, 'Check and do the rest')).toBeDisabled()
+  await expect(button(page, 'Check and do the rest')).toBeFocused()
+  await page.keyboard.press('Enter')
+  expect(await did(page)).toEqual([])
 })
 
 test('what runs or was refused at another step is said at that step, and nowhere else', async ({ page }) => {
