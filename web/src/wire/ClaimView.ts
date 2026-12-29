@@ -7,4 +7,11 @@ export type ClaimView = { crew: string, kind: string, since: number, last_heard:
 /**
  * Its program may be running, but nothing else has moved for a long time.
  */
-running_quiet: boolean, };
+running_quiet: boolean, 
+/**
+ * When the claim ends by itself, if no sign of its agent comes before. Each sign moves
+ * it on: by 30 minutes for an agent that is heard from wherever it works, by 2 hours for
+ * one that only its commands show. So `ends_at` less `last_heard` is how long it lasts
+ * without a sign. Like `last_heard`, this changes without an event.
+ */
+ends_at: number, };

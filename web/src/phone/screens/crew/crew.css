@@ -1,0 +1,161 @@
+@layer screens {
+  .member {
+    padding: 11px 0 12px;
+
+    > .row-words {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    [data-loud] {
+      font-weight: 600;
+    }
+  }
+  .row-words > .member-first {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 8px;
+  }
+  .member-does {
+    flex: 1 1 auto;
+    font-size: 0.88rem;
+  }
+  .row-words > .member-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.94rem;
+
+    &.small {
+      font-size: 0.88rem;
+    }
+  }
+  .member-words {
+    flex: 1;
+    min-width: 0;
+  }
+  .member-pull {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 20px;
+  }
+
+  .agent {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding-top: 2px;
+
+    [data-loud] {
+      font-weight: 600;
+    }
+  }
+  .agent-who {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+
+    > div {
+      min-width: 0;
+    }
+    h1 {
+      font-size: min(1.47rem, 54px);
+      line-height: 1.2;
+    }
+    p {
+      font-size: 0.94rem;
+    }
+  }
+  .agent-heard {
+    color: var(--mut);
+    font-weight: 400;
+  }
+  .agent-part > h2 {
+    margin-bottom: 7px;
+    color: var(--mut);
+    font-size: 0.88rem;
+    font-weight: 600;
+  }
+  .holds > .holds-only {
+    margin: -12px 0;
+
+    .line-now {
+      color: var(--acc);
+      font-weight: 600;
+    }
+  }
+
+  .has-now {
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--card);
+    --ko: var(--card);
+
+    & + & {
+      margin-top: 10px;
+    }
+    .has-issue {
+      align-items: flex-start;
+      gap: 12px;
+      padding: 13px 15px 14px;
+    }
+    .small {
+      display: block;
+    }
+  }
+  .row-words > .bits {
+    display: flex;
+    gap: 4px;
+    margin: 10px 0 6px;
+
+    > span {
+      flex: 1;
+      height: 6px;
+      border-radius: 3px;
+      background: var(--line);
+
+      &[data-on] {
+        background: var(--done);
+      }
+    }
+  }
+  .has-pull {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    min-height: 44px;
+    padding: 12px 15px 14px;
+    border-top: 1px solid var(--line);
+    font-size: 0.94rem;
+
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: -3px;
+    }
+  }
+  .has-pull-first,
+  .pull-fact {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .has-pull-first > span:nth-child(2) {
+    flex: 1;
+    font-weight: 600;
+  }
+
+  .brief {
+    gap: 12px;
+    padding: 7px 0;
+
+    .row-what {
+      font-size: 0.94rem;
+    }
+    .small {
+      display: block;
+    }
+  }
+}

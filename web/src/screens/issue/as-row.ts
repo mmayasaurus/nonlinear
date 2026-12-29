@@ -35,6 +35,7 @@ export function asRow(issue: IssueView, flags: readonly Flag[], choices: Choices
     due_on: issue.due_on,
     order: 0,
     outside: issue.outside,
+    created_by: issue.created_by,
     created_at: issue.created_at,
     updated_at: issue.updated_at,
     finished_at: issue.finished_at,
@@ -45,7 +46,7 @@ export function asRow(issue: IssueView, flags: readonly Flag[], choices: Choices
     teams: [team],
     projects: [...choices.projects],
     labels: [...choices.labels],
-    crew: crew.map(({ name, portrait }, id): CrewView => ({ id, name, family: '', portrait, strengths: '', account: null, teams: [issue.team], teams_in_trash: [] })),
+    crew: crew.map(({ name, portrait, onShift }, id): CrewView => ({ id, name, family: '', portrait, strengths: '', account: null, teams: [issue.team], teams_in_trash: [], on_shift: onShift })),
   }
   return { row, known }
 }
