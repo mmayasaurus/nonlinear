@@ -277,6 +277,9 @@ the_four_recipes_that_file_nothing_are_valid_and_off()
 - [ ] **Step 2: Run, implement, run.** Expected: 10 passed. The two recipes: a fact whose "check again" day has come; once a month one list of what nobody touched for six months, by project. That list leaves out what is in the running cycle, starts or is due later, is put away or has a target. **Commit.** `git commit -m "core: let automations file work from a template"`
 
 ### Task 6: Web: automations
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 28, Step 5, says so at a rule that names something that is gone.*
+
 **Files:** Create: `web/src/screens/automations/`. Modify: 9a's `screens/rules/` (it becomes the part for Triage), `screens/{history,team}/`. Test: `web/tests/automations.spec.ts`. **Waits for:** Tasks 1 (first group), 2 to 5
 - [ ] **Step 1: Write the failing browser tests:** an automation reads as one sentence, also to VoiceOver, and each part of the sentence is what one presses to change it; "What would it have done?" lists the last 30 days with issue and change, says how many it looked at and what isn't known, and at first has to be opened once before the switch works; "Try it on an issue" says "Nothing was changed"; recipes stand at the top of an empty page; each has "Last ran", how often this week, and what it did, each line leading to its issue; "Take back what it did today" is one undo; one that was switched off stands at the top with the reason; on an issue the history says "by the automation "…"" with a link; what has to be there first is set in a team's settings and says how many open issues lack it now; it copies as text and can be made from such a text, which is shown first.
 - [ ] **Step 2: Run, implement as drawn, run.** **Commit.** `git commit -m "web: make, try and switch automations"`

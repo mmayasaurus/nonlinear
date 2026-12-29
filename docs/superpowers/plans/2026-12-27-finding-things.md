@@ -367,6 +367,8 @@ ten_searches_a_second_with_50000_passages()      // each within 100 ms, not coun
 
 ### Task 6: `non`, MCP, and the briefing
 
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 19 adds one more reason for a page in a brief: it describes the files of this work. Its Task 21 takes pairs of close passages from the search by meaning.*
+
 **Files:** Create: `crates/non/src/find.rs`, `crates/core/src/find/map.rs`. Modify: `args.rs`, `mcp.rs`, `help.txt`, `show.rs`, `brief_parts.rs`, `docs/guide/for-agents.md`. Test: `crates/non/tests/find.rs`, `crates/core/tests/map.rs`
 
 Commands: `non search "…" [--words] [--limit 20]`; `non map [NAME] [--all]`. As MCP tools: `search` grows, `map` is new. The guide gets three sentences: look at the map first, search in your own words, open what fits.

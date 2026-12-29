@@ -512,6 +512,9 @@ a_wait_has_no_end_of_ours()                                   // a check that is
 - [ ] **Step 2: Run, implement as drawn, run.** The rows marked 2 in `docs/linear-parity.md` are set to done with their pull request: inbox, priority inbox, notification settings and subscriptions; Pulse; project notifications; and with Tasks 9 and 10 the mobile app and working without internet. Daily check-ins: "While you were away" here, the daily report in 9b. **Commit:** `git commit -m "web: add phones, following and while you were away"`
 
 ### Task 12: Notices on the phone
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 27, Step 4, gives the buttons in a notice a test, and tries one Android phone.*
+
 **Files:** Create: `crates/server/src/phone/push.rs`. Modify: `inbox.rs`, `web/src/phone/screens/settings/`. Test: `crates/server/tests/push.rs` (with a stand-in for Apple). **Interfaces — Produces:** `push::notice(line: &InboxLine, waiting: u32) -> Declarative`; `Declarative { web_push: 8030, notification: { title, body, navigate, app_badge, tag } }`, with the words of the drawing `PhoneLock`.
 
 - [ ] **Step 1: Write the failing tests:** each kind has its sentence with a name, and as it is at first a marker word in title, question and comment is never in it; with "Also the title" only the title is, and with "Only that something waits" no name either; on by default for a question, stuck, needs your check, and a failed backup; "Notices at night" (formerly "quiet hours", see [One page, several plans](2026-12-28-one-page-several-plans.md)) holds all of them, and at the end one says how many are still open; five within a minute are one; nothing goes to the phone while the owner is using the window, unless it is still unread after 2 minutes; something answered meanwhile isn't sent; 410 from Apple forgets the address and says so on the Mac; so does canceling a phone, in the same step; a new address for a phone's notices is said in the inbox, because it would go on after somebody gave the phone back; Apple is told how long to keep a notice (`TTL`: what is set, a day at first), and no open label goes along (`Topic`); 429 and 5xx wait and try again, until the notice is as old as is set; the signature is renewed at most once an hour; the sender's contact in it is the public repository's address, never a person's; the phone's notice address is in the Keychain and in no log; only `https://*.push.apple.com` is ever called.
@@ -535,6 +538,9 @@ a_wait_has_no_end_of_ours()                                   // a check that is
 - [ ] **Step 4: The packages:** `cargo deny`, `npm audit`, the lock files of `web/` and `online/`, and what is really in the built files. **Commit:** `git commit -m "docs, server, web, online: repair what the attack found"`
 
 ### Task 15: The owner's yes, and going live
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 27, Step 4, adds one try each on an Android phone and an iPad, written down.*
+
 - [ ] **Step 1: One page for the owner:** what opens, what the attack found and what was done, what is left over, how to switch it off. No sentence that needs technical knowledge.
 - [ ] **Step 2 (owner): Say yes, in your own words, to this page.** An agent's word, an older yes and silence don't count. Without it the stage ends here.
 - [ ] **Step 3 (owner): The account.** In Cloudflare's own pages: the Workers plan says Free; there is no card on file; nothing else runs there; two-factor sign-in is on.

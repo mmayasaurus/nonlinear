@@ -243,6 +243,8 @@ impl Store { pub fn ready(&self, team: &str, repo: &str, number: u32) -> Result<
 
 ### Task 4: Core: links in full, and what a merge proves
 
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 19 marks pages and facts whose code a merged pull request changed.*
+
 **Files:** Create: `merged.rs`. Modify: `pulls.rs`, `proof.rs`, `changes.rs`, `history.rs`, `undo_rules.rs`, `crates/wire/src/views.rs`, `crates/non/src/show.rs`. Test: `crates/core/tests/{pulls,merged}.rs`
 
 **Interfaces — Produces:** `OwnerOp::MayMerge { pull: i64, commit: String }` and the table `merge_yes`; `Outcome::WaitsForMerge { pull: String }`; `OwnerOp::{LinkPull { issue, pull, kind: PullKind }, UnlinkPull { issue, pull }}`, which write `issue_pulls.kind` as 1b made it (`finishes`, `part`, `related`, `not`; `UnlinkPull` writes `not`) and who said so in `by`. `PullKind` and the words that lead to each kind are those of [9h](2026-12-29-stage-9h-the-rest-of-linear.md), Task 4, which can be built now; team setting `on_pull: { draft, open, merged }`, each a kind of status or "leave it". **"People you trust":** `trusted(repo_id, github_id, login)`, `repos.trust`, the word of this board (`settings.board_word`, made once), and one function `from_outside(repo, by: Option<&GitHubUser>)` that everybody asks. An account is known by its number, because a login can be given to somebody else.
@@ -265,7 +267,7 @@ In 1b a merge alone was enough at the level "checks", because no results were kn
 
 ### Task 5: Real files, `non start`, `non pr` and `non merge`
 
-*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 6 looks for keys before anything is pushed, its Task 14 runs the ready file in `non start`, its Task 18 can let agents write under a name of their own, and its Task 27 names the random word of `non pr` on the page. From the same comparison: let a claim hold more than one folder in its table from the start, also while the page shows one.*
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 6 looks for keys before anything is pushed, its Task 14 runs the ready file in `non start`, its Task 12 gives each worktree its own port numbers, its Task 18 can let agents write under a name of their own, and its Task 27 names the random word of `non pr` on the page. From the same comparison: let a claim hold more than one folder in its table from the start, also while the page shows one.*
 
 **Files:** Create: `crates/non/src/{start,pull,merge}.rs`, `crates/wire/src/merge.rs`. Modify: `overlaps.rs`, `changes.rs`, `claims.rs`, `args.rs`, and `mcp.rs` from 1a's Task 15. Test: `crates/core/tests/overlaps.rs`, `crates/non/tests/{start,pull,merge}.rs`
 
@@ -290,6 +292,8 @@ Three functions in `overlaps.rs` answer the same question (`overlaps`, `same_fil
 - [ ] **Step 5: Run the tests.** Expected: 7, 8, 8 and 12 passed. **Commit.** `git commit -m "core, non: warn by real files, start an issue, open its pull request and merge it"`
 
 ### Task 6: Worktrees: judging
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 2 needs the list of git's commands too. Whichever comes first makes it, and the test that reads it.*
 
 **Files:** Create: `worktrees/judge.rs`, `clones.rs`. Modify: `crates/server/src/git.rs`. Test: `crates/server/tests/worktrees.rs`, in throwaway repositories
 
@@ -363,7 +367,7 @@ anyway_puts_the_whole_folder_into_the_trash()          // a file written between
 
 ### Task 9: The window
 
-*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 15 adds how fit a project is for agents, point by point.*
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 15 adds how fit a project is for agents, point by point, and its Task 11 the switch "Keep at it until it is green" at a pull request.*
 
 **Files:** Create: `web/src/screens/worktrees/` (a tab of Crew and accounts), `web/src/parts/pull.tsx`. Modify: `web/src/screens/{github,issue,issues,waiting,crew}/`. Test: `web/tests/{pulls,worktrees,github}.spec.ts`. Each part begins with the owner's yes to its drawing and ends as 1b's Tasks 9 to 18 do.
 
