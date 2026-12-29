@@ -80,6 +80,18 @@ jobs:
         run: |
           npm run build
           cargo test --package nonlinear-server --features pages --locked --test pages
+      - if: runner.os == 'Linux'
+        id: versions
+        run: |
+          playwright=$(node -p "require('playwright/package.json').version")
+          echo "packages=$ImageOS-$ImageVersion-$playwright" >> "$GITHUB_OUTPUT"
+      - if: runner.os == 'Linux'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: packages
+        with:
+          path: ${{ runner.temp }}/webkit-debs
+          key: webkit-debs-${{ runner.arch }}-${{ steps.versions.outputs.packages }}
+          restore-keys: webkit-debs-${{ runner.arch }}-
       - id: webkit
         run: ../scripts/install-webkit.sh
       # Cut look.spec by itself so its long tests spread across all eight computers.

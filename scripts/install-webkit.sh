@@ -18,19 +18,44 @@ else
   args=(install webkit)
 fi
 
+hosted=false
 if [ -n "${INSTALL_WEBKIT_CMD:-}" ]; then
   cmd=("$INSTALL_WEBKIT_CMD" "${args[@]}")
 else
-  # A try that ran out of time leaves `apt-get` going: it runs as root, and we can't end it.
-  # The next try waits for it then, or it would be refused at once. Only on GitHub's own
-  # computers, because this is a setting of the whole computer.
-  if [ "$os" = Linux ] && [ "${GITHUB_ACTIONS:-}" = true ]; then
-    echo "DPkg::Lock::Timeout \"$((limit * 4 / 5))\";" | sudo tee /etc/apt/apt.conf.d/90-wait-for-lock
-  fi
   cmd=(npx playwright "${args[@]}")
+  if [ "$os" = Linux ] && [ "${GITHUB_ACTIONS:-}" = true ] && [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; then
+    hosted=true
+    archives=/var/cache/apt/archives
+    mirrors=/etc/apt/apt-mirrors.txt
+    cache="$RUNNER_TEMP/webkit-debs"
+    if [ -d "$cache" ]; then
+      # APT checks partial downloads against the hashes in the signed index.
+      # In the finished folder it can take a file by size alone.
+      sudo mkdir -p "$archives/partial"
+      find "$cache" -maxdepth 1 -type f -name '*.deb' \
+        -exec sudo install -p -m 644 -o _apt -t "$archives/partial" {} +
+      mv "$cache" "$cache-restored"
+    fi
+  fi
 fi
 
 run_with_limit() {
+  if "$hosted"; then
+    # Playwright runs as us, but starts apt-get as root. Let systemd stop the
+    # whole group, even if Playwright exits before apt-get lets go of the lock.
+    # Start npx with the runner's PATH and count any repair against this try.
+    sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --same-dir \
+      --setenv="PATH=$PATH" --setenv=CI=true --expand-environment=no \
+      --property=RuntimeMaxSec="$limit" --property=TimeoutStopSec="$grace" -- /bin/bash -ec '
+        if [ "$1" -gt 1 ]; then
+          echo "Finishing any interrupted package installs."
+          sudo dpkg --configure -a || sudo apt-get install --fix-broken --no-remove -y
+        fi
+        shift
+        exec "$@"
+      ' bash "$try" "$@"
+    return $?
+  fi
   if command -v timeout >/dev/null 2>&1; then
     timeout -k "$grace" "$limit" "$@"
     return $?
@@ -62,7 +87,19 @@ run_with_limit() {
 
 try=1
 while [ "$try" -le "$tries" ]; do
+  if "$hosted" && [ "$try" -gt 1 ]; then
+    # APT takes the lowest priority number first, whatever the order of the lines.
+    if [ -f "$mirrors" ]; then
+      sudo sed -i -e 's/priority:1$/priority:2/' -e t -e 's/priority:2$/priority:1/' "$mirrors"
+      echo "Trying these package servers in order of priority:"
+      cat "$mirrors"
+    fi
+  fi
   if run_with_limit "${cmd[@]}"; then
+    if "$hosted"; then
+      mkdir -p "$cache"
+      find "$archives" -maxdepth 1 -type f -name '*.deb' -exec cp {} "$cache/" \;
+    fi
     exit 0
   fi
   if [ "$try" -lt "$tries" ]; then
