@@ -286,10 +286,10 @@ a_rule_whose_project_is_in_the_trash_sleeps_and_says_so();  the_same_request_twi
 
 **Interfaces. Produces:**
 ```rust
-pub struct TriageSettings { pub on: bool, pub agents_wait: bool, pub needs: Vec<Need>, pub sorted_by: Option<String> }   // Need: Priority, Estimate, Project, DoneMeans, Type. Asked only by `Take` to To do; 9b's Task 3 makes this its gate before To do
-pub enum Verdict { Take { to: String }, Decline { why: String }, Duplicate { of: String } }
+pub struct TriageSettings { pub on: bool, pub asked: bool, pub agents_wait: bool, pub needs: Vec<Need>, pub sorted_by: Option<String> }   // Need: Priority, Estimate, Project, DoneMeans, Type. Asked only by `Take` to To do; 9b's Task 3 makes this its gate before To do
+pub enum Verdict { Take { to: String }, Decline { why: String }, Duplicate { of: String }, AskBack { question: String } }   // AskBack: a comment, and put away until somebody writes; `asked`: the first question was answered, also with "Leave it as it is"
 Op::{Triage { team: Option<String> }, Judge { ids: Vec<String>, verdict: Verdict }}
-// teams.triage TEXT;   issues.triaged_at, issues.triaged_by
+// teams.triage TEXT;   issues.triaged_at, issues.triaged_by;   each line of Op::Triage also says where it was found and until when it is put away
 ```
 Commands: `non triage`, `non triage take TST-41 --to "To do"`, `… decline TST-41 "why"`, `… duplicate TST-41 TST-12`: only for the crew member who sorts it.
 - [ ] **Step 1: Write the failing tests:**
@@ -304,18 +304,19 @@ a_duplicate_hands_over_its_files_and_comments_by_link()    // the comments stay 
 one_put_away_comes_back_at_the_day_or_when_something_happens()   // stage 4's reasons to wake: a comment, an answer, a file, a pull request
 one_whose_work_is_merged_already_says_so()                 // it stays in Triage; taking it leads to Needs a check and not to To do
 moving_it_to_another_team_is_no_way_round()                // an agent's move lands in that team's Triage; what is closed stays closed
+asking_back_is_a_comment_and_the_answer_brings_it_back()     // in one change, taken back in one
 several_are_answered_in_one_go_and_taken_back_together()
 only_who_was_chosen_sorts_and_never_outside_text();  turning_triage_off_moves_nothing_by_itself()   // it asks where the 7 that wait should go
 an_urgent_one_is_in_the_inbox_at_once();  all_others_are_one_line_a_day()                            // "12 new in Triage, the oldest since Tuesday"
 ```
-- [ ] **Step 2: Run, implement, run.** Expected: 15 passed. `duplicates.rs` also looks at what was declined, so that the same finding isn't filed five times. **Commit.** `git commit -m "core, non: let what agents find wait for a yes"`
+- [ ] **Step 2: Run, implement, run.** Expected: 16 passed. `duplicates.rs` also looks at what was declined, so that the same finding isn't filed five times. **Commit.** `git commit -m "core, non: let what agents find wait for a yes"`
 
 ### Task 6: Core and `non`: suggestions, counted from similar issues
 **Files:** Create: `crates/core/src/suggest.rs`. Modify: `NNNN_triage.sql` (if Task 5 isn't merged yet, else a file of its own), `duplicates.rs`, `crates/non/src/plan.rs`. Test: `crates/core/tests/suggest.rs`. **Waits for:** Task 5
 
 **Duplicates by meaning come later, with [Finding things](2026-12-27-finding-things.md).** The [trial](../../notes/finding-trial.md) measured finding passages. It didn't test whether two issues are the same. Keep these counts by words. Once both plans are in, try matches by meaning as suggestions in Triage only. Test `a_match_by_meaning_alone_never_stops_create`. Keep the check by words that makes `non create` exit 2 for a likely duplicate.
 
-**Interfaces. Produces:** `suggestions(conn, issue) -> Vec<Suggestion>`; `Suggestion { field: Field, to: Value, why: Why, by: Option<String> }`; `enum Why { Similar { of: u32, have: u32, ids: Vec<String> }, Said(String) }`; `Op::Suggest { id, field, to, why }`; `OwnerOp::Settle { id, suggestion, take: bool }`; table `suggestions(id, issue_id NULL, field, value, why, author, at, settled_at, taken)`, for those that an agent made only (9d's Task 6 adds those of a stranger's form, which can hang on a request in place of an issue). Counted are the team, the project, the label, the priority and the owner.
+**Interfaces. Produces:** `suggestions(conn, issue) -> Vec<Suggestion>`; `Suggestion { name: String, field: Field, to: Value, why: Why, by: Option<String> }`, where the name of a counted one is made of its field and value, so that a no to it is remembered; `enum Why { Similar { of: u32, have: u32, ids: Vec<String> }, Said(String) }`; `Op::Suggest { id, field, to, why }`; `OwnerOp::Settle { id, name, take: bool }`; table `suggestions(id, issue_id NULL, field, value, why, author, at, settled_at, taken)`, for those that an agent made only (9d's Task 6 adds those of a stranger's form, which can hang on a request in place of an issue). Counted are the team, the project, the label, the priority and the owner.
 - [ ] **Step 1: Write the failing tests:** `similar_ones_are_counted_and_named` (at least 5 similar and at least 3 of them alike, else nothing is said); `the_other_team_is_suggested_when_the_similar_ones_are_there`; `any_open_issue_can_be_asked_about` (not only one in Triage: a backlog that came from Linear needs it most); `declined_and_trashed_ones_dont_count`; `an_issue_from_outside_is_compared_but_never_teaches`; `a_suggestion_that_was_turned_down_doesnt_come_back`; `an_agents_suggestion_carries_its_name_and_changes_nothing`; `taking_one_is_the_owners_own_change_and_says_where_it_came_from`; `it_is_worked_out_when_somebody_looks` (never while an agent files, also not for a team that lets some happen by themselves: 9h, Task 28; under 50 ms with 20,000 issues).
 - [ ] **Step 2: Implement, run, commit.** Expected: 9 passed. The words of issues are compared with the full-text search of 1a, and `duplicates.rs` lends its ranking. `git commit -m "core, non: suggest label, project and owner from similar issues"`
 
