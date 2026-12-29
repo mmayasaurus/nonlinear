@@ -174,8 +174,10 @@ impl<'s, 't> Stretches<'s, 't> {
         doubled: Option<[std::ops::Range<usize>; 4]>,
     ) -> Option<Joined> {
         let pages = [self.side(BASE), self.side(FIRST), self.side(SECOND), now];
-        let mut titles = HashSet::new();
-        for page in pages {
+        // A point with the same words under another heading needn't
+        // widen the question if all four pages agree on it there.
+        let mut copies = HashMap::new();
+        for (i, page) in pages.iter().enumerate() {
             let mut title = None;
             for part in &page.parts {
                 if matches!(part.kind, PieceKind::Heading(_)) {
@@ -183,20 +185,21 @@ impl<'s, 't> Stretches<'s, 't> {
                 } else if matches!(part.kind, PieceKind::Item { .. })
                     && words.contains(&super::places::words(part))
                 {
-                    titles.insert(title);
+                    copies.entry((title, part.words)).or_insert([0; 4])[i] += 1;
                 }
             }
         }
+        copies.retain(|_, n| n.iter().any(|&count| count != n[0]));
+        let titles: HashSet<_> = copies.keys().map(|(title, _)| title).collect();
         let mut spans = pages.map(|page| {
             let mut heading = None;
+            let mut title = None;
             let mut span = page.parts.len()..0;
             for (at, part) in page.parts.iter().enumerate() {
-                if titles.len() > 1 && matches!(part.kind, PieceKind::Heading(_)) {
-                    heading = Some(at);
-                }
-                if matches!(part.kind, PieceKind::Item { .. })
-                    && words.contains(&super::places::words(part))
-                {
+                if matches!(part.kind, PieceKind::Heading(_)) {
+                    title = Some(part.words);
+                    heading = (titles.len() > 1).then_some(at);
+                } else if copies.contains_key(&(title, part.words)) {
                     span.start = span.start.min(heading.unwrap_or(at));
                     span.end = at + 1;
                 }
@@ -328,34 +331,62 @@ impl<'s, 't> Stretches<'s, 't> {
                 None
             }
         };
+        // Index the lines once. Two questions may quote the same old
+        // line when a list was split in two. Each smaller question
+        // may extend past its first piece, even across the cut.
+        let lines = [&first, &second].map(|text| {
+            let mut lines = HashMap::<_, Vec<_>>::new();
+            if let Some(text) = text {
+                for (at, line) in text.split(['\r', '\n']).enumerate() {
+                    if !line.is_empty() {
+                        lines.entry(line).or_default().push(at);
+                    }
+                }
+            }
+            lines
+        });
+        // With no piece to locate it, only swallow a question if its
+        // entire second part occurs exclusively inside this stretch.
+        let mut inside = HashMap::new();
+        for part in &pages[SECOND].parts[start[SECOND]..end[SECOND]] {
+            *inside.entry(part.words).or_insert(0usize) += 1;
+        }
+        for part in pages[SECOND].parts[..start[SECOND]]
+            .iter()
+            .chain(&pages[SECOND].parts[end[SECOND]..])
+        {
+            inside.remove(part.words);
+        }
         let mut places = Vec::new();
         for place in &joined.places {
-            let mut kept = place.clone();
             if let Some(piece) = place.piece {
-                let Some(at) = remap(piece) else {
-                    // A question can extend beyond its first piece.
-                    // Don't drop its other end at the boundary.
-                    for (before, after) in [(&place.first, &first), (&place.second, &second)] {
-                        if let Some(before) = before {
-                            let mut lines = after.as_ref()?.split(['\r', '\n']);
-                            if !before
-                                .split(['\r', '\n'])
-                                .filter(|line| !line.is_empty())
-                                .all(|line| lines.any(|s| s == line))
-                            {
-                                return None;
-                            }
-                        }
-                    }
+                if let Some(at) = remap(piece) {
+                    let mut kept = place.clone();
+                    kept.piece = Some(at);
+                    places.push(kept);
                     continue;
-                };
-                kept.piece = Some(at);
-            } else if let (Some(all), Some(line)) = (&second, &place.second)
-                && all.contains(line)
+                }
+            } else if !place
+                .second
+                .as_deref()
+                .is_some_and(|text| inside.contains_key(text))
             {
+                places.push(place.clone());
                 continue;
             }
-            places.push(kept);
+            if let Some(text) = &place.second
+                && let Some(count) = inside.get_mut(text.as_str())
+            {
+                *count = count.checked_sub(1)?;
+            }
+            for (side, before) in lines.iter().zip([&place.first, &place.second]) {
+                let Some(before) = before else { continue };
+                let mut from = 0;
+                for line in before.split(['\r', '\n']).filter(|line| !line.is_empty()) {
+                    let at = side.get(line)?;
+                    from = at.get(at.partition_point(|&i| i < from))? + 1;
+                }
+            }
         }
         places.push(Place {
             piece: first.as_ref().and_then(|_| numbers.get(start[3]).copied()),

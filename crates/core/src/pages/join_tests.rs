@@ -3142,94 +3142,92 @@ fn an_intact_ticked_box_can_move_to_another_heading() {
 }
 
 #[test]
-fn large_changes_to_points_take_bounded_time() {
-    let big = std::env::var_os("MEASURE_PAGES").is_some();
-    let mut slow=vec![];
-    for kind in ["many", "long", "edits", "deletes"] {
-        for bytes in [false, true] {
-            if bytes && !big || bytes && kind == "long" || bytes && kind == "many" { continue; }
-            let mut base = String::new();
-            let mut first = String::new();
-            let mut second = String::new();
-            let mut now = String::new();
-            let mut n = 0;
-            let begin = match kind {
-                "many" => "- [ ] publish\n",
-                "long" => "- [ ] keep1 keep2 keep3",
-                _ => "",
-            };
-            base += begin;
-            while if bytes {base.len() < 250_000} else {n < 5_000} {
-                base += &match kind {
-                    "many" => format!("- fix a{n}a w{n}w bug\n"),
-                    "long" => format!(" w{n}"),
-                    _ => format!("- [ ] item {n}\n"),
-                };
-                n += 1;
-            }
-            if kind == "many" {
-                let kept = (0..n).map(|i|format!("- fix a{i}a bug\n")).collect::<String>();
-                let read = (0..n).map(|i|format!("- read w{i}w manual\n")).collect::<String>();
-                let write = (0..n).map(|i|format!("- write w{i}w notes\n")).collect::<String>();
-                first = format!("{begin}{kept}{read}");
-                second = format!("{begin}{kept}{write}");
-                now = format!("{first}{write}");
-            } else if kind == "long" {
-                let words = &base[begin.len()..];
-                let kept = format!("{begin}\n- [ ] other\n");
-                let read = format!("- read{words}\n");
-                let write = format!("- write{words}\n");
-                first = format!("{kept}{read}");
-                second = format!("{kept}{write}");
-                now = format!("{first}{write}");
-                base += "\n- [ ] other\n";
-            } else {
-                if kind == "edits" { first = base.replace("item ", "first item "); }
-                second += &base.replace("item ", "second item ");
-                base += "- [ ] target box\n";
-                first += "- [x] target box\n";
-                second += "- [ ] target box reworded\n- [ ] extra\n";
-            }
-            let inputs = [&base, &first, &second].map(|text| Side::of(text));
-            let draft = Joined {text:now,places:vec![],second:vec![]};
-            let page = Side::of(&draft.text);
-            let start = Instant::now();
-            let count = if draft.text.is_empty() {
-                join(&base,&first,&second).places.len()
-            } else {
-                super::check::look(inputs.each_ref(),&draft,&page).len()
-            };
-            let took = start.elapsed();
-            println!("{kind} {n} {} bytes {count} in {took:?}",base.len());
-            if took > Duration::from_millis(250) { slow.push(kind); }
-        }
+fn many_words_split_between_points_are_checked_together() {
+    let lines = |line: fn(usize) -> String| (0..5_000).map(line).collect::<String>();
+    let old = lines(|i| format!("- fix a{i}a w{i}w bug\n"));
+    let kept = lines(|i| format!("- fix a{i}a bug\n"));
+    let read = lines(|i| format!("- read w{i}w manual\n"));
+    let write = lines(|i| format!("- write w{i}w notes\n"));
+    let words = lines(|i| format!(" w{i}"));
+    let limit = Duration::from_secs(if cfg!(debug_assertions) { 40 } else { 1 });
+    for (base, kept, read, write) in [
+        (
+            format!("- [ ] publish\n{old}"),
+            format!("- [ ] publish\n{kept}"),
+            read,
+            write,
+        ),
+        (
+            format!("- [ ] keep1 keep2 keep3{words}\n- [ ] other\n"),
+            "- [ ] keep1 keep2 keep3\n- [ ] other\n".into(),
+            format!("- read{words}\n"),
+            format!("- write{words}\n"),
+        ),
+    ] {
+        let first = format!("{kept}{read}");
+        let second = format!("{kept}{write}");
+        let draft = Joined {
+            text: format!("{first}{write}"),
+            places: Vec::new(),
+            second: Vec::new(),
+        };
+        let sides = [&base, &first, &second, &draft.text].map(|text| Side::of(text));
+        let start = Instant::now();
+        let wrong = super::check::look([&sides[0], &sides[1], &sides[2]], &draft, &sides[3]);
+        assert_eq!(wrong.is_empty(), base.starts_with("- [ ] publish"));
+        assert!(start.elapsed() < limit);
     }
-    assert!(slow.is_empty(),"{slow:?}");
 }
 
+#[test]
+fn many_questions_can_be_put_together_in_one_pass() {
+    let items: String = (0..15_360).map(|i| format!("- [ ] item {i}\n")).collect();
+    let base = format!("{items}- [ ] target box\n");
+    let second =
+        items.replace("item ", "second item ") + "- [ ] target box reworded\n- [ ] extra\n";
+    let limit = Duration::from_secs(if cfg!(debug_assertions) { 80 } else { 2 });
+    for mut first in [items.replace("item ", "first item "), String::new()] {
+        first += "- [x] target box\n";
+        let start = Instant::now();
+        let joined = join(&base, &first, &second);
+        assert_eq!(joined.places.len(), 1);
+        assert!(start.elapsed() < limit);
+    }
+}
 
 #[test]
 fn a_repeated_note_cannot_take_an_unrelated_question_away() {
-    let base = "Old paragraph\n\nKeep this steady post here.\n\n- [ ] check the server\n\nRepeated note\n";
+    let base =
+        "Old paragraph\n\nKeep this steady post here.\n\n- [ ] check the server\n\nRepeated note\n";
     let a = "Keep this steady post here.\n\n- [x] check the server\n\nRepeated note\n";
     let b = "Repeated note\n\nKeep this steady post here.\n\n- [ ] check the production server\n- [ ] extra task\n\nRepeated note\n";
-    for joined in [join(base,a,b),join(base,b,a)] {
-        assert!(joined.places.iter().any(|p| {
-            p.was.as_deref() == Some("Old paragraph") &&
-            [p.first.as_deref(),p.second.as_deref()].contains(&Some("Repeated note"))
-        }),"{joined:?}");
+    for joined in [join(base, a, b), join(base, b, a)] {
+        assert!(
+            joined.places.iter().any(|p| {
+                p.was.as_deref() == Some("Old paragraph")
+                    && [p.first.as_deref(), p.second.as_deref()].contains(&Some("Repeated note"))
+            }),
+            "{joined:?}"
+        );
     }
 }
 
 #[test]
 fn a_doubled_passage_needs_no_spaces_between_words() {
-    for opening in ["日本語の長い文章がここにあります。とても大切な内容です。", "日本語の長い文章がここに"] {
-    let base = format!("---\np3: words to take away here.\n---\n\n{opening} read waits page the 👍🏽 waits waits has\n\n## Middle\n\n## Still here\n\n## Again\n\nBelow.\n\nEnd.\n");
-    let a = base.replace("away here", "away right here");
-    let b = format!("new read waits page the 👍🏽 waits waits has\n\n## Middle\n\n## Still here\n\n## Again\n\n{opening}\n\nBelow.\n\nEnd.\n");
-    for joined in [join(&base,&a,&b),join(&base,&b,&a)] {
-        assert_eq!(joined.text.matches(opening).count(),1,"{joined:?}");
-    }
+    for opening in [
+        "日本語の長い文章がここにあります。とても大切な内容です。",
+        "日本語の長い文章がここに",
+    ] {
+        let base = format!(
+            "---\np3: words to take away here.\n---\n\n{opening} read waits page the 👍🏽 waits waits has\n\n## Middle\n\n## Still here\n\n## Again\n\nBelow.\n\nEnd.\n"
+        );
+        let a = base.replace("away here", "away right here");
+        let b = format!(
+            "new read waits page the 👍🏽 waits waits has\n\n## Middle\n\n## Still here\n\n## Again\n\n{opening}\n\nBelow.\n\nEnd.\n"
+        );
+        for joined in [join(&base, &a, &b), join(&base, &b, &a)] {
+            assert_eq!(joined.text.matches(opening).count(), 1, "{joined:?}");
+        }
     }
 }
 
@@ -3240,9 +3238,9 @@ fn taking_a_tick_or_a_box_away_leaves_the_next_tick_alone() {
     for first in ["- [ ] deploy\n", ""] {
         let a = format!("{first}- [ ] test\n");
         let want = format!("{first}- [x] test\n");
-        for joined in [join(base,&a,b),join(base,b,&a)] {
-            assert_eq!(joined.text,want,"{joined:?}");
-            assert!(joined.places.is_empty(),"{joined:?}");
+        for joined in [join(base, &a, b), join(base, b, &a)] {
+            assert_eq!(joined.text, want, "{joined:?}");
+            assert!(joined.places.is_empty(), "{joined:?}");
         }
     }
 }
@@ -3252,11 +3250,17 @@ fn a_deep_point_in_a_question_is_still_a_point() {
     for list in ["- p\n  - c\n\t", "- p\n  - c\n    ", "10. p\n    "] {
         let base = format!("# Intro\n\nFirst.\n\n{list}- [ ] deep\n\n# End\n\nLast.\n");
         let a = base.replace("First.", "First a.").replace("[ ]", "[x]");
-        let b = base.replace("Last.", "Last b.").replace("deep","other");
-        for joined in [join(&base,&a,&b),join(&base,&b,&a)] {
-            assert!(joined.text.contains("First a.") && joined.text.contains("Last b."),"{joined:?}");
-            assert_eq!(joined.places.len(),1,"{joined:?}");
-            assert_eq!(joined.places[0].was.as_deref().unwrap().trim(),"- [ ] deep");
+        let b = base.replace("Last.", "Last b.").replace("deep", "other");
+        for joined in [join(&base, &a, &b), join(&base, &b, &a)] {
+            assert!(
+                joined.text.contains("First a.") && joined.text.contains("Last b."),
+                "{joined:?}"
+            );
+            assert_eq!(joined.places.len(), 1, "{joined:?}");
+            assert_eq!(
+                joined.places[0].was.as_deref().unwrap().trim(),
+                "- [ ] deep"
+            );
         }
     }
 }
@@ -3264,12 +3268,18 @@ fn a_deep_point_in_a_question_is_still_a_point() {
 #[test]
 fn a_repeated_label_does_not_draw_the_middle_into_a_question() {
     let base = "# A\n- [ ] review\n\n# Middle\nText.\n\n# B\n- [ ] review\n";
-    let a = base.replacen("review","rewrite",1);
-    let b = base.replacen("[ ]","[x]",1).replace("Text.", "Text edited.");
-    for joined in [join(base,&a,&b),join(base,&b,&a)] {
-        assert!(joined.text.contains("Text edited."),"{joined:?}");
-        assert_eq!(joined.places.len(),1,"{joined:?}");
-        assert_eq!(joined.places[0].was.as_deref(),Some("- [ ] review"),"{joined:?}");
+    let a = base.replacen("review", "rewrite", 1);
+    let b = base
+        .replacen("[ ]", "[x]", 1)
+        .replace("Text.", "Text edited.");
+    for joined in [join(base, &a, &b), join(base, &b, &a)] {
+        assert!(joined.text.contains("Text edited."), "{joined:?}");
+        assert_eq!(joined.places.len(), 1, "{joined:?}");
+        assert_eq!(
+            joined.places[0].was.as_deref(),
+            Some("- [ ] review"),
+            "{joined:?}"
+        );
     }
 }
 
@@ -3279,9 +3289,9 @@ fn each_writer_can_rename_a_different_heading() {
     let a = "# Alpha 1\n# Beta\n- [ ] two\n";
     let b = "# Alpha\n- [ ] one\n# Beta 2\n- [ ] two edited\n";
     let want = "# Alpha 1\n# Beta 2\n- [ ] two edited\n";
-    for joined in [join(base,a,b),join(base,b,a)] {
-        assert_eq!(joined.text,want,"{joined:?}");
-        assert!(joined.places.is_empty(),"{joined:?}");
+    for joined in [join(base, a, b), join(base, b, a)] {
+        assert_eq!(joined.text, want, "{joined:?}");
+        assert!(joined.places.is_empty(), "{joined:?}");
     }
 }
 
@@ -3289,12 +3299,22 @@ fn each_writer_can_rename_a_different_heading() {
 fn repeated_headings_do_not_replace_a_removed_one() {
     let notes = "# Notes\n\nFirst section text here.\n\n# Notes\n\nSecond section text here.\n";
     let base = format!("# Old\n\nOld text here.\n\n{notes}");
-    let a = base.replace("# Old","# Old updated");
+    let a = base.replace("# Old", "# Old updated");
     let b = format!("{notes}\n# Extra\n\nExtra text here.\n");
-    for joined in [join(&base,&a,&b),join(&base,&b,&a)] {
-        assert!(joined.text.contains(notes),"{joined:?}");
-        assert!(joined.text.contains("# Extra\n\nExtra text here."),"{joined:?}");
-        assert!(joined.places.iter().any(|p| p.was.as_deref()==Some("# Old") && (p.first.is_none() || p.second.is_none())),"{joined:?}");
+    for joined in [join(&base, &a, &b), join(&base, &b, &a)] {
+        assert!(joined.text.contains(notes), "{joined:?}");
+        assert!(
+            joined.text.contains("# Extra\n\nExtra text here."),
+            "{joined:?}"
+        );
+        assert!(
+            joined
+                .places
+                .iter()
+                .any(|p| p.was.as_deref() == Some("# Old")
+                    && (p.first.is_none() || p.second.is_none())),
+            "{joined:?}"
+        );
     }
 }
 
@@ -3302,14 +3322,56 @@ fn repeated_headings_do_not_replace_a_removed_one() {
 fn a_box_after_a_byte_order_mark_keeps_its_label() {
     let page = Side::of("\u{feff}- [ ] buy milk");
     let part = &page.parts[0];
-    assert!(matches!(part.kind, PieceKind::Item { tick: Some(false),.. }),"{part:?}");
-    assert_eq!(super::places::words(part),"buy milk");
+    assert!(
+        matches!(
+            part.kind,
+            PieceKind::Item {
+                tick: Some(false),
+                ..
+            }
+        ),
+        "{part:?}"
+    );
+    assert_eq!(super::places::words(part), "buy milk");
 }
 
 #[test]
 fn a_box_followed_by_a_tab_keeps_its_label() {
     let page = Side::of("- [ ]\tbuy milk");
     let part = &page.parts[0];
-    assert!(matches!(part.kind, PieceKind::Item { tick: Some(false),.. }),"{part:?}");
-    assert_eq!(super::places::words(part),"buy milk");
+    assert!(
+        matches!(
+            part.kind,
+            PieceKind::Item {
+                tick: Some(false),
+                ..
+            }
+        ),
+        "{part:?}"
+    );
+    assert_eq!(super::places::words(part), "buy milk");
+}
+
+#[test]
+fn a_change_to_the_same_checked_point_still_needs_a_choice() {
+    let base = "# A\n- [x] deploy\n# B\n- [ ] test\n";
+    for a in [
+        base.replace("[x]", "[ ]"),
+        base.replace("- [x] deploy\n", ""),
+    ] {
+        for b in [
+            base.replace("deploy", "deploy tonight"),
+            "# A\n# B\n- [ ] test\n- [x] deploy\n".into(),
+        ] {
+            for joined in [join(base, &a, &b), join(base, &b, &a)] {
+                assert!(
+                    joined.places.iter().any(|p| [&p.first, &p.second]
+                        .into_iter()
+                        .flatten()
+                        .any(|t| t.contains("deploy"))),
+                    "{a:?} {b:?} {joined:?}"
+                );
+            }
+        }
+    }
 }

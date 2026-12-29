@@ -1421,20 +1421,41 @@ fn points_agree([base, first, second]: [&str; 3], joined: &Joined) -> bool {
 
     let saved = titles(&joined.text);
     let original = titles(base);
-    let mut lists = [base, first, second, &joined.text].map(|page| {
-        let names = titles(page);
-        let differences: Vec<_> = names.iter().zip(&saved).filter(|(a,b)| a != b).collect();
-        let rename = names.len() == original.len() && names.len() == saved.len()
-            && matches!(differences.as_slice(), [(from,to)] if !(original.contains(from) && original.contains(to))
-                && !names.contains(to) && !saved.contains(from));
-        let mut titles = if rename { saved.iter() } else { names.iter() };
+    let inputs = [base, first, second, &joined.text];
+    let names = inputs.map(titles);
+    let mut use_saved = names.each_ref().map(|list| {
+        let mut changed = list.iter().zip(&saved).filter(|(a, b)| a != b);
+        let Some((&a, &b)) = changed.next() else {
+            return false;
+        };
+        list.len() == original.len()
+            && list.len() == saved.len()
+            && changed.next().is_none()
+            && !(original.contains(&a) && original.contains(&b))
+            && !list.contains(&b)
+            && !saved.contains(&a)
+            && list.iter().filter(|&&s| s == a).count() == 1
+            && saved.iter().filter(|&&s| s == b).count() == 1
+    });
+    if use_saved[1] && use_saved[2] {
+        use_saved[0] |= (0..original.len()).all(|i| {
+            original[i] == saved[i] || original[i] == names[1][i] || original[i] == names[2][i]
+        });
+    }
+    let mut lists = [0, 1, 2, 3].map(|i| {
+        let page = inputs[i];
+        let mut titles = if use_saved[i] {
+            saved.iter()
+        } else {
+            names[i].iter()
+        };
         let mut title = "";
         let mut lines = Vec::new();
         for line in page.lines() {
             if line.starts_with('#') {
                 title = titles.next().unwrap();
-            } else if let Some((words,tick)) = point(line) {
-                lines.push((title,words,tick));
+            } else if let Some((words, tick)) = point(line) {
+                lines.push((title, words, tick));
             }
         }
         lines
@@ -1469,18 +1490,6 @@ fn points_agree([base, first, second]: [&str; 3], joined: &Joined) -> bool {
                     .collect::<Vec<_>>()
             };
             let (before, after) = (under(0), under(writer));
-            if occurrences(writer, old) == 1
-                && on
-                && tick
-                && to != home
-                && after.contains(&old)
-                && lists[writer].contains(&(home, old, true))
-                && occurrences(3, old) == 1
-                && lists[3].contains(&(to, old, true))
-            {
-                replacements.push((writer, other, old, old, to));
-                continue;
-            }
             if occurrences(writer, old) != 0
                 || occurrences(3, old) != 0
                 || before.len() != after.len()
@@ -1554,20 +1563,21 @@ fn points_agree([base, first, second]: [&str; 3], joined: &Joined) -> bool {
         let [was, x, y, here] =
             [&old, &a, &b, &now].map(|map| map.get(&key).copied().unwrap_or_default());
         let (_, word) = key;
-        if here.0 > x.0 + y.0 || here.1 > x.1 + y.1 + named(0, word, false) + named(1, word, false)
-        {
+        let added = |count: usize| count.saturating_sub(was.0);
+        let most = x.0.max(y.0) + added(x.0.min(y.0));
+        let ticks = (x.1 + y.1).saturating_sub(was.1);
+        let asked = named(0, word, false) + named(1, word, false);
+        if here.0 > x.0 + y.0 || here.0 > most + asked || here.1 > ticks + asked {
             return false;
         }
         for (i, (side, other)) in [(x, y), (y, x)].into_iter().enumerate() {
-            if side.1 > here.1 + named(i, word, true) {
+            if side.1 > here.1 + was.1.saturating_sub(other.1) + named(i, word, true)
+                || side.0 > here.0 + was.0.saturating_sub(other.0) + named(i, word, false)
+            {
                 return false;
             }
             if side.0 <= was.0 {
                 continue;
-            }
-            let removed = was.0.saturating_sub(other.0);
-            if side.0 > here.0 + removed + named(i, word, false) {
-                return false;
             }
             for (from, &(count, _)) in &old {
                 if from.1 == word
@@ -1747,19 +1757,24 @@ fn counts_distinguish_unchanged_points_and_ticks_from_edits() {
     let ticked = "- [x] deploy\n";
     let two = format!("{ticked}{one}");
     let cases = [
-        ([one,one,one], ""),
-        ([one,one,one], "- [ ] deploy\n- [ ] deploy\n"),
-        ([&two,&two,&two], "- [x] deploy\n- [x] deploy\n"),
-        ([ticked,one,ticked],ticked),
+        ([one, one, one], ""),
+        ([one, one, one], "- [ ] deploy\n- [ ] deploy\n"),
+        ([&two, &two, &two], "- [x] deploy\n- [x] deploy\n"),
+        ([ticked, one, ticked], ticked),
     ];
-    let mut errors = Vec::new();
-    for ([base,a,b],text) in cases {
-        for inputs in [[base,a,b],[base,b,a]] {
-            let joined = Joined {text:text.into(), places:vec![], second:vec![]};
-            let pages = [inputs[0],inputs[1],inputs[2],text].map(super::compare::Side::of);
-            let accepts = [super::places::unanswered(pages.each_ref(), &[]).is_empty(), points_agree(inputs,&joined)];
-            if accepts != [false,false] { errors.push((inputs,text,accepts)); }
+    for ([base, a, b], text) in cases {
+        for inputs in [[base, a, b], [base, b, a]] {
+            let joined = Joined {
+                text: text.into(),
+                places: vec![],
+                second: vec![],
+            };
+            let pages = [inputs[0], inputs[1], inputs[2], text].map(super::compare::Side::of);
+            assert!(
+                !super::places::unanswered(pages.each_ref(), &[]).is_empty(),
+                "{inputs:?} -> {text:?}"
+            );
+            assert!(!points_agree(inputs, &joined), "{inputs:?} -> {text:?}");
         }
     }
-    assert!(errors.is_empty(),"{errors:?}");
 }

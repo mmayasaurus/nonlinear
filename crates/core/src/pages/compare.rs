@@ -51,6 +51,33 @@ impl<'t> Side<'t> {
     }
 }
 
+/// A question can start with a child of a list point. Without its
+/// parents the same indentation would make the child a code block.
+pub(super) fn question(text: &str) -> Cow<'_, str> {
+    let indent = &text[..text.len() - text.trim_start_matches([' ', '\t']).len()];
+    if indent.is_empty() {
+        return Cow::Borrowed(text);
+    }
+    let ends = plain_ends(text);
+    let lines = ends.lines().filter(|line| !line.trim().is_empty());
+    let common = lines.fold(indent.len(), |n, line| {
+        line.bytes()
+            .zip(indent.bytes())
+            .take(n)
+            .take_while(|(a, b)| a == b)
+            .count()
+    });
+    if common == 0 {
+        return Cow::Borrowed(text);
+    }
+    Cow::Owned(
+        ends.lines()
+            .map(|line| line.strip_prefix(&indent[..common]).unwrap_or(line))
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
+}
+
 fn without_line_end(line: &str) -> &str {
     let line = line.strip_suffix('\n').unwrap_or(line);
     line.strip_suffix('\r').unwrap_or(line)
@@ -129,7 +156,10 @@ fn mark_at(words: &str) -> usize {
 pub(super) fn label(words: &str) -> &str {
     let from = number_at(words).map_or(mark_at(words), |n| n.end) + 1;
     let label = words.get(from..).unwrap_or_default().trim_start();
-    label.strip_prefix("[ ] ").or_else(|| label.strip_prefix("[ ]\t")).unwrap_or(label)
+    label
+        .strip_prefix("[ ] ")
+        .or_else(|| label.strip_prefix("[ ]\t"))
+        .unwrap_or(label)
 }
 
 /// How many quotes a part lies in.
@@ -573,10 +603,37 @@ pub(super) fn says_enough(part: &Part) -> bool {
 /// to carry a tick from one box to another. Most of the shorter label has to stay.
 pub(super) fn same_box(a: &Part, b: &Part) -> bool {
     let [a, b] = [a, b].map(|part| Look::of(part, 0, 0));
+    same_words(&a, &b)
+}
+
+fn same_words(a: &Look, b: &Look) -> bool {
     let few = a.words.len().min(b.words.len());
-    let shared = a.shared_words(&b);
+    let shared = a.shared_words(b);
     // Two short tasks can differ only in the thing to do.
-    shared >= 2 && (shared == few || few > 3 && shared * 2 > few) && a.alike(&b) >= 0.5
+    shared >= 2 && (shared == few || few > 3 && shared * 2 > few) && a.alike(b) >= 0.5
+}
+
+/// Compare each point once, even if many of its words came up twice.
+/// In a long list the same rare words as in the join lead to likely matches.
+pub(super) fn matching_points(base: &Side, was: &[usize], now: &Side) -> Vec<(usize, usize)> {
+    let old: Vec<_> = was
+        .iter()
+        .map(|&i| Look::of(&base.parts[i], i, 0))
+        .collect();
+    let new: Vec<_> = now
+        .parts
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| matches!(p.kind, PieceKind::Item { .. }))
+        .map(|(i, p)| Look::of(p, i, 0))
+        .collect();
+    candidates(&old, &new)
+        .into_iter()
+        .filter_map(|pair| {
+            let (a, b) = (&old[pair.was], &new[pair.now]);
+            same_words(a, b).then_some((a.part, b.part))
+        })
+        .collect()
 }
 
 /// Lines that can be told apart even if they are short and have changed places.

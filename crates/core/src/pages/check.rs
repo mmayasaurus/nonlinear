@@ -224,37 +224,53 @@ impl<'s, 't> Four<'s, 't> {
                 ))
             })
             .collect();
-        let mut wrong = Vec::new();
+        let mut doubts = HashMap::<_, Vec<_>>::new();
         for (word, positions) in self.points() {
             if let [Some(was), Some(first), Some(second), Some(usize::MAX)] = positions
                 && ![was, first, second].contains(&usize::MAX)
+                && (boxes || named.removed.contains(self.sides[BASE].parts[was].words))
             {
-                let old = &self.sides[BASE].parts[was];
-                // A disputed removal can leave the old point beside its
-                // rewrite elsewhere, even in a list with no boxes.
-                if !boxes && !named.removed.contains(old.words) {
-                    continue;
-                }
-                // If the point itself is accounted for without this word,
-                // two new points can use it independently.
-                let accounts_for = |part: &Part| {
-                    matches!(part.kind, PieceKind::Item { .. })
-                        && !words_of(label(&says(part))).any(|w| w == word)
-                        && same_box(old, part)
-                };
-                if self.sides[NOW].parts.iter().any(accounts_for)
-                    || settled.get(old.words).is_some_and(|&(a, b)| {
-                        [a,b].iter().any(|words| {
-                            matches!(Side::of(words).parts.as_slice(), [part] if accounts_for(part))
-                        })
-                    })
-                {
-                    continue;
-                }
-                wrong.push(Wrong::OfSecond(second));
+                doubts.entry(was).or_default().push((word, second));
             }
         }
-        wrong
+        if doubts.is_empty() {
+            return Vec::new();
+        }
+
+        // If the old point still exists without a word, two new points
+        // can use that word independently. Check all its words together.
+        let mut parts: Vec<_> = doubts.keys().copied().collect();
+        parts.sort_unstable();
+        let mut account = |was, part: &Part| {
+            let text = says(part);
+            let kept: HashSet<_> = words_of(label(&text)).collect();
+            if let Some(words) = doubts.get_mut(&was) {
+                words.retain(|(word, _)| kept.contains(word));
+            }
+        };
+        for (was, now) in super::compare::matching_points(self.sides[BASE], &parts, self.sides[NOW])
+        {
+            account(was, &self.sides[NOW].parts[now]);
+        }
+        for was in parts {
+            let old = &self.sides[BASE].parts[was];
+            if let Some(&(a, b)) = settled.get(old.words) {
+                for words in [a, b] {
+                    let text = super::compare::question(words);
+                    if let [part] = Side::of(&text).parts.as_slice()
+                        && matches!(part.kind, PieceKind::Item { .. })
+                        && same_box(old, part)
+                    {
+                        account(was, part);
+                    }
+                }
+            }
+        }
+        doubts
+            .into_values()
+            .flatten()
+            .map(|(_, second)| Wrong::OfSecond(second))
+            .collect()
     }
 
     /// Boxes with the same words and the other tick in the base.
