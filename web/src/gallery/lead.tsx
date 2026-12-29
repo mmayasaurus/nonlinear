@@ -16,7 +16,7 @@ import { Notes, sayMade } from '../screens/plan/notes.tsx'
 import { LeadSet, NobodyLeads } from '../screens/plan/lead-set.tsx'
 import { PAUSE, PlanRuns, STOP } from '../screens/plan/plan-runs.tsx'
 import { LOOK, PlanWaits, whoPlace } from '../screens/plan/plan-waits.tsx'
-import { askAbout, goToLine, Talk, writeInto, type LeadChat, type TalkProps } from '../screens/plan/talk.tsx'
+import { ABOUT, askAbout, goToLine, Talk, writeInto, type LeadChat, type TalkProps } from '../screens/plan/talk.tsx'
 import { leadName } from '../screens/plan/words.ts'
 import { useLook } from '../theme/look.ts'
 import type { ChatPage } from '../wire/ChatPage.ts'
@@ -93,13 +93,13 @@ export function Head({ page, isLed = true, children }: { page: string; isLed?: b
 }
 
 /** The chat of the orchestrator, as the store of the window would give it. */
-export function useLead(sample: LeadSample) {
+export function useLead(sample: LeadSample, first: Readonly<Record<string, string>> = {}) {
   const [page, setPage] = useState(sample.page)
   const [below, setBelow] = useState(sample.below)
   const [issues, setIssues] = useState<LiveIssue[]>(live)
   const [files, setFiles] = useState<readonly GoingAlong[]>([])
   const [off, setOff] = useState<string | undefined>(asked.has('off') ? NOT_NOW : undefined)
-  const writing = useMadeUpDrafts(asked.get('typed') === null ? {} : { words: asked.get('typed') ?? '' })
+  const writing = useMadeUpDrafts({ ...first, ...(asked.get('typed') !== null && { words: asked.get('typed') ?? '' }) })
   const server = useServer()
   const next = useRef(1000)
   const isChanged = useRef(false)
@@ -252,7 +252,7 @@ function BesideBoard() {
 }
 
 function BesideIssue() {
-  const { talk, writing } = useLead(leadSamples.issue)
+  const { talk, writing } = useLead(leadSamples.issue, asked.has('closed') ? {} : { [ABOUT]: 'TST-14' })
   const { ask, panel } = usePanel(talk, () => { askAbout(writing, 'TST-14') })
   return <OneIssue around={(page) => page} given={{ ask, panel }} onCall={(...call) => { did('the issue', ...call) }} />
 }
@@ -395,7 +395,7 @@ function PlanPage() {
             did('who', key, before, to)
             server.send(whoPlace(key), () => { setPlan((now) => ({ ...now, version: now.version + 1, pieces: now.pieces.map((one) => (one.key === key ? { ...one, who: to } : one)) })); then() }, then)
           }}
-          onWrite={(words) => { did('write', words); writeInto(writing, words); goToLine() }}
+          onWrite={(words) => { did('write', words); writeInto(writing, words); goToLine(onTalk) }}
           onLook={() => { did('look'); server.send(LOOK, () => { say('This would open the window of the Mac for your yes') }) }}
           onNotNow={() => { did('not now') }}
         />
@@ -423,7 +423,7 @@ function RunPage() {
           saving={server.saving}
           onPause={() => { did('pause'); server.send(PAUSE, () => { setState('paused') }) }}
           onStop={() => { did('stop all'); server.send(STOP, () => { setState('stopped') }) }}
-          onWrite={(words) => { did('write', words); writeInto(writing, words); goToLine() }}
+          onWrite={(words) => { did('write', words); writeInto(writing, words); goToLine(onTalk) }}
         />
       </PlanFrame>
     </>

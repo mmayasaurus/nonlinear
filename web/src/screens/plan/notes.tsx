@@ -59,6 +59,7 @@ function List({ notes, lead, face, project, writing, sending, off, onMake, onNot
     <Sheet
       bar={
         <Bar
+          no={<Refused what="Nothing was made." isKept>{sending?.refused}</Refused>}
           actions={
             <>
               <Button isDisabled={isBusy} onPress={onNotNow}>Not now</Button>
@@ -73,7 +74,6 @@ function List({ notes, lead, face, project, writing, sending, off, onMake, onNot
             {count === 0 ? 'Tick what you want to have as an issue.' : <Words>{`${count === 1 ? 'It goes' : `All ${String(count)} go`} to ${status} in ${project}.`}</Words>}
           </p>
           {count > 0 && <p>{count === 1 ? 'One undo takes it back.' : 'One undo takes all of them back.'}</p>}
-          <Refused what="Nothing was made." isKept>{sending?.refused}</Refused>
         </Bar>
       }
     >

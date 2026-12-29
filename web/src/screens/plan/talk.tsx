@@ -41,12 +41,16 @@ export function writeInto(writing: Pick<ChatWriting, 'write' | 'drafts'>, words:
   writing.write(WORDS, intoLine(textOf(writing, WORDS), words))
 }
 
-/** Leads into the line of the chat, with the caret at its end. */
-export function goToLine() {
+/** Leads into the line of the chat, with the caret at its end. `elsewhere`: what to do if the chat
+    has no room beside the page, such as opening it on the page of the chats. */
+export function goToLine(elsewhere?: () => void) {
   // The words that were just written into it come first.
   requestAnimationFrame(() => {
     const line = document.querySelector<HTMLTextAreaElement>('.lead-talk textarea')
-    if (!line) return
+    if (!line || line.getClientRects().length === 0) {
+      elsewhere?.()
+      return
+    }
     line.focus()
     line.setSelectionRange(line.value.length, line.value.length)
   })

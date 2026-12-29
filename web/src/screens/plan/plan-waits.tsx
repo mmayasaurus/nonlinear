@@ -31,8 +31,8 @@ interface PlanWaitsProps {
   /** Somebody else does it. `from`: who it was when it was picked. `then`: the server has answered,
       whatever it said. */
   onWho: (piece: string, from: number, to: number, then: () => void) => void
-  /** Puts the beginning of a message into the line of the chat, and leads there: `writeInto` and
-      `goToLine`. Nothing is sent. */
+  /** Puts the beginning of a message into the line of the chat, and leads there: `writeInto`, and
+      then `goToLine(onTalk)`, because a small window has no line beside this. Nothing is sent. */
   onWrite: (words: string) => void
   /** Brings up the window of the Mac in which the yes is given. This page starts nobody. */
   onLook: () => void
@@ -56,6 +56,7 @@ function One({ goal, plan, lead, face, crew, saving, off, onWho, onWrite, onLook
     <Sheet
       bar={
         <Bar
+          no={<Refused what="It didn’t open.">{saving[LOOK]?.refused}</Refused>}
           actions={
             <>
               <Button onPress={onNotNow}>Not now</Button>
@@ -68,10 +69,9 @@ function One({ goal, plan, lead, face, crew, saving, off, onWho, onWrite, onLook
             <Words>{`With your yes ${lead.name} makes ${count === 1 ? 'this issue' : `these ${String(count)} issues`} and starts ${few(first)}.`}</Words>
           </p>
           <p>
-            {plan.costs_money ? <span className="costs-money">Some of it costs money beyond your plans.</span> : 'It uses your plans, never money.'}
+            {plan.costs_money ? <strong>Some of it costs money beyond your plans.</strong> : 'It uses your plans, never money.'}
             {least && <Words>{` ${least.account} has the least left: ${String(least.left)}% of ${least.window}.`}</Words>}
           </p>
-          <Refused what="It didn’t open.">{saving[LOOK]?.refused}</Refused>
         </Bar>
       }
     >

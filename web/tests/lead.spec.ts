@@ -605,6 +605,18 @@ test('in the smallest window the plan has the room, and the chat is one press aw
   await expect(panel(page)).toBeHidden()
   await press(page, 'Talk about it')
   expect(await did(page)).toEqual(['talk'])
+  // What would write into the chat beside it leads there as well, and says that in the same way.
+  await press(page, 'Add a step')
+  await expect.poll(() => did(page)).toEqual(['talk', ['write', 'Add a step: '], 'talk'])
+})
+
+test('an issue that an answer speaks of goes while its link has the focus: the next one has it then', async ({ page }) => {
+  await open(page, 'board')
+  const now = panel(page).getByRole('list', { name: 'How it is now' })
+  await now.getByRole('link').first().focus()
+  await page.evaluate(() => { window.lead.issues((all) => all.filter(({ id }) => id !== 'TST-21')) })
+  await expect(now.getByRole('listitem').first()).toBeFocused()
+  await expect(now.getByRole('listitem').first()).toContainText('TST-34')
 })
 
 // ---------------------------------------------------------------- A project that nobody leads
@@ -666,6 +678,17 @@ test('without an account that is signed in it says what to do', async ({ page })
 
 // ---------------------------------------------------------------- How all of it looks
 
+test('every no can be read in every theme', async ({ page }) => {
+  test.slow()
+  for (const { theme, mode } of palettes) {
+    await open(page, 'plan', { theme, mode, wait: '1' })
+    await press(page, 'Look at it and start')
+    await answer(page, 'The window of the Mac is open already.')
+    await expect(page.getByText('It didn’t open.')).toBeVisible()
+    await expectNoBarriers(page)
+  }
+})
+
 test('the window for the lead is well made, wide and narrow', async ({ page }) => {
   for (const [size, look] of [[BIG, { mode: 'light' }], [SMALL, { mode: 'dark', theme: 'black-sheep' }], [SMALL, { font: 'lexend' }]] as const) {
     await page.setViewportSize(size)
@@ -692,6 +715,7 @@ for (const show of everything) {
     for (const [size, font] of [[BIG, 'atkinson'], [SMALL, 'atkinson'], [SMALL, 'lexend']] as const) {
       await page.setViewportSize(size)
       await open(page, show, { font })
+      if (show === 'issue') await expect.poll(() => page.locator('.issue-page').evaluate((one) => one.scrollWidth - one.clientWidth)).toBeLessThanOrEqual(0)
       // The page of an issue has tests of its own, and in a small window the page is out of sight.
       if (show === 'issue' || (show === 'board' && size === SMALL)) await page.evaluate(() => { document.querySelector<HTMLElement>('.lead-page')?.style.setProperty('display', 'none') })
       await expectNothingCutOff(page)

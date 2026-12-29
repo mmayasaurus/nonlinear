@@ -64,6 +64,7 @@ function One({ goal, lead, face, project, useField, writing, saving, saved, off,
     <Sheet
       bar={
         <Bar
+          no={<Refused what="Not asked.">{asking?.refused}</Refused>}
           actions={
             <>
               <Button onPress={onNotNow}>Not now</Button>
@@ -73,7 +74,6 @@ function One({ goal, lead, face, project, useField, writing, saving, saved, off,
         >
           <p><strong>Nobody starts yet.</strong> <Words>{lead.start}</Words> reads the project and writes a plan.</p>
           <p>You look at it, and say yes or no.</p>
-          <Refused what="Not asked.">{asking?.refused}</Refused>
         </Bar>
       }
     >

@@ -43,12 +43,16 @@ export function Sheet({ children, bar }: { children: ReactNode; bar?: ReactNode 
   )
 }
 
-export function Bar({ children, actions }: { children: ReactNode; actions: ReactNode }) {
+/** `no`: a `Refused`. It stands above the bar, because red words can't be read well on its ground. */
+export function Bar({ children, actions, no }: { children: ReactNode; actions: ReactNode; no: ReactNode }) {
   return (
-    <div className="lead-bar">
-      <div className="lead-bar-words">{children}</div>
-      <div className="lead-bar-acts">{actions}</div>
-    </div>
+    <>
+      <div className="lead-bar-no">{no}</div>
+      <div className="lead-bar">
+        <div className="lead-bar-words">{children}</div>
+        <div className="lead-bar-acts">{actions}</div>
+      </div>
+    </>
   )
 }
 

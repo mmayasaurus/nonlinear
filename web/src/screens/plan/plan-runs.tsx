@@ -48,7 +48,7 @@ interface PlanRunsProps extends RunButtonsProps {
   lead: LeadName
   face: string | null
   crew: readonly CrewView[]
-  /** Puts the beginning of a message into the line of the chat, and leads there. */
+  /** As that of `PlanWaits`. */
   onWrite: (words: string) => void
   onTalk: () => void
 }
