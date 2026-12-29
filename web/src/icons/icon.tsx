@@ -1,5 +1,6 @@
 import type { Color } from '../theme/palettes.ts'
-import { filled, heavy, icons, type IconName } from './icons.ts'
+import { filled, heavy, type IconName } from './icons.ts'
+import { Ink } from './ink.tsx'
 import './icons.css'
 
 interface IconProps {
@@ -27,7 +28,7 @@ export function Icon({ name, size = 18, color, label }: IconProps) {
       style={color && { color: `var(--${color})` }}
       {...said(label)}
     >
-      <path d={icons[name]} />
+      <Ink name={name} />
     </svg>
   )
 }
