@@ -31,7 +31,7 @@ The word "hub" stands only in this plan and in the code.
 |---|---|---|
 | **What is there** | One row for each service, not for each account: "On 2 of 5: Claude, account 1, Codex", or "All your agents, through gh on this Mac". Opened, a line for each account with what is missing | Right after 1b's accounts |
 | **Use it everywhere** | You sign in to a service once, and every agent on every account can use it | With 12b |
-| **On each account by itself** | For what can't go through Nonlinear: the steps, one account after the other, each by the company's own command | With 12b |
+| **On each account by itself** | For what can't go through Nonlinear: the steps, one account after the other, each in the company's own way: by its command, or by a line that you type in its program | With 12b |
 | **Who may use it** | At first everybody who works, in all projects. One press makes it narrower: by project, by kind of work, by agent. What only reads needs no question. What can change something asks you, until you say "always" | With 12b |
 | **Skills that fit** | "14 skills in 3 accounts": bring them all in with one press. Each piece of work gets those that fit, eight at first, and "look for a skill" for the rest | With jobs and instructions |
 | **A sign-in of another app** | An agent may ask to use a sign-in that an app on this Mac has, such as `gh`. At each account you choose: "Ask me each time" (at first), "Yes, without asking" or "No, wait for me". The agent never sees it | After the hub |
@@ -40,7 +40,7 @@ The word "hub" stands only in this plan and in the code.
 **It works when:**
 
 1. Two accounts of different companies use the same service on the internet after one sign-in, and nothing on the Mac but the Keychain and Nonlinear's own memory has that sign-in. A tool that runs on this Mac and needs a key gets it in its environment, where other programs of the same user can read it, and its page says so.
-2. An agent that Nonlinear starts on an account has every tool that the same account has in Terminal. Where a tool comes twice, it has it once, if its program can leave one out for a run. Where it can't (Grok Build and Kimi Code, as far as we found), both are there, and the page says so.
+2. An agent that Nonlinear starts on an account has every tool that the same account has in Terminal. Where a tool comes twice, it has it once, if its program can leave one out for a run. Grok Build and Antigravity can only refuse one: then both stand in the list, and only one works. Where a trial shows that not even that holds, both work, and the page says so.
 3. An action of a tool that goes through Nonlinear and can change something is done once, after your press or your "always", and never without. Also after a crash in the middle. In a project that you took a tool away from, its name isn't seen, and a call to it is refused.
 4. A tool whose description changes by one letter waits until you have looked at it, unless you said "go on and tell me".
 5. An agent on any account opens a skill from the library, and the issue says which skills it got and which it opened.
@@ -71,7 +71,7 @@ The word "hub" stands only in this plan and in the code.
 
 **What stays, because it is no limit of ours on what they allow:**
 
-- *Facts.* Figma, and Google's services as claude.ai has them, let in no app that they don't know. Antigravity has no switch for one run. Chats on a key have no claude.ai connectors. A name over 128 letters is left out by Claude Code. The page gives the reason and the way that does work.
+- *Facts.* Figma, and Google's services as claude.ai has them, let in no app that they don't know. Antigravity can leave out no skill for one run. Chats on a key have no claude.ai connectors. A name over 128 letters is left out by Claude Code. The page gives the reason and the way that does work.
 - *An agent, a file or a text from outside can't make a choice for you.* What gives rights is pressed in the pane that the app draws, once. A sign-in goes only to the service that it is for, or to the one that you read in the pane and said yes to. A sign-in of another app is asked for each time at first; at each account you can change that to "Yes, without asking" or "No, wait for me". What a repository brings along waits for 12b's yes, and a setting beside that question can give it for all of them. The few addresses at which clouds hand out their own sign-ins stay closed: no tool is there, so nobody loses anything.
 - *Nonlinear pretends nothing.* No request says that it comes from another program, and no lock of a company is got around. That would put everybody at risk who uses Nonlinear.
 - *Your own word.* Agents that you opened yourself have what their account has anyway. For tools through Nonlinear there is a tick, off at first.
@@ -118,10 +118,10 @@ What isn't known is said so: "Not known. Kimi has no way to ask." Never a guess.
 |---|---|---|---|---|
 | Claude Code | The list in its own file, `mcpServers` only, and the same list under each folder, shown as "In one folder only". "Check now": `claude mcp list`, which shows whether each is connected. It has no form for programs that is documented | `claude plugin list --json` | Folders `skills/` of the account, and those of its plug-ins | Load by themselves with the plan's sign-in. Only "Check now" may show them: tried in Task 1 |
 | Codex | `codex mcp list --json` | `codex plugin list --json` | `skills/list` of its app server | `app/list` of its app server: there, and turned on or not |
-| Antigravity | `agy mcp list` (text), or its file `mcp_config.json` | `agy plugin list --json` | Folders `~/.gemini/config/skills`, `~/.agents/skills` | None found |
+| Antigravity | `agy mcp list` (text), or its file `mcp_config.json` | `agy plugin list --json` | Folders `~/.gemini/config/skills`, `~/.agents/skills`, `~/.gemini/antigravity-cli/skills`, `~/.gemini/skills`, those of its plug-ins, the project's `.agents/skills`, and what a `skills.json` names | None found |
 | Grok Build | `grok mcp list --json` | To look up | `grok inspect --json` | Named in its guide, not explained |
 | Kimi Code | Its file `mcp.json`. No command | Its folder | Its folder | None found |
-| Muse Code | `mcpServers` in its settings. No command found | `muse plugins list` | `muse skills list` | None found |
+| Muse Code | `muse mcp list`, from its version 1.4.15 on. Before that `mcpServers` in its settings. In a folder that isn't trusted no tool starts | `muse plugins list` | `muse skills list` | None found |
 
 **`gh` comes first for GitHub.** If it is signed in on this Mac, agents on every account can use it today, by a command. Then the row says "All your agents, through gh on this Mac", and under it, quietly: "You need nothing else for ordinary work." A key or the hub is only for what `gh` doesn't give. The row counts who really has it: a model of your own without the internet doesn't, and in a goal Nonlinear does the GitHub part for the workers (stage 6).
 
@@ -146,7 +146,16 @@ The first line of each row is one of these: "All your agents, through gh on this
 
 So **"sign in once" doesn't work for every service.** The page says which of these it is before you begin.
 
-**2. On each account by itself.** Nonlinear shows one account after the other, with the company's own command and what happens then. You press, the command runs in Terminal, and Nonlinear looks again. That is the way for company plug-ins, for connectors that live at the company, and for what the table above rules out.
+**2. On each account by itself.** Nonlinear shows one account after the other, with the company's own way and what happens then. You press, it runs in Terminal, and Nonlinear looks again. **Not every program has a command for each step.** Then Terminal opens with the program, and the page says what to type there, to be copied with one press:
+
+| | Add a tool | Sign in to it | Install a plug-in |
+|---|---|---|---|
+| Claude Code, Codex, Muse Code | A command | A command | A command |
+| Antigravity | A command | In the program: `/mcp` | A command |
+| Grok Build | A command | Nothing to do: it opens the browser itself | A command, with `--trust` at the end. That is your word that its hooks and tools may run, so the page says it before |
+| Kimi Code | In the program: `/mcp-config` | In the program: `/mcp-config login NAME` | In the program: `/plugins` |
+
+That is the way for company plug-ins, for connectors that live at the company, and for what the table above rules out.
 
 **When both are there,** Nonlinear's is used and the account's own is left out of that run, so that nothing is there twice. That goes only for two that are the same by the rule above or by your answer, and only once you have said it for that account (see below). As long as a question is open, both are there. "Use the account's own here" turns it round, for that account.
 
@@ -162,7 +171,7 @@ The account's own is also the better way for a tool that offers more than action
 4. **It can change something:** nothing is sent. The agent reads at once: "The owner is asked (17). Nothing was sent. Go on with something else." The pane shows the tool, the account there, the action and everything that would be sent. After your press **the server does exactly that call, once,** and the agent gets the answer as a notice, or with the tool `outside_answer`. "Don't allow" goes back with your reason.
 5. A question doesn't end with its run. If that work is over, the pane says so ("agent-b has finished. Asked 3 hours ago"), and the answer goes onto the issue. The agent can take a question back, and "Not needed any more" ends it.
 
-So nobody waits. That matters twice: agents are never blocked here, and Codex gives a tool 60 seconds by itself.
+So nobody waits. That matters twice: agents are never blocked here, and a program may stop waiting for a tool. By Codex's page it does after 60 seconds, by its source after 300. An answer within 60 seconds is right for both.
 
 **Written first, then done.** The call is a row before it goes out. If Nonlinear stops between sending and hearing back, the row says "It isn't known whether this was done", with a link to the service if there is one. It isn't sent again by itself. "Send it again" is a button of yours.
 
@@ -192,14 +201,14 @@ Three things are left out of a run, one by one and by name: an account's own too
 
 | Program | Leaving out one tool | Leaving out one skill | Asking before a tool changes something | What a run really has |
 |---|---|---|---|---|
-| Claude Code | `deniedMcpServers` in `--settings`, by name or address. Connectors too | `skillOverrides: off` in `--settings`. One of a plug-in: a refusal `Skill(…)` | Yes, by 12b's way into the pane. Without anybody it says no by itself | Its first line: `mcp_servers`, `tools`, `plugins`, `skills` |
+| Claude Code | `deniedMcpServers` in `--settings`, by name or address. Connectors too | `skillOverrides: off` in `--settings`. One of a plug-in: a refusal `Skill(…)` | Yes, by 12b's way into the pane. Without anybody it says no by itself | The event `system` with `init`: `mcp_servers`, `tools`, `plugins`, `skills`. It isn't always the first line: those of hooks and of plug-ins can come before it. A server can still say `pending` there |
 | Codex | `mcp_servers.<name>.enabled = false`, `apps.<id>.enabled = false` | `[[skills.config]]` with `enabled = false`, for this start only | Yes. `default_tools_approval_mode = "writes"` asks for all that doesn't say that it only reads. Set by us only where you set nothing | `mcpServerStatus/list` for that thread |
-| Antigravity | The refusal `mcp(<name>/*)`. To try | No way for one run found | Yes, by its own page: what isn't set asks | Not found |
-| Grok Build | No way for one run found | `[skills] disabled`, in its own settings only | To look up | `grok inspect --json` for skills |
-| Kimi Code | No way for one run found | `--skills-dir` with a folder that has the others | Yes, by its own page: what fits no rule asks | Not found |
+| Antigravity | A refusal `mcp(<name>/*)` in `--settings`, which counts for this run only. It is refused and still listed. To try, and with it: do your own rules still count, or do these take their place? | No way for one run found | **Not by itself.** On a personal account it begins in "auto". There its own check decides, and a tool that says "I only read" goes ahead. With "auto" taken away (stage 12, Task 1) what isn't set asks. Without its window, what would ask is refused | The first event, `init`: the names of all tools, and how it asks. No skills, no servers |
+| Grok Build | `--deny 'MCPTool(<name>__*)'`. It is refused and still listed. To try. All that comes from Claude Code or Cursor: `GROK_CLAUDE_MCPS_ENABLED=0`, `GROK_CURSOR_MCPS_ENABLED=0` | `[skills] disabled`, in its own settings only | In the way that asks, yes. Which way it begins in: More AI programs, "What a program may do without asking" | `grok inspect --json` for skills and servers. A run's `init` in `streaming-messages-json` for the tools |
+| Kimi Code | `KIMI_CODE_TOOLS_DISABLED=mcp__<name>__*` in its environment. **It takes the place of your own list** (`[tools] disabled`), so yours is read first and goes in with it | `--skills-dir` with a folder that has the others | Over ACP, in the way that asks. **`kimi -p` never asks,** so Nonlinear doesn't start it for work | Skills and commands: `available_commands_update` over ACP. Tools: not found, so Task 5 tries it by a call |
 | Muse Code | `run.toolset`. To try | Not found | With ACP yes. `muse exec` can't ask | To try |
 
-**Where one can't be left out,** it is there twice. Nothing breaks by that, and the page says so in one line. **Where a program can't ask,** that stands at each of its tools.
+**Where one can't be left out,** it is there twice. Nothing breaks by that, and the page says so in one line. **Where a program can't ask,** that stands at each of its tools. As long as no trial has shown that it asks, it counts as one that doesn't.
 
 **The owner's own files are never changed for this.** All of it is handed over at the start of a run. The account's own hooks, and what you forbade there, hold in every run.
 
@@ -268,17 +277,19 @@ After your press the server fetches the sign-in, makes exactly these requests, g
 | npm | `_authToken` in its settings file, which names the registry it is for | that registry |
 | 1Password | `op read`. 1Password asks you as well | what you read in the pane |
 | Amazon | `aws configure export-credentials` | Not in the first version: each request has to be signed with it. An agent can run `aws` itself |
-| Claude Code | The Keychain, by its page. What the entry is called isn't said there, so the trial looks | api.anthropic.com |
+| Claude Code | The Keychain, by its page. What the entry is called isn't said there, so the trial looks. Anthropic's terms put the account at risk here, see below | api.anthropic.com |
 | Codex | `auth.json` in its folder, or the Mac's own store | api.openai.com |
 | Grok | `auth.json` in its folder | what the trial finds |
 | Kimi | A file under `credentials/` in its folder | what the trial finds |
-| Antigravity, Muse | Not found on their pages. "Not tried yet. It may not work" | what the trial finds |
-| GLM, DeepSeek | Keys only. Those are the plan for API keys | |
+| Antigravity | The Mac's Keychain, and a file of its own if that can't be used. What the entry is called isn't said. Google's terms rule out using it in other software (section 6) | what the trial finds |
+| Muse | The Mac's Keychain, by its list of changes. What the entry is called isn't said | what the trial finds |
+| DeepSeek's Harness | `.credentials.yaml` in its folder, as plain text, if somebody signed in there. It spends the money that was paid in | what the trial finds |
+| GLM | A key of the plan. That is the plan for more AI programs. ZCode has a sign-in of its own, which is left out here: nobody at Z.ai describes how another program may use it | |
 | Another app | You name the command or the item in the Keychain. "Not tried yet. It may not work" | what you read in the pane |
 
 **Most of the time none of this is needed.** An agent can run `gh pr list` by itself, and `gh` uses its own sign-in. This is for what the app's own command can't do.
 
-**The AI companies.** Where a company can close or limit an account for this, or where that isn't clear, one sentence says so, by the one table in [More AI programs](2026-12-27-more-ai-programs.md), "What a company says, and what you choose": "Kimi can suspend an account for this. Read it at Kimi". It stands in two places only: at the account, under "Yes, without asking", once that is picked; and in the pane, right above "Use it this once". Afterwards it is behind the little "i" at the account. What a company says about anything else isn't shown. There are seven such rows (Anthropic, Google, Kimi, Z.ai, Meta, OpenAI, xAI), with the companies' own words and addresses. DeepSeek has none: it sells keys only, and a key is no sign-in of another app. This plan keeps no list of its own, and before a sentence goes onto a screen its page is read once more by hand.
+**The AI companies.** Where a company can close or limit an account for this, or where that isn't clear, one sentence says so, by the one table in [More AI programs](2026-12-27-more-ai-programs.md), "What a company says, and what you choose": "Google can suspend access to Antigravity for this. Read it at Google". It stands in two places only: at the account, under "Yes, without asking", once that is picked; and in the pane, right above "Use it this once". Afterwards it is behind the little "i" at the account. What a company says about anything else isn't shown. There are seven such rows (Anthropic, Google, Kimi, Z.ai, Meta, OpenAI, xAI), with the companies' own words and addresses. For Anthropic it is a clear yes since its terms were read in full; for Kimi and xAI it isn't clear. DeepSeek has none: about the sign-in of its Harness we found no such rule. This plan keeps no list of its own, and before a sentence goes onto a screen its page is read once more by hand.
 
 **Nothing is disguised.** Each request says `Nonlinear` and its version, and has only what the service's public pages describe. If a company answers only its own program, the pane says "Anthropic's computers said no to Nonlinear", and that is the end of it. We copy no other program's name, headers or opening words to get through.
 
@@ -346,9 +357,9 @@ The folded line stands right under the settings that it belongs to, says how man
 
 | Way | | |
 |---|---|---|
-| All of them, always | With five services that can be 200 descriptions with each message. Claude Code loads only names by itself, others don't | No |
+| All of them, always | With five services that can be 200 descriptions with each message, in a program that doesn't sort them itself | No |
 | Only "find an action" and "use an action" | Small, but the program can't check what is put in, and agents miss things | No |
-| **Up to 20 by name, more by `find_tool` and `use_tool`** *(my pick)* | Claude Code always gets all by name, because it does the searching itself | **Yes** |
+| **All by name where the program loads descriptions only when they are needed. Elsewhere up to 20 by name, more by `find_tool` and `use_tool`** *(my pick)* | Claude Code, Antigravity and Grok Build do that by themselves. Kimi Code does with its own models, Codex with the models whose entry in its list says so (`supports_search_tool`). For Muse, your own models and all others it isn't known, so they get ours | **Yes** |
 
 ## What it won't do
 
@@ -460,7 +471,7 @@ One builder for the core (2, 6, 14, 15), one for the server (3, 7, 8, 11), one f
 | Question | If not |
 |---|---|
 | Does each list have the form that Task 3 reads? | The reader is changed, or that program says "Not known" |
-| Does Claude Code keep its list for a second account inside that account's folder? Its page doesn't say it | Only "Check now" for second accounts |
+| Is the list of a second Claude account in that account's folder, as Claude Code's page says (`.claude.json` lies in the folder that `CLAUDE_CONFIG_DIR` names)? | Only "Check now" for second accounts |
 | Does `claude mcp list` name the connectors of the claude.ai account? | The page says "Claude's connectors can't be seen from here" and links to claude.ai |
 | Does a list start the tools on this Mac? (The script counts programs before and after) | It moves from opening the page to "Check now" |
 | How many tools, plug-ins and skills are there really? | Task 15's numbers are looked at again |
@@ -543,12 +554,15 @@ eight_accounts_are_looked_at_together_within_6_seconds()
 | Does an answer on 127.0.0.1 with any port fit the small public file? The rule for apps on a computer says it should | Three fixed ports, tried in turn |
 | Can a tool on this Mac run inside `sandbox-exec`, able to write only into its own folder? | Without it. If it can, that is the first setting, and "It may write elsewhere, too" is a choice. The sentence in the pane is true either way |
 
-- [ ] **Step 4 (owner's yes first): at most three very short messages for each program that is there,** in an empty folder, started as 12b starts it. Read: its first line, or its list. Then: which tools and skills does it name?
+- [ ] **Step 4 (owner's yes first): at most three very short messages for each program that is there,** in an empty folder, started as 12b starts it. Read: its `init`, or its list. Then: which tools and skills does it name?
 
 | Expected | If not |
 |---|---|
 | Claude Code names everything that the account has in Terminal, connectors too, and `nonlinear`. With one name in `deniedMcpServers` and one in `skillOverrides`, exactly those two are gone | A refusal `mcp__<name>` and `Skill(<name>)`. *Else:* it is there twice, and the page says so |
 | Codex: the same, with `enabled = false` for one tool, one connector and one skill | The same |
+| Kimi: with `KIMI_CODE_TOOLS_DISABLED` for one made-up tool, and one more in its own list: both are gone | It is there twice. If the owner's own list doesn't hold, the variable isn't used at all |
+| Grok and Antigravity: the refusal for one made-up tool in this run only. A call to it comes back as refused, and a refusal that stands in the owner's own settings still holds | It is there twice. If the owner's own refusal is lost by it, this isn't used: nothing that the owner forbade may come back |
+| Does Antigravity ask before a made-up tool that says "I only read", once "auto" is taken away? | "It decides itself what it asks" stands at each of its tools |
 | Does each program ask before a tool of its own changes something, and does the question reach us? A made-up tool that says it only reads, one that says nothing | That stands at each tool of this program |
 | The same when nobody can answer: does it say no, go on, or stand still? | "Also in work that runs by itself" says what was found. The tool stays on either way, as in Terminal |
 
@@ -656,7 +670,7 @@ a_service_that_nobody_tried_can_be_tried()           // "Not tried yet. It may n
 
 **Interfaces. Produces:** `Op::{OutsideFor, UseOutside { tool, action, takes }, OutsideAnswer { call }, FindTool { words }}`; tools `<short>__<action>`, `find_tool`, `use_tool`, `outside_answer`; `fn for_run(kind, &Op)` grows by these.
 
-- [ ] **Step 1: Write the failing tests:** without an outside tool the list is byte for byte as before; the list is fixed at the start of a run and in the same order each time; up to 20 by name (or as many as are set), and with 21 only `find_tool` and `use_tool`, except for Claude Code; where the account's own tool was left out for ours, ours is there; a name has the tool's short name, is at most 100 letters (Claude Code leaves out what is longer than 128 in all), and two that would be the same get a number; none can be called like one of ours or like the hook's; `openWorldHint` is set on these, and on ours it stays off; a description is the one that was allowed, marked as the maker's; one that asks answers within a second with its number; `outside_answer` gives it once it is there, and only to the run that asked; the main agent, a thinking turn and a chat see none until the owner chose it, also if they call one by name; an opinion and a check see what reads; an agent that the owner opened sees none without the tick; one that takes long gives "Still going" with its number after 45 seconds; Nonlinear isn't running: the message of `AGENTS.md`, word for word; the folder and the conversation come from the hook as for our own tools.
+- [ ] **Step 1: Write the failing tests:** without an outside tool the list is byte for byte as before; the list is fixed at the start of a run and in the same order each time; up to 20 by name (or as many as are set), and with 21 only `find_tool` and `use_tool`; `who_sorts_tools_itself_gets_all_by_name`: 200 by name and neither of the two for Claude Code, Antigravity, Grok Build, Kimi Code on a model of its own and Codex on a model whose entry says so; the two for Muse Code, for Codex on another model, for a model of your own and for a program that Nonlinear doesn't know; where the account's own tool was left out for ours, ours is there; a name has the tool's short name, is at most 100 letters (Claude Code leaves out what is longer than 128 in all), and two that would be the same get a number; none can be called like one of ours or like the hook's; `openWorldHint` is set on these, and on ours it stays off; a description is the one that was allowed, marked as the maker's; one that asks answers within a second with its number; `outside_answer` gives it once it is there, and only to the run that asked; the main agent, a thinking turn and a chat see none until the owner chose it, also if they call one by name; an opinion and a check see what reads; an agent that the owner opened sees none without the tick; one that takes long gives "Still going" with its number after 45 seconds; Nonlinear isn't running: the message of `AGENTS.md`, word for word; the folder and the conversation come from the hook as for our own tools.
 - [ ] **Step 2: Run, implement, run.** The sentence at the top of `mcp.rs` for all tools ("nothing leaves this Mac") is corrected. **Commit:** `git commit -m "non: offer the outside tools that a run may use"`
 
 ### Task 10: The pane: adding, and "May I?"
@@ -704,7 +718,7 @@ what_a_repository_brings_waits_for_12bs_yes_and_then_works()
 ### Task 12: Web: a tool opened, and "Use it everywhere"
 **Files:** Create: `web/src/screens/tools/{ToolOpen,Everywhere}.tsx`. Test: `web/tests/tool-open.spec.ts`
 
-- [ ] **Step 1: Write the failing tests:** as drawn; the window says which of the ways in "Use it everywhere" this service has before anything begins, why the accounts' own sign-ins can't be used, and what the new one can reach; the second way shows one account after the other, copies or runs only the company's own command, and looks again after each; for an account that it doesn't work on it says why; for GitHub the page begins with `gh` if it is signed in; "all projects" with its sentence and one press to narrow it, kind of work and agent under that section's "More options"; an account's own tool with "Also in work that runs by itself", what was found about asking, and "Nonlinear can't see what is done with it"; what each action does, when it was last used and by whom; "Off" and "Take it away" with what follows; what rests after a change stands on top; a failed sign-in says the next step in one sentence; all that is always allowed stands in sight with how often it was used and "Ask me again"; what was decided on 2026-12-27 is kept to.
+- [ ] **Step 1: Write the failing tests:** as drawn; the window says which of the ways in "Use it everywhere" this service has before anything begins, why the accounts' own sign-ins can't be used, and what the new one can reach; the second way shows one account after the other, copies or runs only the company's own command, or opens its program and says what to type where it has none (Kimi for all three, Antigravity for signing in), and looks again after each; `--trust` for a plug-in of Grok is there only with its sentence; for an account that it doesn't work on it says why; for GitHub the page begins with `gh` if it is signed in; "all projects" with its sentence and one press to narrow it, kind of work and agent under that section's "More options"; an account's own tool with "Also in work that runs by itself", what was found about asking, and "Nonlinear can't see what is done with it"; what each action does, when it was last used and by whom; "Off" and "Take it away" with what follows; what rests after a change stands on top; a failed sign-in says the next step in one sentence; all that is always allowed stands in sight with how often it was used and "Ask me again"; what was decided on 2026-12-27 is kept to.
 - [ ] **Step 2: Run, implement, run.** **Commit:** `git commit -m "web: connect a tool once for all agents"`
 
 ### Task 13: Attack it, prove it, and ask
@@ -737,7 +751,7 @@ pub enum CantTake { NotSignedIn, Ended, MacSaidNo, NotThere, NotReadable }
 |---|---|
 | GitHub: `gh auth token`, then `GET api.github.com/user` | 200. *Else:* the way is wrong, and nothing goes on |
 | How does the Mac ask when our own program reads another app's item in the Keychain? | Once each time, with "Allow". *If somebody presses "Always Allow":* the Mac stays quiet from then on. Our pane goes by the choice at the account |
-| Claude Code: its page says that the sign-in is in the Keychain, with an entry of its own for each `CLAUDE_CONFIG_DIR`. What is that entry called? Then one request to a public address of Anthropic's API that costs nothing, such as its list of models, with only what its public page describes | Not known. 200: it can be offered. 401 or 403: "Anthropic's computers said no to Nonlinear", and Claude stands in the list with that sentence and its day |
+| Claude Code: its page says that the sign-in is in the Keychain, with an entry of its own for each `CLAUDE_CONFIG_DIR`. What is that entry called? Then one request to a public address of Anthropic's API that asks no model, its list of models, with only what its public page describes. **Before it the owner reads the sentence about Anthropic's terms:** this line can cost the account, and it can be left out | Not known. 200: it can be offered, with that sentence. 401 or 403: "Anthropic's computers said no to Nonlinear", and Claude stands in the list with that sentence and its day. 400: the request lacks something, such as the name of a workspace, which some sign-ins need. That says nothing about yes or no |
 | Codex: is its sign-in in the Keychain or in `auth.json`? Does OpenAI's public API take it? | By its page the public API wants a key. *If not:* only "Sign in with ChatGPT for Nonlinear" is offered |
 | The others that are there: one request each | The same two outcomes |
 
@@ -958,18 +972,18 @@ Whoever builds a part changes its lines then. What says "When this plan is in ma
 
 ## What this plan leaves for later
 
-Making a skill from a chat that went well. MCP's own way of handing out skills, once the programs take it without a window. Actions that a goal's yes covers. Tools for agents in the cloud. Prompts, files and questions back that a tool server offers, through the hub. A closed box for tools on this Mac, if the trial says no to `sandbox-exec`. The way in for a company's own sign-in service. ZCode, which has no way without a window.
+Making a skill from a chat that went well. MCP's own way of handing out skills, once the programs take it without a window. Actions that a goal's yes covers. Tools for agents in the cloud. Prompts, files and questions back that a tool server offers, through the hub. A closed box for tools on this Mac, if the trial says no to `sandbox-exec`. The way in for a company's own sign-in service. ZCode: why it waits stands in [More AI programs](2026-12-27-more-ai-programs.md), Task 7.
 
-## Read for this plan, on 2026-12-27
+## Read for this plan, on 2026-12-27 and 2026-12-29
 
-Official pages and repositories. No account was opened, nothing installed, no AI program started. The report beside this plan says which were read only in part.
+What each program can do for one run, how it loads tools and how one signs in to them was read again on 2026-12-29. Official pages and repositories. No account was opened, nothing installed, no AI program started. The report beside this plan says which were read only in part.
 
 - **MCP:** `modelcontextprotocol.io/specification/2026-07-28/` with `changelog`, `server/tools`, `basic/security_best_practices`, `basic/authorization` and its pages on registration and security; `/extensions/skills/overview`; `/registry/about`, `/registry/registry-aggregators`. From these: what a tool says about itself isn't to be trusted; a token for somebody else must not be passed on; the whole line of a local server has to be shown; registering an app without a public file is on its way out, with at least twelve months from that version on.
 - **Skills:** `agentskills.io/specification`.
 - **Claude Code:** `code.claude.com/docs/en/` with `mcp`, `skills`, `plugins-reference`, `plugins/cli-reference`, `plugins/loading`, `cli-reference`, `headless`, `permissions`, `settings-reference`, `agent-sdk/skills`.
 - **Codex:** `learn.chatgpt.com/docs/` with `extend/mcp`, `build-skills`, `plugins`, `app-server`, `config-file/config-reference`, `cli/reference`. Since 0.176 its list of skills has only names and places at the start.
-- **Antigravity:** `antigravity.google/docs/` with `mcp`, `skills`, `marketplace`, `customization-discovery`, `cli/reference`.
-- **The others:** `github.com/xai-org/grok-build` (user guide, 07 and 08), `docs.grok.com/build/settings/reference`; `kimi.com/code/docs/en/kimi-code-cli/` with `customization/mcp`, `customization/skills`, `reference/kimi-command`; `dev.meta.ai/docs/muse-code/extending`, `meta-models.github.io/muse-code-sdk/next/guides/` with `extend/mcp-servers`, `plugins`.
+- **Antigravity:** `antigravity.google/docs/` with `mcp`, `skills`, `marketplace`, `customization-discovery`, `cli/reference`, `cli/headless`, `cli/modes`, `settings`, `permissions`; the list of changes in `github.com/google-antigravity/antigravity-cli`.
+- **The others:** `github.com/xai-org/grok-build` (user guide, 07, 08, 14 and 22, of version 1), `docs.grok.com/build/settings/reference`, `docs.grok.com/build/features/permissions`; `customization/agents`, `configuration/env-vars` and `reference/kimi-acp` of Kimi Code; `kimi.com/code/docs/en/kimi-code-cli/` with `customization/mcp`, `customization/skills`, `reference/kimi-command`; `dev.meta.ai/docs/muse-code/extending`, `meta-models.github.io/muse-code-sdk/next/guides/` with `extend/mcp-servers`, `plugins`.
 - **Services:** GitHub's tool server (`docs/host-integration.md`, `docs/remote-server.md` in `github/github-mcp-server`); `developers.notion.com/guides/mcp/build-mcp-client`; `linear.app/docs/mcp`; `mcp.sentry.dev`; `vercel.com/changelog/vercel-mcp-now-supports-client-id-metadata-documents`; `developers.figma.com/docs/figma-mcp-server/remote-server-installation`.
 - **Sign-ins of other apps:** `cli.github.com/manual/gh_auth_token`; `docs.gitlab.com/cli/auth/status`; `git-scm.com/docs/git-credential`; Google Cloud's, Azure's and Amazon's pages on `print-access-token`, `get-access-token`, `export-credentials`; the pages of `wrangler`, `heroku`, `doctl` and `hf`; `docs.docker.com/reference/cli/docker/login`; `docs.npmjs.com/cli/v11/configuring-npm/npmrc`; `developer.1password.com/docs/cli/app-integration-security`; Apple on access to the Keychain (`support.apple.com/guide/keychain-access/kyca1243/mac`). The AI companies' pages stand in their table.
 - **Hubs:** the repositories and releases of agentgateway, ToolHive, `docker/mcp-gateway`, `smart-mcp-proxy/mcpproxy-go`, `MCP-Mux/mcp-mux`, and `mcplex` and `mcp-proxy` on `docs.rs`.
