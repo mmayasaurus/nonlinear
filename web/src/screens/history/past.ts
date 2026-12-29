@@ -212,6 +212,11 @@ export function knownInWords({ what, by, before, after }: Pick<PastLine, 'what' 
   if (it !== undefined && deed === 'put_back') return `${who} took ${it} out of the trash`
   if (what === 'issue.flag') return after === null ? `${who} took the flag off` : `${who} flagged it`
   if (what === 'issue.stuck') return after === null ? `${who} said that it isn’t stuck any more` : `${who} said that it is stuck`
+  if (what === 'issue.outside') {
+    return after === null
+      ? `${who} took off the mark that it includes text from outside the crew`
+      : `${who} marked that it includes text from outside the crew`
+  }
   if (what === 'issue.project') {
     if (after === null) return `${who} took it out of its project`
     return before === null ? `${who} put it into a project` : `${who} moved it to another project`
@@ -232,6 +237,8 @@ export function knownInWords({ what, by, before, after }: Pick<PastLine, 'what' 
 export function hasValues({ what, before, after }: Pick<PastLine, 'what' | 'before' | 'after'>): boolean {
   // Of a draft the server gives only the key that it is kept under, which says nothing to anybody.
   if (what === 'draft.set') return false
+  // The sentence says all of it.
+  if (what === 'issue.outside') return false
   const deed = what.split('.')[1] ?? ''
   return deed !== 'trash' && deed !== 'put_back' && (before !== null || after !== null)
 }

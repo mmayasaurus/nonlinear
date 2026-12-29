@@ -369,6 +369,45 @@ impl Store {
             }
             for (at, row) in found {
                 let hit = &mut hits[at];
+                if hit.kind == "decision" {
+                    let parts = conn
+                        .prepare_cached(
+                            "SELECT a.question, a.crew_id, b.text, b.source, a.choices
+                         FROM asks a JOIN brain b ON b.id = a.decision_id
+                         WHERE b.id = ?1 AND a.crew_id IS NOT NULL AND a.answer IS NOT NULL",
+                        )?
+                        .query_row([row / TABLES], |r| {
+                            Ok((
+                                r.get::<_, String>(0)?,
+                                r.get::<_, i64>(1)?,
+                                r.get::<_, String>(2)?,
+                                r.get::<_, Option<String>>(3)?,
+                                r.get::<_, String>(4)?,
+                            ))
+                        })
+                        .optional()?;
+                    if let Some((question, asker, text, source, choices)) = parts {
+                        let choices: Vec<String> = serde_json::from_str(&choices)?;
+                        let end = crate::asks::question_end(&question, &choices);
+                        let by = format!("crew:{asker}");
+                        if let Some(answer) = text.strip_suffix(&end) {
+                            // A pasted copy needn't have the blank line before it.
+                            let answer = answer.replace(end.trim_start_matches('\n'), "\n\n");
+                            let answer = visible(&fact_body(&answer, source.as_deref()));
+                            let (excerpt, asked) =
+                                crate::snippets::decision(&answer, &visible(&end), &typed)?;
+                            hit.snippet = excerpt;
+                            if asked {
+                                hit.authors = vec![by];
+                            }
+                            continue;
+                        }
+                        // The owner edited the quotation too. We can't tell where it starts.
+                        if !hit.authors.contains(&by) {
+                            hit.authors.push(by);
+                        }
+                    }
+                }
                 hit.snippet = snippet(conn, row, &typed)?;
                 if hit.kind == "issue" {
                     hit.authors = who_wrote(conn, row / TABLES, hit)?;
