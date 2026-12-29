@@ -236,6 +236,9 @@ export interface Sending {
   shown?: string
   /** Lets go of what was refused, when somebody closes the form without it. */
   forget: () => void
+  /** Something else stands in the form now, so a no goes. What may have been done all the same
+      stays: only so the next `send` is the same request, or asks first. */
+  changed: () => void
 }
 
 /** For a form that sends one thing: what its parts ask for. If the form goes before the answer
@@ -268,6 +271,9 @@ export function useSend(onSent?: (answer: Promise<unknown>, op: Op) => void): Se
     setSent(undefined)
   }
   return {
+    changed: () => {
+      if (refused !== undefined && !(one?.mayBeDone && one.before === undefined)) forget()
+    },
     isSaving: sent?.retry ? retrying : sent !== undefined && sent.refused === undefined,
     refused,
     ...(refused !== undefined && one?.shown !== undefined && { shown: one.shown }),
@@ -324,6 +330,12 @@ function isAbout(op: Op, about: string): boolean {
 
 export function useStanding(): Standing {
   return useSeen((store) => store.standing())
+}
+
+/** Another number once the owner has gone back to a backup. The number of an event is only good for
+    the data that it came from. */
+export function useWhichData(): number {
+  return useSeen((store) => store.whichData())
 }
 
 export function useNotNow(): string | undefined {

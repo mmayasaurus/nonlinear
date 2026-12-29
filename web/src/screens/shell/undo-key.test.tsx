@@ -37,7 +37,7 @@ test('⌘Z waits for the history of the backup even when only that read failed',
   const store = new Store(server, { first: 5, longest: 10 })
   const line = { event: 7, by: 'owner', issue: 'TST-1', what: 'issue.priority', can_undo: true, together: 0 }
   server.answers['history'] = () => [line]
-  const undo = vi.fn(() => ({ events: [], message: 'Taken back.' }))
+  const undo = vi.fn(() => ({ events: [], message: 'Taken back.', needs_account: [] }))
   server.answers['undo'] = undo
   let undoing: Undoing | undefined
   function Screen() {
@@ -87,7 +87,7 @@ test('⌘Z without an Undo message waits for the last change even on a page with
   vi.stubGlobal('window', { matchMedia: () => ({ matches: false }), addEventListener: () => undefined })
   const server = new Listed([])
   server.answers['history'] = () => []
-  const undo = vi.fn(() => ({ events: [], message: 'Taken back.' }))
+  const undo = vi.fn(() => ({ events: [], message: 'Taken back.', needs_account: [] }))
   server.answers['undo'] = undo
   const store = new Store(server)
   let undoing: Undoing | undefined

@@ -727,6 +727,15 @@ export class Store {
       this.#line = this.#newLine()
       this.#noesBefore = undefined
       this.#otherData++
+      // A fault may keep the last answer only from the same data. Forget late answers too.
+      for (const asked of this.#asked.values()) {
+        asked.asked = 0
+        asked.said = nothingYet
+        // What went wrong with the old data is no reason to wait long for the new.
+        clearTimeout(asked.retry)
+        delete asked.retry
+        asked.tries = 0
+      }
       this.#draw()
       this.#newest = undefined
       // The same ID can be another issue there.
@@ -1753,8 +1762,6 @@ export class Store {
   }
   readonly row = (id: string): IssueRow | undefined => this.#seen.rows.get(id)
   readonly basics = (): SharedBasics | undefined => this.#seen.basics
-  /** Changes when we go back to other data, even if the same things are in its trash. */
-  readonly data = (): number => this.#line.data
 
   /** Also what the server has just saved, until the screen has loaded it. */
   readonly unsaved = (): readonly Unsaved[] => this.#seen.unsaved

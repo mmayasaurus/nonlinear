@@ -8,8 +8,11 @@ import { NameChanged } from './name-changed.tsx'
 import { ABOUT, NAME, useOwnersName } from './owners-name.ts'
 
 let store: Store
+let notNow: string | undefined
 beforeEach(() => {
   store = new Store(new Listed([]))
+  notNow = undefined
+  vi.spyOn(store, 'notNow').mockImplementation(() => notNow)
 })
 afterEach(() => { store.close() })
 
@@ -134,3 +137,23 @@ for (const [text, from] of [['More', ''], ['Here', 'Changed']] as const) {
     renderToStaticMarkup(<Field />)
   })
 }
+
+test('while nothing can be changed no name is sent, and it is still what was typed here afterwards', () => {
+  const sent = vi.spyOn(store, 'send')
+  function Field() {
+    const { writing, leave, save } = useOwnersName(true)
+    writing.onChange('Here')
+    notNow = 'Not while Nonlinear doesn’t answer'
+    writing.saveShown()
+    writing.saveTyped()
+    leave()
+    save(() => { throw new Error('It isn’t saved.') })
+    expect(sent).not.toHaveBeenCalled()
+    expect(store.drafts(ABOUT).drafts[NAME]).toEqual({ text: 'Here', from: '' })
+    notNow = undefined
+    leave()
+    expect(sent).toHaveBeenCalledExactlyOnceWith({ owner: { call_owner: { name: 'Here', from: null } } }, expect.any(Function))
+    return null
+  }
+  renderToStaticMarkup(<Field />)
+})

@@ -3,6 +3,8 @@
 use std::io::{Read, Write};
 use std::net::TcpStream;
 
+use nonlinear_wire::carry::CARRY;
+
 use crate::{Kit, LONG, Stop, not_looked_at};
 
 const ANSWER_MOST: u64 = 64 * 1024 * 1024;
@@ -39,7 +41,51 @@ impl<'a> Kit<'a> {
     }
 }
 
+/// Host (without IPv6 brackets) and port for `http://` or `ws://`, defaulting to 80.
+pub(crate) fn host_and_port(host: &str) -> Option<(String, u16)> {
+    if host.contains('@') {
+        return None;
+    }
+    let authority: axum::http::uri::Authority = host.parse().ok()?;
+    let port = match host.strip_prefix(authority.host())? {
+        "" => 80,
+        rest => rest.strip_prefix(':')?.parse::<u16>().ok()?,
+    };
+    Some((authority.host().trim_matches(['[', ']']).to_owned(), port))
+}
+
+/// Whether the single `nonlinear` header lists `CARRY` (version 1), as in `1` or `1, 2`.
+pub(crate) fn speaks_carry<'a>(mut values: impl Iterator<Item = &'a str>) -> bool {
+    let Some(value) = values.next() else {
+        return false;
+    };
+    if values.next().is_some() {
+        return false;
+    }
+    let mut found = false;
+    for part in value.split(',') {
+        let part = part.trim();
+        if part.is_empty()
+            || !part.bytes().all(|b| b.is_ascii_digit())
+            || (part.len() > 1 && part.starts_with('0'))
+        {
+            return false;
+        }
+        let Ok(version) = part.parse::<u32>() else {
+            return false;
+        };
+        if version == CARRY {
+            found = true;
+        }
+    }
+    found
+}
+
 impl Web<'_> {
+    pub(crate) fn target(&self) -> Option<(String, u16)> {
+        host_and_port(self.host)
+    }
+
     pub(crate) fn send(
         &self,
         method: &str,
@@ -49,11 +95,9 @@ impl Web<'_> {
     ) -> Result<Answer, Stop> {
         let failed =
             |error: std::io::Error| Stop::Wrong(format!("{method} got no answer: {error}"));
-        let at = if self.host.contains(':') {
-            self.host.to_owned()
-        } else {
-            format!("{}:80", self.host)
-        };
+        let at = self
+            .target()
+            .ok_or_else(|| Stop::Wrong(format!("{method} got no answer: bad address")))?;
         let mut stream = TcpStream::connect(at).map_err(failed)?;
         stream.set_read_timeout(Some(LONG)).map_err(failed)?;
         let mut request = format!("{method} {path} HTTP/1.1\r\nhost: {}\r\n", self.host);
@@ -166,5 +210,33 @@ mod tests {
         let answer = Web { host: &host }.send("GET", "/", &[], b"");
         sent.join().unwrap();
         assert!(matches!(answer, Err(Stop::Wrong(why)) if why.contains("too long")));
+    }
+
+    #[test]
+    fn host_and_port_adds_port_80_when_missing() {
+        for (host, want) in [
+            ("127.0.0.1", Some(("127.0.0.1".into(), 80))),
+            ("localhost", Some(("localhost".into(), 80))),
+            ("127.0.0.1:8080", Some(("127.0.0.1".into(), 8080))),
+            ("[::1]", Some(("::1".into(), 80))),
+            ("[::1]:8080", Some(("::1".into(), 8080))),
+            ("user@127.0.0.1", None),
+            ("127.0.0.1:99999", None),
+            ("", None),
+        ] {
+            assert_eq!(host_and_port(host), want, "{host}");
+        }
+    }
+
+    #[test]
+    fn speaks_carry_reads_a_version_list() {
+        for good in ["1", "1, 2", "2, 1", "2,1,3"] {
+            assert!(speaks_carry(std::iter::once(good)), "{good}");
+        }
+        for bad in ["", "2", "11", "1, two", "1, ", "+1", "01, 2"] {
+            assert!(!speaks_carry(std::iter::once(bad)), "{bad}");
+        }
+        assert!(!speaks_carry(std::iter::empty()));
+        assert!(!speaks_carry(["1", "2"].into_iter()));
     }
 }
