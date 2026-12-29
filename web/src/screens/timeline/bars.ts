@@ -1,9 +1,10 @@
 import { dayInWords } from '../../parts/ago.tsx'
 import { dayAt, daysTo, later } from '../../parts/days.ts'
+import { listed } from '../../parts/listed.ts'
 import type { Change } from '../../wire/Change.ts'
 import type { Edit } from '../../wire/Edit.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
-import type { PlannedRow } from '../calendar/moves.ts'
+import { changedMeanwhile, type PlannedRow } from '../calendar/moves.ts'
 import type { Group } from '../issues/arrange.ts'
 import { finishes, isOverdue } from '../issues/flags.ts'
 
@@ -98,13 +99,17 @@ export function movable({ begin, end }: Span): { start: boolean; end: boolean; a
   return { start, end: end === 'due' || (end === 'open' && begin !== 'none'), all: start || end === 'due' }
 }
 
-/** Where it is after so many days. The end stops at the beginning. */
-export function shiftedSpan(span: Span, days: number, which: Which): Span {
+/** Where it is after so many days. The end stops at the beginning, and an open end follows today
+    or a later start without turning into a due date. */
+export function shiftedSpan(span: Span, days: number, which: Which, today: string): Span {
   const { from, to, begin, end } = span
   const can = movable(span)
   if (to === null || !(which === 'end' ? can.end : can.all)) return span
   if (which === 'all' && can.start) {
-    return { from: from === null ? null : later(from, { days }), to: end === 'due' ? later(to, { days }) : to, begin, end }
+    const moved = from === null ? null : later(from, { days })
+    const nextFrom = end === 'finished' && moved !== null && moved > to ? to : moved
+    const nextTo = end === 'due' ? later(to, { days }) : end === 'open' && nextFrom !== null ? (nextFrom > today ? nextFrom : today) : to
+    return { from: nextFrom, to: nextTo, begin, end }
   }
   const moved = later(to, { days })
   return { from, to: from !== null && moved < from ? from : moved, begin, end: 'due' }
@@ -125,7 +130,7 @@ function endsTooEarly({ starts_on = null, due_on }: Planned, now: Span, which: W
 export function whyNot(what: PlannedRow | ProjectView, days: number, which: Which, today: string): string | null {
   const before = spanOf(what, today)
   if (!movable(before)[which]) return 'It has no date there that can be moved.'
-  const now = shiftedSpan(before, days, which)
+  const now = shiftedSpan(before, days, which, today)
   const name = 'title' in what ? what.id : what.name
   const day = (on: string | null | undefined) => dayInWords(on ?? '', today, 'plain')
   if (endsTooEarly(what, now, which)) return `${name} would be due ${day(now.to)}, before it starts on ${day(what.starts_on)}, so nothing was moved.`
@@ -137,7 +142,7 @@ export function whyNot(what: PlannedRow | ProjectView, days: number, which: Whic
     before the start is never sent. */
 export function shifted(what: PlannedRow | ProjectView, days: number, which: Which, today: string): Edit | null {
   const before = spanOf(what, today)
-  const now = shiftedSpan(before, days, which)
+  const now = shiftedSpan(before, days, which, today)
   if (endsTooEarly(what, now, which)) return null
   const start: Change[] = before.begin === 'planned' && now.from !== before.from ? [{ field: 'starts_on', from: what.starts_on ?? null, to: now.from }] : []
   const due: Change[] = now.end === 'due' && now.to !== what.due_on ? [{ field: 'due_on', from: what.due_on, to: now.to }] : []
@@ -148,6 +153,42 @@ export function shifted(what: PlannedRow | ProjectView, days: number, which: Whi
     // The core makes them in this order, and an end is never before its beginning.
     changes: days > 0 ? [...due, ...start] : [...start, ...due],
   }
+}
+
+/** Whether the issue or project changed while it was held, so nothing moves. */
+export function barChanged(
+  before: PlannedRow | ProjectView,
+  now: PlannedRow | ProjectView | undefined,
+  visible?: ReadonlySet<string>,
+): string | null {
+  if ('title' in before) {
+    const current = now && 'title' in now ? now : undefined
+    const why = changedMeanwhile([before], current ? [current] : [], visible ? { inView: visible } : undefined)
+    if (why !== null || !current) return why
+    const dayOf = (at: number | null | undefined) => (at == null ? null : dayAt(at))
+    const beganChanged = (before.starts_on ?? null) === null && dayOf(current.began_at) !== dayOf(before.began_at)
+    const finishedChanged = before.due_on === null && dayOf(current.finished_at) !== dayOf(before.finished_at)
+    if (beganChanged || finishedChanged) return `Somebody else changed the dates of ${before.id} meanwhile, so nothing was moved.`
+    return null
+  }
+  const current = now && !('title' in now) ? now : undefined
+  if (!current) return `${before.name} isn’t here any more, so nothing was moved.`
+  const state =
+    current.state === before.state
+      ? null
+      : current.state === 'completed'
+        ? `${before.name} was finished meanwhile`
+        : current.state === 'canceled'
+          ? `${before.name} was canceled meanwhile`
+          : null
+  const dates =
+    current.starts_on !== before.starts_on || current.due_on !== before.due_on
+      ? `somebody else changed the dates of ${before.name} meanwhile`
+      : null
+  const reasons = [state, dates].filter((one): one is string => one !== null)
+  if (reasons.length === 0) return null
+  const said = `${listed(reasons)}, so nothing was moved.`
+  return `${said.charAt(0).toUpperCase()}${said.slice(1)}`
 }
 
 /** How many of these begin before the project does, or end after it. */

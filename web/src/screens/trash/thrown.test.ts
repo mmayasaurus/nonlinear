@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { Holds } from '../../wire/Holds.ts'
 import type { TrashItem } from '../../wire/TrashItem.ts'
-import { calledInTrash, goesOnlyWith, heldInWords, keptElsewhere, keyOf, stillThere, withoutAccount } from './thrown.ts'
+import { calledInTrash, draftsFor, goesOnlyWith, heldInWords, keptElsewhere, keyOf, stillThere, withoutAccount } from './thrown.ts'
 
 const nothing: Holds = {
   open_issues: 0, finished_issues: 0, projects: 0, labels: 0, files: 0, versions: 0, comments: 0, facts: 0, messages: 0,
@@ -43,6 +43,15 @@ test('an issue is called by its ID too, and a comment stands in quotes', () => {
 
 test('what was put back and thrown away again is another thing', () => {
   expect(keyOf(item({ at: 1 }))).not.toBe(keyOf(item({ at: 2 })))
+})
+
+test('a yes about drafts goes with exactly the things shown, including when each went into the trash', () => {
+  const these = [item({}), item({ kind: 'comment', id: '7' })]
+  const drafts = { these, message: 'Remove these too?', shown: 'first', changed: false }
+  expect(draftsFor([item({}), item({ kind: 'comment', id: '7' })], drafts)).toBe(drafts)
+  expect(draftsFor([item({})], drafts)).toBeUndefined()
+  expect(draftsFor([item({}), item({ kind: 'file', id: '7' })], drafts)).toBeUndefined()
+  expect(draftsFor([item({ at: 2 }), item({ kind: 'comment', id: '7' })], drafts)).toBeUndefined()
 })
 
 test('who still has what is removed for good is said as it is', () => {

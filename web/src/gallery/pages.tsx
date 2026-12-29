@@ -11,6 +11,7 @@ import { IconSets } from './icon-sets.tsx'
 import { IssueGallery } from './issue.tsx'
 import { Issues } from './issues.tsx'
 import { Lines } from './lines.tsx'
+import { MapPage } from './map.tsx'
 import { NewAndFindAlone } from './new-and-find.tsx'
 import { NamesPage } from './part.tsx'
 import { PhoneScreens } from './phone.tsx'
@@ -31,6 +32,7 @@ export const pages: Readonly<Record<string, { about: string; show: () => ReactNo
   issues: { about: 'All issues: the list and the board', show: () => <Issues /> },
   calendar: { about: 'The issues on the days that they are due', show: () => <PlanCalendar /> },
   timeline: { about: 'Projects and issues as bars from their beginning to their end', show: () => <PlanTimeline /> },
+  map: { about: 'What waits for what, as boxes with lines between them', show: () => <MapPage /> },
   issue: { about: 'The page of one issue', show: () => <IssueGallery /> },
   crew: { about: 'Crew, one agent, adding one, AI accounts and hooks', show: () => <CrewScreens /> },
   chats: { about: 'Chats: one or several, a new one, finding one, and how a model is set', show: () => <ChatScreens /> },
