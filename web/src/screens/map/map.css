@@ -29,7 +29,7 @@
     position: relative;
     flex: 1;
     min-height: 0;
-    overflow: hidden;
+    overflow: clip;
     background: var(--well);
     --ko: var(--well);
 
@@ -45,6 +45,10 @@
       --xy-connectionline-stroke-width: 3.5;
 
       color-scheme: inherit;
+
+      /* It is moved and never scrolled, also not by a box out of sight that gets the focus. React
+         Flow itself says `hidden`, and that can be scrolled from inside. */
+      overflow: clip !important;
       background-image: radial-gradient(color-mix(in srgb, var(--mut) 30%, transparent) 1px, transparent 1.2px);
       background-size: 22px 22px;
     }

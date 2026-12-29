@@ -3,7 +3,7 @@ import type { MapOp } from '../src/screens/map/map.tsx'
 import type { LinkedRow } from '../src/screens/map/links.ts'
 import type { View } from '../src/screens/issues/view.ts'
 import { expectNoBarriers, openGallery, openStill, palettes, until } from './gallery.ts'
-import { expectWellMade } from './well-made.ts'
+import { expectBigEnough, expectNothingCutOff, expectWellMade } from './well-made.ts'
 
 /** What the gallery page of the map keeps for the tests, see `src/gallery/map.tsx`. */
 declare global {
@@ -129,7 +129,7 @@ test('a circle is refused with a reason, before and after it is let go', async (
 test('a line that is let go beside a box, where it began, or after Esc, does nothing', async ({ page }) => {
   await open(page)
   await hold(page, 'TST-19', 'TST-14')
-  await page.mouse.move(600, 560, { steps: 4 })
+  await page.mouse.move(600, 420, { steps: 4 })
   await expect(drawing(page)).toHaveText('Let go on the issue that has to wait for TST-19.')
   await page.mouse.up()
   await hold(page, 'TST-19', 'TST-14')
@@ -534,7 +534,13 @@ for (const [name, size, more] of [
   test(`it is well made: ${name}`, async ({ page }) => {
     await page.setViewportSize(size)
     await open(page, more)
-    await expectWellMade(page)
+    await expectNothingCutOff(page)
+    // Higher for these two: a box that lies under the words at the foot or half below the edge can't
+    // be scrolled to, only the map can be moved.
+    await page.setViewportSize({ width: size.width, height: 1_000 })
+    await expectBigEnough(page)
+    await expectNoBarriers(page)
+    await page.setViewportSize(size)
     await open(page, { ...more, has: 'none' })
     await expectWellMade(page)
   })
