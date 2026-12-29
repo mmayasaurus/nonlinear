@@ -920,6 +920,62 @@ async fn a_repeated_new_chat_needs_no_model_list_but_must_match_the_first_reques
 }
 
 #[tokio::test]
+async fn repeated_model_choices_need_no_list_after_a_restart() {
+    repeat_choices(false).await;
+}
+
+#[tokio::test]
+async fn repeated_model_choices_survive_a_different_list_after_a_restart() {
+    repeat_choices(true).await;
+}
+
+async fn repeat_choices(look_again: bool) {
+    let (s, page, _) = talking();
+    let chat = kept(&s);
+    let models = s.call(&page, chats(json!("models"))).await.ok();
+    let choice = &models[1]["id"];
+    let model = |id: &Value| chats(json!({"model":{"chat":chat,"model":id}}));
+    let usual = |effort: &str| chats(json!({"usual":{"model":choice,"tuning":{"effort":effort}}}));
+    let requests = [
+        (Uuid::new_v4(), model(choice), model(&models[0]["id"])),
+        (Uuid::new_v4(), usual("high"), usual("low")),
+    ];
+    // Lose both replies. The retries must leave later choices alone.
+    for (id, op, _) in &requests {
+        drop(s.repeat(&page, *id, op.clone()).await);
+    }
+    let run = s.store.chat_to_run(chat).unwrap();
+    assert_eq!(run.model, "2");
+    let usual_of = |s: &Server| s.store.tuning_usual(&run.place, &run.model).unwrap();
+    assert_eq!(usual_of(&s).0["effort"], "high");
+    for (_, _, different) in &requests {
+        s.call(&page, different.clone()).await.ok();
+    }
+    let fake = Arc::new(Slow {
+        reverse: true,
+        ..Slow::default()
+    });
+    let (s, page) = again(s, &fake);
+    if look_again {
+        let now = s.call(&page, chats(json!("models"))).await.ok();
+        assert_eq!(now[1]["id"], *choice);
+        assert_ne!(now[1]["name"], models[1]["name"]);
+    }
+    for (id, op, different) in requests {
+        assert_eq!(s.repeat(&page, id, op).await.ok(), Value::Null);
+        let why = s.repeat(&page, id, different).await.refused(400);
+        assert!(why.contains("different request"), "{why}");
+    }
+    assert_eq!(fake.inner.looks(), usize::from(look_again));
+    assert_eq!(s.store.chat_to_run(chat).unwrap().model, "1");
+    assert_eq!(usual_of(&s).0["effort"], "low");
+    assert_eq!(
+        s.one::<i64>("SELECT count(*) FROM events WHERE kind IN ('chat.model','tuning.usual')"),
+        4
+    );
+}
+
+#[tokio::test]
 async fn ask_again_after_a_restart_sends_the_question_once_without_its_old_answer() {
     let (s, page, fake) = talking();
     let chat = begin(&s, &page).await;
@@ -1312,7 +1368,7 @@ async fn the_limit_counts_connections_when_a_window_follows_both() {
     );
 }
 
-fn again(s: Server, fake: &Arc<Prepared>) -> (Server, Agent) {
+fn again(s: Server, fake: &Arc<impl TalkWith + 'static>) -> (Server, Agent) {
     let Server {
         router,
         app,
@@ -1758,6 +1814,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 #[derive(Default, Debug)]
 struct Slow {
     crash: Arc<Crash>,
+    reverse: bool,
     sign_in_at: Option<nonlinear_server::Places>,
     ignores_stop: bool,
     stopping: Arc<AtomicBool>,
@@ -1793,6 +1850,9 @@ impl TalkWith for Slow {
             self.pause(stop);
         }
         let mut models = self.inner.models(stop)?;
+        if self.reverse {
+            models.reverse();
+        }
         let id = self.account.load(Ordering::SeqCst);
         if id > 0 {
             models[0].place = ChatPlace::Account {

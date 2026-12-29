@@ -88,6 +88,14 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+fn try_gate(gate: &Mutex<()>) -> Option<MutexGuard<'_, ()>> {
+    match gate.try_lock() {
+        Ok(one) => Some(one),
+        Err(TryLockError::WouldBlock) => None,
+        Err(TryLockError::Poisoned(error)) => Some(error.into_inner()),
+    }
+}
+
 impl Talks {
     fn gate(&self, chat: i64) -> Arc<Mutex<()>> {
         let mut book = self.book();
@@ -283,21 +291,26 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
     // A repeated call gets its first receipt, even after a restart. It gives
     // no permission to start a second program or send another message.
     let repeat = store.has_answered(ctx)?;
+    let choice = |model, tuning: Option<&Tuning>| -> Result<_, Refusal> {
+        if repeat {
+            return Ok(None);
+        }
+        let m = talks.book().choice(model)?.clone();
+        if let Some(tuning) = tuning {
+            check(&m, tuning)?;
+        }
+        Ok(Some(NewChat {
+            model: m.name,
+            place: m.place,
+        }))
+    };
     let mut send_to = match op {
         ChatOp::Say { chat, .. } | ChatOp::GoOn { chat } | ChatOp::AskAgain { chat } => Some(chat),
         _ => None,
     };
     let result = match op {
         ChatOp::New { model } => {
-            let new = if repeat {
-                None
-            } else {
-                let m = talks.book().choice(model)?.clone();
-                Some(NewChat {
-                    model: m.name,
-                    place: m.place,
-                })
-            };
+            let new = choice(model, None)?;
             let chat = store.chat_new_from_list(ctx, model, new.as_ref())?;
             let mut book = talks.book();
             if !repeat && !book.paused {
@@ -339,9 +352,8 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         }
         ChatOp::Rename { chat, name } => json!(store.chat_rename(ctx, chat, &name)?),
         ChatOp::Usual { model, tuning } => {
-            let m = talks.book().choice(model)?.clone();
-            check(&m, &tuning)?;
-            json!(store.set_tuning_usual(ctx, &m.place, &m.name, &tuning)?)
+            let new = choice(model, Some(&tuning))?;
+            json!(store.set_tuning_usual_from_list(ctx, model, new.as_ref(), &tuning)?)
         }
         ChatOp::Tune {
             chat,
@@ -357,10 +369,15 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             Value::Null
         }
         ChatOp::Model { chat, model } => {
-            let m = talks.book().choice(model)?.clone();
-            let run = store.chat_to_run(chat)?;
-            store.chat_set_model(ctx, chat, &m.place, &m.name)?;
-            if !repeat && (run.place != m.place || run.model != m.name) {
+            let new = choice(model, None)?;
+            let different = if let Some(m) = &new {
+                let run = store.chat_to_run(chat)?;
+                run.place != m.place || run.model != m.model
+            } else {
+                false
+            };
+            store.chat_set_model_from_list(ctx, chat, model, new.as_ref())?;
+            if different {
                 changed(app, chat);
             }
             Value::Null
@@ -1097,10 +1114,8 @@ fn tick(app: &Arc<App>) {
     for (chat, id, end) in retry {
         let gate = app.talks.gate(chat);
         // Stop may still be ending the program. Try again next round.
-        let _one = match gate.try_lock() {
-            Ok(one) => one,
-            Err(TryLockError::WouldBlock) => continue,
-            Err(TryLockError::Poisoned(error)) => error.into_inner(),
+        let Some(_one) = try_gate(&gate) else {
+            continue;
         };
         if app
             .talks
@@ -1173,7 +1188,11 @@ fn refused_words(app: &App, ids: &[i64]) {
 /// Called from the program's reader. A stop waits for the acknowledgement
 /// with this chat's gate held, so keep the last words and let the reply through.
 pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
-    {
+    let gate = app.talks.gate(chat);
+    let one = loop {
+        if let Some(one) = try_gate(&gate) {
+            break one;
+        }
         let mut book = app.talks.book();
         if let Some(a) = book.answers.get_mut(&chat)
             && a.id == id
@@ -1198,9 +1217,10 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
             a.ending = Some(SaidState::Stopped);
             return false;
         }
-    }
-    let gate = app.talks.gate(chat);
-    let one = lock(&gate);
+        // Stop can begin while we wait. Its reply may be the very next line.
+        drop(book);
+        thread::sleep(Duration::from_millis(5));
+    };
     let mut book = app.talks.book();
     if book.paused
         || !book
@@ -1484,6 +1504,62 @@ fn an_old_choice_cannot_name_a_different_model_after_a_refresh() {
     let refreshed = &book.models;
     assert_eq!(refreshed[1].id, unchanged);
     assert!(book.choice(gone).is_err());
+}
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn a_word_waiting_at_the_gate_can_still_be_followed_by_the_stop_reply() {
+    use nonlinear_core::testing::{Bench, owner_ctx};
+
+    // A single reader must pass on the word before it can read the reply.
+    struct Reading;
+    impl Talk for Reading {
+        fn say(&mut self, _: &Said) -> Result<(), TalkError> {
+            unreachable!()
+        }
+        fn stop_turn(&mut self) -> Result<(), TalkError> {
+            Ok(())
+        }
+        fn end(self: Box<Self>) {}
+    }
+
+    let b = Bench::new();
+    let settings = crate::Settings {
+        talk_with: Some(Arc::new(crate::talk::Prepared::default())),
+        ..crate::Settings::default()
+    };
+    let app = Arc::new(App::new(Arc::new(b.store), 1, settings).unwrap());
+    app.talks.refresh(&app, None);
+    let chat = answer(&app, &owner_ctx(), ChatOp::New { model: 1 })
+        .unwrap()
+        .as_i64()
+        .unwrap();
+    let question = app.store.chat_say(&owner_ctx(), chat, "one", &[]).unwrap();
+    let id = app.store.chat_take(question).unwrap().unwrap();
+    app.talks.book().running.get_mut(&chat).unwrap().program = Box::new(Reading);
+    app.talks.book().answers.insert(chat, Answer::new(id));
+    assert!(heard(&app, chat, id, Heard::Words("first ".into())));
+    let gate = app.talks.gate(chat);
+    thread::scope(|scope| {
+        let _one = lock(&gate);
+        scope.spawn(|| {
+            if heard(&app, chat, id, Heard::Words("last".into())) {
+                heard(&app, chat, id, Heard::TurnEnded);
+            }
+        });
+        // Only the reader can have taken a second handle to the gate.
+        let since = Instant::now();
+        while Arc::strong_count(&gate) == 1 {
+            assert!(since.elapsed() < Duration::from_secs(5));
+            thread::sleep(Duration::from_millis(5));
+        }
+        stop(&app, chat, Stop::Turn).unwrap();
+    });
+    let said = app.store.chat(chat, None).unwrap().said;
+    assert_eq!(said[1].words, "first last");
+    assert_eq!(said[1].state, SaidState::Stopped);
+    assert!(app.talks.book().running.contains_key(&chat));
+    app.stop_chats().unwrap();
 }
 
 #[test]
