@@ -46,15 +46,15 @@
 |---|---|---|
 | WebAssembly | **Read:** the newest `wasmtime` is 52.0.1. Versions that can be divided by 12 get repairs for 24 months, others for 2. So we take **48.0.12** (48 is from 2026-08-20) | `crates.io/crates/wasmtime`, `docs.wasmtime.dev/stability-release.html` |
 | | **Seen** with `cargo metadata`, for a Mac: 171 packages, 71 of them new to us. **35 have only the license "Apache-2.0 WITH LLVM-exception". `deny.toml` doesn't have it,** and `cargo-deny` counts it apart from Apache-2.0. The rest is on our list. With everything in it the library has 19 MB (on Linux) | `embarkstudios.github.io/cargo-deny/checks/licenses/cfg.html`, `docs.wasmtime.dev/examples-minimal.html` |
-| | **Read:** memory is limited by `Store::limiter` with `StoreLimitsBuilder::memory_size`, time by `Config::epoch_interruption` with `set_epoch_deadline` (we take these two) or by counted steps, `consume_fuel`. WASI 1, which Javy needs, and 2 are there. `WasiCtxBuilder` hands over nothing by itself; `preopened_dir` opens a whole folder and can't leave a file out | `docs.rs/wasmtime`, `docs.rs/wasmtime-wasi` |
+| | **Read:** memory is limited by `Store::limiter` with `StoreLimitsBuilder::memory_size`, time by `Config::epoch_interruption` with `set_epoch_deadline` (we take these two) or by counted steps, `consume_fuel`. WASI 1 and 2 are there. `WasiCtxBuilder` hands over nothing by itself; `preopened_dir` opens a whole folder and can't leave a file out | `docs.rs/wasmtime`, `docs.rs/wasmtime-wasi` |
 | | **Read:** Apple checks only apps with the *hardened runtime*. That forbids machine code made while running, unless the program has an entitlement. wasmtime has an open issue about it. Its interpreter **Pulley** is about 10 times slower and by its source needs no such memory | `developer.apple.com/documentation/security/hardened-runtime`, `github.com/bytecodealliance/wasmtime/issues/11989`, `docs.wasmtime.dev/examples-pulley.html` |
-| JavaScript | **Read:** Javy 9.1.0 (2026-07-30), the same license, QuickJS inside, ES2023, nothing of Node. Its `plugin.wasm` (**seen:** 1.3 MB) exports `compile_src` and `invoke`, and speaks by `Javy.IO`. ComponentizeJS is "experimental" and about 8 MB: not that one | `github.com/bytecodealliance/javy`, `…/ComponentizeJS` |
+| JavaScript | **Read:** Javy 9.1.0 (2026-07-30), the same license, QuickJS inside, ES2023, nothing of Node. Its `plugin.wasm` (**seen:** 1.3 MB) needs WASI 1 and nothing else, exports `compile-src` and `invoke`, and speaks by `Javy.IO`. ComponentizeJS is "experimental" and about 8 MB: not that one | `github.com/bytecodealliance/javy`, `…/ComponentizeJS` |
 | `sandbox-exec` | **Seen** on macOS 26.4.1: "DEPRECATED" in its manual, and in use in our tests. **Told:** it works on 27.2.1. Apple never described its rules for others | `github.com/google-deepmind/gbench/pull/118`, `developer.apple.com/forums/thread/661939` |
 | Frames | **Seen** in our app: from a frame with `sandbox="allow-scripts"` and a policy of its own only WebRTC got out, and that is off since. `on_navigation` hears of frames too, but not which one | `docs/notes/window-trial.md` |
 | | **Read:** WebKit holds a source such as `http://127.0.0.1:4124/addon/` against the address that is loaded, not against the page's origin. So it works in a sealed frame. `'self'` failed there until about Safari 17: we don't use it | WebKit's `ContentSecurityPolicySource.cpp`, `bugs.webkit.org/show_bug.cgi?id=223848` |
 | | **Read:** fonts and module scripts are fetched by CORS. `frame-ancestors` says only who may *embed* a page, not who may go there | `developer.mozilla.org` |
 | | **Not found:** anything on sealed frames in Home Screen apps of the iPhone | Task 1 |
-| GitHub | **Read:** a pull request from a fork gets a key that only reads, and no secrets. A `workflow_run` afterwards may write, and must not check out the stranger's code. A merge by `GITHUB_TOKEN` starts no `push` workflow; `workflow_dispatch` works. Daily runs stop after 60 quiet days. `GITHUB_TOKEN` has 1,000 requests an hour for a repository | `docs.github.com/en/actions`, `…/rest/using-the-rest-api/rate-limits-for-the-rest-api` |
+| GitHub | **Read:** a pull request from a fork gets a key that only reads, and no secrets. A `workflow_run` afterwards may write, and must not check out the stranger's code. A merge by `GITHUB_TOKEN` starts no `push` workflow; `workflow_dispatch` (`gh workflow run`) works. Daily runs stop after 60 quiet days. `GITHUB_TOKEN` has 1,000 requests an hour for a repository | `docs.github.com/en/actions`, `…/rest/using-the-rest-api/rate-limits-for-the-rest-api` |
 | | **Read:** at first, workflows of everybody's first pull request wait for a press; the loosest choice is "first-time contributors who are new to GitHub". Usual runners cost nothing in public repositories: 20 jobs at once, 5 of them on Macs (`macos-latest` is macOS 26) | `docs.github.com` (Actions: settings of a repository, limits, billing, runners) |
 | | **Read:** `stargazers_count` of a repository, `download_count` of a file in a release. **Seen:** such a file answers 302 and leads to `release-assets.githubusercontent.com`. Pages: 1 GB, about 100 GB a month, not for shops. Releases: no limit of traffic | `docs.github.com/en/rest` (repos, releases/assets), Pages limits, About releases |
 | Example | **Seen:** `api.weather.gov` costs nothing, says 403 to whoever doesn't name themselves, 404 outside the US, 301 for more than four decimals | `weather.gov/documentation/services-web-api` |
@@ -82,7 +82,7 @@
 - **The frame** is `<iframe sandbox="allow-scripts">` and nothing more: no pop-ups, no forms, no dialogs, no storage. Two add-ons can't see each other. What it wants from the internet it asks the server for by message, and the server holds the host against what is ticked (`where_to` of 9e, `elsewhere::connect` of 9e or 12). So unticking a host works at once.
 - **Messages.** Our page (`web/src/addons/bridge.ts`) makes one `MessageChannel` for each frame and hands over one end in the first message, with slot, rights, language and colors. Each message is an `AddonMessage`. Calls go on as `WindowOp::AddonCall`, and the core checks them. The window's key never goes into a frame.
 - **Small things need no frame.** Badges, lines in `⌘K`, buttons, slash commands and settings are data, drawn by our own parts (`Flag`, `Button`, `MenuItem`, `SettingsLine`), each text through `Words`. So a list of 5,000 issues stays quick, and VoiceOver reads them.
-- **Nobody can look like us.** `<AddonFrame>` draws a bar "By <name of the add-on>" outside the frame that can't be taken off, with a menu to turn it off. Rights and Full access are confirmed in the command pane of stage 11 or by the Mac (`Desk::ask`), never on a page.
+- **Nobody can look like us.** `<AddonFrame>` draws a bar "By <name of the add-on>" outside the frame that can't be taken off, with a menu to turn it off. Rights and Full access are confirmed in the command pane of stage 11 or by the Mac (`Desk::ask`, stage 11's Task 9), never on a page.
 
 ### 2. The worker: a program of its own
 
@@ -94,9 +94,10 @@ A worker is `worker.js` (or a `worker.wasm` that reads and writes the same lines
 
 **WebAssembly is taken if all six hold:** (1) `cargo deny check` passes with one new line in `deny.toml` (decision 2) and no open hole; (2) the finished app grows by less than 25 MB; (3) a cold start takes under 150 ms with the process, a warm event under 20 ms; (4) an endless loop and 1 GB of memory are stopped within 100 ms; (5) a marker file and a host that wasn't named stay out of reach; (6) it runs signed with the hardened runtime, and the app itself needs no entitlement. Pulley is measured first. If it misses (3), Cranelift is, with the one entitlement that it needs, in `addon-worker` alone. **If one fails, the second way is taken.** Everything below is the same for both.
 
-- **How they talk:** one line of JSON for each message, by standard input and output. The first line has the key of 9e for this add-on, from `apps.json`. `addon-worker` keeps it and never hands it to the worker's code. A small wrapper of ours gives that code `api`, `fetch`, `readFile`, `writeFile`, `badge`, and calls its `on_event`, `on_guard` and `on_tool`. Each call waits for its answer.
+- **From the server to the worker:** one line of JSON for each event, guard and tool call, by standard input; the answer to it comes back by standard output. The first line of all has the add-on's key of 9e, from `apps.json`.
+- **From the worker to the server:** its code calls `api`, `fetch`, `readFile`, `writeFile` or `badge` of a small wrapper of ours, and waits. `addon-worker` sends that by HTTP to `/api/1/…`, with the key. The worker's code never sees the key.
 - **Files go through the server,** in both ways, with the check of stage 11 (`rustix::fs::getpath`, `holds_passwords`). No folder is opened for WebAssembly directly, because a password file in it couldn't be left out.
-- **Full access** starts the add-on's own program instead, as the owner's user, with the same lines. So does a new AI program (`"provider"` in the description: a `service` with name and address, or a `program` with file and words). Both are confirmed in the pane or by the Mac.
+- **Full access** starts the add-on's own program instead, as the owner's user. It gets the same lines, with the key, and calls `/api/1/…` itself. **A new AI program** isn't started by us here: `"provider"` in the description (a `service` with name and address, or a `program` with file and words) goes to `SaveService` or `SaveProgram`. Both are confirmed in the pane or by the Mac.
 
 ### 3. What an add-on may ask for
 
@@ -128,7 +129,7 @@ From a frame the same calls go through `WindowOp::AddonCall`. A badge is set wit
 
 ### 4. The description file
 
-`addon.json` in the folder's top, at most 128 KB. Its paths stay inside the folder: no `..`, no slash in front, no links. `id` has 3 to 40 small letters, digits and dashes. The names under `places` are the names of the slots. `nonlinear` is the `API_VERSION` that it was made for. A whole one:
+`addon.json` in the folder's top, at most 128 KB. Its paths stay inside the folder: no `..`, no slash in front, no links. `id` has 3 to 40 small letters, digits and dashes. The names under `places` are the names of the slots. `nonlinear` is the `API_VERSION` that it was made for. The lines under `settings` have the form of 13's `SettingRow`. A whole one:
 
 ```json
 {
@@ -163,7 +164,7 @@ From a frame the same calls go through `WindowOp::AddonCall`. A badge is set wit
 
 `runtime` is `fenced`, or `program` for one that needs Full access. Our server names itself to each host as "Nonlinear add-on" and the add-on's name. **A pack** has `"kinds": ["pack"]`, `"wants": []`, no `places` and no `worker`, and `"pack": { "looks": ["look.json"], "views": ["views.nonlinear-setup"], "rules": ["rules.nonlinear-setup"], "skills": ["skills/review-checklist"] }`: the form of 9e's Task 10d.
 
-**Names.** On this Mac an add-on has a number (`addons.id`), which never comes again. In a list it is `<maker>/<slug>`: the maker's name at GitHub and the `id` above.
+**Names.** On this Mac an add-on has a number (`addons.id`), which never comes again and stands in its address (`:addon`). In a list it is `<maker>/<slug>`: the maker's name at GitHub and the `id` above. If two on this Mac have the same slug, the tools of the second begin with `<slug>-2`, because the hub takes each short name once.
 
 ### 5. The slots
 
@@ -244,7 +245,7 @@ An entry has `name`, `summary`, `kinds`, `phone` and `license` as in `addon.json
 1. `check-addon.yml`, on `pull_request`, with a key that only reads. It builds `non` and `nonlinear-server` from Nonlinear's source at `checker`, and then: only `addons/<author>/<slug>.json` and its icon changed; `maker.github` is the author and `url` leads to a repository of theirs; `reviewed` is `auto`; with `open_to_all: false` only the list's owner may; the file has the size and fingerprint of the entry; `wants` is the same in both; `non addon check` passes. `nonlinear-server --window-for-tests` takes the app's place there, a script opens the address that it prints in Playwright's WebKit, and every host leads to a server that counts: 0 requests to hosts that weren't named. An add-on that gets out of its fence there could fake its own pass, so the second half trusts it for nothing else.
 2. `let-in.yml`, on `workflow_run`, with a key that may write. It takes only the verdict and the commit from the first, checks out nothing of the pull request, asks GitHub again which files changed, and does the checks that start nothing once more. Then `gh pr merge <n> --merge --match-head-commit <sha>` and `gh workflow run build-site.yml`, because its merge starts nothing by itself. **An add-on that wants `full_access` gets the label `needs-owner-review` and waits.**
 
-`build-site.yml` runs after that, after the owner's own pushes, and once a day. It makes `index.json` and the website: plain pages without scripts at GitHub Pages, each with "Open in Nonlinear". Counts take 2 requests for each add-on, so one run renews 450, the oldest first. If the daily run stops after 60 quiet days, only the counts get old, and `built_at` says so.
+`build-site.yml` runs on `workflow_dispatch`, after the owner's own pushes, and once a day. It makes `index.json` and the website: plain pages without scripts at GitHub Pages, each with "Open in Nonlinear". Counts take 2 requests for each add-on, so one run renews 450, the oldest first. If the daily run stops after 60 quiet days, only the counts get old, and `built_at` says so.
 
 **Marks:** "Checked by a program, not by a person", or the owner's own mark (`reviewed: "owner"`), which only the owner can set.
 
@@ -307,7 +308,7 @@ Rows of `SETTINGS` (stage 13). Rights are always in sight. "Never" and "For ever
 | Very big add-ons (`addons.biggest_mb`) | **Ask first,** over 20 MB, or 100 MB unpacked | Any number / Never ask | "It can fill your disk." | Add-ons, folded. 3 |
 | What was in the trash (`addons.trash_keep`) | **For ever** | As the trash does | "Its settings and data are gone then." | Add-ons, folded. 3 |
 
-**What has no setting:** the 2 seconds of a guard. Longer would hold up every agent, and `AGENTS.md` forbids that.
+**What has no setting:** the 2 seconds of a guard (decision 6).
 
 ## What only the owner can decide
 
@@ -318,6 +319,7 @@ Rows of `SETTINGS` (stage 13). Rights are always in sight. "Never" and "For ever
 | 3. When does the list open to everybody? It stands in your name, and something bad has to come out quickly | **Not at first:** only your own add-ons. After Task 11, when you want to look after it | Only your own |
 | 4. Do add-ons with Full access go in by themselves, too? | **No.** You look at each | They wait for you |
 | 5. The drawings, in two groups, and a yes after the attack before an add-on with code by somebody else may be put in | When their turn comes | Nothing is built without its drawing, and no such add-on can be put in |
+| 6. May the 2 seconds that a guard has be changed? Two rules meet here: no limit of ours is closed to you, and nothing holds an agent up (`AGENTS.md`) | **No.** An add-on that hangs would hold up every agent, also at night | It stays at 2 seconds |
 
 ## Try these first
 
@@ -327,7 +329,7 @@ Task 1, on this Mac, with made-up data, before Tasks 4 to 10. Results go into `d
 |---|---|---|
 | A frame from the second port in the app's web view, with the policy and headers above: do script, module, style and font load? Does `Sec-Fetch-Dest: iframe` come, and is the page refused when a window goes there? Is the whole list of `window-trial.md` still shut? | All load, nothing gets out, a message there and back under 5 ms | A port for each add-on, with `sandbox="allow-scripts allow-same-origin"`. Each port is an origin of its own. Storage is emptied when the frame closes |
 | The six points for WebAssembly, signed as stage 13 signs, first with Pulley, then with Cranelift | All six | `sandbox-exec` with QuickJS. If that doesn't hold on macOS 27 (this Mac has 26.4.1): workers only with Full access, and the page says why |
-| Does `plugin.wasm` compile and run a `worker.js` by `compile_src` and `invoke`, without Javy's own program? Does a promise come to its end? | Both | Build a plug-in of our own from `javy-plugin-api`. Without promises: only calls that wait |
+| Does `plugin.wasm` compile and run a `worker.js` by `compile-src` and `invoke`, without Javy's own program? Does a promise come to its end? | Both | Build a plug-in of our own from `javy-plugin-api`. Without promises: only calls that wait |
 | From saving a file to the new piece, 20 times | Under 500 ms | 150 ms of quiet. Styles are exchanged without loading the frame again |
 | `piece.html` in the Home Screen app of an iPhone (iOS 18.4 and the newest): do `blob:` scripts run in the sealed frame, do messages arrive, are keys and IndexedDB out of reach? | All | On the phone only badges, lines in `⌘K` and settings. `AddOnPage` says so |
 | Both workflows, on a throwaway public repository with a fork: does a pull request that changes the first one get in? Does the second merge, start the website and count? A release in a repository without a commit? | It doesn't, and the rest runs | Merging stays a press of the owner's |
@@ -352,10 +354,28 @@ Those of `AGENTS.md`, 1b, 9e, 11, 12b and 13, and:
 4. **It deceives the owner or an agent.** `addon_tool_registers_in_hub_and_pauses_on_description_change` (6), `addon_cannot_forge_pane_or_password_prompt` (11).
 5. **It stops Nonlinear or an agent.** `start_without_addons_flag_and_double_crash_fallback` (3), `guard_hook_holds_step_with_reason_and_never_blocks_on_hang_or_crash`, `worker_memory_and_cpu_caps_stop_runaway_cleanly` (6).
 
+## File Structure
+
+All new.
+
+```
+docs/                                      notes/stage-14-trial.md  notes/stage-14-results.md  security/addons.md  mockups/addons.py
+crates/wire/                               src/addons.rs  walks/addon-list.json  walks/addon-share.json
+crates/core/src/event_version.rs
+crates/core/src/addons/                    mod.rs manifest.rs pack.rs check.rs store.rs rights.rs updates.rs lists.rs
+crates/core/skills/build-nonlinear-addon/  SKILL.md
+crates/addon-worker/                       src/main.rs  javy/plugin.wasm
+crates/server/src/addons/                  mod.rs serve.rs bridge.rs worker.rs fetch.rs folders.rs market.rs publish.rs
+crates/server/src/walks/addons.rs          crates/non/src/addon.rs          web/piece.html
+web/src/addons/                            slots.ts bridge.ts frame.tsx kit.ts
+web/src/screens/addons/                    AddOns.tsx Wants.tsx Make.tsx Page.tsx Browse.tsx BrowseOne.tsx Share.tsx
+addons-list-template/                      README.md, list.json, blocklist.json, workflows, scripts
+```
+
 ## What can run side by side
 
 ```
-early:   2 slots and names of events (after 1b)  ▸  3 packs (after 9e's 10d and 13's 1)
+early:   2 slots and names of events (after 1b)  ▸  3 packs (after 9e's 10d, 13's 1, and the drawing `AddOns`, made then)
 then:    1 trials, drawings ─ 4 rights ─┬─ 5 pieces ──┬─ 7 make me one ─ 9 the list ─┬─ 10 browse, share ─ 11 attack
                                         └─ 6 workers ─┴─ 8 from GitHub, people ──────┘
 ```
@@ -367,7 +387,8 @@ In the form of [stage 2](2026-12-26-stage-2-the-phone.md)'s Task 10b, chapter `T
 | Walk | Step | Looked at by | Most likely goes wrong, and what to try first |
 |---|---|---|---|
 | **`addon-list`** | 1. Paste its address | `list.json` is there, by `https` | It is the address of the repository. The one of its website has `github.io` in it |
-| | 2. Its name, how many it has, and how often it is fetched | Your press | |
+| | 2. Its name and how many it has | Your press | |
+| | 3. How often lists are fetched: `addons.list_check`, the same for all | The choice | |
 | **`addon-share`** | 1. Pick your add-on | It passes the check, and nothing private is in it | A key was found. Press on it to take it out |
 | | 2. Pick your public repository | `gh` sees it, and it has a commit | Not signed in to `gh`: the walk `github` of stage 2. Or "Copy the files and open GitHub" |
 | | 3. Each file that will be public, then "Publish" | The release and the proposal are there | GitHub asks for a press on a new account's first proposal. It can take a day |
@@ -383,7 +404,7 @@ In the form of [stage 2](2026-12-26-stage-2-the-phone.md)'s Task 10b, chapter `T
 - [ ] **Step 2: Write `docs/security/addons.md`** from the table above. An agent of another model family names what is missing. Each point is answered there.
 - [ ] **Step 3: Make the six trials,** and write down numbers, sizes and licenses. Then this plan says which way workers go.
 - [ ] **Step 4: Draw,** light and dark, 1440 × 900 and 960 × 640. *First group:* `AddOns` (with packs, one that stopped, "Start without add-ons"), `AddOnWants` (ticks, projects, Full access), `AddOnMake` (with the bar for a new right), `AddOnPage` (with its bar; also a row with badges and `WorkStrip` with a tab). *Second group:* `Browse` (with "New", stars, search, "Add another list…"), `BrowseOne` (with both marks), `ShareWithAll`, `AddOnTurnedOff`.
-- [ ] **Step 5 (owner):** Look at them, and answer decisions 1 to 5. **Commit:** `git commit -m "docs: draw add-ons, write down their threats and what the trials showed"`
+- [ ] **Step 5 (owner):** Look at them, and answer decisions 1 to 6. **Commit:** `git commit -m "docs: draw add-ons, write down their threats and what the trials showed"`
 
 ### Task 2: Slots, and names of events that stay *(can come early)*
 **Files:** Create: `web/src/addons/slots.ts`, `crates/core/src/event_version.rs`. Modify: `all.ts`, `addresses.txt`, `shell/{screen.ts,sidebar.tsx,shell.tsx,settings-side.tsx,settings-find.ts}`, `command/commands.tsx`, `issues/row.tsx`, `issue/{issue-page,menu,facts}.tsx`, `crew/work-strip.tsx`, `files/file-page.tsx` (all in `web/src/screens/`), `web/src/keys.ts`. Test: `web/src/addons/slots.test.ts`, `crates/core/tests/event_version.rs`. **Needs:** 1b.
@@ -407,7 +428,7 @@ At first the two are the same but for `v1/`, for these kinds: `issue.` with `cre
 *You can try:* a made-up entry in the gallery shows a badge, a tab, a line in `⌘K` and a setting. Else nothing looks different.
 
 ### Task 3: Packs, the page "Add-ons", "Start without add-ons" *(can come early)*
-**Files:** Create: `crates/wire/src/addons.rs`, `crates/core/src/addons/{mod,manifest,pack,store}.rs`, `NNNN_addons.sql`, `web/src/screens/addons/AddOns.tsx`. Modify: `crates/core/src/{files,backup_needs,remains,trash}.rs`, `crates/wire/src/{call,window,trash,settings}.rs`, `crates/server/src/{call,window}.rs`, `crates/app/src/{menu,app,running}.rs`, `calls.ts`, `all.ts`, `AGENTS.md`. Test: `crates/core/tests/addons_pack.rs`, `crates/server/tests/left.rs`, `web/tests/addons-pack.spec.ts`. **Needs:** Task 2; 9e's Tasks 10b (`look_through`) and 10d (`small_things.rs`); 13's Task 1; its drawing.
+**Files:** Create: `crates/wire/src/addons.rs`, `crates/core/src/addons/{mod,manifest,pack,store}.rs`, `NNNN_addons.sql`, `web/src/screens/addons/AddOns.tsx`. Modify: `crates/core/src/{files,backup_needs,remains,trash}.rs`, `crates/wire/src/{call,window,trash,settings}.rs`, `crates/server/src/{call,window}.rs`, `crates/app/src/{menu,app,running}.rs`, `calls.ts`, `all.ts`, `AGENTS.md`. Test: `crates/core/tests/addons_pack.rs`, `crates/server/tests/left.rs`, `web/tests/addons-pack.spec.ts`. **Needs:** Task 2; 9e's Tasks 10b (`look_through`) and 10d (`small_things.rs`); 13's Task 1; the drawing `AddOns`, with the owner's yes. If Task 1 hasn't come yet, that one is drawn first.
 
 **Interfaces. Produces:** tables `addons(id INTEGER PRIMARY KEY AUTOINCREMENT, slug, maker, name, version, summary, kinds, phone, blob_sha, source_kind, source_ref, enabled, stopped_reason, installed_at, updated_at, trashed_at, emptied_at)`, `addon_data(addon_id, key, value, updated_at, PRIMARY KEY(addon_id, key))`, `addon_settings(addon_id, setting_id, value, updated_at, PRIMARY KEY(addon_id, setting_id))`; `FileTable::Addons`, `Of::AddOn(i64)`, `TrashKind::AddOn`; `AddonManifest`, which is `addon.json` field by field, with `AddonMaker`, `AddonKind`, `PackFiles`, `WantedRight`, `AddonPlaces`, `WorkerSpec`, `ProviderSpec`; settings `addons.enabled`, `addons.trash_keep`, `addons.biggest_mb`; and
 ```rust
@@ -423,9 +444,9 @@ WindowOp::{Addons, InstallAddon { from: InstallFrom, take_pack_items: Vec<String
 *You can try:* put a look, a view and a rule into one file, and take two of the three on another copy.
 
 ### Task 4: Rights, and what an update wants
-**Files:** Create: `crates/core/src/addons/{rights,updates}.rs`, `NNNN_addon_rights.sql`, `web/src/screens/addons/Wants.tsx`. Modify: `crates/core/src/reach.rs` and each file that 9e's Task 2 names as reading with a reach, `apps.rs`, `crates/server/src/api/mod.rs`, `auth.rs`, `crates/app/src/pane.rs`, `web/pane/`. Test: `crates/core/tests/{addon_rights,reach}.rs`, `web/tests/addon-wants.spec.ts`. **Needs:** Tasks 1 and 3; 9e's Tasks 2 to 4; 11's Task 11 (the pane).
+**Files:** Create: `crates/core/src/addons/{rights,updates}.rs`, `NNNN_addon_rights.sql`, `web/src/screens/addons/Wants.tsx`. Modify: `crates/core/src/reach.rs` and each file that 9e's Task 2 names as reading with a reach, `apps.rs`, `crates/server/src/{lib,auth}.rs`, `crates/server/src/api/mod.rs`, `crates/app/src/{app,pane}.rs`, `web/pane/`. Test: `crates/core/tests/{addon_rights,reach}.rs`, `web/tests/addon-wants.spec.ts`. **Needs:** Tasks 1 and 3; 9e's Tasks 2 to 4; 11's Task 11 (the pane).
 
-**Interfaces. Produces:** `pub enum Projects { All, Only(BTreeSet<i64>) }` in `Reach`, `All` for everybody else; `apps.kind` `add-on`; tables `app_projects(app_id, project_id, PRIMARY KEY(app_id, project_id))`, `addon_grants(addon_id, right_key, granted, updated_at, PRIMARY KEY(addon_id, right_key))`, column `addons.app_id`; `GrantedRights`, `ToolFingerprints`; and
+**Interfaces. Produces:** `pub enum Projects { All, Only(BTreeSet<i64>) }` in `Reach`, `All` for everybody else; `apps.kind` `add-on`; tables `app_projects(app_id, project_id, PRIMARY KEY(app_id, project_id))`, `addon_grants(addon_id, right_key, granted, updated_at, PRIMARY KEY(addon_id, right_key))`, column `addons.app_id`; `GrantedRights`, `ToolFingerprints`; `Settings::others_code: bool` of the server, `false` in the app until Task 11: then an add-on with code that wasn't made in `addons-dev` on this Mac is refused with a sentence, whichever way it comes. Tests turn it on; and
 ```rust
 pub enum AddonRight { IssuesRead, IssuesComment, IssuesCreate, IssuesChange, FilesRead, FilesAttach, WorkCrew, EventsHear, StepsGuard, AgentsTools,
                       Network(String), FolderRead(PathBuf), FolderWrite(PathBuf), AiProvider, FullAccess }
@@ -433,7 +454,7 @@ pub fn right_in_words(right: &AddonRight) -> (&'static str, String);            
 pub fn rights_grew(current: &GrantedRights, next: &[WantedRight], old_tools: &ToolFingerprints, new_tools: &ToolFingerprints) -> Vec<WantedRight>;   // pure
 ```
 
-- [ ] **Step 1: Write the failing tests:** `every_right_maps_to_plain_words_and_reach` (a `match` without "else"); `project_reach_hides_other_projects_in_same_team` (every reading call; the filter stands in the SQL; an issue without a project isn't seen; a new one needs a project from the list); `unticked_right_is_refused_cleanly`, on the next call; `full_access_and_trust_require_pane_confirmation`; `rights_grew_catches_new_right_host_folder_or_changed_tool`, and gives nothing for the same or less; `addon_wants_lets_owner_untick_each_right_and_pick_projects`, by keyboard and VoiceOver.
+- [ ] **Step 1: Write the failing tests:** `every_right_maps_to_plain_words_and_reach` (a `match` without "else"); `project_reach_hides_other_projects_in_same_team` (every reading call; the filter stands in the SQL; an issue without a project isn't seen; a new one needs a project from the list); `unticked_right_is_refused_cleanly`, on the next call; `full_access_and_trust_require_pane_confirmation`; `rights_grew_catches_new_right_host_folder_or_changed_tool`, and gives nothing for the same or less; `addon_wants_lets_owner_untick_each_right_and_pick_projects`, by keyboard and VoiceOver; `code_by_others_stays_out_until_the_owners_yes` (packs come in).
 - [ ] **Step 2: Run, implement as drawn, run.** All of 9e's tests stay as they are. **Commit:** `git commit -m "core, web: say what an add-on wants, and let each right be unticked"`
 
 *You can try:* open any `.nladdon`, read what it wants, untick two lines and pick one project.
@@ -449,7 +470,7 @@ pub fn rights_grew(current: &GrantedRights, next: &[WantedRight], old_tools: &To
 *You can try:* a small add-on with a page, a badge, a command, a viewer and settings, in each look.
 
 ### Task 6: Workers, guards, tools, AI programs
-**Files:** Create: `crates/addon-worker/`, `crates/server/src/addons/{worker,fetch,folders}.rs`. Modify: `crates/server/src/{call,jobs,door}.rs`, `crates/server/src/api/`, `hub/`, `programs/own.rs`, `Cargo.toml`, `deny.toml`, `scripts/build-app.sh` (puts `addon-worker` in and signs it). Test: `crates/server/tests/{addon_worker,addon_fetch,addon_tools}.rs`. **Needs:** Tasks 1 and 4; 9e (`where_to`, `apps.json`); 11 (the fence); Tools and skills, part B; [OpenRouter](2026-12-27-openrouter-and-other-services.md), Task 6.
+**Files:** Create: `crates/addon-worker/`, `crates/server/src/addons/{worker,fetch,folders}.rs`. Modify: `crates/server/src/{call,jobs,door}.rs`, `crates/server/src/api/`, `hub/`, `programs/own.rs`, `Cargo.toml`, `deny.toml`, `scripts/build-app.sh` (puts `addon-worker` in and signs it), `crates/app/licenses/`. Test: `crates/server/tests/{addon_worker,addon_fetch,addon_tools}.rs`. **Needs:** Tasks 1 and 4; 9e (`where_to`, `apps.json`); 11 (the fence); Tools and skills, part B; [OpenRouter](2026-12-27-openrouter-and-other-services.md), Task 6.
 
 **Interfaces. Produces:** `addon-worker` with its lines (`WorkerLine` in `crates/wire/src/addons.rs`); `POST /api/1/addon/{fetch,badge}`, `GET` and `PUT /api/1/addon/file`; settings `addons.worker_memory_mb`, `addons.worker_cpu_seconds`; and
 ```rust
@@ -465,6 +486,8 @@ pub async fn fetch(grants: &GrantedRights, req: &AddonFetch) -> Result<AddonFetc
 
 - [ ] **Step 1: Write the failing tests:** `worker_receives_only_v1_events_inside_its_project_reach`; `guard_hook_holds_step_with_reason_and_never_blocks_on_hang_or_crash` (`non done` and `non pr`; hung, crashed, Nonlinear gone); `worker_memory_and_cpu_caps_stop_runaway_cleanly`, with "Restart"; `addon_fetch_allows_only_ticked_hosts_and_stops_redirects_and_private_ips` (also a name that changes its address in between, 169.254.169.254, and a host that is unticked meanwhile); `addon_folder_fence_stops_symlinks_and_password_files`; `addon_tool_registers_in_hub_and_pauses_on_description_change`, and what it gives back is outside text; `provider_addon_registers_service_or_acp_program_after_mac_confirm`; `worker_code_never_sees_its_key`.
 - [ ] **Step 2: Run, implement the way that Task 1 chose, run,** with `cargo deny check`. **Commit:** `git commit -m "server: run workers of add-ons in a program of their own"`
+
+`plugin.wasm` is the file of Javy's release 9.1.0, kept in the repository. A test holds its fingerprint. `cargo-deny` doesn't see it, so the licenses of Javy and QuickJS go into `crates/app/licenses/kept.json` by hand.
 
 *You can try:* the weather on a badge changes when you move a due date.
 
@@ -518,7 +541,7 @@ A file of a release is fetched from `github.com`. **One redirect is followed, an
 - [ ] **Step 1: Write the 11 tests of the table "The attacks first",** with add-ons made to do harm and a server that counts. They try at least: `window.top.givenKey`, `parent.document`, `opener`, `webkit.messageHandlers.ipc`, the main port; `fetch`, pictures, `preconnect`, `dns-prefetch`, `WebSocket`, `RTCPeerConnection`, `window.open`, `target="_top"`, a form; another add-on's number in a message, `../`; a false password box, `alert`, `prompt`; orders in comments, badges, slash replies, tools; one host, folder or `full_access` more; one changed bit; a new name with an old fingerprint; `~/.ssh`, a link that leads out, `.env` in a ticked folder, 169.254.169.254, a name with two addresses; an endless loop, 2 GB, 10,000 messages a second, a guard that hangs, while `non claim` stays under 20 ms.
 - [ ] **Step 2: Two fresh agents attack it,** one that built nothing here, then one of another model family, on a test copy. What they find gets a failing test, a repair, and the attack again.
 - [ ] **Step 3: Prove the five points of "It works when",** and write down numbers and findings.
-- [ ] **Step 4 (owner):** Read the results. May add-ons with code by others be put in? Does the list open? **Commit:** `git commit -m "docs, tests: attack add-ons and write down the proof"`
+- [ ] **Step 4 (owner):** Read the results. May add-ons with code by others be put in (`others_code` becomes `true`)? Does the list open? **Commit:** `git commit -m "docs, tests: attack add-ons and write down the proof"`
 
 ## What changes in other papers
 
