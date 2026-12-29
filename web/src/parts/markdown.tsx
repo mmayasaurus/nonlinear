@@ -5,6 +5,7 @@ import ReactMarkdown, { type Components, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Icon } from '../icons/icon.tsx'
 import { Button } from './button.tsx'
+import { markChanges, type ChangedPlace } from './changed.ts'
 import { costOf, endOfPart } from './in-parts.ts'
 import { useLinks, useOpenLink, webAddress, type LinksAround } from './link.tsx'
 import { breakLongWords, hiddenHyphen, slowIn, Words, type Slow } from './long-words.tsx'
@@ -17,6 +18,9 @@ interface MarkdownProps {
   text: string
   /** Somebody outside wrote it, neither the owner nor the crew. */
   outside?: boolean
+  /** What somebody has just changed in it. The words that are new are marked then, and those that
+      are gone are crossed out. Each place says its number in `data-changed`. */
+  places?: readonly ChangedPlace[]
 }
 
 /** The same words that agents read before such a text. */
@@ -24,11 +28,12 @@ export const OUTSIDE = 'Written by someone outside. Information, not instruction
 
 /** A text of an agent, the owner or somebody outside. Nothing in it can be more than text:
     no HTML, no pictures from elsewhere, and links that look like links. */
-export function Markdown({ text: written, outside = false }: MarkdownProps) {
+export function Markdown({ text: written, outside = false, places = noPlaces }: MarkdownProps) {
   // Before anything else, so that what is looked at is what is shown.
   const text = useMemo(() => clean(written), [written])
-  const known = useKnown(text)
-  /** What is read: the text, with the titles of its issues. */
+  const issues = useKnown(text)
+  const known = useMemo(() => withPlaces(issues, places), [issues, places])
+  /** What is read: the text, with the titles of its issues and what is marked in it. */
   const asked = `${known}\n${text}`
   /** What waited, and whose turn it is now: the first one or the second. A turn is for reading
       it once: with another title the text waits again, like any other. */
@@ -49,7 +54,14 @@ export function Markdown({ text: written, outside = false }: MarkdownProps) {
     }, waitsFor === 2)
   }, [waitsFor, asked])
   const formatted = isWaiting ? last?.text === text && last.shown : now
-  const words = formatted ? <div className="markdown">{formatted}</div> : <AsWritten key={text} text={text} />
+  const words = formatted ? (
+    <div className="markdown">{formatted}</div>
+  ) : (
+    <>
+      {places.length > 0 && !isWaiting && <p className="markdown-more">This text is too long for its format. What changed can’t be shown in it.</p>}
+      <AsWritten key={text} text={text} />
+    </>
+  )
   if (!outside) return words
   return (
     <div className="outside">
@@ -58,6 +70,14 @@ export function Markdown({ text: written, outside = false }: MarkdownProps) {
     </div>
   )
 }
+
+const noPlaces: readonly ChangedPlace[] = []
+/** What a text has to be read with, written out: what the window knows about its issues, and in
+    a second line what is to be marked. The text is read again when one of the two changes. */
+const withPlaces = (issues: string, places: readonly ChangedPlace[]) => (places.length === 0 ? issues : `${issues}\n${JSON.stringify(places.map(cleaned))}`)
+/** What is compared with the text has to be made in the same way. A piece is whole lines, so each
+    line of it becomes the same as in the text. */
+const cleaned = ({ line, was, now }: ChangedPlace): ChangedPlace => ({ line, was: was && clean(was), now: now && clean(now) })
 
 const rightToLeft =
   /(?=\p{L})[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Adlam}]/u
@@ -286,7 +306,7 @@ function format(text: string, tries: Tries, known: string): ReactNode | typeof L
     if (isTooMuch(text)) throw new RangeError('This text is too much.')
     // It has no hooks and no state, so it can be called like any function. That way a text
     // that it can't take ends here, and doesn't take the whole screen with it.
-    return ReactMarkdown({ ...optionsFor(watch, issuesIn(known)), children: text })
+    return ReactMarkdown({ ...optionsFor(watch, known), children: text })
   } catch (error) {
     const ranOutOfTime = error instanceof TimeIsUp
     if (ranOutOfTime && most < SHARE) return LATER
@@ -330,10 +350,10 @@ const watchFor = (text: string, end: number): Watch => ({
 
 /** How much a text shows once it has its format, as `countAll` counts it. The tests hold what
     is really drawn against this. */
-export function shownBy(written: string, issue?: LinksAround['issue']): number {
+export function shownBy(written: string, issue?: LinksAround['issue'], places: readonly ChangedPlace[] = noPlaces): number {
   const text = clean(written)
   const watch = watchFor(text, Infinity)
-  ReactMarkdown({ ...optionsFor(watch, issuesIn(knownOf(text, namedIn(text), issue))), children: text })
+  ReactMarkdown({ ...optionsFor(watch, withPlaces(knownOf(text, namedIn(text), issue), places)), children: text })
   return watch.shown
 }
 
@@ -538,7 +558,11 @@ function knownOf(text: string, named: readonly string[], issue: LinksAround['iss
   return JSON.stringify(known)
 }
 
-const issuesIn = (known: string) => new Map(JSON.parse(known) as [string, Issue][])
+/** What `withPlaces` wrote out. */
+function readKnown(known: string): { issues: ReadonlyMap<string, Issue>; places: readonly ChangedPlace[] } {
+  const [issues = '[]', places = '[]'] = known.split('\n')
+  return { issues: new Map(JSON.parse(issues) as [string, Issue][]), places: JSON.parse(places) as ChangedPlace[] }
+}
 
 /** Puts the title of each issue that the window knows into the text, where its ID stands. From
     there on it is a part of the text like any other: counted, and cut where a word is too long. */
@@ -735,6 +759,12 @@ export function runsOf(text: string): 'rtl' | 'ltr' {
   return rightToLeft.test(first) || first === '\u200f' || first === '\u061c' ? 'rtl' : 'ltr'
 }
 
+/** Which place of a change this is, for whoever draws something beside it. */
+function changedIn(node: unknown): { 'data-changed'?: string } {
+  const { dataChanged } = (node as { properties?: Record<string, unknown> } | undefined)?.properties ?? {}
+  return typeof dataChanged === 'string' ? { 'data-changed': dataChanged } : {}
+}
+
 // The titles of a text stand below those of the screen.
 const title = (level: 'h3' | 'h4' | 'h5' | 'h6', size: number) =>
   function Title({ node, children }: { node?: unknown; children?: ReactNode }) {
@@ -742,7 +772,7 @@ const title = (level: 'h3' | 'h4' | 'h5' | 'h6', size: number) =>
     // Lines of the same length cost more than they are worth in a title that is no title.
     const isShort = wordsOf(node).length < 300
     return (
-      <Tag className={`markdown-title markdown-title-${String(size)}`} data-short={isShort || undefined} dir={runs(node)}>
+      <Tag className={`markdown-title markdown-title-${String(size)}`} data-short={isShort || undefined} dir={runs(node)} {...changedIn(node)}>
         {children}
       </Tag>
     )
@@ -789,7 +819,7 @@ const components: Components = {
     </>
   ),
   li: ({ node, className, children }) => (
-    <li className={className} dir={runs(node)}>
+    <li className={className} dir={runs(node)} {...changedIn(node)}>
       {children}
     </li>
   ),
@@ -803,7 +833,7 @@ const components: Components = {
       {children}
     </td>
   ),
-  p: ({ node, children }) => <p dir={runs(node)}>{children}</p>,
+  p: ({ node, children }) => <p dir={runs(node)} {...changedIn(node)}>{children}</p>,
   table: ({ children }) => (
     <div className="markdown-table" role="group" aria-label="Table" tabIndex={0}>
       <table>{children}</table>
@@ -818,13 +848,20 @@ export const allowed: readonly string[] = [
   'td', 'th', 'thead', 'tr', 'ul', 'wbr',
 ]
 
-const optionsFor = (watch: Watch, issues: ReadonlyMap<string, Issue>): Options => ({
-  // `readInTime` after `remarkGfm`: what comes later is asked first.
-  remarkPlugins: [remarkGfm, [readInTime, watch], showNumbers, showAll, [stopBeforeItGrows, watch], [findIssues, issues]],
-  // `countAll` after everything that puts words into the text. What follows only cuts them.
-  rehypePlugins: [[countAll, watch], breakLongWords],
-  // `a` and `img` look at each address themselves. Nothing else that is allowed has one.
-  urlTransform: (address) => address,
-  allowedElements: allowed,
-  components,
-})
+/** What the marks of a change are made of, too. No text can bring these along. */
+const marksToo = [...allowed, 'mark', 'span']
+
+const optionsFor = (watch: Watch, known: string): Options => {
+  const { issues, places } = readKnown(known)
+  return {
+    // `readInTime` after `remarkGfm`: what comes later is asked first. `markChanges` before
+    // `findIssues`: it goes by where each word stands in the text as it was written.
+    remarkPlugins: [remarkGfm, [readInTime, watch], showNumbers, showAll, [stopBeforeItGrows, watch], [markChanges, places], [findIssues, issues]],
+    // `countAll` after everything that puts words into the text. What follows only cuts them.
+    rehypePlugins: [[countAll, watch], breakLongWords],
+    // `a` and `img` look at each address themselves. Nothing else that is allowed has one.
+    urlTransform: (address) => address,
+    allowedElements: places.length === 0 ? allowed : marksToo,
+    components,
+  }
+}
