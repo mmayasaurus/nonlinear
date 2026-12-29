@@ -10,6 +10,7 @@ fn pull(branch: &str, title: &str, body: &str) -> SeenPull {
         body: body.into(),
         branch: branch.into(),
         base: "main".into(),
+        stack_base: None,
         commit: String::new(),
         state: PullState::Open,
         from: Some("a/b".into()),

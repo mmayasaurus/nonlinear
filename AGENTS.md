@@ -142,6 +142,13 @@ Both `calls_nobody` test files need the Mac's `sandbox-exec`. They still have a 
 the seven parts, but compile to no tests on Linux. On a Mac, `mac` runs them on pull
 requests and `checks` runs them with the whole workspace on `main`.
 
+Every night at 08:23 UTC on `main`, `.github/workflows/night.yml` runs long random walks,
+hard stops, store courses and slow tests on Linux. To choose a count, start `Night` in Actions.
+Each failed part keeps its log for 14 days. The first line from the script gives the command to
+repeat that part with the same seed on a Mac. The exact moments of hard stops can differ.
+For a short run, try `scripts/night.sh walks 20`. The other parts are `more-walks`, `chats`,
+`stops-server`, `stops-core`, `long` and `store`.
+
 After a change to how a start or a stop works, also stop the real program hard
 many times, at other moments than usual:
 
@@ -239,16 +246,21 @@ nowhere else: in no file, database, log, answer or message.
 - What such a program prints can have an e-mail address or a part of a key in it. So nothing
   of it leaves `crates/server/src/programs.rs` but one of a few answers and a version. What
   nobody can tell is `Unknown`, never `Plan`.
-- Whoever starts one takes the names in `crates/wire/src/paid.rs` out of its environment: those
-  in `PAID` always, and those of `before_the_folder` if the account has a folder of its own. It is
-  asked through `ask` in `programs.rs`, or it could outlive the server.
+- `non run` and the server use `take_out_paid` in `crates/wire/src/paid.rs`. They take out what
+  is in `PAID`, and point every program at an empty folder for Anthropic profiles. Any of
+  them can start Claude Code. It could use a profile before the plan or when the sign-in
+  ends, and each request could cost money. Signing in to Claude Code in Terminal uses
+  the same empty folder.
+  Only `non run --keep-env` keeps what it names. For an account with a folder of its own, take
+  out the names of `before_the_folder` too. The server asks through `ask` in `programs.rs`, or
+  the program could outlive it.
 - The crew points to an account by its name. So whatever renames one or takes one out changes the
   crew in the same step, those who are retired too, and the history of somebody's account has the
   account's number as well: taking something back leads to the account, whatever it is called by
   now. Compare names with `name_key`, never in SQL. A number never comes a second time.
-- A program stays on the account that it was started on, whatever its agent is given meanwhile. So a
-  session notes the account when its run begins (`sessions.account`), and an account can't be
-  removed while a run is on it.
+- Giving an agent another account doesn't change the folder of a program that is running.
+  A session notes the account it started on (`sessions.account`), and that account can't be
+  removed while the run is on it. That doesn't tell us which sign-in the program uses.
 - The folder of an account has its sign-in and its old conversations. It is never deleted.
   `crates/server/src/removed.rs` is the only code that takes one away: first the list changes, then
   the program itself signs out in that folder, then the Mac puts it into its Trash. The store
@@ -479,7 +491,7 @@ stay the same, so they can go into a list of dependencies.
   a sentence. After a temporary fault the last answer stays beside it while the store tries again.
   ```tsx
   const { answer: asks, problem } = useAnswer('ask_list', { parts: ['asks'] })
-  const { answer: lines } = useAnswer({ window: { history: { issue: id, before: null, limit: 50 } } }, { issues: [id] })
+  const { answer: lines } = useAnswer({ window: { history: { by: 'everyone', issue: id, before: null, limit: 50 } } }, { issues: [id] })
   ```
 - `useBasics`: teams with their statuses, projects, labels, crew, and which copy this is.
   ```tsx

@@ -8,6 +8,7 @@ import type { BackupsView } from '../wire/BackupsView.ts'
 import type { Basics } from '../wire/Basics.ts'
 import type { BeforeGoingBack } from '../wire/BeforeGoingBack.ts'
 import type { BeforeTrash } from '../wire/BeforeTrash.ts'
+import type { BrainPage } from '../wire/BrainPage.ts'
 import type { CameBack } from '../wire/CameBack.ts'
 import type { Changes } from '../wire/Changes.ts'
 import type { ClaimReply } from '../wire/ClaimReply.ts'
@@ -21,12 +22,15 @@ import type { HistoryLine } from '../wire/HistoryLine.ts'
 import type { Hit } from '../wire/Hit.ts'
 import type { HookChange } from '../wire/HookChange.ts'
 import type { HookPlace } from '../wire/HookPlace.ts'
+import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Joining } from '../wire/Joining.ts'
 import type { KeptCopies } from '../wire/KeptCopies.ts'
 import type { MacShows } from '../wire/MacShows.ts'
 import type { Me } from '../wire/Me.ts'
 import type { MovedToTeam } from '../wire/MovedToTeam.ts'
+import type { NameCounts } from '../wire/NameCounts.ts'
+import type { NameFolders } from '../wire/NameFolders.ts'
 import type { NextItem } from '../wire/NextItem.ts'
 import type { Op } from '../wire/Op.ts'
 import type { Outcome } from '../wire/Outcome.ts'
@@ -37,6 +41,7 @@ import type { Reported } from '../wire/Reported.ts'
 import type { RowsPage } from '../wire/RowsPage.ts'
 import type { RunsOn } from '../wire/RunsOn.ts'
 import type { SecondPlace } from '../wire/SecondPlace.ts'
+import type { Spent } from '../wire/Spent.ts'
 import type { Trash } from '../wire/Trash.ts'
 import type { Undone } from '../wire/Undone.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
@@ -52,6 +57,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   left_out: string | null
   retired: string | null
   whose_run: string | string[] | null
+  /** Only an agent's program asks this. */
+  name_in_folder: NameCounts
   /** Only an agent's program asks this. */
   runs_on: RunsOn
   sign_on: string
@@ -120,7 +127,12 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   rows: RowsPage
   basics: Basics
   history: HistoryLine[]
+  has_event: boolean
   changes_since: Changes
+  brain: BrainPage
+  alike: IssueRow[]
+  time_spent: Spent
+  as_text: string
   trash: Trash
   before_trash: BeforeTrash
   before_join: Joining
@@ -135,6 +147,9 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   rename_account: number[]
   move_crew: number[]
   remove_account: AccountRemoved
+  name_folders: NameFolders
+  ask_about_folders: null
+  answer_name_folder: null
   hooks: HookPlace[]
   hook_change: HookChange
   change_hooks: null
@@ -184,6 +199,8 @@ const kinds = {
   left_out: 'looks',
   retired: 'looks',
   whose_run: 'looks',
+  // It can ask the owner something, but never twice.
+  name_in_folder: 'looks',
   runs_on: 'looks',
   sign_on: 'changes',
   sign_off: 'changes',
@@ -249,7 +266,12 @@ const windowKinds = {
   rows: 'looks',
   basics: 'looks',
   history: 'looks',
+  has_event: 'looks',
   changes_since: 'looks',
+  brain: 'looks',
+  alike: 'looks',
+  time_spent: 'looks',
+  as_text: 'looks',
   trash: 'looks',
   before_trash: 'looks',
   before_join: 'looks',
@@ -264,6 +286,9 @@ const windowKinds = {
   rename_account: 'changes',
   move_crew: 'changes',
   remove_account: 'changes',
+  name_folders: 'looks',
+  ask_about_folders: 'changes',
+  answer_name_folder: 'changes',
   hooks: 'looks',
   hook_change: 'looks',
   // A second one finds the lines as they should be, and that counts as done.

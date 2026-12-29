@@ -157,7 +157,7 @@ test('a page that is thrown away sends edits that were never sent as one, and go
   await page.unroute('**/v1/call')
   await expect(page.getByRole('row', { name: free })).toContainText('Second')
   await expect.poll(() => page.evaluate(() => (window as unknown as { store: Store }).store.hasUnsaved())).toBe(false)
-  const history = await nonlinear.call({ window: { history: { issue: free, before: null, limit: 50 } } })
+  const history = await nonlinear.call({ window: { history: { by: 'everyone', issue: free, before: null, limit: 50 } } })
   expect(history.filter(({ what }) => what === 'issue.title').map(({ after }) => after)).toEqual(['Second'])
   expect((await nonlinear.call({ view: { id: free } })).priority).toBe(1)
 })

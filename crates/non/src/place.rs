@@ -169,4 +169,4 @@ fn worktree(folder: &Path) -> Option<&Path> {
 
 #[cfg(test)]
 #[path = "place_tests.rs"]
-mod place_tests;
+pub(crate) mod place_tests;

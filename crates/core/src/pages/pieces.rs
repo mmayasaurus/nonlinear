@@ -261,7 +261,7 @@ impl<'t> Lines<'t> {
 }
 
 /// Also a line of a quote with nothing in it.
-fn is_blank(line: &str) -> bool {
+pub(crate) fn is_blank(line: &str) -> bool {
     line.bytes()
         .all(|byte| matches!(byte, b' ' | b'\t' | b'>' | b'\r' | b'\n'))
 }

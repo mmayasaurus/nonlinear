@@ -1,7 +1,8 @@
 //! What `non` says of what came of a command, and which command helps.
 
 use nonlinear_wire::{
-    AskView, CRASHED, ClaimReply, HeldIssue, Me, Outcome, Role, for_a_shell, quoted, quoted_from,
+    AskView, CRASHED, ClaimReply, HeldIssue, Me, NameCounts, Outcome, Role, for_a_shell, quoted,
+    quoted_from,
 };
 use serde_json::Value;
 
@@ -10,7 +11,8 @@ use crate::client::ClientError;
 use crate::commands::changes;
 use crate::ending::Failed;
 use crate::identity::{Named, Source};
-use crate::show::Show;
+use crate::new_folder::InFile;
+use nonlinear_wire::Show;
 
 /// Exactly this is what agents know.
 pub(crate) const NOT_RUNNING: &str =
@@ -30,7 +32,8 @@ pub(crate) fn nobody() -> Failed {
          - the option --agent NAME\n\
          - the environment variable NONLINEAR_AGENT\n\
          - the environment variable FLEET_AGENT\n\
-         - a file called .fleet-agent, with your name in it, in this folder or one above it\n\
+         - a file called .fleet-agent, with your name in it, in this folder or one above it. In \
+         a new folder it counts once the owner has said yes\n\
          Your name is the one that the owner gave you. Never use somebody else's."
     ))
 }
@@ -65,6 +68,56 @@ pub(crate) fn unknown(named: &Named) -> String {
             quoted("", &path.to_string_lossy())
         ),
     }
+}
+
+/// Why a name that a file gives doesn't count in its folder, and what the agent can do. Nothing
+/// that the file says stands in a sentence of ours.
+pub(crate) fn not_there(says: NameCounts, file: &InFile) -> String {
+    let (why, then) = match says {
+        NameCounts::No => (
+            "the owner said that it doesn't count in that folder",
+            "They can change that in Nonlinear. If the owner gave you another name, use that one.",
+        ),
+        NameCounts::NotNow => (
+            "the owner hasn't said yet whether it counts in that folder",
+            "Nonlinear can't ask them just now. Carry on with your work, and don't give that name \
+             in another way. If the owner gave you another name, use that one. You can read all \
+             the same. Try again in a few minutes.",
+        ),
+        NameCounts::Asked | NameCounts::Yes => (
+            "the owner hasn't said yet whether it counts in that folder",
+            "The owner is being asked. Carry on with your work, and don't give that name in \
+             another way. If the owner gave you another name, use that one. You can read all the \
+             same. Once they have said yes, it counts by itself.",
+        ),
+    };
+    format!(
+        "A file gives you a name, and {why}:\n{}\nIt is in this file:\n{}\n{then}",
+        quoted("", &file.name),
+        quoted("", &file.path().to_string_lossy())
+    )
+}
+
+/// All that a look says about it after a no. That is for good, and each look would say it.
+pub(crate) const READS_AFTER_A_NO: &str =
+    "A file here gives you a name, and the owner said that it doesn't count. So this only reads.\n";
+
+/// The same for a session that has just started, or that has waited for the answer. Its hooks
+/// ask again by themselves.
+pub(crate) fn not_there_yet(says: NameCounts, file: &InFile) -> String {
+    let more = match says {
+        NameCounts::No => "",
+        _ => "\nYou will read here what they said.",
+    };
+    format!("{}{more}", not_there(says, file))
+}
+
+/// What comes before the words about a start if the session has waited for a yes.
+pub(crate) fn there_at_last(file: &InFile) -> String {
+    format!(
+        "The owner said yes to this name:\n{}",
+        quoted("", &file.name)
+    )
 }
 
 /// What an agent reads that the owner has retired. It has to stop, whatever it asked for.

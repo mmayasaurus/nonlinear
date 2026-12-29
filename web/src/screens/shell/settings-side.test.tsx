@@ -10,9 +10,11 @@ import { Backups } from '../backups/backups.tsx'
 import { AccountsPage } from '../crew/accounts-page.tsx'
 import { CrewPage } from '../crew/crew-page.tsx'
 import { CrewScreen } from '../crew/head.tsx'
+import { crewPages } from '../crew/settings-search.ts'
 import { PreferencesHead } from '../preferences/head.tsx'
+import { preferencesPages } from '../preferences/settings-search.ts'
 import { tellings } from '../preferences/telling.ts'
-import type { Built } from './screen.ts'
+import { isBuilt, type Built } from './screen.ts'
 import {
   afterNavigation,
   bringSetting,
@@ -29,9 +31,12 @@ import { nextAgentAfter } from './sidebar.tsx'
 
 const Nothing = () => null
 
-const todayBuilt: Built[] = screens
-  .filter((line) => 'address' in line && (line.address === '/preferences/:page?' || line.address === '/crew/:page?'))
-  .map((line) => ({ ...line, screen: Nothing }) as Built)
+/** With every page that is drawn, also those that the window doesn't have yet. */
+const todayPages: Readonly<Record<string, Readonly<Record<string, string>>>> = { '/preferences/:page?': preferencesPages, '/crew/:page?': crewPages }
+const todayBuilt: Built[] = screens.flatMap((line) => {
+  const pages = 'address' in line ? todayPages[line.address] : undefined
+  return pages ? [{ ...line, pages, screen: Nothing } as Built] : []
+})
 
 const splitPrefs: readonly SettingsGroup[] = [
   {
@@ -99,6 +104,12 @@ test('buildSettingsGroups makes the two groups of SettingsToday in order, with e
   ])
 })
 
+test('the window lists and finds only pages that have real data', () => {
+  const groups = buildSettingsGroups(screens.filter(isBuilt))
+  expect(groups.map(({ title, pages }) => [title, pages.map(({ name }) => name)])).toEqual([['Preferences', ['General', 'Appearance']]])
+  expect(findSettings(groups, 'Back up now')).toEqual([])
+})
+
 test('findSettings finds pages and settings by name, way, and extra words, with direct names first', () => {
   const groups = buildSettingsGroups(todayBuilt)
   expect(findSettings(groups, '')).toEqual([])
@@ -117,8 +128,8 @@ test('findSettings finds pages and settings by name, way, and extra words, with 
   const dark = findSettings(groups, 'mode DARK')
   expect(dark.some((hit) => hit.settingId === 'light-or-dark' && hit.href === '/preferences/look')).toBe(true)
 
-  const cli = findSettings(groups, 'cli')
-  expect(cli.some((hit) => hit.settingId === 'command-non' && hit.href === '/preferences')).toBe(true)
+  const autostart = findSettings(groups, 'autostart')
+  expect(autostart.some((hit) => hit.settingId === 'start-by-itself' && hit.href === '/preferences')).toBe(true)
 
   // As in SettingsFind: three hits for "night" with their ways.
   const night = findSettings(splitPrefs, 'night')
@@ -231,8 +242,7 @@ const makeRow = (flags: IssueRow['flags']): IssueRow =>
   ({ id: 'TST-1', team: 'TST', title: 'Work', status: 1, status_kind: 'progress', flags }) as IssueRow
 
 const makeMember = (id: number, name: string, on_shift: boolean, work: Partial<AgentWork> = {}): CrewMember => ({
-  crew: { id, name, family: 'Claude', portrait: 'sheep-white', strengths: '', account: null, teams: [], teams_in_trash: [] },
-  on_shift,
+  crew: { id, name, family: 'Claude', portrait: 'sheep-white', strengths: '', account: null, teams: [], teams_in_trash: [], on_shift },
   working: on_shift && (work.has?.length ?? 0) > 0,
   last_heard: 1_000,
   work: { ...blankWork, ...work },
