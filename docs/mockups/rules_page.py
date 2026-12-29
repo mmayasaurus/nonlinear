@@ -44,7 +44,7 @@ def _told(draw):
 # (rule text, how it is kept, on)
 EVERY_RULES = [
  ("At most 400 changed lines in a pull request", "Nonlinear makes sure", True),
- ("At most 4 agents at once", "Nonlinear makes sure", True),
+ ("Say what you didn’t test", "Told at the right moment", True),
  ("Ask me before you add a package", "Told at the right moment", True),
  ("Explain new words the first time you use them", "Always in mind", True),
  ("Write a short note before changing an older test", "Always in mind", False),
@@ -226,7 +226,7 @@ def protects_section(p, small=False):
     nums = (
         f'<div style="margin-top: {8 if small else 10}px; border: 1px solid var(--line); border-radius: 10px; '
         f'background: var(--card); --ko: var(--card)">'
-        f'{_fold_row(p, "More options", 5, "Review rounds (3), daily cap (10), goal share (80%), rest at 95%, hanging (10 min).", pad=13 if small else 16, small=True)}</div>'
+        f'{_fold_row(p, "More options", 6, "Agents at once (4), review rounds (3), daily cap (10), goal share (80%), rest at 95%, hanging (10 min).", pad=13 if small else 16, small=True)}</div>'
     )
     return f'<section>{head}{card([row1, row2, foot], "What protects you")}{nums}</section>'
 
@@ -612,7 +612,6 @@ def _goes_menu(p):
         f'box-shadow: 0 16px 42px rgba(10, 14, 20, .24)">'
         f'{opt(p.ic("comment", 16, MUT), "This conversation", "Stays only here")}'
         f'{opt(p.ic("cloud", 16, MUT), "Every conversation with Opus 5.6", "Stands on Rules under Opus 5.6", on=True)}'
-        f'{opt(p.av("Merino", 20), "Merino", "Stands on Rules under Merino")}'
         f'{opt(p.ic("crew", 16, MUT), "Every agent", "Stands on Rules for every agent")}'
         f'{note}</div>'
     )
@@ -708,7 +707,7 @@ def CustomRunning():
         f'font-size: 14px; line-height: 1.48">'
         f'{p.ic("comment", 17, "flex: none; margin-top: 2px; color: var(--acc)")}'
         f'<span><strong>This conversation has already begun.</strong> '
-        f'A change is said in front of your next message, and stands at the beginning of the next conversation.</span></div>'
+        f'A change is said in front of your next message.</span></div>'
     )
     hears = _hears_bar(p, f"Also hears {EVERY_ON} rules for every agent, 1 for Merino, and 1 for Opus 5.6.", small_pad=True)
     body = f'<div style="padding: 14px 20px 16px; display: flex; flex-direction: column; gap: 12px">{field}{goes}{begun}{hears}</div>'
