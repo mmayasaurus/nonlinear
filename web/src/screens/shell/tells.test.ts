@@ -49,7 +49,9 @@ test('no screen changes something without telling ⌘Z', () => {
 /** Those that the core calls something else than whoever sends them. */
 const inTheCore: Partial<Record<string, string>> = {
   create: 'create_issue', file_issue: 'create_issue', edit_issue: 'edit', mark_done: 'done', ask_answered: 'report_answer',
-  change_hooks: 'note_hooks', set_second_backup_folder: 'set_second_backup_folder',
+  change_hooks: 'note_hooks',
+  'chat new': 'chat_new', 'chat say': 'chat_say', 'chat go_on': 'chat_again', 'chat ask_again': 'chat_again',
+  'chat tune': 'chat_tune', 'chat model': 'chat_set_model', 'chat rename': 'chat_rename', 'chat usual': 'set_tuning_usual',
 }
 
 test('⌘Z knows of each call whether the core takes it back, and says no more than the core does', () => {
@@ -67,12 +69,12 @@ test('⌘Z knows of each call whether the core takes it back, and says no more t
   const isNew = (why = '') => /^(?:Something|Somebody|A) new\b/.test(why)
   expect(said.filter(({ way, why }) => isNew(why) && typeof way !== 'object')).toEqual([])
   expect(said.filter(({ why }) => isNew(why)).map(({ name }) => name).sort()).toEqual([
-    'add_account', 'add_crew', 'add_label_to_team', 'add_project', 'add_status', 'add_team', 'attach', 'comment', 'learn', 'resolve',
+    'add_account', 'add_crew', 'add_label_to_team', 'add_project', 'add_status', 'add_team', 'attach', 'chat new', 'comment', 'learn', 'resolve',
   ])
 })
 
 test('“Put it in the trash instead” is said only where this window can do that', () => {
-  const kinds = { comment: 'comment', learn: 'fact', attach: 'file', add_team: 'team', add_project: 'project', add_label_to_team: 'label', add_crew: 'crew' } as const
+  const kinds = { comment: 'comment', learn: 'fact', attach: 'file', add_team: 'team', add_project: 'project', add_label_to_team: 'label', add_crew: 'crew', 'chat new': 'chat' } as const
   const screens = join(import.meta.dirname, '..')
   const sources = readdirSync(screens, { recursive: true, encoding: 'utf8' }).filter((path) => /\.tsx?$/.test(path) && !/\.test\.|made-up/.test(path)).map((path) => readFileSync(join(screens, path), 'utf8'))
   const can = (kind: string) => sources.some((source) => new RegExp(String.raw`(?:\btrash: \[|\bwhat=\{)\{ kind: '${kind}'`).test(source))

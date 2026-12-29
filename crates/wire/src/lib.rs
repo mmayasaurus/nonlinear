@@ -41,8 +41,9 @@ pub use call::{
     PLACE_HEADER, Place, Reply, Saved, SettingsOf, names_its_run,
 };
 pub use chats::{
-    BY_ITSELF, ChatFile, ChatFind, ChatList, ChatPage, ChatPlace, ChatRow, ChatSaid, ChatState,
-    ChatWait, NewChat, NewChatFile, SaidBy, SaidState, Tuning,
+    BY_ITSELF, ChatFile, ChatFind, ChatList, ChatNews, ChatOp, ChatPage, ChatPlace, ChatRow,
+    ChatSaid, ChatSent, ChatSetting, ChatState, ChatStep, ChatWait, ModelView, NewChat,
+    NewChatFile, SaidBy, SaidState, Tuning,
 };
 pub use crew::{
     AccountMove, AccountRemoved, AccountView, Accounts, AgentWork, AtWorkOn, Became, CrewMember,
@@ -52,7 +53,7 @@ pub use crew::{
 pub use edit::{Change, Edit, Field, Moved, MovedToTeam, NewLabel, NewProject, What};
 pub use folders::{NameCounts, NameFolder, NameFolders};
 pub use hooks::{HOOK, hook_command, hook_groups, is_hook_command};
-pub use paid::{PAID, before_the_folder, paid};
+pub use paid::{NO_PROFILES, PAID, before_the_folder, paid, take_out_paid};
 pub use path::plain;
 pub use pulls::{GhState, GitHubNow, PullMark, PullState, PullView, RepoChoice, RepoNow};
 pub use quote::{
@@ -74,8 +75,8 @@ pub use shown::{hides_in, is_plain, line_shown, text_shown};
 pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, is_readable_line, name_key};
 pub use time::Times;
 pub use trash::{
-    BeforeTrash, CameBack, DecisionStays, Emptied, FilesThatStay, GoneFile, Holds, RetiredView,
-    ShownInTrash, ToTrash, Trash, TrashId, TrashItem, TrashKind,
+    BeforeTrash, CameBack, ChatFolder, DecisionStays, Emptied, FilesThatStay, GoneFile, Holds,
+    RetiredView, ShownInTrash, ToTrash, Trash, TrashId, TrashItem, TrashKind,
 };
 pub use undone::{ChangedSince, HadIt, Undone};
 pub use usage::{

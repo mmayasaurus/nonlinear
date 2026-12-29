@@ -1,11 +1,14 @@
 //! The AI accounts: what the window shows of them, their folders, and which one an agent's
 //! program is started on.
 
+use std::collections::BTreeMap;
 use std::fs::{self, DirBuilder};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
+use std::sync::{
+    Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard, TryLockError,
+};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -32,6 +35,13 @@ const AGAIN: Duration = Duration::from_millis(20);
 /// then it is enough that each program is started once.
 #[derive(Default)]
 pub(crate) struct Asked {
+    // A chat protects its account folder without announcing a removal or
+    // throwing away the last reading on the accounts page.
+    folders: RwLock<()>,
+    #[cfg(test)]
+    pub(crate) waiting_for_folder: Mutex<Option<std::sync::mpsc::Sender<()>>>,
+    // Only numbered accounts have a folder that can go to the Trash.
+    checking: Mutex<BTreeMap<i64, usize>>,
     /// Held for as long as they are asked.
     last: Mutex<Option<(Instant, Accounts)>>,
     /// While removal holds the lock, the window can still read the last answer.
@@ -50,15 +60,84 @@ impl Asked {
         self.stop.load(Ordering::SeqCst)
     }
 
+    pub(crate) fn using_folder(&self) -> RwLockReadGuard<'_, ()> {
+        self.folders.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn changing_accounts(
+        &self,
+        until: Instant,
+        interrupted: impl Fn() -> bool,
+    ) -> Option<RwLockWriteGuard<'_, ()>> {
+        loop {
+            if self.is_over() || interrupted() {
+                return None;
+            }
+            match self.folders.try_write() {
+                Ok(guard) => return Some(guard),
+                Err(TryLockError::Poisoned(error)) => return Some(error.into_inner()),
+                Err(TryLockError::WouldBlock) if Instant::now() >= until => return None,
+                Err(TryLockError::WouldBlock) => {
+                    #[cfg(test)]
+                    if let Some(tell) = locked(&self.waiting_for_folder).take() {
+                        let _ = tell.send(());
+                    }
+                    thread::sleep(AGAIN);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn checking_sign_in(&self, id: i64) -> Checking<'_> {
+        *locked(&self.checking).entry(id).or_default() += 1;
+        Checking { asked: self, id }
+    }
+
+    pub(crate) fn wait_for_sign_ins(
+        &self,
+        id: i64,
+        most: Duration,
+        interrupted: impl Fn() -> bool,
+    ) -> bool {
+        let since = Instant::now();
+        while locked(&self.checking).contains_key(&id) {
+            if self.is_over() || interrupted() || since.elapsed() >= most {
+                return false;
+            }
+            thread::sleep(AGAIN);
+        }
+        true
+    }
+
     /// Nobody asks any of them for as long as this is held, because an account goes. What they
     /// said last is forgotten.
-    pub(crate) fn alone(&self, which: WhichAccount) -> Alone<'_> {
-        let mut last = locked(&self.last);
+    pub(crate) fn alone(
+        &self,
+        which: WhichAccount,
+        interrupted: impl Fn() -> bool,
+    ) -> Option<Alone<'_>> {
+        let until = Instant::now() + crate::chats::WAIT_FOR_PROGRAM;
+        let folders = self.changing_accounts(until, &interrupted)?;
+        let mut last = loop {
+            if self.is_over() || interrupted() {
+                return None;
+            }
+            match self.last.try_lock() {
+                Ok(last) => break last,
+                Err(TryLockError::Poisoned(error)) => break error.into_inner(),
+                Err(TryLockError::WouldBlock) if Instant::now() >= until => return None,
+                Err(TryLockError::WouldBlock) => thread::sleep(AGAIN),
+            }
+        };
+        if self.is_over() || interrupted() {
+            return None;
+        }
         *locked(&self.going) = Some((which, last.take().map(|(_, answer)| answer)));
-        Alone {
+        Some(Alone {
             of: self,
             _last: last,
-        }
+            _folders: folders,
+        })
     }
 
     /// Waits until the last one has.
@@ -67,9 +146,28 @@ impl Asked {
     }
 }
 
+/// Even a program that crashes while checking a sign-in lets its folder go.
+pub(crate) struct Checking<'a> {
+    asked: &'a Asked,
+    id: i64,
+}
+
+impl Drop for Checking<'_> {
+    fn drop(&mut self) {
+        let mut checking = locked(&self.asked.checking);
+        if let Some(count) = checking.get_mut(&self.id) {
+            *count -= 1;
+            if *count == 0 {
+                checking.remove(&self.id);
+            }
+        }
+    }
+}
+
 /// An account goes, and nobody else is asked anything.
 pub(crate) struct Alone<'a> {
     of: &'a Asked,
+    _folders: RwLockWriteGuard<'a, ()>,
     _last: MutexGuard<'a, Option<(Instant, Accounts)>>,
 }
 

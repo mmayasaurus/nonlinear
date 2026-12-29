@@ -23,7 +23,8 @@ pub struct Joined {
     pub text: String,
     /// Where both changed the same. `text` has the first one's words there.
     pub places: Vec<Place>,
-    /// The pieces of `text` that the second one wrote or moved, by their number in `pieces`.
+    /// These numbers in `pieces` mark what the second one wrote or moved, except where both
+    /// did the same.
     pub second: Vec<u32>,
 }
 
@@ -213,15 +214,26 @@ impl<'t> Sides<'t> {
 
 /// The first one changed nothing, so the text is the second one's, with the line ends of the page.
 fn only_second(sides: &Sides, second: &str) -> Joined {
-    let compared = compare(&sides.base, &sides.keys[0], &sides.second, &sides.keys[2]);
+    let (base, side) = (&sides.base, &sides.second);
+    let compared = compare(base, &sides.keys[0], side, &sides.keys[2]);
     let numbers = numbers_of(&pieces(second));
-    let changed = compared.origins.iter().zip(numbers);
+    let [before, starts] = [base, side].map(Side::list_starts);
+    let changed = |(now, origin): (usize, &Origin)| match *origin {
+        Origin::Same(was) => {
+            starts[now] == Some(now)
+                && numbers::changed_start(base, side, &compared, [before[was], Some(now)])
+        }
+        _ => true,
+    };
     Joined {
         text: second.to_owned(),
         places: Vec::new(),
-        second: changed
-            .filter(|(origin, _)| !matches!(origin, Origin::Same(_)))
-            .map(|(_, number)| number)
+        second: compared
+            .origins
+            .iter()
+            .enumerate()
+            .zip(numbers)
+            .filter_map(|(part, number)| changed(part).then_some(number))
             .collect(),
     }
 }
@@ -299,10 +311,7 @@ impl<'a, 't> Work<'a, 't> {
             by_second,
             clashes: Vec::new(),
             movable: HashSet::new(),
-            lists: [&sides.base, &sides.first, &sides.second].map(|side| {
-                let parts = side.parts.iter();
-                numbers::firsts(parts.map(|part| (part.words, part.kind)))
-            }),
+            lists: [&sides.base, &sides.first, &sides.second].map(Side::list_starts),
             line_end: by_weight
                 .into_iter()
                 .find(|text| text.contains(['\r', '\n']))

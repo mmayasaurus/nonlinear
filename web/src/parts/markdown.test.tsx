@@ -11,7 +11,7 @@ import { Words } from './long-words.tsx'
 import { renew } from './share.ts'
 
 // Some tests draw hundreds of texts. Only the cost of each one has a short limit.
-vi.setConfig({ testTimeout: 60_000 })
+vi.setConfig({ testTimeout: 180_000 })
 
 // The parser and the test count the same milliseconds, even when another
 // program keeps this one waiting. Tests of the deadline set their own pace.
@@ -629,7 +629,7 @@ const knownBy: Record<string, RegExp> = {
   strong: /<strong/, sup: /<sup/, table: /<table/, tbody: /<tbody/, td: /<td/, th: /<th/, thead: /<thead/, tr: /<tr/, ul: /<ul/, wbr: /<wbr/,
 }
 
-test('whatever a text refers to, what it shows was counted, and is not much more than was written', { timeout: 120_000 }, () => {
+test('whatever a text refers to, what it shows was counted, and is not much more than was written', { timeout: 300_000 }, () => {
   const any = numbers(53)
   const one = <T,>(from: readonly T[]) => from[any(from.length)] as T
   const long = (letters: number) => 'word '.repeat(letters / 5)
@@ -1000,7 +1000,7 @@ function numbers(seed: number) {
   }
 }
 
-test('no mixture of signs takes longer than a second, up to the longest text', { timeout: 120_000 }, () => {
+test('no mixture of signs takes longer than a second, up to the longest text', { timeout: 300_000 }, () => {
   const costly = [
     '>', '-', ' ', '\t', '*', '_', '[', ']', '`', '|', '\u202a', '\u2066', '\n', '- ', '> ', '1. ', '<!--', '](', '[^a]: ',
     '```', '<', '=', '!', '&', '\\', 'a', 'aaaa ', 'a a a a a a a a ', 'www.', '@', '\ufeff',

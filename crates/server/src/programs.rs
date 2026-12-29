@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use nix::unistd::{Uid, User};
 use nonlinear_core::Account;
-use nonlinear_wire::{ACCOUNTS_FOLDER, AiProgram, SignedIn, before_the_folder, paid};
+use nonlinear_wire::{ACCOUNTS_FOLDER, AiProgram, SignedIn, before_the_folder, take_out_paid};
 use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
 use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
 use serde::Deserialize;
@@ -31,7 +31,7 @@ const PATIENCE: Duration = Duration::from_secs(3);
 const PAUSE: Duration = Duration::from_millis(5);
 /// How long is waited for its last words once it has ended. Something that it has started
 /// and that goes on can hold them open for ever.
-const LAST_WORDS: Duration = Duration::from_secs(1);
+pub(crate) const LAST_WORDS: Duration = Duration::from_secs(1);
 /// How much of an answer is read. A real one has a few hundred bytes.
 const MOST: usize = 64 * 1024;
 /// How long a version can be.
@@ -391,16 +391,9 @@ pub(crate) fn sign_out(
     }
     let path = places.find(command_of(program).0);
     let path = path.ok_or_else(|| format!("Nonlinear didn't find {name} on this Mac."))?;
-    let start = |words: &[&str]| {
-        let mut command = starts(places, &path, words, program, Some(folder));
-        if program == AiProgram::Claude {
-            // A sign-in at the Console without a key is outside of the account's folder, for all
-            // accounts together, and `claude auth logout` would end that too (`authentication`,
-            // "Sign in without an API key"). So it gets to look for one where there is none.
-            command.env("ANTHROPIC_CONFIG_DIR", folder.join("no-profiles"));
-        }
-        command
-    };
+    // As for a run, hide the shared profiles. Otherwise signing out here could also
+    // end a Console sign-in without a key outside this account's folder.
+    let start = |words: &[&str]| starts(places, &path, words, program, Some(folder));
     let silent = |why| match why {
         NoAnswer::NotStarted => format!("{name} is there but can't be started."),
         NoAnswer::Silent => format!("{name} didn't answer in time."),
@@ -432,9 +425,7 @@ pub(crate) fn starts(
     let mut command = Command::new(path);
     // Not the folder that the server happens to be in: a project can bring settings along.
     command.args(words).current_dir("/");
-    for name in paid() {
-        command.env_remove(name);
-    }
+    take_out_paid(&mut command, &[]);
     command.env("HOME", &places.home);
     for one in AiProgram::ALL {
         let own = folder.filter(|_| one == program);
@@ -575,16 +566,36 @@ pub(crate) enum NoAnswer {
 
 /// A program that was asked something. When nobody waits for it any more, it ends, together
 /// with whatever it has started. Something that means to go on has a group of its own.
-struct Asked {
-    program: Child,
+pub(crate) struct Asked {
+    pub(crate) program: Child,
     /// From then on its number can be another one's.
     is_over: bool,
 }
 
 impl Asked {
+    /// A chat keeps its input open. A question about the program has none.
+    /// Both end with all their children, including after a failed start of a reader.
+    pub(crate) fn start(mut command: Command, input: Stdio) -> Result<Self, NoAnswer> {
+        use std::os::unix::ffi::OsStrExt;
+        for (name, _) in env::vars_os() {
+            if name.as_bytes().starts_with(b"NONLINEAR_") || name == "FLEET_AGENT" {
+                command.env_remove(name);
+            }
+        }
+        command
+            .stdin(input)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0);
+        Ok(Self {
+            program: command.spawn().map_err(|_| NoAnswer::NotStarted)?,
+            is_over: false,
+        })
+    }
+
     /// Whether it has ended. The system still keeps its number then, so that nobody else can
     /// have it before the rest of its group is gone too.
-    fn has_ended(&self) -> bool {
+    pub(crate) fn has_ended(&self) -> bool {
         let look = WaitIdOptions::EXITED | WaitIdOptions::NOWAIT | WaitIdOptions::NOHANG;
         !matches!(
             waitid(WaitId::Pid(Pid::from_child(&self.program)), look),
@@ -611,7 +622,7 @@ impl Drop for Asked {
 /// what they need, and passes nothing on as it is. Once `stop` says so, it is given up on: the
 /// server ends, and nobody would be there to end the program.
 pub(crate) fn ask(
-    mut command: Command,
+    command: Command,
     patience: Duration,
     stop: &AtomicBool,
 ) -> Result<Said, NoAnswer> {
@@ -620,16 +631,7 @@ pub(crate) fn ask(
     if over(until) {
         return Err(NoAnswer::Silent);
     }
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        // So that all of it can be ended at once.
-        .process_group(0);
-    let mut asked = Asked {
-        program: command.spawn().map_err(|_| NoAnswer::NotStarted)?,
-        is_over: false,
-    };
+    let mut asked = Asked::start(command, Stdio::null())?;
     let mut out = Heard::from(asked.program.stdout.take());
     let mut err = Heard::from(asked.program.stderr.take());
     while !asked.has_ended() {
@@ -663,14 +665,15 @@ struct Heard<R> {
     is_too_long: bool,
 }
 
+pub(crate) fn never_waits(from: &impl AsFd) -> rustix::io::Result<()> {
+    let flags = fcntl_getfl(from)?;
+    fcntl_setfl(from, flags | OFlags::NONBLOCK)
+}
+
 impl<R: Read + AsFd> Heard<R> {
     fn from(from: Option<R>) -> Self {
         // Reading never waits: something that goes on could keep it waiting for ever. Where
         // that can't be had, nothing is heard, and that is no answer that anybody knows.
-        let never_waits = |from: &R| {
-            let flags = fcntl_getfl(from)?;
-            fcntl_setfl(from, flags | OFlags::NONBLOCK)
-        };
         Heard {
             from: from.filter(|from| never_waits(from).is_ok()),
             text: Vec::new(),

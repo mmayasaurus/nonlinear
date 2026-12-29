@@ -5,15 +5,17 @@ use std::future::poll_fn;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::TcpStream;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, Barrier};
 use std::time::Duration;
 
 use axum::body::{Body, to_bytes};
 use axum::extract::{ConnectInfo, Request};
 use axum::serve::Listener;
 use nonlinear_core::testing::Bench;
-use tokio::io::{AsyncRead, ReadBuf};
+use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::Semaphore;
+use tokio::sync::mpsc::unbounded_channel;
 use tokio::time::{Instant, sleep, timeout};
 use tower::ServiceExt;
 
@@ -120,7 +122,7 @@ fn a_window_gives_up_only_the_connections_that_it_does_not_use() {
         }
         let _answering = answering.then(|| link.answering());
         let what = (moved, answering, window);
-        assert_eq!(link.facts().can_go(), goes, "{what:?}");
+        assert_eq!(link.facts().can_go(false), goes, "{what:?}");
         // Never before those that nobody knows.
         assert!(!link.makes_way(), "{what:?}");
         assert_eq!(link.is_spare(), goes, "{what:?}");
@@ -274,6 +276,140 @@ async fn whoever_has_asked_is_not_cut_off_because_the_server_is_slow() {
     };
     assert_eq!(answers.iter().filter(good).count(), CONNECTIONS + 1);
     serving.abort();
+}
+
+/// The server looked, nothing was there yet, and then it stood still for a while, as a busy
+/// computer makes it. Meanwhile all of a call came. But the library only hears from the system
+/// that there is something to read when it has a moment for that, and until then it says that
+/// there is nothing. So a call that was sent whole was thrown away unread, and whoever had
+/// hung up by then never heard of it.
+#[tokio::test]
+async fn what_came_while_the_server_stood_still_is_read() {
+    let short = Patience {
+        silence: SILENT,
+        ..PATIENCE
+    };
+    // Silent for a moment, for so long that it isn't young any more, and for longer than anybody
+    // may be silent at all.
+    for (still, patience) in [
+        (2 * SILENT, PATIENCE),
+        (YOUNG + SILENT, PATIENCE),
+        (3 * SILENT, short),
+    ] {
+        let listener = listen(0).await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let mut few = Few::new(listener, patience);
+        let mut other_end = TcpStream::connect(address).unwrap();
+        let (mut here, _) = few.accept().await;
+        assert!(timeout(SILENT / 10, read(&mut here)).await.is_err());
+        {
+            // A busy computer can take more than a second for that. Then it would be the other
+            // end that let the server wait too long, and it would rightly go.
+            let mut facts = here.link.facts();
+            facts.came = facts.waited;
+        }
+        other_end.write_all(b"GET").unwrap();
+        drop(other_end);
+        // Everything here runs on one thread. So nobody hears from the system meanwhile.
+        std::thread::sleep(still);
+        let since = Instant::now();
+        while !here.has_unread() {
+            assert!(since.elapsed() < PATIENCE.silence, "it never came");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(here.link.makes_way());
+        assert_eq!(read(&mut here).await.unwrap(), 3, "still for {still:?}");
+    }
+}
+
+/// What lies there unread keeps nobody here who doesn't take their answers. The server reads
+/// nothing more from them before they do, so it would lie there for ever.
+#[tokio::test]
+async fn whoever_takes_no_answer_goes_although_they_have_said_more() {
+    let listener = listen(0).await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let mut few = Few::new(listener, PATIENCE);
+    let mut other_end = TcpStream::connect(address).unwrap();
+    let (mut here, _) = few.accept().await;
+    let answer = vec![0; 64 * 1024];
+    let mut write = async || {
+        let write = poll_fn(|context| Pin::new(&mut here).poll_write(context, &answer));
+        timeout(SILENT, write).await
+    };
+    // Until nothing more fits between the two.
+    while let Ok(wrote) = write().await {
+        assert!(wrote.unwrap() > 0);
+    }
+    other_end.write_all(b"GET").unwrap();
+    here.stream.peek(&mut [0; 1]).await.unwrap();
+    sleep(2 * SILENT).await;
+    assert!(here.link.makes_way());
+    let flushed = poll_fn(|context| Pin::new(&mut here).poll_flush(context)).await;
+    assert_eq!(flushed.unwrap_err().kind(), ErrorKind::ConnectionAborted);
+}
+
+/// More come at once than a short queue holds, while nobody takes them. Each of them says all it
+/// has to say and hangs up. Linux tells them that all went well also if the queue is full, and
+/// then throws some of them away. A Mac lets them wait outside.
+#[tokio::test(flavor = "multi_thread")]
+async fn whoever_got_in_is_heard_however_many_came_at_once() {
+    const MANY: usize = 400;
+    may_open_more_files(2 * MANY as u64);
+    let listener = listen(0).await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let ready = Arc::new(Barrier::new(MANY));
+    let (tell, mut told) = unbounded_channel();
+    for _ in 0..MANY {
+        let (ready, tell) = (Arc::clone(&ready), tell.clone());
+        std::thread::spawn(move || {
+            ready.wait();
+            let sent = TcpStream::connect(address).and_then(|mut to| to.write_all(b"GET"));
+            let _ = tell.send(sent);
+        });
+    }
+    drop(tell);
+    let mut all_sent = async || {
+        while let Some(sent) = told.recv().await {
+            sent.expect("a sender got through");
+        }
+    };
+    // Until all of them have hung up, or no more get in.
+    let _ = timeout(YOUNG, all_sent()).await;
+    let all_heard = async {
+        for heard in 0..MANY {
+            let next = timeout(PATIENCE.silence, listener.accept()).await;
+            let (stream, _) = next
+                .unwrap_or_else(|_| panic!("only {heard} came"))
+                .unwrap();
+            let mut bytes = [0; 3];
+            let mut read = 0;
+            while read < bytes.len() {
+                stream.readable().await.unwrap();
+                match stream.try_read(&mut bytes[read..]) {
+                    Ok(0) => panic!("number {heard} was cut off"),
+                    Ok(more) => read += more,
+                    Err(error) => assert_eq!(error.kind(), ErrorKind::WouldBlock),
+                }
+            }
+            assert_eq!(&bytes, b"GET");
+        }
+    };
+    // Both at once, so that a sender that failed says why, and nobody waits for it here.
+    tokio::join!(all_sent(), all_heard);
+}
+
+/// A Mac lets a program have 256 files open, and all the tests here share them.
+fn may_open_more_files(enough: u64) {
+    let limit = getrlimit(Resource::Nofile);
+    // A computer that allows fewer gives as many as it can.
+    let enough = limit.maximum.map_or(enough, |most| enough.min(most));
+    if limit.current.is_some_and(|now| now < enough) {
+        let more = Rlimit {
+            current: Some(enough),
+            ..limit
+        };
+        setrlimit(Resource::Nofile, more).unwrap();
+    }
 }
 
 /// Asks how the server is, without a key, and waits for all of the answer. None comes on a

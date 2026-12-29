@@ -97,6 +97,7 @@ base64 = "0.22"
 # Writes our types for the window. Only ever built for that, see crates/wire.
 ts-rs = { version = "12.0", features = ["serde-json-impl", "uuid-impl"] }
 unicode-normalization = "0.1"
+unicode-segmentation = "1.14"
 # Cuts a name such as `LoginPage` into its words. It comes with Tauri too.
 heck = "0.5"
 uuid = "1.30"
