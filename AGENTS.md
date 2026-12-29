@@ -921,10 +921,15 @@ When you build a screen:
   (`web/src/screens/issues/another.ts`): search, filter, the bar for several, the question about
   claims and the focus are there already. `useTable` is the example. Its columns are one list,
   `web/src/screens/table/columns.ts`: another column is another entry, and nothing more.
-- **Lines that somebody puts in another order** are a `GridList` of React Aria with `useMoving` and
-  `MoveGrip` from `web/src/screens/table/moving.tsx`: the pointer, the keys and VoiceOver work then.
-  In a test go to the line itself first and then with Tab to its grip, as a person does. React Aria
-  begins to move at the line that had the focus last, and a `focus()` on the grip isn't that.
+- **Lines that somebody puts in another order** are a `GridList` of React Aria with all that `useMoving`
+  gives back, and a `MoveGrip` in each line, from `web/src/screens/table/moving.tsx`: the pointer, the
+  keys and VoiceOver work then. A list with `keyboardNavigationBehavior="tab"` lets no key but Tab out
+  of a line, and so a small window around it would never hear Esc. `useMoving` sees to that, and to
+  a line that goes away while it is moved. In a test go to the line itself first and then with Tab
+  to its grip, as a person does. React Aria begins to move at the line that had the focus last,
+  and a `focus()` on the grip isn't that.
+- **A question that closes by itself** says so: `onClose` of `Ask` is given `true` then. Nothing was
+  changed, and whoever was asked may not have seen it go.
 - **"Nobody"** is a choice with an `id` of its own, in both directions: it comes out of
   `onChange`, and `value` needs it too, not `null`.
 - **Times:** from `web/src/parts/ago.tsx`, and `useClock` for anything else that
