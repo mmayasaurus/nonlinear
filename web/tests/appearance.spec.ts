@@ -41,8 +41,10 @@ test('with the keys: each step is worn, and it is sent once the hand rests', asy
   for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight')
   await expect.poll(() => wears(page, 'prog')).not.toBe(before)
   const now = await wears(page, 'prog')
+  // Not before the hand has rested for half a second.
+  await page.clock.runFor(400)
   expect(await looks(page)).toEqual([])
-  await page.clock.runFor(1_000)
+  await page.clock.runFor(600)
   await expect.poll(async () => (await lastOwn(page))?.light.prog).toBe(now)
   expect(await looks(page)).toHaveLength(1)
 })
