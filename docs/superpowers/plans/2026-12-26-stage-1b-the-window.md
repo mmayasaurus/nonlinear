@@ -697,4 +697,4 @@ From here on there is work in the database that must not be lost.
 
 ## What this plan leaves for later
 
-The phone, a summary by project at the top of the Inbox, priority inbox and quiet hours (2). Checks, reviews and "ready to merge" (3). Own colors, a font for each part, more icon sets, other views (4). Rooms, resting and pausing (5). The full editor (7). Restarting by itself after a crash (13, Task 3b), and an app that opens on other people's Macs without a warning, which needs a paid Apple account and so another way.
+The phone, a summary by project at the top of the Inbox, priority inbox and "Notices at night" (2). Checks, reviews and "ready to merge" (3). Own colors, a font for each part, more icon sets, other views (4). Rooms, resting and pausing (5). The full editor (7). Restarting by itself after a crash (13, Task 3b), and an app that opens on other people's Macs without a warning, which needs a paid Apple account and so another way.

@@ -225,7 +225,7 @@ impl Store { pub fn lines_moved(&self, clone: i64, branch: &str, path: &str, now
 only_folders_of_added_repositories_open()        // another folder, `..`, an absolute path, a link that leads out, a link put there after the check
 the_main_copy_can_be_looked_at_and_not_written() // also through a second path to it; with "Yes" for this repository it can, and in another one still not
 nothing_under_git_opens()                        // `.git` as folder and as file, `.GIT`, and with an accent that the Mac folds away
-password_files_open_for_nobody()                 // table of 60 names, in subfolders, in capitals; and a key inside `notes.txt`
+password_files_are_only_names_until_show_it_anyway() // table of 60 names, in subfolders, in capitals; and a key inside `notes.txt`; then to read only, until it is closed
 a_name_that_the_owner_took_out_opens_and_no_other() // for this repository only; a name added there hides at once; a model gets it only with the second yes
 the_example_file_is_shown()   a_file_that_starts_programs_says_so()
 a_note_stays_on_its_lines()                      // table of 40 pairs of texts: moved, lines added above, reworded, doubled, removed, brought back

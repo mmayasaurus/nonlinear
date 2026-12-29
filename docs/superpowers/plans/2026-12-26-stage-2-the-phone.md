@@ -28,7 +28,7 @@ What was different, and is corrected below:
 
 # The short design
 ## What you get
-**On the phone:** Waiting on you, Inbox, Issues, one issue with its talk, New issue, Search, Crew, and a small settings page. "Go through all" takes the owner from one waiting thing to the next. An answer waits five seconds and can be taken back. The phone looks like the Mac, unless something else is chosen on it. **On both:** an inbox in two parts (what matters, and the rest), with a summary of what happened while you were away at its top, following an issue or a project, and quiet hours. "While you were away" is a part of the Inbox, never a place of its own. **Notices on the phone** with a name and a kind of event, such as "agent-a has a question", and a number on the icon; at first never a word of an issue. **On the Mac:** a page "Phones" in Preferences, to pair, see and cancel phones, to choose how much goes along, and to switch the whole thing off.
+**On the phone:** Waiting on you, Inbox, Issues, one issue with its talk, New issue, Search, Crew, and a small settings page. "Go through all" takes the owner from one waiting thing to the next. An answer waits five seconds and can be taken back. The phone looks like the Mac, unless something else is chosen on it. **On both:** an inbox in two parts (what matters, and the rest), with a summary of what happened while you were away at its top, following an issue or a project, and "Notices at night" (called "quiet hours" until 2026-12-28). "While you were away" is a part of the Inbox, never a place of its own. **Notices on the phone** with a name and a kind of event, such as "agent-a has a question", and a number on the icon; at first never a word of an issue. **On the Mac:** a page "Phones" in Preferences, to pair, see and cancel phones, to choose how much goes along, and to switch the whole thing off.
 
 **It works when:**
 1. In flight mode, with the Mac asleep, the app opens within 2 seconds and shows all it had, with the time. (After 30 days without a word from the Mac, or what is set: only what waits to be sent.)
@@ -152,7 +152,7 @@ The first choice is in bold. Rights and money are in sight, on or off; the rest 
 
 **Updated on 2026-12-28 (see [One page, several plans](2026-12-28-one-page-several-plans.md)):** four bottom tabs stay on the phone (Rooms live inside the Inbox tab rather than as a fifth tab); the phone's setting for silencing notices at night is called **"Notices at night"** (`Quiet hours` is for agents only); and `Phones` joins the grouped left list of Preferences under **Phones and people** once Preferences passes six sections (waits for the owner).
 
-1. **The yes to go live (Task 15).** Asked at the very end, with the results of the attack on one page. *If you say nothing, it never goes online;* the inbox with its summary, following and quiet hours work on the Mac all the same.
+1. **The yes to go live (Task 15).** Asked at the very end, with the results of the attack on one page. *If you say nothing, it never goes online;* the inbox with its summary, following and "Notices at night" work on the Mac all the same.
 2. **An empty test page on the internet, in the first week (Task 3).** The questions about your iPhone (camera, notices, does it keep its key for weeks) can't be answered on the Mac, because an iPhone allows those things only on a secure address. The page holds no data and has no door. *I recommend yes: the weeks only count from the day it is there. If you say nothing,* those answers come on the live day, and pairing may have to be rebuilt then.
 3. **Which Cloudflare account.** *I recommend one on the free plan, with nothing else running in it and no card on file.* Everything in an account shares the same limits. Without a card nothing can be billed, not even by mistake: since November 2026 a program that is signed in can switch an account with a card to a paid plan. Making an account is yours to do. *If you say nothing, nothing goes online.*
 4. **How much text goes along.** It is a choice on the page Phones, as drawn, so you can change it any day: all open work (*recommended:* without it you can't judge a question on the phone), or questions and titles only, which leaves less on a lost phone. *If you say nothing, it begins with all open work.*
@@ -257,7 +257,7 @@ At once from the start: 2, 3 and what is left of 1. Task 4 begins when Task 12 o
 
 The 14 and 30 days follow later. **Commit:** `git commit -m "docs: record what the phone trials showed"`
 
-### Task 4: Core: following, what matters, quiet hours, while you were away
+### Task 4: Core: following, what matters, notices at night, while you were away
 **Files:** Create: `crates/core/src/{follow,away,quiet}.rs`, `phone.sql`. Modify: `inbox.rs`. Test: `crates/core/tests/{follow,away,quiet}.rs`. **Interfaces — Produces:** table `follows(whose, what, id, level, PRIMARY KEY(whose, what, id))`, with an issue's number in the database, because its ID changes with its team; `whose` is written as an author is, and so it stands at the mark "looked until here" and at quiet hours too: the owner, until 9f brings more people;
 ```rust
 pub enum Followed { Issue(String), Project(i64) }      pub enum Follow { Everything, NeedsMe, Nothing }
