@@ -78,6 +78,7 @@ pub struct Store {
     no_changes: Arc<AtomicBool>,
     pub(crate) running: Running,
     pub(crate) news: News,
+    pub(crate) read: crate::brief::Read,
     /// The words of answers in chats that aren't saved yet.
     pub(crate) chat_words: Mutex<Waiting>,
     /// Held by whoever saves such words, from before they are taken until they are saved or
@@ -218,6 +219,7 @@ impl Store {
             github_time: Arc::default(),
             running: Running::default(),
             news: News::since(newest),
+            read: crate::brief::Read::default(),
             chat_words: Mutex::default(),
             chat_saving: Mutex::default(),
             found: found.unwrap_or_default(),
@@ -610,7 +612,10 @@ impl Store {
                 op,
                 // Refuses anyone who may only look.
                 actor: ctx.actor.author()?,
-                input_hash: Sha256::digest(serde_json::to_vec(input)?).to_vec(),
+                input_hash: Sha256::digest(
+                    serde_json::to_vec(input).map_err(|e| self.before_reply(ctx, e.into()))?,
+                )
+                .to_vec(),
             };
             self.transact(ctx, &asked, f, &mut news)
         };
@@ -665,6 +670,16 @@ impl Store {
         committed.map(|()| self.news.saved(newest))
     }
 
+    /// Until the request number has been looked up, even a failure to begin
+    /// tells us nothing about whether an earlier try succeeded.
+    fn before_reply(&self, ctx: &Ctx, error: CoreError) -> CoreError {
+        if ctx.request_id.is_some() {
+            while_reading(name_folder(error, &self.home.dir), &self.home.dir)
+        } else {
+            error
+        }
+    }
+
     fn transact<T: Serialize + DeserializeOwned>(
         &self,
         ctx: &Ctx,
@@ -674,12 +689,24 @@ impl Store {
     ) -> Result<T, CoreError> {
         let mut conn = self.to_save()?;
         // Dropping either of these without committing, as a crash does, rolls back.
-        let mut outer = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut outer = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| self.before_reply(ctx, e.into()))?;
         // Before anything of theirs is saved or answered.
-        crew::still_here(&outer, ctx.actor)?;
+        crew::still_here(&outer, ctx.actor).map_err(|e| self.before_reply(ctx, e))?;
         let now = self.now();
-        if let Some(reply) = earlier_reply(&outer, ctx, asked, now)? {
-            return Ok(serde_json::from_str(&reply)?);
+        if let Some(reply) =
+            earlier_reply(&outer, ctx, asked, now).map_err(|e| self.before_reply(ctx, e))?
+        {
+            // The change is known to have been made, even if a newer version
+            // expects another form of the answer. Never repeat it or quote it.
+            return serde_json::from_slice(&reply).map_err(|_| {
+                CoreError::AlreadyDone(
+                    "That was done already. The answer from then can't be read. \
+                     Look at what is there now before doing anything else."
+                        .into(),
+                )
+            });
         }
         // After that: whoever asks again for what was done hears what came of it.
         if ctx.actor != Actor::System {
@@ -795,13 +822,13 @@ fn earlier_reply(
     ctx: &Ctx,
     asked: &Asked,
     now: Ms,
-) -> Result<Option<String>, CoreError> {
+) -> Result<Option<Vec<u8>>, CoreError> {
     let Some(id) = ctx.request_id else {
         return Ok(None);
     };
-    let found: Option<(bool, Option<String>, Ms)> = conn
+    let found: Option<(bool, Option<Vec<u8>>, Ms)> = conn
         .query_row(
-            "SELECT actor = ?3 AND (reply IS NULL OR (op = ?2 AND input_hash = ?4)), reply, at
+            "SELECT actor = ?3 AND (reply IS NULL OR (op = ?2 AND input_hash = ?4)), CAST(reply AS BLOB), at
                FROM requests WHERE id = ?1",
             params![id.to_string(), asked.op, asked.actor, asked.input_hash],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
@@ -813,7 +840,7 @@ fn earlier_reply(
             "That was done on {}. The answer is no longer kept. Look at what is there now.",
             crate::from_when(at, now)
         ))),
-        Some((true, Some(reply), _)) if reply == GONE => Err(CoreError::Invalid(
+        Some((true, Some(reply), _)) if reply == GONE.as_bytes() => Err(CoreError::Invalid(
             "That was done already, and it isn't done again. What was said about it then was \
              removed when the trash was emptied, so look at what is there now."
                 .into(),

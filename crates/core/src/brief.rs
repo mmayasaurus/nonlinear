@@ -1,6 +1,9 @@
 //! A brief: everything needed to start on an issue, in about a page. This is
 //! how it is put together and kept short. `brief_parts.rs` says what is in it.
 
+use std::collections::BTreeMap;
+use std::sync::{Mutex, PoisonError};
+
 use nonlinear_wire::hidden_in;
 
 use crate::brief_parts;
@@ -8,7 +11,30 @@ use crate::claims::quiet_before;
 use crate::issues::{breaks_line, find_issue};
 use crate::sizes::{NAME, at_most_if_any};
 use crate::views::issue_view;
-use crate::{CoreError, Ctx, Store};
+use crate::{Actor, CoreError, Ctx, Store};
+
+/// Only event numbers, never copies of what was read. A restart can mean having to
+/// read an edited issue again. A claim, a list or another session's look says nothing
+/// about which words this agent read.
+type Reader = (i64, Option<String>, i64);
+
+#[derive(Default, Clone, Copy)]
+pub(crate) struct Seen {
+    pub issue: i64,
+    pub lines: i64,
+}
+
+#[derive(Default)]
+pub(crate) struct Read(Mutex<BTreeMap<Reader, Seen>>);
+
+impl Read {
+    pub(crate) fn at(&self, crew: i64, ctx: &Ctx, issue: i64) -> Seen {
+        let read = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        read.get(&(crew, ctx.session.clone(), issue))
+            .copied()
+            .unwrap_or_default()
+    }
+}
 
 /// A brief stays under this many words, as far as it may be shortened.
 const WORD_LIMIT: usize = 1500;
@@ -85,17 +111,36 @@ impl Store {
             let view = issue_view(conn, issue.id, quiet_before)?;
             let gap = self.limits().gap;
             let parts = brief_parts::parts(conn, ctx, self.now(), gap, &issue, &view)?;
-            let Some(name) = part else {
-                return Ok(shown_safely(&shortened(&parts, &issue.name)));
+            let text = if let Some(name) = part {
+                let Some(one) = parts.iter().find(|part| part.name == name) else {
+                    let names: Vec<&str> = parts.iter().map(|part| part.name).collect();
+                    return Err(CoreError::Invalid(format!(
+                        "A brief has no part called \"{name}\". Choose one of: {}.",
+                        names.join(", ")
+                    )));
+                };
+                written(one, &vec![true; one.entries.len()])
+            } else {
+                shortened(&parts, &issue.name)
             };
-            let Some(one) = parts.iter().find(|part| part.name == name) else {
-                let names: Vec<&str> = parts.iter().map(|part| part.name).collect();
-                return Err(CoreError::Invalid(format!(
-                    "A brief has no part called \"{name}\". Choose one of: {}.",
-                    names.join(", ")
-                )));
-            };
-            Ok(shown_safely(&written(one, &vec![true; one.entries.len()])))
+            // Neither of these two parts is ever shortened. Take their marks from
+            // this very read, before any newer edit can count.
+            if let Actor::Crew(crew) = ctx.actor
+                && matches!(part, None | Some("issue" | "done-means"))
+            {
+                let at = crate::store::newest_event(conn)?;
+                let mut read = self.read.0.lock().unwrap_or_else(PoisonError::into_inner);
+                let seen = read
+                    .entry((crew, ctx.session.clone(), issue.id))
+                    .or_default();
+                if part != Some("done-means") {
+                    seen.issue = at;
+                }
+                if part != Some("issue") {
+                    seen.lines = at;
+                }
+            }
+            Ok(shown_safely(&text))
         })
     }
 }

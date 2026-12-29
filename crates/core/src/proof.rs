@@ -105,7 +105,33 @@ impl Store {
                 .map(|wanted| usable(tx, &issue, wanted))
                 .transpose()?;
             let (before, after) = match line {
-                Some(line) => prove_line(tx, &issue, line, words, file)?,
+                Some(line) => {
+                    if let Actor::Crew(crew) = ctx.actor
+                        && line > 0
+                    {
+                        let seen = self.read.at(crew, ctx, issue.id);
+                        // A line can keep its number but have different words, or
+                        // keep its words while another takes its place. An edit
+                        // elsewhere on the list needn't hold this proof up.
+                        let path = format!("$.fields.done_means[{}]", line - 1);
+                        let changed: bool = tx.conn.query_row(
+                            "SELECT EXISTS(SELECT 1 FROM events WHERE issue_id = ?1 AND id > ?2
+                             AND kind = 'issue.done_means' AND (before -> 'removed' IS NOT NULL
+                                OR before -> ?3 ->> 'id' IS NOT after -> ?3 ->> 'id'
+                                OR before -> ?3 ->> 'text' IS NOT after -> ?3 ->> 'text'))",
+                            params![issue.id, seen.lines, path],
+                            |r| r.get(0),
+                        )?;
+                        if changed {
+                            return Err(CoreError::Invalid(format!(
+                                "Line {line} of {0} has changed. Read non brief {0} again, \
+                                 then give the proof for the line you mean.",
+                                issue.name
+                            )));
+                        }
+                    }
+                    prove_line(tx, &issue, line, words, file)?
+                }
                 None => {
                     let comment = add_comment(tx, issue.id, "proof", text, file)?;
                     let after = json!({
@@ -267,6 +293,23 @@ impl Store {
                 claims::was_shown(tx.conn, &claim, had)?;
             }
             if pass {
+                if let Some(claim) = &mine {
+                    let read = self.read.at(claim.crew, tx.ctx, issue.id);
+                    let changed: bool = tx.conn.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM events WHERE issue_id = ?1 AND
+                         ((id > ?2 AND kind IN ('issue.description', 'issue.title'))
+                           OR (id > ?3 AND kind = 'issue.done_means')))",
+                        [issue.id, read.issue, read.lines],
+                        |row| row.get(0),
+                    )?;
+                    if changed {
+                        return Err(CoreError::Invalid(format!(
+                            "What {0} asks for has changed. Read it again with non brief {0}, \
+                             then check the new words before passing it.",
+                            issue.name
+                        )));
+                    }
+                }
                 accept(tx, &issue, text)?;
                 Ok(Outcome::Done)
             } else {
