@@ -5,6 +5,7 @@
 mod common;
 
 use std::fs::{self, File, Permissions};
+#[cfg(target_os = "macos")]
 use std::io::Write;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
@@ -510,9 +511,10 @@ fn a_backup_takes_no_copies_along() {
     assert!(copy.exists());
 }
 
-// ---- What the Mac knows ----
+// ---- What the system knows ----
 
 /// Whether the Mac itself says that a file was downloaded, and by which program.
+#[cfg(target_os = "macos")]
 fn downloaded_by(path: &Path) -> Value {
     const ASK: &str = "function run(paths) {
         ObjC.import('Foundation');
@@ -530,6 +532,8 @@ fn downloaded_by(path: &Path) -> Value {
     said["LSQuarantineAgentName"].clone()
 }
 
+// Only a Mac has Launch Services quarantine (`NSURLQuarantinePropertiesKey` via osascript).
+#[cfg(target_os = "macos")]
 #[test]
 fn the_mac_knows_that_a_copy_comes_from_elsewhere() {
     let s = open();
@@ -552,6 +556,50 @@ fn the_mac_knows_that_a_copy_comes_from_elsewhere() {
     assert_eq!(downloaded_by(&saved), "Nonlinear");
 }
 
+#[test]
+fn each_copy_gets_the_download_mark() {
+    let mark = if cfg!(target_os = "macos") {
+        "com.apple.quarantine"
+    } else {
+        "user.nonlinear.downloaded"
+    };
+    let read_mark = |path: &Path| {
+        let mut buf = vec![0u8; 128];
+        rustix::fs::getxattr(path, mark, &mut buf)
+            .ok()
+            .map(|n| String::from_utf8(buf[..n].to_vec()).unwrap())
+    };
+    let s = open();
+    let plain = s.dir.path().join("plain.txt");
+    fs::write(&plain, LETTERS).unwrap();
+    assert_eq!(read_mark(&plain), None);
+
+    let id = attached(&s, "run.command", SCRIPT);
+    let picture = attached(&s, "photo.png", PICTURE);
+    for path in [opened(&s, picture), shown(&s, id)] {
+        let value = read_mark(&path).expect("download mark");
+        assert!(
+            value.starts_with("0081;") && value.ends_with(";Nonlinear;"),
+            "{value}"
+        );
+    }
+
+    s.desk.prepare(Answers {
+        folder: Some(s.dir.path().to_owned()),
+        ..Answers::default()
+    });
+    s.asks(&on_file("save_as", id)).ok();
+    let saved = s.dir.path().join("run.command");
+    assert_eq!(fs::read(&saved).unwrap(), SCRIPT);
+    let value = read_mark(&saved).expect("download mark");
+    assert!(
+        value.starts_with("0081;") && value.ends_with(";Nonlinear;"),
+        "{value}"
+    );
+}
+
+// Only a Mac has ACLs that deny extended attributes on new files (`chmod +a`).
+#[cfg(target_os = "macos")]
 #[test]
 fn a_copy_that_the_mac_cannot_mark_is_given_to_nobody() {
     let mut s = open();
