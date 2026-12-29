@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test'
 import { HELD, sayHeld } from './gallery.ts'
+import { isOnlySlow } from './said.ts'
 
 // What the tests of "Usage and stats" and of the files of an issue share.
 
@@ -18,7 +19,7 @@ export async function openScreen(page: Page, show: string, look: Record<string, 
     })
   }
   const hear = (line: string) => said.push(line)
-  page.on('console', (message) => hear(`${message.type()}: ${message.text()}`))
+  page.on('console', (message) => { if (!isOnlySlow(message)) hear(`${message.type()}: ${message.text()}`) })
   page.on('pageerror', (error) => hear(`error: ${error.message}`))
   const query = new URLSearchParams({ only: 'usage', show, ...look })
   await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}`)

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { asked, expectInSight, expectMadeForAPhone, expectOnPage, looks, open, press, tap } from './phone.ts'
+import { isOnlySlow } from '../said.ts'
 
 // Getting the phone's app, and pairing it with the Mac.
 
@@ -20,7 +21,7 @@ for (const { name, ...look } of looks) {
 
 test('the phone’s own page stands by itself, and says how it gets onto the Home Screen', async ({ page }) => {
   const said: string[] = []
-  page.on('console', (message) => said.push(message.text()))
+  page.on('console', (message) => { if (!isOnlySlow(message)) said.push(message.text()) })
   page.on('pageerror', (error) => said.push(error.message))
   await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/phone.html`)
   await expect(page.getByRole('heading', { name: 'Put Nonlinear on your Home Screen' })).toBeVisible()

@@ -919,10 +919,8 @@ fn a_hard_stop_leaves_no_program_behind_and_the_last_save_stays() {
         &script,
         r#"
     IFS= read -r message || exit 1
-    # An empty folder in the place of the usual one, so that no paid profile is found.
-    [ "$ANTHROPIC_CONFIG_DIR" = /var/empty ] || exit 4
-    unset ANTHROPIC_CONFIG_DIR
     env | cut -d= -f1 > "$HOME/names"
+    printf %s "$ANTHROPIC_CONFIG_DIR" > "$HOME/profiles"
     sleep 60 & child=$!
     echo "$$ $child" > "$HOME/pids"
     echo 'words one'
@@ -965,10 +963,16 @@ fn a_hard_stop_leaves_no_program_behind_and_the_last_save_stays() {
     }
     drop(db);
     let names = fs::read_to_string(home.join("names")).unwrap();
-    assert!(
-        !names.lines().any(|name| name.starts_with("NONLINEAR_")
-            || given.iter().any(|(removed, _)| name == *removed))
-    );
+    let names: Vec<_> = names
+        .lines()
+        .filter(|name| {
+            name.starts_with("NONLINEAR_") || given.iter().any(|(removed, _)| name == removed)
+        })
+        .collect();
+    // This one stays, but points to a folder with no saved profile that costs money.
+    assert_eq!(names, ["ANTHROPIC_CONFIG_DIR"]);
+    let profiles = fs::read_to_string(home.join("profiles")).unwrap();
+    assert_eq!(profiles, nonlinear_wire::NO_PROFILES);
     let pids = fs::read_to_string(home.join("pids")).unwrap();
     server.child.kill().unwrap();
     server.child.wait().unwrap();

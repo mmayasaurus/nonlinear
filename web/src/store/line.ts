@@ -390,7 +390,7 @@ export class Line {
       // Before it is drawn. If the time were up only after that, nobody would draw it again.
       this.#lookLater()
       this.#around.draw()
-      // Never longer than the patience itself, whatever the clock says by now.
+    // Never longer than the patience itself, whatever the clock says by now.
     }, Math.min(this.#around.slow, Math.max(1, Math.min(...sent) + this.#around.slow - Date.now())))
   }
 

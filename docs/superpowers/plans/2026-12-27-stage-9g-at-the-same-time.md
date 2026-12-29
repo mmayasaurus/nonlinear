@@ -82,7 +82,7 @@ Money and rights are always in sight. The first choice is in bold.
 
 Those of 9f, and:
 
-- **New packages for working together,** read on 2026-12-27: `yjs` 13.6.33, which brings `lib0` 0.2.121 and that `isomorphic.js` 0.2.5; `y-protocols` 1.0.7; `y-prosemirror` 1.3.7; `@milkdown/plugin-collab` 7.27.0, which brings only parts of Milkdown that `kit` has; `y-codemirror.next` 0.3.6. In Rust `yrs` 0.28.2 with its feature `small-client`: 34 packages, of which `yrs`, `arc-swap`, `dashmap` and `smallstr` are new to us and `async-trait`, `hashbrown`, `proc-macro2` and `syn` come in one more version. All are MIT, or MIT or Apache-2.0. `yjs` 14 isn't out; `yrs` counts its writers as that one will, and without `small-client` it doesn't fit 13.
+- **New packages for working together,** read on 2026-12-27: `yjs` 13.6.33, which brings `lib0` 0.2.121 and that `isomorphic.js` 0.2.5; `y-protocols` 1.0.7; `y-prosemirror` 1.3.7; `@milkdown/plugin-collab` in the same version as `@milkdown/kit`, which stage 7 has moved to 7.28.1 (7.27.0 was read; whether 7.28.1 of this package is there is checked in Task 1), and it brings only parts of Milkdown that `kit` has; `y-codemirror.next` 0.3.6. In Rust `yrs` 0.28.2 with its feature `small-client`: 34 packages, of which `yrs`, `arc-swap`, `dashmap` and `smallstr` are new to us and `async-trait`, `hashbrown`, `proc-macro2` and `syn` come in one more version. All are MIT, or MIT or Apache-2.0. `yjs` 14 isn't out; `yrs` counts its writers as that one will, and without `small-client` it doesn't fit 13.
 - **What isn't open at two places sends nothing.** A person alone notices nothing of this stage.
 
 ## Review Focus
@@ -108,7 +108,7 @@ All of it counts for both kinds of people, with a Nonlinear and in the browser o
 
 ### Task 1: The trial
 **Files:** Create: `docs/notes/stage-9g-trial.md`. Trial code stays in the scratch folder
-- [ ] **Step 1: Try, with made-up texts:**
+- [ ] **Step 1: Try, with made-up texts.** Check on npm first whether `@milkdown/plugin-collab` is there in the version that `web/` has of `@milkdown/kit` (7.28.1 since stage 7). If it is, take that one. If it isn't, stop and say so: two versions bring two copies of Milkdown's parts, and going back to 7.27.0 would lose a mend that stage 7 needs. Then:
 
 | Question that no page answers | If it doesn't work |
 |---|---|
@@ -159,7 +159,7 @@ the_carrier_keeps_nothing_of_a_room()                         // its files, afte
 - [ ] **Step 2: Run** (`cargo test -p nonlinear-server --test live_room`, `npm test` in `web/`), **implement, run again.** Expected: 15 passed. Straight to this Mac, where a phone's way is set so (stage 2), the same messages go over that line, without Cloudflare's count. **Commit:** `git commit -m "wire, server, web: a live room for whoever has the same thing open"`
 
 ### Task 3: Pages at the same time
-**Files:** Create: `crates/core/src/pages/live.rs`, `NNNN_live_pages.sql` (`live_closed(page_id, turn, state)` and `live_owed(page_id, turn, who)`: the last state of a closed live text, and who hasn't said yet that they have nothing left), `web/src/parts/page/live.ts`, `web/src/parts/text/live.ts`, `web/src/looks/live-page.ts` (in the drawing room). Modify: `crates/core/src/pages/{write,versions}.rs`, `web/src/screens/docs/sync.ts`, `web/src/screens/issue/`. Test: `crates/core/tests/live_pages.rs`, `web/tests/live-page.spec.ts` (three real windows, a real server, `non` as an agent). **Interfaces, consumes:** `join`, `keep_spelling`, `write_page` (stage 7). **Produces:**
+**Files:** Create: `crates/core/src/pages/live.rs`, `NNNN_live_pages.sql` (`live_closed(page_id, turn, state)` and `live_owed(page_id, turn, who)`: the last state of a closed live text, and who hasn't said yet that they have nothing left), `web/src/parts/page/live.ts`, `web/src/parts/text/live.ts`, `web/src/looks/live-page.ts` (in the drawing room). Modify: `crates/core/src/pages/{write,versions}.rs`, `web/src/store/pages.ts`, `web/src/screens/issue/`. Test: `crates/core/tests/live_pages.rs`, `web/tests/live-page.spec.ts` (three real windows, a real server, `non` as an agent). **Interfaces, consumes:** `join`, `keep_spelling`, `write_page` (stage 7). **Produces:**
 ```rust
 pub struct LiveText { /* yrs::Doc, who said which number, the version it began from. Closed, it stays until all have said that they have nothing left */ }
 PhoneOp::LiveChanges { page: i64, turn: u32, from: Hash, update: Vec<u8> }                       // mail: what somebody has of a live text that the home slept through
