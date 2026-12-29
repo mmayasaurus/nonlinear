@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use common::fake::{Answer, Fake, Seen};
 use common::{NOT_RUNNING, Said, Server, Team, non, run, when_no_backup_runs};
 use nonlinear_core::testing::owner_ctx;
-use nonlinear_core::{Home, go_back};
+use nonlinear_core::{Home, Store, SystemClock, go_back};
 use nonlinear_wire::SERVER_FILE;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -176,6 +176,7 @@ fn a_server_that_is_stopping_does_nothing_more_and_says_so() {
     let a = team.agent("agent-a");
     let id = team.issue("One");
     team.issue("Two");
+    let b = team.agent("agent-b");
     a.does(&["sign-on"]);
     server.store.stop_saving().unwrap();
     const WHY: &str = "Nonlinear is stopping, so nothing was saved. Try again once it runs again.";
@@ -188,11 +189,96 @@ fn a_server_that_is_stopping_does_nothing_more_and_says_so() {
     let said = a.non(&["claim", &id, "TST-2"]);
     assert_eq!((said.code, said.out.as_str()), (Some(1), ""));
     assert_eq!(said.err, format!("{WHY}\n{WHY}\n"));
+    let started = b.non(&["run", "--", "/bin/echo", "started"]);
+    assert_eq!(started.out, "started\n", "{started:?}");
+    assert!(
+        started.err.starts_with(WHY) && started.err.lines().count() == 1,
+        "{started:?}"
+    );
     // Looking still works.
     let issue = a.ok(&["view", &id]);
     assert_eq!(
         (&issue["claim"], &issue["comments"]),
         (&Value::Null, &json!([]))
+    );
+}
+
+#[test]
+fn going_back_keeps_unread_answers_and_a_lost_reply_in_the_folder_from_before() {
+    let server = Arc::new(Server::start());
+    let (home, id, ask, comment, view, snapshot) = {
+        let team = Team::on(Arc::clone(&server));
+        let a = team.agent("agent-a");
+        let id = team.issue("Choose");
+        let ask = a.ok(&["ask", &id, "Which?"]);
+        let answer = |words| team.owner(json!({"owner":{"answer":{"ask":ask,"answer":words}}}));
+        answer("In the backup");
+        let snapshot = when_no_backup_runs(|| server.store.back_up());
+        answer("After the backup");
+        let comment = a.command(&["comment", "--outside", &id, "From the report"]);
+        let view = a.command(&["view", &id]);
+        (
+            server.home.clone(),
+            team.real(&id),
+            ask.as_i64().unwrap(),
+            comment,
+            view,
+            snapshot,
+        )
+    };
+    // The comment arrived and its reply (with the notice) didn't. By the
+    // time the connection breaks the server has gone back.
+    let real = server.file();
+    let mut before = Arc::into_inner(server);
+    let (send, receive) = std::sync::mpsc::channel();
+    let lost = Fake::on(&home, move |seen| {
+        let server = before.take().unwrap();
+        common::fake::write_server_file(&server.home, &real);
+        let reply = common::fake::handed_on(real.port, seen);
+        assert!(matches!(reply, Answer::Json(200, ref body) if body["notice"].is_object()));
+        let ready = when_no_backup_runs(|| server.store.get_ready_to_go_back(&snapshot.dir));
+        let dir = server.stop();
+        let data = dir.path().canonicalize().unwrap().join("data");
+        let went = go_back(ready, Home::open(&data).unwrap()).unwrap();
+        send.send((Server::on(dir), went.kept_as)).unwrap();
+        Answer::HangUp
+    });
+    let said = run(comment, None);
+    assert_eq!(lost.asked().len(), 1, "{said:?}");
+    let (_server, kept) = receive
+        .recv_timeout(Duration::from_secs(10))
+        .unwrap_or_else(|e| panic!("{e}: {said:?}"));
+    let old = Store::open(
+        Home::open(&kept).unwrap().only_what_is_there(),
+        Arc::new(SystemClock),
+    )
+    .unwrap();
+    let issue = old.view_issue(&id).unwrap();
+    assert_eq!(issue.comments[0].body, "From the report");
+    assert!(issue.comments[0].outside);
+    let waiting: String = old
+        .read(|conn| {
+            Ok(conn.query_row(
+                "SELECT answer FROM asks WHERE id = ?1 AND told_at IS NULL",
+                [ask],
+                |row| row.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(waiting, "After the backup");
+    let now = run(view, None);
+    assert!(
+        !now.out.contains("After the backup") && !now.out.contains("From the report"),
+        "{now:?}"
+    );
+    assert!(
+        now.out.contains("In the backup") && now.out.contains("Answered:"),
+        "{now:?}"
+    );
+    assert_eq!(said.code, Some(1), "{said:?}");
+    assert!(
+        said.err.contains("went back to a backup") && said.err.contains("non view"),
+        "{said:?}"
     );
 }
 

@@ -434,6 +434,82 @@ fn stand_in() -> (TempDir, Command) {
     (dir, command)
 }
 
+#[test]
+fn a_name_given_to_the_hook_in_a_numbered_run_means_its_current_holder() {
+    for first in [false, true] {
+        let team = Team::new();
+        let run = agent(&team, "agent-a").after_rename();
+        let own = team.run("run-1");
+        let session = claude(&own);
+        let input = session.starts(&run.folder, "startup").to_string();
+        let words = if first {
+            ["--agent", "agent-a", "hook", "--program", session.program]
+        } else {
+            ["hook", "--program", session.program, "--agent", "agent-a"]
+        };
+        let said = run.non_with(&words, Some(input.as_bytes()));
+        assert_eq!(said.code, Some(0), "{said:?}");
+        let text = context(serde_json::from_str(&said.out).ok());
+        assert!(text.contains("on shift there as \"agent-a\""), "{text}");
+    }
+}
+
+#[test]
+fn a_live_name_in_a_numbered_run_means_its_current_holder() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let run = a.after_rename();
+    a.with(CLAUDE, "run-1").does(&["sign-on"]);
+    let said = starts(&run, claude("run-1"));
+    assert!(said.contains("on shift there as \"agent-a\""), "{said}");
+}
+
+#[test]
+fn a_folder_name_in_a_numbered_run_means_its_current_holder() {
+    let team = Team::new();
+    let run = agent(&team, "agent-a").after_rename();
+    fs::write(run.folder.join(".fleet-agent"), team.real("agent-a")).unwrap();
+    let said = starts(&nameless(&run), claude("run-1"));
+    assert!(said.contains("on shift there as \"agent-a\""), "{said}");
+}
+
+#[test]
+fn a_rename_still_reports_issues_when_whoami_fails() {
+    for silent in [false, true] {
+        let (dir, mut command) = stand_in();
+        let home = dir.path().join("home");
+        let keys = json!({"crew:1": "AGENT-B", "AGENT-B": "key"});
+        fs::write(home.join("keys.json"), keys.to_string()).unwrap();
+        fs::write(home.join("read.key"), "read").unwrap();
+        let fake = Fake::on(&home, move |seen| {
+            if seen.json()["op"] == "whose_run" {
+                return Answer::ok(Value::Null);
+            }
+            if seen.json()["op"] == "whoami" {
+                if silent {
+                    return Answer::Silence;
+                }
+                return Answer::Json(
+                    500,
+                    json!({"message":"Try again.", "stand_down":null, "detail":null, "notice":null}),
+                );
+            }
+            Answer::ok(json!({"known":true,"issues":[{
+                "id":"TST-1","title":"One","crew":"agent-b","outside":false,"check":false,"since":1
+            }]}))
+        });
+        let binding = json!([fake.file.folder, 1, "AGENT-A"]);
+        command.env("NONLINEAR_CREW", binding.to_string());
+        let start = claude("run-1").starts(&dir.path().join("work"), "startup");
+        let said = run(command, Some(start.to_string().as_bytes()));
+        assert_eq!((said.code, said.err.as_str()), (Some(0), ""));
+        assert_eq!(fake.asked()[2].json()["op"], "whoami");
+        let text = context(serde_json::from_str(&said.out).ok());
+        assert!(text.contains("on shift there as \"AGENT-B\""), "{text}");
+        assert!(text.contains("TST-1:\n> One"), "{text}");
+    }
+}
+
 /// The run is nobody's yet, so the hook may use the name from the folder.
 fn hears_hooks(home: &Path) -> Fake {
     fs::write(home.join("read.key"), "key").unwrap();
@@ -1187,7 +1263,10 @@ fn nothing_that_is_full_or_missing_or_closed_troubles_the_program() {
     hook(&a, session, &used);
     let mut files = fs::read_dir(&temporary).unwrap();
     let file = files.next().unwrap().unwrap().path();
-    assert!(files.next().is_none());
+    assert!(
+        files.next().is_none(),
+        "one run should have just one counter"
+    );
     fs::remove_file(&file).unwrap();
     let elsewhere = temporary.join("elsewhere");
     std::os::unix::fs::symlink(&elsewhere, &file).unwrap();
@@ -1700,7 +1779,7 @@ fn a_backup_that_is_looked_into_is_never_found_by_an_agents_program() {
     }
     // As with no Nonlinear at all: the agent's program isn't held up.
     let said = run(again(&start), None);
-    let words = "Nonlinear isn't running. Carry on with your work and try again later.\nThe \
+    let words = "Nonlinear isn't running. Carry on with your work and try again later. The \
                  program starts all the same, on its usual sign-in. If this agent has an account \
                  with a folder of its own, this run isn't on it.\n";
     assert_eq!((said.code, said.out.as_str()), (Some(0), ""), "{said:?}");
