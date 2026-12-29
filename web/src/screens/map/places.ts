@@ -31,6 +31,8 @@ export interface Places {
   boxes: Placed[]
   /** Of a line that passes columns on its way, where it does: `ways['TST-1 TST-5']`. */
   ways: Record<string, Point[]>
+  /** Where several lines come to one box: how far from its middle this one arrives. */
+  ends: Record<string, number>
 }
 
 export const wayOf = ({ from, to }: Tie) => `${from} ${to}`
@@ -58,7 +60,28 @@ export function placed({ boxes, ties, chain }: Outline): Places {
     all.push(...its.sort((one, other) => one.x - other.x || one.y - other.y))
     for (const [tie, points] of piece.ways) ways[tie] = points.map(({ x, y }) => ({ x: x + dx, y: y + dy }))
   })
-  return { boxes: all, ways }
+  return { boxes: all, ways, ends: endsOf(ties, all) }
+}
+
+/** Between two lines that come to the same box, if there is room, and how far the last one may be
+    from the middle. */
+const [BETWEEN, FURTHEST] = [22, HIGH / 2 - 12]
+
+function endsOf(ties: Outline['ties'], boxes: readonly Placed[]): Record<string, number> {
+  const high = new Map(boxes.map(({ id, y }) => [id, y]))
+  const into = new Map<string, Outline['ties']>()
+  for (const tie of ties) if (tie.from !== tie.to) into.set(tie.to, [...(into.get(tie.to) ?? []), tie])
+  const ends: Record<string, number> = {}
+  for (const its of into.values()) {
+    if (its.length < 2) continue
+    its.sort((one, other) => (high.get(one.from) ?? 0) - (high.get(other.from) ?? 0) || inOrder(one.from, other.from))
+    // The chain keeps the middle, and the others are above and below it.
+    const chain = its.findIndex(({ isChain }) => isChain)
+    const middle = chain >= 0 ? chain : (its.length - 1) / 2
+    const step = Math.min(BETWEEN, FURTHEST / Math.max(middle, its.length - 1 - middle))
+    its.forEach((tie, i) => { if (i !== middle) ends[wayOf(tie)] = Math.round((i - middle) * step) })
+  }
+  return ends
 }
 
 /** What hangs together among what is drawn. */

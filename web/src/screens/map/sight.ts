@@ -38,3 +38,12 @@ export function sightOf(view: View, box: Rect, { width, height, note }: Room): V
 export function steady(view: View, was: Point, is: Point): View {
   return { ...view, x: view.x + (was.x - is.x) * view.zoom, y: view.y + (was.y - is.y) * view.zoom }
 }
+
+/** Where a new map stands: its left edge below that of the words at the upper left, and as far up as
+    there is room, also beside the words. */
+export function startOf(boxes: readonly Point[], note: { left: number; right: number; bottom: number }): View {
+  // The number of a step stands over its box.
+  const [TOP, STEP] = [26, 11]
+  const y = boxes.reduce((most, box) => Math.max(most, box.x + note.left < note.right + EDGE ? note.bottom + 16 + STEP - box.y : TOP - box.y), TOP)
+  return { x: note.left, y, zoom: 1 }
+}

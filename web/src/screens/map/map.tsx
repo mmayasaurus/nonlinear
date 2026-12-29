@@ -28,7 +28,7 @@ import { inOrder, type LinkedRow, type Tie } from './links.ts'
 import { Note } from './note.tsx'
 import { HIGH, wayOf, WIDE, type Places } from './places.ts'
 import { aloneSaid, boxSaid, tieGoneSaid, tieSaid } from './said.ts'
-import { sightOf, steady } from './sight.ts'
+import { sightOf, startOf, steady } from './sight.ts'
 import { LineMenu, LinesMenu, PickIssue, whyNot, type How } from './tie-menus.tsx'
 import { useMap } from './use-map.ts'
 import { stepFrom } from './ways.ts'
@@ -166,12 +166,13 @@ export function IssueMap(props: IssueMapProps) {
     })
     if (next.x !== seen.x || next.y !== seen.y) flow.current.setViewport(next).catch(() => undefined)
   }
-  /** The beginning of the longest chain, below the words at the upper left. */
+  /** The beginning of the longest chain. */
   const toStart = () => {
     const first = map?.chain.ids[0] ?? order[0]
     const pane = around.current?.querySelector('.react-flow')?.getBoundingClientRect()
     const note = around.current?.querySelector('.map-note')?.getBoundingClientRect()
-    flow.current?.setViewport({ x: note && pane ? note.left - pane.left : 28, y: note && pane ? note.bottom - pane.top + 28 : 28, zoom: 1 }).catch(() => undefined)
+    const words = note && pane ? { left: note.left - pane.left, right: note.right - pane.left, bottom: note.bottom - pane.top } : { left: 28, right: 0, bottom: 0 }
+    flow.current?.setViewport(startOf(places, words)).catch(() => undefined)
     if (first !== undefined) reveal(first)
   }
   const drawn = useRef<{ places: Places | null; measure: Measure }>({ places: null, measure: longestBy })
@@ -367,7 +368,7 @@ export function IssueMap(props: IssueMapProps) {
     // The chain comes last, so that it lies over the others.
     return [...map.ties].filter((tie) => tie.from !== tie.to && byId.has(tie.from) && byId.has(tie.to)).sort((one, other) => Number(one.isChain) - Number(other.isChain)).map((tie): LineEdge => ({
       id: wayOf(tie), type: 'line', source: tie.from, target: tie.to,
-      data: { isChain: tie.isChain, isHidden: hidden.has(tie.from) || hidden.has(tie.to), isPicked: picked === wayOf(tie), by: now.places.ways[wayOf(tie)] ?? [] },
+      data: { isChain: tie.isChain, isHidden: hidden.has(tie.from) || hidden.has(tie.to), isPicked: picked === wayOf(tie), by: now.places.ways[wayOf(tie)] ?? [], end: now.places.ends[wayOf(tie)] ?? 0 },
       // Each box says its lines in words.
       domAttributes: { 'aria-hidden': true, 'aria-roledescription': undefined },
     }))

@@ -10,9 +10,12 @@ export type LineEdge = Edge<{
   isPicked: boolean
   /** Where it passes other columns. */
   by: readonly Point[]
+  /** How far from the middle of the box it arrives. */
+  end: number
 }, 'line'>
 
-export function Line({ sourceX, sourceY, targetX, targetY, data }: EdgeProps<LineEdge>) {
+export function Line({ sourceX, sourceY, targetX, targetY: middle, data }: EdgeProps<LineEdge>) {
+  const targetY = middle + (data?.end ?? 0)
   const look = data?.isPicked ? 'picked' : data?.isChain ? 'chain' : data?.isHidden ? 'hidden' : 'usual'
   return (
     <g className="map-line" data-look={look}>

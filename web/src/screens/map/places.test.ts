@@ -59,6 +59,20 @@ test('a line that passes a column knows where, so that it doesn’t run behind t
   expect(places.ways['TST-1 TST-2']).toBeUndefined()
 })
 
+test('several lines to one box arrive apart, in the order in which they come, and the chain in the middle', () => {
+  const { places } = of(linkedRows)
+  // OTH-12 stands above TST-34, and that one is in the chain.
+  expect(places.ends['TST-34 TST-35']).toBeUndefined()
+  expect(places.ends['OTH-12 TST-35']).toBeLessThan(-10)
+  const two = [places.ends['TST-17 TST-25'] ?? 0, places.ends['TST-15 TST-25'] ?? 0]
+  expect(two[0]).toBe(-(two[1] ?? 0))
+  expect(at(places, 'TST-17').y < at(places, 'TST-15').y).toBe((two[0] ?? 0) < 0)
+  // Alone it comes to the middle, and a hundred of them stay on the box.
+  expect(places.ends['TST-21 TST-33']).toBeUndefined()
+  const many = [row('TST-1', Array.from({ length: 100 }, (_, i) => `TST-${String(i + 2)}`)), ...Array.from({ length: 100 }, (_, i) => row(`TST-${String(i + 2)}`))]
+  for (const end of Object.values(of(many).places.ends)) expect(Math.abs(end)).toBeLessThan(HIGH / 2 - 8)
+})
+
 test('a circle has places too, and so has an issue that waits for itself', () => {
   const rows = [row('TST-1', ['TST-3']), row('TST-2', ['TST-1']), row('TST-3', ['TST-2']), row('TST-4', ['TST-4', 'TST-3'])]
   const { places } = of(rows)
