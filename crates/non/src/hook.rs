@@ -11,9 +11,11 @@ use std::panic;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use nonlinear_wire::{Op, Place, Report, Reported, SettingsOf, Start, for_a_shell, name_key};
+use nonlinear_wire::{
+    NameCounts, Op, Place, Report, Reported, SettingsOf, Start, for_a_shell, name_key,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -21,10 +23,11 @@ use crate::args::Command;
 use crate::client::{Client, ClientError, SignedIn, home, shaped};
 use crate::hooks::Program;
 use crate::identity;
+use crate::new_folder::InFile;
 use crate::once::Once;
 use crate::output::{Printed, To, What, as_text, print};
 use crate::place;
-use crate::words::{asked_for_a_handoff, failed, hint, started};
+use crate::words::{asked_for_a_handoff, failed, hint, not_there_yet, started, there_at_last};
 
 /// What the programs call it by.
 pub(crate) const NAME: &str = nonlinear_wire::HOOK;
@@ -62,9 +65,21 @@ pub(crate) fn asks_for_help(given: &[OsString]) -> bool {
 pub(crate) fn run(given: &[OsString]) -> u8 {
     // A crash has nothing to say either.
     panic::set_hook(Box::new(|_| {}));
-    let program = Program::given(given);
     let most = longest(LONGEST, "NON_TEST_LONGEST");
-    within(most, move || work(program, most));
+    let given = given.to_vec();
+    within(most, move || {
+        // Ordinary hooks only give the program and can have extra words.
+        // An explicit name follows the same rules as on a typed command.
+        let agent = if given
+            .iter()
+            .any(|word| word == "--agent" || word.as_encoded_bytes().starts_with(b"--agent="))
+        {
+            crate::args::read(&given).ok()?.cli.agent
+        } else {
+            None
+        };
+        work(Program::given(&given), agent.as_deref(), most)
+    });
     0
 }
 
@@ -187,7 +202,8 @@ impl Event {
 }
 
 /// All there is to do. Nothing means that there is nothing to say.
-fn work(program: Option<Program>, most: Duration) -> Option<()> {
+fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option<()> {
+    let began = Instant::now();
     let event = Event::read(io::stdin().lock());
     let (event, program) = (event?, program?);
     if event.is_from_grok(|name| env::var_os(name)) {
@@ -196,7 +212,7 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
     let Said { report, heard } = event.said()?;
     // The name that this place says, if it says one, and the folder that says it.
     let folder = event.folder()?;
-    let (named, folder) = match whose(None, folder.clone(), program) {
+    let (named, folder) = match whose(agent, folder.clone(), program) {
         Some((name, folder)) => (Some(name), folder),
         None => (None, folder),
     };
@@ -207,7 +223,7 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
     place.settings = settings(program, |name| env::var_os(name));
     let home = home().ok()?;
     let run = place.session.as_deref().unwrap_or_default();
-    let said_here = named.as_deref().unwrap_or_default();
+    let said_here = named.as_ref().map_or("", |named| named.name.as_str());
     // What gets no answer is counted apart. Otherwise a sign before each command would
     // leave none for after it, and the agent would never hear what there is to say.
     let once = |heard: bool| {
@@ -230,13 +246,44 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
     // the run is nobody's.
     client.sign_in(None, Duration::ZERO).ok()?;
     let names = by_its_run(&mut client, &place)?;
+    let mut report = report;
+    // The words for a run that has waited for a yes, and what notes that it does.
+    let mut at_last = None;
+    if let Some(file) = named.as_ref().and_then(InFile::of_a_hook) {
+        let waits = Waits::new(client.home(), &place, &file);
+        if !names.is_empty() {
+            // It came on shift in some other way, and waits for nothing any more.
+            waits.forget();
+        } else {
+            let says = file.counts(&mut client, &place).ok()?;
+            match waits.go_on(says, report, heard) {
+                Next::AsAlways => {}
+                Next::Starts => {
+                    report = Report::Started(Start::Compacted);
+                    at_last = Some((there_at_last(&file), waits));
+                }
+                Next::Says => {
+                    say(program, &event, &not_there_yet(says, &file))?;
+                    return Some(());
+                }
+                Next::Nothing => return None,
+            }
+        }
+    }
     // One key lets the hook report what happened to the whole conversation.
     // Only the server can tell whether that says anything about one agent.
     // The start after a clear goes by the name that is said here, so that one's comes first.
     let its = names
         .iter()
         .find(|name| name_key(name) == name_key(said_here));
-    let first = its.or(names.first()).or(named.as_ref())?;
+    let first = match its.or(names.first()) {
+        Some(current) => current,
+        None => {
+            let named = named.as_ref()?;
+            client.inherit_number(named).ok()?;
+            &named.name
+        }
+    };
     let mut name = first;
     // A name can have gone from the crew since the hook asked whose run it is.
     let mut others = names.iter().filter(|other| *other != first);
@@ -275,7 +322,20 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
                 return None;
             }
             let text = match report {
-                Report::Started(_) => Some(started(name, &issues)),
+                Report::Started(_) => {
+                    // The key file knows a new name only in capitals.
+                    let mut current = client.current_name(name.clone());
+                    // Leave time to print the issues even if the name never comes.
+                    client.patience = most.saturating_sub(began.elapsed()) / 2;
+                    if current != *name
+                        && let Ok(reply) = client.call(&place, Op::Whoami, Duration::ZERO)
+                        && let Some(name) =
+                            shaped::<nonlinear_wire::Me>(&reply.ok).and_then(|me| me.name)
+                    {
+                        current = name;
+                    }
+                    Some(started(&current, &issues))
+                }
                 Report::Stopping if !issues.is_empty() => Some(asked_for_a_handoff(&issues)),
                 // A notice by itself is no reason to go on, which uses some of the
                 // owner's plan. It comes with the next thing that is said.
@@ -287,16 +347,112 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
         Err(error) => (Some(refused(error, report)?), None),
     };
     let line = notice.as_ref().map(|notice| notice.line.clone());
-    let said: Vec<String> = text.into_iter().chain(line).collect();
+    let at_last = at_last.map(|(words, waits)| {
+        // Not before the server has answered, or the next hook wouldn't try again.
+        waits.forget();
+        words
+    });
+    let said: Vec<String> = at_last.into_iter().chain(text).chain(line).collect();
     if said.is_empty() {
         return None;
     }
-    let event = event.hook_event_name.as_str()?;
-    let answer = program.answer(event, &as_text(&said.join("\n\n")));
-    if let (Printed::Yes, Some(notice)) = (print(To::Output, What::Json(&answer)), notice) {
+    let printed = say(program, &event, &said.join("\n\n"))?;
+    if let (Printed::Yes, Some(notice)) = (printed, notice) {
         client.told(&place, &notice);
     }
     Some(())
+}
+
+/// Hands a text to the agent, in the form of its program.
+fn say(program: Program, event: &Event, text: &str) -> Option<Printed> {
+    let event = event.hook_event_name.as_str()?;
+    let answer = program.answer(event, &as_text(text));
+    Some(print(To::Output, What::Json(&answer)))
+}
+
+/// What a run has heard about the name in the file of its folder. It is kept as `Once` keeps
+/// things, because each hook is a program of its own.
+pub(crate) struct Waits {
+    /// It isn't on shift, because the name didn't count.
+    waits: Once,
+    /// It has heard of a no, or there was one from the start.
+    knows_no: Once,
+}
+
+/// What a hook does about it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Next {
+    /// The name counts, and nothing was ever in the way.
+    AsAlways,
+    /// It counts by now. The start of this run is over, so its shift starts here.
+    Starts,
+    /// It doesn't, and the agent has to hear that.
+    Says,
+    Nothing,
+}
+
+impl Waits {
+    /// A command whose program doesn't tell it the name of its run finds nothing here.
+    pub(crate) fn new(home: &Path, place: &Place, file: &InFile) -> Waits {
+        let (home, path) = (home.to_string_lossy(), file.path());
+        let path = path.to_string_lossy();
+        let part = |part: &Option<String>| part.clone().unwrap_or_default();
+        let (run, own) = (part(&place.session), part(&place.program_run));
+        let of = |what| Once::new(&[&*home, &*run, &*own, &*file.name, &*path, what]);
+        Waits {
+            waits: of("waits"),
+            knows_no: of("knows no"),
+        }
+    }
+
+    pub(crate) fn forget(&self) {
+        self.waits.forget();
+        self.knows_no.forget();
+    }
+
+    /// `heard` is whether anybody hears what is said now.
+    fn go_on(&self, says: NameCounts, report: Report, heard: bool) -> Next {
+        if matches!(report, Report::Ended | Report::Cleared) {
+            self.forget();
+            return match says {
+                NameCounts::Yes => Next::AsAlways,
+                _ => Next::Nothing,
+            };
+        }
+        let starts = matches!(report, Report::Started(_));
+        // What is said at a stop would keep the agent from stopping.
+        let can_hear = heard && (starts || report == Report::Working);
+        match says {
+            NameCounts::Yes if !self.waits.is_noted() => Next::AsAlways,
+            NameCounts::Yes if starts => {
+                self.forget();
+                Next::AsAlways
+            }
+            NameCounts::Yes if can_hear => Next::Starts,
+            NameCounts::Yes => Next::Nothing,
+            _ if !can_hear => Next::Nothing,
+            NameCounts::No => {
+                // Whoever starts in a folder with a no is nobody there, as in one without a
+                // file. Only who was told that the owner is asked waits for a word.
+                let waited = !self.waits.is_first();
+                let is_news = self.knows_no.is_first();
+                if waited && is_news {
+                    Next::Says
+                } else {
+                    Next::Nothing
+                }
+            }
+            // Each start is a new beginning, and the agent may have forgotten what it read.
+            NameCounts::Asked | NameCounts::NotNow => {
+                let is_first = self.waits.is_first();
+                if starts || is_first {
+                    Next::Says
+                } else {
+                    Next::Nothing
+                }
+            }
+        }
+    }
 }
 
 /// The agents who signed on from the conversation itself, even if the owner
@@ -322,10 +478,10 @@ pub(crate) fn whose(
     agent: Option<&str>,
     folder: PathBuf,
     program: Program,
-) -> Option<(String, PathBuf)> {
+) -> Option<(identity::Named, PathBuf)> {
     let folder = real(&folder)?;
     if let Some(named) = identity::find(agent, &folder).ok()? {
-        return Some((named.name, folder));
+        return Some((named, folder));
     }
     // Codex has no such variable, and one that Claude Code has started may have got it.
     let started_in = env::var_os(CLAUDE_STARTED_IN).filter(|_| program == Program::Claude);
@@ -334,7 +490,7 @@ pub(crate) fn whose(
         return None;
     }
     let started_in = real(&started_in)?;
-    Some((identity::find(None, &started_in).ok()??.name, started_in))
+    Some((identity::find(None, &started_in).ok()??, started_in))
 }
 
 /// The folder that a path really leads to, if there is one.

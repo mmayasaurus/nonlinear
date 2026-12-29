@@ -12,9 +12,12 @@ Read these before you change anything. The project owner is "the owner".
   the team prefix `TST`. `scripts/check-names.sh` checks for the sample names
   used in the mockups.
 - **Never block an agent.** Hooks finish within 2 seconds and always exit 0.
-  When the server can't be reached, `non` retries for 5 seconds, then exits 1
-  with exactly this message:
+  If the sandbox denies a connection to the server in `server.json`, `non` says so and
+  suggests the tools of `non mcp`. If nobody listens, `non` retries for 5 seconds,
+  then exits 1 with this message:
   `Nonlinear isn't running. Carry on with your work and try again later.`
+  If somebody listens but doesn't answer the first check in time, `non` exits 1 with
+  `Nonlinear doesn't answer. Carry on with your work and try again later.`
 - **Never lose work.** Nothing is deleted. `trashed_at` hides it. Only the
   owner empties the trash. By itself the program takes away only copies that it
   made (old backups, copies of attached files that nobody changed, and those in
@@ -112,6 +115,13 @@ A script that a test or the server starts, such as one in the place of git, is w
 `check-private.sh` skips itself, and says so, on a computer with no private word list.
 If a list is set up but can't be read, it fails.
 
+To try the kit against 26 ways a carrier can go wrong, run this in a build folder of your own.
+It builds a temporary copy and tries one fault at a time.
+
+```sh
+cargo test -p nonlinear-carry-kit -j 4 --locked --test kit the_kit_notices_each_break_on_a_line -- --ignored
+```
+
 On GitHub, pull requests run the guards, licenses, holes, web checks, the seven Linux Rust
 parts (`scripts/rust-part.sh`), and all browser tests in eight Linux shards. On Macs, pull
 requests run workspace clippy, `nonlinear-app`, and the Mac-specific tests (`mac`), the app
@@ -131,6 +141,13 @@ release copy of `non`, and the page files before compression.
 Both `calls_nobody` test files need the Mac's `sandbox-exec`. They still have a place in
 the seven parts, but compile to no tests on Linux. On a Mac, `mac` runs them on pull
 requests and `checks` runs them with the whole workspace on `main`.
+
+Every night at 08:23 UTC on `main`, `.github/workflows/night.yml` runs long random walks,
+hard stops, store courses and slow tests on Linux. To choose a count, start `Night` in Actions.
+Each failed part keeps its log for 14 days. The first line from the script gives the command to
+repeat that part with the same seed on a Mac. The exact moments of hard stops can differ.
+For a short run, try `scripts/night.sh walks 20`. The other parts are `more-walks`, `chats`,
+`stops-server`, `stops-core`, `long` and `store`.
 
 After a change to how a start or a stop works, also stop the real program hard
 many times, at other moments than usual:
@@ -283,6 +300,13 @@ CARGO_TARGET_DIR=target/tries cargo test -p nonlinear-app --features trial,pages
 The tries have a build folder of their own. A build without `trial` takes no orders, so its
 window would stand on the screen until somebody closes it. Each try looks at what is there before
 it starts it, and refuses anything else.
+
+How long a start takes with 5,000 issues is only measured if you ask for it. Do that after a
+change to the start. Add this at the end of the line above:
+
+```sh
+--ignored --nocapture how_long_a_start_takes_with_5000_issues
+```
 
 A failure also prints what was in front. "Couldn't be tried" is no yes and no no: the Mac
 didn't let the app have the keys. CI runs only the tries about what a page can reach, by
@@ -462,7 +486,7 @@ stay the same, so they can go into a list of dependencies.
   a sentence. After a temporary fault the last answer stays beside it while the store tries again.
   ```tsx
   const { answer: asks, problem } = useAnswer('ask_list', { parts: ['asks'] })
-  const { answer: lines } = useAnswer({ window: { history: { issue: id, before: null, limit: 50 } } }, { issues: [id] })
+  const { answer: lines } = useAnswer({ window: { history: { by: 'everyone', issue: id, before: null, limit: 50 } } }, { issues: [id] })
   ```
 - `useBasics`: teams with their statuses, projects, labels, crew, and which copy this is.
   ```tsx
@@ -720,6 +744,20 @@ What the window does for a screen, and what the screen does itself:
   changes a `Picker` that is closed. On a screen that stands alone no key leads away. **The number
   beside an entry** is its `useCount`.
 - Try it with `openWindow({ shows: 'shell' })`: made-up screens, in `./shell/made-up/`.
+
+## A guided way
+
+Whatever gets connected has one part that leads there: `web/src/walk/`, `<Walk>` for the way itself,
+`<ConnectHere>` where something is missing, and `<TakeAway>`. Its words are data, in
+`crates/wire/src/walk.rs`, which says how they are written. `gallery.html?only=walk` shows all of it.
+A walk opens on the Mac only, for now: on a phone there is no room for its steps yet.
+
+- **A secret is never in the page.** Where a step asks for one, the app draws its own box, and the page
+  gets one of four words about it. Give it nothing else, not even how long it is.
+- **Green is only what was really looked at.** What the person says is gray. Whoever keeps the answers
+  takes back what was checked with an older one: the two rules are at `Answers` in `props.ts`.
+- **What a company sends** goes into `theirs`, whole, or comes through `named_there` if it is a name in
+  a sentence of ours. Never put it into a text of ours in another way.
 
 ## The look of the window
 

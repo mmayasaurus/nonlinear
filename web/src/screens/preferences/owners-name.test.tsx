@@ -1,0 +1,94 @@
+import type { ReactElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { Toasts, undoNewest } from '../../parts/toast.tsx'
+import { Listed } from '../../store/listed.ts'
+import { Store } from '../../store/store.ts'
+import { NameChanged } from './name-changed.tsx'
+import { ABOUT, NAME, useOwnersName } from './owners-name.ts'
+
+let store: Store
+beforeEach(() => {
+  store = new Store(new Listed([]))
+})
+afterEach(() => { store.close() })
+
+vi.mock('../../store/hooks.tsx', () => ({
+  useStore: () => store,
+  useBasics: () => ({ owner_name: null }),
+  useDrafts: () => store.drafts(ABOUT),
+  useNotNow: () => undefined,
+  useUnsaved: () => [{
+    op: { owner: { call_owner: { name: 'Earlier' } } },
+    state: 'changed', both: { now: 'Kept' }, drop: () => undefined,
+  }],
+}))
+
+test('Undo leaves a newer name in the field and shows the one put away', () => {
+  store.write(ABOUT, NAME, 'Earlier')
+  function Keep() {
+    const question = NameChanged() as ReactElement<{ answers: [{ onPress: () => void }] }>
+    question.props.answers[0].onPress()
+    return null
+  }
+  renderToStaticMarkup(<Keep />)
+  expect(store.drafts(ABOUT).drafts[NAME]).toBeUndefined()
+  store.write(ABOUT, NAME, 'Later', 'Kept')
+  expect(undoNewest()).toBe(true)
+  expect(store.drafts(ABOUT).drafts[NAME]).toEqual({ text: 'Later', from: 'Kept' })
+  const notice = renderToStaticMarkup(<Toasts />)
+  expect(notice).toContain('A newer name is in the field.')
+  expect(notice).toContain('Earlier')
+  expect(notice).toContain('data-stays')
+})
+
+test('Keep puts away what the question was about, and never what was typed since', () => {
+  function Keep({ text }: { text: string }) {
+    store.write(ABOUT, NAME, null)
+    store.write(ABOUT, NAME, text)
+    const question = NameChanged() as ReactElement<{ answers: [{ onPress: () => void }] }>
+    question.props.answers[0].onPress()
+    return null
+  }
+  renderToStaticMarkup(<Keep text="Earlier and more" />)
+  // It goes on from the name that is there, so the next Enter asks nobody.
+  expect(store.drafts(ABOUT).drafts[NAME]).toEqual({ text: 'Earlier and more', from: 'Kept' })
+  // Spaces are no other name.
+  renderToStaticMarkup(<Keep text=" Earlier " />)
+  expect(store.drafts(ABOUT).drafts[NAME]).toBeUndefined()
+})
+
+test('leaving still saves what was typed here while the previous name was on its way', () => {
+  const sent = vi.spyOn(store, 'send')
+  function Field() {
+    const { writing, leave } = useOwnersName(true)
+    writing.onChange('First')
+    writing.saveShown()
+    writing.onChange('Second')
+    sent.mock.calls[0]?.[1]?.(undefined)
+    expect(store.drafts(ABOUT).drafts[NAME]).toEqual({ text: 'Second', from: 'First' })
+    leave()
+    expect(sent).toHaveBeenLastCalledWith({ owner: { call_owner: { name: 'Second', from: 'First' } } }, expect.any(Function))
+    return null
+  }
+  renderToStaticMarkup(<Field />)
+})
+
+for (const [text, from] of [['More', ''], ['Here', 'Changed']] as const) {
+  test(`leaving the field or the page skips a replacement draft, but Enter sends it (${text})`, () => {
+    const sent = vi.spyOn(store, 'send')
+    function Field() {
+      const { writing, leave } = useOwnersName(true)
+      writing.onChange('Here')
+      store.write(ABOUT, NAME, null)
+      store.write(ABOUT, NAME, text, from)
+      writing.saveTyped()
+      leave()
+      expect(sent).not.toHaveBeenCalled()
+      writing.saveShown()
+      expect(sent).toHaveBeenCalledWith({ owner: { call_owner: { name: text, from: from || null } } }, expect.any(Function))
+      return null
+    }
+    renderToStaticMarkup(<Field />)
+  })
+}

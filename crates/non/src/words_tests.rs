@@ -6,7 +6,7 @@ use serde_json::Value;
 use super::{failed, hint, not_saved, retired, summed_up, whoami};
 use crate::args::Command;
 use crate::client::{ClientError, PATIENCE};
-use crate::show::Show;
+use nonlinear_wire::Show;
 
 #[test]
 fn a_word_stays_one_word_in_a_shell() {
@@ -58,6 +58,7 @@ fn none_is_only_said_if_it_is_known() {
 #[test]
 fn an_answer_that_never_comes_says_how_to_find_out() {
     let comment = Command::Comment {
+        outside: false,
         id: "TST-1".into(),
         text: vec!["Hello".into()],
     };

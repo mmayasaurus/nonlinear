@@ -118,7 +118,7 @@ fn claim(b: &Bench, number: i64, agent: &Agent) {
 
 #[test]
 fn numbers_count_up_per_team() {
-    let b = Bench::new();
+    let b = Bench::quick();
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
     assert_eq!(b.issue("one"), "TST-1");
     assert_eq!(b.issue("two"), "TST-2");
@@ -129,7 +129,7 @@ fn numbers_count_up_per_team() {
 
 #[test]
 fn a_new_team_has_the_nine_statuses_with_triage_hidden() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let statuses: Vec<(String, String, bool)> = b
         .store
         .read(|c| {
@@ -166,7 +166,7 @@ fn a_new_team_has_the_nine_statuses_with_triage_hidden() {
 
 #[test]
 fn only_the_owner_adds_a_team() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let agent = b.agent("agent-a", "one");
     let ctx = agent.ctx();
     forbidden(b.store.add_team(&ctx, "OTH", "Other").unwrap_err());
@@ -216,7 +216,7 @@ fn a_prefix_with_digits_works_in_ids() {
 
 #[test]
 fn ids_ignore_capitals() {
-    let b = Bench::new();
+    let b = Bench::quick();
     b.issue("one");
     assert_eq!(view(&b, "tst-1").id, "TST-1");
     assert_eq!(view(&b, "  Tst-1 ").id, "TST-1");
@@ -224,7 +224,7 @@ fn ids_ignore_capitals() {
 
 #[test]
 fn an_unknown_id_says_so_plainly() {
-    let b = Bench::new();
+    let b = Bench::quick();
     assert_eq!(
         not_found(b.store.view_issue("tst-99").unwrap_err()),
         "There is no issue TST-99."
@@ -246,7 +246,7 @@ fn an_unknown_id_says_so_plainly() {
 
 #[test]
 fn an_issue_in_the_trash_says_so() {
-    let b = Bench::new();
+    let b = Bench::quick();
     b.issue("one");
     seed(&b, "UPDATE issues SET trashed_at = 1");
     let message = not_found(b.store.view_issue("TST-1").unwrap_err());
@@ -268,7 +268,7 @@ fn an_issue_in_the_trash_says_so() {
 
 #[test]
 fn a_new_issue_starts_in_to_do_with_every_field() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let parent = b.issue("parent");
     seed(
         &b,
@@ -331,7 +331,7 @@ fn a_new_issue_starts_in_to_do_with_every_field() {
 
 #[test]
 fn a_bad_new_issue_is_refused_and_uses_no_number() {
-    let b = Bench::new();
+    let b = Bench::quick();
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
     seed(
         &b,
@@ -369,7 +369,7 @@ fn a_bad_new_issue_is_refused_and_uses_no_number() {
 /// numbers after it would mean other lines than whoever wrote them thinks.
 #[test]
 fn a_done_means_line_that_is_there_twice_is_refused() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let with = |lines: &[&str]| {
         let mut new = new_issue("x");
         new.done_means = lines.iter().map(|line| (*line).into()).collect();
@@ -397,7 +397,7 @@ fn a_done_means_line_that_is_there_twice_is_refused() {
 
 #[test]
 fn a_repeated_request_makes_one_issue() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let ctx = owner_ctx();
     let first = b.store.create_issue(&ctx, new_issue("x"), false).unwrap();
     let again = b.store.create_issue(&ctx, new_issue("x"), false).unwrap();
@@ -412,7 +412,7 @@ fn a_repeated_request_makes_one_issue() {
 
 #[test]
 fn any_crew_member_may_create_comment_relate_and_label() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let a = b.agent("agent-a", "one");
     let first = b
         .store
@@ -449,7 +449,7 @@ fn any_crew_member_may_create_comment_relate_and_label() {
 
 #[test]
 fn a_comment_is_kept_as_written_and_cannot_be_blank() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("x");
     for blank in ["", "  \n\t "] {
         invalid(b.store.comment(&owner_ctx(), &id, blank).unwrap_err());
@@ -469,7 +469,7 @@ fn a_comment_is_kept_as_written_and_cannot_be_blank() {
 
 #[test]
 fn renamed_statuses_keep_their_rules() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("x");
     seed(
         &b,
@@ -489,7 +489,7 @@ fn renamed_statuses_keep_their_rules() {
 
 #[test]
 fn set_status_moves_and_keeps_the_finishing_time() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("x");
     for kind in ["done", "canceled", "duplicate"] {
         b.clock.advance(10);
@@ -522,7 +522,7 @@ fn set_status_moves_and_keeps_the_finishing_time() {
 
 #[test]
 fn set_status_is_refused_when_it_should_be() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("x");
     let a = b.agent("agent-a", "one");
     forbidden(b.store.set_status(&a.ctx(), &id, "done").unwrap_err());
@@ -543,7 +543,7 @@ fn set_status_is_refused_when_it_should_be() {
 
 #[test]
 fn blocks_cannot_go_in_a_circle() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (one, two, three) = (b.issue("a"), b.issue("b"), b.issue("c"));
     b.store.relate(&owner_ctx(), &one, "blocks", &two).unwrap();
     b.store
@@ -576,7 +576,7 @@ fn blocks_cannot_go_in_a_circle() {
 
 #[test]
 fn relations_are_recorded_once() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (one, two) = (b.issue("a"), b.issue("b"));
     b.clock.advance(10);
     b.store.relate(&owner_ctx(), &one, "related", &two).unwrap();
@@ -616,7 +616,7 @@ fn relations_are_recorded_once() {
 
 #[test]
 fn only_open_blockers_block() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let blocked = b.issue("blocked");
     let blockers: Vec<String> = ["open", "done", "canceled", "duplicate", "trashed"]
         .iter()
@@ -641,7 +641,7 @@ fn only_open_blockers_block() {
 
 #[test]
 fn a_pick_one_group_keeps_one_label() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("x");
     b.store
         .add_label(&owner_ctx(), &id, "Type › Feature")
@@ -656,7 +656,7 @@ fn a_pick_one_group_keeps_one_label() {
 
 #[test]
 fn labels_are_found_without_regard_to_capitals() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let issue = labelled(&b, &["Area › Écran", "Plain", "AREA  ›  écran ", "plain"]);
     assert_eq!(issue.labels, ["Area › Écran", "Plain"]);
     assert_eq!(count(&b, "labels"), 2);
@@ -700,7 +700,7 @@ fn labels_are_found_without_regard_to_capitals() {
 
 #[test]
 fn the_label_of_the_team_itself_comes_before_one_for_every_team() {
-    let b = Bench::new();
+    let b = Bench::quick();
     seed(
         &b,
         "INSERT INTO labels(name) VALUES('SAME');
@@ -715,14 +715,14 @@ fn the_label_of_the_team_itself_comes_before_one_for_every_team() {
 
 #[test]
 fn the_last_label_of_a_group_wins_in_a_new_issue() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let issue = labelled(&b, &["Type › Feature", "Size › Small", "Type › Bug"]);
     assert_eq!(issue.labels, ["Size › Small", "Type › Bug"]);
 }
 
 #[test]
 fn a_repeated_label_keeps_its_last_place_and_its_first_spelling() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let issue = labelled(&b, &["Size › Small", "Size › Large", " size›SMALL"]);
     assert_eq!(issue.labels, ["Size › Small"]);
     assert_eq!(count(&b, "labels"), 2);
@@ -731,7 +731,7 @@ fn a_repeated_label_keeps_its_last_place_and_its_first_spelling() {
 /// However many labels an issue gets, the team's are read once.
 #[test]
 fn the_labels_of_a_team_are_read_once_for_a_new_issue() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let labels: Vec<String> = (0..40)
         .map(|n| match n % 4 {
             0 => format!("Group {n} › One"),
@@ -760,7 +760,7 @@ fn the_labels_of_a_team_are_read_once_for_a_new_issue() {
 /// Nothing is looked up or saved for an issue that holds too much.
 #[test]
 fn an_issue_that_holds_too_much_is_refused_before_anything_else() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let many = |n: usize| (0..n).map(|n| format!("number {n}")).collect();
     let mut news = [new_issue("a"), new_issue("b"), new_issue("c")];
     news[0].labels = many(51);
@@ -781,7 +781,7 @@ fn an_issue_that_holds_too_much_is_refused_before_anything_else() {
 
 #[test]
 fn the_level_of_proof_follows_the_rules_unless_the_owner_wants_to_see() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let level = |kind: Option<&str>| {
         let mut new = new_issue("x");
         new.kind = kind.map(Into::into);
@@ -827,7 +827,7 @@ fn the_level_of_proof_follows_the_rules_unless_the_owner_wants_to_see() {
 
 #[test]
 fn outside_text_is_marked() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let mut new = new_issue("x");
     new.outside = true;
     let id = create(&b, new);
@@ -855,7 +855,7 @@ fn outside_text_is_marked() {
 
 #[test]
 fn list_puts_urgent_first_then_priority_then_oldest() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let make = |priority: u8| {
         b.clock.advance(10);
         let mut new = new_issue("x");
@@ -873,7 +873,7 @@ fn list_puts_urgent_first_then_priority_then_oldest() {
 
 #[test]
 fn list_narrows_by_team_area_claim_owner_and_limit() {
-    let b = Bench::new();
+    let b = Bench::quick();
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
     let agent = b.agent("agent-a", "one");
     let other_agent = b.agent("agent-b", "one");
@@ -957,7 +957,7 @@ fn list_narrows_by_team_area_claim_owner_and_limit() {
 
 #[test]
 fn areas_count_open_issues_by_name() {
-    let b = Bench::new();
+    let b = Bench::quick();
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
     for (team, area) in [
         ("TST", Some("Sync")),
@@ -991,7 +991,7 @@ fn areas_count_open_issues_by_name() {
 
 #[test]
 fn the_branch_name_holds_the_id() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let branch = |title: &str| view(&b, &b.issue(title)).branch_name;
     assert_eq!(
         branch("Two agents can't claim"),
@@ -1017,7 +1017,7 @@ fn the_branch_name_holds_the_id() {
 
 #[test]
 fn next_looks_up_the_newest_answer_by_index() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let a = b.agent("agent-a", "one");
     b.issue("An issue");
     let question = NewAsk {
@@ -1055,7 +1055,7 @@ fn plan(b: &Bench, sql: &str, values: impl Params) -> String {
 /// the start of each query, and the index it goes by.
 #[test]
 fn lookups_made_for_each_issue_use_an_index() {
-    let b = Bench::new();
+    let b = Bench::quick();
     b.issue("An issue");
     let statements = listen_to_reading(&b);
     view(&b, "TST-1");
@@ -1085,7 +1085,7 @@ fn lookups_made_for_each_issue_use_an_index() {
 /// among all of history.
 #[test]
 fn looking_up_the_sleeps_reads_nothing_else_of_history() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("An issue");
     // The sleeps are looked up once for each claim.
     let a = b.agent("agent-a", "family-x");
@@ -1107,7 +1107,7 @@ fn looking_up_the_sleeps_reads_nothing_else_of_history() {
 /// as closed ones pile up.
 #[test]
 fn listing_the_open_questions_reads_no_closed_one() {
-    let b = Bench::new();
+    let b = Bench::quick();
     b.issue("An issue");
     let statements = listen_to_reading(&b);
     b.store.open_asks().unwrap();
@@ -1133,7 +1133,7 @@ fn listing_the_open_questions_reads_no_closed_one() {
 /// is still open.
 #[test]
 fn what_each_reply_looks_up_about_questions_uses_an_index() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("An issue");
     b.issue("Another");
     let a = b.agent("agent-a", "one");
@@ -1222,12 +1222,37 @@ fn listen(b: &Bench) -> Arc<Mutex<Vec<String>>> {
     heard
 }
 
+#[test]
+fn an_outside_area_uses_the_first_spelling_without_sorting_the_team() {
+    let b = Bench::quick();
+    let mut new = new_issue("First");
+    new.area = Some("Here".into());
+    b.store.create_issue(&owner_ctx(), new, true).unwrap();
+    let statements = listen(&b);
+    let mut new = new_issue("Report");
+    new.area = Some("HERE".into());
+    new.outside = true;
+    let id = b.store.create_issue(&owner_ctx(), new, true).unwrap();
+    assert_eq!(view(&b, &id).area.as_deref(), Some("Here"));
+    let statements = std::mem::take(&mut *statements.lock().unwrap());
+    let sql = statements
+        .iter()
+        .find(|s| s.contains("SELECT area FROM issues"))
+        .unwrap();
+    let how = plan(&b, sql, []);
+    assert!(
+        how.contains("inside_areas (team_id=?)") && !how.contains("TEMP B-TREE"),
+        "{how}"
+    );
+}
+
 /// Every write, tick and sign does the housekeeping first, so none of it may
 /// take longer as ended claims and sessions pile up. Only an agent acting on an
 /// issue nobody has asks about ended claims, and then only that issue's.
+/// An end hook can also look up past sessions of the run it names.
 #[test]
 fn no_write_tick_or_sign_reads_what_has_ended() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("An issue");
     let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-z", "two"));
     let other = b.issue("Another");
@@ -1253,6 +1278,26 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
     b.store
         .end_claim(&owner_ctx(), &id, Some(z.id), b.shown(&id).as_ref())
         .unwrap();
+    let spot = nonlinear_core::Spot::look_up(&nonlinear_wire::Place {
+        program: "program".into(),
+        folder: b.dir.path().into(),
+        worktree: None,
+        session: Some("unknown".into()),
+        program_run: None,
+        settings: None,
+    })
+    .unwrap();
+    for report in [
+        nonlinear_core::Report::Ended,
+        nonlinear_core::Report::Cleared,
+    ] {
+        assert!(
+            !b.store
+                .report(&a.ctx(), "program", &spot, report)
+                .unwrap()
+                .known
+        );
+    }
     // Asleep, a clock set back, and then a claim that runs out.
     b.sleep(GAP + 1);
     b.store.tick().unwrap();
@@ -1298,6 +1343,9 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
         for step in plan(&b, sql, []).lines() {
             // Such as "SEARCH claims USING INDEX ...".
             let table = step.split_whitespace().nth(1).unwrap_or_default();
+            if table == "session_runs" {
+                assert!(step.contains("PRIMARY KEY (run=?)"), "{step}\n{sql}");
+            }
             if !["claims", "sessions"].contains(&table) {
                 continue;
             }
@@ -1333,7 +1381,7 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
 
 #[test]
 fn an_ended_claim_is_not_mine_unless_i_own_the_issue() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let agent = b.agent("agent-a", "one");
     let _claimed = b.issue("claimed");
     let owned = b.issue("owned and claimed");
@@ -1357,7 +1405,7 @@ fn an_ended_claim_is_not_mine_unless_i_own_the_issue() {
 
 #[test]
 fn a_duplicate_is_saved() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (one, two) = (b.issue("a"), b.issue("b"));
     b.store
         .relate(&owner_ctx(), &one, "duplicate", &two)
@@ -1403,7 +1451,7 @@ fn number(b: &Bench, sql: &str) -> i64 {
 
 #[test]
 fn history_says_what_changed() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let team = number(&b, "SELECT id FROM teams");
     assert_eq!(
         history(&b, "team.add"),
@@ -1493,7 +1541,7 @@ fn history_says_what_changed() {
 
 #[test]
 fn history_keeps_the_level_of_proof_from_before() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("x");
     b.store
         .add_label(&owner_ctx(), &id, "I want to see it")
@@ -1518,7 +1566,7 @@ fn history_keeps_the_level_of_proof_from_before() {
 
 #[test]
 fn values_that_later_tasks_set_are_read_back() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let mut new = new_issue("x");
     new.done_means = vec!["it works".into()];
     let id = create(&b, new);
@@ -1539,7 +1587,7 @@ fn values_that_later_tasks_set_are_read_back() {
 
 #[test]
 fn the_first_status_of_a_kind_is_the_one_used() {
-    let b = Bench::new();
+    let b = Bench::quick();
     // Added last, but placed before "To do" and after "In review".
     seed(
         &b,
@@ -1558,7 +1606,7 @@ fn the_first_status_of_a_kind_is_the_one_used() {
 
 #[test]
 fn an_agent_limited_to_one_team_can_still_write_in_another() {
-    let b = Bench::new();
+    let b = Bench::quick();
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
     let crew = NewCrew {
         name: "agent-a".into(),
@@ -1586,7 +1634,7 @@ fn an_agent_limited_to_one_team_can_still_write_in_another() {
 
 #[test]
 fn a_group_that_is_not_pick_one_keeps_several_labels() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("x");
     let add = |label: &str| b.store.add_label(&owner_ctx(), &id, label).unwrap();
     add("Area › One");
@@ -1622,7 +1670,7 @@ fn a_group_that_is_not_pick_one_keeps_several_labels() {
 
 #[test]
 fn branch_names_keep_other_scripts_whole() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let branch = |title: &str| view(&b, &b.issue(title)).branch_name;
     assert_eq!(branch("Crème brûlée"), "tst-1-creme-brulee");
     assert_eq!(branch("हिन्दी शीर्षक"), "tst-2-हिन्दी-शीर्षक");
@@ -1634,7 +1682,7 @@ fn branch_names_keep_other_scripts_whole() {
 
 #[test]
 fn labels_look_past_what_cannot_be_seen() {
-    let b = Bench::new();
+    let b = Bench::quick();
     for written in [
         "I want to see it \u{200d}",
         "\u{200b} I want to see it",
@@ -1665,7 +1713,7 @@ fn labels_look_past_what_cannot_be_seen() {
 
 #[test]
 fn an_area_that_cannot_be_seen_is_no_area() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let in_area = |area: &str| {
         let mut new = new_issue("x");
         new.area = Some(area.into());
@@ -1688,7 +1736,7 @@ fn an_area_that_cannot_be_seen_is_no_area() {
 
 #[test]
 fn branch_names_only_take_accents_off_plain_latin_letters() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let branch = |title: &str| view(&b, &b.issue(title)).branch_name;
     assert_eq!(branch("йод ёлка"), "tst-1-йод-ёлка");
     assert_eq!(branch("ế Ñandú ά"), "tst-2-e-nandu-ά");
@@ -1704,7 +1752,7 @@ fn branch_names_only_take_accents_off_plain_latin_letters() {
 
 #[test]
 fn the_bench_makes_a_feature_in_its_one_team() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("x");
     let issue = view(&b, &id);
     assert_eq!(issue.kind.as_deref(), Some("feature"));
@@ -1715,7 +1763,7 @@ fn the_bench_makes_a_feature_in_its_one_team() {
 
 #[test]
 fn a_limit_and_an_area_give_the_first_matches_in_order() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let make = |area: &str, priority: u8| {
         b.clock.advance(10);
         let mut new = new_issue("x");
@@ -1746,7 +1794,7 @@ fn a_limit_and_an_area_give_the_first_matches_in_order() {
 
 #[test]
 fn one_flagged_label_makes_the_whole_group_pick_one() {
-    let b = Bench::new();
+    let b = Bench::quick();
     seed(
         &b,
         "INSERT INTO labels(team_id, grp, pick_one, name) SELECT id, 'Stage', 1, 'Ours' FROM teams;
@@ -1765,7 +1813,7 @@ fn one_flagged_label_makes_the_whole_group_pick_one() {
 
 #[test]
 fn a_new_label_takes_the_setting_of_the_whole_group() {
-    let b = Bench::new();
+    let b = Bench::quick();
     // The team's own label has no flag and is the one looked at first.
     seed(
         &b,
@@ -1782,7 +1830,7 @@ fn a_new_label_takes_the_setting_of_the_whole_group() {
 
 #[test]
 fn only_labels_the_team_can_use_make_a_group_pick_one() {
-    let b = Bench::new();
+    let b = Bench::quick();
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
     seed(
         &b,
@@ -1799,7 +1847,7 @@ fn only_labels_the_team_can_use_make_a_group_pick_one() {
 
 #[test]
 fn a_group_with_all_its_labels_in_the_trash_is_new_again() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let issue = labelled(&b, &["Stage › Old", "loose"]);
     seed(&b, "UPDATE labels SET trashed_at = 1 WHERE name = 'Old'");
     // One at most, as in every new group. The one in the trash stays on: nobody sees it, and
@@ -1827,7 +1875,7 @@ fn from_outside(labels: &[&str], area: Option<&str>) -> NewIssue {
 
 #[test]
 fn an_outside_issue_cannot_make_a_label_or_an_area() {
-    let b = Bench::new();
+    let b = Bench::quick();
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
     let mut theirs = new_issue("x");
     theirs.team = Some("OTH".into());
@@ -1879,7 +1927,7 @@ fn an_outside_issue_cannot_make_a_label_or_an_area() {
 
 #[test]
 fn an_outside_issue_can_use_what_the_team_has() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let mut ours = new_issue("x");
     ours.area = Some("Log in".into());
     ours.labels = vec!["Type › Bug".into()];
@@ -1900,7 +1948,7 @@ fn an_outside_issue_can_use_what_the_team_has() {
 
 #[test]
 fn an_outside_issue_takes_the_spelling_of_the_team_area() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let in_area = |area: &str| {
         b.clock.advance(10);
         let mut new = new_issue("x");
@@ -1932,7 +1980,7 @@ fn an_outside_issue_takes_the_spelling_of_the_team_area() {
 
 #[test]
 fn a_title_that_looks_blank_is_refused() {
-    let b = Bench::new();
+    let b = Bench::quick();
     for blank in ["\u{200b}", " \u{200d} \u{3164} ", "\u{2067}\u{2069}"] {
         assert_eq!(
             invalid(refused(&b, new_issue(blank))),
@@ -1945,7 +1993,7 @@ fn a_title_that_looks_blank_is_refused() {
 
 #[test]
 fn a_title_cannot_change_which_way_text_reads() {
-    let b = Bench::new();
+    let b = Bench::quick();
     for hidden in ('\u{202a}'..='\u{202e}').chain('\u{2066}'..='\u{2069}') {
         assert_eq!(
             invalid(refused(&b, new_issue(&format!("a{hidden}b")))),
@@ -1968,7 +2016,7 @@ fn a_title_cannot_change_which_way_text_reads() {
 
 #[test]
 fn a_title_cannot_hold_control_characters() {
-    let b = Bench::new();
+    let b = Bench::quick();
     for title in ["\u{1}", "a\u{1b}[31mb", "a\tb"] {
         assert_eq!(
             invalid(refused(&b, new_issue(title))),

@@ -12,9 +12,8 @@ import { FieldAsk } from '../../parts/field-ask.tsx'
 import type { Change } from '../../wire/Change.ts'
 import type { Field } from '../../wire/Field.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
-import type { LabelView } from '../../wire/LabelView.ts'
 import { useAsked } from '../issues/claim-question.tsx'
-import { onAndOff, pickedLabels } from '../issues/edits.ts'
+import { labelInFull, onAndOff, pickedLabels } from '../issues/edits.ts'
 import { useAsSeen } from './as-seen.ts'
 import { Face, type People } from './pieces.tsx'
 import { isOnItsWay, sentFrom, type Choices, type Place, type To, type Writing } from './props.ts'
@@ -38,7 +37,6 @@ const NONE = ' none'
 const levels = { checks: 'The checks', agent: 'Another agent', owner: 'You' } as const
 const levelName = (level: string) => (Object.hasOwn(levels, level) ? levels[level as keyof typeof levels] : level)
 
-const inGroup = ({ group, name }: LabelView) => (group === null ? name : `${group} › ${name}`)
 
 /** The lines of the column stay in sight while a value is chosen: its choices hang beside it. */
 const BESIDE = 'left top'
@@ -49,7 +47,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
   const { statuses, labels, projects } = choices
   const status = statuses.find(({ name }) => name === issue.status)
   const shown = statuses.filter((one) => !one.hidden || one === status)
-  const own = labels.filter((label) => issue.labels.includes(inGroup(label))).map(({ id }) => id)
+  const own = labels.filter((label) => issue.labels.includes(labelInFull(label))).map(({ id }) => id)
   /** Before a status ends the claim of whoever has it, that is asked: as the list does it. */
   const ask = useAsked()
   const statusAt = useRef<HTMLDivElement>(null)

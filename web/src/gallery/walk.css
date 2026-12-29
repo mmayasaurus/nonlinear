@@ -1,0 +1,62 @@
+/* Only for the gallery: a window around a walk, and what a chat and small pictures could look like. */
+@layer screens {
+  .walk-window {
+    display: flex;
+    height: 100vh;
+    background: var(--side);
+    outline: none;
+  }
+  .walk-beside-it {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    max-width: 852px;
+    margin: 0 auto;
+    padding: 34px;
+    background: var(--panel);
+    --ko: var(--panel);
+  }
+
+  .walk-program {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 9px;
+    border: 1px solid var(--acc);
+    border-radius: 7px;
+    background: var(--card);
+    line-height: 1.35;
+    --ko: var(--card);
+
+    > span {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    code {
+      display: block;
+      color: var(--mut);
+    }
+  }
+  .walk-picture-page > p {
+    color: var(--mut);
+    line-height: 1.38;
+  }
+
+  .walk-talk {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    font-size: 15px;
+    line-height: 1.55;
+
+    > li:first-child {
+      align-self: flex-end;
+      max-width: 85%;
+      padding: 9px 13px 10px;
+      border-radius: 12px 12px 3px;
+      background: var(--soft);
+      --ko: var(--soft);
+    }
+  }
+}
