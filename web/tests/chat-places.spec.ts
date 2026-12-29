@@ -626,6 +626,8 @@ for (const scale of [1, 2]) {
   test(`a floating chat is as wide while it is used as it is otherwise, with ${String(scale)} dots for a pixel`, async ({ browser }) => {
     const page = await browser.newPage({ deviceScaleFactor: scale })
     await openFloating(page)
+    // Each has the width that was kept for it only once the page has been laid out.
+    await stands(page, [SECOND], ({ width }) => width > 400, 'as wide as it was kept')
     const inside = () => chat(page, SECOND).evaluate((one) => { const { left, top, width, height } = one.getBoundingClientRect(); return [left, top, width, height] })
     await line(page, SECOND).focus()
     await expect(page.locator('[data-floats][data-now]')).toHaveCount(1)
