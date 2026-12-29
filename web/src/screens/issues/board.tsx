@@ -12,8 +12,7 @@ import { groupHead, issues, rowSaid } from './words.tsx'
 import './issues.css'
 
 interface BoardProps extends RowsProps {
-  /** There is little room, so only the columns where the work is are open. */
-  isNarrow: boolean
+  room: Room
   /** What somebody opened or folded, by the ID of the column. The others are as usual. */
   open: OpenColumns
   onOpenColumns: (open: OpenColumns) => void
@@ -25,17 +24,21 @@ interface BoardProps extends RowsProps {
 
 export type OpenColumns = Readonly<Record<string, boolean>>
 
+/** How much room a board has. `little`: only the columns where the work is are open. `least`, as
+    beside a chat in the smallest window: only the one with what comes next. */
+export type Room = 'enough' | 'little' | 'least'
+
 /** What is finished is folded to a narrow strip until somebody presses it. */
-export function isColumnOpen({ id, of }: Group, open: OpenColumns, isNarrow: boolean): boolean {
-  return open[id] ?? !(of.by === 'status' && (finishes(of.kind) || (isNarrow && of.kind === 'needs_check')))
+export function isColumnOpen({ id, of }: Group, open: OpenColumns, room: Room): boolean {
+  return open[id] ?? !(of.by === 'status' && (finishes(of.kind) || (room === 'little' && of.kind === 'needs_check') || (room === 'least' && of.kind !== 'todo')))
 }
 
 /** The issues of a view as cards in columns. Each column scrolls by itself and draws only
     what is in sight. */
-export function IssueBoard({ isNarrow, open, onOpenColumns, focusOn, hidden, ...props }: BoardProps) {
+export function IssueBoard({ room, open, onOpenColumns, focusOn, hidden, ...props }: BoardProps) {
   const { groups, chosen } = props
   // What is folded can't be chosen.
-  const { around, list } = useRows({ ...props, groups: groups.filter((group) => isColumnOpen(group, open, isNarrow)) }, true)
+  const { around, list } = useRows({ ...props, groups: groups.filter((group) => isColumnOpen(group, open, room)) }, true)
   const board = useRef<HTMLDivElement>(null)
   /** The column that was opened or folded right now. What was pressed for it goes, and with
       it the focus. */
@@ -46,7 +49,7 @@ export function IssueBoard({ isNarrow, open, onOpenColumns, focusOn, hidden, ...
     turned.current = null
     const [first] = group.rows
     const buttons = [...(board.current?.parentElement?.querySelectorAll<HTMLElement>('[data-turns]') ?? [])]
-    if (first && isColumnOpen(group, open, isNarrow)) focusOn(first.id)
+    if (first && isColumnOpen(group, open, room)) focusOn(first.id)
     // One that a team hides has no strip. It is only counted, at the end.
     else (buttons.find((one) => one.dataset['turns'] === group.id) ?? buttons.find((one) => one.dataset['turns'] === ''))?.focus()
   })
@@ -55,7 +58,8 @@ export function IssueBoard({ isNarrow, open, onOpenColumns, focusOn, hidden, ...
     <Look value={{ ...props, isChoosing: chosen.size > 0 }}>
       <div
         className="issue-board"
-        data-narrow={isNarrow || undefined}
+        data-narrow={room !== 'enough' || undefined}
+        data-least={room === 'least' || undefined}
         ref={board}
         {...around}
         onKeyDown={(event) => {
@@ -68,8 +72,8 @@ export function IssueBoard({ isNarrow, open, onOpenColumns, focusOn, hidden, ...
             group={group}
             props={props}
             list={list}
-            isOpen={isColumnOpen(group, open, isNarrow)}
-            canFold={!isColumnOpen(group, {}, isNarrow) || open[group.id] !== undefined}
+            isOpen={isColumnOpen(group, open, room)}
+            canFold={!isColumnOpen(group, {}, room) || open[group.id] !== undefined}
             onTurn={(isOpen) => {
               turned.current = group
               onOpenColumns({ ...open, [group.id]: isOpen })

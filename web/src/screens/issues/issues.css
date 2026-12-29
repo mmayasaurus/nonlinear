@@ -204,6 +204,10 @@
     padding: 0 10px 10px;
   }
 
+  .issue-board[data-least] > .issue-strip {
+    flex-basis: 36px;
+  }
+
   .issue-column {
     flex: 1 1 250px;
     display: flex;
@@ -409,6 +413,22 @@
     align-items: center;
     gap: 8px;
     padding: 10px 18px;
+    container: issues-bar / inline-size;
+  }
+  /* Beside a chat in the smallest window there is only room for the icons. The names are still
+     said. */
+  @container issues-bar (max-width: 420px) {
+    .issues-bar-end .button-quiet {
+      gap: 0;
+
+      > span:not(.unseen) {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
+    }
   }
   .issues-bar-end {
     display: flex;

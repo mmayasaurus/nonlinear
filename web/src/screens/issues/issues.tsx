@@ -7,7 +7,7 @@ import { Segments } from '../../parts/segments.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { arrange, withHidden, type Group } from './arrange.ts'
-import { IssueBoard, isColumnOpen, type OpenColumns } from './board.tsx'
+import { IssueBoard, isColumnOpen, type OpenColumns, type Room } from './board.tsx'
 import { ChangeMenu } from './change-menu.tsx'
 import { ClaimQuestion } from './claim-question.tsx'
 import { DisplayMenu } from './display.tsx'
@@ -54,6 +54,8 @@ interface IssuesProps extends Omit<RowsLook, 'show' | 'words'> {
 
 /** Less than this, in pixels, and only the columns where the work is are open. */
 const NARROW = 1000
+/** And less than this, only one of them. */
+const LEAST = 420
 /** For so long, in milliseconds, what was sent from here counts as one’s own when it comes. */
 const OWN = 1_000
 
@@ -70,7 +72,7 @@ export function Issues(props: IssuesProps) {
   const mine = useRef({ sent: new Map<string, { before: IssueRow; edits: { edit: Edit; at: number }[] }>(), trashed: new Map<string, number>() })
   const [ownColumns, setOwnColumns] = useState<OpenColumns>({})
   const columns = props.open ?? ownColumns
-  const isNarrow = useNarrow(place)
+  const room = useRoom(place)
   /** The view and the columns that were asked for here last. When they come back as they were
       asked for, what shows was changed here, and by nobody else. */
   const asked = useRef<{ view?: View; columns?: OpenColumns }>({})
@@ -115,8 +117,8 @@ export function Issues(props: IssuesProps) {
   // What is folded or filtered away isn't there for anything here: it can't be chosen, and
   // nothing changes it. What is only scrolled away is.
   const seen = useMemo(
-    () => (isBoard ? groups.filter((group) => isColumnOpen(group, columns, isNarrow)) : groups),
-    [groups, isBoard, columns, isNarrow],
+    () => (isBoard ? groups.filter((group) => isColumnOpen(group, columns, room)) : groups),
+    [groups, isBoard, columns, room],
   )
   const shown = useMemo(() => seen.flatMap((group) => group.rows), [seen])
   const lines = useMemo(
@@ -129,14 +131,14 @@ export function Issues(props: IssuesProps) {
   /** Whether all that changed since the last picture was changed here: the view, the columns
       or what is searched for, and nothing else. An agent's change always brings new rows. */
   const wasHere = useRef(false)
-  const was = useRef({ rows, known, today, isNarrow, view, columns })
+  const was = useRef({ rows, known, today, room, view, columns })
   // Before the lists and what is chosen look at what shows now.
   useLayoutEffect(() => {
     const before = was.current
     wasHere.current =
-      rows === before.rows && known === before.known && today === before.today && isNarrow === before.isNarrow &&
+      rows === before.rows && known === before.known && today === before.today && room === before.room &&
       (view === before.view || view === asked.current.view) && (columns === before.columns || columns === asked.current.columns)
-    was.current = { rows, known, today, isNarrow, view, columns }
+    was.current = { rows, known, today, room, view, columns }
   })
   /** Whether it was changed or put in the trash here, and that is why it is as it is now. Not
       if an agent did something to it in the same step. And not if what was sent never came:
@@ -182,8 +184,8 @@ export function Issues(props: IssuesProps) {
   const picked = shown.filter(({ id }) => chosen.has(id))
   /** Hits of the search that a folded column keeps out of sight. */
   const folded = useMemo(
-    () => (isBoard && word !== '' ? groups.filter((group) => group.rows.length > 0 && !isColumnOpen(group, columns, isNarrow)) : []),
-    [isBoard, word, groups, columns, isNarrow],
+    () => (isBoard && word !== '' ? groups.filter((group) => group.rows.length > 0 && !isColumnOpen(group, columns, room)) : []),
+    [isBoard, word, groups, columns, room],
   )
   // The bar takes some of the room. What was chosen last may not be in sight then.
   const wasChosen = useRef(false)
@@ -282,7 +284,7 @@ export function Issues(props: IssuesProps) {
             {instead ? (
               <div className="issues-empty">{instead}</div>
             ) : isBoard ? (
-              <IssueBoard {...showing} isNarrow={isNarrow} open={columns} onOpenColumns={onOpenColumns} {...{ focusOn, hidden }} />
+              <IssueBoard {...showing} room={room} open={columns} onOpenColumns={onOpenColumns} {...{ focusOn, hidden }} />
             ) : (
               <IssueList {...showing} label={label} />
             )}
@@ -325,18 +327,18 @@ export function Issues(props: IssuesProps) {
   )
 }
 
-function useNarrow(box: RefObject<HTMLElement | null>): boolean {
-  const [isNarrow, setIsNarrow] = useState(false)
+function useRoom(box: RefObject<HTMLElement | null>): Room {
+  const [room, setRoom] = useState<Room>('enough')
   useEffect(() => {
     if (!box.current) return
     // It tells the first time too, before anything is seen.
     const watching = new ResizeObserver(([one]) => {
-      if (one) setIsNarrow(one.contentRect.width < NARROW)
+      if (one) setRoom(one.contentRect.width < LEAST ? 'least' : one.contentRect.width < NARROW ? 'little' : 'enough')
     })
     watching.observe(box.current)
     return () => {
       watching.disconnect()
     }
   }, [box])
-  return isNarrow
+  return room
 }
