@@ -67,7 +67,9 @@ impl Jobs {
             return Folder::Moved;
         }
         // A backup that is looked into stays as it was.
-        if self.app.is_only_looked_at() || self.app.store.is_going_back() {
+        let app = Arc::clone(&self.app);
+        let check = app.store.before_pause();
+        if self.app.is_only_looked_at() || check().is_err() {
             return Folder::InPlace;
         }
         self.job("housekeeping", Trouble::Housekeeping, |app| {
@@ -78,25 +80,22 @@ impl Jobs {
         });
         // Another program can have been in the middle of saving when it was tried at the
         // start. What went wrong then is in the log already.
-        attempt(&self.app, "telling the owner", false, |store| {
-            store.tell_cut_off()
-        });
-        forget_what_was_told(&self.app);
+        tell_and_mark_chats(&self.app, false);
         try_after_going_back(&self.app, false);
         let now = match catch_unwind(AssertUnwindSafe(|| self.app.store.now())) {
             Ok(now) => now,
             Err(_) => return Folder::InPlace,
         };
         self.finish_emptying(now);
-        self.look_at_the_backups(now);
-        if is_due(self.last_clearing, now, DAY) && !self.app.store.is_going_back() {
+        self.look_at_the_backups(now, &check);
+        if is_due(self.last_clearing, now, DAY) && check().is_ok() {
             self.job("clearing old replies", Trouble::OldReplies, |app| {
                 app.store.forget_old_replies()
             });
             // The owner doesn't know of any of them, so only the log has it if that fails.
             let name = "clearing away files that nobody attached";
             attempt(&self.app, name, true, |store| store.forget_unattached());
-            if !self.app.store.is_going_back() {
+            if check().is_ok() {
                 self.last_clearing = Some(now);
             }
         }
@@ -111,7 +110,7 @@ impl Jobs {
 
     /// Starts a backup if one is due, and says so if there hasn't been one for
     /// too long, whatever holds it up.
-    fn look_at_the_backups(&mut self, now: Ms) {
+    fn look_at_the_backups(&mut self, now: Ms, check: impl Fn() -> Result<(), CoreError>) {
         let (store, log) = (&self.app.store, &self.app.settings.log);
         // Time asleep doesn't count, and neither does a clock that was set.
         let passed = self.last_round.map_or(0, |last| now - last);
@@ -137,9 +136,7 @@ impl Jobs {
         // Anything else leaves what the owner was told. A server that has just
         // started doesn't know how long the Mac has been awake without a backup.
 
-        if is_due(self.newest, now, HOUR)
-            && is_due(self.last_backup, now, HOUR)
-            && !store.is_going_back()
+        if is_due(self.newest, now, HOUR) && is_due(self.last_backup, now, HOUR) && check().is_ok()
         {
             self.last_backup = Some(now);
             self.backup = Some(back_up(store, log, &self.app.live));
@@ -328,7 +325,21 @@ pub(crate) fn tell_what_was_found(app: &App) {
              that hasn't worked yet",
         );
     }
-    attempt(app, "telling the owner", true, |store| store.tell_cut_off());
+    tell_and_mark_chats(app, true);
+}
+
+fn tell_and_mark_chats(app: &App, say_so: bool) {
+    let told = attempt(app, "telling the owner", say_so, |store| {
+        store.tell_cut_off()
+    });
+    let last = app.interrupted_through.load(Ordering::SeqCst);
+    if told && last != 0 {
+        attempt(app, "saving interrupted chats", say_so, |store| {
+            store.chats_cut_off_through(last)?;
+            app.interrupted_through.store(0, Ordering::SeqCst);
+            Ok(())
+        });
+    }
     forget_what_was_told(app);
 }
 
@@ -429,7 +440,7 @@ fn attempt(
     }
     let done = catch_unwind(AssertUnwindSafe(|| work(store)));
     match &done {
-        Ok(Ok(()) | Err(CoreError::Stopping | CoreError::GoingBack)) => return true,
+        Ok(Ok(()) | Err(CoreError::GoingBack | CoreError::Stopping)) => return true,
         _ if !say_so => {}
         Ok(Err(error)) => write_down(store, log, name, error),
         Err(_) => log.line(format!("{name} crashed")),

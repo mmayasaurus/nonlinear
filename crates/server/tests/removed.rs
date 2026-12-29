@@ -925,3 +925,53 @@ fn a_folder_with_another_name_is_left_alone() {
     assert!(precious.is_dir() && logouts(&s).is_empty());
     assert_eq!(asked_the_mac(&s), 0);
 }
+
+#[test]
+fn a_lost_removal_reply_during_a_pause_can_be_asked_for_again() {
+    let s = with_trash();
+    signs_out(&s, WORKS);
+    let (second, folder) = add_used(&s, "Second");
+    let body = s.call_as_json(&json!({"window":remove(second, &[])}));
+    let send = || s.page_sends("POST /v1/call", &body);
+    let first = send().ok();
+    assert!(is_in_the_trash(&s, &folder));
+    s.store.pause_removals(false);
+    let again = send();
+    s.store.allow_removals();
+    if again.status != 503 {
+        assert_eq!(again.ok(), first);
+    }
+    assert_eq!(send().ok(), first);
+    let mut other: Value = serde_json::from_slice(&body).unwrap();
+    other["op"]["window"] = remove(CLAUDE, &[]);
+    s.page_sends("POST /v1/call", &serde_json::to_vec(&other).unwrap())
+        .refused(400);
+    assert_eq!(asked_the_mac(&s), 1);
+    assert_eq!(logouts(&s).len(), 1);
+}
+
+#[test]
+fn a_sign_out_that_succeeds_during_a_pause_is_remembered() {
+    let s = with_trash();
+    signs_out(
+        &s,
+        &format!(r#"while [ ! -f "$own/go" ]; do sleep 0.02; done; {WORKS}"#),
+    );
+    let (second, folder) = add_used(&s, "Second");
+    let left = std::thread::scope(|scope| {
+        let reply = scope.spawn(|| left_of(&s, second));
+        until("sign-out to begin", || !logouts(&s).is_empty());
+        s.store.pause_removals(false);
+        s.store.allow_removals();
+        fs::write(folder.join("go"), "").unwrap();
+        reply.join().unwrap().unwrap()
+    });
+    assert!(folder.join("signed-out").is_file());
+    assert!(!left.contains("couldn't be signed out"), "{left}");
+    assert!(!s.store.removed_accounts().unwrap()[0].signed_in);
+    assert_eq!(asked_the_mac(&s), 0);
+    let s = again(s, true);
+    until("the folder to go", || nothing_is_left(&s));
+    assert!(is_in_the_trash(&s, &folder));
+    assert_eq!(logouts(&s).len(), 1);
+}

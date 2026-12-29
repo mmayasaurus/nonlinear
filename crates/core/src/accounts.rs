@@ -441,7 +441,9 @@ impl Store {
         moves: &[AccountMove],
     ) -> Result<(), CoreError> {
         owner(ctx, "remove an AI account")?;
+        let check = self.before_pause();
         self.write(ctx, "remove_account", &(which, moves), |tx| {
+            check()?;
             changed_at_once(moves.len())?;
             let account = find(tx.conn, which)?;
             nobody_is_at_work(tx, &account)?;
@@ -472,7 +474,9 @@ impl Store {
             }
             kept.save(tx.conn)?;
             let was = said(which, &account.label);
-            tx.event("account.remove", None, was, Value::Null)
+            tx.event("account.remove", None, was, Value::Null)?;
+            // A pause during the change rolls back the crew moves too.
+            check()
         })
     }
 }

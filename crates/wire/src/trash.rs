@@ -100,6 +100,14 @@ pub struct ShownInTrash {
     pub event: i64,
 }
 
+/// Files in a chat's own folder that go with it when the trash is emptied.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ChatFolder {
+    pub files: u32,
+    pub bytes: u64,
+}
+
 /// How many things of each kind go along with something, or have a label.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
@@ -116,6 +124,9 @@ pub struct Holds {
     pub facts: u32,
     /// Of one chat: what was said in it. For everything else it is 0.
     pub messages: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub folder: Option<ChatFolder>,
 }
 
 /// Something in the trash. What only went along with it isn't a row of its own.
@@ -255,8 +266,12 @@ pub struct DecisionStays {
 pub struct Emptied {
     /// How many of the things that were chosen are gone.
     pub removed: u32,
-    /// Nothing of them is left in the database, or in the files of what was attached. If not,
-    /// see `Trash::unfinished` and `Trash::files_that_stay`.
+    /// Nothing is left in the database or among the attached files. What stays is listed
+    /// in `Trash::unfinished` and `Trash::files_that_stay`.
+    ///
+    /// When emptying chats this is also false if a chat folder stays, even from an earlier
+    /// emptying. Neither list shows these folders. Nonlinear tries again at the next start
+    /// and whenever the owner empties chats from the trash.
     ///
     /// Backups and older copies of the database still have them: see `Trash`. And some words
     /// belong to what is still there, so they stay with that:

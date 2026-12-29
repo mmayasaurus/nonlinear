@@ -1966,3 +1966,117 @@ fn an_unreadable_second_backup_folder_still_counts_as_having_backups() {
         Some("Nothing of it is left but in backups")
     );
 }
+
+/// Stop just after the writer has been taken, before or during the long part.
+fn interrupt_emptying(store: &Arc<Store>, at: &'static str, stop: bool) -> Arc<AtomicUsize> {
+    let count = Arc::new(AtomicUsize::new(0));
+    let heard = count.clone();
+    let mut once = Some(Arc::downgrade(store));
+    let listen = move |event: TraceEvent<'_>| {
+        if let TraceEvent::Stmt(statement, _) = event {
+            let sql = statement.sql();
+            if sql == "VACUUM" {
+                heard.fetch_add(1, Ordering::SeqCst);
+            }
+            if sql.contains(at)
+                && let Some(store) = once.take().and_then(|s| s.upgrade())
+            {
+                store.pause_removals(stop);
+                if !stop {
+                    store.allow_removals();
+                }
+            }
+        }
+    };
+    store
+        .with_writer(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(listen))?))
+        .unwrap();
+    count
+}
+
+#[test]
+fn a_pause_while_checking_which_files_are_needed_spares_the_attachment() {
+    let b = Bench::quick();
+    let id = b.issue(WORD);
+    let file = attach(&b, &owner_ctx(), &id, "a.csv", b"Stays");
+    let path = b.store.blob_path(&file_of(&b, file)).unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    let store = Arc::new(b.store);
+    interrupt_emptying(&store, "SELECT sha FROM sent_files WHERE at >", false);
+    assert!(!store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+    assert!(path.exists());
+    assert!(store.finish_emptying().unwrap());
+    assert!(!path.exists());
+}
+
+#[test]
+fn a_pause_while_checking_which_files_are_needed_spares_an_upload() {
+    let b = Bench::quick();
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"Mine"[..]).unwrap();
+    let path = b.store.blob_path(&sha).unwrap();
+    b.clock.advance(DAY);
+    let store = Arc::new(b.store);
+    interrupt_emptying(&store, "SELECT sha FROM sent_files WHERE at >", false);
+    let taken = store.forget_unattached();
+    assert!(path.exists());
+    assert!(matches!(taken, Err(CoreError::GoingBack)));
+    store.forget_unattached().unwrap();
+    assert!(!path.exists());
+}
+
+#[test]
+fn a_pause_before_rewriting_the_database_leaves_it_alone() {
+    for stop in [false, true] {
+        let b = Bench::quick();
+        let id = b.issue(WORD);
+        trash(&b, TrashKind::Issue, &id);
+        let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+        let store = Arc::new(b.store);
+        let count = interrupt_emptying(&store, "PRAGMA wal_checkpoint", stop);
+        let answer = store.empty_trash(&owner_ctx(), &one).unwrap();
+        assert_eq!(count.load(Ordering::SeqCst), 0);
+        assert!(!answer.finished);
+        assert!(store.has_traces().unwrap());
+    }
+}
+
+#[test]
+fn a_pause_during_the_rewrite_keeps_the_note_for_the_next_round() {
+    let b = Bench::quick();
+    let id = b.issue(WORD);
+    trash(&b, TrashKind::Issue, &id);
+    let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    let store = Arc::new(b.store);
+    let count = interrupt_emptying(&store, "VACUUM", false);
+    assert!(!store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+    assert!(store.finish_emptying().unwrap());
+    assert_eq!(count.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn a_pause_after_sign_off_keeps_the_folder_name_for_the_next_round() {
+    let b = Bench::quick();
+    let id = b.issue(WORD);
+    let folder = b.store.view_issue(&id).unwrap().branch_name;
+    let agent = works_in(&b, "agent-a", &folder, Some(&folder));
+    b.store.claim(&agent.ctx(), &id, false, &[]).unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    empty(&b, &[(TrashKind::Issue, &id)]);
+    b.store.sign_off(&agent.ctx()).unwrap();
+    let store = Arc::new(b.store);
+    interrupt_emptying(&store, "secure_delete", false);
+    let result = store.finish_emptying();
+    let kept: String = store
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT folder FROM sessions WHERE id = ?1",
+                [&agent.session],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap();
+    assert!(!kept.is_empty());
+    assert!(matches!(result, Err(CoreError::GoingBack)), "{result:?}");
+    assert!(store.finish_emptying().unwrap());
+}
