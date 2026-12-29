@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 
 export interface Env {
   BOXES: DurableObjectNamespace<Boxes>;
+  /** The fingerprint (SHA-256, 64 hex digits) of the home's key, never the key itself. */
   MAC_DOOR: string;
 }
 
@@ -70,7 +71,8 @@ const DAY_MS = 86_400_000;
 const AFTER_MIDNIGHT_GRACE_MS = 3 * 3_600_000;
 const META_FLUSH_INTERVAL_MS = 60_000;
 const LEAST_SAVE_DELAY_MS = 5_000;
-// A stranger can bring about this many saves a day and no more, however many calls there are.
+// So many saves a day come from the count of calls, however many calls strangers make. Those by time
+// are on top: at most one a minute, and one more a minute for the home's last call.
 const CALLS_PER_SAVE = 100;
 const CALL_SAVES_PER_DAY = 1_000;
 const BODY_TIMEOUT_MS = 60_000;
@@ -191,9 +193,10 @@ export function untilNextSave(savedAt: number, now: number): number {
   return Math.min(META_FLUSH_INTERVAL_MS, Math.max(LEAST_SAVE_DELAY_MS, left));
 }
 
-function randomHex64(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(32));
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+/** One of the numbers from 0 up to but not including `count`, each equally often. */
+function anyBelow(count: number): number {
+  const [chance] = crypto.getRandomValues(new Uint32Array(1));
+  return Math.floor((chance! / 2 ** 32) * count);
 }
 
 export function empty404(): Response {
@@ -278,7 +281,9 @@ async function readBody(
   let total = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const timedOut = new Promise<"timeout">((resolve) => {
-    timer = setTimeout(() => resolve("timeout"), timeoutMs);
+    timer = setTimeout(() => {
+      resolve("timeout");
+    }, timeoutMs);
   });
 
   try {
@@ -449,13 +454,14 @@ function unpackBundle(buffer: Uint8Array): Unbundled | null {
     parts.push(buffer.subarray(offset + 4, offset + 4 + partLength));
     offset += 4 + partLength;
   }
-  if (parts.length === 0) {
+  const [head, ...frames] = parts;
+  if (!head) {
     return null;
   }
 
   let first: unknown;
   try {
-    first = JSON.parse(textDecoder.decode(parts[0]!));
+    first = JSON.parse(textDecoder.decode(head));
   } catch {
     return null;
   }
@@ -463,7 +469,6 @@ function unpackBundle(buffer: Uint8Array): Unbundled | null {
     return null;
   }
 
-  const frames = parts.slice(1);
   let frameBytes = 0;
   for (const frame of frames) {
     frameBytes += frame.length;
@@ -544,9 +549,8 @@ export class Boxes extends DurableObject<Env> {
   private requestsByPlace = new Map<string, number>();
   private homeAt: number | null = null;
   private strangers = 0;
-  // Where the turns begin is up to chance, so that each place gets one even if every exchange
-  // wakes the object anew.
-  private lastPlace = randomHex64();
+  /** The last place that got a turn. A sleep forgets it. */
+  private lastPlace: string | null = null;
   private loaded = false;
   private preserveHigherCounts = false;
   private metaSavedAt = -Infinity;
@@ -1487,8 +1491,13 @@ export class Boxes extends DurableObject<Env> {
       }
     }
 
-    // Rotate so the next exchange begins just after the last place that got a turn.
-    const skip = this.lastPlace ? turns.findIndex((turn) => turn.place > this.lastPlace) : -1;
+    // Begin just after the last place that got a turn. After a sleep, chance picks among those with
+    // mail, so that each gets one even if every exchange wakes the object anew.
+    const { lastPlace } = this;
+    const skip =
+      lastPlace === null
+        ? anyBelow(turns.length)
+        : turns.findIndex((turn) => turn.place > lastPlace);
     if (skip > 0) {
       turns.push(...turns.splice(0, skip));
     }

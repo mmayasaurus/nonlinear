@@ -51,6 +51,9 @@ function look(folder: string, options?: CheckOptions): string[] {
   const { packages } = read(folder, 'package-lock.json', isLock, compare)
   const parts =
     options?.parts ?? read(folder, 'dist/.vite/parts.json', isParts, 'Run `npm run build`.')
+  if (!isParts(parts)) {
+    throw new Unusable('No shipped file was named, so nothing was looked at. Name at least one.')
+  }
 
   const problems = [...broughtIn(folder, parts), ...inPage(packages, parts)]
   const needed = new Set<string>()

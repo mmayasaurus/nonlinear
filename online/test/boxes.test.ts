@@ -1237,11 +1237,14 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
     expect(behind).toBeLessThan(60_000);
   });
 
-  it("every_place_gets_its_turn_also_if_it_sleeps_each_time", async () => {
+  // Names by chance are spread out, but nothing says that they are. Only four full pieces fit into
+  // one answer.
+  it.each([
+    { names: "spread out", places: ["1", "4", "7", "a", "d"].map((c) => c.padEnd(64, "0")) },
+    { names: "side by side", places: [1, 2, 3, 4, 5].map(hex64) },
+  ])("every_place_gets_its_turn_also_if_it_sleeps_each_time, $names", async ({ places }) => {
     const key = hex64(0xc6);
     const hash = await sha256Hex(key);
-    // Spread out as names by chance are. Only four full pieces fit into one answer.
-    const places = ["1", "4", "7", "a", "d"].map((first) => first.padEnd(64, "0"));
     for (const place of places) {
       expect((await openBox(place, [{ hash, may: "both" }])).status).toBe(204);
       for (const n of [1, 2]) {
