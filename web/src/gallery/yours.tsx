@@ -9,6 +9,10 @@ import { useWholeLook, usualWhole } from '../screens/appearance/wear.ts'
 import { Issues } from '../screens/issues/issues.tsx'
 import { usualView, type View } from '../screens/issues/view.ts'
 import { screens } from '../screens/all.ts'
+import { Preferences } from '../screens/preferences/general.tsx'
+import { emptyDraft, type IssueDraft } from '../screens/new/draft.ts'
+import { QuickAdd } from '../screens/quick/quick-add.tsx'
+import { QuickKeys, QuickShortcut, type QuickKeysProps } from '../screens/quick/quick-keys.tsx'
 import type { Saving } from '../screens/preferences/head.tsx'
 import type { Built } from '../screens/shell/screen.ts'
 import { Sidebar, useSmallWindow } from '../screens/shell/sidebar.tsx'
@@ -26,6 +30,7 @@ import type { ProjectView } from '../wire/ProjectView.ts'
 import { asked } from './asked.ts'
 import { OneIssue, type YoursTools } from './issue.tsx'
 import { known, madeUp, today } from './made-up.ts'
+import { basics, rows as madeRows } from './new-and-find-data.ts'
 import { NamesPage } from './part.tsx'
 import { asleep, dayAway, emoji, faint, favorites, fields, filled, folders, manyFonts, moreFields, onShift, ownFonts, rainy, savedLooks } from './yours-samples.ts'
 import '../screens/shell/shell.css'
@@ -405,6 +410,113 @@ function Looks() {
   )
 }
 
+const QUICK = ['⇧', '⌥', '⌘', 'N']
+
+/** The small window over any app, alone in its window: `show=quick`, with `words=` typed already. */
+function Quick() {
+  const empty = () => emptyDraft('quick', { team: 'TST', project: 1, priority: 3 })
+  const [draft, setDraft] = useState<IssueDraft>(() => ({ ...empty(), title: from.get('words') ?? '' }))
+  const [isCreating, setCreating] = useState(false)
+  const [added, setAdded] = useState<{ id: string; title: string; hasOwner: boolean } | null>(null)
+  const [refused, setRefused] = useState<string>()
+  const [isOpen, setOpen] = useState(true)
+  const [lost, setLost] = useState<readonly string[]>([])
+  const done = (one: IssueDraft) => {
+    setCreating(false)
+    setRefused(undefined)
+    setAdded({ id: 'TST-44', title: one.title.trim(), hasOwner: one.owners.length > 0 })
+    setDraft(empty())
+  }
+  useOthers({
+    lands: () => { done(draft) },
+    refuse: (says: string) => { setCreating(false); setRefused(says) },
+    lose: (id: string) => { setLost((now) => [...now, id]) },
+    open: () => { setOpen(true) },
+  })
+  const typed = draft.title.toLowerCase().split(/\s+/).filter((one) => one.length > 2)
+  if (!isOpen) return <main className="yours-quick" tabIndex={-1}><p>The small window is closed.</p></main>
+  return (
+    <main className="yours-quick">
+      <h1 className="unseen">Gallery: the small window</h1>
+      <QuickAdd
+        draft={draft}
+        onChange={(now) => { setDraft(now) }}
+        basics={basics}
+        found={madeRows.filter(({ id, title }) => !lost.includes(id) && typed.some((one) => title.toLowerCase().includes(one)))}
+        onOpenIssue={(id) => { send('open', id) }}
+        onCreate={(one, opens) => {
+          send('create', one.title, opens)
+          if (how === 'saving') setCreating(true)
+          else if (how === 'refused') setRefused('The disk of this Mac is full.')
+          else done(one)
+        }}
+        isCreating={isCreating}
+        added={added}
+        refused={refused}
+        keys={QUICK}
+        onClose={() => {
+          send('close')
+          setOpen(false)
+          setAdded(null)
+        }}
+      />
+    </main>
+  )
+}
+
+/** Its keys, in Preferences: `show=keys`. What the Mac says comes through `window.yours`. */
+function QuickKeysHere() {
+  const [keys, setKeys] = useState<readonly string[] | null>(from.has('none') ? null : QUICK)
+  const [isOpen, setOpen] = useState(false)
+  const [tried, setTried] = useState<QuickKeysProps['tried']>(null)
+  useOthers({ says: (says: 'works' | 'taken') => { setTried((now) => now && { ...now, says }) } })
+  const close = () => {
+    setOpen(false)
+    setTried(null)
+  }
+  const off = (name: string) => () => {
+    send(name)
+    setKeys(null)
+    close()
+  }
+  return (
+    <Around>
+      <Preferences
+        saving="saved"
+        name={{ value: 'Sam', onChange: () => undefined, saveTyped: () => undefined, saveShown: () => undefined, reset: () => undefined, isWritten: false }}
+        atLogin={false}
+        onAtLogin={() => undefined}
+        quick={<QuickShortcut keys={keys} onChange={() => { setOpen(true) }} onNone={off('none')} off={usualOff} />}
+        non={{ path: '~/.local/bin/non', works: true }}
+        onMoveNon={() => undefined}
+        tells={[]}
+        onTell={() => undefined}
+        mac="allowed"
+        onMac={() => undefined}
+        off={usualOff}
+      />
+      <QuickKeys
+        isOpen={isOpen}
+        tried={tried}
+        onTry={(now) => {
+          send('try', now.caps.join(''), now.code)
+          setTried({ keys: now, says: 'waiting' })
+        }}
+        onDone={() => {
+          send('done')
+          setKeys(tried?.keys.caps ?? null)
+          close()
+        }}
+        onCancel={() => {
+          send('cancel')
+          close()
+        }}
+        onOff={off('off')}
+      />
+    </Around>
+  )
+}
+
 /** The window of the app, with room for the sidebar. */
 export function Around({ children, side }: { children: ReactNode; side?: ReactNode }) {
   return (
@@ -420,6 +532,8 @@ const shows: Readonly<Record<string, { about: string; show: () => ReactNode; own
   snoozed: { about: 'All that is snoozed', show: () => <SnoozedList /> },
   favorites: { about: 'Favorites with folders, in the sidebar', show: () => <WithFavorites /> },
   look: { about: 'Appearance: theme and colors, fonts, icons and rows, saved looks', show: () => <Looks />, ownLook: true },
+  quick: { about: 'The small window over any app, for a new issue', show: () => <Quick /> },
+  keys: { about: 'The keys that open the small window', show: () => <QuickKeysHere /> },
   fields: { about: 'The fields that somebody added to a team', show: () => <FieldsOfTeam /> },
 }
 

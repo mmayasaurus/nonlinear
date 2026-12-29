@@ -1,5 +1,5 @@
 import { StatusMark } from '../../icons/marks.tsx'
-import { useRef } from 'react'
+import { useRef, type ReactNode } from 'react'
 import { Button } from '../../parts/button.tsx'
 import type { DraftState } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
@@ -45,6 +45,8 @@ export interface PreferencesProps {
   /** `null`: the Mac hasn't said yet. */
   atLogin: boolean | null
   onAtLogin: (on: boolean) => void
+  /** The keys that open the small window: a `QuickShortcut`. */
+  quick?: ReactNode
   /** Where the command `non` is. `null`: nowhere yet that agents look. */
   non: { path: string; works: boolean } | null
   /** Opens the Mac's window to choose a folder. */
@@ -60,7 +62,7 @@ export interface PreferencesProps {
 
 /** Preferences, the first page. */
 export function Preferences({
-  saving, name, nameRefused = null, atLogin, onAtLogin, non, onMoveNon, tells, onTell, mac, onMac, off,
+  saving, name, nameRefused = null, atLogin, onAtLogin, quick, non, onMoveNon, tells, onTell, mac, onMac, off,
 }: PreferencesProps) {
   const switches = useRef<HTMLDivElement>(null)
   const refused = name.isWritten && nameRefused?.name.trim() === name.value.trim() ? nameRefused.why : null
@@ -85,6 +87,7 @@ export function Preferences({
             />
           </div>
         </Setting>
+        {quick}
         <Setting
           name="The command non"
           about={<About what="What the command non is">Your agents talk to Nonlinear with it.</About>}

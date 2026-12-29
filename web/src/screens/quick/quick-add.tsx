@@ -1,0 +1,356 @@
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { usePress } from 'react-aria/usePress'
+import { FromOutside, PriorityMark, StatusMark } from '../../icons/marks.tsx'
+import { OurPortrait, Portrait } from '../../icons/portraits.tsx'
+import { capsFor, isKeyFor } from '../../keys.ts'
+import { Button } from '../../parts/button.tsx'
+import { Field } from '../../parts/field.tsx'
+import { Keys } from '../../parts/keys.tsx'
+import { Words } from '../../parts/long-words.tsx'
+import { Picker } from '../../parts/picker.tsx'
+import { Title } from '../../parts/title.tsx'
+import type { Basics } from '../../wire/Basics.ts'
+import type { IssueRow } from '../../wire/IssueRow.ts'
+import { pickedLabels } from '../issues/edits.ts'
+import { labelChoices, NO_PROJECT, ownerChoices, priorityChoices, projectChoices } from '../new/choices.tsx'
+import { intoTeam, oneLine, type IssueDraft } from '../new/draft.ts'
+import './quick.css'
+
+/** So long "TST-41 is added" stays, in milliseconds. Then the window closes. */
+const STAYS = 2_000
+/** So many of those that were found are shown. */
+const MOST = 3
+
+export interface QuickAddProps {
+  /** What stands there. As in New issue: it is kept outside with each letter, so closing loses nothing. */
+  draft: IssueDraft
+  onChange: (draft: IssueDraft) => void
+  basics: Pick<Basics, 'teams' | 'projects' | 'labels' | 'crew'>
+  /** Issues with these words. The first three are shown. */
+  found: readonly IssueRow[]
+  /** Shows it in the big window. */
+  onOpenIssue: (id: string) => void
+  /** `opens`: the big window shows it as soon as it is there, and this one closes. */
+  onCreate: (draft: IssueDraft, opens: boolean) => void
+  /** It is on its way to the server. Nothing can be written until the answer. */
+  isCreating?: boolean
+  /** The server has it. This says so for a moment, and calls `onClose`. */
+  added?: { id: string; title: string; hasOwner: boolean } | null
+  /** Why it isn't saved, in one sentence. */
+  refused?: string | undefined
+  /** The keys that open and close it from any app. */
+  keys: readonly string[] | null
+  /** Puts a text where ⌘V finds it. Without it, the page does that itself. */
+  onCopy?: (text: string) => Promise<void>
+  onClose: () => void
+}
+
+/** The small window over any app: a new issue, or an old one that is found again. It is all that is
+    in its window, and as high as it needs to be. */
+export function QuickAdd(props: QuickAddProps) {
+  const { added = null, onClose } = props
+  const box = useRef<HTMLElement>(null)
+  const close = useEffectEvent(onClose)
+  const id = added?.id
+  useEffect(() => {
+    if (id === undefined) return
+    // The field is gone, and Esc still has to arrive.
+    box.current?.focus()
+    const timer = setTimeout(() => { close() }, STAYS)
+    return () => { clearTimeout(timer) }
+  }, [id])
+  return (
+    <section
+      ref={box}
+      className="quick"
+      aria-label="New issue"
+      tabIndex={-1}
+      onKeyDown={(event) => {
+        // What opens over it, such as a list to pick from, is only in here for React, and has its own Esc.
+        if (event.key !== 'Escape' || event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return
+        event.preventDefault()
+        onClose()
+      }}
+    >
+      <div role="status">
+        {added && (
+          <div className="quick-added">
+            <StatusMark kind="done" size={30} silent />
+            <p>
+              <strong>{added.id} is added</strong>
+              <span><Words>{added.title}</Words>{/[.!?…]$/.test(added.title) ? '' : '.'}{!added.hasOwner && ' Nobody has it yet.'}</span>
+            </p>
+          </div>
+        )}
+      </div>
+      {!added && <Writing {...props} />}
+    </section>
+  )
+}
+
+// `async`, so that it is also a no if the page may not do that at all.
+const copyHere = async (text: string) => {
+  await navigator.clipboard.writeText(text)
+}
+
+function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCreate, isCreating = false, refused, keys, onCopy = copyHere }: QuickAddProps) {
+  const draft = { ...given, labels: pickedLabels(basics.labels, given.labels) }
+  const { title } = draft
+  const words = useRef<HTMLInputElement>(null)
+  const list = useId()
+  const hasWords = title.trim() !== ''
+  const found = hasWords && refused === undefined && !isCreating ? all.slice(0, MOST) : []
+  /** The one that the arrows are at. It may be gone by now, and then Enter does nothing: whoever
+      meant to open it doesn't want a new issue. */
+  const [marked, setMarked] = useState<string | null>(null)
+  const at = found.findIndex(({ id }) => id === marked)
+  const mark = found[at]
+  const [isInWords, setInWords] = useState(true)
+  const [copied, setCopied] = useState<{ text: string; worked: boolean } | null>(null)
+
+  useLayoutEffect(() => {
+    const field = words.current
+    field?.focus()
+    field?.setSelectionRange(field.value.length, field.value.length)
+  }, [])
+
+  const set = (change: Partial<IssueDraft>) => {
+    if (!isCreating) onChange({ ...draft, ...change })
+  }
+  /** Which of both ways it was tried last, for "Try again". */
+  const [opens, setOpens] = useState(false)
+  const send = (now: boolean) => {
+    if (isCreating) return
+    if (!hasWords) {
+      words.current?.focus()
+      return
+    }
+    setOpens(now)
+    onCreate(draft, now)
+  }
+
+  const onKey = (event: KeyboardEvent) => {
+    if (!event.currentTarget.contains(event.target as Node) || !isKeyFor('send', event.nativeEvent)) return
+    event.preventDefault()
+    event.stopPropagation()
+    send(true)
+  }
+  const onWordsKey = (event: KeyboardEvent & { continuePropagation: () => void }) => {
+    const { key, metaKey, ctrlKey, altKey, shiftKey, repeat } = event
+    const isPlain = !metaKey && !ctrlKey && !altKey && !shiftKey
+    if (isPlain && key === 'Enter') {
+      event.preventDefault()
+      if (repeat) return
+      if (mark) onOpenIssue(mark.id)
+      else if (marked === null) send(false)
+      else setMarked(null)
+    } else if (isPlain && (key === 'ArrowDown' || key === 'ArrowUp') && found.length > 0) {
+      event.preventDefault()
+      const to = key === 'ArrowDown' ? Math.min(at + 1, found.length - 1) : at - 1
+      setMarked(found[to]?.id ?? null)
+    } else event.continuePropagation()
+  }
+
+  // Whoever picked something goes on with the words, and Enter adds it then.
+  const goesBack = useRef(false)
+  const back = {
+    onOpenChange: (isOpen: boolean) => {
+      goesBack.current = !isOpen
+    },
+  }
+  const copy = () => {
+    onCopy(title.trim()).then(
+      () => { setCopied({ text: title, worked: true }) },
+      () => { setCopied({ text: title, worked: false }) },
+    )
+  }
+  const isCopied = copied?.worked === true && copied.text === title
+  return (
+    <div className="quick-writing" onKeyDownCapture={onKey}>
+      <div className="quick-words">
+        <OurPortrait size={34} silent />
+        <Field
+          label="What is it about?"
+          hideLabel
+          look="bare"
+          placeholder="What is it about?"
+          inputRef={words}
+          isReadOnly={isCreating}
+          value={title}
+          onChange={(now) => {
+            setMarked(null)
+            set({ title: oneLine(now) })
+          }}
+          onFocus={() => { setInWords(true) }}
+          onBlur={() => { setInWords(false) }}
+          onKeyDown={onWordsKey}
+          // As in Search: the focus stays here, and the mark moves in the list.
+          aria-controls={found.length > 0 ? list : undefined}
+          aria-autocomplete="list"
+          aria-activedescendant={mark && `${list} ${mark.id}`}
+        />
+      </div>
+      <div
+        className="quick-picks"
+        onFocusCapture={() => {
+          if (!goesBack.current) return
+          goesBack.current = false
+          words.current?.focus()
+        }}
+      >
+        <Picks draft={draft} set={set} onInto={(to) => { if (!isCreating) onChange(to) }} basics={basics} back={back} />
+      </div>
+      <p role="status" className="unseen">{found.length > 0 ? `Is it one of these? ${String(found.length)} found` : ''}</p>
+      {found.length > 0 && (
+        <div className="quick-found">
+          <p aria-hidden="true">Is it one of these?</p>
+          <div role="listbox" id={list} aria-label="Is it one of these?">
+            {found.map((issue) => (
+              <Line
+                key={issue.id}
+                id={`${list} ${issue.id}`}
+                issue={issue}
+                crew={basics.crew}
+                isMarked={issue.id === marked}
+                onOpen={() => { onOpenIssue(issue.id) }}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+      <div role="alert">
+        {refused !== undefined && (
+          <div className="quick-refused">
+            <StatusMark kind="stuck" size={20} silent />
+            <p>
+              <strong>This isn’t saved yet.</strong>
+              <br />
+              <Words>{refused}</Words> Your words stay here.
+              {copied?.worked === false && ' They couldn’t be copied. Select them, and press ⌘C.'}
+            </p>
+            <Button onPress={copy} label={isCopied ? 'Copied' : 'Copy it'}>{isCopied ? 'Copied' : 'Copy it'}</Button>
+            <Button look="primary" isPending={isCreating} onPress={() => { send(opens) }}>Try again</Button>
+          </div>
+        )}
+      </div>
+      {refused === undefined && (
+        <div className="quick-does">
+          {isCreating ? (
+            <span role="status">It is being added</span>
+          ) : mark ? (
+            <>
+              <Does keys={['Enter']}>Open {mark.id}</Does>
+              {at === 0 && <Does keys={['↑']}>Back to your words</Does>}
+            </>
+          ) : hasWords ? (
+            <>
+              {isInWords && <Does keys={['Enter']}>Add it</Does>}
+              <Does keys={capsFor('send')}>Add and open it</Does>
+              {isInWords && found.length > 0 && <Does keys={['↓']}>Open one of these</Does>}
+            </>
+          ) : null}
+          {hasWords ? (
+            <Does keys={['Esc']} isLast>Keep it for later</Does>
+          ) : (
+            <>
+              <Does keys={['Esc']}>Close it</Does>
+              {keys && <Does keys={keys} isLast>Opens and closes it</Does>}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** What a key does here. */
+function Does({ keys, isLast = false, children }: { keys: readonly string[]; isLast?: boolean; children: ReactNode }) {
+  return <span data-last={isLast || undefined}><Keys press={keys} /><span>{children}</span></span>
+}
+
+interface PicksProps {
+  draft: IssueDraft
+  set: (change: Partial<IssueDraft>) => void
+  /** Into another team: more than one thing changes. */
+  onInto: (draft: IssueDraft) => void
+  basics: QuickAddProps['basics']
+  back: { onOpenChange: (isOpen: boolean) => void }
+}
+
+function Picks({ draft, set, onInto, basics, back }: PicksProps) {
+  const { team } = draft
+  // The project says which team it is. With several teams each stands under its name.
+  const teams = basics.teams.filter(({ prefix }) => prefix === team || basics.projects.some((one) => one.team === prefix))
+  return (
+    <>
+      <Picker
+        {...back}
+        label="Project"
+        none="No project"
+        icon="folder"
+        choices={[
+          { id: NO_PROJECT, name: 'No project' },
+          ...teams.flatMap(({ prefix, name }) => projectChoices(basics.projects, prefix).map((one) => (teams.length > 1 ? { ...one, group: name } : one))),
+        ]}
+        value={draft.project}
+        onChange={(project) => {
+          const to = basics.projects.find(({ id }) => id === project)
+          onInto(to ? { ...intoTeam(draft, to.team, basics), project } : { ...draft, project: null })
+        }}
+      />
+      <Picker
+        {...back}
+        label="Priority"
+        none="Priority"
+        icon={<PriorityMark level={0} size={14} silent />}
+        choices={priorityChoices()}
+        value={draft.priority === 0 ? null : draft.priority}
+        onChange={(priority) => { set({ priority }) }}
+      />
+      <Picker
+        {...back}
+        label="Owner"
+        none="Nobody yet"
+        icon="nobody"
+        several
+        choices={ownerChoices(basics.crew, team)}
+        value={draft.owners}
+        onChange={(owners) => { set({ owners }) }}
+      />
+      <Picker
+        {...back}
+        label="Label"
+        none="Label"
+        icon="tag"
+        several
+        search="Find a label"
+        choices={labelChoices(basics.labels, team)}
+        value={draft.labels}
+        onChange={(labels) => { set({ labels: pickedLabels(basics.labels, labels, draft.labels) }) }}
+      />
+    </>
+  )
+}
+
+interface LineProps {
+  id: string
+  issue: IssueRow
+  crew: Basics['crew']
+  isMarked: boolean
+  onOpen: () => void
+}
+
+/** One that was found. The words keep the focus, and a press opens it. */
+function Line({ id, issue, crew, isMarked, onOpen }: LineProps) {
+  const { pressProps } = usePress({ onPress: onOpen, preventFocusOnPress: true })
+  const { claim } = issue
+  return (
+    <div {...pressProps} role="option" id={id} aria-selected={isMarked} tabIndex={-1} className="quick-line">
+      <StatusMark kind={issue.status_kind} size={17} />
+      <span className="quick-id">{issue.id}</span>
+      <span className="quick-title"><Title>{issue.title}</Title></span>
+      {issue.outside && <FromOutside />}
+      {claim && <Portrait name={claim.crew} face={crew.find(({ name }) => name === claim.crew)?.portrait} size={20} />}
+    </div>
+  )
+}

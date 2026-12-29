@@ -6,6 +6,16 @@
     background: var(--panel);
     --ko: var(--panel);
   }
+  /* Whatever app is in front lies below it. */
+  .yours-quick {
+    box-sizing: border-box;
+    display: grid;
+    justify-items: center;
+    align-items: start;
+    min-height: 100vh;
+    padding: 112px 16px 40px;
+    background: var(--sel);
+  }
   .yours-title {
     display: flex;
     align-items: center;

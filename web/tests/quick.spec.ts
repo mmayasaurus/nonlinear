@@ -1,0 +1,318 @@
+import { expect, test, type Page } from '@playwright/test'
+import { expectNoBarriers } from './gallery.ts'
+import { expectFocusKept, expectSent, openYours, others, sent, ZONE } from './yours.ts'
+
+test.use({ timezoneId: ZONE, viewport: { width: 960, height: 640 } })
+
+const words = (page: Page) => page.getByRole('textbox', { name: 'What is it about?' })
+const does = (page: Page) => page.locator('.quick-does')
+const option = (page: Page, name: string | RegExp) => page.getByRole('option', { name })
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const closed = (page: Page) => page.getByText('The small window is closed.')
+
+test.describe('the small window', () => {
+  test('one can type at once, and Enter adds it where the last one went', async ({ page }) => {
+    await openYours(page, 'quick')
+    await expect(words(page)).toBeFocused()
+    await expect(does(page)).toHaveText('EscClose it⇧⌥⌘NOpens and closes it')
+    await expect(button(page, 'Claims and status Project')).toBeVisible()
+    await expectNoBarriers(page)
+    await page.keyboard.type('A card jumps')
+    await expect(does(page)).toHaveText('EnterAdd it⌘EnterAdd and open it↓Open one of theseEscKeep it for later')
+    await page.keyboard.press('Enter')
+    await expectSent(page, ['create', 'A card jumps', false])
+    await expect(page.getByRole('status').filter({ hasText: 'TST-44 is added' })).toHaveText('TST-44 is addedA card jumps. Nobody has it yet.')
+    await expectNoBarriers(page)
+    // For a moment only, and then somebody is back where they were.
+    await expect(closed(page)).toBeVisible()
+  })
+
+  test('Esc closes the word that it is added, before the moment is over', async ({ page }) => {
+    await openYours(page, 'quick', { words: 'A card jumps' })
+    await page.clock.pauseAt(new Date('2026-12-16T15:00:00+01:00'))
+    await page.keyboard.press('Enter')
+    await expect(page.getByText('TST-44 is added')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(closed(page)).toBeVisible()
+  })
+
+  test('⌘Enter adds and opens it, from a picker too, and nothing is added without a word', async ({ page }) => {
+    await openYours(page, 'quick')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Meta+Enter')
+    await page.keyboard.type('   ')
+    await page.keyboard.press('Enter')
+    await expectSent(page)
+    await page.keyboard.type('A card')
+    await page.keyboard.press('Tab')
+    await expect(does(page)).toHaveText('⌘EnterAdd and open itEscKeep it for later')
+    await page.keyboard.press('Meta+Enter')
+    await expectSent(page, ['create', '   A card', true])
+  })
+
+  test('an arrow goes to what was found, and Enter opens it', async ({ page }) => {
+    await openYours(page, 'quick')
+    await page.keyboard.type('tracker labels')
+    await expect(page.getByRole('option')).toHaveCount(3)
+    await expect(does(page)).toContainText('↓Open one of these')
+    await page.keyboard.press('ArrowDown')
+    await expect(option(page, /TST-21/)).toHaveAttribute('aria-selected', 'true')
+    await expect(does(page)).toHaveText('EnterOpen TST-21↑Back to your wordsEscKeep it for later')
+    await expect(words(page)).toBeFocused()
+    await expect(words(page)).toHaveAttribute('aria-activedescendant', /TST-21$/)
+    await expectNoBarriers(page)
+    await page.keyboard.press('ArrowDown')
+    await expect(option(page, /TST-34/)).toHaveAttribute('aria-selected', 'true')
+    await expect(does(page)).toHaveText('EnterOpen TST-34EscKeep it for later')
+    // At the end it stays.
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    await expect(option(page, /TST-32/)).toHaveAttribute('aria-selected', 'true')
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowUp')
+    await expect(page.locator('[aria-selected=true]')).toHaveCount(0)
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Enter')
+    await expectSent(page, ['open', 'TST-21'])
+  })
+
+  test('whoever types on after an arrow writes a new issue again', async ({ page }) => {
+    await openYours(page, 'quick', { words: 'tracker' })
+    await page.keyboard.press('ArrowDown')
+    await expect(page.locator('[aria-selected=true]')).toHaveCount(1)
+    await page.keyboard.type(' is slow')
+    await expect(page.locator('[aria-selected=true]')).toHaveCount(0)
+    await page.keyboard.press('Enter')
+    await expectSent(page, ['create', 'tracker is slow', false])
+  })
+
+  test('if the one that Enter would open is gone, Enter adds nothing', async ({ page }) => {
+    await openYours(page, 'quick', { words: 'tracker' })
+    await page.keyboard.press('ArrowDown')
+    await expect(option(page, /TST-21/)).toHaveAttribute('aria-selected', 'true')
+    await others(page, 'lose', 'TST-21')
+    await expect(option(page, /TST-21/)).toHaveCount(0)
+    await page.keyboard.press('Enter')
+    await expectSent(page)
+    await expect(words(page)).toBeFocused()
+  })
+
+  test('a press opens one, and the words keep the focus', async ({ page }) => {
+    await openYours(page, 'quick', { words: 'tracker' })
+    await option(page, /TST-34/).click()
+    await expectSent(page, ['open', 'TST-34'])
+    await expect(words(page)).toBeFocused()
+  })
+
+  test('what was picked goes along, and then one is back at the words', async ({ page }) => {
+    await openYours(page, 'quick', { words: 'A card jumps' })
+    await button(page, 'Claims and status Project').click()
+    await page.getByRole('option', { name: 'First page' }).click()
+    await expect(words(page)).toBeFocused()
+    await page.mouse.move(5, 5)
+    await button(page, 'Nobody yet Owner').click()
+    // Whoever doesn't work in that team isn't there.
+    await expect(page.locator('.pop').getByRole('option')).toHaveText(['YYou', 'agent-b'])
+    await page.locator('.pop').getByRole('option', { name: 'agent-b' }).click()
+    await page.keyboard.press('Escape')
+    // That closed the list, and not the window.
+    await expect(words(page)).toBeFocused()
+    await expect(button(page, 'First page Project')).toBeVisible()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('status').filter({ hasText: 'TST-44' })).toHaveText('TST-44 is addedA card jumps.')
+  })
+
+  test('Esc keeps the words for later', async ({ page }) => {
+    await openYours(page, 'quick')
+    await page.keyboard.type('A card jum')
+    await page.keyboard.press('Escape')
+    await expect(closed(page)).toBeVisible()
+    await others(page, 'open')
+    await expect(words(page)).toHaveValue('A card jum')
+    await page.keyboard.type('ps')
+    await expect(words(page)).toHaveValue('A card jumps')
+  })
+
+  test('while it is on its way nothing changes, and a no keeps the words', async ({ page }) => {
+    await openYours(page, 'quick', { words: 'A card jumps', save: 'saving' })
+    await page.keyboard.press('Meta+Enter')
+    await expect(does(page)).toContainText('It is being added')
+    await page.keyboard.type('!')
+    await page.keyboard.press('Enter')
+    await expect(words(page)).toHaveValue('A card jumps')
+    await others(page, 'refuse', 'The disk of this Mac is full.')
+    await expect(page.getByRole('alert')).toContainText('This isn’t saved yet.The disk of this Mac is full. Your words stay here.')
+    await expect(words(page)).toBeFocused()
+    await expectNoBarriers(page)
+    await button(page, 'Try again').click()
+    // The way it was meant the first time.
+    await expectSent(page, ['create', 'A card jumps', true], ['create', 'A card jumps', true])
+    await others(page, 'lands')
+    await expect(page.getByText('TST-44 is added')).toBeVisible()
+    await expectFocusKept(page)
+  })
+
+  test('the words can be copied out of a window that can’t save them', async ({ page }) => {
+    await page.addInitScript(() => {
+      const kept: string[] = []
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: (text: string) => Promise.resolve(void kept.push(text)) } })
+      Object.assign(window, { kept })
+    })
+    await openYours(page, 'quick', { words: 'A card jumps', save: 'refused' })
+    await page.keyboard.press('Enter')
+    await button(page, 'Copy it').click()
+    await expect(button(page, 'Copied')).toBeVisible()
+    expect(await page.evaluate(() => (window as unknown as { kept: string[] }).kept)).toEqual(['A card jumps'])
+  })
+
+  for (const mode of ['light', 'dark']) {
+    test(`nothing is cut off with long words and a wide font, in the ${mode}`, async ({ page }) => {
+      await page.setViewportSize({ width: 480, height: 640 })
+      await openYours(page, 'quick', { words: `tracker ${'a long title '.repeat(12)}`, font: 'lexend', mode, theme: 'marigold' })
+      await page.keyboard.press('ArrowDown')
+      await expectNoBarriers(page)
+      expect(await page.locator('.quick').evaluate((box) => box.scrollWidth - box.clientWidth)).toBeLessThanOrEqual(0)
+    })
+  }
+})
+
+test.describe('its keys', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  const dialog = (page: Page) => page.getByRole('dialog', { name: 'Quick-Add shortcut' })
+  const box = (page: Page) => page.getByRole('group', { name: 'The keys' })
+  const open = async (page: Page, more: Record<string, string> = {}) => {
+    await openYours(page, 'keys', more)
+    await button(page, 'Change…').click()
+    await expect(box(page)).toBeFocused()
+  }
+
+  test('they are pressed, have to arrive once, and then they count', async ({ page }) => {
+    await openYours(page, 'keys', { none: '1' })
+    const line = page.getByRole('region', { name: 'Quick-Add shortcut' })
+    await expect(line).toContainText('None')
+    await button(page, 'Change…').click()
+    await expect(box(page)).toContainText('Press the keys you want')
+    await page.keyboard.down('Shift')
+    await page.keyboard.down('Alt')
+    await expect(box(page).getByRole('img', { name: 'Shift, Option' })).toBeVisible()
+    await page.keyboard.down('Meta')
+    await page.keyboard.press('KeyN')
+    for (const one of ['Meta', 'Alt', 'Shift']) await page.keyboard.up(one)
+    await expect(box(page).getByRole('img', { name: 'Shift, Option, Command, N' })).toBeVisible()
+    await expect(box(page)).toContainText('Now press it onceSo you know that it arrives.')
+    await expectSent(page, ['try', '⇧⌥⌘N', 'KeyN'])
+    await expectNoBarriers(page)
+    await others(page, 'says', 'works')
+    await expect(box(page)).toContainText('It worksFrom now on it opens the small window, whichever app is in front.')
+    await expectNoBarriers(page)
+    await button(page, 'Done').click()
+    await expect(dialog(page)).toHaveCount(0)
+    await expect(line).toContainText('⇧⌥⌘N')
+  })
+
+  test('after 15 seconds it says that they didn’t arrive, and each try has its own 15', async ({ page }) => {
+    await open(page)
+    await page.clock.pauseAt(new Date('2026-12-16T15:00:00+01:00'))
+    await page.keyboard.press('Shift+Control+KeyJ')
+    await expect(box(page)).toContainText('Now press it once')
+    await page.clock.runFor(14_000)
+    await expect(box(page)).toContainText('Now press it once')
+    await page.clock.runFor(1_100)
+    await expect(box(page)).toContainText('It didn’t arrive15 seconds are over. Another app may be using these keys.')
+    await button(page, 'Try again').press('Enter')
+    await expect(box(page)).toContainText('Now press it once')
+    await page.clock.runFor(14_000)
+    await expect(box(page)).toContainText('Now press it once')
+    await page.clock.runFor(1_100)
+    await expect(box(page)).toContainText('It didn’t arrive')
+    // The checker needs a clock that goes.
+    await page.clock.resume()
+    await expectNoBarriers(page)
+    // They can arrive late, too.
+    await others(page, 'says', 'works')
+    await expect(box(page)).toContainText('It works')
+    expect(await sent(page)).toEqual([['try', '⇧⌃J', 'KeyJ'], ['try', '⇧⌃J', 'KeyJ']])
+  })
+
+  for (const [press, says, text] of [
+    ['Shift+KeyN', 'One key is missing', 'Add ⌘ or ⌃. Without one of them you could no longer type this letter.'],
+    ['Meta+KeyK', 'These keys are taken', 'The Mac or another app has them already.'],
+    ['Control+Alt+KeyN', 'VoiceOver uses these keys', 'If you never use VoiceOver, you can take them all the same.'],
+  ] as const) {
+    test(`it says at once: ${says}`, async ({ page }) => {
+      await open(page)
+      await page.keyboard.press(press)
+      await expect(box(page)).toContainText(says)
+      await expect(box(page)).toContainText(text)
+      await expectSent(page)
+      await expectNoBarriers(page)
+      await button(page, 'Choose other keys…').click()
+      await expect(box(page)).toContainText('Press the keys you want')
+      await expect(box(page)).toBeFocused()
+    })
+  }
+
+  test('VoiceOver’s can be used all the same, and its name is explained', async ({ page }) => {
+    await open(page)
+    await page.keyboard.press('Control+Alt+KeyN')
+    await button(page, 'What VoiceOver is').press('Enter')
+    await expect(page.getByText(/reads out loud what is on the screen/)).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dialog(page)).toBeVisible()
+    await button(page, 'Use them anyway').press('Enter')
+    await expect(box(page)).toContainText('Now press it once')
+    await expectSent(page, ['try', '⌃⌥N', 'KeyN'])
+  })
+
+  test('the Mac can say that they are taken, and others are chosen', async ({ page }) => {
+    await open(page)
+    await page.keyboard.press('Shift+Alt+Meta+KeyN')
+    await expect(box(page)).toContainText('Now press it once')
+    await others(page, 'says', 'taken')
+    await expect(box(page)).toContainText('These keys are taken')
+    // Without a button, too: whoever is in the box presses others.
+    await page.keyboard.press('Shift+Alt+Meta+KeyJ')
+    await expect(box(page)).toContainText('Now press it once')
+    await expectSent(page, ['try', '⇧⌥⌘N', 'KeyN'], ['try', '⇧⌥⌘J', 'KeyJ'])
+  })
+
+  test('Esc and "Cancel" leave the keys as they were, and Tab gets out of the box', async ({ page }) => {
+    await open(page)
+    await page.keyboard.press('Shift+Control+KeyJ')
+    await page.keyboard.press('Escape')
+    await expect(dialog(page)).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'Quick-Add shortcut' })).toContainText('⇧⌥⌘N')
+    await expect(button(page, 'Change…')).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(box(page)).toContainText('Press the keys you want')
+    await page.keyboard.press('Tab')
+    await expect(button(page, 'Cancel')).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(dialog(page)).toHaveCount(0)
+    expect((await sent(page)).map(([what]) => what)).toEqual(['try', 'cancel', 'cancel'])
+  })
+
+  test('"Leave it off" and "None" take them away', async ({ page }) => {
+    await open(page)
+    await button(page, 'Leave it off').click()
+    await expect(dialog(page)).toHaveCount(0)
+    const line = page.getByRole('region', { name: 'Quick-Add shortcut' })
+    await expect(line.locator('kbd')).toHaveCount(0)
+    await expect(line).toContainText('None')
+    await expectSent(page, ['off'])
+  })
+
+  test('"None" on the page keeps the focus', async ({ page }) => {
+    await openYours(page, 'keys')
+    await button(page, 'None').press('Enter')
+    await expectSent(page, ['none'])
+    await expect(button(page, 'Change…')).toBeFocused()
+  })
+
+  test('nothing is changed while the server is away', async ({ page }) => {
+    await openYours(page, 'keys', { off: '1' })
+    await expectNoBarriers(page)
+    await button(page, 'Change…').click({ force: true })
+    await expect(dialog(page)).toHaveCount(0)
+  })
+})
