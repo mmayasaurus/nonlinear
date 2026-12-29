@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { expectNothingCutOff } from '../well-made.ts'
+import { toEndOfText } from '../keys.ts'
 import { asked, expectAboveKeyboard, expectForFingers, expectInSight, expectMadeForAPhone, expectOnPage, expectUncovered, inGroup, looks, meanwhile, open, press, tap, wereWriting } from './phone.ts'
 
 // "Waiting on you" on the phone, with made-up things that wait.
@@ -320,7 +321,7 @@ test('while an answer is on its way no other goes out, and what is written on st
   await page.getByRole('textbox').fill('Keep them')
   await tap(page, button(page, 'Send'))
   await button(page, 'Remove them right away').click({ force: true })
-  await page.getByRole('textbox').press('End')
+  await page.getByRole('textbox').press(toEndOfText)
   await page.getByRole('textbox').pressSequentially(', but not all')
   await meanwhile(page, 'answers')
   await expect(heading(page, IMPORT)).toBeVisible()
@@ -402,6 +403,9 @@ test('a question that goes to another group keeps the focus', async ({ page }) =
   await meanwhile(page, 'waits again')
   await expect(inGroup(page, 'On its way').filter({ hasText: 'TST-15' })).toHaveCount(1)
   await expect(page.locator('.rows h2')).toHaveText(['To answer 2', 'To check 1', 'Passed on for you 1', 'On its way 1'])
+  await expect(link).toBeFocused()
+  await meanwhile(page, 'takes')
+  await expect(page.locator('.rows h2')).toHaveText(['To answer 3', 'To check 1', 'Passed on for you 1'])
   await expect(link).toBeFocused()
 })
 
