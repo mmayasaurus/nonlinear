@@ -171,8 +171,6 @@ On the canvas page "New in 1b", from top to bottom. `…Dark` is the same screen
 | **Waiting on you** | |
 | A question; a check with its proof; sending it back | `WaitingAsk`, `WaitingCheck`, `WaitingBack`, `WaitingCheckDark`, `WaitingCheckSmall` |
 | An answer that an agent passed on; a notice of Nonlinear itself | `WaitingSaid`, `WaitingNotice`, `WaitingNoticeDark`, `WaitingSaidSmall`, `WaitingNoticeSmall` |
-| A name in a new folder; two of them among other questions; after a yes and after a no | `FolderAsk`, `FolderAskTwo`, `FolderAnswered`, `FolderAskDark`, `FolderAskSmall` |
-| The switch and all folders with their answers; none yet; the way there from "Who is there"; the notice on the Mac | `FolderSettings`, `FolderSettingsEmpty`, `FolderWay`, `FolderSettingsSmall`, `FolderNotice` |
 | **Files** | |
 | A picture with its versions; a PDF; text, and an older version | `FilePicture`, `FilePdf`, `FileText`, `FilePictureDark`, `FilePictureSmall` |
 | A web page or an SVG, shown as text; a kind that can't be shown; small: a very long text | `FileHtml`, `FileOther`, `FileLong` |
@@ -194,6 +192,9 @@ On the canvas page "New in 1b", from top to bottom. `…Dark` is the same screen
 | A chat that stopped, a plan that is used up, not signed in, a model that didn't start; dark | `ChatTroubles`, `ChatTroublesDark` |
 | Finding a chat; files that go along, and one that can't; a chat in a window of its own | `ChatSearch`, `ChatFiles`, `ChatWindow` |
 | Adding a model of this Mac; nothing there to run one | `ChatModelAdd`, `ChatNoSplash` |
+| **Names in folders** (stage 1b) | |
+| A name in a new folder; two of them among other questions; after a yes and after a no | `FolderAsk`, `FolderAskTwo`, `FolderAnswered`, `FolderAskDark`, `FolderAskSmall` |
+| The switch and all folders with their answers; none yet; the way there from "Who is there"; the notice on the Mac | `FolderSettings`, `FolderSettingsEmpty`, `FolderWay`, `FolderSettingsSmall`, `FolderNotice` |
 
 ## What is drawn for the later stages
 

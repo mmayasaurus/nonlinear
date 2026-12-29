@@ -75,7 +75,7 @@ def meanwhile(p, small=False):
     return f'<section style="flex: none; max-width: 640px; {SMALL}; line-height: 1.5"><h3 style="margin: 0; font-size: 13px; font-weight: 700">Until you answer</h3><ul style="{UL}">{line("check", "--done", "The agent can look at everything in Nonlinear.")}{line("blocked", "--mut", "It can’t claim an issue or change anything in Nonlinear.")}</ul></section>'
 WHY = "An agent has started in a new folder, and a file there says who it is. Such a file can come along with somebody else’s project. So Nonlinear asks you once."
 def asking(p, folder, small=False):
-    ways = f'<div style="flex: none; max-width: 640px; display: flex; flex-direction: column; gap: {8 if small else 9}px">{choice(YES, "The agent goes on under this name by itself.")}{choice(NO, "Nobody works under this name in this folder.")}</div>'
+    ways = f'<div style="flex: none; max-width: 640px; display: flex; flex-direction: column; gap: {8 if small else 9}px">{choice(YES, "The agent goes on under this name by itself.")}{choice(NO, "Nobody works under this name there.")}</div>'
     if small: ways = ways.replace("flex-direction: column; gap: 8px", "gap: 8px").replace('<button style="', '<button style="flex: 1; min-width: 0; ').replace("padding: 14px 16px", "padding: 8px 13px 9px")  # beside each other, so that both are in sight below a long path
     last = "" if small else note("You can change your answer at any time, under Crew and accounts.")
     return opened(p, small, ours(44 if small else 52), "Nonlinear asks you something", "", ASKED, [body_(WHY), facts(folder, small), ways, meanwhile(p, small), last])
@@ -101,7 +101,7 @@ def FolderAnswered(mode="Light"):
         return (f'<section style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px"><h2 style="margin: 0; padding: 0 2px; font-size: 16px; font-weight: 700">{head}</h2>'
                 f'<div style="flex: 1; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); --ko: var(--panel); overflow: hidden; display: flex; flex-direction: column"><div style="flex: none; padding: 12px 32px 10px; border-bottom: 1px solid var(--line)">{part("Over", [line], False)}</div>{answered(p, folder, answer, when, means)}</div></section>')
     yes = side("After “Yes, that is them”", OWN, YES, "today at 2:24 PM", "The agent there goes on under this name by itself. You don’t have to do anything.")
-    no = side("After “No”", SENT, NO, "today at 2:25 PM", "Nobody works under this name in this folder. The agent there can still look at everything in Nonlinear.")
+    no = side("After “No”", SENT, NO, "today at 2:25 PM", "Nobody works under this name there. The agent can still look at everything in Nonlinear.")
     head = '<h1 style="margin: 0; font-size: 22px; line-height: 1.2; font-weight: 700">Waiting on you: what it says after your answer</h1>'
     return wrap("Waiting on you: a name in a folder, answered", f'<main style="flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 20px">{head}<div style="flex: 1; min-height: 0; display: flex; gap: 24px">{yes}{no}</div></main>', p, 1440, 900,
                 "box-sizing: border-box; height: 100vh; overflow: hidden; padding: 28px 32px; display: flex; flex-direction: column", mode=mode)
