@@ -538,7 +538,8 @@ however long the server is away. If the server says no, it breaks with a `Refuse
   const number = await store.call({ comment: { id: 'TST-14', body } })
   ```
 - `useSend`: for forms and buttons. The callback runs once saved, even after the form goes.
-  It gets `undefined` if the answer expired. `forget` cancels after a no. A second `send` does
+  It gets `undefined` if the answer expired. `forget` cancels after a no. Call `changed` when
+  something else is written or ticked: the no goes, but not if it may have been done. A second `send` does
   nothing while saving. After a fault the same call keeps its number. If it changed, show
   `refused` before sending again. Two `call`s are two things.
   ```tsx
@@ -632,6 +633,9 @@ else wrote meanwhile may be written over without a question.
   ```tsx
   <Button off={useNotNow()} onPress={save}>Save</Button>
   ```
+- `useWhichData`, and `store.whichData()`: another number once the owner has gone back to a backup.
+  The number of an event means something else there. So whoever keeps one for later, as an "Undo"
+  does, keeps this number beside it, and sends nothing if it is another one by then.
 - `useStanding`: `here`, `away` with the time of what is on the screen, or `over`: Nonlinear was
   started again, and this window can never save anything more. `store.tryNow()` is for "Try now".
   ```tsx
@@ -705,6 +709,8 @@ halves: `npm run e2e -- --shard=1/2`, then `npx playwright test --shard=2/2`. Fo
 
 A new kind of call needs a line in `web/src/store/calls.ts`: what it answers, and whether it may
 be sent again when its answer got lost. It doesn't compile without one.
+If the server asks somebody else for the answer, such as another program, GitHub, the Mac or a
+disk, it also goes into `askOthers` there. Then nothing else in the window waits for it.
 
 **After a change to the store,** also run the random courses by hand. They break it in ways that
 nobody writes a test for: answers that come late or get lost, a server that comes back with a

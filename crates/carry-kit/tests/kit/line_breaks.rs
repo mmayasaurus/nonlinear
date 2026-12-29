@@ -238,16 +238,17 @@ fn the_kit_notices_each_break_on_a_line() {
     let mut missed = vec![];
     for (index, name) in BREAKS.iter().enumerate() {
         let number = index + 1;
-        let mut child = Stopped(
-            Command::new(&program)
-                .env_clear()
-                .env("CARRIER_HOMES", &homes)
-                .env("BREAK", number.to_string())
-                .env("CARRIER_LINES", "8")
-                .stderr(Stdio::piped())
-                .spawn()
-                .unwrap(),
-        );
+        let mut cmd = Command::new(&program);
+        cmd.env_clear()
+            .env("CARRIER_HOMES", &homes)
+            .env("BREAK", number.to_string())
+            .env("CARRIER_LINES", "8")
+            .stderr(Stdio::piped());
+        if number == 25 {
+            // Isolate the write-buffer fault from the shared pre-admission byte bound.
+            cmd.env("CARRIER_STRANGER_BYTES", "none");
+        }
+        let mut child = Stopped(cmd.spawn().unwrap());
         let line = BufReader::new(child.0.stderr.take().unwrap())
             .lines()
             .next()
