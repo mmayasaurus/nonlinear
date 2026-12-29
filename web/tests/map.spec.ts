@@ -365,6 +365,9 @@ test('a line is drawn and taken away by the keyboard alone', async ({ page }) =>
   await expect(line(page, 'TST-14', 'TST-19')).toBeVisible()
   expect(await sent(page)).toEqual([relate('TST-14', 'TST-19')])
   await expect(box(page, 'TST-19')).toBeFocused()
+  // All boxes have moved. The keys rest if the focus came to this one less than 0.4 seconds
+  // ago, and only a test is so quick that all of the above fits into that.
+  await page.waitForTimeout(450)
 
   await page.keyboard.press('Tab')
   await page.keyboard.press('Enter')
