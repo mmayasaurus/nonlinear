@@ -680,9 +680,11 @@ test('a letter is a shortcut, and leads to no row that begins with it', async ({
     Object.assign(window, { heard })
     window.addEventListener('keydown', ({ key, defaultPrevented }) => heard.push(`${key}${defaultPrevented ? ' used' : ''}`))
   })
-  for (const letter of ['c', 't', 'b', 'w', '/']) await page.keyboard.press(letter)
+  // S, P, L, A and X are for the issue itself.
+  const letters = [...Array.from('bcdefghijkmnoqrtuvwyz'), '/', '?']
+  for (const letter of letters) await page.keyboard.press(letter)
   expect(await at(page)).toBe('TST-14 due')
-  expect(await page.evaluate(() => (window as unknown as { heard: string[] }).heard)).toEqual(['c', 't', 'b', 'w', '/'])
+  expect(await page.evaluate(() => (window as unknown as { heard: string[] }).heard)).toEqual(letters)
   // X and the letters of an issue count on a cell, as on a row of the list.
   await page.keyboard.press('x')
   await expect(row(page, 'TST-14')).toHaveAttribute('aria-selected', 'true')
@@ -723,4 +725,70 @@ test('while nothing can be changed, a cell says why and stays closed, and words 
   await cell(page, 'TST-14', 'own 1').click()
   await expect(page.getByText('Not while Nonlinear doesn’t answer').filter({ visible: true }).first()).toBeVisible()
   await expect(menu(page)).toHaveCount(0)
+})
+
+// ---------- "A field of your own" ----------
+
+const dialog = (page: Page) => page.getByRole('dialog', { name: 'A field of your own' })
+const choices = (page: Page) => dialog(page).getByRole('textbox', { name: 'Name of the choice' })
+const named = (page: Page) => choices(page).evaluateAll((all) => all.map((one) => (one as HTMLInputElement).value))
+
+for (const mode of ['light', 'dark']) {
+  test(`a field of one’s own can be read, ${mode}`, async ({ page }) => {
+    const said = await open(page, { field: '', mode })
+    await dialog(page).getByRole('radio', { name: 'One choice' }).click()
+    await expectNoBarriers(page, '.dialog-frame')
+    await dialog(page).getByRole('button', { name: /^Color of/ }).click()
+    await expect(menu(page)).toBeVisible()
+    await expectNoBarriers(page, '.pop')
+    expect(said).toEqual([])
+  })
+}
+
+test('a field with choices is made with the keys alone, and it is a column at once', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: 'Add a field' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(field(page, 'What is it called?')).toBeFocused()
+  const add = dialog(page).getByRole('button', { name: 'Add the field' })
+  await expect(add).toBeDisabled()
+  await page.keyboard.insertText('Size')
+  await dialog(page).getByRole('radio', { name: 'One choice' }).focus()
+  await page.keyboard.press('Space')
+  // It still has no choice.
+  await expect(add).toBeDisabled()
+  await choices(page).first().focus()
+  await page.keyboard.insertText('Small')
+  await page.keyboard.press('Enter')
+  await expect(choices(page)).toHaveCount(2)
+  await expect(choices(page).last()).toBeFocused()
+  await page.keyboard.insertText('Big')
+  expect(await named(page)).toEqual(['Small', 'Big'])
+  // The second one goes above the first with the keys of its grip.
+  await dialog(page).getByRole('button', { name: 'Move Big' }).focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('Enter')
+  await expect.poll(() => named(page)).toEqual(['Big', 'Small'])
+  await add.focus()
+  await page.keyboard.press('Enter')
+  await expect(dialog(page)).toHaveCount(0)
+  await expect(heading(page, 'Size')).toHaveCount(1)
+  await cell(page, 'TST-14', 'own 4').click()
+  await expect(menu(page).getByRole('menuitemradio')).toHaveText([/^Big/, /^Small/])
+})
+
+test('"Cancel" keeps what was written, and a name that is taken says so', async ({ page }) => {
+  await open(page)
+  const plus = page.getByRole('button', { name: 'Add a field' })
+  await plus.click()
+  await field(page, 'What is it called?').fill('hours SAVED')
+  await expect(dialog(page).getByText('There is a field with this name already. Give it another one.')).toBeVisible()
+  await expect(dialog(page).getByRole('button', { name: 'Add the field' })).toBeDisabled()
+  await dialog(page).getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog(page)).toHaveCount(0)
+  await expect(plus).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(field(page, 'What is it called?')).toHaveValue('hours SAVED')
 })

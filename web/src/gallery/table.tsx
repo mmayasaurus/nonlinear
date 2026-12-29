@@ -6,6 +6,8 @@ import { toast, Toasts } from '../parts/toast.tsx'
 import { Issues } from '../screens/issues/issues.tsx'
 import { usualView, type Known, type View } from '../screens/issues/view.ts'
 import { allColumns, ID, TITLE } from '../screens/table/columns.ts'
+import { emptyField } from '../screens/table/field-draft.ts'
+import { FieldNew } from '../screens/table/field-new.tsx'
 import type { TableChoice } from '../screens/table/order.ts'
 import type { OwnField, OwnValue } from '../screens/table/own.ts'
 import { useTable, type CellDrafts } from '../screens/table/use-table.tsx'
@@ -74,6 +76,8 @@ export function TablePage() {
   const [table, setTable] = useState<TableChoice>(() => (from.has('all') ? { columns: [ID, TITLE, ...allColumns([...usualFields, ...moreFields]).map(({ id }) => id).filter((id) => id !== ID && id !== TITLE)].map((id) => ({ id })) } : {}))
   const [folded, setFolded] = useState<readonly string[]>([])
   const [off, setOff] = useState<string | null>(from.has('off') ? 'Not while Nonlinear doesn’t answer' : null)
+  const [isAdding, setIsAdding] = useState(from.has('field'))
+  const [field, setField] = useState(emptyField)
   const [isTable, setIsTable] = useState(true)
   const drafts = useMadeUpDrafts()
 
@@ -101,7 +105,7 @@ export function TablePage() {
   })
   const another = useTable({
     view, onView: setView, table, onTable: setTable, folded, onFolded: setFolded, fields, drafts,
-    onAddField: () => { toast({ text: 'This would open “A field of your own”' }) },
+    onAddField: () => { setIsAdding(true) },
     onAddChoice: ({ name }) => {
       toast({ text: `This would lead to the choices of “${name}”` })
     },
@@ -138,6 +142,16 @@ export function TablePage() {
           onEdit={edit}
           onTrash={(ids) => {
             setRows((now) => now.filter(({ id }) => !ids.includes(id)))
+          }}
+        />
+        <FieldNew
+          team="Test team" isOpen={isAdding} draft={field} onDraft={setField} taken={fields.map(({ name }) => name)}
+          onClose={() => { setIsAdding(false) }}
+          onAdd={(made) => {
+            const id = Math.max(0, ...fields.map((one) => one.id)) + 1
+            setFields([...fields, { ...made, id, team: 'TST', position: id, choices: made.choices.map((one, i) => ({ ...one, id: id * 10 + i, position: i })) }])
+            setIsAdding(false)
+            setField(emptyField)
           }}
         />
       </main>
