@@ -1,6 +1,8 @@
 # Online copy
 
 One Cloudflare Worker with one SQLite Durable Object, speaking `carry/1` for boxes (`box`, `app`, `wait`).
+It has no logs, lines or rooms. `about` doesn't name them, `carry-kit` says "not looked at" for
+them, and whoever reads asks with `after` instead.
 
 ## Tests
 

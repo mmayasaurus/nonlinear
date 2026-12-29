@@ -409,6 +409,52 @@ describe("door: auth, 404 shape, CORS, about, headers and hygiene", () => {
     ]);
   });
 
+  it("logs_rooms_and_lines_are_refused_and_their_fields_passed_over", async () => {
+    const place = hex64(1);
+    const key = hex64(0x61);
+    const hash = await sha256Hex(key);
+    const put = (kind: string, door: object) =>
+      SELF.fetch(`${URL_BASE}/v1/place/${place}`, {
+        method: "PUT",
+        headers: bearer(HOME_KEY),
+        body: JSON.stringify({ kind, doors: [{ hash, may: "both", ...door }] }),
+      });
+    for (const kind of ["log", "room"]) {
+      const refused = await put(kind, {});
+      expect(refused.status, kind).toBe(400);
+      expect(await refused.json(), kind).toEqual({ why: "This carrier has only boxes." });
+    }
+
+    // What a home may say to a carrier with logs and rooms does no harm to a box.
+    const more = { most: 5, person: hex64(9), first: { series: 1, n: 2 } };
+    expect((await put("box", more)).status).toBe(204);
+    const step = makeFrame(makeHead(place, "to_phone", 1, 1));
+    const exchanged = await SELF.fetch(`${URL_BASE}/v1/exchange`, {
+      method: "POST",
+      headers: bearer(HOME_KEY),
+      body: packBundle({ live: { per_second: 20, per_day: null } }, [step]),
+    });
+    expect(exchanged.status).toBe(200);
+    const down = unpackBundle(new Uint8Array(await exchanged.arrayBuffer()));
+    expect(down.first.not_taken).toEqual([]);
+    const after = await SELF.fetch(`${URL_BASE}/v1/place/${place}/after/0/0`, {
+      headers: bearer(key),
+    });
+    expect(after.status).toBe(200);
+    expect(unpackBundle(new Uint8Array(await after.arrayBuffer())).frames).toEqual([step]);
+
+    // The address of a line gives the 404 that everybody gets, to somebody with a key too.
+    const nowhere = await snapshot(await SELF.fetch(`${URL_BASE}/v1/nothing`));
+    for (const headers of [{}, bearer(key), bearer(HOME_KEY)]) {
+      const line = await SELF.fetch(`${URL_BASE}/v1/line`, {
+        headers: { ...headers, upgrade: "websocket" },
+      });
+      expect(line.webSocket ?? null).toBeNull();
+      expect(await snapshot(line)).toEqual(nowhere);
+    }
+    expect(nowhere.status).toBe(404);
+  });
+
   it("headers_of_the_apps_files_match_carry_1_and_policy", () => {
     const lines = headersRaw
       .split(/\r?\n/)

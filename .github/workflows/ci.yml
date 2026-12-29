@@ -48,9 +48,9 @@ jobs:
       - run: scripts/rust-part.sh --check
       - run: scripts/test-guards.sh
       # Scans crates/app/pages (skipping generated licenses.html) and quoted strings across all
-      # crate sources and web/src. carry-kit is a carrier test harness with .example URLs; linear
-      # is not wired into the app yet.
-      - run: scripts/check-addresses.sh crates/app/pages --skip crates/carry-kit/src --skip crates/linear/src --source crates/*/src web/src
+      # crate sources, web/src and online/src. carry-kit is a carrier test harness with .example
+      # URLs; linear is not wired into the app yet.
+      - run: scripts/check-addresses.sh crates/app/pages --skip crates/carry-kit/src --skip crates/linear/src --source crates/*/src web/src online/src
 
   licenses:
     needs: guards

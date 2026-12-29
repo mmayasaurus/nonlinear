@@ -329,11 +329,15 @@ Do it in this order:
   "not_taken": [{ "frame": 0, "why": "too_big" }], "more": false }
 ```
 
-- `now`: your clock. `strangers`: how many requests got the 404 and how many
-  lists got the 1008 since you last started. A carrier that sleeps between calls
-  and writes no row for strangers may miss slow ones (slower than about every ten
-  seconds), because it sleeps before a valid call saves the count. Only fast ones
-  can use up a day.
+- `now`: your clock. `strangers`: how many requests that reached the store got
+  the 404 and how many lists got the 1008 since you last started. A carrier may
+  refuse a bad path, a missing or malformed key or a wrong home key in front of
+  its store, without waking it. It doesn't count those here. They still count
+  toward what the service around it allows in a day. A carrier that sleeps
+  between calls and writes no row for strangers may also miss slow ones (slower
+  than about every ten seconds), because it sleeps before a valid call saves the
+  count. `about` still gives the home the count of each place and, where the
+  carrier knows it, how much of the day is used.
 - `looking`: the places at which somebody asked with `looking=1` in the last 30 seconds, or is
   waiting now with it. Count each door separately.
 - `not_taken`: which frame, counted from 0, and why: `no_place` (not there, closed, or not this
