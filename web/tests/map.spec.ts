@@ -299,9 +299,12 @@ test('a new map leaves the box where it is that somebody looks at', async ({ pag
   await open(page)
   await box(page, 'TST-17').focus()
   const before = await box(page, 'TST-17').boundingBox()
-  // More rows above it, so that it has another place on the map.
-  await agent(page, 'TST-40', { blocked_by: ['TST-21'] })
-  await expect(box(page, 'TST-40')).toBeAttached()
+  // More boxes above it, so that it has another place on the map.
+  const added = ['TST-40', 'TST-41', 'TST-42', 'TST-43']
+  await page.evaluate((ids) => {
+    window.mapped.give({ rows: window.mapped.rows.map((row) => (ids.includes(row.id) ? { ...row, blocked_by: ['TST-21'] } : row)) })
+  }, added)
+  await expect(note(page)).toContainText('9 other issues can follow.')
   const after = await box(page, 'TST-17').boundingBox()
   expect(Math.abs((after?.x ?? 0) - (before?.x ?? 0))).toBeLessThan(2)
   expect(Math.abs((after?.y ?? 0) - (before?.y ?? 0))).toBeLessThan(2)
@@ -425,6 +428,7 @@ test('closer and further away, and the credit leads outside of the window', asyn
   await credit.click()
   expect((await page.evaluate(() => window.mapped.links)).join()).toMatch(/^https:\/\/reactflow\.dev/)
   expect(page.url()).toBe(here)
+  expect(page.context().pages()).toHaveLength(1)
 })
 
 test('1,000 lines among 5,000 issues are drawn quickly, and the window never stands still', async ({ page }) => {
@@ -493,12 +497,23 @@ test('a map with thousands of boxes moves smoothly', async ({ page }) => {
 test('only the last question counts, however quickly they come', async ({ page }) => {
   await open(page, { rows: '5000', lines: '3000' })
   const steps = await note(page).locator('h2').textContent()
-  await page.evaluate(() => {
+  /** Everything that the head of the map said meanwhile. */
+  const seen = await page.evaluate(async () => {
+    const seen = new Set<string>()
+    const look = () => { seen.add(document.querySelector('.map-note h2')?.textContent ?? '') }
+    const watching = new MutationObserver(look)
+    watching.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true })
     const [steps, days] = document.querySelectorAll<HTMLElement>('.map-longest [role=radio]')
-    for (const one of [days, steps, days, steps, days, steps]) one?.click()
+    for (const one of [days, steps, days, steps]) {
+      one?.click()
+      await new Promise((done) => setTimeout(done))
+    }
+    while (document.querySelector('.map-ground[aria-busy=true]')) await new Promise((done) => setTimeout(done, 10))
+    watching.disconnect()
+    return [...seen]
   })
-  await expect(page.locator('.map-ground[aria-busy=true]')).toHaveCount(0)
-  await expect(note(page).locator('h2')).toHaveText(steps ?? '')
+  // The answer about days came in between, and nobody wanted it any more.
+  expect(seen).toEqual([steps])
   await page.evaluate(() => {
     const [steps, days] = document.querySelectorAll<HTMLElement>('.map-longest [role=radio]')
     for (const one of [days, steps, days]) one?.click()

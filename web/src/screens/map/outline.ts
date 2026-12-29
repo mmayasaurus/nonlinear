@@ -30,6 +30,8 @@ export interface Outline {
   boxes: Box[]
   ties: (Tie & { isChain: boolean })[]
   chain: Chain
+  /** What its length counts. Whoever asked for the other one sees this until that is there. */
+  measure: Measure
   /** How many can follow, sooner or later, once the first one of the chain is finished. */
   follow: number
   circles: string[][]
@@ -103,6 +105,7 @@ export function outline(all: readonly Knot[], shown: readonly Pick<Knot, 'id'>[]
       from, to, isChain: steps.has(from) && steps.get(to) === (steps.get(from) ?? 0) + 1,
     }))),
     chain,
+    measure,
     follow: first === undefined ? 0 : waiting(first, after),
     circles: inCircles.filter((circle) => circle.some((id) => pieces.some((piece) => piece.includes(id)) || inView.has(id))),
     cut,

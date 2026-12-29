@@ -1,6 +1,5 @@
 import { Button } from '../../parts/button.tsx'
 import { Words } from '../../parts/long-words.tsx'
-import type { Measure } from './chain.ts'
 import type { LinkedRow } from './links.ts'
 import type { Outline } from './outline.ts'
 import { chainHead, chainNote, circleSaid } from './said.ts'
@@ -9,8 +8,8 @@ import { chainHead, chainNote, circleSaid } from './said.ts'
 const FEW = 3
 
 /** What holds up the most, in words, over the map. */
-export function Note({ map, measure, first, isWorking, onAll }: { map: Outline; measure: Measure; first: LinkedRow | undefined; isWorking: boolean; onAll: () => void }) {
-  const { chain, cut, circles } = map
+export function Note({ map, first, isWorking, onAll }: { map: Outline; first: LinkedRow | undefined; isWorking: boolean; onAll: () => void }) {
+  const { chain, measure, cut, circles } = map
   const [most] = cut
   const hasChain = chain.ids.length > 0
   return (

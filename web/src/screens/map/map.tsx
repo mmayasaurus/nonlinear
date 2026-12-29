@@ -174,12 +174,12 @@ export function IssueMap(props: IssueMapProps) {
     flow.current?.setViewport({ x: note && pane ? note.left - pane.left : 28, y: note && pane ? note.bottom - pane.top + 28 : 28, zoom: 1 }).catch(() => undefined)
     if (first !== undefined) reveal(first)
   }
-  const drawn = useRef<{ places: Places | null; longestBy: Measure }>({ places: null, longestBy })
+  const drawn = useRef<{ places: Places | null; measure: Measure }>({ places: null, measure: longestBy })
   const settle = useEffectEvent(() => {
     const before = drawn.current
     if (!now || before.places === now.places) return
-    drawn.current = { places: now.places, longestBy }
-    if (!before.places || before.longestBy !== longestBy) {
+    drawn.current = { places: now.places, measure: now.map.measure }
+    if (!before.places || before.measure !== now.map.measure) {
       toStart()
       return
     }
@@ -210,6 +210,9 @@ export function IssueMap(props: IssueMapProps) {
   const land = useEffectEvent(() => {
     if (!landing || landing === landed.current || !order.includes(landing.id) || isWorking) return
     landed.current = landing
+    // Whoever went somewhere else meanwhile stays there.
+    const has = document.activeElement
+    if (has && has !== document.body && has.tagName !== 'MAIN' && !has.closest('.map-note, .issues-empty, .pop')) return
     focusOn(landing.id)
   })
   useEffect(() => {
@@ -218,8 +221,6 @@ export function IssueMap(props: IssueMapProps) {
 
   // ---------- Lines ----------
 
-  const isDrawn = useRef(false)
-  const isGivenUp = useRef(false)
   const send = (op: MapOp) => {
     if ('edit' in op) own.noteSent(op.edit)
     onSend(op)
@@ -240,7 +241,7 @@ export function IssueMap(props: IssueMapProps) {
   }
   const onEnd = (_: unknown, { toNode }: FinalConnectionState) => {
     setFrom(null)
-    if (from === null || !toNode || toNode.id === from || isGivenUp.current) return
+    if (from === null || !toNode || toNode.id === from) return
     draw({ from, to: toNode.id })
   }
   const untie = (tie: Tie) => {
@@ -290,9 +291,9 @@ export function IssueMap(props: IssueMapProps) {
       const next = stepFrom(places, map.ties, id, key)
       if (next !== null) {
         event.preventDefault()
-        // It may be far out of sight. So it is drawn first, and then it gets the focus.
+        // It may be far out of sight. So it is drawn first, and then it gets the focus. With that
+        // the map moves to it.
         flushSync(() => { goTo(next) })
-        reveal(next)
         const box = find(next)
         if (box) box.focus({ preventScroll: true })
         else focusOn(next)
@@ -306,7 +307,6 @@ export function IssueMap(props: IssueMapProps) {
   const giveUp = useEffectEvent((event: globalThis.KeyboardEvent) => {
     if (event.key !== 'Escape' || from === null) return
     event.stopPropagation()
-    isGivenUp.current = true
     setFrom(null)
   })
   useEffect(() => {
@@ -326,6 +326,7 @@ export function IssueMap(props: IssueMapProps) {
   /** The boxes of the last picture. One of which nothing changed stays the same object, and React
       Flow doesn't draw it anew. */
   const [made] = useState(() => new Map<string, BoxNode>())
+  if (made.size > 2 * order.length + 100) made.clear()
   const nodes = useMemo(() => {
     if (!map) return []
     const boxes = new Map(map.boxes.map((box) => [box.id, box]))
@@ -386,10 +387,8 @@ export function IssueMap(props: IssueMapProps) {
   useEffect(() => {
     latest.current = onOpen
   })
-  const opens = useCallback((id: string) => {
-    // Not if somebody drew a line, and let it go where it began.
-    if (!isDrawn.current) latest.current(id)
-  }, [])
+  // A line that is let go where it began is no press: what takes the line lies over the box then.
+  const opens = useCallback((id: string) => { latest.current(id) }, [])
   const boxes = useMemo(() => ({ known, onOpen: opens, onMore, onLines }), [known, opens, onMore, onLines])
 
   // ---------- The credit ----------
@@ -457,10 +456,6 @@ export function IssueMap(props: IssueMapProps) {
                 goTo(id)
                 if (target.matches(':focus-visible')) reveal(id)
               }}
-              onPointerDownCapture={() => {
-                isDrawn.current = false
-                isGivenUp.current = false
-              }}
               onClickCapture={(event) => {
                 const link = (event.target as Element).closest<HTMLAnchorElement>('.react-flow__attribution a')
                 if (!link) return
@@ -470,7 +465,7 @@ export function IssueMap(props: IssueMapProps) {
               }}
             >
               <p id="map-how" className="unseen">The arrow to the right goes to what waits, and the one to the left to what holds it up. Down and up go through all of them.</p>
-              {map && <Note map={map} measure={longestBy} first={byId.get(map.chain.ids[0] ?? '')} isWorking={isWorking} onAll={() => {
+              {map && <Note map={map} first={byId.get(map.chain.ids[0] ?? '')} isWorking={isWorking} onAll={() => {
                 setIsAll(true)
                 if (stop.id !== null) setLanding({ id: stop.id })
               }} />}
@@ -506,10 +501,7 @@ export function IssueMap(props: IssueMapProps) {
                     connectionRadius={1}
                     connectionDragThreshold={6}
                     connectionLineComponent={LineDrawn}
-                    onConnectStart={(_, { nodeId }) => {
-                      isDrawn.current = true
-                      setFrom(nodeId)
-                    }}
+                    onConnectStart={(_, { nodeId }) => { setFrom(nodeId) }}
                     onConnectEnd={onEnd}
                     onEdgeClick={({ clientX, clientY }, { source, target }) => {
                       const ground = around.current?.querySelector('.map-ground')?.getBoundingClientRect()
