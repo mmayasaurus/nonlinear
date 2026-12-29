@@ -475,7 +475,9 @@ test('a menu that has closed gives the focus back to nobody who has gone on mean
   await page.keyboard.press('Escape')
   await expect(page.locator('body')).toHaveAttribute('data-went', 'LIN-2')
   await expect(line(page, 'LIN-2')).toBeFocused()
-  expect(await inSight(page, 'LIN-2')).toBe(true)
+  // It is far down there, and not still where it was.
+  await expect(line(page, 'LIN-60')).toBeVisible()
+  await expect.poll(() => inSight(page, 'LIN-2')).toBe(true)
 })
 
 test('of two menus that close before the next picture, the later one gives the focus back', async ({ page }) => {
@@ -538,8 +540,10 @@ test('a menu in a small window takes nobody back who has gone on after it and th
     // React Aria looks with the next picture whether the focus has left the small window.
     await page.clock.runFor(50)
   }
-  // From here no picture comes. Somebody goes on to something in the small window, and that is gone.
+  // From here no picture comes. Both menus close, and what is left is the small window itself.
+  // Somebody goes on to something in there, and that is gone.
   await page.keyboard.press('Enter')
+  await expect(page.getByRole('menu')).toHaveCount(0)
   await expect(pop(page)).toHaveCount(1)
   await page.evaluate(() => {
     const other = document.querySelector('.popup')?.appendChild(document.createElement('button'))
@@ -608,6 +612,7 @@ test('that is so from the first moment, before a picture has shown it', async ({
   expect(wasOpen).toBe(true)
   await expect(pop(page)).toHaveCount(0)
   await expect(line(page, 'LIN-61')).toBeFocused()
+  await expect.poll(() => inSight(page, 'LIN-61')).toBe(true)
 })
 
 test('what somebody has written stays, and its line comes back into sight', async ({ page }) => {
