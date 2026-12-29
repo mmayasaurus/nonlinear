@@ -1321,7 +1321,7 @@ fn dropped(kind: &str, id: &str, value: &Value) -> Vec<(String, String)> {
     let mut ids = vec![(raw_of(kind).to_owned(), id.to_owned())];
     let content = match kind {
         "documents" => value["documentContentId"].as_str(),
-        "issues" | "projects" => value["documentContent"]["id"].as_str(),
+        "issues" | "projects" | "milestones" => value["documentContent"]["id"].as_str(),
         _ => None,
     };
     if let Some(content) = content {

@@ -5435,3 +5435,39 @@ fn rejected_import_does_not_grow_wal_before_takes_changes() {
         "GoingBack keep_raw mutated WAL from {before} to {after_raw} bytes"
     );
 }
+
+#[test]
+fn comments_on_the_text_of_a_milestone_go_with_its_project() {
+    // The comment names only the text, which has an ID of its own.
+    let comments = page(
+        "comments",
+        vec![(
+            "mc",
+            json!({"id":"mc","documentContentId":"mt","body":"Words","quotedText":"Vanishing"}),
+        )],
+    );
+    let milestones = page(
+        "milestones",
+        vec![(
+            "m",
+            json!({"id":"m","project":{"id":"p"},"documentContent":{"id":"mt"}}),
+        )],
+    );
+    // The milestone can also come only after its project has gone.
+    for milestone_first in [true, false] {
+        let b = Bench::empty();
+        let s = &b.store;
+        s.import(&owner_ctx(), with_project()).unwrap();
+        s.keep_raw(&owner_ctx(), &comments).unwrap();
+        if milestone_first {
+            s.keep_raw(&owner_ctx(), &milestones).unwrap();
+        }
+        let p = s.view_issue(ID).unwrap().project.unwrap();
+        trash(&b, TrashKind::Project, p);
+        empty(&b, &[(TrashKind::Project, &p)]);
+        assert_eq!(s.keep_raw(&owner_ctx(), &milestones).unwrap(), 1);
+        assert!(s.raw("milestones").unwrap().is_empty());
+        assert!(s.raw("comments").unwrap().is_empty());
+        assert_eq!(s.keep_raw(&owner_ctx(), &comments).unwrap(), 1);
+    }
+}
