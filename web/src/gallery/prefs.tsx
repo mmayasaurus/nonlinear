@@ -192,6 +192,7 @@ const inTrash: InTrash = {
     thrown('fact', '8', 'The build needs last year’s tools', now - 9 * DAY, { fact: 'learned', author: 'agent-b' }),
   ],
   in_backups_until: now + 365 * DAY,
+  backup_folder_unreadable: false,
   other_copies: Number(asked.get('copies') ?? '0'),
   unfinished: false,
   files_that_stay: { sent_again: 0, maybe_of_a_newer_copy: 0 },

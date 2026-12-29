@@ -120,7 +120,7 @@ const thrown = ['An older layout', 'A second try', 'Written twice'].map((title, 
 function RealTrash() {
   return (
     <Trash
-      trash={{ items: thrown, in_backups_until: null, other_copies: 0, unfinished: false, files_that_stay: { sent_again: 0, maybe_of_a_newer_copy: 0 }, files_may_stay_longer: [] }}
+      trash={{ items: thrown, in_backups_until: null, backup_folder_unreadable: false, other_copies: 0, unfinished: false, files_that_stay: { sent_again: 0, maybe_of_a_newer_copy: 0 }, files_may_stay_longer: [] }}
       puttingBack={[]}
       onPutBack={nothing}
       onEmpty={nothing}

@@ -1071,7 +1071,7 @@ async fn the_trash_stops_a_chat_and_only_emptying_takes_its_empty_folder() {
 }
 
 #[tokio::test]
-async fn a_start_clears_only_empty_numbered_folders_and_never_follows_a_link() {
+async fn a_start_keeps_folders_without_a_record_and_never_follows_a_link() {
     use std::fs;
     use std::os::unix::fs::symlink;
     let (s, _) = window();
@@ -1082,10 +1082,27 @@ async fn a_start_clears_only_empty_numbered_folders_and_never_follows_a_link() {
     fs::write(s.file("chats/3/kept"), "stay").unwrap();
     symlink(s.file("chats/1"), s.file("chats/5")).unwrap();
     let s = s.again();
-    assert!(!s.file("chats/2").exists());
-    for name in ["1", "3/kept", "04", "other", "5"] {
+    for name in ["1", "2", "3/kept", "04", "other", "5"] {
         assert!(s.file(&format!("chats/{name}")).exists());
     }
+}
+
+#[tokio::test]
+async fn emptying_a_new_chat_leaves_the_folders_of_another_database_alone() {
+    let (s, page, _) = talking();
+    fs::create_dir_all(s.file("chats/1")).unwrap();
+    fs::write(s.file("chats/1/report.md"), "kept").unwrap();
+    fs::create_dir(s.file("chats/5")).unwrap();
+    let chat = begin(&s, &page).await;
+    assert_eq!(chat, 6);
+    assert!(s.file("chats/6").is_dir());
+    s.call(&page, json!({"owner":{"trash":[{"kind":"chat","id":"6"}]}}))
+        .await
+        .ok();
+    s.call(&page, empties(&s.store, chat)).await.ok();
+    assert!(!s.file("chats/6").exists());
+    assert_eq!(s.read("chats/1/report.md"), "kept");
+    assert!(s.file("chats/5").is_dir());
 }
 
 #[tokio::test]
@@ -1324,10 +1341,10 @@ fn a_child_holding_the_output_open_cannot_hide_a_broken_answer() {
 #[tokio::test]
 async fn a_chat_never_starts_in_a_folder_with_instructions_in_it() {
     let (s, page, fake) = talking();
+    let chat = kept(&s);
     let folder = s.store.dir().join("chats/1");
     fs::create_dir_all(&folder).unwrap();
     fs::write(folder.join("AGENTS.md"), "kept").unwrap();
-    let chat = begin(&s, &page).await;
     s.call(&page, say(chat, "one")).await.ok();
     assert!(fake.begun().is_empty());
     assert_eq!(page_of(&s, &page, chat).await["said"][0]["state"], "waits");
@@ -1668,10 +1685,11 @@ async fn a_chat_keeps_its_files_until_the_trash_is_emptied() {
 #[tokio::test]
 async fn the_wait_names_the_instructions_in_the_folder() {
     let (s, page, fake) = talking();
+    let chat = kept(&s);
     let path = s.file("chats/1");
     fs::create_dir_all(&path).unwrap();
     fs::write(path.join("CLAUDE.md"), "stay").unwrap();
-    let chat = begin(&s, &page).await;
+    s.call(&page, say(chat, "one")).await.ok();
     let open = page_of(&s, &page, chat).await;
     assert!(
         open["chat"]["state"]["waits"]["problem"]
@@ -2514,10 +2532,10 @@ async fn an_answer_too_long_ends_here_even_before_the_next_save() {
 #[tokio::test]
 async fn a_link_cannot_be_a_chat_folder_even_if_it_is_empty() {
     let (s, page, fake) = talking();
+    let chat = kept(&s);
     let outside = tempfile::TempDir::new().unwrap();
     fs::create_dir_all(s.file("chats")).unwrap();
     std::os::unix::fs::symlink(outside.path(), s.file("chats/1")).unwrap();
-    let chat = begin(&s, &page).await;
     s.call(&page, say(chat, "one")).await.ok();
     assert!(fake.begun().is_empty());
 }
@@ -3026,6 +3044,7 @@ fn an_account_cannot_go_while_its_chat_is_still_stopping() {
 async fn a_rules_folder_must_be_empty_and_never_a_link() {
     for link in [false, true] {
         let (s, page, fake) = talking();
+        let chat = kept(&s);
         let dir = s.file("chats/1/.claude");
         let rules = dir.join("rules");
         fs::create_dir_all(&dir).unwrap();
@@ -3037,7 +3056,7 @@ async fn a_rules_folder_must_be_empty_and_never_a_link() {
             fs::create_dir(&rules).unwrap();
             fs::write(rules.join("one.md"), "instructions").unwrap();
         }
-        let chat = begin(&s, &page).await;
+        s.call(&page, say(chat, "one")).await.ok();
         assert!(fake.begun().is_empty());
         let open = page_of(&s, &page, chat).await;
         assert!(
@@ -3058,10 +3077,11 @@ async fn a_rules_folder_must_be_empty_and_never_a_link() {
 async fn instructions_beside_the_cache_stop_a_start() {
     for name in [".claude/CLAUDE.md", "GEMINI.md"] {
         let (s, page, fake) = talking();
+        let chat = kept(&s);
         let path = s.file("chats/1").join(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, "keep").unwrap();
-        let chat = begin(&s, &page).await;
+        s.call(&page, say(chat, "one")).await.ok();
         assert!(fake.begun().is_empty(), "{name}");
         let open = page_of(&s, &page, chat).await;
         assert!(

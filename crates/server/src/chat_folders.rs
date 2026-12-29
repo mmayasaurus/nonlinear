@@ -143,14 +143,10 @@ fn clear(store: &Store, root: &OwnedFd, free: impl Fn(i64) -> bool) -> Result<()
             )?)
         });
         let taken = match gone {
-            Ok(Some(true) | None) if !free(id) => Err(Errno::BUSY),
+            Ok(Some(true)) if !free(id) => Err(Errno::BUSY),
             Ok(Some(true)) => contents(root, entry.file_name(), true, &mut ChatFolder::default()),
             // A folder with no record might belong to another copy of the database.
-            Ok(None) => match unlinkat(root, name, AtFlags::REMOVEDIR) {
-                Err(Errno::NOTEMPTY | Errno::NOTDIR) => continue,
-                other => other,
-            },
-            Ok(Some(false)) => continue,
+            Ok(None | Some(false)) => continue,
             Err(_) => Err(Errno::IO),
         };
         if let Err(why) = taken {

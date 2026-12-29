@@ -1928,6 +1928,17 @@ fn a_pause_before_taking_a_file_away_leaves_it_for_later() {
     assert!(!at.exists());
 }
 
+#[test]
+fn the_trash_says_when_the_first_backup_folder_cant_be_read() {
+    let b = Bench::quick();
+    let backup = b.store.back_up().unwrap();
+    let folder = backup.dir.parent().unwrap();
+    fs::set_permissions(folder, Permissions::from_mode(0o000)).unwrap();
+    let question = b.store.trashed();
+    fs::set_permissions(folder, Permissions::from_mode(0o700)).unwrap();
+    assert!(question.unwrap().backup_folder_unreadable);
+}
+
 /// When the second backup folder is present on disk but unreadable, emptying the trash must
 /// still assume backups may hold what was removed, never say "Nothing of it is left".
 #[test]
@@ -1953,8 +1964,14 @@ fn an_unreadable_second_backup_folder_still_counts_as_having_backups() {
 
     let guard = RestoreMode(second.clone());
     fs::set_permissions(&second, Permissions::from_mode(0o000)).unwrap();
+    let question = b.store.trashed().unwrap();
+    assert!(question.backup_folder_unreadable);
+    assert!(question.in_backups_until.is_none());
     empty(&b, &[(TrashKind::Issue, &id)]);
     drop(guard);
+    let again = b.store.trashed().unwrap();
+    assert!(!again.backup_folder_unreadable);
+    assert!(again.in_backups_until.is_some());
 
     let lines = b.store.history(None, None, 10).unwrap();
     let line = lines

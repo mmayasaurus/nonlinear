@@ -85,12 +85,16 @@ export function goesOnlyWith(items: readonly TrashItem[], chosen: readonly Trash
 }
 
 /** Who still has the words of what is removed for good now. `until` is the day until which the
-    last backup of today is kept, as it is said, or `null` if there is no backup. */
-export function keptElsewhere(until: string | null, copies: number, hasFiles: boolean): string {
+    last backup of today is kept, as it is said, or `null` if none was found. */
+export function keptElsewhere(until: string | null, copies: number, hasFiles: boolean, unreadable: boolean): string {
   const others =
     copies > 0
       ? `${counted(copies, 'other copy', 'other copies')} of the database, from before a start or an upgrade, still ${copies === 1 ? 'has' : 'have'} them`
       : null
+  if (unreadable) {
+    const warning = 'Nonlinear couldn’t read one backup folder.'
+    return others === null ? warning : `${warning} ${others}.`
+  }
   if (until === null) return others === null ? 'No backup has them.' : `No backup has them. But ${others}.`
   return [
     `Backups made up to now still have them, the last one until ${until}.`,

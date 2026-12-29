@@ -47,17 +47,25 @@ test('what was put back and thrown away again is another thing', () => {
 })
 
 test('who still has what is removed for good is said as it is', () => {
-  expect(keptElsewhere(null, 0, true)).toBe('No backup has them.')
+  expect(keptElsewhere(null, 0, true, false)).toBe('No backup has them.')
   // "Too" would say the opposite of the sentence before it.
-  expect(keptElsewhere(null, 2, false)).toBe(
+  expect(keptElsewhere(null, 2, false, false)).toBe(
     'No backup has them. But 2 other copies of the database, from before a start or an upgrade, still have them.',
   )
-  expect(keptElsewhere('December 26', 1, false)).toBe(
+  expect(keptElsewhere('December 26', 1, false, false)).toBe(
     'Backups made up to now still have them, the last one until December 26. 1 other copy of the database, from before a start or an upgrade, still has them too.',
   )
   // Only if a file is among what goes.
-  expect(keptElsewhere('December 26', 0, true)).toBe(
+  expect(keptElsewhere('December 26', 0, true, false)).toBe(
     'Backups made up to now still have them, the last one until December 26. What was in files stays in the backup folder for as long as that is there.',
+  )
+})
+
+test('an unreadable folder leaves the last day unknown, even with a backup here', () => {
+  const warning = 'Nonlinear couldn’t read one backup folder.'
+  expect(keptElsewhere(null, 0, false, true)).toBe(warning)
+  expect(keptElsewhere('December 26', 1, true, true)).toBe(
+    `${warning} 1 other copy of the database, from before a start or an upgrade, still has them.`,
   )
 })
 

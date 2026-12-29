@@ -583,7 +583,7 @@ fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
     rejected_answers(tx.conn, &going)?;
     todo.sessions.extend(folders_named_after_it(tx, &going)?);
     names_in_notices(tx, &going)?;
-    todo.files.extend(its_files(tx.conn, dir, &going)?);
+    let files = its_files(tx.conn, dir, &going)?;
     let gone = Gone {
         issues: going.list(TrashKind::Issue),
         projects: going.list(TrashKind::Project),
@@ -602,15 +602,20 @@ fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
             .collect::<Vec<_>>();
         statement.execute(used.as_slice())?;
     }
-    // An upload can still be on its way to an issue, even when the same
-    // bytes just went with a chat. Otherwise the last copy takes its receipts.
+    // Only the last copy that goes here takes its receipts. A file of another
+    // database has a sender too, but no line in sent_files.
     tx.conn.execute(
         "DELETE FROM file_senders WHERE at <= ?1 OR (
-             NOT EXISTS(SELECT 1 FROM attachment_versions WHERE sha = file_senders.sha)
+             sha IN (SELECT key FROM json_each(?2))
+         AND NOT EXISTS(SELECT 1 FROM attachment_versions WHERE sha = file_senders.sha)
          AND NOT EXISTS(SELECT 1 FROM chat_files WHERE sha = file_senders.sha)
          AND NOT EXISTS(SELECT 1 FROM sent_files WHERE sha = file_senders.sha AND at > ?1))",
-        [tx.now - crate::sent::UNATTACHED],
+        params![
+            tx.now - crate::sent::UNATTACHED,
+            serde_json::to_string(&files)?
+        ],
     )?;
+    todo.files.extend(files);
     if going.of(TrashKind::Team).next().is_some() {
         repositories_of_nobody(tx.conn)?;
     }

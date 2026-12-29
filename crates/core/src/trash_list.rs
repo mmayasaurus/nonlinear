@@ -6,7 +6,6 @@ use rusqlite::{Connection, OptionalExtension, Row};
 
 use crate::backup_keep::{all_gone_by, snapshots_in};
 use crate::backup_let_go::ASIDE_FOR;
-use crate::backup_second::is_there;
 use crate::before_start::how_many;
 use crate::chats::copy_with;
 use crate::claims::{holding, team_prefix};
@@ -31,7 +30,11 @@ impl Store {
     /// something is counted there. Those who are retired are in `basics`.
     pub fn trashed(&self) -> Result<Trash, CoreError> {
         // Before the look, because it looks at the disk.
-        let in_backups_until = self.in_backups_until()?;
+        let (backups, complete) = self.backups_made()?;
+        // A file that no backup needs any more stays set aside for a day,
+        // until the backup of the hour after that takes it away.
+        let in_backups_until =
+            all_gone_by(&backups, self.now()).map(|gone| gone + ASIDE_FOR + HOUR);
         let other_copies = self.other_copies();
         self.read(|conn| {
             let by = who_put_it_there(conn)?;
@@ -49,6 +52,7 @@ impl Store {
             Ok(Trash {
                 items,
                 in_backups_until,
+                backup_folder_unreadable: !complete,
                 other_copies: u32::try_from(other_copies).unwrap_or(u32::MAX),
                 unfinished: is_unfinished(conn)?,
                 files_that_stay: files_that_stay(conn, self.dir())?,
@@ -70,26 +74,13 @@ impl Store {
         self.other_copies() > 0 || self.backups_made().map_or(true, is_from_before)
     }
 
-    /// When the last of it is gone that the backups have which are there now: the day on
-    /// which the last of them goes, and then the time for which a file that no backup needs
-    /// any more is set aside, until the backup of the hour after that takes it away.
-    fn in_backups_until(&self) -> Result<Option<Ms>, CoreError> {
-        let (all, _) = self.backups_made()?;
-        let last = all_gone_by(&all, self.now());
-        Ok(last.map(|gone| gone + ASIDE_FOR + HOUR))
-    }
-
     /// When each backup was made that is there now, and whether every present backup folder
     /// could be read. Those in a second folder count if its disk is there.
     fn backups_made(&self) -> Result<(Vec<Ms>, bool), CoreError> {
-        let mut all: Vec<Ms> = self.snapshots()?.iter().map(|one| one.at).collect();
+        let mut all = Vec::new();
         let mut complete = true;
-        if let Some(second) = self
-            .second_choice()?
-            .folder
-            .filter(|folder| is_there(folder))
-        {
-            match snapshots_in(&second) {
+        for folder in std::iter::once(self.backups()).chain(self.second_choice()?.folder) {
+            match snapshots_in(&folder) {
                 Ok(there) => all.extend(there.iter().map(|one| one.at)),
                 // What can't be read there says nothing about the others,
                 // but callers asking if any copy may remain must assume yes.

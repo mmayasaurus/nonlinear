@@ -146,6 +146,85 @@ fn lines_after(store: &Store, at: i64) -> Vec<HistoryLine> {
 // ---- What the server saves ----
 
 #[test]
+fn a_new_chat_never_takes_a_folder_of_another_copy_of_the_database() {
+    for backup in [true, false] {
+        let b = Bench::quick();
+        assert_eq!(new_chat(&b), 1);
+        let older = if backup {
+            let dir = TempDir::new().unwrap();
+            let copy = b.store.back_up().unwrap();
+            fs::copy(
+                copy.dir.join("nonlinear.db"),
+                dir.path().join("nonlinear.db"),
+            )
+            .unwrap();
+            dir
+        } else {
+            // The database with its own log, as in before-start.
+            stopped_hard(&b)
+        };
+        assert_eq!(new_chat(&b), 2);
+        let folders = older.path().join("chats");
+        fs::create_dir_all(folders.join("2")).unwrap();
+        fs::write(folders.join("2/report.md"), "kept").unwrap();
+        let old = open(older.path());
+        old.after_going_back().unwrap();
+        let new = NewChat {
+            place: ON_AN_ACCOUNT,
+            model: "model-a".into(),
+        };
+        assert_eq!(old.chat_new(&owner_ctx(), &new).unwrap(), 3);
+        fs::create_dir(folders.join("3")).unwrap();
+        drop(old);
+
+        // The newer database goes back, with the same folders.
+        let here = b.dir.path().join("chats");
+        fs::rename(folders, &here).unwrap();
+        assert_eq!(new_chat(&b), 4);
+        fs::create_dir(here.join("9")).unwrap();
+        assert_eq!(new_chat(&b), 10);
+        assert_eq!(new_chat(&b), 11);
+        assert_eq!(
+            fs::read_to_string(here.join("2/report.md")).unwrap(),
+            "kept"
+        );
+        assert!(here.join("3").is_dir());
+    }
+}
+
+#[test]
+fn a_new_chat_waits_if_its_folders_cant_be_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let b = Bench::quick();
+    let root = b.dir.path().join("chats");
+    fs::create_dir(&root).unwrap();
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o000)).unwrap();
+    let new = NewChat {
+        place: ON_AN_ACCOUNT,
+        model: "model-a".into(),
+    };
+    let result = b.store.chat_new(&owner_ctx(), &new);
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+    let why = result.unwrap_err().to_string();
+    assert!(why.contains("chats") && why.contains("try again"), "{why}");
+    assert!(find(&b, "").is_empty());
+    assert_eq!(new_chat(&b), 1);
+}
+
+#[test]
+fn a_new_chat_never_gets_a_number_the_window_could_mistake_for_another() {
+    let b = Bench::quick();
+    let highest = nonlinear_wire::carry::NUMBER_MOST;
+    fs::create_dir_all(b.dir.path().join("chats").join(highest.to_string())).unwrap();
+    let new = NewChat {
+        place: ON_AN_ACCOUNT,
+        model: "model-a".into(),
+    };
+    assert!(b.store.chat_new(&owner_ctx(), &new).is_err());
+    assert!(find(&b, "").is_empty());
+}
+
+#[test]
 fn an_answer_that_was_coming_when_the_app_ended_is_stopped_after_the_start() {
     let b = Bench::quick();
     let chat = new_chat(&b);
@@ -2166,6 +2245,35 @@ fn with_file(b: &Bench, chat: i64, name: &str, content: &[u8]) -> (i64, String) 
         .store
         .chat_say(&owner_ctx(), chat, "Look at this.", &[file]);
     (said.unwrap(), sha)
+}
+
+#[test]
+fn whoever_sent_a_file_of_another_database_can_attach_it_even_after_an_unrelated_emptying() {
+    let other = Bench::quick();
+    let bytes = &b"shared"[..];
+    let issue = other.issue("In the other database");
+    attach(&other, &owner_ctx(), &issue, "one", bytes);
+    for empty_first in [false, true] {
+        let b = Bench::quick();
+        let files = b.dir.path().join("files");
+        fs::create_dir_all(&files).unwrap();
+        common::bin::copy_folder(&other.dir.path().join("files"), &files);
+        let sender = b.agent("agent-a", "one");
+        let (sha, _) = b.store.save_for_issue(&sender.ctx(), bytes).unwrap();
+        // No note that would let this database take the file away.
+        assert_eq!(count(&b.store, "SELECT count(*) FROM sent_files"), 0);
+        if empty_first {
+            let gone = b.issue("Unrelated");
+            trash(&b, TrashKind::Issue, &gone);
+            empty(&b, &[(TrashKind::Issue, &gone)]);
+        }
+        let (_, same) = with_file(&b, new_chat(&b), "one", bytes);
+        assert_eq!(sha, same);
+        let can_attach = |who| b.store.outside_chats(&sha, Some(who));
+        assert!(can_attach(b.agent("agent-b", "one").ctx().actor).is_err());
+        can_attach(sender.ctx().actor)
+            .unwrap_or_else(|why| panic!("emptied: {empty_first}: {why}"));
+    }
 }
 
 #[test]

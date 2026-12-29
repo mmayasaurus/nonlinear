@@ -80,8 +80,7 @@ impl Jobs {
         });
         // Another program can have been in the middle of saving when it was tried at the
         // start. What went wrong then is in the log already.
-        tell_and_mark_chats(&self.app, false);
-        try_after_going_back(&self.app, false);
+        tell_then_settle(&self.app, false);
         let now = match catch_unwind(AssertUnwindSafe(|| self.app.store.now())) {
             Ok(now) => now,
             Err(_) => return Folder::InPlace,
@@ -325,15 +324,18 @@ pub(crate) fn tell_what_was_found(app: &App) {
              that hasn't worked yet",
         );
     }
-    tell_and_mark_chats(app, true);
+    tell_then_settle(app, true);
 }
 
-fn tell_and_mark_chats(app: &App, say_so: bool) {
-    let told = attempt(app, "telling the owner", say_so, |store| {
+fn tell_then_settle(app: &App, say_so: bool) {
+    // Settling can mark chats too. Neither may write over the only sign of a loss.
+    if !attempt(app, "telling the owner", say_so, |store| {
         store.tell_cut_off()
-    });
+    }) {
+        return;
+    }
     let last = app.interrupted_through.load(Ordering::SeqCst);
-    if told && last != 0 {
+    if last != 0 {
         attempt(app, "saving interrupted chats", say_so, |store| {
             store.chats_cut_off_through(last)?;
             app.interrupted_through.store(0, Ordering::SeqCst);
@@ -341,6 +343,7 @@ fn tell_and_mark_chats(app: &App, say_so: bool) {
         });
     }
     forget_what_was_told(app);
+    try_after_going_back(app, say_so);
 }
 
 /// For a start that comes after Nonlinear went back to a backup, or after it was stopped while
@@ -348,10 +351,6 @@ fn tell_and_mark_chats(app: &App, say_so: bool) {
 /// have it yet, and tells the owner which of the two it was. The claims in a backup that
 /// Nonlinear went back to were ended before it came here. Whatever goes wrong, the server
 /// goes on, and each regular round tries again until it succeeds once.
-pub(crate) fn say_if_it_went_back(app: &App) {
-    try_after_going_back(app, true);
-}
-
 fn try_after_going_back(app: &App, say_so: bool) {
     // A backup that is looked into is a copy of its own, and nobody goes back in there.
     if app.is_only_looked_at() || app.settled_going_back.load(Ordering::SeqCst) {

@@ -313,7 +313,7 @@ function Emptying({ trash, onClose, onRemove, isRemoving, error = null, onChange
       </p>
       <p className="empty-warning">
         <strong>This can’t be undone.</strong> The history still says who did what and when, but the words are gone.{' '}
-        {keptElsewhere(until === null ? null : untilDay, copies, hasFiles)}
+        {keptElsewhere(until === null ? null : untilDay, copies, hasFiles, trash.backup_folder_unreadable)}
       </p>
     </Dialog>
   )

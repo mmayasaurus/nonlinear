@@ -487,6 +487,8 @@ fn the_text_says_how_to_stop_nonlinear_wherever_it_runs() {
         "If Nonlinear says work may be missing, check the last messages in your chats too.",
         "If the last words of a chat couldn't be saved, these copies won't have them either.",
         "2. If you need a folder from here",
+        "Leave the folder \"chats\" where it is. A new chat never takes a folder it finds there.",
+        "5. Start Nonlinear.",
     ];
     let text = TEXT.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut rest = text.as_str();

@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync } from 'node:fs'
+import { chmodSync, mkdirSync, readdirSync } from 'node:fs'
 import type { Locator, Page, Route } from '@playwright/test'
 import { kindOf } from '../src/store/calls.ts'
 import type { Call } from '../src/wire/Call.ts'
@@ -980,6 +980,25 @@ test.describe('the trash', () => {
     await expect(entry).toBeFocused()
     await page.keyboard.press('Enter')
     await expect(heading(page, 'Trash')).toBeVisible()
+  })
+
+  test('before emptying, an unreadable backup folder leaves the last day unknown', async ({ nonlinear, openWindow }, testInfo) => {
+    await throwAway(nonlinear, await file(nonlinear.call, 'Dye the wool'))
+    const folder = testInfo.outputPath('copies')
+    mkdirSync(folder, { recursive: true })
+    await nonlinear.call({ owner: { set_second_backup_folder: { folder } } })
+    const name = readdirSync(folder).find((one) => one.startsWith('nonlinear-backup-'))
+    if (!name) throw new Error('The second backup folder is missing.')
+    const second = `${folder}/${name}`
+    chmodSync(second, 0o000)
+    try {
+      const page = await openWindow({ path: '/trash' })
+      await page.getByRole('button', { name: 'Empty the trash' }).click()
+      await expect(ask(page)).toContainText('Nonlinear couldn’t read one backup folder.')
+      await expect(ask(page)).not.toContainText(/No backup has them|the last one until/)
+    } finally {
+      chmodSync(second, 0o700)
+    }
   })
 
   test('a second press after the yes, while the list is still the old one, does nothing', async ({ nonlinear, openWindow }) => {

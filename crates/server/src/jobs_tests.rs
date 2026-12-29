@@ -29,6 +29,15 @@ fn with_log() -> (TempDir, App, Arc<Mutex<Vec<String>>>) {
 
 #[test]
 fn telling_the_owner_later_marks_only_the_answers_cut_off_before_this_start() {
+    telling_later(false);
+}
+
+#[test]
+fn settling_a_backup_waits_for_the_notice_at_the_start_and_on_each_retry() {
+    telling_later(true);
+}
+
+fn telling_later(from_backup: bool) {
     use nonlinear_core::testing::{Bench, owner_ctx};
     use nonlinear_core::{AiProgram, ChatPlace, NewChat, SaidState};
     use serde_json::Value;
@@ -49,12 +58,17 @@ fn telling_the_owner_later_marks_only_the_answers_cut_off_before_this_start() {
     };
     let b = Bench::new();
     let old = writing(&b.store);
-    b.store.fold_in_the_log().unwrap();
+    let from = if from_backup {
+        b.store.back_up().unwrap().dir
+    } else {
+        b.store.fold_in_the_log().unwrap();
+        b.dir.path().to_owned()
+    };
     // The log is missing and there is nowhere to leave the warning.
     let dir = TempDir::new().unwrap();
     let data = dir.path().join("data");
     fs::create_dir(&data).unwrap();
-    fs::copy(b.dir.path().join("nonlinear.db"), data.join("nonlinear.db")).unwrap();
+    fs::copy(from.join("nonlinear.db"), data.join("nonlinear.db")).unwrap();
     fs::write(data.join("server.json"), "{}").unwrap();
     fs::write(data.join("before-start"), "taken").unwrap();
     let home = Home::open(&data).unwrap();
@@ -76,21 +90,38 @@ fn telling_the_owner_later_marks_only_the_answers_cut_off_before_this_start() {
     };
     change(
         "CREATE TRIGGER no_notice BEFORE INSERT ON asks
+            WHEN NEW.question LIKE 'Nonlinear was cut off%'
             BEGIN SELECT RAISE(ABORT, 'not yet'); END",
     );
     super::tell_what_was_found(&app);
     let state = |chat| store.chat(chat, None).unwrap().said[1].state.clone();
-    assert!(store.open_asks().unwrap().is_empty());
     assert_eq!(state(old), SaidState::Coming);
-    let new = writing(&store);
-    change("DROP TRIGGER no_notice");
+    assert!(store.open_asks().unwrap().is_empty());
     let mut jobs = super::Jobs::new(app);
     jobs.last_backup = Some(store.now());
     jobs.round();
-    assert_eq!(store.open_asks().unwrap().len(), 1);
+    assert_eq!(state(old), SaidState::Coming);
+    assert!(store.open_asks().unwrap().is_empty());
+    let new = writing(&store);
+    change("DROP TRIGGER no_notice");
+    jobs.round();
+    let notices = store.open_asks().unwrap();
+    assert_eq!(notices.len(), 1 + usize::from(from_backup));
+    assert!(
+        notices
+            .iter()
+            .any(|a| a.question.contains("newest work may be missing"))
+    );
+    assert_eq!(
+        notices
+            .iter()
+            .any(|a| a.question.contains("put back from a backup")),
+        from_backup
+    );
     assert_eq!(state(old), SaidState::Stopped);
     jobs.round();
     assert_eq!(state(new), SaidState::Coming);
+    assert_eq!(store.open_asks().unwrap().len(), notices.len());
 }
 
 #[test]
@@ -236,7 +267,7 @@ fn a_backup_job_due_during_the_pause_leaves_the_files_alone() {
     ready.give_up();
 }
 
-/// If `say_if_it_went_back` fails at start (for instance because another program holds the
+/// If settling fails at start (for instance because another program holds the
 /// database), regular rounds retry `after_going_back` until it succeeds once.
 #[test]
 fn a_round_retries_settling_a_backup_put_back_by_hand_until_it_works() {
@@ -371,7 +402,7 @@ fn a_round_retries_settling_a_backup_put_back_by_hand_until_it_works() {
     };
 
     deny_claims(&store, true);
-    super::say_if_it_went_back(&app);
+    super::tell_what_was_found(&app);
     assert_eq!(open_claims(), 1, "start failed, claim still open");
 
     let mut jobs = super::Jobs::new(Arc::clone(&app));

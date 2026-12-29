@@ -165,7 +165,7 @@ pub struct TrashItem {
 pub struct Trash {
     pub items: Vec<TrashItem>,
     /// Until when the backups that are there now still have what is removed for good today,
-    /// including messages and files in chats. `null` if there is no backup. No event tells
+    /// including messages and files in chats. `null` if no backup was found. No event tells
     /// that this is another day by now. A file that another chat or attachment still uses
     /// stays. Copies a program keeps outside Nonlinear are not counted.
     ///
@@ -178,6 +178,9 @@ pub struct Trash {
     /// own. It never goes by itself, and neither do the files that it names. And while
     /// `files_may_stay_longer` says something, files stay past this day.
     pub in_backups_until: Option<Ms>,
+    /// A backup folder couldn't be read. The last day is unknown, even if another
+    /// folder gave a day for `in_backups_until`.
+    pub backup_folder_unreadable: bool,
     /// How many other copies of the database there are by now, from before a start or an
     /// upgrade. They have those words too, and nobody can say until when: they go by how many
     /// there are and not by the day. A file that one of them names stays in the backup

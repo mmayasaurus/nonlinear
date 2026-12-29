@@ -91,7 +91,8 @@ what you lost, leave everything as it is.
    take it from there. In here, each start can take the oldest one away.
 3. Make a new folder outside the data folder. Move nonlinear.db,
    nonlinear.db-wal and nonlinear.db-shm out of the data folder into it, as far
-   as they are there.
+   as they are there. Leave the folder "chats" where it is. A new chat never
+   takes a folder it finds there.
 4. Copy what belongs together into the data folder. The names have to be
    nonlinear.db and nonlinear.db-wal.
 5. Start Nonlinear. It may say that the newest work may be missing. Look whether
