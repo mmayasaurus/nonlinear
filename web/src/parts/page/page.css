@@ -6,11 +6,11 @@
     line-height: 1.6;
   }
 
-  /* A page is read for longer than a comment, so all of it is a little larger. */
+  /* A page is read for longer than a comment, so all of it is a little larger. No `text-wrap:
+     pretty`: with it WebKit takes over a second for a long text in Arabic. */
   .page-text .markdown {
     font-size: inherit;
     line-height: inherit;
-    text-wrap: pretty;
 
     p,
     ul,

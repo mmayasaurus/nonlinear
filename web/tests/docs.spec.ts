@@ -1,5 +1,6 @@
-import { expect, test, type Page } from '@playwright/test'
-import { enter, expectNoBarriers, heldIn, openGallery, openStill, palettes, press, pointAt, twice, until } from './gallery.ts'
+import { devices, expect, test, type Page } from '@playwright/test'
+import { enter, expectNoBarriers, heldIn, MOST, openGallery, openStill, palettes, press, pointAt, twice, until } from './gallery.ts'
+import { letters, words } from './texts.ts'
 import { expectBigEnough, expectNothingCutOff, looks } from './well-made.ts'
 
 // The pages of a project, and "Docs": all projects together. Made-up ones in the gallery.
@@ -534,3 +535,68 @@ test('no press of these tests was held back but the ones that are meant to be', 
   await button(page, 'Hide the marks').click()
   expect(heldIn(said)).toEqual([])
 })
+
+// A page is shown in another size than a comment, its lines are broken with more care, and the
+// marks add pieces of their own. So what was measured for comments has to be measured here again.
+for (const as of ['page', 'changed']) {
+  test(`no text holds the window up as the text of a page, ${as === 'page' ? 'as it is' : 'with marks in it'}`, async ({ page }) => {
+    test.slow()
+    const show = async (on: Page, text: string, width: number) => {
+      return await on.evaluate(
+        async ([one, wide]) => {
+          const event = (detail: string[]) => window.dispatchEvent(new CustomEvent('gallery-texts', { detail }))
+          const picture = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
+          const main = document.querySelector('main')
+          if (main) main.style.width = `${String(wide)}px`
+          event([])
+          await picture()
+          const began = performance.now()
+          event([one])
+          await picture()
+          return Math.round(performance.now() - began)
+        },
+        [text, width] as const,
+      )
+    }
+    const look = { only: 'texts', as }
+    await openGallery(page, look)
+    /** Lines of about this many letters: what a page has, and what the marks go by. */
+    const inLines = (text: string, size: number) => text.replace(new RegExp(`(.{${String(size)}}\\S*)\\s`, 'gsu'), '$1\n\n')
+    const texts: Record<string, string> = {
+      ...letters(12),
+      ...Object.fromEntries(Object.entries(letters(40)).map(([name, text]) => [`${name}, in lines`, inLines(text, 300)])),
+      'a list of 3,990 lines': '- a word\n'.repeat(3_990),
+      'a table of 1,600 rows': `| a | b | c |\n|---|---|---|\n${'| some words | and more | of them |\n'.repeat(1_600)}`,
+      'one paragraph': words(['some', 'words', 'that', 'people', 'write'], 5, 49_000),
+      'ordinary paragraphs': `${'Some more words about what happened, and why. '.repeat(8)}\n\n`.repeat(130),
+    }
+    let slowest = { name: '', took: 0 }
+    for (const width of [624, 368]) {
+      for (const [name, text] of Object.entries(texts)) {
+        let took = await show(page, text, width)
+        let most = MOST
+        // Something else on a busy computer can come in between once. And one that is slower as a
+        // whole is measured by itself: the same text as a comment, right then. Both in a new
+        // context, because here the browser knows the letters by now.
+        if (took >= MOST) {
+          const anew = async (how: Record<string, string>) => {
+            const context = await page.context().browser()?.newContext(devices['Desktop Safari'])
+            if (!context) return took
+            try {
+              const other = await context.newPage()
+              await openGallery(other, how)
+              return await show(other, text, width)
+            } finally {
+              await context.close()
+            }
+          }
+          most = Math.max(MOST, 2.5 * (await anew({ only: 'texts' })))
+          took = await anew(look)
+        }
+        if (took > slowest.took) slowest = { name: `${name}, ${String(width)} wide`, took }
+        expect(took, `${name}, ${String(width)} wide`).toBeLessThan(most)
+      }
+    }
+    test.info().annotations.push({ type: 'slowest', description: JSON.stringify(slowest) })
+  })
+}
