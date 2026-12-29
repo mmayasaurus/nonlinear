@@ -612,6 +612,9 @@ else wrote meanwhile may be written over without a question.
   ```tsx
   <Button off={useNotNow()} onPress={save}>Save</Button>
   ```
+- `useWhichData`, and `store.whichData()`: another number once the owner has gone back to a backup.
+  The number of an event means something else there. So whoever keeps one for later, as an "Undo"
+  does, keeps this number beside it, and sends nothing if it is another one by then.
 - `useStanding`: `here`, `away` with the time of what is on the screen, or `over`: Nonlinear was
   started again, and this window can never save anything more. `store.tryNow()` is for "Try now".
   ```tsx

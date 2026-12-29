@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { useBasics, useIssue, useNotNow, usePref, useRow, useStore, useUnsaved } from '../../store/hooks.tsx'
+import { useBasics, useIssue, useNotNow, usePref, useRow, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import type { Store, Unsaved } from '../../store/store.ts'
 import type { HistoryBy } from '../../wire/HistoryBy.ts'
 import type { Part as Changing } from '../../wire/Part.ts'
@@ -71,6 +71,7 @@ function Live({ issue, above }: { issue: string | null; above: readonly Above[] 
   const store = useStore()
   const { crew, retired, teams, owner_name: owner } = useBasics()
   const off = useNotNow()
+  const data = useWhichData()
   const undoing = useUndoing()
   const isBuilt = useIsBuilt()
   const [whose, setWhose] = useChoice<Whose>('by', 'everyone', kinds)
@@ -97,6 +98,7 @@ function Live({ issue, above }: { issue: string | null; above: readonly Above[] 
     <History
       above={above}
       lines={lines}
+      data={data}
       {...(isEverything && { issueOf })}
       ownerName={owner ?? 'You'}
       faceOf={(name) => faces.get(name) ?? null}

@@ -2,15 +2,19 @@ import { useState, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
 import { Lost, Refused } from '../../store/carrier.ts'
+import { words } from '../../store/words.ts'
 import type { UndoChangedProps } from '../history/undo-changed.tsx'
 import { UndoingProvider, type Undoing } from './undoing.tsx'
 
 const send = vi.fn()
 const notNow = vi.fn<() => string | undefined>()
-const store = { send, notNow, unsaved: () => [] }
+/** Which data the window works with. */
+let data = 0
+const store = { send, notNow, unsaved: () => [], whichData: () => data }
 vi.mock('../../store/hooks.tsx', () => ({
   useStore: () => store,
   useNotNow: () => undefined,
+  useWhichData: () => data,
   useBasics: () => ({ crew: [{ name: 'agent-a', portrait: 'sheep-white' }], retired: [{ name: 'agent-b', portrait: 'sheep-brown' }] }),
 }))
 interface Message { text: string; note?: string; action?: { name: string; onPress: () => void } }
@@ -20,6 +24,7 @@ afterEach(() => {
   said.length = 0
   send.mockReset()
   notNow.mockReset()
+  data = 0
 })
 
 type Window = ReactElement<{ value: Undoing; children: [unknown, unknown, ReactElement<UndoChangedProps> | undefined] }>
@@ -165,4 +170,49 @@ test('whoever is retired has their face in the question too', () => {
   }
   renderToStaticMarkup(<Screen />)
   expect(send).toHaveBeenCalledTimes(1)
+})
+
+test('an open question goes when the owner has gone back to a backup, and so does one that waits behind it', () => {
+  const next = answers()
+  function Screen() {
+    const [step, setStep] = useState(0)
+    const { value, children } = (UndoingProvider({ children: null }) as Window).props
+    const all = children[1] as ReactElement<{ isOpen: boolean }> | undefined
+    if (step === 0) {
+      value.undo(1)
+      value.undo(2)
+      next().no(isChanged())
+      next().no(isChanged())
+      value.undo(3, 4)
+    } else if (step === 1) {
+      expect([children[2]?.props.isOpen, all?.props.isOpen]).toEqual([true, true])
+      data = 1
+    } else if (step > 2) {
+      // They close while that is drawn, so this is seen with the next picture.
+      expect([children[2]?.props.isOpen, all?.props.isOpen]).toEqual([false, false])
+      return null
+    }
+    setStep(step + 1)
+    return null
+  }
+  renderToStaticMarkup(<Screen />)
+  expect(send).toHaveBeenCalledTimes(2)
+})
+
+test('“Undo” and “Do it again” of before take nothing back in other data, and say why', () => {
+  const next = answers()
+  function Screen() {
+    const { value } = (UndoingProvider({ children: null }) as Window).props
+    value.changed('It was changed.', [1])
+    value.undo(2)
+    next().yes({ events: [3], message: 'It is as before.', needs_account: [] })
+    return null
+  }
+  renderToStaticMarkup(<Screen />)
+  data = 1
+  const actions = said.splice(0).map(({ action }) => action)
+  expect(actions.map((one) => one?.name)).toEqual(['Undo', 'Do it again'])
+  for (const one of actions) one?.onPress()
+  expect(send).toHaveBeenCalledTimes(1)
+  expect(said).toMatchObject([1, 2].map(() => ({ text: 'It wasn’t taken back.', note: words.notInThisData })))
 })

@@ -1691,6 +1691,25 @@ test('the answer to a move that was sent a second time names nothing by itself: 
   expect(server.drafts.has('draft.OTH-1.comment')).toBe(false)
 })
 
+test('the window knows whether it works with other data than before', async () => {
+  const server = one()
+  const store = await open(server)
+  const before = store.whichData()
+  const goes = async () => {
+    server.goAway()
+    await until('the window to notice', () => store.standing().is === 'away')
+  }
+  await goes()
+  // Started again with the same data.
+  server.comeBack('two')
+  await until('the same data', () => store.standing().is === 'here')
+  expect(store.whichData()).toBe(before)
+  await goes()
+  server.comeBack('three', { rows: [row('TST-1', { title: 'Of the backup' })], at: 40 })
+  await until('the other data', () => store.standing().is === 'here')
+  expect(store.whichData()).not.toBe(before)
+})
+
 test('an answer from before Nonlinear came back with other data names nothing there', async () => {
   const server = one()
   const store = await open(server)

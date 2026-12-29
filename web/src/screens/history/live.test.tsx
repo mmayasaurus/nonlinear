@@ -41,6 +41,7 @@ vi.mock('../../store/hooks.tsx', () => ({
   },
   useBasics: () => ({ crew: [], retired: [], teams: [], owner_name: null }),
   useNotNow: () => undefined,
+  useWhichData: () => 0,
   usePref: () => [''],
   useUnsaved: () => [],
 }))

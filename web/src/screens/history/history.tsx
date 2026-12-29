@@ -14,6 +14,7 @@ import { Scroller } from '../../parts/scroller.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { Title } from '../../parts/title.tsx'
 import { toast } from '../../parts/toast.tsx'
+import { words } from '../../store/words.ts'
 import { Refused } from '../said/refused.tsx'
 import { counted } from '../said/said.ts'
 import {
@@ -38,6 +39,8 @@ export interface HistoryProps {
   above: readonly Above[]
   /** The newest first. */
   lines: readonly PastLine[]
+  /** Which data they are from: another number once the owner has gone back to a backup. */
+  data?: number
   /** For the history of everything: the issue that stands before each line. Leave it out for
       the history of one issue. */
   issueOf?: (id: string) => { title: string; href: string } | undefined
@@ -76,6 +79,8 @@ export interface HistoryProps {
 /** The question about an undo that takes back more than one line. */
 interface Asking {
   line: PastLine
+  /** Which data the line is from. */
+  data: number
   goes: GoesWith
   /** `undefined` until somebody has said which ones. */
   issues: readonly AboutIssue[] | undefined
@@ -88,7 +93,7 @@ const pastLine = (event: number) => document.querySelector<HTMLElement>(`.past-l
 
 /** The history of an issue, or of everything, with an Undo for what can be taken back. */
 export function History({
-  above, lines, issueOf, ownerName, faceOf, statusKind, onUndo, undoing, togetherOf, error = null, whose: given, onWhose, hasMore,
+  above, lines, data = 0, issueOf, ownerName, faceOf, statusKind, onUndo, undoing, togetherOf, error = null, whose: given, onWhose, hasMore,
   onMore, isLoading = false, problem, off,
 }: HistoryProps) {
   const [picked, setPicked] = useState<Whose>('everyone')
@@ -111,6 +116,7 @@ export function History({
   const ask = (line: PastLine) => {
     setAsking({
       line,
+      data,
       goes: goesWith(line),
       issues: togetherOf ? undefined : issuesHere(line, lines, issueOf),
       isWhole: togetherOf !== undefined || isAllHere(line, lines, goesWith),
@@ -118,16 +124,20 @@ export function History({
     })
   }
   // Somebody else has taken it back meanwhile, so there is nothing left to say yes to.
-  const [over, setOver] = useState<{ says: string } | null>(null)
-  if (asking?.isOpen && asked?.undone) {
+  const [over, setOver] = useState<{ text: string; note?: string; wrong?: boolean } | null>(null)
+  if (asking?.isOpen && asking.data !== data) {
+    // Nor in other data: there the same number is another change.
     setAsking({ ...asking, issues, isOpen: false })
-    setOver({ says: takenBackBy(asked) })
+    setOver({ text: 'It wasn’t taken back.', note: words.notInThisData, wrong: true })
+  } else if (asking?.isOpen && asked?.undone) {
+    setAsking({ ...asking, issues, isOpen: false })
+    setOver({ text: takenBackBy(asked) })
   }
   useLayoutEffect(() => {
     if (!over) return
     // Somebody may be pressing a key for what was asked.
     restKeys()
-    toast({ text: over.says })
+    toast(over)
   }, [over])
   return (
     <div className="past">

@@ -300,6 +300,12 @@ export function useStanding(): Standing {
   return useSeen((store) => store.standing())
 }
 
+/** Another number once the owner has gone back to a backup. The number of an event is only good for
+    the data that it came from. */
+export function useWhichData(): number {
+  return useSeen((store) => store.whichData())
+}
+
 export function useNotNow(): string | undefined {
   return useSeen((store) => store.notNow())
 }
