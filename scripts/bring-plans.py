@@ -257,7 +257,8 @@ class Task:
     def needs_the_owner(self):
         """Whether a step that isn't ticked is the owner's."""
         text = re.sub(r"(?ms)^- \[x\] .*?(?=^- \[|\Z)", "", self.text)
-        return bool(re.search(r"\*\*\(owner|\*\*Step \w+ \(owner|^\*?\*?\(owner", text, re.M))
+        return bool(re.search(r"\*\*\(owner|\*\*Step \w+ \(owner|^\*?\*?\(owner|"
+                              r"(?:get|by|then|wait for) the owner's yes", text, re.M | re.I))
 
 
 def read_plan(plan, text):

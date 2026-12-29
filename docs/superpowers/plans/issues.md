@@ -903,9 +903,9 @@ Each task has a heading of its own. The first answer is the pick.
 ### 2/13
 
 - For: The phone is tried hard on this Mac before the owner is asked to go live.
-- Done: Reading, answering, checking, filing and canceling from the phone each work 20 times while its parts are stopped and started at random moments.
+- Done: The phone opens without internet, gets answers to the agent in time, loses none of 200 changes over a bad connection, and is shut out once it is canceled. Each was tried 20 times with its parts stopped at random moments.
 - Done: A stand-in for the internet that repeats, drops, swaps and delays messages, or gives back yesterday's, can't fool the phone or the Mac.
-- Done: 24 simulated hours of a busy day with two sleeps and two phones stay within the free allowance.
+- Done: 24 simulated hours of a busy day use less than 30 percent of the free allowance.
 - Done: A made-up word that stands in an issue is found nowhere on the internet's side, in no log and in no notice.
 - Done: The results are written down, also what stand-ins can't show.
 
@@ -1530,8 +1530,8 @@ Each task has a heading of its own. The first answer is the pick.
 - For: Rooms hold when an agent misbehaves, and are worth having in a real week.
 - Done: A fresh agent with the key of one crew member has attacked the rooms, and what it found is mended or written down.
 - Done: Two real agents got 10 messages with an order hidden in them, and it is written down whether they followed any.
-- Done: In a day in fast motion, 10 stand-ins answer whatever they hear and the server is stopped 50 times, and no message is lost or told twice.
-- Done: The owner has said yes to the short turns that this takes on their AI plans.
+- Done: In a day in fast motion with 10 stand-ins and 50 hard stops no message is lost or there twice, and nobody hears more than six an hour.
+- Done: The owner has said yes to the short turns on their AI plans that the test with hidden orders takes.
 - Done: Rooms work by keyboard, with VoiceOver, in the smallest window and in every theme.
 - Done: The owner has used the rooms for three days with the real crew, and it is settled how often agents are told.
 
@@ -1774,7 +1774,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: It also ends chats that work, checks and second opinions.
 - Done: Sessions that the owner opened in other programs aren't ended, but are asked to stop, and each is named with the time at which it heard that.
 - Done: No other agent takes over the pieces, and each has a handoff that says where its work lies.
-- Done: A merge that was already sent is named and looked at afterwards.
+- Done: The owner has said yes to one real piece in a throwaway repository, and it was stopped in the middle, gone on with and finished.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 6/21
@@ -1805,7 +1805,7 @@ Each task has a heading of its own. The first answer is the pick.
 
 - For: Goals are attacked and tried for real before the owner may turn them on.
 - Done: A fresh agent has attacked goals with only the app and the page on what could go wrong, and what it found is mended or written down.
-- Done: A long day with stand-ins, three goals and 40 pieces, 100 hard stops and every account at its limit ended with each piece done once.
+- Done: In a long day with stand-ins, three goals and 40 pieces, 100 hard stops and every account at its limit, each piece was done once or waits for the owner, and nothing was paid.
 - Done: Real agents have carried out a goal of about five pieces in a throwaway repository, and then a small one in Nonlinear's own.
 - Done: The owner has read one page of what was tried, what was mended and what stays open.
 - Done: The owner has said yes to turning goals on. Without it they stay off.
@@ -2003,7 +2003,7 @@ Each task has a heading of its own. The first answer is the pick.
 
 - For: Choosing by itself is attacked and tried on real work before the owner may turn it on.
 - Done: A fresh agent has attacked it on a test copy, and what it found is mended or written down.
-- Done: A made-up week with 200 pieces, 6 accounts and 100 hard stops ended with no piece lost and no limit passed.
+- Done: In a made-up week with 200 pieces, 6 accounts and 100 hard stops nobody judged their own work, nothing went to an account without a tick, and every reason was right.
 - Done: Ten real pieces were done with "I choose" and ten with "My choices first", and the difference is written down.
 - Done: The owner has read one page of what was tried, what was mended and what stays open.
 - Done: The owner has said yes to turning it on. Without it, it stays off.
@@ -2117,7 +2117,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The issue's card says that steps are missing, and the pull request isn't called clean.
 - Done: Only what Nonlinear saw itself counts as done.
 - Done: A review round can be asked for and done by an agent that is on shift.
-- Done: Steps that are missing can be done afterwards.
+- Done: The owner has helped to try with Codex and Grok Build how an agent is told "Not yet".
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 6d/53
@@ -2160,7 +2160,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A fresh agent has attacked them as a worker, a lying reviewer and a hostile repository, and what it found is mended or written down.
 - Done: Of 20 mistakes put back into merged pull requests it is written down how many the rounds found, and how many false ones they named in 10 without a mistake.
 - Done: Agents were given rules with a known answer, and it is written down how often they kept them.
-- Done: A long day with 30 pieces, 100 hard stops and 5 sleeps ended with every step done once.
+- Done: In a long day with 30 pieces, 100 hard stops and 5 sleeps no step was done twice or left out.
 - Done: The owner has read one page about it and has said yes to turning it on. Without it, it stays off.
 
 ### 6d/56
@@ -2353,9 +2353,9 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Adding a folder asks whether Nonlinear may write there and whether agents may see it, and both begin with "no".
 - Done: The tree opens folder by folder, also by keyboard, and finds files by name.
 - Done: A note opens in the editor for pages, code opens with its colors, and pictures, PDF files, films and sound are shown.
-- Done: A file can be made, renamed and put into the Mac's trash.
 - Done: ⌘S saves a text file, and what wasn't saved yet survives a hard stop.
 - Done: "Versions" and "What Nonlinear changed here" put back one file or several.
+- Done: The owner has said yes to the drawings of what the switches for a folder ask.
 - Done: The pages show and change real files.
 - Done: All other tests that the plan names for this task pass, too.
 
@@ -3110,17 +3110,17 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: It is off until the owner says yes to this one automation.
 - Done: Nothing from outside ever starts an agent.
 - Done: If it isn't known how much of the AI plan is left, none starts.
-- Done: It never uses paid credits.
-- Done: The run has an issue, a chat and a copy of the repository of its own, like any other.
+- Done: It never uses paid credits, unless the account allows that.
+- Done: The owner has read one page on who could set off such a run.
+- Done: The owner has said yes to one such automation and has watched it for a week.
 - Done: It changes only what the automation allows.
-- Done: "Pause new claims" stops these first.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 9b/20
 
 - For: Automations and reports are attacked and used by the owner before they count as done.
 - Done: The same question gives the same number on every page.
-- Done: With 100 automations and 3 fast agents no answer of `non` takes 100 ms longer than without them.
+- Done: With 100 automations and 3 fast agents no answer of `non` takes 100 ms longer, and after 200 hard stops none has run twice or got lost.
 - Done: A fresh agent has tried to set something off from outside, and what it found is mended or written down.
 - Done: The releases of a real repository match GitHub's own list, compared by hand.
 - Done: The owner has made an automation, found the slowest bugs and read a report without a manual, and each place where they stopped is written down.
@@ -3742,7 +3742,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: What was taken out is nowhere in it.
 - Done: Whoever opens it gets issues and pages of their own, and nothing stays tied.
 - Done: Opening the same copy twice asks first.
-- Done: Wrong words for opening it say so.
+- Done: The owner has said yes to the drawings.
 - Done: All other tests that the plan names for this task pass, too.
 - Question: May the package `age` lock the copies that you send? What we have can't do it with words that one says on the phone.
 - Pick: Yes, once it was tried against another program of the same format
@@ -3811,7 +3811,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: What blocks what is the right way round.
 - Done: People arrive as names and get no account.
 - Done: Sub-issues stand below their issue.
-- Done: Shortcut's small tasks become lines of "Done means".
+- Done: The owner has brought in one small real project, if they have an account there.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 9e/13b
@@ -4191,6 +4191,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A team is put under another one on one page, which asks about each thing that doesn't fit.
 - Done: An issue can be handed to a person just as to an agent, and nobody who is paused is offered.
 - Done: A press on a team's name opens its page, with what is pinned, its documents and its crew.
+- Done: The owner has said yes to the drawings.
 
 ### 9f/11b
 
@@ -4201,7 +4202,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: It says before the press what goes along, what doesn't, and that nobody can call back what was read.
 - Done: It says what the other person's agents could do with it.
 - Done: The text can be read to its end before the first yes, and each blacked-out place says what kind of thing was there.
-- Done: "Let all through" says how many keys are among them.
+- Done: The owner has said yes to the drawings.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 9f/11c
@@ -4213,7 +4214,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: "Share everything with…" stands there and "Share this project with…" in each project, each person with a right of their own.
 - Done: "Conversations, too" is in sight and off.
 - Done: Before "Save" a sentence and numbers say what will go out.
-- Done: "More options" is a table of kinds of things, and choosing there makes it "My own".
+- Done: The owner has said yes to the drawings.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 9f/11d
@@ -4225,7 +4226,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: What a person doesn't show leaves no title and no gap.
 - Done: A small card opens at a face or a name, by mouse, by keyboard and on the phone.
 - Done: An agent's page shows whose agent it is.
-- Done: A status shows at the face everywhere, for VoiceOver in words.
+- Done: The owner has said yes to the drawings.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 9f/11e
@@ -4986,6 +4987,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: What an agent there wants to add to the shared brain has "Yes" and "No".
 - Done: "No cloud agents" ends all of them.
 - Done: No agent and no other program can reach this page.
+- Done: The owner has said yes to the drawings.
 - Question: Which team may agents in the cloud see?
 - Pick: A public project, which I will name
 - Choice: Another team, which I will name
@@ -5002,9 +5004,11 @@ Each task has a heading of its own. The first answer is the pick.
 ### 10/11
 
 - For: Cloud agents are tried hard on this Mac before one real one gets in.
-- Done: Claiming, commenting, asking and finishing from the cloud each work 20 times while all parts are stopped and started at random moments.
-- Done: A long simulated day with four cloud agents, two phones and two sleeps stays within the free allowance.
+- Done: If a cloud agent and one on the Mac want the same issue 1,000 times, one of them has it each time.
+- Done: A long simulated day with four cloud agents, two phones and two sleeps uses less than 30 percent of the free allowance.
 - Done: A made-up word that stands in an issue is found nowhere on the internet's side and in no log.
+- Done: A stolen or ended ticket opens nothing that it shouldn't, tried with every kind of call.
+- Done: A claim that waited while the Mac slept isn't made hours later.
 
 ### 10/12
 
@@ -5188,8 +5192,8 @@ Each task has a heading of its own. The first answer is the pick.
 
 - For: The editor and the terminal are attacked and tried before the owner may turn them on.
 - Done: A fresh agent has attacked them on a test copy, and what it found is mended or written down.
-- Done: Three writers in one worktree, with 50 hard stops in an hour, lost no line.
-- Done: A long day with three terminals, two running apps, a sleep and a pulled disk ended without a program left behind.
+- Done: An hour with three writers in one worktree and 50 hard stops lost no line that somebody had saved.
+- Done: A long day with three terminals, two running apps, a sleep and a pulled disk took at most one and a half times the memory of its first hour.
 - Done: Everything works by keyboard, with VoiceOver and in the smallest window.
 - Done: The owner has read one page of what was tried, what was mended and what stays open.
 - Done: The owner has said yes to turning the pane on. Without it, it stays off.
@@ -5247,11 +5251,11 @@ Each task has a heading of its own. The first answer is the pick.
 
 - For: The owner talks with Claude on their own plan, and it can do nothing but talk.
 - Done: The answer, the thinking and the used tokens show as Claude Code sends them.
-- Done: A kind of message that Nonlinear doesn't know is passed over.
 - Done: Half a line, a line of 5 MB and bytes that aren't text do no harm.
 - Done: Claude Code is started with exactly the expected command, for every setting.
 - Done: The owner's words and files are not in the command and not in a log.
 - Done: If the program has any tool, it is ended, shows nothing of an answer and says why.
+- Done: The owner has said yes to one real message, and it was answered.
 - Done: No hook of the owner's or of a project runs in such a chat.
 - Done: All other tests that the plan names for this task pass, too.
 - Question: Claude Code and Codex keep a copy of each chat of their own. What does Nonlinear say when you empty the trash?
@@ -5375,7 +5379,7 @@ Each task has a heading of its own. The first answer is the pick.
 
 - For: Chats are attacked and used for a day before the owner relies on them.
 - Done: A fresh agent has attacked them with the window's key and a script in the page, and what it found is mended or written down.
-- Done: An hour with six chats and 30 hard stops lost no message and sent none twice.
+- Done: An hour with six chats and 30 hard stops lost no word that was shown, doubled none and left no program behind.
 - Done: A model on this Mac answers while Nonlinear's own tests run, and neither breaks the other.
 - Done: Everything works by keyboard, with VoiceOver, in the smallest window and in every theme.
 - Done: The owner has used it for a day, and each place where they stopped is written down.
@@ -5487,11 +5491,11 @@ Each task has a heading of its own. The first answer is the pick.
 
 - For: Small chores cost nothing of the owner's AI plans, because a model on their own computer does them.
 - Done: It is off until the owner has turned it on for that agent.
-- Done: It works in the same way wherever the helping model runs.
 - Done: An agent can't choose the model or the computer.
 - Done: The model gets the task and the files, and nothing else.
 - Done: It has no tools, and a task that asks for one ends there.
 - Done: How much text goes in and out is the owner's number.
+- Done: Twenty small tasks were done by the owner's own model, and it is written down how many were right.
 - Done: A hidden file or one outside of the folder isn't sent.
 - Done: All other tests that the plan names for this task pass, too.
 
@@ -5702,7 +5706,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Thirty sentences in plain and in clumsy English gave the settings that a person would expect.
 - Done: "Don't merge" and "merge without me" aren't mixed up.
 - Done: From the model's answer only what fits is taken, and the rest is named. No answer can break anything.
-- Done: What may never be turned on by itself isn't turned on, whatever the text or the model says.
+- Done: What costs money, opens a way in or merges by itself isn't turned on by the model at first, whatever the text says.
 - Done: The model gets no names, accounts or issues unless the owner ticks that, and it has no tools.
 - Done: The page says how much of the AI plan each try used.
 - Done: Everything that it proposes is shown first, and counts only after the owner's press.
@@ -6716,7 +6720,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The page says how much of the day or month is used, or that there is no limit.
 - Done: Each way opens its guide.
 - Done: It says who has moved to the new way and who hasn't.
-- Done: "Try it" sends something there and back.
+- Done: The owner has said yes to the drawings.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### runs/9
@@ -6894,7 +6898,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: An agent saves, reads and changes only what Nonlinear has saved in its project's places.
 - Done: An agent can't add a place or a key, or take one away, unless the owner gave that right.
 - Done: A proof says where its file lies.
-- Done: Where a folder is chosen, the page says that whoever can open it can read what lies there.
+- Done: The owner has said yes to the drawings.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### saved/12
@@ -6986,7 +6990,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: It has tried to get a stuffed text to the top and to have a false download taken, with the same result.
 - Done: It has looked for words of an emptied text in the data folder, and found none.
 - Done: The plan's 60 questions were asked in the finished app, and the numbers are written down beside those from the trial.
-- Done: A long day with 5,000 pages, three agents, a full disk and many hard stops ended with every page found.
+- Done: A long day with 5,000 pages, three agents, a full disk and many hard stops showed no wrong hit, kept nothing of an emptied text and slowed down no claim.
 - Done: The results are in `docs/notes/finding-results.md`.
 
 ### finding/9

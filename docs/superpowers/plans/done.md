@@ -74,8 +74,8 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 4/7b | finished | #97 | |
 | 4/8a | finished | #95 | |
 | 4/10 | begun | | Pull request 150, which is open, has the page with made-up data. Real data and own fields are missing. |
-| 4/11 | begun | | Pull request 148, which is open, has the page with made-up data. Real data is missing. |
-| 4/12 | begun | | Pull request 148, which is open, has the page with made-up data. Real data is missing. |
+| 4/11 | begun | #148 | The calendar is built, and shows made-up data in the gallery. Its place in the app and real data are missing. |
+| 4/12 | begun | #148 | The timeline is built, and shows made-up data in the gallery. Its place in the app and real data are missing. |
 | 4/13 | begun | #140 | The map is in the gallery with made-up data. Its place in the app and real data are missing. |
 
 ## Rooms, the orchestrator, pages and the canvas
