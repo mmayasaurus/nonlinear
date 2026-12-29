@@ -20,8 +20,8 @@ export interface PlansProps {
   /** Asks one again, or all of them. All: every one that can be asked, but not one that
       Nonlinear has stopped asking. Without it there is no button: nobody can be asked yet. */
   onAsk?: ((account?: string) => void) | undefined
-  /** Leads to "AI accounts". */
-  accountsHref: string
+  /** Leads to "AI accounts". Without it nothing does: that page isn't there yet. */
+  accountsHref?: string | undefined
   /** Opens a list with these issues. `title` says what they have in common. */
   onShowIssues: (issues: string[], title: string) => void
   /** Why nothing can be asked now. */
@@ -43,7 +43,7 @@ export function Plans({ accounts, asking, onAsk, accountsHref, onShowIssues, off
   if (accounts.length === 0) {
     return (
       <section aria-label="How full your plans are">
-        <Empty title="No AI account is here yet" actions={<Button href={accountsHref}>Look at AI accounts</Button>}>
+        <Empty title="No AI account is here yet" actions={accountsHref !== undefined && <Button href={accountsHref}>Look at AI accounts</Button>}>
           As soon as one is, this says how much of its plan is left.
         </Empty>
       </section>
@@ -158,7 +158,7 @@ function Answer({ account, again, accountsHref, onShowIssues }: AnswerProps) {
       return (
         <>
           <Said icon="away" look="prog" more={again}>Didn’t answer <AtTime at={answer.at} /></Said>
-          <p>It may not be signed in any more. <TextLink look="words" href={accountsHref}>Look at AI accounts</TextLink></p>
+          <p>It may not be signed in any more.{accountsHref !== undefined && <> <TextLink look="words" href={accountsHref}>Look at AI accounts</TextLink></>}</p>
           <Before last={answer.last} />
         </>
       )
@@ -189,8 +189,8 @@ function Answer({ account, again, accountsHref, onShowIssues }: AnswerProps) {
         <>
           <Said icon="key" look="stuck">Runs on a paid key</Said>
           <p>
-            So there is no limit to show, and each request costs money.{' '}
-            <TextLink look="words" href={accountsHref}>Sign in with your plan</TextLink>
+            So there is no limit to show, and each request costs money.
+            {accountsHref !== undefined && <> <TextLink look="words" href={accountsHref}>Sign in with your plan</TextLink></>}
           </p>
         </>
       )
