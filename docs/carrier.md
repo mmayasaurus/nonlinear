@@ -28,6 +28,7 @@ hand it out too. These settings also work in the Rust program.
 | `CARRIER_PATIENCE` | 10 | Seconds to show the keys, finish an HTTP request head, or resume a message partway through |
 | `CARRIER_STRANGERS` | 128 | Connections waiting to show a key across this carrier. Replace the oldest of the busiest address |
 | `CARRIER_STRANGER_BYTES` | 4194304 | Bytes held together by connections that haven't shown a key yet |
+| `CARRIER_ANSWER` | 30 | Seconds in which somebody without a key may take no byte of an answer, such as a file of the app |
 | `CARRIER_MESSAGE` | 3600 | Seconds to finish one message, even if bytes keep coming |
 | `CARRIER_SLOW` | 10 | Seconds a write may be blocked since the last byte went out |
 | `CARRIER_QUIET` | 90 | Seconds without a byte from the device |
@@ -421,7 +422,8 @@ in the address or headers. The first message is a JSON **text** array, at most
  {"place":"<box>","key":"<door key>"},{"place":"<room>","key":"<door key>"}]
 ```
 
-Check the entire list before admitting anything. An empty list fails. Each key must
+Send nothing more until the carrier answers `open`: until then, all that comes
+counts towards the list. Check the entire list before admitting anything. An empty list fails. Each key must
 fit its own open place. A browser sends `Origin`. It must be your own address or the
 exact `app_at` of **every** place. A native client sends none. A refused list gets
 one close with code 1008 and no reason. Treat a missing place, a wrong key, expired
@@ -457,14 +459,19 @@ A ping between fragments doesn't restart the hour. Keep a finite deadline
 so a trickle can't hold a place forever.
 
 Bound connections that haven't shown a key yet, both by count and by shared
-bytes, across plain requests and waiting lines. In Rust, `CARRIER_STRANGERS`
-and `CARRIER_STRANGER_BYTES` bound them together and evict the oldest waiting
-connection of the busiest address when a ceiling is reached, so an honest
-device can still get in while strangers hold all places. Once a door or key
-is checked, the connection leaves that pool. A waiting line refused or evicted
-before admission closes with 1008 and no reason, and counts in `strangers`.
-Unfinished HTTP request heads also time out after `CARRIER_PATIENCE`, and
-404 responses close the connection.
+bytes, across plain requests, files of the app and waiting lines. In Rust,
+`CARRIER_STRANGERS` and `CARRIER_STRANGER_BYTES` bound them together. When a
+ceiling is reached, the oldest waiting connection of the busiest address goes.
+Once a key
+is checked, the connection leaves that pool until its next request. Each request
+and each line on a connection that is used again counts for itself. A waiting
+line refused or evicted before admission closes with 1008 and no reason, and
+counts in `strangers`. Unfinished HTTP request heads also time out after
+`CARRIER_PATIENCE`, counted from the moment when the answer before them has gone
+out, and 404 responses close the connection. Blank lines before a request belong
+to its head, and more than four are refused. A slow phone may take as long as it
+needs for a file, but if it takes nothing for `CARRIER_ANSWER` seconds, the
+connection ends.
 
 Every other message after the list is a **binary WebSocket message** with one bundle.
 The table gives its JSON part. Only rows that say “frame” carry a second part,

@@ -606,6 +606,8 @@ fn the_new_checks_respect_small_boxes_and_short_answers() {
 mod breaks;
 #[path = "kit/sockets.rs"]
 mod sockets;
+#[path = "kit/strangers.rs"]
+mod strangers;
 
 #[test]
 fn a_missing_place_name_passes_through_the_liar() {

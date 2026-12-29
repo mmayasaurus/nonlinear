@@ -56,6 +56,8 @@ fn run() -> Result<(), String> {
         .map(std::time::Duration::from_secs);
     settings.slow = limit("CARRIER_SLOW", settings.slow.map(|d| d.as_secs()))?
         .map(std::time::Duration::from_secs);
+    settings.answer = limit("CARRIER_ANSWER", settings.answer.map(|d| d.as_secs()))?
+        .map(std::time::Duration::from_secs);
     settings.patience = limit("CARRIER_PATIENCE", settings.patience.map(|d| d.as_secs()))?
         .map(std::time::Duration::from_secs);
     settings.strangers = match limit("CARRIER_STRANGERS", settings.strangers.map(|n| n as u64))? {

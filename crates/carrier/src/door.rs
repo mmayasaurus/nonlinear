@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use axum::body::{Body, Bytes};
+use axum::body::{Body, Bytes, HttpBody};
 use axum::extract::{Request, State};
 use axum::http::header::{
     ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS, ACCESS_CONTROL_ALLOW_ORIGIN,
@@ -28,7 +28,7 @@ use tokio::time::{Instant, timeout, timeout_at};
 use crate::Settings;
 use crate::boxes::{Boxes, No};
 use crate::progress::Progress;
-use crate::strangers::Strangers;
+use crate::strangers::{Done, Strangers};
 
 /// A connection can go away while the request is asleep.
 struct Looking(Arc<std::sync::atomic::AtomicI64>);
@@ -233,13 +233,28 @@ impl Wants {
 }
 
 pub(crate) async fn door(State(app): State<Arc<App>>, request: Request) -> Response {
+    let progress = request
+        .extensions()
+        .get::<axum::extract::ConnectInfo<Progress>>()
+        .map(|info| info.0.clone());
+    if let Some(progress) = &progress {
+        progress.asked(!request.body().is_end_stream());
+    }
+    let answer = at_the_door(&app, request, progress.as_ref()).await;
+    if let Some(progress) = &progress {
+        progress.answered();
+    }
+    answer
+}
+
+async fn at_the_door(app: &Arc<App>, request: Request, progress: Option<&Progress>) -> Response {
     let (mut parts, mut body) = request.into_parts();
     if parts.method == Method::GET
         && parts
             .uri
             .path_and_query()
             .is_some_and(|path| path.as_str() == "/v1/line")
-        && let Some(mut reply) = crate::boxes::lines::upgrade(&app, &mut parts).await
+        && let Some(mut reply) = crate::boxes::lines::upgrade(app, &mut parts, progress).await
     {
         let headers = reply.headers_mut();
         headers.insert(CARRY_HEADER, HeaderValue::from(CARRY));
@@ -266,37 +281,24 @@ pub(crate) async fn door(State(app): State<Arc<App>>, request: Request) -> Respo
         return reply;
     }
     let path = parts.uri.path();
-    let progress = parts
-        .extensions
-        .get::<axum::extract::ConnectInfo<Progress>>()
-        .map(|info| info.0.clone());
     if !path.starts_with("/v1/")
         && matches!(parts.method, Method::GET | Method::HEAD)
-        && let Some(file) = file(&app, path)
+        && let Some(file) = file(app, path)
     {
-        if let Some(progress) = &progress {
-            progress.reset_http();
-        }
         return file;
     }
     let mut page = None;
     let answer = match Wants::read(&parts) {
-        Some(wants) => {
-            answer(
-                &app,
-                &parts.headers,
-                wants,
-                &mut body,
-                &mut page,
-                progress.as_ref(),
-            )
-            .await
-        }
+        Some(wants) => answer(app, &parts.headers, wants, &mut body, &mut page, progress).await,
         None => Err(No::Nobody),
     };
     let mut answer = answer.unwrap_or_else(refusal);
     if answer.status() == StatusCode::NOT_FOUND {
         app.refused();
+        if let Some(progress) = progress {
+            progress.guest.is_a_stranger_again();
+            progress.guest.has_done(Done::Nothing, 0);
+        }
         // Whatever was found out about a page until then isn't said.
         page = None;
     }
@@ -308,7 +310,7 @@ pub(crate) async fn door(State(app): State<Arc<App>>, request: Request) -> Respo
         } else {
             PATIENCE
         };
-        let _ = read_with(&mut body, 0, &app, wait).await;
+        let _ = read_with(&mut body, 0, app, wait).await;
     }
     let not_found = answer.status() == StatusCode::NOT_FOUND;
     let headers = answer.headers_mut();
@@ -336,11 +338,7 @@ async fn answer(
 ) -> Result<Response, No> {
     let origin = headers.get(ORIGIN);
     if let Wants::Before(place) = &wants {
-        let reply = before(app, place, headers)?;
-        if let Some(progress) = progress {
-            progress.reset_http();
-        }
-        return Ok(reply);
+        return before(app, place, headers);
     }
     let key = key(headers).ok_or(No::Nobody)?;
     who(app, &key, &wants)?;
@@ -353,7 +351,7 @@ async fn answer(
         }
     }
     if let Some(progress) = progress {
-        progress.admit();
+        progress.guest.is_known();
     }
     app.count(&key, &wants)?;
     let limits = &app.settings.limits;
@@ -562,8 +560,8 @@ fn nothing() -> Response {
     answer
 }
 
-fn with(bytes: Vec<u8>, kind: &'static str) -> Response {
-    let mut answer = Response::new(Body::from(bytes));
+fn with(bytes: impl Into<Body>, kind: &'static str) -> Response {
+    let mut answer = Response::new(bytes.into());
     let headers = answer.headers_mut();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static(kind));
     answer
@@ -583,7 +581,7 @@ fn bundled(first: &impl Serialize, frames: &[Frame]) -> Result<Response, No> {
 
 fn file(app: &App, path: &str) -> Option<Response> {
     let (kind, bytes) = app.settings.app.as_ref()?.get(path)?;
-    let mut answer = with(bytes.to_vec(), kind);
+    let mut answer = with(bytes, kind);
     for (name, value) in APP_HEADERS {
         let name = HeaderName::from_static(name);
         let value = HeaderValue::from_static(value);
@@ -682,6 +680,24 @@ mod tests {
         };
         assert_eq!(looking(now()), [name]);
         assert!(looking(now() + LOOKED_AT).is_empty());
+    }
+
+    #[tokio::test]
+    async fn everybody_gets_the_same_bytes_of_a_file() {
+        let folder = std::env::temp_dir().join(PlaceId::random().unwrap().as_str());
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("index.html"), "x").unwrap();
+        let mut settings = Settings::new(vec![]);
+        settings.app = Some(crate::AppFiles::read(&folder).unwrap());
+        std::fs::remove_dir_all(&folder).unwrap();
+        let app = App::new(settings);
+        let mut at = Vec::new();
+        for _ in 0..2 {
+            let mut body = file(&app, "/").unwrap().into_body();
+            let bytes = body.frame().await.unwrap().unwrap().into_data().unwrap();
+            at.push(bytes.as_ptr());
+        }
+        assert_eq!(at[0], at[1]);
     }
 
     #[tokio::test]

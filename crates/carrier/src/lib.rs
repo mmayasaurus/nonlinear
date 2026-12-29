@@ -32,9 +32,11 @@ pub struct Settings {
     pub message: Option<std::time::Duration>,
     /// How long a write may go without progress.
     pub slow: Option<std::time::Duration>,
+    /// How long an answer to a stranger may go without the other side taking a byte.
+    pub answer: Option<std::time::Duration>,
     /// How long to wait for a sign of life.
     pub quiet: Option<std::time::Duration>,
-    /// Connections waiting to show a key across this carrier. Replace the oldest of the busiest address.
+    /// Connections waiting to show a key across this carrier. If there is no more room, one of them goes.
     pub strangers: Option<usize>,
     /// Bytes held together by connections that haven't shown a key yet.
     pub stranger_bytes: Option<u64>,
@@ -65,6 +67,7 @@ impl Settings {
                 nonlinear_wire::carry::MESSAGE_SECONDS,
             )),
             slow: Some(std::time::Duration::from_secs(10)),
+            answer: Some(std::time::Duration::from_secs(30)),
             quiet: Some(std::time::Duration::from_secs(90)),
             strangers: Some(128),
             stranger_bytes: Some(4 * 1024 * 1024),
@@ -96,7 +99,12 @@ pub async fn serve(
     }
     let app = Arc::new(door::App::new(settings));
     let router = Router::new().fallback(door::door).with_state(app.clone());
-    let listening = progress::Listening::new(listener, app.waiting.clone(), app.settings.patience);
+    let listening = progress::Listening::new(
+        listener,
+        app.waiting.clone(),
+        app.settings.patience,
+        app.settings.answer,
+    );
     let result = tokio::select! {
         ended = async { axum::serve(listening, router.into_make_service_with_connect_info::<progress::Progress>()).await } => ended,
         () = stop => Ok(()),

@@ -1,321 +1,337 @@
-//! Bounds connections that haven't shown a key yet: both how many may wait
-//! at once, and how many bytes they may hold together.
+//! Bounds connections that haven't shown a key: how many may be here at once, and how many
+//! bytes they may hold together.
 //!
-//! When a limit is reached, the oldest waiting connection of the address
-//! holding the most (connections or bytes) is evicted first, breaking ties by
-//! age. Behind a reverse proxy or shared NAT every peer shares one address,
-//! so this reduces to evicting the oldest waiting connection.
+//! Every request and every line without a key is a stranger's, also on a connection that is used
+//! again. A good key takes the connection out of here until its next request.
+//!
+//! If there is no more room, somebody has to go: from the address that holds the most, whoever
+//! has done nothing for the longest.
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap};
+use std::future::poll_fn;
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::task::{Context, Poll};
 
-use tokio::sync::oneshot;
+use futures_util::task::AtomicWaker;
 
 pub(crate) struct Strangers {
-    max_count: Option<usize>,
-    max_bytes: Option<u64>,
-    state: Mutex<State>,
+    most: Option<usize>,
+    most_bytes: Option<u64>,
+    here: Mutex<Here>,
 }
 
 #[derive(Default)]
-struct State {
-    next_id: u64,
-    total_bytes: u64,
-    entries: BTreeMap<u64, Entry>,
-}
-
-struct Entry {
-    ip: IpAddr,
+struct Here {
+    /// Counts up, so that whoever moved last has the highest number.
+    clock: u64,
+    next: u64,
     bytes: u64,
-    evicted: Arc<AtomicBool>,
-    stop: Option<oneshot::Sender<()>>,
+    all: BTreeMap<u64, Stranger>,
 }
 
-pub(crate) struct Ticket {
-    pub(crate) id: u64,
-    pub(crate) ip: IpAddr,
-    pub(crate) evicted: Arc<AtomicBool>,
-    pub(crate) stop: oneshot::Receiver<()>,
+struct Stranger {
+    guest: Arc<Guest>,
+    bytes: u64,
+    /// How many of those bytes bring its first message closer to its end.
+    useful: u64,
+    done: Done,
+    moved: u64,
+}
+
+/// How far a stranger has come.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Done {
+    /// It has asked for nothing yet, or was refused.
+    Nothing,
+    /// It has asked for a file or a line.
+    Asked,
+    /// Some of its first message is here.
+    Begun,
+    /// More than half of its first message is here.
+    MostlyHere,
+}
+
+/// One connection, whoever uses it at the moment.
+pub(crate) struct Guest {
+    id: u64,
+    from: IpAddr,
+    strangers: Arc<Strangers>,
+    is_stranger: AtomicBool,
+    is_sent_away: AtomicBool,
+    /// Whether the present request came with a good key.
+    pub(crate) has_shown_a_key: AtomicBool,
+    /// Wakes the connection when it is sent away, and when it may read on.
+    pub(crate) waker: AtomicWaker,
+}
+
+impl Here {
+    fn leave(&mut self, id: u64) -> Option<Stranger> {
+        let stranger = self.all.remove(&id)?;
+        self.bytes -= stranger.bytes;
+        Some(stranger)
+    }
+
+    fn send_away(&mut self, id: u64) {
+        if let Some(stranger) = self.leave(id) {
+            let guest = stranger.guest;
+            guest.is_sent_away.store(true, Ordering::Release);
+            guest.waker.wake();
+        }
+    }
+
+    /// Who has to go when places or bytes run out. Never whoever asks for them.
+    fn who_goes(&self, asks: u64, bytes: bool) -> Option<u64> {
+        let mut held: HashMap<IpAddr, u64> = HashMap::new();
+        for it in self.all.values() {
+            *held.entry(it.guest.from).or_default() += if bytes { it.bytes } else { 1 };
+        }
+        let others = self.all.iter().filter(|(id, _)| **id != asks);
+        others
+            .filter(|(_, it)| !bytes || it.bytes > 0)
+            .min_by_key(|(_, it)| (Reverse(held[&it.guest.from]), it.moved))
+            .map(|(id, _)| *id)
+    }
 }
 
 impl Strangers {
-    pub(crate) fn new(max_count: Option<usize>, max_bytes: Option<u64>) -> Strangers {
+    pub(crate) fn new(most: Option<usize>, most_bytes: Option<u64>) -> Strangers {
         Strangers {
-            max_count,
-            max_bytes,
-            state: Mutex::new(State::default()),
+            most,
+            most_bytes,
+            here: Mutex::default(),
         }
     }
 
-    fn lock(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    fn here(&self) -> MutexGuard<'_, Here> {
+        self.here.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
 
-    fn evict(state: &mut State, id: u64) {
-        if let Some(mut entry) = state.entries.remove(&id) {
-            state.total_bytes = state.total_bytes.saturating_sub(entry.bytes);
-            entry.evicted.store(true, Ordering::Release);
-            if let Some(stop) = entry.stop.take() {
-                let _ = stop.send(());
-            }
-        }
-    }
-
-    pub(crate) fn register(&self, ip: IpAddr) -> Ticket {
-        let mut guard = self.lock();
-        let state = &mut *guard;
-        let id = state.next_id;
-        state.next_id += 1;
-        let evicted = Arc::new(AtomicBool::new(false));
-        let (tx, rx) = oneshot::channel();
-        if let Some(max) = self.max_count {
-            if max == 0 {
-                evicted.store(true, Ordering::Release);
-                let _ = tx.send(());
-                return Ticket {
-                    id,
-                    ip,
-                    evicted,
-                    stop: rx,
-                };
-            }
-            while state.entries.len() >= max {
-                let Some(victim) = busiest_by_count(&state.entries) else {
-                    break;
-                };
-                Self::evict(state, victim);
-            }
-        }
-        state.entries.insert(
+impl Guest {
+    /// Somebody new, and so a stranger.
+    pub(crate) fn new(strangers: Arc<Strangers>, ip: IpAddr) -> Arc<Guest> {
+        let id = {
+            let mut here = strangers.here();
+            here.next += 1;
+            here.next
+        };
+        let guest = Arc::new(Guest {
             id,
-            Entry {
-                ip,
-                bytes: 0,
-                evicted: evicted.clone(),
-                stop: Some(tx),
-            },
-        );
-        Ticket {
-            id,
-            ip,
-            evicted,
-            stop: rx,
-        }
+            from: ip,
+            strangers,
+            is_stranger: AtomicBool::new(false),
+            is_sent_away: AtomicBool::new(false),
+            has_shown_a_key: AtomicBool::new(false),
+            waker: AtomicWaker::new(),
+        });
+        guest.is_a_stranger_again();
+        guest
     }
 
-    /// Moves a waiting HTTP connection into the WebSocket line phase with its
-    /// header bytes cleared and a fresh eviction receiver for `lines::run`.
-    pub(crate) fn upgrade_line(
-        &self,
-        id: u64,
-        ip: IpAddr,
-        evicted: &Arc<AtomicBool>,
-    ) -> oneshot::Receiver<()> {
-        let mut guard = self.lock();
-        let state = &mut *guard;
-        let (tx, rx) = oneshot::channel();
-        if let Some(entry) = state.entries.get_mut(&id) {
-            state.total_bytes = state.total_bytes.saturating_sub(entry.bytes);
-            entry.bytes = 0;
-            // Dropping the old sender without sending tells HTTP reads it was not evicted.
-            entry.stop = Some(tx);
-            return rx;
-        }
-        // If evicted in the tiny gap after HTTP headers finished, re-enter the waiting pool.
-        if let Some(max) = self.max_count {
-            if max == 0 {
-                evicted.store(true, Ordering::Release);
-                let _ = tx.send(());
-                return rx;
-            }
-            while state.entries.len() >= max {
-                let Some(victim) = busiest_by_count(&state.entries) else {
-                    break;
-                };
-                Self::evict(state, victim);
-            }
-        }
-        evicted.store(false, Ordering::Release);
-        state.entries.insert(
-            id,
-            Entry {
-                ip,
-                bytes: 0,
-                evicted: evicted.clone(),
-                stop: Some(tx),
-            },
-        );
-        rx
+    pub(crate) fn is_stranger(&self) -> bool {
+        self.is_stranger.load(Ordering::Acquire)
     }
 
-    /// Charges `add` buffered bytes to `id`. Returns `false` if `id` itself had to be evicted.
-    pub(crate) fn charge(&self, id: u64, add: u64) -> bool {
-        let mut guard = self.lock();
-        let state = &mut *guard;
-        let Some(current) = state.entries.get(&id).map(|e| e.bytes) else {
+    pub(crate) fn is_sent_away(&self) -> bool {
+        self.is_sent_away.load(Ordering::Acquire)
+    }
+
+    pub(crate) async fn sent_away(&self) {
+        poll_fn(|cx: &mut Context<'_>| {
+            self.waker.register(cx.waker());
+            if self.is_sent_away() {
+                Poll::Ready(())
+            } else {
+                Poll::Pending
+            }
+        })
+        .await;
+    }
+
+    /// Somebody uses it who hasn't shown a key.
+    pub(crate) fn is_a_stranger_again(self: &Arc<Self>) {
+        let mut here = self.strangers.here();
+        if self.is_stranger() {
+            return;
+        }
+        while self.strangers.most.is_some_and(|n| here.all.len() >= n) {
+            let Some(goes) = here.who_goes(self.id, false) else {
+                break;
+            };
+            here.send_away(goes);
+        }
+        here.clock += 1;
+        let stranger = Stranger {
+            guest: self.clone(),
+            bytes: 0,
+            useful: 0,
+            done: Done::Nothing,
+            moved: here.clock,
+        };
+        here.all.insert(self.id, stranger);
+        self.is_stranger.store(true, Ordering::Release);
+    }
+
+    /// It has shown a good key, so nothing here is about it any more.
+    pub(crate) fn is_known(&self) {
+        let mut here = self.strangers.here();
+        here.leave(self.id);
+        self.has_shown_a_key.store(true, Ordering::Release);
+        self.is_stranger.store(false, Ordering::Release);
+        self.is_sent_away.store(false, Ordering::Release);
+    }
+
+    /// The connection is gone, and all that it held with it.
+    pub(crate) fn is_gone(&self) {
+        self.strangers.here().leave(self.id);
+    }
+
+    pub(crate) fn send_away(&self) {
+        self.strangers.here().send_away(self.id);
+    }
+
+    /// Counts what a stranger makes the carrier hold. If that is too much for all of them
+    /// together, others go. If it is too much for one alone, it goes itself: `false`.
+    pub(crate) fn holds(&self, more: u64) -> bool {
+        let mut here = self.strangers.here();
+        let Some(has) = here.all.get(&self.id).map(|it| it.bytes) else {
             return false;
         };
-        if let Some(max) = self.max_bytes {
-            // Do not evict other waiting connections if this one alone exceeds the ceiling.
-            if current.saturating_add(add) > max {
-                Self::evict(state, id);
+        if let Some(most) = self.strangers.most_bytes {
+            if has.saturating_add(more) > most {
+                here.send_away(self.id);
                 return false;
             }
-            while state.total_bytes.saturating_add(add) > max {
-                let Some(victim) = busiest_by_bytes(&state.entries, id) else {
-                    Self::evict(state, id);
-                    return false;
+            while here.bytes.saturating_add(more) > most {
+                let Some(goes) = here.who_goes(self.id, true) else {
+                    break;
                 };
-                Self::evict(state, victim);
+                here.send_away(goes);
             }
         }
-        if let Some(entry) = state.entries.get_mut(&id) {
-            entry.bytes = entry.bytes.saturating_add(add);
-            state.total_bytes = state.total_bytes.saturating_add(add);
-            true
-        } else {
-            false
+        // Without a limit somebody can claim 2^64 - 1 more than once.
+        let more = more.min(u64::MAX - here.bytes);
+        here.bytes += more;
+        if let Some(it) = here.all.get_mut(&self.id) {
+            it.bytes += more;
+        }
+        true
+    }
+
+    /// What it held until now is really gone.
+    pub(crate) fn holds_nothing(&self) {
+        let mut here = self.strangers.here();
+        let Some(it) = here.all.get_mut(&self.id) else {
+            return;
+        };
+        it.useful = 0;
+        let bytes = std::mem::take(&mut it.bytes);
+        here.bytes -= bytes;
+    }
+
+    /// It has come this far, with so many bytes of its first message.
+    pub(crate) fn has_done(&self, done: Done, useful: u64) {
+        let mut here = self.strangers.here();
+        here.clock += 1;
+        let now = here.clock;
+        if let Some(it) = here.all.get_mut(&self.id) {
+            it.useful = useful.min(it.bytes);
+            it.done = done;
+            it.moved = now;
         }
     }
-
-    pub(crate) fn reset_bytes(&self, id: u64) {
-        let mut guard = self.lock();
-        let state = &mut *guard;
-        if let Some(entry) = state.entries.get_mut(&id) {
-            state.total_bytes = state.total_bytes.saturating_sub(entry.bytes);
-            entry.bytes = 0;
-        }
-    }
-
-    pub(crate) fn evict_self(&self, id: u64) {
-        let mut state = self.lock();
-        Self::evict(&mut state, id);
-    }
-
-    pub(crate) fn release(&self, id: u64) {
-        let mut state = self.lock();
-        if let Some(entry) = state.entries.remove(&id) {
-            state.total_bytes = state.total_bytes.saturating_sub(entry.bytes);
-        }
-    }
-}
-
-fn busiest_by_count(entries: &BTreeMap<u64, Entry>) -> Option<u64> {
-    let mut by_ip: HashMap<IpAddr, (usize, u64)> = HashMap::new();
-    for (&id, entry) in entries {
-        by_ip
-            .entry(entry.ip)
-            .and_modify(|(n, _)| *n += 1)
-            .or_insert((1, id));
-    }
-    by_ip
-        .into_values()
-        .max_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.cmp(&a.1)))
-        .map(|(_, oldest)| oldest)
-}
-
-fn busiest_by_bytes(entries: &BTreeMap<u64, Entry>, skip: u64) -> Option<u64> {
-    let mut by_ip: HashMap<IpAddr, (u64, u64)> = HashMap::new();
-    for (&id, entry) in entries {
-        if id == skip || entry.bytes == 0 {
-            continue;
-        }
-        by_ip
-            .entry(entry.ip)
-            .and_modify(|(bytes, _)| *bytes = bytes.saturating_add(entry.bytes))
-            .or_insert((entry.bytes, id));
-    }
-    by_ip
-        .into_values()
-        .max_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.cmp(&a.1)))
-        .map(|(_, oldest)| oldest)
 }
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use super::*;
-    use std::net::Ipv4Addr;
 
-    #[test]
-    fn a_flooding_address_evicts_itself_before_an_honest_address() {
-        let strangers = Strangers::new(Some(3), None);
-        let attacker = IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1));
-        let honest = IpAddr::V4(Ipv4Addr::new(10, 0, 0, 2));
+    const PROXY: [u8; 4] = [127, 0, 0, 1];
+    const CROWD: [u8; 4] = [10, 0, 0, 1];
+    const HONEST: [u8; 4] = [10, 0, 0, 2];
 
-        let mut a1 = strangers.register(attacker);
-        let mut h = strangers.register(honest);
-        let mut a2 = strangers.register(attacker);
-        // Fourth connection from attacker must evict a1 (busiest IP), sparing honest h.
-        let mut a3 = strangers.register(attacker);
-        assert_eq!(a1.stop.try_recv(), Ok(()));
-        assert!(a1.evicted.load(Ordering::Acquire));
-        assert!(h.stop.try_recv().is_err());
-        assert!(!h.evicted.load(Ordering::Acquire));
-        assert!(a2.stop.try_recv().is_err());
-        assert!(a3.stop.try_recv().is_err());
+    fn at_most(places: usize, bytes: u64) -> Arc<Strangers> {
+        Arc::new(Strangers::new(Some(places), Some(bytes)))
+    }
 
-        // Fifth from attacker evicts a2, still sparing h.
-        let _a4 = strangers.register(attacker);
-        assert_eq!(a2.stop.try_recv(), Ok(()));
-        assert!(h.stop.try_recv().is_err());
+    fn from(strangers: &Arc<Strangers>, ip: [u8; 4]) -> Arc<Guest> {
+        Guest::new(strangers.clone(), ip.into())
+    }
+
+    /// A line that has sent so much of a message.
+    fn line(strangers: &Arc<Strangers>, ip: [u8; 4], here: u64, of: u64) -> Arc<Guest> {
+        let guest = from(strangers, ip);
+        assert!(guest.holds(of));
+        let done = if here * 2 > of {
+            Done::MostlyHere
+        } else {
+            Done::Begun
+        };
+        guest.has_done(done, here);
+        guest
     }
 
     #[test]
-    fn shared_address_evicts_the_oldest_so_a_new_peer_gets_in() {
-        let strangers = Strangers::new(Some(2), Some(1000));
-        let proxy = IpAddr::V4(Ipv4Addr::LOCALHOST);
-
-        let mut first = strangers.register(proxy);
-        assert!(strangers.charge(first.id, 600));
-        let mut second = strangers.register(proxy);
-        assert!(strangers.charge(second.id, 400));
-
-        // Third connection evicts first (oldest), freeing 600 bytes too.
-        let third = strangers.register(proxy);
-        assert_eq!(first.stop.try_recv(), Ok(()));
-        assert!(second.stop.try_recv().is_err());
-        assert!(strangers.charge(third.id, 600));
-        assert!(second.stop.try_recv().is_err());
-
-        // Charging 100 more on third evicts second (oldest byte holder).
-        assert!(strangers.charge(third.id, 100));
-        assert_eq!(second.stop.try_recv(), Ok(()));
+    fn a_crowded_address_sends_away_its_own() {
+        let strangers = at_most(3, 1000);
+        let first = from(&strangers, CROWD);
+        let honest = from(&strangers, HONEST);
+        // However far they have come.
+        let crowd: Vec<_> = (0..5).map(|_| line(&strangers, CROWD, 9, 10)).collect();
+        assert!(first.is_sent_away());
+        assert!(!honest.is_sent_away());
+        assert_eq!(crowd.iter().filter(|g| !g.is_sent_away()).count(), 2);
     }
 
     #[test]
-    fn one_oversized_stranger_refuses_itself_without_evicting_others() {
-        let strangers = Strangers::new(Some(4), Some(1000));
-        let honest = IpAddr::V4(Ipv4Addr::new(10, 0, 0, 2));
-        let attacker = IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1));
-
-        let mut h = strangers.register(honest);
-        assert!(strangers.charge(h.id, 200));
-        let mut a = strangers.register(attacker);
-        assert!(!strangers.charge(a.id, 1001));
-        assert_eq!(a.stop.try_recv(), Ok(()));
-        assert!(h.stop.try_recv().is_err());
-        assert!(!h.evicted.load(Ordering::Acquire));
+    fn too_much_for_one_alone_sends_nobody_else_away() {
+        let strangers = at_most(4, 1000);
+        let other = line(&strangers, HONEST, 1, 200);
+        let greedy = from(&strangers, CROWD);
+        assert!(!greedy.holds(1001));
+        assert!(greedy.is_sent_away());
+        assert!(!other.is_sent_away());
     }
 
     #[test]
-    fn releasing_an_admitted_peer_frees_both_slot_and_bytes() {
-        let strangers = Strangers::new(Some(1), Some(1000));
-        let ip = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    fn a_good_key_gives_back_place_and_bytes_until_the_next_request() {
+        let strangers = at_most(1, 1000);
+        let known = from(&strangers, PROXY);
+        assert!(known.holds(900));
+        known.is_known();
+        let other = from(&strangers, PROXY);
+        assert!(other.holds(1000));
+        assert!(!known.is_sent_away() && !other.is_sent_away());
+        known.is_a_stranger_again();
+        assert!(other.is_sent_away());
+        assert!(known.holds(1000));
+        // A key that comes at the last moment still counts.
+        let next = from(&strangers, PROXY);
+        assert!(known.is_sent_away());
+        known.is_known();
+        assert!(!known.is_sent_away() && !next.is_sent_away());
+    }
 
-        let mut admitted = strangers.register(ip);
-        assert!(strangers.charge(admitted.id, 900));
-        strangers.release(admitted.id);
-        // Dropping stop without sending yields Closed, not Ok(()).
-        assert!(matches!(
-            admitted.stop.try_recv(),
-            Err(oneshot::error::TryRecvError::Closed)
-        ));
-        assert!(!admitted.evicted.load(Ordering::Acquire));
-
-        let next = strangers.register(ip);
-        assert!(strangers.charge(next.id, 1000));
+    #[test]
+    fn bytes_come_back_once_and_only_when_they_are_gone() {
+        let strangers = at_most(10, 1000);
+        let one = from(&strangers, PROXY);
+        assert!(one.holds(600));
+        one.has_done(Done::Begun, 100);
+        assert_eq!(strangers.here().bytes, 600);
+        one.holds_nothing();
+        one.is_gone();
+        one.is_gone();
+        assert_eq!(strangers.here().bytes, 0);
+        assert!(strangers.here().all.is_empty());
+        let endless = Arc::new(Strangers::new(None, None));
+        let (a, b) = (from(&endless, PROXY), from(&endless, PROXY));
+        assert!(a.holds(u64::MAX) && b.holds(u64::MAX) && a.holds(u64::MAX));
+        a.is_gone();
+        b.is_gone();
+        assert_eq!(endless.here().bytes, 0);
     }
 }

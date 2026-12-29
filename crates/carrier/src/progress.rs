@@ -1,23 +1,20 @@
-//! Axum reports whole messages. Only the transport knows when a byte last moved.
-use crate::strangers::Strangers;
+//! Axum reports whole messages. Only the transport knows when a byte last moved, and what a
+//! stranger makes us hold.
+use crate::strangers::{Done, Guest, Strangers};
 use axum::extract::connect_info::Connected;
 use axum::serve::{IncomingStream, Listener};
 use std::{
-    future::Future,
-    io,
-    net::{IpAddr, SocketAddr},
+    io::{self, IoSlice},
+    net::SocketAddr,
     pin::Pin,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-    task::{Context, Poll},
+    sync::{Arc, atomic::Ordering},
+    task::{Context, Poll, ready},
     time::Duration,
 };
 use tokio::{
     io::{AsyncRead, AsyncWrite, ReadBuf},
     net::{TcpListener, TcpStream},
-    sync::{oneshot, watch},
+    sync::watch,
     time::{Instant, Sleep, sleep, sleep_until},
 };
 
@@ -25,13 +22,18 @@ use tungstenite::protocol::frame::{FrameHeader, coding::OpCode};
 
 /// Maximum bytes in the first WebSocket door-list message before admission.
 pub(crate) const LIST_MOST: u64 = 1024 * 1024;
-/// Cap one unauthenticated HTTP request head before hyper buffers up to ~408 KiB.
-const HTTP_HEAD_MOST: u64 = 16 * 1024;
+/// The longest head of a request. Hyper alone would take about 408 KiB.
+pub(crate) const HEAD_MOST: u64 = 16 * 1024;
+/// How many blank lines may come before a request. Some old programs send one.
+const BLANK_MOST: u32 = 4;
+/// How much of a stranger's body is read at once. Hyper would take more each time.
+const READ_MOST: usize = 8 * 1024;
 
 pub struct Listening {
     listener: TcpListener,
     strangers: Arc<Strangers>,
     patience: Option<Duration>,
+    answer: Option<Duration>,
 }
 
 impl Listening {
@@ -39,30 +41,37 @@ impl Listening {
         listener: TcpListener,
         strangers: Arc<Strangers>,
         patience: Option<Duration>,
+        answer: Option<Duration>,
     ) -> Listening {
         Listening {
             listener,
             strangers,
             patience,
+            answer,
         }
     }
 }
 
+type Clock = Option<Pin<Box<Sleep>>>;
+
 pub struct Stream {
     tcp: TcpStream,
     progress: Progress,
-    before_upgrade: Option<[u8; 4]>,
-    in_head: bool,
-    head_tail: [u8; 3],
-    head_tail_len: usize,
-    head_bytes: u64,
-    head_patience: Option<Duration>,
-    head_sleep: Option<Pin<Box<Sleep>>>,
-    http_evict: Option<oneshot::Receiver<()>>,
+    patience: Option<Duration>,
+    answer: Option<Duration>,
+    head: Head,
+    /// More came before the answer to a request.
+    came_early: bool,
+    /// Runs while a stranger's request isn't whole.
+    asking: Clock,
+    /// Runs while a stranger takes nothing of its answer.
+    stuck: Clock,
     header: Vec<u8>,
     left: u64,
+    is_data: bool,
     fragmented: bool,
     first_data: u64,
+    first_here: u64,
 }
 
 #[derive(Clone)]
@@ -71,52 +80,93 @@ pub struct Progress {
     pub began: watch::Sender<Option<Instant>>,
     pub read: watch::Sender<Option<Instant>>,
     pub wrote: watch::Sender<Option<Instant>>,
-    gate: Arc<Gate>,
+    turn: watch::Sender<Turn>,
+    pub(crate) guest: Arc<Guest>,
 }
 
-struct Gate {
-    id: u64,
-    ip: IpAddr,
-    strangers: Arc<Strangers>,
-    evicted: Arc<AtomicBool>,
-    admitted: AtomicBool,
-    next_head: AtomicBool,
+/// Where the present request stands. Only the door knows when it is whole.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Turn {
+    Head,
+    Asked,
+    Body,
+    Answered,
 }
 
 impl Progress {
-    pub(crate) fn admit(&self) {
-        if !self.gate.admitted.swap(true, Ordering::AcqRel) {
-            self.gate.strangers.release(self.gate.id);
+    /// The head of a request is whole.
+    pub(crate) fn asked(&self, has_body: bool) {
+        self.guest.has_done(Done::Asked, 0);
+        self.guest.has_shown_a_key.store(false, Ordering::Release);
+        self.turn
+            .send_replace(if has_body { Turn::Body } else { Turn::Asked });
+        if has_body {
+            // The transport held it back.
+            self.guest.waker.wake();
         }
     }
 
-    pub(crate) fn upgrade_line(&self) -> oneshot::Receiver<()> {
-        self.gate
-            .strangers
-            .upgrade_line(self.gate.id, self.gate.ip, &self.gate.evicted)
+    /// The answer is made, but it hasn't gone out yet.
+    pub(crate) fn answered(&self) {
+        if !self.guest.has_shown_a_key.load(Ordering::Acquire) && !self.guest.is_stranger() {
+            self.guest.is_a_stranger_again();
+            self.guest.has_done(Done::Asked, 0);
+        }
+        self.turn.send_replace(Turn::Answered);
     }
+}
 
-    pub(crate) fn reset_bytes(&self) {
-        if !self.gate.admitted.load(Ordering::Acquire) {
-            self.gate.strangers.reset_bytes(self.gate.id);
+/// The part of a request's head that is here, with the blank lines before it.
+#[derive(Clone, Copy)]
+struct Head {
+    bytes: u64,
+    blank: u32,
+    began: bool,
+    line_is_empty: bool,
+    is_whole: bool,
+}
+
+impl Head {
+    const fn new() -> Head {
+        Head {
+            bytes: 0,
+            blank: 0,
+            began: false,
+            line_is_empty: true,
+            is_whole: false,
         }
     }
 
-    pub(crate) fn reset_http(&self) {
-        if !self.gate.admitted.load(Ordering::Acquire) {
-            self.gate.strangers.reset_bytes(self.gate.id);
-            self.gate.next_head.store(true, Ordering::Release);
+    /// Adds what belongs to this head, and says how much that is. A line may end without `\r`.
+    fn add(&mut self, data: &[u8]) -> usize {
+        for (i, byte) in data.iter().enumerate() {
+            match byte {
+                b'\n' if self.line_is_empty && self.began => {
+                    self.is_whole = true;
+                    self.bytes += i as u64 + 1;
+                    return i + 1;
+                }
+                b'\n' if self.line_is_empty => self.blank += 1,
+                b'\n' => self.line_is_empty = true,
+                b'\r' => (),
+                _ => {
+                    self.began = true;
+                    self.line_is_empty = false;
+                }
+            }
         }
+        self.bytes += data.len() as u64;
+        data.len()
     }
 
-    fn release(&self) {
-        self.gate.strangers.release(self.gate.id);
+    fn is_too_much(&self) -> bool {
+        self.bytes > HEAD_MOST || self.blank > BLANK_MOST
     }
 }
 
 impl Drop for Stream {
     fn drop(&mut self) {
-        self.progress.release();
+        self.progress.guest.is_gone();
     }
 }
 
@@ -128,39 +178,30 @@ impl Listener for Listening {
     }
     async fn accept(&mut self) -> (Stream, SocketAddr) {
         let (tcp, addr) = Listener::accept(&mut self.listener).await;
-        let ticket = self.strangers.register(addr.ip());
-        (
-            Stream {
-                tcp,
-                before_upgrade: Some([0; 4]),
-                in_head: true,
-                head_tail: [0; 3],
-                head_tail_len: 0,
-                head_bytes: 0,
-                head_patience: self.patience,
-                head_sleep: None,
-                http_evict: Some(ticket.stop),
-                header: Vec::new(),
-                left: 0,
-                fragmented: false,
-                first_data: 0,
-                progress: Progress {
-                    heard: watch::Sender::new(None),
-                    began: watch::Sender::new(None),
-                    read: watch::Sender::new(None),
-                    wrote: watch::Sender::new(None),
-                    gate: Arc::new(Gate {
-                        id: ticket.id,
-                        ip: ticket.ip,
-                        strangers: self.strangers.clone(),
-                        evicted: ticket.evicted,
-                        admitted: AtomicBool::new(false),
-                        next_head: AtomicBool::new(false),
-                    }),
-                },
+        let stream = Stream {
+            tcp,
+            progress: Progress {
+                heard: watch::Sender::new(None),
+                began: watch::Sender::new(None),
+                read: watch::Sender::new(None),
+                wrote: watch::Sender::new(None),
+                turn: watch::Sender::new(Turn::Head),
+                guest: Guest::new(self.strangers.clone(), addr.ip()),
             },
-            addr,
-        )
+            patience: self.patience,
+            answer: self.answer,
+            head: Head::new(),
+            came_early: false,
+            asking: None,
+            stuck: None,
+            header: Vec::new(),
+            left: 0,
+            is_data: false,
+            fragmented: false,
+            first_data: 0,
+            first_here: 0,
+        };
+        (stream, addr)
     }
 }
 
@@ -170,31 +211,104 @@ impl Connected<IncomingStream<'_, Listening>> for Progress {
     }
 }
 
+/// Starts the clock if it doesn't run yet, and fails once the time is over.
+fn in_time(clock: &mut Clock, limit: Option<Duration>, cx: &mut Context<'_>) -> io::Result<()> {
+    if let Some(limit) = limit {
+        let clock = clock.get_or_insert_with(|| Box::pin(sleep(limit)));
+        if clock.as_mut().poll(cx).is_ready() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+    }
+    Ok(())
+}
+
 impl Stream {
-    fn scan_head_end(&mut self, data: &[u8]) -> (usize, bool) {
-        let mut recent = [0u8; 7];
-        let prev = self.head_tail_len;
-        recent[..prev].copy_from_slice(&self.head_tail[..prev]);
-        let take = data.len().min(4);
-        recent[prev..prev + take].copy_from_slice(&data[..take]);
-        if let Some(pos) = recent[..prev + take]
-            .windows(4)
-            .position(|w| w == b"\r\n\r\n")
-        {
-            return (pos + 4 - prev, true);
+    /// `lines::run` says so before it reads or writes.
+    fn is_line(&self) -> bool {
+        self.progress.heard.borrow().is_some()
+    }
+
+    fn turn(&self) -> Turn {
+        *self.progress.turn.borrow()
+    }
+
+    /// Whether a request may go on. Hyper doesn't always read, and it doesn't always write, so
+    /// this is asked each time it does anything. A line looks after itself.
+    fn may_go_on(&mut self, cx: &mut Context<'_>) -> io::Result<()> {
+        let guest = &self.progress.guest;
+        guest.waker.register(cx.waker());
+        if guest.is_sent_away() {
+            return Err(io::ErrorKind::ConnectionAborted.into());
         }
-        if let Some(pos) = data.windows(4).position(|w| w == b"\r\n\r\n") {
-            return (pos + 4, true);
+        if guest.is_stranger() && self.turn() == Turn::Head {
+            in_time(&mut self.asking, self.patience, cx)?;
         }
-        let mut tail = [0u8; 6];
-        tail[..prev].copy_from_slice(&self.head_tail[..prev]);
-        let keep = data.len().min(3);
-        tail[prev..prev + keep].copy_from_slice(&data[data.len() - keep..]);
-        let total = prev + keep;
-        let new_len = total.min(3);
-        self.head_tail[..new_len].copy_from_slice(&tail[total - new_len..total]);
-        self.head_tail_len = new_len;
-        (data.len(), false)
+        Ok(())
+    }
+
+    /// Reads for a request. Hyper gets the head and the body, and what follows only when it is
+    /// its turn. So nothing waits there uncounted.
+    fn read_request(
+        &mut self,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        self.may_go_on(cx)?;
+        let turn = self.turn();
+        if turn == Turn::Body && !self.progress.guest.is_stranger() {
+            return Pin::new(&mut self.tcp).poll_read(cx, buf);
+        }
+        let room = buf.remaining().min(READ_MOST);
+        let mut part = ReadBuf::new(buf.initialize_unfilled_to(room));
+        if turn != Turn::Body {
+            let waits = turn != Turn::Head || self.head.is_whole;
+            if ready!(self.tcp.poll_peek(cx, &mut part))? == 0 {
+                return Poll::Ready(Ok(()));
+            }
+            self.came_early = waits;
+            if waits {
+                // Whoever ends this turn wakes us.
+                return Poll::Pending;
+            }
+            let guest = &self.progress.guest;
+            let size = self.head.add(part.filled());
+            // After a good key, only the door can say whose the next whole request is. Until
+            // then nobody may send it away.
+            let is_known = !guest.is_stranger() && self.head.is_whole;
+            if !is_known {
+                guest.is_a_stranger_again();
+            }
+            if self.head.is_too_much() || !is_known && !guest.holds(size as u64) {
+                return Poll::Ready(Err(io::ErrorKind::ConnectionAborted.into()));
+            }
+            part = ReadBuf::new(buf.initialize_unfilled_to(size));
+        }
+        ready!(Pin::new(&mut self.tcp).poll_read(cx, &mut part))?;
+        let read = part.filled().len();
+        buf.advance(read);
+        Poll::Ready(Ok(()))
+    }
+
+    fn has_sent(
+        &mut self,
+        cx: &mut Context<'_>,
+        result: Poll<io::Result<usize>>,
+    ) -> Poll<io::Result<usize>> {
+        let is_request = !self.is_line() && self.progress.guest.is_stranger();
+        match result {
+            Poll::Ready(Ok(1..)) => {
+                self.stuck = None;
+                if self.progress.wrote.borrow().is_some() {
+                    self.progress.wrote.send_replace(Some(Instant::now()));
+                }
+                if is_request {
+                    self.progress.guest.has_done(Done::Asked, 0);
+                }
+            }
+            Poll::Pending if is_request => in_time(&mut self.stuck, self.answer, cx)?,
+            _ => (),
+        }
+        result
     }
 
     // Axum hands us a ping either way. Ask tungstenite where each frame
@@ -202,6 +316,7 @@ impl Stream {
     fn incoming(&mut self, mut data: &[u8], stranger: bool) -> io::Result<bool> {
         let now = Instant::now();
         let mut began = *self.progress.began.borrow();
+        let here_before = self.first_here;
         while !data.is_empty() {
             began.get_or_insert(now);
             if self.left == 0 {
@@ -218,39 +333,46 @@ impl Stream {
                 let header_len = cursor.position();
                 data = &data[header_len as usize - before..];
                 self.header.clear();
+                self.is_data = matches!(head.opcode, OpCode::Data(_));
                 if stranger {
-                    if matches!(head.opcode, OpCode::Data(_)) {
+                    if self.is_data {
                         self.first_data = self.first_data.saturating_add(size);
                         if self.first_data > LIST_MOST {
-                            self.progress
-                                .gate
-                                .strangers
-                                .evict_self(self.progress.gate.id);
+                            self.progress.guest.send_away();
                             return Ok(false);
                         }
                     }
                     // Tungstenite reserves `size` bytes as soon as it parses the header,
-                    // so charge the declared length and header bytes before handing them on.
-                    if !self
-                        .progress
-                        .gate
-                        .strangers
-                        .charge(self.progress.gate.id, size.saturating_add(header_len))
-                    {
+                    // so count the declared length and header bytes before handing them on.
+                    if !self.progress.guest.holds(size.saturating_add(header_len)) {
                         return Ok(false);
                     }
                 }
                 self.left = size;
-                if matches!(head.opcode, OpCode::Data(_)) {
+                if self.is_data {
                     self.fragmented = !head.is_final;
                 }
             }
             let skip = self.left.min(data.len() as u64);
             data = &data[skip as usize..];
             self.left -= skip;
+            if stranger && self.is_data {
+                self.first_here += skip;
+            }
             if self.left == 0 && !self.fragmented {
                 began = None;
             }
+        }
+        if self.first_here != here_before {
+            // Without its last piece nobody can say how long a message will be.
+            let (done, useful) = if self.fragmented {
+                (Done::Begun, 0)
+            } else if self.first_here * 2 > self.first_data {
+                (Done::MostlyHere, self.first_here)
+            } else {
+                (Done::Begun, self.first_here)
+            };
+            self.progress.guest.has_done(done, useful);
         }
         self.progress.heard.send_replace(Some(now));
         self.progress.read.send_replace(began.map(|_| now));
@@ -267,86 +389,22 @@ impl AsyncRead for Stream {
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
-        // If HTTP already read part of a frame, we can't time it from its start.
-        if self.progress.heard.borrow().is_some()
-            && let Some(end) = self.before_upgrade.take()
-        {
-            self.head_sleep = None;
-            self.http_evict = None;
-            if &end != b"\r\n\r\n" {
-                return Poll::Ready(Err(io::ErrorKind::InvalidData.into()));
-            }
+        if !self.is_line() {
+            return self.read_request(cx, buf);
         }
-        let admitted = self.progress.gate.admitted.load(Ordering::Acquire);
-        if !admitted {
-            if self.before_upgrade.is_none() {
-                // Yield so `lines::run` immediately sends 1008 and drops the socket.
-                if self.progress.gate.evicted.load(Ordering::Acquire) {
-                    return Poll::Pending;
-                }
-            } else {
-                if self.progress.gate.next_head.swap(false, Ordering::AcqRel) {
-                    self.in_head = true;
-                    self.head_tail_len = 0;
-                    self.head_bytes = 0;
-                    self.head_sleep = None;
-                }
-                if let Some(evict) = &mut self.http_evict {
-                    match Pin::new(evict).poll(cx) {
-                        Poll::Ready(Ok(())) => {
-                            return Poll::Ready(Err(io::ErrorKind::ConnectionAborted.into()));
-                        }
-                        Poll::Ready(Err(_)) => self.http_evict = None,
-                        Poll::Pending => (),
-                    }
-                }
-                if self.progress.gate.evicted.load(Ordering::Acquire) {
-                    return Poll::Ready(Err(io::ErrorKind::ConnectionAborted.into()));
-                }
-                if self.in_head {
-                    if self.head_sleep.is_none()
-                        && let Some(limit) = self.head_patience
-                    {
-                        self.head_sleep = Some(Box::pin(sleep(limit)));
-                    }
-                    if let Some(wait) = &mut self.head_sleep
-                        && wait.as_mut().poll(cx).is_ready()
-                    {
-                        return Poll::Ready(Err(io::ErrorKind::TimedOut.into()));
-                    }
-                }
-            }
+        // Nothing of a line may come before the answer to its upgrade.
+        if self.came_early {
+            return Poll::Ready(Err(io::ErrorKind::InvalidData.into()));
         }
+        // `lines::run` hears of it too, sends its 1008 and drops the socket.
+        if self.progress.guest.is_sent_away() {
+            return Poll::Pending;
+        }
+        let stranger = self.progress.guest.is_stranger();
         let before = buf.filled().len();
         let result = Pin::new(&mut self.tcp).poll_read(cx, buf);
         let data = &buf.filled()[before..];
-        if let Some(end) = &mut self.before_upgrade {
-            let n = data.len().min(4);
-            end.rotate_left(n);
-            end[4 - n..].copy_from_slice(&data[data.len() - n..]);
-            if !admitted && self.in_head && !data.is_empty() {
-                let (head_len, found_end) = self.scan_head_end(data);
-                self.head_bytes = self.head_bytes.saturating_add(head_len as u64);
-                if self.head_bytes > HTTP_HEAD_MOST
-                    || !self
-                        .progress
-                        .gate
-                        .strangers
-                        .charge(self.progress.gate.id, head_len as u64)
-                {
-                    self.progress
-                        .gate
-                        .strangers
-                        .evict_self(self.progress.gate.id);
-                    buf.set_filled(before);
-                    return Poll::Ready(Err(io::ErrorKind::ConnectionAborted.into()));
-                }
-                if found_end {
-                    self.in_head = false;
-                    self.head_sleep = None;
-                }
-            }
-        } else if !data.is_empty() && !self.incoming(data, !admitted)? {
+        if !data.is_empty() && !self.incoming(data, stranger)? {
             buf.set_filled(before);
             cx.waker().wake_by_ref();
             return Poll::Pending;
@@ -357,18 +415,43 @@ impl AsyncRead for Stream {
 
 impl AsyncWrite for Stream {
     fn poll_write(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
-        let result = Pin::new(&mut self.tcp).poll_write(cx, buf);
-        if matches!(result, Poll::Ready(Ok(1..))) && self.progress.wrote.borrow().is_some() {
-            self.progress.wrote.send_replace(Some(Instant::now()));
+        self.poll_write_vectored(cx, &[IoSlice::new(buf)])
+    }
+    // Hyper makes a copy of each answer for whoever can't do this.
+    fn is_write_vectored(&self) -> bool {
+        self.tcp.is_write_vectored()
+    }
+    fn poll_write_vectored(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bufs: &[IoSlice<'_>],
+    ) -> Poll<io::Result<usize>> {
+        if !self.is_line() {
+            self.may_go_on(cx)?;
         }
-        result
+        let result = Pin::new(&mut self.tcp).poll_write_vectored(cx, bufs);
+        self.has_sent(cx, result)
     }
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.tcp).poll_flush(cx)
+        if !self.is_line() {
+            self.may_go_on(cx)?;
+        }
+        ready!(Pin::new(&mut self.tcp).poll_flush(cx))?;
+        // Hyper passes this on only when nothing is left to write, and our answers are in one
+        // piece. So the answer has gone out whole, and the time for the next request begins.
+        if self.turn() == Turn::Answered {
+            self.progress.turn.send_replace(Turn::Head);
+            self.head = Head::new();
+            self.asking = None;
+            self.progress.guest.holds_nothing();
+            // Reading was put off until now.
+            cx.waker().wake_by_ref();
+        }
+        Poll::Ready(Ok(()))
     }
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         Pin::new(&mut self.tcp).poll_shutdown(cx)

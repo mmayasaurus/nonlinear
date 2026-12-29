@@ -10,19 +10,25 @@ use tungstenite::protocol::frame::{
 };
 use tungstenite::{Message, WebSocket};
 
-fn connect(ours: &Ours) -> WebSocket<TcpStream> {
+pub(super) fn connect(ours: &Ours) -> WebSocket<TcpStream> {
     let host = ours.address.strip_prefix("http://").unwrap();
     let stream = TcpStream::connect(host).unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(2)))
         .unwrap();
+    upgraded(ours, stream)
+}
+
+/// Makes this connection a line.
+pub(super) fn upgraded(ours: &Ours, stream: TcpStream) -> WebSocket<TcpStream> {
+    let host = ours.address.strip_prefix("http://").unwrap();
     let (socket, reply) = tungstenite::client(format!("ws://{host}/v1/line"), stream).unwrap();
     assert_eq!(reply.headers()["nonlinear"], "1");
     assert_eq!(reply.headers()["cache-control"], "no-store");
     socket
 }
 
-fn door(ours: &Ours) -> AtDoor {
+pub(super) fn door(ours: &Ours) -> AtDoor {
     let key = DoorKey::random().unwrap();
     let place = PlaceId::random().unwrap();
     let info = serde_json::from_value(
@@ -40,7 +46,7 @@ fn door(ours: &Ours) -> AtDoor {
     }
 }
 
-fn opened(ours: &Ours) -> (WebSocket<TcpStream>, AtDoor) {
+pub(super) fn opened(ours: &Ours) -> (WebSocket<TcpStream>, AtDoor) {
     let door = door(ours);
     let mut socket = connect(ours);
     socket
@@ -53,7 +59,7 @@ fn opened(ours: &Ours) -> (WebSocket<TcpStream>, AtDoor) {
     (socket, door)
 }
 
-fn ended(socket: &mut WebSocket<TcpStream>) {
+pub(super) fn ended(socket: &mut WebSocket<TcpStream>) {
     match socket.read() {
         Ok(Message::Close(_)) | Err(tungstenite::Error::ConnectionClosed) => (),
         Err(tungstenite::Error::Protocol(
