@@ -380,6 +380,8 @@ offers::words(&Offered, conn) -> OfferWords { button: String, says: String }    
 
 ### Task 5: Web: the Plan page with its chat
 
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 20 hands the numbers of a list to this chat ("Ask about these 14").*
+
 **Files:** Create: `web/src/screens/plan/{Plan,Talk}.tsx`. Modify: the project page's tabs, 1b's shell and list of commands. Test: `web/tests/plan-chat.spec.ts`
 
 **Waits for:** Tasks 3 and 4. **Consumes:** 12a's `Said`, `Write`, `Pick`, `Tune`; 1b's form for a crew member and `<AgentWork>`.
@@ -425,6 +427,8 @@ offers::words(&Offered, conn) -> OfferWords { button: String, says: String }    
 - [ ] **Step 1:** Finish "Security" above: for each line, the test that holds it, and in plain words what stays open. **Step 2:** An agent that didn't write it names three attacks that are missing. **Step 3 (owner):** read the first page. **Step 4: Commit.** `git commit -m "docs: say who could attack goals, and what stops them"`
 
 ### Task 10: Core: goals and plans
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 25 adds "What would you do next?", and its Task 9 asking first before a plan.*
 
 **Files:** Create: `crates/core/src/goals/{mod,plan,log}.rs`, `migrations/NNNN_goals.sql`, `crates/wire/src/goals.rs`. Modify: `call.rs`, `crates/non/src/mcp_sets.rs`, `trash.rs`. Test: `crates/core/tests/goals.rs`
 
@@ -497,6 +501,8 @@ a_change_of_the_goals_words_ends_the_yes()
 
 ### Task 12: App: the yes in the pane
 
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): the field for the ready command is the file of its Task 14: one truth.*
+
 **Files:** Create: `web/pane/Yes.tsx`. Modify: `crates/server/src/inside.rs`, `crates/app/src/pane.rs`, `capabilities/pane.json`. Test: `web/tests/pane-yes.spec.ts`, `crates/app/src/pane_tests.rs`
 
 **Waits for:** Task 11 and 12b's Task 11 (the pane).
@@ -507,6 +513,8 @@ a_change_of_the_goals_words_ends_the_yes()
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "app: show the whole plan in the pane, and take the yes there"`
 
 ### Task 13: Server: starting a worker
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 14 runs what gets a copy ready for every new copy, from one file of the project.*
 
 **Files:** Create: `crates/server/src/goals/starts.rs`, `crates/core/src/goals/runs.rs`. Modify: `runner.rs`, `talk/{claude,codex}.rs`, stage 3's `git` list, `mcp_sets.rs`. Test: `crates/server/tests/goals.rs`, with stand-ins
 
@@ -536,6 +544,8 @@ Op::OpenPull { title: String, about: String }                          // for Ru
 
 ### Task 14: The driver
 
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 10 holds new pieces while too much waits for the owner. Its Task 11 can keep the Mac awake for any agent, and keeps at one pull request until it is green.*
+
 **Files:** Create: `crates/server/src/goals/{mod,driver}.rs`, `crates/core/src/goals/next.rs`, `crates/app/src/awake.rs`. Modify: `crates/app/src/{quit,mac}.rs`, `desk.rs`, `live.rs`. Test: `crates/server/tests/driver.rs`, `crates/core/tests/goals_next.rs`
 
 **Waits for:** Task 13.
@@ -562,6 +572,8 @@ A round runs when something happened, and every 10 seconds. There is one driver,
 - [ ] **Step 3: Run, implement, run. Step 4: Commit.** `git commit -m "server: carry out an approved plan, one look before each step"`
 
 ### Task 15: Limits, and no money unless it was turned on
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 11 uses the same code for a chat that goes on when its limit is over, and its Task 24 these limits for a list job.*
 
 **Files:** Create: `crates/server/src/goals/limits.rs`. Modify: `usage/allowances.rs`, `talk/{claude,codex}.rs`. Test: `crates/server/tests/limits.rs`
 
@@ -712,6 +724,8 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "core: let the owner's own models work, check and lead in a goal, if the owner turned it on"`
 
 ### Task 22: Web: the Plan page with goals
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 8 adds "Answer this" for a marked passage of a goal's plan.*
 
 **Files:** Create: `web/src/screens/plan/{Goal,Pieces,Log,May}.tsx`. Modify: `Plan.tsx`, `Talk.tsx`, the Inbox, "Waiting on you". Test: `web/tests/goals.spec.ts`
 
