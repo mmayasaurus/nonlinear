@@ -262,6 +262,7 @@ pub fn to_the_trash(path: &Path) -> Result<PathBuf, String> {
 /// Only what comes from a real keyboard or mouse counts, and nothing that a program types. If the
 /// Mac doesn't say, it was longer ago than anything: then the Mac shows a notice, which does less
 /// harm than one that nobody sees.
+#[cfg_attr(feature = "trial", allow(dead_code, reason = "a try says this itself"))]
 pub fn last_input(log: &Log) -> Duration {
     static SILENT: Mutex<Option<Instant>> = Mutex::new(None);
     let answer = if_it_answers(&SILENT, Instant::now(), log, ask_for_the_last_input);
