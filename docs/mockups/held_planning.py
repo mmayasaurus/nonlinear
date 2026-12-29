@@ -29,8 +29,8 @@ from planning import (
     progress, short, side, steprow, suggestion, switcher, triagehead, usual,
 )
 from planning_more import (
-    FIB, LATER_ISS, PLANNED, REPEATS, RULES, STRONG, _more_issues, box as mbox,
-    buttons, crow, cycleframe, ids, numbers, repeatlist, small as msmall,
+    FIB, LATER_ISS, PLANNED, STRONG, _more_issues, box as mbox,
+    buttons, crow, cycleframe, ids, numbers, small as msmall,
     wide_sheet,
 )
 from rest import saved
@@ -1595,7 +1595,10 @@ def PlanStates():
     menu_snip = subbox(
         f'<div style="display: flex; align-items: center; gap: 8px; {SMALL}">'
         f'{p.ic("undo", 15, "color: var(--acc)")}<span style="flex: 1; font-weight: 500">Make it come back…</span>'
-        f'<span style="{MUT}">In issue menu and New issue</span></div>',
+        f'<span style="{MUT}">Adds a line on Automations</span></div>'
+        f'<div style="display: flex; align-items: center; gap: 8px; margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--line); {SMALL}">'
+        f'{p.ic("calendar", 15, MUT)}<span style="flex: 1; font-weight: 500">Comes back every Monday</span>'
+        f'<a href="AutomationBack.dc.html" style="{LINK}; {SMALL}">Open in Automations</a></div>',
         pad="8px 11px",
         extra="margin-top: 10px",
     )

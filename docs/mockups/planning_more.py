@@ -38,7 +38,7 @@ def TriageAnswers():
     menu = lambda rows: f'<div style="{POP}; box-shadow: none">{rows}</div>'
     two = lambda t, d: f'{t}<span style="display: block; {SMALL}; font-weight: 400; {MUT}">{d}</span>'
     take = menu(menuline(p.st("todo", 18), two("To do", "An agent can begin on it"), p.ic("check", 16, "color: var(--acc)"), True, "padding: 8px 10px") + menuline(p.st("backlog", 18), two("Backlog", "Not now, maybe later"), "", False, "padding: 8px 10px")) + small("The next one is open at once.", 14)
-    lacks = f'<p style="margin: 0 0 12px; font-size: 15px; line-height: 1.5">Before it goes to To do, this team wants a priority.</p><div style="display: flex; gap: 6px">{"".join(pick(p.pri(k, 14), k.capitalize(), k == "high").replace("padding: 0 10px", "padding: 0 9px").replace("border: 1px solid var(--line)", "border: 1px solid var(--acc); box-shadow: inset 0 0 0 1px var(--acc)" if k == "high" else "border: 1px solid var(--line)") for k in ("urgent", "high", "medium", "low"))}</div>{small("What a team wants is set in its settings. At first it is nothing.", 14)}{buttons("Take it")}'
+    lacks = f'<p style="margin: 0 0 12px; font-size: 15px; line-height: 1.5">Before it goes to To do, this team wants a priority.</p><div style="display: flex; gap: 6px">{"".join(pick(p.pri(k, 14), k.capitalize(), k == "high").replace("padding: 0 10px", "padding: 0 9px").replace("border: 1px solid var(--line)", "border: 1px solid var(--acc); box-shadow: inset 0 0 0 1px var(--acc)" if k == "high" else "border: 1px solid var(--line)") for k in ("urgent", "high", "medium", "low"))}</div>{small("What a team wants is set under Proof, in its settings. At first it is nothing.", 14)}{buttons("Take it")}'
     why = box("Why not?", "Pictures are saved together with the whole copy of Linear. We don’t need them twice.") + small("Weld reads this at its next step. If somebody finds the same again, they get this answer.") + buttons("Decline it")
     like = [(44, "todo", "Attached files are left out", True), (33, "progress", ISS[33][2], False), (21, "progress", ISS[21][2], False), (32, "done", ISS[32][2], False)]
     found = "".join(menuline(p.st(st, 17), f'<span style="display: inline-block; width: 58px; {SMALL}; font-weight: 400; {MUT}">NON-{n}</span>{t}', "", on, "min-height: 36px") for n, st, t, on in like)
@@ -69,9 +69,6 @@ def rulelist(p, circle=True):
     intro_ = '<p style="margin: 0 0 18px; max-width: 64ch; font-size: 15px; line-height: 1.5; text-wrap: pretty">When something new comes into Triage, these rules look at it from top to bottom. If two of them want to set the same thing, the upper one wins.</p>'
     foot = f'<p style="margin: 13px 0 4px; max-width: 64ch; {SMALL}; line-height: 1.5; {MUT}; text-wrap: pretty">The history of an issue says which rule changed it, and you can undo that. What comes from somebody you don’t know always waits for you.</p>'
     return teamstep(p, "Triage rules", intro_ + f'<ul aria-label="Triage rules" style="{UL}; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)">{"".join(rows)}{adding(p, "Add a rule")}</ul>' + foot + fold(p, "More options", 1, "How often an issue may be handed from team to team. You don’t need this.", pad=0))
-def TriageRules(mode="Light"):
-    p = Page()
-    return page("Triage rules, one of them turned off", p, rulelist(p), mode=mode)
 def fits(p, ic, kind, does, what):
     """One condition or one change, with its cross."""
     return f'<span style="--ko: var(--card); display: inline-flex; align-items: center; height: 32px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 7px; background: var(--card)"><button style="display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 3px 0 10px; border: 0; background: none; white-space: nowrap">{ic}<span><span style="{MUT}">{kind} {does}</span> <span style="{B}">{what}</span></span></button><button aria-label="Take {kind} away" style="width: 27px; height: 30px; display: grid; place-items: center; padding: 0; border: 0; background: none; {MUT}">{p.ic("close", 13)}</button></span>'
@@ -206,11 +203,13 @@ def TeamPlanning(tiny=False):
     cycles = sw(True, "On") + say(f'Each one takes {drop("2 weeks")} and begins on a {drop("Monday")}')
     lines = [form("Name", write("Nonlinear", "300px"), tiny, first=True), form("Its issues begin with", pre, tiny), form("Triage", triage, tiny, top_=True), form(named("Estimates", "Estimate"), scale, tiny, top_=True), form(named("Cycles", "Cycle"), cycles, tiny, top_=True)]
     away = lambda t, sub, to, loud="": f'<a href="{to}.dc.html" style="display: flex; align-items: center; gap: 12px; min-height: 42px; border-top: 1px solid var(--line)"><span style="flex: none; width: 150px; {B}">{t}</span><span style="flex: 1; {MUT}">{sub}{loud}</span><span style="display: flex; {MUT}">{p.ic("chevron", 13)}</span></a>'
-    loud = f' · <span style="{B}; color: var(--stuck)">1 is turned off</span>'
-    rest_ = away("Templates", "6, one of them for your agents", "Templates") + away("Triage rules", str(len(RULES)), "TriageRules", loud) + away("Recurring issues", str(len(REPEATS)), "Recurring") + away("A claim ends after", "30 quiet minutes", "TeamGeneral") + away("Trash", "Put this team in the trash…", "TeamGeneral")
-    more_ = f'<div style="border-top: 1px solid var(--line)">{fold(p, "More options", 5, "You don’t need these.", "", not tiny, 0)}{"" if tiny else f"<div style=\"padding-left: 23px\">{rest_}</div>"}</div>'
-    tabs = [("general", "General", "TeamPlanning.dc.html"), ("statuses", "Statuses", "TeamStatuses.dc.html"), ("labels", "Labels", "TeamLabels.dc.html"), ("proof", "Proof", "TeamProof.dc.html"), ("github", "GitHub", "TeamGitHub.dc.html"), ("fields", "Own fields", "TeamFields.dc.html")]
-    return page("A team’s settings: Triage, estimates and cycles", p, side(p, "team", small=tiny) + main(pagehead("Settings of Nonlinear", "general", tabs) + f'<div style="flex: 1; min-height: 0; overflow: hidden; display: flex; justify-content: center; padding: {"6px 24px" if tiny else "18px 40px"} 0"><div style="width: 780px; max-width: 100%">{"".join(lines)}{more_}</div></div>'), tiny)
+    rest_ = away("Templates", "6, one of them for your agents", "Templates") + away("A claim ends after", "30 quiet minutes", "TeamGeneral") + away("Trash", "Put this team in the trash…", "TeamGeneral")
+    more_ = f'<div style="border-top: 1px solid var(--line)">{fold(p, "More options", 3, "You don’t need these.", "", not tiny, 0)}{"" if tiny else f"<div style=\"padding-left: 23px\">{rest_}</div>"}</div>'
+    tabs = [("general", "General", "TeamPlanning.dc.html"), ("statuses", "Statuses", "TeamStatuses.dc.html"), ("labels", "Labels", "TeamLabels.dc.html"), ("proof", "Proof", "TeamProof.dc.html"), ("github", "GitHub", "TeamGitHub.dc.html"), ("fields", "Own fields", "TeamFields.dc.html"), ("automations", "Automations", "Automations.dc.html")]
+    head_ = pagehead("Settings of Nonlinear", "general", tabs)
+    if tiny:
+        head_ = head_.replace("gap: 18px; min-height: 56px; box-sizing: border-box; padding: 12px 18px", "gap: 10px; min-height: 50px; box-sizing: border-box; padding: 9px 14px").replace("padding: 0 11px", "padding: 0 7px; white-space: nowrap")
+    return page("A team’s settings: Triage, estimates and cycles", p, side(p, "team", small=tiny) + main(head_ + f'<div style="flex: 1; min-height: 0; overflow: hidden; display: flex; justify-content: center; padding: {"6px 24px" if tiny else "18px 40px"} 0"><div style="width: 780px; max-width: 100%">{"".join(lines)}{more_}</div></div>'), tiny)
 def Estimates():
     p = Page()
     pop = f'<div style="{POP}; box-shadow: none; width: 300px; padding: 12px"><h3 style="margin: 0 0 9px; font-size: 14px; font-weight: 700">How big is it?</h3>{numbers(p, FIB, 5, wide=50)}<div style="margin: 11px -6px 4px; border-top: 1px solid var(--line)"></div><div style="margin: 0 -6px -6px">{menuline(p.ic("crew", 17), "Let agents vote on it…")}{menuline(p.ic("close", 15, "margin: 0 1px"), "No estimate")}</div></div>'
@@ -248,43 +247,6 @@ def ProjectWaits():
     f_ = lambda t, v: prop(t, value(v), wide=96)
     facts = f_("State", STRONG("Planned")) + f_("Lead", f'<span style="{MUT}">Nobody yet</span>') + f_("From", STRONG(day(STARTS))) + f_("To", STRONG("In March")) + f_("Waits for", f'{wave(PROJ[0][1], 16)}{STRONG(PROJ[0][0])}') + f_("Waits for this", STRONG("No other project"))
     return page("A project that waits for another one", p, planframe(p, "overview", note_ + time + steps + for_agents, none + f'<dl style="margin: 0; padding: 0 16px">{facts}</dl>', "Phone app"))
-
-# ------------------------------------------------ Work that comes back
-# name, how often, when it comes next or why it waits, who gets it, on, does it wait
-REPEATS = [("Look through the open questions", "Every weekday at 9:00 AM", "Tomorrow", ["Merino", "Shetland", "Jacob"], True, ""),
-           ("Try a backup out", "The first Monday of each month", "", ["Bobbin"], True, "NON-38 has been open since December 7. The next one comes when it is done."),
-           ("Tidy up old worktrees", "The last day of each month", "", [], False, "Its template is in the trash. Put it back, or choose another one."),
-           ("Bring the libraries up to date", "Every second Monday at 8:00 AM", "December 28", ["Madder", "Merino"], True, "")]
-def repeatlist(p, open_=False):
-    rows = []
-    for i, (name, every, next_, who, on, waits) in enumerate(REPEATS):
-        faces = "".join(p.av(w, 22) for w in who)
-        turns = f'<span style="display: flex; align-items: center; gap: 3px" title="{"One after the other" if len(who) > 1 else ""}">{faces}</span>'
-        why = f'<p style="margin: 5px 0 0; display: flex; gap: 7px; {SMALL}; line-height: 1.45; {B}; color: var(--prog)"><span style="display: flex; padding-top: 1px">{p.ic("away" if on else "trash", 15)}</span>{waits}</p>' if waits else ""
-        menu = f'<div role="menu" aria-label="{name}" style="{POP}; position: absolute; z-index: 2; right: 0; top: 34px; width: 214px">{menuline(p.ic("plus", 16), "Make one now", on=True)}{menuline(p.ic("write", 16), "Change it…")}<div style="margin: 6px 3px; border-top: 1px solid var(--line)"></div>{menuline(p.ic("trash", 16), "Put it in the trash")}</div>' if open_ and i == len(REPEATS) - 1 else ""
-        rows.append(f'<li style="display: flex; align-items: flex-start; gap: 14px; padding: 12px 10px 13px 16px{"; border-top: 1px solid var(--line)" if i else ""}"><div style="flex: 1; min-width: 0; line-height: 1.45"><h3 style="margin: 0; font-size: 15px; line-height: 1.4; font-weight: 700">{name}</h3><p style="margin: 1px 0 0; {MUT}">{every}</p>{why}</div>{turns}<span style="flex: none; width: 128px; padding-top: 1px; text-align: right; {B if next_ else MUT}">{next_ or ("Waits" if on else "Stopped")}</span><span style="flex: none; margin-top: -4px">{switch(on, "").replace("role=\"switch\"", f"role=\"switch\" aria-label=\"{name}\"", 1)}</span><span style="position: relative; margin: -3px 0 0 -8px">{more(p, bool(menu))}{menu}</span></li>')
-    heads = f'<div style="display: flex; justify-content: flex-end; padding: 0 104px 6px 0; {SMALL}; {MUT}">Comes next</div>'
-    intro_ = '<p style="margin: 0 0 14px; max-width: 64ch; font-size: 15px; line-height: 1.5; text-wrap: pretty">These issues are made by themselves on their day. As long as the last one is still open, no new one is made.</p>'
-    return teamstep(p, "Recurring issues", intro_ + heads + f'<ul aria-label="Recurring issues" style="{UL}; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)">{"".join(rows)}{adding(p, "Add one")}</ul>' + small("If this Mac was off on that day, the issue is made as soon as it is on again, and only once.", 13))
-def Recurring():
-    p = Page()
-    return page("Recurring issues", p, repeatlist(p, True))
-def RecurringNew():
-    """An issue that is there already is to come back. The next three days stand below, in words."""
-    p = Page()
-    begin = datetime.date(2026, 12, 28)
-    three = [begin + datetime.timedelta(14 * i) for i in range(3)]
-    assert begin.weekday() == 0
-    drop = lambda t, lead="": f'<button aria-haspopup="menu" style="display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 10px 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); {B}">{lead}{t}{DOWN(p, 12)}</button>'
-    line = lambda t, inner, sub="": f'<div style="display: flex; gap: 16px"><span style="flex: none; width: 96px; line-height: 34px; {B}">{t}</span><div style="flex: 1; min-width: 0"><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 34px">{inner}</div>{sub}</div></div>'
-    days = "".join(f'<button aria-pressed="{"true" if d == "Mo" else "false"}" style="width: 36px; height: 34px; padding: 0; border: {"2px solid var(--acc)" if d == "Mo" else "1px solid var(--line)"}; border-radius: 8px; background: {"var(--soft)" if d == "Mo" else "var(--card)"}; font-weight: {700 if d == "Mo" else 500}">{d}</button>' for d in ("Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"))
-    faces = "".join(f'<span style="display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 9px 0 6px; border: 1px solid var(--line); border-radius: 8px; {B}">{p.av(n, 20)}{n}</span>' for n in ("Madder", "Merino"))
-    who = rad(p, "Who gets it", "One after the other", "Whoever is free", "Always the same", "One after the other", pad=11)
-    turns = f'<div style="margin-top: 8px; display: flex; align-items: center; gap: 8px">{faces}<button style="{QUIET}; gap: 6px">{p.ic("plus", 15)}Add</button></div>'
-    say = f'<div role="status" style="display: flex; gap: 11px; padding: 12px 15px 13px; border-radius: 9px; background: var(--soft); --ko: var(--soft); line-height: 1.5"><span style="display: flex; padding-top: 2px; color: var(--acc)">{p.ic("calendar", 17)}</span><span>The next three come on <strong>{day(three[0])}</strong>, {day(three[1])} and {day(three[2])}. Madder gets the first one, Merino the second.</span></div>'
-    body_ = line("Every", drop("2nd week") + days) + line("At", drop("8:00 AM")) + line("From", drop(day(begin), p.ic("calendar", 15))) + line("Due", drop("5 days later")) + line("Who gets it", who, turns) + say
-    d = dialog("Make it come back", 620, title("Make it come back", "Bring the libraries up to date") + f'<div style="padding: 17px 20px 20px; display: flex; flex-direction: column; gap: 13px">{body_}</div>' + footer("As long as the last one is open, no new one is made.", "Cancel", f'<button style="{PRIM}">Let it come back</button>'))
-    return page("Making an issue come back", p, repeatlist(p) + veil(d, 100))
 
 # ------------------------------------------------ Voting on an estimate
 def VoteRuns(tiny=False, mode="Light"):
@@ -398,24 +360,23 @@ def PlanEmpty():
         go = f'<button style="{PRIM if on else SEC}; margin-top: 16px">{press}</button>' if press else ""
         return f'<span style="display: flex; margin: 4px 0 10px -2px">{p.ic(ic, 28, "color: var(--acc)")}</span><h3 style="margin: 0; font-size: 17px; line-height: 1.3; font-weight: 700">{h}</h3><p style="margin: 6px 0 0; line-height: 1.55; text-wrap: pretty">{t}</p>{go}'
     panels = [("Triage", "all answered", one("triage", "Everything has its answer", "What your agents find next comes here by itself.")),
-              ("Triage rules", "", one("filter", "No rules yet", "A rule sorts new things before you look. For example: chores go straight to To do.", "Add a rule")),
+              ("Automations", "", one("filter", "Nothing happens by itself yet", "Triage sorting, issues that come back and saved-view notices all live here. Start from a suggestion, or write your own.", "New automation")),
               ("Templates", "", one("mine", "No templates yet", "With a template every issue has the same parts, also those that agents write.", "New template")),
-              ("Recurring issues", "", one("undo", "Nothing comes back yet", "Chores that nobody remembers can come by themselves. For example: try a backup out each month.", "Add one")),
+              ("Roadmap", "", one("goal", "No initiatives yet", "An initiative is a goal that is bigger than one project. It pays once you have more projects than fit on one screen.", "New initiative")),
               ("Cycles", "the first one", one("cycle", "Nothing is in this cycle yet", f"Choose what you want to see done by {day(TO)}.", "Choose issues…")),
               ("Cycles", "Finished", one("calendar", "No cycle has ended yet", "After three of them you read here how much you usually finish.")),
-              ("Roadmap", "", one("goal", "No initiatives yet", "An initiative is a goal that is bigger than one project. It pays once you have more projects than fit on one screen.", "New initiative")),
-              ("A project", "Plan, Overview", one("list", "No steps yet", "Steps are the parts of a project that are finished one after the other. Your agents do the present one first.", "Add a step"))]
+              ("A project", "Plan, Overview", one("list", "No milestones yet", "Milestones are the parts of a project that are finished one after the other. Your agents do the present one first.", "Add a milestone")),
+              ("A project", "Plan, Updates", one("text", "No updates yet", "An update pairs what Nonlinear counted with your words. Nothing is published before you press.", "Write an update"))]
     return wide_sheet(p, "Pages with nothing on them yet", "Pages with nothing on them yet", panels, 4, EMPTY_HIGH, tight=True)
 
 # name: (title on the canvas, how it is drawn, small)
 PM = [
- [("TriageAnswers", "Triage: what each answer opens", TriageAnswers, (1440, ANSWERS_HIGH)), ("TriageRules", "Triage rules, one of them turned off", TriageRules, False), ("TriageRuleNew", "A rule being made, and another one that wants the same", TriageRuleNew, False),
+ [("TriageAnswers", "Triage: what each answer opens", TriageAnswers, (1440, ANSWERS_HIGH)), ("TriageRuleNew", "A rule being made, and another one that wants the same", TriageRuleNew, False),
   ("Templates", "Templates, one of them open", Templates, False), ("FormFill", "A form being filled in", FormFill, False)],
  [("UpdateWrite", "An update being written", UpdateWrite, False), ("GraphNoDay", "The graph, when there is no day to say", GraphNoDay, (1440, NODAY_HIGH)), ("ProjectWaits", "A project that waits for another one", ProjectWaits, False)],
  [("TeamPlanning", "A team’s settings: Triage, estimates and cycles", TeamPlanning, False), ("Estimates", "Estimates: how big an issue is", Estimates, (1440, ESTIMATES_HIGH)), ("VoteRuns", "A vote on an estimate that runs", VoteRuns, False), ("VoteOver", "Votes: asking for one, and how it can end", VoteOver, (1440, VOTES_HIGH))],
- [("Recurring", "Recurring issues", Recurring, False), ("RecurringNew", "Making an issue come back", RecurringNew, False)],
  [("CycleNext", "The next cycle", CycleNext, False), ("CycleOver", "A finished cycle", CycleOver, False), ("PlanEmpty", "Pages with nothing on them yet", PlanEmpty, (1440, EMPTY_HIGH))],
- [("TriageRulesDark", "Triage rules, dark", lambda: TriageRules(mode="Dark"), False), ("UpdateWriteDark", "An update being written, dark", lambda: UpdateWrite(mode="Dark"), False), ("VoteRunsDark", "A vote on an estimate, dark", lambda: VoteRuns(mode="Dark"), False)],
+ [("UpdateWriteDark", "An update being written, dark", lambda: UpdateWrite(mode="Dark"), False), ("VoteRunsDark", "A vote on an estimate, dark", lambda: VoteRuns(mode="Dark"), False)],
  [("UpdateWriteSmall", "An update being written, smallest window", lambda: UpdateWrite(True), True), ("VoteRunsSmall", "A vote on an estimate, smallest window", lambda: VoteRuns(True), True), ("TeamPlanningSmall", "A team’s settings, smallest window", lambda: TeamPlanning(True), True)],
 ]
 PM = [[(name, title_, _told(newest(_more_issues(draw))), small_) for name, title_, draw, small_ in r] for r in PM]
