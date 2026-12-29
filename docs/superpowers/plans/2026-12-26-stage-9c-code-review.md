@@ -39,7 +39,7 @@
 | Guide | It is the only way for somebody who doesn't read code to judge work that nobody but agents has seen | first |
 | Risk | With thirty pull requests a day, it says which three deserve your time | first |
 | Review by an agent | The one who wrote a mistake rarely sees it; one from another model family often does | first |
-| Your own list "What a review looks at" | What you had to say twice is said once and then checked every time | first |
+| Your own rules for reviewers | What you had to say twice is said once and then checked every time | first |
 | Chains | Agents build faster than work gets merged, and a chain lets them go on without mixing three things into one | second |
 | A review of every pull request by itself | Saves a press, and costs a part of your plan each time, so it is off until you want it | second |
 | Merging from the phone | Agents merge by themselves, so this is only for the evening when none of them is there | late |
@@ -54,7 +54,7 @@
 
 **3. Risk has four steps, in words:** small, usual, look closer, be careful. Rules of ours give the first estimate, for free: does it change the tables of a database, sign-in or keys, the removal of something, the packages of others, what runs by itself, or a part that you named; how big it is; does a test change with it; how many other issues touch the same files. A reviewer can raise it and say why. **At first nobody can lower it but the owner,** and a mark in `.gitattributes` never does.
 
-**4. Who reviews.** At first not whoever worked on the issue, and another model family if one is on shift. That is 1a's rule for checks, used again (`may_take_check` in `proof.rs`), so the team's setting "Who checks finished issues" counts here too, with "Another kind of model" or "Any other agent". There are two ways:
+**4. Who reviews.** At first not whoever worked on the issue, and another model family if one is on shift. That is 1a's rule for checks, used again (`may_take_check` in `proof.rs`), and the setting is the same, too: "Who checks an agent's work" (1b, Task 20) goes for finished issues and for pull requests. With "Only me" agents aren't asked for a review, and with "Nobody" none is waited for and whoever built it may read it, which the page then says. With this stage the page "Proof" shows "Something else for pull requests" under it, for whoever wants the two apart. There are two ways:
 
 | Way | How | What it can see | Good for |
 |---|---|---|---|
@@ -63,9 +63,9 @@
 
 *Other ways I looked at.* The author writes the guide: it costs least, but then the one who made a mistake also explains it. So the author's own handoff is shown beside it, under their name. A paid review service: not free. A reviewer on GitHub's own machines: it would need a key of yours there.
 
-**5. A review is not a verdict.** Stage 3 says that an approving review never counts as proof, and that stays. A review reads; a check tries the thing out. What a review can do is hold back: an open finding marked "must be mended" is one more reason why a pull request isn't "Clean". So that nobody waits for you because a reader was wrong, there are three ways out: the author mends it with a commit that touches those lines; you, or an agent who had no part in the work, say why it isn't true; or you accept it as true and go on. The page shows which of them it was. The author alone can't talk it away, unless "Who checks finished issues" says "Nobody". **What was wrong before** is shown apart and holds nothing back at first.
+**5. A review is not a verdict.** Stage 3 says that an approving review never counts as proof, and that stays. A review reads; a check tries the thing out. What a review can do is hold back: an open finding marked "must be mended" is one more reason why a pull request isn't "Clean". So that nobody waits for you because a reader was wrong, there are three ways out: the author mends it with a commit that touches those lines; you, or an agent who had no part in the work, say why it isn't true; or you accept it as true and go on. The page shows which of them it was. The author alone can't talk it away, unless "Who checks an agent's work" says "Nobody" for pull requests. **What was wrong before** is shown apart and holds nothing back at first.
 
-**6. What a review looks at,** your own list, such as "every new page works with the keyboard alone". Each has a name, words, what counts as breaking it, repositories, and an on and off. A repository can also bring rules in files named `REVIEW.md`, as other tools do: the one at the top counts everywhere, one in a folder counts there. **These files and `.gitattributes` are read from the main branch, never from the pull request,** because otherwise a pull request could tell its own reviewer to look away. If it changes one of them, the guide says so in its first line.
+**6. What a review looks at** are rules like all others, on the page "Rules" (6c), such as "every new page works with the keyboard alone": lines that reviewers get as questions with a number. Each has a name, words with what counts as breaking it, repositories, and an on and off. A repository can also bring rules in files named `REVIEW.md`, as other tools do: the one at the top counts everywhere, one in a folder counts there. **These files and `.gitattributes` are read from the main branch, never from the pull request,** because otherwise a pull request could tell its own reviewer to look away. If it changes one of them, the guide says so in its first line.
 
 **7. Chains.** GitHub has them since October 2026 ("stacked pull requests") and says for each pull request in which chain it is and at which place. Where that is missing, Nonlinear sees a chain by itself: one's base is the other's branch. It shows the chain in order, judges each one with everything below it, and warns when one would go into another branch and not into the main one. It doesn't build or reorder chains. Linear doesn't either. **In GitHub's own chains** whoever merges the third merges the first two with it, no branch may lag behind the one below, and afterwards GitHub moves the next branch by itself. Chains that we only see by their branches are merged one by one.
 
@@ -195,12 +195,13 @@ the_numbers_are_the_same_twice()                 // same input, same answer, in 
 
 ### Task 3: Core: guides, reviews, findings and rules
 
+**Waits for:** 6c's Task 29, the one store of rules.
 **Files:** Create: `crates/core/src/review/{guide,reviews,rules}.rs`, `NNNN_reviews.sql`. Modify: `ready.rs`, `proof.rs`, `notes.rs`, `search.rs`, `trash.rs`. Test: `crates/core/tests/{guides,reviews}.rs`
 **Interfaces. Consumes:** `may_take_check` (its middle part becomes `may_judge(conn, now, crew, issue)`, used by both), `PinnedTo::Lines`, `add_note`, `find_lines`. **Produces:** tables
 `reviews(id AUTOINCREMENT, pull_id, commit_sha, way CHECK(way IN ('quick','thorough')), crew_id, model, session_id, state CHECK(state IN ('running','done','stopped','failed')), began, ended, looked_at, not_looked_at, why)`,
 `guides(review_id UNIQUE, in_short, parts)`, where `parts` is JSON,
 `findings(note_id UNIQUE, review_id, weight CHECK(weight IN ('must','should','think')), rule_id, from_before, way_out CHECK(way_out IN ('untrue','go_on')), waved_by, waved_why, waved_at, issue_id)`,
-`review_rules(id AUTOINCREMENT, team_id, name, words, breaks, repos, is_on, trashed_at)` (`breaks`: what counts as breaking it. 6d's Task 45 takes these over into its own rules, each with its number, name, team, repositories and whether it is on, `breaks` at the end of its words; after that nobody reads this table),
+no table for rules: a question for reviewers is a line of `house_rules` with `HowHeard::Reviewers` (6c, Task 29), for every agent, a team or a project, and `rule_id` is its number,
 `pull_seen(pull_id, what, sha, at, PRIMARY KEY(pull_id, what))`, for each part and each file that the owner has read, as it was then (11d's "viewed" is this table, too),
 `pull_risk(pull_id, commit_sha, risk, why, set_by, PRIMARY KEY(pull_id, commit_sha))`; and
 ```rust
@@ -226,7 +227,7 @@ a_part_without_real_lines_is_refused()           // a file that isn't in the cha
 the_core_names_what_nobody_explains()            // files of any sort but Generated; and "Done means" lines that no part claims
 a_part_that_nobody_asked_for_comes_first()
 a_guide_ages_part_by_part()                      // push: untouched parts stay, touched ones are `old` and unread; a rebase without a change keeps all; when one part is written anew, no other one disappears
-whoever_worked_on_it_cant_review_it()            // the same table of cases as 1a's checks, run through `may_judge`, with each of the team's switches
+whoever_worked_on_it_cant_review_it()            // the same table of cases as 1a's checks, run through `may_judge`, with each of the four choices of "Who checks an agent's work", the same for both and one apart for pull requests
 another_family_goes_first_if_one_is_on_shift()
 two_dont_read_the_same_commit()                  // exit 2 with who and since when; after its session ended the next one may
 a_finding_is_a_note_and_reaches_the_author()     // through `notes`, `non wait` and the last line of a reply
@@ -286,12 +287,12 @@ a_question_gets_one_finding_and_its_lines()   a_second_look_gets_the_open_ones_a
 - [ ] **Step 1: Write the failing tests:** a pull request with a guide opens on the guide, one without on "Changes", with "Explain this to me"; whoever comes from a notice lands at the lines that it is about; "Read: 2 of 4", with previous and next, which mark nothing; before the press it says what goes out, to which account; a part shows notice, why, what could go wrong and how to see it, with its code folded, and "Show the code" opens exactly those lines; the author's handoff links to its chat, if there is one; "Done means" stands beside it, and a line that nobody claims is said in words, not only by color; files that nobody explains are listed; an old part says so; who wrote the guide and for which commit is always in sight; the risk with each of its reasons; HTML, links and scripts in a guide are plain text; all by keyboard, and VoiceOver reads the parts as headings.
 - [ ] **Step 2: Implement** as drawn. **Step 3: Commit.** `git commit -m "web: explain a pull request to somebody who doesn't read code"`
 
-### Task 6b: Web: findings, "What a review looks at", and the queue (after 11d)
+### Task 6b: Web: findings, rules for reviewers, and the queue (after 11d)
 
-**Files:** Create: `web/src/screens/code/Findings.tsx`, `web/src/screens/settings/ReviewRules.tsx`. Modify: `Review.tsx`. Test: `web/tests/findings.spec.ts`
-**Interfaces. Consumes:** `<Review>`, its queue and its collected answers (11d), `wave_through`, `review_rules`.
+**Files:** Create: `web/src/screens/code/Findings.tsx`. Modify: `Review.tsx`, `web/src/screens/rules/{Rules,RuleBox,ForSome}.tsx` (6c, Task 34). Test: `web/tests/findings.spec.ts`
+**Interfaces. Consumes:** `<Review>`, its queue and its collected answers (11d), `wave_through`, `HowHeard::Reviewers`.
 
-- [ ] **Step 1: Write the failing tests:** findings: must, should, think, and "Wrong before this change" as a group of its own, each with its lines, "Send to agent-a", "Ask about it", "It isn't true" and "True, but go on", both with a reason and who said it, "Make an issue of this", "Put into the review on GitHub" (11d's collection); "Look again"; a rule is written, tried on one pull request before it is on, and switched off; the rules that weren't looked at are named; the queue is sorted by what holds up the most, then by risk, and `H` puts an item aside, in the one window for that (stage 4, 9h's Task 12), until a time or until something new comes; files grouped by sort, tests and generated ones folded unless there is nothing else, and the number of lines says what it leaves out; one commit alone; pictures and Markdown show how they look, both versions.
+- [ ] **Step 1: Write the failing tests:** findings: must, should, think, and "Wrong before this change" as a group of its own, each with its lines, "Send to agent-a", "Ask about it", "It isn't true" and "True, but go on", both with a reason and who said it, "Make an issue of this", "Put into the review on GitHub" (11d's collection); "Look again"; a rule for reviewers is written on the page "Rules", where they stand together under the kind of work "Adversarial review", is tried on one pull request before it is on, and switched off; the rules that weren't looked at are named; the queue is sorted by what holds up the most, then by risk, and `H` puts an item aside, in the one window for that (stage 4, 9h's Task 12), until a time or until something new comes; files grouped by sort, tests and generated ones folded unless there is nothing else, and the number of lines says what it leaves out; one commit alone; pictures and Markdown show how they look, both versions.
 - [ ] **Step 2: Implement. Step 3: Commit.** `git commit -m "web: findings beside the code, rules, and a queue by risk"`
 
 ### Task 7: Chains: core, GitHub and `non`

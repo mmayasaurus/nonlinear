@@ -172,7 +172,7 @@ docs/security/front.md      docs/notes/ stage-9d-trial.md stage-9d-results.md
 last  18 mail by a rule · 18b mail by a domain (after 17) · 19 photos from the phone · 20 votes, colleagues, the rest
 ```
 
-Up to four builders in 9d-1. **What it waits for:** 9d-1 for 1b; Task 3 also for stage 4's shortcut (without it, the button is in the window and the menu bar only); Task 6 for 9a's forms and stage 3's Task 8; Task 2b for 1c and 9a's Task 18; "what is new" in Task 8 for 9b's Task 16, and Task 9's last step for 9b's Task 2. 9d-2 for stage 2 being live (its Task 15), and Task 16 for stage 7. **Task 3 can come at any time after 1b,** and it is the one that helps most.
+Up to four builders in 9d-1. **What it waits for:** 9d-1 for 1b; Task 3 also for stage 4's shortcut (without it, the button is in the window and the menu bar only); Task 6 for 9a's forms and stage 3's Task 8; Task 2b for 1c and 9a's Task 18; "what is new" in Task 8 for 9b's Task 16, and Task 9's last step for 9b's Task 2. 9d-2 for stage 2 being live (its Task 15), and Task 16 for stage 7. Task 8 also for 9e's 10b, Task 18 for 9e's 2 and 3, and Task 19 for stage 7's 21. **Task 3 can come at any time after 1b,** and it is the one that helps most.
 
 # 9d-1: without a new door
 

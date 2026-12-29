@@ -8,7 +8,7 @@
 
 **Tech Stack:** That of 1b and 12b. `rmcp` 3.17, which `non mcp` uses already, now also as a client, with its own sign-in by OAuth. The Keychain through `Safe` (`crates/server/src/safe.rs`). SQLite's own text search, which the core has.
 
-**Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 2.1, 2.4, 2.8, 2.9 and 2.13, and what the owner asked for on 2026-12-27. It takes the place of Task 14 of [stage 9e](2026-12-26-stage-9e-connections.md). It builds on stage 1b (accounts), [12b](2026-12-26-stage-12-chats.md) (runner and pane), [stage 6](2026-12-26-stage-6-the-orchestrator.md) (a key for each run) and, for skills, on the plan "Who does what, and ways of working" (jobs and instructions, on its way into main).
+**Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 2.1, 2.4, 2.8, 2.9 and 2.13, and what the owner asked for on 2026-12-27. It takes the place of Task 14 of [stage 9e](2026-12-26-stage-9e-connections.md). It builds on stage 1b (accounts), [12b](2026-12-26-stage-12-chats.md) (runner and pane), [stage 6](2026-12-26-stage-6-the-orchestrator.md) (a key for each run) and, for skills, on the plan "Who does what, and ways of working" (jobs and rules).
 
 **In plain words, for the owner:** what your accounts can do today, they can still do when Nonlinear starts them. Nothing is taken away. An agent can use more than files and commands if somebody connects it to other services, such as GitHub or a calendar. Today you do that once for each account, in each company's own way, and nobody shows you what is where. After this plan there is a page "Tools and skills". It shows what your accounts have already. If you are signed in to GitHub with `gh` on this Mac, it says that all your agents can use GitHub through that. "Use it everywhere" connects a service once, and every agent that Nonlinear starts can use it, whichever account it runs on. For GitHub that means a key that you make by hand on GitHub's page, and a few services, such as Figma, let in only apps that they chose. Those stay with each account. And with one press you bring your guides into one place, and Nonlinear gives each agent the few that fit its work.
 
@@ -33,7 +33,7 @@ The word "hub" stands only in this plan and in the code.
 | **Use it everywhere** | You sign in to a service once, and every agent on every account can use it | With 12b |
 | **On each account by itself** | For what can't go through Nonlinear: the steps, one account after the other, each in the company's own way: by its command, or by a line that you type in its program | With 12b |
 | **Who may use it** | At first everybody who works, in all projects. One press makes it narrower: by project, by kind of work, by agent. What only reads needs no question. What can change something asks you, until you say "always" | With 12b |
-| **Skills that fit** | "14 skills in 3 accounts": bring them all in with one press. Each piece of work gets those that fit, eight at first, and "look for a skill" for the rest | With jobs and instructions |
+| **Skills that fit** | "14 skills in 3 accounts": bring them all in with one press. Each piece of work gets those that fit, eight at first, and "look for a skill" for the rest | With jobs and rules |
 | **A sign-in of another app** | An agent may ask to use a sign-in that an app on this Mac has, such as `gh`. At each account you choose: "Ask me each time" (at first), "Yes, without asking" or "No, wait for me". The agent never sees it | After the hub |
 | **Suggestions** | Three in sight, more on a press, each with why, who made it and what it can do | Last |
 
@@ -449,14 +449,14 @@ B, beside 12b's Tasks 12 to 15 (needs its pane and its runner):
 after 13, or beside it with stand-ins:
 13b a sign-in of another app: trial ─ threats ─ core ─ server ─ pane ─ attack, a yes of its own
 
-C, with jobs and instructions:
+C, with jobs and rules:
 14 the library ─ 15 what fits ─ 16 handing out, counting ─ 17 pages ─┐
 D, last:                                          18 suggestions ────┴─ 19 attack on skills, prove
 ```
 
 One builder for the core (2, 6, 14, 15), one for the server (3, 7, 8, 11), one for `non` (9, 16), one for pages and pane (4, 10, 12, 17, 18). 13b goes to whoever built the server part, with the pane's builder. `call.rs`, `migrations/` and `mcp.rs` have one owner at a time.
 
-**What it needs from others.** A: 1b's Task 16. B: 12b's Tasks 11 and 12; `Safe`, which is there; a key for each run (stage 6's Task 3; if that isn't built yet, Task 6 here builds `Caller::Run` in the same form). C: Tasks 26 and 29 of "Who does what, and ways of working". **B doesn't wait for 9e.**
+**What it needs from others.** A: 1b's Task 16. B: 12b's Tasks 11 and 12; `Safe`, which is there; a key for each run (stage 6's Task 3; if that isn't built yet, Task 6 here builds `Caller::Run` in the same form). C: Tasks 26 and 29 of "Who does what, and ways of working", and Task 14 also 9h's 22 and 9i's 6. **B doesn't wait for 9e.**
 
 ---
 

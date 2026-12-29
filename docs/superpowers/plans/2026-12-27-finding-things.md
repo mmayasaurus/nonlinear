@@ -351,7 +351,7 @@ switched_off_nothing_of_it_runs()                // no `finder`, no new numbers,
 ```rust
 refunds_finds_giving_money_back()   an_id_a_name_and_a_whole_phrase_stand_first()
 hidden_texts_change_nothing()                    // a page that agents can't see, closed folder, other team, trash: with rows made to turn FTS5's order around, search and the briefing's decisions are the same byte for byte
-a_text_hidden_after_it_was_read_is_gone_at_once()   // "Agents on this page" set to "Can't see it", moved to another team, its folder closed: from hits, order, counts and "nothing fits", by words and by meaning. Back again, it is found again
+a_text_hidden_after_it_was_read_is_gone_at_once()   // "Your agents" in "Share…" set to "Can't see it", moved to another team, its folder closed: from hits, order, counts and "nothing fits", by words and by meaning. Back again, it is found again
 a_reader_that_nobody_knows_sees_the_least()      // a call of `non mcp` without an agent
 a_hit_opens_the_very_paragraph()                 // with two equal headings and two equal paragraphs; changed since: "This was changed since"
 an_old_page_says_so_in_its_hit()                 // never checked, due, changed since. With 7a

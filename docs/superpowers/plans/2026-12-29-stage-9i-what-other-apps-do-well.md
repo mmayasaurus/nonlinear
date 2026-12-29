@@ -67,7 +67,7 @@ The first choice is in bold. A number can be any other number, or "Never" or "No
 | What gets a new copy ready | **Ask me for each new line** / Run what the file says | "A line in that file runs on your Mac." | A repository's page, in sight. 14 |
 | Agents write on GitHub as | **You** / A second account of yours / An app of yours | "You open it, and you answer for it." | A repository's page, folded. 18 |
 | Keep what was asked and not found | **Yes** / No | "The list holds what your agents asked." | Finding, folded. 21 |
-| Agents on this page (stage 7's setting) | Can write, at first / Can read it / Can't see it, and new here: Can suggest | "A suggestion waits until you look." | At the page's name, in sight. 22 |
+| What agents may do with a page, in "Share…" (stage 7) | Can write, at first / Can read it / Can't see it, and new here: Can suggest | "A suggestion waits until you look." | The window "Share…", under "Your agents", in sight. Task 22 |
 | A list job | **10 at once, after a try on 3** / a number / No end | "Many starts use a plan quickly." | At the job. 24 |
 | "What would you do next?" by the clock | **Never** / Each morning / a number | "It uses your plan while nobody looks." | The orchestrator's page, folded. 25 |
 | I'm away | **Off** / Until a time / Until I'm back. Two choices in it, both off at first: *Tell other people* (there once you share with somebody, 9f) and *Let agents go on with small questions* after **30 minutes** / a number | "Your agents go on with their own choice. You read it afterwards." | One and the same from the menu bar icon, from Crew and from your profile. 26 |
@@ -202,7 +202,7 @@ last              25 look around, and a watched first run (6a, 9b) · 27 small t
 
 ### Task 6: No keys in what is pushed
 
-**Files:** Create: `crates/core/src/look_through/{mod,forms}.rs`, `crates/core/key-forms/`, `crates/core/src/keys_in.rs`, `NNNN_not_a_key.sql`. Modify: stage 3's `non pr` and its one place that pushes, 6d's `Checked`, a repository's page. Test: `crates/core/tests/keys_in.rs`, `crates/non/tests/pr_keys.rs`. **Waits for:** nothing for the look; the stop for stage 3's Task 5; the rule for 6d's Task 45. **This task builds the one look for keys that all others use,** the half "forms" of 9e's Task 10b, with the list that is taken there (its Steps 1 and 2 are done here): 6c's Task 29, 6d's Task 45, 9b's Task 16, 9d's Task 8, 9e's Task 10b, 9g and the library of skills wait for it and have no list of their own. **Interfaces. Produces:** `look_through::keys_only(text) -> Vec<Found>`, pure and quick; `keys_in(added: &[AddedLine]) -> Vec<KeyHit { path, line: u32, form: &'static str }>`, pure, and never with the words; `not_a_key(sha PRIMARY KEY, by, at)`, the one "Not a key", said by the owner: it holds for exactly these letters, wherever they stand; `Checked::NoKeys`; `PushHeld { hits }`.
+**Files:** Create: `crates/core/src/look_through/{mod,forms}.rs`, `crates/core/key-forms/`, `crates/core/src/keys_in.rs`, `NNNN_not_a_key.sql`. Modify: stage 3's `non pr` and its one place that pushes, 6d's `Checked`, a repository's page. Test: `crates/core/tests/keys_in.rs`, `crates/non/tests/pr_keys.rs`. **Waits for:** nothing for the look; the stop for stage 3's Task 5; the rule for 6d's Task 45. **This task builds the one look for keys that all others use,** the half "forms" of 9e's Task 10b, with the list that is taken there (its Steps 1 and 2 are done here): 6c's Task 29, 6d's Task 45, 9b's Task 16, 9d's Task 8, 9e's Task 10b, 9g and the library of skills wait for it and have no list of their own. **Interfaces. Produces:** `Found { from, to, kind, why }` and `Kind::{Key, Password}` as 9e's Task 10b writes them, which adds the other kinds; `look_through::keys_only(text) -> Vec<Found>`, pure and quick; `keys_in(added: &[AddedLine]) -> Vec<KeyHit { path, line: u32, form: &'static str }>`, pure, and never with the words; `not_a_key(sha PRIMARY KEY, by, at)`, the one "Not a key", said by the owner: it holds for exactly these letters, wherever they stand; `Checked::NoKeys`; `PushHeld { hits }`.
 
 - [ ] **Step 1: Write the failing tests:** `each_form_on_the_list_is_found_in_added_lines_only`; `a_hit_names_file_and_line_and_never_the_key`; `a_checksum_a_commit_id_and_a_sample_key_of_a_test_are_no_hit`; `not_a_key_is_kept_as_a_hash_and_holds_at_every_place_that_looks`; `nonlinears_own_push_stops_and_says_so`; `no_name_under_refs_nonlinear_is_ever_pushed` (stage 3 keeps commits there); `an_agent_that_pushes_by_itself_is_told_right_after`, and asked before only with "Also for agents that I open myself"; `only_tell_me_pushes_and_puts_a_line_in_the_inbox`; `a_file_that_9hs_task_22_copied_is_looked_at_first`; the page says "It knows the forms on its list, no more."
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core, non: look for keys before anything is pushed"`
@@ -325,7 +325,7 @@ last              25 look around, and a watched first run (6a, 9b) · 27 small t
 
 ### Task 22: Templates, fields and suggestions for pages
 
-**Files:** Create: `crates/core/src/page_templates.rs`. Modify: 9a's `templates.rs`, 7a's `pages.rs`, `write.rs` and live block, `crates/non/src/pages.rs`. Test: `crates/core/tests/{page_templates,page_fields,page_suggest}.rs`. **Waits for:** 9a's Task 3; 7a's Tasks 4, 5, 8 and 12; the kinds of field from stage 4's Task 4. **Interfaces. Produces:** `TemplateKind::Page`, with places to fill in; `non page new --template decision`; the live block `pages`, with lines such as `state: accepted`; the choice "Can suggest" of "Agents on this page" (`pages.agents` of 7a's Task 5, which has the word already); `PageSuggested { page, by, new_text, at }`.
+**Files:** Create: `crates/core/src/page_templates.rs`. Modify: 9a's `templates.rs`, 7a's `pages.rs`, `write.rs` and live block, `crates/non/src/pages.rs`. Test: `crates/core/tests/{page_templates,page_fields,page_suggest}.rs`. **Waits for:** 9a's Task 3; 7a's Tasks 4, 5, 8 and 12; the kinds of field from stage 4's Task 4. **Interfaces. Produces:** `TemplateKind::Page`, with places to fill in; `non page new --template decision`; the live block `pages`, with lines such as `state: accepted`; the choice "Can suggest" in "Share…", under "Your agents" (`agents_may` of 7a's Task 5, which has the word already); `PageSuggested { page, by, new_text, at }`.
 
 - [ ] **Step 1: Write the failing tests:** `a_template_says_what_a_good_decision_looks_like`, to people and agents alike; `a_place_that_wasnt_filled_in_is_named`; `no_script_runs_from_a_template`; `a_pages_properties_are_its_fields_and_stay_as_written`; `a_list_of_pages_by_a_field` (all accepted decisions about billing), for the owner and by `non`; `with_can_suggest_a_write_becomes_a_text_beside_the_page`, with "Take it" and "No"; `a_refused_big_rewrite_waits_there_too`; `it_is_a_choice_for_one_page_and_not_how_things_begin`.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core, non: templates, fields and suggestions for pages"`
@@ -414,7 +414,7 @@ Read against `main` on 2026-12-29. Each of these was in the comparison as missin
 | A command that gets a new copy ready | 6, Tasks 12 and 13, for goals only | For every copy, from a file (14) |
 | The warning before a cold chat | 5, Task 15, at "Wake it" only | In every chat (7) |
 | The Mac kept awake | 6, Task 14, while a goal runs | A second choice (11) |
-| "Look for contradictions" | 6c, Task 34, for instructions | Pages too, with candidates (21) |
+| "Look for contradictions" | 6c, Task 34, for rules | Pages too, with candidates (21) |
 
 ## The 48 complaints
 
@@ -463,7 +463,7 @@ The first 24 are about apps for coding agents, the others about apps for documen
 | 39 | Updates break the start | A phone one version behind still works; one first choice for looking | Task 27, Step 4; Task 28, Step 4 |
 | 40 | Hidden limits run out | A word at 70 percent of a free day | "Where it runs", Task 8 |
 | 41 | Add-ons and tricked agents | FileVault is looked at; agents that read and also open addresses are named | Task 28, Step 4 |
-| 42 | Who may see what | "Agents on this page": "Can suggest" | Task 22 |
+| 42 | Who may see what | "Share…", "Your agents": "Can suggest" | Task 22 |
 | 43 | No reminders | Nothing new: 9h has them, and an issue can repeat (9a). One can stand at a line of a page | Task 28, Step 5 |
 | 44 | Needs a connection | Awake while any agent works | Task 11 |
 | 45 | Old pages pile up | "To tidy up" | Task 21 |

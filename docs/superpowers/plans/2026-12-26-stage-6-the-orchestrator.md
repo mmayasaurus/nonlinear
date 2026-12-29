@@ -62,7 +62,7 @@ So a model that is wrong, or was talked into something by a text it read, can wa
 2. **Nonlinear writes what the button does.** The orchestrator can offer an action from a closed list, with the issue and the agent it is about. The words on the button and the sentence above it are made by our code from that data. A question whose choices the orchestrator wrote itself looks different and only gives an answer. It allows nothing.
 3. **A yes is for exactly what you saw.** It carries a seal (a hash) over the whole plan. If one word was changed since you looked, it is refused, and you see what is different.
 4. **The start is pressed in the pane** that the app draws itself (stage 12b). So a script on our page, or somebody with the window's key, can write to the orchestrator in your name, but can't start anybody.
-5. **A note for this goal is copied, not retold.** When you type "leave the settings page alone", the orchestrator can only point at that message. Nonlinear puts your exact words into the goal, and every worker gets them. It can't tell a worker "the owner said".
+5. **A note for this goal is copied, not retold.** When you type "leave the settings page alone", the orchestrator can only point at that message. Nonlinear puts your exact words down as a rule for this goal, in the one store of rules, and every worker gets them. It ends with the goal. It can't tell a worker "the owner said".
 6. **A yes ends:** with the goal, with a stop, or after the time that you set: 7 days at first, another number, or "Until the goal is done". Then one press goes on for as long again.
 
 Claude Code draws the same line between its own sessions: a message from another session "never counts as your consent" (`code.claude.com/docs/en/cross-session-messaging`).
@@ -94,7 +94,7 @@ Three is the number at first, and you can set another. A try fails when the work
 
 ### Second opinions
 
-*This is how it is at first.* The team's setting "Who checks finished issues" decides for second opinions too: "Another kind of model" or "Any other agent". How many and how often are numbers.
+*This is how it is at first.* The setting "Who checks an agent's work" decides for second opinions too: "Another kind of model" or "Any other agent". How many and how often are numbers.
 
 - **From another family, or not at all.** If only one family is signed in, it says "No second opinion: only one kind of model is signed in". With "Any other agent" the same family is asked too, and it says "Another look by the same kind of model".
 - **One, not a vote.** Nine judges from seven families gave only about two votes' worth of information, because they make the same mistakes, and the best single judge was as good as all nine ("Nine Judges, Two Effective Votes", arXiv 2605.29800). Another study of eight found much the same, and that taking different families didn't bring back independent judgment (arXiv 2612.05742). I read only their summaries, and both are about texts, not about code.
@@ -434,7 +434,7 @@ offers::words(&Offered, conn) -> OfferWords { button: String, says: String }    
 
 **Waits for:** Task 9.
 
-**Interfaces — Produces:** tables `goals(id AUTOINCREMENT, project_id, text, done_means, state, created_at, trashed_at)`, `plans(goal_id, version, seal, body, why, made_by_run, at, PRIMARY KEY(goal_id, version))`, `pieces(id AUTOINCREMENT, goal_id, key, issue_id, parent_id, crew_id, position, state)`, `goal_notes(goal_id, said_id, text, at)`, what the owner said for this goal alone.
+**Interfaces — Produces:** tables `goals(id AUTOINCREMENT, project_id, text, done_means, state, created_at, trashed_at)`, `plans(goal_id, version, seal, body, why, made_by_run, at, PRIMARY KEY(goal_id, version))`, `pieces(id AUTOINCREMENT, goal_id, key, issue_id, parent_id, crew_id, position, state)`, and no table for what the owner said for this goal alone: that is a line `RuleFor::Goal` in `house_rules` (6c, Task 29, which this task waits for).
 ```rust
 pub struct NewPlan { pub goal: i64, pub from: Option<u32>, pub why: String, pub pieces: Vec<NewPiece> }                    // `from`: the version it changes
 pub struct NewPiece { pub key: String, pub issue: Option<String>, pub title: String, pub about: String, pub kind: String, pub done_means: Vec<String>,
@@ -445,7 +445,7 @@ pub struct Protections { pub at_once: u32, pub tries: u32, pub share_of_plan: u8
                          pub rests_at: u8, pub quiet_minutes: Option<u32>, pub command_minutes: Option<u32>, pub circles_hours: Option<u32> }
 Store::{goal_new, goal_edit /* owner */, plan_propose(&Ctx, NewPlan) -> Result<Plan, Vec<PlanProblem>>, plan(goal) -> Option<Plan>, goal_log(goal, before) -> Vec<LogLine>}
 Offered::NewGoal { text, done_means }                                  // one more button for the chat (Task 4); it starts nothing but the making of a plan
-Op::NoteForGoal { goal: i64, said: i64 }                               // a "note for this goal", for the chat. What counts from now on is a rule (6d, Task 54b). `said` must be a message by the owner in a chat of this project
+Op::NoteForGoal { goal: i64, said: i64 }                               // "Just for this goal": a rule for this goal alone, with these words letter by letter and `said`. It is shown at the goal and on the page "Rules" under "More". `said` must be a message by the owner in a chat of this project
 ```
 
 The plan itself never comes out of the chat. It is made in a thinking turn (Task 17), as `Decision::Propose`.
@@ -473,13 +473,13 @@ the_log_says_who_decided_and_why()                    // the driver by which rul
 
 **Interfaces — Produces:** table `yeses(id AUTOINCREMENT, goal_id, version, seal, covers, by, at, until, ended_at, ended_why)`; its rows never change but for the end. `by` is written as an author is: the owner, until 9f.
 ```rust
-pub struct Covers { pub crew: Vec<CrewYes>, pub at_once: u32, pub free: Free, pub hours: Option<Hours> /* this goal's own; "Quiet hours" at the account counts beside it, and both have to allow a start */, pub repos: Vec<RepoYes>, pub until: Option<Ms> }   // Free: AsksAll, InItsCopy, GoAhead, the three of 12b's Task 15. until None: until the goal is done
+pub struct Covers { pub crew: Vec<CrewYes>, pub at_once: u32, pub free: Free, pub repos: Vec<RepoYes>, pub until: Option<Ms> }   // Free: AsksAll, InItsCopy, GoAhead, the three of 12b's Task 15. until None: until the goal is done
 pub struct CrewYes { pub crew: i64, pub models: Vec<ModelPick> }
 pub struct RepoYes { pub repo: String, pub merge: Merge, pub answers: bool, pub addresses: Vec<String>, pub ready: Option<String> }   // Merge: OwnerPresses, ByItself. `ready`: the command that gets a fresh copy ready
 Store::say_yes(&Ctx, by: Pressed, goal: i64, seal: Seal, covers: Covers) -> Result<i64, NoYes>                             // `Pressed` can only be made by `Inside`
 pub enum Step { Start { piece, crew, kind: RunKind }, HandOver { piece, to }, Split { piece, into: Vec<NewPiece> }, Merge { piece, repo, number, commit }, GoOn { run } }
 goals::covered(tx: &Tx, step: &Step) -> Result<(), NotCovered>                                                            // the only place; says which rule. It also reads, in the same transaction, the facts that a rule asks for (6d, `RuleFacts`) and what was unticked since the yes (6c, `less_at`), so nothing starts on a right that was taken away
-Store::shall_wait(&Step) -> Option<Why>                                                                                    // stopped, paused (stage 5's `pauses()` too), ended, outside the hours
+Store::shall_wait(&Step) -> Option<Why>                                                                                    // stopped, paused (stage 5's `pauses()` too), ended, in quiet hours
 ```
 
 - [ ] **Step 1: Write the failing tests:**
@@ -567,7 +567,7 @@ A round runs when something happened, and every 10 seconds. There is one driver,
   - quitting asks and counts the agents of goals, and 1b's question for the others stays as it is;
   - after `clock.gap` nobody is taken for hanging; the internet is gone: nobody is ended for it;
   - the Mac is kept awake only while a run works, only by the owner's choice, only plugged in, and never after the last one ended;
-  - outside the hours of the yes nothing starts, and neither does anything in the "Quiet hours" of the account: both have to allow it. What runs then finishes its piece; a pause of stage 5 for a project, an account or an agent holds;
+  - in "Quiet hours" nothing starts, whether they are for all accounts, for this one or for this goal (`QuietFor::Goal`, "More AI programs", Task 3): there is one list of them, the yes shows those that hold for the goal and is where one for it is added, and taking one away from a goal under way is a press in the pane. What runs then finishes its piece; a pause of stage 5 for a project, an account or an agent holds;
   - an issue that a stranger has claimed waits; one that the owner finished by hand counts as done.
 - [ ] **Step 3: Run, implement, run. Step 4: Commit.** `git commit -m "server: carry out an approved plan, one look before each step"`
 
@@ -630,7 +630,7 @@ what_needs_a_stuck_piece_waits_and_the_rest_goes_on()
 **Interfaces — Produces:**
 ```rust
 pub enum Wake { MakePlan, ChangePlan(Vec<i64>), LookAt { piece }, Failed { piece }, InCircles { piece }, Answered { ask }, MainFails { repo }, AllDone }
-Store::goal_brief(goal: i64, wake: &Wake) -> String                    // under 1,500 words: goal, its notes, the yes, where each piece is, the last ten steps, and what is asked now
+Store::goal_brief(goal: i64, wake: &Wake) -> String                    // under 1,500 words: goal, the rules for it, the yes, where each piece is, the last ten steps, and what is asked now
 pub enum Decision { Fine { piece }, SendBack { piece, what: Vec<String> }, HandOver { piece, to, fresh: bool }, Split { .. }, Opinion { piece, question }, Hold { piece }, Propose(NewPlan), AskOwner(NewAsk), GiveUp { piece } }
 Op::Decide { wake: i64, decision: Decision, why: String }              // for RunKind::Thinks only, one for each wake
 Op::Changes { piece: i64, path: Option<String> }                       // what a piece changed, through stage 3's list of files and git; to look at only
@@ -666,7 +666,7 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
   - a check that doesn't pass is a `SentBack` with its reasons;
   - design 2.7 says that Nonlinear never starts an agent just to check. In a goal it does, because the yes names the checks. Outside of goals it stays as it is, and a test holds that;
   - a second opinion gets the question and the facts, and nothing of the first one's opinion; it reads and can't write: `--tools "Read"` or a sandbox that only reads;
-  - only one family is signed in: none, and it is said, unless the team's "Who checks finished issues" says "Any other agent"; an account whose "Works by itself" is off is asked for none (Kimi's and "Sign in with ChatGPT" at first; Google's Antigravity plan begins with "Also by itself" since 2026-12-28);
+  - only one family is signed in: none, and it is said, unless "Who checks an agent's work" says "Any other agent"; an account whose "Works by itself" is off is asked for none (Kimi's and "Sign in with ChatGPT" at first; Google's Antigravity plan begins with "Also by itself" since 2026-12-28);
   - it comes to the next try as "Another model found", with what can be checked first; `NothingFound` is a good answer and is shown;
   - one for each piece at first (`opinions`), and one before the last try. Two are never counted against each other.
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "core, server: somebody else checks each piece, and another family is asked when it fails"`
@@ -698,7 +698,7 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
 
 **Waits for:** Task 14.
 
-**Interfaces — Produces:** `OwnerOp::{StopAll { team: Option<String> }, StopGoal { goal }, PauseGoal { goal }}` (`team`: only what runs for that team, so that the setup of stage 13 can try it on the practice project alone; the button itself is always for all) for the window, the menu and the phone; `Stopped { ended: Vec<RunView>, in_the_middle: Vec<String>, not_ours: Vec<Asked>, sent_already: Vec<String> }`, with `Asked { session: SessionView, heard_at: Option<Ms> }` (changed on 2026-12-29); a file `stopped` in the data folder. Going on is `Inside::goal_go_on`.
+**Interfaces — Produces:** `OwnerOp::{StopAll { team: Option<String> }, StopGoal { goal }, PauseGoal { goal }}` (`team`: only what runs for that team, for a button at one team; the button "Stop" itself is always for all. "Practice" has a server of its own, so "Stop" in there ends nothing of the real board) for the window, the menu and the phone; `Stopped { ended: Vec<RunView>, in_the_middle: Vec<String>, not_ours: Vec<Asked>, sent_already: Vec<String> }`, with `Asked { session: SessionView, heard_at: Option<Ms> }` (changed on 2026-12-29); a file `stopped` in the data folder. Going on is `Inside::goal_go_on`.
 
 - [ ] **Step 1: Write the failing tests:**
   - 200 stops at random moments, among them in the instant of a start: 5 seconds later no process of ours is left, and none starts;

@@ -17,7 +17,7 @@
 ## What you get
 
 - **Where work is saved** (Places), in Preferences. All about backups, also the locked one online, is on the page "Backups"; here one line leads there. The first is always there: "This Mac". Any number can be added. *(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): sits under **This Mac** in Preferences' grouped left list once Preferences passes six sections, waiting for the owner. Where copies of conversations are saved lives here under "More options"; how long they are kept lives under `AI accounts > More options > Conversations`.)*
-- **For each project** one line in sight: "Files that agents make: This Mac". By kind under "More options": files, documents, attachments, conversations, backups. Each has "As for all projects" or a place, and "Also a copy in …".
+- **For each project** one line in sight: "Files that agents make: This Mac". By kind under "More options": files, documents, attachments, conversations. (Backups are on the page "Backups", for the whole board.) Each has "As for all projects" or a place, and "Also a copy in …".
 - **For one issue** "Save to …", or in words to an agent: "put it in my Drive".
 - **At each file one quiet line:** "On this Mac", "Going up", "Handed to Google Drive", "In Google Drive", "Couldn't go up: the storage is full".
 - **Locked backups** at a place of your own, which open on a new Mac with a page that you printed. You need a way to the place, too: its sign-in, or the file from there.
@@ -99,7 +99,7 @@ The first choice is in bold. "Folded" means under "More options". What costs mon
 |---|---|---|---|---|
 | Where work is saved | **This Mac** / a place, for all, a project, a kind of file, one issue; "Also a copy in …" | A folder in a cloud: "Whoever can open this folder can read them." | In sight: one line. By kind: folded | 11c |
 | Only in the cloud, not on this Mac | **Never** / after a number of days / as soon as it has arrived. Only there for places that say themselves that a file has arrived; for others the reason stands in its place | "Without internet you can't open it then." | Folded | 11c |
-| Locked at a place, for each kind of work by itself | Backups and conversations: **locked** / not locked. All others: **not locked** / locked | Not locked: "Whoever has that place can read them." Locked: "Only Nonlinear can open them." | In sight | 11b |
+| Locked at a place, for each kind of work by itself | Conversations: **locked** / not locked. All others: **not locked** / locked | Not locked: "Whoever has that place can read them." Locked: "Only Nonlinear can open them." | In sight | 11b |
 | May agents add places, or take things away there | **No** / Yes, for one or all | "Then an agent decides who gets to see your work." | "What agents may change", in sight | 11e |
 | Backups also to | **Nowhere** / a place; **locked** / not locked | "Without the recovery page nobody can open them, you neither." Not locked: "Whoever has that place can read your whole board." | The page "Backups", in sight | 11 |
 | How long backups stay there | **For good** / a number, or a time | "For good fills it up." | The page "Backups", folded | 11 |
@@ -262,7 +262,7 @@ The middle column is `away` of each walk.
 **Files:** Create: `crates/core/src/places.rs`, `places.sql`, `crates/wire/src/places.rs`. Modify: `crates/wire/src/window.rs` and `crates/core/src/backup_known.rs`: the kind of a backup's place is there twice today under the name `PlaceKind`; it stays once, in `wire`, as `BackupPlaceKind`. Test: `crates/core/tests/places.rs`. **Interfaces, produces:** tables `places(id, name, kind, address, made_at, ended_at)` and `saves(scope, scope_id, kind, place_id, also, locked, PRIMARY KEY(scope, scope_id, kind, place_id))`, with a unique index over `scope, scope_id, kind` where `also` is 0, so there is one main place and any number of others (`scope_id` is an empty text for "all" and never NULL, because SQLite takes two NULLs for different). To choose another main place is one step: the old row ends and the new one begins. **`locked` stands in `saves`, not at the place,** so backups and plain files can lie at the same one. Keys in the Keychain;
 ```rust
 pub enum SavePlaceKind { ThisMac, Folder, CloudApp(CloudApp), S3, WebDav, GitHub, Rclone }      pub enum CloudApp { ICloud, GoogleDrive, Dropbox, OneDrive, Box }
-pub enum WorkKind { Files, Documents, Attachments, Conversations, Backups }                             // conversations: stage 12 says how long
+pub enum WorkKind { Files, Documents, Attachments, Conversations }                                      // conversations: stage 12 says how long
 pub enum SaveFor { All, Project(i64), Issue(String) }
 Store::where_to(&self, what: WorkKind, of: &SaveFor) -> Result<Target, CoreError>;                      // Target { main: Goes, also: Vec<Goes>, set_at: SaveFor }, Goes { place: Place, locked: bool }: the nearest one counts
 ```

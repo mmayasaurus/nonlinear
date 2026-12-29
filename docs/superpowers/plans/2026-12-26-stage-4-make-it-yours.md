@@ -89,7 +89,7 @@ Read: `web/src/{theme,icons,parts}` and `web/tests/look.spec.ts` as they are on 
 ### What it won't do
 - It never refuses a color. It warns, and the warning itself is always drawn in readable colors.
 - It doesn't guess when something will be finished, and moves no dates by itself.
-- Saved views aren't shared with other people yet. With 9f a view that belongs to a project goes along with it, and one's own stay one's own; one can be sent as a file (9e, Task 10d). "Shared" means: your agents can list a view by its name, and you can copy it as text. The phone gets your look, your fonts and snooze, but not the four new layouts. Views and favorites from Linear stay in the trial copy's records; they aren't translated.
+- Saved views aren't shared with other people yet. With 9f a view that belongs to a project goes along with it, and one's own stay one's own; one can be sent as a file (9e, Task 10d). "Shared" means: your agents can list a view by its name, and you can copy it as text. The phone gets your look, your fonts and snooze, but not the four new layouts. Views and favorites from Linear stay in the practice copy's records; they aren't translated.
 - The small window never reads what is marked in another app. That would need the Mac's strongest permission.
 
 ## What only the owner can decide
@@ -427,7 +427,7 @@ Three pages under "Appearance", as drawn: Theme and colors; Fonts; Icons and row
 ### Task 15: The menu bar's list
 **Files:** Create: `crates/app/src/waiting_menu.rs`. Modify: `crates/app/src/menu.rs`. Test: in `waiting_menu.rs`
 **Interfaces — Consumes:** `Bar` and `Entry` in `menu.rs`: the menu has a line "Waiting on you" with a number already. **Produces:** `lines(waiting: &[AskView], inbox: &[InboxLine], titles: bool) -> Vec<Line>`, pure; `Line { text: String, address: String }`.
-- [ ] **Step 1: Write the failing tests:** up to 10 that wait, the oldest first, then up to 5 unread from the inbox, then "And 4 more…"; a title is cut after 60 characters, never inside an emoji; `&` in a title is shown (Tauri's menus swallow a single one, `docs.rs/tauri`, `MenuItem`); without titles there are only numbers and kinds; an address holds only IDs; nothing waits: "Nothing is waiting for you."; 100 changes in a second make one new menu; a trial copy never shows in it.
+- [ ] **Step 1: Write the failing tests:** up to 10 that wait, the oldest first, then up to 5 unread from the inbox, then "And 4 more…"; a title is cut after 60 characters, never inside an emoji; `&` in a title is shown (Tauri's menus swallow a single one, `docs.rs/tauri`, `MenuItem`); without titles there are only numbers and kinds; an address holds only IDs; nothing waits: "Nothing is waiting for you."; 100 changes in a second make one new menu; "Practice" never shows in it.
 - [ ] **Step 2: Implement.** A click opens the window at that place; answers are given there. The page about it says where the Mac lets people hide the icon: System Settings, Menu Bar, "Allow in the Menu Bar".
 - [ ] **Step 3: Commit.** `git commit -m "app: list what is waiting in the menu bar"`
 

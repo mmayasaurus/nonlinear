@@ -590,7 +590,7 @@ A program that you build may ask a model itself. To try it, it needs a key. With
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "server: let an agent do on a key what it does on a plan"`
 
 ### Task 8: Plan only, plan first, or only on API
-**Files:** Create: `crates/core/src/keys/{paid_by,choose}.rs`, `NNNN_paid_by.sql`. Modify: `claims.rs`, `next.rs`, `brief.rs`, `issues.rs`, `inbox.rs`, 9a's `templates.rs` and `repeats.rs`. Test: `crates/core/tests/{only_on_key,choose_a_key}.rs`, `crates/non/tests/only_on_key.rs`
+**Files:** Create: `crates/core/src/keys/{paid_by,choose}.rs`, `NNNN_paid_by.sql`. Modify: `claims.rs`, `next.rs`, `brief.rs`, `issues.rs`, `inbox.rs`, 9a's `templates.rs` and `come_back.rs`. Test: `crates/core/tests/{only_on_key,choose_a_key}.rs`, `crates/non/tests/only_on_key.rs`
 
 **Interfaces. Produces:** `pub enum Which { ForMe, Key(i64) }`; `pub struct KeyChoice { pub which: Which, pub most_cents: Option<u64> }`; `pub enum PaidBy { PlanOnly, PlanThenKey(KeyChoice), OnlyKey(KeyChoice) }`; `OwnerOp::{IssuePaidBy { id: String, by: Option<PaidBy>, seen: Option<Ms> }, ProjectPaidBy { project: i64, by: PaidBy, keys: Vec<i64>, seen: Option<Ms> }}`; `choose::key(&Work, &[KeyRow], &Prices) -> Result<(i64, Why), Vec<(i64, WhyNot)>>`, pure; `StandDownCode::OnlyOnKey`; `SaveTemplate` and `SaveRepeating` take `by: Option<PaidBy>`; columns `issues.paid_by`, `issues.key_id`, `issues.key_cents`, the same for projects. `project_keys` is there since Task 4.
 
