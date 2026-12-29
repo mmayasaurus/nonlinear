@@ -255,11 +255,13 @@ what is different.
   along, and its path stays in the server.
 - **Nothing goes to a port before it is known who has the other end.** `reach.rs` opens the
   connection, asks `who.rs`, and only then sends the key and the words. A socket file in a folder of
-  our own is better, wherever an engine has one. In a test nothing may listen beyond 127.0.0.1: the
-  Mac's firewall would ask the owner, and the test would wait for that.
+  our own is better, wherever an engine has one.
+- **No test listens at an address that other computers can reach,** only at 127.0.0.1 or ::1. The
+  Mac's firewall asks the owner otherwise, and the test waits for that.
 - What opens something (the internet, a port, a page, a file by its path) and any option that nobody
-  has looked at needs `Desk::yes`. What it opens stands there first. The line comes behind it, in
-  quotes and cut at a length, because the page brought it along. It has a switch of its own, and the free
+  has looked at needs `Desk::yes`. What it opens stands there first, with every file, folder,
+  address and unknown option whole (`Opens::with`). If that is too much for one question, it isn't
+  asked and nothing is changed. Only the line behind it is cut. It has a switch of its own, and the free
   line refuses it. A new option goes into `OPTIONS` in `splash_options.rs`, by the maker's own pages,
   and only one that lets nobody in or out is `Fine`.
 - The key is made at each start. It goes in by the environment and is in no line, log, note or
