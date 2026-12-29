@@ -933,9 +933,19 @@ fn no_other_key_reaches_it_and_nothing_starts() {
     assert!(!b.played.has("starts"));
 }
 
+/// A server that is stopped hard with whoever has it, also if a test fails.
+struct Real(Child);
+
+impl Drop for Real {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 /// The real server program on a data folder, with a page for tests. Gives back what may ask it
 /// for something: its port and the key of its window.
-fn real_server(data: &Path, home: &Path) -> (Child, u16, String) {
+fn real_server(data: &Path, home: &Path) -> (Real, u16, String) {
     let mut server = Command::new(built(env!("CARGO_BIN_EXE_nonlinear-server")))
         .arg("--window-for-tests")
         .env("NONLINEAR_HOME", data)
@@ -955,7 +965,7 @@ fn real_server(data: &Path, home: &Path) -> (Child, u16, String) {
     let port = address.rsplit(':').next().unwrap().parse().unwrap();
     // It goes on printing what the Mac would be asked for.
     std::thread::spawn(move || io::copy(&mut said, &mut io::sink()));
-    (server, port, key.to_owned())
+    (Real(server), port, key.to_owned())
 }
 
 #[test]
@@ -965,7 +975,7 @@ fn after_a_hard_stop_the_next_start_finds_the_model_and_ends_it() {
     let Bench { s, played, home } = b;
     let dir = s.leave();
     let data = dir.path().join("data");
-    let (mut server, port, key) = real_server(&data, home.path());
+    let (server, port, key) = real_server(&data, home.path());
     let page = Sender {
         port,
         key: &key,
@@ -981,11 +991,10 @@ fn after_a_hard_stop_the_next_start_finds_the_model_and_ends_it() {
     let env = played.read("env");
     assert!(!env.contains("SPLASH_PORT") && !env.contains("HF_TOKEN"));
     // Stopped hard: nobody is there to end the model, so it goes on.
-    server.kill().unwrap();
-    server.wait().unwrap();
+    drop(server);
     assert!(is_running(&pid));
     assert_eq!(fs::read_dir(data.join("engines")).unwrap().count(), 1);
-    let (mut server, port, key) = real_server(&data, home.path());
+    let (server, port, key) = real_server(&data, home.path());
     until("its end", || !is_running(&pid));
     until("the note to go", || {
         fs::read_dir(data.join("engines")).unwrap().count() == 0
@@ -998,6 +1007,5 @@ fn after_a_hard_stop_the_next_start_finds_the_model_and_ends_it() {
     let all = page.asks(&chats(json!("mac_models"))).ok();
     assert_eq!(all["models"][0]["state"], "not_running");
     assert_eq!(played.read("starts"), "x\n", "nothing starts by itself");
-    server.kill().unwrap();
-    server.wait().unwrap();
+    drop(server);
 }

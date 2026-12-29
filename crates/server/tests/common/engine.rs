@@ -27,6 +27,8 @@ use nonlinear_server::talk::forms::Form;
 use serde_json::{Value, json};
 
 const FOLDER: &str = "STAND_IN_ENGINE";
+/// How long one goes on if nobody ends it.
+const LIVES: Duration = Duration::from_secs(180);
 
 /// The folder with those files.
 #[derive(Clone)]
@@ -113,7 +115,7 @@ echo x >> "$D/starts"
 [ -f "$D/tells" ] && echo "key $SPLASH_API_KEY"
 [ -f "$D/fails" ] && exit 1
 [ -f "$D/stubborn" ] && trap '' TERM
-[ -f "$D/child" ] && {{ sleep 1000 & echo $! > "$D/child"; }}
+[ -f "$D/child" ] && {{ sleep 180 & echo $! > "$D/child"; }}
 export {FOLDER}="$D"
 exec '{}' --exact engine::plays_an_engine --ignored --nocapture"#,
         dir.display(),
@@ -141,7 +143,7 @@ fn plays_an_engine() {
     let key = std::env::var("SPLASH_API_KEY").unwrap();
     let host = played.after("--host");
     let port: u16 = played.after("--port").parse().unwrap();
-    runtime().block_on(async {
+    let plays = async {
         let app = router(played, Some(key));
         if let Some(path) = host.strip_prefix("unix:") {
             let listener = tokio::net::UnixListener::bind(path).unwrap();
@@ -150,7 +152,9 @@ fn plays_an_engine() {
             let listener = tokio::net::TcpListener::bind((host, port)).await.unwrap();
             axum::serve(listener, app).await.unwrap();
         }
-    });
+    };
+    // Longer than any test. If one failed and nobody ended it, it goes by itself.
+    let _ = runtime().block_on(async { tokio::time::timeout(LIVES, plays).await });
 }
 
 type Plays = Arc<(Played, Option<String>)>;
