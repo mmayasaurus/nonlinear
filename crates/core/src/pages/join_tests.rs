@@ -554,6 +554,24 @@ fn taken_out_here_and_changed_there_is_a_place() {
 }
 
 #[test]
+fn a_question_about_a_removed_paragraph_doesnt_take_in_the_next_one() {
+    let base = "First.\n\nSecond.\n";
+    let edited = "First changed.\n\nSecond.\n";
+    let removed = "Second changed.\n\n- new\n";
+    let both = "First changed.\n\nSecond changed.\n\n- new\n";
+    asks(
+        [base, removed, edited],
+        removed,
+        [Some("First."), None, Some("First changed.")],
+    );
+    asks(
+        [base, edited, removed],
+        both,
+        [Some("First."), Some("First changed."), None],
+    );
+}
+
+#[test]
 fn a_paragraph_made_two_and_two_made_one() {
     let one = "top\n\nAgents ask before they start. Nobody waits for an answer.\n\nend\n";
     let two = "top\n\nAgents ask before they start.\n\nNobody waits for an answer.\n\nend\n";
@@ -1921,6 +1939,19 @@ fn a_paragraph_below_a_rewritten_heading_isnt_the_heading() {
         "# Our page\n\nPasted",
         [Some(base), Some(short), Some(long)],
     );
+}
+
+#[test]
+fn two_new_paragraphs_below_a_rewritten_heading_both_stay() {
+    let (base, a, b) = ("# Old page", "# Our new page", "# A much longer new page");
+    let more = "\n\nPasted words.\n\nNew words.";
+    let second = format!("{b}{more}");
+    asks(
+        [base, a, &second],
+        &format!("{a}{more}"),
+        [Some(base), Some(a), Some(b)],
+    );
+    asks([base, &second, a], &second, [Some(base), Some(b), Some(a)]);
 }
 
 #[test]

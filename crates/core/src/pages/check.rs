@@ -5,7 +5,7 @@
 //! too many than something lost without a word.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::compare::{Part, Side, plain_ends, says, says_enough, tick};
 use super::join::{Joined, LONG};
@@ -347,6 +347,14 @@ impl<'s, 't> Four<'s, 't> {
                     && are_new
                     && !self.is_mixture([base, first, second])
                 {
+                    // The second one took this piece out and the question already
+                    // says so. What came to stand here can be the next piece.
+                    let words = |text: usize| self.sides[text].parts[ranges[text].start + i].words;
+                    if self.places[base][BASE].len() == 1
+                        && named.removed.contains(&(words(BASE), words(FIRST)))
+                    {
+                        continue;
+                    }
                     clashes += 1;
                     if !is_named(second) {
                         unnamed.push(Wrong::OfSecond(ranges[SECOND].start + i));
@@ -424,16 +432,24 @@ impl Still {
 }
 
 /// How often each key is named in the places, as the first one's and as the second one's.
-struct Named {
+struct Named<'a> {
     first: Vec<usize>,
     second: Vec<usize>,
+    /// The old words and the first one's where the second one took them out.
+    removed: HashSet<(&'a str, &'a str)>,
 }
 
-impl Named {
-    fn of(four: &Four, joined: &Joined) -> Self {
+impl<'a> Named<'a> {
+    fn of(four: &Four, joined: &'a Joined) -> Self {
         let mut named = Named {
             first: vec![0; four.places.len()],
             second: vec![0; four.places.len()],
+            removed: joined
+                .places
+                .iter()
+                .filter(|place| place.second.is_none())
+                .filter_map(|place| Some((place.was.as_deref()?, place.first.as_deref()?)))
+                .collect(),
         };
         if joined.places.is_empty() {
             return named;

@@ -120,6 +120,21 @@ fn old_words_beside_the_new_ones_are_noticed() {
 }
 
 #[test]
+fn a_question_about_a_removal_counts_only_for_that_paragraph() {
+    let sides = [
+        "First.\n\nSecond.\n\nThird.\n",
+        "Changed.\n\nSecond.\n\nChanged.\n",
+        "Second changed.\n\n- new\n\nDifferent.\n",
+    ];
+    let removed = place("First.", "Changed.", "");
+    let third = place("Third.", "Changed.", "Different.");
+    let right = "Changed.\n\nSecond changed.\n\n- new\n\nChanged.\n";
+    let wrong = format!("{right}\nDifferent.\n");
+    assert!(is_wrong(sides, &wrong, std::slice::from_ref(&removed)));
+    assert!(!is_wrong(sides, right, &[removed, third]));
+}
+
+#[test]
 fn a_piece_that_is_back_is_noticed() {
     tells(
         ["a\n\nb\n\nc\n", "a\n\nb\n\nc 1\n", "a\n\nc\n"],
