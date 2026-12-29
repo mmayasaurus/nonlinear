@@ -34,7 +34,7 @@ The first choice is in bold. What a number below fills in can be any other numbe
 |---|---|---|---|
 | Agents may make labels | **Yes** / No, they get the list | "Labels multiply." | Team, Labels. 2 |
 | A named issue becomes related | **No** / Yes | "Each brief gets longer." | Team, General, folded. 10 |
-| Send with | **`⌘Enter`** / `Enter` | | Preferences, General. 9 |
+| Send a comment or a message with | **`⌘Enter`** / `Enter` | | Preferences, General. 9 |
 | Notices of a view you follow | **On the Mac** / also on the phone | "A wide view tells you fifty times a day." | At the view. 13 |
 | Sum up long talks | **When I press** / By itself from 30 messages / Never | "Each one uses your plan." | Team, General. 17 |
 | When I open an issue in another tool | **Nothing changes** / It goes to In progress | "It says so although nobody has begun." | Issue menu, folded. 19 |
@@ -78,7 +78,7 @@ Those of 1b and of the stage that a task adds to, and:
 - **The code's names win** over names here. Where a table or a word is there already, use it.
 - **Nothing here costs money by default.** What asks a model goes by the job "Quick questions" in "Who does what", or by a model on this Mac.
 - **Each new number, setting and thing that hangs on an issue** is in backups, in the trash and in undo in the same pull request.
-- **Tables change only by new numbered files,** given their number at the merge, with one such pull request open at a time over all stages.
+- **Tables change only by new numbered files,** given their number at the merge, with one such pull request open at a time over all stages. Rule 3 of the [plans' README](README.md) says what a new number and a table that names a file need for the backups.
 - **Text from outside is marked and never moves by itself.** It never sets a title, a "Done means", an owner or a status.
 - **Read Linear's page for a feature once more before building it.**
 
@@ -93,10 +93,10 @@ Those of 1b and of the stage that a task adds to, and:
 ## File Structure
 
 ```
-crates/core/src/   pasted.rs named.rs reminders.rs view_watch.rs look_line.rs own_emoji.rs summary.rs hand_over.rs
+crates/core/src/   pasted.rs named_in.rs reminders.rs view_watch.rs look_line.rs own_emoji.rs summary.rs hand_over.rs
                    issue_to_project.rs suggest_how.rs skill_from_chat.rs run_report.rs
-crates/core/src/migrations/  one numbered file for each task that names a table
-crates/server/src/ lately.rs run_needs.rs signs.rs meaning/      crates/listen/ (Swift, Task 34)
+crates/core/src/migrations/  one numbered file for each task that names a table or a column
+crates/server/src/ lately.rs run_needs.rs signs.rs meaning/      listen/ (Swift, Task 34; not in `crates/`, where Cargo takes every folder for one of its own)
 crates/import/src/ pages.rs notion.rs confluence.rs google_docs.rs        crates/non/src/ labels.rs remind.rs
 web/src/screens/issues/  look.tsx build-filter.tsx                        web/src/screens/command/lately.ts
 docs/notes/stage-9h-results.md
@@ -106,13 +106,16 @@ docs/notes/stage-9h-results.md
 
 ```
 now              2 labels · 3 pasted list · 4 links · 5 the form of a view · 8 time in a status · 10 named in · 11 a team like another
-after 1b's 9-13  the pages of those ▸ 6 board and list · 7 Space · 9 small things
-after 2 to 5     12 with 4's 3 and 9 · 13 · 14 · 15 · 16 · 17 · 18
-agents           19 after 3 · 20 with 12a and 12b · 22 and 23 before 6b's first real goal · 21 · 24 · 25 · 26
-last             27 to 37, each after its stage ▸ 38
+after 1b's 9-17  the pages of those ▸ 6 board and list (after 5) · 7 Space · 9 small things
+after 4          12 reminders · 13 follow a view (and 2) · 14 a look as a line · 15 emoji
+after 5          16 rooms (an initiative's: 9a) · 17 settled, and summaries (12a, 6c)
+after 7, 8, 11a  18 comments on words
+agents           22 (3, 12a) and 23 (3), both before 6b's first real goal · 19 (3; tools of one's own: 11b) · 20 (12a, 12b) ▸ 21 (2, 6a, 11a, 12b)
+                 24 (11b) · 25 (6a, 11a, Finding things) · 26 (12a, Tools and skills)
+last             27 and 28 (9a) · 29 and 30 (9b) · 31 (4, 9c) · 32 (9c, 11d) · 33 (5, 6a) · 34 (9d) · 35 (7a, 9e) · 36 (9e, 6a) · 37 (9e, 9f) ▸ 38
 ```
 
-2, 8, 10 and 11 change the tables or the rows, so they go one after another. **5 goes in before stage 4's Task 5,** which copies the form of `view.ts` as it finds it. Never more than four builders at once, with all stages.
+2, 8, 10 and 11 change the tables or the rows, so they go one after another. **5 goes in before stage 4's Task 5,** which copies the form of `view.ts` as it finds it, **and 4 before 9b's Task 4,** which reads commits with the same words. Never more than four builders at once, with all stages.
 
 ### Task 1: Correct this plan, and draw
 
@@ -161,24 +164,25 @@ The table has them since 1b: `issue_pulls.kind` is `finishes`, `part`, `related`
 
 **Files:** Modify: `crates/core/src/{pull_ids,pulls}.rs`; later `crates/non/src/pull.rs`. Test: `pull_ids_tests.rs`, `crates/core/tests/pulls.rs`. **Waits for:** nothing; `non pr --part` for stage 3's Task 5; choosing it by hand for its Task 4, whose `LinkPull` then takes the kind
 
-**Interfaces. Produces:** `enum PullKind { Finishes, Part, Related, Not }`; `named_in(pull, from_outside) -> Vec<(Named, PullKind)>`.
+**Interfaces. Produces:** `enum PullKind { Finishes, Part, Related, Not }`; `named_in(pull, from_outside) -> Vec<(Named, PullKind)>`; `kind_of(before: &str) -> Option<PullKind>`, the one list of words, for commits too (9b, Task 4).
 
-- [ ] **Step 1: Write the failing tests:** `each_word_gives_its_kind` (a table: fix, close, resolve, complete, implement; part of, ref, refs, references, contributes to, toward; relates to, related to; skip, ignore); `a_word_beats_a_bare_number` (each pair, in title, branch and text); `the_weakest_word_wins`; `several_numbers_after_one_word`; `related_shows_it_and_moves_nothing`; `part_merged_leaves_the_issue_with_whoever_has_it`; `what_somebody_chose_by_hand_stays` (`by` isn't empty), also after a push; `a_strangers_description_still_counts_for_nothing`.
+- [ ] **Step 1: Write the failing tests:** `each_word_gives_its_kind` (a table: fix, close, resolve, complete, implement, each in three forms, and "fixing" finishes nothing; part of, ref, refs, references, contributes to, toward; relates to, related to; skip, ignore); `a_word_beats_a_bare_number` (each pair, in title, branch and text); `the_weakest_word_wins`; `several_numbers_after_one_word`; `related_shows_it_and_moves_nothing`; `part_merged_leaves_the_issue_with_whoever_has_it`; `what_somebody_chose_by_hand_stays` (`by` isn't empty), also after a push; `a_strangers_description_still_counts_for_nothing`.
 - [ ] **Step 2: Run, implement, run.** `non pr --part` then writes "Part of TST-12" in place of "Fixes TST-12". **Commit.** `git commit -m "core: read four kinds of link in a pull request"`
 
 ### Task 5: The form of a view
 
-**Files:** Modify: `web/src/screens/issues/{view,arrange,filter,display}.ts*`. Test: `arrange.test.ts`. **Waits for:** nothing, and goes in before stage 4's Task 5
+**Files:** Modify: `web/src/screens/issues/{view,arrange,choices,filter,display}.ts*`. Test: `arrange.test.ts`. **Waits for:** nothing, and goes in before stage 4's Task 5
 
 **Interfaces. Produces:**
 ```ts
 type Filter = Condition | { all: readonly Filter[] } | { any: readonly Filter[] }
 function readFilter(kept: unknown): Filter                 // a flat list from before is `all`
-interface View { …; v: 2; thenBy: GroupBy | null; order: readonly Value[]; thenOrder: readonly Value[]; nested: boolean; folded: readonly string[] }
+interface View { …; v: number; thenBy: GroupBy | null; order: readonly Value[]; thenOrder: readonly Value[]; nested: boolean; folded: readonly string[] }
 interface Group { …; inside: readonly Group[]; parts: number }
 ```
+`v` is 2 here. **Whoever adds a field to a view or a kind of condition later makes it one higher** (stage 4's Task 5, 9b's Task 2, Task 8 here), so an older program shows such a view and never saves over it.
 - [ ] **Step 1: Write the failing tests:** `a_flat_list_reads_as_all`; `any_in_all_and_all_in_any`, five deep; `an_empty_group_holds_for_all`; `what_nobody_can_read_shows_everything_and_says_so`; `two_groupings_give_groups_in_groups`; `own_order_first_then_the_usual_one` (a new status stands at the end); `a_part_lies_under_its_issue_in_the_same_group`; `a_part_whose_issue_isnt_shown_stands_alone_and_names_it`; `the_same_rows_always_give_the_same_order`; `five_thousand_in_two_groupings_take_under_50_ms`.
-- [ ] **Step 2: Run, implement, run.** The filter menu goes on with its flat list, and says "2 groups" where a view has some. **Commit.** `git commit -m "web: let a view hold groups of conditions, two groupings and nested parts"`
+- [ ] **Step 2: Run, implement, run.** The filter menu goes on with its flat list (`conditionBy` and `withCondition` in `choices.tsx` read and change only what stands at the top), and says "2 groups" where a view has some. **Commit.** `git commit -m "web: let a view hold groups of conditions, two groupings and nested parts"`
 
 ### Task 6: The board and the list show it
 
@@ -189,34 +193,34 @@ interface Group { …; inside: readonly Group[]; parts: number }
 
 ### Task 7: Space looks
 
-**Files:** Create: `web/src/screens/issues/look.tsx`. Modify: `keys.ts`, `board.tsx`, `list.tsx`, `issues.tsx`, `change-menu.tsx`. Test: `keys.test.ts`, `web/tests/quick-look.spec.ts`. **Waits for:** nothing for the keys; the look for 1b's Task 9
+**Files:** Create: `web/src/screens/issues/look.tsx`. Modify: `keys.ts`, `rows.ts`, `parts/hanging.ts`, `board.tsx`, `list.tsx`, `issues.tsx`, `change-menu.tsx`. Test: `keys.test.ts`, `web/tests/quick-look.spec.ts`. **Waits for:** nothing for the keys; the look for 1b's Task 9
 
-**Interfaces. Produces:** `keys.ts`: `look` is `Space`; `move-left`, `-right`, `-up`, `-down` are `⌥` with an arrow and need no picking up. `pick-up` and the area `moving` go.
+**Interfaces. Produces:** `keys.ts`: `look` is `Space`; `move-left`, `-right`, `-up`, `-down` are `⌥` with an arrow and need no picking up. `pick-up` and the area `moving` go. Space and `⌥` with an arrow are taken in `rows.ts` before React Aria gets them, as Enter is today: by itself its list chooses a line with Space. `apart` makes a cap of its own out of `⌥`, and `isMove` in `hanging.ts` no longer takes `⌥` and an arrow for a key that only goes along the lines.
 
-- [ ] **Step 1: Write the failing tests:** pressed once it stays, held it goes when the key goes; `↑ ↓ J K` show the next issue; it shows an open question first, then who has it, "Done means" with its ticks, the text, the parts and the last comment; nothing can be written in it, but `S P L A` work on the issue that is shown; Enter opens it, Esc closes it, and the row in the list still has the focus; "Look at it" stands in the row's menu and in `⌘K`, because a key alone is never found; it works for a project and a search hit too; a card is moved by keyboard, and VoiceOver hears where it is. Try React Aria's own way of dragging with VoiceOver, and write down what happens.
+- [ ] **Step 1: Write the failing tests:** pressed once it stays, held it goes when the key goes, and it chooses nothing; `↑ ↓ J K` show the next issue; it shows an open question first, then who has it, "Done means" with its ticks, the text, the parts and the last comment; nothing can be written in it, but `S P L A` work on the issue that is shown; Enter opens it, Esc closes it, and the row in the list still has the focus; "Look at it" stands in the row's menu and in `⌘K`, because a key alone is never found; it works for a project and a search hit too; a card is moved by keyboard, not in the 0.4 seconds after an agent changed the list, and VoiceOver hears where it is. Try React Aria's own way of dragging with VoiceOver, and write down what happens.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "web: look at an issue with the space bar"`
 
 ### Task 8: How long in this status
 
-**Files:** Modify: `crates/core/src/{rows,edit_events}.rs`, `crates/wire/src/{rows,window}.rs`, `view.ts`, `arrange.ts`, `row.tsx`; later stage 4's `columns.ts` and 9b's measures. Test: `crates/core/tests/in_status.rs`, `arrange.test.ts`. **Waits for:** nothing; the column for stage 4's Task 10, the measure for 9b's Task 9
+**Files:** Create: `NNNN_status_since.sql`. Modify: `crates/core/src/{teams,moved_issues,edit_issue,issues,rows}.rs`, `crates/wire/src/{rows,window}.rs`, `view.ts`, `arrange.ts`, `row.tsx`; later stage 4's `columns.ts` and 9b's measures. Test: `crates/core/tests/in_status.rs`, `arrange.test.ts`. **Waits for:** nothing; the column for stage 4's Task 10, the measure for 9b's Task 9
 
-**Interfaces. Produces:** `IssueRow.status_since: Ms`, from the newest `issue.status` event, else `created_at`; `WindowOp::InStatuses { id } -> Vec<(i64, Ms)>`; in a view `FilterBy` and `SortBy` get `in_status` (more than so many days; longest first), and `Show` too.
+**Interfaces. Produces:** `issues.status_since`, which every row brings along. `put_in` sets it, and a move to a team where the issue gets another kind of status. Their events note the time from before beside the status, so taking one back gives it back. An event from before this has no such note: then it is read once from the history, as is every issue when the column comes. `WindowOp::InStatuses { id } -> Vec<(i64, Ms)>`, from the history of that one issue, without what was taken back; in a view `FilterBy` and `SortBy` get `in_status` (more than so many days; longest first), and `Show` too.
 
-- [ ] **Step 1: Write the failing tests:** `a_comment_doesnt_start_it_again`; `a_move_to_a_team_with_the_same_kind_of_status_goes_on`; `undo_gives_the_time_back`; `a_second_visit_is_added_up`; `a_renamed_status_keeps_its_time`; `snooze_goes_on_counting`; `it_is_never_negative`; `rows_still_come_in_under_150_ms`, 5,000 of them; more than 7 days in review as a filter, also at midnight. A card says it only from a week on, and beside "Stuck" it says since when.
+- [ ] **Step 1: Write the failing tests:** `a_comment_doesnt_start_it_again`; `a_move_to_a_team_with_the_same_kind_of_status_goes_on`; `undo_gives_the_time_back`, of a move to another team too, and of a change from before the upgrade; `a_second_visit_is_added_up`; `a_renamed_status_keeps_its_time`; `snooze_goes_on_counting`; `it_is_never_negative`; `rows_still_come_in_under_150_ms`, 5,000 of them; more than 7 days in review as a filter, also at midnight. A card says it only from a week on, and beside "Stuck" it says since when.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core, web: say how long an issue has been in its status"`
 
 ### Task 9: Three small things at the keyboard
 
-**Files:** Create: `crates/server/src/lately.rs`, `web/src/screens/command/lately.ts`. Modify: `window.rs`, `command-menu.tsx`, `keys.ts`, `activity.tsx`, `new-issue.tsx`, `general.tsx`, `facts.tsx`. Test: `web/tests/lately.spec.ts`, `send-with.spec.ts`. **Waits for:** 1b's Tasks 10, 11 and 17
+**Files:** Create: `crates/server/src/lately.rs`, `web/src/screens/command/lately.ts`. Modify: `window.rs`, `remains.rs`, `command-menu.tsx`, `keys.ts`, `activity.tsx`, `inbox.tsx`, `parts/{question,verdict}.tsx`, `general.tsx`, `issue-page.tsx`. Test: `web/tests/lately.spec.ts`, `send-with.spec.ts`. **Waits for:** 1b's Tasks 10, 11 and 17
 
-**Interfaces. Produces:** `WindowOp::{KeepLately { address }, Lately}`, 50 addresses in `lately.json` in the data folder, because opening a page isn't history (stage 4's Task 14 keeps its tabs in the same way); the preference `send_with: "command" | "enter"`, which `isKeyFor('send', …)` asks.
+**Interfaces. Produces:** `WindowOp::{KeepLately { address }, Lately}`, 50 addresses in `lately.json` in the data folder, because opening a page isn't history (stage 4's Task 14 keeps its tabs in the same way); the preference `send_with: "command" | "enter"`; `sendsHere(event, sendWith)`, which is true for a bare Enter only in the text box itself. It is for comments, answers and what is sent back, for letters to an agent, and for rooms and chats once they are there. "New issue" and what is changed in its place keep `⌘Enter`: Enter has work of its own there.
 
-- [ ] **Step 1: Write the failing tests:** `⌘K` with nothing typed shows "Lately": eight things of any kind, without the page one is on, and Enter goes back to the last; what is in the trash isn't there; a broken file is an empty list; "Send with" counts for comments, rooms and chats alike, each field says which it is, and `⇧Enter` begins a new line; Enter in the middle of a Japanese word sends nothing; words chosen in a description have "Quote in a comment", which puts them into the field and sends nothing.
+- [ ] **Step 1: Write the failing tests:** `⌘K` with nothing typed shows "Lately": eight things of any kind, without the page one is on, and Enter goes back to the last; what is in the trash isn't there; a broken file is an empty list, and a copy that can only be looked at writes none; "Send with" counts alike wherever something is sent, each field says which it is, and `⇧Enter` begins a new line; Enter on "Attach" beside the field attaches and sends nothing; in "New issue" Enter still goes from the title to the text; Enter in the middle of a Japanese word sends nothing; words chosen in a description have "Quote in a comment", which puts them into the field and sends nothing.
 - [ ] **Step 2: Run, implement as drawn, run.** Links in texts are underlined for everybody already, which stays. **Commit.** `git commit -m "web: go back to what was open lately, and choose the key that sends"`
 
 ### Task 10: Named in
 
-**Files:** Create: `crates/core/src/named.rs`, `NNNN_named.sql`. Modify: `pull_ids.rs` (its `ids` is shared), `issues.rs`, `views.rs`, `brief_parts.rs`, `trash.rs`, `team_settings.rs`, `ties.tsx`. Test: `crates/core/tests/named.rs`. **Waits for:** nothing; its page for 1b's Task 10; pages join with stage 7's Task 5
+**Files:** Create: `crates/core/src/named_in.rs` (9f's Task 6 needs the name `named.rs`), `NNNN_named.sql`. Modify: `pull_ids.rs` (its `ids` is shared), `issues.rs`, `views.rs`, `brief_parts.rs`, `trash.rs`, `team_settings.rs`, `ties.tsx`. Test: `crates/core/tests/named_in.rs`. **Waits for:** nothing; its page for 1b's Task 10; pages join with stage 7's Task 5
 
 **Interfaces. Produces:** `named(from_issue, comment_id, to_issue)`, made anew with each text; `IssueView.named_in: Vec<NamedIn { id, title, times: u32, outside: bool, related: bool }>`; the team's setting `related_by_name`; `OwnerOp::NotRelated { from, to }`, kept in `not_related`.
 
@@ -263,11 +267,11 @@ interface Group { …; inside: readonly Group[]; parts: number }
 
 ### Task 15: Emoji of your own
 
-**Files:** Create: `crates/core/src/own_emoji.rs`, `NNNN_own_emoji.sql`. Modify: stage 4's `reactions.rs`, `files.rs`, `sent.rs`, `trash.rs`, `markdown.tsx`, the picker. Test: `crates/core/tests/own_emoji.rs`, `web/tests/own-emoji.spec.ts`. **Waits for:** stage 4's Tasks 5 and 9
+**Files:** Create: `crates/core/src/own_emoji.rs`, `NNNN_own_emoji.sql`. Modify: stage 4's `reactions.rs`, `{files,backup_needs,sent,trash,trash_list,emptying}.rs`, `markdown.tsx`, the picker. Test: `crates/core/tests/own_emoji.rs`, `web/tests/own-emoji.spec.ts`. **Waits for:** stage 4's Tasks 5 and 9
 
-**Interfaces. Produces:** `own_emoji(id, name UNIQUE, sha, trashed_at)`; `reactions.own` names one; `:name:` in texts; `OwnerOp::{AddEmoji { name, sha }, RenameEmoji}`.
+**Interfaces. Produces:** `own_emoji(id, name, sha, size, trashed_at, emptied_at)`, a name only once among those that aren't in the trash, with the index `own_emoji_by_sha`; `FileTable::OwnEmoji`, `TrashKind::Emoji`, and `emoji.trash` in the index `trashings`; `reactions.own` names one; `:name:` in texts; `OwnerOp::{AddEmoji { name, sha }, RenameEmoji}`.
 
-- [ ] **Step 1: Write the failing tests:** PNG, JPG and GIF up to 1 MB, a bigger one after a press; a file that isn't a picture is refused; its file is in every backup; one in the trash shows its name; a name that nobody knows, from Linear or GitHub, stays as it was written; with "less motion" nothing moves; it works as a reaction, in a text and as a mark of a team, a project and a view; those of the practice copy are listed, and their pictures fetched after a press, as long as Linear still has them.
+- [ ] **Step 1: Write the failing tests:** PNG, JPG and GIF up to 1 MB, a bigger one after a press; a file that isn't a picture is refused; its file is in every backup, `backup_let_go` leaves it there as long as one copy names it, and an emptied one holds nothing back; one in the trash shows its name, which a new one may take; a name that nobody knows, from Linear or GitHub, stays as it was written; with "less motion" nothing moves; it works as a reaction, in a text and as a mark of a team, a project and a view; those of the practice copy are listed, and their pictures fetched after a press, as long as Linear still has them.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core, web: add emoji of one's own"`
 
 ### Task 16: An initiative's room, and announcements
@@ -294,22 +298,24 @@ A project has its room (stage 5), and a word about an update goes there with a l
 
 **Files:** Modify: `notes.rs`, `crates/wire/src/pages.rs`, `screens/issue/`, `screens/project/`, `crates/non/src/notes.rs`. Test: `crates/core/tests/text_notes.rs`, `web/tests/text-notes.spec.ts`. **Waits for:** stage 8's Task 3, stage 11's Task 3, stage 7's Tasks 11 and 22. "Quote in a comment" (Task 9) does until then
 
-**Interfaces. Produces:** `PinnedTo::Text { of: TextOf, quote: Quote, seen: Option<Quote>, at: i64 }`; `enum TextOf { Description(String), Goal(i64), Picture { attachment: i64, spot: Spot } }`.
+**Interfaces. Produces:** `PinnedTo::Text { of: TextOf, quote: Quote, seen: Option<Quote>, at: i64 }`; `enum TextOf { Description(String), Goal(i64) }`; `PinnedTo::Picture { attachment: i64, version: u32, mark: Mark }`, with stage 8's `Mark` in parts of the picture, from 0 to 1.
 
-- [ ] **Step 1: Write the failing tests:** `n_on_chosen_words_writes_one`; `whoever_has_the_issue_hears_it_at_the_next_action`; `it_goes_along_when_the_words_move`; `it_shows_the_old_words_when_they_are_gone`; `it_has_one_line_in_the_activity` so that nobody misses it; `settled_ones_fold`; `none_of_it_is_in_the_markdown`; a spot on a picture, and in a list and a table.
+- [ ] **Step 1: Write the failing tests:** `n_on_chosen_words_writes_one`; `whoever_has_the_issue_hears_it_at_the_next_action`; `it_goes_along_when_the_words_move`; `it_shows_the_old_words_when_they_are_gone`; `it_has_one_line_in_the_activity` so that nobody misses it; `settled_ones_fold`; `none_of_it_is_in_the_markdown`; words in a list and in a table; a spot on a picture stays at its version, and a newer one says so.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core, web: comment on some words of an issue"`
 
 # Part three: agents and chats
 
 ### Task 19: An issue in your own tool
 
-**Files:** Create: `crates/core/src/hand_over.rs`, `web/src/parts/open-in.tsx`, `NNNN_open_in.sql`. Modify: `desk.rs`, `screens/issue/menu.tsx`, `keys.ts`; for a command of one's own `web/pane/`. Test: `crates/core/tests/hand_over.rs`, `web/tests/open-in.spec.ts`. **Waits for:** stage 3's Tasks 5 and 9; a command of one's own for 11b's Task 11
+**Files:** Create: `crates/core/src/hand_over.rs`, `web/src/parts/open-in.tsx`, `NNNN_open_in.sql`. Modify: `desk.rs`, `screens/issue/menu.tsx`, `keys.ts`; for a tool of one's own `web/pane/`. Test: `crates/core/tests/hand_over.rs`, `web/tests/open-in.spec.ts`. **Waits for:** stage 3's Tasks 5 and 9; a tool of one's own for 11b's Task 11
 
 **Interfaces. Produces:** `hand_over::words(issue: &IssueView, own: &str) -> String`; `open_in(id, name, kind CHECK(kind IN ('link','command')), says, args, position)`; the places `{prompt} {issue} {branch} {folder} {project}`; `Desk::open_tool(&self, id: i64, issue: &str)`, a line of its own in stage 11's list of what the window may start.
 
+**A tool of one's own, a link or a command, is added and changed only in the pane.** A page can only name one that is there, by its number, and never brings an address along. A link can go anywhere, to a page on the web or to `vscode:`; only `file:` and `javascript:` are refused, which have no use here. Beside one for the web stands: "This address gets what you put into it: the words, the branch, the name of the folder."
+
 The text is short: `non start TST-12`, `non brief TST-12`, then the owner's own words ("Say this, too"). The brief is fetched fresh, so nothing is cut and nothing is old. Three links are ready, from the makers' pages, read on 2026-12-29: Claude Code `claude-cli://open` (`cwd`, `q`; at most 5,000 signs, and it sends nothing by itself), ChatGPT's desktop app `codex://new` (`prompt`, `path`), Cursor, whose page now says Grok Build, `cursor://anysphere.cursor-deeplink/prompt` (`text`). Each says "Not tried yet" until somebody did.
 
-- [ ] **Step 1: Write the failing tests:** `the_text_fits_in_every_link`; `each_place_is_encoded` (quotes, `&`, line breaks, emoji); `a_title_that_is_an_order_stays_out_of_the_text`; `copying_claims_nothing`; "Copy for an agent" and "Open in…" with the last one on `⌥⌘.`; a tool that isn't there says so; a link of one's own; a command of one's own is written only in the pane, with a whole path, gets each value as one argument and never goes through a shell.
+- [ ] **Step 1: Write the failing tests:** `the_text_fits_in_every_link`; `each_place_is_encoded` (quotes, `&`, line breaks, emoji); `a_title_that_is_an_order_stays_out_of_the_text`; `copying_claims_nothing`; "Copy for an agent" and "Open in…" with the last one on `⌥⌘.`; a tool that isn't there says so; `no_list_of_actions_adds_or_changes_a_tool`; `a_page_cant_bring_an_address`; a link of one's own to `https:` and to `vscode:` works, one to `file:` or `javascript:` is refused in any way of writing it; a command of one's own has a whole path, gets each value as one argument and never goes through a shell.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core, web, app: hand an issue to a tool of your own"`
 
 ### Task 20: The next message waits in line
@@ -324,12 +330,12 @@ The text is short: `non start TST-12`, `non brief TST-12`, then the owner's own 
 
 ### Task 21: Chats on the phone
 
-**Files:** Modify: `crates/wire/src/phone.rs`, `phone_copy.rs`, `phone_mail.rs`, `web/src/phone/`, `docs/security/`. Test: `crates/server/tests/phone_chats.rs`, `web/tests/phone-chats.spec.ts`. **Waits for:** stage 2, 6a's Task 8, 12b's Tasks 15 and 16, 11a's Task 8, Task 20
+**Files:** Create: `NNNN_phone_chats.sql` (`repos.chats_on_phone`). Modify: `crates/wire/src/phone.rs`, `phone_copy.rs`, `phone_mail.rs`, `web/src/phone/`, `docs/security/`. Test: `crates/server/tests/phone_chats.rs`, `web/tests/phone-chats.spec.ts`. **Waits for:** stage 2, 6a's Task 8, 12b's Tasks 15 and 16, 11a's Task 8, Task 20
 
-**Interfaces. Produces:** the choice "Chats on the phone" at a repository, beside the one for its code (stage 11, decision 3); `PhoneOp::{ReadChat { chat }, SayInChat { chat, words, later: bool }, GiveAndStart { issue, crew }}`.
+**Interfaces. Produces:** the choice "Chats on the phone" at a repository, beside the one for its code (stage 11, decision 3); `Want::Chat { chat, before: Option<SaidId> }`, beside stage 11's `Want::Changes`; `PhoneOp::{SayInChat { chat, words, later: bool }, GiveAndStart { issue, crew }}`. Both need `AlsoStart`, because an agent begins to work. `SayInChat` is also that of 9f's Task 13c, where a person's right to write counts and no level: whichever comes first makes it.
 
 - [ ] **Step 1: The threat model gets its lines first.** A phone that may allow something can then also read what it allows.
-- [ ] **Step 2: Write the failing tests:** `the_last_twenty_messages_of_a_chat_that_works_or_waits`, sealed, whole and not word by word; `without_the_choice_there_is_only_that_somebody_waits`; `a_key_in_a_command_is_blacked_out_before_it_leaves`; `a_message_from_yesterday_says_so_and_isnt_taken_as_new`; `asleep_it_says_so_and_goes_later`; `give_and_start_only_at_the_third_level`, for an issue that exists, with branch and folder named before the press, and once.
+- [ ] **Step 2: Write the failing tests:** `a_chat_that_works_or_waits_comes_with_its_newest_messages`, twenty at first, and a press brings earlier ones up to the first; sealed, whole and not word by word; `without_the_choice_there_is_only_that_somebody_waits`; `a_key_in_a_command_is_blacked_out_before_it_leaves`; `a_message_from_yesterday_says_so_and_isnt_taken_as_new`; `asleep_it_says_so_and_goes_later`; `below_the_third_level_a_chat_is_only_read`; `give_and_start_only_at_the_third_level`, for an issue that exists, with branch and folder named before the press, and once.
 - [ ] **Step 3: Run, implement, run. It is attacked, and has a yes of its own. Commit.** `git commit -m "phone: read a chat, answer it, and start an agent"`
 
 ### Task 22: What a project's tests need
@@ -343,7 +349,7 @@ The text is short: `non start TST-12`, `non brief TST-12`, then the owner's own 
 
 ### Task 23: Commits with a signature
 
-**Files:** Create: `crates/server/src/signs.rs`, `docs/notes/signing-trial.md`. Modify: `starts.rs`, `start.rs`, stage 3's verdict, a repository's page. Test: `crates/server/tests/signs.rs`. **Waits for:** stage 3's Tasks 2 and 5; the fence for 6b's Task 13
+**Files:** Create: `crates/server/src/signs.rs`, `NNNN_signs.sql` (`repos.signs`), `docs/notes/signing-trial.md`. Modify: `starts.rs`, `start.rs`, stage 3's verdict, a repository's page. Test: `crates/server/tests/signs.rs`. **Waits for:** stage 3's Tasks 2 and 5; the fence for 6b's Task 13
 
 **Interfaces. Produces:** `signs::look(folder: &Path) -> Signs { by: Option<SignKind>, works: Result<(), CantSign> }`; stage 3's `HeldBack` gets `NeedsSignature`, which is only `OtherRule` there.
 
@@ -393,20 +399,20 @@ Many agents have a tool that drives a browser. What is missing is the address, a
 
 ### Task 28: Suggestions: show, do or hide
 
-**Files:** Create: `crates/core/src/suggest_how.rs`, `NNNN_suggest_how.sql`. Modify: 9a's `suggest.rs`, `triage.rs`, `screens/triage/`. Test: `crates/core/tests/suggest_how.rs`. **Waits for:** 9a's Tasks 4 to 7
+**Files:** Create: `crates/core/src/suggest_how.rs`, `NNNN_suggest_how.sql`. Modify: 9a's `suggest.rs`, `triage.rs`, `store.rs` (`housekeeping`), `screens/triage/`. Test: `crates/core/tests/suggest_how.rs`. **Waits for:** 9a's Tasks 4 to 7
 
-**Interfaces. Produces:** `suggest_how(team_id, field, value, how)`; `enum How { Show, DoIt, Hide }`; `sure(why: &Why) -> bool`.
+**Interfaces. Produces:** `suggest_how(team_id, field, value, how)`; `enum How { Show, DoIt, Hide }`; `sure(why: &Why) -> bool`. `DoIt` is done by the housekeeping, within half a minute, and only for a team that has such a line. So nobody waits for it while filing (9a, Task 6), and the rules have gone first. It fills only what is still empty.
 
-- [ ] **Step 1: Write the failing tests:** `each_kind_has_its_choice_and_one_value_can_differ` (only the label "Bug" by itself); `by_itself_only_if_five_are_alike_and_four_of_five_agree`; `never_for_what_came_from_outside`; `it_says_that_it_was_done_by_itself_and_why`, with one undo; `a_rule_goes_first`; `hidden_ones_are_never_worked_out`; `taken_ten_times_it_offers_a_rule`, once.
+- [ ] **Step 1: Write the failing tests:** `each_kind_has_its_choice_and_one_value_can_differ` (only the label "Bug" by itself); `by_itself_only_if_five_are_alike_and_four_of_five_agree`; `never_for_what_came_from_outside`; `it_says_that_it_was_done_by_itself_and_why`, with one undo; `a_rule_goes_first`; `what_somebody_chose_meanwhile_stays`; `hidden_ones_are_never_worked_out`; `taken_ten_times_it_offers_a_rule`, once.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core, web: choose what happens with each kind of suggestion"`
 
 ### Task 29: What closes by itself
 
 9b sends an issue whose last part has ended to its check, and lists once a month what nobody touched. This closes them, for whoever wants that.
 
-**Files:** Modify: 9b's `recipes.rs` and `automations.rs`, `proof.rs`, `team_settings.rs`, `waiting.tsx`. Test: `crates/core/tests/closing.rs`. **Waits for:** 9b's Tasks 2, 5 and 6; the question at Accept only for 1b's Task 12
+**Files:** Create: `NNNN_closing.sql`. Modify: 9b's `recipes.rs` and `automations.rs`, `proof.rs`, `team_settings.rs`, `waiting.tsx`. Test: `crates/core/tests/closing.rs`. **Waits for:** 9b's Tasks 2, 5 and 6; the question at Accept only for 1b's Task 12
 
-**Interfaces. Consumes:** 9b's `unchanged_for`. **Produces:** two recipes, off: "Close quiet issues" (after 180 days, to a status you pick) and "The last part done finishes the issue above"; the team's `open_parts: OpenParts { Ask, Leave, Cancel, Done }`; `issues.kept_open_at`.
+**Interfaces. Consumes:** 9b's `unchanged_for`. **Produces:** two recipes, off: "Close quiet issues" (after 180 days, to a status you pick) and "The last part done finishes the issue above"; `teams.open_parts`, an `OpenParts { Ask, Leave, Cancel, Done }`; `issues.kept_open_at`.
 
 - [ ] **Step 1: Write the failing tests:** `a_quiet_one_stays_if_something_holds_it` (snoozed, a reminder, a day ahead, a claim, an open question, an open part, the running cycle, a project that isn't finished); `a_week_before_you_get_the_list_with_keep_these`; `opened_again_it_isnt_closed_again_for_as_long`; `a_parent_that_needs_proof_never_finishes_without_it`; `accepting_one_with_open_parts_asks_and_names_them`; `parts_marked_done_say_because_of_which_issue`; `each_choice_does_only_what_it_says`; `one_undo_opens_all_of_them_again`.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core: close quiet issues and parts, where the owner wants it"`
@@ -424,11 +430,11 @@ What a run may change, and that a program can set one off, is in 9b (Tasks 2 and
 
 ### Task 31: A canceled issue and its pull requests
 
-**Files:** Modify: 9c's `code/review.rs` (beside `Merge`), `pulls.rs`, `web/src/parts/pull.tsx`, 6b's `driver.rs`. Test: `crates/server/tests/close_pull.rs`, `web/tests/close-pull.spec.ts`. **Waits for:** Task 4, stage 3's Task 9, 9c's Task 10
+**Files:** Create: `NNNN_on_cancel.sql`. Modify: 9c's `code/review.rs` (beside `Merge`), the list of what may be asked of GitHub (today `is_known` in `gh.rs`), `pulls.rs`, `web/src/parts/pull.tsx`, 6b's `driver.rs`. Test: `crates/server/tests/close_pull.rs`, `web/tests/close-pull.spec.ts`. **Waits for:** Task 4, stage 3's Task 9, 9c's Task 10
 
-**Interfaces. Produces:** `OwnerOp::ClosePull { pull: i64, commit: String }`; `repos.on_cancel`; `ToClose { pulls: Vec<i64>, stays: Vec<(i64, WhyStays)> }`.
+**Interfaces. Produces:** `OwnerOp::{ClosePull { pull: i64, commit: String }, OpenPullAgain { pull: i64 }}`, one address at GitHub with two words, `closed` and `open`, and no other; `repos.on_cancel`; `ToClose { pulls: Vec<i64>, stays: Vec<(i64, WhyStays)> }`.
 
-- [ ] **Step 1: Write the failing tests:** canceling and "It is a duplicate" bring one line: "Pull request 33 is still open. Close it, too?"; it stays, with the reason, if another open issue hangs on it, if it is only related, if it waits in GitHub's line for merging, if somebody else wrote it, and if an agent or an automation canceled the issue; another commit than the one shown: asked again; branch and worktree stay; finishing an issue closes nothing; opening the issue again offers to open the pull request again; a goal's run on it ends as with "Stop".
+- [ ] **Step 1: Write the failing tests:** canceling and "It is a duplicate" bring one line: "Pull request 33 is still open. Close it, too?"; it stays, with the reason, if another open issue hangs on it, if it is only related, if it waits in GitHub's line for merging, if somebody else wrote it, and if an agent or an automation canceled the issue; another commit than the one shown: asked again; branch and worktree stay; finishing an issue closes nothing; opening the issue again offers to open the pull request again, and if its branch is gone, GitHub's no is said; a goal's run on it ends as with "Stop".
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "server, web: close the pull requests of a canceled issue"`
 
 ### Task 32: Changes by meaning
@@ -451,14 +457,14 @@ What a run may change, and that a program can set one off, is in 9b (Tasks 2 and
 
 ### Task 34: Recordings that can be read
 
-**Files:** Create: `crates/listen/` (a small Swift program), `NNNN_heard.sql`, `web/src/parts/film-words.tsx`. Modify: `files.rs`, `search.rs`, `brief_parts.rs`, `screens/files/`. Test: `crates/core/tests/heard.rs`, `web/tests/film-words.spec.ts`. **Waits for:** 9d's Tasks 1 and 3; the search for Finding things, Task 3
+**Files:** Create: `listen/` (a small Swift program), `NNNN_heard.sql`, `web/src/parts/film-words.tsx`. Modify: `scripts/build-app.sh` (builds it, and signs it with the app), `files.rs`, `search.rs`, `brief_parts.rs`, `screens/files/`. Test: `crates/core/tests/heard.rs`, `web/tests/film-words.spec.ts`. **Waits for:** 9d's Tasks 1 and 3; the search for Finding things, Task 3
 
 9d records, with sound if you turn that on, and puts still pictures beside the film. This writes down what was said, so an agent knows what each picture is about.
 
 **Interfaces. Produces:** `heard(id, version_id, from_ms, to_ms, words, mended_by)`; `heard::beside(words: &[Heard], stills: &[Ms]) -> Vec<(Ms, String)>`, pure: which words belong to which picture.
 
-- [ ] **Step 1: The trial, with 9d's Task 1:** `SpeechTranscriber` (Apple, from macOS 26, for Swift only) works on this Mac: which languages, how long for 3 minutes, and does fetching a language file need a press? An older Mac: no words, and it says so.
-- [ ] **Step 2: Write the failing tests:** `nothing_leaves_the_mac`; words stand under the film with their times, and a press goes there; a mended word stays mended; `0:23` in a comment is a link; search finds them; the brief has each still picture with its time and what was said there; "Copy as Markdown" has the words; it works for every film and sound that is dropped in; silence makes nothing; what a stranger says is outside text; it goes on after a hard stop.
+- [ ] **Step 1: The trial, with 9d's Task 1:** `SpeechTranscriber` (Apple, from macOS 26, for Swift only) works on this Mac: which languages, and how long for 3 minutes? A language that isn't on this Mac is fetched from Apple only after a press, which says how big it is. An older Mac: no words, and it says so.
+- [ ] **Step 2: Write the failing tests:** `nothing_leaves_the_mac`; `no_language_is_fetched_without_a_press`; words stand under the film with their times, and a press goes there; a mended word stays mended; `0:23` in a comment is a link; search finds them; the brief has each still picture with its time and what was said there; "Copy as Markdown" has the words; it works for every film and sound that is dropped in; silence makes nothing; what a stranger says is outside text; it goes on after a hard stop.
 - [ ] **Step 3: Run, implement, run. Commit.** `git commit -m "app, core, web: write down what is said in a recording"`
 
 ### Task 35: Pages from Notion, Confluence and Google Docs
@@ -467,7 +473,7 @@ What a run may change, and that a program can set one off, is in 9b (Tasks 2 and
 
 Each hands out files, so nobody signs in, and no model writes a page anew. Their help pages, read on 2026-12-29: Notion gives Markdown with tables as CSV, or HTML with comments, pages inside pages as folders; Confluence gives a whole space as HTML, without comments; Google Docs gives one document as Markdown.
 
-**Interfaces. Consumes:** `Source`, `look_ahead`, `take_back`. **Produces:** `Coming::Page(ComingPage { outside_id, name, text, under, files, links })`; `LeftBehind { page, what, how_many }`.
+**Interfaces. Consumes:** `Source`, `look_ahead`, `take_back`. **Produces:** `Coming::Page(ComingPage { outside_id, name, text, under, files, links })`, the same as in 9e's Task 10c: whichever comes first makes it; `LeftBehind { page, what, how_many }`.
 
 - [ ] **Step 1: Write the failing tests:** folders become pages inside pages, as deep as they are; pictures and files come along; links between the files lead to the new pages; callouts, columns and tables, also as CSV; what didn't come is listed by page; the pages are "Only me" until you say otherwise; looking ahead changes nothing, a second time adds only what is new, and all of it can be taken back; a path that leads out of the archive, a script and a file of 2 GB do no harm; any folder of Markdown or HTML works.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "import: bring in pages from other programs"`
@@ -476,7 +482,7 @@ Each hands out files, so nobody signs in, and no model writes a page anew. Their
 
 9e's Task 15 has notices for each project, and issues from a message. This adds what is left: the channel itself, the press that makes an issue, and an agent that answers and takes requests.
 
-**Files:** Modify: 9e's `services/slack.rs` and its page. Test: `crates/server/tests/slack.rs`. **Waits for:** 9e's Task 15 with Slack, and the owner's word for that service; asking for 6a's Task 3
+**Files:** Create: `NNNN_project_channels.sql`. Modify: 9e's `services/slack.rs` and its page. Test: `crates/server/tests/slack.rs`. **Waits for:** 9e's Task 15 with Slack, and the owner's word for that service; asking for 6a's Task 3
 
 **Interfaces. Produces:** `project_channels(project_id, connection_id, channel, made_by_us)`; `SlackMay { Nothing, LookAndFile }`. **Consumes:** `add_request` (9d).
 
@@ -509,7 +515,7 @@ This grows with each part and is run again after each.
 
 ## The rows of `docs/linear-parity.md` for this stage
 
-Labels: 2. Time in each status: 8. Reminders: 12. Comments on a piece of the description: 9 and 18. A named issue: 10. A pasted list: 3. An issue becomes a project: 27. Closing by itself: 29. Filters with "and" and "or": 5, 6. From a sentence: 33. A second grouping, nesting, folding: 5, 6. Quick look: 7. Lately, and the key that sends: 9. A notice for a view: 13. Own emoji: 15. Comments on initiatives: 16. Kinds of suggestion: 28. Pages from other programs: 35. A skill from a chat: 26. Summaries: 17. An issue in your own tool: 19. The waiting line: 20. Agents from the phone: 21. Secrets and browser testing: 22, 24. Signed commits: 23. Questions about the code: 25. Questions about a run: 30. Kinds of link: 4. Canceled issues: 31. Changes by meaning: 32. Recordings: 34. A team's settings, announcements: 11, 16. Sign-in for MCP: 37. Slack: 36. A look as a line: 14.
+Each row there that says 9h names its task here, and each task from 2 to 37 has at least one.
 
 ## What this plan leaves for later
 
