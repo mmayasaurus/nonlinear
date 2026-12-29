@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -86,6 +87,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::WhoseRun => ("whose run", Looks),
         Op::Retired { .. } => ("retired", Looks),
         Op::SignOn { .. } => ("sign on", Shift),
+        Op::RunsAs { .. } => ("runs as", Shift),
         Op::SignOff => ("sign off", Shift),
         Op::Heard { .. } => ("heard", Shift),
         Op::Run(_) => ("run", Shift),
@@ -318,6 +320,22 @@ pub(crate) async fn answer(
     };
     // Where it comes from is looked up while nobody waits for it.
     let visitor = visitor(app, caller, &call.place).await;
+    // So is the process that it speaks of. That can take a while on a busy Mac, and the agent's
+    // next command doesn't wait for it.
+    let call = match call {
+        Arrived {
+            op: Ok(Op::RunsAs {
+                process: Some(said),
+            }),
+            ..
+        } => Arrived {
+            op: Ok(Op::RunsAs {
+                process: blocking(move || still_runs::checked(said)).await?,
+            }),
+            ..call
+        },
+        call => call,
+    };
     // Then comes its turn, from finding its session to the end, and only then a
     // place among those that are worked on. So whoever has a place waits for no
     // turn, and the places can't fill up with calls that wait for one without a
@@ -631,7 +649,8 @@ impl Asked<'_> {
             // said about a run may be about none that is known, and then it is no
             // sign of life for the one that is here. Which account an agent runs on is asked
             // before its program is there, and is about no session at all.
-            (_, None) | (Ok(Op::SignOn { .. } | Op::Run(_) | Op::RunsOn), _) => Ok(None),
+            (_, None)
+            | (Ok(Op::SignOn { .. } | Op::RunsAs { .. } | Op::Run(_) | Op::RunsOn), _) => Ok(None),
             // Check that another run isn't answering for this one. The command or hook
             // that printed the notice already counted. Its receipt says nothing more.
             (Ok(Op::Told { .. }), Some(who)) => Ok(store.session_to_look(who.crew, &who.spot)?),
@@ -703,16 +722,20 @@ impl Asked<'_> {
         }
     }
 
-    /// Notes what `non run` says about its process. Signing on matters more: without this only its
-    /// companion says when it has ended.
-    fn runs_as(&self, process: Option<Process>) {
-        if let (Some(who), Some(run), Some(process)) = (
-            &self.visitor,
-            &self.place.session,
-            process.and_then(still_runs::checked),
-        ) {
-            let _ = self.app.store.runs_as(who.crew, run, &process);
-        }
+    /// Notes which process the program of `non run` is, if anybody can say. If not, that is a line
+    /// in the log, and one is enough: then the server goes by what the companion says.
+    fn runs_as(&self, process: Option<Process>) -> Result<bool, Refusal> {
+        let who = self.visitor.as_ref().ok_or_else(not_an_agent)?;
+        let Some(run) = &self.place.session else {
+            return Ok(false);
+        };
+        let Some(process) = process else {
+            if !self.app.couldnt_name.swap(true, Ordering::SeqCst) {
+                self.app.settings.log.line(still_runs::NAMELESS);
+            }
+            return Ok(false);
+        };
+        Ok(self.app.store.runs_as(who.crew, run, &process)?)
     }
 
     fn carry_out(&self, op: Op, newest: &mut Option<Newest>) -> Result<Value, Refusal> {
@@ -725,14 +748,10 @@ impl Asked<'_> {
                 hooked,
                 wrapped,
                 take_over,
-                process,
-            } => {
-                let session = self.sign_on(self.signing_on(hooked, wrapped, take_over))?;
-                if wrapped {
-                    self.runs_as(process);
-                }
-                value(Ok(session))
-            }
+            } => value(Ok(
+                self.sign_on(self.signing_on(hooked, wrapped, take_over))?
+            )),
+            Op::RunsAs { process } => value(Ok(self.runs_as(process)?)),
             Op::RunsOn => {
                 let places = self.app.settings.places.as_ref();
                 let crew = match self.caller {

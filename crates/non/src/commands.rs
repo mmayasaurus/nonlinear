@@ -775,7 +775,6 @@ impl Ready {
             hooked: false,
             wrapped: false,
             take_over,
-            process: None,
         };
         let name = self.name.clone().unwrap_or_default();
         let here = self.place.worktree.as_ref().unwrap_or(&self.place.folder);

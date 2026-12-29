@@ -75,6 +75,9 @@ pub struct Settings {
     pub grace: Duration,
     /// How often there is a round of the regular jobs.
     pub every: Duration,
+    /// How long the companion of `non run` may say nothing, which speaks every minute, until its
+    /// run counts as over. Only if nobody could say which process the program is.
+    pub companion: Duration,
     /// How often a page that follows the changes gets a sign that all is well, while
     /// nothing changes.
     pub beat: Duration,
@@ -105,6 +108,7 @@ impl Default for Settings {
             longest: Duration::from_secs(10 * 60),
             grace: Duration::from_secs(5),
             every: Duration::from_secs(30),
+            companion: Duration::from_secs(3 * 60),
             beat: Duration::from_secs(15),
             look_up: Spot::look_up,
             watching: Watching::default(),
@@ -135,6 +139,8 @@ pub struct App {
     /// The note about what the owner has been told couldn't be taken away, and the log says
     /// why.
     pub(crate) couldnt_forget: AtomicBool,
+    /// Nobody could say which process a program is, and the log says so.
+    pub(crate) couldnt_name: AtomicBool,
     /// What `server.json` says about this server.
     pub(crate) here: ServerFile,
     /// Says to every page what changed.
@@ -195,6 +201,7 @@ impl App {
             moved: Arc::default(),
             news: Arc::default(),
             couldnt_forget: AtomicBool::default(),
+            couldnt_name: AtomicBool::default(),
             here,
             live,
             busy: Busy::default(),

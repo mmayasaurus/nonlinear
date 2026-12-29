@@ -20,7 +20,7 @@ use common::{Agent, Said, Server, Team, again, in_time, non, program, run, to_st
 use nix::sys::signal::{Signal, kill, killpg};
 use nix::unistd::{Pid, getsid};
 use nonlinear_core::testing::owner_ctx;
-use nonlinear_wire::{ACCOUNTS_FOLDER, AiProgram, NewAccount};
+use nonlinear_wire::{ACCOUNTS_FOLDER, AiProgram, NewAccount, Process};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use uuid::Uuid;
@@ -1892,6 +1892,64 @@ fn a_companion_that_is_told_no_data_folder_follows_nobody() {
     }
 }
 
+/// The processes that a companion has said its program is, one after the other.
+fn named_in(fake: &Fake) -> Vec<Value> {
+    let asked = fake.asked();
+    let all = asked.iter().filter_map(|seen| {
+        let op = seen.json()["op"].get("runs_as").cloned();
+        op.map(|op| op["process"].clone())
+    });
+    all.collect()
+}
+
+/// How often a companion has said that its program runs.
+fn runs_in(fake: &Fake) -> usize {
+    let asked = fake.asked();
+    let is_it = |seen: &&Seen| seen.json()["op"] == json!({ "run": "running" });
+    asked.iter().filter(is_it).count()
+}
+
+/// The server can be too busy to look, or not be there. So the companion says it until it is
+/// noted, and not after that.
+#[test]
+fn a_companion_says_which_process_its_program_is_until_that_is_noted() {
+    let (dir, command) = stand_in();
+    let mut answers = [false, false, true].into_iter();
+    let fake = Fake::on(
+        &dir.path().join("home"),
+        move |seen| match seen.json()["op"].get("runs_as") {
+            Some(_) => Answer::ok(json!(answers.next().unwrap_or(true))),
+            None => Answer::ok(json!({ "known": true, "issues": [] })),
+        },
+    );
+    let program = Running(Command::new("sleep").arg("600").spawn().unwrap());
+    let place = json!({ "program": "sleep", "folder": dir.path(), "session": "run-1" });
+    let follow = json!({ "key": "key", "place": place, "signed_on": true, "every": 20 });
+    let _companion = follows(command, program.0.id(), &follow);
+    until("it to be noted", || named_in(&fake).len() == 3);
+    let before = runs_in(&fake);
+    until("some more words", || runs_in(&fake) >= before + 5);
+    let named = named_in(&fake);
+    let process = Process::find(program.0.id()).unwrap();
+    assert_eq!(named, vec![json!(process); 3]);
+}
+
+/// Then the server has that in its log, and goes by what the companion says each minute.
+#[test]
+fn a_companion_that_cant_find_the_process_says_so_once_and_goes_on() {
+    let (dir, mut command) = stand_in();
+    let fake = Fake::on(&dir.path().join("home"), |_| Answer::ok(json!(false)));
+    let program = Running(Command::new("sleep").arg("600").spawn().unwrap());
+    let place = json!({ "program": "sleep", "folder": dir.path(), "session": "run-1" });
+    let follow = json!({ "key": "key", "place": place, "signed_on": true, "every": 20 });
+    command.env("NON_TEST_NO_PROCESS", "1");
+    let _companion = follows(command, program.0.id(), &follow);
+    until("it to say so", || !named_in(&fake).is_empty());
+    let before = runs_in(&fake);
+    until("some more words", || runs_in(&fake) >= before + 5);
+    assert_eq!(named_in(&fake), [Value::Null]);
+}
+
 #[test]
 fn a_companion_started_before_its_key_exists_signs_on_by_number() {
     let (dir, command) = stand_in();
@@ -1908,14 +1966,16 @@ fn a_companion_started_before_its_key_exists_signs_on_by_number() {
     let keys = json!({"crew:1":"AGENT-B","AGENT-B":"first","crew:2":"AGENT-A","AGENT-A":"other"});
     fs::write(home.join("keys.json"), keys.to_string()).unwrap();
     let fake = Fake::on(&home, |_| Answer::ok(Value::Null));
-    until("a late sign-on", || !fake.asked().is_empty());
+    until("a late sign-on, and which process it is", || {
+        !named_in(&fake).is_empty()
+    });
     fs::write(home.join("keys.json"), "{}").unwrap();
     program.0.kill().unwrap();
     program.0.wait().unwrap();
     assert!(companion.0.wait().unwrap().success());
     let asked = fake.asked();
     assert_eq!(asked[0].json()["op"]["sign_on"]["wrapped"], true);
-    assert!(asked.len() >= 2);
+    assert_eq!(named_in(&fake)[0]["pid"], program.0.id());
     assert!(
         asked
             .iter()
@@ -2508,6 +2568,19 @@ fn at_work(agent: &Agent) -> Running {
     Running(command.stdin(Stdio::piped()).spawn().unwrap())
 }
 
+/// What comes of a start that the server had a say in. A busy one can miss the first check, and
+/// then the program starts without it, as it should. That says nothing about who is at work.
+fn once_answered(command: &Command) -> Said {
+    let since = Instant::now();
+    loop {
+        let said = run(again(command), None);
+        if !said.err.contains("Nonlinear doesn't answer") {
+            return said;
+        }
+        assert!(since.elapsed() < LONG, "{said:?}");
+    }
+}
+
 /// The owner closes Nonlinear while two agents work. One ends, and Nonlinear is opened again. That
 /// one starts again at once, and the other one is still at work. Here the companion can never say
 /// it, because the data folder is in another place by then.
@@ -2535,10 +2608,9 @@ fn an_agent_that_ended_while_nonlinear_was_closed_starts_again_at_once() {
     fs::rename(old.path().join("data"), new.path().join("data")).unwrap();
 
     let server = Server::on(new);
-    let [ended, still] = next.map(|command| {
-        let mut command = again(&command);
+    let [ended, still] = next.map(|mut command| {
         command.env("NONLINEAR_HOME", &server.home);
-        run(command, None)
+        once_answered(&command)
     });
     assert_eq!((ended.code, &*ended.out), (Some(0), "ran\n"), "{ended:?}");
     assert_eq!((still.code, &*still.out), (Some(2), ""), "{still:?}");
@@ -2573,7 +2645,7 @@ fn a_program_from_before_the_mac_was_started_again_is_not_at_work() {
         (before, a.command(&["run", "--", "/bin/echo", "ran"]))
     };
     let server = Server::on(Arc::into_inner(server).unwrap().stop());
-    let said = run(again(&next), None);
+    let said = once_answered(&next);
     assert_eq!((said.code, &*said.out), (Some(0), "ran\n"), "{said:?}");
     assert!(before.0.try_wait().unwrap().is_none());
     drop(server);

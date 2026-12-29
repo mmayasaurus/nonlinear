@@ -2817,6 +2817,46 @@ fn a_process_that_has_gone_after_its_agent_signed_off_or_was_retired_is_forgotte
     }
 }
 
+/// If nobody could say which process it is, only the companion shows that the program is there. Its
+/// silence ends the run, also after its agent signed off, but not if it was heard since, or if
+/// somebody has named the process by now.
+#[test]
+fn a_companion_that_fell_silent_ends_its_run_if_that_is_still_so() {
+    for signs_off in [false, true] {
+        let b = Bench::quick();
+        let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+        let run = Run::plain(&b, crew, &here, "run-1");
+        let session = run.wraps().unwrap();
+        if signs_off {
+            b.store.sign_off(&run.ctx(Some(session))).unwrap();
+        }
+        let nameless = || b.store.nameless().unwrap();
+        let before = nameless().remove(0);
+        b.pass(MINUTE);
+        run.known(Report::Running);
+        b.store.fell_silent(&before).unwrap();
+        let now = nameless().remove(0);
+        assert!(now.heard > before.heard);
+        assert!(b.store.runs_as(crew, "run-1", &process(7)).unwrap());
+        assert_eq!(nameless(), []);
+        b.store.fell_silent(&now).unwrap();
+        assert_eq!(b.store.launched().unwrap().len(), 1);
+
+        // The next one, which nobody names.
+        run.says(Report::Ended).unwrap();
+        let next = Run::plain(&b, crew, &here, "run-2");
+        let session = next.wraps().unwrap();
+        next.claims(&b.issue("One"));
+        if signs_off {
+            b.store.sign_off(&next.ctx(Some(session))).unwrap();
+        }
+        let silent = nameless().remove(0);
+        b.store.fell_silent(&silent).unwrap();
+        assert_eq!(nameless(), []);
+        Run::plain(&b, crew, &here, "run-3").wraps().unwrap();
+    }
+}
+
 /// If a helper in the same conversation says the end first, that is the end for everybody too.
 #[test]
 fn an_end_that_a_helper_says_leaves_no_process_to_look_for() {
@@ -2860,7 +2900,7 @@ fn a_process_is_noted_only_for_a_run_of_ones_own_that_has_a_companion() {
     let other = Run::plain(&b, agent(&b, "agent-b"), &folder(&b, "there"), "run-2");
     other.wraps().unwrap();
     for run in ["run-1", "run-2", "run-3"] {
-        b.store.runs_as(crew, run, &process(7)).unwrap();
+        assert!(!b.store.runs_as(crew, run, &process(7)).unwrap());
     }
     assert_eq!(b.store.launched().unwrap(), []);
 }

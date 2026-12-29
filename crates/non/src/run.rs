@@ -14,8 +14,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nonlinear_wire::{
-    ACCOUNTS_FOLDER, AiProgram, FolderId, Op, PAID, Place, Process, RunsOn, SettingsOf,
-    before_the_folder, is_readable_line, paid, quoted,
+    ACCOUNTS_FOLDER, AiProgram, FolderId, Op, PAID, Place, RunsOn, SettingsOf, before_the_folder,
+    is_readable_line, paid, quoted,
 };
 use uuid::Uuid;
 
@@ -38,9 +38,6 @@ const NOT_STARTED: u8 = 126;
 
 /// How long signing on may take. A server that isn't there keeps nobody from working.
 const LONGEST: Duration = Duration::from_secs(3);
-
-/// How long the system may take to say which process this is. Nothing depends on it.
-const LOOK: Duration = Duration::from_secs(1);
 
 /// How long is waited for the run before this one to be over. Its companion says so
 /// only after it has ended, and the next one may be quicker.
@@ -220,9 +217,6 @@ impl Run<'_> {
             settings: None,
             ..here
         };
-        // It becomes the program, and stays the same process. So whoever looks later whether that
-        // is still there needs nobody to say so.
-        let process = within(LOOK, || Process::find(process::id())).flatten();
         let most = longest(LONGEST, "NON_TEST_LONGEST");
         let mut retried = false;
         let (follow, runs_on) = loop {
@@ -232,7 +226,6 @@ impl Run<'_> {
             }
             let mut runs_on = None;
             let mut follow = Follow::new(&place);
-            follow.process.clone_from(&process);
             let mut signed = sign_on(client, &named, &mut follow, most, &mut runs_on);
             if let Some(was) = follow.folder
                 && matches!(signed, Err(Trouble::Later(_) | Trouble::Stop(_)))
@@ -493,7 +486,6 @@ fn sign_on(
             hooked: false,
             wrapped: true,
             take_over: false,
-            process: follow.process.clone(),
         };
         let (back, answer) = ask(client, place.clone(), on, wait)?;
         if let Some(key) = back.signed_key() {

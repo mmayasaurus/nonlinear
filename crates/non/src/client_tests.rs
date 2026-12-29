@@ -421,7 +421,6 @@ fn looking_up_a_new_key_after_a_401_keeps_the_loss_too() {
         hooked: false,
         wrapped: true,
         take_over: false,
-        process: None,
     };
     let error = client(&home).call(&place(), on, LONG).unwrap_err();
     assert!(

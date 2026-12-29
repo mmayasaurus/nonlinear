@@ -40,6 +40,7 @@ pub struct Jobs {
     last_backup: Option<Ms>,
     last_clearing: Option<Ms>,
     emptying: Pause,
+    quiet: still_runs::Quiet,
     backup: Option<Receiver<Result<Snapshot, CoreError>>>,
 }
 
@@ -60,6 +61,7 @@ impl Jobs {
             last_backup: None,
             last_clearing: None,
             emptying: Pause::default(),
+            quiet: still_runs::Quiet::default(),
             backup: None,
         }
     }
@@ -72,12 +74,15 @@ impl Jobs {
         }
         // A backup that is looked into stays as it was.
         if self.app.is_only_looked_at() || self.app.store.is_going_back() {
+            self.quiet.begin_anew();
             return Folder::InPlace;
         }
         self.job("housekeeping", Trouble::Housekeeping, |app| {
             app.store.tick()
         });
         attempt(&self.app, LOOKING, true, still_runs::look_again);
+        let (quiet, most) = (&mut self.quiet, self.app.settings.companion);
+        attempt(&self.app, LOOKING, true, |store| quiet.listen(store, most));
         self.job("saving the agents' keys", Trouble::AgentKeys, |app| {
             app.keys.save_what_is_owed(&app.store)
         });

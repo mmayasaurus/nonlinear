@@ -3,17 +3,23 @@
 //! agent would pass for somebody at work, and couldn't start again for half an hour. So the
 //! server looks for itself: at each start, before it answers anybody, and in each round.
 
+use std::collections::BTreeMap;
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use nonlinear_core::{CoreError, Launched, Store};
+use nonlinear_core::{CoreError, Launched, Nameless, Store};
 use nonlinear_wire::Process;
 use rustix::io::Errno;
 use rustix::process::{Pid, test_kill_process};
 
 /// How long the system may take to say what runs. A start waits for that.
 const LONGEST: Duration = Duration::from_secs(5);
+
+/// For the log. It happens if `ps` isn't allowed where the agent runs, or says nothing.
+pub(crate) const NAMELESS: &str = "couldn't find out which process an agent's program is. If it \
+                                   ends while Nonlinear is closed, that is noticed a few minutes \
+                                   after the next start";
 
 /// The process that somebody says it is, if that is so. In a container it can be another one
 /// by the same number, whose end would say nothing about this one's.
@@ -48,6 +54,33 @@ pub(crate) fn look_again(store: &Store) -> Result<(), CoreError> {
         // Whoever isn't allowed to ask hears that too, and then it is there.
         pid.is_some_and(|pid| test_kill_process(pid) == Err(Errno::SRCH))
     })
+}
+
+/// The runs of which nobody knows the process, and since when their companions have said nothing.
+/// Only the time counts in which this server was awake to hear them.
+#[derive(Default)]
+pub(crate) struct Quiet(BTreeMap<Nameless, Instant>);
+
+impl Quiet {
+    /// In each round: ends those that have said nothing for longer than `most`.
+    pub(crate) fn listen(&mut self, store: &Store, most: Duration) -> Result<(), CoreError> {
+        let now = Instant::now();
+        // One that was heard since is another entry, and begins anew.
+        let still = store.nameless()?.into_iter().map(|run| {
+            let since = self.0.get(&run).copied().unwrap_or(now);
+            (run, since)
+        });
+        self.0 = still.collect();
+        let silent = self.0.iter().filter(|(_, since)| now - **since >= most);
+        // One that can't be saved keeps none of the others waiting.
+        let done: Vec<_> = silent.map(|(run, _)| store.fell_silent(run)).collect();
+        done.into_iter().collect()
+    }
+
+    /// Nothing could be saved for a while, so nobody was heard.
+    pub(crate) fn begin_anew(&mut self) {
+        self.0.clear();
+    }
 }
 
 fn end(

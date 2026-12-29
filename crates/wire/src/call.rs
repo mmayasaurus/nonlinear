@@ -119,9 +119,11 @@ pub enum Op {
         wrapped: bool,
         #[serde(default)]
         take_over: bool,
-        /// Only from `non run`: the process that it is, which becomes the program. If its end
-        /// is never said, the server finds it out by that.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+    },
+    /// Only from the companion of `non run`: which process its program is, or that nobody can
+    /// say. If the end of the program is never said, the server finds it out by that. Answers
+    /// whether it is noted.
+    RunsAs {
         process: Option<Process>,
     },
     /// Which account the agent that asks runs on. Answers `RunsOn`.

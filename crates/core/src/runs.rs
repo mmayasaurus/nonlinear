@@ -25,6 +25,16 @@ use crate::{Actor, CoreError, Ctx, Limits, Ms, Sign, SignOn, Spot, Store, Tx};
 /// A hook gives up after 1.5 seconds.
 const UNDER_WAY: Ms = 5000;
 
+/// What `non run` started for somebody without anybody knowing which process it is. Then only its
+/// companion shows that it is there, which says so every minute.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Nameless {
+    crew: i64,
+    run: String,
+    /// When its companion was last heard.
+    pub heard: Ms,
+}
+
 /// What `non run` started for somebody, and whose end nobody has said yet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Launched {
@@ -35,17 +45,56 @@ pub struct Launched {
 
 impl Store {
     /// Notes which process the program of `non run` is, for as long as nobody has said that it
-    /// ended. Whoever asks has made sure that it is there.
-    pub fn runs_as(&self, crew: i64, run: &str, process: &Process) -> Result<(), CoreError> {
+    /// ended. Whoever asks has made sure that it is there. Says whether there is such a run.
+    pub fn runs_as(&self, crew: i64, run: &str, process: &Process) -> Result<bool, CoreError> {
         self.without_history(|tx| {
-            tx.conn.execute(
+            let noted = tx.conn.execute(
                 "UPDATE session_runs SET pid = ?1, began = ?2
                  WHERE run = ?3 AND session_id IN (
                      SELECT id FROM sessions
-                     WHERE crew_id = ?4 AND external_id = ?3 AND wrapped AND ended_at IS NULL)",
+                     WHERE crew_id = ?4 AND external_id = ?3 AND companion_heard IS NOT NULL)",
                 params![process.pid, process.began, run, crew],
             )?;
-            Ok(())
+            Ok(noted > 0)
+        })
+    }
+
+    /// Everything that `non run` started, that may still run, and of which nobody knows the
+    /// process.
+    pub fn nameless(&self) -> Result<Vec<Nameless>, CoreError> {
+        self.read(|conn| {
+            let mut statement = conn.prepare(
+                "SELECT crew_id, external_id, max(companion_heard) FROM sessions
+                 WHERE companion_heard IS NOT NULL AND external_id IS NOT NULL
+                   AND NOT EXISTS(SELECT 1 FROM session_runs
+                                  WHERE run = external_id AND pid IS NOT NULL)
+                 GROUP BY crew_id, external_id",
+            )?;
+            let nameless = statement
+                .query_map([], |r| {
+                    Ok(Nameless {
+                        crew: r.get(0)?,
+                        run: r.get(1)?,
+                        heard: r.get(2)?,
+                    })
+                })?
+                .collect::<Result<_, _>>()?;
+            Ok(nameless)
+        })
+    }
+
+    /// Nothing was heard from that companion for so long that its program has ended too, or
+    /// nobody will ever say it. The same end as in `has_gone`. If the companion has said
+    /// anything since, nothing happens.
+    pub fn fell_silent(&self, nameless: &Nameless) -> Result<(), CoreError> {
+        let Nameless { crew, run, heard } = nameless;
+        let is_so = "SELECT EXISTS(SELECT 1 FROM sessions
+                         WHERE external_id = ?1 AND crew_id = ?2 AND companion_heard IS NOT NULL)
+                     AND NOT EXISTS(SELECT 1 FROM sessions
+                         WHERE external_id = ?1 AND crew_id = ?2 AND companion_heard > ?3)
+                     AND NOT EXISTS(SELECT 1 FROM session_runs WHERE run = ?1 AND pid IS NOT NULL)";
+        self.ends_without_a_word(*crew, run, |conn| {
+            Ok(conn.query_row(is_so, params![run, crew, heard], |r| r.get(0))?)
         })
     }
 
@@ -79,18 +128,28 @@ impl Store {
     /// never ends one.
     pub fn has_gone(&self, launched: &Launched) -> Result<(), CoreError> {
         let Launched { crew, run, process } = launched;
+        let is_open =
+            "SELECT EXISTS(SELECT 1 FROM session_runs WHERE run = ?1 AND pid = ?2 AND began = ?3)";
+        self.ends_without_a_word(*crew, run, |conn| {
+            let process = params![run, process.pid, process.began];
+            Ok(conn.query_row(is_open, process, |r| r.get(0))?)
+        })
+    }
+
+    /// Ends a run for everybody in it, if that is still so once nothing else can change.
+    fn ends_without_a_word(
+        &self,
+        crew: i64,
+        run: &str,
+        is_so: impl FnOnce(&Connection) -> Result<bool, CoreError>,
+    ) -> Result<(), CoreError> {
         let was_open = self.write(&SYSTEM, "run_ended", &(run, crew), |tx| {
-            let is_open: bool = tx.conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM session_runs WHERE run = ?1 AND pid = ?2 AND began = ?3)",
-                params![run, process.pid, process.began],
-                |r| r.get(0),
-            )?;
-            if !is_open {
+            if !is_so(tx.conn)? {
                 return Ok(false);
             }
             let at = Spot::in_run(run);
-            if known_run(tx.conn, *crew, &at)?.is_none() {
-                waits_no_more(tx, *crew, &at)?;
+            if known_run(tx.conn, crew, &at)?.is_none() {
+                waits_no_more(tx, crew, &at)?;
             }
             for (id, _) in agents_in_run(tx.conn, run, None)? {
                 if let Some(shift) = known_run(tx.conn, id, &at)? {
@@ -104,7 +163,7 @@ impl Store {
         }
         // On its own, because it has no line in the history: whoever signed off before that, or
         // was retired, has no shift left that could end.
-        self.without_history(|tx| nothing_runs(tx, *crew, run))
+        self.without_history(|tx| nothing_runs(tx, crew, run))
     }
 
     /// Notes what was said about the run at `at`, by a program that is called

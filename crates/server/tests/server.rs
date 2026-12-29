@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::Method;
@@ -195,29 +196,28 @@ async fn a_round_ends_the_run_of_a_program_that_has_ended_without_a_word() {
     let s = Server::new();
     let mut jobs = Jobs::new(Arc::clone(&s.app));
     let mut runs = Vec::new();
+    let on = json!({"sign_on": {"wrapped": true}});
     for name in ["agent-a", "agent-b"] {
         let program = Command::new("/bin/cat").stdin(Stdio::piped()).spawn();
         let program = program.unwrap();
         let process = Process::find(program.id()).expect("the system says what runs");
         let agent = s.agent(name).await.run(&format!("run of {name}"));
-        let on = json!({"sign_on": {"wrapped": true, "process": process}});
         s.call(&agent, on.clone()).await.ok();
-        runs.push((agent, program, on));
+        let runs_as = json!({"runs_as": {"process": process}});
+        assert_eq!(s.call(&agent, runs_as).await.ok(), true);
+        runs.push((agent, program));
     }
     jobs.round();
-    for (agent, _, on) in &runs {
+    for (agent, _) in &runs {
         let next = agent.run("the next one");
-        assert_eq!(
-            s.call(&next, on.clone()).await.stand_down(),
-            Some("name_in_use")
-        );
+        let refused = s.call(&next, on.clone()).await;
+        assert_eq!(refused.stand_down(), Some("name_in_use"));
     }
-    let (a, mut ended, on) = runs.remove(0);
-    let (b, mut goes_on, _) = runs.remove(0);
+    let (a, mut ended) = runs.remove(0);
+    let (b, mut goes_on) = runs.remove(0);
     ended.kill().unwrap();
     ended.wait().unwrap();
     jobs.round();
-    let on = json!({"sign_on": {"wrapped": on["sign_on"]["wrapped"]}});
     s.call(&a.run("the next one"), on.clone()).await.ok();
     let refused = s.call(&b.run("the next one"), on).await;
     assert_eq!(refused.stand_down(), Some("name_in_use"));
@@ -236,14 +236,46 @@ async fn a_process_that_isnt_the_one_it_is_said_to_be_is_not_followed() {
         .spawn()
         .unwrap();
     let process = json!({"pid": other.id(), "began": "at another time"});
-    let on = json!({"sign_on": {"wrapped": true, "process": process}});
+    let on = json!({"sign_on": {"wrapped": true}});
     s.call(&a, on.clone()).await.ok();
+    let runs_as = json!({"runs_as": {"process": process}});
+    assert_eq!(s.call(&a, runs_as).await.ok(), false);
     other.kill().unwrap();
     other.wait().unwrap();
     Jobs::new(Arc::clone(&s.app)).round();
-    let on = json!({"sign_on": {"wrapped": true}});
     let next = s.call(&a.run("run-2"), on).await;
     assert_eq!(next.stand_down(), Some("name_in_use"));
+}
+
+/// Where `ps` isn't allowed, or says nothing, only the companion shows that the program is there.
+/// While it does, the run goes on. Once it says nothing any more, the next one can start. The log
+/// says once that it is like this.
+#[tokio::test]
+async fn a_run_whose_process_nobody_can_name_goes_by_what_its_companion_says() {
+    let s = Server::with(|settings| settings.companion = Duration::from_millis(1));
+    let mut jobs = Jobs::new(Arc::clone(&s.app));
+    let a = s.agent("agent-a").await.run("run-1");
+    let on = json!({"sign_on": {"wrapped": true}});
+    s.call(&a, on.clone()).await.ok();
+    let nobody_can_say = json!({"runs_as": {"process": null}});
+    for _ in 0..2 {
+        assert_eq!(s.call(&a, nobody_can_say.clone()).await.ok(), false);
+    }
+    let lines = s.lines.all();
+    let about = lines.iter().filter(|line| line.contains("which process"));
+    assert_eq!(about.count(), 1, "{lines:?}");
+    let next = a.run("run-2");
+    for _ in 0..3 {
+        // It was heard since the last round, so its time begins anew in this one.
+        s.clock.advance(1);
+        s.call(&a, json!(Op::Run(Report::Running))).await.ok();
+        jobs.round();
+        std::thread::sleep(Duration::from_millis(5));
+        let refused = s.call(&next, on.clone()).await;
+        assert_eq!(refused.stand_down(), Some("name_in_use"));
+    }
+    jobs.round();
+    s.call(&next, on).await.ok();
 }
 
 #[tokio::test]
@@ -626,7 +658,6 @@ fn agent_ops() -> Vec<(Op, bool)> {
                 hooked: false,
                 wrapped: false,
                 take_over: false,
-                process: None,
             },
             false,
         ),
@@ -792,6 +823,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
             },
             true,
         ),
+        (Op::RunsAs { process: None }, false),
     ]
 }
 
@@ -838,6 +870,7 @@ fn agent_place(op: &Op) -> usize {
         Op::EditIssue { .. } => 36,
         Op::Projects => 37,
         Op::LeftOut { .. } => 38,
+        Op::RunsAs { .. } => 39,
         Op::Owner(_) | Op::Window(_) => usize::MAX,
     }
 }
@@ -987,6 +1020,7 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             // What only makes sense for an agent, the core says so.
             Op::SignOn { .. }
             | Op::SignOff
+            | Op::RunsAs { .. }
             | Op::Heard { .. }
             | Op::Run(_)
             | Op::Told { .. }
@@ -3507,7 +3541,6 @@ async fn nobody_is_at_work_in_a_backup() {
         hooked,
         wrapped,
         take_over,
-        process: None,
     };
     let changes = [
         Op::Run(Report::Started(Start::New)),
