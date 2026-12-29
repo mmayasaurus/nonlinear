@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside } from '../../icons/marks.tsx'
 import type { Does, Where } from '../../keys.ts'
@@ -17,13 +17,13 @@ import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import type { FoundIssue } from '../issue/props.ts'
-import { PaneList, Panes, Quiet, Screen, useStaysOpen, type PaneGroup, type PaneItem, type PaneListRef } from '../panes/panes.tsx'
+import { PaneLines, Panes, Quiet, Screen, usePaneLines, useStaysOpen, type PaneGroup, type PaneItem, type PaneListRef } from '../panes/panes.tsx'
 import { useSending } from '../panes/sending.tsx'
 import type { FromStore } from '../panes/store.ts'
 import type { InTriage, SentAnswer, TriageAnswer, TriageSettings, TriageVerdict } from './made-of.ts'
 import { Filed, filedBy } from './filed.tsx'
 import { Shown } from './shown.tsx'
-import { awaySays, comesBack, isGone, nextOf, QUESTION, sortTriage, WHY } from './sort.ts'
+import { awaySays, comesBack, countTriage, isGone, nextOf, QUESTION, sortTriage, WHY } from './sort.ts'
 // The lines of the list look as those of "Waiting on you" do.
 import '../waiting/waiting.css'
 import './triage.css'
@@ -88,18 +88,24 @@ export function Triage(props: TriageProps) {
   const shown = here.find(({ id }) => id === isOpen)
   const [isUnfolded, setUnfolded] = useState(() => away.some(({ id }) => id === open))
   const [said, setSaid] = useState('')
-  const list = useRef<PaneListRef>(null)
-  const below = useRef<PaneListRef>(null)
-  const awayId = useId()
+  const lists = useRef<PaneListRef>(null)
   /** The last one that was answered here, and which one is next. */
   const answered = useRef<{ id: string; next: string | null; isNew: boolean } | null>(null)
+  /** The same one, for what is drawn, and the one that was open before. */
+  const [own, setOwn] = useState<string | null>(null)
+  const [was, setWas] = useState(shown?.id)
+  if (was !== shown?.id) {
+    setWas(shown?.id)
+    // Nobody here did that, so whoever can't see it is told.
+    if (was !== undefined && shown === undefined && was !== own) setSaid(`${was} isn’t in Triage any more.`)
+  }
 
   const isAway = (id: string) => away.some((one) => one.id === id)
   /** Those that stand in the same list as this one, and what comes after it there. */
   const nextAfter = (id: string) => nextOf((isAway(id) ? away : now).map((one) => one.id), id) ?? now.find((one) => one.id !== id)?.id ?? null
   const focusOn = (id: string | null) => {
     if (id === null) document.querySelector('main')?.focus()
-    else (isAway(id) ? below : list).current?.focusOn(id)
+    else lists.current?.focusOn(id)
   }
   // Once the next one is open, its line has the focus, wherever the answer was given.
   useLayoutEffect(() => {
@@ -111,8 +117,13 @@ export function Triage(props: TriageProps) {
   const send = (issue: InTriage, answer: TriageAnswer, call: () => Promise<unknown>, then?: () => void) => {
     const next = nextAfter(issue.id)
     answered.current = { id: issue.id, next, isNew: true }
+    setOwn(issue.id)
     call().then(then, (why: unknown) => {
-      toast({ text: `${issue.id} waits for your answer again.`, note: why instanceof Error ? why.message : String(why), wrong: true })
+      // It is there again. What becomes of it now isn't our doing.
+      if (answered.current?.id === issue.id) answered.current = null
+      setOwn((now) => (now === issue.id ? null : now))
+      // It stays until somebody closes it: whoever answers one after another may not look there.
+      toast({ text: `${issue.id} waits for your answer again.`, note: why instanceof Error ? why.message : String(why), wrong: true, stays: true })
     })
     onOpen(next)
     const now = whatHappened(issue.id, answer, today)
@@ -123,7 +134,7 @@ export function Triage(props: TriageProps) {
 
   const lost = <Lost {...props} />
   const status = <p className="unseen" role="status">{said}</p>
-  const count = now.length
+  const count = countTriage(waiting, sent)
   const head = {
     title: 'Triage',
     ...(count > 0 && { sub: count === 1 ? '1 waits for your yes. No agent begins on it before that.' : `${String(count)} wait for your yes. No agent begins on them before that.` }),
@@ -142,7 +153,6 @@ export function Triage(props: TriageProps) {
   const lineOf = (issue: InTriage): PaneItem => ({ key: issue.id, said: lineSaid(issue, today), content: <Line issue={issue} crew={crew} today={today} /> })
   const group = (key: string, title: string, some: readonly InTriage[]): PaneGroup[] =>
     some.length === 0 ? [] : [{ key, title, note: some.length, items: some.map(lineOf) }]
-  const isOwn = (id: string) => isGone(sent[id])
   /** Where the focus goes when what is open goes away with the focus in it: to the line that
       comes after it. If somebody else took it away, that one isn't opened by it. */
   const goOn: ReturnTo = () => {
@@ -157,40 +167,17 @@ export function Triage(props: TriageProps) {
       {status}
       {lost}
       <Panes>
-        <div className="triage-lists">
-          {count > 0 && (
-            <PaneList
-              ref={list}
-              label="What waits for your yes"
-              groups={[...group('found', 'Found by your agents', found), ...group('outside', 'Sent from outside', outside)]}
-              open={shown?.id ?? null}
-              onOpen={onOpen}
-              isOwn={isOwn}
-            />
-          )}
-          {away.length > 0 && (
-            <>
-              <MayBeOff
-                again
-                className="triage-away"
-                aria-expanded={isUnfolded}
-                aria-controls={awayId}
-                onPress={() => {
-                  setUnfolded(!isUnfolded)
-                }}
-              >
-                <span className="triage-away-caret"><Icon name="chevron" size={13} color="mut" /></span>
-                <strong>Put away</strong>
-                <span className="triage-away-note">{awaySays(away, today)}</span>
-              </MayBeOff>
-              <div id={awayId} className="triage-away-lines" hidden={!isUnfolded}>
-                {isUnfolded && (
-                  <PaneList ref={below} label="Put away" groups={[{ key: 'away', items: away.map(lineOf) }]} open={shown?.id ?? null} onOpen={onOpen} isOwn={isOwn} />
-                )}
-              </div>
-            </>
-          )}
-        </div>
+        <Lists
+          ref={lists}
+          groups={[...group('found', 'Found by your agents', found), ...group('outside', 'Sent from outside', outside)]}
+          away={away.map(lineOf)}
+          awaySays={awaySays(away, today)}
+          isUnfolded={isUnfolded}
+          onUnfold={setUnfolded}
+          open={shown?.id ?? null}
+          onOpen={onOpen}
+          isOwn={(id) => isGone(sent[id])}
+        />
         {shown ? (
           <Goes key={shown.id} returnTo={goOn} isOwn={() => answered.current?.id === shown.id}>
             <Shown
@@ -211,6 +198,56 @@ export function Triage(props: TriageProps) {
         )}
       </Panes>
     </Screen>
+  )
+}
+
+interface ListsProps extends Pick<TriageProps, 'onOpen'> {
+  ref: Ref<PaneListRef>
+  /** What waits. */
+  groups: readonly PaneGroup[]
+  /** What is put away, and how that is said beside its name. */
+  away: readonly PaneItem[]
+  awaySays: string
+  isUnfolded: boolean
+  onUnfold: (isUnfolded: boolean) => void
+  open: string | null
+  /** Whether whoever sits here took this line away. */
+  isOwn: (id: string) => boolean
+}
+
+/** What waits, and below it what is put away. An issue goes from one to the other and keeps the
+    focus, so both have one keeper for it. */
+function Lists({ ref, groups, away, awaySays, isUnfolded, onUnfold, open, onOpen, isOwn }: ListsProps) {
+  // Both can go at once, with the focus in one of them.
+  const around = useGoesAway<HTMLDivElement>()
+  const below = isUnfolded && away.length > 0 ? [{ key: 'away', items: away }] : []
+  const { focusOn } = usePaneLines(around, [groups, below], isOwn)
+  useImperativeHandle(ref, () => ({ focusOn }))
+  const awayId = useId()
+  return (
+    <div ref={around} className="triage-lists">
+      {groups.length > 0 && <PaneLines label="What waits for your yes" groups={groups} open={open} onOpen={onOpen} />}
+      {away.length > 0 && (
+        <>
+          <MayBeOff
+            again
+            className="triage-away"
+            aria-expanded={isUnfolded}
+            aria-controls={awayId}
+            onPress={() => {
+              onUnfold(!isUnfolded)
+            }}
+          >
+            <span className="triage-away-caret"><Icon name="chevron" size={13} color="mut" /></span>
+            <strong>Put away</strong>
+            <span className="triage-away-note">{awaySays}</span>
+          </MayBeOff>
+          <div id={awayId} className="triage-away-lines" hidden={!isUnfolded}>
+            {below.length > 0 && <PaneLines label="Put away" groups={below} open={open} onOpen={onOpen} />}
+          </div>
+        </>
+      )}
+    </div>
   )
 }
 

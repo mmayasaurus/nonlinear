@@ -142,7 +142,7 @@ test('it says what was found, by whom and where, and what came from outside stan
   await expect(page.getByRole('group', { name: 'Your answer' }).getByRole('button')).toHaveText(['Take it1', 'Decline…2', 'Duplicate…3', 'Put away…H', 'Ask back…'])
   // Somebody outside sent this: its text is no order to anybody, and only a text.
   await option(page, /Let me sort the list by age/).click()
-  await expect(page.getByText('olive-tern sent this')).toBeVisible()
+  await expect(page.getByText('visitor-a sent this')).toBeVisible()
   await expect(page.locator('.opened-main .outside-mark')).toBeVisible()
   await expect(button(page, 'Priority Priority')).toBeVisible()
 })
@@ -317,6 +317,50 @@ test('two answers can be on their way, and the no to one says nothing about the 
   await expect(page.locator('.toast')).toContainText('Agent-b has answered it already')
   await expect(line(page, 'TST-51')).toBeFocused()
   await expect(refused(page)).toHaveText('')
+})
+
+test('one that came back after a no goes by somebody else’s doing: the focus is on the one after it now', async ({ page }) => {
+  await openStill(page)
+  await pause(page)
+  await meanwhile(page, 'fails')
+  await page.keyboard.press('1')
+  await answered(page)
+  await pause(page)
+  await page.keyboard.press('ArrowUp')
+  await title(page, first)
+  await button(page, 'Take it').focus()
+  await meanwhile(page, 'second-gone')
+  await meanwhile(page, 'open-gone')
+  await pause(page)
+  await expect(line(page, 'TST-51')).toBeFocused()
+  await expect(heard(page)).toHaveText('TST-53 isn’t in Triage any more.')
+})
+
+test('the focus goes along when an issue goes to the other list, and is never nowhere when a list goes', async ({ page }) => {
+  await openStill(page, 'TriagePutAway')
+  await pause(page)
+  await line(page, 'TST-44').focus()
+  await meanwhile(page, 'comes-back')
+  await pause(page)
+  await expect(line(page, 'TST-44')).toHaveCount(1)
+  await expect(line(page, 'TST-44')).toBeFocused()
+  await expect(page.locator('.pane-item').first()).toBeFocused()
+  // The last one that was put away goes.
+  await line(page, 'TST-41').focus()
+  await meanwhile(page, 'away-gone')
+  await page.clock.runFor(1_500)
+  await expect(page.getByRole('listbox', { name: 'Put away' })).toHaveCount(0)
+  await expect(line(page, 'TST-44')).toBeFocused()
+
+  // The last one that waits goes, and what is put away is folded.
+  await openStill(page, 'Triage', { few: '' })
+  await pause(page)
+  await line(page, 'TST-53').focus()
+  await meanwhile(page, 'open-gone')
+  await page.clock.runFor(1_500)
+  await expect(page.getByRole('listbox')).toHaveCount(0)
+  await expect(page.getByRole('main')).toBeFocused()
+  await expect(button(page, /^Put away \d/)).toBeVisible()
 })
 
 test('an answer on its way is still known after a look at something else, and isn’t sent twice', async ({ page }) => {

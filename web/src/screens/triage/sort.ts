@@ -26,6 +26,10 @@ export function sortTriage(all: readonly InTriage[]) {
   }
 }
 
+/** How many wait for the owner, on the page and beside its entry in the sidebar. */
+export const countTriage = (all: readonly InTriage[], sent: Readonly<Record<string, SentAnswer>>) =>
+  all.filter(({ id, away }) => away === null && !isGone(sent[id])).length
+
 /** Which one comes after this one: the one below it, or at the end the one above. */
 export function nextOf(keys: readonly string[], key: string): string | null {
   const at = keys.indexOf(key)

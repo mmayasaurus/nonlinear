@@ -24,6 +24,9 @@ interface AnswersProps extends ShownProps {
   onTake: (to: string) => void
 }
 
+/** A team can hide both statuses that an issue could go to from here. */
+const NOWHERE = 'This team shows neither To do nor Backlog. Show one of them in the settings of the team.'
+
 type Asking = 'decline' | 'duplicate' | 'away' | 'back'
 
 /** The five answers. Three of them and "Take it" have a key, which means what is open. */
@@ -65,7 +68,7 @@ export function Answers(props: AnswersProps) {
   return (
     <>
       <div role="group" aria-label="Your answer" className="triage-answers">
-        <Button look="primary" keys="1" off={off} onPress={take}>Take it</Button>
+        <Button look="primary" keys="1" off={off ?? (to ? undefined : NOWHERE)} onPress={take}>Take it</Button>
         <Say
           {...opens('decline')}
           title={`Why not ${id}?`}

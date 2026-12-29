@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { InTriage } from './made-of.ts'
-import { awaySays, comesBack, isGone, missing, needsSays, nextOf, sortTriage } from './sort.ts'
+import { awaySays, comesBack, countTriage, isGone, missing, needsSays, nextOf, sortTriage } from './sort.ts'
 
 const issue = (n: number, more: Partial<InTriage> = {}): InTriage => ({
   id: `TST-${String(n)}`, title: 'Something', type: null, project: null, labels: [], priority: 0, owners: [], outside: false,
@@ -35,6 +35,13 @@ test('an answer on its way takes the issue away, and a no brings it back', () =>
   expect(isGone(undefined)).toBe(false)
   expect(isGone({ answer })).toBe(true)
   expect(isGone({ answer, refused: 'No.' })).toBe(false)
+})
+
+test('the number is that of the page: without what is put away or answered, and with what came back', () => {
+  const all = [issue(1), issue(2), issue(3, { outside: true }), issue(4, { away: { until: null } })]
+  const answer = { take: { to: 'To do' } }
+  expect(countTriage(all, {})).toBe(3)
+  expect(countTriage(all, { 'TST-1': { answer }, 'TST-2': { answer, refused: 'No.' } })).toBe(2)
 })
 
 test('what is missing is named, each by itself and all at once, in the order of the page', () => {
