@@ -12,16 +12,13 @@ from day import choices
 from issue import act, activity, facts, happened, issue14, issue17, means, merino, prop, pull, small_, subs, ties, top_, value, whole, crumb, files
 from needs_you import desktop
 from rest import saved
-from routing import B
 from screens import MUT
 from settings_list import general_body, settings_frame
 from teams import GRIP, adding, dot, more, row
-from yours import (HAS_, HELPS, KIND, NAME, TITLES, CSS, allhead, calendarbar, dateless, found, mapbody, mapnote, monthgrid, presses, quickprops,
-                   quickwindow, screen, seen, tablebody, tabrow, these, timebar, timegrid, viewpage, views, withfavorites)
+from yours import HAS_, HELPS, KIND, NAME, TITLES, CSS, allhead, calendarbar, dateless, found, mapbody, mapnote, monthgrid, presses, quickprops, quickwindow, screen, seen, tablebody, tabrow, these, timebar, timegrid, viewpage, views, withfavorites
 
 TODAY = datetime.date(2026, 12, 16)
 assert TODAY.strftime("%A") == "Wednesday"
-TITLES.update({43: ("todo", "low", "Say how old a backup is")})
 grey = lambda t: f'<span style="{SMALL}; {MUT}">{t}</span>'
 line_ = '<div style="margin: 6px 4px; border-top: 1px solid var(--line)"></div>'
 
