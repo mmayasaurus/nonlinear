@@ -1864,16 +1864,16 @@ async fn what_goes_away() {
     assert_eq!(there().await, [two]);
     // Exactly as the list has it.
     let trash: Trash = ask(&s, &window, Op::Window(WindowOp::Trash)).await;
-    let shown = |at| {
+    let shown = |event| {
         let TrashItem { kind, id, .. } = trash.items[0].clone();
         Op::Owner(OwnerOp::EmptyTrash(nonlinear_wire::EmptyTrash::These(
-            vec![ShownInTrash { kind, id, at }],
+            vec![ShownInTrash { kind, id, event }],
         )))
     };
-    let at = trash.items[0].at;
-    let another_time = serde_json::to_value(shown(at - 1)).unwrap();
-    assert_eq!(s.call(&window, another_time).await.status, 400);
-    let emptied: Emptied = ask(&s, &window, shown(at)).await;
+    let event = trash.items[0].event;
+    let another_line = serde_json::to_value(shown(event - 1)).unwrap();
+    assert_eq!(s.call(&window, another_line).await.status, 400);
+    let emptied: Emptied = ask(&s, &window, shown(event)).await;
     assert!(emptied.finished);
     assert_eq!(emptied.removed, 1);
     assert_eq!(there().await, [""; 0]);

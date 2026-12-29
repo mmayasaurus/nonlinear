@@ -194,7 +194,7 @@ The first choice is in bold. "Folded" means under "More options". **What costs m
 | Straight to this Mac, through | **Tailscale** / my own network / a tunnel | "Whoever is in that network can try the door." A tunnel: "Everybody can try this door." | In sight | 6 |
 | Your plan at Cloudflare, at Supabase | **Free** / Paid | Paid: "Cloudflare can then bill you." Every way works without a card and without paying, and no first setting ever costs anything; whoever wants to pay a company for more may, after a press that names what is paid for | In sight | 8 |
 | Live lines at Supabase, only if they don't open without a sign-in (Task 3) | **No, ask** / Yes, with public access on | "Whoever has the project's public key can then use up your month." | In sight | 4c |
-| How much of it Nonlinear may use | **Half, then slower** / another share / no end | "It may stop until the next day." At Supabase: "until the next month" | Folded | 8 |
+| How much of it Nonlinear may use, in two steps | **From half on slower; from 70 percent on the Mac and the phone say so, and the rest is kept for questions that wait** / other shares / no end | "It may stop until the next day." At Supabase: "until the next month" | Folded | 8 |
 | How long this Mac waits for an answer of this carrier | **10 seconds** / longer / no end | "With a longer time you hear later that it isn't there." | Folded | 8 |
 | The old way after a move | **Until I empty it** / after a number of days | "Who hasn't moved by then needs a new invitation." | Folded | 7 |
 
@@ -273,7 +273,7 @@ Those of 1b and stage 2 hold, and:
 - **What isn't in the kit isn't promised.** A change to `carry/1` changes `docs/carrier.md`, the kit, both programs and the text for Supabase in one pull request. The number goes up if an old side can't go on, and a home speaks the last two.
 - **`crates/server` keeps listening on `127.0.0.1` only.** The carrier in the app has a port and an address check of its own.
 - **The kit** speaks to another address than `127.0.0.1` only when a person types it.
-- **A rule of another company** is shown only where an account can be closed or limited for it, only when somebody picks that choice, once, in one sentence with a link. Here that is one: a tailnet on the free plan that is used for work. "Tailscale can suspend an account for this. Read it at Tailscale." Its terms don't say it clearly, its page on prices does.
+- **A rule of another company** is shown only where an account can be closed or limited for it, only when somebody picks that choice, once, in one sentence with a link. Here that is one: a tailnet on the free plan that is used for work. "Tailscale can suspend an account for this. Read it at Tailscale." The sentence is an entry of the one table `SAYS` ([More AI programs](2026-12-27-more-ai-programs.md), Task 3), with no day on the screen, and nothing here has one of its own.
 - **Every length of time has an end that means "Never", "For good" or "No end".** In the code that is `None`, never 0 and never a big number. The days and months of Cloudflare and Supabase aren't meant: they are facts.
 - **On a page a service has its name and says what it does there,** never "the company": "Cloudflare, which passes messages between your phone and this Mac".
 - **No key of a project at Supabase that opens everything** is ever asked for. If somebody pastes one (`sb_secret_`, or the older `service_role`), it is refused before it is saved, with the name of the right one.
@@ -358,11 +358,11 @@ POST   /v1/place/{place}                         a door that may put: one frame
 ```rust
 pub struct About { pub speaks: Vec<u32>, pub program: String, pub version: String, pub parts: Vec<CarrierPart>, pub limits: CarrierLimits, pub requests_today: BTreeMap<PlaceId, u64> }
 pub enum CarrierPart { Box, App, Wait, Log, Line, Room, #[serde(other)] Unknown }          // a newer one doesn't break an older home
-pub struct CarrierLimits { pub piece: Option<u64>, pub frames: Option<usize>, pub waiting: Option<u64>, pub places: Option<u64>, pub lines: Option<u64>, pub stored: Option<u64>, pub allowance: Vec<Allowance> }
-pub struct Allowance { pub of: Of, pub most: u64, pub used: Option<u64>, pub ends_at: Ms }      pub enum Of { Requests, Rows, Messages, Out }   // a day at Cloudflare, a month at Supabase. `used: None`: the home counts. 9f's "Count"
+pub struct CarrierLimits { pub piece: Option<u64>, pub frames: Option<usize>, pub waiting: Option<u64>, pub places: Option<u64>, pub lines: Option<u64>, pub stored: Option<u64>, pub allowance: Vec<CarrierAllowance> }
+pub struct CarrierAllowance { pub of: Of, pub most: u64, pub used: Option<u64>, pub ends_at: Ms }      pub enum Of { Requests, Rows, Messages, Out }   // a day at Cloudflare, a month at Supabase. `used: None`: the home counts. 9f's "Count"
 pub fn step_every(looking: u32, step: u64, share: Option<f32>, limits: &CarrierLimits, now: Ms) -> Duration;                                 // pure, pace.rs: the table "A month on the free plan"
 pub struct PlaceId(String);                    // 32 random bytes as letters. Says nothing, not even whose
-pub enum PlaceKind { Box, Log, Room }          pub struct DoorHash { pub hash: [u8; 32], pub may: May, pub most: Option<f32> }      pub enum May { Take, Put, Both }
+pub enum CarrierSlot { Box, Log, Room }        pub struct DoorHash { pub hash: [u8; 32], pub may: May, pub most: Option<f32> }      pub enum May { Take, Put, Both }
 
 pub trait Carrier: Send + Sync {               // crates/server/src/carry/mod.rs. What a home and a Nonlinear that takes part need
   fn about(&self, key: &DoorKey) -> Result<About, CarryError>;
@@ -413,7 +413,7 @@ fifty_carriers_that_never_answer_hold_up_nobody()       // the window's calls an
 
 **Before 9f's Task 6b,** and before live pages for one person with two devices. **Files:** Modify: `online/src/`, `crates/carrier/src/{logs,lines,rooms}.rs`, `crates/carry-kit/`, `docs/carrier.md`. Test: the kit. **Interfaces, produces:** `Carrier::line`, and `GET /v1/line`: one WebSocket, with places and door keys in its first message, never in an address.
 
-- [ ] **Step 1: Read 9f as it is by then,** and correct the interface where it needs more. The table "What this plan needs from a carrier" there is the measure.
+- [ ] **Step 1: Read 9f as it is by then,** and correct the interface where it needs more. In the same pull request two names of `crates/wire/src/carry.rs` that other things have too become `CarrierSlot` (it was `PlaceKind`) and `CarrierAllowance` (`Allowance` is what is left of an AI plan). The table "What this plan needs from a carrier" there is the measure.
 - [ ] **Step 2: Write the failing tests** into the kit: a frame is written once, whether 2, 5, 25 or 100 read it, and a reader costs no row; who was away gets exactly what they missed; who came later gets from where their door begins; a door that is taken away ends that line within a second; one line hears of all places of a device, takes its mail and says what is looked at; it sleeps and wakes without losing anything; a room keeps nothing, and passes each message on once, in one order with a number, to those on the home's list; each line hears only its own pace, in steps, and never how many are sending or where; the carrier keeps one most for all live rooms of a home together and one for each person, counted over all their lines and after each new start of one, and the home says which doors belong to one person; a line that goes past its pace is closed and may come back after a wait that doubles; 100 in a room where 5 write; one slow reader holds up nobody; a line that breaks 20 times. What a carrier can't do it says in `about` (`numbered`, `measured`), and the test then looks for the way around it.
 - [ ] **Step 3: Run, implement in both programs, run.** At Cloudflare all of it is one object, by 9f's reckoning, and lines sleep in between. **Commit:** `git commit -m "online, carrier: logs, open lines and rooms"`
 
@@ -422,7 +422,7 @@ fifty_carriers_that_never_answer_hold_up_nobody()       // the window's calls an
 **Files:** Create: `docs/addresses.txt`, `scripts/check-addresses.sh`, `docs/hosting.md` (its first part). Modify: `.github/workflows/ci.yml`, `AGENTS.md`, `scripts/test-guards.sh`. Test: `crates/proof/tests/calls_nobody.rs`
 
 - [ ] **Step 1: Write the failing tests:** the script looks into the *finished* app, `non`, the page and the carrier for every web address, and stops at one that isn't in the list; each line says who asks, when, what goes along and how to change it, or "only text, never called"; a made-up address in each of the four is found. **The program itself:** started new, with a moved clock and a proxy that writes down each call, it calls nobody. With one thing turned on, only that thing's address.
-- [ ] **Step 2: Implement.** "What hangs on the makers", the table above, is a page under Preferences, "Version", and in `docs/hosting.md`. `AGENTS.md`: nothing may count on a service that only the makers have, and a new address needs its line. **Commit:** `git commit -m "docs, scripts: name every address in the program and what hangs on the makers"`
+- [ ] **Step 2: Implement.** "What hangs on the makers", the table above, stands in Preferences on the page "New versions" (stage 13, Task 5), and in `docs/hosting.md`. `AGENTS.md`: nothing may count on a service that only the makers have, and a new address needs its line. **Commit:** `git commit -m "docs, scripts: name every address in the program and what hangs on the makers"`
 
 ### Task 3: Trials
 
@@ -448,7 +448,7 @@ fifty_carriers_that_never_answer_hold_up_nobody()       // the window's calls an
 
 ### Task 4: Cloudflare without Terminal
 
-**After stage 2's Task 6 and before its Task 10c,** which makes the walk from it. It puts up what stage 2's Task 6 has built, whatever that is, and needs nothing of `carry/1`. **Files:** Create: `crates/server/src/put_up.rs`, `docs/notes/put-up-trial.md`. Test: `crates/server/tests/put_up.rs` against a stand-in for Cloudflare's calls. **Interfaces, produces:** `OnceKey`, a type that can't be printed or saved, typed in the pane that the app draws; `put_up::{accounts(&OnceKey) -> Vec<Account>, there_already(&OnceKey, &Account) -> Vec<String>, up(&OnceKey, &Account, What) -> Result<Address, PutUpError>, down(..)}`, `enum What { Carrier, FilesOnly }`; `PutUpError`, one for each answer that the walk has words for.
+**After stage 2's Task 6 and before its Task 10c,** which makes the walk from it. It puts up what stage 2's Task 6 has built, whatever that is, and needs nothing of `carry/1`. **Files:** Create: `crates/server/src/put_up.rs`, `docs/notes/put-up-trial.md`. Test: `crates/server/tests/put_up.rs` against a stand-in for Cloudflare's calls. **Interfaces, produces:** `OnceKey`, a type that can't be printed or saved, typed into the Mac's own window for a secret (`Desk::ask_secret`); `put_up::{accounts(&OnceKey) -> Vec<Account>, there_already(&OnceKey, &Account) -> Vec<String>, up(&OnceKey, &Account, What) -> Result<Address, PutUpError>, down(..)}`, `enum What { Carrier, FilesOnly }`; `PutUpError`, one for each answer that the walk has words for.
 
 - [ ] **Step 1 (owner): The trial,** once, with an empty account and an empty program:
 
@@ -507,6 +507,8 @@ Then in Rust and on the page: the whole kit for `box` and `log`; two exchanges a
 
 ### Task 6: Straight to this Mac
 
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 27, Step 5, offers this way first in the phone's walk.*
+
 **Files:** Create: `crates/app/src/straight.rs`. Modify: `crates/carrier/src/lib.rs`, `crates/server/src/carry/mod.rs`, `quit.rs`, `outside.rs`. Test: `crates/app/src/straight_tests.rs`, `crates/server/tests/straight.rs`. **Interfaces, produces:** `Straight { through: Through, port: u16 }`, `enum Through { Tailscale, MyNetwork { cert: Fingerprint }, Tunnel }`.
 
 The carrier of Task 5 runs inside the app, on a port of its own. Its file is in no backup: bundles are made anew, and mail stays with its sender until the home has it (stage 2).
@@ -543,7 +545,7 @@ two_homes_with_different_carriers_share_both_ways()      // ten things, broken o
 **Files:** Create: `web/src/screens/preferences/how-it-gets-there/`. Modify: `web/src/screens/{project,preferences}/`, the setup of stage 13, `docs/hosting.md`. Test: `web/tests/how-it-gets-there.spec.ts`
 
 - [ ] **Step 1: Draw first,** and get the owner's yes.
-- [ ] **Step 2: Write the failing tests:** the five lines of each way are in sight without a press; a way that hasn't had its yes says "Not yet"; "Another one" takes an address, asks it what it can do, and says in words what won't work over it; how much of the day or the month is used, for Supabase as "about", or "This one has no limit"; each way opens its walk and has no steps here; who has moved and who hasn't; "Try it" sends a piece there and back; a model that is lent and each way with who can read what stand on "Who can see what" (9f); keyboard, VoiceOver, 960 by 640, light and dark.
+- [ ] **Step 2: Write the failing tests:** the five lines of each way are in sight without a press; a way that hasn't had its yes says "Not yet"; "Another one" takes an address, asks it what it can do, and says in words what won't work over it; how much of the day or the month is used, for Supabase as "about", or "This one has no limit"; from half of it on it sends more slowly, and from 70 percent on the Mac and the phone say so and only questions that wait still go at once; each way opens its walk and has no steps here; who has moved and who hasn't; "Try it" sends a piece there and back; a model that is lent and each way with who can read what stand on "Who can see what" (9f); keyboard, VoiceOver, 960 by 640, light and dark.
 - [ ] **Step 3: The setup** has one question for this and not two: "What do you want to do with it?" (stage 13, Task 12). Whoever ticks the phone or people gets the ways, in the decided order, each with its walk. For a phone Cloudflare stands first, because Supabase needs a second place for its app.
 - [ ] **Step 4: `docs/hosting.md`,** one part for each way: what it costs, who sees what, how to end it, and the steps, made from the walk's own file. Somebody who isn't a programmer tries the first one from the page alone. Then the carriers that others wrote: by whom, with which parts, and whether we have read them. **Commit:** `git commit -m "web, docs: choose how it gets to your phone and to other people"`
 
@@ -590,7 +592,11 @@ two_homes_with_different_carriers_share_both_ways()      // ten things, broken o
 
 ### Task 16: How windows get in
 
-- [ ] **My pick: the Mac's app is the window of another home,** over that home's own carrier with an open line. No new door, the same sealing, and people and phones come the same way. It asks for much more than a phone, so its calls are measured first. **Until then** the guide names a tunnel by `ssh`, for the owner alone: nothing to build, but it needs Terminal. **Not:** a page for browsers, which would put the owner's rights on the internet.
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 27, Step 5, lets the phone's page open in a browser of another computer that was paired like a phone, with a phone's rights, if the owner turns that on. It is not the page for browsers that this task refuses.*
+
+**Files:** Modify: `crates/app/src/other_board.rs`, `crates/wire/walks/another-mac.json`, `web/person.html` (stage 13, Task 12c, and 9f), `crates/server/src/carry/mod.rs`. **Waits for:** stage 13's Task 12c, which is the one way that the app opens another home, be it a second Mac or a server, and Task 1b here.
+
+- [ ] **My pick: the Mac's app is the window of another home,** by that same way, and this task gives it the open line (`Carrier::line`) of that home's own carrier. No second window for it, no new door, the same sealing, and people and phones come the same way. It asks for much more than a phone, so its calls are measured first. **Until then** the guide names a tunnel by `ssh`, for the owner alone: nothing to build, but it needs Terminal. **Not:** a page for browsers, which would put the owner's rights on the internet.
 - [ ] **Tests:** every call of the window gives the same here and there; what only a Mac can do happens on the Mac of whoever pressed; the window says which home it shows; the line breaks and nothing is lost.
 
 ### Task 17: Agents and their folders

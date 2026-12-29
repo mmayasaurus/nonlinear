@@ -59,7 +59,7 @@ Read on 2026-12-26 at `docs.github.com` ("Rate limits and query limits for the G
 | **The hourly limit** (`GitHubLimit`): how much Nonlinear used and how much is left | `rateLimit { cost remaining resetAt }` in each question. Nonlinear adds up its own costs until the reset; the rest was somebody else | In memory |
 | Finished worktrees are the fourth tab of "Crew and accounts" (`Worktrees`) | | |
 
-**Updated on 2026-12-28 (see [One page, several plans](2026-12-28-one-page-several-plans.md)):** Nonlinear never merges by itself outside of a goal; in a goal it merges by itself only where the owner turned that on for that repository (so `MergeWho` states the rule outside a goal). Who may mark something `"Also on GitHub"` stays a choice for each repository, as drawn in `RepoBoth`: `"Only me"` at first, or `"My agents too"`. `Worktrees` moves into the grouped left list under **Tools** once Crew and accounts passes six sections (waits for the owner). `TeamProof` keeps three levels, with GitHub checks counted under `Checks` and `"Nobody has to check"` under `Who checks`.
+**Updated on 2026-12-28 (see [One page, several plans](2026-12-28-one-page-several-plans.md)):** Nonlinear never merges by itself outside of a goal; in a goal it merges by itself only where the owner turned that on for that repository (so `MergeWho` states the rule outside a goal). Who may mark something `"Also on GitHub"` stays a choice for each repository, as drawn in `RepoBoth`: `"Only me"` at first, or `"My agents too"`. `Worktrees` moves into the grouped left list under **Tools** once Crew and accounts passes six sections (waits for the owner). `TeamProof` keeps three levels, with GitHub checks counted under `Checks` and `"Who checks an agent's work"` stands beside them.
 
 **What GitHub can't say as it is drawn.** These drawings change by a few words, in Task 1:
 
@@ -120,7 +120,7 @@ Those of 1b and 1c, and:
 - **One thing is removed from the Mac: a worktree, by git, after a yes.** Our code removes no file in a repository. No `prune`, `gc` or `branch -d`, and never `--force`: at "Take it away anyway" the folder goes into the Mac's Trash, and git then only forgets this one worktree.
 - **When GitHub was last looked at is no history.** It lives in memory, so after a start everything is "not known" until the first look.
 - **What every change in the core needs:** a new kind of event stands in `changes.rs` (`changed_by`), or every window loads everything anew; in `history.rs`, or nobody can read it; and the name of each `Store::write` stands in `CALLS` of `undo_rules.rs`, with whether it can be taken back.
-- **Copies stay quiet.** A backup that is looked into, and the practice copy, never ask GitHub.
+- **Copies stay quiet.** A backup that is looked into, and "Practice", never ask GitHub.
 - Oldest git: 2.36, for `git worktree list --porcelain -z`. Oldest `gh`: 2.96.0. Reading by REST was tried with it, GraphQL not yet.
 
 ## Review Focus
@@ -243,6 +243,8 @@ impl Store { pub fn ready(&self, team: &str, repo: &str, number: u32) -> Result<
 
 ### Task 4: Core: links in full, and what a merge proves
 
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 19 marks pages and facts whose code a merged pull request changed.*
+
 **Files:** Create: `merged.rs`. Modify: `pulls.rs`, `proof.rs`, `changes.rs`, `history.rs`, `undo_rules.rs`, `crates/wire/src/views.rs`, `crates/non/src/show.rs`. Test: `crates/core/tests/{pulls,merged}.rs`
 
 **Interfaces — Produces:** `OwnerOp::MayMerge { pull: i64, commit: String }` and the table `merge_yes`; `Outcome::WaitsForMerge { pull: String }`; `OwnerOp::{LinkPull { issue, pull, kind: PullKind }, UnlinkPull { issue, pull }}`, which write `issue_pulls.kind` as 1b made it (`finishes`, `part`, `related`, `not`; `UnlinkPull` writes `not`) and who said so in `by`. `PullKind` and the words that lead to each kind are those of [9h](2026-12-29-stage-9h-the-rest-of-linear.md), Task 4, which can be built now; team setting `on_pull: { draft, open, merged }`, each a kind of status or "leave it". **"People you trust":** `trusted(repo_id, github_id, login)`, `repos.trust`, the word of this board (`settings.board_word`, made once), and one function `from_outside(repo, by: Option<&GitHubUser>)` that everybody asks. An account is known by its number, because a login can be given to somebody else.
@@ -264,6 +266,8 @@ In 1b a merge alone was enough at the level "checks", because no results were kn
 - [ ] **Step 4: Run the tests.** Expected: 16, and all of 1b's. **Commit.** `git commit -m "core: let a merge prove only what its checks proved"`
 
 ### Task 5: Real files, `non start`, `non pr` and `non merge`
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 6 looks for keys before anything is pushed, its Task 14 runs the ready file in `non start`, its Task 12 gives each worktree its own port numbers, its Task 18 can let agents write under a name of their own, and its Task 27 names the random word of `non pr` on the page. From the same comparison: one issue can need two folders one day. `claims.folder` and `claims.branch` below stay as they are and name the first; the others would get a table of their own then, so nothing has to be made ready for it now.*
 
 **Files:** Create: `crates/non/src/{start,pull,merge}.rs`, `crates/wire/src/merge.rs`. Modify: `overlaps.rs`, `changes.rs`, `claims.rs`, `args.rs`, and `mcp.rs` from 1a's Task 15. Test: `crates/core/tests/overlaps.rs`, `crates/non/tests/{start,pull,merge}.rs`
 
@@ -288,6 +292,8 @@ Three functions in `overlaps.rs` answer the same question (`overlaps`, `same_fil
 - [ ] **Step 5: Run the tests.** Expected: 7, 8, 8 and 12 passed. **Commit.** `git commit -m "core, non: warn by real files, start an issue, open its pull request and merge it"`
 
 ### Task 6: Worktrees: judging
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 2 asks git one thing only, which paths are ignored, as `git.rs` does today. Its Task 16 needs this list for "Make it a project".*
 
 **Files:** Create: `worktrees/judge.rs`, `clones.rs`. Modify: `crates/server/src/git.rs`. Test: `crates/server/tests/worktrees.rs`, in throwaway repositories
 
@@ -319,6 +325,8 @@ A worktree **can go** only if all ten hold. For any other one there is "Take it 
 - [ ] **Step 3: Run the tests.** Expected: 18 passed, and the enum's. **Commit.** `git commit -m "server: list worktrees and say which can go and why others stay"`
 
 ### Task 7: Worktrees: removing after a yes, and bringing back
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 2 keeps the files of a folder before each turn of a chat, in Nonlinear's data folder and not in git, so they stay when a worktree goes. Its Task 3 shows their room in this list. A reader of that plan found, in a trial: in a clone made with `--mirror`, one `git fetch --prune` takes away every name under `refs/nonlinear/`, also the ones made here, and nobody is told. This task needs a line for that.*
 
 **Files:** Create: `worktrees/remove.rs`. Modify: `clones.rs`. Test: `crates/server/tests/worktrees_remove.rs`
 
@@ -358,6 +366,8 @@ anyway_puts_the_whole_folder_into_the_trash()          // a file written between
 - [ ] **Step 3: Run the tests.** Expected: 13 passed. **Commit.** `git commit -m "core, server: keep chosen issues in step with GitHub"`
 
 ### Task 9: The window
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 15 adds how fit a project is for agents, point by point, and its Task 11 the switch "Keep at it until it is green" at a pull request.*
 
 **Files:** Create: `web/src/screens/worktrees/` (a tab of Crew and accounts), `web/src/parts/pull.tsx`. Modify: `web/src/screens/{github,issue,issues,waiting,crew}/`. Test: `web/tests/{pulls,worktrees,github}.spec.ts`. Each part begins with the owner's yes to its drawing and ends as 1b's Tasks 9 to 18 do.
 
