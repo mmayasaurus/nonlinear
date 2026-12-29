@@ -72,7 +72,7 @@ PROJECTS = [
     ("The core and non", "1a", "1-16", "16", ""),
     ("A safe start", "start", "1-1", "1", ""),
     ("The window", "1b", "1-20", "20", ""),
-    ("A practice copy from Linear", "1c", "1-7", "7", ""),
+    ("Practice, with a copy from Linear", "1c", "1-7", "7", ""),
     ("The phone", "2", "1-15", "15", ""),
     ("GitHub in full", "3", "1-13", "12", ""),
     ("Make it yours", "4", "1-17", "17", ""),
@@ -85,7 +85,7 @@ PROJECTS = [
      "checked, within limits, and stopped by one press."),
     ("Who does what", "6c", "25-42", "42",
      "The owner says who does which kind of work, or lets their main agent pick, and writes "
-     "instructions for all agents or for some."),
+     "the rules for all agents or for some."),
     ("Ways of working and rules", "6d", "43-57", "56", ""),
     ("Pages and docs", "7", "1-13", "13",
      "The owner and their agents write pages together, at the same moment, and nothing that "
@@ -115,6 +115,7 @@ PROJECTS = [
      "it."),
     ("Working at the same time", "9g", "1-6", "6", ""),
     ("The rest of Linear", "9h", "1-38", "38", ""),
+    ("What other apps do well", "9i", "1-29", "29", ""),
     ("Agents in the cloud", "10", "1-13", "13", ""),
     ("The workbench", "11", "1-20", "20", ""),
     ("Chats", "12", "1-9d", "9",
@@ -149,6 +150,7 @@ PROJECTS = [
      "another without losing anybody."),
     ("Where work is saved", "saved", "10a-12c", "12c", ""),
     ("Finding things", "finding", "1-12", "12", ""),
+    ("The guide", "guide", "1-10", "10", ""),
 ]
 
 # How each plan is called here and in the two lists, its file, and what other plans call it beside
@@ -175,6 +177,7 @@ FILES = {
     "9f": ("2026-12-26-stage-9f-people-and-security.md", ()),
     "9g": ("2026-12-27-stage-9g-at-the-same-time.md", ()),
     "9h": ("2026-12-29-stage-9h-the-rest-of-linear.md", ()),
+    "9i": ("2026-12-29-stage-9i-what-other-apps-do-well.md", ()),
     "10": ("2026-12-26-stage-10-cloud-agents.md", ()),
     "11": ("2026-12-26-stage-11-the-workbench.md", ()),
     "12": ("2026-12-26-stage-12-chats.md", ()),
@@ -189,10 +192,12 @@ FILES = {
     "runs": ("2026-12-27-where-it-runs.md", ("where it runs",)),
     "saved": ("2026-12-27-where-work-is-saved.md", ("where work is saved",)),
     "finding": ("2026-12-27-finding-things.md", ("finding things",)),
+    "guide": ("2026-12-29-the-guide.md", ("the guide",)),
 }
 
 # Files in the folder that have no tasks.
-NO_TASKS = {"README.md", "done.md", "issues.md", "2026-12-28-one-page-several-plans.md"}
+NO_TASKS = {"README.md", "done.md", "issues.md", "2026-12-28-one-page-several-plans.md",
+            "2026-12-29-one-of-each.md"}
 
 # Parts of plans that others wait for as a whole, and the task that ends each. A whole plan ends
 # with the last task that one of its projects names above, but for these.
@@ -318,7 +323,7 @@ SPELLED = {
 def spelled(name):
     """The name of a test as words."""
     words = " ".join(SPELLED.get(word, word) for word in name.split("_") if word)
-    return re.sub(r"\b(\d+[a-h]?|else)s\b", r"\1's", words)
+    return re.sub(r"\b(\d+[a-i]?|else)s\b", r"\1's", words)
 
 
 def outside_brackets(words):
@@ -392,7 +397,7 @@ def done_means(task):
 
 
 # A number says nothing to somebody who has only the issue.
-POINTER = re.compile(r"\b(?:decisions?|questions?|steps?|tasks?|stages?) \d+\w*|\(\d+[a-h]\)", re.I)
+POINTER = re.compile(r"\b(?:decisions?|questions?|steps?|tasks?|stages?) \d+\w*|\(\d+[a-i]\)", re.I)
 
 
 def wrong_with(line):
@@ -426,10 +431,10 @@ LIST = rf"{NUMBERS}(?:(?:, and |, or |, | and | or | to ){NUMBERS}(?!'s))*"
 WAITS = re.compile(
     rf"(?P<partly>\bfor (?:[\w-]+ ){{0,6}})?(?:"
     rf"(?P<before>[Pp]art (?P<letter_before>[A-D]) of (?:the )?)?"
-    rf"(?:(?P<name>{NAMES})|\bstage (?P<stage>\d+[a-h]?)|\b(?P<code>\d+[a-h]?)(?='s)|\b(?P<bare>\d+[a-h]))"
+    rf"(?:(?P<name>{NAMES})|\bstage (?P<stage>\d+[a-i]?)|\b(?P<code>\d+[a-i]?)(?='s)|\b(?P<bare>\d+[a-i]))"
     rf"\"?(?:'s)?(?:,? part (?P<letter>[A-D]))?"
     rf"(?:,? (?:its )?Tasks? (?P<theirs>{LIST}))?"
-    rf"|\b(?P<its>its )?Tasks? (?P<listed>{LIST})(?: of (?:the )?(?:plan )?\"?(?:(?P<of_name>{NAMES})|stage (?P<of_stage>\d+[a-h]?)))?"
+    rf"|\b(?P<its>its )?Tasks? (?P<listed>{LIST})(?: of (?:the )?(?:plan )?\"?(?:(?P<of_name>{NAMES})|stage (?P<of_stage>\d+[a-i]?)))?"
     rf"|(?P<loose>(?<![\w.]){LIST})"
     rf")", re.I)
 

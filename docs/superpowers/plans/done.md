@@ -125,7 +125,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 |---|---|---|---|
 | runs/1 | finished | #79 | |
 | runs/1b | begun | #105 | The carrier in Rust has them. The online copy at Cloudflare doesn't. |
-| runs/2 | begun | #106 | The list of addresses and the check are there. The page "What hangs on the makers" in Preferences is missing. |
+| runs/2 | begun | #106 | The list of addresses and the check are there. "What hangs on the makers" on the page "New versions" in Preferences is missing. |
 | finding/1 | finished | #71 | |
 | finding/2 | finished | #88 | |
 | finding/3 | finished | #127 | |

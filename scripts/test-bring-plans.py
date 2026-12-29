@@ -238,7 +238,7 @@ class Reading(unittest.TestCase):
 
     def waits(self, words, number="2"):
         plans = {"1b": ("", [bring.Task("1b", str(one), "", 1) for one in (1, 2, "2b", 3, 4, 5, "5a")]),
-                 "2": ("", [bring.Task("2", str(one), "", 1) for one in (1, 2)]), "12": ("", [])}
+                 "2": ("", [bring.Task("2", str(one), "", 1) for one in (1, 2)]), "9i": ("", [bring.Task("9i", str(one), "", 1) for one in (2, 6)]), "12": ("", [])}
         return bring.waits_in(bring.Task("1b", number, "", 1), words, plans)
 
     def test_what_a_task_waits_for(self):
@@ -248,6 +248,7 @@ class Reading(unittest.TestCase):
             ("Tasks 2b to 4 and 5a", ["1b/2b", "1b/3", "1b/4", "1b/5a"]),
             ("stage 2's Tasks 1 and 2, and 12a", ["2/1", "2/2", "12/1"]),
             ("Task 4 (as in Task 5), Task 1, Step 3", ["1b/4", "1b/1"]),
+            ("Task 1, 9i's Task 6 (the look for keys), and stage 9i's Task 2", ["1b/1", "9i/6", "9i/2"]),
             ("Task 4, and stage 2, live", ["1b/4", "2/2"]),
             ("Task 4; its page for stage 2's Task 1", ["1b/4"]),
             ("nothing; its page for Task 4", []),

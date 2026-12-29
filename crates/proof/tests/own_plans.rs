@@ -24,7 +24,7 @@ const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 /// It has questions for the owner, and nothing of it waits for the other one.
 const WINDOWS: &str = "Nonlinear on Windows";
 /// A task of it waits for one of the window.
-const COPY: &str = "A practice copy from Linear";
+const COPY: &str = "Practice, with a copy from Linear";
 const WINDOW: &str = "The window";
 const WINDOWS_PLAN: &str = "2026-12-29-stage-15-windows.md";
 
