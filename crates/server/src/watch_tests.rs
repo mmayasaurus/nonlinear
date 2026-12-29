@@ -222,6 +222,29 @@ fn wait_for_the_end(watch: &Watch) {
     }
 }
 
+/// A mistake in here is no reason to fall silent: the agent gets the longer limit, and the
+/// folder is watched again later.
+#[test]
+fn a_watch_that_crashes_says_so_and_can_begin_again() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path().canonicalize().unwrap();
+    git(&tree, &["init", "-q"]);
+    let how = Watching {
+        user: None,
+        patience: LONG,
+        between: Duration::ZERO,
+        look: Duration::ZERO,
+        // No clock can add that much, so it stops in the middle of its work.
+        remembered: Duration::MAX,
+        ..Watching::default()
+    };
+    let mut watch = Watch::begin(&tree, how.clone(), Arc::default(), Arc::default(), None);
+    wait_for_the_end(&watch);
+    assert_eq!(watch.has_ended(), Some(Why::Crash));
+    assert!(!watch.runs(&how));
+    assert!(watch.can_begin_again(&how));
+}
+
 #[test]
 fn a_disk_that_does_not_answer_is_no_watch() {
     let how = Watching {

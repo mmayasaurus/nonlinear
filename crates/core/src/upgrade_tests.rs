@@ -294,7 +294,8 @@ fn an_upgrade_never_goes_by_somebody_elses_log() {
         let why = refused.err().expect("a refusal").to_string();
         assert!(why.contains("Another program still has the"), "{why}");
         assert!(fs::read(&database).unwrap() == before);
-        assert_eq!(fs::metadata(&log).unwrap().len(), 0);
+        // The old index is refused before SQLite leaves a new log beside the copy.
+        assert!(!log.exists());
     }
     drop(ask);
     assert!(other.wait().unwrap().success());
