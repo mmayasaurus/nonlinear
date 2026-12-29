@@ -1640,6 +1640,20 @@ test('a no to one line stays in sight while another one is asked about', async (
   await expect(changes(page).locator('[data-event="502"]')).toContainText('Not taken back. The disk is full.')
 })
 
+test('a line that was taken back after all no longer says that it wasn’t', async ({ page }) => {
+  await open(page, 'board', { wait: '1' })
+  await press(page, 'Undo: Place in To do')
+  await answer(page, 'The disk is full.')
+  const line = changes(page).locator('[data-event="502"]')
+  await expect(line).toContainText('Not taken back. The disk is full.')
+  // Somebody did it at the other issue, or in another window.
+  await page.evaluate(() => {
+    window.lead.below((all) => Object.fromEntries(Object.entries(all).map(([id, its]) => [id, { ...its, did: (its.did ?? []).map((one) => ({ ...one, lines: one.lines.map((it) => (it.event === 502 ? { ...it, undone: true } : it)) })) }])))
+  })
+  await expect(line).toContainText('Taken back')
+  await expect(line).not.toContainText('Not taken back')
+})
+
 test('an undo never says fewer changes than go back', async ({ page }) => {
   await open(page, 'board')
   // The same call changed two more issues, which this message doesn't tell of.

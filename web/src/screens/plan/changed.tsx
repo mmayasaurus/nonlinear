@@ -181,7 +181,7 @@ function Line({ line, undo, isGoing, refused, isAsked, off, onUndo }: LineProps)
         {!line.undone && 'why' in undo && <span className="unseen">{undo.why}</span>}
         <span role="status" className="lead-did-back">{line.undone && 'Taken back'}</span>
       </div>
-      <Refused what="Not taken back.">{isAsked ? undefined : refused}</Refused>
+      <Refused what="Not taken back.">{isAsked || line.undone ? undefined : refused}</Refused>
     </li>
   )
 }
