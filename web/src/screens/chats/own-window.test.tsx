@@ -379,7 +379,7 @@ function ChatStandIn({ panes, isTrashing }: { panes: ReactNode; isTrashing: bool
   )
 }
 
-function mountOwnWindow(initial: JsonValue, { withChat = false } = {}) {
+function mountOwnWindow(initial: JsonValue, { withChat = false, refuses = false } = {}) {
   const win = fakeWindow()
   bodyNode = new FakeNode('body')
   bodyNode.isConnected = true
@@ -414,6 +414,7 @@ function mountOwnWindow(initial: JsonValue, { withChat = false } = {}) {
         kept={{
           page,
           onKeep: (next) => {
+            if (refuses) return
             page = next
             render()
           },
@@ -638,5 +639,33 @@ test('pointer clicks when activeElement is body still move focus to the next con
   await flushAll()
   expect(app.active()).toBe(app.textarea())
   expect(app.pressKey('Enter').defaultPrevented).toBe(false)
+  app.unmount()
+})
+
+test('after a press that led to nothing, a move by another window is not taken for one of this window', async () => {
+  vi.useFakeTimers()
+  const app = mountOwnWindow(inOwnWindow, { refuses: true })
+  const putBack = app.putBackButton()
+  putBack?.focus()
+  putBack?.onPress?.()
+  await flushAll()
+  expect(app.showHereButton()).toBeUndefined()
+  vi.advanceTimersByTime(1)
+
+  // Whoever is somewhere else stays there.
+  app.outside.focus()
+  app.setRemotePage(inBigWindow)
+  await flushAll()
+  expect(app.active()).toBe(app.outside)
+
+  // And whoever is in this window sees it first.
+  app.showHereButton()?.focus()
+  app.showHereButton()?.onPress?.()
+  await flushAll()
+  vi.advanceTimersByTime(1)
+  app.setRemotePage(backInOwnWindow)
+  await flushAll()
+  expect(app.active()).toBe(app.textarea())
+  expect(app.pressKey('Enter', app.putBackButton()).defaultPrevented).toBe(true)
   app.unmount()
 })

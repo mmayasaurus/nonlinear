@@ -101,7 +101,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
       if (lands.target.side === 'instead' && written !== undefined && lands.target.of.includes(written)) leadTo(chat)
     }
   }
-  const { carried, begin } = useCarry({ view: still, room, places: () => places.box, tabs, onDrop: drop })
+  const { carried, begin } = useCarry({ view: still, room, places: () => places.box, tabs, onDrop: drop, after: (chat, by) => viewOf(by(page), known, least, staying(still, [chat])) })
   // One that floats goes along with the pointer, and is kept once it is let go.
   const lifted = carried?.isFloat && carried.lands?.at === 'float' ? carried.lands.box : undefined
   const liftedChat = carried?.chat
@@ -243,6 +243,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
                 nameOf={nameOf}
                 onLine={(line, share) => { change(setLine(line, share)) }}
                 onFloat={(chat, box) => { act(chat, floatAt(chat, box)) }}
+                doneHere={moved}
               >
                 {stands}
               </Places>

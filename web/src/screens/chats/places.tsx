@@ -1,6 +1,7 @@
 import { createContext, use, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from 'react'
 import { DockviewReact, type DockviewApi, type DockviewReadyEvent, type IDockviewPanelProps } from 'dockview-react'
 import 'dockview-react/dist/styles/dockview.css'
+import { restKeys } from '../../parts/hanging.ts'
 import { few } from '../../parts/listed.ts'
 import { putInOrder } from './in-order.ts'
 import { useLeadsTo } from './leads-to.ts'
@@ -82,10 +83,12 @@ interface PlacesProps {
   onLine: (line: Line, share: number) => void
   /** A floating one got another size. */
   onFloat: (chat: number, box: Box) => void
+  /** The last thing that was done with a chat's place in this window: another object each time. */
+  doneHere: object | null
 }
 
 /** The chats, each in its place. */
-export function Places({ view, room, nameOf, children, onLine, onFloat }: PlacesProps) {
+export function Places({ view, room, nameOf, children, onLine, onFloat, doneHere }: PlacesProps) {
   const box = useRef<HTMLDivElement>(null)
   const [api, setApi] = useState<DockviewApi>()
   /** Those in the tabs that were on the page before stay as they were left. The others aren't
@@ -98,6 +101,7 @@ export function Places({ view, room, nameOf, children, onLine, onFloat }: Places
   /** Those that float, as they lie over each other just now. */
   const above = useRef('')
   const { leadTo } = useLeadsTo()
+  const done = useRef(doneHere)
   /** Waits until Dockview has given each floating chat its size. */
   const waiting = useRef<ResizeObserver>(null)
   useEffect(() => () => { waiting.current?.disconnect() }, [])
@@ -142,6 +146,8 @@ export function Places({ view, room, nameOf, children, onLine, onFloat }: Places
     if (had !== undefined && document.activeElement === document.body) {
       const lines = Array.from(box.current.querySelectorAll<HTMLElement>('[data-line]'))
       const next = lines.find((one) => one.dataset['line'] === had) ?? lines[0]
+      // An arrow would move another line than the one that somebody looks at.
+      if (next?.dataset['line'] !== had && done.current === doneHere) restKeys()
       if (next) next.focus()
       else if (view.now !== null) leadTo(view.now)
     }
@@ -153,6 +159,8 @@ export function Places({ view, room, nameOf, children, onLine, onFloat }: Places
     return () => { window.clearTimeout(timer) }
   }, [api, hasFloats, shape])
   useLayoutEffect(() => { lay() }, [api, view, shape, room.width, room.height, nameOf])
+  // After that: what is done here changes the view in the same picture.
+  useLayoutEffect(() => { done.current = doneHere }, [doneHere])
 
   const onReady = useCallback(({ api: ready }: DockviewReadyEvent) => { setApi(ready) }, [])
   const lineAt = (target: EventTarget) => {

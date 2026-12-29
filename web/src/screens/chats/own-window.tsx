@@ -4,7 +4,7 @@ import { Empty } from '../../parts/empty.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { useKeptPage, type KeptPage } from './keeping.ts'
 import { ChatLeaving } from './keeps-focus.tsx'
-import { dockAgain, intoWindow } from './layout.ts'
+import { dockAgain, intoWindow, type Change } from './layout.ts'
 import './places.css'
 
 interface OwnWindowProps {
@@ -23,11 +23,18 @@ export function OwnWindow({ chat, kept, off, children }: OwnWindowProps) {
   const isElsewhere = page.tabs.includes(chat) && !page.windows.includes(chat)
   const box = useRef<HTMLDivElement>(null)
   const showHere = useRef<HTMLButtonElement>(null)
-  /** Which side this window itself just asked for. */
+  /** Which side this window itself asked for in this very turn. */
   const asked = useRef<'away' | 'here' | null>(null)
   const was = useRef(isElsewhere)
 
   const line = useCallback(() => box.current?.querySelector<HTMLElement>('.chat-write textarea'), [])
+  /** The page changes within the turn of the press. If it doesn't, the change was refused, and
+      whoever moves the chat later is somebody else. */
+  const ask = (side: 'away' | 'here', by: Change) => {
+    asked.current = side
+    change(by)
+    setTimeout(() => { asked.current = null }, 0)
+  }
   const leaving = useMemo(
     () => ({
       returnTo: () => showHere.current,
@@ -54,10 +61,7 @@ export function OwnWindow({ chat, kept, off, children }: OwnWindowProps) {
           off={off}
           returnTo={line}
           isOwn={() => asked.current === 'here'}
-          onShowHere={() => {
-            asked.current = 'here'
-            change(intoWindow(chat))
-          }}
+          onShowHere={() => { ask('here', intoWindow(chat)) }}
         />
       ) : (
         <ChatLeaving value={leaving}>
@@ -68,10 +72,7 @@ export function OwnWindow({ chat, kept, off, children }: OwnWindowProps) {
                 label="Put it back into the big window"
                 size={28}
                 off={off}
-                onPress={() => {
-                  asked.current = 'away'
-                  change(dockAgain(chat))
-                }}
+                onPress={() => { ask('away', dockAgain(chat)) }}
               />,
             )}
           </Here>

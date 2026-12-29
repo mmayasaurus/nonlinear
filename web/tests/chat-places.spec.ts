@@ -1234,6 +1234,34 @@ test('the keyboard stays somewhere when another window takes away the line that 
   await expect(line(one, RUNS)).toBeFocused()
 })
 
+for (const isOwn of [false, true]) {
+  test(`an arrow right after ${isOwn ? 'one’s own step took the line away moves the next one' : 'another window took the line away moves no other one'}`, async ({ page }) => {
+    await page.clock.install()
+    await page.setViewportSize({ width: 1_300, height: 1_500 })
+    await open(page, 'two/runs,second+letter')
+    await page.clock.pauseAt(Date.now() + 60_000)
+    const one = page.getByRole('main', { name: 'Window 1' })
+    const upright = one.locator('[role=separator][aria-orientation=vertical]')
+    const stands = () => upright.getAttribute('aria-valuenow')
+    await one.locator('[role=separator][aria-orientation=horizontal]').focus()
+    await chat(isOwn ? one : page.getByRole('main', { name: 'Window 2' }), LETTER)
+      .getByRole('button', { name: 'Put away, it stays in the tabs' })
+      .evaluate((button: HTMLElement) => { button.click() })
+    await expect(upright).toBeFocused()
+    const before = await stands()
+    await page.keyboard.press('ArrowRight')
+    await page.clock.runFor(100)
+    if (isOwn) {
+      await expect.poll(stands).not.toBe(before)
+      return
+    }
+    expect(await stands()).toBe(before)
+    await page.clock.runFor(500)
+    await page.keyboard.press('ArrowRight')
+    await expect.poll(stands).not.toBe(before)
+  })
+}
+
 test('when another window closes the focused tab, focus moves to the next or last tab or New chat and keys rest', async ({ page }) => {
   await page.clock.install()
   await page.setViewportSize({ width: 1_300, height: 1_500 })

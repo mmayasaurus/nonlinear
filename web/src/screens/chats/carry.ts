@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react'
-import { LEAST, leaves, putAt, targetHere, viewOf, type Box, type Room, type TargetHere, type View } from './layout.ts'
+import { LEAST, leaves, putAt, targetHere, type Box, type Change, type Room, type TargetHere, type View } from './layout.ts'
 
 // Moving a chat with the pointer: by its head or by its tab. It ends in the same changes as the
 // commands. Dockview's own drag can only begin at its own tabs, and the page has none of those.
@@ -34,7 +34,11 @@ interface Carrying {
   places: () => HTMLElement | null
   tabs: RefObject<HTMLElement | null>
   onDrop: (chat: number, lands: Lands) => void
+  /** What the page would show after this was done with a chat. `view` has only those that have
+      room, and one that goes can make room for another. */
+  after: After
 }
+type After = (chat: number, by: Change) => View
 
 interface Begun {
   chat: number
@@ -48,7 +52,7 @@ interface Begun {
 type Grip = 'tab' | 'head' | 'corner'
 
 /** What a press begins, and what is carried just now. */
-export function useCarry({ view, room, places, tabs, onDrop }: Carrying) {
+export function useCarry({ view, room, places, tabs, onDrop, after }: Carrying) {
   const [begun, setBegun] = useState<Begun | null>(null)
   const [carried, setCarried] = useState<Carried | null>(null)
   const stops = useRef<(() => void) | undefined>(undefined)
@@ -69,7 +73,7 @@ export function useCarry({ view, room, places, tabs, onDrop }: Carrying) {
     if (from ? !isShift : isShift) {
       return { at: 'float', box: from ? { ...from, left: from.left + x - one.x, top: from.top + y - one.y } : { left: left - 120, top: top - 20, width: 510, height: 480 } }
     }
-    return placeAt(view, one.chat, room, left, top)
+    return placeAt(view, one.chat, room, left, top, after)
   }
   const carryAt = (one: Begun, x: number, y: number, isShift: boolean): Carried => ({
     chat: one.chat,
@@ -164,14 +168,14 @@ function stopClick(waitsForUp: boolean, onEnd: () => void): () => void {
 }
 
 /** The place under the pointer, and the box in which the chat would stand there. */
-export function placeAt(view: View, chat: number, room: Room, left: number, top: number): Lands | undefined {
+export function placeAt(view: View, chat: number, room: Room, left: number, top: number, after: After): Lands | undefined {
   const { page, rects } = view
   const docked = leaves(page.fills ?? page.places)
   const others = docked.filter((one) => one !== chat)
   if (others.length === 0) return undefined
   const lands = (side: TargetHere['side'], of: readonly number[], around: Box): Lands => {
     const target = targetHere(view, chat, { side, of }, room)
-    const box = target.fits ? viewOf(putAt(chat, target)(view.page), undefined, room, []).rects.get(chat) : undefined
+    const box = target.fits ? after(chat, putAt(chat, target)).rects.get(chat) : undefined
     return { at: 'place', target, box: box ?? (side === 'instead' ? around : half(around, side)) }
   }
   if (others.length > 1) {

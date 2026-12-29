@@ -2,7 +2,7 @@ import { type DependencyList, type EffectCallback } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
 import { placeAt, useCarry, type Carried, type Lands } from './carry.ts'
-import { asTab, beside, bringUp, empty, floatAt, putAt, viewOf, type Page, type Room } from './layout.ts'
+import { asTab, beside, bringUp, empty, floatAt, putAt, staying, viewOf, type Change, type Page, type Room, type View } from './layout.ts'
 import placesCss from './places.css?raw'
 import tabsCss from './tabs.css?raw'
 
@@ -116,6 +116,9 @@ function fakeWindow() {
   }
 }
 
+/** As `ManyChats` does it: from all that is kept, and not from what shows. */
+const afterIn = (page: Page, view: View, room: Room) => (chat: number, by: Change) => viewOf(by(page), undefined, room, staying(view, [chat]))
+
 function mountCarry(page: Page) {
   const win = fakeWindow()
   vi.stubGlobal('window', win)
@@ -129,7 +132,7 @@ function mountCarry(page: Page) {
 
   function Host() {
     state.cursor = { state: 0, ref: 0, event: 0, effect: 0 }
-    result = useCarry({ view, room: ROOM, places: () => placesEl, tabs: { current: tabsEl }, onDrop: (chat, lands) => { dropped.push([chat, lands]) } })
+    result = useCarry({ view, room: ROOM, places: () => placesEl, tabs: { current: tabsEl }, onDrop: (chat, lands) => { dropped.push([chat, lands]) }, after: afterIn(page, view, ROOM) })
     return null
   }
   const flushEffects = () => {
@@ -275,12 +278,12 @@ test('every drag handle disables browser touch panning', () => {
 test('drop preview matches the prospective layout after putAt', () => {
   const wide: Room = { width: 1_200, height: 800 }
   const two = viewOf(docked, undefined, wide, [])
-  const expectMatchesDrop = (view: ReturnType<typeof viewOf>, chat: number, room: Room, left: number, top: number) => {
-    const lands = placeAt(view, chat, room, left, top)
+  const expectMatchesDrop = (view: View, chat: number, room: Room, left: number, top: number, page = view.page) => {
+    const lands = placeAt(view, chat, room, left, top, afterIn(page, view, room))
     expect(lands?.at).toBe('place')
     if (lands?.at !== 'place') throw new Error('Expected a place landing.')
     expect(lands.target.fits).toBe(true)
-    const committed = viewOf(putAt(chat, lands.target)(view.page), undefined, room, []).rects.get(chat)
+    const committed = viewOf(putAt(chat, lands.target)(page), undefined, room, staying(view, [chat])).rects.get(chat)
     expect(lands.box).toEqual(committed)
     return lands
   }
@@ -308,12 +311,23 @@ test('drop preview matches the prospective layout after putAt', () => {
   expect(outer.target).toEqual({ side: 'right', of: [1, 2], fits: true })
   expect(outer.box.width).toBeCloseTo((1_200 - 18) / 3)
 
+  // Four columns in 1000 px: 3 has no room and shows once 1 took the place of 2.
+  const four = [bringUp(1, null), ...[2, 3, 4].map((chat) => beside(chat, { side: 'right', of: [chat - 1] }))].reduce((p, fn) => fn(p), empty)
+  const room: Room = { width: 1_000, height: 600 }
+  const some = viewOf(four, undefined, room, [4, 1, 2])
+  expect([...some.rects.keys()]).toEqual([1, 2, 4])
+  const middle = some.rects.get(2)
+  if (!middle) throw new Error('Expected chat 2 rect.')
+  const makesRoom = expectMatchesDrop(some, 1, room, middle.left + middle.width / 2, 300, four)
+  expect(makesRoom.target).toEqual({ side: 'instead', of: [2], fits: true })
+  expect(makesRoom.box.width).toBeLessThan(400)
+
   // When a drop does not fit, the preview stays at the hovered edge of the target.
   const small: Room = { width: 728, height: 572 }
   const narrow = viewOf(docked, undefined, small, [])
   const second = narrow.rects.get(2)
   if (!second) throw new Error('Expected chat 2 rect.')
-  const noRoom = placeAt(narrow, 3, small, second.left + second.width - 20, 280)
+  const noRoom = placeAt(narrow, 3, small, second.left + second.width - 20, 280, afterIn(docked, narrow, small))
   expect(noRoom?.at).toBe('place')
   if (noRoom?.at !== 'place') throw new Error('Expected a place landing.')
   expect(noRoom.target.fits).toBe(false)
