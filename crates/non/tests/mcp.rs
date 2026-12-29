@@ -205,9 +205,10 @@ fn in_a_terminal_it_says_what_it_is_for() {
     terminal.stdout(Stdio::piped()).stderr(Stdio::piped());
     // What ends the input in a terminal.
     let said = run(terminal, Some(b"\x04"));
-    if said.err.contains("openpty: Operation not permitted")
-        || said.err.contains("failed to create pseudo-terminal")
-    {
+    let refused = said.err.contains("openpty: Operation not permitted")
+        || said.err.contains("failed to create pseudo-terminal");
+    assert!(!refused || std::env::var_os("CI").is_none(), "{said:?}");
+    if refused {
         eprintln!("SKIPPED: nothing gets a terminal here. Run this outside of the sandbox.");
         return;
     }

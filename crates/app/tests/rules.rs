@@ -481,9 +481,12 @@ fn packing_adds_only_what_goes_along() {
 
 #[test]
 fn only_three_files_talk_to_the_mac_itself() {
-    let unsafe_code = with("unsafe ");
-    let names: Vec<&str> = unsafe_code.keys().map(String::as_str).collect();
-    assert_eq!(names, ["mac.rs", "notice_center.rs", "trial.rs"]);
+    let allowed = ["mac.rs", "notice_center.rs", "trial.rs"];
+    for token in ["unsafe", "unsafe_code"] {
+        let found = with_word(token);
+        let names: Vec<&str> = found.keys().map(String::as_str).collect();
+        assert_eq!(names, allowed, "{token}");
+    }
 }
 
 /// A test or a try that got there would ask whoever sits at that Mac, and what they answer stays.

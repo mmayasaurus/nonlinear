@@ -9,11 +9,15 @@ import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
 const hex = (rgb: string) =>
   `#${(rgb.match(/[\d.]+/g) ?? []).slice(0, 3).map((part) => Number(part).toString(16).padStart(2, '0')).join('')}`
 
-for (const { theme, mode } of palettes) {
+// The first palette runs all axe accessibility rules (ARIA, DOM, labels, contrast). The other
+// palettes only change CSS color variables, so they run `color-contrast` across the same states.
+for (const [index, { theme, mode }] of palettes.entries()) {
+  const onlyContrast = index > 0
+
   test(`${theme}, ${mode}: every part can be read, and the page has nothing to complain about`, async ({ page }) => {
     const said = await openGallery(page, { theme, mode })
     await expect(page.locator('html')).toHaveAttribute('data-theme', `${theme}-${mode}`)
-    await expectNoBarriers(page)
+    await expectNoBarriers(page, undefined, { onlyContrast })
     expect(said).toEqual([])
   })
 
@@ -25,31 +29,31 @@ for (const { theme, mode } of palettes) {
     await expect(page.getByRole('searchbox', { name: 'Filter by' })).toHaveAttribute('aria-activedescendant')
     await page.keyboard.press('ArrowRight')
     await expect(page.getByRole('menuitemcheckbox', { name: 'Overdue' })).toBeVisible()
-    await expectNoBarriers(page, '.pop')
+    await expectNoBarriers(page, '.pop', { onlyContrast })
     await page.keyboard.press('Escape')
     await expect(page.getByRole('searchbox', { name: 'Filter by' })).toBeFocused()
     await page.keyboard.press('Escape')
 
     await page.getByRole('button', { name: 'Labels' }).click()
     await page.getByRole('option', { name: 'Small' }).click()
-    await expectNoBarriers(page, '.pop')
+    await expectNoBarriers(page, '.pop', { onlyContrast })
     await page.keyboard.press('Escape')
 
     await page.getByRole('button', { name: 'Move the card' }).click()
-    await expectNoBarriers(page, '.pop')
+    await expectNoBarriers(page, '.pop', { onlyContrast })
     await page.keyboard.press('Escape')
 
     // What the server found, and why something is off.
     await page.getByRole('button', { name: 'Add another' }).click()
     await page.keyboard.type('claim')
     await expect(page.locator('.pop mark')).toHaveCount(4)
-    await expectNoBarriers(page, '.pop')
+    await expectNoBarriers(page, '.pop', { onlyContrast })
     await page.keyboard.press('Escape')
     await page.keyboard.press('Escape')
     await page.getByRole('button', { name: 'End claim', exact: true }).hover()
     await expect(page.getByRole('tooltip')).toBeVisible()
     // It goes as soon as what the pointer is at can't be seen. So that stays in sight too.
-    await expectNoBarriers(page, '.off-why, [data-off]:hover')
+    await expectNoBarriers(page, '.off-why, [data-off]:hover', { onlyContrast })
     await expect(page.getByRole('tooltip')).toBeVisible()
     expect(said).toEqual([])
   })
@@ -65,14 +69,14 @@ for (const { theme, mode } of palettes) {
     await page.keyboard.press('Tab')
     await page.keyboard.press('ArrowRight')
     await expect(page.locator('.month-day[data-looked]')).toHaveText('29')
-    await expectNoBarriers(page, '.pop')
+    await expectNoBarriers(page, '.pop', { onlyContrast })
     await page.getByRole('textbox', { name: 'Type a day' }).fill('soonish')
     await expect(page.locator('.day-odd')).toBeVisible()
-    await expectNoBarriers(page, '.pop')
+    await expectNoBarriers(page, '.pop', { onlyContrast })
     await page.keyboard.press('Escape')
     await enter(page, '2026-12-01 to 2027-01-08')
     await expect(page.locator('.month-day[data-band]')).toHaveCount(39)
-    await expectNoBarriers(page, '.pop')
+    await expectNoBarriers(page, '.pop', { onlyContrast })
     await page.keyboard.press('Escape')
     expect(said).toEqual([])
   })
@@ -84,7 +88,7 @@ for (const { theme, mode } of palettes) {
 
     for (const name of ['With buttons', 'With a long text', 'Both values, long', 'Both values, short', 'All that isn’t saved', 'The command menu']) {
       await press(name)
-      await expectNoBarriers(page, '.dialog-frame')
+      await expectNoBarriers(page, '.dialog-frame', { onlyContrast })
       await page.keyboard.press('Escape')
       await expect(page.locator('.veil')).toHaveCount(0)
     }
@@ -92,36 +96,43 @@ for (const { theme, mode } of palettes) {
     await press('With a second line')
     await press('Seven that stay')
     await press('Something was refused')
-    await expectNoBarriers(page, '.toasts')
+    await expectNoBarriers(page, '.toasts', { onlyContrast })
     expect(said).toEqual([])
-  })
-
-  test(`${theme}, ${mode}: Tab gets everywhere, and shows where it is`, async ({ page }) => {
-    await openGallery(page, { theme, mode })
-    const places = await walk(page)
-    // Each part that can be used is among them.
-    for (const name of [
-      'Create issue', 'Search', 'What should your agents call you?', 'Description', 'Title',
-      'Ticked', 'Create another', 'Comments', 'Board', 'iCloud Drive', 'In review', 'Plum', 'Keep High', 'More', 'Filter',
-      'Status', 'Labels', 'Which one leads it?', 'guide (example.com)', 'TST-14, Two agents can’t claim the same issue',
-      'Table',
-    ]) {
-      expect(places.map((place) => place.name).join('\n'), name).toContain(name)
-    }
-    const faint = places.filter(({ ring, ground }) => !ring || contrast(hex(ring), hex(ground)) < 3)
-    expect(faint).toEqual([])
   })
 }
 
-/** Goes through the page with Tab. At each stop: what it is, the color of what shows that
-    the keyboard is there, and the color around that. */
-async function walk(page: Page) {
-  const places: { name: string; ring: string | null; ground: string }[] = []
+test('Tab gets everywhere, and shows where it is in every theme', async ({ page }) => {
+  const [first] = palettes
+  const said = await openGallery(page, first)
+  const themeNames = palettes.map(({ theme, mode }) => `${theme}-${mode}`)
+  const places = await walk(page, themeNames)
+  // Each part that can be used is among them.
+  for (const name of [
+    'Create issue', 'Search', 'What should your agents call you?', 'Description', 'Title',
+    'Ticked', 'Create another', 'Comments', 'Board', 'iCloud Drive', 'In review', 'Plum', 'Keep High', 'More', 'Filter',
+    'Status', 'Labels', 'Which one leads it?', 'guide (example.com)', 'TST-14, Two agents can’t claim the same issue',
+    'Table',
+  ]) {
+    expect(places.map((place) => place.name).join('\n'), name).toContain(name)
+  }
+  const faint = places.flatMap(({ name, rings }) =>
+    rings
+      .filter(({ ring, ground }) => !ring || contrast(hex(ring), hex(ground)) < 3)
+      .map((one) => ({ name, ...one })),
+  )
+  expect(faint).toEqual([])
+  expect(said).toEqual([])
+})
+
+/** Goes through the page once with Tab. At each stop: what it is, and in every palette the color
+    of what shows that the keyboard is there and the color around that. */
+async function walk(page: Page, themeNames: readonly string[]) {
+  const places: { name: string; rings: { palette: string; ring: string | null; ground: string }[] }[] = []
   // The three plain lists at the top belong to the gallery, not to us.
   await page.locator('.gallery-top select').last().focus()
   for (let i = 0; i < 200; i++) {
     await page.keyboard.press('Tab')
-    const place = await page.evaluate(() => {
+    const place = await page.evaluate((allThemes) => {
       const at = document.activeElement
       if (!at || at === document.body || at.closest('.gallery-top')) return null
       const clear = 'rgba(0, 0, 0, 0)'
@@ -138,21 +149,35 @@ async function walk(page: Page) {
         ...('labels' in at ? [...((at.labels ?? []) as NodeListOf<Element>)].map((label) => label.textContent) : []),
         at.textContent,
       ].join(' ')
-      // A ring around the thing itself, or around the label of a box that can't be seen.
-      for (const one of [at, at.closest('label')]) {
-        const style = one && getComputedStyle(one)
-        if (style && style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2) {
-          const inside = parseFloat(style.outlineOffset) < 0
-          return { name, ring: style.outlineColor, ground: groundOf(inside ? one : one.parentElement) }
+      const ringAt = (): { ring: string | null; ground: string } => {
+        // A ring around the thing itself, or around the label of a box that can't be seen.
+        for (const one of [at, at.closest('label')]) {
+          const style = one && getComputedStyle(one)
+          if (style && style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2) {
+            const inside = parseFloat(style.outlineOffset) < 0
+            return { ring: style.outlineColor, ground: groundOf(inside ? one : one.parentElement) }
+          }
         }
+        // Where one writes it is the edge of the field, or the caret alone.
+        const field = at.closest('.field-box')
+        if (!field) return { ring: null, ground: clear }
+        const style = getComputedStyle(field)
+        const ring = field.closest('.field-bare') ? getComputedStyle(at).caretColor : style.borderTopColor
+        return { ring, ground: groundOf(field.parentElement) }
       }
-      // Where one writes it is the edge of the field, or the caret alone.
-      const field = at.closest('.field-box')
-      if (!field) return { name, ring: null, ground: clear }
-      const style = getComputedStyle(field)
-      const ring = field.closest('.field-bare') ? getComputedStyle(at).caretColor : style.borderTopColor
-      return { name, ring, ground: groundOf(field.parentElement) }
-    })
+      const root = document.documentElement
+      const original = root.dataset['theme']
+      try {
+        const rings = allThemes.map((palette) => {
+          root.dataset['theme'] = palette
+          return { palette, ...ringAt() }
+        })
+        return { name, rings }
+      } finally {
+        if (original === undefined) delete root.dataset['theme']
+        else root.dataset['theme'] = original
+      }
+    }, themeNames)
     if (!place) return places
     places.push(place)
   }

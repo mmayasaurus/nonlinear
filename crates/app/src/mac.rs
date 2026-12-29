@@ -113,6 +113,17 @@ pub fn has_the_list() -> bool {
     MADE.with_borrow(Option::is_some)
 }
 
+#[cfg(feature = "trial")]
+thread_local! {
+    /// The switches that `switch_off` actually turned off for the last window.
+    static SWITCHED: RefCell<BTreeSet<String>> = const { RefCell::new(BTreeSet::new()) };
+}
+
+#[cfg(feature = "trial")]
+pub fn switched_off() -> Vec<String> {
+    SWITCHED.with_borrow(|switched| switched.iter().cloned().collect())
+}
+
 /// What WebKit does by itself, and what could carry something out of a page to another
 /// computer. It asks neither the page's policy nor us before it does it.
 ///
@@ -251,7 +262,6 @@ pub fn to_the_trash(path: &Path) -> Result<PathBuf, String> {
 /// Only what comes from a real keyboard or mouse counts, and nothing that a program types. If the
 /// Mac doesn't say, it was longer ago than anything: then the Mac shows a notice, which does less
 /// harm than one that nobody sees.
-#[cfg_attr(feature = "trial", allow(dead_code, reason = "a try says this itself"))]
 pub fn last_input(log: &Log) -> Duration {
     static SILENT: Mutex<Option<Instant>> = Mutex::new(None);
     let answer = if_it_answers(&SILENT, Instant::now(), log, ask_for_the_last_input);
@@ -326,6 +336,8 @@ fn stands(_wall: &str) -> bool {
 
 /// Gives back the ones that aren't there.
 fn switch_off(preferences: &WKPreferences) -> BTreeSet<&'static str> {
+    #[cfg(feature = "trial")]
+    SWITCHED.with_borrow_mut(BTreeSet::clear);
     let mut missing = BTreeSet::from(SWITCHED_OFF);
     let class = WKPreferences::class();
     let set = sel!(_setEnabled:forFeature:);
@@ -344,6 +356,10 @@ fn switch_off(preferences: &WKPreferences) -> BTreeSet<&'static str> {
             let key = key.map(|key| key.to_string()).unwrap_or_default();
             if missing.remove(&*key) {
                 let () = msg_send![preferences, _setEnabled: false, forFeature: &*switch];
+                #[cfg(feature = "trial")]
+                SWITCHED.with_borrow_mut(|switched| {
+                    switched.insert(key);
+                });
             }
         }
     }

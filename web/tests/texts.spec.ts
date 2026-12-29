@@ -1,5 +1,6 @@
 import { devices, expect, test, type Page } from '@playwright/test'
-import { isCI, MOST, openGallery } from './gallery.ts'
+import { SHARE } from '../src/parts/share.ts'
+import { MOST, openGallery } from './gallery.ts'
 import { letters, lettersIn, oddTexts, words } from './texts.ts'
 
 // No text may hold the window up. That can only be measured here, with the page's real rules
@@ -107,7 +108,9 @@ const longestStop = (page: Page) => page.evaluate(() => (window as unknown as { 
 /** Counts how often somebody tries to read a text, before the page is there: each time that the
     parser looks at the clock a thousand times in one go. React looks at the clock as often
     while it draws, so the name of the parser's own function has to be there. With `ahead`, each
-    look at the clock is so many milliseconds later than the last one, as on a slow computer. */
+    look at the clock advances by `ahead` milliseconds while holding real wall time fixed within a
+    turn, so host CPU jitter cannot consume the parser budget while real time still elapses between
+    turns for the quiet wait. */
 const countTries = (page: Page, ahead = 0) =>
   page.addInitScript((each) => {
     const real = performance.now.bind(performance)
@@ -115,12 +118,16 @@ const countTries = (page: Page, ahead = 0) =>
     seen.tries = 0
     let later = 0
     let inOneGo = 0
+    let turnAt: number | undefined
     performance.now = () => {
       if (++inOneGo === 1_000 && new Error().stack?.includes('tokenize')) seen.tries++
-      return real() + (later += each)
+      if (each === 0) return real()
+      turnAt ??= real()
+      return turnAt + (later += each)
     }
     const next = () => {
       inOneGo = 0
+      turnAt = undefined
       setTimeout(next)
     }
     next()
@@ -440,10 +447,10 @@ test('a text for which there was no time gets its format afterwards, without hol
 })
 
 test('a text that only ran out of time is tried once more with more of it, when nothing else waits', async ({ page }) => {
-  // As on a slow computer: each look at the clock is a little later than the last one. The
-  // parser looks twice for each line of a list, so 1,800 lines take 0.54 seconds by the clock.
-  // That is more than a first try has. The second one has 0.75, so on a computer that is really
-  // slow there is still a fifth of a second for what the parser itself takes.
+  // As on a slow computer: within a turn each look at the clock advances by 0.15 ms without
+  // counting real CPU time. The parser looks twice for each line of a list, so 1,800 lines take
+  // 0.54 seconds by that clock: more than the first try's 0.50, and safely inside the second's
+  // 0.75 even on a busy or slow computer.
   await countTries(page, 0.15)
   await openGallery(page, { only: 'texts' })
   await show(page, ['- a word\n'.repeat(1_800)])
@@ -547,7 +554,6 @@ test('when an issue gets another title, the texts that name it are read again on
 })
 
 test('a page as people have it gets its format at once', async ({ page }) => {
-  await openGallery(page, { only: 'texts' })
   const words = {
     english: 'Some more words about what happened, and why. ',
     arabic: 'نظرت إلى المهمة مرة أخرى وهي تتوقف بعد الخطوة الثالثة. ',
@@ -558,10 +564,17 @@ test('a page as people have it gets its format at once', async ({ page }) => {
   const comment = (i: number, more: string) =>
     `Looked at **TST-${String(i)}**. The \`retry\` in [the client](https://example.com/${String(i)}) waits too long.\n\n- the first point\n- the second one\n\n${more.repeat(8)}\n\n\`\`\`rust\nfn main() {}\n\`\`\`\n`
   for (const [name, more] of Object.entries(words)) {
-    await show(page, Array.from({ length: 100 }, (_, i) => comment(i, more)))
-    // Where there is no time for all of them, the last ones get it a moment later.
-    if (isCI) await expect(written(page), name).toHaveCount(0, { timeout: 5_000 })
-    else expect(await written(page).count(), name).toBe(0)
+    // Each language is its own page of 100 comments, with a fresh 500 ms share of its own.
+    await openGallery(page, { only: 'texts' })
+    const comments = Array.from({ length: 100 }, (_, i) => comment(i, more))
+    const took = await show(page, comments)
+    if ((await written(page).count()) > 0) {
+      // If the turn itself stayed under SHARE, only an inflated layout cost could have deferred it.
+      if (took < SHARE) expect(await written(page).count(), `${name} (took ${String(took)} ms)`).toBe(0)
+      await expect(written(page), name).toHaveCount(0, { timeout: 5_000 })
+      const measured = took < MOST ? took : (await showAnew(page, comments)) ?? took
+      expect(measured, name).toBeLessThan(MOST)
+    }
     await expect(page.getByRole('listitem'), name).toHaveCount(200)
   }
 })

@@ -594,6 +594,10 @@ fn obey(app: &AppHandle, order: &Value) -> Value {
             LAST_INPUT.store(order["seconds"].as_u64().unwrap_or(0), Ordering::Relaxed);
             json!(true)
         }
+        "real_last_input" => {
+            let got = mac::last_input(&nonlinear_server::Log::new(|_| {}));
+            json!((got != Duration::MAX).then(|| got.as_secs_f64()))
+        }
         "slow_disk" => {
             DISK.store(order["ms"].as_u64().unwrap_or(0), Ordering::Relaxed);
             json!(true)
@@ -604,6 +608,7 @@ fn obey(app: &AppHandle, order: &Value) -> Value {
             json!(true)
         }
         "has_the_list" => on_main(|_| json!(mac::has_the_list())),
+        "switched_off" => on_main(|_| json!(mac::switched_off())),
         "has_licenses" => json!(crate::windows::has_licenses(app)),
         "identifier" => json!(app.config().identifier),
         _ => json!({ "error": "no such order" }),
