@@ -11,6 +11,7 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 - Every number and every length of time also has **No limit** or **Never** (or plain words like **For good** or **Until it is there**).
 - Rights and money are always in sight, whether on or off.
 - A company's rule appears only where an account can be closed, limited or suspended for that choice, and only when the risky choice is picked: one sentence and a link, then quiet behind the little "i".
+- **Every screen has its article in the guide, and explains nothing in the open** *(added on 2026-12-29)*. The one sign for it is a quiet "?" at the right end of the screen's head, which opens Help beside the screen and never by itself. Whoever gives a screen its line in `all.ts` brings the article in the same pull request, and a test makes sure. The last task of each stage has its articles tried by a helper who hasn't seen the code, and read by another for words that a newcomer doesn't know. An article names a key, a setting and a screen by their IDs and never types them. [The guide](2026-12-29-the-guide.md) says how, under "The rule for every later plan".
 
 ## Decisions that hold across all plans
 
@@ -527,6 +528,7 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 | 4 | Pages, files, canvases, rooms, chats | Matching docs/pages (7), canvases (8), rooms (5), chats (12a), requests (9d) | 5 (11), 7 (5, 9), 8 (7), 9d (7), 12a (7) | In sight |
 | 5 | Code & symbols | `Made in` / `Used in` (from code map, capped with `Show N more places`, Finding things / 11) | 11 (6), Finding things (9, 10) | In sight when query matches code |
 | 6 | Settings | Matching settings with plain path (`Preferences > Phones > Notices at night`, 13) | 13 (1) | In sight |
+| 6b | Help *(added on 2026-12-29)* | Among the commands: `Help for this screen` and `Search Help`. Later a group of its own, last before the footer: the articles of the guide that fit, each with its first sentence | The guide (5, 9) | In sight when the words fit |
 | 7 | Full search footer | `Not there? Search everything for "[query]"` (opens hybrid search) · Footer hints (`↑↓ Choose`, `Enter Open`, `? All shortcuts`) | 1b (11), Finding things (7) | In sight |
 
 ---

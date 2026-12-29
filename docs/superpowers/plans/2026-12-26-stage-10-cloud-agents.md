@@ -313,6 +313,7 @@ the_non_for_the_mac_has_no_way_to_the_internet()         // looks into the built
 - [ ] **Step 3 (owner, in Terminal, an agent reads along):** Put up the new version of the online copy, as in stage 2's Task 15, Step 4, with the two files of `non`. Look from outside again: no answer without a key, the same headers, no logs, the files byte for byte.
 - [ ] **Step 4 (owner): First with a test copy** and made-up work: a ticket, one container, a claim, a question, the Mac put to sleep and woken, the end. Then the same from Codex if it is used.
 - [ ] **Step 5: One week with one real team.** Compare Cloudflare's numbers with the table. Then look at every line of the inbox that says "came in", and ask the owner whether each was theirs.
+- [ ] **The guide:** each screen of this plan brought its article when it was built. Now a helper who hasn't seen the code does what each one says, in the test copy, and another reads them for words that a newcomer doesn't know. Each stop is mended, in the article or on the screen, and `scripts/guide-old.sh --strict` finds nothing ([the guide](2026-12-29-the-guide.md), "The rule for every later plan"). For a plan in parts, this is done at the end of each part.
 - [ ] **Step 6: Write the results.** `docs/linear-parity.md`, the design's part 1.6 (point 4) and `AGENTS.md` say what is true now. **Commit:** `git commit -m "docs: record the first weeks with agents in the cloud"`
 
 ## What this plan leaves for later

@@ -301,6 +301,8 @@ Task 1 is one builder for a few days, and nobody else touches `parts/`, `prefs.r
 
 ### Task 1: One table for all settings, easy first, and the little "i"
 
+*(The guide, 2026-12-29: the articles of [the guide](2026-12-29-the-guide.md) name a setting by its `id` and take its name and its page from this table, and a word from `web/src/words/about.ts`. So an `id` and a word stay for ever, and `GONE` says what an old one is called now. The "i" keeps its one sentence. How to do something is the article's.)*
+
 **Waits for:** 1b's Tasks 9 to 18b, because it changes pages that are being built. **Has to be in before** 1b's Task 20: from then on names of settings are in a real database.
 
 **Files:** Create: `crates/wire/src/settings.rs`, `crates/core/src/set.rs`, `web/src/parts/{more-options,about}.tsx`, `web/src/words/about.ts`, `NNNN_mac_sets.sql`. Modify: `crates/core/src/{prefs,edit,edit_rules,emptying,undo_rules}.rs`, `web/src/screens/preferences/{general,telling,look}.tsx`, the settings of a project, an agent's form, the command menu, `web/src/gallery/any-parts.tsx`, `AGENTS.md`. Test: `crates/core/tests/settings.rs`, `web/tests/settings.spec.ts`
@@ -533,6 +535,8 @@ the_workflow_has_no_secret              # reads release.yml: only contents: read
 
 ### Task 5: New versions
 
+*(The guide, 2026-12-29: a line of "What is new" can lead to an article of [the guide](2026-12-29-the-guide.md) by its ID. The articles come with each version, so they always fit the one that runs.)*
+
 **Waits for:** Task 4, which has made the second key and signed a file for updates with it, and 1b's going back to a backup.
 
 **Files:** Create: `crates/app/src/update.rs`, `web/src/screens/preferences/version.tsx`. Modify: `desk.rs` of the server and of the app, `crates/wire/src/window.rs`, `quit.rs`, `outside.rs`, `tests/rules.rs`, `settings.rs`. Test: `crates/app/src/update_tests.rs`, a try in `tests/tries.rs`, `web/tests/version.spec.ts`
@@ -665,6 +669,8 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 
 ### Task 10: Examples, and a setup as a file
 
+*(The guide, 2026-12-29: an example says for whom it is and what it sets, and no more. "More about this" leads to its article in [the guide](2026-12-29-the-guide.md).)*
+
 **Files:** Create: `crates/core/src/{examples,setup_file}.rs`, `crates/core/examples/*.json`. Test: `crates/core/tests/setup_file.rs`. **Interfaces, consumes:** `way_file` of the plan for ways of working, whose form it takes into its own; the instructions of the same plan. **Produces,** pure: `setup_file::write(settings, ways, texts: &[Ticked]) -> String`; `setup_file::read(text: &str) -> Result<ReadSetup, Vec<SetupProblem>>`; `ReadSetup { wanted: Vec<Wanted>, ways: Vec<Way>, texts: Vec<OutsideText>, asks: Vec<Ask> }`; `examples::all() -> &[Example]` with `Example { name, for_whom, file }`.
 
 **The six.** An example sets only what differs from the first settings. Which exact rows, says the table when this is built.
@@ -685,12 +691,16 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 
 ### Task 11: The practice project
 
+*(The guide, 2026-12-29: once this is there, it is where a helper who hasn't seen the code tries what an article of [the guide](2026-12-29-the-guide.md) says.)*
+
 **Files:** Create: `crates/core/src/practice.rs`. Modify: `NNNN_setup.sql` (`teams.practice_since`), `settings.rs` (`practice.agents`, at first no), `next.rs`, `search.rs`, `stats.rs`, `inbox.rs`, `overlaps.rs`, `duplicates.rs`, the phone's bundles. Test: `crates/core/tests/practice.rs`. **Interfaces, produces:** `Store::add_practice(&self, ctx: &Ctx) -> Result<i64, CoreError>`; `Store::put_practice_away(&self, ctx: &Ctx, move_out: &[String]) -> Result<Vec<i64>, CoreError>`; `practice::next_act(so_far: &[Seen]) -> Option<Act>`, pure: what "Agent one" does next, from a list in the code (`Takes`, `Asks`, `WantsToRun { text }`, `HandsIn`, `Mends`); `practice::small_copy(&self, to: &Path) -> Result<PathBuf, CoreError>`, a folder with the practice project alone and two backups.
 
 - [ ] **Step 1: Write the failing tests:** "Agent one" goes on only after what somebody does, without a model, an account or the internet, says "Made up" at each step, and can be stopped, sent back and begun anew; the text that it "wants to run" is never handed to anything that starts programs, whichever button is pressed; "stop all of them" in there names the real agents that are at work and leaves them; going back to a backup happens in the small copy only, in a window of its own, and the real board is the same byte for byte; it is a team of its own with a project "Practice", whose letters are `TRY`, or the next free ones; twelve made-up issues in every status, a question, a check with its proof, a stuck one, two that block each other, and comments of "Agent one" and "Agent two", who aren't in the crew and can't sign on; no real number is used up; it wears a mark on every screen and says "Made up" beside its name; at first no real agent gets anything of it from `next`, a brief, a warning about the same files or a likely duplicate, and `non view TRY-3` says what it is; it isn't in the statistics, a notice, the badge, the phone or an export; what the owner does in it works like the real thing, with undo; it can be made anew at any time, also beside an older one. **With "Agents may work in it, too"** they get it from `next` and can claim in it like anywhere, and it still isn't in the statistics. **Away with one press:** it goes to the trash as a team does, all of it and nothing else. Issues that the owner wrote in there are named first, with "Move them to a real team". If an agent works in it, putting it away names the agent and ends the claim after the press, as for every team.
 - [ ] **Step 2: Run, implement, run.** Each place that leaves it out asks one function, `is_practice(team)`. **Commit:** `git commit -m "core: add a practice project that real work never meets by itself"`
 
 ### Task 12: The pages of the setup
+
+*(The guide, 2026-12-29: a page of the setup stays at one sentence. Behind the "i" is the word, and behind "More about this" the article. Each chapter names its article in [the guide](2026-12-29-the-guide.md), and a test says which don't. The last page says once where the "?" is. When `welcome/` goes, what its article `first-start` says goes into the articles of the setup.)*
 
 **Files:** Create: `web/src/screens/setup/`. Modify: `web/src/screens/welcome/` (goes, once this is in), `crates/app/src/start.rs`, Preferences, `keys.ts`. Test: `web/tests/setup.spec.ts`
 
@@ -800,6 +810,7 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 ### Task 16: The attack, and the yes
 
 - [ ] **Step 1: A fresh agent, and one of another model family:** a second Mac that isn't the owner's; a made-up agent's command that runs; a connection that is cut and still says "Works"; a file, a text or an agent that turns on something that the owner didn't give away, or gives itself more; a first setting or a limit that the owner can't change; a file that brings an instruction in without its being read; a practice project that reaches a real agent; a setup that writes over something changed meanwhile, or into another team than the line says; a name or a path in a saved example. Each finding gets a failing test, its repair, and the same attack again.
+- [ ] **The guide:** each screen of this plan brought its article when it was built. Now a helper who hasn't seen the code does what each one says, in the test copy, and another reads them for words that a newcomer doesn't know. Each stop is mended, in the article or on the screen, and `scripts/guide-old.sh --strict` finds nothing ([the guide](2026-12-29-the-guide.md), "The rule for every later plan"). For a plan in parts, this is done at the end of each part.
 - [ ] **Step 2 (owner):** Read one page: what was tried, what was mended, what stays open, and where people stopped that is still so. **Only your yes puts the setup in place of the four windows,** and only you decide whether anybody is told about Nonlinear. **Commit:** `git commit -m "docs: record what stage 13 proved"`
 
 ---

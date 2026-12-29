@@ -312,6 +312,7 @@ a_note_of_another_kind_needs_no_new_table()    // a made-up `pin_kind` in a test
 - [ ] **Step 2: Real sessions (owner).** One in the Claude desktop app and one in Codex, on a test copy. Sketch a screen, ask for two versions, write five notes, say "make this one bigger" while something is selected, pick one, make an issue. Write down for each note: how long until the answer, whether the agent looked at the right spot, and where the owner stopped.
 - [ ] **Step 3: Nothing gets out:** the whole of Step 2 again with the Mac's internet off, and once with the trap server. Expected: no difference, and 0.
 - [ ] **Step 4: Keyboard and VoiceOver:** everything but drawing by hand. **(owner)** Read a canvas and write a note with VoiceOver.
+- [ ] **The guide:** each screen of this plan brought its article when it was built. Now a helper who hasn't seen the code does what each one says, in the test copy, and another reads them for words that a newcomer doesn't know. Each stop is mended, in the article or on the screen, and `scripts/guide-old.sh --strict` finds nothing ([the guide](2026-12-29-the-guide.md), "The rule for every later plan"). For a plan in parts, this is done at the end of each part.
 - [ ] **Step 5: Back up, put back into a scratch folder, compare:** things, versions, looks, notes, pictures. **Step 6: Write the results,** also what wasn't tested. **Commit.** `git commit -m "docs: record what the canvas proved"`
 
 ## Second part: after stages 5 and 6a

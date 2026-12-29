@@ -684,6 +684,7 @@ Anthropic's Managed Agents: an agent and an environment, made once and used agai
 
 ### Task 17: The attack, and the owner's yes
 - [ ] **Step 1: A fresh agent** plays the agent in the cloud, with the stand-in, a real `git` and a repository made for it: change the main branch where it is protected, change another repository, get the token, make the Mac run something, mislead an agent on the Mac through its last words, its branch name, its pull request; run on after "stop"; spend beyond its budget. Each finding gets a failing test, its repair, and the attack again.
+- [ ] **The guide:** each screen of this plan brought its article when it was built. Now a helper who hasn't seen the code does what each one says, in the test copy, and another reads them for words that a newcomer doesn't know. Each stop is mended, in the article or on the screen, and `scripts/guide-old.sh --strict` finds nothing ([the guide](2026-12-29-the-guide.md), "The rule for every later plan"). For a plan in parts, this is done at the end of each part.
 - [ ] **Step 2 (owner):** one page, then yes or no. My advice for the first week: one repository, $5 for each run. It is yours to choose. `docs/linear-parity.md` gets the row "Cloud coding agent" as built. **Commit:** `git commit -m "docs: record what the attack on cloud runs found"`
 
 ---

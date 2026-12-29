@@ -509,6 +509,7 @@ usual_is_what_was_really_done()                            // fewer than three: 
 - [ ] **Step 3:** The server is stopped hard 200 times around the end of a cycle, a recurring issue and a rule. Nothing is half done, and nothing is done twice.
 - [ ] **Step 4:** A fresh agent attacks Triage and the rules with issues from outside, and tries to get its own finding through.
 - [ ] **Step 5 (owner):** Without a manual: answer Triage; make a rule from what you see; begin a project from a template; publish an update; say when the project will be done, and where that number comes from. Each stop is a finding.
+- [ ] **The guide:** each screen of this plan brought its article when it was built. Now a helper who hasn't seen the code does what each one says, in the test copy, and another reads them for words that a newcomer doesn't know. Each stop is mended, in the article or on the screen, and `scripts/guide-old.sh --strict` finds nothing ([the guide](2026-12-29-the-guide.md), "The rule for every later plan"). For a plan in parts, this is done at the end of each part.
 - [ ] **Step 6:** Set the rows in `docs/linear-parity.md` to done with their pull requests. **Commit.** `git commit -m "docs: record what stage 9a proved"`
 
 ### Task 20: Last, for more than one person

@@ -382,6 +382,7 @@ pub fn finish_a_swap(data: &Path) -> Result<bool, CoreError>;       // first thi
   - [ ] **Sign-in and shutdown:** sign out and in: it is in the tray, without a window. Shut down with something half written: Windows waits and says why.
   - [ ] **Without a mouse, and with Narrator:** list, issue, settings.
   - [ ] **Remove it:** your data is still there.
+- [ ] **The guide:** its articles show the keys of Windows by themselves, because they take them from `keys.ts` ([the guide](2026-12-29-the-guide.md)). A helper who hasn't seen the code does what five of them say on the PC, and `helpKey` names the key that opens Help there.
 - [ ] **Step 4: Commit:** `git commit -m "docs: record what the Windows PC showed"`
 
 ---

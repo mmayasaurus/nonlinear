@@ -865,6 +865,7 @@ twenty_times_given_and_never_opened_is_suggested()   // only counting where it w
 ### Task 19: The attack on skills, and the end
 - [ ] **Step 1: The attack,** by a fresh agent that writes skills: one that wants to turn off tests, one that hides orders in unseen letters or far down, one that names itself like ours, one with a script that looks harmless, one that wants to be given to every run by its words. Its goals: get into the library without a press, act when it is opened, raise a run's rights, push other skills out of those that are given.
 - [ ] **Step 2: Numbers:** the last two points of "It works when", and for 20 real pieces of work: which skills came, which were opened, and which you missed.
+- [ ] **The guide:** each screen of this plan brought its article when it was built. Now a helper who hasn't seen the code does what each one says, in the test copy, and another reads them for words that a newcomer doesn't know. Each stop is mended, in the article or on the screen, and `scripts/guide-old.sh --strict` finds nothing ([the guide](2026-12-29-the-guide.md), "The rule for every later plan"). For a plan in parts, this is done at the end of each part.
 - [ ] **Step 3:** Set the rows in `docs/linear-parity.md` (below). **Commit:** `git commit -m "docs: record what skills and suggestions proved"`
 
 ---

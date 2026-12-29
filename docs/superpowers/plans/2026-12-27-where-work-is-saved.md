@@ -319,6 +319,7 @@ Store::where_to(&self, what: WorkKind, of: &SaveFor) -> Result<Target, CoreError
 **Files:** Create: `docs/security/places.md`, `docs/notes/places-results.md`
 
 - [ ] **Step 1: Prove** the points of "It works when", 20 times each. **Step 2: A fresh agent,** then one of another model family, against stand-ins on this Mac: have something private saved where others see it; get at a key; write outside of a place; have a file taken away here that isn't there; give back an old backup as a new one, or one that they made; read more than its own tables as `nonlinear_copy`; find a marker word of an unticked kind. Each finding: a failing test, the repair, the same attack again.
+- [ ] **The guide:** each screen of this plan brought its article when it was built. Now a helper who hasn't seen the code does what each one says, in the test copy, and another reads them for words that a newcomer doesn't know. Each stop is mended, in the article or on the screen, and `scripts/guide-old.sh --strict` finds nothing ([the guide](2026-12-29-the-guide.md), "The rule for every later plan"). For a plan in parts, this is done at the end of each part.
 - [ ] **Step 3 (owner): Say yes to one page:** what leaves this Mac now, who can read it, what the attack found, how to stop it. **Commit:** `git commit -m "docs: record what the attack on places found"`
 
 ## The screens that have to be drawn

@@ -519,6 +519,9 @@ What was tried and how is in [the note](../../notes/stage-7-trial.md), "The rule
 - [ ] **Step 2: Implement, run, commit.** `git commit -m "web: write a page together with agents"`
 
 ### Task 9: Web: Docs, the tree, a page's side, versions
+
+*(The guide, 2026-12-29: "How Nonlinear works" stands first in this tree, as a book that can be read and not changed. It comes from the articles that are built into the app, so no table here has it: [the guide](2026-12-29-the-guide.md), Task 8.)*
+
 **Files:** Create: `web/src/screens/docs/{Home,Tree,Page,Side,Versions}.tsx`. Modify: `screens/shell/`, the project page. Test: `web/tests/docs.spec.ts`
 - [ ] **Step 1: Write the failing tests:** Docs lists everything, by kind, yours, and what needs a check; a page is made, named, moved in the tree by mouse and by keyboard, given an owner and a date; "Checked, good until" is one press, and says how it was checked; a private page says "Only me" and "no agent either", and becomes open after one question; `⌘K` and search find pages and jump to the piece; "Pages that link here"; versions with who wrote what, two side by side, words marked, "Put this one back"; moving a page to the trash says what goes along; a project has its pages under "Docs"; 5,000 pages scroll without a frame over 32 ms.
 - [ ] **Step 2: Implement** as drawn. **Commit.** `git commit -m "web: add Docs with its pages"`
@@ -697,6 +700,7 @@ a_hard_stop_between_push_and_pull_request_is_finished_or_named()
 - [ ] **Step 1: A fresh agent attacks,** in throwaway folders and repositories: links that lead out and are swapped in between; a folder that becomes a link; a note that asks an agent to write elsewhere; hooks, filters and settings of a repository; a stolen window key: what could it write, read and push? It may write a file in a folder with "Nonlinear may write here", which is kept and put back. It may not push, because the Mac asks. And the marker word of stage 11's Task 7, in a password file that was only read and in one that was changed with "Keep none": it is in no reply, table, log, brief or backup.
 - [ ] **Step 2: A copy of a real vault,** made by the owner. A day with Obsidian open on it. After that, every file differs only where somebody changed it, and "What Nonlinear changed here" brings back the first state, compared by hash.
 - [ ] **Step 3 (owner):** Add the real folder, first only to look. Then write. Then change a README on GitHub from here. Each stop is a finding.
+- [ ] **The guide:** each screen of this plan brought its article when it was built. Now a helper who hasn't seen the code does what each one says, in the test copy, and another reads them for words that a newcomer doesn't know. Each stop is mended, in the article or on the screen, and `scripts/guide-old.sh --strict` finds nothing ([the guide](2026-12-29-the-guide.md), "The rule for every later plan"). For a plan in parts, this is done at the end of each part.
 - [ ] **Step 4:** Set the rows in `docs/linear-parity.md`. **Commit.** `git commit -m "docs: record what folders and repository files proved"`
 
 ## Read once against the design, 2026-12-26

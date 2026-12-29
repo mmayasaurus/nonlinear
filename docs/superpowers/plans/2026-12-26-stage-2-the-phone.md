@@ -401,6 +401,9 @@ undo_from_the_phone_touches_issues_only()                  /* below `Everything`
 - [ ] **Step 3: Use it in the Simulator,** each screen once, with a picture in the pull request. **Commit,** once for each screen: `git commit -m "web: add <the screen> on the phone"`
 
 ### Task 10b: One part for every guided way
+
+*(The guide, 2026-12-29: an article of [the guide](2026-12-29-the-guide.md) about something that gets connected has no steps of its own. `walk:` in its head names the walk by its `id`, and "Show me" opens it. So the `id` of a walk stays for ever.)*
+
 **Waits for:** 1b's screens; Task 1 of stage 13, which has `Chapter`, `About` and the families of `NOT_SETTINGS`; a chat without tools (12a) for "Ask an agent". **Files:** Create: `crates/wire/src/walk.rs`, `crates/wire/walks/`, `crates/server/src/walks/mod.rs`, `web/src/walk/`, `scripts/walks.sh`. Modify: `crates/wire/src/{window,settings}.rs`, the command menu, `web/src/gallery/any-parts.tsx`, `AGENTS.md`. Test: `crates/wire/tests/walks.rs`, `crates/server/tests/walks.rs`, `web/tests/walk.spec.ts`. **Interfaces, produces:**
 ```rust
 // A walk is data: one JSON file for each, built into the app. Putting a step right changes no code
@@ -539,6 +542,7 @@ a_wait_has_no_end_of_ours()                                   // a check that is
 - [ ] **Step 5: Look from outside,** by hand and once by another way than the walk's own check: no answer without a key, the headers, no logs, no preview addresses, files byte for byte. A whole of 6 MB goes up and down without error 1102 (too much computing); if not, smaller pieces. A request from the Mac isn't stopped by Cloudflare's browser check.
 - [ ] **Step 6 (owner): First with a test copy** (not before a carrier keeps a closed box until the Mac takes it away, see "Cancelling"; the release app on a test folder) and made-up work: pair by the walk, answer, flight mode, a notice, cancel, pair again. Then with the real one.
 - [ ] **Step 7: One full working day.** Compare Cloudflare's numbers with the Mac's own count and the table. Over 30% of the requests or rows: slow the pace, and measure again. **(owner)** Then practise switching off: "Switch phones off" on the Mac, `npx wrangler delete` or Cloudflare's own page, and put it back.
+- [ ] **The guide:** each screen of this plan brought its article when it was built. Now a helper who hasn't seen the code does what each one says, in the test copy, and another reads them for words that a newcomer doesn't know. Each stop is mended, in the article or on the screen, and `scripts/guide-old.sh --strict` finds nothing ([the guide](2026-12-29-the-guide.md), "The rule for every later plan"). For a plan in parts, this is done at the end of each part.
 - [ ] **Step 8: Write the results,** and after 7, 14 and 30 days whether the phone still had its key and data. `README.md` and `AGENTS.md`: a later change to `online/`, to sealing or to pairing needs Tasks 2 and 14 again for that change; putting up a new version of the screens doesn't. `git commit -m "docs: record the first weeks with the phone"`
 
 ## What this plan leaves for later
