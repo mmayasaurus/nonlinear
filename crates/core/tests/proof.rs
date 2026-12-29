@@ -3220,3 +3220,67 @@ fn moving_to_another_worktree_during_a_claim_marks_a_later_check_from_there() {
         Some("from the same folder as the work")
     );
 }
+
+/// Work on one issue, and a look after another one from another folder in between. The first
+/// one was only worked on where it was.
+#[test]
+fn a_folder_counts_only_for_the_issue_that_the_agent_spoke_about_there() {
+    // What the agent says of the first issue while it is in the other folder.
+    for said in ["nothing", "handoff", "proof"] {
+        let (b, first, a, z) = two();
+        let second = b.issue("Another");
+        let (work_a, work_b) = (b.dir.path().join("wt-a"), b.dir.path().join("wt-b"));
+        for folder in [&work_a, &work_b] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        let goes_to = |a: &Agent, folder: &std::path::Path| {
+            let place = Spot::look_up(&Place {
+                program: "test".into(),
+                folder: folder.into(),
+                worktree: Some(folder.into()),
+                session: None,
+                program_run: None,
+                settings: None,
+            });
+            b.store.asked_from(&a.session, &place.unwrap()).unwrap();
+        };
+        let on = SignOn {
+            program: "test".into(),
+            folder: work_a.clone(),
+            worktree: Some(work_a.clone()),
+            external_id: None,
+            hooked: false,
+            wrapped: false,
+            take_over: true,
+        };
+        let ctx = Ctx {
+            session: None,
+            ..a.ctx()
+        };
+        let session = b.store.sign_on(&ctx, on).unwrap();
+        let a = Agent { session, ..a };
+        b.store.claim(&a.ctx(), &first, false, &[]).unwrap();
+        goes_to(&a, &work_b);
+        b.store.claim(&a.ctx(), &second, false, &[]).unwrap();
+        match said {
+            "handoff" => b.store.handoff(&a.ctx(), &first, notes("Next")).unwrap(),
+            "proof" => {
+                b.store
+                    .prove(&a.ctx(), &first, None, "It works.", None)
+                    .unwrap();
+            }
+            _ => {}
+        }
+        b.store
+            .unclaim(&a.ctx(), &second, Some("Not mine"))
+            .unwrap();
+        goes_to(&a, &work_a);
+        b.store.done(&a.ctx(), &first, "Built it.").unwrap();
+        set_status(&b, &first, "needs_check");
+        let z = sign_in(&b, &z, &work_b, Some("check-run"));
+        b.store.claim(&z.ctx(), &first, false, &[]).unwrap();
+        b.store.check(&z.ctx(), &first, true, "Seen.").unwrap();
+        let expected = (said != "nothing").then_some("from the same folder as the work");
+        assert_eq!(mark(&view(&b, &first)), expected, "{said}");
+    }
+}
