@@ -8,7 +8,7 @@ use super::{Address, Caller, No, Source, judge, unknown_key};
 use crate::call::{Needs, allowed};
 use crate::refusal::Refusal;
 
-const ADDRESSES: [Address; 9] = [
+const ADDRESSES: [Address; 10] = [
     Address::Health,
     Address::Call,
     Address::SaveFile,
@@ -18,6 +18,7 @@ const ADDRESSES: [Address; 9] = [
     Address::Asset("index.js"),
     Address::NoCall,
     Address::NoPage,
+    Address::Words,
 ];
 
 /// The place of each address in the list above. A new one doesn't compile here until it
@@ -33,6 +34,7 @@ fn place(address: Address) -> usize {
         Address::Asset(_) => 6,
         Address::NoCall => 7,
         Address::NoPage => 8,
+        Address::Words => 9,
     }
 }
 
@@ -91,6 +93,7 @@ fn every_address_that_saves_something_says_so() {
         None,
         None,
         None,
+        Some(Needs::Shows),
     ];
     assert_eq!(says, expected);
     for (address, needs) in ADDRESSES.into_iter().zip(says) {
@@ -116,6 +119,7 @@ fn an_address_is_what_it_says_letter_by_letter() {
         ("/v1/blobs/", Address::FetchFile("")),
         ("/v1/blobs/../call", Address::FetchFile("../call")),
         ("/v1/changes", Address::Changes),
+        ("/v1/words", Address::Words),
         ("/v1/call/", Address::NoCall),
         ("/v1//call", Address::NoCall),
         ("/v1/Call", Address::NoCall),
@@ -136,9 +140,11 @@ fn an_address_is_what_it_says_letter_by_letter() {
         assert_eq!(Address::of(path, true), expected, "{path}");
         // Without a window, programs find what they always did, and nobody a page.
         let expected = match expected {
-            Address::Changes | Address::Page | Address::Asset(_) | Address::NoPage => {
-                Address::NoCall
-            }
+            Address::Changes
+            | Address::Words
+            | Address::Page
+            | Address::Asset(_)
+            | Address::NoPage => Address::NoCall,
             other => other,
         };
         assert_eq!(Address::of(path, false), expected, "{path}");

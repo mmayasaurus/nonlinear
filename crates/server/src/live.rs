@@ -24,8 +24,8 @@ use crate::door::{App, blocking, without_folder};
 use crate::listen::Link;
 use crate::refusal::Refusal;
 
-/// How many pages may follow the changes at once. Each has a connection of its own, and
-/// the agents need some of those too.
+/// A window follows changes on one connection and all its chats on another.
+/// Leave room for the agents too.
 const STREAMS: usize = 40;
 
 /// How long a stream says nothing after it has said something. Many changes at once are
@@ -135,7 +135,7 @@ struct Following {
 }
 
 /// A stream's place among the others, given back when it ends.
-struct Place {
+pub(crate) struct Place {
     links: Arc<Mutex<BTreeMap<u64, Link>>>,
     number: u64,
     _room: OwnedSemaphorePermit,
@@ -156,12 +156,29 @@ pub(crate) fn follow(
 ) -> Result<Response, Refusal> {
     let at = at(query)?;
     let live = &app.live;
+    let place = place(live, link)?;
+    let following = Following {
+        app: Arc::clone(app),
+        news: live.news.subscribe(),
+        at,
+        named: [0; Part::ALL.len()],
+        first: true,
+        quiet_until: Instant::now(),
+        _place: place,
+    };
+    let messages = stream::unfold(following, |mut following| async move {
+        let event = following.next().await?;
+        Some((Ok::<_, Infallible>(event), following))
+    });
+    response(app, messages)
+}
+
+pub(crate) fn place(live: &Live, link: Option<&Link>) -> Result<Place, Refusal> {
     let room = Arc::clone(&live.room).try_acquire_owned().map_err(|_| {
         Refusal::new(
             StatusCode::SERVICE_UNAVAILABLE,
             format!(
-                "{STREAMS} windows are open already, and more can't follow what changes. Close \
-                 one of them, then try again."
+                "Windows are using all {STREAMS} connections for updates. Close a window and try again."
             ),
         )
     })?;
@@ -177,19 +194,13 @@ pub(crate) fn follow(
             _room: room,
         }
     };
-    let following = Following {
-        app: Arc::clone(app),
-        news: live.news.subscribe(),
-        at,
-        named: [0; Part::ALL.len()],
-        first: true,
-        quiet_until: Instant::now(),
-        _place: place,
-    };
-    let messages = stream::unfold(following, |mut following| async move {
-        let event = following.next().await?;
-        Some((Ok::<_, Infallible>(event), following))
-    });
+    Ok(place)
+}
+
+pub(crate) fn response(
+    app: &App,
+    messages: impl futures_util::Stream<Item = Result<Event, Infallible>> + Send + 'static,
+) -> Result<Response, Refusal> {
     let beat = KeepAlive::new().interval(app.settings.beat);
     let mut response = Sse::new(messages).keep_alive(beat).into_response();
     let headers = response.headers_mut();

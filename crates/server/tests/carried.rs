@@ -89,6 +89,7 @@ fn seen_by(op: &Op) -> fn() {
             OwnerOp::Trash(_) | OwnerOp::PutBack(_) | OwnerOp::EmptyTrash(_) => what_goes_away,
         },
         Op::Window(op) => match op {
+            WindowOp::Chats(_) => what_is_said_in_a_chat,
             WindowOp::Rows(_)
             | WindowOp::Basics
             | WindowOp::History { .. }
@@ -1919,7 +1920,10 @@ fn with_a_window(of: CopyKind) -> (Server, Agent, Arc<StandIn>) {
     let desk = Arc::new(StandIn::default());
     let window = Window::new(desk.clone(), of).unwrap();
     let key = window.key.clone();
-    let s = Server::with(|settings| settings.window = Some(window));
+    let s = Server::with(|settings| {
+        settings.window = Some(window);
+        settings.talk_with = Some(Arc::new(nonlinear_server::talk::Prepared::default()));
+    });
     let window = Agent {
         key,
         folder: "/".into(),
@@ -2417,6 +2421,7 @@ fn the_backups_and_going_back_to_one() {
     let since = Since::Counted {
         issues: 1,
         comments: 0,
+        chat_messages: 0,
         others: 0,
     };
     assert_eq!((before.since, before.working), (since, 0));
@@ -2711,4 +2716,92 @@ async fn the_view_and_history_each_name_their_own_moment() {
         assert_eq!(history["newest"]["event"], history["ok"][0]["event"]);
     }
     writer.join().unwrap();
+}
+
+#[tokio::test]
+async fn what_is_said_in_a_chat() {
+    use nonlinear_wire::{ChatFind, ChatList, ChatOp, ChatPage, ModelView, Tuning};
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let chats = |op| Op::Window(WindowOp::Chats(op));
+    let models: Vec<ModelView> = ask(&s, &window, chats(ChatOp::Models)).await;
+    let model = models[1].id;
+    let chat: i64 = ask(&s, &window, chats(ChatOp::New { model })).await;
+    let working: Vec<i64> = ask(&s, &window, chats(ChatOp::WhoWorks)).await;
+    assert_eq!(working, [chat]);
+    let tuning = Tuning(BTreeMap::from([("effort".into(), json!("high"))]));
+    let _: () = ask(
+        &s,
+        &window,
+        chats(ChatOp::Usual {
+            model,
+            tuning: tuning.clone(),
+        }),
+    )
+    .await;
+    let choices: Vec<ModelView> = ask(&s, &window, chats(ChatOp::Models)).await;
+    assert_eq!(choices[1].usual, tuning);
+    let _: () = ask(
+        &s,
+        &window,
+        chats(ChatOp::Model {
+            chat,
+            model: models[0].id,
+        }),
+    )
+    .await;
+    let _: () = ask(
+        &s,
+        &window,
+        chats(ChatOp::Tune {
+            chat,
+            tuning: tuning.clone(),
+            instructions: "Short answers".into(),
+        }),
+    )
+    .await;
+    let _: () = ask(
+        &s,
+        &window,
+        chats(ChatOp::Rename {
+            chat,
+            name: "Quarters".into(),
+        }),
+    )
+    .await;
+    let say = ChatOp::Say {
+        chat,
+        words: "How many?".into(),
+        files: Vec::new(),
+    };
+    let said: nonlinear_wire::ChatSent = ask(&s, &window, chats(say)).await;
+    let _: () = ask(&s, &window, chats(ChatOp::Stop { chat })).await;
+    let again: Option<i64> = ask(&s, &window, chats(ChatOp::AskAgain { chat })).await;
+    let _: () = ask(&s, &window, chats(ChatOp::Stop { chat })).await;
+    let on: Option<i64> = ask(&s, &window, chats(ChatOp::GoOn { chat })).await;
+    assert!(on.unwrap() > again.unwrap());
+    let page: ChatPage = ask(
+        &s,
+        &window,
+        chats(ChatOp::Open {
+            chat,
+            before: again,
+        }),
+    )
+    .await;
+    assert_eq!(page.chat.model, models[0].name);
+    assert_eq!(page.instructions, "Short answers");
+    assert_eq!(page.tuning, tuning);
+    assert_eq!(page.said[0].id, said.said);
+    assert_eq!(page.said[0].words, "How many?");
+    assert!(page.said.last().unwrap().id < again.unwrap());
+    let list: ChatList = ask(
+        &s,
+        &window,
+        chats(ChatOp::List(ChatFind {
+            words: "Quarters".into(),
+            limit: 1,
+        })),
+    )
+    .await;
+    assert_eq!(list.chats[0].id, chat);
 }
