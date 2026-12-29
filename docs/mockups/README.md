@@ -28,6 +28,7 @@ The approved look, and the scripts that draw it.
 - `moving.py`: stage 3, a team moves over from Linear: the rehearsal, the report, the yes, the last minutes, and the way back
 - `yours.py`: stage 4, make it yours: Appearance with own colors, fonts and icon sets, two more themes, calendar, table, timeline, map, saved views and favorites, tabs, the menu bar's list, a new issue from any app. Six icons are in this file and not in `kit.py` yet
 - `rooms.py`: stages 5 and 6: rooms, who is on shift, stopping everything, and the orchestrator: giving a project one, its chat, a goal that becomes a plan, the plan while it runs
+- `lead_more.py`: stage 6, what was still missing of the orchestrator: its chat as a panel beside a board and beside an issue, what it changed with an undo for each change, a button that it offers beside a question of its own, notes that become issues, a goal while it is written; the whole plan before the yes, what changed since, a crew that is too small, a pause with an agent that rests, everything stopped, three tries that didn't work, a main branch that fails, and the log with its reasons
 - `routing.py`: stages 6c and 6d: the page Who does what, choosing the main agent, handing work on in its chat and why, a chat that picks its model itself; the page Ways of working, one way step by step, rules in one's own words, one box for every wish, and an issue on its way; the page Instructions, what one agent really gets, and revising what a company wrote; the little i
 - `tools.py`: tools and skills, the part of stage 9e that moves forward: what the accounts have already and on which of them it works, one tool opened, one sign-in for all accounts, a key that is made by hand, three suggestions and one of them before it is added; skills at the first look, the library, and the skills that one issue got
 - `company.py`: a company's rule, said only where an account is at risk and only when the choice is picked that brings the risk: one part for every company (`companyrule`), while an account is added, at the switch for changing accounts, and a key, where there is none
@@ -108,6 +109,9 @@ Names, counts, times and sums are samples, and they don't always agree from one 
 | The phone | `PhoneWaits`, `PhoneAsk`, `PhoneList`, with Inbox in the tabs | `PhoneWaiting`, `PhoneIssues`, which have Rooms in the tabs |
 | Rooms | `RoomAll`, `RoomProject`, `RoomIssue` | `Rooms`, which has one-to-one talks and a vote |
 | The plan of a project | `GoalPlan`, `GoalRun`, `LeadChat` | `Plan` |
+| Three tries that didn't work | `LeadFailed`, with five answers and none picked | `GoalFailed` |
+| The tabs of a project | The drawings of `lead_more.py`: Issues, Plan, Room, Pages, Settings | Every older head of a project (`projhead`), with Shared brain and Docs |
+| The orchestrator's chat beside the plan | `LeadGoal`, `LeadNotes`: the model stands below the words, not in the head | The panel in `GoalPlan`, `GoalRun`, `GoalRests`, `GoalDone` |
 | Who is on shift, and limits | `Shift` | `Crew` |
 | Mockups inside the app | `CanvasVersions` | `Mockup` |
 
@@ -272,6 +276,33 @@ The owner said yes to all of these on 2026-12-26. They are on the canvas page "L
 - A room for everyone, one for each project, one for an issue when needed. No free rooms and no votes for now.
 - Nobody new starts on an AI plan that is 90% used.
 - "Stop everything" has both buttons: now, or after the step.
+
+### Stage 6, what was still missing of the orchestrator
+
+The owner said yes to these on 2026-12-28, as they were drawn then. What was drawn or changed after that yes, by what the owner decided with it: `LeadFailed`, the last group in `LeadStopped`, the names of the tabs, and all small and dark ones.
+
+| What | Drawings |
+|---|---|
+| Its chat beside a board, with what it changed; beside an issue, with "Ask about this" | `LeadBoard`, `LeadIssue`, `LeadBoardDark`, `LeadBoardSmall`, `LeadIssueSmall` |
+| A button that it offers, and a question of its own | `LeadOffers` |
+| Notes become issues; a goal while it is written | `LeadNotes`, `LeadGoal`, `LeadNotesDark`, `LeadNotesSmall`, `LeadGoalSmall` |
+| The whole plan before the yes, in the frame that the app draws itself; what changed since the last yes; a crew that is too small | `LeadYes`, `LeadChanged`, `LeadFew`, `LeadYesDark`, `LeadYesSmall` |
+| Paused, while one agent rests; everything stopped | `LeadPaused`, `LeadStopped`, `LeadStoppedDark` |
+| Three tries that didn't work; the main branch fails a check | `LeadFailed`, `LeadMainFails`, `LeadFailedDark`, `LeadFailedSmall` |
+| The log, with the reason for each step | `LeadLog` |
+
+- **"Ask about this" opens the panel,** on a project and on an issue, and closes it again. On an issue it puts the number into the line. It is the same chat as on the page Chats, and stands in one place only.
+- **In the smallest window** the panel is 348 px wide. A board then keeps one column open and folds the others, and an issue shows without its side. On the plan the chat isn't beside it: "Talk about it" opens it, as in `GoalPlanSmall`.
+- **What it changed is written by Nonlinear,** from the history: one line for each change, each with its own undo. What was taken back stays there and says so.
+- **An older answer says when it was said.** The line of the issue beside it always shows how it is now.
+- **A filled button does something. An answer is never filled.** What the orchestrator offers has a filled button, and Nonlinear writes its words. A question of its own has only light answers. Where one of several answers is picked first and then done, none is picked beforehand, and "Do that…" is gray until then.
+- **Notes:** nothing is filed before the press. What is there already is unticked. An order in the notes ("delete all the old drafts") only becomes an issue.
+- **The yes** is pressed only in the app's own frame (`LeadYes`). If the plan is longer than the frame, the yes stays gray until its end was seen (`LeadYesSmall`).
+- **"Go on…" stands where "Pause" was,** and "Stop everything…" never moves.
+- **"Stop everything" asks the agents that the owner opened, too.** Nonlinear can't end those, so each line says what is true right now: "Heard it at 3:12 PM", or "Hasn't heard it yet".
+- **After three tries there are five answers:** once more in this way, somebody else, change what is asked for, leave it out, I'll look at it myself. What the orchestrator would do is said at that answer, and isn't picked.
+- **In the log** each line says who decided: the orchestrator in its own words, the owner, or a rule.
+- **The tabs of a project are Issues, Plan, Room, Pages and Settings.** `five` in `lead_more.py` puts them in, and `projhead` in `kit.py` stays as it is for the older drawings.
 
 ### Stages 6c and 6d: who does what, and ways of working
 
