@@ -571,6 +571,53 @@ fn without_a_name_it_reads_and_says_how_to_get_one() {
 }
 
 #[test]
+fn a_tool_that_cannot_tell_who_reads_gives_a_command_that_works() {
+    let team = Team::new();
+    let id = team.issue("One");
+    let a = team.agent("agent-a");
+    fs::write(a.folder.join(".fleet-agent"), team.real("agent-a")).unwrap();
+    let reader = team
+        .nobody()
+        .at(&a.folder)
+        .with("CLAUDE_CODE_SESSION_ID", "run-1");
+    let mut mcp = Mcp::start(&reader);
+    for read in ["view", "brief"] {
+        let said = mcp.does(read, json!({ "id": id, "folder": here(&reader) }));
+        let line = format!("non {read} {id}");
+        assert!(said.contains("This reading won't count"), "{said}");
+        assert!(said.lines().any(|word| word == line), "{said}");
+        assert!(
+            !said.contains(".fleet-agent") && !said.contains("in `folder`"),
+            "{said}"
+        );
+        let answer = reader.types(&line);
+        assert!(
+            answer.contains("One") && !answer.contains("won't count"),
+            "{answer}"
+        );
+    }
+}
+
+#[test]
+fn a_tool_reports_a_wrong_name_in_the_file_just_once() {
+    let team = Team::new();
+    let id = team.issue("One");
+    let nobody = team.nobody();
+    fs::write(nobody.folder.join(".fleet-agent"), team.real("agent-b")).unwrap();
+    let mut mcp = Mcp::start(&nobody);
+    for read in ["view", "brief"] {
+        let said = mcp.does(read, json!({ "id": id, "folder": here(&nobody) }));
+        assert!(said.contains("Nobody in the crew has this name"), "{said}");
+        assert!(said.contains("This reading won't count"), "{said}");
+        assert_eq!(said.matches(".fleet-agent").count(), 1, "{said}");
+        assert!(
+            !said.contains("which agent") && !said.contains("in `folder`"),
+            "{said}"
+        );
+    }
+}
+
+#[test]
 fn in_claude_code_nothing_is_changed_without_a_word_about_the_conversation() {
     let team = Team::new();
     let id = team.issue("One");

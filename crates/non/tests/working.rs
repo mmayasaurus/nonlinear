@@ -13,6 +13,27 @@ use common::{Team, last, run};
 use serde_json::{Value, json};
 
 #[test]
+fn a_command_reports_a_wrong_name_in_the_file_just_once() {
+    let team = Team::new();
+    let id = team.issue("One");
+    let nobody = team.nobody();
+    fs::write(nobody.folder.join(".fleet-agent"), team.real("agent-b")).unwrap();
+    for read in ["view", "brief"] {
+        let said = nobody.non(&[read, &id]);
+        assert_eq!(said.code, Some(0));
+        assert!(
+            said.err.contains("Nobody in the crew has this name"),
+            "{said:?}"
+        );
+        assert!(said.out.contains("This reading won't count"), "{said:?}");
+        assert!(
+            !said.out.contains("which agent") && !said.out.contains("--agent NAME"),
+            "{said:?}"
+        );
+    }
+}
+
+#[test]
 fn a_claim_says_what_to_know_before_starting() {
     let team = Team::new();
     let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));

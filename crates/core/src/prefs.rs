@@ -236,7 +236,7 @@ fn as_draft(value: &Value) -> Option<(&str, &str)> {
 }
 
 fn removed(conn: &Connection, key: &str) -> Result<bool, CoreError> {
-    let Some((kind, id)) = draft_of(conn, key)? else {
+    let Subject::Item(kind, id) = draft_of(conn, key)? else {
         return Ok(false);
     };
     let table = crate::trash::table(kind);
@@ -251,29 +251,36 @@ fn without_copy_number(mut field: &str) -> &str {
     // an issue ID: the number in TST-2 is part of the name itself.
     while let Some((name, n)) = field.rsplit_once('-')
         && n.parse::<u32>().is_ok_and(|n| n >= 2)
-        && crate::issues::shown_id(field).is_none()
+        && crate::issues::shown_id(field).as_deref() != Some(field)
     {
         field = name;
     }
     field
 }
 
-type Subject = (TrashKind, i64);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Subject {
+    Item(TrashKind, i64),
+    // A window can still have a draft for something an earlier backup doesn't have.
+    Absent,
+    // Only an unfamiliar name could hide a copy of what goes.
+    Unknown,
+}
 
 /// draftAbout in the window names the thing before the next dot. Two fields
 /// are more specific: edits of comments, and comments to an agent on the phone.
-fn draft_of(conn: &Connection, key: &str) -> Result<Option<Subject>, CoreError> {
+fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
+    use Subject::*;
     let Some((about, field)) = key.strip_prefix(DRAFT).and_then(|key| key.split_once('.')) else {
-        return Ok(None);
+        return Ok(Unknown);
     };
     if about == "chat" {
         return Ok(without_copy_number(field)
             .parse()
-            .ok()
-            .map(|id| (TrashKind::Chat, id)));
+            .map_or(Unknown, |id| Item(TrashKind::Chat, id)));
     }
     let Some((kind, name)) = about.split_once('-') else {
-        return Ok(None);
+        return Ok(Unknown);
     };
     if kind == "team" {
         let id = conn
@@ -281,15 +288,15 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Option<Subject>, CoreError> 
                 r.get(0)
             })
             .optional()?;
-        return Ok(id.map(|id| (TrashKind::Team, id)));
+        return Ok(id.map_or(Absent, |id| Item(TrashKind::Team, id)));
     }
     let Ok(id) = name.parse::<i64>() else {
-        return Ok(None);
+        return Ok(Unknown);
     };
     let kind = match kind {
         "crew" => {
             let Some(on) = field.strip_prefix("comment on ") else {
-                return Ok(None);
+                return Ok(Unknown);
             };
             return issue_draft(conn, without_copy_number(on), "comment");
         }
@@ -303,7 +310,7 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Option<Subject>, CoreError> 
                     r.get(0)
                 })
                 .optional()?;
-            return Ok(team.map(|id| (TrashKind::Team, id)));
+            return Ok(team.map_or(Absent, |id| Item(TrashKind::Team, id)));
         }
         "ask" => {
             let issue = conn
@@ -311,50 +318,56 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Option<Subject>, CoreError> 
                     r.get::<_, Option<i64>>(0)
                 })
                 .optional()?;
-            return Ok(issue.flatten().map(|id| (TrashKind::Issue, id)));
+            return Ok(issue
+                .flatten()
+                .map_or(Absent, |id| Item(TrashKind::Issue, id)));
         }
         // Issue IDs are in capitals. A new draft's own name can look like an ID.
         _ if crate::issues::shown_id(about).as_deref() == Some(about) => {
             return issue_draft(conn, about, field);
         }
-        _ => return Ok(None),
+        _ => return Ok(Unknown),
     };
-    Ok(Some((kind, id)))
+    Ok(Item(kind, id))
 }
 
-fn issue_draft(conn: &Connection, name: &str, field: &str) -> Result<Option<Subject>, CoreError> {
+fn issue_draft(conn: &Connection, name: &str, field: &str) -> Result<Subject, CoreError> {
     let issue = match crate::issues::known_issue(conn, name) {
         Ok((issue, _)) => issue.id,
-        Err(CoreError::NotFound(_) | CoreError::Invalid(_)) => return Ok(None),
+        Err(CoreError::NotFound(_)) => return Ok(Subject::Absent),
+        Err(CoreError::Invalid(_)) => return Ok(Subject::Unknown),
         Err(e) => return Err(e),
     };
     if let Some(comment) = without_copy_number(field)
         .strip_prefix("comment ")
         .and_then(|n| n.parse::<i64>().ok())
-        && conn.query_row(
+    {
+        let belongs = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM comments WHERE id = ?1 AND issue_id = ?2)",
             params![comment, issue],
             |row| row.get::<_, bool>(0),
-        )?
-    {
-        return Ok(Some((TrashKind::Comment, comment)));
+        )?;
+        return Ok(if belongs {
+            Subject::Item(TrashKind::Comment, comment)
+        } else {
+            Subject::Absent
+        });
     }
-    Ok(Some((TrashKind::Issue, issue)))
+    Ok(Subject::Item(TrashKind::Issue, issue))
 }
 
 #[cfg(test)]
 #[test]
 fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
     use crate::testing::{Bench, owner_ctx};
+    use Subject::*;
     use TrashKind::*;
     let b = Bench::quick();
-    let issue = b.issue("One");
-    b.store.comment(&owner_ctx(), &issue, "A comment")?;
     // store/ops.ts (draftAbout, draftsOf), issue/props.ts, parts/question and verdict,
     // brain, project, crew, inbox, waiting and phone/screens/crew/drafts.ts.
-    let forms: &[(Option<Subject>, &[&str])] = &[
+    let forms: &[(Subject, &[&str])] = &[
         (
-            Some((Issue, 1)),
+            Item(Issue, 1),
             &[
                 "draft.TST-1.title",
                 "draft.TST-1.description",
@@ -372,7 +385,6 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.TST-1.prove",
                 "draft.TST-1.check",
                 "draft.TST-1.prove.text",
-                "draft.TST-1.comment 99",
                 "draft.TST-1.area",
                 "draft.TST-1.attach.name",
                 "draft.crew-4.comment on TST-1",
@@ -380,7 +392,7 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
             ],
         ),
         (
-            Some((Comment, 1)),
+            Item(Comment, 1),
             &[
                 "draft.TST-1.comment 1",
                 "draft.TST-1.comment 1-2",
@@ -389,7 +401,7 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
             ],
         ),
         (
-            Some((Team, 1)),
+            Item(Team, 1),
             &[
                 "draft.team-TST.name",
                 "draft.team-TST.shown_name",
@@ -401,7 +413,7 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
             ],
         ),
         (
-            Some((Project, 2)),
+            Item(Project, 2),
             &[
                 "draft.project-2.name",
                 "draft.project-2.goal",
@@ -412,22 +424,19 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.project-2.new learned",
             ],
         ),
+        (Item(Fact, 3), &["draft.fact-3.text", "draft.fact-3.text.2"]),
+        (Item(Label, 4), &["draft.label-4.name"]),
+        (Item(Chat, 5), &["draft.chat.5", "draft.chat.5-2"]),
+        (Absent, &["draft.TST-1.comment 99", "draft.ask-8.answer 8"]),
+        // New items, draftsOf's fallback for a new call, and crew settings
+        // don't belong to anything that can be emptied.
         (
-            Some((Fact, 3)),
-            &["draft.fact-3.text", "draft.fact-3.text.2"],
-        ),
-        (Some((Label, 4)), &["draft.label-4.name"]),
-        (Some((Chat, 5)), &["draft.chat.5", "draft.chat.5-2"]),
-        // New items, a question without an issue, draftsOf's fallback for a new
-        // call, and crew settings don't belong to anything that can be emptied.
-        (
-            None,
+            Unknown,
             &[
                 "draft.d1",
                 "draft.new.7",
                 "draft.new.title",
                 "draft.made-up.note",
-                "draft.ask-8.answer 8",
                 "draft.create.create.title",
                 "draft.crew-4.strengths",
                 "draft.crew-4.name",
@@ -449,11 +458,27 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
             ],
         ),
     ];
+    // Before the issue and comment existed, and with a missing team and status,
+    // none of those names should be mistaken for an unfamiliar format.
+    b.store.read(|conn| {
+        for (expected, names) in forms {
+            for name in *names {
+                let missing = name
+                    .replace("team-TST.", "team-OTH.")
+                    .replace("status-1.", "status-99.");
+                let subject = draft_of(conn, &missing)?;
+                assert_eq!(subject == Unknown, *expected == Unknown, "{missing}");
+            }
+        }
+        Ok(())
+    })?;
+    let issue = b.issue("One");
+    b.store.comment(&owner_ctx(), &issue, "A comment")?;
     b.store.read(|conn| {
         for (expected, names) in forms {
             for name in *names {
                 assert_eq!(draft_of(conn, name)?, *expected, "{name}");
-                if expected.is_none() {
+                if *expected == Unknown {
                     assert!(independent(&name[DRAFT.len()..], ""), "{name}");
                 }
             }
@@ -463,7 +488,7 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
 }
 
 /// New writing that belongs elsewhere. A new call without an issue goes by
-/// the name of the call twice (draftsOf). An issue ID may not exist here yet.
+/// the name of the call twice (draftsOf).
 fn independent(name: &str, from: &str) -> bool {
     let Some((about, field)) = name.split_once('.') else {
         // screens/new/draft.ts keeps a new issue under its own ID alone.
@@ -472,10 +497,7 @@ fn independent(name: &str, from: &str) -> bool {
     matches!(about, "new" | "crew" | "made-up")
         || (about.starts_with("crew-")
             && matches!(field, "name" | "strengths" | "account" | "family"))
-        || (about.starts_with("ask-") && field.starts_with("answer "))
-        || (from.is_empty()
-            && (crate::issues::shown_id(about).as_deref() == Some(about)
-                || (!about.is_empty() && field.split('.').next() == Some(about))))
+        || (from.is_empty() && !about.is_empty() && field.split('.').next() == Some(about))
 }
 
 /// A draft carries a copy of the old words. If it also has words of its own, the
@@ -492,25 +514,25 @@ pub(crate) fn remove_drafts(
     let mut words = Vec::new();
     let mut count = 0;
     let mut statement = conn.prepare(&format!(
-        "SELECT key FROM prefs WHERE {DRAFTS} ORDER BY key"
+        "SELECT key, value FROM prefs WHERE {DRAFTS} ORDER BY key"
     ))?;
-    let rows = statement.query_map([], |r| r.get::<_, String>(0))?;
-    for row in rows {
-        let key = row?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let key: String = row.get(0)?;
         let subject = draft_of(conn, &key)?;
-        if let Some((kind, id)) = subject
-            && !goes(kind, id)
-        {
-            continue;
+        match subject {
+            Subject::Absent => continue,
+            Subject::Item(kind, id) if !goes(kind, id) => continue,
+            _ => {}
         }
         let name = &key[DRAFT.len()..];
         let field = name
             .split_once('.')
             .map_or("", |(_, field)| without_copy_number(field));
-        let draft = stored_now(conn, &key)?.map(stored_draft);
-        let pair = draft.as_ref().and_then(as_draft);
+        let draft = stored_draft(row.get(1)?);
+        let pair = as_draft(&draft);
         // An unknown format can have copied words in either half.
-        if subject.is_none()
+        if subject == Subject::Unknown
             && pair.is_some_and(|(from, text)| {
                 independent(name, from) || (from.trim().is_empty() && text.trim().is_empty())
             })
@@ -518,8 +540,9 @@ pub(crate) fn remove_drafts(
             continue;
         }
         mark.update(serde_json::to_vec(&(&key, &draft))?);
-        let picked = matches!(subject, Some((TrashKind::Team, _))) && field == "new project mark";
-        if subject.is_none()
+        let picked =
+            matches!(subject, Subject::Item(TrashKind::Team, _)) && field == "new project mark";
+        if subject == Subject::Unknown
             || pair.is_none_or(|(from, text)| {
                 !text.trim().is_empty()
                     && text != from
@@ -553,12 +576,8 @@ pub(crate) fn remove_drafts(
     Ok(())
 }
 
-fn about_draft(
-    conn: &Connection,
-    subject: Option<Subject>,
-    field: &str,
-) -> Result<String, CoreError> {
-    let Some((kind, id)) = subject else {
+fn about_draft(conn: &Connection, subject: Subject, field: &str) -> Result<String, CoreError> {
+    let Subject::Item(kind, id) = subject else {
         return Ok("There is a draft whose subject Nonlinear couldn't identify. It may contain a copy of the removed words.".into());
     };
     let item = crate::trash::Binned::numbered(conn, kind, id)?;

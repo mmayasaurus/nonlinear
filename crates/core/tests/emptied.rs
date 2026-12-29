@@ -441,6 +441,144 @@ fn the_phone_keeps_a_comment_with_the_agent_but_it_goes_with_the_issue() {
 }
 
 #[test]
+fn drafts_for_missing_things_are_never_part_of_the_question() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let other = b.issue("Two");
+    let comment = b
+        .store
+        .comment(&owner_ctx(), &other, "On the other issue")
+        .unwrap();
+    let wrong_issue = format!("draft.{id}.comment {comment}");
+    // A window can put these back after going back to an earlier backup.
+    let stays = [
+        "draft.TST-99.title",
+        "draft.TST-99.comment 1",
+        "draft.crew-1.comment on TST-99-2",
+        "draft.team-OTH.new project name",
+        "draft.status-99.name",
+        "draft.ask-99.answer 99",
+        "draft.project-99.goal",
+        "draft.fact-99.text",
+        "draft.label-99.name",
+        "draft.comment-99.body",
+        "draft.chat.99-2",
+        "draft.TST-1.comment 99-2",
+        &wrong_issue,
+        "draft.TST-2.description",
+        "draft.crew-1.comment on TST-2",
+        "draft.team-TST.name",
+        "draft.status-1.name",
+    ];
+    let draft = json!({"from": "Before", "text": "Keep this."});
+    for key in stays {
+        common::keep(&b, key, draft.clone()).unwrap();
+    }
+    trash(&b, TrashKind::Issue, &id);
+    let seen = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    let goes = format!("draft.{id}.comment");
+    common::keep(&b, &goes, json!({"from": "", "text": "Only this."})).unwrap();
+    let CoreError::Unsent { message, shown } =
+        b.store.empty_trash(&owner_ctx(), &seen).unwrap_err()
+    else {
+        panic!("nobody was asked about the new comment");
+    };
+    assert_eq!(message.lines().count(), 3, "{message}");
+    assert!(message.contains("write a comment on TST-1."), "{message}");
+    // A later edit elsewhere doesn't change the question either.
+    common::keep(&b, stays[0], json!({"from": "Before", "text": "More."})).unwrap();
+    b.store
+        .empty_trash_as_shown(
+            &owner_ctx(),
+            &nonlinear_wire::EmptyTrash::Confirmed {
+                these: seen,
+                anyway: shown,
+            },
+        )
+        .unwrap();
+    assert!(b.store.pref(&goes).unwrap().is_none());
+    for key in stays {
+        let kept = b.store.pref(key).unwrap().unwrap();
+        assert_eq!(
+            kept["text"],
+            if key == stays[0] {
+                "More."
+            } else {
+                "Keep this."
+            },
+            "{key}"
+        );
+    }
+}
+
+#[test]
+fn copies_of_single_word_fields_are_named_in_the_question() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    for field in [
+        "title-2",
+        "description-2-3",
+        "comment-3",
+        "touches-2",
+        "area-2",
+        "prove-2",
+        "check-2",
+    ] {
+        common::keep(
+            &b,
+            &format!("draft.{id}.{field}"),
+            json!({"from": "", "text": "More."}),
+        )
+        .unwrap();
+    }
+    trash(&b, TrashKind::Issue, &id);
+    let seen = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    let message = b
+        .store
+        .empty_trash(&owner_ctx(), &seen)
+        .unwrap_err()
+        .to_string();
+    for what in [
+        "change the title of",
+        "change the description of",
+        "write a comment on",
+        "change the list of files on",
+        "change the area of",
+        "write a proof for",
+        "write a check on",
+    ] {
+        assert!(message.contains(&format!("{what} TST-1.")), "{message}");
+    }
+}
+
+#[test]
+fn emptying_reads_all_the_drafts_in_one_query() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    for name in ["TST-1.title", "TST-1.comment", "new.7", "crew.new name"] {
+        common::keep(
+            &b,
+            &format!("draft.{name}"),
+            json!({"from": "", "text": "Some words."}),
+        )
+        .unwrap();
+    }
+    trash(&b, TrashKind::Issue, &id);
+    let seen = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    let heard = common::listen_to_writing(&b);
+    assert!(matches!(
+        b.store.empty_trash(&owner_ctx(), &seen),
+        Err(CoreError::Unsent { .. })
+    ));
+    let queries = heard.lock().unwrap();
+    let reads: Vec<_> = queries
+        .iter()
+        .filter(|s| s.starts_with("SELECT") && s.contains("FROM prefs"))
+        .collect();
+    assert_eq!(reads.len(), 1, "{reads:?}");
+}
+
+#[test]
 fn a_copy_under_an_unknown_name_never_goes_unnoticed() {
     let b = Bench::quick();
     let id = b.issue(WORD);
