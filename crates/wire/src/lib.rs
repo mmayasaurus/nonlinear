@@ -10,6 +10,7 @@ mod edit;
 mod hooks;
 mod paid;
 mod path;
+pub mod phone;
 mod pulls;
 mod quote;
 mod rows;
