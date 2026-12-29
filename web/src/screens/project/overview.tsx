@@ -146,17 +146,21 @@ interface UpdateProps {
 
 /** The three parts never mix: what somebody said about it, the words, and what was counted. */
 function Update({ update, crew, onShowIssues, onWrite, off }: UpdateProps) {
+  return (
+    <section aria-label="Latest update" className="update">
+      <div className="update-head"><h2>Latest update</h2>{update && <span className="plan-quiet"><When at={update.at} form="day" /></span>}</div>
+      {update
+        ? <Said update={update} {...{ crew, onShowIssues, off }} />
+        : <p className="plan-quiet">No update yet. One says in a few words how it is going, beside what Nonlinear counted.</p>}
+      {/* One button for both, so that it keeps the focus. */}
+      <Button off={off} onPress={onWrite}>{update ? 'Write the next one…' : 'Write the first one…'}</Button>
+    </section>
+  )
+}
+
+function Said({ update, crew, onShowIssues, off }: Omit<UpdateProps, 'update' | 'onWrite'> & { update: ProjectUpdate }) {
   const today = useClock(dayAt)
-  if (!update) {
-    return (
-      <section aria-label="Latest update" className="update">
-        <h2>Latest update</h2>
-        <p className="plan-quiet">No update yet. One says in a few words how it is going, beside what Nonlinear counted.</p>
-        <Button off={off} onPress={onWrite}>Write the first one…</Button>
-      </section>
-    )
-  }
-  const { health, text, facts, drafted_by, published_by, at } = update
+  const { health, text, facts, drafted_by, published_by } = update
   const isOwn = drafted_by === published_by
   const who = isOwn ? `Written by ${inside(drafted_by)}` : `Written by ${inside(drafted_by)}, published by ${inside(published_by)}`
   const counted: [string[], string, boolean][] = [
@@ -165,8 +169,7 @@ function Update({ update, crew, onShowIssues, onWrite, off }: UpdateProps) {
   ]
   const days = range(dayAt(facts.from), dayAt(facts.to), today)
   return (
-    <section aria-label="Latest update" className="update">
-      <div className="update-head"><h2>Latest update</h2><span className="plan-quiet"><When at={at} form="day" /></span></div>
+    <>
       <p><HealthWord health={health} large /></p>
       <div className="update-text"><Markdown text={text} /></div>
       <p className="update-who plan-quiet">
@@ -185,8 +188,7 @@ function Update({ update, crew, onShowIssues, onWrite, off }: UpdateProps) {
           ))}
         </ul>
       </div>
-      <Button off={off} onPress={onWrite}>Write the next one…</Button>
-    </section>
+    </>
   )
 }
 

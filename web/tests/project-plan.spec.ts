@@ -163,6 +163,34 @@ test('a step that goes away gives the focus to the next one, and one that moves 
   await expect(steps(page).getByRole('listitem').filter({ hasText: 'Everything out of the other tracker' })).toBeFocused()
 })
 
+test('a number that somebody else brings to nothing leaves the focus where it stood', async ({ page }) => {
+  await open(page, 'ProjectPlan')
+  await button(page, '6 begun in Everything out of the other tracker: show the issues').focus()
+  const planned = await shown(page)
+  const none = planned.steps.map((step) => (step.id === 2 ? { ...step, begun: 0 } : step))
+  await others(page, { planned: { ...planned, steps: none } })
+  await expect(steps(page).getByRole('listitem').nth(1)).toBeFocused()
+
+  // In the table too: there a 0 is only a 0. The keys rest for a moment, and a press doesn't.
+  await button(page, 'Show as a table').click()
+  await button(page, '6 begun, Wednesday, December 16, today: show the issues').focus()
+  const sum = (issues: number) => ({ issues, points: issues, without: 0 })
+  await others(page, { course: { pace: 'nothing_left', flow: { begun_known_from: null, emptied: 0, points: [{ day: '2026-12-16', all: sum(44), begun: sum(0), done: sum(44) }] } } })
+  await expect(page.locator('.course-says')).toHaveText('Everything in it is done.')
+  await expect(page.getByRole('row', { name: /^Today/ })).toBeFocused()
+})
+
+test('the first update takes the place of none, and its button keeps the focus', async ({ page }) => {
+  await open(page, 'ProjectPlanNew')
+  await button(page, 'Write the first one…').focus()
+  await others(page, { update: { id: 1, health: 'off_track', text: 'It waits.', drafted_by: 'owner', published_by: 'owner', at: Date.UTC(2026, 11, 16, 12), facts: { from: 0, to: 0, done: [], added: [], canceled: [], sent_back: [], stuck: [], waits_for_owner: ['TST-1'] } } })
+  const update = page.getByRole('region', { name: 'Latest update' })
+  await expect(update).toContainText('Off track')
+  await expect(update).toContainText('Written by you')
+  await expect(update.getByRole('listitem')).toHaveText(['0 done', '0 added', '1 waiting on you'])
+  await expect(button(page, 'Write the next one…')).toBeFocused()
+})
+
 test('an update keeps apart what somebody said, the words, and what was counted', async ({ page }) => {
   await open(page, 'ProjectPlan')
   const update = page.getByRole('region', { name: 'Latest update' })

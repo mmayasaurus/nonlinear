@@ -76,7 +76,6 @@
   .cycle-says {
     margin-top: 7px;
     line-height: 1.5;
-    text-wrap: pretty;
 
     .graph ~ & {
       margin-top: 10px;

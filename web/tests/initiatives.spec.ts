@@ -87,6 +87,15 @@ test('a goal that somebody else moves keeps the focus, and one that goes gives i
   await expect(line(page, 'The other tracker isn’t needed any more')).toBeFocused()
 })
 
+test('a goal that has nothing below it any more keeps the focus on its line', async ({ page }) => {
+  await open(page, 'Roadmap')
+  await button(page, 'What belongs to It works on the go').focus()
+  await goals(page, (all) => all.map((one) => (one.id === 3 ? { ...one, projects: [] } : one)))()
+  await expect(button(page, 'What belongs to It works on the go')).toHaveCount(0)
+  await expect(line(page, 'It works on the go')).toBeFocused()
+  await expect(line(page, 'It works on the go')).toContainText('No issues')
+})
+
 test('while Nonlinear doesn’t answer a goal still folds, and nothing else happens', async ({ page }) => {
   await open(page, 'Roadmap', { off: '1' })
   await enter(page, 'New initiative')

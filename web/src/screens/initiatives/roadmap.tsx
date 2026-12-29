@@ -9,6 +9,7 @@ import { Leads } from '../../parts/link.tsx'
 import { useNextLine } from '../../parts/lines.ts'
 import { Opens } from '../../parts/numbers.tsx'
 import { Title } from '../../parts/title.tsx'
+import { useGoesToItsLine } from '../../parts/to-its-line.ts'
 import { Screen } from '../panes/panes.tsx'
 import type { DueBy, HealthSaid, Initiative, PlannedProject, Scope } from '../planning/made-of.ts'
 import { HealthWord, Progress, SaidBy, Ways, type OnShow, type Way } from '../planning/pieces.tsx'
@@ -142,7 +143,7 @@ function GoalLine({ line, onFold, onShow, off }: Pick<RoadmapProps, 'onFold' | '
       lead={
         <>
           <span className="road-fold" data-open={isOpen || undefined}>
-            {hasMore && <IconButton icon="chevron" iconSize={13} size={26} again label={`What belongs to ${name}`} aria-expanded={isOpen} onPress={() => { onFold(id, isOpen) }} />}
+            {hasMore && <Fold name={name} isOpen={isOpen} onFold={() => { onFold(id, isOpen) }} />}
           </span>
           <Icon name="goal" size={deep === 0 ? 20 : 18} color="acc" />
         </>
@@ -155,6 +156,11 @@ function GoalLine({ line, onFold, onShow, off }: Pick<RoadmapProps, 'onFold' | '
       {...{ onShow, off }}
     />
   )
+}
+
+function Fold({ name, isOpen, onFold }: { name: string; isOpen: boolean; onFold: () => void }) {
+  const button = useGoesToItsLine<HTMLButtonElement>()
+  return <IconButton ref={button} icon="chevron" iconSize={13} size={26} again label={`What belongs to ${name}`} aria-expanded={isOpen} onPress={onFold} />
 }
 
 /** Whom it waits for, or else at which step it is. */

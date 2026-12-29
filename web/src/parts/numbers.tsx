@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { AnyWords } from './any-words.tsx'
 import { MayBeOff } from './button.tsx'
+import { useGoesToItsLine } from './to-its-line.ts'
 import './numbers.css'
 
 interface NumbersProps {
@@ -37,10 +38,11 @@ interface OpensProps {
 }
 
 /** A number that opens the issues behind it. In a sentence its word belongs into it. It looks like the words around it until somebody is
-    at it. If its number changes by itself it still opens the same, so it can be pressed at once. */
+    at it. If its number changes by itself it still opens the same, so it can be pressed at once. If it goes, the focus stays in its line. */
 export function Opens({ label, onPress, off, children }: OpensProps) {
+  const button = useGoesToItsLine<HTMLButtonElement>()
   return (
-    <MayBeOff again className="opens" aria-label={label} off={off} onPress={onPress}>
+    <MayBeOff ref={button} again className="opens" aria-label={label} off={off} onPress={onPress}>
       <AnyWords>{children}</AnyWords>
     </MayBeOff>
   )
