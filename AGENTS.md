@@ -912,6 +912,15 @@ When you build a screen:
   picture or two after somebody closed a menu, nothing has the focus. A key in that
   moment is lost, so the keys rest then as well. They don't rest whenever nothing has the
   focus, as after the page opens: a key is for the whole window then.
+- **A row with cells of its own,** as in the table of issues: the line of a cell is its row, so
+  `useLines` and all that goes by lines works there too. Give it `takes`, which says what part of
+  a row takes the focus that comes back: the cell of the column that somebody is in. A `Table` of
+  React Aria has no `disallowTypeAhead`: it goes to a row by the text of its heading cell. So
+  that text begins with a sign that nobody types, see `SILENT` in `web/src/screens/table/table.tsx`.
+- **Another way to look at the issues of a place** goes into `another` of `Issues`
+  (`web/src/screens/issues/another.ts`): search, filter, the bar for several, the question about
+  claims and the focus are there already. `useTable` is the example. Its columns are one list,
+  `web/src/screens/table/columns.ts`: another column is another entry, and nothing more.
 - **"Nobody"** is a choice with an `id` of its own, in both directions: it comes out of
   `onChange`, and `value` needs it too, not `null`.
 - **Times:** from `web/src/parts/ago.tsx`, and `useClock` for anything else that

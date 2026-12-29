@@ -141,6 +141,10 @@
       place-items: center;
     }
   }
+  /* Its right edge, also when the next column has gone behind it. */
+  .table-cell[data-column='title'] {
+    box-shadow: 1px 0 0 var(--line);
+  }
   /* A row as a whole has the focus. The cells lie over its edge, so the ring is theirs. */
   .table-row:is([data-focus-visible], [data-press-held]) .table-cell {
     box-shadow: inset 0 2px 0 var(--acc), inset 0 -2px 0 var(--acc);
