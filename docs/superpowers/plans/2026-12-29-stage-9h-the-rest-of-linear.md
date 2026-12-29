@@ -482,7 +482,7 @@ Each hands out files, so nobody signs in, and no model writes a page anew. Their
 
 ### Task 36: Slack: a channel for a project, and asking there
 
-9e's Task 15 has notices for each project, and issues from a message. This adds what is left: the channel itself, the press that makes a request, and an agent that answers and takes requests.
+9e's Task 15 has notices for each project, and requests from a message. This adds what is left: the channel itself, the press that makes a request, and an agent that answers and takes requests.
 
 **Files:** Create: `NNNN_project_channels.sql`. Modify: 9e's `services/slack.rs` and its page. Test: `crates/server/tests/slack.rs`. **Waits for:** 9e's Task 15 with Slack, and the owner's word for that service; asking for 6a's Task 3
 
