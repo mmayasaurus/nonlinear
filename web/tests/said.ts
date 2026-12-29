@@ -13,7 +13,8 @@ export function isOnlySlow(message: ConsoleMessage): boolean {
     one for which the server asks others first, such as what the AI accounts have left. WebKit
     calls that a failed request. Anything else that is cut off still counts as a fault. */
 export function isOnlyEnded(request: Request): boolean {
-  if (request.failure()?.errorText !== 'cancelled' || new URL(request.url()).pathname !== '/v1/call') return false
+  // On a Mac it is just this word, and on Linux it stands in a sentence. Playwright looks for it too.
+  if (request.failure()?.errorText.includes('cancelled') !== true || new URL(request.url()).pathname !== '/v1/call') return false
   const call = request.postDataJSON() as Call | null
   return call !== null && asksOthers(call.op)
 }
