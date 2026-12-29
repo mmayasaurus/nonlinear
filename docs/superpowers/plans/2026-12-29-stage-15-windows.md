@@ -6,7 +6,7 @@
 
 **Architecture:** Whatever differs by system lies behind one function, and no caller asks which system it is. The calls of Windows that Rust's own library doesn't have stand in one new small crate, `crates/win`, because the workspace forbids `unsafe` and no file can take that back. The page knows its platform once and has every key from one list. The app keeps its Mac layer and gets a second one, on Tauri and WebView2.
 
-**Tech Stack:** That of today. New, for Windows only: `process-wrap` 11.1 and `windows-native-keyring-store` 1.1, and `keyring-core` again if that one needs it (stage 1c takes it out). In `Cargo.lock` already: `windows-sys` 0.101, `windows` 0.62, `windows-registry` 0.6, `dunce` 1.0. The licenses of all six are on our list.
+**Tech Stack:** That of today. New, for Windows only: `process-wrap` 11.1 and `windows-native-keyring-store` 1.1, and `keyring-core` again if that one needs it (stage 1c takes it out). In `Cargo.lock` already: `windows-sys` 0.101, `windows` 0.62, `windows-registry` 0.6, `dunce` 1.0. The licenses of all seven are on our list.
 
 **Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, parts 2.1 and 2.13 ("15. A Windows version"). Builds on [Where it runs](2026-12-27-where-it-runs.md), Task 13 (the core on Linux, which is built) and on [Stage 13](2026-12-27-stage-13-for-everybody.md) (the table of settings, downloads).
 
