@@ -157,6 +157,18 @@ test('a name that somebody writes isn’t gone without a word if its field goes 
   await expectSent(page)
 })
 
+test('a name that another one has is refused once, and nobody hears that the field is gone', async ({ page }) => {
+  await openYours(page, 'fields')
+  await more(page, 'Hours saved', 'Change its name')
+  await page.getByRole('textbox').fill('Show me first')
+  await page.getByText('Fields that you add yourself.').click()
+  await expect(page.getByText('“Hours saved” keeps its name')).toBeVisible()
+  await expect(page.getByRole('textbox')).toHaveCount(0)
+  await expect(page.locator('.toast')).toHaveCount(1)
+  await expect(page.getByText('isn’t there any more')).toHaveCount(0)
+  await expectSent(page)
+})
+
 test('nothing is said if nothing was written yet', async ({ page }) => {
   await openYours(page, 'fields')
   await more(page, 'Hours saved', 'Change its name')

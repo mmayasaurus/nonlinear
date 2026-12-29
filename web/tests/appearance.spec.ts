@@ -448,6 +448,19 @@ test('a look can’t be called like a theme, and somebody else’s new name isn�
   await expectSent(page, ['name', 1, 'Violet', 'Sunday'])
 })
 
+test('a name that another look has is refused once', async ({ page }) => {
+  await openYours(page, 'look', { look: 'rainy' })
+  await button(page, 'Rainy Sunday, your look').click()
+  await button(page, 'More about Night shift').click()
+  await page.getByRole('menuitem', { name: 'Change its name' }).click()
+  await page.getByRole('textbox', { name: 'Another name for Night shift' }).fill('Madder')
+  await page.getByRole('heading', { name: 'Your saved looks' }).click()
+  await expect(page.getByText('“Night shift” keeps its name')).toBeVisible()
+  await expect(page.getByRole('textbox', { name: /^Another name/ })).toHaveCount(0)
+  await expect(page.locator('.toast')).toHaveCount(1)
+  await expectSent(page)
+})
+
 test('a look whose font is gone says so in the list, and the page shows the usual one', async ({ page }) => {
   await openYours(page, 'look', { part: 'fonts', own: '1' })
   await page.getByRole('option', { name: 'By hand' }).click()
