@@ -4,6 +4,9 @@ Read these before you change anything. The project owner is "the owner".
 
 - **Costs nothing.** Use no paid service, and no service that needs a card.
   Before starting an agent program, remove paid API keys from its environment.
+- **No service of the makers.** Nothing may count on a service that only the
+  makers have. Every new web address or host name in a program needs its line
+  and reason in `docs/addresses.txt`.
 - **No built-in names.** Put no agent, project, account or person's name in
   code, default data, tests or help text. Tests use `agent-a`, `agent-b` and
   the team prefix `TST`. `scripts/check-names.sh` checks for the sample names
@@ -115,7 +118,13 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 scripts/check-names.sh
 scripts/check-private.sh
+scripts/check-addresses.sh PROGRAM…
 ```
+
+`check-addresses.sh` checks built programs, `web/dist`, `crates/app/pages`, and (with
+`--source`) our source folders against `docs/addresses.txt`. Pass `--all` when giving it
+everything at once to print lines in `docs/addresses.txt` that no file uses any more. A host
+name without `http` in front may not be found in a compiled program, so write its line anyway.
 
 A script that a test or the server starts, such as one in the place of git, is written with
 `stand_in`, and the path of a program that was just built comes from `built`. Both are in
@@ -133,6 +142,16 @@ build (`app`), the page tries (`page`), and `look.spec` and `texts.spec` (`look`
 or starting `.github/workflows/try.yml` runs the Linux Rust and browser parts before a pull
 request. `scripts/rust-part.sh --check` runs in `guards` to verify every non-app crate and test
 file lands in the seven parts once.
+
+On pull requests and on `main`, `guards` checks addresses in the source and `crates/app/pages`,
+and `web` checks `web/dist`. Three Linux Rust parts check the programs their tests build:
+`server-1` checks `nonlinear-server`, `non` checks `non`, and `rest` checks `kit-carrier`. The
+same parts do this in `try.yml`. The Mac job `app` checks the finished app, including its
+release copy of `non`, and the page files before compression.
+
+Both `calls_nobody` test files need the Mac's `sandbox-exec`. They still have a place in
+the seven parts, but compile to no tests on Linux. On a Mac, `mac` runs them on pull
+requests and `checks` runs them with the whole workspace on `main`.
 
 After a change to how a start or a stop works, also stop the real program hard
 many times, at other moments than usual:
@@ -704,6 +723,11 @@ What the window does for a screen, and what the screen does itself:
   What isn't there never reaches it: the window says so. One that is `over` another gets `close`.
 - It begins with an `<h1>`: `PageHead` from `web/src/parts/`, or its own. `<main>`, the window's
   title, the focus after a change and the frame around an error are the window's.
+- **Settings screens** have `settings: true` in `web/src/screens/all.ts`: their pages stand in the
+  left list instead of top tabs, and each page shows its own name in `PageHead`. Keep the page
+  names and searchable words beside the pages (`settings-search.ts`), put `data-setting` on
+  any control whose label can change, and mark a page that loads late with `aria-busy="true"`
+  (or `isLoading` on `CrewScreen`) until its content or an error is shown.
 - Addresses come from `addressOf('/issue/:issue', { issue: id })`.
 - **A choice that belongs to the address:** `useChoice('view', 'board', ['board', 'list'])` from
   `./shell/router.tsx`. Only that file knows the router: `check` refuses it anywhere else.
@@ -906,7 +930,8 @@ When you build a screen:
   was, with `useSentIt` as the second argument of `useGoesAway`, as `Question` does. A
   button that turns into another one loses the focus too: keep one button and change its
   words.
-- **The head of a screen** is `PageHead`, with its pages as `tabs`. A page of settings is
+- **The head of a screen** is `PageHead`, with its pages as `tabs` (except settings screens, whose
+  pages stand in the left list). A page of settings is
   `Settings` with a `SettingsLine` for each thing. Whatever leads to the page that is open
   says so with `current` on `Leads`. A title in a row, a line or a card goes into `Title`,
   which ends it after two lines, or as many as it is told. `flagWords` says "Blocked by

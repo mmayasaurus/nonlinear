@@ -90,7 +90,7 @@ function RealCrew() {
       members={members}
       retired={[]}
       accounts={accounts}
-      links={{ issue: () => ISSUE, pull: () => ISSUE, agent: () => CREW, questions: () => CREW, crew: CREW, accounts: CREW, hooks: CREW }}
+      links={{ issue: () => ISSUE, pull: () => ISSUE, agent: () => CREW, questions: () => CREW, accounts: CREW }}
       writing={{ drafts: {}, write: nothing, putAway: nothing, throwAway: nothing }}
       onAdd={nothing}
       onChange={nothing}
