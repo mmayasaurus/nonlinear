@@ -45,6 +45,8 @@ export interface UndoChangedProps {
   onKeep: () => void
   /** Takes it back anyway: the undo again, with this mark as its `anyway`. */
   onPutBack: (shown: string) => void
+  /** Where the focus goes if what opened it is gone. Without it: the page itself. */
+  returnTo?: ReturnTo
   /** The yes is on its way. Nothing closes the question meanwhile. */
   isGoing?: boolean
   /** Why the server said no to the yes, in its words. The question stays. */
@@ -55,13 +57,13 @@ export interface UndoChangedProps {
 /** It has moved on since. Both values are shown, and nothing is written over by itself. */
 export function UndoChanged(props: UndoChangedProps) {
   // Where it came from. The questions below can't know: the second one opens out of the first.
-  const back = useFocusBack(props.isOpen, undefined)
+  const back = useFocusBack(props.isOpen, props.returnTo)
   // Another list is another question: no answer of the old one has the focus then, so Enter
   // can't say yes to what nobody has read.
   return <Asked key={props.shown} {...props} returnTo={() => back({ defaultTarget: null })} />
 }
 
-type AskedProps = UndoChangedProps & { returnTo: ReturnTo }
+type AskedProps = Omit<UndoChangedProps, 'returnTo'> & { returnTo: ReturnTo }
 
 function Asked({ since, ownerName, faceOf, ...rest }: AskedProps) {
   const one = since.length === 1 ? since[0] : undefined

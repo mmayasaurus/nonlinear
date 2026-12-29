@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { Portrait } from '../../icons/portraits.tsx'
-import { When } from '../../parts/ago.tsx'
+import { useClock, When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import type { Sending } from '../../parts/drafts.ts'
 import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
@@ -11,22 +11,36 @@ import { Words } from '../../parts/long-words.tsx'
 import { askKey, choiceOf, questionOf } from '../../parts/question.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import type { AskView } from '../../wire/AskView.ts'
-import type { OfferView, StepLine } from './made-of.ts'
-import { offerTitle, tookInWords, type LeadName } from './words.ts'
-
-const steps: Readonly<Record<StepLine['does'], IconName>> = { read: 'docs', started: 'start', sent_back: 'undo', asked: 'rooms', checked: 'check' }
+import { DoesMark } from './does.tsx'
+import { More } from './from-chats.ts'
+import type { OfferView, RestLine, StepLine } from './made-of.ts'
+import { atTime, cut, offerTitle, quoted, tookInWords, type LeadName } from './words.ts'
 
 /** What it did beside talking. A press leads to what it is about. */
 export function Step({ step: { does, text, at, href } }: { step: StepLine }) {
   const inside = (
     <>
-      <Icon name={steps[does]} size={15} />
+      <DoesMark does={does} size={15} />
       <span className="lead-step-words"><Words>{text}</Words></span>
       <When at={at} />
       {href !== null && <Icon name="chevron" size={12} />}
     </>
   )
   return <li className="lead-step">{href === null ? <div>{inside}</div> : <Leads className="lead-step-link" href={href}>{inside}</Leads>}</li>
+}
+
+/** Somebody rests. It isn't the orchestrator who says so, so it has an edge of its own. */
+export function Rests({ line: { who, until, why, issue } }: { line: RestLine }) {
+  const time = useClock((now) => (until === null ? '' : ` until ${atTime(until, now).replace(/^at /, '')}`))
+  return (
+    <li className="lead-took lead-rests">
+      <Icon name="away" size={18} color="mut" />
+      <div>
+        <strong><Words>{`${who} rests${time}.`}</Words></strong>
+        <span><Words>{`${why} ${issue === null ? `${who} goes` : `${who} keeps ${issue}, and goes`} on by itself where it was.`}</Words></span>
+      </div>
+    </li>
+  )
 }
 
 interface CardProps {
@@ -112,7 +126,7 @@ function Open({ offer, lead, face, returnTo, off, taking, leaving, onTake, onLea
       {offer.why.trim() !== '' && (
         <p className="lead-card-why">
           <Portrait name={lead.start} face={face} size={20} />
-          <span><Words>{`“${offer.why.trim()}”`}</Words></span>
+          <span><Long>{offer.why.trim()}</Long></span>
         </p>
       )}
       <div className="lead-card-acts">
@@ -130,6 +144,22 @@ interface AsksProps extends CardProps {
   onAnswer: (answer: string, then: () => void) => void
 }
 
+/** So many letters of an answer stand on its button, and so many of a text in a card. */
+const ANSWER = 200
+const TEXT = 600
+
+/** What somebody wrote, in quotation marks. Of a very long one only the beginning, at first. */
+export function Long({ children }: { children: string }) {
+  const [isAll, setAll] = useState(false)
+  const shown = isAll ? children : cut(children, TEXT)
+  return (
+    <>
+      <Words>{quoted(shown)}</Words>
+      {shown !== children && <> <More onPress={() => { setAll(true) }}>Show all of it</More></>}
+    </>
+  )
+}
+
 /** A question of its own. The answers stand side by side, and none is pushed: an answer allows
     nothing. Whoever wants to say something else writes it into the line below. */
 export function Asks(props: AsksProps) {
@@ -138,7 +168,7 @@ export function Asks(props: AsksProps) {
     <li>
       {ask.answer === null && <Asked key={askKey(ask)} {...props} />}
       <div role="status">
-        {ask.answer !== null && <Took icon="check" says={`You answered ${lead.name}`}>{`“${choiceOf(ask.answer).answer}”`}</Took>}
+        {ask.answer !== null && <Took icon="check" says={`You answered ${lead.name}`}>{quoted(cut(choiceOf(ask.answer).answer, ANSWER))}</Took>}
       </div>
     </li>
   )
@@ -153,6 +183,8 @@ function Asked({ ask, lead, returnTo, off, sending, onAnswer }: AsksProps) {
   const box = useGoesAway<HTMLElement>(returnTo, sent.isOwn)
   const isBusy = isGoing || isTaken
   const { asked, more } = questionOf(ask.question)
+  const answers = ask.choices.map(choiceOf)
+  const [isAll, setAll] = useState(false)
   return (
     <section ref={box} className="lead-card lead-card-asks" aria-label={`${lead.start} asks you`}>
       <h3>
@@ -161,7 +193,7 @@ function Asked({ ask, lead, returnTo, off, sending, onAnswer }: AsksProps) {
       </h3>
       <p><Words>{more === '' ? asked : `${asked} ${more}`}</Words></p>
       <div className="lead-card-acts">
-        {ask.choices.map(choiceOf).map(({ answer }) => (
+        {answers.map(({ answer }) => (
           <Button
             key={answer}
             off={off}
@@ -177,10 +209,11 @@ function Asked({ ask, lead, returnTo, off, sending, onAnswer }: AsksProps) {
               })
             }}
           >
-            {answer}
+            {isAll ? answer : cut(answer, ANSWER)}
           </Button>
         ))}
       </div>
+      {!isAll && answers.some(({ answer }) => cut(answer, ANSWER) !== answer) && <More onPress={() => { setAll(true) }}>Show all of it</More>}
       <Refused>{sending?.refused}</Refused>
       <p className="lead-card-foot">An answer is only an answer. It starts nothing and changes nothing.</p>
     </section>

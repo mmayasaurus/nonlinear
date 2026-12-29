@@ -1,4 +1,4 @@
-import { Portrait } from '../../icons/portraits.tsx'
+import { Icon } from '../../icons/icon.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import type { Sending } from '../../parts/drafts.ts'
 import { useNextLine } from '../../parts/lines.ts'
@@ -8,34 +8,35 @@ import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { Title } from '../../parts/title.tsx'
-import type { CrewView } from '../../wire/CrewView.ts'
 import { useGoesOn } from '../panes/goes-on.ts'
 import type { LeadSaving } from './changed.tsx'
-import { Bar, Sheet, SheetHead } from './frame.tsx'
-import type { GoalView, PieceView, PlanView } from './made-of.ts'
+import { Bar, Sheet, SheetHead, Tell } from './frame.tsx'
+import type { Doer, GoalView, PieceView, PlanView } from './made-of.ts'
+import { waves, widest } from './waves.ts'
+import { FaceOf, nameOf, type Everybody } from './who.tsx'
 import { stepsOf, type LeadName } from './words.ts'
-import { waves } from './waves.ts'
 
 /** Where the answer to each of these is told, in `saving`. */
 export const LOOK = 'look at the plan'
 export const whoPlace = (piece: string) => `who ${piece}`
 
-interface PlanWaitsProps {
+interface PlanWaitsProps extends Everybody {
   goal: GoalView
   plan: PlanView
   lead: LeadName
   face: string | null
-  crew: readonly CrewView[]
   saving: LeadSaving
   off: string | undefined
   /** Somebody else does it. `from`: who it was when it was picked. `then`: the server has answered,
       whatever it said. */
-  onWho: (piece: string, from: number, to: number, then: () => void) => void
+  onWho: (piece: string, from: Doer, to: Doer, then: () => void) => void
   /** Puts the beginning of a message into the line of the chat, and leads there: `writeInto`, and
       then `goToLine(onTalk)`, because a small window has no line beside this. Nothing is sent. */
   onWrite: (words: string) => void
   /** Brings up the window of the Mac in which the yes is given. This page starts nobody. */
   onLook: () => void
+  /** Leads to where somebody new comes into the crew. */
+  onAdd: () => void
   onNotNow: () => void
   onTalk: () => void
 }
@@ -45,12 +46,13 @@ export function PlanWaits(props: PlanWaitsProps) {
   return <One key={props.goal.id} {...props} />
 }
 
-function One({ goal, plan, lead, face, crew, saving, off, onWho, onWrite, onLook, onNotNow, onTalk }: PlanWaitsProps) {
+function One({ goal, plan, lead, face, crew, ownerName, saving, off, onWho, onWrite, onLook, onAdd, onNotNow, onTalk }: PlanWaitsProps) {
   const list = useNextLine()
   const all = waves(plan.pieces, plan.at_once)
   const count = plan.pieces.length
-  const nameOf = (id: number) => crew.find((one) => one.id === id)?.name ?? 'somebody who isn’t in the crew'
-  const first = [...new Set(all[0]?.pieces.slice(0, plan.at_once ?? undefined).map(({ who }) => nameOf(who)))]
+  const first = [...new Set(all[0]?.pieces.slice(0, plan.at_once ?? undefined).flatMap(({ who }) => (who === 'owner' ? [] : nameOf(who, crew))))]
+  // More could be done side by side than there are agents.
+  const isFew = crew.length > 0 && crew.length < Math.min(widest(all), plan.at_once ?? Infinity)
   const { least } = plan
   return (
     <Sheet
@@ -60,22 +62,31 @@ function One({ goal, plan, lead, face, crew, saving, off, onWho, onWrite, onLook
           actions={
             <>
               <Button onPress={onNotNow}>Not now</Button>
-              <Button look="primary" icon="check" isPending={saving[LOOK]?.isSaving ?? false} off={off} onPress={onLook}>Look at it and start</Button>
+              <Button look="primary" icon="list" isPending={saving[LOOK]?.isSaving ?? false} off={off} onPress={onLook}>Look at it and start</Button>
             </>
           }
         >
           <p>
             <strong>Nothing has started.</strong>{' '}
-            <Words>{`With your yes ${lead.name} makes ${count === 1 ? 'this issue' : `these ${String(count)} issues`} and starts ${few(first)}.`}</Words>
+            <Words>
+              {isFew
+                ? `With your yes, ${few(first)} ${first.length === 1 ? 'begins' : 'begin'}.`
+                : `With your yes ${lead.name} makes ${count === 1 ? 'this issue' : `these ${String(count)} issues`}${first.length === 0 ? '' : ` and starts ${few(first)}`}.`}
+            </Words>
           </p>
           <p>
             {plan.costs_money ? <strong>Some of it costs money beyond your plans.</strong> : 'It uses your plans, never money.'}
-            {least && <Words>{` ${least.account} has the least left: ${String(least.left)}% of ${least.window}.`}</Words>}
+            {least && !isFew && <span className="lead-least"><Words>{` ${least.account} has the least left: ${String(least.left)}% of ${least.window}.`}</Words></span>}
           </p>
         </Bar>
       }
     >
       <SheetHead {...{ lead, face, onTalk }} over={<Words>{`${lead.start}’s plan, ${stepsOf(count)}`}</Words>} title={goal.text} />
+      {isFew ? (
+        <Tell mark={<Icon name="crew" size={22} color="acc" />} action={<Button icon="plus" onPress={onAdd}>Add an agent…</Button>}>
+          <strong>{crew.length === 1 ? 'Your crew can do 1 step at a time.' : `Your crew can do ${String(crew.length)} steps at once.`}</strong> That works too. It only takes longer.
+        </Tell>
+      ) : <Tell />}
       <ul ref={list} className="lead-flat" aria-label="The plan">
         {all.flatMap(({ title: wave, sub, pieces }, i) => [
           <li key={`wave ${String(i)}`} className="lead-group"><h3>{wave} <small>{sub}</small></h3></li>,
@@ -84,7 +95,7 @@ function One({ goal, plan, lead, face, crew, saving, off, onWho, onWrite, onLook
               key={piece.key}
               piece={piece}
               ends={[at === 0, at === pieces.length - 1]}
-              {...{ crew, off, onWho, onWrite }}
+              {...{ crew, ownerName, off, onWho, onWrite }}
               sending={saving[whoPlace(piece.key)]}
             />
           )),
@@ -95,15 +106,15 @@ function One({ goal, plan, lead, face, crew, saving, off, onWho, onWrite, onLook
   )
 }
 
-interface StepProps extends Pick<PlanWaitsProps, 'crew' | 'off' | 'onWho' | 'onWrite'> {
+interface StepProps extends Pick<PlanWaitsProps, 'crew' | 'ownerName' | 'off' | 'onWho' | 'onWrite'> {
   piece: PieceView & { number: number }
   /** Whether it is the first and the last one of its group. */
   ends: readonly [boolean, boolean]
   sending: Sending | undefined
 }
 
-function Step({ piece: { key, title, number, done_means: means, who }, ends: [isFirst, isLast], crew, sending, off, onWho, onWrite }: StepProps) {
-  const { now, sent } = useGoesOn(who)
+function Step({ piece: { key, title, number, done_means: means, who }, ends: [isFirst, isLast], crew, ownerName, sending, off, onWho, onWrite }: StepProps) {
+  const { now, sent } = useGoesOn<Doer>(who)
   const step = `step ${String(number)}, “${title}”`
   return (
     <li data-key={key} className="lead-piece" data-first={isFirst || undefined} data-last={isLast || undefined}>
@@ -121,7 +132,10 @@ function Step({ piece: { key, title, number, done_means: means, who }, ends: [is
           none="Nobody yet"
           off={off}
           search={crew.length > 8 ? 'Find somebody' : undefined}
-          choices={crew.map(({ id, name, portrait, strengths }) => ({ id, name, icon: <Portrait name={name} face={portrait} size={22} silent />, ...(strengths.trim() !== '' && { note: strengths }) }))}
+          choices={[
+            ...crew.map(({ id, name, strengths }) => ({ id, name, icon: <FaceOf who={id} {...{ crew, ownerName }} size={22} />, ...(strengths.trim() !== '' && { note: strengths }) })),
+            { id: 'owner', name: 'You', icon: <FaceOf who="owner" {...{ crew, ownerName }} size={22} /> },
+          ]}
           value={now}
           onChange={(to) => { if (to !== now) onWho(key, now, to, sent(to)) }}
         />

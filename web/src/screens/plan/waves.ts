@@ -7,6 +7,7 @@ export interface Wave {
   pieces: readonly (PieceView & { number: number })[]
 }
 
+const places = ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth']
 const numbers = ['', 'one', 'both', 'all three', 'all four', 'all five', 'all six']
 
 /** The pieces in the order in which they are done. Each comes right after the last one that it
@@ -28,15 +29,33 @@ export function waves(pieces: readonly PieceView[], atOnce: number | null): Wave
   return steps.map((its, i) => {
     const isLast = i > 0 && i === steps.length - 1
     const agents = new Set(its.map(({ who }) => who)).size
-    const together = its.length > 1 && (agents > 1 && atOnce !== 1 ? `${String(Math.min(agents, atOnce ?? agents))} agents at once` : 'one after the other')
+    const beside = Math.min(agents, atOnce ?? agents)
+    const later = its.length - beside
+    const together = its.length > 1 && (beside === 1 ? 'one after the other' : later === 0 ? `${String(beside)} agents at once` : `${String(beside)} at once, and ${later === 1 ? `the ${places[its.length] ?? 'last'}` : `the other ${String(later)}`} after them`)
     const before = steps[i - 1]?.length ?? 0
     const others = new Set(steps.slice(0, i).flat().map(({ who }) => who))
+    const agentsBefore = [...others].filter((who) => who !== 'owner').length
+    // Whoever had a part in it doesn't look over the whole. If nobody else is left, that is the owner.
+    const isYours = isLast && agentsBefore > 0 && its.every(({ who }) => who === 'owner') && !others.has('owner')
     const isFresh = isLast && its.every(({ who }) => !others.has(who))
     const waits = i === 0 ? '' : before === 1 ? (isLast ? 'when it is proven' : '') : `when ${numbers[before] ?? 'all of them'} are proven`
     return {
       title: i === 0 ? 'First' : isLast ? 'Last' : together !== false && agents > 1 ? 'Then, side by side' : 'Then',
-      sub: isFresh ? 'by somebody who did none of it' : together === false ? waits : together,
+      sub: isYours ? `${agentsBefore === 1 ? 'your agent' : agentsBefore === 2 ? 'both agents' : `all ${String(agentsBefore)} agents`} had a part in it, so this one is yours` : isFresh ? 'by somebody who did none of it' : together === false ? waits : together,
       pieces: its.map((piece) => ({ ...piece, number: ++number })),
     }
   })
+}
+
+/** The most steps of a plan that could be done side by side if enough agents were there. */
+export const widest = (all: readonly Wave[]) => Math.max(0, ...all.map(({ pieces }) => pieces.length))
+
+/** "Steps 2 to 4 side by side", or nothing. */
+export function sideBySide(all: readonly Wave[]): string {
+  const spans = all.flatMap(({ pieces }) => {
+    const [first, last] = [pieces[0]?.number, pieces.at(-1)?.number]
+    if (first === undefined || last === undefined || first === last || new Set(pieces.map(({ who }) => who)).size < 2) return []
+    return `${String(first)} ${last === first + 1 ? 'and' : 'to'} ${String(last)}`
+  })
+  return spans.length === 0 ? '' : `Steps ${spans.join(', and ')} side by side`
 }

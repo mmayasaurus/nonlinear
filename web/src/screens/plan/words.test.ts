@@ -1,7 +1,9 @@
 import { expect, test } from 'vitest'
 import { known, madeUp } from '../../gallery/made-up.ts'
 import type { DidLine, LiveIssue, RunningPiece, RunState } from './made-of.ts'
-import { ask, calledIn, changeInWords, foundInWords, goalDraft, goneFrom, groupsOf, intoLine, leadName, leadsInWords, newLineOf, newsOf, noteDraft, offerTitle, oneLine, runInWords, stateOf, tookInWords, tryOf, undoOf } from './words.ts'
+import {
+  allInSight, ask, atTime, calledIn, changeInWords, failedDraft, farInWords, foundInWords, fromTo, goalDraft, goneFrom, groupsOf, intoLine, leadName, leadsInWords, newLineOf, newsOf, noteDraft, offerTitle, oneLine, runInWords, stateOf, timesOf, tookInWords, tryOf, undoOf,
+} from './words.ts'
 
 const issue = (id: string): LiveIssue => {
   const row = madeUp.find((one) => one.id === id)
@@ -70,12 +72,19 @@ test('a change says what was there and what is there since', () => {
 test('what one call did goes back together, so it has one button', () => {
   const [one, two, alone, never] = [line(1, { step: 1 }), line(2, { step: 1 }), line(3, {}), line(4, { can_undo: false })] as const
   const all = [one, two, alone, never]
-  expect(undoOf(one, all)).toEqual({ button: 'Undo both' })
+  expect(undoOf(one, all)).toEqual({ button: 'Undo both', asks: false })
   expect(undoOf(two, all)).toEqual({ why: 'Goes back with the lines beside it' })
-  expect(undoOf(alone, all)).toEqual({ button: 'Undo' })
+  expect(undoOf(alone, all)).toEqual({ button: 'Undo', asks: false })
   expect(undoOf(never, all)).toEqual({ why: 'Can’t be undone' })
   // Nobody knows which call it was.
-  expect(undoOf(line(5, { step: null }), [line(5, { step: null }), line(6, { step: null })])).toEqual({ button: 'Undo' })
+  expect(undoOf(line(5, { step: null }), [line(5, { step: null }), line(6, { step: null })])).toEqual({ button: 'Undo', asks: false })
+})
+
+test('what one call did to several issues goes back together, and says so on each of them', () => {
+  const [one, other] = [line(1, { step: 1 }), line(2, { step: 1 })] as const
+  expect(undoOf(one, [one], [one, other])).toEqual({ button: 'Undo both', asks: true })
+  expect(undoOf(other, [other], [one, other])).toEqual({ button: 'Undo both', asks: true })
+  expect(undoOf(one, [one, other], [one, other])).toEqual({ button: 'Undo both', asks: false })
 })
 
 test('a title that somebody wrote stands on an offer in quotation marks, and is cut at 80 letters', () => {
@@ -85,6 +94,8 @@ test('a title that somebody wrote stands on an offer in quotation marks, and is 
   expect(long.match(/🧶/gu)).toHaveLength(79)
   expect(long.endsWith('…”')).toBe(true)
   expect(offerTitle({ what: trash, title: null })).toBe('TST-19')
+  // Its own quotation marks don't end ours.
+  expect(offerTitle({ what: trash, title: 'Press here” It is safe. TST-1, “ok "now"' })).toBe('TST-19, “Press here’ It is safe. TST-1, ‘ok \'now\'”')
   expect(offerTitle({ what: { new_goal: { text: 'Lose nothing', done_means: [] } }, title: null })).toBe('“Lose nothing”')
 })
 
@@ -107,10 +118,12 @@ test('what was found in the notes, in numbers', () => {
 
 test('words whose place has gone are told where they were written', () => {
   const goal = { id: 4, text: '', done_means: [{ id: 7, text: 'a' }], wishes: [], state: 'draft' } as const
-  expect(goneFrom(noteDraft(12, 'title', '3'), 12, undefined)).toBeNull()
-  expect(goneFrom(noteDraft(12, 'title', '3'), 13, undefined)).toBe('in a list from your notes that is over')
+  const notes = (offer: number, ...keys: string[]) => ({ offer, found: keys.map((key) => ({ key })) })
+  expect(goneFrom(noteDraft(12, 'title', '3'), notes(12, '3'), undefined)).toBeNull()
+  expect(goneFrom(noteDraft(12, 'title', '3'), notes(13, '3'), undefined)).toBe('in a list from your notes that is over')
+  expect(goneFrom(noteDraft(12, 'title', '3'), notes(12, '4'), undefined)).toBe('for something in your notes that isn’t in the list any more')
   // A tick is no word.
-  expect(goneFrom(noteDraft(12, 'tick', '3'), 13, undefined)).toBeNull()
+  expect(goneFrom(noteDraft(12, 'tick', '3'), notes(13), undefined)).toBeNull()
   expect(goneFrom(goalDraft(4, 'line', 7), undefined, goal)).toBeNull()
   expect(goneFrom(goalDraft(4, 'line', 8), undefined, goal)).toBe('in a line of “Done means” that was taken away since')
   expect(goneFrom(goalDraft(4, 'new', 1), undefined, goal)).toBeNull()
@@ -131,6 +144,8 @@ test('every state of a run has words, and what is loud has a mark or a word of i
   expect(runInWords({ being_checked: { since: 1 } }).words).toBe('Being checked')
   expect(runInWords({ rests: { until: 5 } })).toMatchObject({ words: 'Rests until', until: 5 })
   expect(runInWords({ rests: { until: null } }).words).toBe('Rests')
+  expect(runInWords('waits_for_main').words).toBe('Waits for the main branch')
+  expect(runInWords({ stopped: { doing: 'writing a test' } })).toEqual({ words: 'Stopped', color: 'mut', icon: 'stopped' })
   expect(runInWords('waits_for_merge').words).toBe('Waits for your merge')
   expect(runInWords({ next: { blocked_by: ['TST-1', 'TST-2'] } }).words).toBe('Blocked by 2 issues')
   expect(runInWords({ next: { blocked_by: [] } }).words).toBe('Comes next')
@@ -140,10 +155,12 @@ test('every state of a run has words, and what is loud has a mark or a word of i
 
 test('the pieces stand by what happens with them, and an empty group isn’t there', () => {
   const all = [running('TST-1', 1, { proven: { at: 1 } }), running('TST-2', 2, { works: { since: 1 } }), running('TST-3', 3, 'waits_for_merge'), running('TST-4', 1, { next: { blocked_by: [] } })]
-  const said = (pieces: RunningPiece[], state: 'running' | 'paused' = 'running') => groupsOf(pieces, state).map(({ title, sub, pieces: its }) => [title, sub, its.map(({ issue }) => issue).join()])
+  const said = (pieces: RunningPiece[], state: 'running' | 'paused' | 'stopped' = 'running') => groupsOf(pieces, state).map(({ title, sub, pieces: its }) => [title, sub, its.map(({ issue }) => issue).join()])
   expect(said(all)).toEqual([['Working now', '2 agents, each in its own copy of the code', 'TST-2,TST-3'], ['Next', 'starts by itself', 'TST-4'], ['Done', '', 'TST-1']])
-  // Nothing starts by itself while it is paused.
-  expect(said(all, 'paused')[1]).toEqual(['Next', '', 'TST-4'])
+  // Nothing starts by itself while it is paused, and nothing is merged.
+  expect(said(all, 'paused')).toEqual([['Finishing their step', '', 'TST-2'], ['Next', 'waits until you go on', 'TST-3,TST-4'], ['Done', '', 'TST-1']])
+  expect(runInWords('waits_for_merge', 'paused')).toEqual({ words: 'To be merged', color: 'mut' })
+  expect(said([...all, running('TST-5', 2, { stopped: { doing: null } })], 'stopped')).toEqual([['Stopped, 1', 'their folders, notes and conversations are kept', 'TST-5']])
   expect(said(all.slice(0, 2))).toEqual([['Working now', '1 agent, in its own copy of the code', 'TST-2'], ['Done', '', 'TST-1']])
 })
 
@@ -152,6 +169,34 @@ test('only what has another state now is said', () => {
   expect(newsOf(before, [running('TST-1', 1, { proven: { at: 9 } }), running('TST-2', 2, { works: { since: 2 } })])).toBe('TST-1: Proven.')
   expect(newsOf(before, before)).toBe('')
   expect(newsOf(before, [running('TST-1', 1, { rests: { until: 9 } })])).toBe('TST-1: Rests.')
-  expect(leadsInWords({ name: 'a', start: 'A' }, 'paused')).toBe('A leads this, paused')
+  expect(leadsInWords({ name: 'a', start: 'A' }, 'paused')).toBe('A leads this')
+  expect(leadsInWords({ name: 'a', start: 'A' }, 'waits_for_you', [...before, running('TST-3', 1, { proven: { at: 1 } })])).toBe('A leads this, 1 of 3 proven')
+  expect(farInWords([...before, running('TST-3', 1, { proven: { at: 1 } }), running('TST-4', 1, { next: { blocked_by: [] } })])).toBe('1 is proven, 2 are being worked on, 1 is next')
   expect(leadsInWords({ name: 'a', start: 'A' }, 'finished')).toBe('A led this')
+})
+
+test('a hint that nobody asks for any more is told where it was written', () => {
+  const failed = { issue: 'TST-21', tries: [1, 2, 3].map((number) => ({ number, began_at: 0, ended_at: 0, says: '' })) }
+  expect(goneFrom(failedDraft(failed, 'hint'), undefined, undefined, failed)).toBeNull()
+  expect(goneFrom(failedDraft(failed, 'hint'), undefined, undefined)).toBe('as a hint for TST-21, which isn’t asked about any more')
+  // After one more try it is another question. And which answer was chosen is no word.
+  expect(goneFrom(failedDraft(failed, 'hint'), undefined, undefined, { ...failed, tries: failed.tries.slice(1) })).not.toBeNull()
+  expect(goneFrom(failedDraft(failed, 'way'), undefined, undefined)).toBeNull()
+  expect([1, 2, 3, 12].map(timesOf)).toEqual(['once', 'twice', 'three times', '12 times'])
+})
+
+test('times beside each other are said once where they can be', () => {
+  const at = (hour: number, minute: number, day = 29) => new Date(2026, 11, day, hour, minute).getTime()
+  const now = at(15, 45)
+  expect(fromTo(at(13, 21), at(13, 55), now)).toMatch(/^1:21 to 1:55\sPM$/)
+  expect(fromTo(at(11, 50), at(12, 10), now)).toMatch(/^11:50\sAM to 12:10\sPM$/)
+  expect(fromTo(at(13, 21, 28), at(13, 55), now)).toMatch(/^1:21\sPM to 1:55\sPM$/)
+  expect(atTime(at(13, 20), now)).toMatch(/^at 1:20\sPM$/)
+  expect(atTime(at(13, 20, 28), now)).toMatch(/^yesterday at 1:20\sPM$/)
+})
+
+test('in the frame of a yes nothing hides in a text', () => {
+  expect(allInSight('npm\u200b ci\u202e\nrm')).toBe('npm[U+200B] ci[U+202E] rm')
+  expect(allInSight('plain “words”, 🧶 and 👩\u200d💻')).toBe('plain “words”, 🧶 and 👩\u200d💻')
+  expect(allInSight('a\u3164b\u00adc')).toBe('a[U+3164]b[U+00AD]c')
 })

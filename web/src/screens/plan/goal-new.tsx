@@ -30,7 +30,7 @@ interface GoalNewProps {
   /** The store's own for a field that is there: it says what stood there when the writing began.
       So what somebody else changes meanwhile comes up as a question. */
   useField: UseGoalField
-  /** For the lines that aren't there yet. */
+  /** All drafts of the goal. The lines that aren't there yet are among them. */
   writing: Drafting
   saving: LeadSaving
   /** Whether the server has all of it. */
@@ -59,7 +59,9 @@ function One({ goal, lead, face, project, useField, writing, saving, saved, off,
   const text = useField(goalDraft(goal.id, 'text'), goal.text)
   const wishes = useNextLine()
   const asking = saving[ASK_FOR_PLAN]
-  const lacks = text.value.trim() === '' ? 'Say first what you want in the end' : goal.done_means.length === 0 ? 'Say first what “Done” means, in at least one line' : undefined
+  // What is only written here isn't what the plan would be made for.
+  const isUnsaved = saved !== 'saved' || Object.entries(writing.drafts).some(([name, draft]) => name.startsWith(`goal ${String(goal.id)} `) && draft.text.trim() !== '')
+  const lacks = text.value.trim() === '' ? 'Say first what you want in the end' : goal.done_means.length === 0 ? 'Say first what “Done” means, in at least one line' : isUnsaved ? 'Not before all that you wrote is saved' : undefined
   return (
     <Sheet
       bar={
@@ -159,6 +161,8 @@ function Means({ goal, useField, writing, saving, off, onAddLine, onTakeLine }: 
     })
     return true
   }
+  /** Esc leaves the field without sending what is in it. */
+  const isClosing = useRef(false)
   const close = (name: string) => {
     if ((writing.drafts[name]?.text ?? '').trim() === '') writing.throwAway(name)
     setEntry((now) => (now === name ? null : now))
@@ -184,7 +188,9 @@ function Means({ goal, useField, writing, saving, off, onAddLine, onTakeLine }: 
                     if (!isGoing(name) && add(name)) setEntry(free())
                   }
                   if (event.key === 'Escape') {
+                    isClosing.current = true
                     adds.current?.focus()
+                    isClosing.current = false
                     close(name)
                   }
                 }}
@@ -203,6 +209,7 @@ function Means({ goal, useField, writing, saving, off, onAddLine, onTakeLine }: 
                     value={text}
                     onChange={(now) => { writing.write(name, oneLine(now)) }}
                     onBlur={() => {
+                      if (isClosing.current) return
                       if (!add(name)) close(name)
                       else setEntry((now) => (now === name ? null : now))
                     }}

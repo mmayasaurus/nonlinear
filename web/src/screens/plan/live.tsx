@@ -1,13 +1,14 @@
 import { Icon } from '../../icons/icon.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
-import { Lasting, useClock, When } from '../../parts/ago.tsx'
+import { Lasting, useClock } from '../../parts/ago.tsx'
 import { useNextLine } from '../../parts/lines.ts'
 import { Leads } from '../../parts/link.tsx'
+import { Words } from '../../parts/long-words.tsx'
 import { Title } from '../../parts/title.tsx'
 import { statusOf } from '../issues/words.tsx'
 import type { Known } from '../issues/view.ts'
 import type { LiveIssue } from './made-of.ts'
-import { calledIn, stateOf } from './words.ts'
+import { atTime, calledIn, stateOf } from './words.ts'
 
 export interface IssuesHere {
   /** An issue as it is now. Nothing if the window doesn't know it, or not yet. */
@@ -24,12 +25,23 @@ const LATELY = 10 * 60_000
 export function Live({ ids, said, issueOf, hrefOf, known }: IssuesHere & { ids: readonly string[]; said: number }) {
   const isOld = useClock((now) => now - said > LATELY)
   const list = useNextLine()
-  const rows = ids.flatMap((id) => issueOf(id) ?? [])
+  const when = useClock((now) => atTime(said, now))
+  const rows = ids.map((id) => ({ id, row: issueOf(id) }))
+  const found = rows.filter(({ row }) => row).length
   if (rows.length === 0) return null
   return (
     <li className="lead-live">
       <ul ref={list} aria-label="How it is now">
-        {rows.map((row) => {
+        {rows.map(({ id, row }) => {
+          // It isn't the same line any more: what could be pressed in it is gone.
+          if (!row) {
+            return (
+              <li key={`${id} gone`} data-key={`${id} gone`} className="lead-live-gone">
+                <strong><Words>{id}</Words></strong>
+                <span>Not found here</span>
+              </li>
+            )
+          }
           const { words, since, color } = stateOf(row, statusOf(row, known))
           return (
             <li key={row.id} data-key={row.id}>
@@ -48,10 +60,10 @@ export function Live({ ids, said, issueOf, hrefOf, known }: IssuesHere & { ids: 
           )
         })}
       </ul>
-      {isOld && (
+      {isOld && found > 0 && (
         <p className="lead-old">
           <Icon name="away" size={15} />
-          <span>Said at <When at={said} form="time" />. {rows.length === 1 ? 'The line above shows how it is now.' : 'The lines above show how they are now.'}</span>
+          <span>Said {when}. {found === 1 ? 'The line above shows how it is now.' : 'The lines above show how they are now.'}</span>
         </p>
       )}
     </li>

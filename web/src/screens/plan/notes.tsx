@@ -1,4 +1,4 @@
-import { useId, type KeyboardEvent } from 'react'
+import { useId, useState, type KeyboardEvent } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
 import { textOf, type Drafting, type Sending } from '../../parts/drafts.ts'
@@ -10,6 +10,7 @@ import { Refused } from '../../parts/refused.tsx'
 import { Tick } from '../../parts/tick.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { Bar, Sheet, SheetHead } from './frame.tsx'
+import { Long } from './offer.tsx'
 import type { FoundInNotes, NotesTaken, NotesView } from './made-of.ts'
 import { foundInWords, noteDraft, oneLine, type LeadName } from './words.ts'
 
@@ -42,7 +43,9 @@ function List({ notes, lead, face, project, writing, sending, off, onMake, onNot
   const titleOf = ({ key, title }: FoundInNotes) => textOf(writing, noteDraft(offer, 'title', key), title).trim() || title
   const taken = found.filter(isTicked)
   const count = taken.length
-  const isBusy = sending?.isSaving ?? false
+  /** The server has them, and the page doesn't show so yet. */
+  const [isMade, setMade] = useState(false)
+  const isBusy = (sending?.isSaving ?? false) || isMade
   const make = () => {
     if (count === 0 || isBusy || off !== undefined) return
     const typed = found.flatMap(({ key }) => {
@@ -51,6 +54,7 @@ function List({ notes, lead, face, project, writing, sending, off, onMake, onNot
       return text === undefined ? [] : [[name, text] as const]
     })
     onMake(taken.map((one) => ({ key: one.key, title: titleOf(one) })), () => {
+      setMade(true)
       for (const [name, text] of typed) writing.putAway(name, text)
       for (const { key } of found) writing.throwAway(noteDraft(offer, 'tick', key))
     })
@@ -116,7 +120,7 @@ function Note({ note, isTicked, title, off, onTick, onTitle }: NoteProps) {
       <Tick label={`Make an issue of “${title.trim() || note.title}”`} hideLabel isSelected={isTicked} off={off} onChange={onTick} />
       <div className="lead-line-words" onKeyDown={toNext}>
         <Field label="Title" hideLabel look="bare" lines={1} placeholder={note.title} aria-describedby={sentence} off={off} value={title} onChange={onTitle} />
-        <p id={sentence}><Words>{`“${note.sentence}”`}</Words></p>
+        <p id={sentence}><Long>{note.sentence}</Long></p>
       </div>
       {first && (
         <p className="lead-line-note">

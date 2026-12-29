@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { priorities, PriorityMark, priorityName, StatusMark } from '../../icons/marks.tsx'
 import { When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -7,6 +7,7 @@ import { useGoesAway } from '../../parts/hanging.ts'
 import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Refused } from '../../parts/refused.tsx'
+import { UndoAll } from '../history/history.tsx'
 import { UndoChanged, type ChangedSince } from '../history/undo-changed.tsx'
 import type { Did, DidLine } from './made-of.ts'
 import { changeInWords, undoOf } from './words.ts'
@@ -28,8 +29,14 @@ export interface Undoing {
   faceOf: (name: string) => string | null
 }
 
+/** For the `returnTo` of a question about a line whose button is gone by then. */
+const lineOf = (event: number) => () => document.querySelector<HTMLElement>(`.lead-did [data-event="${String(event)}"]`)
+
 interface ChangedProps extends Undoing {
   did: Did
+  /** All that the same message tells of, this one too. One call can change several issues. */
+  all: readonly Did[]
+  titleOf: (issue: string) => string
   /** What it changed: the kind of its status, and where it is. Nothing if the window doesn't know. */
   issue: { kind: string; href: string } | undefined
   /** What the orchestrator is called. */
@@ -38,9 +45,17 @@ interface ChangedProps extends Undoing {
 }
 
 /** What it really changed, line by line, each with its "Undo". */
-export function Changed({ did: { issue: id, at, lines }, issue, who, off, ...undoing }: ChangedProps) {
+export function Changed({ did: { issue: id, at, lines }, all, titleOf, issue, who, off, ...undoing }: ChangedProps) {
   const { changed, saving, onUndo, onKeep, ownerName, faceOf } = undoing
-  const asks = changed && lines.some(({ event }) => event === changed.event) ? changed : undefined
+  // Once somebody else has taken it back, there is nothing left to ask.
+  const asks = changed && lines.some(({ event, undone }) => event === changed.event && !undone) ? changed : undefined
+  const everything = all.flatMap((one) => one.lines)
+  /** The line whose undo takes back something of another issue too. The question stays here when
+      it closes: only so the focus finds its way back. */
+  const [asking, setAsking] = useState<{ event: number; isOpen: boolean } | null>(null)
+  const asked = lines.find(({ event }) => event === asking?.event)
+  const goAlong = asked ? everything.filter((one) => one.can_undo && one.step === asked.step) : []
+  const close = () => { setAsking((now) => now && { ...now, isOpen: false }) }
   return (
     <li className="lead-did">
       <section aria-label={`What ${who} changed`}>
@@ -57,20 +72,51 @@ export function Changed({ did: { issue: id, at, lines }, issue, who, off, ...und
           <When at={at} />
         </h3>
         <ul>
-          {lines.map((line) => (
-            <Line key={line.event} line={line} undo={undoOf(line, lines)} sending={saving[undoPlace(line.event)]} isAsked={asks !== undefined} off={off} onUndo={() => { onUndo(line.event, null) }} />
-          ))}
+          {lines.map((line) => {
+            const undo = undoOf(line, lines, everything)
+            return (
+              <Line
+                key={line.event}
+                {...{ line, undo, off }}
+                sending={saving[undoPlace(line.event)]}
+                isAsked={asks !== undefined}
+                onUndo={() => {
+                  if ('asks' in undo && undo.asks) setAsking({ event: line.event, isOpen: true })
+                  else onUndo(line.event, null)
+                }}
+              />
+            )
+          })}
         </ul>
       </section>
       {asks && (
         <UndoChanged
           isOpen
+          returnTo={lineOf(asks.event)}
           since={asks.since}
           shown={asks.shown}
           {...{ ownerName, faceOf, onKeep, off }}
           onPutBack={(shown) => { onUndo(asks.event, shown) }}
           isGoing={saving[undoPlace(asks.event)]?.isSaving ?? false}
           refused={saving[undoPlace(asks.event)]?.refused ?? null}
+        />
+      )}
+      {asked && (
+        <UndoAll
+          isOpen={asking?.isOpen === true && !asked.undone}
+          isPlain
+          isWhole
+          isOfOne={false}
+          line={asked}
+          goes={{ others: goAlong.length - 1, isAll: true, isCut: false }}
+          issues={[...new Set(goAlong.flatMap((one) => one.issue ?? []))].map((one) => ({ id: one, title: titleOf(one) }))}
+          onClose={close}
+          onUndo={() => {
+            close()
+            onUndo(asked.event, null)
+          }}
+          returnTo={lineOf(asked.event)}
+          off={off}
         />
       )}
     </li>
@@ -99,7 +145,7 @@ function Line({ line, undo, sending, isAsked, off, onUndo }: LineProps) {
   )
   return (
     // It has the focus for the moment after its button went: never the button of another line.
-    <li ref={row} tabIndex={-1} data-back={line.undone || undefined}>
+    <li ref={row} tabIndex={-1} data-event={line.event} data-back={line.undone || undefined}>
       <div className="lead-did-line">
         <span className="lead-did-words">
           <Words>{says}</Words>

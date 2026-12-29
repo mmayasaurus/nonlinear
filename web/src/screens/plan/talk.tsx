@@ -7,6 +7,7 @@ import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { AllOff } from '../../parts/off.tsx'
+import { questionOf } from '../../parts/question.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import type { ChatSaid } from '../../wire/ChatSaid.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
@@ -18,9 +19,9 @@ import {
 import { Changed, type Undoing } from './changed.tsx'
 import { Live, type IssuesHere } from './live.tsx'
 import type { BelowAll } from './made-of.ts'
-import { Asks, Offer, Step } from './offer.tsx'
+import { Asks, Offer, Rests, Step } from './offer.tsx'
 import { PageHeadTabs, type PageTab } from './tabs.tsx'
-import { ask, intoLine, type LeadName } from './words.ts'
+import { ask, cut, intoLine, type LeadName } from './words.ts'
 import './plan.css'
 
 /** The draft that says which issue the next message is about, among those of the chat. */
@@ -140,7 +141,7 @@ function One({ lead, face, project, chat: { page, models, accounts, more = {}, m
       <header className={place.is === 'plan' ? 'lead-head lead-head-plan' : 'lead-head'}>
         <Portrait name={lead.start} face={face} size={place.is === 'plan' ? 32 : 21} silent />
         <h2><Words>{lead.start}</Words></h2>
-        {place.is === 'beside' && <span className="lead-leads">leads <Words>{project}</Words></span>}
+        {place.is === 'beside' && <span className="lead-leads">leads <span><Words>{project}</Words></span><span>this project</span></span>}
         <span className="lead-panes">
           {place.is === 'plan' ? (
             <>
@@ -174,11 +175,12 @@ function One({ lead, face, project, chat: { page, models, accounts, more = {}, m
               const card = { lead, face, off, returnTo: field }
               return [
                 <Said key={one.id} one={one} model={lead.start} waitsFor={waitsFor} isLast={one === last} pictureOf={pictureOf} />,
+                ...(its?.rests ?? []).map((line) => <Rests key={`rests ${line.key}`} line={line} />),
                 ...(its?.steps ?? []).map((step) => <Step key={`step ${step.key}`} step={step} />),
                 its?.issues && <Live key={`${String(one.id)} issues`} ids={its.issues} said={one.at} {...here} />,
                 ...(its?.did ?? []).map((did, i) => {
                   const row = did.issue === null ? undefined : issueOf(did.issue)
-                  return <Changed key={`${String(one.id)} did ${String(did.lines[0]?.event ?? i)}`} {...undoing} did={did} who={lead.name} off={off} issue={row && { kind: row.status_kind, href: hrefOf(row.id) }} />
+                  return <Changed key={`${String(one.id)} did ${String(did.lines[0]?.event ?? i)}`} {...undoing} did={did} all={its?.did ?? []} titleOf={(id) => issueOf(id)?.title ?? ''} who={lead.name} off={off} issue={row && { kind: row.status_kind, href: hrefOf(row.id) }} />
                 }),
                 ...(its?.offers ?? []).map((offer) => (
                   <Offer
@@ -205,7 +207,7 @@ function One({ lead, face, project, chat: { page, models, accounts, more = {}, m
           </div>
         </div>
       </div>
-      <Heard said={said} name={lead.start} />
+      <Heard said={said} below={below} name={lead.start} />
 
       <div className="chat-nos">
         {nos.map(([what, no], i) => <Refused key={i} what={what}>{no}</Refused>)}
@@ -281,8 +283,16 @@ const aModel = {
   sinceThen: (has: ModelView | undefined, no: ModelView | undefined, now: ModelView | undefined) => (now?.id === no?.id ? has : now),
 }
 
-/** VoiceOver hears an answer once, when it is whole. */
-function Heard({ said, name }: { said: readonly ChatSaid[]; name: string }) {
+/** What came to somebody who has to press something, by a key for each: a question, or an offer. */
+const comingOf = (below: BelowAll, name: string) =>
+  Object.values(below).flatMap(({ asks = [], offers = [] }) => [
+    ...asks.flatMap(({ id, answer, question }) => (answer === null ? [[`ask ${String(id)}`, `${name} asks you: ${cut(questionOf(question).asked, 300)}`] as const] : [])),
+    // The list of notes stands on the page of the plan, which says so by itself.
+    ...offers.flatMap((offer) => (offer.state === 'open' && !('make_issues' in offer.what) ? [[`offer ${String(offer.id)}`, `${name} offers something: ${offer.words.button}.`] as const] : [])),
+  ])
+
+/** VoiceOver hears an answer once, when it is whole, and that there is something to press below it. */
+function Heard({ said, below, name }: { said: readonly ChatSaid[]; below: BelowAll; name: string }) {
   const last = said.findLast(({ by }) => by === 'model')
   const [was, setWas] = useState(last)
   const [words, setWords] = useState('')
@@ -291,7 +301,15 @@ function Heard({ said, name }: { said: readonly ChatSaid[]; name: string }) {
     if (last?.state === 'coming' && was?.id !== last.id) setWords(`${name} is writing.`)
     else if (last && was?.id === last.id && was.state === 'coming' && last.state !== 'coming') setWords(`${name}: ${plainWords(last.words)}`)
   }
-  return <p className="unseen" role="status">{words}</p>
+  const [hadBelow, setHadBelow] = useState(below)
+  if (hadBelow !== below) {
+    setHadBelow(below)
+    const had = new Set(comingOf(hadBelow, name).map(([key]) => key))
+    const came = comingOf(below, name).flatMap(([key, says]) => (had.has(key) ? [] : says))
+    // In the same moment as an answer it stands behind that.
+    if (came.length > 0) setWords((now) => (was !== last && now !== '' ? `${now} ${came.join(' ')}` : came.join(' ')))
+  }
+  return <p className="unseen lead-heard" role="status">{words}</p>
 }
 
 interface AboutIssueProps {

@@ -1,5 +1,7 @@
 import type { ReactNode, Ref } from 'react'
 import { Button } from '../../parts/button.tsx'
+import type { ChatWriting } from './from-chats.ts'
+import { ABOUT, askAbout, goToLine } from './talk.tsx'
 import './plan.css'
 
 /** A page with the panel beside it. In a small window there is no room for both, and the panel
@@ -16,9 +18,23 @@ export function Beside({ children, panel }: { children: ReactNode; panel: ReactN
 
 interface AskAboutProps {
   isOpen: boolean
-  /** On the page of an issue its number goes into the line: `askAbout`. */
+  /** `pressAsk`. */
   onPress: () => void
   ref?: Ref<HTMLButtonElement>
+}
+
+/** What a press on "Ask about this" does. `issue`: that of the page, or `null`. If the panel is open
+    and the line is about another issue, or about none, the press asks about this one. Only the next
+    one closes. */
+export function pressAsk({ isOpen, issue, writing, onOpen, onClose }: { isOpen: boolean; issue: string | null; writing: Pick<ChatWriting, 'write' | 'drafts'>; onOpen: () => void; onClose: () => void }) {
+  const isAsked = issue === null || writing.drafts[ABOUT]?.text === issue
+  if (isOpen && isAsked) {
+    onClose()
+    return
+  }
+  if (issue !== null) askAbout(writing, issue)
+  if (!isOpen) onOpen()
+  goToLine()
 }
 
 /** Opens the panel, and closes it again. For the head of a project and of an issue. */

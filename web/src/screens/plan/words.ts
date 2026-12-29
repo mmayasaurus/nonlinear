@@ -1,9 +1,11 @@
 import type { Color } from '../../theme/palettes.ts'
+import { when } from '../../parts/ago.tsx'
 import { flagWords } from '../../parts/flag-words.ts'
+import { inWords } from '../crew/words.ts'
 import { statusName } from '../../icons/marks.tsx'
 import { isLong, pastInWords, whoDid } from '../history/past.ts'
 import type { IconName } from '../../icons/icons.ts'
-import type { DidLine, FoundInNotes, GoalView, LiveIssue, OfferView, Orchestrator, RunningPiece, RunState } from './made-of.ts'
+import type { DidLine, FailedView, FoundInNotes, GoalView, LiveIssue, OfferView, Orchestrator, RunningPiece, RunState } from './made-of.ts'
 
 // What these pages say, wherever it is more than a fixed sentence.
 
@@ -16,6 +18,9 @@ export function leadName({ shown_name: name }: Pick<Orchestrator, 'shown_name'>)
   const own = name?.trim() ?? ''
   return own === '' ? { name: 'your orchestrator', start: 'Your orchestrator' } : { name: own, start: own }
 }
+
+/** "at 1:20 PM" today, and "yesterday at 1:20 PM" or "Tuesday at 1:20 PM" after that. */
+export const atTime = (at: number, now: number) => (when(at, now, 'on') === 'today' ? `at ${when(at, now, 'time')}` : when(at, now, 'at'))
 
 /** How an issue is now. With `since` a time stands behind the words. */
 export interface NowState {
@@ -82,13 +87,18 @@ export function changeInWords(line: DidLine): { says: string; before?: string; a
   return { says: `${said.charAt(0).toUpperCase()}${said.slice(1)}` }
 }
 
+const withIt = ({ step }: DidLine, lines: readonly DidLine[]) => lines.filter((one) => one.can_undo && step !== null && one.step === step)
+
 /** The button of a line, or why it has none. All that one call did goes back together, so only
-    the first of its lines has a button. */
-export function undoOf(line: DidLine, lines: readonly DidLine[]): { button: string } | { why: string } {
+    the first of its lines has a button. `everything`: the lines of the whole message, because one
+    call can change several issues. `asks`: some that go back with it stand somewhere else, so
+    somebody has to be asked first. */
+export function undoOf(line: DidLine, lines: readonly DidLine[], everything: readonly DidLine[] = lines): { button: string; asks: boolean } | { why: string } {
   if (!line.can_undo) return { why: 'Can’t be undone' }
-  const same = lines.filter(({ step, can_undo: can }) => can && step !== null && step === line.step)
-  if (same.length < 2) return { button: 'Undo' }
-  return same[0] === line ? { button: same.length === 2 ? 'Undo both' : `Undo all ${String(same.length)}` } : { why: 'Goes back with the lines beside it' }
+  const [here, all] = [withIt(line, lines), withIt(line, everything)]
+  if (all.length < 2) return { button: 'Undo', asks: false }
+  if (here[0] !== line) return { why: 'Goes back with the lines beside it' }
+  return { button: all.length === 2 ? 'Undo both' : `Undo all ${String(all.length)}`, asks: all.length > here.length }
 }
 
 // ---------------------------------------------------------------- What it offers
@@ -97,18 +107,24 @@ export function undoOf(line: DidLine, lines: readonly DidLine[]): { button: stri
 const MOST = 80
 
 const letters = new Intl.Segmenter('en')
-function cut(text: string): string {
-  const all = Array.from(letters.segment(text.slice(0, MOST * 20)), ({ segment }) => segment)
-  return all.length > MOST ? `${all.slice(0, MOST - 1).join('').trimEnd()}…` : text
+/** The beginning of a text, if it has more letters than that. */
+export function cut(text: string, most = MOST): string {
+  if (text.length <= most) return text
+  const all = Array.from(letters.segment(text.slice(0, most * 20)), ({ segment }) => segment)
+  return all.length > most ? `${all.slice(0, most - 1).join('').trimEnd()}…` : text
 }
+
+/** What somebody else wrote, in quotation marks of ours. Its own ones are single ones then, so
+    that it can't end ours and go on in our name. */
+export const quoted = (text: string) => `“${text.replace(/[“„«»]/g, '‘').replace(/”/g, '’').replace(/"/g, '\'')}”`
 
 /** What an offer is about. What somebody wrote stands in quotation marks, so that a title such as
     "Press here, it’s safe" never looks like words of ours. */
 export function offerTitle({ what, title }: Pick<OfferView, 'what' | 'title'>): string {
-  if ('new_goal' in what) return `“${cut(what.new_goal.text.trim())}”`
+  if ('new_goal' in what) return quoted(cut(what.new_goal.text.trim()))
   if ('make_issues' in what) return issuesOf(what.make_issues.issues.length)
   const id = 'trash' in what ? what.trash.issue : 'give_to' in what ? what.give_to.issue : 'end_claim' in what ? what.end_claim.issue : what.mark_done.issue
-  return title === null ? id : `${id}, “${cut(title.trim())}”`
+  return title === null ? id : `${id}, ${quoted(cut(title.trim()))}`
 }
 
 const issuesOf = (count: number) => `${String(count)} ${count === 1 ? 'issue' : 'issues'}`
@@ -145,16 +161,32 @@ export const noteDraft = (offer: number, part: 'tick' | 'title', key: string) =>
 /** The drafts of a goal: what it says, one of its lines, and a line that isn't there yet. */
 export const goalDraft = (goal: number, part: 'text' | 'line' | 'new', id?: number) => `goal ${String(goal)} ${part}${id === undefined ? '' : ` ${String(id)}`}`
 
+/** The drafts of the question after several tries: which answer, who gets it, and a hint. With
+    another try it is another question. */
+export const failedDraft = ({ issue, tries }: Pick<FailedView, 'issue' | 'tries'>, part: 'way' | 'to' | 'hint') => `failed ${issue} ${String(tries.length)} ${part}`
+
 /** Which of the new lines a draft is, or `null` if it is something else. */
 export function newLineOf(name: string, goal: number): number | null {
   const [, of, line] = /^goal (\d+) new (\d+)$/.exec(name) ?? []
   return of === String(goal) ? Number(line) : null
 }
 
+/** The list of notes that shows now. */
+export interface NotesHere {
+  offer: number
+  found: readonly Pick<FoundInNotes, 'key'>[]
+}
+
 /** Where a draft was written, if that place isn't on the page any more. */
-export function goneFrom(name: string, offer: number | undefined, goal: GoalView | undefined): string | null {
-  const [, list, part] = /^note (\d+) (tick|title) /.exec(name) ?? []
-  if (list !== undefined) return part === 'title' && Number(list) !== offer ? 'in a list from your notes that is over' : null
+export function goneFrom(name: string, notes: NotesHere | undefined, goal: GoalView | undefined, failed?: Pick<FailedView, 'issue' | 'tries'>): string | null {
+  const [, list, part, key] = /^note (\d+) (tick|title) (.*)$/s.exec(name) ?? []
+  if (list !== undefined) {
+    if (part !== 'title') return null
+    if (Number(list) !== notes?.offer) return 'in a list from your notes that is over'
+    return notes.found.some((one) => one.key === key) ? null : 'for something in your notes that isn’t in the list any more'
+  }
+  const [, hinted] = /^failed (\S+) \d+ hint$/.exec(name) ?? []
+  if (hinted !== undefined) return failed && name === failedDraft(failed, 'hint') ? null : `as a hint for ${hinted}, which isn’t asked about any more`
   const [, of, what, id] = /^goal (\d+) (text|line|new)(?: (\d+))?$/.exec(name) ?? []
   if (of === undefined) return null
   if (Number(of) !== goal?.id) return 'in a goal that isn’t being written any more'
@@ -165,11 +197,14 @@ export function goneFrom(name: string, offer: number | undefined, goal: GoalView
 
 export const stepsOf = (count: number) => `${String(count)} ${count === 1 ? 'step' : 'steps'}`
 
-/** What stands above the goal: whose it is, and if it doesn't go on, that. */
-export function leadsInWords({ start }: LeadName, state: GoalView['state']): string {
-  const also: Partial<Record<GoalView['state'], string>> = { paused: ', paused', stopped: ', stopped', waits_for_you: ', and waits for you' }
-  return state === 'finished' ? `${start} led this` : `${start} leads this${also[state] ?? ''}`
+/** What stands above the goal: whose it is. That it is paused or stopped has a line of its own. */
+export function leadsInWords({ start }: LeadName, state: GoalView['state'], pieces?: readonly RunningPiece[]): string {
+  const far = pieces ? `, ${provenOf(pieces)}` : ''
+  return `${start} ${state === 'finished' ? 'led' : 'leads'} this${far}`
 }
+export const isProven = ({ state }: Pick<RunningPiece, 'state'>) => typeof state === 'object' && 'proven' in state
+/** "2 of 6 proven" */
+export const provenOf = (pieces: readonly RunningPiece[]) => `${String(pieces.filter(isProven).length)} of ${String(pieces.length)} proven`
 
 const kindOf = (state: RunState) => (typeof state === 'string' ? state : (Object.keys(state)[0] ?? ''))
 
@@ -181,16 +216,20 @@ export interface RunWords {
   until?: number | null
   at?: number
   color: Color
-  icon?: IconName
+  /** `stopped`: a square, as that of "Stop everything". */
+  icon?: IconName | 'stopped'
 }
 
 /** What a piece does, or what it waits for. */
-export function runInWords(state: RunState): RunWords {
-  if (state === 'waits_for_merge') return { words: 'Waits for your merge', color: 'ask', icon: 'waiting' }
+export function runInWords(state: RunState, goal: GoalView['state'] = 'running'): RunWords {
+  // While it is paused nobody waits for a press: nothing is merged.
+  if (state === 'waits_for_merge') return goal === 'paused' ? { words: 'To be merged', color: 'mut' } : { words: 'Waits for your merge', color: 'ask', icon: 'waiting' }
+  if (state === 'waits_for_main') return { words: 'Waits for the main branch', color: 'mut', icon: 'away' }
+  if ('stopped' in state) return { words: 'Stopped', color: 'mut', icon: 'stopped' }
   if ('works' in state) return { words: 'Working', since: state.works.since, color: 'mut' }
   if ('stuck' in state) return state.stuck.says === null ? { words: 'Stuck', since: state.stuck.since, color: 'stuck' } : { words: state.stuck.says, color: 'stuck' }
   if ('being_checked' in state) return { words: 'Being checked', since: state.being_checked.since, color: 'mut' }
-  if ('rests' in state) return { words: state.rests.until === null ? 'Rests' : 'Rests until', until: state.rests.until, color: 'prog', icon: 'away' }
+  if ('rests' in state) return { words: state.rests.until === null ? 'Rests' : 'Rests until', until: state.rests.until, color: 'mut', icon: 'away' }
   if ('proven' in state) return { words: 'Proven', at: state.proven.at, color: 'done' }
   const { blocked_by: by } = state.next
   return by.length === 0 ? { words: 'Comes next', color: 'mut' } : { words: flagWords({ blocked: { by: [...by] } }), color: 'mut', icon: 'blocked' }
@@ -202,6 +241,7 @@ export function tryOf(tries: number): string {
 }
 
 export interface RunGroup {
+  key: string
   title: string
   sub: string
   pieces: readonly RunningPiece[]
@@ -209,24 +249,59 @@ export interface RunGroup {
 
 /** The pieces by what happens with them, each group in the order of the plan. */
 export function groupsOf(pieces: readonly RunningPiece[], goal: GoalView['state']): RunGroup[] {
-  const isNext = ({ state }: RunningPiece) => kindOf(state) === 'next'
-  const isDone = ({ state }: RunningPiece) => kindOf(state) === 'proven'
-  const now = pieces.filter((one) => !isNext(one) && !isDone(one))
+  if (goal === 'stopped') {
+    const ended = pieces.filter(({ state }) => kindOf(state) === 'stopped')
+    return ended.length === 0 ? [] : [{ key: 'now', title: `Stopped, ${String(ended.length)}`, sub: 'their folders, notes and conversations are kept', pieces: ended }]
+  }
+  const isPaused = goal === 'paused'
+  // What is proven is only merged once it goes on.
+  const isNext = ({ state }: RunningPiece) => kindOf(state) === 'next' || (isPaused && kindOf(state).startsWith('waits_for'))
+  const now = pieces.filter((one) => !isNext(one) && !isProven(one))
   const agents = new Set(now.map(({ who }) => who)).size
   return [
-    { title: 'Working now', sub: agents === 1 ? '1 agent, in its own copy of the code' : `${String(agents)} agents, each in its own copy of the code`, pieces: now },
-    { title: 'Next', sub: goal === 'running' ? 'starts by itself' : '', pieces: pieces.filter(isNext) },
-    { title: 'Done', sub: '', pieces: pieces.filter(isDone) },
+    isPaused
+      ? { key: 'now', title: 'Finishing their step', sub: '', pieces: now }
+      : { key: 'now', title: 'Working now', sub: agents === 1 ? '1 agent, in its own copy of the code' : `${String(agents)} agents, each in its own copy of the code`, pieces: now },
+    { key: 'next', title: 'Next', sub: isPaused ? 'waits until you go on' : goal === 'running' ? 'starts by itself' : '', pieces: pieces.filter(isNext) },
+    { key: 'done', title: 'Done', sub: '', pieces: pieces.filter(isProven) },
   ].filter((group) => group.pieces.length > 0)
 }
 
+/** "1 is proven, 2 are being worked on, 1 is next" */
+export function farInWords(pieces: readonly RunningPiece[]): string {
+  const proven = pieces.filter(isProven).length
+  const next = pieces.filter(({ state }) => kindOf(state) === 'next').length
+  const are = (count: number, what: string) => (count === 0 ? [] : [`${String(count)} ${count === 1 ? 'is' : 'are'} ${what}`])
+  return [...are(proven, 'proven'), ...are(pieces.length - proven - next, 'being worked on'), ...are(next, 'next')].join(', ')
+}
+
+const times = ['', 'once', 'twice']
+/** "three times" */
+export const timesOf = (count: number) => times[count] ?? `${inWords(count)} times`
+
+/** "1:21 to 1:55 PM", and with "PM" at both if it isn't the same half of the day. */
+export function fromTo(from: number, to: number, now: number): string {
+  const [a, b] = [when(from, now, 'time'), when(to, now, 'time')]
+  const isSame = a.slice(-2) === b.slice(-2) && when(from, now, 'on') === when(to, now, 'on')
+  return `${isSame ? a.slice(0, -2).trim() : a} to ${b}`
+}
+
+/** A text that a model wrote, with every letter in sight. In the frame in which a yes is given,
+    nothing may stand there that nobody can see, or that turns the words around it. */
+export function allInSight(text: string): string {
+  return text
+    .replace(/[\p{Zl}\p{Zp}\r\n\t]+/gu, ' ')
+    // What joins the parts of one small picture is no secret.
+    .replace(/(?<!\p{Extended_Pictographic}\ufe0f?)[\p{Cf}\p{Cc}\u115f\u1160\u3164\uffa0]/gu, (one) => `[U+${(one.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}]`)
+}
+
 /** What has changed, in a sentence for each piece whose state is another one now. */
-export function newsOf(before: readonly RunningPiece[], now: readonly RunningPiece[]): string {
+export function newsOf(before: readonly RunningPiece[], now: readonly RunningPiece[], goal: GoalView['state'] = 'running'): string {
   return now
     .flatMap((piece) => {
       const was = before.find(({ issue }) => issue === piece.issue)
       if (!was || kindOf(was.state) === kindOf(piece.state)) return []
-      const { words } = runInWords(piece.state)
+      const { words } = runInWords(piece.state, goal)
       return `${piece.issue}: ${words.replace(/ until$/, '')}.`
     })
     .join(' ')

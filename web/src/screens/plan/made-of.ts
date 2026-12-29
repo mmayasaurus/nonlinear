@@ -36,17 +36,35 @@ export interface Did {
   lines: DidLine[]
 }
 
+/** What happened, for its mark. */
+export type Does =
+  | 'read' | 'started' | 'sent_back' | 'asked' | 'checked' | 'merged' | 'held' | 'paused' | 'stopped' | 'said_yes' | 'wrote_plan'
+
 /** What it did beside talking: read something, started somebody. `href`: what it is about. */
 export interface StepLine {
   key: string
-  does: 'read' | 'started' | 'sent_back' | 'asked' | 'checked'
+  does: Does
   text: string
   at: number
   href: string | null
 }
 
+/** Somebody rests because an allowance is used up. Nonlinear says that, not the orchestrator. */
+export interface RestLine {
+  key: string
+  /** The name of whoever rests. */
+  who: string
+  /** `null`: nobody knows. */
+  until: number | null
+  /** Which allowance, as a whole sentence. */
+  why: string
+  /** The issue that it keeps meanwhile. */
+  issue: string | null
+}
+
 /** What stands below one message. */
 export interface Below {
+  rests?: readonly RestLine[]
   /** The issues that it speaks of, by their IDs. */
   issues?: readonly string[]
   steps?: readonly StepLine[]
@@ -132,7 +150,14 @@ export interface GoalView {
   done_means: readonly { id: number; text: string }[]
   wishes: readonly WishView[]
   state: 'draft' | 'waits_for_yes' | 'running' | 'paused' | 'stopped' | 'waits_for_you' | 'finished'
+  /** When the owner paused it. */
+  paused_at?: number | null
+  /** What the stop did, from the moment on in which it was pressed. */
+  stopped?: StoppedView | null
 }
+
+/** Who does something in a plan: the number of somebody in the crew, or the owner. */
+export type Doer = number | 'owner'
 
 /** One issue of a plan. Before the yes it is no issue yet. */
 export interface PieceView {
@@ -141,8 +166,22 @@ export interface PieceView {
   done_means: readonly string[]
   /** The keys of those that come before it. */
   after: readonly string[]
-  /** The number of whoever does it. */
-  who: number
+  who: Doer
+  /** Never whoever does it. `null`: only the checks that a program does. */
+  checked_by?: Doer | null
+}
+
+/** One difference from the plan that the owner said yes to. */
+export interface PlanChange {
+  key: string
+  /** The title of the step. */
+  title: string
+  /** The orchestrator's own words. */
+  why: string
+  what:
+    | { new_step: { who: Doer; checked_by: Doer | null; done_means: readonly string[] } }
+    | { who: { was: Doer; now: Doer } }
+    | { done_means: { was: string; now: string } }
 }
 
 export interface PlanView {
@@ -157,12 +196,43 @@ export interface PlanView {
   least: { account: string; left: number; window: string } | null
 }
 
+/** What a yes covers, in one repository. */
+export interface Covers {
+  /** `null`: no limit. */
+  at_once: number | null
+  /** What an agent may do without asking. */
+  free: 'asks_all' | 'in_its_copy' | 'everything'
+  /** Where its programs may get something on the internet. */
+  addresses: readonly string[]
+  merge: 'owner_presses' | 'by_itself'
+  /** Whether it answers comments of programs on its own pull requests. */
+  answers: boolean
+  /** `null`: until the goal is done. */
+  yes_days: number | null
+}
+
+/** A plan as the frame shows it in which the yes is given. The seal is over everything in it. */
+export interface PlanShown {
+  goal: GoalView
+  plan: PlanView
+  seal: string
+  covers: Covers
+  /** The command that gets a new copy of the code ready. */
+  ready: string | null
+  /** What similar plans used, in percent of one week. */
+  used: { steps: number; percent: number } | null
+}
+
 export type RunState =
   | { works: { since: number } }
   | { stuck: { since: number; says: string | null } }
   | { being_checked: { since: number } }
   | { rests: { until: number | null } }
   | 'waits_for_merge'
+  /** It is proven, and nothing is merged while the main branch fails. */
+  | 'waits_for_main'
+  /** `doing`: in the middle of what. */
+  | { stopped: { doing: string | null } }
   | { next: { blocked_by: readonly string[] } }
   | { proven: { at: number } }
 
@@ -172,7 +242,7 @@ export interface RunningPiece {
   title: string
   /** Its status, as `status_kind` of a row. */
   status_kind: string
-  who: number
+  who: Doer
   /** What it runs on. */
   model: string
   /** Which try this is, from 1 on. */
@@ -182,4 +252,87 @@ export interface RunningPiece {
   state: RunState
   /** Its chat while it works, and else the issue. */
   href: string
+}
+
+// ---------------------------------------------------------------- Stopped
+
+/** Somebody whom the owner opened by hand. Nonlinear can't end that, so it only asks. */
+export interface AskedToStop {
+  crew: number
+  issue: string | null
+  /** Where the owner opened it, with the word before it: "the Terminal". */
+  where: string
+  /** `null`: it hasn't heard of it yet. */
+  heard_at: number | null
+  has_stopped: boolean
+}
+
+export interface StoppedView {
+  at: number
+  /** What GitHub had already. */
+  sent_already: readonly { pull: number; issue: string | null; at: number }[]
+  not_ours: readonly AskedToStop[]
+}
+
+// ---------------------------------------------------------------- Questions with several answers
+
+/** One try that didn't work, in one line. */
+export interface TryView {
+  number: number
+  began_at: number
+  ended_at: number
+  says: string
+}
+
+/** After so many tries nobody works on an issue any more, and the owner decides. */
+export interface FailedView {
+  issue: string
+  title: string
+  /** Who tried it last. */
+  who: number
+  tries: readonly TryView[]
+  /** The orchestrator's hint for one more try. */
+  hint: string | null
+  /** Who else could do it, and why, as a sentence. */
+  suggest: { who: number; why: string } | null
+  /** Its example of what could be asked for instead. */
+  instead: string | null
+  /** The issues that wait for this one. */
+  needed_by: readonly string[]
+  /** What the orchestrator would do. */
+  would: FailedWay | null
+}
+export type FailedWay = 'again' | 'give' | 'change' | 'leave_out' | 'myself'
+export interface FailedAnswer {
+  way: FailedWay
+  /** Who gets it. Only with `give`. */
+  to: number | null
+  hint: string
+}
+
+/** The main branch fails a check, so nothing more is merged into it. */
+export interface MainFailsView {
+  /** The pull request after which it failed. */
+  since: { pull: number; at: number } | null
+  checks: readonly { name: string; says: string; href: string | null }[]
+  /** Who could mend it. */
+  mender: number | null
+  would: MainWay | null
+}
+export type MainWay = 'mend' | 'take_back' | 'myself'
+
+// ---------------------------------------------------------------- The log
+
+/** One thing that happened to a goal, who decided it, and why. */
+export interface LogLine {
+  key: string
+  at: number
+  does: Does
+  text: string
+  /** `rule`: Nonlinear itself, by a rule. */
+  by: 'lead' | 'owner' | 'rule'
+  /** The orchestrator's own words, or a sentence of Nonlinear's. */
+  why: string
+  /** What it is about. */
+  href: string | null
 }

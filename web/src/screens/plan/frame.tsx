@@ -2,10 +2,11 @@ import type { ReactNode } from 'react'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
+import { useGoesAway } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
-import type { GoalView } from './made-of.ts'
-import { goneFrom, type LeadName } from './words.ts'
+import type { FailedView, GoalView } from './made-of.ts'
+import { goneFrom, type LeadName, type NotesHere } from './words.ts'
 import './plan.css'
 
 interface PlanFrameProps {
@@ -14,18 +15,20 @@ interface PlanFrameProps {
   talk: ReactNode
   /** All drafts of this page: those of the notes and those of the goal. */
   writing: Drafting
-  /** The list of notes that shows now, by the number of its offer. */
-  offer?: number | undefined
+  /** The list of notes that shows now. */
+  notes?: NotesHere | undefined
   /** The goal that is being written now. */
   goal?: GoalView | undefined
+  /** The question that shows now, after several tries. */
+  failed?: FailedView | undefined
 }
 
 /** The page of the plan: whatever it shows, with the chat beside it. */
-export function PlanFrame({ children, talk, writing, offer, goal }: PlanFrameProps) {
+export function PlanFrame({ children, talk, writing, notes, goal, failed }: PlanFrameProps) {
   return (
     <div className="lead-beside lead-plan">
       <div className="lead-page">
-        <YouWereWriting drafts={writing.drafts} write={writing.write} throwAway={writing.throwAway} gone={(name) => goneFrom(name, offer, goal)} />
+        <YouWereWriting drafts={writing.drafts} write={writing.write} throwAway={writing.throwAway} gone={(name) => goneFrom(name, notes, goal, failed)} />
         {children}
       </div>
       {talk}
@@ -43,12 +46,17 @@ export function Sheet({ children, bar }: { children: ReactNode; bar?: ReactNode 
   )
 }
 
+/** Where the focus goes when what had it goes with the page around it: to the title of the page
+    that is there then. */
+export const toTheTop = () => document.querySelector<HTMLElement>('.lead-top h2')
+
 /** `no`: a `Refused`. It stands above the bar, because red words can't be read well on its ground. */
 export function Bar({ children, actions, no }: { children: ReactNode; actions: ReactNode; no: ReactNode }) {
+  const box = useGoesAway<HTMLDivElement>(toTheTop)
   return (
     <>
       <div className="lead-bar-no">{no}</div>
-      <div className="lead-bar">
+      <div ref={box} className="lead-bar">
         <div className="lead-bar-words">{children}</div>
         <div className="lead-bar-acts">{actions}</div>
       </div>
@@ -63,19 +71,37 @@ interface SheetHeadProps {
   title: string
   /** Leads to the chat, where it doesn't stand beside this. */
   onTalk: () => void
+  /** Over a question it is a bit smaller, because the question is what counts. */
+  size?: 44 | 52
   children?: ReactNode
 }
 
-export function SheetHead({ lead, face, over, title, onTalk, children }: SheetHeadProps) {
+export function SheetHead({ lead, face, over, title, onTalk, size = 52, children }: SheetHeadProps) {
   return (
     <header className="lead-top">
-      <Portrait name={lead.start} face={face} size={52} silent />
+      <Portrait name={lead.start} face={face} size={size} silent />
       <div className="lead-top-words">
         <p>{over}</p>
-        <h2><Words>{title}</Words></h2>
+        <h2 tabIndex={-1}><Words>{title}</Words></h2>
       </div>
       {children}
       <span className="lead-top-talk"><Button icon="comment" onPress={onTalk}>Talk about it</Button></span>
     </header>
+  )
+}
+
+/** What is different right now, in one line above the plan. It is always there, and empty while
+    nothing is: VoiceOver only reads what comes into something that it knows. */
+export function Tell({ mark, action, children }: { mark?: ReactNode; action?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="lead-tell-place" role="status">
+      {children !== undefined && (
+        <div className="lead-tell">
+          <span className="lead-tell-mark">{mark}</span>
+          <p>{children}</p>
+          {action}
+        </div>
+      )}
+    </div>
   )
 }

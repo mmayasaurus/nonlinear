@@ -1,0 +1,277 @@
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type RefCallback } from 'react'
+import { Icon } from '../../icons/icon.tsx'
+import { Button } from '../../parts/button.tsx'
+import type { Sending } from '../../parts/drafts.ts'
+import { Keys } from '../../parts/keys.tsx'
+import { Words } from '../../parts/long-words.tsx'
+import { Picker, type PickerChoice } from '../../parts/picker.tsx'
+import { restPresses } from '../../parts/press.ts'
+import { Refused } from '../../parts/refused.tsx'
+import type { CrewView } from '../../wire/CrewView.ts'
+import { inWords } from '../crew/words.ts'
+import { SheetHead } from './frame.tsx'
+import type { Covers, Doer, GoalView, PieceView, PlanShown } from './made-of.ts'
+import { sideBySide, waves } from './waves.ts'
+import { FaceOf, nameOf, type Everybody } from './who.tsx'
+import { allInSight, stepsOf, type LeadName } from './words.ts'
+import './plan.css'
+
+interface BehindYesProps {
+  goal: GoalView
+  steps: number
+  lead: LeadName
+  face: string | null
+  onTalk: () => void
+}
+
+/** The page of the plan while the frame for the yes stands over it. In a small window the frame has
+    all of the room. */
+export function BehindYes({ goal, steps, lead, face, onTalk }: BehindYesProps) {
+  return (
+    <div className="lead-behind">
+      <SheetHead {...{ lead, face, onTalk }} over={<Words>{`${lead.start}’s plan, ${stepsOf(steps)}`}</Words>} title={goal.text}>
+        <span className="lead-waits"><Icon name="waiting" size={18} />Waits for your yes</span>
+      </SheetHead>
+    </div>
+  )
+}
+
+/** So long, in milliseconds, a plan has to stand there before anybody can say yes to it. */
+const A_LOOK = 600
+const isTooSoon = (since: number) => performance.now() - since < A_LOOK
+
+/** In the smallest window two of the choices are said shorter. */
+const small = window.matchMedia('(max-width: 1000px)')
+const onSmall = (tell: () => void) => {
+  small.addEventListener('change', tell)
+  return () => { small.removeEventListener('change', tell) }
+}
+
+interface YesProps extends Everybody {
+  shown: PlanShown
+  sending: Sending | undefined
+  off: string | undefined
+  /** The yes is for the plan with this seal and for what `covers` says, and for nothing else. If the
+      plan is another one by then, the answer is a no. Call `then` once it counts. */
+  onYes: (seal: string, covers: Covers, then: () => void) => void
+  /** Closes the frame. That is no yes, and changes nothing. */
+  onNo: () => void
+}
+
+/** The whole plan, and the yes to it. It belongs into the window that the app draws itself, and gets
+    the plan from there: a page that can be written to by others can't start anybody. Nothing in it
+    has the keyboard before somebody presses into it, Esc says no, and Enter does nothing. */
+export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesProps) {
+  const { goal, plan, seal, ready, used } = shown
+  /** What the owner chose here. What they didn't touch is as the plan has it. */
+  const [chosen, setChosen] = useState<Partial<Covers>>({})
+  const covers = { ...shown.covers, ...chosen }
+  const [stepsRead, stepsBox] = useRead(seal)
+  const [restRead, restBox] = useRead(seal)
+  const isRead = stepsRead && restRead
+  const [isTaken, setTaken] = useState(false)
+  const isBusy = (sending?.isSaving ?? false) || isTaken
+  const since = useRef(0)
+  // Another plan, or something else that it covers, is another question.
+  useLayoutEffect(() => {
+    since.current = performance.now()
+    restPresses()
+  }, [seal, chosen])
+  const onEscape = useEffectEvent((event: globalThis.KeyboardEvent) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || isBusy) return
+    onNo()
+  })
+  useEffect(() => {
+    window.addEventListener('keydown', onEscape)
+    return () => { window.removeEventListener('keydown', onEscape) }
+  }, [])
+  const yes = () => {
+    if (!isRead || isBusy || off !== undefined || isTooSoon(since.current)) return
+    onYes(seal, covers, () => { setTaken(true) })
+  }
+  const set = (some: Partial<Covers>) => { setChosen((now) => ({ ...now, ...some })) }
+  const all = waves(plan.pieces, covers.at_once)
+  const beside = sideBySide(all)
+  return (
+    <section
+      role="alertdialog"
+      aria-label="Nonlinear asks you"
+      className="lead-yes"
+      onKeyDownCapture={(event: KeyboardEvent) => {
+        // The list that a picker opens stands somewhere else on the page, and has its own Enter.
+        if (event.key !== 'Enter' || !event.currentTarget.contains(event.target as Node)) return
+        event.preventDefault()
+        event.stopPropagation()
+      }}
+    >
+      <header className="lead-yes-head">
+        <Icon name="seal" size={19} color="acc" />
+        <strong>Nonlinear asks you</strong>
+        <span>Nothing has started.</span>
+        <span><span>Such a question comes only here, in this frame.</span><span>Only here, in this frame.</span></span>
+      </header>
+      <div className="lead-yes-both">
+        <div ref={stepsBox} className="lead-yes-plan" role="group" aria-label="The plan" tabIndex={0}>
+          <div>
+            <h2>Start this plan?</h2>
+            <p className="lead-yes-goal">
+              <Words>{allInSight(goal.text)}</Words>
+              {goal.wishes.map(({ said, text }) => (
+                <span key={said}><span>Your words for everybody: </span><Words>{`“${allInSight(text)}”`}</Words></span>
+              ))}
+            </p>
+            <div className="lead-yes-columns lead-yes-titles" aria-hidden="true">
+              <span />
+              <span>{`${plan.pieces.length === 1 ? 'The only step' : `The ${stepsOf(plan.pieces.length)}, in this order`}${beside === '' ? '' : `. ${beside}`}`}</span>
+              <span>Does it</span>
+              <span>Checks it</span>
+            </div>
+            <ol aria-label="The steps">
+              {all.flatMap(({ pieces }) => pieces).map((piece) => <Step key={piece.key} {...{ piece, crew, ownerName }} />)}
+            </ol>
+          </div>
+        </div>
+        <div ref={restBox} className="lead-yes-covers" role="group" aria-label="What your yes covers" tabIndex={0}>
+          <div>
+            <h3>What your yes covers</h3>
+            <CoversList {...{ covers, set, off }} offered={shown.covers} />
+            <div className="lead-yes-facts">
+              <p>Anything else asks you first, here.</p>
+              {covers.answers && <p>Answers on GitHub stand under your name, marked “Written by an agent”.</p>}
+              <p>
+                {plan.costs_money ? <strong>Some of it costs money beyond your plans.</strong> : 'It uses your plans, never money.'}
+                {used && ` ${used.steps === 1 ? 'One step like this' : `${inWords(used.steps).replace(/^./, (one) => one.toUpperCase())} steps like these`} used about ${String(used.percent)}% of one week’s plan.`}
+              </p>
+              {ready !== null && <p>Each new copy of the code begins with <code><Words>{allInSight(ready)}</Words></code></p>}
+            </div>
+          </div>
+        </div>
+      </div>
+      <Refused what="Nothing has started.">{sending?.refused}</Refused>
+      <footer className="lead-yes-foot">
+        <Button size="tall" isDisabled={isBusy} onPress={onNo}>Not now</Button>
+        <Button size="tall" off={off ?? (isRead ? undefined : 'Scroll to the end first.')} isPending={isBusy} onPress={yes}>Yes, start</Button>
+        <span className="lead-yes-first" role="status">{!isRead && 'Scroll to the end first.'}</span>
+        <span className="lead-yes-keys"><Keys press={['esc']} /> says no. <Keys press={['⏎']} /> does nothing here.</span>
+      </footer>
+    </section>
+  )
+}
+
+function Step({ piece: { number, title, done_means: means, who, checked_by: by = null }, crew, ownerName }: Everybody & { piece: PieceView & { number: number } }) {
+  return (
+    <li className="lead-yes-columns">
+      <span className="lead-piece-number">{number}</span>
+      <div className="lead-yes-step">
+        <strong><Words>{allInSight(title)}</Words></strong>
+        {means.length > 0 && <p><Words>{`Proven when: ${means.map(allInSight).join('; ')}`}</Words></p>}
+      </div>
+      <Person who={who} says="Done by" {...{ crew, ownerName }} />
+      {by === null ? <span className="lead-yes-who"><span className="lead-yes-by">Checked by</span> <span>Only its own checks</span></span> : <Person who={by} says="Checked by" {...{ crew, ownerName }} />}
+    </li>
+  )
+}
+
+/** Who does it, or who checks it, and on which account. */
+function Person({ who, says, crew, ownerName }: Everybody & { who: Doer; says: string }) {
+  const account = accountOf(who, crew)
+  return (
+    <span className="lead-yes-who">
+      <FaceOf {...{ who, crew, ownerName }} size={22} />
+      <span className="lead-yes-by">{says} </span>
+      <span>
+        <strong><Words>{allInSight(nameOf(who, crew))}</Words></strong>
+        {account !== null && <span><Words>{allInSight(account)}</Words></span>}
+      </span>
+    </span>
+  )
+}
+const accountOf = (who: Doer, crew: readonly CrewView[]) => (who === 'owner' ? null : (crew.find(({ id }) => id === who)?.account ?? 'No account yet'))
+
+interface CoversListProps {
+  covers: Covers
+  /** As the plan has it. Its addresses can be taken away here, and no other one comes in. */
+  offered: Covers
+  set: (some: Partial<Covers>) => void
+  off: string | undefined
+}
+
+const numbers = [1, 2, 3, 4, 6, 8, 12]
+const lengths = [1, 3, 7, 14, 30]
+/** For what can be a number or have no end. */
+const NONE = 'none'
+const numbered = (all: readonly number[], now: number | null, says: (one: number) => string, none: string): PickerChoice<number | string>[] => [
+  ...[...new Set([...all, ...(now === null ? [] : [now])])].sort((a, b) => a - b).map((one) => ({ id: one, name: says(one) })),
+  { id: NONE, name: none },
+]
+const numberOf = (id: number | string) => (typeof id === 'number' ? id : null)
+
+function CoversList({ covers, offered, set, off }: CoversListProps) {
+  const row = (name: string, picker: ReactNode) => (
+    <div>
+      <dt>{name}</dt>
+      <dd>{picker}</dd>
+    </div>
+  )
+  const isSmall = useSyncExternalStore(onSmall, () => small.matches)
+  const usual = { look: 'plain', caret: true, none: 'Nothing', side: 'bottom end', off } as const
+  return (
+    <dl>
+      {row('Agents at once', (
+        <Picker<number | string> {...usual} label="Agents at once" choices={numbered(numbers, covers.at_once, (one) => `At most ${String(one)}`, 'No limit')} value={covers.at_once ?? NONE} onChange={(id) => { set({ at_once: numberOf(id) }) }} />
+      ))}
+      {row('Without asking', (
+        <Picker
+          {...usual}
+          label="Without asking"
+          choices={[{ id: 'asks_all', name: 'Nothing', note: 'It asks before each thing.' }, { id: 'in_its_copy', name: 'Everything in its own copy' }, { id: 'everything', name: 'Everything', note: 'Also outside of its own copy of the code.' }]}
+          says={isSmall && covers.free === 'in_its_copy' ? 'In its own copy' : undefined}
+          value={covers.free}
+          width={270}
+          onChange={(free) => { set({ free }) }}
+        />
+      ))}
+      {row('The internet', (
+        <Picker
+          {...usual}
+          label="The internet"
+          several
+          // None of them is ever hidden behind a number.
+          says={covers.addresses.length === 0 ? 'Nothing' : covers.addresses.map(allInSight).join(', ')}
+          choices={offered.addresses.map((one) => ({ id: one, name: allInSight(one) }))}
+          value={covers.addresses}
+          onChange={(addresses) => { set({ addresses }) }}
+        />
+      ))}
+      {row('Merging', (
+        <Picker {...usual} label="Merging" choices={[{ id: 'owner_presses', name: 'You press each one' }, { id: 'by_itself', name: 'By itself', note: 'Once it is proven and every check has passed.' }]} value={covers.merge} width={270} onChange={(merge) => { set({ merge }) }} />
+      ))}
+      {row('Answer comments', (
+        <Picker {...usual} label="Answer comments" says={isSmall && covers.answers ? 'Of programs' : undefined} choices={[{ id: 'yes', name: 'Only those of programs' }, { id: 'no', name: 'None' }]} value={covers.answers ? 'yes' : 'no'} onChange={(id) => { set({ answers: id === 'yes' }) }} />
+      ))}
+      {row('Your yes ends', (
+        <Picker<number | string> {...usual} label="Your yes ends" choices={numbered(lengths, covers.yes_days, (one) => `In ${String(one)} ${one === 1 ? 'day' : 'days'}`, 'When the goal is done')} value={covers.yes_days ?? NONE} onChange={(id) => { set({ yes_days: numberOf(id) }) }} />
+      ))}
+    </dl>
+  )
+}
+
+/** Whether somebody has seen the end of something that scrolls. What fits has no end to look for.
+    `of`: what is shown. If that changes, it has to be read anew. */
+function useRead(of: string): readonly [boolean, RefCallback<HTMLElement>] {
+  const [read, setRead] = useState<string | null>(null)
+  const box = useCallback((one: HTMLElement | null) => {
+    if (!one) return
+    // Not before it is drawn, so that what is measured is what somebody sees.
+    const look = () => { if (one.clientHeight > 0 && one.scrollTop + one.clientHeight >= one.scrollHeight - 2) setRead(of) }
+    const sizes = new ResizeObserver(look)
+    sizes.observe(one)
+    if (one.firstElementChild) sizes.observe(one.firstElementChild)
+    one.addEventListener('scroll', look, { passive: true })
+    return () => {
+      sizes.disconnect()
+      one.removeEventListener('scroll', look)
+    }
+  }, [of])
+  return [read === of, box]
+}

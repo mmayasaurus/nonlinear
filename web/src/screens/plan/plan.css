@@ -35,16 +35,17 @@
     --ko: var(--panel);
   }
 
-  /* The panel has all of the room then. The page below keeps where it was. */
+  /* In a small window both are narrower. */
   @container lead-both (width < 860px) {
     .lead-beside > .lead-talk {
-      flex: 1;
-      border-left: 0;
+      flex-basis: 348px;
     }
-    .lead-page:not(:last-child) {
-      position: absolute;
-      inset: 0;
-      visibility: hidden;
+  }
+  /* What stands at the side of an issue goes away while the panel is there, and comes back with
+     the room. */
+  @container issue (width < 640px) {
+    .lead-beside[data-open] .issue-aside {
+      display: none;
     }
   }
 
@@ -96,6 +97,10 @@
     color: var(--mut);
     font-size: 13px;
     overflow-wrap: anywhere;
+  }
+  /* In the narrow panel there is no room for the name of the project. */
+  .lead-leads > span:last-child {
+    display: none;
   }
   .lead-panes {
     flex: none;
@@ -171,6 +176,17 @@
     &[data-press-held] {
       outline: 2px solid var(--acc);
       outline-offset: 3px;
+    }
+  }
+  .lead-live-gone {
+    flex-direction: column;
+
+    > strong {
+      font-weight: 600;
+    }
+    > span {
+      color: var(--mut);
+      font-size: 13px;
     }
   }
   .lead-live-more {
@@ -285,6 +301,9 @@
       margin-right: 4px;
       vertical-align: -2px;
     }
+  }
+  .lead-did-back:empty {
+    position: absolute;
   }
   .lead-did-back:not(:empty) {
     flex: none;
@@ -498,6 +517,15 @@
     }
     .lead-talk .said-model {
       padding-right: 0;
+    }
+  }
+  @container lead (width < 380px) {
+    .lead-leads > span:first-child,
+    .lead-did-line .button > .mark {
+      display: none;
+    }
+    .lead-leads > span:last-child {
+      display: inline;
     }
   }
 
@@ -920,7 +948,7 @@
     flex-wrap: wrap;
 
     > .lead-top-words {
-      flex-basis: 320px;
+      flex-basis: 200px;
     }
   }
   .lead-top-acts {
@@ -935,7 +963,53 @@
     height: 10px;
     border-radius: 2px;
     background: var(--stuck);
+
+    &[data-quiet] {
+      background: var(--mut);
+    }
   }
+  /* What is different right now. */
+  .lead-tell-place:empty {
+    position: absolute;
+  }
+  .lead-tell {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    padding: 13px 16px;
+    border-radius: 10px;
+    background: var(--soft);
+    line-height: 1.45;
+    --ko: var(--soft);
+
+    > p {
+      flex: 1 1 260px;
+      min-width: 0;
+
+      > span {
+        display: block;
+      }
+    }
+  }
+  .lead-tell-mark {
+    flex: none;
+    display: flex;
+  }
+  .lead-other-mark {
+    flex: none;
+    display: flex;
+    justify-content: center;
+    width: 26px;
+    margin: 0 -3px 0 -4px;
+  }
+  .lead-heard-it {
+    flex: 0 1 auto;
+  }
+  .lead-rests span {
+    display: block;
+  }
+
   /* How far it is: one bar for each piece. */
   .lead-far {
     display: flex;
@@ -967,10 +1041,678 @@
     position: absolute;
   }
 
+  /* ---------- What changed since the yes ---------- */
+  .lead-changes {
+    > h3 {
+      font-size: 14px;
+    }
+    > ul {
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: var(--card);
+      --ko: var(--card);
+    }
+  }
+  .lead-change {
+    display: flex;
+    gap: 4px 16px;
+    padding: 14px 16px 15px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+
+    + li {
+      border-top: 1px solid var(--line);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+    > div {
+      flex: 1;
+      min-width: 0;
+    }
+    h4 {
+      margin-bottom: 2px;
+      font-size: 15px;
+    }
+    dl {
+      display: grid;
+      grid-template-columns: max-content minmax(0, 1fr);
+      column-gap: 8px;
+    }
+    dt:first-child,
+    dt:first-child + dd {
+      color: var(--mut);
+    }
+    .lead-card-why {
+      margin-top: 7px;
+    }
+  }
+  .lead-change-kind {
+    flex: 0 0 112px;
+    padding-top: 1px;
+    color: var(--acc);
+    font-weight: 600;
+  }
+  .lead-changes ~ .lead-fold {
+    margin-top: 0;
+  }
+
+  /* ---------- A question with several answers ---------- */
+  .lead-several {
+    padding: 15px 18px;
+    border: 1.5px solid var(--acc);
+    border-radius: 11px;
+    background: var(--card);
+    overflow-wrap: anywhere;
+    --ko: var(--card);
+
+    > h3 {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      margin: 0;
+      font-size: 17px;
+
+      > .mark {
+        flex: none;
+      }
+    }
+    .choices-cards > .choices-all {
+      gap: 7px;
+    }
+    .choice {
+      gap: 13px;
+      min-height: 56px;
+      padding-block: 7px;
+    }
+    .choice-end .picker-button {
+      height: 32px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    > .refused:not(:empty) {
+      margin-top: 9px;
+    }
+  }
+  .lead-several-about {
+    margin-top: 4px;
+    color: var(--mut);
+    line-height: 1.5;
+
+    > span {
+      display: block;
+    }
+  }
+  .lead-several-sign {
+    display: flex;
+    margin: 0 4px;
+  }
+  .lead-several-foot {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 13px;
+
+    > .field {
+      flex: 1;
+      min-width: 0;
+    }
+    > small {
+      margin-left: 4px;
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+  .lead-tries {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin: 12px 0 14px;
+
+    > li {
+      display: flex;
+      gap: 11px;
+      line-height: 1.45;
+    }
+    span[aria-hidden] {
+      flex: none;
+      width: 21px;
+      height: 21px;
+      border: 1.5px solid var(--stuck);
+      border-radius: 11px;
+      color: var(--stuck);
+      font-size: 13px;
+      font-weight: 700;
+      line-height: 18px;
+      text-align: center;
+    }
+    p {
+      flex: 1;
+      min-width: 0;
+    }
+    small {
+      flex: none;
+      padding-top: 1px;
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+  .lead-checks {
+    margin: 12px 0 15px;
+    border-radius: 9px;
+    background: var(--well);
+    --ko: var(--well);
+
+    > li {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-height: 42px;
+      padding: 4px 14px;
+    }
+    .mark {
+      flex: none;
+    }
+    p {
+      flex: 1;
+      min-width: 0;
+
+      > span {
+        color: var(--mut);
+      }
+    }
+    .link {
+      display: inline-flex;
+      align-items: center;
+      min-height: 24px;
+      font-weight: 600;
+    }
+  }
+
+  /* ---------- The log ---------- */
+  .lead-log {
+    flex: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 860px);
+    justify-content: center;
+    min-height: 0;
+    padding: 26px 40px 30px;
+    overflow: auto;
+
+    .lead-top {
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    h3 {
+      margin-bottom: 7px;
+      font-size: 14px;
+    }
+    section + section {
+      margin-top: 18px;
+    }
+    ol {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--card);
+      overflow: hidden;
+      --ko: var(--card);
+
+      > li + li {
+        border-top: 1px solid var(--line);
+      }
+    }
+  }
+  .lead-log-above {
+    margin-bottom: 3px;
+    font-size: 13px;
+
+    .link {
+      display: inline-flex;
+      align-items: center;
+      min-height: 24px;
+      font-weight: 600;
+    }
+  }
+  .lead-log-line {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 63px;
+    padding: 8px 14px 9px 16px;
+    line-height: 1.42;
+    overflow-wrap: anywhere;
+
+    &[data-hovered] {
+      background: var(--well);
+      --ko: var(--well);
+    }
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+  }
+  .lead-log-when {
+    flex: 0 0 58px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .lead-log-mark {
+    flex: 0 0 18px;
+    display: flex;
+    justify-content: center;
+    color: var(--mut);
+  }
+  .lead-log-words {
+    flex: 1;
+    min-width: 0;
+
+    > strong {
+      display: block;
+      font-size: 15px;
+      font-weight: 600;
+    }
+    > span {
+      color: var(--mut);
+    }
+  }
+  .lead-log-who {
+    flex: 0 0 104px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+
+    > .portrait {
+      flex: none;
+    }
+    > strong {
+      min-width: 0;
+      font-weight: 600;
+    }
+  }
+  .lead-log-ours {
+    flex: 0 0 22px;
+    display: flex;
+    justify-content: center;
+  }
+  .lead-log-goes {
+    flex: 0 0 13px;
+    display: flex;
+  }
+  .lead-log-foot {
+    margin: 13px 2px 0;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  /* ---------- The frame in which a yes is given ---------- */
+  .lead-behind {
+    flex: none;
+    padding: 20px 28px 28px;
+  }
+  .lead-waits {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--ask);
+    font-weight: 600;
+  }
+  .lead-yes {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    margin: 0 8px 8px;
+    border: 2px solid var(--acc);
+    border-radius: 10px;
+    background: var(--side);
+    overflow: hidden;
+    container: lead-yes / inline-size;
+    --ko: var(--side);
+
+    > .refused:not(:empty) {
+      padding: 9px 14px;
+      border-top: 1px solid var(--line);
+    }
+  }
+  .lead-yes-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 42px;
+    padding: 0 14px;
+
+    > span {
+      color: var(--mut);
+      font-size: 13px;
+
+      &:last-child {
+        margin-left: auto;
+      }
+      > span:last-child {
+        display: none;
+      }
+    }
+  }
+  .lead-yes-both {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+    border: solid var(--line);
+    border-width: 1px 0;
+  }
+  .lead-yes-plan,
+  .lead-yes-covers {
+    min-width: 0;
+    overflow: auto;
+    overflow-wrap: anywhere;
+
+    &:focus-visible {
+      outline: 2px solid var(--acc);
+      outline-offset: -3px;
+    }
+  }
+  .lead-yes-plan {
+    flex: 1;
+    background: var(--card);
+    --ko: var(--card);
+
+    > div {
+      padding: 15px 18px 12px;
+    }
+    h2 {
+      font-size: 19px;
+      line-height: 1.25;
+    }
+  }
+  .lead-yes-goal {
+    margin: 7px 0 17px;
+    font-size: 15px;
+    line-height: 1.5;
+
+    > span {
+      display: block;
+      color: var(--mut);
+    }
+  }
+  .lead-yes-columns {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr) 182px 134px;
+    align-items: center;
+    column-gap: 14px;
+
+    li& {
+      min-height: 68px;
+      padding: 6px 0;
+      border-top: 1px solid var(--line);
+    }
+  }
+  .lead-yes-titles {
+    margin-bottom: 8px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .lead-yes-step {
+    min-width: 0;
+    line-height: 1.38;
+
+    > strong {
+      font-size: 15px;
+      font-weight: 600;
+    }
+    > p {
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+  .lead-yes-who {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+    line-height: 1.3;
+
+    > .portrait {
+      flex: none;
+    }
+    > span:last-child {
+      min-width: 0;
+
+      > strong {
+        display: block;
+        font-weight: 600;
+      }
+      > span {
+        color: var(--mut);
+        font-size: 13px;
+      }
+    }
+  }
+  /* Said to VoiceOver, because the titles of the columns stand far away. */
+  .lead-yes-by {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .lead-yes-covers {
+    flex: 0 0 352px;
+    border-left: 1px solid var(--line);
+    background: var(--panel);
+    --ko: var(--panel);
+
+    > div {
+      padding: 17px 20px;
+    }
+    h3 {
+      margin-bottom: 5px;
+      font-size: 15px;
+    }
+    dl > div {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0 8px;
+      min-height: 41px;
+
+      + div {
+        border-top: 1px solid var(--line);
+      }
+    }
+    dt {
+      color: var(--mut);
+    }
+    dd {
+      max-width: 100%;
+      margin-left: auto;
+    }
+    .picker-plain {
+      max-width: none;
+      margin: 0;
+    }
+    .picker-button {
+      height: auto;
+      min-height: 30px;
+      padding-right: 0;
+      font-weight: 600;
+      text-align: right;
+      white-space: normal;
+    }
+  }
+  .lead-yes-facts {
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+    margin-top: 8px;
+    padding-top: 15px;
+    border-top: 1px solid var(--line);
+    line-height: 1.45;
+    text-wrap: pretty;
+
+    code {
+      font-weight: 700;
+    }
+  }
+  .lead-yes-foot {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 56px;
+    padding: 0 14px;
+  }
+  .lead-yes-first {
+    margin-left: 4px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .lead-yes-keys {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 2px 6px;
+    margin-left: auto;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  /* In the smallest window who does a step stands below it, and who checks it behind that. */
+  @media (max-width: 1000px) {
+    .lead-behind {
+      display: none;
+    }
+    .lead-yes {
+      margin: 8px;
+    }
+  }
+  @container lead-yes (width < 860px) {
+    .lead-yes-head {
+      min-height: 38px;
+
+      > span:last-child {
+        > span:first-child {
+          display: none;
+        }
+        > span:last-child {
+          display: inline;
+        }
+      }
+    }
+    .lead-yes-plan > div {
+      padding: 11px 14px 8px;
+    }
+    .lead-yes-plan h2 {
+      font-size: 17px;
+    }
+    .lead-yes-goal {
+      margin: 5px 0 9px;
+      font-size: 14px;
+      line-height: 1.45;
+
+      > span > span:first-child {
+        display: none;
+      }
+    }
+    .lead-yes-titles {
+      display: none;
+    }
+    li.lead-yes-columns {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 3px 7px;
+      min-height: 0;
+      padding: 8px 0 9px;
+
+      > .lead-piece-number {
+        align-self: flex-start;
+        width: 14px;
+        min-width: 14px;
+        line-height: 1.42;
+      }
+      > .lead-yes-step {
+        flex: 1 1 calc(100% - 30px);
+        margin-left: 5px;
+
+        > strong {
+          font-size: 14px;
+        }
+      }
+    }
+    .lead-yes-who {
+      display: inline-flex;
+      gap: 7px;
+      font-size: 13px;
+
+      > span:last-child > strong,
+      > span:last-child > span {
+        display: inline;
+        color: inherit;
+      }
+      > span:last-child > strong:not(:last-child)::after {
+        content: ', ';
+      }
+      &:has(+ &) > span:last-child::after {
+        content: '.';
+      }
+      .lead-yes-columns > .lead-yes-step + & {
+        margin-left: 26px;
+      }
+      .lead-yes-columns > & + & {
+        .portrait {
+          display: none;
+        }
+        .lead-yes-by {
+          position: static;
+          width: auto;
+          height: auto;
+          overflow: visible;
+          clip-path: none;
+        }
+        strong {
+          font-weight: 400;
+        }
+      }
+    }
+    .lead-yes-covers {
+      flex-basis: 266px;
+
+      > div {
+        padding: 12px 14px;
+      }
+      dl > div {
+        gap: 0 4px;
+        min-height: 34px;
+      }
+      .picker-button {
+        gap: 5px;
+        padding-left: 2px;
+      }
+    }
+    .lead-yes-facts {
+      gap: 7px;
+      margin-top: 4px;
+      padding-top: 9px;
+      font-size: 13px;
+      line-height: 1.4;
+    }
+    .lead-yes-foot {
+      min-height: 50px;
+    }
+  }
+
   /* ---------- A project that nobody leads, and giving somebody the lead ---------- */
   .lead-none {
     flex: 1;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     place-items: center;
     min-height: 0;
     padding: 24px 40px 40px;
@@ -1074,10 +1816,6 @@
     .lead-plan > .lead-talk {
       display: none;
     }
-    .lead-plan > .lead-page:not(:last-child) {
-      position: static;
-      visibility: visible;
-    }
     .lead-top-talk {
       display: block;
     }
@@ -1120,7 +1858,42 @@
       flex-basis: 130px;
     }
     .lead-piece-state {
-      flex-basis: 130px;
+      flex-basis: 160px;
+    }
+    /* What is said there is enough for it: the rest is in the frame of the yes, and in the chat. */
+    .lead-least,
+    .lead-piece-more {
+      display: none;
+    }
+    .lead-several {
+      padding: 11px 14px 12px;
+
+      > h3 {
+        font-size: 16px;
+      }
+      .choices-cards > .choices-all {
+        gap: 5px;
+      }
+      .choice {
+        min-height: 0;
+        padding-block: 4px;
+      }
+      .choice-name {
+        font-size: 14px;
+      }
+    }
+    .lead-several-about {
+      margin-top: 2px;
+    }
+    .lead-several-foot {
+      margin-top: 9px;
+    }
+    .lead-tries {
+      gap: 4px;
+      margin: 8px 0 10px;
+    }
+    .lead-change {
+      padding: 10px 14px;
     }
     /* Its buttons go below the goal. */
     .lead-top:has(.lead-top-acts) {
