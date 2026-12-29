@@ -262,7 +262,7 @@ def PhoneDoItAgain():
         f'</div>'
     )
     foot = (
-        f'<button style="{ph.YES}">Do all 2 again</button>'
+        f'<button style="{ph.YES}">Do both again</button>'
         f'<button style="{ph.OTHER_}">Leave all</button>'
     )
     body = ph.back(p, "Waiting") + ph.goes_on(inner, f"8px {ph.PAD}px 0") + ph.low(foot)
