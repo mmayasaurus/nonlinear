@@ -1,12 +1,17 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { beforeEach, expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { plainWords, wordsChanged, type ChangedPlace } from './changed.ts'
 import { Markdown, shownBy } from './markdown.tsx'
 import { renew } from './share.ts'
 
-beforeEach(renew)
+// One test draws hundreds of pages.
+vi.setConfig({ testTimeout: 60_000 })
 
-const drawn = (text: string, places: readonly ChangedPlace[]) => renderToStaticMarkup(<Markdown text={text} places={places} />)
+const drawn = (text: string, places: readonly ChangedPlace[]) => {
+  // As if nothing else had been drawn for a while.
+  renew()
+  return renderToStaticMarkup(<Markdown text={text} places={places} />)
+}
 /** What is only there for VoiceOver is left out, so the marks are easier to read. */
 const seen = (html: string) => html.replace(/<span class="unseen">[^<]*<\/span>/g, '')
 const all = (html: string, tag: 'mark' | 'del') => [...seen(html).matchAll(new RegExp(`<${tag}[^>]*>(.*?)</${tag}>`, 'g'))].map(([, words]) => words)
@@ -97,6 +102,12 @@ test('new words in bold, code and a link are marked, and stay what they are', ()
   expect(html).not.toContain('**')
 })
 
+test('where a sign is written by its number, all of that text is marked, and not the wrong word', () => {
+  const html = drawn('Fish &amp; chips are new here.', [{ line: 0, was: 'Fish &amp; chips are old here.', now: 'Fish &amp; chips are new here.' }])
+  expect(all(html, 'mark')).toEqual(['Fish &amp; chips are new here.'])
+  expect(all(html, 'del')).toEqual(['old'])
+})
+
 test('a place that isn’t in this text any more marks nothing', () => {
   expect(drawn(text, [{ line: 0, was: 'a', now: 'Other words' }, { line: 90, was: null, now: 'far' }])).toBe(drawn(text, []))
 })
@@ -118,4 +129,33 @@ test('old words are shown without the signs of their format', () => {
   expect(plainWords('## A **title** with `code`, [a link](https://a.example) and ~~this~~')).toBe('A title with code, a link and this')
   expect(plainWords('- [x] done')).toBe('done')
   expect(plainWords('a_name_with 2 * 3')).toBe('a_name_with 2 * 3')
+})
+
+test('on any page the marks change nothing but themselves', () => {
+  let seed = 20_261_229
+  const any = (most: number) => (seed = (seed * 48_271) % 2_147_483_647) % most
+  const one = <T,>(from: readonly T[]) => from[any(from.length)] as T
+  const some = () => Array.from({ length: 2 + any(6) }, () => one(['claims', 'end', '**after**', '`30`', '_quiet_', 'a_b', '&amp;', '[more](https://a.example/b)', '~~old~~', 'minutes.', '\\*', 'TST-1', '🎉', 'ends'])).join(' ')
+  const piece = () => one([
+    () => [some()], () => [some(), some()], () => [`## ${some()}`], () => [`- ${some()}`, `- [x] ${some()}`, `  - ${some()}`], () => [`1. ${some()}`],
+    () => ['| a | b |', '|---|---|', `| ${some()} | ${some()} |`, `| ${some()} | x |`], () => ['```', some(), '', '```'], () => [`> ${some()}`],
+  ])()
+  let marks = 0
+  for (let i = 0; i < 120; i++) {
+    const end = one(['\n', '\r\n'])
+    const lines = Array.from({ length: 1 + any(5) }, () => [...piece(), '']).flat()
+    const page = lines.map((line) => line + end).join('')
+    const at = [...new Set(Array.from({ length: 1 + any(3) }, () => any(lines.length)))].sort((a, b) => a - b)
+    const its = at.flatMap((line): ChangedPlace[] => {
+      const now = (lines[line] ?? '') + end
+      return now.trim() === '' || now.startsWith('|--') ? [] : [{ line, was: one([null, some() + end, now.replace('claims', 'a claim')]), now }]
+    })
+    const [html, plain] = [drawn(page, its), drawn(page, [])]
+    marks += all(html, 'mark').length
+    // Without what is gone, what only VoiceOver hears, the marks and their numbers it is the same page.
+    const bare = html.replace(/<del class="changed-gone">.*?<\/del> ?/g, '').replace(/<span class="unseen">(?:Place|New)[^<]*<\/span>/g, '').replace(/<\/?mark[^>]*>/g, '').replace(/ data-changed="\d+"/g, '')
+    const same = (one: string) => one.replace(/\s+/g, ' ')
+    expect(same(bare), JSON.stringify({ page, its })).toBe(same(plain))
+  }
+  expect(marks).toBeGreaterThan(80)
 })
