@@ -9,11 +9,11 @@ export function useSentOnce({ isSaving }: Pick<Sending, 'isSaving'>) {
   const { sent, taken, isOwn } = useSentIt(isSaving)
   const [isTaken, setTaken] = useState(false)
   return {
+    /** For `isPending` of the button: it takes no press then. */
     isBusy: isSaving || isTaken,
     isOwn,
     /** `go` gets the `then` of what it sends. */
     send: (go: (then: () => void) => void) => {
-      if (isSaving || isTaken) return
       sent()
       go(() => {
         taken()

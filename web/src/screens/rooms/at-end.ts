@@ -57,8 +57,6 @@ export function useAtEnd({ hasNewest, last, wrote, onEnd, onMoved }: AtEnd) {
       if (sizeOf(at) === size.current) return
       if (isAtEnd.current) at.scrollTop = at.scrollHeight
       size.current = sizeOf(at)
-      // What came in above can leave somebody at the end who had asked for it there.
-      if (isNear(at)) be(true)
       seen()
     })
     grown.observe(at)
@@ -92,8 +90,13 @@ export function useAtEnd({ hasNewest, last, wrote, onEnd, onMoved }: AtEnd) {
         scrolled, and that would be too late. */
     lookUp,
     /** To call when somebody asks for what is further up: they stay with what they see now, and what
-        comes at the end doesn't take them along. `grown` looks where that is afterwards. */
+        comes at the end doesn't take them along. */
     leave: () => { goes(false) },
+    /** To call right after what is drawn has changed. Whoever asked for older ones in a short room is
+        at the end all the time, and nothing scrolls there that would say so. */
+    lookDown: () => {
+      if (box.current && nearEnd(box.current)) goes(true)
+    },
     /** To call when something has just opened or closed by a press: what was pressed stays where it
         is, also if somebody was at the end. */
     toggled: () => {
@@ -111,8 +114,10 @@ interface KeepsPlaceProps {
   box: RefObject<HTMLElement | null>
   /** Whoever is at the end goes along, and nothing is kept. */
   isAtEnd: RefObject<boolean>
-  /** Looks whether they still are. */
+  /** Looks whether they still are, right before a change. */
   lookUp: () => void
+  /** Looks whether they are again, right after it. */
+  lookDown: () => void
   /** What is drawn. Something can only move when this is another one. */
   of: unknown
 }
@@ -150,6 +155,11 @@ export class KeepsPlace extends Component<KeepsPlaceProps> {
   }
 
   override componentDidUpdate(_props: KeepsPlaceProps, _state: unknown, places: Map<string, number> | null) {
+    this.#keep(places)
+    this.props.lookDown()
+  }
+
+  #keep(places: Map<string, number> | null) {
     const at = this.props.box.current
     if (!at || !places) return
     const now = new Map([...at.querySelectorAll<HTMLElement>('[data-key]')].map((line) => [line.dataset['key'] ?? '', line]))

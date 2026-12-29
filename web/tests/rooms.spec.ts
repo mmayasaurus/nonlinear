@@ -894,6 +894,17 @@ test('older messages that are asked for at the end lock nobody out of the newest
   await expect.poll(() => fromEnd(page)).toBeLessThan(2)
 })
 
+test('older messages in a short room, where nothing scrolls: what comes afterwards is seen', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1400 })
+  await open(page, 'room-everyone', { many: '6', first: '3' })
+  await settled(page)
+  await enter(page, 'Show earlier messages')
+  await expect(lines(page)).toHaveCount(6)
+  await settled(page)
+  await meanwhile(page, 'agent-writes')
+  await expect.poll(async () => (await seen(page)).at(-1)).toBe('room-everyone m5001')
+})
+
 /** Where a message stands on the screen, once everything has settled. */
 const topOf = async (page: Page, words: string) => {
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 50))))

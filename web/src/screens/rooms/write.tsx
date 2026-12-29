@@ -65,7 +65,8 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
   const text = textOf(writing, WORDS)
   const all = [...can.special, ...can.here, ...can.others]
   const labels = all.map(({ label }) => label)
-  // Only what stands in the text: a part of it can have been sent and gone meanwhile.
+  // Only what stands in the text. A part of it can have been sent and gone meanwhile, and a name can
+  // have been the beginning of the one that was taken.
   const given = namesIn(text, labels).filter((label) => readGiven(textOf(writing, NAMES)).includes(label))
   const givenNow = writeGiven(given)
   const named = useMemo(() => piecesWritten(text, readGiven(givenNow)), [text, givenNow])
@@ -88,8 +89,7 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
     if (now === '') writing.throwAway(WORDS)
     else writing.write(WORDS, now)
     const was = textOf(writing, NAMES)
-    // Not the beginning of another name, on the way to which it stood there for a moment.
-    const list = writeGiven(namesIn(now, labels).filter((label) => counts.includes(label)))
+    const list = writeGiven([...new Set(counts)])
     if (list === was) return
     if (list === '') writing.throwAway(NAMES)
     else writing.write(NAMES, list)
