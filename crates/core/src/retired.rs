@@ -191,14 +191,10 @@ pub(crate) fn bring_back_again(
             again.push(issue_name(conn, issue)?);
             continue;
         }
-        // Whoever owned it beside them doesn't count. Neither does what was only written because
-        // somebody else was retired or came back.
+        // Whoever owned it beside them doesn't count.
         let is_free = "SELECT NOT EXISTS(SELECT 1 FROM issue_owners WHERE issue_id = ?1)
-             OR NOT EXISTS(SELECT 1 FROM events since
-                 WHERE id > ?2 AND issue_id = ?1 AND kind = 'issue.owners'
-                   AND NOT EXISTS(SELECT 1 FROM events it
-                       WHERE it.id >= since.step AND it.step = since.step
-                         AND it.kind IN ('crew.retire', 'crew.bring_back')))";
+             OR NOT EXISTS(SELECT 1 FROM events
+                 WHERE id > ?2 AND issue_id = ?1 AND kind = 'issue.owners')";
         if !conn.query_row(is_free, [issue, last], |r| r.get::<_, bool>(0))? {
             others.push(issue_name(conn, issue)?);
             continue;

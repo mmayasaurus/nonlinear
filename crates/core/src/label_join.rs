@@ -589,8 +589,8 @@ pub(crate) fn current_join(
         let (right, _, right_gone) = label(kept)?;
         let is_gone = left_gone || right_gone;
         // Joining again starts from today's labels. A join from before is only in the way if it
-        // has taken one of the two. So is one that only put more into the first label. And one
-        // that can never go back can't be asked to go first.
+        // has taken one of the two. The same goes for one that put more into the first label.
+        // And one that can never go back can't be asked to go first.
         let took_one = in_trash && [from, into].contains(&taken);
         if !holds && (is_gone || (original < first || kept == from) && !took_one) {
             continue;
