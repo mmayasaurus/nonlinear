@@ -495,6 +495,20 @@ fn a_successful_upgrade_can_speak_another_version() {
 
 #[test]
 fn a_quiet_line_stops_looking() {
+    check_quiet_line(None);
+}
+
+#[test]
+fn a_quiet_line_can_end_before_the_opening_answer() {
+    let silent = lying(|mut stream| {
+        let reply = hello(&mut stream);
+        stream.write_all(reply.as_bytes()).unwrap();
+        std::thread::sleep(Duration::from_millis(250));
+    });
+    check_quiet_line(Some(silent));
+}
+
+fn check_quiet_line(mut first: Option<OverHttp>) {
     for ms in [200, 800, 3200] {
         let quiet = Duration::from_millis(ms);
         let ours = Ours::with_limits(None, |s| s.quiet = Some(quiet));
@@ -502,7 +516,12 @@ fn a_quiet_line_stops_looking() {
         let mut door = place(&c, &ours.home, PlaceKind::Box, May::Take);
         door.looking = true;
         let start = Instant::now();
-        let mut line = c.line(std::slice::from_ref(&door), None).unwrap();
+        let opening = first.take();
+        let carrier = opening.as_ref().unwrap_or(&c);
+        let mut line = match carrier.line(std::slice::from_ref(&door), None) {
+            Err(CarryError::NotThere) if start.elapsed() >= quiet => continue,
+            got => got.unwrap(),
+        };
         let looking = c.exchange(&ours.home, &Up::default()).unwrap().looking;
         if looking.is_empty() && start.elapsed() >= quiet {
             continue;

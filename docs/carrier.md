@@ -52,8 +52,12 @@ Then run the kit in the first shell. Use the address the carrier printed.
 CARRY_KIT_HOME="$KEY" cargo run -p nonlinear-carry-kit -- http://127.0.0.1:8080
 ```
 
-It passes when each line says "ok" or "not looked at". What it doesn't look at isn't promised. It
-looks at more if you tell it more: `--again <command>` stops your carrier hard and starts it again,
+The kit exits 0 only when every check says "ok". It exits 1 if anything is
+wrong. If nothing failed but any check still says "not looked at", it exits 2.
+The last line counts the checks left out. Read the reasons above it and try again.
+Even a part the carrier doesn't offer counts as left out.
+
+The kit looks at more if you tell it more. `--again <command>` stops your carrier hard and starts it again,
 `--app <folder>` has the files that you hand out, and `--use-up-the-day` lets it use up what is
 left of a day. Use a test home with empty boxes. The kit temporarily changes its live limits
 and puts them back. The kit takes away the places it opens, including closed ones.
@@ -64,8 +68,11 @@ The kit samples delays like 50 ms. It can't rule out smaller differences.
 If the carrier's clock says a door may have expired before the line opened,
 the kit tries again with more time. It leaves the line asleep until expiry.
 It counts how long a reader kept waiting from the end of the call that
-should wake it. If a wait or a turn may already have ended, the kit can
-say "not looked at". Try again when the connection is quicker.
+should wake it. An answer at the end of the full wait can't show that
+the change woke the reader. The kit also asks a reader to wait for 35 seconds.
+The home must still be able to get through in 30 seconds.
+If a wait or a turn may already have ended, the kit can say "not looked at".
+Try again when the connection is quicker.
 It checks that closing twice keeps the first frame, that it stays for over
 five seconds, and that the home or an agreed end can remove it. Keeping it
 for 30 days and beyond is the carrier's promise. The kit can't wait for weeks.

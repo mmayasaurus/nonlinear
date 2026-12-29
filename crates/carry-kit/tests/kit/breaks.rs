@@ -40,6 +40,9 @@ enum Fault {
     LateSend,
     SlowClose,
     SlowChange(u64),
+    LockWhileWaiting,
+    SleepThroughChange(u64),
+    SleepThroughSend(u64),
     SlowLine,
     RefuseLine,
     KeepLine,
@@ -57,6 +60,7 @@ struct Broken {
     marks: Mutex<Vec<MailMark>>,
     restarted: AtomicBool,
     cut: Option<std::net::TcpListener>,
+    boxes: std::sync::RwLock<()>,
 }
 
 struct SlowAnswer(Box<dyn Line>, Fault);
@@ -193,6 +197,7 @@ impl Carrier for Broken {
 
     fn exchange(&self, home: &DoorKey, up: &Up) -> Result<Down, CarryError> {
         use Fault::*;
+        let _write = (self.fault == LockWhileWaiting).then(|| self.boxes.write().unwrap());
         let mut up = up.clone();
         if self.fault == KeepBytes
             && !self.marks.lock().unwrap().is_empty()
@@ -213,6 +218,9 @@ impl Carrier for Broken {
             }
             TakeDown => self.marks.lock().unwrap().extend_from_slice(&up.taken),
             SlowSend if !up.frames.is_empty() => thread::sleep(Duration::from_secs(16)),
+            SleepThroughSend(seconds) if !up.frames.is_empty() => {
+                thread::sleep(Duration::from_secs(seconds))
+            }
             LateSend if !up.frames.is_empty() => thread::sleep(Duration::from_secs(26)),
             ShortStepNumber | ShortSeries => {
                 let mut keys = std::collections::BTreeSet::new();
@@ -228,7 +236,7 @@ impl Carrier for Broken {
             _ => (),
         }
         let mut got = self.carrier.exchange(home, &up)?;
-        if let SlowChange(seconds) = self.fault
+        if let SlowChange(seconds) | SleepThroughChange(seconds) = self.fault
             && !got.looking.is_empty()
         {
             thread::sleep(Duration::from_secs(seconds));
@@ -271,6 +279,13 @@ impl Carrier for Broken {
         how: &Asking,
     ) -> Result<Frames, CarryError> {
         use Fault::*;
+        let _read = (self.fault == LockWhileWaiting).then(|| self.boxes.read().unwrap());
+        if matches!(self.fault, SleepThroughChange(_) | SleepThroughSend(_)) && how.wait > 1 {
+            let once = Asking { wait: 0, ..*how };
+            self.carrier.after(key, place, from, &once)?;
+            thread::sleep(Duration::from_secs(how.wait));
+            return self.carrier.after(key, place, from, &once);
+        }
         let answer = self.carrier.after(key, place, from, how);
         if self.fault == IgnoreClosedExpiry
             && matches!(answer, Err(CarryError::NotOurs))
@@ -379,6 +394,7 @@ fn try_fault(fault: Fault, name: &str) -> Result<(), Stop> {
         fault,
         marks: Mutex::default(),
         restarted: AtomicBool::new(false),
+        boxes: Default::default(),
         cut,
     };
     let again = || {
@@ -521,10 +537,10 @@ fn the_kit_tries_again_if_the_door_expired_before_the_line_opened() {
 #[test]
 #[ignore = "waits for a slow close"]
 fn a_slow_reply_to_the_close_is_not_a_slow_reader() {
-    assert_eq!(
-        try_fault(Fault::SlowClose, "a_closed_place_gives_only_its_last_frame"),
-        Ok(())
-    );
+    let name = "a_closed_place_gives_only_its_last_frame";
+    assert_eq!(try_fault(Fault::SlowClose, name), Ok(()));
+    let seen = try_fault(Fault::SleepThroughChange(10), name);
+    assert!(matches!(seen, Err(Stop::NotLookedAt(_))), "{seen:?}");
 }
 
 #[test]
@@ -532,6 +548,8 @@ fn a_slow_reply_to_the_close_is_not_a_slow_reader() {
 fn waiting_ends_after_the_door_changes() {
     let name = "the_doors_as_they_are_now_shut_out_whoever_isnt_among_them";
     assert_eq!(try_fault(Fault::SlowChange(16), name), Ok(()));
+    let seen = try_fault(Fault::SleepThroughChange(16), name);
+    assert!(matches!(seen, Err(Stop::NotLookedAt(_))), "{seen:?}");
 }
 
 #[test]
@@ -545,12 +563,17 @@ fn an_empty_answer_can_come_before_a_late_change() {
         Fault::SlowChange(26),
         "the_doors_as_they_are_now_shut_out_whoever_isnt_among_them",
     );
-    let sent = try_fault(Fault::LateSend, FIRST);
+    let sent = try_fault(Fault::LateSend, WAIT);
     let all = [closed, changed, sent];
     assert!(
         all.iter()
             .all(|seen| matches!(seen, Err(Stop::NotLookedAt(_)))),
         "{all:?}"
+    );
+    let seen = try_fault(Fault::LockWhileWaiting, FIRST);
+    assert!(
+        matches!(&seen, Err(Stop::Wrong(why)) if why.contains("wait")),
+        "{seen:?}"
     );
 }
 
@@ -558,11 +581,12 @@ fn an_empty_answer_can_come_before_a_late_change() {
 #[ignore = "waits for a slow exchange and for the end of a wait"]
 fn waiting_ends_after_the_send_even_when_the_send_takes_time() {
     assert_eq!(try_fault(Fault::SlowSend, FIRST), Ok(()));
+    assert_eq!(try_fault(Fault::LateSend, FIRST), Ok(()));
     assert_eq!(try_fault(Fault::SlowSend, WAIT), Ok(()));
-    assert!(matches!(
-        try_fault(Fault::LateSend, WAIT),
-        Err(Stop::NotLookedAt(_))
-    ));
+    for (name, seconds) in [(FIRST, 26), (WAIT, 16)] {
+        let seen = try_fault(Fault::SleepThroughSend(seconds), name);
+        assert!(matches!(seen, Err(Stop::NotLookedAt(_))), "{seen:?}");
+    }
     let seen = try_fault(Fault::WakeOne, WAIT);
     assert!(matches!(seen, Err(Stop::Wrong(why)) if why.contains("one of three")));
 }

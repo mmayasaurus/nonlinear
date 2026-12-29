@@ -355,11 +355,23 @@ fn run_programs(try_restarts: bool) {
             .env("CARRY_KIT_HOME", home.as_str())
             .output()
             .unwrap();
-        (ran.status.success(), String::from_utf8(ran.stdout).unwrap())
+        let said = String::from_utf8(ran.stdout).unwrap();
+        let skipped = said
+            .lines()
+            .filter(|line| line.starts_with("not looked at  "))
+            .count();
+        (ran.status.code(), skipped, said)
     };
     if !try_restarts {
-        let (fine, said) = kit(&[]);
-        assert!(fine, "{said}");
+        let (code, skipped, said) = kit(&[]);
+        assert_eq!(code, Some(2), "{said}");
+        assert!(
+            said.ends_with(&format!(
+                "{skipped} of {} checks were not looked at. See the reasons above and try again.\n",
+                CHECKS.len()
+            )),
+            "{said}"
+        );
         assert!(said.contains("not looked at  what was taken in"), "{said}");
         assert!(
             said.contains("not looked at  a closed box stays closed"),
@@ -392,9 +404,13 @@ fn run_programs(try_restarts: bool) {
             }
             running
         });
-        let (fine, said) = kit(&["--again", &again]);
+        let (code, skipped, said) = kit(&["--again", &again]);
+        assert_eq!(code, Some(1), "{said}");
         assert!(
-            !fine && said.contains(&format!("2 of {} are wrong", CHECKS.len())),
+            said.ends_with(&format!(
+                "2 of {} are wrong. {skipped} were not looked at. See the reasons above.\n",
+                CHECKS.len()
+            )),
             "{said}"
         );
         assert!(said.contains("WRONG          what was taken in"), "{said}");

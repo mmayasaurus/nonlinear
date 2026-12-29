@@ -423,7 +423,7 @@ pub(crate) fn a_closed_place_gives_only_its_last_frame(kit: &Kit) -> Seen {
     )?;
     let waits = kit.has(CarrierPart::Wait)?;
     let from = Mark { series: 1, n: 2 };
-    let (got, took) = while_waiting(&one, from, if waits { 15 } else { 0 }, || {
+    let (got, waited) = while_waiting(&one, from, if waits { 15 } else { 0 }, || {
         Ok(empty(Some(&last))?)
     })?;
     let got = got?;
@@ -433,9 +433,7 @@ pub(crate) fn a_closed_place_gives_only_its_last_frame(kit: &Kit) -> Seen {
             &got.frames,
             &vec![last.clone()],
         )?;
-        if took > Duration::from_secs(6) {
-            return wrong("the place closed and the request went on waiting");
-        }
+        waited.check(6, "the place closed and the request went on waiting")?;
     }
     // The home asks again if an answer got lost.
     empty(Some(&last))?;
@@ -585,7 +583,7 @@ pub(crate) fn the_doors_as_they_are_now_shut_out_whoever_isnt_among_them(kit: &K
     let now = as_it_is(&[(&next, May::Both)]);
     let waits = kit.has(CarrierPart::Wait)?;
     let from = Mark { series: 1, n: 1 };
-    let (got, took) = while_waiting(one, from, if waits { 25 } else { 0 }, || {
+    let (got, waited) = while_waiting(one, from, if waits { 25 } else { 0 }, || {
         Ok(kit.carrier.place(&kit.home, &one.name, &now)?)
     })?;
     if waits {
@@ -594,9 +592,7 @@ pub(crate) fn the_doors_as_they_are_now_shut_out_whoever_isnt_among_them(kit: &K
             got,
             &NOT_OURS,
         )?;
-        if took > Duration::from_secs(15) {
-            return wrong("whoever waited heard of it only at the end");
-        }
+        waited.check(15, "whoever waited heard of it only at the end")?;
     }
     refused("the old door", one.after(0, 0), &NOT_OURS)?;
     refused(
@@ -630,38 +626,68 @@ fn is_looked_at(kit: &Kit, place: &PlaceId) -> Seen {
     })
 }
 
-// Only time after the change is known to be time the reader went on waiting.
+#[derive(Default)]
+pub(crate) struct Waited {
+    pub after_change: Duration,
+    pub full: bool,
+}
+
+impl Waited {
+    pub fn check(&self, seconds: u64, why: &str) -> Seen {
+        if self.after_change > Duration::from_secs(seconds) {
+            return wrong(why);
+        }
+        // A reader that slept to the end could have found the change on its last look.
+        if self.full {
+            return not_looked_at("the answer came only after the full wait. Try again");
+        }
+        Ok(())
+    }
+}
+
 fn while_waiting(
     one: &Opened,
     from: Mark,
     wait: u64,
     change: impl FnOnce() -> Seen,
-) -> Result<(Result<Frames, CarryError>, Duration), Stop> {
+) -> Result<(Result<Frames, CarryError>, Waited), Stop> {
     thread::scope(|scope| {
-        let started = Instant::now();
         let waiting = scope.spawn(|| {
             let how = Asking {
                 looking: true,
                 wait,
             };
+            let started = Instant::now();
             let got = one.kit.carrier.after(&one.key, &one.name, from, &how);
-            (got, Instant::now())
+            (got, started, Instant::now())
         });
         if wait > 0 {
             is_looked_at(one.kit, &one.name)?;
         }
+        let changing = Instant::now();
         change()?;
         let changed = Instant::now();
-        let (got, ended) = waiting
+        let (got, started, ended) = waiting
             .join()
             .map_err(|_| Stop::Wrong("The kit itself broke off.".into()))?;
-        if wait > 0
+        let full = wait > 0 && ended.duration_since(started) >= Duration::from_secs(wait);
+        if full
             && matches!(&got, Ok(reply) if reply.frames.is_empty())
-            && changed.min(ended).duration_since(started) >= Duration::from_secs(wait)
+            && changed.duration_since(started) >= Duration::from_secs(wait)
         {
+            // A carrier called directly may have no timeout of its own.
+            if changing.duration_since(started) > LONG || changed.duration_since(changing) > LONG {
+                return wrong("the home couldn't get through while a request waited");
+            }
             return not_looked_at("the wait may have ended before the change. Try again");
         }
-        Ok((got, ended.duration_since(changed)))
+        Ok((
+            got,
+            Waited {
+                after_change: ended.duration_since(changed),
+                full,
+            },
+        ))
     })
 }
 
@@ -718,12 +744,12 @@ pub(crate) fn a_request_that_waits_ends_with_the_first_frame(kit: &Kit) -> Seen 
         return wrong(format!("a wait of 1 second took {:?}", since.elapsed()));
     }
     let step = one.step(1, 1)?;
-    let (got, took) = while_waiting(one, from, 25, || kit.send(vec![step.clone()]))?;
+    // The home must get through even if the reader waits longer than a call can take.
+    let (got, waited) = while_waiting(one, from, LONG.as_secs() + 5, || {
+        kit.send(vec![step.clone()])
+    })?;
     same("what it was given", &got?.frames, &vec![step])?;
-    if took > Duration::from_secs(15) {
-        return wrong("the frame was there, and the request went on waiting");
-    }
-    Ok(())
+    waited.check(15, "the frame was there, and the request went on waiting")
 }
 
 pub(crate) fn nothing_it_answers_says_what_kind_of_piece_it_was(kit: &Kit) -> Seen {
