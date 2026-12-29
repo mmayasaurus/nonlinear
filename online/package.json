@@ -11,7 +11,8 @@
     "style": "node test/check-lines.mjs",
     "types": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
     "test": "CLOUDFLARE_CF_FETCH_ENABLED=false vitest run",
-    "licenses": "node ../web/scripts/check-licenses.ts . src/worker.ts src/boxes.ts"
+    "licenses": "node ../web/scripts/check-licenses.ts . src/worker.ts src/boxes.ts",
+    "holes": "node ../web/scripts/check-holes.ts ."
   },
   "overrides": {
     "sharp": "$sharp"

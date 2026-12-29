@@ -239,6 +239,8 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
 
     const r1 = await after(p1, k1);
     const r2 = await after(p2, k2);
+    expect(r1.status).toBe(200);
+    expect(r2.status).toBe(200);
     const b1 = unpackBundle<{ now: number; home_at: number | null; more: boolean }>(
       new Uint8Array(await r1.arrayBuffer()),
     );
@@ -303,6 +305,7 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
     // m2 can come again as "new".
     const m2Again = makeFrame(makeHead(place, "to_mac", 0, 2), 32, 0x99);
     const put2 = await putMail(place, key, m2Again);
+    expect(put2.status).toBe(200);
     expect(await put2.json()).toEqual({ taken: "new" });
 
     // taken up to 2 drops both and rejects repeats with "before".
@@ -386,6 +389,7 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
     });
     expect(delWithFrame.status).toBe(204);
     const stillLast = await after(place, key, 0, 0);
+    expect(stillLast.status).toBe(200);
     expect(unpackBundle(new Uint8Array(await stillLast.arrayBuffer())).frames).toEqual([last]);
 
     // DELETE without a frame takes the closed box away, frees its bytes, and lets it reopen.
@@ -397,6 +401,7 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
     expect((await after(place, key, 0, 0)).status).toBe(404);
     expect((await openBox(place, [{ hash, may: "both" }])).status).toBe(204);
     const reopened = await after(place, key, 0, 0);
+    expect(reopened.status).toBe(200);
     expect(unpackBundle(new Uint8Array(await reopened.arrayBuffer())).frames).toEqual([]);
 
     // A closed box with its own until still expires at until.
@@ -417,6 +422,7 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
     ).toBe(204);
     await setClock(expiresAt - 1);
     const beforeEnd = await after(timed, timedKey, 0, 0);
+    expect(beforeEnd.status).toBe(200);
     expect(unpackBundle(new Uint8Array(await beforeEnd.arrayBuffer())).frames).toEqual([timedLast]);
     await setClock(expiresAt);
     expect((await after(timed, timedKey, 0, 0)).status).toBe(404);
@@ -448,6 +454,7 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
     const raced = await Promise.all(
       racing.map(async (frame) => {
         const response = await putMail(place, key, frame);
+        expect(response.status).toBe(200);
         return { f: frame, body: (await response.json()) as { taken: string } };
       }),
     );
@@ -468,6 +475,7 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
     // Invalid wait counts as 0 (returns immediately).
     const fast = await after(place, key, 0, 0, "?wait=abc");
     expect(fast.status).toBe(200);
+    expect(unpackBundle(new Uint8Array(await fast.arrayBuffer())).frames).toEqual([]);
 
     // Waiting request wakes immediately when a step arrives.
     const step = makeFrame(makeHead(place, "to_phone", 1, 1));
@@ -504,16 +512,19 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
       expect((await after(place, k1, 0, 0, "?looking=1")).status).toBe(200);
       expect((await after(place, k2, 0, 0, "?looking=0")).status).toBe(200);
       const ex = await exchange();
+      expect(ex.status).toBe(200);
       const ex1 = unpackBundle<{ looking: string[] }>(new Uint8Array(await ex.arrayBuffer()));
       expect(ex1.first.looking).toEqual([place]);
 
       await setClock(t0 + 29_999);
       const ex2 = await exchange();
+      expect(ex2.status).toBe(200);
       const ex2Body = unpackBundle<{ looking: string[] }>(new Uint8Array(await ex2.arrayBuffer()));
       expect(ex2Body.first.looking).toEqual([place]);
 
       await setClock(t0 + 30_000);
       const ex3 = await exchange();
+      expect(ex3.status).toBe(200);
       const ex3Body = unpackBundle<{ looking: string[] }>(new Uint8Array(await ex3.arrayBuffer()));
       expect(ex3Body.first.looking).toEqual([]);
     });
@@ -1197,6 +1208,7 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
     expect(afterBody.first.home_at).toBe(t0 + 45_000);
 
     const aboutRes = await SELF.fetch(`${URL_BASE}/v1/about`, { headers: bearer(HOME_KEY) });
+    expect(aboutRes.status).toBe(200);
     const about = (await aboutRes.json()) as { requests_today?: Record<string, number> };
     expect(about.requests_today?.[place]).toBe(3);
 
@@ -1229,6 +1241,7 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
     // After eviction, that saved meta row is loaded cleanly.
     await evictDurableObject(mainStub());
     const afterRestart = await exchange();
+    expect(afterRestart.status).toBe(200);
     const restartBody = unpackBundle<{ strangers: number }>(
       new Uint8Array(await afterRestart.arrayBuffer()),
     );
@@ -1389,6 +1402,7 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
       [makeFrame(makeHead(place, "to_phone", 1, 1))],
     );
     expect(f1.status).toBe(503);
+    expect(await f1.json()).toEqual({});
     const afterF1 = unpackBundle(new Uint8Array(await (await exchange()).arrayBuffer())).frames;
     expect(afterF1).toEqual([m14]);
 
@@ -1401,11 +1415,13 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
       [makeFrame(makeHead(place, "to_phone", 1, 2))],
     );
     expect(f2.status).toBe(503);
+    expect(await f2.json()).toEqual({});
     // Repeating taken: 15 must now actually clear mail 14 and 15.
     const okTaken = await exchange({ taken: [{ place, series: 0, n: 15 }] });
     expect(okTaken.status).toBe(200);
     expect(unpackBundle(new Uint8Array(await okTaken.arrayBuffer())).frames).toEqual([]);
     const verifyEmpty = await exchange();
+    expect(verifyEmpty.status).toBe(200);
     expect(unpackBundle(new Uint8Array(await verifyEmpty.arrayBuffer())).frames).toEqual([]);
 
     // Case 3: fresh whole + failing later step must NOT advance memory fresh past DB.
@@ -1416,6 +1432,7 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
     await failOnceOnInsert(2);
     const f3 = await exchange({}, [freshStep, failingStep]);
     expect(f3.status).toBe(503);
+    expect(await f3.json()).toEqual({});
     // Retrying the fresh whole must clear oldStep and persist fresh = (2, 1).
     const okFresh = await exchange({}, [freshStep]);
     expect(okFresh.status).toBe(200);
@@ -1450,9 +1467,10 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
       duplex: "half",
     } as RequestInit);
     expect(resStranger.status).toBe(404);
+    expect(await resStranger.text()).toBe("");
     expect(Date.now() - tStart1).toBeLessThan(2000);
 
-    // Authenticated trickling body -> 400 after timeout.
+    // Authenticated trickling body -> 400 after timeout with plain English reason.
     const tStart2 = Date.now();
     const resAuth = await SELF.fetch(`${URL_BASE}/v1/place/${place}`, {
       method: "POST",
@@ -1460,6 +1478,12 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
       body: tricklingStream(),
       duplex: "half",
     } as RequestInit);
+    expect(resAuth.status).toBe(400);
+    expect(resAuth.headers.get("nonlinear")).toBe("1");
+    expect(resAuth.headers.get("cache-control")).toBe("no-store");
+    expect(await resAuth.json()).toEqual({ why: "It took too long to arrive. Send it again." });
+    expect(Date.now() - tStart2).toBeLessThan(2000);
+
     // Also verify Worker-side trickling body refusal finishes within the timeout.
     const { setWorkerBodyTimeoutMs } = await import("../src/boxes");
     setWorkerBodyTimeoutMs(150);
@@ -1474,6 +1498,7 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
         env,
       );
       expect(resWorker.status).toBe(404);
+      expect(await resWorker.text()).toBe("");
       expect(Date.now() - tStart3).toBeLessThan(2000);
     } finally {
       setWorkerBodyTimeoutMs(60_000);
@@ -1546,6 +1571,7 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
     // Looking expires 30s after the abort, not 90s.
     await setClock(t0 + 30_000);
     const ex = await exchange();
+    expect(ex.status).toBe(200);
     const exBody = unpackBundle<{ looking: string[] }>(new Uint8Array(await ex.arrayBuffer()));
     expect(exBody.first.looking).toEqual([]);
   });
@@ -1684,6 +1710,7 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
     expect(exBody.first.not_taken).toEqual([]);
     expect(exBody.frames).toEqual([]);
     const stepRes = await after(place, key);
+    expect(stepRes.status).toBe(200);
     const gotSteps = unpackBundle(new Uint8Array(await stepRes.arrayBuffer())).frames;
     expect(gotSteps).toEqual([step1]);
   });
@@ -1800,6 +1827,7 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
     expect(pollBody.first.home_at).toBe(t0 + 45_000);
 
     const aboutRes = await SELF.fetch(`${URL_BASE}/v1/about`, { headers: bearer(HOME_KEY) });
+    expect(aboutRes.status).toBe(200);
     const about = (await aboutRes.json()) as { requests_today?: Record<string, number> };
     expect(about.requests_today?.[place]).toBe(3);
   });
@@ -1845,6 +1873,7 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
 
     // Day 2 counts stay (1 door poll, not yesterday's 5) and advance to 2 on next door poll.
     const about1Res = await SELF.fetch(`${URL_BASE}/v1/about`, { headers: bearer(HOME_KEY) });
+    expect(about1Res.status).toBe(200);
     const about1 = (await about1Res.json()) as { requests_today?: Record<string, number> };
     expect(about1.requests_today?.[place]).toBe(1);
 
@@ -1857,7 +1886,75 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
     await evictDurableObject(mainStub());
     await setClock(midnightUtc + 60_000);
     const about2Res = await SELF.fetch(`${URL_BASE}/v1/about`, { headers: bearer(HOME_KEY) });
+    expect(about2Res.status).toBe(200);
     const about2 = (await about2Res.json()) as { requests_today?: Record<string, number> };
     expect(about2.requests_today?.[place]).toBe(2);
+  });
+
+  it("database_size_shrinks_after_deleting_frames", { timeout: 30_000 }, async () => {
+    const place1 = hex64(1);
+    const place2 = hex64(2);
+    const key1 = hex64(0xf1);
+    const key2 = hex64(0xf2);
+    const hash1 = await sha256Hex(key1);
+    const hash2 = await sha256Hex(key2);
+    expect((await openBox(place1, [{ hash: hash1, may: "both" }])).status).toBe(204);
+    expect((await openBox(place2, [{ hash: hash2, may: "both" }])).status).toBe(204);
+
+    const readDbSize = () =>
+      runInDurableObject(mainStub(), (_obj, state) => state.storage.sql.databaseSize);
+
+    const before = await readDbSize();
+
+    // Fill ~10 MB across 20 frames of 500,000 bytes (10 in each box).
+    for (let batch = 0; batch < 5; batch++) {
+      const batchFrames: Uint8Array[] = [];
+      for (let i = 0; i < 2; i++) {
+        const n = batch * 2 + i + 1;
+        batchFrames.push(makeFrameOfSize(makeHead(place1, "to_phone", 1, n), 500_000, n));
+        batchFrames.push(makeFrameOfSize(makeHead(place2, "to_phone", 1, n), 500_000, n));
+      }
+      const res = await exchange({}, batchFrames);
+      expect(res.status).toBe(200);
+      await res.arrayBuffer();
+    }
+
+    const filled = await readDbSize();
+    expect(filled).toBeGreaterThan(10_000_000);
+
+    // Clear place1 via empty DELETE while place2 still holds ~5 MB.
+    const delRes = await SELF.fetch(`${URL_BASE}/v1/place/${place1}`, {
+      method: "DELETE",
+      headers: bearer(HOME_KEY),
+    });
+    expect(delRes.status).toBe(204);
+    await delRes.arrayBuffer();
+    const afterHalf = await readDbSize();
+
+    // Replace place2 with a tiny fresh whole.
+    const tinyFresh = makeFrame(makeHead(place2, "to_phone", 2, 1, { fresh: true }), 64);
+    const freshRes = await exchange({}, [tinyFresh]);
+    expect(freshRes.status).toBe(200);
+    await freshRes.arrayBuffer();
+    const afterFresh = await readDbSize();
+
+    // Fill ~5 MB of mail to the home and release it via taken in exchange.
+    for (let n = 1; n <= 10; n++) {
+      const mailFrame = makeFrameOfSize(makeHead(place2, "to_mac", 0, n), 500_000, n);
+      const mailRes = await putMail(place2, key2, mailFrame);
+      expect(mailRes.status).toBe(200);
+      await mailRes.arrayBuffer();
+    }
+    const filledMail = await readDbSize();
+    const takeRes = await exchange({ taken: [{ place: place2, series: 0, n: 10 }] });
+    expect(takeRes.status).toBe(200);
+    await takeRes.arrayBuffer();
+    const afterTaken = await readDbSize();
+
+    expect(before).toBeLessThan(65_536);
+    expect(afterHalf).toBeLessThan(5_500_000);
+    expect(afterFresh).toBeLessThan(65_536);
+    expect(filledMail).toBeGreaterThan(5_000_000);
+    expect(afterTaken).toBeLessThan(65_536);
   });
 });

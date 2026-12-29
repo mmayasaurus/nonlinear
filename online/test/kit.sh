@@ -37,7 +37,7 @@ stop_wrangler() {
 
 assert_no_leftovers() {
   local leftovers
-  leftovers="$(ps ax -o pid=,args= | grep -F "$tmp/state" | grep -v grep || true)"
+  leftovers="$(ps axww -o pid=,args= | grep -F "$tmp/state" | grep -v grep || true)"
   if [ -n "$leftovers" ]; then
     echo "Leftover wrangler/workerd process found:" >&2
     printf '%s\n' "$leftovers" >&2
@@ -150,7 +150,7 @@ if [ -f "$tmp/wrangler.pgid" ]; then
     exit 1
   fi
 fi
-leftovers="\$(ps ax -o pid=,args= | grep -F "$tmp/state" | grep -v grep || true)"
+leftovers="\$(ps axww -o pid=,args= | grep -F "$tmp/state" | grep -v grep || true)"
 if [ -n "\$leftovers" ]; then
   echo "Leftover wrangler/workerd process during hard restart:" >&2
   printf '%s\n' "\$leftovers" >&2
