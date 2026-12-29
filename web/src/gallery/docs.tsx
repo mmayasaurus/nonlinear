@@ -16,6 +16,7 @@ import './screens-waiting.css'
 // The pages of a project, with made-up ones: `gallery.html?only=docs`. In the address:
 // - `page=1` opens one, `page=changed` one in which an agent has just changed three places
 // - `empty`, `rows=5000`, `about`, `off`, and `home` for the pages of all projects together
+// - `later`: a page isn't there until an agent does `arrives`
 // - `slow` and `fails`, as in made-up-store.ts
 // A test says what an agent does meanwhile with the event `gallery-do`. What was sent stands at
 // the left.
@@ -39,6 +40,7 @@ export function DocsScreens() {
   const [isHome, setHome] = useState(from.has('home'))
   const [isAboutOpen, setAbout] = useState(from.has('about'))
   const [off, setOff] = useState(from.has('off') ? AWAY : undefined)
+  const [isLate, setLate] = useState(from.has('later'))
   const change = (id: number, more: Partial<PageView>) => {
     setAll((now) => now.map((one) => (one.id === id ? { ...one, ...more } : one)))
   }
@@ -86,6 +88,9 @@ export function DocsScreens() {
     comes: () => {
       setAll((now) => [viewOf({ ...(lines[0] as PageLine), id: 90, name: 'A page that agent-b made' }), ...now])
     },
+    arrives: () => {
+      setLate(false)
+    },
     away: () => {
       setOff(AWAY)
     },
@@ -102,7 +107,7 @@ export function DocsScreens() {
     const text = useWriting(store, id, 'text', page?.text ?? '', (to) => {
       change(id, { text: to, changed: null })
     })
-    return { page: page ?? null, name, text, about: needsAbout && !from.has('looking') ? about : undefined }
+    return { page: isLate ? undefined : (page ?? null), name, text, isSaving: name.isSaving || text.isSaving, about: needsAbout && !from.has('looking') ? about : undefined }
   }
   const [claims] = projects
   const own = count > 0 ? all : all.filter(({ project }) => project === 1)
@@ -111,6 +116,7 @@ export function DocsScreens() {
     <LinksProvider openLink={() => undefined} issue={(id) => (issues[id] === undefined ? undefined : { title: issues[id], href: `#${id}` })}>
       <div className="one-screen">
         <nav aria-label="Where the sidebar is">
+          <h2 className="unseen">Gallery: pages</h2>
           <TextLink href="/gallery.html">Back to the gallery</TextLink>
           <Button size="small" again onPress={() => { setHome(!isHome) }}>{isHome ? 'One project' : 'Docs'}</Button>
           <Button size="small" again onPress={() => { setOpen(null) }}>No page in the address</Button>
@@ -166,18 +172,20 @@ export function DocsScreens() {
 }
 
 /** As `useField` of the store: what is being written stays, whatever comes meanwhile. */
-function useWriting(store: MadeUp, id: number, field: 'name' | 'text', shown: string, onSaved: (to: string) => void): Writing {
+function useWriting(store: MadeUp, id: number, field: 'name' | 'text', shown: string, onSaved: (to: string) => void): Writing & { isSaving: boolean } {
   const about = `page-${String(id)}`
   const { drafts, putAway, throwAway } = store.useDrafts(about)
   const [problem, setProblem] = useState<string>()
+  const [isSaving, setSaving] = useState(false)
   const draft = drafts[field]
   const save = () => {
-    if (!draft) return
+    if (!draft || isSaving) return
     if (draft.text === shown) {
       throwAway(field)
       return
     }
     setProblem(undefined)
+    setSaving(true)
     store
       .ask(JSON.stringify({ page: id, [field]: draft.text }), () => {
         onSaved(draft.text)
@@ -191,8 +199,12 @@ function useWriting(store: MadeUp, id: number, field: 'name' | 'text', shown: st
           setProblem(why instanceof Error ? why.message : String(why))
         },
       )
+      .finally(() => {
+        setSaving(false)
+      })
   }
   return {
+    isSaving,
     value: draft?.text ?? shown,
     isWritten: draft !== undefined,
     state: draft && problem !== undefined ? { state: 'refused', says: problem } : undefined,

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { Button, MayBeOff } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -11,15 +11,21 @@ interface NameInPlaceProps {
   startsHere: boolean
   /** The name as something to press. */
   back: RefObject<HTMLButtonElement | null>
+  /** Somebody begins to write it, or has left it. */
+  onWriting: (isWriting: boolean) => void
   off?: string | undefined
 }
 
 /** The name of a page, changed where it stands, as the title of an issue is. It is saved with
     Enter, and when its field is left. */
-export function NameInPlace({ writing, startsHere, back, off }: NameInPlaceProps) {
+export function NameInPlace({ writing, startsHere, back, onWriting, off }: NameInPlaceProps) {
   const [isWriting, setWriting] = useState(startsHere && off === undefined)
   const field = useRef<HTMLTextAreaElement>(null)
   const goesBack = useRef(false)
+  const say = useEffectEvent(onWriting)
+  useEffect(() => {
+    say(isWriting)
+  }, [isWriting])
   useLayoutEffect(() => {
     if (isWriting) {
       field.current?.focus()

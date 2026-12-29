@@ -66,7 +66,7 @@ export function PageTree({ tree, open, onOpen, isOwn, ref }: PageTreeProps) {
   )
   return (
     <div ref={around} className="docs-tree-around">
-      <Virtualizer layout={ListLayout} layoutOptions={{ estimatedRowSize: 32, padding: 14 }} shouldObserveItemSize>
+      <Virtualizer layout={ListLayout} layoutOptions={{ estimatedRowSize: 32, padding: 10 }} shouldObserveItemSize>
         <Tree
           {...lettersAreShortcuts}
           aria-label="Pages"

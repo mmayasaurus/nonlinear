@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { useClock } from '../../parts/ago.tsx'
@@ -44,7 +44,7 @@ const none = {}
 /** One page: its name, whose it is, how far it can be trusted, and then only the text. Give it the
     `key` of its page: nothing is carried over to another one. */
 export function Article(props: ArticleProps) {
-  const { page, name, text, about, isNew, isAboutOpen, onAbout, onTakeBack, ownerName, faceOf, returnTo, off } = props
+  const { page, name, text, isSaving, about, isNew, isAboutOpen, onAbout, onTakeBack, ownerName, faceOf, returnTo, off } = props
   const { owner, checked, changed } = page
   const state = useClock((now) => JSON.stringify(stateOf(checked, dayAt(now))))
   const { says, icon, color } = JSON.parse(state) as ReturnType<typeof stateOf>
@@ -53,6 +53,12 @@ export function Article(props: ArticleProps) {
   const [isHidden, setHidden] = useState(false)
   const box = useGoesAway<HTMLElement>(returnTo)
   const nameWords = useRef<HTMLButtonElement>(null)
+  /** Where somebody is writing now. */
+  const [isIn, setIn] = useState<'name' | 'text' | null>(null)
+  useLayoutEffect(() => {
+    // The place of the page has kept the focus for it.
+    if (document.activeElement?.matches('.docs-open')) nameWords.current?.focus()
+  }, [])
   // The marks say where in this very text something was changed. In words of the owner's that the
   // server doesn't have yet, nobody could say that.
   const canMark = !isAsText && text.value === page.text
@@ -62,7 +68,7 @@ export function Article(props: ArticleProps) {
       <article ref={box} className="docs-page" aria-label={page.name}>
         <Scroller label={page.name} className="docs-page-scroll">
           <div className="docs-page-inside">
-            <NameInPlace writing={name} startsHere={isNew} back={nameWords} off={off} />
+            <NameInPlace writing={name} startsHere={isNew} back={nameWords} onWriting={(isWriting) => { setIn(isWriting ? 'name' : null) }} off={off} />
             <div className="docs-page-facts">
               <span className="docs-fact">
                 {owner !== null && <Portrait name={owner === 'owner' ? ownerName : owner} face={faceOf(owner)} owner={owner === 'owner'} silent />}
@@ -87,7 +93,7 @@ export function Article(props: ArticleProps) {
                 <More {...props} isAsText={isAsText} onAsText={setAsText} />
               </span>
             </div>
-            <NotSavedYet writing={name} what="The new name" off={off} />
+            <NotSavedYet writing={name} what="The new name" isQuiet={isSaving || isIn === 'name'} off={off} />
             {/* Always there, so that VoiceOver says what comes. It says it once: the time beside it
                 moves on every minute. */}
             <p role="status" className="unseen">
@@ -105,13 +111,26 @@ export function Article(props: ArticleProps) {
               />
             )}
             {isAsText ? (
-              <PlainText name={page.name} text={text.value} onText={text.onChange} onLeave={text.saveTyped} startsHere off={off} />
+              <PlainText
+                name={page.name}
+                text={text.value}
+                onText={text.onChange}
+                onCome={() => {
+                  setIn('text')
+                }}
+                onLeave={() => {
+                  setIn(null)
+                  if (off === undefined) text.saveTyped()
+                }}
+                startsHere
+                off={off}
+              />
             ) : isMarked ? (
               <ChangedText name={page.name} text={page.text} places={changed.places} />
             ) : (
               <PageText name={page.name} text={text.value} onText={text.onChange} readOnly={off !== undefined} blocks={none} />
             )}
-            <NotSavedYet writing={text} what="What you wrote" off={off} />
+            <NotSavedYet writing={text} what="What you wrote" isQuiet={isSaving || isIn === 'text'} off={off} />
           </div>
         </Scroller>
       </article>
@@ -120,13 +139,21 @@ export function Article(props: ArticleProps) {
   )
 }
 
+interface NotSavedProps {
+  writing: Writing
+  what: string
+  /** Somebody is still writing there, or it is on its way. That is nothing to speak of yet. */
+  isQuiet: boolean
+  off?: string | undefined
+}
+
 /** Words that the server doesn't have, and why, with the way to save them. While all goes well it
     says nothing: a page is saved by itself. */
-function NotSavedYet({ writing: { state, saveShown }, what, off }: { writing: Writing; what: string; off?: string | undefined }) {
-  if (state === undefined || !('says' in state)) return null
+function NotSavedYet({ writing: { isWritten, state, saveShown }, what, isQuiet, off }: NotSavedProps) {
+  if (!isWritten || isQuiet) return null
   return (
     <div className="docs-not-saved">
-      <Refused what={`${what} isn’t saved yet.`}>{state.says}</Refused>
+      <Refused what={`${what} isn’t saved yet.`}>{state && 'says' in state ? state.says : 'Your words are kept as a draft.'}</Refused>
       <Button size="small" off={off} onPress={saveShown}>
         Save it
       </Button>
@@ -173,7 +200,8 @@ function More({ page, inside, onTrash, returnTo, off, isAsText, onAsText }: More
         anchor={around}
         side="bottom end"
         isOpen={isAsking}
-        returnTo={returnTo}
+        // The button that opened the menu, if the page is still there.
+        returnTo={() => around.current?.querySelector('button') ?? returnTo()}
         onClose={() => {
           setAsking(false)
         }}

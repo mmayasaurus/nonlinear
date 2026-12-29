@@ -56,6 +56,8 @@ export function Pages(props: PagesProps) {
   const [fresh, setFresh] = useState<number | null>(null)
   /** Those that were put away here. */
   const own = useRef(new Set<number>())
+  /** The one that was put away last. */
+  const [goneHere, setGoneHere] = useState<number | null>(null)
   const now = useRef({ open, tree })
   useLayoutEffect(() => {
     now.current = { open, tree }
@@ -73,13 +75,19 @@ export function Pages(props: PagesProps) {
     })
   }
   const refused = problem !== undefined && <Refused what="There is no new page.">{problem}</Refused>
-  const isNothing = pages.length === 0 && open === null
-  // In a narrow window the list goes when a page opens, and the focus with it. The page has it
-  // then: a new one has it already, at its name.
+  // Unless somebody else took the last one away: then the page says so, with what was being written.
+  const isNothing = pages.length === 0 && (open === null || open === goneHere)
+  // In a narrow window the list goes when a page is opened in it, and the focus with it. The page
+  // has it then: a new one has it already, at its name.
+  const before = useRef(open)
   useLayoutEffect(() => {
+    const isOpened = before.current === null && open !== null
+    before.current = open
     const [has, its] = [document.activeElement, left.current]
-    if (open === null || !its || its.checkVisibility() || (has !== document.body && !its.contains(has))) return
-    its.parentElement?.querySelector<HTMLElement>('.docs-name-words')?.focus()
+    if (!isOpened || !its || its.checkVisibility() || (has !== document.body && !its.contains(has))) return
+    // If the page isn't here yet, its place has the focus until then, and hands it on.
+    const place = its.parentElement?.querySelector<HTMLElement>('.docs-open')
+    ;(place?.querySelector<HTMLElement>('.docs-name-words') ?? place)?.focus()
   }, [open])
 
   if (isNothing) {
@@ -97,7 +105,7 @@ export function Pages(props: PagesProps) {
           </Button>
         </div>
       </section>
-      <div className="docs-open" data-behind={open === null || undefined}>
+      <div className="docs-open" tabIndex={-1} data-behind={open === null || undefined}>
         {id !== null && (
           <Opened
             key={id}
@@ -116,6 +124,7 @@ export function Pages(props: PagesProps) {
             }}
             onGo={(name) => {
               own.current.add(id)
+              setGoneHere(id)
               for (const page of insideOf(tree, id)) own.current.add(page.id)
               toast({ text: `“${name}” is in the trash`, icon: 'trash' })
               const next = afterGone(tree, id)
@@ -139,7 +148,7 @@ interface OpenedProps extends PagesProps {
 }
 
 function Opened({ id, inside, isNew, returnTo, onGo, usePage, isAboutOpen, onAbout, onTakeBack, onTrash, ownerName, faceOf, off }: OpenedProps) {
-  const { page, name, text, about } = usePage(id, isAboutOpen)
+  const { page, name, text, isSaving, about } = usePage(id, isAboutOpen)
   if (page === undefined) return <p className="docs-waits" aria-busy="true">Opening the page…</p>
   if (page === null) {
     const written = Object.fromEntries(
@@ -168,7 +177,7 @@ function Opened({ id, inside, isNew, returnTo, onGo, usePage, isAboutOpen, onAbo
   }
   return (
     <Article
-      {...{ page, name, text, about, inside, isNew, isAboutOpen, onAbout, ownerName, faceOf, returnTo, off }}
+      {...{ page, name, text, isSaving, about, inside, isNew, isAboutOpen, onAbout, ownerName, faceOf, returnTo, off }}
       onTakeBack={(version) => onTakeBack(id, version)}
       onTrash={async () => {
         await onTrash(id)

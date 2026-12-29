@@ -84,6 +84,8 @@ export interface OpenPage {
       place of what is being written here. */
   name: Writing
   text: Writing
+  /** Something of this page is on its way to the server. */
+  isSaving: boolean
   /** `undefined` while it is looked for. It is only needed while it is open. */
   about: AboutPage | undefined
 }

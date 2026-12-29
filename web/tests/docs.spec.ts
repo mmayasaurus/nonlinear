@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers, heldIn, openGallery, openStill, palettes, press, pointAt, twice, until } from './gallery.ts'
+import { enter, expectNoBarriers, heldIn, openGallery, openStill, palettes, press, pointAt, twice, until } from './gallery.ts'
 import { expectBigEnough, expectNothingCutOff, looks } from './well-made.ts'
 
 // The pages of a project, and "Docs": all projects together. Made-up ones in the gallery.
@@ -9,7 +9,7 @@ const open = (page: Page, look: Record<string, string> = {}) => openDocs(page, o
 const still = (page: Page, look: Record<string, string> = {}) => openDocs(page, openStill, look)
 async function openDocs<T>(page: Page, how: (page: Page, look: Record<string, string>) => Promise<T>, look: Record<string, string>) {
   const said = await how(page, { only: 'docs', ...look })
-  await expect(look['empty'] === undefined && look['home'] === undefined ? tree(page).getByRole('row').first() : page.getByRole('heading', { level: 1 })).toBeVisible()
+  await expect(look['empty'] === undefined && look['home'] === undefined && page.viewportSize()?.width !== 960 ? tree(page).getByRole('row').first() : page.getByRole('heading', { level: 1 })).toBeVisible()
   return said
 }
 const tree = (page: Page) => page.getByRole('treegrid', { name: 'Pages' })
@@ -364,9 +364,24 @@ test.describe('as text', () => {
     await asText(page).fill('My words')
     await line(page, 'When a claim ends').click()
     await expect(title(page, 'When a claim ends')).toBeVisible()
-    await expect(page.getByText('My words')).toHaveCount(0)
+    await expect(page.getByRole('main').getByText('My words')).toHaveCount(0)
     await line(page, 'How claims work').click()
     await expect(page.getByRole('group', { name: 'How claims work, the text' })).toHaveText('My words')
+  })
+
+  test('words that were left while Nonlinear doesn’t answer say so, and can be sent later', async ({ page }) => {
+    await open(page, { page: '1' })
+    await more(page, 'Show as text')
+    await asText(page).fill('Written in the train')
+    await meanwhile(page, 'away')
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await title(page, 'How claims work').getByRole('button').focus()
+    await expect(page.getByRole('alert')).toContainText('What you wrote isn’t saved yet.')
+    await expect(sent(page)).toHaveCount(0)
+    await meanwhile(page, 'back')
+    await button(page, 'Save it').click()
+    await expect(sent(page)).toHaveText(['{"page":1,"text":"Written in the train"}'])
+    await expect(page.getByRole('alert')).toHaveCount(0)
   })
 
   test('if the page goes meanwhile, the words can still be had', async ({ page }) => {
@@ -416,6 +431,14 @@ test.describe('the trash', () => {
     await expect(page.locator('.toast')).toContainText('“How claims work” is in the trash')
   })
 
+  test('after the last page there is none, as at the beginning', async ({ page }) => {
+    await open(page, { page: '1', rows: '1' })
+    await more(page, 'Put it in the trash…')
+    await page.getByRole('dialog').getByRole('button', { name: 'Put in the trash' }).click()
+    await expect(title(page, 'No pages yet')).toBeVisible()
+    await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe('MAIN')
+  })
+
   test('a no keeps the question open and says why, and keeping it gives the focus back', async ({ page }) => {
     await open(page, { page: '3', fails: '' })
     await more(page, 'Put it in the trash…')
@@ -432,9 +455,11 @@ test.describe('the trash', () => {
 
 test('while Nonlinear doesn’t answer, nothing can be changed, and all can be read', async ({ page }) => {
   await open(page, { page: 'changed', off: '' })
-  await button(page, 'Take them back').click()
-  await button(page, 'New page').click()
-  await title(page, 'How claims work').getByRole('button').click()
+  // They can be reached, and say why.
+  await enter(page, 'Take them back')
+  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  await enter(page, 'New page')
+  await enter(page, 'How claims work')
   await expect(page.getByRole('textbox')).toHaveCount(0)
   await expect(sent(page)).toHaveCount(0)
   await button(page, 'Hide the marks').click()
@@ -454,6 +479,23 @@ test('in the smallest window either the list or the page shows, and the focus go
   await expect(title(page, 'When a claim ends').getByRole('button')).toBeFocused()
   await button(page, 'No page in the address').click()
   await expect(tree(page)).toBeVisible()
+})
+
+test('a page that takes a moment has the focus once it is there, in the smallest window', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 })
+  await open(page, { later: '' })
+  await line(page, 'When a claim ends').focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('Opening the page…')).toBeVisible()
+  await meanwhile(page, 'arrives')
+  await expect(title(page, 'When a claim ends').getByRole('button')).toBeFocused()
+})
+
+test('a page that is opened by its address takes no focus by itself', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 })
+  await open(page, { page: '1', only: 'docs' })
+  await expect(title(page, 'How claims work')).toBeVisible()
+  expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('BODY')
 })
 
 test.describe('Docs, all projects together', () => {
