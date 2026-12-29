@@ -1,0 +1,258 @@
+/* A project's orchestrator: the panel to talk with it, and the page of the plan. */
+@layer screens {
+  /* ---------- A page with the panel beside it ---------- */
+  .lead-beside {
+    position: relative;
+    flex: 1;
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    container: lead-both / inline-size;
+  }
+  .lead-page {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  /* The page of an issue goes by the room that is left for it. */
+  .issue .lead-page {
+    container: issue / inline-size;
+  }
+
+  .lead-talk {
+    flex: 0 0 396px;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    border-left: 1px solid var(--line);
+    background: var(--panel);
+    container: lead / inline-size;
+    --ko: var(--panel);
+  }
+
+  /* The panel has all of the room then. The page below keeps where it was. */
+  @container lead-both (width < 860px) {
+    .lead-beside > .lead-talk {
+      flex: 1;
+      border-left: 0;
+    }
+    .lead-page:not(:last-child) {
+      position: absolute;
+      inset: 0;
+      visibility: hidden;
+    }
+  }
+
+  .lead-ask {
+    display: flex;
+  }
+  /* Beside the pages of a project there is no room for its words then. Its name still says them. */
+  @media (max-width: 1000px) {
+    .page-head .lead-ask .button {
+      gap: 0;
+
+      > span {
+        display: none;
+      }
+    }
+  }
+
+  .lead-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 42px;
+    padding: 6px 8px 6px 14px;
+    border-bottom: 1px solid var(--line);
+
+    > .portrait {
+      flex: none;
+    }
+    h2 {
+      flex: 0 1 auto;
+      min-width: 0;
+      font-size: 14px;
+      overflow-wrap: anywhere;
+    }
+  }
+  .lead-head-plan {
+    gap: 10px;
+    min-height: 54px;
+    padding: 8px 10px 8px 16px;
+
+    h2 {
+      font-size: 15px;
+    }
+  }
+  .lead-leads {
+    flex: 0 1 auto;
+    min-width: 0;
+    color: var(--mut);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+  .lead-panes {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-left: auto;
+  }
+  .lead-tabs {
+    display: flex;
+    gap: 1px;
+
+    .page-tab {
+      height: 28px;
+      padding: 0 10px;
+      font-size: 13px;
+    }
+  }
+
+  /* ---------- What was said ---------- */
+  .lead-talk .chat-said > div {
+    padding: 16px 18px 14px;
+  }
+
+  .lead-live {
+    max-width: 590px;
+    margin-top: -4px;
+
+    > ul {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--card);
+      overflow: hidden;
+      --ko: var(--card);
+
+      > li {
+        display: flex;
+        gap: 10px;
+        padding: 9px 13px 10px;
+        line-height: 1.4;
+
+        + li {
+          border-top: 1px solid var(--line);
+        }
+      }
+    }
+  }
+  .lead-live-mark {
+    flex: none;
+    display: flex;
+    height: 20px;
+    align-items: center;
+  }
+  .lead-live-link {
+    flex: 1;
+    min-width: 0;
+    border-radius: 4px;
+    cursor: pointer;
+
+    strong {
+      font-weight: 600;
+    }
+    &[data-hovered] strong {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: 3px;
+    }
+  }
+  .lead-live-more {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 10px;
+    color: var(--mut);
+    font-size: 13px;
+
+    [data-loud] {
+      font-weight: 600;
+    }
+  }
+  .lead-old {
+    display: flex;
+    gap: 7px;
+    margin-top: 8px;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.45;
+
+    .mark {
+      flex: none;
+      margin-top: 2px;
+    }
+  }
+
+  /* ---------- The line to write in ---------- */
+  .lead-write {
+    flex: none;
+
+    .field-box {
+      position: relative;
+    }
+    .tune-button {
+      max-width: 210px;
+    }
+    /* The number of an issue stands where the first word would. */
+    &[data-about] textarea {
+      text-indent: calc(var(--lead-chip, 0px) + 7px);
+
+      &::placeholder {
+        color: transparent;
+      }
+    }
+  }
+  .lead-chip {
+    position: absolute;
+    top: 9px;
+    left: 11px;
+
+    .button {
+      gap: 5px;
+      height: 24px;
+      padding: 0 8px 0 6px;
+      background: var(--soft);
+      font-size: 14px;
+      --ko: var(--soft);
+    }
+  }
+
+  /* In a narrow panel the words have a line of their own, and what belongs to them is below. */
+  @container lead (width < 520px) {
+    .lead-write {
+      .field-box {
+        flex-wrap: wrap;
+        gap: 7px 8px;
+        padding: 6px 6px 6px 8px;
+      }
+      textarea {
+        flex: 1 0 100%;
+        padding: 6px 6px 3px;
+        font-size: 15px;
+      }
+      .field-box > .icon-button {
+        margin-left: auto;
+      }
+    }
+    .lead-chip {
+      top: 10px;
+      left: 12px;
+    }
+    .lead-talk .chat-said > div {
+      padding: 16px 16px 14px;
+    }
+    .lead-talk .said-model {
+      padding-right: 0;
+    }
+  }
+}

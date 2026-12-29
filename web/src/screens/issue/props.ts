@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { Drafting, Sending } from '../../parts/drafts.ts'
 import type { UnsavedOp } from '../../parts/on-its-way.ts'
 import type { Change } from '../../wire/Change.ts'
@@ -244,6 +245,10 @@ export interface IssuePageProps {
   onTrash: () => void
   /** `null`: closed without an answer. Both texts are still there then. */
   onTwo?: (stays: 'theirs' | 'mine' | 'both' | null) => void
+  /** In the head: `AskAbout`, which opens the chat with the project's orchestrator. */
+  ask?: ReactNode
+  /** That chat, beside the issue, as long as it is open: a `Talk`. */
+  panel?: ReactNode
 }
 
 /** The newest version, and who added it. */

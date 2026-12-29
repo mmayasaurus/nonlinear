@@ -1,0 +1,196 @@
+import { expect, test, type Page } from '@playwright/test'
+import type { Others } from '../src/gallery/lead.tsx'
+import { expectNoBarriers, palettes, paste } from './gallery.ts'
+import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
+
+// A project's orchestrator with made-up data and no server: `gallery.html?only=lead`. Everything is
+// done with the keys alone, unless a test is about the pointer.
+
+const BIG = { width: 1440, height: 900 }
+const SMALL = { width: 960, height: 640 }
+
+declare global {
+  interface Window {
+    lead: Others
+  }
+}
+
+async function open(page: Page, show: string, more: Record<string, string> = {}): Promise<string[]> {
+  const said: string[] = []
+  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('pageerror', (error) => said.push(`error: ${error.message}`))
+  const query = new URLSearchParams({ only: 'lead', show, mode: 'light', ...more })
+  await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}`)
+  await expect(page.getByRole('main')).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  return said
+}
+const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
+const press = async (page: Page, name: string | RegExp) => {
+  await button(page, name).focus()
+  await page.keyboard.press('Enter')
+}
+/** What the page was asked to do, by its handlers. */
+const did = (page: Page) => page.evaluate(() => (window as unknown as { did?: unknown[] }).did ?? [])
+/** The made-up server says yes, or says no with these words. Only with `wait`. */
+const answer = (page: Page, no?: string) =>
+  page.evaluate((words) => window.dispatchEvent(new CustomEvent('gallery-answer', { detail: words })), no)
+const panel = (page: Page) => page.getByRole('complementary', { name: 'Talk with agent-e' })
+const field = (page: Page) => panel(page).getByRole('textbox', { name: 'Write to agent-e' })
+
+// ---------------------------------------------------------------- The panel
+
+test('the panel says what it leads, opens and closes by the keys, and gives the focus back', async ({ page }) => {
+  const said = await open(page, 'board', { closed: '1' })
+  await expect(panel(page)).toHaveCount(0)
+  await press(page, 'Ask about this')
+  await expect(button(page, 'Ask about this')).toHaveAttribute('aria-expanded', 'true')
+  await expect(field(page)).toBeFocused()
+  await expect(panel(page)).toContainText('leads Claims and status')
+  await press(page, 'Close the panel')
+  await expect(panel(page)).toHaveCount(0)
+  await expect(button(page, 'Ask about this')).toBeFocused()
+  await expect(button(page, 'Ask about this')).toHaveAttribute('aria-expanded', 'false')
+  expect(said).toEqual([])
+})
+
+test('what stands in its line is still there after it was closed', async ({ page }) => {
+  await open(page, 'board')
+  await field(page).fill('What comes after')
+  await press(page, 'Close the panel')
+  await press(page, 'Ask about this')
+  await expect(field(page)).toBeFocused()
+  await expect(field(page)).toHaveValue('What comes after')
+  // With the caret at its end, so whoever goes on writing goes on there.
+  await page.keyboard.type(' the import?')
+  await expect(field(page)).toHaveValue('What comes after the import?')
+})
+
+test('the issues that it speaks of stand there as they are now, not as it said', async ({ page }) => {
+  await open(page, 'board')
+  const now = panel(page).getByRole('list', { name: 'How it is now' })
+  await expect(now.getByRole('listitem')).toHaveCount(3)
+  await expect(now.getByRole('link').nth(0)).toHaveText(/Bring issues over from another tracker\s*TST-21, agent-c\s*Stuck, 25 min/)
+  await expect(now.getByRole('link').nth(1)).toHaveText(/TST-34, agent-d\s*Quiet for 2 hr/)
+  await page.evaluate(() => {
+    window.lead.issues((all) => all.map((row) => (row.id === 'TST-21' ? { ...row, flags: [], claim: null, status_kind: 'done', status: 7 } : row)))
+  })
+  await expect(now.getByRole('link').nth(0)).toHaveText(/Done$/)
+  await expect(now.getByRole('link').nth(0)).not.toContainText('Stuck')
+})
+
+test('an answer that is older than 10 minutes says from when it is, and a newer one doesn’t', async ({ page }) => {
+  await open(page, 'issue')
+  const old = panel(page).getByText(/^Said at \d+:\d\d [AP]M\. The line above shows how it is now\.$/)
+  await expect(old).toHaveCount(1)
+  await open(page, 'board')
+  await expect(panel(page).getByText(/^Said at/)).toHaveCount(0)
+})
+
+test('“Ask about this” on an issue puts its number into the line, and the words that stand there stay', async ({ page }) => {
+  await open(page, 'issue', { closed: '1', typed: 'What is still missing here?' })
+  await press(page, 'Ask about this')
+  await expect(field(page)).toBeFocused()
+  await expect(field(page)).toHaveValue('What is still missing here?')
+  await expect(button(page, 'About TST-14. Take it out')).toBeVisible()
+  await expect(panel(page).getByRole('status').filter({ hasText: 'Your next message is about TST-14.' })).toHaveCount(1)
+  await page.keyboard.press('Enter')
+  await expect(field(page)).toHaveValue('')
+  await expect(button(page, 'About TST-14. Take it out')).toHaveCount(0)
+  expect(await did(page)).toEqual([['say', 'TST-14 What is still missing here?']])
+})
+
+test('Backspace before the first letter takes the number out, and nothing else', async ({ page }) => {
+  await open(page, 'issue', { closed: '1' })
+  await press(page, 'Ask about this')
+  await page.keyboard.type('ab')
+  await page.keyboard.press('Backspace')
+  await expect(button(page, /^About TST-14/)).toBeVisible()
+  await page.keyboard.press('Backspace')
+  await expect(button(page, /^About TST-14/)).toBeVisible()
+  await page.keyboard.press('Backspace')
+  await expect(button(page, /^About TST-14/)).toHaveCount(0)
+  await expect(field(page)).toBeFocused()
+})
+
+test('two quick presses of Enter send one message, and a no keeps the words and the number', async ({ page }) => {
+  await open(page, 'issue', { closed: '1', wait: '1' })
+  await press(page, 'Ask about this')
+  await page.keyboard.type('Is it done?')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  expect(await did(page)).toEqual([['say', 'TST-14 Is it done?']])
+  await answer(page, 'The plan is used up until 5:10 PM.')
+  await expect(panel(page)).toContainText('Not sent. The plan is used up until 5:10 PM. What you wrote is still here.')
+  await expect(field(page)).toHaveValue('Is it done?')
+  await expect(button(page, /^About TST-14/)).toBeVisible()
+  await page.keyboard.press('Enter')
+  await answer(page)
+  await expect(field(page)).toHaveValue('')
+  expect(await did(page)).toHaveLength(2)
+})
+
+test('a file that is pasted into its line goes along, and isn’t attached to the issue beside it', async ({ page }) => {
+  await open(page, 'issue')
+  await paste(page, ['who-has-it.png'], '.lead-talk textarea')
+  await expect(panel(page).getByRole('list', { name: 'Goes along' })).toContainText('who-has-it.png')
+  expect(await did(page)).toEqual([['files', ['who-has-it.png']]])
+})
+
+test('without a name of the owner’s it is “your orchestrator”', async ({ page }) => {
+  await open(page, 'board', { unnamed: '1' })
+  const its = page.getByRole('complementary', { name: 'Talk with your orchestrator' })
+  await expect(its.getByRole('heading', { name: 'Your orchestrator' })).toBeVisible()
+  await expect(its.getByRole('textbox', { name: 'Write to your orchestrator' })).toBeVisible()
+})
+
+test('while Nonlinear doesn’t answer nothing is sent, and what is written stays', async ({ page }) => {
+  await open(page, 'board')
+  await field(page).fill('Are you there?')
+  await page.evaluate(() => { window.lead.off('Not while Nonlinear doesn’t answer') })
+  await expect(field(page)).toHaveAttribute('readonly')
+  await page.keyboard.press('Enter')
+  expect(await did(page)).toEqual([])
+  await page.evaluate(() => { window.lead.off(null) })
+  await expect(field(page)).not.toHaveAttribute('readonly')
+  await expect(field(page)).toHaveValue('Are you there?')
+  await page.keyboard.press('Enter')
+  await expect.poll(() => did(page)).toEqual([['say', 'Are you there?']])
+})
+
+test('in the smallest window the panel has the room, and the page is as it was once it closes', async ({ page }) => {
+  await page.setViewportSize(SMALL)
+  await open(page, 'board', { closed: '1' })
+  const board = page.getByRole('button', { name: 'Filter' })
+  await expect(board).toBeVisible()
+  await press(page, 'Ask about this')
+  await expect(field(page)).toBeFocused()
+  await expect(board).toBeHidden()
+  await press(page, 'Close the panel')
+  await expect(board).toBeVisible()
+})
+
+// ---------------------------------------------------------------- How all of it looks
+
+const everything = ['board', 'issue']
+for (const show of everything) {
+  test(`${show}: nothing keeps anybody out in any theme`, async ({ page }) => {
+    test.slow()
+    await page.setViewportSize(BIG)
+    for (const { theme, mode } of palettes) {
+      const said = await open(page, show, { theme, mode })
+      await expectNoBarriers(page)
+      expect(said).toEqual([])
+    }
+  })
+  test(`${show}: nothing is cut off, and all of it can be pressed`, async ({ page }) => {
+    for (const [size, font] of [[BIG, 'atkinson'], [SMALL, 'atkinson'], [SMALL, 'lexend']] as const) {
+      await page.setViewportSize(size)
+      await open(page, show, { font })
+      // The page of an issue has tests of its own, and in a small window the page is out of sight.
+      if (show === 'issue' || size === SMALL) await page.locator('.lead-page').evaluate((one) => { one.style.display = 'none' })
+      await expectNothingCutOff(page)
+      await expectBigEnough(page)
+    }
+  })
+}

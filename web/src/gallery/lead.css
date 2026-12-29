@@ -1,0 +1,33 @@
+/* Only for the gallery: a place as in the window, for the pages of an orchestrator. */
+@layer screens {
+  .gallery-lead {
+    display: flex;
+    height: 100vh;
+    padding: 8px 8px 8px 238px;
+
+    > main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--panel);
+      overflow: hidden;
+      --ko: var(--panel);
+    }
+    @media (max-width: 1000px) {
+      padding-left: 224px;
+    }
+  }
+
+  .gallery-lead-faces {
+    display: flex;
+    gap: 4px;
+    margin-right: 2px;
+
+    @media (max-width: 1000px) {
+      display: none;
+    }
+  }
+}

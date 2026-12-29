@@ -1,0 +1,309 @@
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { StatusMark } from '../../icons/marks.tsx'
+import { Portrait } from '../../icons/portraits.tsx'
+import { Button, IconButton } from '../../parts/button.tsx'
+import { textOf } from '../../parts/drafts.ts'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { Words } from '../../parts/long-words.tsx'
+import { Menu, MenuItem } from '../../parts/menu.tsx'
+import { AllOff } from '../../parts/off.tsx'
+import { Refused } from '../../parts/refused.tsx'
+import type { ChatSaid } from '../../wire/ChatSaid.ts'
+import type { ModelView } from '../../wire/ModelView.ts'
+import { sayNoFolder, taken } from '../files/drop.tsx'
+import {
+  Fine, isBusy, issueFrom, modelOf, More, OtherModel, plainWords, Said, Trouble, Tune, useFollowing, useTuner, useWish, whyHeld, whyNoSending, WORDS, Write,
+  type ChatProps, type ChatWriting,
+} from './from-chats.ts'
+import { Live, type IssuesHere } from './live.tsx'
+import type { BelowAll } from './made-of.ts'
+import { PageHeadTabs, type PageTab } from './tabs.tsx'
+import { ask, intoLine, type LeadName } from './words.ts'
+import './plan.css'
+
+/** The draft that says which issue the next message is about, among those of the chat. */
+export const ABOUT = 'about'
+
+/** Puts the number of an issue into the line of the chat. What stands in the line stays. */
+export function askAbout(writing: Pick<ChatWriting, 'write'>, issue: string) {
+  writing.write(ABOUT, issue)
+}
+
+/** Writes the beginning of a message into the line of the chat, below what stands there. */
+export function writeInto(writing: Pick<ChatWriting, 'write' | 'drafts'>, words: string) {
+  writing.write(WORDS, intoLine(textOf(writing, WORDS), words))
+}
+
+/** Leads into the line of the chat, with the caret at its end. */
+export function goToLine() {
+  // The words that were just written into it come first.
+  requestAnimationFrame(() => {
+    const line = document.querySelector<HTMLTextAreaElement>('.lead-talk textarea')
+    if (!line) return
+    line.focus()
+    line.setSelectionRange(line.value.length, line.value.length)
+  })
+}
+
+export type LeadChat = Omit<ChatProps, 'panes' | 'putAway' | 'moves' | 'isNow'>
+
+export interface TalkProps extends IssuesHere {
+  lead: LeadName
+  /** Its `portrait`. */
+  face: string | null
+  /** The name of the project that it leads. */
+  project: string
+  /** Its chat, as the page of the chats has it. */
+  chat: LeadChat
+  below: BelowAll
+  /** One sentence below the line: what a message can set off, and what not. */
+  foot: string
+  /** The same chat on the page Chats. */
+  onChats: () => void
+  /** `beside` another page it says what it leads, and can be closed. On the page of the plan it
+      stays, and has pages of its own. */
+  place: { is: 'beside'; onClose: () => void; returnTo: ReturnTo } | { is: 'plan'; tabs?: readonly PageTab[]; tab?: string }
+}
+
+/** The chat with a project's orchestrator, as a panel beside the page that one looks at. It is
+    the same chat everywhere, so what stands in its line goes along. */
+export function Talk(props: TalkProps) {
+  return <One key={props.chat.page.chat.id} {...props} />
+}
+
+function One({ lead, face, project, chat: { page, models, accounts, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf }, below, foot, onChats, place, ...here }: TalkProps) {
+  const { chat, said } = page
+  const model = modelOf(chat, models)
+  const about = model && more[model.id]
+  const [opens, setOpens] = useState<'tune' | 'fine' | 'goes_on' | 'too' | 'sees' | null>(null)
+  const box = useFollowing(said[0]?.id, said.findLast(({ by }) => by === 'owner')?.id)
+  // Whoever closes it did so here. Else the keys rest.
+  const panel = useGoesAway<HTMLElement>(place.is === 'beside' ? place.returnTo : undefined)
+  const field = () => panel.current?.querySelector<HTMLTextAreaElement>('.chat-write textarea')
+  const issue = writing.drafts[ABOUT]?.text ?? null
+  const other = useWish(aModel, model, String(chat.id), saving.model, (one, then) => { if (one) does.onOtherModel(one, then) })
+  const chosen = other.isSettled ? undefined : other.now
+  const tuner = useTuner(page, about, writing, saving.tune, does.onTune)
+  const isTuning = opens === 'tune' || opens === 'fine'
+  const last = said.at(-1)
+  const letGo = () => {
+    writing.throwAway(ABOUT)
+    field()?.focus()
+  }
+  const nos: [string, string | undefined][] = [
+    ['Not changed.', isTuning ? undefined : tuner.refused],
+    ['Not changed.', isTuning ? undefined : saving.money?.refused],
+    ['It stays with this model.', saving.model?.refused],
+    ['Not asked.', saving.ask_too?.refused],
+  ]
+  const whyNotNow = opens === 'goes_on' ? undefined : saving.ask_too?.isSaving ? 'Not before the last one has begun' : opens === 'sees' ? whyHeld(files) : undefined
+  const waitsFor = chat.state === 'starts' ? 'Waits until it’s ready' : chat.state === 'writes' ? 'Waits until this answer is over' : 'Not sent yet'
+
+  return (
+    <aside
+      ref={panel}
+      className="lead-talk"
+      aria-label={`Talk with ${lead.name}`}
+      // A page beside it takes what is pasted anywhere on it. This is for the chat.
+      onPaste={(event) => { event.stopPropagation() }}
+      onDragOver={(event) => {
+        if (!event.dataTransfer.types.includes('Files')) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = off === undefined ? 'copy' : 'none'
+      }}
+      onDrop={(event) => {
+        if (!event.dataTransfer.types.includes('Files')) return
+        // Or the web view would leave the page and open the file. And it isn't for the page beside.
+        event.preventDefault()
+        event.stopPropagation()
+        const { files: dropped, folders } = taken(event.dataTransfer)
+        if (folders > 0) sayNoFolder()
+        if (off === undefined && dropped.length > 0) does.onAddFiles(dropped)
+      }}
+    >
+      <header className={place.is === 'plan' ? 'lead-head lead-head-plan' : 'lead-head'}>
+        <Portrait name={lead.start} face={face} size={place.is === 'plan' ? 32 : 21} silent />
+        <h2><Words>{lead.start}</Words></h2>
+        {place.is === 'beside' && <span className="lead-leads">leads <Words>{project}</Words></span>}
+        <span className="lead-panes">
+          {place.is === 'plan' ? (
+            <>
+              <PageHeadTabs label={`Pages of ${lead.name}`} tabs={place.tabs ?? []} tab={place.tab} />
+              <IconButton icon="comment" label="Open in Chats" size={28} onPress={onChats} />
+            </>
+          ) : (
+            <>
+              <IconButton icon="whole" label="Open in Chats" size={28} onPress={onChats} />
+              <Menu label={`More about ${lead.name}`} width={272} button={<IconButton icon="more" label={`More about ${lead.name}`} size={28} />}>
+                <MenuItem icon="comment" off={off} onAction={() => { setOpens('too') }}>Ask another model too…</MenuItem>
+                <MenuItem icon="todo" onAction={() => { does.onMakeIssue(issueFrom(page)) }}>Make an issue from this</MenuItem>
+              </Menu>
+              <IconButton icon="close" iconSize={14} label="Close the panel" size={28} onPress={place.onClose} />
+            </>
+          )}
+        </span>
+      </header>
+
+      <div ref={box} className="chat-said" role="group" aria-label="What was said" tabIndex={0}>
+        <div>
+          {page.more && (
+            <>
+              <More look="quiet" size="small" again isPending={saving.older?.isSaving ?? false} onPress={does.onOlder} off={off}>Show what was said before</More>
+              <Refused what="Not shown.">{saving.older?.refused}</Refused>
+            </>
+          )}
+          <ol>
+            {said.flatMap((one) => {
+              const its = below[one.id]
+              return [
+                <Said key={one.id} one={one} model={lead.start} waitsFor={waitsFor} isLast={one === last} pictureOf={pictureOf} />,
+                its?.issues && <Live key={`${String(one.id)} issues`} ids={its.issues} said={one.at} {...here} />,
+              ]
+            })}
+          </ol>
+          <div role="status" className="chat-between">
+            <AllOff value={off}>
+              <Trouble {...{ page, accounts, model, moreOfChat, saving, does }} returnTo={field} more={about} onOther={() => { setOpens('goes_on') }} />
+            </AllOff>
+          </div>
+        </div>
+      </div>
+      <Heard said={said} name={lead.start} />
+
+      <div className="chat-nos">
+        {nos.map(([what, no], i) => <Refused key={i} what={what}>{no}</Refused>)}
+      </div>
+
+      <AllOff value={off}>
+        <AboutIssue issue={issue} onLetGo={letGo} kind={(issue !== null && here.issueOf(issue)?.status_kind) || 'todo'} field={field}>
+          {(chip) => (
+            <Write
+              to={lead.name}
+              {...{ writing, files, saving }}
+              does={{
+                ...does,
+                onSay: (words, then) => {
+                  does.onSay(ask(issue, words), () => {
+                    then()
+                    if (issue !== null) writing.putAway(ABOUT, issue)
+                  })
+                },
+              }}
+              isBusy={isBusy(chat)}
+              notNow={whyNoSending(page, about)}
+              noPictures={about?.pictures === false}
+              onAskOther={() => { setOpens('sees') }}
+              tune={
+                <>
+                  {chip}
+                  <Tune
+                    {...{ page, tuner, model, accounts, writing, saving, does }}
+                    more={about}
+                    isOpen={opens === 'tune'}
+                    onOpen={(isOpen) => { setOpens((now) => (isOpen ? 'tune' : now === 'tune' ? null : now)) }}
+                    onOther={() => { setOpens('goes_on') }}
+                    onFine={() => { setOpens('fine') }}
+                  />
+                </>
+              }
+              foot={<div>{foot}</div>}
+            />
+          )}
+        </AboutIssue>
+      </AllOff>
+
+      {opens === 'fine' && model && (
+        <Fine {...{ model, tuner, saving }} more={about} onUsual={does.onUsual} onMoney={does.onMoney} onClose={() => { setOpens(null) }} returnTo={field} />
+      )}
+      {(opens === 'goes_on' || opens === 'too' || opens === 'sees') && (
+        <OtherModel
+          what={opens}
+          {...{ models, accounts, more }}
+          off={off ?? whyNotNow}
+          last={opens === 'goes_on' && chosen ? { place: chosen.place, model: chosen.name } : chat}
+          isChosen={chosen !== undefined}
+          onSignIn={does.onSignIn}
+          onPick={(one) => {
+            const words = textOf(writing, WORDS)
+            if (opens === 'goes_on') other.want(() => one)
+            else if (opens === 'too') does.onAskToo(one, null, () => undefined)
+            else does.onAskToo(one, { words: ask(issue, words), files: files.map(({ key }) => key) }, () => { writing.takeOut(WORDS, words) })
+            setOpens(null)
+          }}
+          onClose={() => { setOpens(null) }}
+          returnTo={field}
+        />
+      )}
+    </aside>
+  )
+}
+
+/** Of a model there is nothing left after a no but the one that was chosen since. */
+const aModel = {
+  isSame: (one: ModelView | undefined, two: ModelView | undefined) => one?.id === two?.id,
+  sinceThen: (has: ModelView | undefined, no: ModelView | undefined, now: ModelView | undefined) => (now?.id === no?.id ? has : now),
+}
+
+/** VoiceOver hears an answer once, when it is whole. */
+function Heard({ said, name }: { said: readonly ChatSaid[]; name: string }) {
+  const last = said.findLast(({ by }) => by === 'model')
+  const [was, setWas] = useState(last)
+  const [words, setWords] = useState('')
+  if (was !== last) {
+    setWas(last)
+    if (last?.state === 'coming' && was?.id !== last.id) setWords(`${name} is writing.`)
+    else if (last && was?.id === last.id && was.state === 'coming' && last.state !== 'coming') setWords(`${name}: ${plainWords(last.words)}`)
+  }
+  return <p className="unseen" role="status">{words}</p>
+}
+
+interface AboutIssueProps {
+  issue: string | null
+  /** The kind of its status. */
+  kind: string
+  onLetGo: () => void
+  field: () => HTMLTextAreaElement | null | undefined
+  children: (chip: ReactNode) => ReactNode
+}
+
+/** The issue that the next message is about. It stands in the line, before the words. Backspace
+    there takes it out, as a letter. */
+function AboutIssue({ issue, kind, onLetGo, field, children }: AboutIssueProps) {
+  const around = useRef<HTMLDivElement>(null)
+  const chip = useWidth(around, '--lead-chip')
+  const onKeyDown = (event: KeyboardEvent) => {
+    const line = field()
+    if (event.key !== 'Backspace' || issue === null || !line || event.target !== line) return
+    if (line.selectionStart !== 0 || line.selectionEnd !== 0) return
+    event.preventDefault()
+    onLetGo()
+  }
+  return (
+    <div ref={around} className="lead-write" data-about={issue ?? undefined} onKeyDown={onKeyDown}>
+      <p className="unseen" role="status">{issue !== null && `Your next message is about ${issue}.`}</p>
+      {children(
+        issue !== null && (
+          <span ref={chip} className="lead-chip">
+            <Button size="tiny" icon={<StatusMark kind={kind} size={15} silent />} label={`About ${issue}. Take it out`} onPress={onLetGo}>
+              {issue}
+            </Button>
+          </span>
+        ),
+      )}
+    </div>
+  )
+}
+
+/** Notes how wide something is, for a style of what stands around it. */
+function useWidth(around: RefObject<HTMLElement | null>, name: string) {
+  const watching = useRef<ResizeObserver | null>(null)
+  useEffect(() => () => { watching.current?.disconnect() }, [])
+  return useCallback((one: HTMLElement | null) => {
+    watching.current?.disconnect()
+    if (!one) return
+    const note = () => { around.current?.style.setProperty(name, `${String(Math.ceil(one.getBoundingClientRect().width))}px`) }
+    note()
+    watching.current = new ResizeObserver(note)
+    watching.current.observe(one)
+  }, [around, name])
+}

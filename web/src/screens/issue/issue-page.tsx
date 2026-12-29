@@ -17,6 +17,7 @@ import type { FileView } from '../../wire/FileView.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import { isTextPaste, pastedFiles, sayNoFolder, taken } from '../files/drop.tsx'
 import { ClaimQuestion } from '../issues/claim-question.tsx'
+import { Beside } from '../plan/beside.tsx'
 import { finished } from '../waiting/sort.ts'
 import { Activity, OneFile } from './activity.tsx'
 import { asRow } from './as-row.ts'
@@ -123,6 +124,7 @@ function OneIssue(props: IssuePageProps) {
               </span>
             )}
             <span className="issue-head-more">
+              {props.ask}
               <IssueMenu
                 id={issue.id}
                 history={to.history}
@@ -137,6 +139,7 @@ function OneIssue(props: IssuePageProps) {
             </span>
           </header>
           <SavingNote place="trash" writing={writing} />
+          <Beside panel={props.panel}>
           <div className="issue-both">
             <div className="issue-main">
               <article ref={page} className="issue-page" data-place="issue" aria-label={issue.id}>
@@ -242,6 +245,7 @@ function OneIssue(props: IssuePageProps) {
               </ClaimQuestion>
             </aside>
           </div>
+          </Beside>
         </div>
       </ThrowAway>
       {props.two && <Two two={props.two} people={people} onTwo={props.onTwo} />}

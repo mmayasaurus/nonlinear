@@ -1,0 +1,198 @@
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import { Portrait } from '../icons/portraits.tsx'
+import { Button } from '../parts/button.tsx'
+import { Empty } from '../parts/empty.tsx'
+import { LinksProvider } from '../parts/link.tsx'
+import { PageHead } from '../parts/page-head.tsx'
+import { toast, Toasts } from '../parts/toast.tsx'
+import type { ChatDoes, GoingAlong } from '../screens/chats/props.ts'
+import { Issues } from '../screens/issues/issues.tsx'
+import { usualView, type View } from '../screens/issues/view.ts'
+import { AskAbout, Beside } from '../screens/plan/beside.tsx'
+import type { BelowAll, LiveIssue } from '../screens/plan/made-of.ts'
+import { askAbout, goToLine, Talk, type LeadChat, type TalkProps } from '../screens/plan/talk.tsx'
+import { leadName } from '../screens/plan/words.ts'
+import { useLook } from '../theme/look.ts'
+import type { ChatPage } from '../wire/ChatPage.ts'
+import type { ChatSaid } from '../wire/ChatSaid.ts'
+import { asked as look } from './asked.ts'
+import { accounts, models, more } from './chats-samples.ts'
+import { OneIssue } from './issue.tsx'
+import { FACE, LEAD, leadSamples, live, PROJECT, type LeadSample } from './lead-samples.ts'
+import { did, useMadeUpDrafts, useServer } from './lead-server.ts'
+import { known, today } from './made-up.ts'
+import './lead.css'
+
+const asked = new URLSearchParams(window.location.search)
+const say = (text: string) => { toast({ text }) }
+const NOT_NOW = 'Not while Nonlinear doesn’t answer'
+
+/** What the tests do to what is there, as somebody else would: `window.lead`. */
+export interface Others {
+  issues: (by: (now: LiveIssue[]) => LiveIssue[]) => void
+  page: (by: (now: ChatPage) => ChatPage) => void
+  below: (by: (now: BelowAll) => BelowAll) => void
+  off: (why: string | null) => void
+}
+
+/** Everything about a project's orchestrator, with made-up data: `gallery.html?only=lead&show=board`.
+    Others: `issue`. `&off=1`, `&wait=1` (nothing is answered before the event `gallery-answer`),
+    `&closed=1` (the panel is closed at first), `&unnamed=1` (the owner gave it no name). What was
+    asked for is in `window.did`. */
+export function LeadScreens() {
+  useLook(look())
+  const show = asked.get('show') ?? 'board'
+  const page = show === 'issue' ? <BesideIssue /> : <BesideBoard />
+  return (
+    <LinksProvider openLink={(address) => { say(`This would open ${address}`) }} issue={titleOf}>
+      <div className="gallery-lead">
+        <main tabIndex={-1}>{page}</main>
+      </div>
+      <Toasts />
+    </LinksProvider>
+  )
+}
+
+function titleOf(id: string) {
+  const one = live.find((row) => row.id === id)
+  return one && { title: one.title, href: `#${id}` }
+}
+
+export const tabs = ['Issues', 'Plan', 'Room', 'Pages', 'Settings'].map((name) => ({ id: name.toLowerCase(), name, href: `#${name.toLowerCase()}` }))
+
+export function Head({ page, children }: { page: string; children?: ReactNode }) {
+  return (
+    <PageHead title={PROJECT} tabs={tabs} page={page}>
+      <span className="gallery-lead-faces">
+        <Portrait name={LEAD} face={FACE} size={24} />
+        {known.crew.map(({ id, name, portrait }) => <Portrait key={id} name={name} face={portrait} size={24} />)}
+      </span>
+      {children}
+      <Button look="primary" icon="plus" onPress={() => { say('This would open a new issue') }}>New issue</Button>
+    </PageHead>
+  )
+}
+
+/** The chat of the orchestrator, as the store of the window would give it. */
+export function useLead(sample: LeadSample) {
+  const [page, setPage] = useState(sample.page)
+  const [below, setBelow] = useState(sample.below)
+  const [issues, setIssues] = useState<LiveIssue[]>(live)
+  const [files, setFiles] = useState<readonly GoingAlong[]>([])
+  const [off, setOff] = useState<string | undefined>(asked.has('off') ? NOT_NOW : undefined)
+  const writing = useMadeUpDrafts(asked.get('typed') === null ? {} : { words: asked.get('typed') ?? '' })
+  const server = useServer()
+  const next = useRef(1000)
+  const others = useEffectEvent((): Others => ({
+    issues: setIssues,
+    page: setPage,
+    below: setBelow,
+    off: (why) => { setOff(why ?? undefined) },
+  }))
+  useEffect(() => {
+    const there = window as unknown as { lead?: Others }
+    there.lead = { ...there.lead, ...others() }
+  }, [])
+
+  const one = (by: ChatSaid['by'], words: string, state: ChatSaid['state']): ChatSaid => ({ id: ++next.current, by, words, files: [], state, model: null, at: Date.now() })
+  const nothing = (what: string) => (...given: unknown[]) => { did(what, ...given.filter((it) => typeof it !== 'function')) }
+  const does: ChatDoes = {
+    onSay: (words, then) => {
+      did('say', words)
+      server.send('say', () => {
+        then()
+        setPage((now) => ({ ...now, chat: { ...now.chat, state: 'writes' }, said: [...now.said, one('owner', words, 'whole'), one('model', '', 'coming')] }))
+      })
+    },
+    onStop: () => { did('stop'); server.send('stop', () => { setPage((now) => ({ ...now, chat: { ...now.chat, state: 'quiet' }, said: now.said.map((it) => (it.state === 'coming' ? { ...it, state: 'stopped' as const } : it)) })) }) },
+    onGoOn: nothing('go on'),
+    onAskAgain: nothing('ask again'),
+    onOlder: nothing('older'),
+    onAddFiles: (added) => {
+      did('files', added.map(({ name }) => name))
+      setFiles((now) => [...now, ...added.map((file, i): GoingAlong => ({ key: `${file.name} ${String(now.length + i)}`, name: file.name, size: file.size, isPicture: file.type.startsWith('image/'), state: 'here' }))])
+    },
+    onLeaveOut: (key) => { setFiles((now) => now.filter((file) => file.key !== key)) },
+    onRename: nothing('rename'),
+    onTune: (tuning, instructions, then) => { did('tune', tuning); server.send('tune', () => { setPage((now) => ({ ...now, tuning, instructions })); then() }) },
+    onUsual: nothing('usual'),
+    onMoney: nothing('money'),
+    onOtherModel: (model, then) => { did('model', model.name); server.send('model', () => { then(); setPage((now) => ({ ...now, chat: { ...now.chat, model: model.name, place: model.place } })) }) },
+    onAskToo: nothing('ask too'),
+    onMakeIssue: (issue) => { did('issue', issue); say('This would open a new issue') },
+    onTrash: nothing('trash'),
+    onSignIn: nothing('sign in'),
+  }
+  const chat: LeadChat = { page, models, accounts, more, writing, files, saving: server.saving, does, off }
+  const talk: Omit<TalkProps, 'place'> = {
+    lead: leadName({ shown_name: asked.has('unnamed') ? null : LEAD }),
+    face: FACE,
+    project: PROJECT,
+    chat,
+    below,
+    foot: sample.foot,
+    onChats: () => { did('chats'); say('This would open the same chat under Chats') },
+    issueOf: (id) => issues.find((row) => row.id === id),
+    hrefOf: (id) => `#${id}`,
+    known,
+  }
+  return { talk, writing, issues, server, off, setBelow, setIssues }
+}
+
+/** The panel, and the button that opens and closes it. */
+export function usePanel(talk: Omit<TalkProps, 'place'>, onOpen: () => void = () => undefined) {
+  const [isOpen, setOpen] = useState(!asked.has('closed'))
+  const button = useRef<HTMLButtonElement>(null)
+  return {
+    ask: (
+      <AskAbout
+        ref={button}
+        isOpen={isOpen}
+        onPress={() => {
+          if (!isOpen) {
+            onOpen()
+            goToLine()
+          }
+          setOpen(!isOpen)
+        }}
+      />
+    ),
+    panel: isOpen && <Talk {...talk} place={{ is: 'beside', onClose: () => { setOpen(false) }, returnTo: () => button.current }} />,
+  }
+}
+
+function BesideBoard() {
+  const [view, setView] = useState<View>({ ...usualView, layout: 'board' })
+  const { talk, issues, off } = useLead(leadSamples.board)
+  const { ask, panel } = usePanel(talk)
+  return (
+    <>
+      <Head page="issues">{ask}</Head>
+      <Beside panel={panel}>
+        <Issues
+          label={`Issues of ${PROJECT}`}
+          kept="Kept for this project"
+          rows={issues}
+          {...{ known, today, view }}
+          onView={setView}
+          usual={usualView}
+          showsProject={false}
+          {...(off !== undefined && { off })}
+          empty={<Empty title="There is nothing here yet" icon="list" />}
+          onSearchEverything={(typed) => { say(`This would search everything for ${typed}`) }}
+          whoIsOpen={null}
+          onWho={(who) => { say(`This would show what ${who} is working on`) }}
+          onOpen={(id) => { say(`This would open ${id}`) }}
+          onEdit={() => { say('This would change it') }}
+          onTrash={(ids) => { say(`${String(ids.length)} in the trash`) }}
+        />
+      </Beside>
+    </>
+  )
+}
+
+function BesideIssue() {
+  const { talk, writing } = useLead(leadSamples.issue)
+  const { ask, panel } = usePanel(talk, () => { askAbout(writing, 'TST-14') })
+  return <OneIssue around={(page) => page} given={{ ask, panel }} />
+}

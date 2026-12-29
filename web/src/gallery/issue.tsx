@@ -71,13 +71,15 @@ interface OneIssueProps {
   onLook?: (look: Look) => void
   /** What stands around the page. Without it that is the gallery's own window. */
   around?: (page: ReactNode) => ReactNode
+  /** What the window puts into the page: the chat with an orchestrator. */
+  given?: Pick<IssuePageProps, 'ask' | 'panel'>
 }
 const noLook = () => undefined
 
 type Drafts = Readonly<Record<string, Draft>>
 const without = <T,>(all: Readonly<Record<string, T>>, name: string): Record<string, T> => Object.fromEntries(Object.entries(all).filter(([key]) => key !== name))
 
-export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
+export function OneIssue({ onLook = noLook, around, given }: OneIssueProps) {
   const [show, setShow] = useState<string | null>(samples[first] ? first : 'page')
   const [issues, setIssues] = useState<Record<string, IssueView>>(() => Object.fromEntries(Object.entries(samples).map(([name, { issue }]) => [name, issue])))
   const [flagsOf, setFlagsOf] = useState<Record<string, Flag[]>>(() => Object.fromEntries(Object.entries(samples).map(([name, { flags }]) => [name, flags])))
@@ -341,7 +343,7 @@ export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
       setTwo(null)
     },
   }
-  if (around) return around(<IssuePage {...props} />)
+  if (around) return around(<IssuePage {...props} {...given} />)
   return (
     <LinksProvider
       openLink={(address) => {

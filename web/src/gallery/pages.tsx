@@ -9,6 +9,7 @@ import { CrewScreens } from './crew.tsx'
 import { Gallery } from './gallery.tsx'
 import { IssueGallery } from './issue.tsx'
 import { Issues } from './issues.tsx'
+import { LeadScreens } from './lead.tsx'
 import { Lines } from './lines.tsx'
 import { NewAndFindAlone } from './new-and-find.tsx'
 import { NamesPage } from './part.tsx'
@@ -25,6 +26,7 @@ export const pages: Readonly<Record<string, { about: string; show: () => ReactNo
   issue: { about: 'The page of one issue', show: () => <IssueGallery /> },
   crew: { about: 'Crew, one agent, adding one, AI accounts and hooks', show: () => <CrewScreens /> },
   chats: { about: 'Chats: one or several, a new one, finding one, and how a model is set', show: () => <ChatScreens /> },
+  lead: { about: 'A project’s orchestrator: talking with it, its plan and its goals', show: () => <LeadScreens /> },
   usage: { about: 'Usage and stats, and the files of an issue', show: () => <UsageAndFiles /> },
   prefs: { about: 'Preferences, history, backups, trash and the first start', show: () => <PrefsScreens /> },
   waiting: { about: 'Waiting on you, Inbox, My issues, How to work here, teams and projects', show: () => <WaitingList /> },
