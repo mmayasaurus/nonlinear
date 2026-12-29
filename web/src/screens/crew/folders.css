@@ -53,6 +53,10 @@
       font-size: 15px;
       font-weight: 600;
     }
+    /* Nothing stands beside it. */
+    .switch {
+      gap: 0;
+    }
   }
 
   .folders-head {
@@ -121,6 +125,11 @@
     margin-top: 1px;
     color: var(--mut);
     font-size: 13px;
+
+    /* High enough to press, in a line of small letters. */
+    .link {
+      padding-block: 4px;
+    }
   }
   .folders-elsewhere {
     font-size: 13px;

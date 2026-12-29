@@ -45,6 +45,11 @@
         gap: 2px 14px;
         min-width: 0;
         padding: 8px 13px 9px;
+
+        /* What marks the answer so far goes below it. */
+        > .choice-words {
+          flex-basis: 100%;
+        }
       }
     }
   }
@@ -84,8 +89,14 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    /* A long name leaves room for the folder: only both together tell two questions apart. */
+    > :first-child {
+      flex: none;
+      max-width: 60%;
+    }
   }
   .waits-folder-where {
+    flex: 1;
     display: flex;
     align-items: center;
     gap: 5px;

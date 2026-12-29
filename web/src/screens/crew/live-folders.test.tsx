@@ -1,0 +1,165 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { beforeEach, expect, test, vi } from 'vitest'
+import type { AskView } from '../../wire/AskView.ts'
+import type { NameFolder } from '../../wire/NameFolder.ts'
+import type { NameFolders } from '../../wire/NameFolders.ts'
+import { NO, YES } from '../said/folders.ts'
+import type { FolderAskView } from '../waiting/folder.tsx'
+import { sortWaiting } from '../waiting/sort.ts'
+import type { FoldersPageProps } from './folders-page.tsx'
+import { foldersHref, foldersOver, LiveFolders, lookAgain, useFoldersCard, useFoldersOver, type SeenOpen } from './live-folders.tsx'
+
+const NOW = Date.UTC(2026, 11, 28, 12)
+const MINUTE = 60_000
+const DAY = 24 * 60 * MINUTE
+vi.mock('../../parts/clock.ts', () => ({ clockNow: () => Date.UTC(2026, 11, 28, 12), onClock: () => () => undefined }))
+
+const folder = (id: number, counts: boolean | null = null, more: Partial<NameFolder> = {}): NameFolder => ({
+  id, name: 'agent-a', folder: `/Users/somebody/Code/folder-${String(id)}`, repo: null, counts, ask: id + 60,
+  asked_at: NOW - 3 * DAY, answered_at: counts === null ? null : NOW - MINUTE, ...more,
+})
+/** The question about it as the server has it, with its own words. */
+const ask = (its: NameFolder): FolderAskView => ({
+  id: its.ask, issue: null, crew: null, question: `Is this one of your agents?\n\n> ${its.name}\n> ${its.folder}`, choices: [`${YES}\nIt goes on.`, `${NO}\nNobody does.`],
+  pick: null, reason: null, meanwhile: null, asked_at: its.asked_at, answer: null, answered_at: null, reported_by: null, reopened_at: null, folder: its,
+})
+const another: AskView = { ...ask(folder(9)), id: 5, issue: 'TST-5', crew: 'agent-b', question: 'Thin or medium?', folder: null }
+
+/** What the server has said, by the name of what was asked. */
+let said: Record<string, { answer?: unknown; problem?: string }>
+const asked: [string, unknown][] = []
+const unsaved: [] = []
+const send = { send: vi.fn(), isSaving: false, refused: undefined, forget: () => undefined }
+vi.mock('../../store/hooks.tsx', () => ({
+  useAnswer: (op: string | { window: string }, goesBy: unknown) => {
+    const name = typeof op === 'string' ? op : op.window
+    asked.push([name, goesBy])
+    return { answer: undefined, problem: undefined, isGone: false, ...said[name] }
+  },
+  useBasics: () => ({ crew: [{ name: 'agent-a', portrait: 'sheep-white' }], retired: [{ name: 'agent-z', portrait: 'skein-red' }] }),
+  useNotNow: () => undefined,
+  useSend: () => send,
+  useUnsaved: () => unsaved,
+}))
+const page = vi.fn<(props: FoldersPageProps) => void>()
+vi.mock('./folders-page.tsx', () => ({
+  FoldersPage: (props: FoldersPageProps) => {
+    page(props)
+    return <p>all folders</p>
+  },
+}))
+
+beforeEach(() => {
+  said = {}
+  asked.length = 0
+  page.mockClear()
+})
+const given = () => {
+  const [props] = page.mock.lastCall ?? []
+  if (!props) throw new Error('The page wasn’t drawn.')
+  return props
+}
+
+test('the page waits until both answers are here, and says so if there are none', () => {
+  const empty = renderToStaticMarkup(<LiveFolders />)
+  expect(empty).toContain('aria-busy="true"')
+  expect(empty).toContain('Names in folders')
+  // Behind the page of the crew, also while nothing is there.
+  expect(empty).toContain('href="/crew"')
+  said = { name_folders: { answer: { ask: true, folders: [] } } }
+  expect(renderToStaticMarkup(<LiveFolders />)).toContain('aria-busy="true"')
+  said = { name_folders: { problem: 'Nonlinear didn’t answer.' } }
+  const problem = renderToStaticMarkup(<LiveFolders />)
+  expect(problem).toContain('Nonlinear didn’t answer.')
+  expect(problem).not.toContain('aria-busy')
+  expect(page).not.toHaveBeenCalled()
+  // An answer to a question is a change of that question, and the switch is one of the settings.
+  expect(new Map(asked).get('name_folders')).toEqual({ parts: ['asks', 'prefs', 'crew'] })
+})
+
+test('the page gets the folders, who has which face, and which questions are open', () => {
+  const [open, closed] = [folder(1), folder(2)]
+  const now: NameFolders = { ask: true, folders: [open, closed, folder(3, true)] }
+  said = { name_folders: { answer: now }, ask_list: { answer: [another, ask(open)] } }
+  expect(renderToStaticMarkup(<LiveFolders waitingHref="/waiting" />)).toBe('<p>all folders</p>')
+  const { now: shown, crew, isOpen, questionHref, crewHref } = given()
+  expect(shown).toBe(now)
+  expect(crew.map(({ name }) => name)).toEqual(['agent-a', 'agent-z'])
+  expect(now.folders.map(isOpen)).toEqual([true, false, false])
+  expect(questionHref(open)).toBe('/waiting?open=ask-61')
+  expect(crewHref).toBe('/crew')
+  // Without "Waiting on you" nothing leads there.
+  renderToStaticMarkup(<LiveFolders />)
+  expect(given().questionHref(open)).toBeUndefined()
+})
+
+test('if nobody knows which questions are open, the folders say it', () => {
+  for (const [on, is] of [[true, true], [false, false]] as const) {
+    const now: NameFolders = { ask: on, folders: [folder(1), folder(3, false)] }
+    said = { name_folders: { answer: now }, ask_list: { problem: 'Not now.' } }
+    renderToStaticMarkup(<LiveFolders />)
+    expect(now.folders.map(given().isOpen)).toEqual([is, false])
+  }
+})
+
+test('the card on the page of the crew counts the folders, and those that wait', () => {
+  const Card = () => <>{JSON.stringify(useFoldersCard() ?? 'nothing')}</>
+  const card = () => JSON.parse(renderToStaticMarkup(<Card />).replaceAll('&quot;', '"')) as unknown
+  expect(card()).toBe('nothing')
+  const open = folder(1)
+  said = { name_folders: { answer: { ask: false, folders: [open, folder(2), folder(3, true)] } }, ask_list: { answer: [another, ask(open)] } }
+  expect(card()).toEqual({ ask: false, folders: 3, waiting: 1, href: '/crew/folders' })
+  expect(foldersHref).toBe('/crew/folders')
+})
+
+/** What the page has seen, one look after the other. */
+const looks = (...all: [open: AskView[] | undefined, now: NameFolders | undefined, at?: number][]) =>
+  all.reduce<SeenOpen>((seen, [open, now, at = NOW]) => lookAgain(seen, open, now, at), new Map())
+
+test('a question that was answered stands under “Over” for a day, or as long as the page is there', () => {
+  const answered = folder(1, true)
+  const now: NameFolders = { ask: true, folders: [answered, folder(2, false, { answered_at: NOW - DAY + 1 }), folder(3, false, { answered_at: NOW - DAY })] }
+  const over = foldersOver(new Map(), [another], now, NOW)
+  expect(over.map(({ id, answer, answered_at }) => [id, answer, answered_at])).toEqual([[61, YES, NOW - MINUTE], [62, NO, NOW - DAY + 1]])
+  expect(over[0]?.folder).toBe(answered)
+  expect(sortWaiting(over, []).over.map(({ key }) => key)).toEqual(['ask-61', 'ask-62'])
+  // It can be answered again, with the same two answers.
+  expect(over[0]?.choices.map((choice) => choice.split('\n')[0])).toEqual([YES, NO])
+  // The third was open while the page was there.
+  const seen = looks([[ask(folder(3))], { ask: true, folders: [folder(3)] }])
+  expect(foldersOver(seen, [], now, NOW).map(({ id }) => id)).toEqual([61, 62, 63])
+  // What is open isn't over too, and before the open ones are here nobody knows.
+  expect(foldersOver(seen, [ask(folder(3))], now, NOW).map(({ id }) => id)).toEqual([61, 62])
+  expect(foldersOver(seen, undefined, now, NOW)).toEqual([])
+})
+
+test('until the folders say how it ended, a question stands as it did', () => {
+  const open = ask(folder(1))
+  const before: NameFolders = { ask: true, folders: [folder(1)] }
+  const seen = looks([[open], before], [[], before])
+  expect(foldersOver(seen, [], before, NOW)).toEqual([open])
+  expect(foldersOver(seen, [], undefined, NOW)).toEqual([open])
+  expect(foldersOver(seen, [], { ask: true, folders: [folder(1, false)] }, NOW).map(({ answer }) => answer)).toEqual([NO])
+  // It is gone with its folder.
+  expect(foldersOver(seen, [], { ask: true, folders: [] }, NOW)).toEqual([])
+})
+
+test('one that closed because the question was turned off has no answer, and the time when that was seen', () => {
+  const open = ask(folder(1))
+  const off: NameFolders = { ask: false, folders: [folder(1), folder(2)] }
+  const seen = looks([[open], { ask: true, folders: [folder(1)] }], [[], off, NOW + MINUTE], [[], off, NOW + 9 * MINUTE])
+  const over = foldersOver(seen, [], off, NOW + 9 * MINUTE)
+  // Only the one that was open here: nobody saw the other one close.
+  expect(over.map(({ id, answered_at, folder: its }) => [id, answered_at, its.counts])).toEqual([[61, NOW + MINUTE, null]])
+  // Turned on again, the same question can come back.
+  const back = lookAgain(seen, [open], { ask: true, folders: [folder(1)] }, NOW + 10 * MINUTE)
+  expect(foldersOver(back, [open], { ask: true, folders: [folder(1)] }, NOW)).toEqual([])
+  // The same map as long as nothing is new, or the page would draw itself for ever.
+  expect(lookAgain(back, [open], { ask: true, folders: [folder(1)] }, NOW + 11 * MINUTE)).toBe(back)
+})
+
+test('“Waiting on you” gets them from the store', () => {
+  const Over = () => <>{useFoldersOver().map(({ id }) => id).join()}</>
+  said = { name_folders: { answer: { ask: true, folders: [folder(1, true), folder(2)] } }, ask_list: { answer: [ask(folder(2)), another] } }
+  expect(renderToStaticMarkup(<Over />)).toBe('61')
+})

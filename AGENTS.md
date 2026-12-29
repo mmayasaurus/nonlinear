@@ -709,7 +709,10 @@ What the window does for a screen, and what the screen does itself:
   left list instead of top tabs, and each page shows its own name in `PageHead`. Keep the page
   names and searchable words beside the pages (`settings-search.ts`), put `data-setting` on
   any control whose label can change, and mark a page that loads late with `aria-busy="true"`
-  (or `isLoading` on `CrewScreen`) until its content or an error is shown.
+  (or `isLoading` on `CrewScreen`) until its content or an error is shown. A page that another
+  one leads to, such as "Names in folders", names it in `behindPage` beside its words. It has no
+  line in the left list then: the line of the other page is marked while it is open, the search
+  finds it, and `behind` on `PageHead` is the way back.
 - Addresses come from `addressOf('/issue/:issue', { issue: id })`.
 - **A choice that belongs to the address:** `useChoice('view', 'board', ['board', 'list'])` from
   `./shell/router.tsx`. Only that file knows the router: `check` refuses it anywhere else.
@@ -961,6 +964,9 @@ When you build a screen:
   WebKit takes long for some words of 500 letters, and a board has many titles. `check`
   refuses `{title}` and `{issue.title}` anywhere else but in `Title`. It can't see a title
   that has another name, or that is a part of a longer text.
+  Where the owner decides by such a text, as by the name in the file of a folder, it goes into
+  `AsNamed` or `FolderPath` from `web/src/screens/said/folder-name.tsx`: on a line of its own,
+  never in a sentence of ours. Signs that nobody sees, or that turn writing around, are "�" there.
 - **A part puts what it is given to show into `AnyWords`,** from
   `web/src/parts/any-words.tsx`: only text goes into `Words` there, and anything else stays
   as it is. So whoever hands a part more than text, such as a name in bold, puts `Words`

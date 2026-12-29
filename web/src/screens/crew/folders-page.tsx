@@ -6,6 +6,7 @@ import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { useNextLine } from '../../parts/lines.ts'
 import { TextLink } from '../../parts/link.tsx'
+import type { UnsavedOp } from '../../parts/on-its-way.ts'
 import { Refused } from '../../parts/refused.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { Segments } from '../../parts/segments.tsx'
@@ -22,11 +23,13 @@ import { CrewScreen } from './head.tsx'
 import { crewPages } from './settings-search.ts'
 import './folders.css'
 
-export interface FoldersPageProps extends Pick<FromStore, 'useSend' | 'useUnsaved'> {
+export interface FoldersPageProps extends Pick<FromStore, 'useSend'> {
+  /** Everything that isn't saved, as the store has it. */
+  useUnsaved: () => readonly UnsavedOp[]
   /** What the server says: every folder that was asked about, and whether new ones are. */
   now: NameFolders
-  /** For their faces. */
-  crew: readonly CrewView[]
+  /** For their faces, those of who is retired too. */
+  crew: readonly Pick<CrewView, 'name' | 'portrait'>[]
   /** Whether the question about this folder is open. One without an answer can be closed: the owner
       turned the question off, and nobody has started there since they turned it on again. */
   isOpen: (folder: NameFolder) => boolean
