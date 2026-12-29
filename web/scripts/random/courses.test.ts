@@ -5,10 +5,11 @@ import { expect, test } from 'vitest'
 import { run, tapeOf, usual, type How, type Tape } from './course.ts'
 
 /** All courses share one clock. One that ran out of time goes on by itself, and would turn that
-    clock under the next one and break it too. So each waits until the one before has ended. */
+    clock under the next one and break it too. So each waits until the one before has ended, and
+    begins nothing any more if its own time is up by then. */
 let before: Promise<unknown> = Promise.resolve()
-function alone(...given: Parameters<typeof run>) {
-  const course = before.then(() => run(...given))
+function alone(signal: AbortSignal, ...given: Parameters<typeof run>) {
+  const course = before.then(() => (signal.aborted ? [] : run(...given)))
   before = course.catch(() => undefined)
   return course
 }
@@ -23,8 +24,8 @@ const kinds: [name: string, how: Partial<How>, steps: number, seeds: number[]][]
   ['with cards that are dragged', { places: true }, 150, [140, 10004, 10005, 10010, 10028, 10263, 10625, 11563]],
 ]
 
-test('810215: a move leaves the discarded draft out of the field', { timeout: 120_000 }, async () => {
-  expect(await alone(tapeOf(810215, 150))).toEqual([])
+test('810215: a move leaves the discarded draft out of the field', { timeout: 120_000 }, async ({ signal }) => {
+  expect(await alone(signal, tapeOf(810215, 150))).toEqual([])
 })
 
 for (const [name, how, steps, seeds] of kinds) {
@@ -32,7 +33,7 @@ for (const [name, how, steps, seeds] of kinds) {
     for (const seed of seeds) {
       // Out of time. The rest would only make the next test wait.
       if (signal.aborted) return
-      const broken = await alone(tapeOf(seed, steps), { ...usual, ...how })
+      const broken = await alone(signal, tapeOf(seed, steps), { ...usual, ...how })
       expect(broken, `seed ${String(seed)}`).toEqual([])
     }
   })
@@ -130,7 +131,7 @@ const found: [name: string, how: Partial<How>, tape: Tape][] = [
 ]
 
 for (const [name, how, tape] of found) {
-  test(`a course that was found: ${name}`, { timeout: 120_000 }, async () => {
-    expect(await alone(tape, { ...usual, ...how })).toEqual([])
+  test(`a course that was found: ${name}`, { timeout: 120_000 }, async ({ signal }) => {
+    expect(await alone(signal, tape, { ...usual, ...how })).toEqual([])
   })
 }

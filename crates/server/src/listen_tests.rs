@@ -392,6 +392,8 @@ async fn whoever_got_in_is_heard_however_many_came_at_once() {
 /// A Mac lets a program have 256 files open, and all the tests here share them.
 fn may_open_more_files(enough: u64) {
     let limit = getrlimit(Resource::Nofile);
+    // A computer that allows fewer gives as many as it can.
+    let enough = limit.maximum.map_or(enough, |most| enough.min(most));
     if limit.current.is_some_and(|now| now < enough) {
         let more = Rlimit {
             current: Some(enough),
