@@ -153,8 +153,9 @@ impl LookedThere {
             LookedThere::NoFolder => return NOT_COPIED.advice.into(),
             LookedThere::Yes => "No good copy was found in either backup folder.",
             LookedThere::No => {
-                "No good copy was found on this Mac. Connect the disk with your second backups. \
-                 The next backup looks there by itself."
+                "No good copy was found on this Mac, and the second backup folder couldn't be \
+                 looked at. Connect its disk if it isn't connected. The next backup looks there \
+                 by itself."
             }
         };
         NOT_COPIED.advice.replace(found, so)

@@ -392,8 +392,9 @@ fn lacking_in_both(files: &[&str]) -> String {
 
 /// The same if nobody could look there.
 fn lacking_here(files: &[&str]) -> String {
-    let here = "No good copy was found on this Mac. Connect the disk with your second backups. \
-                The next backup looks there by itself.";
+    let here = "No good copy was found on this Mac, and the second backup folder couldn't be \
+                looked at. Connect its disk if it isn't connected. The next backup looks there by \
+                itself.";
     lacking(files).replace("No good copy was found for these files.", here)
 }
 
@@ -2124,6 +2125,30 @@ fn damage_that_was_found_is_remembered_if_the_mending_is_cut_off() {
     assert_eq!(fs::read_to_string(&live).unwrap(), right);
 }
 
+/// A backup that can't look at any of the files knows nothing about this one.
+#[test]
+fn damage_that_was_found_is_remembered_while_the_files_cant_be_used() {
+    let b = quick();
+    let id = b.issue("one");
+    let right = due_in(&b, 100, "right");
+    let sha = attach(&b, &id, "a.txt", &right);
+    b.store.back_up().unwrap();
+    let live = stored(b.dir.path(), &sha);
+    spoil(&live);
+    b.store.blob_path(&sha).unwrap_err();
+    let files = b.dir.path().join("files");
+    let away = b.dir.path().join("away");
+    fs::rename(&files, &away).unwrap();
+    symlink(&away, &files).unwrap();
+    b.clock.advance(HOUR);
+    b.store.back_up().unwrap();
+    fs::remove_file(&files).unwrap();
+    fs::rename(&away, &files).unwrap();
+    b.clock.advance(HOUR);
+    b.store.back_up().unwrap();
+    assert_eq!(fs::read_to_string(&live).unwrap(), right);
+}
+
 /// Then nobody has to be told of it again, and nothing reads it each hour.
 #[test]
 fn what_turned_out_right_is_forgotten() {
@@ -2165,7 +2190,7 @@ fn what_was_put_back_is_told_by_the_next_start_if_this_one_ends_before() {
 
 #[test]
 fn what_to_do_about_a_lost_file_goes_by_what_is_true() {
-    let connect = "Connect the disk with your second backups.";
+    let connect = "Connect its disk if it isn't connected.";
     // There is no second folder.
     let b = quick();
     let id = b.issue("one");

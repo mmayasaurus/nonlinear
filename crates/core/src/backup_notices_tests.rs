@@ -65,8 +65,7 @@ fn the_other_advice_about_a_backup_names_the_files_too() {
 /// Each says only what is so.
 #[test]
 fn the_advice_about_a_lost_file_goes_by_who_looked_for_it() {
-    let connect =
-        "Connect the disk with your second backups. The next backup looks there by itself.";
+    let connect = "Connect its disk if it isn't connected. The next backup looks there by itself.";
     let says = [LookedThere::NoFolder, LookedThere::Yes, LookedThere::No].map(LookedThere::advice);
     assert_eq!(says[0], super::NOT_COPIED.advice);
     assert!(says[1].contains("in either backup folder"), "{}", says[1]);

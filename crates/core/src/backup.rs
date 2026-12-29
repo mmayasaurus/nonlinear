@@ -527,11 +527,14 @@ impl Store {
     /// backup that is cut off would leave a damaged file that nobody reads again for days.
     fn note_what_was_read(&self, made: &Made, now: Ms) {
         // If the folder of all of them can't be used, that says nothing about any one of them.
+        // Then none begins to be in doubt, and none that was before is right now.
         let live = made.mend.iter().filter(|_| made.is_usable);
         let bad: BTreeSet<String> = live.chain(&made.missing).cloned().collect();
+        let looked_at = made.checked_doubted.difference(&made.mend);
+        let looked_at: BTreeSet<String> = looked_at.cloned().collect();
         let _ = self.without_history(|tx| {
             ReadParts::record(tx, false, &made.read_parts, now)?;
-            note_doubted(tx, &made.checked_doubted, &bad)
+            note_doubted(tx, &looked_at, &bad)
         });
     }
 
