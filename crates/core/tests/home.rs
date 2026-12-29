@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use nonlinear_core::Home;
+use nonlinear_wire::EVERYDAY_FOLDER;
 use tempfile::TempDir;
 
 /// Says to the test that is started again that `HOME` is a folder made for it. Without this
@@ -19,7 +20,7 @@ use tempfile::TempDir;
 const MADE_FOR_THIS: &str = "NONLINEAR_TEST_HOME";
 
 fn data_folder_in(user: &Path) -> PathBuf {
-    user.join("Library/Application Support/Nonlinear")
+    user.join(PathBuf::from_iter(EVERYDAY_FOLDER))
 }
 
 /// The home of somebody who doesn't exist, if this is a test that was started again.
@@ -35,6 +36,7 @@ fn as_somebody(user: &Path, test: &str) {
         .args(["--exact", test, "--nocapture"])
         .env("HOME", user)
         .env(MADE_FOR_THIS, user)
+        .env_remove("XDG_DATA_HOME")
         .env_remove("NONLINEAR_HOME")
         .output()
         .unwrap();

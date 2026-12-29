@@ -4,6 +4,7 @@ use std::fmt::Display;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::Path;
+#[cfg(target_os = "macos")]
 use std::process::Command;
 use std::thread;
 use std::time::Instant;
@@ -54,11 +55,24 @@ impl Drop for Timed {
 }
 
 /// How many programs wanted to run at once in the last minute, on average.
+#[cfg(target_os = "macos")]
 fn load() -> String {
     let said = Command::new("/usr/sbin/sysctl")
         .args(["-n", "vm.loadavg"])
         .output();
     let said = said.map(|said| String::from_utf8_lossy(&said.stdout).into_owned());
+    let first = said.ok().and_then(|said| {
+        let first = said
+            .split_whitespace()
+            .find(|word| word.parse::<f64>().is_ok());
+        first.map(str::to_owned)
+    });
+    first.unwrap_or_else(|| "nobody knows what".into())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn load() -> String {
+    let said = std::fs::read_to_string("/proc/loadavg");
     let first = said.ok().and_then(|said| {
         let first = said
             .split_whitespace()

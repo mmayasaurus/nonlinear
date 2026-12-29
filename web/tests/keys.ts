@@ -1,0 +1,13 @@
+// Keys that the web view or React Aria chooses by the computer's habits, rather than our own
+// shortcuts. On a Mac these stay the Mac's keys.
+
+const isMac = process.platform === 'darwin'
+
+/** Selects all text in a field, or every issue in a list or board. */
+export const selectAll = isMac ? 'Meta+a' : 'Control+a'
+
+/** Moves the caret to the end of a multi-line text field. */
+export const toEndOfText = isMac ? 'Meta+ArrowDown' : 'Control+End'
+
+/** Moves the caret to the end of a one-line text field. */
+export const toEndOfLine = isMac ? 'Meta+ArrowRight' : 'End'

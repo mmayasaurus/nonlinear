@@ -154,39 +154,52 @@ fn only_the_everyday_folder_in_its_own_home_gets_the_real_keychain() {
         assert!(!line.contains('/'), "{line}");
         return;
     }
-    let made = made.unwrap();
-    assert_eq!(format!("{made:?}"), "Keychain");
-    // With this database's word in every name, and 10 seconds for each call.
-    assert_eq!(made.word, WORD);
-    assert_eq!(made.patience, Duration::from_secs(10));
-    assert_eq!(format!("{:?}", made.items), "Mac");
+    #[cfg(not(target_os = "macos"))]
+    {
+        assert!(made.is_none());
+        let line = lock(&lines).pop().unwrap();
+        assert!(
+            line.contains("memory") && line.contains("no Keychain"),
+            "{line}"
+        );
+        assert!(!line.contains('/'), "{line}");
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let made = made.unwrap();
+        assert_eq!(format!("{made:?}"), "Keychain");
+        // With this database's word in every name, and 10 seconds for each call.
+        assert_eq!(made.word, WORD);
+        assert_eq!(made.patience, Duration::from_secs(10));
+        assert_eq!(format!("{:?}", made.items), "Mac");
 
-    // Keep the turns that real gave them, but let neither call reach the Mac.
-    let mut first = made;
-    first.items = Arc::new(InMemory::default());
-    first.patience = SHORT;
-    let (say, held) = hold(&first);
-    let mut second = real(true, &log, || Ok(OTHER.into())).unwrap().unwrap();
-    second.items = Arc::clone(&first.items);
-    second.patience = SHORT;
-    let busy = second.put("a", &key("early"));
-    say.send(()).unwrap();
-    assert_eq!(held.join().unwrap(), Ok(()));
+        // Keep the turns that real gave them, but let neither call reach the Mac.
+        let mut first = made;
+        first.items = Arc::new(InMemory::default());
+        first.patience = SHORT;
+        let (say, held) = hold(&first);
+        let mut second = real(true, &log, || Ok(OTHER.into())).unwrap().unwrap();
+        second.items = Arc::clone(&first.items);
+        second.patience = SHORT;
+        let busy = second.put("a", &key("early"));
+        say.send(()).unwrap();
+        assert_eq!(held.join().unwrap(), Ok(()));
 
-    let (say, answer) = channel();
-    let late = first.ask("a", move |_, _| {
-        answer.recv_timeout(LONG).unwrap();
-        Ok(())
-    });
-    assert_eq!(late, Err(NoSafe::Silent));
-    drop(first);
-    let still_busy = second.put("a", &key("late"));
-    say.send(()).unwrap();
-    assert_eq!(busy, Err(NoSafe::NotDone));
-    assert_eq!(still_busy, Err(NoSafe::NotDone));
-    until(|| lock(&second.turn.line).now == Now::Free);
-    assert_eq!(has(&second, "a"), None);
-    second.put("a", &key("after")).unwrap();
+        let (say, answer) = channel();
+        let late = first.ask("a", move |_, _| {
+            answer.recv_timeout(LONG).unwrap();
+            Ok(())
+        });
+        assert_eq!(late, Err(NoSafe::Silent));
+        drop(first);
+        let still_busy = second.put("a", &key("late"));
+        say.send(()).unwrap();
+        assert_eq!(busy, Err(NoSafe::NotDone));
+        assert_eq!(still_busy, Err(NoSafe::NotDone));
+        until(|| lock(&second.turn.line).now == Now::Free);
+        assert_eq!(has(&second, "a"), None);
+        second.put("a", &key("after")).unwrap();
+    }
 }
 
 /// Waiting for the one before and the call itself have 10 seconds together, not each.
@@ -378,11 +391,35 @@ fn a_secret_is_overwritten_when_it_goes() {
     assert_eq!(Secret::new(bytes).open().as_ptr(), at);
 }
 
+#[test]
+fn without_a_keychain_keys_stay_in_memory_and_the_log_says_so() {
+    let lines = Arc::new(Mutex::new(Vec::new()));
+    let log = {
+        let lines = Arc::clone(&lines);
+        Log::new(move |line| lock(&lines).push(line.to_owned()))
+    };
+    note_no_keychain(&log, Ok(()));
+    let line = lock(&lines).pop().unwrap();
+    assert!(
+        line.contains("memory") && line.contains("no Keychain"),
+        "{line}"
+    );
+    assert!(!line.contains('/'), "{line}");
+    note_no_keychain(&log, Err("HOME is empty"));
+    let line = lock(&lines).pop().unwrap();
+    assert!(
+        line.contains("memory") && line.contains("HOME is empty"),
+        "{line}"
+    );
+}
+
 /// The one test with the Mac's real Keychain, for the owner. Without `KEYCHAIN_ROUND` while it
 /// is built it does nothing.
 ///
 /// Round 1 tries everything and leaves one made-up item. Round 2 is another program for the
 /// Mac, as the app is after an update: it reads that item and takes it away.
+// Only a Mac has the Keychain.
+#[cfg(target_os = "macos")]
 #[test]
 #[ignore = "asks the Mac's real Keychain, so only the owner runs it"]
 fn the_real_keychain() {

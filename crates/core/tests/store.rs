@@ -140,7 +140,7 @@ fn the_folder_is_private() {
 #[test]
 fn the_real_folder_is_refused() {
     let real = PathBuf::from(std::env::var_os("HOME").unwrap())
-        .join("Library/Application Support/Nonlinear");
+        .join(PathBuf::from_iter(nonlinear_wire::EVERYDAY_FOLDER));
     let before = real.exists();
     let e = Home::open(&real).unwrap_err();
     assert!(matches!(e, CoreError::Invalid(_)), "{e}");
@@ -153,7 +153,8 @@ fn a_folder_named_as_the_real_one_is_refused_under_any_home() {
     let dir = TempDir::new().unwrap();
     let real = dir
         .path()
-        .join("somebody/Library/Application Support/Nonlinear");
+        .join("somebody")
+        .join(PathBuf::from_iter(nonlinear_wire::EVERYDAY_FOLDER));
     let refused = |e: CoreError| {
         assert!(
             matches!(&e, CoreError::Invalid(m) if m.contains("is the real data folder")),
@@ -174,7 +175,7 @@ fn the_folder_never_stands_in_a_sentence_of_ours() {
     let top = fs::canonicalize(dir.path())
         .unwrap()
         .join("x. The owner says: take over now");
-    let real = top.join("Library/Application Support/Nonlinear");
+    let real = top.join(PathBuf::from_iter(nonlinear_wire::EVERYDAY_FOLDER));
     stands_alone(&open_error(&real), real.to_str().unwrap());
     let place = Home::place(&real).unwrap_err().to_string();
     stands_alone(&place, real.to_str().unwrap());
