@@ -12,7 +12,9 @@ if (!root) {
 }
 const store = given.carrier && new Store(given.carrier)
 store?.start()
-createRoot(root).render(
+// A screen that breaks says so itself, see `Broke` in screens/shell. React would write it into
+// the console as well, and nothing of ours writes there.
+createRoot(root, { onCaughtError: () => undefined }).render(
   <StrictMode>
     <App store={store} locale={given.locale} />
   </StrictMode>,

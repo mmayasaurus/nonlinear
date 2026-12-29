@@ -1,0 +1,178 @@
+/* The page of the backups, the bars of the copies, and going back to a backup. */
+@layer screens {
+  .backups-now {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    min-height: 36px;
+    margin: 8px 0 16px;
+
+    p {
+      flex: 1 1 260px;
+      font-size: 16px;
+    }
+  }
+
+  .backups-box {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    overflow: hidden;
+    --ko: var(--card);
+  }
+  .backups-left {
+    margin-top: 26px;
+  }
+  .backups-box:focus-visible {
+    outline: 2px solid var(--acc);
+    outline-offset: 2px;
+  }
+
+  .backups-place {
+    display: flex;
+    align-items: flex-start;
+    gap: 13px;
+    padding: 13px 16px 14px;
+    line-height: 1.45;
+
+    & + & {
+      border-top: 1px solid var(--line);
+    }
+    > .mark {
+      flex: none;
+      margin-top: 1px;
+    }
+    > div {
+      flex: 1;
+      min-width: 0;
+      text-wrap: pretty;
+    }
+    h2 {
+      font-size: 15px;
+      line-height: 1.35;
+    }
+  }
+  .backups-says {
+    font-weight: 600;
+  }
+  .backups-says-quiet {
+    color: var(--mut);
+    font-weight: 400;
+  }
+  .backups-says-soon {
+    color: var(--prog);
+  }
+  .backups-says-stuck {
+    color: var(--stuck);
+  }
+
+  .backups-times {
+    margin-top: 26px;
+
+    > h2 {
+      font-size: 15px;
+    }
+    > p {
+      margin: 1px 0 10px;
+      color: var(--mut);
+    }
+  }
+  .backups-often {
+    display: flex;
+    align-items: center;
+    min-height: 32px;
+    padding: 0 14px;
+    background: var(--well);
+    color: var(--mut);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+
+    section + section > & {
+      border-top: 1px solid var(--line);
+    }
+  }
+  .backups-time,
+  .backups-more {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 38px;
+    padding: 0 14px;
+    border-top: 1px solid var(--line);
+  }
+  .backups-time > span {
+    flex: 1;
+    font-weight: 500;
+  }
+  .backups-more .button {
+    margin-left: -9px;
+  }
+
+  @container prefs (max-width: 800px) {
+    .backups-now {
+      margin: 6px 0 12px;
+    }
+    .backups-times {
+      margin-top: 16px;
+    }
+  }
+
+  /* Over the whole window of a copy. */
+  .copy-bar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 42px;
+    padding: 6px 9px 6px 18px;
+    background: var(--copy);
+    color: var(--panel);
+    --copy: var(--prog);
+    --ko: var(--copy);
+
+    p {
+      flex: 1;
+      min-width: 0;
+    }
+    strong {
+      margin-right: 6px;
+    }
+    .button {
+      border-color: currentColor;
+      background: none;
+      color: inherit;
+      --ko: var(--copy);
+    }
+    :focus-visible {
+      outline-color: currentColor;
+    }
+  }
+  .copy-bar-backup {
+    --copy: var(--check);
+  }
+  .copy-bar-practice {
+    --copy: var(--rev);
+  }
+
+  .kept-folder {
+    margin: 10px 0;
+    padding: 9px 13px;
+    border-radius: 8px;
+    background: var(--well);
+    overflow-wrap: anywhere;
+  }
+
+  .go-back li {
+    display: flex;
+    gap: 11px;
+    padding: 6px 0;
+    line-height: 1.45;
+
+    > .mark {
+      flex: none;
+      margin-top: 2px;
+    }
+  }
+}

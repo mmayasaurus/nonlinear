@@ -1,0 +1,89 @@
+import { expect, test } from 'vitest'
+import type { LabelView } from '../../wire/LabelView.ts'
+import type { TeamView } from '../../wire/TeamView.ts'
+import { crewOf, emptyDraft, intoTeam, isEmpty, oneLine, pastedLines, toNewIssue, type IssueDraft } from './draft.ts'
+
+const status = (id: number, kind: string) => ({ id, name: kind, kind, hidden: false })
+const team = (id: number, prefix: string, statuses: TeamView['statuses']): TeamView => ({
+  id, prefix, name: prefix, statuses, proof_rules: {}, agents_check: true, repos: [],
+})
+const label = (id: number, of: string | null, group: string | null = null): LabelView => ({
+  id, team: of, group, pick_one: false, name: `label ${String(id)}`, color: null,
+})
+const teams = [team(1, 'TST', [status(10, 'backlog'), status(11, 'todo')]), team(2, 'WEB', [status(20, 'todo'), status(21, 'backlog')])]
+const labels = [label(1, null), label(2, 'TST'), label(3, 'TST', 'Size')]
+const crew = [{ name: 'agent-a', teams: ['TST'], teams_in_trash: [] }, { name: 'agent-b', teams: [], teams_in_trash: [] }, { name: 'agent-c', teams: ['WEB'], teams_in_trash: [] }]
+const full: IssueDraft = {
+  id: 'a', team: 'TST', title: ' Say who has it ', description: 'More\n\nwords', project: 7, status: 10, priority: 2,
+  doneMeans: [{ id: '1', text: ' It is said ' }, { id: '2', text: '  ' }],
+  labels: [1, 2], owners: ['agent-a'], dueOn: '2026-12-31', files: [{ sha: 'abc', name: 'a.csv' }],
+}
+
+test('in another team everything that was typed stays, and only what that team doesn’t have goes', () => {
+  const moved = intoTeam(full, 'WEB', { teams, labels, crew })
+  // agent-a only works in TST.
+  expect(moved).toEqual({ ...full, team: 'WEB', project: null, status: 21, labels: [1], owners: [] })
+  expect(intoTeam(full, 'TST', { teams, labels, crew })).toBe(full)
+})
+
+test('a draft is empty only if nobody wrote or attached anything', () => {
+  const none = emptyDraft('b', { team: 'TST', project: 7 })
+  expect(isEmpty(none)).toBe(true)
+  expect(none.project).toBe(7)
+  // What was only picked is picked again in a moment. A single letter counts.
+  expect(isEmpty({ ...none, priority: 1 })).toBe(true)
+  expect(isEmpty({ ...none, title: 'a' })).toBe(false)
+  expect(isEmpty({ ...none, description: 'a' })).toBe(false)
+  expect(isEmpty({ ...none, doneMeans: [{ id: '1', text: '' }] })).toBe(true)
+  expect(isEmpty({ ...none, doneMeans: [{ id: '1', text: 'a' }] })).toBe(false)
+  expect(isEmpty({ ...none, files: full.files })).toBe(false)
+})
+
+test('the server gets the words without the spaces around them, and labels by their names', () => {
+  expect(toNewIssue({ ...full, labels: [1, 3] }, labels)).toEqual({
+    team: 'TST', title: 'Say who has it', description: 'More\n\nwords', kind: null, area: null, priority: 2, project: 7,
+    parent: null, labels: ['label 1', 'Size › label 3'], done_means: ['It is said'], touches: [], outside: false,
+    status: full.status, owners: full.owners, due_on: full.dueOn, files: full.files,
+  })
+})
+
+test('a draft with two labels of a pick-one group sends the last choice, in either order', () => {
+  const sizes = [...labels, label(4, 'TST', 'Size')].map((one) => ({ ...one, pick_one: one.group === 'Size' }))
+  for (const [first, last] of [[3, 4], [4, 3]] as const) {
+    const draft = { ...full, labels: [first, 1, last] }
+    expect(toNewIssue(draft, sizes).labels).toEqual(['label 1', `Size › label ${String(last)}`])
+  }
+})
+
+test('a title is one line, whatever is pasted', () => {
+  expect(oneLine('Two\nlines')).toBe('Two lines')
+  expect(oneLine('Two \r\n lines\n')).toBe('Two lines ')
+  expect(oneLine('one ')).toBe('one ')
+})
+
+
+test('the next draft is in the same team and project, and as urgent', () => {
+  expect(emptyDraft('b', { team: 'WEB', project: 3, priority: 2 })).toMatchObject({ id: 'b', team: 'WEB', project: 3, priority: 2, title: '', owners: [] })
+  expect(emptyDraft('b', { team: 'WEB', project: null }).priority).toBe(0)
+  // The draft that was sent can be handed in as it is. Nothing else of it is taken along.
+  expect(emptyDraft('b', full)).toEqual(emptyDraft('b', { team: 'TST', project: 7, priority: 2 }))
+})
+
+test('an owner who doesn’t work in the new team is taken off, and whoever sits here stays', () => {
+  const draft = { ...full, owners: ['owner', 'agent-a', 'agent-b'] }
+  expect(intoTeam(draft, 'WEB', { teams, labels, crew }).owners).toEqual(['owner', 'agent-b'])
+  expect(intoTeam(draft, 'TST', { teams, labels, crew }).owners).toEqual(['owner', 'agent-a', 'agent-b'])
+  expect(crewOf(crew, 'WEB').map(({ name }) => name)).toEqual(['agent-b', 'agent-c'])
+})
+
+test('an agent whose only team is in the trash can’t own an issue in another team', () => {
+  const limited = { name: 'agent-a', teams: [], teams_in_trash: ['TST'] }
+  expect(crewOf([limited], 'WEB')).toEqual([])
+  expect(intoTeam(full, 'WEB', { teams, labels, crew: [limited] }).owners).toEqual([])
+})
+
+test('pasted lines are lines, without the signs of a list', () => {
+  expect(pastedLines('- One\r\n* Two\n\n3. Three\n- [ ] Four\n[x] Five\n  plain  ')).toEqual(['One', 'Two', 'Three', 'Four', 'Five', 'plain'])
+  expect(pastedLines('one line')).toEqual(['one line'])
+  expect(pastedLines('1.5 seconds at most\n-5 is too cold')).toEqual(['1.5 seconds at most', '-5 is too cold'])
+})

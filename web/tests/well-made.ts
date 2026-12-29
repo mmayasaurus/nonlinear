@@ -8,7 +8,7 @@ import { expectNoBarriers } from './gallery.ts'
 // What holds for every screen, whatever is on it.
 
 /** The looks in which each screen is tried: a light and a dark one, the smallest window, and the
-    font that needs the most room. All eight palettes are only tried on the gallery. */
+    font that needs the most room. All sides of all themes are only tried on the gallery. */
 export const looks = [
   { name: 'Fleece, light', theme: 'fleece', colorScheme: 'light', size: 'usual' },
   { name: 'Black Sheep, dark', theme: 'black-sheep', colorScheme: 'dark', size: 'usual' },
@@ -102,7 +102,8 @@ export async function expectBigEnough(page: Page, inside = 'body'): Promise<numb
       // Links within a line of text may be as low as the line.
       if (one.closest('.markdown p, .markdown li')) continue
       const target = one.closest('label') ?? one
-      if (target.closest('[aria-hidden=true], [hidden]') || !target.checkVisibility()) continue
+      // What only the keyboard reaches isn't in sight until it has the focus, and counts then.
+      if (target.closest('[aria-hidden=true], [hidden], .unseen:not(:focus-within)') || !target.checkVisibility()) continue
       target.scrollIntoView({ block: 'center' })
       const { x, y, width, height } = target.getBoundingClientRect()
       seen++

@@ -1,9 +1,8 @@
 import { I18nProvider } from 'react-aria-components/I18nProvider'
-import { NotSaved } from './not-saved.tsx'
-import { Toasts } from './parts/toast.tsx'
+import { screens } from './screens/all.ts'
+import { Shell } from './screens/shell/shell.tsx'
 import { StoreProvider } from './store/hooks.tsx'
 import type { Store } from './store/store.ts'
-import { useChosenLook } from './theme/chosen-look.ts'
 import { firstLook, useLook } from './theme/look.ts'
 
 /** The whole page. `store` is missing if it was opened without a key. */
@@ -12,7 +11,7 @@ export function App({ store, locale }: { store: Store | undefined; locale: strin
     <I18nProvider locale={locale}>
       {store ? (
         <StoreProvider store={store} starting={(problem) => <Starting problem={problem} />}>
-          <Window />
+          <Shell lines={screens} />
         </StoreProvider>
       ) : (
         <NoKey />
@@ -36,26 +35,14 @@ function NoKey() {
   )
 }
 
-function Starting({ problem }: { problem: string | undefined }) {
+/** Before the first issues are here, and when they never come: the window has nothing to show
+    then, so it says why itself. */
+export function Starting({ problem }: { problem: string | undefined }) {
   useLook(firstLook)
   return (
-    <main tabIndex={-1} aria-busy={problem === undefined}>
+    <main className="starting" tabIndex={-1} aria-busy={problem === undefined}>
       <h1>Nonlinear</h1>
       {problem !== undefined && <p role="alert">{problem}</p>}
     </main>
-  )
-}
-
-function Window() {
-  useChosenLook()
-  return (
-    <>
-      <main tabIndex={-1}>
-        <h1>Nonlinear</h1>
-      </main>
-      <Toasts>
-        <NotSaved />
-      </Toasts>
-    </>
   )
 }
