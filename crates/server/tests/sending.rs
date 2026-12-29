@@ -572,6 +572,33 @@ fn fifty_at_once_all_get_an_answer() {
     assert_eq!(issues, 50);
 }
 
+/// Notes a sender whose connection broke, and how long it took to send its call.
+struct Slowest {
+    who: String,
+    since: Instant,
+    sent: Duration,
+}
+
+impl Slowest {
+    fn of(s: &Running, stream: &TcpStream) -> Slowest {
+        let peer = stream.local_addr().unwrap().port();
+        Slowest {
+            who: format!("server={} peer={peer}", s.port),
+            since: Instant::now(),
+            sent: Duration::ZERO,
+        }
+    }
+}
+
+impl Drop for Slowest {
+    fn drop(&mut self) {
+        if thread::panicking() {
+            let note = format!("LOST {} sent its call after {:?}\n", self.who, self.sent);
+            let _ = io::stderr().write_all(note.as_bytes());
+        }
+    }
+}
+
 #[test]
 fn more_calls_at_once_than_there_is_room_for_all_get_an_answer() {
     let create = json!({ "create": { "issue": { "title": "" }, "anyway": true } });
@@ -593,12 +620,16 @@ fn more_calls_at_once_than_there_is_room_for_all_get_an_answer() {
                 thread::spawn(move || {
                     all_ready.wait();
                     let mut stream = s.patient();
+                    let mut slow = Slowest::of(&s, &stream);
                     if health_first {
                         let head = "GET /v1/health HTTP/1.1\r\nHost: 127.0.0.1:";
                         write!(stream, "{head}{}\r\n\r\n", s.port).unwrap();
                         assert_eq!(answer(&stream).status, 200);
                     }
-                    s.ask_on(&mut stream, &s.key, &s.call_as_json(&op))
+                    let call = s.call_as_json(&op);
+                    s.write_on(&mut stream, &s.key, &call);
+                    slow.sent = slow.since.elapsed();
+                    answer(&mut stream).status
                 })
             })
             .collect();
