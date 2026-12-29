@@ -3,14 +3,17 @@ import { Icon } from '../../icons/icon.tsx'
 import { LabelDot, PriorityMark, priorityName, ProjectMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
+import { useGoesAway } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
+import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
-import { Menu, MenuItem } from '../../parts/menu.tsx'
+import { Popup } from '../../parts/popup.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { FoundLine, foundMark } from '../issue/found-line.tsx'
 import { Face, whoName } from '../issues/words.tsx'
 import { useSending } from '../panes/sending.tsx'
 import type { Suggestion, SuggestedField } from './made-of.ts'
+import type { Seen } from './seen.ts'
 import type { ShownProps } from './shown.tsx'
 
 const fields: Record<SuggestedField, string> = { type: 'Type', project: 'Project', priority: 'Priority', labels: 'Label', owners: 'Owner' }
@@ -33,26 +36,42 @@ function valueOf({ field, to }: Suggestion, known: ShownProps['known']): { mark:
   }
 }
 
+/** What was pressed at one suggestion. `isDone`: the server has it, and the page doesn't show
+    that yet. */
+interface Pressed {
+  take: boolean
+  isDone: boolean
+}
+
 /** What Nonlinear counted among similar issues, and what an agent would set. One press takes
-    one, another turns it down, and nothing changes before that. */
-export function Suggestions({ issue, known, row, hrefOf, onSettle, off }: ShownProps) {
+    one, another turns it down, and nothing changes before that. If something else stands in the
+    field by now than what was seen, the server says no, and that is said at this suggestion. */
+export function Suggestions({ issue, known, row, hrefOf, onSettle, onRelate, off, seen }: ShownProps & { seen: Seen }) {
   const { send, stateOf } = useSending()
-  /** The ones that the server has settled, and the page doesn't show so yet. */
-  const [settled, setSettled] = useState<ReadonlySet<string>>(new Set())
-  const [last, setLast] = useState<{ id: string; take: boolean } | null>(null)
+  const [pressed, setPressed] = useState<Readonly<Record<string, Pressed>>>({})
+  // One that is gone can come back, after an Undo for example. Then it is a new one.
+  if (Object.keys(pressed).some((id) => !issue.suggestions.some((one) => one.id === id))) {
+    setPressed(Object.fromEntries(Object.entries(pressed).filter(([id]) => issue.suggestions.some((one) => one.id === id))))
+  }
   const list = useNextLine()
   const some = issue.suggestions.flatMap((one) => {
     const value = valueOf(one, known)
     return value ? [{ one, value }] : []
   })
   if (some.length === 0) return null
-  const settle = (id: string, take: boolean) => {
-    if (off !== undefined || settled.has(id)) return
-    setLast({ id, take })
+  const settle = ({ id, field }: Suggestion, take: boolean) => {
+    if (off !== undefined || pressed[id]?.isDone || stateOf(id).isSending) return
+    setPressed((before) => ({ ...before, [id]: { take, isDone: false } }))
+    const from = seen.fromOf(field)
     send(id, async () => {
-      await onSettle(issue.id, id, take)
+      try {
+        await onSettle({ id: issue.id, suggestion: id, take, from })
+      } finally {
+        // Taken: it is our own change. Refused: the no says what stands there now.
+        seen.renew(field)
+      }
     }, () => {
-      setSettled((before) => new Set(before).add(id))
+      setPressed((before) => (before[id] ? { ...before, [id]: { take, isDone: true } } : before))
     })
   }
   return (
@@ -64,9 +83,10 @@ export function Suggestions({ issue, known, row, hrefOf, onSettle, off }: ShownP
       <ul ref={list}>
         {some.map(({ one, value: { mark, name } }) => {
           const { id, field, by, why } = one
-          const isBusy = stateOf(id).isSending || settled.has(id)
+          const { isSending, problem } = stateOf(id)
+          const isBusy = isSending || pressed[id]?.isDone === true
+          const isTaking = pressed[id]?.take === true
           const what = `${fields[field]} ${name}`
-          const isTaking = last?.id === id && last.take
           return (
             <li key={id} data-key={id} tabIndex={-1} aria-label={what}>
               <span className="triage-idea-by">
@@ -83,38 +103,74 @@ export function Suggestions({ issue, known, row, hrefOf, onSettle, off }: ShownP
                     <Words>{`${by ?? 'Nonlinear'}: “${why.said}”`}</Words>
                   ) : (
                     <>
-                      <Similar {...why.similar} row={row} hrefOf={hrefOf} /> have it.
+                      <Similar {...why.similar} {...{ issue, row, hrefOf, onRelate, off }} /> have it.
                     </>
                   )}
                 </p>
+                <Refused what="Nothing was changed.">{pressed[id] ? problem : undefined}</Refused>
               </div>
               <span className="triage-idea-acts">
-                <Button off={off} isPending={isBusy && isTaking} isDisabled={isBusy && !isTaking} label={`Use it, ${what}`} onPress={() => { settle(id, true) }}>
+                <Button off={off} isPending={isBusy && isTaking} isDisabled={isBusy && !isTaking} label={`Use it, ${what}`} onPress={() => { settle(one, true) }}>
                   Use it
                 </Button>
-                <IconButton icon="close" iconSize={15} off={off} isPending={isBusy && !isTaking} isDisabled={isBusy && isTaking} label={`No, not this, ${what}`} onPress={() => { settle(id, false) }} />
+                <IconButton icon="close" iconSize={15} off={off} isPending={isBusy && !isTaking} isDisabled={isBusy && isTaking} label={`No, not this, ${what}`} onPress={() => { settle(one, false) }} />
               </span>
             </li>
           )
         })}
       </ul>
-      <Refused what="Nothing was changed.">{last === null ? undefined : stateOf(last.id).problem}</Refused>
     </section>
   )
 }
 
-/** "4 of the 5 most similar issues", and which ones those are. */
-function Similar({ of, have, ids, row, hrefOf }: { of: number; have: number; ids: readonly string[] } & Pick<ShownProps, 'row' | 'hrefOf'>) {
+type SimilarProps = { of: number; have: number; ids: readonly string[] } & Pick<ShownProps, 'issue' | 'row' | 'hrefOf' | 'onRelate' | 'off'>
+
+/** "4 of the 5 most similar issues", and which ones those are. Each can be linked to this one. */
+function Similar({ of, have, ids, issue, row, hrefOf, onRelate, off }: SimilarProps) {
   return (
-    <Menu label="The most similar issues" side="bottom start" width={430} button={<Button look="text">{`${String(have)} of the ${String(of)} most similar issues`}</Button>}>
-      {ids.map((id) => {
-        const one = row(id)
-        return (
-          <MenuItem key={id} text={one ? `${id} ${one.title}` : id} href={hrefOf(id)} {...(one && { icon: foundMark(one) })}>
-            {one ? <FoundLine issue={one} /> : id}
-          </MenuItem>
-        )
-      })}
-    </Menu>
+    <Popup label="The most similar issues" side="bottom start" width={470} button={<Button look="text">{`${String(have)} of the ${String(of)} most similar issues`}</Button>}>
+      <ul className="triage-similar" aria-label="The most similar issues">
+        {ids.map((id) => {
+          const one = row(id)
+          const isLinked = issue.links.some((link) => link.issue === id)
+          return (
+            <li key={id} data-similar={id}>
+              {one && foundMark(one)}
+              <div>
+                <TextLink href={hrefOf(id)}>{one ? <FoundLine issue={one} /> : id}</TextLink>
+                {!isLinked && <Relate id={id} off={off} onRelate={() => onRelate(issue.id, id)} />}
+                <p className="triage-linked" role="status">{isLinked && 'They link to each other'}</p>
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+    </Popup>
+  )
+}
+
+/** Links one of them. Once it is linked, its own link has the focus. */
+function Relate({ id, off, onRelate }: { id: string; off: string | undefined; onRelate: () => Promise<unknown> }) {
+  const { send, stateOf } = useSending()
+  const { isSending, problem } = stateOf(id)
+  const box = useGoesAway<HTMLDivElement>(() => document.querySelector<HTMLElement>(`[data-similar="${CSS.escape(id)}"] .link`), () => true)
+  return (
+    <div ref={box}>
+      <Button
+        look="text"
+        size="small"
+        off={off}
+        isPending={isSending}
+        label={`${id}: it has to do with this`}
+        onPress={() => {
+          send(id, async () => {
+            await onRelate()
+          })
+        }}
+      >
+        It has to do with this
+      </Button>
+      <Refused what="They aren’t linked.">{problem}</Refused>
+    </div>
   )
 }

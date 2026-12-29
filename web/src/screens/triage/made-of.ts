@@ -6,7 +6,7 @@ import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 // window would get them. Once they are in `src/wire/`, whoever connects the screen takes them
 // from there and changes this one file.
 
-/** What a team wants to know of an issue before it leaves Triage. */
+/** What a team wants to know of an issue before it goes to To do. */
 export type Need = 'type' | 'project' | 'priority' | 'estimate' | 'done_means'
 
 export interface TriageSettings {
@@ -14,6 +14,7 @@ export interface TriageSettings {
   on: boolean
   /** What agents file on their own waits here. */
   agents_wait: boolean
+  /** Only taking an issue to To do asks for these. No other answer ever does. */
   needs: readonly Need[]
   /** Somebody of the crew who may sort it, too. */
   sorted_by: string | null
@@ -23,7 +24,7 @@ export interface TriageSettings {
 export type TriageVerdict = { take: { to: string } } | { decline: { why: string } } | { duplicate: { of: string } }
 
 /** All five. One that is put away or asked about comes back: at that day, which is one like
-    "2026-12-31", or when somebody writes. Without a day only then. */
+    "2026-12-31", or before that when somebody writes. Without a day only then. */
 export type TriageAnswer = TriageVerdict | { put_away: { until: string | null } } | { ask_back: { question: string } }
 
 /** An answer that was given here, for as long as the server doesn't have it. */
@@ -50,6 +51,16 @@ export interface Suggestion {
   by: string | null
 }
 
+/** Takes a suggestion or turns it down. */
+export interface Settle {
+  id: string
+  suggestion: string
+  take: boolean
+  /** What stood in its field when the owner saw it, written as the `from` of every change. If
+      something else stands there by now, the server says no and changes nothing. */
+  from: JsonValue
+}
+
 /** An issue that waits in Triage. */
 export interface InTriage
   extends Pick<IssueRow, 'id' | 'title' | 'type' | 'project' | 'labels' | 'priority' | 'owners' | 'outside' | 'created_at'>,
@@ -59,4 +70,6 @@ export interface InTriage
   /** It was put away, until this day or without one. */
   away: { until: string | null } | null
   suggestions: readonly Suggestion[]
+  /** The issues that it is linked to. */
+  links: readonly Pick<IssueView['links'][number], 'kind' | 'issue'>[]
 }

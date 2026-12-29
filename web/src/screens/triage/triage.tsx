@@ -5,7 +5,7 @@ import type { Does, Where } from '../../keys.ts'
 import { Lasting, useClock, When, when } from '../../parts/ago.tsx'
 import { Button, MayBeOff } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
-import { restKeys, useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { PAUSE, useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { Title } from '../../parts/title.tsx'
@@ -20,7 +20,7 @@ import type { FoundIssue } from '../issue/props.ts'
 import { PaneLines, Panes, Quiet, Screen, usePaneLines, useStaysOpen, type PaneGroup, type PaneItem, type PaneListRef } from '../panes/panes.tsx'
 import { useSending } from '../panes/sending.tsx'
 import type { FromStore } from '../panes/store.ts'
-import type { InTriage, SentAnswer, TriageAnswer, TriageSettings, TriageVerdict } from './made-of.ts'
+import type { InTriage, SentAnswer, Settle, TriageAnswer, TriageSettings, TriageVerdict } from './made-of.ts'
 import { Filed, filedBy } from './filed.tsx'
 import { Shown } from './shown.tsx'
 import { awaySays, comesBack, countTriage, isGone, nextOf, QUESTION, sortTriage, WHY } from './sort.ts'
@@ -54,15 +54,20 @@ export interface TriageProps extends Pick<FromStore, 'useDrafts' | 'useAllDrafts
   onOpen: (issue: string | null) => void
   /** Each of these gives a promise, as `call` of the store does. It is kept once the server has
       it, and breaks with the server's sentence if that says no. */
-  onJudge: (issue: string, verdict: TriageVerdict) => Promise<unknown>
+  onJudge: (issues: readonly string[], verdict: TriageVerdict) => Promise<unknown>
   onPutAway: (issue: string, until: string | null) => Promise<unknown>
+  /** A comment with the question. Until somebody writes, the issue is put away without a day. */
   onAskBack: (issue: string, question: string) => Promise<unknown>
-  /** Takes a suggestion, or turns it down. */
-  onSettle: (issue: string, suggestion: string, take: boolean) => Promise<unknown>
+  /** Takes a suggestion, or turns it down. It says what the owner saw in that field. */
+  onSettle: (settle: Settle) => Promise<unknown>
+  /** Links the issue to one that has to do with it. */
+  onRelate: (issue: string, other: string) => Promise<unknown>
   /** Whether what agents find waits here from now on. */
   onWait: (waits: boolean) => Promise<unknown>
-  /** For what is picked. The store shows it at once, and the window says so if it is refused. */
-  onEdit: (edits: Edit[]) => void
+  /** For what is picked. The store shows it at once, and the window says so if it is refused.
+      What was missing for "Take it" comes here too, right before `onJudge`: send them in that
+      order. */
+  onEdit:(edits: Edit[]) => void
   /** Issues that one can be a duplicate of. `null` while they are looked for. With nothing
       typed those that are most like it would be good ones. */
   found: readonly FoundIssue[] | null
@@ -93,16 +98,32 @@ export function Triage(props: TriageProps) {
   const answered = useRef<{ id: string; next: string | null; isNew: boolean } | null>(null)
   /** The same one, for what is drawn, and the one that was open before. */
   const [own, setOwn] = useState<string | null>(null)
-  const [was, setWas] = useState(shown?.id)
-  if (was !== shown?.id) {
-    setWas(shown?.id)
+  const [was, setWas] = useState(shown)
+  if (was !== shown) {
+    setWas(shown)
     // Nobody here did that, so whoever can't see it is told.
-    if (was !== undefined && shown === undefined && was !== own) setSaid(`${was} isn’t in Triage any more.`)
+    if (was !== undefined && shown === undefined && was.id !== own) setSaid(`${was.id} isn’t in Triage any more.`)
+    // What becomes of it from now on is no longer the answer that was given here.
+    if (shown !== undefined && shown.id === own) setOwn(null)
+    if (was?.id === shown?.id && was?.away === null && shown?.away) {
+      // It stays open. So its line has to be in sight, and the focus goes there with it.
+      setUnfolded(true)
+      setSaid(`${shown.id} was put away${forHowLong(shown.away.until, today)}`)
+    }
   }
+  /** What waits now, for an answer that comes later. */
+  const latest = useRef(waiting)
+  useLayoutEffect(() => {
+    latest.current = waiting
+  })
 
   const isAway = (id: string) => away.some((one) => one.id === id)
-  /** Those that stand in the same list as this one, and what comes after it there. */
-  const nextAfter = (id: string) => nextOf((isAway(id) ? away : now).map((one) => one.id), id) ?? now.find((one) => one.id !== id)?.id ?? null
+  /** Those that stand in the same list as this one, and what comes after it there. One that is
+      folded away is never next: nobody would see it, and the focus would have no line. */
+  const nextAfter = (id: string) => {
+    const list = isUnfolded && isAway(id) ? away : now
+    return nextOf(list.map((one) => one.id), id) ?? now.find((one) => one.id !== id)?.id ?? null
+  }
   const focusOn = (id: string | null) => {
     if (id === null) document.querySelector('main')?.focus()
     else lists.current?.focusOn(id)
@@ -114,8 +135,18 @@ export function Triage(props: TriageProps) {
     focusOn(answered.current.next)
   })
 
+  /** Right after an answer nobody can have seen the next issue yet, so a second press of the same
+      key isn't for it. It counts from the answer, and not from each key: whoever presses at a
+      steady pace gets on. */
+  const resting = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const rests = () => resting.current !== undefined
+
   const send = (issue: InTriage, answer: TriageAnswer, call: () => Promise<unknown>, then?: () => void) => {
     const next = nextAfter(issue.id)
+    clearTimeout(resting.current)
+    resting.current = setTimeout(() => {
+      resting.current = undefined
+    }, PAUSE)
     answered.current = { id: issue.id, next, isNew: true }
     setOwn(issue.id)
     call().then(then, (why: unknown) => {
@@ -123,13 +154,11 @@ export function Triage(props: TriageProps) {
       if (answered.current?.id === issue.id) answered.current = null
       setOwn((now) => (now === issue.id ? null : now))
       // It stays until somebody closes it: whoever answers one after another may not look there.
-      toast({ text: `${issue.id} waits for your answer again.`, note: why instanceof Error ? why.message : String(why), wrong: true, stays: true })
+      toast({ text: whatNow(latest.current.find(({ id }) => id === issue.id), issue.id), note: why instanceof Error ? why.message : String(why), wrong: true, stays: true })
     })
     onOpen(next)
     const now = whatHappened(issue.id, answer, today)
     setSaid(next === null ? `${now} Nothing else waits.` : `${now} ${next} is open now.`)
-    // Nobody can have seen the next one yet, so a second press of the same key isn't for it.
-    restKeys()
   }
 
   const lost = <Lost {...props} />
@@ -185,11 +214,12 @@ export function Triage(props: TriageProps) {
               issue={shown}
               refused={sent[shown.id]?.refused}
               returnTo={goOn}
+              rests={rests}
               onAnswer={(answer, then) => {
                 const { id } = shown
                 if ('put_away' in answer) send(shown, answer, () => props.onPutAway(id, answer.put_away.until), then)
                 else if ('ask_back' in answer) send(shown, answer, () => props.onAskBack(id, answer.ask_back.question), then)
-                else send(shown, answer, () => props.onJudge(id, answer), then)
+                else send(shown, answer, () => props.onJudge([id], answer), then)
               }}
             />
           </Goes>
@@ -256,8 +286,17 @@ function whatHappened(id: string, answer: TriageAnswer, today: string): string {
   if ('take' in answer) return `${id} goes to ${answer.take.to}.`
   if ('decline' in answer) return `${id} is declined.`
   if ('duplicate' in answer) return `${id} is a duplicate of ${answer.duplicate.of}.`
-  if ('ask_back' in answer) return `You asked about ${id}. It comes back when somebody writes.`
-  return `${id} is put away. It comes back ${comesBack(answer.put_away.until, today)}.`
+  if ('ask_back' in answer) return `You asked about ${id}. It is put away${forHowLong(null, today)}`
+  return `${id} is put away${forHowLong(answer.put_away.until, today)}`
+}
+
+/** The end of a sentence that says that one is put away. */
+const forHowLong = (until: string | null, today: string) => (until === null ? ` ${comesBack(until, today)}.` : `. It ${comesBack(until, today)}.`)
+
+/** After a no, what became of the issue. Mostly somebody else has answered it meanwhile. */
+function whatNow(now: InTriage | undefined, id: string): string {
+  if (!now) return `Your answer to ${id} didn’t count. It isn’t in Triage any more.`
+  return now.away ? `Your answer to ${id} didn’t count. It is put away.` : `${id} waits for your answer again.`
 }
 
 /** Around what is open: it goes with its issue, also while the focus is in it. */
@@ -350,9 +389,11 @@ function FirstQuestion({ todo, onWait, off }: { todo: string } & Pick<TriageProp
 // ---------- The lists at the left ----------
 
 function lineSaid(issue: InTriage, today: string) {
-  const more = issue.away ? `comes back ${comesBack(issue.away.until, today)}` : issue.outside ? 'from outside' : issue.found_at === null ? '' : `found while at ${issue.found_at}`
+  const more = issue.away ? comesBack(issue.away.until, today) : issue.outside ? 'from outside' : issue.found_at === null ? '' : `found while at ${issue.found_at}`
   return [filedBy(issue), issue.id, issue.title, more].filter(Boolean).join(', ')
 }
+
+const upper = (words: string) => words.charAt(0).toUpperCase() + words.slice(1)
 
 function Line({ issue, crew, today }: { issue: InTriage; crew: readonly CrewView[]; today: string }) {
   return (
@@ -360,16 +401,16 @@ function Line({ issue, crew, today }: { issue: InTriage; crew: readonly CrewView
       <span className="waits-face"><Filed issue={issue} crew={crew} size={32} /></span>
       <span className="waits-words">
         <span className="waits-who">
-          <span><Words>{`${filedBy(issue)}, ${issue.id}`}</Words></span>
+          <span><Words>{filedBy(issue)}</Words><span className="triage-wide">, {issue.id}</span></span>
           <span className="waits-when"><Since at={issue.created_at} /></span>
         </span>
         <span className="waits-what"><Title>{issue.title}</Title></span>
         {issue.away ? (
-          <span className="waits-ended">Comes back {comesBack(issue.away.until, today)}</span>
+          <span className="waits-ended">{upper(comesBack(issue.away.until, today))}</span>
         ) : issue.outside ? (
-          <span className="triage-outside"><FromOutside /></span>
+          <span className="triage-outside triage-wide"><FromOutside /></span>
         ) : (
-          issue.found_at !== null && <span className="waits-ended"><Words>{`Found while at ${issue.found_at}`}</Words></span>
+          issue.found_at !== null && <span className="waits-ended triage-wide"><Words>{`Found while at ${issue.found_at}`}</Words></span>
         )}
       </span>
     </>

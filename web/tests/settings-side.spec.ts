@@ -154,7 +154,7 @@ test('in the smallest window (960 by 640) the list scrolls by itself and the foo
     }
   })
   expect(metrics.pageOverflow).toBe(0)
-  expect(metrics.listScrollable).toBeGreaterThan(20)
+  expect(metrics.listScrollable).toBeGreaterThan(0)
   expect(metrics.footBottom).toBeLessThanOrEqual(640)
 
   // Scrolling the list keeps the top bar and the foot strip fixed in place.
@@ -636,4 +636,34 @@ test('without Waiting on you, the last agent hands focus back to the open settin
   await side.getByRole('link', { name: /agent-a/ }).focus()
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('gallery-agents', { detail: [] })))
   await expect(side.getByRole('link', { name: 'General', exact: true })).toBeFocused()
+})
+
+test('in a low window the agents are one row of faces, with a sign for who waits or is stuck, and names on hover', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 })
+  for (const mode of ['light', 'dark']) {
+    const said = await openGallery(page, { mode })
+    await expectWellMade(page)
+    expect(said).toEqual([])
+    if (process.env['PICTURES']) await page.screenshot({ path: `${process.env['PICTURES']}/faces-${mode}.png` })
+  }
+  const row = nav(page).getByRole('list', { name: 'Agents on shift' })
+  // VoiceOver hears what the signs say.
+  const faces = ['agent-a: Working', 'agent-c: Working', 'agent-d: Waiting on you', 'agent-b: Stuck'].map((name) => row.getByRole('link', { name, exact: true }))
+  await expect(row.getByRole('link')).toHaveCount(faces.length)
+  const boxes = await Promise.all(faces.map(async (face) => face.boundingBox()))
+  expect(new Set(boxes.map((box) => box?.y)).size, 'they stand in one row').toBe(1)
+  await expect(row.locator('.side-face-sign')).toHaveCount(2)
+  // From somewhere else, as a hand does.
+  await page.mouse.move(500, 300)
+  await page.mouse.move(400, 300)
+  await faces[2]?.hover()
+  await expect(page.getByRole('tooltip')).toHaveText('agent-d: Waiting on you')
+  // The arrows go along the row, both ways.
+  await faces[0]?.focus()
+  await page.keyboard.press('ArrowRight')
+  if (faces[1]) await expect(faces[1]).toBeFocused()
+  await page.keyboard.press('End')
+  if (faces[3]) await expect(faces[3]).toBeFocused()
+  await page.keyboard.press('ArrowLeft')
+  if (faces[2]) await expect(faces[2]).toBeFocused()
 })

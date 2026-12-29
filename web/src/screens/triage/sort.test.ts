@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest'
 import type { InTriage } from './made-of.ts'
-import { awaySays, comesBack, countTriage, isGone, missing, needsSays, nextOf, sortTriage } from './sort.ts'
+import { awayDays, awaySays, comesBack, countTriage, isGone, missing, nextOf, onDay, sortTriage, wantsSays } from './sort.ts'
 
 const issue = (n: number, more: Partial<InTriage> = {}): InTriage => ({
   id: `TST-${String(n)}`, title: 'Something', type: null, project: null, labels: [], priority: 0, owners: [], outside: false,
-  created_at: n, description: '', estimate: null, created_by: 'agent-a', done_means: [], found_at: null, away: null, suggestions: [], ...more,
+  created_at: n, description: '', estimate: null, created_by: 'agent-a', done_means: [], found_at: null, away: null, suggestions: [], links: [], ...more,
 })
 const ids = (all: readonly InTriage[]) => all.map(({ id }) => id)
 
@@ -49,20 +49,31 @@ test('what is missing is named, each by itself and all at once, in the order of 
   expect(missing(issue(1), all)).toEqual(['type', 'project', 'priority', 'estimate', 'done_means'])
   expect(missing(issue(1, { type: 'bug', project: 2, priority: 3, estimate: 1 }), all)).toEqual(['done_means'])
   expect(missing(issue(1), [])).toEqual([])
-  expect(needsSays('TST-1', ['priority'])).toBe('Before TST-1 can leave Triage, it needs a priority.')
-  expect(needsSays('TST-1', ['type', 'project', 'done_means'])).toBe('Before TST-1 can leave Triage, it needs a type, a project and a line of “Done means”.')
+  expect(wantsSays('To do', ['priority'])).toBe('Before it goes to To do, this team wants a priority.')
+  expect(wantsSays('To do', ['type', 'project', 'done_means'])).toBe('Before it goes to To do, this team wants a type, a project and a line of “Done means”.')
 })
 
 test('the day on which one comes back is said as one says it', () => {
   const today = '2026-12-28' // a Monday
-  expect(comesBack('2026-12-29', today)).toBe('tomorrow')
-  expect(comesBack('2027-01-03', today)).toBe('on Sunday')
+  expect(onDay('2026-12-29', today)).toBe('tomorrow')
+  expect(onDay('2027-01-03', today)).toBe('on Sunday')
   // A week from now it would be the same weekday as today.
-  expect(comesBack('2027-01-04', today)).toBe('on January 4')
-  expect(comesBack('2027-10-04', today)).toBe('on October 4, 2027')
+  expect(onDay('2027-01-04', today)).toBe('on January 4')
+  expect(onDay('2027-10-04', today)).toBe('on October 4, 2027')
   // It is about to come back.
-  expect(comesBack('2026-12-28', today)).toBe('today')
-  expect(comesBack(null, today)).toBe('when somebody writes')
+  expect(onDay('2026-12-28', today)).toBe('today')
+  expect(comesBack('2026-12-29', today)).toBe('comes back tomorrow')
+  expect(comesBack(null, today)).toBe('until somebody writes')
+})
+
+test('the days to put one away until are named, and none stands there twice', () => {
+  const of = (today: string) => awayDays(today).map(({ name, day }) => `${name} ${day}`)
+  // A Wednesday.
+  expect(of('2026-12-16')).toEqual(['Tomorrow 2026-12-17', 'On Monday 2026-12-21', 'In a month 2027-01-16'])
+  // On a Monday it is the next one.
+  expect(of('2026-12-28')).toEqual(['Tomorrow 2026-12-29', 'On Monday 2027-01-04', 'In a month 2027-01-28'])
+  // On a Sunday tomorrow is Monday.
+  expect(of('2027-01-31')).toEqual(['Tomorrow 2027-02-01', 'In a month 2027-02-28'])
 })
 
 test('“Put away” says how many, and when the first of them comes back', () => {
@@ -70,6 +81,6 @@ test('“Put away” says how many, and when the first of them comes back', () =
   const away = (...days: (string | null)[]) => days.map((until, i) => issue(i + 1, { away: { until } }))
   expect(awaySays(away('2026-12-30', null), today)).toBe('2, the next comes back on Wednesday')
   expect(awaySays(away('2026-12-30'), today)).toBe('1, comes back on Wednesday')
-  expect(awaySays(away(null), today)).toBe('1, comes back when somebody writes')
-  expect(awaySays(away(null, null), today)).toBe('2, each comes back when somebody writes')
+  expect(awaySays(away(null), today)).toBe('1, until somebody writes')
+  expect(awaySays(away(null, null), today)).toBe('2, each until somebody writes')
 })

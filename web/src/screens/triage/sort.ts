@@ -1,5 +1,5 @@
 import { dayInWords } from '../../parts/ago.tsx'
-import { daysTo } from '../../parts/days.ts'
+import { daysTo, later, nextMonday } from '../../parts/days.ts'
 import { listed } from '../../parts/listed.ts'
 import type { InTriage, Need, SentAnswer } from './made-of.ts'
 
@@ -44,18 +44,29 @@ const needs: Record<Need, { words: string; isMet: (issue: InTriage) => boolean }
   done_means: { words: 'a line of “Done means”', isMet: ({ done_means: lines }) => lines.length > 0 },
 }
 
-/** What its team wants to know before it leaves, and nobody has said yet. */
+/** What its team wants to know before it goes to To do, and nobody has said yet. */
 export function missing(issue: InTriage, wanted: readonly Need[]): Need[] {
   return (Object.keys(needs) as Need[]).filter((need) => wanted.includes(need) && !needs[need].isMet(issue))
 }
 
-export function needsSays(id: string, lacks: readonly Need[]): string {
-  return `Before ${id} can leave Triage, it needs ${listed(lacks.map((need) => needs[need].words))}.`
+export function wantsSays(to: string, lacks: readonly Need[]): string {
+  return `Before it goes to ${to}, this team wants ${listed(lacks.map((need) => needs[need].words))}.`
 }
 
-/** When one comes back, inside a sentence: "tomorrow", "on Monday", "on January 14". */
-export function comesBack(until: string | null, today: string): string {
-  if (until === null) return 'when somebody writes'
+/** The days that one can be put away until, each with its name. */
+export function awayDays(today: string): { name: string; day: string }[] {
+  const tomorrow = later(today, { days: 1 })
+  const monday = nextMonday(today)
+  return [
+    { name: 'Tomorrow', day: tomorrow },
+    // On a Sunday those two are the same day.
+    ...(monday === tomorrow ? [] : [{ name: 'On Monday', day: monday }]),
+    { name: 'In a month', day: later(today, { months: 1 }) },
+  ]
+}
+
+/** On which day one comes back, inside a sentence: "tomorrow", "on Monday", "on January 14". */
+export function onDay(until: string, today: string): string {
   const days = daysTo(until, today)
   if (days <= 0) return 'today'
   if (days === 1) return 'tomorrow'
@@ -64,11 +75,15 @@ export function comesBack(until: string | null, today: string): string {
   return `on ${days < 7 ? weekday : dayInWords(until, today, 'plain')}`
 }
 
+/** For how long one is put away: "comes back on Monday". One that was asked about has no day. */
+export function comesBack(until: string | null, today: string): string {
+  return until === null ? 'until somebody writes' : `comes back ${onDay(until, today)}`
+}
+
 /** What stands beside "Put away". */
 export function awaySays(away: readonly InTriage[], today: string): string {
   const count = String(away.length)
   const until = away[0]?.away?.until ?? null
-  const when = comesBack(until, today)
-  if (away.length === 1) return `${count}, comes back ${when}`
-  return until === null ? `${count}, each comes back ${when}` : `${count}, the next comes back ${when}`
+  if (away.length === 1) return `${count}, ${comesBack(until, today)}`
+  return until === null ? `${count}, each ${comesBack(until, today)}` : `${count}, the next ${comesBack(until, today)}`
 }

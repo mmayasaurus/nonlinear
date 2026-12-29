@@ -9,7 +9,7 @@
     border-right: 1px solid var(--line);
 
     @container screen (max-width: 860px) {
-      flex-basis: 300px;
+      flex-basis: 244px;
     }
 
     .pane-list-around {
@@ -22,6 +22,50 @@
     margin-top: 2px;
   }
 
+  /* The narrow list says who, since when and what. The rest is said at the right. */
+  @container screen (max-width: 860px) {
+    .triage-wide {
+      display: none;
+    }
+    .triage-lists {
+      .pane-item {
+        padding-inline: 8px;
+      }
+      .pane-title {
+        padding-inline: 8px;
+      }
+      .waits-face {
+        /* Its size is in its own `style`. */
+        zoom: 0.75;
+      }
+    }
+    .triage-away {
+      flex-wrap: wrap;
+      gap: 0 9px;
+      margin-inline: 6px;
+      padding-inline: 8px;
+
+      /* Below its name, in line with it. */
+      .triage-away-note {
+        flex: 0 0 100%;
+        padding-left: 22px;
+      }
+    }
+    .triage-shown {
+      .opened-text {
+        gap: 12px;
+        padding-top: 14px;
+      }
+      .opened-face {
+        zoom: calc(36 / 44);
+
+        .triage-cloud {
+          zoom: calc(44 / 52);
+        }
+      }
+    }
+  }
+
   .triage-away {
     flex: none;
     display: flex;
@@ -29,7 +73,7 @@
     gap: 9px;
     min-height: 36px;
     margin: 4px 10px;
-    padding: 0 12px;
+    padding: 4px 12px;
     border: 0;
     border-top: 1px solid var(--line);
     text-align: left;
@@ -134,10 +178,6 @@
     gap: 7px;
     max-width: 660px;
   }
-  .triage-pick {
-    display: flex;
-    max-width: 100%;
-  }
 
   .triage-ideas {
     max-width: 660px;
@@ -178,9 +218,31 @@
         outline-offset: -2px;
       }
     }
-    > .refused:not(:empty) {
-      margin-top: 8px;
+    .refused:not(:empty) {
+      margin-top: 4px;
     }
+  }
+  .triage-similar {
+    padding: 8px 6px;
+
+    li {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 7px 10px;
+
+      > .mark {
+        margin-top: 6px;
+      }
+      > div {
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+    }
+  }
+  .triage-linked {
+    color: var(--mut);
+    font-size: 13px;
   }
   .triage-idea-by {
     flex: none;
@@ -238,16 +300,74 @@
       color: var(--mut);
     }
   }
+  /* In the narrow window the keys are left out, so that all five stand in one row. */
+  @container screen (max-width: 860px) {
+    .triage-answers {
+      gap: 5px;
+
+      > .button {
+        padding-inline: 9px;
+
+        > .button-keys {
+          display: none;
+        }
+      }
+    }
+  }
+
   .triage-say {
     width: 100%;
   }
-
-  .opened-foot .refused:not(:empty),
-  .triage-lacks:not(:empty) {
-    margin-top: 10px;
+  /* What goes on stands at the right, after "Cancel". */
+  .ask:has(.triage-say) > .ask-answers,
+  .triage-missing > .ask-answers {
+    justify-content: flex-end;
   }
-  .triage-lacks {
+
+  .triage-missing-title {
+    font-family: var(--font-app);
+    font-size: 15px;
+    font-weight: 400;
     line-height: 1.5;
+  }
+  .triage-missing > .ask-text {
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .triage-wants,
+  .triage-levels {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .triage-wants:not(:empty) {
+    margin-top: 12px;
+  }
+  .triage-level {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 30px;
+    padding: 0 9px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--card);
+    font-weight: 500;
+    white-space: nowrap;
+
+    &[data-hovered] {
+      background: var(--well);
+      --ko: var(--well);
+    }
+    &[data-selected] {
+      border-color: var(--acc);
+      box-shadow: inset 0 0 0 1px var(--acc);
+      font-weight: 600;
+    }
+  }
+
+  .opened-foot .refused:not(:empty) {
+    margin-top: 10px;
   }
   .triage-to {
     display: flex;

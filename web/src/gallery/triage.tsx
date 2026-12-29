@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { dayAt, later } from '../parts/days.ts'
 import type { FoundIssue } from '../screens/issue/props.ts'
-import type { InTriage, Need, SentAnswer, TriageAnswer, TriageSettings } from '../screens/triage/made-of.ts'
+import type { InTriage, Need, SentAnswer, Settle, TriageAnswer, TriageSettings } from '../screens/triage/made-of.ts'
 import { Triage } from '../screens/triage/triage.tsx'
 import { useShortcuts } from '../screens/shortcuts/use-shortcuts.ts'
 import { known, madeUp as issues } from './made-up.ts'
@@ -25,7 +25,7 @@ const LABEL = 4
 
 const issue = (n: number, title: string, by: string, ago: number, more: Partial<InTriage> = {}): InTriage => ({
   id: `TST-${String(n)}`, title, type: null, project: null, labels: [], priority: 0, owners: [], outside: false, created_at: now - ago,
-  description: '', estimate: null, created_by: by, done_means: [], found_at: null, away: null, suggestions: [], ...more,
+  description: '', estimate: null, created_by: by, done_means: [], found_at: null, away: null, suggestions: [], links: [], ...more,
 })
 const means = (...lines: string[]): InTriage['done_means'] =>
   lines.map((text, id) => ({ id, text, met_at: null, proof: null, by: null, attachment: null, gone_file: null }))
@@ -59,8 +59,22 @@ const many = (count: number) =>
 const allFound: FoundIssue[] = issues.map(({ id, title, status_kind, outside }) => ({ id, title, status_kind, outside }))
 const rowOf = (id: string) => issues.find((one) => one.id === id)
 
+/** What the server does with a suggestion that is taken: it compares first, as with every edit. */
+function settled(one: InTriage, { suggestion, take, from }: Settle): InTriage | string {
+  const its = one.suggestions.find(({ id }) => id === suggestion)
+  if (!its || !take) return one
+  const isList = its.field === 'labels' || its.field === 'owners'
+  const to = isList ? { add: [its.to], remove: [] } : its.to
+  return changed(one, [{ field: its.field, from, to }], one.id)
+}
+
 function TriageNow({ from, isAsking: first = false, open: opened = null }: { from: InTriage[]; isAsking?: boolean; open?: string | null }) {
   const [waiting, setWaiting] = useState(from)
+  /** As the server has it when it answers. */
+  const now = useRef(waiting)
+  useLayoutEffect(() => {
+    now.current = waiting
+  })
   const [sent, setSent] = useState<Readonly<Record<string, SentAnswer>>>({})
   const [open, setOpen] = useState<string | null>(opened)
   const [isAsking, setAsking] = useState(first)
@@ -117,6 +131,12 @@ function TriageNow({ from, isAsking: first = false, open: opened = null }: { fro
     'priority-changes': () => {
       change('TST-53', () => ({ priority: 1 }))
     },
+    'open-away': () => {
+      change('TST-53', () => ({ away: { until: later(today, { days: 5 }) } }))
+    },
+    'suggestions-back': () => {
+      change('TST-53', () => ({ suggestions: waits[0]?.suggestions ?? [] }))
+    },
     'suggestion-gone': () => {
       change('TST-53', ({ suggestions }) => ({ suggestions: suggestions.slice(1) }))
     },
@@ -145,16 +165,23 @@ function TriageNow({ from, isAsking: first = false, open: opened = null }: { fro
       today={today}
       open={open}
       onOpen={setOpen}
-      onJudge={(id, verdict) => answer(id, verdict, () => { without(id) })}
+      onJudge={([id = ''], verdict) => answer(id, verdict, () => { without(id) })}
       onPutAway={(id, until) => answer(id, { put_away: { until } }, () => { change(id, () => ({ away: { until } })) })}
       onAskBack={(id, question) => answer(id, { ask_back: { question } }, () => { change(id, () => ({ away: { until: null } })) })}
-      onSettle={(id, suggestion, take) =>
-        store.ask(JSON.stringify({ settle: { id, suggestion, take } }), () => {
-          change(id, (one) => {
-            const taken = take ? one.suggestions.find((each) => each.id === suggestion) : undefined
-            const value = taken && (taken.field === 'labels' ? { labels: [...one.labels, Number(taken.to)] } : { [taken.field]: taken.to })
-            return { ...value, suggestions: one.suggestions.filter((each) => each.id !== suggestion) }
-          })
+      onSettle={(settle) =>
+        store.ask(JSON.stringify({ settle }), () => {
+          const { id, suggestion } = settle
+          if (asked.has('nolabel') && suggestion === 'label-4') return 'The label is in the trash.'
+          const one = now.current.find((each) => each.id === id)
+          const next = one && settled(one, settle)
+          if (typeof next === 'string') return next
+          if (next) change(id, () => ({ ...next, suggestions: next.suggestions.filter((each) => each.id !== suggestion) }))
+          return undefined
+        })
+      }
+      onRelate={(id, other) =>
+        store.ask(JSON.stringify({ relate: { id, other } }), () => {
+          change(id, ({ links }) => ({ links: [...links, { kind: 'related', issue: other }] }))
           return undefined
         })
       }
@@ -184,6 +211,7 @@ function TriageNow({ from, isAsking: first = false, open: opened = null }: { fro
 export const triageScreens: Record<string, () => ReactNode> = {
   Triage: () => <TriageNow from={asked.has('many') ? many(Math.min(Number(asked.get('many')) || 0, 2_000)) : asked.has('few') ? waits.filter(({ id, away }) => id === 'TST-53' || away !== null) : waits} />,
   TriageOutside: () => <TriageNow from={waits} open="TST-48" />,
+  TriageNamed: () => <TriageNow from={waits.map((one) => (one.id === 'TST-48' ? { ...one, created_by: asked.get('as') ?? 'owner' } : one))} open="TST-48" />,
   TriagePutAway: () => <TriageNow from={waits} open="TST-44" />,
   TriageOnlyAway: () => <TriageNow from={waits.filter(({ away }) => away !== null)} />,
   TriageEmpty: () => <TriageNow from={[]} isAsking />,
