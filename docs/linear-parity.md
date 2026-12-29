@@ -217,7 +217,7 @@ What people have built on top of Linear. The Raycast extension's store page show
 | Hill charts (Curious Lab, Routific) | Hill chart view | 9b |
 | Issues on a calendar (LinCal, Morgen, Sunsama) | Calendar view with drag to plan | 4 |
 | Critical path across teams (Plandeck) | On the dependency map | 4 |
-| Public roadmap, client portal, voting (Productlane, Roadmark, Lucidlane) | Read-only public pages you choose to share, also of what is new | 9d, Task 8 |
+| Public roadmap, client portal, voting (Productlane, Roadmark, Lucidlane) | Read-only public pages you choose to share, also of what is new. A page for a client, and votes, come last | 9d, Tasks 8, 15 and 20 |
 | Changelog written from finished work (Productlane, Ducalis, Shipam) | Drafted by an agent, approved by you | 9b |
 | Daily standups and check-ins (DailyBot, One Horizon, Range) | "While you were away" and a daily report | 2 and 9b |
 | Cycle and progress reports (Screenful, Cycle Report) | Scheduled reports | 9b |
