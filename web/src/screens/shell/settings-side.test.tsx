@@ -231,8 +231,7 @@ const makeRow = (flags: IssueRow['flags']): IssueRow =>
   ({ id: 'TST-1', team: 'TST', title: 'Work', status: 1, status_kind: 'progress', flags }) as IssueRow
 
 const makeMember = (id: number, name: string, on_shift: boolean, work: Partial<AgentWork> = {}): CrewMember => ({
-  crew: { id, name, family: 'Claude', portrait: 'sheep-white', strengths: '', account: null, teams: [], teams_in_trash: [] },
-  on_shift,
+  crew: { id, name, family: 'Claude', portrait: 'sheep-white', strengths: '', account: null, teams: [], teams_in_trash: [], on_shift },
   working: on_shift && (work.has?.length ?? 0) > 0,
   last_heard: 1_000,
   work: { ...blankWork, ...work },
