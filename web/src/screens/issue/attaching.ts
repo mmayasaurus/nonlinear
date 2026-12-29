@@ -20,6 +20,8 @@ interface OnItsWay {
   stop?: AbortController
   /** The number of the call that puts it on the issue. */
   call?: number | undefined
+  /** By this the store counts one that was refused. */
+  beside?: ReturnType<Store['keepsBeside']> | undefined
 }
 
 let last = 0
@@ -53,6 +55,57 @@ export async function attachFile(store: Store, issue: string, file: File, how: {
   return answer
 }
 
+/** A file that was refused is nowhere else: a pasted picture, for example. So the store counts it
+    as not saved until somebody sends it again or lets it go. The window doesn't close over it, and
+    says so itself once the page is left. */
+function countRefused(store: Store, key: string, says: string, mayBeDone: boolean) {
+  const one = byKey(key)
+  if (!one) return
+  const beside = store.keepsBeside()
+  const count = () => {
+    beside.is({
+      op: { attach: { issue: one.issue, name: one.file.name, sha: '' } },
+      state: 'refused', says, needsYou: true, canDrop: true, mayBeDone,
+      again: () => { again(store, key) },
+      drop: () => {
+        const its = byKey(key)
+        letGo(key)
+        return () => {
+          if (its) set([...all, its])
+          count()
+          return undefined
+        }
+      },
+    })
+  }
+  // First here: the page looks for it as soon as the store has it.
+  put(key, { beside })
+  count()
+}
+
+function letGo(key: string) {
+  const one = byKey(key)
+  set(all.filter((other) => other !== one))
+  one?.beside?.is(undefined)
+}
+
+/** `version`: which one it becomes, if the page knows. */
+function again(store: Store, key: string, version: number | null = null) {
+  const one = byKey(key)
+  if (one?.now.state !== 'refused') return
+  put(key, { beside: undefined }, { state: 'next', version })
+  start(store, one.issue)
+  // It is on its way by now, so there is no moment in which the window could close.
+  one.beside?.is(undefined)
+}
+
+function start(store: Store, issue: string) {
+  goOn(store, issue).catch(() => {
+    // Each file says by itself what became of it.
+    busy.delete(issue)
+  })
+}
+
 /** Sends what waits for this issue, one after the other. */
 async function goOn(store: Store, issue: string) {
   if (busy.has(issue)) return
@@ -80,7 +133,9 @@ async function goOn(store: Store, issue: string) {
         const call = byKey(key)?.call
         const its = call === undefined ? undefined : store.unsaved().find(({ first }) => first === call)
         if (its?.needsYou && why instanceof Refused) its.drop()
-        put(key, {}, { state: 'refused', why: why instanceof Error ? why.message : String(why) })
+        const says = why instanceof Error ? why.message : String(why)
+        put(key, {}, { state: 'refused', why: says })
+        countRefused(store, key, says, its?.mayBeDone === true)
       }
     }
   }
@@ -96,12 +151,6 @@ export const goingOf = (issue: string): readonly Going[] => all.flatMap((one) =>
 
 /** What can be done about the files of an issue. `files`: those that it has. */
 export function attaching(store: Store, issue: string, files: readonly FileView[]): Omit<Attaching, 'going'> {
-  const start = () => {
-    goOn(store, issue).catch(() => {
-      // Each file says by itself what became of it.
-      busy.delete(issue)
-    })
-  }
   const stop = (which: (one: OnItsWay) => boolean) => {
     for (const { now: { key }, stop: ends, call } of all.filter((one) => one.issue === issue && isGoing(one) && which(one))) {
       // Once the last call is sent, nothing stops it any more: it is on the issue then.
@@ -123,7 +172,7 @@ export function attaching(store: Store, issue: string, files: readonly FileView[
         return { issue, file, now: file.size > MOST ? { ...one, state: 'too_big' } : { ...one, state: 'next', version: versionOf(file.name, chosen.slice(0, i)) } }
       })
       set([...all.filter((one) => one.issue !== issue || staysWithNext(one.now)), ...come])
-      start()
+      start(store, issue)
     },
     onStop: (key) => {
       stop(({ now }) => now.key === key)
@@ -132,14 +181,9 @@ export function attaching(store: Store, issue: string, files: readonly FileView[
       stop(() => true)
     },
     onAgain: (key) => {
-      const one = byKey(key)
-      if (one?.now.state !== 'refused') return
-      put(key, {}, { state: 'next', version: versionOf(one.now.name) })
-      start()
+      again(store, key, versionOf(byKey(key)?.now.name ?? ''))
     },
-    onTakeAway: (key) => {
-      set(all.filter(({ now }) => now.key !== key))
-    },
+    onTakeAway: letGo,
   }
 }
 
@@ -149,7 +193,7 @@ export function useAttaching(issue: string, files: readonly FileView[]): Attachi
   const here = useSyncExternalStore(subscribe, list)
   const going = useMemo(() => here.flatMap((one) => (one.issue === issue ? [one.now] : [])), [here, issue])
   // Its own line says what became of it.
-  useLayoutEffect(() => store.showsItself(({ first }) => all.some((one) => one.issue === issue && one.call === first)), [store, issue])
+  useLayoutEffect(() => store.showsItself(({ first }) => all.some((one) => one.issue === issue && (one.call === first || one.beside?.key === first))), [store, issue])
   // Whoever comes back later doesn't have to hear again what is over.
   useEffect(() => () => {
     set(all.filter((one) => one.issue !== issue || staysWithNext(one.now)))

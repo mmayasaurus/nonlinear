@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import { expect, test, type Nonlinear } from './nonlinear.ts'
-import { button, choose, fact, field, file, has, heading, hold, pathOf, row, statusNamed, there } from './real-parts.ts'
+import { button, choose, fact, field, file, has, heading, hold, part, pathOf, row, statusNamed, there } from './real-parts.ts'
 
 // What happens while somebody is in the middle of something, on the real screens: the issue goes
 // to another team, a no comes late, the window closes, the data is another.
@@ -319,6 +319,36 @@ test.describe('the page is left before the server has answered', () => {
     held.go('no')
     expect(await answers()).toEqual(['saving', 'needs_you'])
     await expect(said(page)).toContainText('The test said no.')
+  })
+
+  test('a file that is refused holds the window, stands in “Not saved” by its name, and can be sent again from there', async ({ nonlinear, openWindow }) => {
+    const { id, page } = await opened(nonlinear, openWindow)
+    const held = await hold(page, '"attach":')
+    const files = part(page, 'Files')
+    await files.locator('input[type=file]').setInputFiles([{ name: 'one.csv', mimeType: 'text/csv', buffer: Buffer.from('a,b') }])
+    await held.isHeld()
+    await list(page)
+    held.go('no')
+    await expect(page.getByText('1 change isn’t saved')).toBeVisible()
+    expect(await (await leaves(page))()).toEqual(['needs_you'])
+    await button(page, 'Look at it').click()
+    const left = page.getByRole('dialog')
+    await expect(left).toContainText(`A file for ${id}`)
+    await expect(left).toContainText('The test said no.')
+    await expect(left).toContainText('one.csv')
+    await page.keyboard.press('Escape')
+    await expect(left).toHaveCount(0)
+    await page.goBack()
+    await expect(files).toContainText('The test said no.')
+    // It is said once: at the file, as long as that is on the screen.
+    await expect(page.getByText('1 change isn’t saved')).toHaveCount(0)
+    await list(page)
+    await button(page, 'Look at it').click()
+    await left.getByRole('button', { name: 'Save it again' }).click()
+    await expect.poll(async () => (await there(nonlinear, id)).attachments.map(({ name, versions }) => [name, versions.length])).toEqual([['one.csv', 1]])
+    await expect(page.getByText('1 change isn’t saved')).toHaveCount(0)
+    // It can be on its way for a moment longer than the bar says.
+    expect((await (await leaves(page))()).at(-1)).toBe('done')
   })
 })
 
