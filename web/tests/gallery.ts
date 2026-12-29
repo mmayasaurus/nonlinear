@@ -117,10 +117,13 @@ function isCut(page: Page, { target }: Node): Promise<boolean> {
   })
 }
 
-/** No barriers, and no words of which axe can't tell whether they can be read. With
-    `onlyContrast`, only the theme-dependent `color-contrast` rule runs (used for palettes after
-    the first, once the theme-independent ARIA and DOM rules have run). */
-export async function expectNoBarriers(page: Page, inside?: string, { onlyContrast = false } = {}) {
+/** All that axe looks at whose answer goes by the colors: words on their ground, and links in a
+    line of text that nothing but their color tells apart. */
+const COLOR_RULES = ['color-contrast', 'link-in-text-block']
+
+/** No barriers, and no words of which axe can't tell whether they can be read. With `onlyColors`
+    it asks only what goes by the colors: for a page that was looked at whole in another theme. */
+export async function expectNoBarriers(page: Page, inside?: string, { onlyColors = false } = {}) {
   // What fades in is hard to read for a moment.
   await page.evaluate(() =>
     Promise.all(
@@ -143,7 +146,7 @@ export async function expectNoBarriers(page: Page, inside?: string, { onlyContra
       }
     }, what)
   const axe = new AxeBuilder({ page })
-  if (onlyContrast) axe.withRules(['color-contrast'])
+  if (onlyColors) axe.withRules(COLOR_RULES)
   if (inside) {
     axe.include(inside)
     await showOnly(inside)
