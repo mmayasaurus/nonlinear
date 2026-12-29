@@ -66,18 +66,27 @@ export const unsaved = (rows: Rows, changes: readonly CellChange[]): CellAt[] =>
 /** Puts thrown-away changes back without letting any of them win over newer words in the same cell.
     One whose cell already has a change comes back as lost words above the table, to be copied. */
 export function bringBackChanges(changes: readonly CellChange[], back: readonly CellChange[], rows: Rows | undefined): CellChange[] {
-  const taken = rows ? new Set(placed(rows, changes).cells.keys()) : undefined
+  const cellOf = (one: CellChange) => {
+    if (one.onlyCopy) return null
+    if (rows) {
+      const row = placeOf(rows, one.row)
+      return row === null ? null : `${String(row)}:${String(one.column)}`
+    }
+    return `${keyOf(one.row.cells)} ${String(one.row.nth)}/${String(one.row.of)}:${String(one.column)}`
+  }
+  const taken = new Set(changes.flatMap((one) => {
+    const cell = cellOf(one)
+    return cell === null ? [] : [cell]
+  }))
   const next = [...changes]
-  let top = next.reduce((most, { id }) => Math.max(most, id), 0)
+  let top = [...next, ...back].reduce((most, { id }) => Math.max(most, id), 0)
   const used = new Set(next.map(({ id }) => id))
   for (const one of back) {
-    const row = rows && !one.onlyCopy ? placeOf(rows, one.row) : null
-    const cell = row === null ? null : `${String(row)}:${String(one.column)}`
-    const isTaken = cell !== null && taken?.has(cell) === true
+    const cell = cellOf(one)
+    const isTaken = cell !== null && taken.has(cell)
     const id = used.has(one.id) ? ++top : one.id
     used.add(id)
     next.push(isTaken ? { ...one, id, onlyCopy: true } : { ...one, id })
-    if (cell !== null && !isTaken) taken?.add(cell)
   }
   return next
 }

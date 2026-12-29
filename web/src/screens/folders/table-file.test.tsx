@@ -11,7 +11,7 @@ type LostProps = Parameters<typeof YouWereWriting>[0]
 type FrameProps = Parameters<typeof FileFrame>[0]
 const nothing = () => undefined
 
-function findLost(node: unknown): LostProps | undefined {
+function findLost(node: unknown): Pick<LostProps, 'drafts' | 'write' | 'throwAway' | 'drop'> & Partial<Pick<LostProps, 'gone'>> | undefined {
   if (!node || typeof node !== 'object') return undefined
   if (Array.isArray(node)) {
     for (const child of node) {
@@ -20,8 +20,11 @@ function findLost(node: unknown): LostProps | undefined {
     }
     return undefined
   }
-  const el = node as ReactElement<{ children?: unknown; gone?: unknown }>
+  const el = node as ReactElement<{ children?: unknown; gone?: unknown; writing?: unknown }>
   if (typeof el.props.gone === 'function') return el.props as LostProps
+  if (el.props.writing && typeof el.props.writing === 'object' && 'throwAway' in el.props.writing) {
+    return el.props.writing as Pick<LostProps, 'drafts' | 'write' | 'throwAway' | 'drop'>
+  }
   return findLost(el.props.children)
 }
 
@@ -69,7 +72,7 @@ test('Undo that never wins over newer words in the same cell; the old words wait
       setStep(3)
     } else {
       finalChanges = changes
-      finalWhere = lost?.gone('1', { from: '', text: '99' })
+      finalWhere = lost?.gone?.('1', { from: '', text: '99' })
     }
     return null
   }
@@ -231,4 +234,58 @@ test('Undo works again if a save is refused, and stays off when mounted during a
   renderToStaticMarkup(<RemountedHost />)
   expect(mountedCanUndo).toBe(false)
   expect(mountedChanges).toEqual([draft])
+})
+
+test('throwing away drafts twice while the table disappears keeps both batches for Undo', () => {
+  const initial: Rows = [['Internet', '45'], ['Phone', '20'], ['Coffee', '14']]
+  const first: CellChange = { id: 1, row: rowAt(initial, 1), column: 1, to: '99' }
+  const second: CellChange = { id: 1, row: rowAt(initial, 2), column: 1, to: '28' }
+  let finalChanges: readonly CellChange[] = []
+
+  function Host() {
+    const [step, setStep] = useState(0)
+    const [isGone, setGone] = useState(true)
+    const [changes, setChanges] = useState<readonly CellChange[]>([first])
+    const tree = TableFile({
+      name: 'costs.csv',
+      open: {
+        table: isGone ? null : { heading: ['What', 'How much'], rows: initial },
+        changes,
+        onChanges: setChanges,
+        onSave: nothing,
+        isSaving: false,
+        problem: undefined,
+      },
+      onOpenIn: nothing,
+    })
+    const lost = findLost(tree)
+    if (step === 0) {
+      lost?.throwAway('cells')
+      setGone(false)
+      setStep(1)
+    } else if (step === 1) {
+      setChanges([second])
+      setGone(true)
+      setStep(2)
+    } else if (step === 2) {
+      lost?.throwAway('cells')
+      setGone(false)
+      setStep(3)
+    } else if (step === 3) {
+      lost?.write('cells', 'Phone, column 2: 99\n\nCoffee, column 2: 28')
+      setStep(4)
+    } else {
+      finalChanges = changes
+    }
+    return null
+  }
+
+  renderToStaticMarkup(<Host />)
+  expect(unsaved(initial, finalChanges)).toEqual(
+    expect.arrayContaining([
+      { row: 1, column: 1, to: '99' },
+      { row: 2, column: 1, to: '28' },
+    ]),
+  )
+  expect(new Set(finalChanges.map(({ id }) => id)).size).toBe(2)
 })

@@ -147,6 +147,7 @@ class FakeNode extends EventTarget {
     return out
   }
   hasAttribute() { return false }
+  getAttribute() { return null }
   scrollIntoView() { /* noop */ }
   focus() {
     const prev = fakeDoc.activeElement
@@ -277,14 +278,14 @@ const takeRedraw = () => {
   return dirty
 }
 
-function renderGrid(rows: Rows, changes: readonly CellChange[], onChanges: (next: readonly CellChange[]) => void): GridTree | undefined {
+function renderGrid(rows: Rows, changes: readonly CellChange[], onChanges: (next: readonly CellChange[]) => void, off?: string): GridTree | undefined {
   let tree: GridTree | undefined
   do {
     needsRedraw = false
     isDrawing = true
     indices = { state: 0, ref: 0, memo: 0, effect: 0, layout: 0, event: 0 }
     function Host() {
-      tree = Grid({ name: 'costs.csv', heading: ['What', 'How much'], rows, changes, onChanges }) as GridTree
+      tree = Grid({ name: 'costs.csv', heading: ['What', 'How much'], rows, changes, onChanges, off }) as GridTree
       return null
     }
     renderToStaticMarkup(<Host />)
@@ -476,4 +477,179 @@ test('when useLines moves focus after a focused row disappears, it keeps the sam
   if (!state.stopped) onKeyDownCapture?.({ key: 'Backspace', target, preventDefault: () => undefined, stopPropagation: () => undefined } as unknown as ReactKeyboardEvent)
   expect(state.stopped).toBe(true)
   expect(onChanges).not.toHaveBeenCalled()
+})
+
+interface WritesPropsLike {
+  stands: string
+  begins: string | null
+  onText: (text: string | null) => void
+  onEnd: (goes: readonly [number, number] | null) => void
+  off?: string | undefined
+}
+type WritesEl = ReactElement<WritesPropsLike, (props: WritesPropsLike) => ReactElement>
+
+interface InputPropsLike {
+  readOnly?: boolean
+  disabled?: boolean
+  value?: string
+  'aria-describedby'?: string
+  onChange?: (event: { target: { value: string } }) => void
+  onKeyDown?: (event: ReactKeyboardEvent) => void
+}
+
+function findBody(node: unknown): ((item: { id: string; row: number }) => ReactElement) | undefined {
+  if (!node || typeof node !== 'object') return undefined
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findBody(child)
+      if (found) return found
+    }
+    return undefined
+  }
+  const el = node as ReactElement<{ items?: unknown; children?: unknown }>
+  if (Array.isArray(el.props.items) && typeof el.props.children === 'function') {
+    return el.props.children as (item: { id: string; row: number }) => ReactElement
+  }
+  return findBody(el.props.children)
+}
+
+function findWrites(node: unknown): WritesEl | undefined {
+  if (!node || typeof node !== 'object') return undefined
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findWrites(child)
+      if (found) return found
+    }
+    return undefined
+  }
+  const el = node as ReactElement<{ children?: unknown; onText?: unknown; onEnd?: unknown }>
+  if (typeof el.props.onText === 'function' && typeof el.props.onEnd === 'function') return el as unknown as WritesEl
+  return findWrites(el.props.children)
+}
+
+function findInput(node: unknown): InputPropsLike | undefined {
+  if (!node || typeof node !== 'object') return undefined
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findInput(child)
+      if (found) return found
+    }
+    return undefined
+  }
+  const el = node as ReactElement<{ children?: unknown; className?: unknown }>
+  if (el.props.className === 'grid-field') return el.props as InputPropsLike
+  return findInput(el.props.children)
+}
+
+test('if the table goes off mid-edit, the field becomes readOnly, keeps what was typed, and blocks new changes from keys', async () => {
+  vi.useFakeTimers()
+  setupGlobals()
+  const box = new FakeNode()
+  const rows: Rows = [['Internet', '45'], ['Phone', '20'], ['Music', '11']]
+  let currentChanges: readonly CellChange[] = []
+  let currentOff: string | undefined
+  const onChanges = vi.fn((next: readonly CellChange[]) => {
+    currentChanges = next
+  })
+  let onKeyDownCapture: ((event: ReactKeyboardEvent) => void) | undefined
+  let writesEl: WritesEl | undefined
+  let inputProps: InputPropsLike | undefined
+  const cells = buildTable(box, ['r0', 'r1', 'r2'], rows)
+
+  const draw = () => {
+    let tree: GridTree | undefined
+    do {
+      needsRedraw = false
+      isDrawing = true
+      indices = { state: 0, ref: 0, memo: 0, effect: 0, layout: 0, event: 0 }
+      function Host() {
+        tree = Grid({ name: 'costs.csv', heading: ['What', 'How much'], rows, changes: currentChanges, onChanges, off: currentOff }) as GridTree
+        const body = findBody(tree)
+        writesEl = body ? findWrites(body({ id: 'r1', row: 1 })) : undefined
+        inputProps = writesEl ? findInput(writesEl.type(writesEl.props)) : undefined
+        return null
+      }
+      renderToStaticMarkup(<Host />)
+      isDrawing = false
+    } while (takeRedraw())
+    if (tree) {
+      tree.props.ref.current = box
+      onKeyDownCapture = tree.props.onKeyDownCapture
+    }
+    for (const run of queuedLayouts.splice(0)) run()
+    for (const run of queuedEffects.splice(0)) run()
+  }
+  rerender = draw
+  draw()
+
+  // Focus cell 1:1 and begin editing by typing '9'.
+  cells.get('1:1')?.focus()
+  vi.advanceTimersByTime(PAUSE + 100)
+  onKeyDownCapture?.({
+    key: '9', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false,
+    target: cells.get('1:1') as unknown as EventTarget,
+    preventDefault: () => undefined,
+    stopPropagation: () => undefined,
+  } as unknown as ReactKeyboardEvent)
+  expect(currentChanges).toHaveLength(1)
+  expect(currentChanges[0]?.to).toBe('9')
+  expect(inputProps?.value).toBe('9')
+  expect(inputProps?.readOnly).toBeFalsy()
+
+  // Now Nonlinear goes away (or the folder becomes read-only) while the editor is open.
+  currentOff = 'Not while Nonlinear doesn’t answer'
+  draw()
+  expect(writesEl).toBeDefined()
+  expect(inputProps?.readOnly).toBe(true)
+  expect(inputProps?.disabled).toBeFalsy()
+  expect(inputProps?.value).toBe('9')
+  expect(inputProps?.['aria-describedby']).toBeTruthy()
+
+  // Further typing or direct writes must not change the value or call onChanges.
+  onChanges.mockClear()
+  inputProps?.onChange?.({ target: { value: '98' } })
+  writesEl?.props.onText('98')
+  expect(onChanges).not.toHaveBeenCalled()
+  expect(inputProps?.value).toBe('9')
+  expect(currentChanges[0]?.to).toBe('9')
+
+  // Backspace is prevented (WebKit "back" guard) and changes nothing.
+  let backPrevented = false
+  inputProps?.onKeyDown?.({
+    key: 'Backspace', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false,
+    preventDefault: () => { backPrevented = true },
+    stopPropagation: () => undefined,
+  } as unknown as ReactKeyboardEvent)
+  expect(backPrevented).toBe(true)
+  expect(onChanges).not.toHaveBeenCalled()
+
+  // ⌘S while off neither saves nor closes the readOnly input.
+  inputProps?.onKeyDown?.({
+    key: 's', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false,
+    preventDefault: () => undefined,
+    stopPropagation: () => undefined,
+  } as unknown as ReactKeyboardEvent)
+  expect(writesEl).toBeDefined()
+
+  // When off clears again, the user can keep typing in the same cell.
+  currentOff = undefined
+  draw()
+  expect(inputProps?.readOnly).toBeFalsy()
+  inputProps?.onChange?.({ target: { value: '98' } })
+  expect(onChanges).toHaveBeenCalledTimes(1)
+  expect(currentChanges[0]?.to).toBe('98')
+
+  // If off returns and Escape is pressed, what was typed stays as it is (never reverted).
+  currentOff = 'First let Nonlinear write here, in the settings of this folder'
+  draw()
+  onChanges.mockClear()
+  inputProps?.onKeyDown?.({
+    key: 'Escape', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false,
+    preventDefault: () => undefined,
+    stopPropagation: () => undefined,
+  } as unknown as ReactKeyboardEvent)
+  expect(onChanges).not.toHaveBeenCalled()
+  expect(currentChanges[0]?.to).toBe('98')
+  expect(writesEl).toBeUndefined()
+  await Promise.resolve()
 })

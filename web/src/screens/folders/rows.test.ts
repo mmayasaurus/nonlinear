@@ -90,6 +90,14 @@ test('bringing back thrown-away changes never overwrites newer edits in the same
   // Same id after remount still gets a distinct id.
   const sameId = bringBackChanges([change(1, 1, 1, '55')], [change(1, 1, 1, '99')], rows)
   expect(new Set(sameId.map(({ id }) => id)).size).toBe(2)
+  // A larger id retained from `back` (3) must not collide with a later reassigned id (2).
+  const ordered = bringBackChanges([change(2, 1, 1, '55')], [change(3, 0, 0, 'A'), change(2, 1, 0, 'B')], rows)
+  expect(new Set(ordered.map(({ id }) => id)).size).toBe(3)
+  const reversedIds = bringBackChanges([change(2, 1, 1, '55')], [change(2, 1, 0, 'B'), change(3, 0, 0, 'A')], rows)
+  expect(new Set(reversedIds.map(({ id }) => id)).size).toBe(3)
+  // While the file is gone (no rows), bringing back an older change for the same cell keeps both without overwriting.
+  const whileGone = bringBackChanges([change(2, 1, 1, '55')], [change(1, 1, 1, '99')], undefined)
+  expect(whileGone.map(({ to, onlyCopy }) => [to, onlyCopy])).toEqual([['55', undefined], ['99', true]])
 })
 
 test('a line of the screen stays with its row, also with one that was changed where it stood', () => {

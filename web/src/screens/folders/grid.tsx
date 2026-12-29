@@ -5,6 +5,7 @@ import { TableLayout, Virtualizer } from 'react-aria-components/Virtualizer'
 import { restKeys } from '../../parts/hanging.ts'
 import { useLines } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
+import { AllOff, useOff } from '../../parts/off.tsx'
 import { Title } from '../../parts/title.tsx'
 import type { CellChange } from './made-of.ts'
 import { isSame, linesOf, placed, placeOf, rowAt, unsaved, writtenIn, type Rows } from './rows.ts'
@@ -42,7 +43,9 @@ interface At {
 
 /** A table to write in. The arrow keys go from cell to cell, Enter or a letter begins to write, Enter
     and Tab go on, and Esc leaves the cell as it was. It draws only what is in sight. */
-export function Grid({ name, heading, rows, changes: all, onChanges, off }: GridProps) {
+export function Grid({ name, heading, rows, changes: all, onChanges, off: given }: GridProps) {
+  const allOff = use(AllOff)
+  const off = given ?? allOff
   const [at, setAt] = useState<At | null>(null)
   const [lines, setLines] = useState(() => linesOf(rows))
   /** The number of the row that is being written in, before the table became another one. */
@@ -124,7 +127,7 @@ export function Grid({ name, heading, rows, changes: all, onChanges, off }: Grid
   }
   /** What stands in the cell now, letter by letter. `null`: what stood there before. */
   const write = (to: string | null) => {
-    if (!at || isLost) return
+    if (!at || isLost || off !== undefined) return
     const { id, column } = at
     onChanges(to === null || to === valueOf(row, column) ? others : [...others, { id, row: mine?.row ?? rowAt(rows, row), column, to }])
   }
@@ -187,6 +190,7 @@ export function Grid({ name, heading, rows, changes: all, onChanges, off }: Grid
                             begins={at.begins}
                             onText={write}
                             onEnd={end}
+                            off={off}
                           />
                         ) : (
                           <Title lines={1}>{valueOf(one, column)}</Title>
@@ -212,11 +216,13 @@ interface WritesProps {
   /** `null`: the cell gets back what stood in it. */
   onText: (text: string | null) => void
   onEnd: (goes: Goes | null) => void
+  off?: string | undefined
 }
 
 /** The cell that is being written in. Meanwhile the arrow keys are its own, and not the table's. */
-function Writes({ label, stands, begins, onText, onEnd }: WritesProps): ReactNode {
+function Writes({ label, stands, begins, onText, onEnd, off }: WritesProps): ReactNode {
   const [typed, setTyped] = useState(begins)
+  const { isOff, whileOff, describedBy, why } = useOff(off)
   const state = use(TableStateContext)
   const field = useRef<HTMLInputElement>(null)
   const isOver = useRef(false)
@@ -237,33 +243,46 @@ function Writes({ label, stands, begins, onText, onEnd }: WritesProps): ReactNod
     onEnd(goes)
   }
   return (
-    <Input
-      ref={field}
-      aria-label={label}
-      className="grid-field"
-      value={typed ?? stands}
-      onChange={({ target }) => {
-        setTyped(target.value)
-        onText(target.value)
-      }}
-      onBlur={() => {
-        end(null)
-      }}
-      onKeyDown={(event) => {
-        // Nothing of what is typed here is for the table around it, but ⌘S is for the file.
-        if (event.metaKey || event.ctrlKey) {
-          if (event.key.toLowerCase() === 's') end([0, 0])
-          return
-        }
-        event.stopPropagation()
-        // The Enter of an input method never gets here: web/src/parts/composing.ts.
-        const back = event.shiftKey ? -1 : 1
-        const goes = new Map<string, Goes>([['Enter', [back, 0]], ['Tab', [0, back]], ['Escape', [0, 0]]]).get(event.key)
-        if (!goes) return
-        event.preventDefault()
-        if (event.key === 'Escape') onText(null)
-        end(goes)
-      }}
-    />
+    <>
+      <Input
+        {...whileOff}
+        ref={field}
+        aria-label={label}
+        aria-describedby={describedBy}
+        readOnly={isOff}
+        className="grid-field"
+        value={typed ?? stands}
+        onChange={({ target }) => {
+          if (isOff) return
+          setTyped(target.value)
+          onText(target.value)
+        }}
+        onBlur={() => {
+          whileOff.onBlur?.()
+          end(null)
+        }}
+        onKeyDown={(event) => {
+          // Nothing of what is typed here is for the table around it, but ⌘S is for the file.
+          if (event.metaKey || event.ctrlKey) {
+            if (!isOff && event.key.toLowerCase() === 's') end([0, 0])
+            return
+          }
+          event.stopPropagation()
+          // Nothing can be written there, and Backspace is "one page back" to WebKit.
+          if (isOff && event.key === 'Backspace') {
+            event.preventDefault()
+            return
+          }
+          // The Enter of an input method never gets here: web/src/parts/composing.ts.
+          const back = event.shiftKey ? -1 : 1
+          const goes = new Map<string, Goes>([['Enter', [back, 0]], ['Tab', [0, back]], ['Escape', [0, 0]]]).get(event.key)
+          if (!goes) return
+          event.preventDefault()
+          if (event.key === 'Escape' && !isOff) onText(null)
+          end(goes)
+        }}
+      />
+      {why}
+    </>
   )
 }

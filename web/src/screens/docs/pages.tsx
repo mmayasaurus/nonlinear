@@ -265,7 +265,7 @@ function Opened({ id, linked, onGo, usePage, onVersions, ...props }: OpenedProps
     else writing.throwAway(where)
   }
   // Here, and not in the page: its Undo stays when somebody else puts the page in the trash.
-  const drop = useThrowAway({ drafts: written, write, throwAway })
+  const drop = useThrowAway({ drafts: written, write, throwAway, between: (where) => (where === 'name' ? ' ' : '\n\n') })
   if (page === undefined) return <p className="docs-waits" aria-busy="true">Opening the page…</p>
   if (page === null) {
     return (

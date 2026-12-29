@@ -356,7 +356,7 @@ function OpenedNote({ entry, useNote, usePageVersions, onGone, seen, hrefOf, ...
     },
   }
   // Here, and not in the note: its Undo stays when another program takes the note away, or puts it back.
-  const drop = useThrowAway(written)
+  const drop = useThrowAway({ ...written, between: (where) => (where === 'name' ? ' ' : '\n\n') })
   if (page === undefined) return <p className="docs-waits" aria-busy="true">Opening the note…</p>
   if (page === null) return <Gone what="note" writing={{ ...written, drop }} />
   if (isAtVersions) {

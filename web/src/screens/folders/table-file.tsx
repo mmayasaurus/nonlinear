@@ -18,15 +18,15 @@ interface TableFileProps {
 
 /** Each cell that was changed, in words, with what was written there last. */
 function allOf(changes: readonly CellChange[]): Drafting['drafts'] {
-  const words = [...new Map(changes.map((one) => [`${one.row.cells.join('\u0000')} ${String(one.row.nth)}:${String(one.column)}`, one])).values()]
+  const words = [...new Map(changes.map((one) => [one.onlyCopy ? `copy ${String(one.id)}` : `${one.row.cells.join('\u0000')} ${String(one.row.nth)}/${String(one.row.of)}:${String(one.column)}`, one])).values()]
     .map(({ row, column, to }) => `${row.cells[0] || 'A row'}, column ${String(column + 1)}: ${to}`)
   return words.length > 0 ? { cells: { from: '', text: words.join('\n') } } : {}
 }
 
 /** A file with a table in it. Only the rows that somebody changes are written anew. */
 export function TableFile({ name, open: { table, changes, onChanges, onSave, isSaving, problem }, onOpenIn, off }: TableFileProps) {
-  /** What was thrown away, for its Undo: the changes themselves, and not only the words for them. */
-  const thrown = useRef(new Map<string, readonly CellChange[]>())
+  /** What was thrown away for the active Undo: every batch per key, not only the last one. */
+  const thrown = useRef(new Map<string, (readonly CellChange[])[]>())
   /** Keeps several calls to `bringBack` from one Undo from writing over each other. */
   const batch = useRef<{ from: readonly CellChange[]; now: readonly CellChange[] } | null>(null)
   /** The changes that are on their way to the file: they can't be undone while the save runs. */
@@ -42,11 +42,16 @@ export function TableFile({ name, open: { table, changes, onChanges, onSave, isS
     onChanges(next)
   }
   const throwAway = (which: string, its: readonly CellChange[]) => {
-    thrown.current.set(which, its)
+    const before = thrown.current.get(which) ?? []
+    thrown.current.set(which, [...before, its])
     apply(current().filter((one) => !its.includes(one)))
   }
   const bringBack = (which: string) => {
-    apply(bringBackChanges(current(), thrown.current.get(which) ?? [], table?.rows))
+    const batches = thrown.current.get(which) ?? []
+    thrown.current.delete(which)
+    let next = current()
+    for (const its of [...batches].reverse()) next = bringBackChanges(next, its, table?.rows)
+    apply(next)
   }
   /** What has no place in the table any more: each cell by itself, or all of them once the file is gone. */
   const lost = table ? placed(table.rows, changes).lost : []
@@ -56,7 +61,7 @@ export function TableFile({ name, open: { table, changes, onChanges, onSave, isS
     throwAway: (which: string) => { throwAway(which, table ? lost.filter((one) => String(one.id) === which) : changes) },
   }
   // Here, and not below: its Undo stays when the file goes, and when it is there again.
-  const drop = useThrowAway(written)
+  const drop = useThrowAway({ ...written, onBegin: () => { thrown.current.clear() } })
   if (table === undefined) return <p className="docs-waits" aria-busy="true">Opening the file…</p>
   if (table === null) return <Gone what="file" writing={{ ...written, drop }} />
   const { heading, rows } = table
