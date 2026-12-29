@@ -623,6 +623,8 @@ test.describe('the page of an issue', () => {
     await expect(heading(page, 'Dye the wool')).toBeVisible()
     await undo(page)
     await expect(page.getByRole('heading', { name: `${id} is in the trash` })).toBeVisible()
+    // The button has come up under the pointer again.
+    await page.mouse.move(3, 3)
     await button(page, 'Put it back').click()
     await expect(heading(page, 'Dye the wool')).toBeVisible()
 

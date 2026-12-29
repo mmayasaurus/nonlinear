@@ -197,13 +197,15 @@ test.describe('what was finished long ago', () => {
     // As long as the second page is on its way, nothing goes out of the list.
     await find('An issue with the number 4200')
     await expect(row(page, 'TST-4200')).toBeVisible()
+    const answered = page.waitForResponse((one) => (one.request().postData() ?? '').includes('"finished":{"before":1'))
     second.go('on')
-    await page.getByRole('button', { name: 'Close the search' }).click()
-    await expect(count).toHaveText(/^1,?601 of 4,?800 issues$/)
-    await page.getByRole('button', { name: 'Search in this view' }).click()
+    await answered
+    // The last one of that page is there, and so is the one that was pushed into it.
+    await find('An issue with the number 4800')
+    await expect(row(page, 'TST-4800')).toBeVisible()
     await find('An issue with the number 4200')
     await expect(row(page, 'TST-4200')).toBeVisible()
-    await page.getByRole('button', { name: 'Close the search' }).click()
+    await expect(count).toHaveText(/^1,?601 of 4,?800 issues$/)
 
     // Out of the trash, and opened by mistake: it comes back with the time that it had.
     const [gone] = await nonlinear.call({ owner: { trash: [{ kind: 'issue', id: 'TST-4500', held_by: null }] } })

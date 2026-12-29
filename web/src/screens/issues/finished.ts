@@ -72,6 +72,7 @@ export function useWithFinished(rows: readonly IssueRow[], isWanted: boolean, is
   )
   useEffect(() => follow(store, finished), [store, finished])
   return useMemo(() => {
+    if (finished.rows.length === 0) return rows
     const known = new Set(rows.map(({ id }) => id))
     const older = finished.rows.filter((row) => !known.has(row.id) && isHere(row))
     return older.length === 0 ? rows : [...rows, ...older]
