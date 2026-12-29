@@ -406,6 +406,13 @@ fn another_model_takes_its_place_and_both_chats_can_go_on() {
     b.ask(json!({ "mac_stop": { "model": two } }));
     b.say(first, "Still there?");
     b.answered(first, 3);
+    // A model that was started again hears all of the chat, each message once and as it was.
+    assert_eq!(
+        b.played.asked().last().unwrap()["body"]["messages"],
+        json!([{ "role": "user", "content": "Hello?" },
+            { "role": "assistant", "content": "Here is an answer." },
+            { "role": "user", "content": "Still there?" }])
+    );
 }
 
 #[test]
