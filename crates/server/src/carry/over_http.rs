@@ -125,47 +125,49 @@ impl OverHttp {
             Some(speaks) => return Err(CarryError::OtherVersion(speaks)),
             // Whoever carries the carrier says this too, and in words of its own.
             None if status == 429 => return Err(CarryError::UsedUp { until: None }),
-            None => return Err(strange(status, &body)),
+            None => return Err(strange(status, &body, key)),
         }
         let no = || serde_json::from_slice::<No>(&body).unwrap_or_default();
         Err(match status {
             200 | 204 => return Ok(body),
-            400 => CarryError::Refused(shown(no().why.unwrap_or_default().as_bytes())),
+            400 => CarryError::Refused(shown(no().why.unwrap_or_default().as_bytes(), key)),
             404 => CarryError::NotOurs,
             413 => match no().most {
                 Some(most) => CarryError::TooBig { most },
-                None => strange(status, &body),
+                None => strange(status, &body, key),
             },
             429 => CarryError::UsedUp { until: no().until },
             507 => CarryError::Full,
-            _ => strange(status, &body),
+            _ => strange(status, &body, key),
         })
     }
 }
 
-fn strange(status: u16, body: &[u8]) -> CarryError {
-    let said = format!("{status} {}", shown(body));
+fn strange(status: u16, body: &[u8], key: &DoorKey) -> CarryError {
+    let said = format!("{status} {}", shown(body, key));
     CarryError::NotACarrier(said.trim_end().into())
 }
 
-/// The beginning of what somebody else said, as one line without anything invisible.
-fn shown(body: &[u8]) -> String {
-    let beginning = &body[..body.len().min(4 * SHOWN)];
-    let text = as_seen(&String::from_utf8_lossy(beginning));
-    text.chars().take(SHOWN).collect()
+/// The beginning of what somebody else said, as one line without anything invisible. What
+/// listens there may send back our own words, and the key was among them. It goes before
+/// anything is cut, or a half of it could be left.
+fn shown(body: &[u8], key: &DoorKey) -> String {
+    let text = String::from_utf8_lossy(body).replace(key.as_str(), "(the key)");
+    let beginning: String = text.chars().take(4 * SHOWN).collect();
+    as_seen(&beginning).chars().take(SHOWN).collect()
 }
 
-fn json<T: DeserializeOwned>(body: &[u8]) -> Result<T, CarryError> {
-    serde_json::from_slice(body).map_err(|_| strange(200, body))
+fn json<T: DeserializeOwned>(body: &[u8], key: &DoorKey) -> Result<T, CarryError> {
+    serde_json::from_slice(body).map_err(|_| strange(200, body, key))
 }
 
-fn unread<T: DeserializeOwned>(body: &[u8]) -> Result<(T, Vec<Frame>), CarryError> {
-    unbundle(body).ok_or_else(|| strange(200, body))
+fn unread<T: DeserializeOwned>(body: &[u8], key: &DoorKey) -> Result<(T, Vec<Frame>), CarryError> {
+    unbundle(body).ok_or_else(|| strange(200, body, key))
 }
 
 impl Carrier for OverHttp {
     fn about(&self, key: &DoorKey) -> Result<About, CarryError> {
-        json(&self.send(Method::GET, "about", key, Vec::new(), 0)?)
+        json(&self.send(Method::GET, "about", key, Vec::new(), 0)?, key)
     }
 
     fn place(
@@ -192,7 +194,7 @@ impl Carrier for OverHttp {
 
     fn exchange(&self, home: &DoorKey, up: &Up) -> Result<Down, CarryError> {
         let up = bundle(up, &up.frames).map_err(unsent)?;
-        let (down, mail) = unread(&self.send(Method::POST, "exchange", home, up, 0)?)?;
+        let (down, mail) = unread(&self.send(Method::POST, "exchange", home, up, 0)?, home)?;
         Ok(Down { mail, ..down })
     }
 
@@ -211,15 +213,17 @@ impl Carrier for OverHttp {
             u8::from(how.looking),
             how.wait
         );
-        let (answer, frames) =
-            unread(&self.send(Method::GET, &path, key, Vec::new(), how.wait)?)?;
+        let (answer, frames) = unread(
+            &self.send(Method::GET, &path, key, Vec::new(), how.wait)?,
+            key,
+        )?;
         Ok(Frames { frames, ..answer })
     }
 
     fn put(&self, key: &DoorKey, place: &PlaceId, frame: &Frame) -> Result<Taken, CarryError> {
         let path = format!("place/{}", place.as_str());
         let answer = self.send(Method::POST, &path, key, frame.0.clone(), 0)?;
-        json::<PutAnswer>(&answer).map(|answer| answer.taken)
+        json::<PutAnswer>(&answer, key).map(|answer| answer.taken)
     }
 }
 

@@ -237,3 +237,53 @@ fn removing_an_earlier_allowance_keeps_the_later_count() {
     used.count(Of::Messages, 1, &limits, NOW + MONTH - 1);
     assert_eq!(used.fill_in(&limits).allowance[0].used, Some(8));
 }
+
+/// Answers one request with status 200 and a line of the request itself, as a small server for
+/// trying things out does. Before it come so many other letters.
+fn sends_back(before: usize) -> (String, thread::JoinHandle<()>) {
+    let there = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", there.local_addr().unwrap());
+    let echo = thread::spawn(move || {
+        let (mut stream, _) = there.accept().unwrap();
+        let mut heard = Vec::new();
+        while !heard.ends_with(b"\r\n\r\n") {
+            let mut byte = [0];
+            stream.read_exact(&mut byte).unwrap();
+            heard.extend(byte);
+        }
+        let heard = String::from_utf8(heard).unwrap();
+        let is_it = |line: &&str| line.to_ascii_lowercase().starts_with("authorization");
+        let line = heard.lines().find(is_it).unwrap();
+        let body = format!("{}{line}", "x".repeat(before));
+        let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len());
+        stream.write_all((head + &body).as_bytes()).unwrap();
+    });
+    (address, echo)
+}
+
+/// Something else can listen at the address, and send back whatever it gets. What is shown of
+/// that never has the key in it, and no half of it either where the text is cut.
+#[test]
+fn what_sends_our_words_back_never_shows_the_key() {
+    for before in [0, 240] {
+        let (address, echo) = sends_back(before);
+        let key = DoorKey::random().unwrap();
+        let carrier = OverHttp::new(&address, Some(PATIENCE)).unwrap();
+        let error = carrier.about(&key).unwrap_err();
+        echo.join().unwrap();
+        assert!(matches!(error, CarryError::NotACarrier(_)));
+        let shown = format!("{error} {error:?}");
+        assert!(shown.contains("Bearer (the key)"), "{before}");
+        assert!(!shown.contains(&key.as_str()[..8]), "{before}");
+    }
+}
+
+/// Whoever made the mistake hears of it, and the next call has its turn.
+#[tokio::test]
+async fn a_call_that_crashes_isnt_the_last_one() {
+    let carrier = OverHttp::new("http://127.0.0.1:1", None).unwrap();
+    let reached = Reached::new(Arc::new(carrier));
+    let crashed = reached.ask(|_| -> Result<u8, CarryError> { panic!("a mistake of ours") });
+    assert_eq!(crashed.await, Err(CarryError::NotThere));
+    assert_eq!(reached.ask(|_| Ok(42)).await, Ok(42));
+}
