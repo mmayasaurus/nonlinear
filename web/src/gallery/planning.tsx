@@ -122,7 +122,7 @@ const onWay = (way: string) => { called('onWay', way) }
 
 function OneProject(first: Partial<ProjectGiven>) {
   const [given, change] = useOthers<ProjectGiven>({
-    today, sayAfter: 3, planned: claims, course: { flow: projectFlow, pace: projectPace }, update, ways: ['overview', 'goal', 'updates'], others: [phone, looks, code], ...first,
+    today, sayAfter: 3, planned: claims, course: { needs: 3, flow: projectFlow, pace: projectPace }, update, ways: ['overview', 'goal', 'updates'], others: [phone, looks, code], ...first,
   })
   const { planned } = given
   useEffect(() => { window.planning = planned }, [planned])
@@ -137,7 +137,12 @@ function OneProject(first: Partial<ProjectGiven>) {
         timelineHref="#timeline"
         onAddStep={soon('onAddStep')}
         onWriteUpdate={soon('onWriteUpdate')}
-        onSayAfter={(weeks) => { called('onSayAfter', weeks ?? 'never'); change({ sayAfter: weeks }) }}
+        onSayAfter={(weeks) => {
+          called('onSayAfter', weeks ?? 'never')
+          change({ sayAfter: weeks })
+          // The numbers for it come a little later.
+          answer(() => { change(({ course }) => ({ course: course && { ...course, needs: weeks } })) }).catch(() => undefined)
+        }}
         onState={(to, was) => { called('onState', to, 'from', was); return answer(() => { set({ state: to }) }) }}
         onLead={(to, was) => { called('onLead', to ?? 'nobody', 'from', was ?? 'nobody'); return answer(() => { set({ lead: to }) }) }}
         onDays={(to, was) => { called('onDays', days(to), 'from', days(was)); return answer(() => { set(to) }) }}
@@ -428,20 +433,20 @@ function OneComeBack() {
 /** By the names of the drawings. Those with others have no drawing of their own. */
 const states: Record<string, () => ReactNode> = {
   ProjectPlan: () => <OneProject />,
-  ProjectPlanPartly: () => <OneProject course={{ flow: partlyKnown, pace: { more_comes_than_goes: { weeks: 8, added: some(24, 100), done: some(12, 200) } } }} ways={['overview']} />,
-  ProjectPlanNew: () => <OneProject planned={bare} course={{ flow: { points: [], begun_known_from: null, emptied: 0 }, pace: 'nothing_left' }} update={null} />,
+  ProjectPlanPartly: () => <OneProject course={{ needs: 3, flow: partlyKnown, pace: { more_comes_than_goes: { weeks: 8, added: some(24, 100), done: some(12, 200) } } }} ways={['overview']} />,
+  ProjectPlanNew: () => <OneProject planned={bare} course={{ needs: 3, flow: { points: [], begun_known_from: null, emptied: 0 }, pace: 'nothing_left' }} update={null} />,
   ProjectPlanComes: () => <OneProject course={null} />,
-  ProjectYoung: () => <OneProject planned={looks} others={[claims]} update={null} course={{ flow: young, pace: { too_short: { weeks: 2 } } }} />,
-  ProjectGrows: () => <OneProject planned={looks} others={[claims]} update={null} course={{ flow: growing, pace: { more_comes_than_goes: { weeks: 8, added: some(24, 100), done: some(12, 200) } } }} />,
+  ProjectYoung: () => <OneProject planned={looks} others={[claims]} update={null} course={{ needs: 3, flow: young, pace: { too_short: { weeks: 2 } } }} />,
+  ProjectGrows: () => <OneProject planned={looks} others={[claims]} update={null} course={{ needs: 3, flow: growing, pace: { more_comes_than_goes: { weeks: 8, added: some(24, 100), done: some(12, 200) } } }} />,
   ProjectWaits: () => <OneProject planned={waiting} others={[claims, looks, code]} update={null} course={null} />,
+  // Both end at about the same time. Nothing is done yet: a bar that is full up to the middle of a name
+  // can't be measured, and theme/rules.ts holds both of its colors.
+  ProjectWaitsLong: () => <OneProject planned={{ ...waiting, done: 0, steps: waiting.steps.map((step) => ({ ...step, done: 0 })), project: { ...waiting.project, starts_on: '2026-12-20', due_on: '2027-01-30' } }} others={[claims, looks, code]} update={null} course={null} />,
   UpdateWrite: () => <OneUpdate />,
   UpdateNew: () => <OneUpdate draft={null} earlier={[]} planned={claims} every={{ weeks: 2, weekday: 5 }} />,
   CycleNow: () => <OneCycle />,
   // On its last day, without a name, and nobody knows yet what is usual.
   CycleNowLast: () => <OneCycle alone cycle={{ ...running, name: null, ends_on: today }} usual={null} next={{ cycle: after, planned: 0 }} came={{ ...came, later: [] }} />,
-  // Both end at about the same time. Nothing is done yet: a bar that is full up to the middle of a name
-  // can't be measured, and theme/rules.ts holds both of its colors.
-  ProjectWaitsLong: () => <OneProject planned={{ ...waiting, done: 0, steps: waiting.steps.map((step) => ({ ...step, done: 0 })), project: { ...waiting.project, starts_on: '2026-12-20', due_on: '2027-01-30' } }} others={[claims, looks, code]} update={null} course={null} />,
   // It began today, and all that is in it was put in today.
   CycleNowFirst: () => <OneCycle cycle={{ ...running, starts_on: today }} flow={firstDay} came={{ at_start: [], later: some(10, 1), in_the_break: [] }} />,
   CycleNowEmpty: () => <OneCycle rows={[]} next={null} flow={{ points: [], begun_known_from: null, emptied: 0 }} />,
@@ -465,12 +470,12 @@ const states: Record<string, () => ReactNode> = {
   RecurringNone: () => <OneRepeats repeats={[]} />,
   RecurringNew: () => <OneComeBack />,
   Roadmap: () => <OneRoadmap />,
+  RoadmapRests: () => <OneRoadmap projects={[{ ...claims, project: { ...claims.project, state: 'paused' } }, phone, { ...looks, project: { ...looks.project, state: 'canceled' } }, code, more]} />,
   RoadmapNone: () => <OneRoadmap initiatives={[]} ways={['list']} />,
   RoadmapDeep: () => (
     <OneRoadmap ways={['list']} initiatives={Array.from({ length: 9 }, (_, i) => ({
       ...(initiatives[i % 4] ?? { ...initiatives[0] }), id: i + 1, position: i, parent: i === 0 ? null : i, projects: [(i % 4) + 1],
     }) as RoadProps['initiatives'][number])} />
-  RoadmapRests: () => <OneRoadmap projects={[{ ...claims, project: { ...claims.project, state: 'paused' } }, phone, { ...looks, project: { ...looks.project, state: 'canceled' } }, code, more]} />,
   ),
 }
 

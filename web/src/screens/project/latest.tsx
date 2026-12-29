@@ -1,8 +1,9 @@
-import type { Ref } from 'react'
+import type { Ref, RefObject } from 'react'
 import { Portrait } from '../../icons/portraits.tsx'
 import { When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { dayAt } from '../../parts/days.ts'
+import { useGoesAway } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { number } from '../../parts/number.ts'
@@ -79,12 +80,14 @@ function Said({ today, update, crew, onShowIssues }: Omit<UpdateProps, 'update' 
 const inside = (name: string) => (name === OWNER ? 'you' : name)
 
 /** In a small window: one line above the steps. All of it stands further down. */
-export function UpdateInShort({ update, onRead }: { update: ProjectUpdate; onRead: () => void }) {
+export function UpdateInShort({ update, whole }: { update: ProjectUpdate; whole: RefObject<HTMLElement | null> }) {
+  // In a wider window it goes, and all of it stands beside the steps.
+  const box = useGoesAway<HTMLElement>(() => whole.current)
   return (
-    <section aria-label="Latest update, in short" className="update-short">
+    <section ref={box} aria-label="Latest update, in short" className="update-short">
       <HealthWord health={update.health} size={15} />
       <SaidBy said={{ health: update.health, by: update.published_by, at: update.at }} />
-      <Button onPress={onRead}>Read the update</Button>
+      <Button onPress={() => { whole.current?.focus() }}>Read the update</Button>
     </section>
   )
 }

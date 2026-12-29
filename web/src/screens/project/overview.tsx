@@ -32,8 +32,9 @@ export interface OverviewProps {
   crew: readonly CrewView[]
   /** Like "2026-12-26": the day that it is for the whole workspace, and not that of the Mac. */
   today: string
-  /** Nothing while the numbers come. */
-  course: { flow: Flow; pace: Pace | NoPace } | null
+  /** Nothing while the numbers come. `needs` is the choice of weeks that `pace` was worked out for: as
+      long as that isn't `sayAfter`, no day is named. */
+  course: { flow: Flow; pace: Pace | NoPace; needs: number | null } | null
   /** So many whole weeks it takes before a day is named. `null`: never. */
   sayAfter: number | null
   onSayAfter: (weeks: number | null) => void
@@ -91,7 +92,7 @@ function Inside(props: OverviewProps) {
           {early && <WaitsNote key={early.other.project.id} {...{ planned, today, onShift, onWaitsFor, off }} overlap={early} returnTo={() => list.current} />}
           {project.goal !== '' && <p className="overview-goal"><Words>{project.goal}</Words></p>}
           {early && <OnTheTimeline {...{ planned, today, timelineHref }} overlap={early} />}
-          {isNarrow && update && <UpdateInShort update={update} onRead={() => { whole.current?.focus() }} />}
+          {isNarrow && update && <UpdateInShort update={update} whole={whole} />}
           <section ref={list} tabIndex={-1} aria-label="Steps">
             <div className="course-head">
               <h2>Steps</h2>
@@ -127,22 +128,26 @@ function WeekByWeek({ planned: { project }, today, course, sayAfter, onSayAfter,
   const [asTable, setAsTable] = useState(false)
   const points = course?.flow.points ?? []
   const all = points.at(-1)?.all.issues ?? 0
+  /** On one of its days at least. Otherwise there is no graph, and no table either. */
+  const hasIssues = points.some((point) => point.all.issues > 0)
   const pace = course?.pace
+  /** The numbers are still those for another choice of weeks. New ones come. */
+  const isOld = course !== null && course.needs !== sayAfter
   /** Those that came in the weeks in which more came than went. */
-  const added = typeof pace === 'object' && 'more_comes_than_goes' in pace && sayAfter !== null ? pace.more_comes_than_goes.added : []
+  const added = !isOld && typeof pace === 'object' && 'more_comes_than_goes' in pace && sayAfter !== null ? pace.more_comes_than_goes.added : []
   // What is as usual needs no place here. But whoever has set something else has to find the way back.
   const isSet = sayAfter !== 3 || (typeof pace === 'object' && 'too_short' in pace)
   return (
     <section aria-label="Issues, week by week">
       <div className="course-head">
         <h2>Issues, week by week</h2>
-        {points.length > 0 && <TableButton asTable={asTable} onChange={setAsTable} />}
+        {hasIssues && <TableButton asTable={asTable} onChange={setAsTable} />}
       </div>
-      {!course ? <Counting off={off} /> : points.every((point) => point.all.issues === 0) ? (
+      {!course ? <Counting off={off} /> : !hasIssues ? (
         <p className="plan-quiet">Nothing is in this project yet. As soon as an issue is, it shows here week by week.</p>
       ) : (
         <>
-          {sayAfter !== null && <WhenFinished pace={course.pace} today={today} first={points[0]?.day ?? today} needs={sayAfter} all={all} />}
+          {sayAfter !== null && (isOld ? <Counting off={off} /> : <WhenFinished pace={course.pace} today={today} first={points[0]?.day ?? today} needs={sayAfter} all={all} />)}
           <Course label="Issues, week by week" today={today} flow={course.flow} asTable={asTable} height={isNarrow ? 104 : 288} onPick={(day, which) => { onShow({ project: project.id }, which, day) }} off={off} />
           {added.length > 0 && (
             <div className="course-more"><Button onPress={() => { onShowIssues(added, 'Added in these weeks') }}>{added.length === 1 ? 'Show the one that was added' : `Show the ${number(added.length)} that were added`}</Button></div>
@@ -167,7 +172,7 @@ function Step({ step, today, isHere, onShow, off }: { step: Milestone; today: st
       </div>
       <Progress done={done} all={all} />
       <div className="step-count">
-        {all === 0 ? <span className="plan-quiet">No issues yet</span> : (
+        {all === 0 ? <span className="plan-quiet">{isDone ? 'No issues any more' : 'No issues yet'}</span> : (
           <>
             <span className="plan-whole"><Opens label={`${number(done)} of ${number(all)} done in ${name}: show the issues`} off={off} onPress={() => { onShow(of, 'all', null) }}><strong>{number(done)} of {number(all)}</strong> done</Opens>{begun > 0 && ','}</span>
             {begun > 0 && <> <Opens label={`${number(begun)} begun in ${name}: show the issues`} off={off} onPress={() => { onShow(of, 'begun', null) }}>{number(begun)} begun</Opens></>}

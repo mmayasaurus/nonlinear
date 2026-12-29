@@ -2,10 +2,11 @@ import { useRef, useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { FieldAsk } from '../../parts/field-ask.tsx'
 import { Field } from '../../parts/field.tsx'
+import { number } from '../../parts/number.ts'
 import { Segments } from '../../parts/segments.tsx'
 
 const USUAL = [1, 2, 3]
-const name = (weeks: number) => `${String(weeks)} ${weeks === 1 ? 'week' : 'weeks'}`
+const name = (weeks: number) => `${number(weeks)} ${weeks === 1 ? 'week' : 'weeks'}`
 
 interface SayAfterProps {
   /** So many whole weeks. `null`: no day is ever named. */
@@ -19,7 +20,7 @@ export function SayAfter({ value, onChange, off }: SayAfterProps) {
   const around = useRef<HTMLDivElement>(null)
   const [isAsking, setAsking] = useState(false)
   const [typed, setTyped] = useState('')
-  const count = /^\s*[1-9]\d{0,2}\s*$/.test(typed) ? Number(typed) : null
+  const count = /^\s*[1-9]\d*\s*$/.test(typed) && Number.isSafeInteger(Number(typed)) ? Number(typed) : null
   const all = value === null || USUAL.includes(value) ? USUAL : [...USUAL, value]
   const take = () => {
     if (count === null) return

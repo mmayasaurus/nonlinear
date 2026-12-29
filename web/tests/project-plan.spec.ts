@@ -166,7 +166,7 @@ test('somebody who is at a day stays at it when another day comes', async ({ pag
   await expect(says(page)).toContainText('Sunday, December 6')
   const sum = (issues: number) => ({ issues, points: issues, without: 0 })
   const point = (day: string, all: number, begun: number, done: number) => ({ day, all: sum(all), begun: sum(begun), done: sum(done) })
-  await others(page, { course: { pace: { too_short: { weeks: 2 } }, flow: { begun_known_from: null, emptied: 0, points: [
+  await others(page, { course: { needs: 3, pace: { too_short: { weeks: 2 } }, flow: { begun_known_from: null, emptied: 0, points: [
     point('2026-11-26', 40, 2, 19), point('2026-12-06', 40, 2, 20), point('2026-12-13', 40, 2, 22), point('2026-12-15', 40, 2, 23), point('2026-12-16', 41, 2, 24),
   ] } } })
   await expect(page.locator('.graph-name')).toHaveText(['41 in all', '2 begun', '24 done'])
@@ -249,7 +249,7 @@ test('a number that somebody else brings to nothing leaves the focus where it st
   await button(page, 'Show as a table').click()
   await button(page, '6 begun, Wednesday, December 16, today: show the issues').focus()
   const sum = (issues: number) => ({ issues, points: issues, without: 0 })
-  await others(page, { course: { pace: 'nothing_left', flow: { begun_known_from: null, emptied: 0, points: [{ day: '2026-12-16', all: sum(44), begun: sum(0), done: sum(44) }] } } })
+  await others(page, { course: { needs: 3, pace: 'nothing_left', flow: { begun_known_from: null, emptied: 0, points: [{ day: '2026-12-16', all: sum(44), begun: sum(0), done: sum(44) }] } } })
   await expect(page.locator('.course-says')).toHaveText('Everything in it is done.')
   await expect(page.getByRole('row', { name: /^Today/ })).toBeFocused()
 })
@@ -265,7 +265,7 @@ test('the graph, a day of its table and a number of the update leave the focus i
   await enter(page, 'Show as a table')
   await button(page, '20 done, Sunday, November 29: show the issues').focus()
   const sum = (issues: number) => ({ issues, points: issues, without: 0 })
-  await others(page, { course: { pace: 'nothing_left', flow: { begun_known_from: null, emptied: 0, points: [{ day: '2026-12-16', all: sum(44), begun: sum(0), done: sum(44) }] } } })
+  await others(page, { course: { needs: 3, pace: 'nothing_left', flow: { begun_known_from: null, emptied: 0, points: [{ day: '2026-12-16', all: sum(44), begun: sum(0), done: sum(44) }] } } })
   await expect(page.getByRole('table')).toBeFocused()
 
   await button(page, '44 done, Wednesday, December 16, today: show the issues').focus()
@@ -445,6 +445,54 @@ test('in the smallest window the page is never drawn in its wide form first', as
   })
   await open(page, 'ProjectPlan')
   await expect.poll(() => page.evaluate(() => (window as unknown as { seen: boolean[] }).seen)).toEqual([true, true, true, true, true])
+})
+
+test('a window that gets wider keeps the focus at the latest update', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 })
+  await open(page, 'ProjectPlan')
+  await button(page, 'Read the update').focus()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(button(page, 'Read the update')).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Latest update', exact: true })).toBeFocused()
+})
+
+test('without anything in the graph there is no button for its table', async ({ page }) => {
+  await open(page, 'ProjectPlan')
+  await expect(button(page, 'Show as a table')).toBeVisible()
+  const sum = { issues: 0, points: 0, without: 0 }
+  await others(page, { course: { needs: 3, pace: 'nothing_left', flow: { begun_known_from: null, emptied: 0, points: ['2026-12-15', '2026-12-16'].map((day) => ({ day, all: sum, begun: sum, done: sum })) } } })
+  await expect(page.getByText('Nothing is in this project yet.')).toBeVisible()
+  await expect(button(page, /^Show as a/)).toHaveCount(0)
+})
+
+test('a step that was finished stays finished when all of its issues go', async ({ page }) => {
+  await open(page, 'ProjectPlan')
+  const planned = await shown(page)
+  const [first] = planned.steps
+  await expect(steps(page).getByRole('listitem').first()).toContainText('Finished on')
+  await others(page, { planned: { ...planned, steps: planned.steps.map((step) => (step.id === first?.id ? { ...step, all: 0, begun: 0, done: 0 } : step)) } })
+  const line = steps(page).getByRole('listitem').first()
+  await expect(line).toContainText('No issues any more')
+  await expect(line).toContainText('Finished on')
+  await expect(line).not.toContainText('Now')
+  await expect(steps(page).getByRole('listitem').nth(1)).toContainText('Now')
+  await expect(steps(page)).toContainText('1 of 4 finished')
+})
+
+test('a project that is over is neither waited for nor waits', async ({ page }) => {
+  await open(page, 'ProjectPlan')
+  const facts = page.locator('.project-facts dd')
+  await expect(facts.nth(5)).toContainText('Phone app')
+  const planned = await shown(page)
+  const other = (id: number, name: string, state: string, waits_for: number[]) => ({ ...planned, steps: [], waits_for, project: { ...planned.project, id, name, state } })
+  await others(page, { planned: { ...planned, waits_for: [3] }, others: [other(2, 'Phone app', 'canceled', [1]), other(3, 'Look and feel', 'canceled', []), other(4, 'Pull requests', 'started', [])] })
+  await expect(facts.nth(5)).toHaveText('No other project')
+  await expect(facts.nth(4)).not.toContainText('Look and feel')
+  // Another choice there leaves the one that is over as it is.
+  await enter(page, /Waits for$/)
+  await expect(page.getByRole('option')).toHaveCount(1)
+  await page.getByRole('option', { name: 'Pull requests' }).click()
+  expect(await called(page)).toEqual(['onWaitsFor 4 on'])
 })
 
 test('in the smallest window the latest update is one line, and leads to all of it', async ({ page }) => {

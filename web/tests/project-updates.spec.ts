@@ -100,6 +100,8 @@ test('if an agent changes its draft while the owner writes, neither text is lost
   await expect(words(page)).toHaveValue('My own words.')
   const said = page.getByText('agent-e changed the draft while you were writing. Yours is still here.')
   await expect(said).toBeVisible()
+  // One sentence about it is enough.
+  await expect(page.getByText(/anew/)).toHaveCount(0)
   await enter(page, 'Look at both')
   await expect(page.getByRole('alertdialog')).toContainText('Another text of the agent.')
   await enter(page, 'Use mine')
@@ -117,8 +119,6 @@ test('if an agent changes its draft while the owner writes, neither text is lost
   await expect(words(page)).toHaveValue('A fourth one.')
 })
 
-test('it copies as Markdown', async ({ page }) => {
-  await open(page, 'UpdateWrite')
 /** The page's own clock stands still until the test moves it on. Otherwise a busy Mac would decide. */
 const stopClock = (page: Page) => page.evaluate(() => {
   const from = performance.now()
@@ -182,6 +182,8 @@ test('before the first update a number says since when it was counted', async ({
   expect((await called(page))[0]).toMatch(/^onShowIssues Done, since the project began: /)
 })
 
+test('it copies as Markdown', async ({ page }) => {
+  await open(page, 'UpdateWrite')
   await enter(page, 'Copy as Markdown')
   const [markdown = ''] = await called(page)
   expect(markdown).toContain('## Claims and status: update of December 16')
@@ -236,6 +238,23 @@ test('too young: it says when it can be read, and after how many weeks can be se
   expect(await called(page)).toEqual(['onSayAfter never', 'onSayAfter 5'])
 })
 
+test('a number that was just chosen is waited for, and any number can be typed', async ({ page }) => {
+  await open(page, 'ProjectYoung', { answers: 'never' })
+  await enter(page, /^More options/)
+  const after = page.getByRole('radiogroup', { name: 'Say a day after' })
+  await after.getByRole('radio', { name: '1 week' }).focus()
+  await page.keyboard.press('Enter')
+  const course = page.getByRole('region', { name: 'Issues, week by week' })
+  await expect(says(page)).toHaveCount(0)
+  await expect(course).toContainText('Counting…')
+  await after.getByRole('radio', { name: 'Other…' }).focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('1000')
+  await page.keyboard.press('Enter')
+  await expect(after.getByRole('radio', { name: '1,000 weeks' })).toBeChecked()
+  expect(await called(page)).toEqual(['onSayAfter 1', 'onSayAfter 1000'])
+})
+
 test('it grows: the numbers are said, and those that were added open', async ({ page }) => {
   await open(page, 'ProjectGrows')
   await expect(says(page)).toHaveText('More comes than goes. In the last 8 weeks 24 issues were added and 12 were finished. If it goes on like this, there is no end.')
@@ -281,15 +300,6 @@ test('it doesn’t have to wait, and one that ends earlier isn’t in its way', 
   await expect(page.getByRole('region', { name: 'Steps' })).toContainText('your agents get these issues last')
 })
 
-test('after a no the note stays, and can be pressed again', async ({ page }) => {
-  await open(page, 'ProjectWaits', { answers: 'no' })
-  await enter(page, 'Move it by 11 days')
-  await expect.poll(async () => {
-    await page.keyboard.press('Enter')
-    return (await called(page)).length
-  }).toBeGreaterThan(1)
-  await expect(page.getByRole('heading', { name: /^It begins 11 days/ })).toBeVisible()
-})
 test('a project that runs already isn’t told that it begins too early', async ({ page }) => {
   await open(page, 'ProjectWaits')
   const planned = await shown(page)
@@ -319,3 +329,12 @@ test('the words on the timeline stand below both bars, and count only the days o
   await expect(button(page, 'Move it by 24 days')).toBeVisible()
 })
 
+test('after a no the note stays, and can be pressed again', async ({ page }) => {
+  await open(page, 'ProjectWaits', { answers: 'no' })
+  await enter(page, 'Move it by 11 days')
+  await expect.poll(async () => {
+    await page.keyboard.press('Enter')
+    return (await called(page)).length
+  }).toBeGreaterThan(1)
+  await expect(page.getByRole('heading', { name: /^It begins 11 days/ })).toBeVisible()
+})
