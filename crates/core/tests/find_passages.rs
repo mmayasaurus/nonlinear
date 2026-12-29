@@ -23,7 +23,13 @@ fn whole(text: &str, words: usize) {
         end = p.at.to as usize;
         assert!(!p.text.is_empty());
         assert_eq!(p.text, text[p.at.from as usize..end]);
-        assert_eq!(p.print[..], Sha256::digest(for_numbers("Book", &p))[..]);
+        let mut hash = Sha256::new();
+        hash.update(Sha256::digest("Book"));
+        for title in p.heading.iter() {
+            hash.update(Sha256::digest(title.as_bytes()));
+        }
+        hash.update(Sha256::digest(&p.text));
+        assert_eq!(p.print[..], hash.finalize()[..]);
     }
     assert_eq!(end, text.len());
 }
@@ -34,9 +40,12 @@ fn a_passage_ends_at_a_heading() {
     let p = cut(text, 300);
     assert_eq!(p.len(), 4);
     assert_eq!(p[0].text, "Start\n\n");
-    assert_eq!(p[2].heading, ["One", "Two"]);
-    assert_eq!(p[3].heading, ["Three"]);
-    assert_eq!(cut("Name\n====\n\nbody", 300)[0].heading, ["Name"]);
+    assert_eq!(p[2].heading.as_ref(), ["One".into(), "Two".into()]);
+    assert_eq!(p[3].heading.as_ref(), ["Three".into()]);
+    assert_eq!(
+        cut("Name\n====\n\nbody", 300)[0].heading.as_ref(),
+        ["Name".into()]
+    );
     let table = "| a | b |\n|---|---|\n| one two three | four five |\n";
     let code = "```\none two three\n# not a heading\n```\n";
     let p = cut(&format!("{table}\n{code}"), 2);
@@ -175,7 +184,13 @@ fn any_word_is_enough_only_at_or_above_the_share() {
     assert!(by_words(ask, &seen, 0.69).is_empty());
     assert_eq!(by_words(ask, &seen, 0.68).len(), 113);
     seen[264].times[1] = 1;
-    assert_eq!(by_words(ask, &seen, 0.69).len(), 113);
+    let visible = by_words(ask, &seen, 0.69);
+    assert_eq!(visible.len(), 113);
+    // One hidden row without either word would take all 113 below the share.
+    seen.push(row(373, &[0, 0]));
+    assert!(by_words(ask, &seen, 0.69).is_empty());
+    assert_eq!(by_words(ask, &seen[..373], 0.69), visible);
+    seen.pop();
     assert!(by_words(ask, &seen, 0.690001).is_empty());
     seen[265].times[1] = 1;
     assert_eq!(by_words(ask, &seen, 0.690001).len(), 113);
@@ -297,9 +312,14 @@ fn a_partial_hit_can_move_up_by_meaning() {
             (3, Why::SomeWords)
         ]
     );
-    let two_pages = list(&words, &meaning, Size::First(1));
-    assert_eq!(&two_pages[..2], &all[..2]);
-    assert_eq!(&two_pages[2..], [(1, Why::SomeWords), (3, Why::SomeWords)]);
+    let shallow = list(&words, &meaning, Size::First(1));
+    assert_eq!(&shallow[..2], &all[..2]);
+    assert_eq!(&shallow[2..], [(1, Why::SomeWords), (3, Why::SomeWords)]);
+    // The caller takes a page only after joining. The promoted hit never comes back.
+    let mut pages = all.chunks(3);
+    assert_eq!(pages.next().unwrap()[2], (1, Why::Meaning));
+    assert_eq!(pages.next().unwrap(), [(3, Why::SomeWords)]);
+    assert!(pages.next().is_none());
 }
 
 #[test]
@@ -354,7 +374,7 @@ fn places_are_joined_as_the_formula_says() {
             (1, Why::Words),
             (52, Why::Meaning),
             (3, Why::Words),
-            (51, Why::Meaning)
+            (51, Why::Both)
         ]
     );
     assert_eq!(first.len(), 52);
@@ -523,4 +543,171 @@ fn passages_of_difficult_texts_dont_take_long() {
         }
         assert!(time < Duration::from_secs(10 * slower));
     }
+}
+
+#[test]
+fn a_long_heading_is_shared_by_every_passage_below_it() {
+    // Check sharing before trying a size that would otherwise need hundreds of GB.
+    let small = cut("# Long\n## A\none\n## B\ntwo\n", 300);
+    assert!(
+        small
+            .windows(2)
+            .all(|pair| pair[0].heading[0].as_ptr() == pair[1].heading[0].as_ptr())
+    );
+    assert_eq!(small.len(), 2);
+    let body = cut("# Long\none two three", 1);
+    assert_eq!(body.len(), 3);
+    assert!(
+        body.windows(2)
+            .all(|pair| pair[0].heading.as_ptr() == pair[1].heading.as_ptr())
+    );
+    let n = 222_222;
+    let text = format!("# {}\n{}", "a".repeat(5 * n - 1), "## \n".repeat(n));
+    let start = Instant::now();
+    let p = cut(&text, 300);
+    let time = start.elapsed();
+    println!("{} bytes, {} passages in {time:?}", text.len(), p.len());
+    assert_eq!(p.len(), n);
+    assert_eq!(p.last().unwrap().at.to as usize, text.len());
+    assert!(time < Duration::from_secs(if cfg!(debug_assertions) { 40 } else { 1 }));
+}
+
+#[test]
+fn the_print_uses_each_part_of_the_model_input_once() {
+    let p = cut("# One\n## Two\nbody", 300);
+    let p = p.last().unwrap();
+    let mut hash = Sha256::new();
+    for part in ["Book", "One", "Two", &p.text] {
+        hash.update(Sha256::digest(part));
+    }
+    assert_eq!(p.print[..], hash.finalize()[..]);
+}
+
+#[test]
+fn long_list_points_html_and_properties_are_cut_like_text() {
+    let long = "word ".repeat(3_000);
+    for text in [
+        format!("- {long}"),
+        format!("<div> {long}</div>"),
+        format!("---\nkey: {long}\n---\n"),
+        format!(
+            "- one\n\n{}",
+            format!("  {}\n\n", "word ".repeat(100)).repeat(100)
+        ),
+    ] {
+        let p = cut(&text, 300);
+        assert!(p.len() >= 10, "only {} passages", p.len());
+        assert!(p.iter().all(|p| p.text.split_whitespace().count() <= 300));
+        whole(&text, 300);
+    }
+    let p = cut("- one\n\n  two three\n  four five", 4);
+    assert_eq!(p[0].text, "- one\n\n");
+    let p = cut("- one two\n  three four\n  five six", 4);
+    assert_eq!(p[0].text, "- one two\n");
+    let code = "  ```\n  one two three four five\n  ```";
+    let row = "  | one two three four | five six |";
+    let text = format!("- first point\n\n{code}\n\n  | a | b |\n  |---|---|\n{row}\n");
+    let p = cut(&text, 2);
+    assert!(p.iter().any(|p| p.text.contains(code)));
+    assert!(p.iter().any(|p| p.text.contains(row)));
+}
+
+#[test]
+fn deeper_headings_begin_the_passage_below_them() {
+    let text = "# A\n\n## B\n### C\nwords\n## D\n## E\n# F\n";
+    let p = cut(text, 1);
+    assert_eq!(p.len(), 4);
+    assert_eq!(p[0].text, "# A\n\n## B\n### C\nwords\n");
+    assert_eq!(p[0].heading.len(), 3);
+    assert_eq!(p[1].text, "## D\n");
+    assert_eq!(p[2].text, "## E\n");
+    assert_eq!(p[3].text, "# F\n");
+    whole(text, 1);
+}
+
+#[test]
+fn a_quoted_heading_ends_with_its_quote() {
+    let text = "# Outer\nwords\n> # Inner\n> text\n> > # Deep\n> > words\n>\n> back\n\n> another quote\n\nreply";
+    let p = cut(text, 300);
+    let title = |at: &str| {
+        let part = p.iter().find(|p| p.text.contains(at)).unwrap();
+        for_numbers("Book", part)
+            .split_once(" | text: ")
+            .unwrap()
+            .0
+            .to_owned()
+    };
+    assert_eq!(title("Deep"), "title: Book Outer Inner Deep");
+    assert_eq!(title("back"), "title: Book Outer Inner");
+    assert_eq!(title("another quote"), "title: Book Outer");
+    assert_eq!(title("reply"), "title: Book Outer");
+    let separate = cut("> # First\n> text\n>\n\n> Next quote", 300);
+    assert!(separate.last().unwrap().heading.is_empty());
+    let under = cut("> > Foo\r\n> > bar\r\n> > ===\r\n> > text", 300);
+    assert!(for_numbers("Book", &under[0]).starts_with("title: Book Foo bar |"));
+    whole(text, 300);
+}
+
+#[test]
+fn a_letter_and_its_marks_are_never_parted() {
+    for first in [
+        "あか\u{3099}",
+        "一字\u{e0100}",
+        "一字\u{301}",
+        "一字\u{200d}",
+    ] {
+        let text = format!("{first}三四");
+        let p = cut(&text, 1);
+        assert_eq!(p[0].text, first);
+        assert_eq!(p[1].text, "三四");
+    }
+}
+
+#[test]
+fn all_words_beyond_the_depth_still_explain_a_meaning_hit() {
+    let words = (1..=60).map(|id| hit(id, true, true)).collect::<Vec<_>>();
+    let hits = list(&words, &[(place(60), 1.0)], Size::First(50));
+    assert_eq!(&hits[..2], [(1, Why::Words), (60, Why::Both)]);
+    assert_eq!(hits.len(), 60);
+}
+
+#[test]
+fn two_second_places_beat_one_first_when_one_is_added() {
+    let words = [hit(1, true, true), hit(2, true, true)];
+    let meaning = [(place(3), 1.0), (place(2), 0.9)];
+    assert_eq!(
+        join(&[], &words, &meaning, 0.5, Size::All, 1)[0].at,
+        place(2)
+    );
+}
+
+#[test]
+fn the_word_place_breaks_a_tie_before_the_library_place() {
+    let words = [hit(2, true, true), hit(1, true, true)];
+    let meaning = [(place(1), 1.0), (place(2), 0.9)];
+    assert_eq!(
+        list(&words, &meaning, Size::All),
+        [(2, Why::Both), (1, Why::Both)]
+    );
+}
+
+#[test]
+fn zero_words_leaves_the_passage_unlimited() {
+    let text = "word ".repeat(1_000);
+    let p = cut(&text, 0);
+    assert_eq!(p.len(), 1);
+    assert_eq!(p[0].text, text);
+}
+
+#[test]
+fn an_issue_with_only_a_title_has_a_place() {
+    let p = passages(Kind::Issue, 1, 2, "Giving money back", "", 300);
+    assert_eq!(p.len(), 1);
+    assert_eq!((p[0].at.from, p[0].at.to), (0, 0));
+    assert_eq!(
+        for_numbers("Giving money back", &p[0]),
+        "title: Giving money back | text: "
+    );
+    assert!(cut("", 300).is_empty());
+    assert!(passages(Kind::Issue, 1, 2, "", "", 300).is_empty());
 }

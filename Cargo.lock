@@ -2555,6 +2555,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.24",
  "unicode-normalization",
+ "unicode-segmentation",
  "uuid",
 ]
 

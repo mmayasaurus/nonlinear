@@ -22,7 +22,7 @@ pub struct Found {
     pub why: Why,
 }
 
-/// Both lists come best first. The offset is added to each one-based place
+/// Both lists come best first. The rank offset is added to each one-based place
 /// (60 in the trial). Take the requested page only from the finished list.
 pub fn join(
     exact: &[Ref],
@@ -30,13 +30,13 @@ pub fn join(
     meaning: &[(Ref, f32)],
     bar: f32,
     depth: Size,
-    offset: usize,
+    rank_offset: usize,
 ) -> Vec<Found> {
     let depth = match depth {
         Size::First(n) => n,
         Size::All => usize::MAX,
     };
-    let vote = |rank: usize| 1.0 / (offset as f64 + rank as f64);
+    let vote = |rank: usize| 1.0 / (rank_offset as f64 + rank as f64);
     let mut votes = HashMap::new();
     let mut rank = 0;
     for hit in words {
@@ -68,6 +68,12 @@ pub fn join(
                 }
                 *sum += vote(rank);
             }
+        }
+    }
+    // An all-word hit beyond the depth still explains the result, without a second vote.
+    for hit in words.iter().skip(depth).filter(|hit| hit.all) {
+        if let Some((_, _, why @ Why::Meaning)) = votes.get_mut(&hit.at) {
+            *why = Why::Both;
         }
     }
     let mut joined: Vec<_> = votes.into_iter().collect();
