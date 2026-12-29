@@ -118,3 +118,11 @@ for (const mode of ['light', 'dark']) {
     await expectNoBarriers(page, '.pop')
   })
 }
+
+test('a no to taking one back doesn’t say that it wasn’t added', async ({ page }) => {
+  await openYours(page, 'issue')
+  await page.getByRole('list', { name: /^Your reactions to the comment/ }).first().getByRole('button', { name: /take it back/ }).click()
+  await others(page, 'refuseReaction', 'The disk of this Mac is full.')
+  await expect(page.getByText('Not taken back.').first()).toBeVisible()
+  await expect(page.getByText('Not added.')).toHaveCount(0)
+})

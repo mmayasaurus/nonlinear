@@ -20,6 +20,17 @@ function onMouseDown(event: MouseEvent) {
   if (event.target?.dispatchEvent(missing) === false) event.preventDefault()
 }
 
+/** For the `onDragEnd` of whatever is moved with the keys, with the `dragAndDropHooks` of its list:
+    whether the line that the keyboard holds went away, in another window for example. React Aria
+    tells of an end then, but goes on by itself: it takes every key, and most of the page is locked,
+    until somebody presses Esc. It has no other way to end it. Its real end comes here at once, and
+    calls `onDragEnd` once more: that one counts. */
+export function endsLostDrag({ isVirtualDragging }: { isVirtualDragging?: () => boolean }): boolean {
+  if (!isVirtualDragging?.()) return false
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+  return true
+}
+
 const ON = Symbol.for('nonlinear.after-drag')
 
 function watch() {

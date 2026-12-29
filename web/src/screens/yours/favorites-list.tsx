@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { Button as Handle } from 'react-aria-components/Button'
-import { DropIndicator, useDragAndDrop } from 'react-aria-components/useDragAndDrop'
+import { DropIndicator, useDragAndDrop, type DragAndDrop } from 'react-aria-components/useDragAndDrop'
 import { ListDropTargetDelegate } from 'react-aria/ListDropTargetDelegate'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { ToggleButton } from 'react-aria-components/ToggleButton'
@@ -8,11 +8,14 @@ import { Icon } from '../../icons/icon.tsx'
 import { icons, type IconName } from '../../icons/icons.ts'
 import { FlagMark, Grip, LabelDot, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
+import { endsLostDrag } from '../../parts/after-drag.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { FieldAsk } from '../../parts/field-ask.tsx'
 import { Field } from '../../parts/field.tsx'
+import { useGoesAway } from '../../parts/hanging.ts'
 import { lettersAreShortcuts } from '../../parts/lines.ts'
 import { Popup } from '../../parts/popup.tsx'
+import { Refused } from '../../parts/refused.tsx'
 import { Title } from '../../parts/title.tsx'
 import { useOff } from '../../parts/off.tsx'
 import type { OnShiftAgent } from '../shell/settings-find.ts'
@@ -39,6 +42,10 @@ export interface FavoritesProps {
   onMove: (move: FavoriteMove) => void
   /** `then`: once the server has it, and not before. */
   onNewFolder: (name: string, then: () => void) => void
+  /** A new folder is on its way. */
+  isAddingFolder?: boolean | undefined
+  /** The server's no to it, in its own words. */
+  folderRefused?: string | undefined
   /** The portrait of somebody of the crew, by their name. */
   portraitOf?: ((name: string) => string | null) | undefined
   off?: string | undefined
@@ -47,7 +54,7 @@ export interface FavoritesProps {
 /** The favorites in the sidebar, with their folders. A line is dragged into a folder, or moved
     with the keys: Tab leads to its handle, Enter takes it, the arrows choose the place, and Enter
     lets it go. */
-export function Favorites({ favorites, folders, closed, onFold, here, onOpen, onMove, onNewFolder, portraitOf, off }: FavoritesProps) {
+export function Favorites({ favorites, folders, closed, onFold, here, onOpen, onMove, onNewFolder, isAddingFolder = false, folderRefused, portraitOf, off }: FavoritesProps) {
   const lines = linesOf(favorites, folders, closed)
   const [says, setSays] = useState('')
   const list = useRef<HTMLDivElement>(null)
@@ -58,18 +65,18 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
   }
   const move = (key: string, to: DropTarget | 'end') => {
     const its = placeOf(lines, favorites, folders, key, to)
-    if (!its) return
+    if (!its || off !== undefined) return
     onMove(its)
     // In a folder that is folded it can't be seen.
     focusAfterMove(() => lineOf(key) ?? (its.into === null ? null : lineOf(keyOf({ folder: its.into }))))
     const into = folders.find(({ id }) => id === its.into)
     setSays(into ? `${nameOf(key)} is in “${into.name}” now` : `${nameOf(key)} was moved`)
   }
-  const { dragAndDropHooks } = useDragAndDrop({
-    ...(off === undefined && {
-      getItems: (keys) =>
-        [...keys].map((key) => ({ [String(key).startsWith('folder') ? FOLDER : FAVORITE]: String(key), 'text/plain': nameOf(String(key)) })),
-    }),
+  const { dragAndDropHooks }: DragAndDrop = useDragAndDrop({
+    // Not by leaving `getItems` out: a list that can be dragged at one moment and not at the next one breaks the page.
+    isDisabled: off !== undefined,
+    getItems: (keys) =>
+      [...keys].map((key) => ({ [String(key).startsWith('folder') ? FOLDER : FAVORITE]: String(key), 'text/plain': nameOf(String(key)) })),
     acceptedDragTypes: [FOLDER, FAVORITE],
     getAllowedDropOperations: () => ['move'],
     getDropOperation: (target, types) => {
@@ -88,6 +95,10 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
         setSays('It couldn’t be moved')
       })
     },
+    onDragEnd: ({ keys: [key] }) => {
+      // Its handle goes when the server does, and the keys were on that.
+      if (!endsLostDrag(dragAndDropHooks)) focusAfterMove(() => lineOf(String(key)))
+    },
     // By itself React Aria takes the last line for what is let go below it. There the end begins.
     dropTargetDelegate: {
       getDropTargetFromPoint: (x, y, canDrop) => {
@@ -104,7 +115,7 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
     <section className="side-group favorites" aria-labelledby="side-favorites">
       <div className="favorites-head">
         <h2 id="side-favorites" className="side-label">Favorites</h2>
-        <NewFolder taken={folders.map(({ name }) => name)} onNewFolder={onNewFolder} off={off} />
+        <NewFolder taken={folders.map(({ name }) => name)} onNewFolder={onNewFolder} isSaving={isAddingFolder} refused={folderRefused} off={off} />
       </div>
       <GridList
         ref={list}
@@ -189,18 +200,25 @@ function Mark({ favorite: { kind, color = null, status_kind: status, flag, icon,
   }
 }
 
-function NewFolder({ taken, onNewFolder, off }: { taken: readonly string[] } & Pick<FavoritesProps, 'onNewFolder' | 'off'>) {
+interface NewFolderProps extends Pick<FavoritesProps, 'onNewFolder' | 'off'> {
+  taken: readonly string[]
+  isSaving: boolean
+  refused: string | undefined
+}
+
+/** It stays open until the server has the folder, so that none is made twice, and a no is seen. */
+function NewFolder({ taken, onNewFolder, isSaving, refused, off }: NewFolderProps) {
   const [isOpen, setOpen] = useState(false)
   const [name, setName] = useState('')
   const isTwice = taken.some((one) => one.trim().toLowerCase() === name.trim().toLowerCase())
   const add = () => {
     const now = name.trim()
-    if (now === '' || isTwice) return
+    if (now === '' || isTwice || isSaving) return
     onNewFolder(now, () => {
       // What was typed since stays.
       setName((is) => (is.trim() === now ? '' : is))
+      setOpen(false)
     })
-    setOpen(false)
   }
   return (
     <FieldAsk
@@ -212,7 +230,7 @@ function NewFolder({ taken, onNewFolder, off }: { taken: readonly string[] } & P
       button={<IconButton icon="plus" iconSize={15} size={26} label="New folder" off={off} />}
       answers={(close) => (
         <>
-          <Button look="primary" isDisabled={name.trim() === '' || isTwice} onPress={add}>Add it</Button>
+          <Button look="primary" isDisabled={name.trim() === '' || isTwice} isPending={isSaving} onPress={add}>Add it</Button>
           <Button look="quiet" onPress={close}>Cancel</Button>
         </>
       )}
@@ -225,6 +243,7 @@ function NewFolder({ taken, onNewFolder, off }: { taken: readonly string[] } & P
         }}
       >
         <Field label="Name of the folder" hideLabel look="medium" autoFocus value={name} onChange={setName} {...(isTwice && name.trim() !== '' && { error: 'You have a folder with this name.' })} />
+        <Refused what="Not saved." isKept>{refused}</Refused>
       </div>
     </FieldAsk>
   )
@@ -270,27 +289,35 @@ export function FavoriteStar({ name, isOn, isGoing = false, onChange, off }: Sta
 /** Who is on shift, as one line of faces, so that there is room for the favorites. A press on it
     opens the whole list. */
 export function OnShiftLine({ agents }: { agents: readonly OnShiftAgent[] }): ReactNode {
+  return agents.length === 0 ? null : <Faces agents={agents} />
+}
+
+const SHOWN = 4
+
+function Faces({ agents }: { agents: readonly OnShiftAgent[] }) {
   const button = useRef<HTMLButtonElement>(null)
-  const SHOWN = 4
-  if (agents.length === 0) return null
+  // It goes when the last one leaves.
+  const box = useGoesAway<HTMLDivElement>()
   return (
-    <Popup
-      label="On shift now"
-      side="top start"
-      width={250}
-      button={
-        <Button ref={button} look="quiet" size="medium">
-          <span className="on-shift">
-            <span>On shift now<span className="unseen">: {agents.length}, show all</span></span>
-            {agents.slice(0, SHOWN).map(({ id, name, portrait }) => <Portrait key={id} name={name} face={portrait} size={22} silent />)}
-            {agents.length > SHOWN && <span aria-hidden="true">+{agents.length - SHOWN}</span>}
-          </span>
-        </Button>
-      }
-    >
-      <div className="on-shift-all">
-        <AgentsOnShift agents={agents} returnTo={() => button.current} />
-      </div>
-    </Popup>
+    <div ref={box} className="on-shift-box">
+      <Popup
+        label="On shift now"
+        side="top start"
+        width={250}
+        button={
+          <Button ref={button} look="quiet" size="medium">
+            <span className="on-shift">
+              <span>On shift now<span className="unseen">: {agents.length}, show all</span></span>
+              {agents.slice(0, SHOWN).map(({ id, name, portrait }) => <Portrait key={id} name={name} face={portrait} size={22} silent />)}
+              {agents.length > SHOWN && <span aria-hidden="true">+{agents.length - SHOWN}</span>}
+            </span>
+          </Button>
+        }
+      >
+        <div className="on-shift-all">
+          <AgentsOnShift agents={agents} returnTo={() => button.current} />
+        </div>
+      </Popup>
+    </div>
   )
 }

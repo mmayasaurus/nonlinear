@@ -71,8 +71,12 @@ export function useOthers(does: Record<string, (...what: never[]) => void>) {
 
 /** How long an answer takes. Without `save` it comes at once. */
 export const how = from.get('save') ?? 'yes'
-export const isAway = from.has('off')
-export const usualOff = isAway ? AWAY : undefined
+
+/** Whether the server is away. The tests can change that. */
+function useAway() {
+  const [isAway, setAway] = useState(from.has('off'))
+  return { off: isAway ? AWAY : undefined, away: (is: boolean) => { setAway(is) } }
+}
 
 /** An issue that can be snoozed, with reactions and fields: `show=issue`. */
 function OnIssue() {
@@ -170,7 +174,11 @@ function SnoozedList() {
   const [of, setOf] = useState(() => new Map(asleep()))
   const [going, setGoing] = useState<ReadonlySet<string>>(new Set())
   const [view, setView] = useState<View>({ ...usualView, snoozed: 'only' })
+  const { off, away } = useAway()
   useOthers({
+    away,
+    sleep: (which: 'all' | 'open') => { setOf(new Map(rows.filter((row) => which === 'all' || row.finished_at === null).map(({ id }) => [id, { until: null }]))) },
+    going: (...ids: string[]) => { setGoing(new Set(ids)) },
     wake: (id: string) => { setOf((now) => new Map([...now].filter(([one]) => one !== id))) },
     snooze: (id: string, until: number | null) => { setOf((now) => new Map([...now, [id, { until }]])) },
     trash: (id: string) => { setRows((now) => now.filter((row) => row.id !== id)) },
@@ -206,7 +214,7 @@ function SnoozedList() {
         view={view}
         onView={setView}
         usual={usualView}
-        off={usualOff}
+        off={off}
         snoozing={snoozing}
         empty={<Empty title="There is nothing here yet" icon="list" />}
         onSearchEverything={say('search everything')}
@@ -235,8 +243,14 @@ function WithFavorites() {
   const [closed, setClosed] = useState<ReadonlySet<number>>(new Set(from.has('open') ? [] : [2]))
   const [here, setHere] = useState('/favorite/1')
   const [isStarred, setStarred] = useState(true)
+  const [agents, setAgents] = useState(onShift)
   const isSmall = useSmallWindow()
+  const { off, away } = useAway()
+  const [folder, setFolder] = useState<{ isSaving: boolean; refused?: string; lands?: () => void }>({ isSaving: false })
   useOthers({
+    away,
+    folderLands: () => { folder.lands?.() },
+    leave: () => { setAgents([]) },
     drop: (id: number) => { setNow((all) => ({ ...all, favorites: all.favorites.filter((one) => one.id !== id) })) },
     dropFolder: (id: number) => {
       setNow((all) => ({ folders: all.folders.filter((one) => one.id !== id), favorites: all.favorites.map((one) => (one.folder === id ? { ...one, folder: null } : one)) }))
@@ -260,7 +274,7 @@ function WithFavorites() {
           {...now}
           closed={closed}
           here={here}
-          off={usualOff}
+          off={off}
           portraitOf={(name) => onShift.find((one) => one.name === name)?.portrait ?? null}
           onFold={(id, isClosed) => {
             setClosed((was) => new Set(isClosed ? [...was, id] : [...was].filter((one) => one !== id)))
@@ -270,15 +284,21 @@ function WithFavorites() {
             send('move', move)
             setNow((all) => afterMove(all.favorites, all.folders, move))
           }}
+          isAddingFolder={folder.isSaving}
+          folderRefused={folder.refused}
           onNewFolder={(name, then) => {
             send('folder', name)
-            if (how !== 'yes') return
-            setNow((all) => ({ ...all, folders: [...all.folders, { id: 10 + all.folders.length, name, position: 99 }] }))
-            then()
+            const lands = () => {
+              setFolder({ isSaving: false })
+              setNow((all) => ({ ...all, folders: [...all.folders, { id: 10 + all.folders.length, name, position: 99 }] }))
+              then()
+            }
+            if (how === 'yes') lands()
+            else setFolder(how === 'saving' ? { isSaving: true, lands } : { isSaving: false, refused: 'The disk of this Mac is full.' })
           }}
         />
       }
-      onShift={<OnShiftLine agents={onShift} />}
+      onShift={<OnShiftLine agents={agents} />}
     />
   )
   return (
@@ -287,7 +307,7 @@ function WithFavorites() {
         title={
           <span className="yours-title">
             Needs me today
-            <FavoriteStar name="Needs me today" isOn={isStarred} off={usualOff} onChange={(isOn) => { send('star', isOn); setStarred(isOn) }} />
+            <FavoriteStar name="Needs me today" isOn={isStarred} off={off} onChange={(isOn) => { send('star', isOn); setStarred(isOn) }} />
           </span>
         }
       />
@@ -300,7 +320,9 @@ function FieldsOfTeam() {
   const [all, setAll] = useState<readonly OwnField[]>(from.has('none') ? [] : from.has('all') ? [...fields, ...moreFields] : fields)
   const used: Record<number, number> = { 1: 14, 2: 15, 3: 7, 4: 4, 5: 3, 6: 1 }
   const change = (id: number, more: Partial<OwnField>) => { setAll((now) => now.map((one) => (one.id === id ? { ...one, ...more } : one))) }
+  const { off, away } = useAway()
   useOthers({
+    away,
     drop: (id: number) => { setAll((now) => now.filter((one) => one.id !== id)) },
     name: (id: number, name: string) => { change(id, { name }) },
   })
@@ -312,7 +334,7 @@ function FieldsOfTeam() {
         tabs={tabs.map(([id, name]) => ({ id, name, href: `#${id}` }))}
         page="fields"
         fields={all}
-        off={usualOff}
+        off={off}
         used={(id) => used[id] ?? 0}
         issuesOf={(id) => `#issues-${String(id)}`}
         onAdd={() => { send('add') }}
@@ -353,8 +375,13 @@ function Looks() {
   const [part, setPart] = useState<AppearancePart>(parts.find((one) => one === from.get('part')) ?? 'colors')
   const [refused, setRefused] = useState<readonly BadFont[]>([])
   const [isLeft, setLeft] = useState(false)
+  const [isKeeping, setKeeping] = useState(false)
+  const [isAdding, setAdding] = useState(false)
+  const { off, away } = useAway()
   const icons = useWholeLook(worn ?? look, own)
   useOthers({
+    away,
+    adding: (is: boolean) => { setAdding(is) },
     look: (to: WholeLook) => { setLook((now) => ({ ...now, ...to })) },
     fail: () => { setSaving('failed') },
     nameLook: (id: number, name: string) => { setSaved((now) => now.map((one) => (one.id === id ? { ...one, name } : one))) },
@@ -386,13 +413,16 @@ function Looks() {
           }}
           onSave={(name, to, then) => {
             send('save', name, to)
-            if (how !== 'yes') return
+            if (how !== 'yes') {
+              setKeeping(true)
+              return
+            }
             setSaved((now) => [...now, { id: 100 + now.length, name, look: to }])
             setOn(100 + saved.length)
             setLook((now) => ({ ...to, mode: now.mode }))
             then()
           }}
-          isSaving={how === 'saving'}
+          isSaving={isKeeping}
           onName={(id, name, was) => {
             send('name', id, name, was)
             setSaved((now) => now.map((one) => (one.id === id ? { ...one, name } : one)))
@@ -419,7 +449,8 @@ function Looks() {
               .catch(() => { setRefused(files.map(({ name: file }) => ({ file, why: 'It is called a font, but there is none in it. It may be damaged. Try to get it again.' }))) })
           }}
           fontRefused={refused}
-          off={usualOff}
+          isAddingFont={isAdding}
+          off={off}
         />}
       </Around>
       <Toasts />
@@ -487,7 +518,8 @@ function QuickKeysHere() {
   const [isOpen, setOpen] = useState(false)
   const [tried, setTried] = useState<QuickKeysProps['tried']>(null)
   const mac = useRef<PressedKeys>(null)
-  useOthers({ says: (says: Tried) => { setTried((now) => (mac.current ? { keys: mac.current, says } : now && { ...now, says })) } })
+  const { off: whyOff } = useAway()
+  useOthers({ close: () => { setOpen(false) }, says: (says: Tried) => { setTried((now) => (mac.current ? { keys: mac.current, says } : now && { ...now, says })) } })
   const close = () => {
     setOpen(false)
     setTried(null)
@@ -501,17 +533,17 @@ function QuickKeysHere() {
     <Around>
       <Preferences
         saving="saved"
-        name={{ value: 'Sam', onChange: () => undefined, saveTyped: () => undefined, saveShown: () => undefined, reset: () => undefined, isWritten: false }}
+        name={{ value: 'Owner', onChange: () => undefined, saveTyped: () => undefined, saveShown: () => undefined, reset: () => undefined, isWritten: false }}
         atLogin={false}
         onAtLogin={() => undefined}
-        quick={<QuickShortcut keys={keys} onChange={() => { setOpen(true) }} onNone={off('none')} off={usualOff} />}
+        quick={<QuickShortcut keys={keys} onChange={() => { setOpen(true) }} onNone={off('none')} off={whyOff} />}
         non={{ path: '~/.local/bin/non', works: true }}
         onMoveNon={() => undefined}
         tells={[]}
         onTell={() => undefined}
         mac="allowed"
         onMac={() => undefined}
-        off={usualOff}
+        off={whyOff}
       />
       <QuickKeys
         isOpen={isOpen}

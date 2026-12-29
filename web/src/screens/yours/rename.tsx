@@ -1,8 +1,9 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { use, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Field } from '../../parts/field.tsx'
 import { Keys } from '../../parts/keys.tsx'
 import { Words } from '../../parts/long-words.tsx'
+import { AllOff } from '../../parts/off.tsx'
 import { toast } from '../../parts/toast.tsx'
 
 interface RenameProps {
@@ -16,11 +17,15 @@ interface RenameProps {
   onName: (name: string, from: string) => void
   /** With Esc, or because nothing was changed. */
   onClose: () => void
+  /** The server is away. Then nothing is saved, and the words wait here until it is back. */
+  off?: string | undefined
 }
 
 /** Another name, written where the old one stands. Enter saves it, Esc leaves it as it was. If the
     field is left with a press elsewhere, that saves it too: nothing typed is lost without a word. */
-export function Rename({ name, taken, what, onName, onClose }: RenameProps) {
+export function Rename({ name, taken, what, onName, onClose, off: own }: RenameProps) {
+  const around = use(AllOff)
+  const off = own ?? around
   const [text, setText] = useState(name)
   /** The name that stood there. Somebody else can give it another one meanwhile. */
   const [seen, setSeen] = useState(name)
@@ -65,8 +70,9 @@ export function Rename({ name, taken, what, onName, onClose }: RenameProps) {
         if (event.key !== 'Enter' && event.key !== 'Escape') return
         event.preventDefault()
         event.stopPropagation()
-        if (event.key === 'Enter') save()
-        else {
+        if (event.key === 'Enter') {
+          if (off === undefined) save()
+        } else {
           isOver.current = true
           onClose()
         }
@@ -79,9 +85,10 @@ export function Rename({ name, taken, what, onName, onClose }: RenameProps) {
         autoFocus
         inputRef={selectAll}
         value={text}
+        off={off}
         onChange={setText}
         onBlur={() => {
-          if (isOver.current || save()) return
+          if (isOver.current || off !== undefined || save()) return
           isOver.current = true
           toast({ text: `“${name}” keeps its name`, note: error ?? '' })
           onClose()

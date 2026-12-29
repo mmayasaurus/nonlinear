@@ -26,6 +26,8 @@ interface ReactionsProps {
 export function Reactions({ about, marks, all, onReact, onTakeBack, refused }: ReactionsProps) {
   const [isOpen, setOpen] = useState(false)
   const [says, setSays] = useState('')
+  /** What was tried here last. A no is about that. */
+  const [tried, setTried] = useState<'add' | 'take back'>('add')
   // One that is taken back goes: the next one gets the focus as a line, and never a button.
   const list = useNextLine()
   const add = useRef<HTMLButtonElement>(null)
@@ -34,6 +36,7 @@ export function Reactions({ about, marks, all, onReact, onTakeBack, refused }: R
   const turn = (emoji: string) => {
     const its = marks.find((one) => one.emoji === emoji)
     if (its?.isGoing) return
+    setTried(its ? 'take back' : 'add')
     if (its) onTakeBack(emoji)
     else onReact(emoji)
     setSays(its ? `${nameOf(emoji)} taken back` : `${nameOf(emoji)} added`)
@@ -81,7 +84,7 @@ export function Reactions({ about, marks, all, onReact, onTakeBack, refused }: R
           </Popup>
         </li>
       </ul>
-      <Refused what="Not added.">{refused}</Refused>
+      <Refused what={tried === 'add' ? 'Not added.' : 'Not taken back.'}>{refused}</Refused>
       <p role="status" className="unseen">{refused === undefined && says}</p>
     </div>
   )
