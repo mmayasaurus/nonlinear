@@ -464,6 +464,8 @@ test('once the server has it, it is no draft any more, and neither if what was t
   expect(await drafts(page)).toEqual(['TST-14 title: Mine'])
   await page.getByRole('button', { name: 'Keep what’s there' }).click()
   await expect.poll(() => drafts(page)).toEqual([])
+  // And nothing was sent for that, not even an empty change.
+  expect(await sent(page)).toEqual([['TST-14 title "Typed"']])
 })
 
 test('words in an open cell are still there after somebody scrolled far away and back', async ({ page }) => {
