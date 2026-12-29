@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tests check-private.sh and check-names.sh on throwaway repositories with
-# made-up words. It never reads the real word list.
+# Tests check-private.sh, check-names.sh and rust-part.sh on throwaway
+# repositories with made-up words. It never reads the real word list.
 set -euo pipefail
 
 scripts="$(cd "$(dirname "$0")" && pwd)"
@@ -1018,6 +1018,215 @@ commit "Note"
 push origin main
 expect "a broken default list refuses the push" 1 "$cannot_read"
 received_nothing
+
+# --- rust-part.sh and workflow guards
+
+# A throwaway repository with the workspace crate layout and both workflows.
+new_parts_repo() {
+  cases=$((cases + 1))
+  repo="$tmp/case$cases/repo"
+  mkdir -p "$repo/scripts" "$repo/.github/workflows"
+  if [ -f "$scripts/rust-part.sh" ]; then
+    cp "$scripts/rust-part.sh" "$repo/scripts/"
+  fi
+  local crate
+  for crate in app carrier carry-kit core linear non proof server wire; do
+    mkdir -p "$repo/crates/$crate"
+    printf '[package]\nname = "%s"\n' "$crate" >"$repo/crates/$crate/Cargo.toml"
+  done
+  mkdir -p \
+    "$repo/crates/app/tests" \
+    "$repo/crates/carry-kit/tests" \
+    "$repo/crates/core/tests" \
+    "$repo/crates/linear/tests" \
+    "$repo/crates/non/tests" \
+    "$repo/crates/proof/tests" \
+    "$repo/crates/server/tests" \
+    "$repo/crates/wire/tests"
+  : >"$repo/crates/app/tests/rules.rs"
+  : >"$repo/crates/carry-kit/tests/kit.rs"
+  : >"$repo/crates/core/tests/alpha.rs"
+  : >"$repo/crates/core/tests/beta.rs"
+  : >"$repo/crates/core/tests/gamma.rs"
+  : >"$repo/crates/linear/tests/ask.rs"
+  : >"$repo/crates/non/tests/cli.rs"
+  : >"$repo/crates/proof/tests/crash.rs"
+  : >"$repo/crates/server/tests/alpha.rs"
+  : >"$repo/crates/server/tests/beta.rs"
+  : >"$repo/crates/wire/tests/json.rs"
+  local matrix='        part: [core-1, core-2, server-1, server-2, non, proof, rest]'
+  printf '%s\n' "$matrix" >"$repo/.github/workflows/ci.yml"
+  printf '%s\n' "$matrix" >"$repo/.github/workflows/try.yml"
+}
+
+parts_check() {
+  status=0
+  out="$(cd "$repo" && /bin/bash scripts/rust-part.sh "$@" 2>&1)" || status=$?
+}
+
+new_parts_repo
+parts_check --check
+expect "rust-part.sh --check passes on a matching layout" 0
+
+# Adding new integration tests lands them in a part without changing any list.
+: >"$repo/crates/core/tests/delta.rs"
+: >"$repo/crates/server/tests/gamma.rs"
+mkdir -p "$repo/crates/carrier/tests"
+: >"$repo/crates/carrier/tests/one.rs"
+parts_check --check
+expect "new test files are picked up automatically" 0
+
+# A part split that duplicates and drops test files is refused.
+new_parts_repo
+sed 's/core-2)   half_files crates\/core\/tests 1/core-2)   half_files crates\/core\/tests 0/' \
+  "$repo/scripts/rust-part.sh" >"$repo/scripts/rust-part.sh.tmp"
+mv "$repo/scripts/rust-part.sh.tmp" "$repo/scripts/rust-part.sh"
+parts_check --check
+[ "$status" -eq 1 ] || fail "duplicated or dropped test files must fail (wanted exit 1)"
+
+# A brand-new crate that is not in any part is refused.
+new_parts_repo
+mkdir -p "$repo/crates/extra/tests"
+printf '[package]\nname = "extra"\n' >"$repo/crates/extra/Cargo.toml"
+: >"$repo/crates/extra/tests/one.rs"
+parts_check --check
+[ "$status" -eq 1 ] || fail "a crate outside the seven parts must fail (wanted exit 1)"
+
+# A workflow that drops a part from its matrix is refused.
+new_parts_repo
+printf '        part: [core-1, core-2, server-1, non, proof, rest]\n' >"$repo/.github/workflows/ci.yml"
+parts_check --check
+[ "$status" -eq 1 ] || fail "ci.yml missing a part must fail (wanted exit 1)"
+
+new_parts_repo
+printf '        part: [core-1, core-2, server-1, server-2, non, rest]\n' >"$repo/.github/workflows/try.yml"
+parts_check --check
+[ "$status" -eq 1 ] || fail "try.yml missing a part must fail (wanted exit 1)"
+
+# An unknown part name exits 2.
+new_parts_repo
+parts_check bogus
+[ "$status" -eq 2 ] || fail "an unknown part name must fail (wanted exit 2)"
+
+# Check the real repository's workflows and seven Rust parts.
+root="$(cd "$scripts/.." && pwd)"
+status=0
+out="$(cd "$root" && /bin/bash scripts/rust-part.sh --check 2>&1)" || status=$?
+expect "real repository passes rust-part.sh --check" 0
+
+for wf in "$root/.github/workflows/ci.yml" "$root/.github/workflows/try.yml"; do
+  if ! grep -qF 'scripts/rust-part.sh "${{ matrix.part }}"' "$wf"; then
+    status=1; out="$wf"
+    fail "$wf must call scripts/rust-part.sh"
+  fi
+  bad_uses="$(grep -E '^[[:space:]]*-?[[:space:]]*uses:' "$wf" | grep -vE '@[0-9a-f]{40}([[:space:]]|#|$)' || true)"
+  if [ -n "$bad_uses" ]; then
+    status=1; out="$bad_uses"
+    fail "$wf must pin every action to a 40-hex commit SHA"
+  fi
+done
+
+ci="$root/.github/workflows/ci.yml"
+if ! grep -qF "always() && (needs.guards.result != 'success' || needs.guards.outputs.papers != 'true')" "$ci" ||
+   ! grep -qF "if: needs.guards.result != 'success'" "$ci"; then
+  status=1; out="licenses guard missing"
+  fail "ci.yml must fail licenses when guards fails"
+fi
+if ! grep -qF "cancel-in-progress: true" "$ci"; then
+  status=1; out="cancel-in-progress not true"
+  fail "ci.yml must cancel older runs on both pull requests and main"
+fi
+if ! grep -qF "scripts/rust-part.sh --check" "$ci"; then
+  status=1; out="rust-part.sh --check missing"
+  fail "ci.yml must run scripts/rust-part.sh --check in guards"
+fi
+
+# --- install-webkit.sh
+
+for wf in "$root/.github/workflows/ci.yml" "$root/.github/workflows/try.yml"; do
+  if ! grep -qF '../scripts/install-webkit.sh' "$wf"; then
+    status=1; out="$wf"
+    fail "$wf must call ../scripts/install-webkit.sh"
+  fi
+  if grep -qF 'npx playwright install' "$wf"; then
+    status=1; out="$wf"
+    fail "$wf must not duplicate npx playwright install"
+  fi
+done
+
+if [ ! -x "$scripts/install-webkit.sh" ]; then
+  status=1; out="missing"
+  fail "scripts/install-webkit.sh must exist and be executable"
+else
+  webkit_dir="$tmp/webkit"
+  mkdir -p "$webkit_dir"
+
+  # Succeeds on the first try.
+  cat >"$webkit_dir/ok.sh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >"$WEBKIT_ARGS"
+EOF
+  chmod +x "$webkit_dir/ok.sh"
+  status=0
+  out="$(WEBKIT_ARGS="$webkit_dir/args" INSTALL_WEBKIT_CMD="$webkit_dir/ok.sh" \
+    INSTALL_WEBKIT_SECONDS=30 INSTALL_WEBKIT_WAIT=0 RUNNER_OS=Linux \
+    /bin/bash "$scripts/install-webkit.sh" 2>&1)" || status=$?
+  expect "install-webkit.sh succeeds on try 1" 0
+  [ "$(cat "$webkit_dir/args")" = "install --with-deps webkit" ] ||
+    fail "install-webkit.sh on Linux must pass --with-deps"
+
+  # On macOS it omits --with-deps and works without GNU timeout on PATH.
+  status=0
+  out="$(PATH=/usr/bin:/bin WEBKIT_ARGS="$webkit_dir/args-mac" INSTALL_WEBKIT_CMD="$webkit_dir/ok.sh" \
+    INSTALL_WEBKIT_SECONDS=30 INSTALL_WEBKIT_WAIT=0 RUNNER_OS=macOS \
+    /bin/bash "$scripts/install-webkit.sh" 2>&1)" || status=$?
+  expect "install-webkit.sh succeeds on macOS without timeout" 0
+  [ "$(cat "$webkit_dir/args-mac")" = "install webkit" ] ||
+    fail "install-webkit.sh on macOS must omit --with-deps"
+
+  # Succeeds on try 2 after try 1 hangs past the per-try limit (fallback timer path).
+  cat >"$webkit_dir/flaky.sh" <<'EOF'
+#!/usr/bin/env bash
+n=0
+[ -f "$WEBKIT_COUNT" ] && n="$(cat "$WEBKIT_COUNT")"
+n=$((n + 1))
+printf '%s\n' "$n" >"$WEBKIT_COUNT"
+if [ "$n" -eq 1 ]; then
+  sleep 30
+fi
+EOF
+  chmod +x "$webkit_dir/flaky.sh"
+  rm -f "$webkit_dir/count"
+  began=$SECONDS
+  status=0
+  out="$(PATH=/usr/bin:/bin WEBKIT_COUNT="$webkit_dir/count" INSTALL_WEBKIT_CMD="$webkit_dir/flaky.sh" \
+    INSTALL_WEBKIT_SECONDS=2 INSTALL_WEBKIT_GRACE=1 INSTALL_WEBKIT_WAIT=0 RUNNER_OS=macOS \
+    /bin/bash "$scripts/install-webkit.sh" 2>&1)" || status=$?
+  [ "$status" -eq 0 ] || fail "install-webkit.sh must retry after a timeout and succeed"
+  [ "$(cat "$webkit_dir/count")" = "2" ] || fail "install-webkit.sh should have succeeded on try 2"
+  # What the first try had started ends with it, or its `sleep` would keep the output open.
+  [ $((SECONDS - began)) -lt 20 ] || fail "install-webkit.sh must end everything that a try started"
+
+  # After 3 failing tries it fails with a plain sentence blaming the download.
+  cat >"$webkit_dir/fail.sh" <<'EOF'
+#!/usr/bin/env bash
+n=0
+[ -f "$WEBKIT_COUNT" ] && n="$(cat "$WEBKIT_COUNT")"
+n=$((n + 1))
+printf '%s\n' "$n" >"$WEBKIT_COUNT"
+exit 1
+EOF
+  chmod +x "$webkit_dir/fail.sh"
+  rm -f "$webkit_dir/count-fail"
+  status=0
+  out="$(WEBKIT_COUNT="$webkit_dir/count-fail" INSTALL_WEBKIT_CMD="$webkit_dir/fail.sh" \
+    INSTALL_WEBKIT_SECONDS=30 INSTALL_WEBKIT_WAIT=0 RUNNER_OS=Linux \
+    /bin/bash "$scripts/install-webkit.sh" 2>&1)" || status=$?
+  [ "$status" -eq 1 ] || fail "install-webkit.sh must exit 1 after 3 failed tries"
+  [ "$(cat "$webkit_dir/count-fail")" = "3" ] || fail "install-webkit.sh must try 3 times"
+  grep -qF "download failed" <<<"$out" ||
+    fail "install-webkit.sh must say in plain words that the download failed"
+fi
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures guard test(s) failed."

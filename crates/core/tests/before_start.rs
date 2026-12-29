@@ -5,7 +5,7 @@
 use std::fs::{self, Permissions};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
-use std::process::{self, Command};
+use std::process::Command;
 use std::sync::{Arc, Barrier};
 use std::thread;
 use std::time::{Duration, SystemTime};
@@ -774,11 +774,14 @@ fn a_text_beside_the_copies_says_how_to_use_them() {
 #[test]
 fn a_text_that_cant_be_written_stops_nothing() {
     let (_dir, folder) = cut_off();
+    // Keep copy 1 without changing the database, then remove the text and close `before-start`
+    // so the next open reuses copy 1 and fails to write the text.
+    drop(open(&folder).unwrap());
     let copies = folder.join("before-start");
-    fs::create_dir(&copies).unwrap();
-    no_new_files(&copies, "+a");
-    let found = is_cut_off_again(&folder);
-    no_new_files(&copies, "-a");
+    fs::remove_file(copies.join(READ_ME)).unwrap();
+    fs::set_permissions(&copies, Permissions::from_mode(0o500)).unwrap();
+    let found = open(&folder).unwrap().found().clone();
+    fs::set_permissions(&copies, Permissions::from_mode(0o700)).unwrap();
     assert_eq!(found.copy, kept(1).copy);
     let why = found.no_text.unwrap();
     assert!(why.contains("Permission denied"), "{why}");
@@ -940,7 +943,8 @@ fn a_notice_points_to_the_text_if_that_is_there() {
         if !has_a_copy {
             no_number_is_left(&copies);
         } else if !has_the_text {
-            no_new_files(&copies, "+a");
+            // A folder in its place stops the text from being written and isn't taken for it.
+            fs::create_dir(copies.join(READ_ME)).unwrap();
         }
         let store = open(&folder).unwrap();
         store.start_worked().unwrap();
@@ -972,13 +976,6 @@ fn a_notice_points_to_the_text_if_that_is_there() {
             "{what}: {said}"
         );
     }
-}
-
-/// Folders can be made in there then, but no files.
-fn no_new_files(folder: &Path, how: &str) {
-    let mut chmod = Command::new("/bin/chmod");
-    let changed = chmod.args([how, "everyone deny add_file"]).arg(folder);
-    assert!(changed.status().unwrap().success());
 }
 
 /// What the owner is told starts with one of these, and nothing else does.
@@ -1519,13 +1516,29 @@ fn a_refusal_names_only_what_there_is_to_go_back_to() {
 }
 
 /// The names of the files that are open in this folder, each as often as it is open.
+#[cfg(target_os = "macos")]
 fn open_files(folder: &Path) -> Vec<String> {
     let mut list = Command::new("/usr/sbin/lsof");
-    list.args(["-n", "-P", "-F", "n", "-p", &process::id().to_string()]);
+    list.args(["-n", "-P", "-F", "n", "-p", &std::process::id().to_string()]);
     let list = String::from_utf8(list.output().unwrap().stdout).unwrap();
     let inside = format!("n{}/", folder.display());
     let names = list.lines().filter_map(|line| line.strip_prefix(&inside));
     let mut names: Vec<_> = names.map(str::to_owned).collect();
+    names.sort();
+    names
+}
+
+#[cfg(not(target_os = "macos"))]
+fn open_files(folder: &Path) -> Vec<String> {
+    let mut names = Vec::new();
+    for entry in fs::read_dir("/proc/self/fd").unwrap().flatten() {
+        let Ok(target) = fs::read_link(entry.path()) else {
+            continue;
+        };
+        if let Ok(rest) = target.strip_prefix(folder) {
+            names.push(rest.to_string_lossy().into_owned());
+        }
+    }
     names.sort();
     names
 }

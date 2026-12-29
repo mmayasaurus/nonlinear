@@ -11,7 +11,6 @@ use std::io::{self, ErrorKind};
 use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -588,11 +587,12 @@ fn what_stays_written_down_isnt_told_again() {
     let taken = TcpListener::bind("127.0.0.1:0").unwrap();
     let refused = Running::begin_on(&place.top, taken.local_addr().unwrap().port());
     assert_eq!(refused.ends().0, Some(1));
+    let copies = place.data.join("before-start");
     let note = place.data.join(TO_TELL);
-    flag("uchg", &note);
+    fs::set_permissions(&copies, Permissions::from_mode(0o500)).unwrap();
     let server = Running::start(&place.top);
     let (first, was) = the_notice_about_missing_work(&server);
-    let failed = "forgetting what the owner has been told failed: Operation not permitted";
+    let failed = "forgetting what the owner has been told failed: Permission denied";
     let heard = &server.heard;
     assert_eq!(heard.matches(failed).count(), 1, "{heard}");
     let (_, asks) = server.ask(json!("ask_list"));
@@ -601,7 +601,7 @@ fn what_stays_written_down_isnt_told_again() {
     let (code, said) = server.ends();
     assert_eq!(code, Some(0), "{said}");
     assert!(!said.contains("forgetting"), "{said}");
-    flag("nouchg", &note);
+    fs::set_permissions(&copies, Permissions::from_mode(0o700)).unwrap();
 
     let server = Running::start(&place.top);
     let heard = &server.heard;
@@ -616,23 +616,11 @@ fn what_stays_written_down_isnt_told_again() {
     assert_eq!(server.ask(json!("ask_list")).1, now);
 }
 
-/// Sets a flag of a file, or takes it away.
-fn flag(flag: &str, file: &Path) {
-    let mut change = Command::new("/usr/bin/chflags");
-    assert!(change.arg(flag).arg(file).status().unwrap().success());
-}
-
-/// Folders can be made beside the copies then, but no files.
+/// Nothing can be written beside the copies then.
 fn no_files_beside_the_copies(place: &Place) {
     let copies = place.data.join("before-start");
     fs::create_dir(&copies).unwrap();
-    no_new_files_in(&copies);
-}
-
-fn no_new_files_in(folder: &Path) {
-    let mut chmod = Command::new("/bin/chmod");
-    let changed = chmod.args(["+a", "everyone deny add_file"]).arg(folder);
-    assert!(changed.status().unwrap().success());
+    fs::set_permissions(&copies, Permissions::from_mode(0o500)).unwrap();
 }
 
 /// Each try would keep another copy if it had saved anything before it is refused, and use up
@@ -642,7 +630,10 @@ fn a_start_that_can_write_no_files_is_refused_before_it_saves_anything() {
     let place = Place::new();
     let (server, id, all) = at_work(&place.top);
     drop(server);
-    no_new_files_in(&place.data);
+    // `before-start` stays writable so the first try can keep a copy, while the data folder
+    // itself refuses any new file such as `keys.json`.
+    fs::create_dir(place.data.join("before-start")).unwrap();
+    fs::set_permissions(&place.data, Permissions::from_mode(0o500)).unwrap();
     let before = both(&place.data);
     for _ in 0..3 {
         let (code, said) = Running::begin(&place.top).ends();
@@ -651,8 +642,7 @@ fn a_start_that_can_write_no_files_is_refused_before_it_saves_anything() {
         assert!(both(&place.data) == before, "{said}");
         assert_eq!(place.copies().len(), 1, "{said}");
     }
-    let mut chmod = Command::new("/bin/chmod");
-    assert!(chmod.arg("-N").arg(&place.data).status().unwrap().success());
+    fs::set_permissions(&place.data, Permissions::from_mode(0o700)).unwrap();
     assert_eq!(Running::start(&place.top).said_on(&id), all);
 }
 
@@ -1004,22 +994,19 @@ const TOO_SLOW: &str = "What went wrong: The disk took too long.";
 /// that work may be missing. Whoever reads that finds here why.
 #[test]
 fn an_address_that_stays_after_a_stop_is_a_line_in_the_log() {
-    for (can_be_read, why) in [
-        (true, "Operation not permitted"),
-        (false, "It can't be read."),
-    ] {
+    for (can_be_read, why) in [(true, "Permission denied"), (false, "It can't be read.")] {
         let place = Place::new();
         let (server, id, all) = at_work(&place.top);
         let address = place.data.join("server.json");
         if can_be_read {
-            flag("uchg", &address);
+            fs::set_permissions(&place.data, Permissions::from_mode(0o500)).unwrap();
         } else {
             fs::set_permissions(&address, Permissions::from_mode(0o000)).unwrap();
         }
         server.ask_to_stop();
         let (code, said) = server.ends();
         if can_be_read {
-            flag("nouchg", &address);
+            fs::set_permissions(&place.data, Permissions::from_mode(0o700)).unwrap();
         }
         assert_eq!(code, Some(0), "{said}");
         let words = "server.json couldn't be taken away. If it stays, the next start will say \
@@ -1110,9 +1097,17 @@ fn a_text_that_cant_be_written_is_a_line_in_the_log() {
     let place = Place::new();
     let (server, _, _) = at_work(&place.top);
     drop(server);
-    no_files_beside_the_copies(&place);
+    // A refused start keeps copy 1 without touching the database; removing the text and
+    // closing `before-start` then lets the next start reuse copy 1 and fail to write the text.
+    let taken = TcpListener::bind("127.0.0.1:0").unwrap();
+    let refused = Running::begin_on(&place.top, taken.local_addr().unwrap().port());
+    assert_eq!(refused.ends().0, Some(1));
+    let copies = place.data.join("before-start");
+    fs::remove_file(copies.join("READ ME.txt")).unwrap();
+    fs::set_permissions(&copies, Permissions::from_mode(0o500)).unwrap();
 
     let server = Running::start(&place.top);
+    fs::set_permissions(&copies, Permissions::from_mode(0o700)).unwrap();
     let heard = &server.heard;
     let failed = "writing the text beside the copies failed: Permission denied";
     assert_eq!(heard.matches(failed).count(), 1, "{heard}");
