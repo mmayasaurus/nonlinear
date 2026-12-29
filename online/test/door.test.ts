@@ -1,8 +1,9 @@
-import { SELF, reset, runInDurableObject } from "cloudflare:test";
+import { SELF, env, reset, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import headersRaw from "../public/_headers?raw";
 import redirectsRaw from "../public/_redirects?raw";
 import assetsIgnoreRaw from "../public/.assetsignore?raw";
+import worker from "../src/worker";
 import wranglerRaw from "../wrangler.jsonc?raw";
 import workerSrc from "../src/worker.ts?raw";
 import boxesSrc from "../src/boxes.ts?raw";
@@ -455,6 +456,46 @@ describe("door: auth, 404 shape, CORS, about, headers and hygiene", () => {
     expect(nowhere.status).toBe(404);
   });
 
+  it("a_wrong_call_at_a_file_gets_the_404_that_everybody_gets", async () => {
+    const nowhere = await snapshot(await SELF.fetch(`${URL_BASE}/v1/nothing`));
+    // It stands for Cloudflare's part, which says yes to everything here. The kit has real files.
+    const asked: string[] = [];
+    const files = {
+      fetch: async (request: Request) => {
+        asked.push(`${request.method} ${new URL(request.url).pathname}`);
+        return new URL(request.url).pathname === "/moved"
+          ? new Response(null, { status: 307, headers: { location: "/" } })
+          : new Response("file");
+      },
+    } as unknown as Fetcher;
+    const call = (method: string, path: string) =>
+      worker.fetch(new Request(`${URL_BASE}${path}`, { method }) as never, {
+        ...env,
+        ASSETS: files,
+      });
+    for (const [method, path] of [
+      ["POST", "/"],
+      ["PUT", "/logo.svg"],
+      ["DELETE", "/"],
+      ["OPTIONS", "/"],
+      ["GET", "/logo%2Esvg"],
+      ["GET", "/assets//index-a1.js"],
+      ["GET", "/.hidden"],
+      ["GET", "/a/.b/c"],
+    ] as const) {
+      expect(await snapshot(await call(method, path)), `${method} ${path}`).toEqual(nowhere);
+    }
+    expect(asked).toEqual([]);
+    expect(await snapshot(await call("GET", "/moved"))).toEqual(nowhere);
+    for (const [method, path] of [
+      ["GET", "/"],
+      ["HEAD", "/logo.svg"],
+      ["GET", "/logo.svg?v=1"],
+    ] as const) {
+      expect((await call(method, path)).status, `${method} ${path}`).toBe(200);
+    }
+  });
+
   it("headers_of_the_apps_files_match_carry_1_and_policy", () => {
     const lines = headersRaw
       .split(/\r?\n/)
@@ -479,7 +520,12 @@ describe("door: auth, 404 shape, CORS, about, headers and hygiene", () => {
       send_metrics: boolean;
       dependencies_instrumentation: { enabled: boolean };
       secrets: { required: string[] };
-      assets: { run_worker_first: string[]; html_handling: string; not_found_handling: string };
+      assets: {
+        run_worker_first: boolean;
+        binding: string;
+        html_handling: string;
+        not_found_handling: string;
+      };
       migrations: Array<{ new_sqlite_classes: string[] }>;
     };
     expect(cfg.observability.enabled).toBe(false);
@@ -487,7 +533,8 @@ describe("door: auth, 404 shape, CORS, about, headers and hygiene", () => {
     expect(cfg.send_metrics).toBe(false);
     expect(cfg.dependencies_instrumentation.enabled).toBe(false);
     expect(cfg.secrets.required).toEqual(["MAC_DOOR"]);
-    expect(cfg.assets.run_worker_first).toEqual(["/v1/*"]);
+    expect(cfg.assets.run_worker_first).toBe(true);
+    expect(cfg.assets.binding).toBe("ASSETS");
     expect(cfg.assets.html_handling).toBe("none");
     expect(cfg.assets.not_found_handling).toBe("none");
     expect(cfg.migrations[0]?.new_sqlite_classes).toEqual(["Boxes"]);

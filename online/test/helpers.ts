@@ -1,4 +1,4 @@
-import { env, runInDurableObject } from "cloudflare:test";
+import { abortAllDurableObjects, env, runInDurableObject } from "cloudflare:test";
 import type { Boxes } from "../src/boxes";
 
 export const HOME_KEY = "a".repeat(64);
@@ -110,6 +110,11 @@ export function unpackBundle<T = Record<string, unknown>>(
 
 export function mainStub(): DurableObjectStub<Boxes> {
   return env.BOXES.get(env.BOXES.idFromName("main"));
+}
+
+/** The object is gone at once, with all that is only in memory, also while a timer runs. */
+export async function hardStop(): Promise<void> {
+  await abortAllDurableObjects();
 }
 
 export async function setClock(ms: number): Promise<void> {

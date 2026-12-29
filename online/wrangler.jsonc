@@ -30,8 +30,9 @@
   ],
   "assets": {
     "directory": "./public",
+    "binding": "ASSETS",
     "html_handling": "none",
     "not_found_handling": "none",
-    "run_worker_first": ["/v1/*"]
+    "run_worker_first": true
   }
 }

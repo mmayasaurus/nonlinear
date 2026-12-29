@@ -1,6 +1,6 @@
-import { SELF, env, evictDurableObject, reset, runInDurableObject } from "cloudflare:test";
+import { SELF, env, reset, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { Boxes, errorResponse, isDayUsedUp } from "../src/boxes";
+import { Boxes, errorResponse, isDayUsedUp, untilNextSave } from "../src/boxes";
 import worker from "../src/worker";
 import {
   HOME_HASH,
@@ -17,6 +17,7 @@ import {
   setClock,
   sha256Hex,
   unpackBundle,
+  hardStop,
   waitUntilWaiting,
 } from "./helpers";
 
@@ -71,6 +72,13 @@ async function putMail(place: string, key: string, frame: Uint8Array) {
     headers: bearer(key),
     body: frame,
   });
+}
+
+async function callsToday(place: string): Promise<number> {
+  const res = await SELF.fetch(`${URL_BASE}/v1/about`, { headers: bearer(HOME_KEY) });
+  expect(res.status).toBe(200);
+  const about = (await res.json()) as { requests_today?: Record<string, number> };
+  return about.requests_today?.[place] ?? 0;
 }
 
 beforeEach(async () => {
@@ -669,7 +677,7 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
     await rEx.arrayBuffer();
 
     // Evict DO (simulates hard restart; memory wiped, SQLite kept).
-    await evictDurableObject(mainStub());
+    await hardStop();
 
     expect(unpackBundle(new Uint8Array(await (await exchange()).arrayBuffer())).frames).toEqual([m2]);
     expect(unpackBundle(new Uint8Array(await (await after(place, key)).arrayBuffer())).frames).toEqual([s1]);
@@ -763,7 +771,7 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
     expect(r2.status).toBe(200);
     await r2.arrayBuffer();
 
-    await evictDurableObject(mainStub());
+    await hardStop();
 
     // After eviction, an old frame below the persisted fresh mark must still be ignored.
     const r3 = await exchange({}, [old1]);
@@ -1013,7 +1021,7 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
     expect(ex1.status).toBe(200);
     await ex1.arrayBuffer();
 
-    await evictDurableObject(mainStub());
+    await hardStop();
 
     // After eviction, home_at, strangers, and requests_today are still there.
     await setClock(t0 + 75_000);
@@ -1051,6 +1059,140 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
       await r.arrayBuffer();
     });
     expect(strangerRows.written).toBe(0);
+  });
+
+  it("counts_are_saved_after_every_hundred_calls", { timeout: 30_000 }, async () => {
+    await setClock(1_800_000_000_000);
+    const place = hex64(1);
+    const key = hex64(0xc3);
+    const hash = await sha256Hex(key);
+    expect((await openBox(place, [{ hash, may: "both" }])).status).toBe(204);
+    const { rows } = await measureRows(async () => {
+      for (let i = 0; i < 250; i++) {
+        expect((await after(place, hex64(0x99))).status).toBe(404);
+        expect((await after(place, key)).status).toBe(200);
+      }
+    });
+    expect(rows.written).toBe(5);
+
+    // Nobody waited and the home made no call: what a hard stop loses is less than a hundred.
+    await hardStop();
+    const down = unpackBundle<{ strangers: number }>(
+      new Uint8Array(await (await exchange()).arrayBuffer()),
+    ).first;
+    const today = await callsToday(place);
+    expect(down.strangers).toBeLessThanOrEqual(250);
+    expect(today).toBeLessThanOrEqual(250);
+    expect(500 - down.strangers - today).toBeLessThan(100);
+  });
+
+  it("the_last_few_calls_are_saved_before_it_may_rest", async () => {
+    await setClock(1_800_000_000_000);
+    const place = hex64(1);
+    const key = hex64(0xc4);
+    const hash = await sha256Hex(key);
+    expect((await openBox(place, [{ hash, may: "both" }])).status).toBe(204);
+    await runInDurableObject(mainStub(), (obj) => {
+      obj.saveDelay = () => 50;
+    });
+    for (let i = 0; i < 3; i++) {
+      expect((await after(place, hex64(0x99))).status).toBe(404);
+      expect((await after(place, key)).status).toBe(200);
+    }
+    // Nobody calls any more. A sleep can only come after the timer: the kit waits for a real one.
+    const saved = () =>
+      runInDurableObject(mainStub(), (_obj, state) =>
+        state.storage.sql.exec<{ strangers: number; reqs: string }>("SELECT * FROM meta").toArray(),
+      );
+    await expect
+      .poll(saved)
+      .toMatchObject([{ strangers: 3, reqs: JSON.stringify({ [place]: 3 }) }]);
+    await hardStop();
+    expect(await callsToday(place)).toBe(3);
+    const down = await (await exchange()).arrayBuffer();
+    expect(unpackBundle<{ strangers: number }>(new Uint8Array(down)).first.strangers).toBe(3);
+  });
+
+  it("saving_counts_has_a_bound_that_strangers_cant_pass", { timeout: 30_000 }, async () => {
+    const t0 = 1_800_000_000_000;
+    // By the timer: never sooner than a minute after the last save, whatever the clock says.
+    expect(untilNextSave(-Infinity, t0)).toBe(5_000);
+    expect(untilNextSave(t0 - 11_000, t0)).toBe(49_000);
+    expect(untilNextSave(t0 - 58_000, t0)).toBe(5_000);
+    expect(untilNextSave(t0 + DAY, t0)).toBe(60_000);
+
+    // By the hundred: a thousand times a day at most, also over a sleep, and anew the next day.
+    await setClock(t0);
+    const place = hex64(1);
+    expect((await openBox(place, [])).status).toBe(204);
+    const strangers = (count: number) =>
+      measureRows(async () => {
+        for (let i = 0; i < count; i++) {
+          expect((await after(place, hex64(0x99))).status).toBe(404);
+        }
+      });
+    await runInDurableObject(mainStub(), (obj) => {
+      obj.daySaves = 998;
+    });
+    expect((await strangers(100)).rows.written).toBe(1);
+    await hardStop();
+    await setClock(t0);
+    expect((await strangers(500)).rows.written).toBe(1);
+    await setClock(t0 + DAY);
+    expect((await strangers(300)).rows.written).toBeGreaterThanOrEqual(2);
+  });
+
+  it("the_time_of_the_homes_last_call_is_never_a_minute_behind", { timeout: 30_000 }, async () => {
+    const t0 = 1_800_000_000_000;
+    const place = hex64(1);
+    const key = hex64(0xc5);
+    const hash = await sha256Hex(key);
+    await setClock(t0);
+    expect((await openBox(place, [{ hash, may: "both" }])).status).toBe(204);
+    // A phone's call takes each save, and the object sleeps before every call.
+    let behind = 0;
+    for (let minute = 1; minute <= 3; minute++) {
+      const at = t0 + minute * 61_000;
+      await hardStop();
+      await setClock(at);
+      expect((await after(place, key)).status).toBe(200);
+      await hardStop();
+      await setClock(at + 30_000);
+      expect((await exchange()).status).toBe(200);
+      await hardStop();
+      await setClock(at + 45_000);
+      const got = unpackBundle<{ home_at: number }>(
+        new Uint8Array(await (await after(place, key)).arrayBuffer()),
+      );
+      behind = Math.max(behind, at + 30_000 - got.first.home_at);
+    }
+    expect(behind).toBeLessThan(60_000);
+  });
+
+  it("every_place_gets_its_turn_also_if_it_sleeps_each_time", { timeout: 30_000 }, async () => {
+    const key = hex64(0xc6);
+    const hash = await sha256Hex(key);
+    // Spread out as names by chance are. Only four full pieces fit into one answer.
+    const places = ["1", "4", "7", "a", "d"].map((first) => first.padEnd(64, "0"));
+    for (const place of places) {
+      expect((await openBox(place, [{ hash, may: "both" }])).status).toBe(204);
+      for (const n of [1, 2]) {
+        const mail = makeFrameOfSize(makeHead(place, "to_mac", 0, n), PIECE);
+        expect((await putMail(place, key, mail)).status).toBe(200);
+      }
+    }
+    const served = new Set<string>();
+    // Each start misses the last place with a chance of about one in five.
+    for (let i = 0; i < 15 && served.size < places.length; i++) {
+      await hardStop();
+      const { frames } = unpackBundle(new Uint8Array(await (await exchange()).arrayBuffer()));
+      expect(frames.length).toBe(4);
+      for (const frame of frames) {
+        const head = new TextDecoder().decode(frame.subarray(2, 2 + frame[0]! * 256 + frame[1]!));
+        served.add((JSON.parse(head) as { mailbox: string }).mailbox);
+      }
+    }
+    expect([...served].sort()).toEqual(places);
   });
 
   it("database_and_object_faults_return_429_or_503_with_carrier_headers", async () => {
@@ -1097,6 +1239,7 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
     // 3. Around DO call in Worker: generic error -> 503, daily limit error -> 429.
     const makeFakeEnv = (err: Error) => ({
       MAC_DOOR: HOME_HASH,
+      ASSETS: env.ASSETS,
       BOXES: {
         idFromName: () => ({} as DurableObjectId),
         get: () => ({ fetch: async () => { throw err; } }),
@@ -1239,7 +1382,7 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
     expect(rows.written).toBe(1);
 
     // After eviction, that saved meta row is loaded cleanly.
-    await evictDurableObject(mainStub());
+    await hardStop();
     const afterRestart = await exchange();
     expect(afterRestart.status).toBe(200);
     const restartBody = unpackBundle<{ strangers: number }>(
@@ -1320,7 +1463,7 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
     }
 
     // Pass 1: one cold start, then page through while awake (catches setting box.top when more=true).
-    await evictDurableObject(mainStub());
+    await hardStop();
     const awakeReceived: Uint8Array[] = [];
     const awakeMore: boolean[] = [];
     for (let afterN = 0, page = 0; page < 4; page++) {
@@ -1340,7 +1483,7 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
     const received: Uint8Array[] = [];
     const seenMore: boolean[] = [];
     for (let afterN = 0, page = 0; page < 4; page++) {
-      await evictDurableObject(mainStub());
+      await hardStop();
       const res = await after(place, key, afterN === 0 ? 0 : 1, afterN);
       expect(res.status).toBe(200);
       const { first, frames } = unpackBundle<{ more: boolean }>(
@@ -1520,7 +1663,7 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
         }
       });
     });
-    await evictDurableObject(mainStub());
+    await hardStop();
 
     // 4,097th frame is refused with 507 {} and writes 0 rows.
     const { result: resFull, rows } = await measureRows(() =>
@@ -1883,7 +2026,7 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
     await day2Poll2.arrayBuffer();
 
     // Persists across eviction with Day 2's count (2), not Day 1's (5).
-    await evictDurableObject(mainStub());
+    await hardStop();
     await setClock(midnightUtc + 60_000);
     const about2Res = await SELF.fetch(`${URL_BASE}/v1/about`, { headers: bearer(HOME_KEY) });
     expect(about2Res.status).toBe(200);

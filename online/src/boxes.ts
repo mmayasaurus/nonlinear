@@ -3,6 +3,7 @@ import { DurableObject } from "cloudflare:workers";
 export interface Env {
   BOXES: DurableObjectNamespace<Boxes>;
   MAC_DOOR: string;
+  ASSETS: Fetcher;
 }
 
 type DoorPermission = "take" | "put" | "both";
@@ -54,6 +55,7 @@ type MetaRow = {
   day_reqs: number;
   reqs: string;
   saved_at: number;
+  day_saves: number;
 };
 
 const MAX_PIECE_BYTES = 614_400;
@@ -68,6 +70,10 @@ const LOOKING_WINDOW_MS = 30_000;
 const DAY_MS = 86_400_000;
 const AFTER_MIDNIGHT_GRACE_MS = 3 * 3_600_000;
 const META_FLUSH_INTERVAL_MS = 60_000;
+const LEAST_SAVE_DELAY_MS = 5_000;
+// A stranger can bring about this many saves a day and no more, however many calls there are.
+const CALLS_PER_SAVE = 100;
+const CALL_SAVES_PER_DAY = 1_000;
 const BODY_TIMEOUT_MS = 60_000;
 const MAX_WAIT_SECONDS = 60;
 const MAX_SAFE_NUMBER = 9_007_199_254_740_991;
@@ -122,7 +128,8 @@ const CREATE_SCHEMA_SQL = [
   "  day_end INTEGER NOT NULL,",
   "  day_reqs INTEGER NOT NULL,",
   "  reqs TEXT NOT NULL,",
-  "  saved_at INTEGER NOT NULL",
+  "  saved_at INTEGER NOT NULL,",
+  "  day_saves INTEGER NOT NULL",
   ") WITHOUT ROWID",
 ].join("\n");
 
@@ -177,6 +184,17 @@ function compareMarks(left: Mark, right: Mark): number {
 
 function nextMidnightUtc(now: number): number {
   return (Math.floor(now / DAY_MS) + 1) * DAY_MS;
+}
+
+/** How long the object stays awake to save its counts: at most one such save a minute. */
+export function untilNextSave(savedAt: number, now: number): number {
+  const left = savedAt + META_FLUSH_INTERVAL_MS - now;
+  return Math.min(META_FLUSH_INTERVAL_MS, Math.max(LEAST_SAVE_DELAY_MS, left));
+}
+
+function randomHex64(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 export function empty404(): Response {
@@ -518,6 +536,8 @@ export class Boxes extends DurableObject<Env> {
   bodyTimeoutMs = BODY_TIMEOUT_MS;
   dayEnd = 0;
   dayReqs = 0;
+  daySaves = 0;
+  saveDelay = untilNextSave;
 
   private sql: SqlStorage;
   private boxes = new Map<string, BoxState>();
@@ -525,11 +545,18 @@ export class Boxes extends DurableObject<Env> {
   private requestsByPlace = new Map<string, number>();
   private homeAt: number | null = null;
   private strangers = 0;
-  private lastPlace = "";
+  // Where the turns begin is up to chance, so that each place gets one even if every exchange
+  // wakes the object anew.
+  private lastPlace = randomHex64();
   private loaded = false;
   private preserveHigherCounts = false;
   private metaSavedAt = -Infinity;
   private metaDirty = false;
+  private savedHomeAt: number | null = null;
+  private unsavedCalls = 0;
+  // Cloudflare says nothing before an object goes to sleep, and doesn't while a timer runs.
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
+  private lookTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -572,13 +599,14 @@ export class Boxes extends DurableObject<Env> {
     let nextStrangers = 0;
     let nextDayEnd = 0;
     let nextDayReqs = 0;
+    let nextDaySaves = 0;
     let nextMetaSavedAt = -Infinity;
     let nextMetaDirty = false;
     const nextRequestsByPlace = new Map<string, number>();
 
     const meta = this.sql
       .exec<MetaRow>(
-        "SELECT home_at, strangers, day_end, day_reqs, reqs, saved_at FROM meta WHERE id = 1",
+        "SELECT home_at, strangers, day_end, day_reqs, reqs, saved_at, day_saves FROM meta WHERE id = 1",
       )
       .toArray()[0];
     if (meta) {
@@ -586,6 +614,7 @@ export class Boxes extends DurableObject<Env> {
       nextStrangers = meta.strangers;
       nextDayEnd = meta.day_end;
       nextDayReqs = meta.day_reqs;
+      nextDaySaves = meta.day_saves;
       nextMetaSavedAt = meta.saved_at;
       const counts = JSON.parse(meta.reqs) as Record<string, number>;
       for (const [place, count] of Object.entries(counts)) {
@@ -595,6 +624,7 @@ export class Boxes extends DurableObject<Env> {
       }
     }
 
+    const nextSavedHomeAt = nextHomeAt;
     // Keep the higher in-memory counts after a fault even if an earlier reload also failed.
     if (this.preserveHigherCounts) {
       if (this.homeAt !== null && (nextHomeAt === null || this.homeAt > nextHomeAt)) {
@@ -608,6 +638,7 @@ export class Boxes extends DurableObject<Env> {
       if (this.dayEnd > nextDayEnd) {
         nextDayEnd = this.dayEnd;
         nextDayReqs = this.dayReqs;
+        nextDaySaves = this.daySaves;
         nextRequestsByPlace.clear();
         for (const [place, count] of this.requestsByPlace) {
           if (nextBoxes.has(place)) {
@@ -616,6 +647,7 @@ export class Boxes extends DurableObject<Env> {
         }
         nextMetaDirty = true;
       } else if (this.dayEnd === nextDayEnd && this.dayEnd > 0) {
+        nextDaySaves = Math.max(nextDaySaves, this.daySaves);
         if (this.dayReqs > nextDayReqs) {
           nextDayReqs = this.dayReqs;
           nextMetaDirty = true;
@@ -632,9 +664,11 @@ export class Boxes extends DurableObject<Env> {
     this.boxes = nextBoxes;
     this.requestsByPlace = nextRequestsByPlace;
     this.homeAt = nextHomeAt;
+    this.savedHomeAt = nextSavedHomeAt;
     this.strangers = nextStrangers;
     this.dayEnd = nextDayEnd;
     this.dayReqs = nextDayReqs;
+    this.daySaves = nextDaySaves;
     this.metaSavedAt = nextMetaSavedAt;
     this.metaDirty = nextMetaDirty;
     this.preserveHigherCounts = false;
@@ -668,26 +702,72 @@ export class Boxes extends DurableObject<Env> {
     box.mailLoaded = true;
   }
 
-  /** Persists the single meta row at most once per minute, and only on authenticated calls. */
+  /**
+   * Saves the counts on a call with a right key, once a minute. `home_at` has a minute of its own,
+   * so that a phone's calls can't leave it behind.
+   */
   private flushMeta(now: number): void {
-    if (!this.loaded || !this.metaDirty || now - this.metaSavedAt < META_FLUSH_INTERVAL_MS) {
+    const homeBehind = (this.homeAt ?? 0) - (this.savedHomeAt ?? 0) >= META_FLUSH_INTERVAL_MS;
+    if (homeBehind || now - this.metaSavedAt >= META_FLUSH_INTERVAL_MS) {
+      this.saveMeta(now);
+    }
+  }
+
+  private saveMeta(now: number): void {
+    if (!this.loaded || !this.metaDirty) {
       return;
     }
     try {
       this.sql.exec(
-        "INSERT OR REPLACE INTO meta VALUES (1, ?, ?, ?, ?, ?, ?)",
+        "INSERT OR REPLACE INTO meta VALUES (1, ?, ?, ?, ?, ?, ?, ?)",
         this.homeAt,
         this.strangers,
         this.dayEnd,
         this.dayReqs,
         JSON.stringify(Object.fromEntries(this.requestsByPlace)),
         now,
+        this.daySaves,
       );
-      this.metaSavedAt = now;
-      this.metaDirty = false;
     } catch {
       // Leave metaDirty true and metaSavedAt unchanged so finished work still answers ok and
       // the next call retries writing the meta row.
+      return;
+    }
+    this.metaSavedAt = now;
+    this.savedHomeAt = this.homeAt;
+    this.metaDirty = false;
+    this.unsavedCalls = 0;
+    if (this.saveTimer !== null) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+  }
+
+  /**
+   * Sees to it that a counted call outlasts a sleep: saves after every hundred, and else stays awake
+   * until a minute after the last save. The home's own calls alone keep nothing awake.
+   */
+  private keepCount(now: number, isHome: boolean): void {
+    this.metaDirty = true;
+    this.unsavedCalls++;
+    if (this.unsavedCalls % CALLS_PER_SAVE === 0 && this.daySaves < CALL_SAVES_PER_DAY) {
+      this.daySaves++;
+      this.saveMeta(now);
+    } else if (!isHome && this.saveTimer === null) {
+      this.saveTimer = setTimeout(() => {
+        this.saveTimer = null;
+        this.saveMeta(this.now());
+      }, this.saveDelay(this.metaSavedAt, now));
+    }
+  }
+
+  private beginDay(now: number): void {
+    if (now >= this.dayEnd) {
+      this.dayEnd = nextMidnightUtc(now);
+      this.dayReqs = 0;
+      this.daySaves = 0;
+      this.requestsByPlace.clear();
+      this.metaDirty = true;
     }
   }
 
@@ -733,8 +813,10 @@ export class Boxes extends DurableObject<Env> {
   }
 
   private rejectStranger(request: Request): Promise<Response> {
+    const now = this.now();
+    this.beginDay(now);
     this.strangers++;
-    this.metaDirty = true;
+    this.keepCount(now, false);
     return drain(request, this.bodyTimeoutMs).then(empty404);
   }
 
@@ -772,19 +854,13 @@ export class Boxes extends DurableObject<Env> {
     place: string | null,
     kind: string,
   ): Response | null {
-    if (now >= this.dayEnd) {
-      this.dayEnd = nextMidnightUtc(now);
-      this.dayReqs = 0;
-      this.requestsByPlace.clear();
-      this.metaDirty = true;
-    }
+    this.beginDay(now);
     // Keep about, PUT, and DELETE open for the home so it can inspect and close a busy door.
     const isHomeEscape = isHome && (kind === "about" || kind === "PUT" || kind === "DELETE");
     if (this.dayReqs >= REQUESTS_PER_DAY && !isHomeEscape) {
       return jsonResponse({ until: this.dayEnd }, 429);
     }
     this.dayReqs++;
-    this.metaDirty = true;
     if (place) {
       this.requestsByPlace.set(place, (this.requestsByPlace.get(place) ?? 0) + 1);
     } else if (kind === "about" && !isHome) {
@@ -794,6 +870,7 @@ export class Boxes extends DurableObject<Env> {
         }
       }
     }
+    this.keepCount(now, isHome);
     return null;
   }
 
@@ -1509,6 +1586,11 @@ export class Boxes extends DurableObject<Env> {
       if (lookingEntry) {
         lookingEntry.active--;
         lookingEntry.ended = this.now();
+        // Who is looking is only in memory, so stay awake as long as it counts.
+        clearTimeout(this.lookTimer);
+        this.lookTimer = setTimeout(() => {
+          this.lookTimer = null;
+        }, LOOKING_WINDOW_MS);
       }
     }
   }
