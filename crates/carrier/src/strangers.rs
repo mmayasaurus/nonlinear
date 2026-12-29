@@ -25,6 +25,9 @@ pub(crate) struct Strangers {
     here: Mutex<Here>,
 }
 
+/// The number of no guest. Theirs begin with 1.
+const NOBODY: u64 = 0;
+
 #[derive(Default)]
 struct Here {
     /// Counts up, so that whoever moved last has the highest number.
@@ -88,6 +91,18 @@ impl Here {
         let stranger = self.all.remove(&id)?;
         self.bytes -= stranger.bytes;
         Some(stranger)
+    }
+
+    fn comes(&mut self, guest: &Arc<Guest>, done: Done, at: u64) {
+        let stranger = Stranger {
+            guest: guest.clone(),
+            bytes: 0,
+            useful: 0,
+            done,
+            came: at,
+            moved: at,
+        };
+        self.all.insert(guest.id, stranger);
     }
 
     fn send_away(&mut self, id: u64) {
@@ -206,16 +221,24 @@ impl Guest {
             here.send_away(goes);
         }
         here.clock += 1;
-        let stranger = Stranger {
-            guest: self.clone(),
-            bytes: 0,
-            useful: 0,
-            done: Done::Nothing,
-            came: here.clock,
-            moved: here.clock,
-        };
-        here.all.insert(self.id, stranger);
+        let now = here.clock;
+        here.comes(self, Done::Nothing, now);
         self.is_stranger.store(true, Ordering::Release);
+    }
+
+    /// It was sent away before anybody had read the head that it had begun. Now it counts as one
+    /// that has begun one, and as the oldest of those. So it takes a place only from somebody who
+    /// has done less, or goes itself.
+    pub(crate) fn comes_back(self: &Arc<Self>) {
+        let mut here = self.strangers.here();
+        self.is_sent_away.store(false, Ordering::Release);
+        here.comes(self, Done::HeadBegun, 0);
+        while self.strangers.most.is_some_and(|n| here.all.len() > n) {
+            let Some(goes) = here.who_goes(NOBODY, false) else {
+                break;
+            };
+            here.send_away(goes);
+        }
     }
 
     /// It has shown a good key, so nothing here is about it any more.

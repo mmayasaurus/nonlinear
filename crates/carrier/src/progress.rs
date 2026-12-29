@@ -3,6 +3,7 @@
 use crate::strangers::{Done, Guest, Strangers};
 use axum::extract::connect_info::Connected;
 use axum::serve::{IncomingStream, Listener};
+use rustix::net::{RecvFlags, recv};
 use std::{
     io::{self, IoSlice},
     net::SocketAddr,
@@ -244,6 +245,33 @@ impl Stream {
         *self.progress.turn.borrow()
     }
 
+    /// Whether a head begins in what lies there and wasn't read yet. This asks the system and
+    /// waits for nothing. Tokio says "not yet" until it has heard that something came.
+    fn has_unread_head(&self) -> bool {
+        // Room for the blank lines that may come before it.
+        let mut look = [0; 2 * BLANK_MOST as usize + 1];
+        let flags = RecvFlags::PEEK | RecvFlags::DONTWAIT;
+        let Ok((size, _)) = recv(&self.tcp, &mut look, flags) else {
+            return false;
+        };
+        let mut head = Head::new();
+        head.add(&look[..size]);
+        head.began && !head.is_too_much()
+    }
+
+    /// On a busy computer many can come before anybody reads what the first of them said. So
+    /// whoever was sent away as one that says nothing is looked at once more.
+    fn may_come_back(&mut self) {
+        let guest = &self.progress.guest;
+        if guest.is_sent_away()
+            && self.turn() == Turn::Head
+            && self.head.bytes == 0
+            && self.has_unread_head()
+        {
+            guest.comes_back();
+        }
+    }
+
     /// Whether a request may go on. Asked at each read and each write, because hyper doesn't
     /// always do both. A line looks after itself.
     fn may_go_on(&mut self, cx: &mut Context<'_>) -> io::Result<()> {
@@ -266,6 +294,7 @@ impl Stream {
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
+        self.may_come_back();
         self.may_go_on(cx)?;
         let turn = self.turn();
         if turn == Turn::Body && !self.progress.guest.is_stranger() {
@@ -534,5 +563,72 @@ mod tests {
         .unwrap();
         assert_eq!(got, head.as_bytes());
         assert_eq!(stream.head.bytes, head.len() as u64);
+    }
+
+    /// Somebody who has said this much, all of it unread.
+    async fn comes(listening: &mut Listening, says: &str) -> (TcpStream, Stream) {
+        let at = Listener::local_addr(listening).unwrap();
+        let mut phone = TcpStream::connect(at).await.unwrap();
+        phone.write_all(says.as_bytes()).await.unwrap();
+        let (stream, _) = Listener::accept(listening).await;
+        if !says.is_empty() {
+            stream.tcp.readable().await.unwrap();
+        }
+        (phone, stream)
+    }
+
+    async fn room_for(most: usize) -> Listening {
+        Listening {
+            listener: TcpListener::bind("127.0.0.1:0").await.unwrap(),
+            strangers: Arc::new(Strangers::new(Some(most), None)),
+            patience: None,
+            answer: None,
+        }
+    }
+
+    async fn reads(stream: &mut Stream) -> io::Result<Vec<u8>> {
+        let mut bytes = [0; 64];
+        let mut buf = ReadBuf::new(&mut bytes);
+        poll_fn(|cx| Pin::new(&mut *stream).poll_read(cx, &mut buf)).await?;
+        Ok(buf.filled().to_vec())
+    }
+
+    /// Nobody reads here until all have come, as on a busy computer.
+    #[tokio::test]
+    async fn a_head_that_nobody_has_read_yet_keeps_its_place() {
+        for says in ["GET", "\r\n\r\nGET"] {
+            let mut listening = room_for(2).await;
+            let (_a, mut begun) = comes(&mut listening, says).await;
+            let (_b, mut older) = comes(&mut listening, "").await;
+            let (_c, newer) = comes(&mut listening, "").await;
+            assert!(begun.progress.guest.is_sent_away());
+            assert_eq!(reads(&mut begun).await.unwrap(), says.as_bytes());
+            // The one that has said nothing for the longest goes in its place.
+            assert!(reads(&mut older).await.is_err());
+            assert!(!newer.progress.guest.is_sent_away());
+        }
+    }
+
+    #[tokio::test]
+    async fn whoever_has_begun_nothing_or_the_least_stays_away() {
+        for (says, others) in [
+            ("", Done::Nothing),
+            ("\r\n", Done::Nothing),
+            ("\n\n\n\n\nGET", Done::Nothing),
+            ("GET", Done::HeadBegun),
+            ("GET", Done::Asked),
+        ] {
+            let mut listening = room_for(2).await;
+            let (_a, mut first) = comes(&mut listening, says).await;
+            let (_b, second) = comes(&mut listening, "").await;
+            let (_c, third) = comes(&mut listening, "").await;
+            for other in [&second, &third] {
+                other.progress.guest.has_done(others, 0);
+            }
+            assert!(reads(&mut first).await.is_err(), "{says:?}");
+            for other in [&second, &third] {
+                assert!(!other.progress.guest.is_sent_away(), "{says:?}");
+            }
+        }
     }
 }
