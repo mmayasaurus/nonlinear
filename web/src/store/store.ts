@@ -1136,13 +1136,15 @@ export class Store {
     const about = draftAbout(what)
     const key = this.#fieldKey(what, field)
     // Whatever is in the field was typed before this answer.
-    this.#typedHere.delete(key)
+    const isByHand = this.#typedHere.delete(key)
     const there = this.#draftNow(key)
     const joined = this.#joined.get(key)
+    // Another window has put the two together, and only that one has a note of it.
+    const isJoinedElsewhere = !isByHand && [bothTexts(asked, shown, field), bothTexts(shown, asked, field)].some((both) => both === there?.text)
     // A late draft can follow mine under the new ID. Either half can be mine.
     const other = kept && joined && joined.text === there?.text
       ? joined.mine === asked ? joined.theirs : joined.theirs === asked ? joined.mine : undefined
-      : undefined
+      : kept && isJoinedElsewhere ? shown : undefined
     const hasNewer = there !== undefined && other !== shown && there.text !== asked && there.text.trim() !== ''
     if (other !== undefined && other !== shown) {
       this.#setDraft(key, { from: shown, text: other })

@@ -5690,3 +5690,22 @@ for (const when of ['before the press', 'while the window looks what is there'] 
     expect(store.drafts('TST-1').drafts['title']).toEqual({ from: 'Theirs', text: 'Mine' })
   })
 }
+
+test('what the owner kept is alone in the field, also if another window had joined both texts', async () => {
+  for (const text of ['Mine Theirs', 'Theirs Mine']) {
+    const server = one()
+    const store = await open(server)
+    const asked = await asksAboutTheTitle(server, store)
+    const key = 'draft.TST-1.title'
+    await until('the draft to be saved', () => server.drafts.has(key))
+    // Another window found a late draft with the other text, and put one behind the other.
+    server.drafts.set(key, { key, value: { from: 'As it was', text }, at: 9 })
+    server.changePart('drafts', {})
+    await until('the joined text', () => store.drafts('TST-1').drafts['title']?.text === text)
+    const said = putAwayIn(store)
+    asked.answer('theirs', 'Theirs')
+    expect(store.drafts('TST-1').drafts['title']).toBeUndefined()
+    expect(said).toMatchObject([{ text: 'Mine' }])
+    await until('it to be gone everywhere', () => !server.drafts.has(key))
+  }
+})
