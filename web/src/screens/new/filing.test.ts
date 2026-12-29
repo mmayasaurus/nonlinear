@@ -133,7 +133,7 @@ test('an answer that gets lost files nothing twice, and the fields wake up meanw
   server.cut()
   held.lose({ done: true })
   await until('the fields to wake up', () => its.now().creating === undefined)
-  expect(its.now().unsure[id]).toMatch(/Kept only in this window|hasn’t taken this yet/)
+  expect(its.now().unsure[id]).toMatch(/Kept only in this window|hasn’t said whether this was saved/)
   // Nothing goes twice, whatever somebody presses.
   its.create(false)
   write(its, 'Dye the wool')

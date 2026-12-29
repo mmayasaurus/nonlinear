@@ -400,7 +400,7 @@ test.describe('New issue', () => {
     await page.keyboard.press('Escape')
     await expect(dialog(page)).toHaveCount(0)
     // Nobody else says it now. It is one title, so it is one line, and called what it is.
-    await expect(notSaved(page)).toContainText('1 change is only in this window')
+    await expect(notSaved(page)).toContainText('1 change is kept in this window until Nonlinear answers')
     await press(page, 'Look at it', notSaved(page))
     const list = page.getByRole('dialog').filter({ hasText: 'The title of a new issue' })
     await expect(list).toContainText('Dye the wool')
