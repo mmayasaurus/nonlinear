@@ -288,6 +288,23 @@ test.describe('its keys', () => {
     await expect(box(page)).toContainText('It works')
   })
 
+  test('if the first ones work while others were refused, Esc still leaves all as it was', async ({ page }) => {
+    await open(page)
+    await page.keyboard.press('Shift+Control+KeyJ')
+    await expect(box(page)).toContainText('Now press it once')
+    await button(page, 'Choose other keys…').press('Enter')
+    await page.keyboard.press('Shift+KeyN')
+    await expect(box(page)).toContainText('One key is missing')
+    await others(page, 'says', 'works')
+    await expect(box(page)).toContainText('One key is missing')
+    await page.keyboard.press('Escape')
+    await expect(dialog(page)).toHaveCount(0)
+    expect((await sent(page)).map(([what]) => what)).toEqual(['try', 'cancel'])
+    // And it begins anew.
+    await button(page, 'Change…').press('Enter')
+    await expect(box(page)).toContainText('Press the keys you want')
+  })
+
   test('Esc and "Cancel" leave the keys as they were, and Tab gets out of the box', async ({ page }) => {
     await open(page)
     await page.keyboard.press('Shift+Control+KeyJ')

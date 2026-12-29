@@ -68,7 +68,16 @@ export interface QuickKeysProps {
 /** Choosing the keys for the small window. They count only after they have arrived once: the Mac
     also says yes to keys that another app takes first. */
 export function QuickKeys(props: QuickKeysProps) {
-  const { isOpen, tried, onDone, onCancel } = props
+  const { isOpen, tried: last } = props
+  const [here, setHere] = useState<Here | null>(null)
+  // What the Mac said to the keys before these isn't an answer to these.
+  const tried = here?.answer === 'fine' && last && sameKeys(last.keys, here.keys) ? last : null
+  /** The next time it begins anew. */
+  const leave = (by: () => void) => () => {
+    setHere(null)
+    by()
+  }
+  const [onDone, onCancel, onOff] = [leave(props.onDone), leave(props.onCancel), leave(props.onOff)]
   return (
     <Dialog
       label="Quick-Add shortcut"
@@ -77,9 +86,15 @@ export function QuickKeys(props: QuickKeysProps) {
       onClose={tried?.says === 'works' ? onDone : onCancel}
       close={null}
     >
-      <Choosing {...props} />
+      <Choosing here={here} onHere={setHere} tried={tried} onTry={props.onTry} onDone={onDone} onCancel={onCancel} onOff={onOff} />
     </Dialog>
   )
+}
+
+/** What was pressed here last, and what we said to it. */
+interface Here {
+  keys: PressedKeys
+  answer: KeysAnswer
 }
 
 /** What the box shows: the keys that were pressed, and what is to say about them. */
@@ -110,9 +125,12 @@ const marks: Record<Shown, ReactNode> = {
   sound: <Icon name="blocked" size={20} color="mut" />,
 }
 
-function Choosing({ tried: last, onTry, onDone, onCancel, onOff }: QuickKeysProps) {
-  /** What was pressed here last, and what we said to it. */
-  const [here, setHere] = useState<{ keys: PressedKeys; answer: KeysAnswer } | null>(null)
+interface ChoosingProps extends Omit<QuickKeysProps, 'isOpen'> {
+  here: Here | null
+  onHere: (here: Here | null) => void
+}
+
+function Choosing({ here, onHere: setHere, tried, onTry, onDone, onCancel, onOff }: ChoosingProps) {
   const [held, setHeld] = useState<readonly string[]>([])
   /** The attempt whose 15 seconds are over. */
   const [late, setLate] = useState<QuickKeysProps['tried']>(null)
@@ -120,8 +138,6 @@ function Choosing({ tried: last, onTry, onDone, onCancel, onOff }: QuickKeysProp
   useLayoutEffect(() => {
     box.current?.focus()
   }, [])
-  // What it said to the keys before these isn't an answer to these.
-  const tried = here?.answer === 'fine' && last && sameKeys(last.keys, here.keys) ? last : null
   useEffect(() => {
     if (tried?.says !== 'waiting') return
     const timer = setTimeout(() => { setLate(tried) }, WAITS)
