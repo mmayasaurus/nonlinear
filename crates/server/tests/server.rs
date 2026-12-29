@@ -2489,10 +2489,11 @@ async fn the_log_says_how_many_files_a_backup_let_go_and_names_none() {
     };
     assert_eq!(said(&s), Vec::<String>::new());
 
-    s.clock.advance(2 * 24 * 60 * MINUTE);
-    s.call(&owner, now.clone()).await.ok();
-    s.clock.advance(24 * 60 * MINUTE);
-    s.call(&owner, now.clone()).await.ok();
+    // Each day has one. If there were none for longer than a day, the first ones would stay.
+    for _ in 0..3 {
+        s.clock.advance(24 * 60 * MINUTE);
+        s.call(&owner, now.clone()).await.ok();
+    }
     assert_eq!(
         said(&s),
         [

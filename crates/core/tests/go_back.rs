@@ -820,16 +820,18 @@ fn nothing_is_taken_away_from_a_folder_that_changed_after_it_was_looked_at() {
     assert_eq!(all_in(&left), whole);
 }
 
-/// Two backups in one hour, and then none for more than two days: both are still listed, and
-/// by the rules the next backup takes the older one away. Gives back the older one.
+/// Two backups in one hour, one a day later, and then none for a day: all are still listed, and
+/// by the rules the next backup takes the oldest one away. Gives back that one.
 fn an_old_backup_whose_time_is_up(p: &Place) -> Snapshot {
     issue(&p.store, "one");
     let chosen = p.store.back_up().unwrap();
     p.clock.advance(5 * 60_000);
     issue(&p.store, "two");
     let later = p.store.back_up().unwrap();
-    // The Mac sleeps for over two days, and no backup is made meanwhile.
-    p.clock.advance(2 * 24 * 3_600_000 + 10 * 60_000);
+    // Not two days without one, or what was before that would stay.
+    p.clock.advance(24 * 3_600_000);
+    p.store.back_up().unwrap();
+    p.clock.advance(24 * 3_600_000);
     let listed = p.store.snapshots().unwrap();
     assert!(listed.contains(&chosen) && listed.contains(&later));
     chosen
@@ -879,10 +881,16 @@ fn nor_does_it_take_away_the_second_copy_of_the_backup_that_was_chosen() {
     assert!(chosen.dir.join("nonlinear.db").is_file(), "the first copy");
     ready.give_up();
 
-    // It was only kept for that long. The next backup goes by the rules again.
+    // It was only kept for that long. The next backups go by the rules again. The one of now
+    // isn't in the second folder, so that one has a gap, and two days more until it goes there.
     p.clock.advance(3_600_000);
     p.store.back_up().unwrap();
-    assert!(!copy.exists() && !chosen.dir.exists());
+    assert!(!chosen.dir.exists());
+    for _ in 0..2 {
+        p.clock.advance(24 * 3_600_000);
+        p.store.back_up().unwrap();
+    }
+    assert!(!copy.exists());
 }
 
 /// Nothing new can be made beside the data folder while this is held.

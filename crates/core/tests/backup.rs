@@ -1660,9 +1660,10 @@ fn a_second_backup_in_the_hour_leaves_the_first() {
 fn a_mac_that_was_off_for_a_year_loses_nothing() {
     let then = ms("2025-12-25T10:30:00Z");
     let all: Vec<Ms> = (0..400 * 24).map(|n| then - n * HOUR).collect();
-    // Once none of them is young any more, these are left, and no fewer.
+    // Once none of them is young any more, these are left, and no fewer. Of the 48 hours before
+    // it was off all are, and 26 of those count among the hours and days anyway.
     let kept: Vec<Ms> = left(&all, then + 2 * DAY).into_iter().collect();
-    assert_eq!(kept.len(), 24 + 30 + 12);
+    assert_eq!(kept.len(), 24 + 30 + 12 + (48 - 26));
     let now = then + 365 * DAY;
     assert_eq!(no_longer_needed(&kept, now), [0; 0]);
     // One new hour costs the oldest hour its place among the hours, not more.
@@ -1707,7 +1708,9 @@ fn snapshots_from_the_future_stay_and_dont_count() {
 
 #[test]
 fn times_no_calendar_has_stay() {
-    let all = [Ms::MIN, Ms::MIN + 1, -1, 0, 1, Ms::MAX - 1, Ms::MAX];
+    let days = [1, 2, 3].map(|days| 1 + days * DAY);
+    let mut all = vec![Ms::MIN, Ms::MIN + 1, -1, 0, 1, Ms::MAX - 1, Ms::MAX];
+    all.extend(days);
     let gone = no_longer_needed(&all, Ms::MAX);
     assert_eq!(
         gone,
