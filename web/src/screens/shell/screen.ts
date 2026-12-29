@@ -331,11 +331,11 @@ export function entryOf(line: Screen, team: string | undefined): string | undefi
 }
 
 /** Where the window begins, and where it leads from an address with nothing at it: the first
-    entry of the sidebar. */
+    entry of the sidebar. Never a page of the settings: from there "Back to app" leads here. */
 export function homeOf(built: readonly Built[], team: string | undefined): string | undefined {
   for (const place of ['news', 'team', 'foot'] as const) {
     for (const line of built) {
-      const address = line.place === place && !line.over ? entryOf(line, team) : undefined
+      const address = line.place === place && !line.over && line.settings !== true ? entryOf(line, team) : undefined
       if (address !== undefined) return address
     }
   }

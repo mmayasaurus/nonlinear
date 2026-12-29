@@ -160,6 +160,10 @@ test('the window begins at the first entry of the sidebar that is there', () => 
   expect(homeOf([all, ofProject], undefined)).toBeUndefined()
   expect(homeOf([ofProject], 'TST')).toBeUndefined()
   expect(homeOf([], 'TST')).toBeUndefined()
+  // From a page of the settings "Back to app" would lead back to that page.
+  const crew: Built = { address: '/crew/:page?', name: '', place: 'foot', settings: true, pages: { crew: 'Crew' }, screen: Nothing }
+  expect(homeOf([crew, { address: '/trash', name: '', place: 'foot', screen: Nothing }], 'TST')).toBe('/trash')
+  expect(homeOf([crew], 'TST')).toBeUndefined()
   expect(entryOf(ofProject, 'TST')).toBeUndefined()
   expect(entryOf({ address: '/crew/:page?', name: '', pages: { crew: 'Crew' } }, undefined)).toBe('/crew')
 })
