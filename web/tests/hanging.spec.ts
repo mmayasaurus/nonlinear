@@ -45,6 +45,30 @@ test('a key opens a menu on a card, and the keys work from the first moment', as
   await expect(page.getByRole('menu')).toHaveCount(0)
 })
 
+test('an arrow in a menu that is just going doesn\'t lose the way back to the card', async ({ page }) => {
+  await openGallery(page)
+  // A menu fades in. Closed before that is over, it only goes when it is. Here that takes an hour.
+  await page.evaluate(() => {
+    const slow = new CSSStyleSheet()
+    slow.replaceSync('.pop { transition-duration: 3600s !important }')
+    document.adoptedStyleSheets.push(slow)
+  })
+  await card(page, 'TST-2').focus()
+  await keys(page, 's')
+  const one = (name: string) => page.getByRole('menuitemradio', { name })
+  await expect(one('To do')).toBeFocused()
+  await keys(page, 'Escape')
+  await expect(page.locator('.pop')).toHaveAttribute('data-exiting')
+  await keys(page, 'ArrowDown')
+  await expect(one('Done')).toBeFocused()
+
+  await page.locator('.pop').evaluate((menu) => {
+    for (const fading of menu.getAnimations()) fading.finish()
+  })
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(card(page, 'TST-2')).toBeFocused()
+})
+
 test('a choice in a menu beside it closes both', async ({ page }) => {
   await openGallery(page)
   await card(page, 'TST-1').focus()
@@ -56,6 +80,31 @@ test('a choice in a menu beside it closes both', async ({ page }) => {
   await expect(status(page)).toHaveText('agent-b has TST-1')
   await expect(page.getByRole('menu')).toHaveCount(0)
   await expect(card(page, 'TST-1')).toBeFocused()
+})
+
+test('a menu beside another one takes nobody back who has gone on after both have closed', async ({ page }) => {
+  await openGallery(page)
+  await card(page, 'TST-1').focus()
+  await keys(page, 's', 'End', 'ArrowRight')
+  await expect(page.getByRole('menuitem', { name: 'agent-b' })).toBeFocused()
+  // Before the next picture somebody goes on to something, and that is gone by then.
+  await page.evaluate(() => {
+    const watch = new MutationObserver(() => {
+      if (document.querySelector('.pop')) return
+      watch.disconnect()
+      const other = document.body.appendChild(document.createElement('button'))
+      other.focus()
+      document.body.dataset['went'] = String(document.activeElement === other)
+      other.remove()
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        document.body.dataset['then'] = document.activeElement?.getAttribute('aria-label') ?? 'nothing'
+      }))
+    })
+    watch.observe(document.body, { childList: true, subtree: true })
+  })
+  await keys(page, 'Enter')
+  await expect(page.locator('body')).toHaveAttribute('data-went', 'true')
+  await expect(page.locator('body')).toHaveAttribute('data-then', 'nothing')
 })
 
 test('a menu on a card with a line to search with', async ({ page }) => {

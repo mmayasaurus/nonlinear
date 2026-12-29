@@ -255,12 +255,63 @@ export function reasonOf(button: ReactElement | undefined): string | undefined {
   return (button?.props as CanBeOff | undefined)?.off
 }
 
+/** What got the focus last. It may be gone by now. */
+let latest: Element | null = null
+if (typeof window !== 'undefined') {
+  window.addEventListener('focusin', ({ target }) => {
+    latest = target instanceof Element ? target : null
+  }, true)
+}
+
+/** Knows whether somebody has gone on since something closed. Going from one line of a menu to
+    another isn't that, if the menu has gone with both. */
+function sinceItClosed() {
+  let atEnd: { had: Element | null } | undefined
+  return {
+    opens: () => {
+      atEnd = undefined
+    },
+    closes: () => {
+      atEnd = { had: latest }
+    },
+    hasGoneOn: () => {
+      if (!atEnd || latest === atEnd.had) return false
+      return latest?.isConnected !== false || latest.getRootNode() !== atEnd.had?.getRootNode()
+    },
+  }
+}
+
+interface Before {
+  isOpen: boolean
+  /** What had the focus before it opened, if that is still there. */
+  had: () => HTMLElement | null
+  /** Each opening has its own. One menu can hang on all lines of a list in turn, and open again
+      before React Aria has asked where the focus goes. */
+  since: ReturnType<typeof sinceItClosed>
+}
+
+function beforeIt(isOpen: boolean, one: Element | null): Before {
+  return { isOpen, had: asItIs(one), since: sinceItClosed() }
+}
+
 /** For whatever takes the focus when it opens: gives what React Aria asks where the focus goes
-    back to. To what had it before, or if that is gone, where `returnTo` says. */
+    back to. To what had it before, or if that is gone, where `returnTo` says.
+
+    React Aria asks with the next picture, and only if nothing has the focus then. On a slow
+    computer that is late. Somebody can have gone to another line by then, and an agent can have
+    moved that one away. Its list sees to that. So whoever has gone on isn't taken back: the
+    focus stays with the page, where it is at that moment. */
 export function useFocusBack(isOpen: boolean, returnTo: ReturnTo | undefined) {
-  const [before, setBefore] = useState<{ isOpen: boolean; had: () => HTMLElement | null }>({ isOpen: false, had: () => null })
-  if (isOpen !== before.isOpen) setBefore({ isOpen, had: isOpen ? asItIs(document.activeElement) : before.had })
-  return focusAfter(returnTo, before.had)
+  const [before, setBefore] = useState(() => beforeIt(false, null))
+  if (isOpen !== before.isOpen) setBefore(isOpen ? beforeIt(true, document.activeElement) : { ...before, isOpen })
+  const { had, since } = before
+  useLayoutEffect(() => {
+    if (!isOpen) return
+    since.opens()
+    return since.closes
+  }, [isOpen, since])
+  const back = focusAfter(returnTo, had)
+  return (asked: { defaultTarget: Element | null }) => (since.hasGoneOn() ? document.body : back(asked))
 }
 
 /** React Aria proposes what had the focus before. But if that is gone, it proposes what is

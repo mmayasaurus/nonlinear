@@ -453,11 +453,14 @@ function Beside({ isOff, width, children }: { isOff: boolean; width: number; chi
       crossOffset={-7}
       style={{ width }}
       restoreFocus={({ defaultTarget }) => {
+        const menu = defaultTarget?.closest<HTMLElement>('[role=menu]')
+        // That one has gone too. It knows by itself where the focus goes, see `useFocusBack`.
+        if (!menu) return document.body
+        if (!isOff) return defaultTarget
         // The line can't have the focus while it is off, but the menu around it can. React
         // Aria itself would only ask that menu for the line again.
-        const menu = isOff ? defaultTarget?.closest<HTMLElement>('[role=menu]') : null
-        menu?.focus()
-        return menu ?? defaultTarget
+        menu.focus()
+        return menu
       }}
     >
       {children}

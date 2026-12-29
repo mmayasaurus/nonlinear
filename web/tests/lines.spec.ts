@@ -455,6 +455,45 @@ test('whoever goes to another line while the focus is on its way back from a men
   await comes(page, 'LIN-2')
 })
 
+test('a menu that has closed gives the focus back to nobody who has gone on meanwhile', async ({ page }) => {
+  await open(page)
+  await line(page, 'LIN-61').focus()
+  await page.keyboard.press('s')
+  await expect(page.getByRole('menu', { name: 'For LIN-61' })).toBeVisible()
+  // The focus comes back with the next picture, and on a slow computer that takes half a second.
+  // Before it somebody goes to another line, and an agent moves that one far down.
+  await page.evaluate(() => {
+    const watch = new MutationObserver(() => {
+      if (document.querySelector('.pop')) return
+      watch.disconnect()
+      document.querySelector<HTMLElement>('.gallery-line[data-key="LIN-2"]')?.focus()
+      document.body.dataset['went'] = document.activeElement?.getAttribute('data-key') ?? ''
+      window.dispatchEvent(new CustomEvent('gallery-line', { detail: { id: 'LIN-2', to: 'open' } }))
+    })
+    watch.observe(document.body, { childList: true, subtree: true })
+  })
+  await page.keyboard.press('Escape')
+  await expect(page.locator('body')).toHaveAttribute('data-went', 'LIN-2')
+  await expect(line(page, 'LIN-2')).toBeFocused()
+  expect(await inSight(page, 'LIN-2')).toBe(true)
+})
+
+test('of two menus that close before the next picture, the later one gives the focus back', async ({ page }) => {
+  await openStill(page, { only: 'lines' })
+  await line(page, 'LIN-61').focus()
+  await page.keyboard.press('s')
+  await until(page, () => expect(page.getByRole('menu', { name: 'For LIN-61' })).toBeVisible({ timeout: 100 }))
+  await page.keyboard.press('Escape')
+  // From here no picture comes, as the clock stands still. The menus close all the same.
+  await expect(pop(page)).toHaveCount(0)
+  await line(page, 'LIN-2').focus()
+  await page.keyboard.press('s')
+  await expect(page.getByRole('menu', { name: 'For LIN-2' })).toBeVisible()
+  await agent(page, 'LIN-2', 'open')
+  await expect(pop(page)).toHaveCount(0)
+  await comes(page, 'LIN-2')
+})
+
 test('what hangs on a line closes when that line goes out of sight, and the keys rest', async ({ page }) => {
   await openStill(page, { only: 'lines' })
   const open = async (id: string) => {
