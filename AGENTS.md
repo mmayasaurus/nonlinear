@@ -4,6 +4,9 @@ Read these before you change anything. The project owner is "the owner".
 
 - **Costs nothing.** Use no paid service, and no service that needs a card.
   Before starting an agent program, remove paid API keys from its environment.
+- **No service of the makers.** Nothing may count on a service that only the
+  makers have. Every new web address or host name in a program needs its line
+  and reason in `docs/addresses.txt`.
 - **No built-in names.** Put no agent, project, account or person's name in
   code, default data, tests or help text. Tests use `agent-a`, `agent-b` and
   the team prefix `TST`. `scripts/check-names.sh` checks for the sample names
@@ -94,7 +97,13 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 scripts/check-names.sh
 scripts/check-private.sh
+scripts/check-addresses.sh PROGRAM…
 ```
+
+`check-addresses.sh` checks built programs, `web/dist`, `crates/app/pages`, and (with
+`--source`) our source folders against `docs/addresses.txt`. Pass `--all` when giving it
+everything at once to print lines in `docs/addresses.txt` that no file uses any more. A host
+name without `http` in front may not be found in a compiled program, so write its line anyway.
 
 A script that a test or the server starts, such as one in the place of git, is written with
 `stand_in`, and the path of a program that was just built comes from `built`. Both are in
@@ -112,6 +121,16 @@ build (`app`), the page tries (`page`), and `look.spec` and `texts.spec` (`look`
 or starting `.github/workflows/try.yml` runs the Linux Rust and browser parts before a pull
 request. `scripts/rust-part.sh --check` runs in `guards` to verify every non-app crate and test
 file lands in the seven parts once.
+
+On pull requests and on `main`, `guards` checks addresses in the source and `crates/app/pages`,
+and `web` checks `web/dist`. Three Linux Rust parts check the programs their tests build:
+`server-1` checks `nonlinear-server`, `non` checks `non`, and `rest` checks `kit-carrier`. The
+same parts do this in `try.yml`. The Mac job `app` checks the finished app, including its
+release copy of `non`, and the page files before compression.
+
+Both `calls_nobody` test files need the Mac's `sandbox-exec`. They still have a place in
+the seven parts, but compile to no tests on Linux. On a Mac, `mac` runs them on pull
+requests and `checks` runs them with the whole workspace on `main`.
 
 After a change to how a start or a stop works, also stop the real program hard
 many times, at other moments than usual:
@@ -722,6 +741,14 @@ What the window does for a screen, and what the screen does itself:
 - Put a new part into the gallery, `web/src/gallery/`. The tests in
   `web/tests/look.spec.ts` go over all that is there: contrast in every theme, the
   Tab key, and the size of what can be pressed.
+- **An icon** is drawn once, in `web/src/icons/icons.ts`, and `ink.tsx` inks it in three sets:
+  Pencil, Stamp and Yarn. So write a new one in its layers: closed shapes in `body`, marks
+  inside of them in `det`, open lines in `line`. A shape that lies over another goes into
+  `over`, and what Stamp's thick line would close gets an `inStamp`. Then look at it in
+  `gallery.html?only=icons`:
+  every icon in every set, at three sizes and on every ground. `icons=stamp` in the address
+  puts a set on any page of the gallery. What must look the same in every set, as a status
+  does, stands in `<IconsProvider set="pencil">`.
 - A font file stays as its maker released it. `web/fonts/README.md` says where each
   one is from.
 
@@ -980,6 +1007,7 @@ When you build a screen:
 - **Marks beside words** get `silent`, or VoiceOver says it twice. The part `Flag` is in
   `web/src/icons/marks.tsx`. `web/src/wire/Flag.ts` is only its type.
 - **Styles of a screen** go into `@layer screens`. What has a ground of its own sets
-  `--ko` to the same color, or the signs in the marks on it are wrong.
+  `--ko` to the same color, or the signs in the marks on it are wrong, and with Stamp those in
+  most icons. On the ground of the window itself, `--side`, that has to be said too.
 - A field with several lines grows with its text from Safari 26.2 on. In an older web
   view it scrolls. Both have to look right.

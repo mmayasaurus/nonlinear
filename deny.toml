@@ -43,4 +43,7 @@ exceptions = [
     # `notify`, which watches files, can't do without this one. The Boost license is as free
     # as MIT and asks for nothing in a finished program.
     { crate = "xxhash-rust", allow = ["BSL-1.0"] },
+    # `comrak`, which reads the pages, knows by it which letters are signs. The package names the
+    # older Unicode license, but the text in it is that of "Unicode-3.0", which is in the list.
+    { crate = "finl_unicode", allow = ["Unicode-DFS-2016"] },
 ]

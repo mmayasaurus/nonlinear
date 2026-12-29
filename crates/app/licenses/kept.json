@@ -5,6 +5,11 @@
     "packages": ["alloc-stdlib 0.3.0"]
   },
   {
+    "file": "comrak.txt",
+    "from": "https://github.com/kivikakk/comrak/blob/579421d358a61e7fbd97e6ceda58d50d69e3374a/COPYING",
+    "packages": ["comrak 1.4.0"]
+  },
+  {
     "file": "rusqlite_migration.txt",
     "from": "https://github.com/cljoly/rusqlite_migration/blob/5064861787f6f0d8123561eb8af94a03edbaf6d8/LICENSE.txt",
     "packages": ["rusqlite_migration 2.9.0"]
