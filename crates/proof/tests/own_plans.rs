@@ -33,7 +33,8 @@ struct Board {
     server: Running,
     agent: Agent,
     plans: PathBuf,
-    place: Place,
+    /// Its folder goes when this goes.
+    _place: Place,
 }
 
 impl Board {
@@ -56,7 +57,7 @@ impl Board {
             server,
             agent,
             plans,
-            place,
+            _place: place,
         }
     }
 
@@ -66,8 +67,8 @@ impl Board {
         answer["ok"].clone()
     }
 
-    fn adds_project(&self, name: &str) {
-        let project = json!({ "team": "TST", "name": name, "goal": "" });
+    fn adds_project(&self, name: &str, goal: &str) {
+        let project = json!({ "team": "TST", "name": name, "goal": goal });
         self.owner(json!({ "owner": { "add_project": project } }));
     }
 
@@ -119,6 +120,22 @@ impl Board {
         fs::write(path, lines.join("\n")).unwrap();
     }
 
+    /// Gives two tasks questions and lines of their own in the copy, whatever the plans have by now.
+    fn asks_and_says(&self) {
+        let path = self.plans.join("issues.md");
+        let text = fs::read_to_string(&path).unwrap();
+        let (rows, sections) = text.split_once("\n### ").unwrap();
+        let theirs = |section: &&str| !section.starts_with("15/");
+        let sections = sections.split("\n### ").filter(theirs);
+        let ours = "15/1\n\n- Question: Which kind of computer does it have to run on?\n\
+             - Pick: An ordinary one\n- Choice: Every one\n- Because: Most people have it.\n\
+             - Question: May it be tried for an hour?\n- Pick: Yes\n- Choice: No\n\n\
+             ### 15/8\n\n- Done: Every test runs there.\n- Done: It takes no longer.\n\
+             - Done: What can't run there is named.\n";
+        let all: Vec<&str> = [rows, ours].into_iter().chain(sections).collect();
+        fs::write(path, all.join("\n### ")).unwrap();
+    }
+
     /// Everything that the script brought, by the task, such as `15 1`.
     fn issues(&self) -> BTreeMap<String, Value> {
         let hits = self.agent.ok(&["search", "--limit", "0", "bringplans"]);
@@ -150,6 +167,7 @@ fn the_plans_come_in_once_and_what_changes_in_them_later_is_told_apart() {
     };
     let mut finished = done.lines().filter(ours).collect::<Vec<_>>().join("\n");
     fs::write(board.plans.join("done.md"), &finished).unwrap();
+    board.asks_and_says();
     let keys = "| 15/7 | The keys and words of Windows |";
     board.changes("issues.md", "| 15/7 |", &format!("{keys} 15/1 |"));
     board.changes(
@@ -165,7 +183,7 @@ fn the_plans_come_in_once_and_what_changes_in_them_later_is_told_apart() {
     assert!(board.issues().is_empty());
 
     for name in [WINDOWS, COPY, WINDOW] {
-        board.adds_project(name);
+        board.adds_project(name, "");
     }
     let looked = board.runs(&["--look", "--only", WINDOWS]);
     assert_eq!(looked.code, Some(0), "{looked:?}");
@@ -189,11 +207,8 @@ fn the_plans_come_in_once_and_what_changes_in_them_later_is_told_apart() {
     assert_eq!(issues["15 2"]["blocked_by"], json!([id("15 1")]));
 
     let asked = board.brings(&[WINDOWS, COPY]);
-    assert!(
-        asked.contains("0 issues were added, 0 changed, "),
-        "{asked}"
-    );
-    assert!(!asked.contains(" 0 questions asked."), "{asked}");
+    let two = "0 issues were added, 0 changed, 2 questions asked.";
+    assert!(asked.contains(two), "{asked}");
     let issues = board.issues();
     let trials = &issues["15 1"];
     assert_eq!(trials["asks"][0]["pick"], trials["asks"][0]["choices"][0]);
@@ -273,19 +288,24 @@ fn the_plans_come_in_once_and_what_changes_in_them_later_is_told_apart() {
     let waits = board.issues()["15 7"]["blocked_by"].clone();
     assert_eq!(waits, json!([id("15 2")]), "the other one is finished");
     board.changes("issues.md", keys, &format!("{keys} 15/1 |"));
-    let less = board.brings(&[WINDOWS]);
-    assert!(less.contains("the plan doesn't say so any more"), "{less}");
+    // It is said as long as it is so.
+    for _ in 0..2 {
+        let less = board.brings(&[WINDOWS]);
+        assert!(less.contains("the plan doesn't say so any more"), "{less}");
+    }
     assert_eq!(board.issues()["15 7"]["blocked_by"], waits);
 
     // Only the owner can change what "done" means, so that is said.
     let line = "- Done: A pull request waits an hour at most.";
     board.changes_after("issues.md", "### 15/8", "- Done:", line);
-    let said = board.brings(&[WINDOWS]);
-    assert!(said.contains("Only the owner can change them"), "{said}");
-    assert!(
-        said.contains("A pull request waits an hour at most."),
-        "{said}"
-    );
+    for _ in 0..2 {
+        let said = board.brings(&[WINDOWS]);
+        assert!(said.contains("Only the owner can change them"), "{said}");
+        assert!(
+            said.contains("A pull request waits an hour at most."),
+            "{said}"
+        );
+    }
 
     // What an older issue waits for can come later. One that is finished stays as it is.
     assert_eq!(now["1c 5"]["blocked_by"], json!([id("1c 4")]));
@@ -323,13 +343,14 @@ fn all_of_the_plans() {
     let board = Board::new();
     let listed = board.runs(&["--projects"]);
     assert_eq!(listed.code, Some(0), "{listed:?}");
-    let names: Vec<&str> = listed
-        .out
-        .split("\n\n")
-        .filter_map(|one| one.lines().next())
-        .collect();
-    for name in &names {
-        board.adds_project(name);
+    // Each has its name, its goal and how many issues it has, with an empty line behind.
+    let mut projects = 0;
+    for one in listed.out.trim().split("\n\n") {
+        let [name, goal, _] = one.lines().collect::<Vec<_>>()[..] else {
+            panic!("a project in another form: {one}");
+        };
+        board.adds_project(name, goal);
+        projects += 1;
     }
     for round in ["the first run", "the second run"] {
         let since = Instant::now();
@@ -344,7 +365,7 @@ fn all_of_the_plans() {
             assert!(last.starts_with(nothing), "{out}");
         }
     }
-    println!("{} projects in {}", names.len(), board.place.top.display());
+    println!("{projects} projects");
     if let Some(folder) = std::env::var_os("BOARD") {
         let folder = PathBuf::from(folder);
         fs::write(folder.join("board.json"), json!(board.issues()).to_string()).unwrap();
