@@ -1146,7 +1146,7 @@ test('the wheel counts as the hand also if the next picture comes late', async (
       while (performance.now() - turned < 500);
     }, { once: true, passive: true })
   })
-  await page.mouse.wheel(0, 102)
+  await page.mouse.wheel(0, 136)
   await expect(line(page, /^End agent-a’s claim/)).toHaveAttribute('data-hovered', 'true')
   await page.mouse.move(x + 1, y)
   await expect(marked(page)).toHaveText([/^End agent-a’s claim/])
@@ -1165,7 +1165,7 @@ test('the wheel counts as the hand also if the page was drawn once before it hea
     while (performance.now() - turned < 500);
     return new Promise<void>((done) => {
       list.addEventListener('scroll', () => { done() }, { once: true })
-      requestAnimationFrame(() => { list.scrollTop += 102 })
+      requestAnimationFrame(() => { list.scrollTop += 136 })
     })
   })
   await expect(line(page, /^End agent-a’s claim/)).toHaveAttribute('data-hovered', 'true')
@@ -1182,7 +1182,7 @@ test('one turn of the wheel counts as the hand as long as it rolls on', async ({
   // while after the page has heard of the wheel. Here it takes more than half a second.
   await menu(page).getByRole('menu').evaluate(async (list) => {
     list.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 8; i++) {
       await new Promise((done) => setTimeout(done, 100))
       list.scrollTop += 17
     }
@@ -1230,7 +1230,7 @@ test('the wheel counts as the hand also if the page hears of it only after the s
   }
   const end = line(page, /^End agent-a’s claim/)
   let { x, y } = await rest(page, line(page, 'Change the priority'))
-  await turn(102)
+  await turn(136)
   await expect(end).toHaveAttribute('data-hovered', 'true')
   await page.mouse.move(x + 1, y)
   await expect(marked(page)).toHaveText([/^End agent-a’s claim/])
@@ -1245,7 +1245,7 @@ test('the wheel counts as the hand also if the page hears of it only after the s
     await expect(end).toHaveCount(0)
     await turn(1, times)
     await page.mouse.move(x + 1, y)
-    await expect(line(page, 'Put it in the trash')).toHaveAttribute('data-hovered', 'true')
+    await expect(line(page, 'Copy a name for its branch')).toHaveAttribute('data-hovered', 'true')
     await expect(marked(page), `${String(times)} scrolls before the wheel`).toHaveText(['Copy as Markdown'])
   }
 })
