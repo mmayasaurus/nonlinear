@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { selectAll } from './keys.ts'
 import { known as usuallyKnown } from '../src/gallery/made-up.ts'
 import type { Known, View } from '../src/screens/issues/view.ts'
 import type { Edit } from '../src/wire/Edit.ts'
@@ -1302,7 +1303,7 @@ test('several are chosen with X, Shift and ⌘, and one Esc lets go of them', as
   await row(page, 'TST-15').click({ modifiers: ['Meta'] })
   await expect(bar(page)).toHaveAccessibleName('3 issues selected')
   await expect(row(page, 'TST-15')).toHaveAttribute('aria-selected', 'false')
-  await page.keyboard.press('Meta+a')
+  await page.keyboard.press(selectAll)
   await expect(bar(page)).toHaveAccessibleName('22 issues selected')
   await page.keyboard.press('Escape')
   await expect(bar(page)).toHaveCount(0)
@@ -1378,7 +1379,7 @@ test('⌘A on a board means what stands in the open columns', async ({ page }) =
   await open(page, { layout: 'board' })
   const drawn = (await ids(page)).length
   await row(page, 'TST-14').focus()
-  await page.keyboard.press('Meta+a')
+  await page.keyboard.press(selectAll)
   await expect(bar(page)).toHaveAccessibleName(`${String(drawn)} issues selected`)
   await press(page, 'Trash')
   await page.getByRole('button', { name: 'Put in the trash' }).click()
@@ -1392,7 +1393,7 @@ test('in a small window ⌘A leaves out the column that is folded there', async 
   await open(page, { layout: 'board' })
   await expect(page.getByRole('button', { name: /^Needs a check/ })).toBeVisible()
   await row(page, 'TST-14').focus()
-  await page.keyboard.press('Meta+a')
+  await page.keyboard.press(selectAll)
   await expect(bar(page)).toHaveAccessibleName(`${String((await ids(page)).length)} issues selected`)
 })
 
