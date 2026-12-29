@@ -450,7 +450,8 @@ pub(crate) fn why_not_in_history(verdict: Option<&Verdict>, event: i64) -> Optio
     let Some(verdict) = verdict else {
         return Some(OWN);
     };
-    verdict.why_not(event).or(verdict.not_offered)
+    // Before "take that one back": the other line has no Undo here either.
+    (verdict.refused.or(verdict.not_offered)).or_else(|| verdict.why_not(event))
 }
 
 /// What can be done about an event, or why nothing can.

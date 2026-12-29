@@ -389,11 +389,16 @@ fn the_history_shows_no_undo_beside_a_filing() {
     assert_eq!(lines.len(), 7);
     assert_eq!(lines[0].what, "issue.create");
     assert!(lines.iter().all(|line| !line.can_undo), "{lines:?}");
-    assert_eq!(
-        lines[0].why_not.as_deref(),
-        Some("To remove this issue, put it in the trash.")
-    );
-    assert!(lines.iter().all(|line| line.why_not.is_some()));
+    // What came along with it says the same: the filing itself has no Undo here to point to.
+    let (of_the_owner, of_the_agent) = lines.split_at(6);
+    for line in of_the_owner {
+        assert_eq!(
+            line.why_not.as_deref(),
+            Some("To remove this issue, put it in the trash."),
+            "{line:?}"
+        );
+    }
+    assert!(of_the_agent.iter().all(|line| line.why_not.is_some()));
 }
 
 const HAPPENED: &str = "Something has happened to TST-1 since. Put it into the trash instead: \
