@@ -142,6 +142,13 @@ Both `calls_nobody` test files need the Mac's `sandbox-exec`. They still have a 
 the seven parts, but compile to no tests on Linux. On a Mac, `mac` runs them on pull
 requests and `checks` runs them with the whole workspace on `main`.
 
+Every night at 08:23 UTC on `main`, `.github/workflows/night.yml` runs long random walks,
+hard stops, store courses and slow tests on Linux. To choose a count, start `Night` in Actions.
+Each failed part keeps its log for 14 days. The first line from the script gives the command to
+repeat that part with the same seed on a Mac. The exact moments of hard stops can differ.
+For a short run, try `scripts/night.sh walks 20`. The other parts are `more-walks`, `chats`,
+`stops-server`, `stops-core`, `long` and `store`.
+
 After a change to how a start or a stop works, also stop the real program hard
 many times, at other moments than usual:
 
