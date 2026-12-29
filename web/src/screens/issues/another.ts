@@ -35,6 +35,7 @@ export interface AnotherWay {
   isOpen: (group: Group) => boolean
   /** Which part of a row takes the focus: see `useLines`. */
   takes: (line: HTMLElement) => HTMLElement
-  columns: ColumnsShown
+  /** A small window usually has fewer. */
+  columns: (isNarrow: boolean) => ColumnsShown
   show: (its: ShownIssues) => ReactNode
 }

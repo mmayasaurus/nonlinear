@@ -421,6 +421,7 @@ test('a choice that an agent changed while the menu was open: both are shown, an
   await others(page, 'TST-14', { own: { 1: 11 } })
   await menu(page).getByRole('menuitemradio', { name: 'A little' }).click()
   const question = page.getByRole('alertdialog')
+  await expect(question).toContainText('“How much it helps” has another value by now')
   await question.getByRole('button', { name: /^Keep Some/ }).click()
   await expect(question).toHaveCount(0)
   await expect(cell(page, 'TST-14', 'own 1')).toHaveText('Some')
@@ -590,6 +591,19 @@ test('columns are shown and hidden in "Display", also by keyboard, and it stays 
   await page.getByRole('button', { name: 'Back to the usual' }).click()
   await expect(heading(page, 'Status')).toBeVisible()
   expect(await kept(page)).toEqual({})
+})
+
+test('a small window has fewer columns until somebody chooses, and "Display" says so', async ({ page }) => {
+  await page.setViewportSize({ width: 726, height: 575 })
+  await open(page)
+  await expect(heading(page, 'Who has it')).toBeVisible()
+  await expect(heading(page, 'Status')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Display' }).click()
+  const status = page.getByRole('group', { name: 'Columns' }).getByRole('button', { name: 'Status' })
+  await expect(status).toHaveAttribute('aria-pressed', 'false')
+  await status.click()
+  await expect(heading(page, 'Status')).toBeVisible()
+  expect((await kept(page)).columns?.map(({ id }) => id).slice(0, 3)).toEqual(['title', 'status', 'who'])
 })
 
 test('the columns stand in the order that the view has', async ({ page }) => {

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useRef, useState, type ReactNode } from 'react'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { AnotherWay, ShownIssues } from '../issues/another.ts'
 import type { Group } from '../issues/arrange.ts'
@@ -65,26 +65,28 @@ export function useTable(props: TableProps): AnotherWay {
     const cell = at.current === '' ? null : line.querySelector<HTMLElement>(`[data-column="${CSS.escape(at.current)}"]`)
     return cell?.querySelector<HTMLElement>('input') ?? cell ?? line
   })
-  const shown = useMemo(() => columnsShown(table.columns, fields, false), [table.columns, fields])
   const by = sort && allColumns(fields).find(({ id }) => id === sort.by)
   return {
     switcher: props.switcher,
     arrange,
     isOpen,
     takes,
-    columns: {
-      all: allColumns(fields).filter(({ id }) => id !== TITLE).map(({ id, name }) => ({ id, name, isOn: shown.some((one) => one.id === id) })),
-      onColumn: (id, isOn) => {
-        onTable({ ...table, columns: withColumn(shown, id, isOn, fields) })
-      },
-      sortedBy: by ? by.name : null,
-      onSortBy: (sortBy) => {
-        onTable(withoutSort(table))
-        onView({ ...view, sortBy })
-      },
-      onUsual: () => {
-        onTable({})
-      },
+    columns: (isNarrow) => {
+      const shown = columnsShown(table.columns, fields, isNarrow)
+      return {
+        all: allColumns(fields).filter(({ id }) => id !== TITLE).map(({ id, name }) => ({ id, name, isOn: shown.some((one) => one.id === id) })),
+        onColumn: (id, isOn) => {
+          onTable({ ...table, columns: withColumn(shown, id, isOn, fields) })
+        },
+        sortedBy: by ? by.name : null,
+        onSortBy: (sortBy) => {
+          onTable(withoutSort(table))
+          onView({ ...view, sortBy })
+        },
+        onUsual: () => {
+          onTable({})
+        },
+      }
     },
     show: (its: ShownIssues) => <IssueTable its={its} {...{ props, open, setOpen }} atRef={at} onFolded={onFolded} />,
   }

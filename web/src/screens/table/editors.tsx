@@ -21,7 +21,7 @@ import { endings } from '../issues/ends.ts'
 import type { Known } from '../issues/view.ts'
 import { issues } from '../issues/words.tsx'
 import { inNumbers } from './cells.tsx'
-import type { Changes, Plain, ShownColumn } from './columns.ts'
+import { TITLE, type Changes, type Plain, type ShownColumn } from './columns.ts'
 import { inSentence, type At, type Way } from './order.ts'
 import type { OwnField } from './own.ts'
 import { rowsOf } from './rows-of.ts'
@@ -228,8 +228,8 @@ interface BothProps {
 }
 
 /** What somebody else put into a cell meanwhile, and what was chosen or typed here. */
-function Both({ row, column: { name, change }, there, mine, off, returnTo, onClose, onAnswer }: BothProps) {
-  const usual = { isOpen: true, onClose, returnTo, title: words.anotherByNow(inSentence(name === 'Issue' ? 'title' : name)) }
+function Both({ row, column: { id, name, change, own }, there, mine, off, returnTo, onClose, onAnswer }: BothProps) {
+  const usual = { isOpen: true, onClose, returnTo, title: own ? words.fieldByNow(name) : words.anotherByNow(id === TITLE ? 'title' : inSentence(name)) }
   const theirs = () => {
     onAnswer(false)
   }

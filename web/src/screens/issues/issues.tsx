@@ -269,7 +269,7 @@ export function Issues(props: IssuesProps) {
               }}
             />
             <FilterMenu {...filtering} />
-            <DisplayMenu {...{ view, onView, usual, kept, known, showsProject }} columns={another?.columns} />
+            <DisplayMenu {...{ view, onView, usual, kept, known, showsProject }} columns={another?.columns(isNarrow)} />
           </span>
         </div>
         <FilterBar {...filtering} found={inView} of={inPlace} />

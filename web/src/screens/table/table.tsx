@@ -321,7 +321,7 @@ export function IssueTable({ its, props, open, setOpen, atRef, onFolded }: Props
             row={openRow}
             column={openColumn}
             known={known}
-            all={rows}
+            all={groups.flatMap((group) => group.rows)}
             today={today}
             off={off}
             find={() => find({ row: open.id, column: open.column })}
