@@ -3,6 +3,7 @@ import { useStore } from '../../store/hooks.tsx'
 import type { FileView } from '../../wire/FileView.ts'
 import type { Going } from '../usage-and-files.ts'
 import { addressOf } from '../shell/screen.ts'
+import { alike } from './kinds.ts'
 import { onTheirWay, type Goes } from './on-their-way.ts'
 
 // The parts for files, connected to what the window has: the same for every screen that takes
@@ -16,9 +17,6 @@ export interface Sending {
   onAgain: (key: string) => void
   onTakeAway: (key: string) => void
 }
-
-/** Two names that the server takes for the same: `name_key` in crates/wire/src/text.rs. */
-const alike = (name: string) => name.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase()
 
 /** The file that gets what is attached under a name: the first one of the issue that has it. */
 const firstNamed = (files: readonly FileView[], name: string) =>

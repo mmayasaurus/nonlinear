@@ -186,6 +186,7 @@ function saysOf(file: Going): string {
     case 'going':
       return sentOf(file.sent, file.size)
     case 'next':
+      if (file.isHeld) return 'Waits, because the version before it wasn’t attached. Try that one again, or take it away'
       return file.version === null ? 'Comes next' : `Comes next, as version ${String(file.version)}`
     case 'too_big':
       return tooBig(file.size)

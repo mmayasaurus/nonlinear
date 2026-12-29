@@ -50,6 +50,9 @@ function isKnownText(name: string): boolean {
     way hasn't met the core yet. */
 const turning = /[\u202a-\u202e\u2066-\u2069\u200e\u200f\u061c]/g
 
+/** Two names that the server takes for the same: `name_key` in crates/wire/src/text.rs. */
+export const alike = (name: string) => name.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase()
+
 /** A name as it is shown: its letters in the order in which they are written. */
 export function plainName(name: string): string {
   return name.replace(turning, '')

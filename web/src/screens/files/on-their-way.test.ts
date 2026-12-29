@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { ToastWords } from '../../parts/toast.tsx'
 import { Refused } from '../../store/carrier.ts'
-import type { Store } from '../../store/store.ts'
+import { Listed, row, type Held } from '../../store/listed.ts'
+import { Store } from '../../store/store.ts'
 import type { FileView } from '../../wire/FileView.ts'
 import type { Op } from '../../wire/Op.ts'
 import { MOST } from './kinds.ts'
@@ -105,7 +106,7 @@ test('they go one after the other, in the order in which they were chosen, and "
   sending[0]?.done()
   await later()
   expect(asked.map(({ op }) => op)).toEqual([{ attach: { issue: 'TST-1', name: 'a', sha: 'sha of a' } }])
-  expect(states(all)).toEqual(['a going', 'b going'])
+  expect(states(all)).toEqual(['a going', 'b next'])
   asked[0]?.yes()
   await later()
   expect(states(all)).toEqual(['a attached', 'b going'])
@@ -376,6 +377,127 @@ test('one that waits says which version it becomes: of its file, or of the first
   expect(versions(withVersions([going, next('a.txt'), next('A.TXT'), next('x.txt'), next('new.txt')], [there(1, 'a.txt', 2, 1)]))).toEqual(['going', 3, 4, 2, null])
   const two = [there(5, 'a.txt', 4), there(1, 'a.txt', 1)]
   expect(versions(withVersions([next('a.txt', 5), next('a.txt'), next('other.txt', 5)], two))).toEqual([5, 2, 6])
+})
+
+// ---- Versions of one file, with the real store ----
+
+/** Waits for something, and never for a time. */
+async function until(what: string, so: () => boolean) {
+  const began = Date.now()
+  while (!so()) {
+    if (Date.now() - began > 4_000) throw new Error(`waited too long for: ${what}`)
+    await new Promise((resolve) => setTimeout(resolve, 1))
+  }
+}
+const stores: Store[] = []
+afterEach(() => { for (const store of stores.splice(0)) store.close() })
+
+/** A server that attaches a file when the test says so. `saved`: which ones it has, in that order. */
+async function aServer() {
+  const server = new Listed([row('TST-1')])
+  const saved: string[] = []
+  server.answers['attach'] = (op) => {
+    const { name } = (op as { attach: { name: string } }).attach
+    saved.push(name)
+    return { id: 3, version: saved.length, name, outside: false }
+  }
+  server.answers['view'] = () => ({ attachments: [{ id: 3, versions: [] }] })
+  server.answers['trash'] = () => ({ items: [] })
+  server.byHand.add('attach')
+  const store = new Store(server, { first: 2, longest: 5, typing: 5 })
+  stores.push(store)
+  store.start()
+  await until('the store to be there', () => store.standing().is === 'here')
+  const all = new OnTheirWay(store)
+  all.shows('TST-1')
+  const waiting = async (): Promise<Held> => {
+    await until('the call', () => server.held.length > 0)
+    return server.held[0] as Held
+  }
+  return {
+    server, saved, all, waiting,
+    /** The first one gets a fault, after or before the server has saved it. */
+    fault: async (isSaved: boolean) => {
+      const first = await waiting()
+      if (isSaved) first.lose({ done: true })
+      const held = await waiting()
+      expect(held.call).toEqual(first.call)
+      held.refuse(500, 'Nonlinear ran into a fault.')
+      await until('the no', () => states(all)[0]?.endsWith('refused') === true)
+      return first.call
+    },
+  }
+}
+const third = { ...goes, file: 3 }
+
+test('the next version of a file waits for the yes to the one before, also if that is asked for again', async () => {
+  const { server, saved, all, waiting } = await aServer()
+  all.add([text('old')], third)
+  await waiting()
+  all.add([text('new')], third)
+  await later()
+  expect(server.held.map(({ name }) => name)).toEqual(['attach'])
+  expect(states(all)).toEqual(['old going', 'new next'])
+  // A reload now loses the new one, and that is said. It can't come before the old one.
+  expect(readNotes().map(({ name, sha }) => [name, sha !== undefined])).toEqual([['old', true], ['new', false]])
+  // The connection breaks before the server has heard of it.
+  server.held[0]?.lose();
+  (await waiting()).answer()
+  await until('the new one', () => states(all)[1] === 'new going');
+  (await waiting()).answer()
+  await until('the end', () => states(all).join() === 'old attached,new attached')
+  expect(saved).toEqual(['old', 'new'])
+})
+
+test('the next version waits for one that was refused, until that is tried again or let go', async () => {
+  for (const [isSaved, does] of [[true, 'again'], [false, 'again'], [false, 'lets go']] as const) {
+    const { server, saved, all, waiting, fault } = await aServer()
+    all.add([text('old')], third)
+    await waiting()
+    all.add([text('new'), text('other')], third)
+    all.add([text('beside.txt')], goes)
+    const call = await fault(isSaved)
+    // Only those that were to come after it in the same file. And they say what they wait for.
+    await until('the other file', () => server.held.length > 0)
+    expect(states(all)).toEqual(['old refused', 'new next', 'other next', 'beside.txt going'])
+    expect(all.of('TST-1')[1]).toMatchObject({ isHeld: true })
+    server.held[0]?.answer()
+    await until('the other file to be there', () => states(all)[3] === 'beside.txt attached')
+    expect(server.held).toEqual([])
+    if (does === 'again') {
+      all.again(keyOf(all))
+      const again = await waiting()
+      expect(again.call).toEqual(call)
+      again.answer()
+    } else all.takeAway(keyOf(all))
+    await until('the new one', () => server.held.some(({ call: { op } }) => attached([{ op }])[0] === 'new'));
+    (await waiting()).answer()
+    await until('the last one', () => server.held.some(({ call: { op } }) => attached([{ op }])[0] === 'other'));
+    (await waiting()).answer()
+    await until('the end', () => states(all).every((state) => state.endsWith('attached')))
+    expect(saved.filter((name) => name !== 'beside.txt')).toEqual([...(does === 'again' ? ['old'] : []), 'new', 'other'])
+  }
+})
+
+test('two of the same name are versions of one file, and one that is chosen after a no goes at once', async () => {
+  const { saved, all, waiting, fault } = await aServer()
+  all.add([text('a.txt'), text('A.TXT'), text('b.txt')], goes)
+  await fault(false)
+  expect(states(all)).toEqual(['a.txt refused', 'A.TXT next', 'b.txt going']);
+  (await waiting()).answer()
+  await until('the other file', () => states(all)[2] === 'b.txt attached')
+  // What comes while the first one is asked for again isn't held up by a second no.
+  all.again(keyOf(all))
+  all.add([text('c.txt')], goes)
+  await fault(false);
+  (await waiting()).answer()
+  await until('one more', () => states(all).includes('c.txt attached'))
+  all.stop(keyOf(all, 1))
+  // Whoever drops it anew has seen that it isn't there.
+  all.add([text('a.txt')], goes);
+  (await waiting()).answer()
+  await until('the end', () => states(all).join() === 'a.txt refused,a.txt attached')
+  expect(saved).toEqual(['b.txt', 'c.txt', 'a.txt'])
 })
 
 // ---- The page is loaded again ----

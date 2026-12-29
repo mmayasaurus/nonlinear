@@ -212,8 +212,9 @@ export type Going = {
 } & (
   | { state: 'attached' }
   | { state: 'going'; sent: number }
-  /** It waits for its turn. `version`: it becomes this one of a file that is there. */
-  | { state: 'next'; version: number | null }
+  /** It waits for its turn. `version`: it becomes this one of a file that is there. `isHeld`: the
+      version before it wasn't attached, and it waits until that is tried again or let go. */
+  | { state: 'next'; version: number | null; isHeld?: boolean }
   | { state: 'too_big' }
   /** What the server said, or that it didn't answer. It can be tried again. `inTrash`: the file
       whose version it was to become is there, and is put back first then. `isGone`: that file was

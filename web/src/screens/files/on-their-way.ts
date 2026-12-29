@@ -6,13 +6,15 @@ import type { Attached } from '../../wire/Attached.ts'
 import type { Op } from '../../wire/Op.ts'
 import type { Going } from '../usage-and-files.ts'
 import { againName, staysWithNext } from './files.tsx'
-import { MOST, plainName, tooBig } from './kinds.ts'
+import { alike, MOST, plainName, tooBig } from './kinds.ts'
 import { holdPage, isGone, readNotes, thisPage, writeNotes, type Noted } from './noted.ts'
 
 // The files on their way to Nonlinear, for the whole window. They go one after the other, also
-// when the page that they were dropped on is left. Files are no text that a draft could keep, so
-// they are only here, and a window that has some doesn't close without a word. If its page is
-// loaded again, nobody asks before: then it says afterwards which ones didn't get there.
+// when the page that they were dropped on is left. Each waits for the server's yes to the one
+// before: of two versions of a file, the one that comes last is the newest. Files are no text that
+// a draft could keep, so they are only here, and a window that has some doesn't close without a
+// word. If its page is loaded again, nobody asks before: then it says afterwards which ones didn't
+// get there.
 
 /** What becomes of a file once the server has its bytes: it goes on an issue, or into the draft of
     a new one. Kept with the file, so it has to work without the page that gave it. */
@@ -47,6 +49,9 @@ interface One extends Goes {
   sha?: string | undefined
   /** The call that puts it where it goes, once all of it is there. */
   call?: number | undefined
+  /** The keys of those that were on their way when it came, and that go to the same file. It
+      becomes the version after theirs. */
+  after: readonly string[]
 }
 
 interface Waits {
@@ -98,7 +103,7 @@ export class OnTheirWay {
     const now = this.#store.calledNow(place)
     const known = this.#seen.get(now)
     if (known) return known
-    const made = this.#all.filter((one) => this.#store.calledNow(one.place) === now).map(asGoing)
+    const made = this.#all.filter((one) => this.#store.calledNow(one.place) === now).map((one) => asGoing(one, this.#isHeld(one)))
     this.#seen.set(now, made)
     return made
   }
@@ -121,9 +126,13 @@ export class OnTheirWay {
 
   readonly add = (files: readonly File[], goes: Goes) => {
     holdPage()
-    const come = files.map((bytes): One => ({
-      ...goes, key: `file ${String(++this.#keys)}`, bytes, state: bytes.size > MOST ? 'too_big' : 'next', part: 0, why: '', inTrash: false, isGone: false, isBack: false, until: new AbortController(),
-    }))
+    const come: One[] = []
+    for (const bytes of files) {
+      const after = [...this.#all, ...come].filter((one) => (one.state === 'going' || one.state === 'next') && this.#isSameFile(one, goes, bytes.name))
+      come.push({
+        ...goes, key: `file ${String(++this.#keys)}`, bytes, state: bytes.size > MOST ? 'too_big' : 'next', part: 0, why: '', inTrash: false, isGone: false, isBack: false, until: new AbortController(), after: after.map(({ key }) => key),
+      })
+    }
     this.#set((all) => [...all.filter((one) => !this.#isIn(one, goes.place) || staysWithNext(one)), ...come])
     this.#goOn()
     return come.map(({ key }) => key)
@@ -175,6 +184,7 @@ export class OnTheirWay {
     const gone = this.#all.filter(which)
     this.#set((all) => all.filter((one) => !gone.includes(one)))
     for (const one of gone) this.#callOf(one)?.drop()
+    this.#goOn()
   }
 
   #find(key: string) {
@@ -183,6 +193,18 @@ export class OnTheirWay {
 
   #isIn(one: Goes, place: string) {
     return this.#store.calledNow(one.place) === this.#store.calledNow(place)
+  }
+
+  /** Whether it becomes a version of the same file, as far as the window can tell: by its number,
+      or by its name. */
+  #isSameFile(one: One, { place, file }: Goes, name: string) {
+    return this.#isIn(one, place) && one.file === file && (file !== undefined || alike(one.bytes.name) === alike(name))
+  }
+
+  /** One before it wasn't attached, and can still be tried again. If it went first, the older one
+      would be the newest version then. */
+  #isHeld({ state, after }: One) {
+    return state === 'next' && this.#all.some((one) => one.state === 'refused' && after.includes(one.key))
   }
 
   /** The call that attaches it, as long as the store has it and it isn't saved. */
@@ -236,11 +258,11 @@ export class OnTheirWay {
     return waits
   }
 
-  /** Sends the next one, if none is being sent. One after the other, so that two versions of a
-      file get there in their order. */
+  /** Sends the next one, if none is on its way. One after the other until the server has said yes,
+      so that two versions of a file get there in their order. */
   #goOn() {
-    if (this.#all.some(({ state, part }) => state === 'going' && part < 1)) return
-    const next = this.#all.find(({ state }) => state === 'next')
+    if (this.#all.some(({ state }) => state === 'going')) return
+    const next = this.#all.find((one) => one.state === 'next' && !this.#isHeld(one))
     if (!next) return
     this.#change(next.key, { state: 'going' }, 'next')
     this.#send(next).catch(() => undefined)
@@ -264,8 +286,6 @@ export class OnTheirWay {
       }
       const { key: call, answer } = this.#store.send(op, (attached: unknown) => { this.#isThere(key, attached as Attached | undefined) })
       this.#change(key, { call })
-      // The next one can go meanwhile.
-      this.#goOn()
       await answer
     } catch (why) {
       await this.#refused(key, says(why), why instanceof Refused)
@@ -279,6 +299,7 @@ export class OnTheirWay {
     const waits = this.#tell(key)
     if (attached) waits?.yes(attached)
     else waits?.no(new Error('It is attached, but nobody said as what. Try again.'))
+    this.#goOn()
   }
 
   /** What becomes of a call that was sent once more: who sent it has heard a no long ago. */
@@ -288,7 +309,7 @@ export class OnTheirWay {
       const call = one && this.#callOf(one)
       if (one?.state === 'going' && !call?.needsYou) return
       end()
-      if (one?.state === 'going' && call) this.#refused(key, call.says, true).catch(() => undefined)
+      if (one?.state === 'going' && call) this.#refused(key, call.says, true).catch(() => undefined).finally(() => { this.#goOn() })
     }
     const end = this.#store.subscribe(look)
     look()
@@ -458,13 +479,13 @@ export class OnTheirWay {
   }
 }
 
-function asGoing({ key, bytes: { name, size }, file, state, part, why, inTrash, isGone, isBack }: One): Going {
+function asGoing({ key, bytes: { name, size }, file, state, part, why, inTrash, isGone, isBack }: One, isHeld = false): Going {
   const one = { key, name, size, ...(file !== undefined && { file }) }
   switch (state) {
     case 'going':
       return { ...one, state, sent: Math.round(part * size) }
     case 'next':
-      return { ...one, state, version: null }
+      return { ...one, state, version: null, ...(isHeld && { isHeld }) }
     case 'refused':
       return { ...one, state, why, ...(inTrash && { inTrash }), ...(isGone && { isGone }) }
     case 'stopped':
