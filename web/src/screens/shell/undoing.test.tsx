@@ -1,18 +1,26 @@
 import { useState, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { expect, test, vi } from 'vitest'
-import { Refused } from '../../store/carrier.ts'
+import { afterEach, expect, test, vi } from 'vitest'
+import { Lost, Refused } from '../../store/carrier.ts'
 import type { UndoChangedProps } from '../history/undo-changed.tsx'
 import { UndoingProvider, type Undoing } from './undoing.tsx'
 
 const send = vi.fn()
-const store = { send, notNow: () => undefined, unsaved: () => [] }
+const notNow = vi.fn<() => string | undefined>()
+const store = { send, notNow, unsaved: () => [] }
 vi.mock('../../store/hooks.tsx', () => ({
   useStore: () => store,
   useNotNow: () => undefined,
-  useBasics: () => ({ crew: [] }),
+  useBasics: () => ({ crew: [{ name: 'agent-a', portrait: 'sheep-white' }], retired: [{ name: 'agent-b', portrait: 'sheep-brown' }] }),
 }))
-vi.mock('../../parts/toast.tsx', () => ({ toast: () => undefined }))
+interface Message { text: string; note?: string; action?: { name: string; onPress: () => void } }
+const said: Message[] = []
+vi.mock('../../parts/toast.tsx', () => ({ toast: (one: Message) => { said.push(one) } }))
+afterEach(() => {
+  said.length = 0
+  send.mockReset()
+  notNow.mockReset()
+})
 
 type Window = ReactElement<{ value: Undoing; children: [unknown, unknown, ReactElement<UndoChangedProps> | undefined] }>
 
@@ -23,11 +31,11 @@ for (const other of ['done', 'refused', 'changed']) {
     const answer: (() => void)[] = []
     send.mockImplementation(() => ({
       answer: {
-        then(yes: (result: { events: number[]; message: string }) => void, no: (why: Refused) => void) {
+        then(yes: (result: { events: number[]; message: string; needs_account: [] }) => void, no: (why: Refused) => void) {
           const shown = replies.shift()
           if (shown === undefined) throw new Error('An undo was sent once too often.')
           answer.push(() => {
-            if (shown === 'done') yes({ events: [3], message: 'Taken back.' })
+            if (shown === 'done') yes({ events: [3], message: 'Taken back.', needs_account: [] })
             else no(new Refused(409, { message: 'Changed.', detail: shown === 'refused' ? null : { changed: [], shown }, life: null }))
           })
         },
@@ -67,3 +75,94 @@ for (const other of ['done', 'refused', 'changed']) {
     expect(done).toHaveBeenCalledExactlyOnceWith(3)
   })
 }
+
+/** The answers to what was sent, each given by hand between two draws. */
+function answers() {
+  const waiting: { yes: (result: object) => void; no: (why: Error) => void }[] = []
+  send.mockImplementation(() => ({
+    answer: { then(yes: (result: object) => void, no: (why: Error) => void) { waiting.push({ yes, no }) } },
+  }))
+  return () => {
+    const one = waiting.shift()
+    if (!one) throw new Error('Nothing was sent.')
+    return one
+  }
+}
+const isChanged = () => new Refused(409, { message: 'Changed.', detail: { changed: [], shown: 'first' }, life: null })
+
+test('a question whose yes can’t be answered any more goes, and doesn’t stand there for good', () => {
+  const next = answers()
+  function Screen() {
+    const [step, setStep] = useState(0)
+    const { value, children } = (UndoingProvider({ children: null }) as Window).props
+    const question = children[2]?.props
+    if (step === 0) {
+      value.undo(1)
+      next().no(isChanged())
+    } else if (step === 1) {
+      question?.onPutBack('first')
+    } else if (step === 2) {
+      expect(question).toMatchObject({ isOpen: true, isGoing: true })
+      // Nonlinear was started again, or has other data now.
+      next().no(new Lost('This is only in this window.'))
+    } else {
+      expect(question).toMatchObject({ isOpen: false, isGoing: false })
+      return null
+    }
+    setStep(step + 1)
+    return null
+  }
+  renderToStaticMarkup(<Screen />)
+})
+
+test('“Do it again” says why it can’t be done now, and sends nothing in secret', () => {
+  const next = answers()
+  function Screen() {
+    const { value } = (UndoingProvider({ children: null }) as Window).props
+    value.undo(1)
+    next().yes({ events: [2], message: 'It is as before.', needs_account: [] })
+    return null
+  }
+  renderToStaticMarkup(<Screen />)
+  const again = said[0]?.action
+  expect(again?.name).toBe('Do it again')
+  notNow.mockReturnValue('Not while Nonlinear doesn’t answer')
+  again?.onPress()
+  expect(send).toHaveBeenCalledTimes(1)
+  expect(said[1]).toMatchObject({ text: 'It wasn’t taken back.', note: 'Not while Nonlinear doesn’t answer' })
+  notNow.mockReturnValue(undefined)
+  again?.onPress()
+  expect(send).toHaveBeenCalledTimes(2)
+})
+
+test('an undo that brings somebody back without an AI account says so', () => {
+  const next = answers()
+  function Screen() {
+    const { value } = (UndoingProvider({ children: null }) as Window).props
+    for (const needs of [[{ id: 2, name: 'agent-b' }], []]) {
+      value.undo(1)
+      next().yes({ events: [2], message: 'agent-b is back in the crew.', needs_account: needs })
+    }
+    return null
+  }
+  renderToStaticMarkup(<Screen />)
+  expect(said.map(({ note }) => note)).toEqual(['agent-b has no AI account. Choose one under Crew and accounts.', undefined])
+})
+
+test('whoever is retired has their face in the question too', () => {
+  const next = answers()
+  function Screen() {
+    const [isAsked, setIsAsked] = useState(false)
+    const { value, children } = (UndoingProvider({ children: null }) as Window).props
+    if (isAsked) {
+      expect(['agent-a', 'agent-b', 'agent-c'].map((name) => children[2]?.props.faceOf(name))).toEqual(['sheep-white', 'sheep-brown', null])
+      return null
+    }
+    value.undo(1)
+    next().no(isChanged())
+    setIsAsked(true)
+    return null
+  }
+  renderToStaticMarkup(<Screen />)
+  expect(send).toHaveBeenCalledTimes(1)
+})

@@ -9,6 +9,7 @@ import type { ChangedSince } from '../../wire/ChangedSince.ts'
 import type { Op } from '../../wire/Op.ts'
 import { UndoChanged } from '../history/undo-changed.tsx'
 import { counted } from '../said/said.ts'
+import { withoutAccount } from '../trash/thrown.ts'
 
 // Taking something back, once for the whole window. The message with the "Undo" goes on when
 // somebody leaves the screen where they changed something, and so do its questions.
@@ -63,22 +64,35 @@ function answered(was?: Asked, next?: Asked) {
   }
 }
 
+/** Says why nothing can be taken back now, if so. */
+function isNotNow(store: Store): boolean {
+  const why = store.notNow()
+  if (why !== undefined) toast({ text: 'It wasn’t taken back.', note: why, wrong: true })
+  return why !== undefined
+}
+
 function takeBack(store: Store, setSince: Dispatch<SetStateAction<Asked[]>>, event: number, then?: Then, asked?: Asked) {
   const anyway = asked?.shown ?? null
   const { key, answer } = store.send({ owner: { undo: { event, anyway } } })
   answer.then(
-    ({ message, events: [again] }) => {
+    ({ message, events: [again], needs_account: needs }) => {
       then?.(again)
       if (asked) setSince(answered(asked))
       // No `undo` as its icon: ⌘Z goes on to the change before, and not back and forth.
+      const note = withoutAccount(needs)
       toast({
         text: message,
-        ...(again !== undefined && { action: { name: 'Do it again', onPress: () => { takeBack(store, setSince, again) } } }),
+        ...(note !== undefined && { note }),
+        ...(again !== undefined && { action: { name: 'Do it again', onPress: () => { if (!isNotNow(store)) takeBack(store, setSince, again) } } }),
       })
     },
     (why: unknown) => {
-      // What only waits for Nonlinear goes on by itself, and the window says so.
-      if (!(why instanceof Refused)) return
+      // It can't be sent from here any more, and the window says so. The question can't be answered
+      // either.
+      if (!(why instanceof Refused)) {
+        if (asked) setSince(answered(asked))
+        return
+      }
       store.unsaved().find((one) => one.key === key && one.needsYou)?.drop()
       const now = sinceIn(why, event)
       setSince(answered(asked, now && { ...now, then, isOpen: true, isGoing: false }))
@@ -89,20 +103,20 @@ function takeBack(store: Store, setSince: Dispatch<SetStateAction<Asked[]>>, eve
 
 export function UndoingProvider({ children }: { children: ReactNode }) {
   const store = useStore()
-  const { crew, owner_name: owner } = useBasics()
+  const { crew, retired, owner_name: owner } = useBasics()
   const off = useNotNow()
   const [asking, setAsking] = useState<{ event: number; others: number; then: Then | undefined; isOpen: boolean }>()
   const [[since], setSince] = useState<Asked[]>([])
 
-  // A no to an undo is said here, and never a second time.
-  useLayoutEffect(() => store.showsItself(({ op, needsYou }) => needsYou && isUndo(op)), [store])
+  // A no to an undo is said here, and never a second time. What is only held back got none: the
+  // window says that.
+  useLayoutEffect(() => store.showsItself(({ op, state }) => state === 'refused' && isUndo(op)), [store])
 
   const send = useCallback((event: number, then: Then | undefined, asked?: Asked) => { takeBack(store, setSince, event, then, asked) }, [store])
   const undoing = useMemo<Undoing>(() => {
     const undo = (event: number, others = 0, then?: Then) => {
-      const why = store.notNow()
-      if (why !== undefined) toast({ text: 'It wasn’t taken back.', note: why, wrong: true })
-      else if (others > 0) setAsking({ event, others, then, isOpen: true })
+      if (isNotNow(store)) return
+      if (others > 0) setAsking({ event, others, then, isOpen: true })
       else send(event, then)
     }
     return {
@@ -155,7 +169,7 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
           since={since.changed}
           shown={since.shown}
           ownerName={owner ?? 'You'}
-          faceOf={(name) => crew.find((one) => one.name === name)?.portrait ?? null}
+          faceOf={(name) => [...crew, ...retired].find((one) => one.name === name)?.portrait ?? null}
           isGoing={since.isGoing}
           off={off}
           onKeep={() => {
