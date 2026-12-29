@@ -262,7 +262,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
         owner={owner ?? 'You'}
         onEdit={edit}
         onMeans={(change, then) => {
-          undoing.sent(changeMeans({ store, issue: id, shown: issue.done_means, attach }, change, saved(then)).answer)
+          changeMeans({ store, issue: id, shown: issue.done_means, attach, sent: undoing.sent }, change, saved(then))
         }}
         onAnswer={(ask, answer, then) => {
           send(answerDraft(ask), answer, { owner: { answer: { ask, answer } } }, then)

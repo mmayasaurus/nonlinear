@@ -84,7 +84,7 @@ function madeUp(first: readonly DoneMeans[]) {
     },
   }
   return {
-    of: { store: store as unknown as Store, issue: 'TST-1', shown: first, attach: () => Promise.reject(new Error('No file')) } satisfies MeansOf,
+    of: { store: store as unknown as Store, issue: 'TST-1', shown: first, attach: () => Promise.reject(new Error('No file')), sent: () => undefined } satisfies MeansOf,
     sent,
     become: (now: readonly DoneMeans[]) => (there = now),
     answer: async () => {
@@ -205,7 +205,7 @@ async function aServer(id: string) {
   }
   return {
     store,
-    of: { store, issue: id, shown: lines, attach: () => Promise.reject(new Error('No file')) } satisfies MeansOf,
+    of: { store, issue: id, shown: lines, attach: () => Promise.reject(new Error('No file')), sent: () => undefined } satisfies MeansOf,
     waiting,
     /** The server runs into a fault, before or after it has saved the change. Gives back the call. */
     fault: async ({ saved }: { saved: boolean }) => {
@@ -336,18 +336,20 @@ test('a yes that is too old to say what was done is a yes', async () => {
 test('other words from the same place don’t push out one that may be saved: that is asked for first', async () => {
   const { store, of, waiting, fault, texts } = await aServer('TST-8')
   const [then, next] = [vi.fn(), vi.fn()]
-  const first = changeMeans(of, add('It is sent'), then)
+  const answers: Promise<void>[] = []
+  const told = { ...of, sent: (answer: Promise<void>) => { answers.push(answer) } }
+  changeMeans(told, add('It is sent'), then)
   const call = await fault({ saved: true })
   // ⌘Z doesn't wait for what nobody knows.
-  await expect(first.answer).rejects.toThrow()
-  const second = changeMeans(of, add('It is paid'), next)
+  await expect(answers[0]).rejects.toThrow()
+  changeMeans(told, add('It is paid'), next)
   const again = await waiting()
   expect(again.call).toEqual(call)
   again.answer()
   await until('the first', () => then.mock.calls.length > 0);
   (await waiting()).answer()
   await until('the second', () => next.mock.calls.length > 0)
-  await second.answer
+  await answers[1]
   expect(texts()).toEqual([...before, 'It is sent', 'It is paid'])
   expect(store.unsaved()).toEqual([])
 })

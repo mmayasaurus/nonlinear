@@ -134,6 +134,9 @@ export interface MeansOf {
   shown: readonly DoneMeans[]
   /** Sends the file that shows a line, and says which one it is on the issue. */
   attach: (file: File) => Promise<ProofFile>
+  /** For ⌘Z, which waits for it: gets the answer of each try. It fails if it isn't done, and also as
+      soon as nobody knows whether it was. */
+  sent: (answer: Promise<void>) => void
 }
 /** What was so when the owner made a change. It counts as well when that is tried again. */
 interface AtFirst {
@@ -146,18 +149,17 @@ interface AtFirst {
 type Then = (events: readonly number[] | undefined) => void
 
 /** Changes one line, after the changes before it. `then` comes once the server has it, with the
-    numbers of what it did. The `answer` fails if it isn't done, and also as soon as nobody knows
-    whether it was: `then` can still come after that. Nobody has to look at that one. */
-export function changeMeans(of: MeansOf, change: MeansChange, then: Then): { answer: Promise<void> } {
+    numbers of what it did, also after `sent` was told that nobody knows whether it was done. */
+export function changeMeans(of: MeansOf, change: MeansChange, then: Then): void {
   const { shown } = of
   const line = change.do === 'add' ? undefined : shown.find(({ id }) => id === change.id)
   const seen = seenIn(line)
   const had = change.do === 'add' ? shown.filter(({ text }) => text.trim() === change.text.trim()).map(({ id }) => id) : []
   // The words that the page says it saw count: the field can be older than what shows.
-  return go({ ...of, had, past: pastIn(shown, change) }, change, change.do === 'reword' && seen ? { ...seen, text: change.from } : seen, then)
+  go({ ...of, had, past: pastIn(shown, change) }, change, change.do === 'reword' && seen ? { ...seen, text: change.from } : seen, then)
 }
 
-function go(of: MeansOf & AtFirst, change: MeansChange, seen: Seen | null, then: Then): { answer: Promise<void> } {
+function go(of: MeansOf & AtFirst, change: MeansChange, seen: Seen | null, then: Then): void {
   const { store, issue, shown, attach } = of
   /** What the owner has read about since, if this wasn't done. */
   let known = seen
@@ -176,6 +178,7 @@ function go(of: MeansOf & AtFirst, change: MeansChange, seen: Seen | null, then:
   let [isDone, isNot]: [() => void, (why: unknown) => void] = [() => undefined, () => undefined]
   const answered = new Promise<void>((yes, no) => { [isDone, isNot] = [yes, no] })
   answered.catch(() => undefined)
+  of.sent(answered)
   /** Sends the list, and ends once it is known what became of it. `others`: the lines were others
       by then. A no goes out of the store's line at once: only this knows what was meant, and does
       it anew. One that may be done stays there. "Try again" is the store's then, here and in the
@@ -249,5 +252,4 @@ function go(of: MeansOf & AtFirst, change: MeansChange, seen: Seen | null, then:
   mine.finally(() => {
     queue = queue.filter((other) => other !== one)
   }).catch(() => undefined)
-  return { answer: answered }
 }

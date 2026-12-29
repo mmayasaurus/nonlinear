@@ -125,6 +125,9 @@ export interface Around {
   /** Whether the server is there, and is known to have the same data as before. */
   canSend: () => boolean
   isHere: () => boolean
+  /** Somebody sent this one once more, whichever way. Whoever sent it at first has heard a no long
+      ago, or that it was let go. `answer` is what becomes of this try. */
+  goesAgain: (op: Op, answer: Promise<JsonValue>) => void
   /** The same as `canSend`, or it was so until a moment ago. */
   wasJustSure: () => boolean
   /** Why nothing can ever be sent from this window again. */
@@ -690,6 +693,7 @@ export class Line {
       // nothing twice.
       one.state = 'waiting'
       one.unsure = true
+      this.#goesAgain(one)
       this.#around.draw()
       this.send()
       return
@@ -697,8 +701,20 @@ export class Line {
     this.#take(one)
     // What was to happen once it is saved goes along: it hangs on the change, and whoever sent
     // it has heard a no long ago.
-    this.add(op, one.then.splice(0), { first: one.first }).answer.catch(() => {
+    const { answer } = this.add(op, one.then.splice(0), { first: one.first })
+    this.#around.goesAgain(op, answer)
+    answer.catch(() => {
       // It is in the line again, with the new reason.
+    })
+  }
+
+  /** The same for one that is in the line still, or is put back into it. */
+  #goesAgain(one: Waiting) {
+    if (!isOnItsWay(one)) return
+    const answer = new Promise<JsonValue>((kept, broken) => { one.tell.push({ kept, broken }) })
+    this.#around.goesAgain(one.op, answer)
+    answer.catch(() => {
+      // The list of what isn't saved has it again.
     })
   }
 
@@ -744,6 +760,7 @@ export class Line {
       used = true
       // Where it was in the line.
       this.#all = [...this.#all, one].sort((some, other) => some.key - other.key)
+      this.#goesAgain(one)
       this.#around.draw()
       this.send()
       return undefined

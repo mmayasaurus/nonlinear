@@ -107,7 +107,17 @@ interface Mine {
 /** What was changed in this window and not taken back, the last one last. */
 let mine: readonly Mine[] = []
 /** What was changed here and has no answer yet, the last one last. */
-let going: readonly { answer: Promise<unknown>; data: number; at: number }[] = []
+let going: readonly Going[] = []
+interface Going {
+  answer: Promise<unknown>
+  data: number
+  at: number
+  /** Later ones have a higher one. */
+  place: number
+  /** A ⌘Z that waited for it has taken it back. The next one is for the change before. */
+  isUsed?: true
+}
+let places = 0
 /** What was taken back from here, until "Do it again". The history knows it a moment later. */
 let takenBack: readonly { event: number; data: number }[] = []
 const listeners = new Set<() => void>()
@@ -145,7 +155,7 @@ function setTaken(event: number, data: number, isTaken: boolean) {
 }
 /** ⌘Z waits for this one. */
 const waitFor = (answer: Promise<unknown>, data: number) => {
-  const one = { answer, data, at: performance.now() }
+  const one: Going = { answer, data, at: performance.now(), place: ++places }
   const isOver = () => {
     going = going.filter((other) => other !== one)
   }
@@ -364,10 +374,11 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
 
   // The store knows of all that is sent here. So no screen has to tell of what can't be taken
   // back: ⌘Z says that, and doesn't take back the change before it in its place.
-  // Nor does any screen hear of a change from before a backup that somebody saves here now.
-  useLayoutEffect(() => store.hears((op, isTakenAlong) => {
+  // Nor does any screen hear of a change that goes out once more, or of one from before a backup that
+  // somebody saves here now. What goes back at the first try is told by the screen that sends it.
+  useLayoutEffect(() => store.hears((op, how) => {
     const way = wayBack(op)
-    if (way === undefined || (way === 'goes back' && (!isTakenAlong || isUndo(op)))) return undefined
+    if (way === undefined || (way === 'goes back' && (how === 'first' || isUndo(op)))) return undefined
     const data = store.whichData()
     return {
       sent: (answer) => { waitFor(answer, data) },
@@ -404,16 +415,24 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
     const noted = ([event]: readonly number[], issues: readonly string[], text?: string) => {
       if (event !== undefined) note({ event, issues, data: store.whichData(), text })
     }
-    const undoLast = (here?: string, isNamed = false): boolean => {
+    /** `after`: only what was sent after this one is waited for. */
+    const goBack = (here?: string, isNamed = false, after = 0): boolean => {
       const data = store.whichData()
       const isNow = store.notNow() === undefined
       if (!isNamed) {
         // What belongs to other data gets no answer any more.
-        const waits = going.findLast((one) => one.data === data)
+        const waits = going.findLast((one) => one.data === data && one.place > after)
         if (waits && isNow) {
           // It is noted right after its answer. A no is said where the change was made, and
           // nothing goes back then.
-          waits.answer.then(() => { setTimeout(() => undoLast(here)) }, () => undefined)
+          waits.answer.then(() => {
+            setTimeout(() => {
+              // An older one can still be on its way. Whoever pressed meant this one.
+              const isFirst = waits.isUsed !== true
+              waits.isUsed = true
+              goBack(here, false, isFirst ? waits.place : 0)
+            })
+          }, () => undefined)
           return true
         }
         const newest = mine.findLast((one) => one.data === data)
@@ -443,7 +462,7 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
     return {
       undo,
       noted,
-      undoLast,
+      undoLast: (here, isNamed) => goBack(here, isNamed),
       sent: (answer) => {
         waitFor(answer, store.whichData())
       },

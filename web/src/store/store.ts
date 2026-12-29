@@ -87,10 +87,13 @@ export interface Draft {
 }
 /** What somebody who hears of a change wants to know of it. Nothing: this one is of no interest.
     `sent`: as soon as it is on its way, with the first answer. `saved`: once the server has it,
-    also if that takes a "Save it again" long after, with its answer. `isTakenAlong`: it is from
-    before the owner went back to a backup, and somebody saves it here now. Whoever sent it then
-    never hears of that. */
-export type Hears = (op: Op, isTakenAlong: boolean) => { sent: (answer: Promise<unknown>) => void; saved: (answer: JsonValue | undefined) => void } | undefined
+    also if that takes a "Save it again" long after, with its answer.
+
+    `how`: `again` is a change that somebody sends once more: whoever sent it has heard a no, and
+    only `sent` is called for this try, because `saved` stays with the change. `taken along` is
+    one from before the owner went back to a backup, and somebody saves it here now: whoever sent it
+    then never hears of that. */
+export type Hears = (op: Op, how: 'first' | 'again' | 'taken along') => { sent: (answer: Promise<unknown>) => void; saved: (answer: JsonValue | undefined) => void } | undefined
 
 /** What comes once the server has some edits, whenever that is: also after a no and "Save it
     again", and after an answer to the question what counts. `events` is empty if nothing was
@@ -363,6 +366,7 @@ export class Store {
         send: (op, id) => this.#once(op, id),
         canSend: this.#canSend,
         isHere: () => this.#standing.is === 'here',
+        goesAgain: (op, answer) => { this.#told(op, 'again').sent(answer) },
         wasJustSure: () => Math.abs(Date.now() - this.#sureUntil) < A_MOMENT,
         forGood: () => (this.#standing.is === 'over' ? words.over : undefined),
         nextKey: () => ++this.#keys,
@@ -1122,7 +1126,7 @@ export class Store {
   readonly send = <O extends Op>(op: O, then?: (said: AnswerTo<O> | undefined, saved: Op) => void, as?: { request: string; isRepeat: boolean }): { key: number | undefined; answer: Promise<AnswerTo<O>> } => {
     const after = then as ((said: JsonValue | undefined, saved: Op) => void) | undefined
     if (kindOf(op) === 'changes') {
-      const { saved, sent } = this.#told(op, false)
+      const { saved, sent } = this.#told(op, 'first')
       const its = (this.#previous ?? this.#line).add(op, after ? [...saved, after] : saved, as && (as.isRepeat ? { repeat: as.request } : { id: as.request })) as { key: number; answer: Promise<AnswerTo<O>> }
       sent(its.answer)
       return its
@@ -1134,8 +1138,8 @@ export class Store {
   }
 
   /** Whoever hears of the changes that are sent. */
-  #told(op: Op, isTakenAlong: boolean) {
-    const heard = [...this.#ears].flatMap((hears) => hears(op, isTakenAlong) ?? [])
+  #told(op: Op, how: Parameters<Hears>[1]) {
+    const heard = [...this.#ears].flatMap((hears) => hears(op, how) ?? [])
     return {
       saved: heard.map(({ saved }) => (answer: JsonValue | undefined) => { saved(answer) }),
       sent: (answer: Promise<unknown>) => { for (const { sent } of heard) sent(answer) },
@@ -1810,7 +1814,7 @@ export class Store {
           this.#draw()
         } else {
           // A backup can have the saved reply even if this window never heard it.
-          const { saved, sent } = this.#told(op, true)
+          const { saved, sent } = this.#told(op, 'taken along')
           const { answer } = this.#line.add(op, saved, { repeat: entry.repeat })
           sent(answer)
           answer.catch(() => {
@@ -1834,7 +1838,7 @@ export class Store {
   /** Hears of every change that this window sends, wherever that is, until what comes back is
       called. */
   readonly hears = (hears: Hears): (() => void) => {
-    const mine: Hears = (op, isTakenAlong) => hears(op, isTakenAlong)
+    const mine: Hears = (op, how) => hears(op, how)
     this.#ears.add(mine)
     return () => {
       this.#ears.delete(mine)
