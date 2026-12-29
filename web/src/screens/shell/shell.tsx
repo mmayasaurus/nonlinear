@@ -7,6 +7,8 @@ import { useAnswer, useBasics, useCalledNow, useIssue, useNotNow, usePref, useRo
 import { useChosenLook } from '../../theme/chosen-look.ts'
 import type { CopyKind } from '../../wire/CopyKind.ts'
 import { useShortcuts, WRITING } from '../shortcuts/use-shortcuts.ts'
+import { NameChanged } from '../preferences/name-changed.tsx'
+import { useIsStarting } from '../welcome/how-far.ts'
 import { Around, type AroundAScreen, type ScreenKeys } from './around.ts'
 import { AwayBar, CopyBar } from './bars.tsx'
 import { bringBack } from './bring-back.ts'
@@ -49,9 +51,11 @@ const prefs = { width: 'shell.sidebar', team: 'shell.team' } as const
 /** Name under which the place before settings is kept on the history entry. */
 const BEFORE_SETTINGS = 'beforeSettings'
 
-/** What an address leads to. `/` is where the window begins. */
-function whereTo(built: readonly Built[], known: Known, path: string, home: string | undefined): Leads {
+/** What an address leads to. `/` is where the window begins. `start`: the first start isn't over,
+    and is there. */
+function whereTo(built: readonly Built[], known: Known, path: string, home: string | undefined, start: string | undefined): Leads {
   if (path === '/') {
+    if (start !== undefined) return { to: 'elsewhere', address: start }
     // Without a team there is nothing to see anywhere, and one has to be added first.
     const makes = built.find(({ is }) => is === 'new-team')
     if (known.teams.length === 0 && makes) return { to: 'nowhere', why: 'no team', screen: makes }
@@ -85,18 +89,20 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const [chosenTeam, setTeam] = useState(keptTeam)
   const team = (basics.teams.find(({ prefix }) => prefix === chosenTeam) ?? basics.teams[0])?.prefix
   const home = homeOf(built, team)
+  const isStarting = useIsStarting()
+  const start = isStarting && !isStill ? built.find(({ is }) => is === 'first-start')?.address : undefined
 
   // ---- What the address leads to ----
 
-  const here = whereTo(built, basics, address.path, home)
+  const here = whereTo(built, basics, address.path, home, start)
   const isOver = here.to === 'screen' && here.screen.over === true
   // A screen that stands over another one leaves that one where it is.
   // With its own choices, and its own place in the history.
   const [under, setUnder] = useState(isOver ? { path: '/', choices: '', entry: address.entry, step: address.step } : address)
   if (!isOver && under !== address) setUnder(address)
   const below = isOver ? under : address
-  let shown = isOver ? whereTo(built, basics, under.path, home) : here
-  if (isOver && shown.to === 'elsewhere') shown = whereTo(built, basics, shown.address, home)
+  let shown = isOver ? whereTo(built, basics, under.path, home, start) : here
+  if (isOver && shown.to === 'elsewhere') shown = whereTo(built, basics, shown.address, home, start)
   const shownPath = below.path
   const isAlone = shown.to === 'screen' && shown.screen.alone === true
   // An issue that goes to another team has another address then, and its screen goes on.
@@ -401,6 +407,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
         })}
       </Around>
       </UndoingProvider>
+      <NameChanged />
       <Toasts>
         <NotSaved />
       </Toasts>

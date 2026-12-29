@@ -60,10 +60,16 @@ export interface HistoryProps {
   togetherOf?: (line: PastLine) => readonly AboutIssue[] | undefined
   /** Why the last undo was refused and what to do, in the server's words. */
   error?: string | null
+  /** Whose lines these are, for whoever has only those given. Without it the page keeps by
+      itself what is picked, and leaves the others out. */
+  whose?: Whose
+  onWhose?: (whose: Whose) => void
   /** There are earlier ones that aren't here yet. */
   hasMore: boolean
   onMore: () => void
   isLoading?: boolean
+  /** Why the history can't be read, in the server's words. */
+  problem?: string | undefined
   off?: string | undefined
 }
 
@@ -72,10 +78,11 @@ const pastLine = (event: number) => document.querySelector<HTMLElement>(`.past-l
 
 /** The history of an issue, or of everything, with an Undo for what can be taken back. */
 export function History({
-  above, lines, issueOf, ownerName, faceOf, statusKind, onUndo, undoing, togetherOf, error = null, hasMore, onMore,
-  isLoading = false, off,
+  above, lines, issueOf, ownerName, faceOf, statusKind, onUndo, undoing, togetherOf, error = null, whose: given, onWhose, hasMore,
+  onMore, isLoading = false, problem, off,
 }: HistoryProps) {
-  const [whose, setWhose] = useState<Whose>('everyone')
+  const [picked, setPicked] = useState<Whose>('everyone')
+  const whose = given ?? picked
   // The line whose undo takes back more than itself, and whether it is asked about now. The
   // question stays on the page when it closes: only so the focus finds its way back.
   const [asking, setAsking] = useState<{ event: number; goes: GoesWith; isOpen: boolean } | null>(null)
@@ -115,7 +122,7 @@ export function History({
         <Segments
           label="Whose changes"
           value={whose}
-          onChange={setWhose}
+          onChange={onWhose ?? setPicked}
           choices={[
             { id: 'everyone', name: 'Everyone' },
             { id: 'agents', name: 'Agents' },
@@ -129,7 +136,7 @@ export function History({
           <Refused what="It wasn’t taken back.">{error}</Refused>
         </div>
       )}
-      <Scroller label="History" className="past-scroll">
+      <Scroller label="History" className="past-scroll" place="history">
         <div className="past-all" data-wide={shown.some((line) => goesWithOthers(goesWith(line))) || undefined}>
           {/* A day keeps its place in the page when its name changes at midnight, so its lines
               stay the same ones, and whoever is on one of them stays there. */}
@@ -147,6 +154,7 @@ export function History({
                     hasUndo={line === (step.find(({ can_undo }) => can_undo) ?? step[0])}
                     here={step.filter(({ can_undo }) => can_undo).length}
                     issue={line.issue === null ? undefined : issueOf?.(line.issue)}
+                    namesIssue={issueOf !== undefined}
                     ownerName={ownerName}
                     face={faceOf(line.by)}
                     statusKind={statusKind}
@@ -163,11 +171,17 @@ export function History({
               Loading the history…
             </p>
           )}
-          {shown.length === 0 && !isLoading && (
+          {shown.length === 0 && problem !== undefined && (
+            <Empty title="The history can’t be shown">
+              <Words>{problem}</Words>
+            </Empty>
+          )}
+          {shown.length === 0 && !isLoading && problem === undefined && (
             <Empty title={hasMore ? 'Nothing in what is shown so far' : 'Nothing here'}>
               {hasMore ? `${notYet[whose]} Show earlier ones to look further back.` : nobody[whose]}
             </Empty>
           )}
+          {shown.length > 0 && problem !== undefined && <Refused what="The history couldn’t be read just now.">{problem}</Refused>}
           {hasMore && <More last={shown.at(-1)?.event} onMore={onMore} isLoading={isLoading} />}
           {whyNotUndone(shown).map((reason) => (
             <p key={reason} className="past-why">
@@ -180,8 +194,9 @@ export function History({
         <UndoAll
           isOpen={asking.isOpen}
           line={asked}
-          // As it was asked. If somebody else was quicker, it closes, and says nothing new.
-          goes={asking.goes}
+          // Once it is taken back nothing goes with it any more. The question still says what it
+          // was about while it closes.
+          goes={asked.undone ? asking.goes : goesWith(asked)}
           issues={!asking.isOpen ? undefined : togetherOf ? togetherOf(asked) : issuesHere(asked, lines, issueOf)}
           isWhole={togetherOf !== undefined || isAllHere(asked, lines, goesWith)}
           isOfOne={togetherOf === undefined && issueOf === undefined}
@@ -248,12 +263,16 @@ interface UndoAllProps {
     which issues they are about, as far as anybody knows. Most of them aren't on the page. */
 function UndoAll({ isOpen, line, goes: { others, isCut }, issues, isWhole, isOfOne, onClose, onUndo, off }: UndoAllProps) {
   const all = isCut ? 'all' : `all ${String(others + 1)}`
+  // The page of one issue names no other one, and what goes back there too comes first.
+  const alsoOthers = isOfOne && isCut
   const more = !isCut ? '' : 'There may be more of them than this page shows.'
   const which = issues === undefined ? '' : whichIssues(issues.length, { isWhole, isOfOne })
   return (
     <Dialog
-      title={isCut ? 'Undo all of these changes?' : `Undo ${all} changes?`}
-      sub={`${whoDid(line.by)} made them in one go, so they go back together. All of it stays in the history.`}
+      title={alsoOthers ? 'Undo this action?' : isCut ? 'Undo all of these changes?' : `Undo ${all} changes?`}
+      sub={alsoOthers
+        ? 'The same action may have changed other issues too. Undo takes back everything it changed. All of it stays in the history.'
+        : `${whoDid(line.by)} made them in one go, so they go back together. All of it stays in the history.`}
       width={480}
       isOpen={isOpen}
       onClose={onClose}
@@ -269,7 +288,7 @@ function UndoAll({ isOpen, line, goes: { others, isCut }, issues, isWhole, isOfO
         </>
       }
     >
-      {(more !== '' || which !== '') && <p>{[more, which].filter((one) => one !== '').join(' ')}</p>}
+      {!alsoOthers && (more !== '' || which !== '') && <p>{[more, which].filter((one) => one !== '').join(' ')}</p>}
       {issues === undefined && (
         <p>
           <strong>Looking up which issues they are about…</strong>
@@ -322,6 +341,9 @@ interface PastProps {
   /** How many changes of its call stand together here. */
   here: number
   issue: { title: string; href: string } | undefined
+  /** This is the history of everything, so a line says which issue it is about, also if that
+      can't be opened: it is in the trash. */
+  namesIssue: boolean
   ownerName: string
   face: string | null
   statusKind: KindOf
@@ -330,7 +352,7 @@ interface PastProps {
   off: string | undefined
 }
 
-function Past({ line, goes, isFurther, hasUndo, here, issue, ownerName, face, statusKind, onUndo, isUndoing, off }: PastProps) {
+function Past({ line, goes, isFurther, hasUndo, here, issue, namesIssue, ownerName, face, statusKind, onUndo, isUndoing, off }: PastProps) {
   const { by, at, what, before, after, can_undo, undone, undone_by, outside } = line
   const { others, issues, isCut } = goes
   const words = pastInWords(line)
@@ -357,6 +379,7 @@ function Past({ line, goes, isFurther, hasUndo, here, issue, ownerName, face, st
             {line.issue} <Title lines={1}>{issue.title}</Title>
           </Leads>
         )}
+        {line.issue !== null && !issue && namesIssue && <span className="past-issue">{line.issue}</span>}
         <Words>{words}</Words>
         {more !== '' && <span className="past-with">{more}</span>}
       </div>
@@ -398,7 +421,7 @@ function Past({ line, goes, isFurther, hasUndo, here, issue, ownerName, face, st
             off={off}
           />
         ) : (
-          <span className="unseen">Can’t be undone</span>
+          <span className="unseen">Can’t be undone{line.why_not !== null && <Words>{`. ${line.why_not}`}</Words>}</span>
         )}
       </div>
       {long && <LongText before={before} after={after ?? ''} />}

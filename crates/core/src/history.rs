@@ -84,11 +84,11 @@ impl Store {
                            FROM events
                            LEFT JOIN issues ON issues.id = issue_id
                            LEFT JOIN teams ON teams.id = team_id";
-            // Other windows need draft events, but they must never crowd out a page of history.
+            // Draft saves and unchanged warnings must never crowd out a page of history.
             let last = format!(
                 "AND events.kind <> 'draft.set' {theirs}
                  AND NOT (kind='issue.outside' AND before=after
-                          AND iif(json_valid(before), before -> 'with' IS NOT NULL, 0))
+                    AND iif(json_valid(before), before -> 'with' IS NOT NULL, 0))
                  ORDER BY events.id DESC LIMIT"
             );
             let history = match issue {

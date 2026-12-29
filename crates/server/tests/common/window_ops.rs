@@ -125,6 +125,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             what: word.into(),
         }),
         WindowOp::InSettings { team: "TST".into() },
+        // ---- The backups ----
         WindowOp::LookInside {
             backup: format!("/{word}").into(),
         },

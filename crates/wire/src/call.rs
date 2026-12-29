@@ -461,10 +461,19 @@ pub enum OwnerOp {
         blocked_by: Vec<String>,
     },
     /// Says what the agents call the owner, by the rules for a crew member's name. With
-    /// `null` they have no name for them. Answers what `Op::Edit` does.
+    /// `null` they have no name for them. Answers what `Op::Edit` does, and refuses it as
+    /// that does if the name isn't `from` any more: the one that was shown, `null` for none.
+    /// Without `from` nobody looks.
     CallOwner {
         #[serde(deserialize_with = "Option::deserialize")]
         name: Option<String>,
+        #[serde(
+            default,
+            deserialize_with = "also_null",
+            skip_serializing_if = "Option::is_none"
+        )]
+        #[cfg_attr(feature = "types", ts(optional, type = "string | null"))]
+        from: Option<Option<String>>,
     },
     /// If `folder` is `null`, there is none any more.
     SetSecondBackupFolder {
@@ -558,4 +567,9 @@ fn a_mark<'de, D: Deserializer<'de>>(from: D) -> Result<Option<String>, D::Error
         Some(Value::Bool(_)) | None => Ok(None),
         Some(_) => Err(D::Error::custom("a yes is the mark of what was shown")),
     }
+}
+
+/// That a field is `null` is something else than that it isn't there.
+fn also_null<'de, D: Deserializer<'de>>(value: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::deserialize(value).map(Some)
 }

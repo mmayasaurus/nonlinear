@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { usualLook } from '../src/theme/look.ts'
-import { expectNoBarriers, heldIn, palettes, pointAt, press, sayHeld, twice } from './gallery.ts'
+import { expectNoBarriers, heldIn, palettes, pointAt, press, sayHeld, twice, openGallery } from './gallery.ts'
 
 /** Opens one of the screens in `src/gallery/prefs.tsx`, and gives back what the page
     complains about. A press that was held back is printed, so that nobody looks for long why
@@ -677,11 +677,11 @@ test('in the history of one issue, the question before an undo says that other i
   await expect(page.locator('.past-line')).toHaveCount(7)
   // The first change of the one call is here, and that of the other isn't. Either can have
   // changed other issues, whose lines are never on this page.
-  for (const name of ['Undo all: agent-a changed the priority, with 2 other issues', 'Undo all: You moved it to another project, with others']) {
+  for (const name of ['Undo all: agent-a changed the priority, with 1 other issue', 'Undo all: You moved it to another project, with others']) {
     await button(page, name).focus()
     await page.keyboard.press('Enter')
-    const ask = page.getByRole('alertdialog', { name: 'Undo all of these changes?' })
-    await expect(ask).toContainText('There may be more of them than this page shows. Some of them may be about other issues.')
+    const ask = page.getByRole('alertdialog', { name: 'Undo this action?' })
+    await expect(ask).toContainText('The same action may have changed other issues too. Undo takes back everything it changed.')
     // No number, and no list with nothing in it but the issue that the whole page is about.
     await expect(ask).not.toContainText(/\d+ issue/)
     await expect(ask.getByRole('listitem')).toHaveCount(0)
@@ -693,8 +693,8 @@ test('in the history of one issue, the question before an undo says that other i
   // Only the first change of this call is here. The other one was on TST-21.
   await page.locator('.past-line[data-key="920"]').getByRole('button').focus()
   await page.keyboard.press('Enter')
-  const ask = page.getByRole('alertdialog', { name: 'Undo all of these changes?' })
-  await expect(ask).toContainText('There may be more of them than this page shows. Some of them may be about other issues.')
+  const ask = page.getByRole('alertdialog', { name: 'Undo this action?' })
+  await expect(ask).toContainText('The same action may have changed other issues too. Undo takes back everything it changed.')
   await expect(ask).not.toContainText(/\d/)
   expect(await asked(page)).toEqual([])
   await ask.getByRole('button', { name: 'Undo all' }).focus()
@@ -1043,7 +1043,7 @@ test('the first start goes on by Enter once, loses no letter, and only the first
   await page.keyboard.press('Enter')
   await page.clock.runFor(210)
   await expect(heading(page, 'A second backup folder')).toBeVisible()
-  await expect(page.getByRole('main')).toBeFocused()
+  await expect(page.locator('.start-page')).toBeFocused()
 
   // "Do this later" keeps the focus while it is saved, and after a no.
   await openStill(page, 'Start', { step: '2', wait: '200', refuses: '' })
@@ -1343,4 +1343,14 @@ test('a second press closes no question again, sends nothing twice, and ticks no
   await twice(page, 30)
   await page.clock.runFor(250)
   expect(await asked(page)).toEqual([`remove file 3 [${String(-208 * 60_000)}]`])
+})
+
+test('a compact row in the list of issues is a quarter lower, so a third more of them have room', async ({ page }) => {
+  await openGallery(page, { only: 'issues' })
+  // What the window writes into <html> once "Compact" is picked: src/theme/chosen-look.ts.
+  const heights = () => page.locator('.issue-row').evaluateAll((all) => all.slice(0, 8).map((one) => one.getBoundingClientRect().height))
+  await expect(page.locator('.issue-row').first()).toBeVisible()
+  const roomy = Math.min(...(await heights()))
+  await page.evaluate(() => { document.documentElement.dataset['rows'] = 'compact' })
+  await expect.poll(async () => Math.min(...(await heights()))).toBeLessThanOrEqual(roomy * 0.8)
 })

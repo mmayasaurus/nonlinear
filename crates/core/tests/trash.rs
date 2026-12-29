@@ -2873,10 +2873,9 @@ fn an_emptying_that_waits_goes_on_from_each_of_its_steps() {
     }
 }
 
-/// How many times it is stopped, and how many of them run at the same time.
+/// How many times it is stopped, unless `EMPTY_STOPS` says another number, as at night. And how
+/// many of them run at the same time.
 const STOPS: usize = 200;
-/// More than this many of the stops have to hit the middle of the emptying.
-const HALFWAY: usize = STOPS / 20;
 /// On a busy computer too few of them may do that. Then it goes on stopping until enough have,
 /// for as long as this. It never needs that long, but for a Mac that hangs.
 const LONGEST: Duration = Duration::from_mins(10);
@@ -2945,7 +2944,12 @@ fn emptying_that_is_cut_off_is_finished_at_the_next_start() {
     let next = AtomicUsize::new(0);
     // Around when it is in the middle, as far as the stops until now can tell.
     let middle = Mutex::new(whole / 2);
-    let stops = u32::try_from(STOPS).unwrap();
+    let many = std::env::var("EMPTY_STOPS").map(|many| many.parse().unwrap());
+    let many = many.unwrap_or(STOPS);
+    assert!(many > 0, "EMPTY_STOPS must be at least 1");
+    // More than this many of the stops have to hit the middle of the emptying.
+    let halfway = many / 20;
+    let stops = u32::try_from(many).unwrap();
     let began = Instant::now();
     thread::scope(|scope| {
         for _ in 0..AT_ONCE {
@@ -2953,14 +2957,14 @@ fn emptying_that_is_cut_off_is_finished_at_the_next_start() {
                 loop {
                     let round = next.fetch_add(1, Ordering::SeqCst);
                     let enough =
-                        nothing.load(Ordering::SeqCst) > 0 && half.load(Ordering::SeqCst) > HALFWAY;
-                    if round >= STOPS && (enough || began.elapsed() > LONGEST) {
+                        nothing.load(Ordering::SeqCst) > 0 && half.load(Ordering::SeqCst) > halfway;
+                    if round >= many && (enough || began.elapsed() > LONGEST) {
                         return;
                     }
                     let part = u32::try_from(round).unwrap();
-                    let stop = if round < STOPS {
+                    let stop = if round < many {
                         whole * part / stops
-                    } else if half.load(Ordering::SeqCst) > HALFWAY {
+                    } else if half.load(Ordering::SeqCst) > halfway {
                         // Only one that comes before it begins is missing.
                         Duration::ZERO
                     } else {
@@ -2981,7 +2985,7 @@ fn emptying_that_is_cut_off_is_finished_at_the_next_start() {
                     match left {
                         _ if stop.is_zero() => {}
                         Left::Half => *middle = stop,
-                        _ if round < STOPS => {}
+                        _ if round < many => {}
                         Left::Nothing => *middle = *middle * 21 / 20 + Duration::from_micros(100),
                         Left::All => *middle = *middle * 20 / 21,
                     }
@@ -2995,7 +2999,7 @@ fn emptying_that_is_cut_off_is_finished_at_the_next_start() {
     println!("in {whole:?}: nothing, half and all: {counts:?}, after {took:?}");
     // Or this says nothing about what it is for.
     assert!(
-        counts[0] > 0 && counts[1] > HALFWAY,
+        counts[0] > 0 && counts[1] > halfway,
         "in {took:?} it was stopped {stops} times, and too few of them came before it began or in \
          its middle: nothing, half and all were {counts:?}. By itself it took {whole:?} at most, \
          and the last stops were around {:?}",

@@ -485,6 +485,59 @@ test('the owner’s name shows at once, stays through the answer and goes back o
   await until('the saved name', () => name() === 'A')
 })
 
+const called = (name: string | null, from?: string | null): Op => ({ owner: { call_owner: { name, ...(from !== undefined && { from }) } } })
+
+test('a name for the owner that is another one by now is asked about, and a yes is for what was shown', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('call_owner')
+  const saved = outcome(store.call(called('A', null)))
+  for (const now of ['B', 'C']) {
+    server.changePart('crew', { owner_name: now })
+    held(server).refuse(409, 'The owner has another name by now.', { what: 'the owner', field: 'name', now, changed: null })
+    await until('the question', () => store.unsaved()[0]?.state === 'changed')
+    const [asked] = store.unsaved()
+    expect(asked?.both).toMatchObject({ field: 'name', now })
+    asked?.answer('mine', now)
+    expect(held(server).call.op).toEqual(called('A', now))
+  }
+  held(server).answer([1])
+  await until('saved', () => !store.hasUnsaved())
+  await saved
+})
+
+test('the question about the owner’s name shows the one that is there now, also after a third one', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('call_owner')
+  const saved = outcome(store.call(called('A', null)))
+  server.changePart('crew', { owner_name: 'B' })
+  held(server).refuse(409, 'The owner has another name by now.', { what: 'the owner', field: 'name', now: 'B', changed: null })
+  await until('the question', () => store.unsaved()[0]?.both?.now === 'B')
+  server.changePart('crew', { owner_name: 'C' })
+  await until('the third name', () => store.unsaved()[0]?.both?.now === 'C')
+  // Somebody took the name away again.
+  server.changePart('crew', { owner_name: null })
+  await until('no name', () => store.unsaved()[0]?.both?.now === null)
+  store.unsaved()[0]?.answer('mine', null)
+  expect(held(server).call.op).toEqual(called('A', null))
+  held(server).answer([1])
+  await saved
+})
+
+test('a second name for the owner expects what the first one did, if that never got there', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('call_owner')
+  const all = [store.call(called('A', null)), store.call(called('B', 'A')), store.call(called('C', 'B'))].map(outcome)
+  held(server).refuse(400, 'Somebody of the crew has that name.')
+  await until('the next one', () => server.held.length > 0)
+  // The one in the middle was never sent.
+  expect(held(server).call.op).toEqual(called('C', null))
+  held(server).answer([1])
+  await Promise.all(all)
+})
+
 test('what opens something on the Mac is never asked for twice', async () => {
   const server = one()
   const store = await open(server)

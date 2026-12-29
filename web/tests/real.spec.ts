@@ -41,7 +41,8 @@ test.describe('the list and the board', () => {
     expect(new URL(page.url()).search).toBe('?view=board')
   })
 
-  test('without a team there is a sentence that says why', async ({ nonlinear, openWindow }) => {
+  test('without a team there is a sentence that says why, for whoever is through the first start', async ({ nonlinear, openWindow }) => {
+    await nonlinear.call({ window: { set_pref: { key: 'welcome.step', value: 'over' } } })
     await nonlinear.call({ owner: { trash: [{ kind: 'team', id: 'TST' }] } })
     const page = await openWindow()
     await expect(heading(page, 'Nonlinear')).toBeVisible()

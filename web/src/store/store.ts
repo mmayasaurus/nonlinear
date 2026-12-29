@@ -339,6 +339,7 @@ export class Store {
           this.#isOver(message)
         },
         valueNow: this.#valueNow,
+        ownerNow: () => this.#basics && (this.#basics.owner_name ?? null),
         listNow: this.#listNow,
         keepDraft: this.#keepDraft,
         isAnswered: this.#isAnswered,

@@ -142,6 +142,13 @@ Both `calls_nobody` test files need the Mac's `sandbox-exec`. They still have a 
 the seven parts, but compile to no tests on Linux. On a Mac, `mac` runs them on pull
 requests and `checks` runs them with the whole workspace on `main`.
 
+Every night at 08:23 UTC on `main`, `.github/workflows/night.yml` runs long random walks,
+hard stops, store courses and slow tests on Linux. To choose a count, start `Night` in Actions.
+Each failed part keeps its log for 14 days. The first line from the script gives the command to
+repeat that part with the same seed on a Mac. The exact moments of hard stops can differ.
+For a short run, try `scripts/night.sh walks 20`. The other parts are `more-walks`, `chats`,
+`stops-server`, `stops-core`, `long` and `store`.
+
 After a change to how a start or a stop works, also stop the real program hard
 many times, at other moments than usual:
 
@@ -747,8 +754,8 @@ made-up data. `web/tests/real.spec.ts` tries the real ones, in the window, on a 
 
 - **A way to a screen that isn't built yet** shows nowhere: `useIsBuilt()('/new')` says whether it
   is, and the prop for it is optional. It comes by itself once that line has its screen.
-- **After a change:** `useUndoing()` from `./shell/undoing.tsx`. `changed(text, events, issues)` says
-  it with an "Undo", for whatever doesn't show where it was pressed. `undo(event, together)` is for a
+- **After a change:** `useUndoing()` from `./shell/undoing.tsx`. `changed(text, events, issues, note)`
+  says it with an "Undo", for whatever doesn't show where it was pressed. `undo(event, together)` is for a
   line of the history, and asks first if it takes back more than that line says.
   `noted(events, issues, text)` is for a change that shows by itself: ⌘Z takes it back too. `text`
   says what was changed if it is no issue. Settings and the shared brain take `useNotedEdit` and
@@ -777,6 +784,20 @@ made-up data. `web/tests/real.spec.ts` tries the real ones, in the window, on a 
 - **To copy a text that has to be asked for:** `copyLater` from `web/src/screens/copying.ts`. WebKit
   lets a page write to the clipboard only in the moment of the press.
 - **To put issues in another team:** `<MovingTeam rows={…} onClose={…} />` from `./team/moving.tsx`.
+
+## A guided way
+
+Whatever gets connected has one part that leads there: `web/src/walk/`, `<Walk>` for the way itself,
+`<ConnectHere>` where something is missing, and `<TakeAway>`. Its words are data, in
+`crates/wire/src/walk.rs`, which says how they are written. `gallery.html?only=walk` shows all of it.
+A walk opens on the Mac only, for now: on a phone there is no room for its steps yet.
+
+- **A secret is never in the page.** Where a step asks for one, the app draws its own box, and the page
+  gets one of four words about it. Give it nothing else, not even how long it is.
+- **Green is only what was really looked at.** What the person says is gray. Whoever keeps the answers
+  takes back what was checked with an older one: the two rules are at `Answers` in `props.ts`.
+- **What a company sends** goes into `theirs`, whole, or comes through `named_there` if it is a name in
+  a sentence of ours. Never put it into a text of ours in another way.
 
 ## The look of the window
 

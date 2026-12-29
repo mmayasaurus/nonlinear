@@ -1551,6 +1551,7 @@ async fn who_works_here() {
     // What the agents call the owner stands in the owner's own line there.
     let call = |name: Option<&str>| OwnerOp::CallOwner {
         name: name.map(str::to_owned),
+        from: None,
     };
     let events: Vec<i64> = owner(&s, call(Some("Skipper"))).await;
     assert_eq!(events.len(), 1);
@@ -1567,6 +1568,17 @@ async fn who_works_here() {
     let _: Vec<i64> = owner(&s, call(None)).await;
     let me: Me = ask(&s, &s.reader(), Op::Whoami).await;
     assert_eq!(me.owner_name, None);
+    // Whoever says what was shown is told if it is another one by now.
+    let _: Vec<i64> = owner(&s, call(Some("Skipper"))).await;
+    let late = json!({ "owner": { "call_owner": { "name": "Mate", "from": null } } });
+    let why = s.call(&s.owner(), late).await.refused(409);
+    assert!(
+        why.starts_with("The owner has another name by now"),
+        "{why}"
+    );
+    let seen = json!({ "owner": { "call_owner": { "name": null, "from": "Skipper" } } });
+    let op: Op = serde_json::from_value(seen).unwrap();
+    let _: Vec<i64> = ask(&s, &s.owner(), op).await;
     // Nobody of the crew can be called what the owner is, nor the other way round.
     let taken = serde_json::to_value(Op::Owner(call(Some("Agent-B")))).unwrap();
     let why = s.call(&s.owner(), taken).await.refused(400);

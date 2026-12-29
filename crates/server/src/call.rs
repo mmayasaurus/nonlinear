@@ -871,7 +871,10 @@ impl Asked<'_> {
                 anyway,
                 blocked_by,
             } => value(store.file(ctx, issue, anyway, &blocked_by)),
-            OwnerOp::CallOwner { name } => value(store.call_owner(ctx, name.as_deref())),
+            OwnerOp::CallOwner { name, from } => {
+                let from = from.as_ref().map(Option::as_deref);
+                value(store.call_owner(ctx, name.as_deref(), from))
+            }
             OwnerOp::SetSecondBackupFolder { folder } => {
                 value(store.set_second_backup_folder(ctx, folder.as_deref()))
             }

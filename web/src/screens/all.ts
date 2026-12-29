@@ -1,13 +1,17 @@
 import { crewPages } from './crew/settings-search.ts'
+import { AllHistory, IssueHistory } from './history/live.tsx'
 import { IssueScreen } from './issue/screen.tsx'
 import { TeamIssues } from './issues/screen.tsx'
 import { Mine } from './mine/live.tsx'
+import { PreferencesScreen } from './preferences/live.tsx'
 import { preferencesPages } from './preferences/settings-search.ts'
 import { NewProject, Project, SettingsOfProject } from './project/live.tsx'
 import type { Line } from './shell/screen.ts'
 import { NewTeam, SettingsOfTeam, teamPages } from './team/live.tsx'
+import { TrashScreen } from './trash/live.tsx'
 import { WaitingOnYou } from './waiting/live.tsx'
 import { useHowManyWait } from './waiting/what-waits.ts'
+import { Welcome } from './welcome/live.tsx'
 
 // Every screen of the window, in one list: its address, its name, where its entry stands in the
 // sidebar, the key that leads to it, and the screen itself.
@@ -49,7 +53,7 @@ export const screens: readonly Line[] = [
 
   // One issue.
   { address: '/issue/:issue', name: ({ issue, row }) => (row ? `${row.id}, ${row.title}` : (issue ?? 'An issue')), screen: IssueScreen },
-  { address: '/issue/:issue/history', name: ({ issue }) => `History of ${issue ?? 'an issue'}` },
+  { address: '/issue/:issue/history', name: ({ issue }) => `History of ${issue ?? 'an issue'}`, screen: IssueHistory },
   { address: '/issue/:issue/file/:file', name: ({ issue }) => `A file of ${issue ?? 'an issue'}` },
 
   // At the bottom.
@@ -63,18 +67,20 @@ export const screens: readonly Line[] = [
     settings: true,
     pages: crewPages,
   },
+  { address: '/trash', name: 'Trash', place: 'foot', icon: 'trash', screen: TrashScreen },
   {
     address: '/preferences/:page?',
     name: 'Preferences',
     place: 'foot',
     icon: 'display',
     settings: true,
-    pages: preferencesPages,
+    // The backups are a third page here, `preferencesPages` as a whole, once they have real data.
+    pages: { general: preferencesPages.general, look: preferencesPages.look },
+    screen: PreferencesScreen,
   },
 
-  // Reached from a menu or from another screen. The trash has no entry in the sidebar.
-  { address: '/history', name: 'History' },
-  { address: '/trash', name: 'Trash' },
+  // Reached from a menu or from another screen.
+  { address: '/history', name: 'History', screen: AllHistory },
   { address: '/drafts', name: 'Drafts' },
-  { address: '/welcome', name: 'Welcome to Nonlinear', alone: true },
+  { address: '/welcome', is: 'first-start', name: 'Welcome to Nonlinear', alone: true, screen: Welcome },
 ]
