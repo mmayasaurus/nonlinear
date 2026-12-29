@@ -153,6 +153,22 @@ fn still_waits(line: &mut WebSocket<TcpStream>) -> bool {
     matches!(seen, Err(e) if e.kind() == ErrorKind::WouldBlock)
 }
 
+/// Waits until so many of these are refused, and takes them out. They arrive together, so nobody
+/// can say which of them go.
+fn some_are_refused(lines: &mut Vec<WebSocket<TcpStream>>, many: usize) {
+    let since = Instant::now();
+    for _ in 0..many {
+        let gone = loop {
+            if let Some(gone) = lines.iter_mut().position(|line| !still_waits(line)) {
+                break gone;
+            }
+            assert!(since.elapsed() < LONG, "too many of them stayed");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        is_refused(&mut lines.remove(gone));
+    }
+}
+
 const ASK_BIG: &[u8] = b"GET /big.js HTTP/1.1\r\nHost: x\r\n\r\n";
 
 #[test]
@@ -343,16 +359,7 @@ fn claims_go_before_a_phone_whose_list_is_on_its_way() {
     for line in &mut claims {
         claim(line, 1024 * 1024 - 100);
     }
-    // They arrive together, so any of them can be the one that goes.
-    let since = Instant::now();
-    let gone = loop {
-        if let Some(gone) = claims.iter_mut().position(|line| !still_waits(line)) {
-            break gone;
-        }
-        assert!(since.elapsed() < LONG, "all of them stayed");
-        std::thread::sleep(Duration::from_millis(5));
-    };
-    is_refused(&mut claims[gone]);
+    some_are_refused(&mut claims, 1);
     phone.get_mut().write_all(&list[60..]).unwrap();
     says_open(&mut phone);
 }
@@ -715,13 +722,13 @@ fn many_that_only_look_far_do_not_keep_a_phone_out() {
     });
     let list = list(&door(&ours));
     let mut others: Vec<_> = (0..12).map(|_| looks_far(&ours)).collect();
-    is_refused(&mut others[1]);
+    some_are_refused(&mut others, 2);
     let mut phone = connect(&ours);
     // The phone waits a moment before it sends its list, and more of them come.
     for _ in 0..5 {
         others.push(looks_far(&ours));
     }
-    is_refused(&mut others[7]);
+    some_are_refused(&mut others, 6);
     phone.get_mut().write_all(&list).unwrap();
     says_open(&mut phone);
 }
@@ -733,7 +740,7 @@ fn many_that_only_look_far_do_not_cut_off_half_a_head() {
         s.strangers = Some(10);
     });
     let mut others: Vec<_> = (0..12).map(|_| looks_far(&ours)).collect();
-    is_refused(&mut others[1]);
+    some_are_refused(&mut others, 2);
     // One that is new, and one that has shown its key before.
     let (mut new, mut used) = (plain(&ours), plain(&ours));
     ask_about(&ours, &mut used);
@@ -747,7 +754,7 @@ fn many_that_only_look_far_do_not_cut_off_half_a_head() {
     for _ in 0..5 {
         others.push(looks_far(&ours));
     }
-    is_refused(&mut others[6]);
+    some_are_refused(&mut others, 6);
     for stream in [&mut new, &mut used] {
         stream.write_all(&head.as_bytes()[30..]).unwrap();
         assert_eq!(answer(stream).0, "http/1.1 200 ok");
