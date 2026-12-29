@@ -625,9 +625,6 @@ fn what_every_answer_looks_up_stays_quick_on_an_issue_with_many_comments() {
     // Most of the time nothing is new, and then nothing of the long talk is read.
     let none = work(0);
     assert!(none < 5_000, "scanned too much with nothing new: {none}");
-    owner_comments(&b, "TST-1", "One more.");
-    let one_more = work(1);
-    assert!(
     // Comments elsewhere that are newer than the last one heard: only the index of an issue's
     // own comments passes them by.
     b.issue("elsewhere");
@@ -644,6 +641,9 @@ fn what_every_answer_looks_up_stays_quick_on_an_issue_with_many_comments() {
         .unwrap();
     let none = work(0);
     assert!(none < 5_000, "read the comments of another issue: {none}");
+    owner_comments(&b, "TST-1", "One more.");
+    let one_more = work(1);
+    assert!(
         one_more < 5_000,
         "scanned too much with one new comment: {one_more}"
     );
@@ -1445,6 +1445,60 @@ fn hears_at(b: &Bench, crew: i64, spot: &nonlinear_core::Spot) -> Option<String>
     let notice = b.store.notice_after(crew, Some(spot), None).unwrap()?;
     b.store.told_in(crew, Some(spot), &notice).unwrap();
     Some(notice.line)
+}
+
+#[test]
+fn an_agent_that_goes_on_in_a_new_shift_isnt_told_its_own_answer() {
+    for run in [Some("run-1"), None] {
+        for asks_again in [false, true] {
+            let b = Bench::quick();
+            b.issue("one");
+            let a = b.agent("agent-a", "one");
+            let (first, _) = shift_at(&b, a.id, "first", run);
+            let ask = b.store.ask(&first, a_question()).unwrap();
+            // Another shift asked it too, elsewhere. It still has to hear the answer.
+            let (other, there) = shift_at(&b, a.id, "elsewhere", Some("run-2"));
+            assert_eq!(b.store.ask(&other, a_question()).unwrap(), ask);
+            b.store.sign_off(&other).unwrap();
+            b.store.sign_off(&first).unwrap();
+            let (second, here) = shift_at(&b, a.id, "first", run);
+            assert_ne!(first.session, second.session);
+            if asks_again {
+                assert_eq!(b.store.ask(&second, a_question()).unwrap(), ask);
+            }
+            b.store
+                .report_answer(&second, "TST-1", Some("JSON"))
+                .unwrap();
+            assert_eq!(hears_at(&b, a.id, &here), None, "{run:?} {asks_again}");
+            let news = hears_at(&b, a.id, &there);
+            assert!(news.unwrap().contains("Answered: TST-1"));
+        }
+    }
+}
+
+#[test]
+fn a_new_shift_hears_that_its_question_is_open_again_before_it_passes_an_answer_on() {
+    let b = Bench::quick();
+    b.issue("one");
+    let a = b.agent("agent-a", "one");
+    let (first, _) = shift_at(&b, a.id, "first", Some("run-1"));
+    let ask = b.store.ask(&first, a_question()).unwrap();
+    let (other, there) = shift_at(&b, a.id, "elsewhere", Some("run-2"));
+    assert_eq!(b.store.ask(&other, a_question()).unwrap(), ask);
+    b.store
+        .report_answer(&other, "TST-1", Some("Blue"))
+        .unwrap();
+    b.store.reject_report(&owner_ctx(), ask).unwrap();
+    // The other shift has heard it. This one goes on where the first one was, and hasn't.
+    assert!(hears_at(&b, a.id, &there).is_some());
+    b.store.sign_off(&first).unwrap();
+    let (second, here) = shift_at(&b, a.id, "first", Some("run-1"));
+    let refused = b.store.report_answer(&second, "TST-1", Some("JSON"));
+    assert!(matches!(refused, Err(CoreError::Invalid(_))), "{refused:?}");
+    assert!(hears_at(&b, a.id, &here).is_some());
+    b.store
+        .report_answer(&second, "TST-1", Some("JSON"))
+        .unwrap();
 }
 
 /// Asking and noting which shift asked are two steps, and the owner can answer in between.

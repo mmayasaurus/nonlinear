@@ -1385,10 +1385,7 @@ pub(crate) fn settle_losses(tx: &Tx, session: &str, claim: Option<i64>) -> Resul
     )?;
     let mut waiting = Vec::new();
     loop {
-        // The wrapper can sign on before we know which program will work in it.
-        let waiting_for_program =
-            here.program_run.is_none() && row.get::<_, Option<String>>("program")?.is_some();
-        if !waiting_for_program && here.was_at(row)? {
+        if !here.awaits_its_program(row)? && here.was_at(row)? {
             waiting.push((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?));
         }
         let Some(next) = rows.next()? else { break };
@@ -1929,6 +1926,9 @@ pub(crate) fn end_one_from_after_the_backup(
                 Ending::WentBack.reason(),
                 tx.now
             ],
+            |r| r.get(0),
+        )
+        .optional()?;
     // Since the backup its agent let the issue go and took it again. That is a claim of its own,
     // and the agent lost the issue only once.
     let same_loss = || {
@@ -1959,9 +1959,6 @@ pub(crate) fn end_one_from_after_the_backup(
         Some(claim) => Some(claim),
         None => same_loss()?,
     };
-            |r| r.get(0),
-        )
-        .optional()?;
     if let Some(claim) = told {
         remember(claim)?;
         return Ok(Carried::HadIt);

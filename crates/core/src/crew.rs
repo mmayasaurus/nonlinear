@@ -206,6 +206,12 @@ impl Spot {
             .is_some_and(|path| self.is_here(path, worktree.as_deref(), true)))
     }
 
+    /// The wrapper can sign on before we know which program will work in it. Until then nobody
+    /// can tell whether an earlier shift with a program was this one.
+    pub(crate) fn awaits_its_program(&self, row: &rusqlite::Row) -> rusqlite::Result<bool> {
+        Ok(self.program_run.is_none() && row.get::<_, Option<String>>("program")?.is_some())
+    }
+
     /// The caller on shift now. A run waiting to come back hasn't taken its place yet.
     pub(crate) fn from_shift(row: &rusqlite::Row) -> rusqlite::Result<Self> {
         Ok(Self {

@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use crate::access::find_to_change;
 use crate::brain;
+use crate::crew::{SHIFTS, Spot};
 use crate::error::given_back;
 use crate::inbox::{self, About};
 use crate::issues::{Found, breaks_line, issue_name, optional, quoted, touch};
@@ -308,30 +309,35 @@ impl Store {
             // An asker shift that passes it on itself has heard it; any other shift that
             // asked the same question still needs to hear.
             let same_crew = question.crew == Some(crew);
+            let mine = asked_here(tx, ask)?;
+            let knows = |by: Option<&str>| {
+                same_crew
+                    && mine
+                        .as_ref()
+                        .is_none_or(|mine| mine.iter().any(|one| one.by.as_deref() == by))
+            };
             let at = question.change_time(tx.now);
             tx.conn.execute(
                 "UPDATE asks SET answer = ?1, answered_at = ?2, reported_by = ?3,
                      closed_at = ?2,
-                     told_at = iif(?4 AND (?5 IS NULL OR session_id IS ?5), ?6, NULL),
-                     decision_id = ?7
-                 WHERE id = ?8",
-                params![
-                    answer,
-                    at,
-                    crew,
-                    same_crew,
-                    tx.ctx.session,
-                    tx.now,
-                    decision,
-                    ask
-                ],
+                     told_at = iif(?4, ?5, NULL),
+                     decision_id = ?6
+                 WHERE id = ?7",
+                params![answer, at, crew, knows(None), tx.now, decision, ask],
             )?;
-            tx.conn.execute(
-                "UPDATE ask_shifts
-                 SET told_at = iif(?1 AND (?2 IS NULL OR session_id = ?2), ?3, NULL)
-                 WHERE ask_id = ?4",
-                params![same_crew, tx.ctx.session, tx.now, ask],
-            )?;
+            let mut later = tx
+                .conn
+                .prepare("SELECT session_id FROM ask_shifts WHERE ask_id = ?1")?;
+            let later = later
+                .query_map([ask], |r| r.get(0))?
+                .collect::<Result<Vec<String>, _>>()?;
+            for shift in later {
+                tx.conn.execute(
+                    "UPDATE ask_shifts SET told_at = iif(?1, ?2, NULL)
+                     WHERE ask_id = ?3 AND session_id = ?4",
+                    params![knows(Some(&shift)), tx.now, ask, shift],
+                )?;
+            }
             record(
                 tx,
                 "ask.report",
@@ -670,25 +676,16 @@ fn views(
 /// A question by its number. One about an issue in the trash is out of reach.
 fn find(tx: &Tx, ask: i64) -> Result<Question, CoreError> {
     let conn = tx.conn;
-    let (mut question, issue, choices) = conn
+    let (mut question, issue, choices, nobody_heard) = conn
         .query_row(
             "SELECT issue_id, crew_id, question, answer, reported_by, decision_id,
                  closed_at IS NULL,
-                 closed_at IS NULL AND reopened_at IS NOT NULL AND (
-                     CASE
-                         WHEN ?2 IS NOT NULL AND session_id = ?2 THEN told_at IS NULL
-                         WHEN ?2 IS NOT NULL AND EXISTS(
-                             SELECT 1 FROM ask_shifts WHERE ask_id = asks.id AND session_id = ?2)
-                             THEN EXISTS(
-                                 SELECT 1 FROM ask_shifts
-                                 WHERE ask_id = asks.id AND session_id = ?2 AND told_at IS NULL)
-                         ELSE told_at IS NULL AND NOT EXISTS(
-                             SELECT 1 FROM ask_shifts
-                             WHERE ask_id = asks.id AND told_at IS NOT NULL)
-                     END),
+                 closed_at IS NULL AND reopened_at IS NOT NULL,
+                 told_at IS NULL AND NOT EXISTS(
+                     SELECT 1 FROM ask_shifts WHERE ask_id = asks.id AND told_at IS NOT NULL),
                  max(coalesce(answered_at, 0), coalesce(reopened_at, 0)), choices
              FROM asks WHERE id = ?1",
-            params![ask, tx.ctx.session],
+            [ask],
             |r| {
                 let question = Question {
                     id: ask,
@@ -700,13 +697,15 @@ fn find(tx: &Tx, ask: i64) -> Result<Question, CoreError> {
                     reported_by: r.get(4)?,
                     decision: r.get(5)?,
                     open: r.get(6)?,
+                    // Whether it was opened again, for now.
                     unheard: r.get(7)?,
-                    changed: r.get(8)?,
+                    changed: r.get(9)?,
                 };
                 Ok((
                     question,
                     r.get::<_, Option<i64>>(0)?,
-                    r.get::<_, String>(9)?,
+                    r.get::<_, String>(10)?,
+                    r.get::<_, bool>(8)?,
                 ))
             },
         )
@@ -716,11 +715,68 @@ fn find(tx: &Tx, ask: i64) -> Result<Question, CoreError> {
     if let Some(issue) = issue {
         question.issue = Some(find_to_change(tx, &issue_name(conn, issue)?)?);
     }
+    if question.unheard {
+        // Whoever asked it has to have heard that itself. For anybody else it is enough that
+        // some shift that asked has.
+        question.unheard = match asked_here(tx, ask)?.filter(|mine| !mine.is_empty()) {
+            Some(mine) => mine.iter().any(|one| !one.told),
+            None => nobody_heard,
+        };
+    }
     Ok(question)
 }
 
 fn no_question(number: impl std::fmt::Display) -> CoreError {
     CoreError::NotFound(format!("There's no question {number}."))
+}
+
+/// A shift that asked a question and is the one that speaks now.
+struct AskedHere {
+    /// Nothing for the shift that stands with the question itself.
+    by: Option<String>,
+    told: bool,
+}
+
+/// The shifts that asked this question and are the one that speaks: this very one, and those
+/// that are over and were the same run, or at the same place. That is how an answer is
+/// delivered, too. `None` if nobody says which shift speaks.
+fn asked_here(tx: &Tx, ask: i64) -> Result<Option<Vec<AskedHere>>, CoreError> {
+    let Some(session) = tx.ctx.session.as_deref() else {
+        return Ok(None);
+    };
+    let here = tx
+        .conn
+        .query_row(
+            &format!("SELECT * FROM {SHIFTS} WHERE id = ?1"),
+            [session],
+            Spot::from_shift,
+        )
+        .optional()?;
+    let mut statement = tx.conn.prepare(&format!(
+        "SELECT asked.by, asked.told, s.*
+         FROM (SELECT NULL AS by, session_id, told_at IS NOT NULL AS told FROM asks WHERE id = ?1
+               UNION ALL
+               SELECT session_id, session_id, told_at IS NOT NULL FROM ask_shifts
+               WHERE ask_id = ?1) asked
+         JOIN {SHIFTS} s ON s.id = asked.session_id"
+    ))?;
+    let mut rows = statement.query([ask])?;
+    let mut mine = Vec::new();
+    while let Some(row) = rows.next()? {
+        let is_over = row.get::<_, Option<String>>("shift")?.is_none();
+        let is_mine = row.get::<_, String>("id")? == session
+            || match &here {
+                Some(here) if is_over => !here.awaits_its_program(row)? && here.was_at(row)?,
+                _ => false,
+            };
+        if is_mine {
+            mine.push(AskedHere {
+                by: row.get("by")?,
+                told: row.get("told")?,
+            });
+        }
+    }
+    Ok(Some(mine))
 }
 
 /// The question that a report is about. An issue's ID stands for the one
