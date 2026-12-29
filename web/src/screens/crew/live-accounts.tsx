@@ -65,6 +65,7 @@ export function LiveAccounts() {
         signingIn={signingIn}
         writing={writing}
         askedAt={askedAt}
+        isLoading={!answer}
         isAsking={isAsking}
         // Before the first answer nobody knows which names are taken.
         off={off ?? (answer ? undefined : 'Not before your AI programs have answered')}

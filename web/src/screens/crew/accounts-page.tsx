@@ -30,6 +30,8 @@ export interface AccountsPageProps {
   writing: Drafting
   /** When the programs were asked last. Nothing while that is still going on for the first time. */
   askedAt: number | null
+  /** The first answer isn't there yet: until then nobody knows what is on this page. */
+  isLoading?: boolean
   /** They are being asked right now. */
   isAsking?: boolean
   onAdd: () => void
@@ -45,21 +47,19 @@ export interface AccountsPageProps {
 
 /** The accounts that the agents run on. The owner signs in with each program itself. */
 export function AccountsPage({
-  accounts, crew, signingIn = [], writing, askedAt, isAsking = false, onAdd, onSignIn, onNeverMind, onAskAgain, off,
+  accounts, crew, signingIn = [], writing, askedAt, isLoading = false, isAsking = false, onAdd, onSignIn, onNeverMind, onAskAgain, off,
 }: AccountsPageProps) {
-  /** The first answer takes a few seconds, and until then nobody knows what is on this page. */
-  const isFirst = accounts.length === 0 && askedAt === null
   return (
     <CrewScreen
       page="accounts"
-      isLoading={isFirst}
+      isLoading={isLoading}
       action={isWritingAnAccount(writing.drafts)
         ? <Button data-setting="add-account" icon="write" onPress={onAdd} off={off} label="Go on writing about a new account">Go on writing</Button>
         : <Button data-setting="add-account" icon="plus" onPress={onAdd} off={off}>Add an account</Button>}
     >
       {accounts.length === 0 ? (
         <div className="crew-empty">
-          {isFirst ? (
+          {askedAt === null ? (
             <Empty icon="key" title="Asking your AI programs">
               Each one says itself how it is signed in. That can take a few seconds.
             </Empty>

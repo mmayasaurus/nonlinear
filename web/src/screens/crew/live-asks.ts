@@ -21,13 +21,16 @@ export const HOOKS = { window: 'hooks' } as const satisfies Look
 export const byWork: GoesBy = { anyIssue: true, parts: ['crew', 'asks', 'teams'] }
 export const byCrew: GoesBy = { parts: ['crew'] }
 
+/** The address stands by itself, so that the list of all addresses can name it. */
+export const pullPage: CrewLinks['pull'] = ({ repo, number }) => new URL(`/${repo}/pull/${String(number)}`, 'https://github.com/').href
+
 export function useCrewLinks(): CrewLinks {
   const isBuilt = useIsBuilt()
   return useMemo(() => {
     const page = (name?: string) => addressOf('/crew/:page?', name === undefined ? {} : { page: name })
     return {
       issue: (id) => (isBuilt('/issue/:issue') ? addressOf('/issue/:issue', { issue: id }) : undefined),
-      pull: ({ repo, number }) => `https://github.com/${repo}/pull/${String(number)}`,
+      pull: pullPage,
       agent: (id) => `${page()}?agent=${String(id)}`,
       questions: () => (isBuilt('/waiting') ? addressOf('/waiting') : undefined),
       accounts: page('accounts'),

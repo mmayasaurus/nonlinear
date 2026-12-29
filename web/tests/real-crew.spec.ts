@@ -1299,7 +1299,8 @@ test.describe('hooks', () => {
 
 test.describe('in the list of the settings', () => {
   const list = (page: Page) => page.getByRole('navigation', { name: 'Settings' })
-  const onShift = (page: Page) => list(page).getByRole('group', { name: 'Agents on shift' })
+  /** The agents at its foot, without "Waiting on you", which can stand there too. */
+  const onShift = (page: Page) => list(page).getByRole('group', { name: /agents on shift$/i }).getByRole('link').filter({ hasNotText: 'Waiting on you' })
   const find = (page: Page) => list(page).getByRole('searchbox', { name: 'Find a setting' })
   const messages = (page: Page) => page.getByRole('region', { name: 'Messages' })
   /** What is said at this moment. `not.toContainText` would wait until it is gone again. */
@@ -1313,7 +1314,7 @@ test.describe('in the list of the settings', () => {
     await page.reload()
     await expect(title(page, 'General')).toBeVisible()
     // The server for tests has two agents, and both have just begun.
-    await expect(onShift(page).getByRole('link')).toHaveText([/agent-aOn shift$/, /agent-bOn shift$/])
+    await expect(onShift(page)).toHaveText([/agent-aOn shift$/, /agent-bOn shift$/])
     // Five seconds before a new minute the clock stands still. An event says after that that the
     // server is still there: else the page would connect anew, and ask for everything.
     await page.clock.pauseAt(await page.evaluate(() => Math.ceil((Date.now() + 10_000) / 60_000) * 60_000 - 5_000))
@@ -1330,11 +1331,11 @@ test.describe('in the list of the settings', () => {
       const all = (await response.json()) as { ok: CrewMember[] }
       return route.fulfill({ response, json: { ...all, ok: all.ok.map((one) => (isOff(one) ? { ...one, crew: { ...one.crew, on_shift: false } } : one)) } })
     })
-    await expect(onShift(page).getByRole('link')).toHaveCount(2)
+    await expect(onShift(page)).toHaveCount(2)
     await page.clock.fastForward(10_000)
-    await expect(onShift(page).getByRole('link')).toHaveText([/agent-aOn shift$/])
+    await expect(onShift(page)).toHaveText([/agent-aOn shift$/])
     await claim(await nonlinear.asAgent('agent-a'), wool)
-    await expect(onShift(page).getByRole('link')).toHaveText([/agent-aWorking$/])
+    await expect(onShift(page)).toHaveText([/agent-aWorking$/])
   })
 
   test('while a page waits for its answer, the search doesn’t say that something is missing there', async ({ nonlinear, openWindow }) => {
