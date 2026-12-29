@@ -9,6 +9,7 @@ use serde_json::Value;
 use crate::backup_keep::{BACKUPS, snapshots_in};
 use crate::before_start::{has_a_copy, is_explained};
 use crate::issues::quoted;
+use crate::table_files::BROKEN_TIE;
 use crate::things::begin;
 use crate::undo_ends::CLAIM;
 use crate::{CantUse, ChangedSince, Field, HeldIssue, Ms, What};
@@ -113,6 +114,9 @@ pub enum CoreError {
         /// A short mark of all that, for a yes to it: see `Store::undo`.
         shown: String,
     },
+    /// Removing these things for good would also remove unsent writing.
+    #[error("{message}")]
+    Unsent { message: String, shown: String },
     /// Somebody works on something that is to go into the trash, or in it.
     #[error("{message}")]
     Held {
@@ -130,7 +134,7 @@ pub enum CoreError {
     #[error("{message}")]
     CantUse { why: CantUse, message: String },
     /// The server is at its last step. See `Store::stop_saving`.
-    #[error("Nonlinear is stopping, so nothing was saved. Try again once it runs again.")]
+    #[error("Nonlinear is stopping. Check what was saved once it runs again.")]
     Stopping,
     /// Nonlinear takes no changes while it goes back to a backup. See
     /// `Store::get_ready_to_go_back`.
@@ -243,6 +247,7 @@ fn since_words(over: &[ChangedSince]) -> String {
 
 /// Every message about a failed change has this in it.
 const NOT_SAVED: &str = ", so nothing was saved";
+const NOT_READ: &str = ", so this couldn't be looked up";
 
 pub(crate) const DISK_FULL: &str =
     "The disk is full, so nothing was saved. Free up some space and try again.";
@@ -278,7 +283,8 @@ pub(crate) fn damaged() -> CoreError {
 }
 
 pub(crate) fn is_damaged(error: &CoreError) -> bool {
-    matches!(error, CoreError::Internal(message) if message == DAMAGED)
+    matches!(error, CoreError::Internal(message) if message == DAMAGED
+        || (message.contains(NOT_READ) && message == &DAMAGED.replace(NOT_SAVED, NOT_READ)))
 }
 
 /// The same before a start, when nothing of it has been opened for saving. Then somebody
@@ -445,9 +451,7 @@ pub(crate) fn while_reading(error: CoreError, dir: &Path) -> CoreError {
              anything, and the folder and the files in it must be readable.",
             dir,
         )),
-        CoreError::Internal(message) => {
-            CoreError::Internal(message.replace(NOT_SAVED, ", so this couldn't be looked up"))
-        }
+        CoreError::Internal(message) => CoreError::Internal(message.replace(NOT_SAVED, NOT_READ)),
         other => other,
     }
 }
@@ -500,7 +504,18 @@ impl From<rusqlite_migration::Error> for CoreError {
     fn from(error: rusqlite_migration::Error) -> Self {
         match error {
             rusqlite_migration::Error::RusqliteError { err, .. } => err.into(),
+            rusqlite_migration::Error::ForeignKeyCheck(_) => breaks_a_tie(),
+            rusqlite_migration::Error::Hook(why) if why == BROKEN_TIE => breaks_a_tie(),
             other => bug(other),
         }
     }
+}
+
+fn breaks_a_tie() -> CoreError {
+    CoreError::Internal(
+        "Nonlinear couldn't bring its database up to date: something in it would have \
+                 pointed to nothing after that. So nothing was changed. This is a bug in \
+                 Nonlinear. Go on with the version that you had before."
+            .into(),
+    )
 }

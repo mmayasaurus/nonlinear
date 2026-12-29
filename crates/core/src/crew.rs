@@ -372,6 +372,24 @@ impl Store {
         })
     }
 
+    /// The highest crew number ever given out in this database (including retired crew and
+    /// numbers carried above a restore).
+    pub fn highest_crew_id(&self) -> Result<i64, CoreError> {
+        self.read(|conn| {
+            let max_row: i64 =
+                conn.query_row("SELECT coalesce(max(id), 0) FROM crew", [], |r| r.get(0))?;
+            let seq: i64 = conn
+                .query_row(
+                    "SELECT seq FROM sqlite_sequence WHERE name = 'crew'",
+                    [],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .unwrap_or(0);
+            Ok(max_row.max(seq))
+        })
+    }
+
     /// Who is asking, as they are known here.
     pub fn whoami(&self, ctx: &Ctx) -> Result<Me, CoreError> {
         let nobody = |role| Me {
@@ -1323,6 +1341,9 @@ fn start(
         Value::Null,
         json!({ "session": id, "program": on.program, "folder": folder, "worktree": worktree }),
     )?;
+    tx.shifts
+        .borrow_mut()
+        .push(crate::brief::Shift::Began(crew, id.clone()));
     Ok(id)
 }
 
@@ -1442,6 +1463,68 @@ pub(crate) fn end_all(tx: &Tx, crew: i64) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// Ends sessions that belonged to a backup. When `only` is `Some`, only those session IDs
+/// (from when the backup was opened) are ended, skipping any that still hold post-start claims
+/// or were continued after `after_event`; and `companion_heard` is left alone because `note`
+/// already cleared the backup's companions before any post-start run could begin.
+pub(crate) fn end_everybodys(
+    tx: &Tx,
+    only: Option<&[String]>,
+    after_event: Option<i64>,
+) -> Result<(), CoreError> {
+    match only {
+        None => {
+            let sessions = tx
+                .conn
+                .prepare("SELECT id FROM sessions WHERE ended_at IS NULL ORDER BY id")?
+                .query_map([], |r| r.get(0))?
+                .collect::<Result<Vec<String>, _>>()?;
+            for session in sessions {
+                end(tx, &session, "session.end", Ending::WentBack)?;
+            }
+            // Even a session that had already signed off can still hold an account open via its
+            // companion. None of those belong to a restored database.
+            tx.conn.execute(
+                "UPDATE sessions SET companion_heard = NULL WHERE companion_heard IS NOT NULL",
+                [],
+            )?;
+        }
+        Some(ids) => {
+            for session in ids {
+                let open: bool = tx
+                    .conn
+                    .query_row(
+                        "SELECT ended_at IS NULL FROM sessions WHERE id = ?1",
+                        [session],
+                        |r| r.get(0),
+                    )
+                    .optional()?
+                    .unwrap_or(false);
+                if !open {
+                    continue;
+                }
+                if !claims::held_by(tx.conn, session)?.is_empty() {
+                    continue;
+                }
+                if let Some(since) = after_event {
+                    let reused: bool = tx.conn.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM events
+                         WHERE id > ?1 AND kind IN ('session.start', 'session.continue')
+                           AND after ->> '$.session' = ?2)",
+                        params![since, session],
+                        |r| r.get(0),
+                    )?;
+                    if reused {
+                        continue;
+                    }
+                }
+                end(tx, session, "session.end", Ending::WentBack)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Ends a session and its claims. `kind` says why in the history, and `ending`
 /// says it for the claims.
 fn end(tx: &Tx, id: &str, kind: &str, ending: Ending) -> Result<(), CoreError> {
@@ -1450,6 +1533,9 @@ fn end(tx: &Tx, id: &str, kind: &str, ending: Ending) -> Result<(), CoreError> {
         params![tx.now, id],
     )?;
     tx.event(kind, None, json!({ "session": id }), Value::Null)?;
+    tx.shifts
+        .borrow_mut()
+        .push(crate::brief::Shift::Ended(id.to_owned()));
     for claim in claims::held_by(tx.conn, id)? {
         claims::end(tx, &claim, ending, None)?;
     }

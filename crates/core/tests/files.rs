@@ -2,6 +2,8 @@
 //! have on issues.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod common;
+
 use std::fs::{self, Permissions};
 use std::io::{self, Read};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
@@ -12,10 +14,11 @@ use std::sync::{Arc, Barrier, Mutex};
 use std::thread;
 use std::time::Duration;
 
+use common::bin::{empty, put_back, trash};
 use nonlinear_core::testing::{Bench, TestClock, owner_ctx, stands_alone};
 use nonlinear_core::{
     Actor, Attached, AttachedFile, CantUse, CoreError, Ctx, FileView, Home, IssueView, MAX_FILE,
-    NewCrew, NewIssue, ProofFile, Store,
+    NewCrew, NewIssue, ProofFile, Store, TrashKind,
 };
 use rusqlite::Connection;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
@@ -845,6 +848,71 @@ fn the_same_name_again_becomes_version_2_and_version_1_still_opens() {
     // What an earlier version held may be the newest again.
     attach(&b, &id, "notes.txt", "one");
     assert_eq!(files(&b, &id)[0].versions[0].version, 3);
+}
+
+#[test]
+fn a_version_goes_to_the_file_whose_number_is_given() {
+    let (b, id) = bench();
+    let owner = owner_ctx();
+    // Two of the same name: one was in the trash while the other came.
+    let first = attach(&b, &id, "a.txt", "one");
+    trash(&b, TrashKind::File, first);
+    let second = attach(&b, &id, "a.txt", "two");
+    put_back(&b, TrashKind::File, first);
+    assert_ne!(first, second);
+    let sha = save(&b, "three");
+    let made = b.store.attach_to(&owner, &id, second, &sha, None).unwrap();
+    assert_eq!((made.id, made.version, &*made.name), (second, 2, "a.txt"));
+    let versions = |number| {
+        let file = files(&b, &id).into_iter().find(|one| one.id == number);
+        file.unwrap().versions.len()
+    };
+    assert_eq!((versions(first), versions(second)), (1, 2));
+    // The same request once more does nothing twice, and neither does the same file.
+    let again = b.store.attach_to(&owner, &id, second, &sha, None).unwrap();
+    assert_eq!(again, made);
+    let again = b.store.attach_to(&owner_ctx(), &id, second, &sha, None);
+    assert_eq!(again.unwrap(), made);
+    assert_eq!(versions(second), 2);
+    // By the name alone it is the older one, as ever.
+    assert_eq!(attach(&b, &id, "a.txt", "four"), first);
+}
+
+#[test]
+fn a_file_that_is_gone_gets_no_version_and_no_other_one_comes_of_it() {
+    let (b, id) = bench();
+    let number = attach(&b, &id, "a.txt", "one");
+    let sha = save(&b, "two");
+    let why = |issue: &str, file: i64| {
+        let asked = b.store.attach_to(&owner_ctx(), issue, file, &sha, None);
+        not_found(asked)
+    };
+    trash(&b, TrashKind::File, number);
+    let before = history(&b);
+    assert_eq!(
+        why(&id, number),
+        format!(
+            "File number {number} is in the trash, so it got no new version. Put it back first."
+        )
+    );
+    empty(&b, &[(TrashKind::File, &number)]);
+    let emptied = history(&b);
+    assert_eq!(
+        why(&id, number),
+        format!("File number {number} was removed for good, so it got no new version.")
+    );
+    assert_eq!(why(&id, 99), format!("There is no file number 99 on {id}."));
+    let other = b.issue("Another");
+    let theirs = attach(&b, &other, "a.txt", "one");
+    assert_eq!(
+        why(&id, theirs),
+        format!("There is no file number {theirs} on {id}.")
+    );
+    assert!(files(&b, &id).is_empty());
+    assert_ne!(before, emptied);
+    let ids: Vec<i64> = files(&b, &other).iter().map(|one| one.id).collect();
+    assert_eq!(ids, [theirs]);
+    assert_eq!(files(&b, &other)[0].versions.len(), 1);
 }
 
 #[test]

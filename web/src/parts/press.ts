@@ -34,6 +34,8 @@ const TAKES =
   'button, a[href], summary, label, [role=button], [role=link], [role^=menuitem], [role=option], [role=radio], [role=checkbox], [role=switch], [role=tab], [role=row], [data-takes-press]'
 /** Where a line can be one of many, and its words change by themselves: a time, for example. */
 const LINES = '[role=row], [role=option]'
+/** A box of the map: its `data-key` says which issue it is, whatever an agent calls that. */
+const BOX = '.map-box'
 /** The ground around a dialog, and around a sheet of the phone. A press on it closes the dialog,
     so it takes a press too. */
 const VEIL = '.veil, .veil-of-phone'
@@ -111,7 +113,7 @@ export function lineOf(one: Element | null | undefined): string | null {
     are no words, as on a button that is an icon. Elsewhere such a name also says how things
     are, "selected" for example, and that makes nothing another thing. */
 function wordsOf(one: Element): string {
-  if (one.matches(LINES) || one.matches(VEIL)) return ''
+  if (one.matches(LINES) || one.matches(BOX) || one.matches(VEIL)) return ''
   return (one.textContent.trim() || (one.getAttribute('aria-label') ?? '')).slice(0, 200)
 }
 
@@ -377,6 +379,23 @@ export function wasPressedOn(line: string): boolean {
   return wasLately() && pressed?.line === line
 }
 
+/** Something was dragged, and nothing was pressed since. */
+let isAfterDrag = false
+
+/** WebKit hears no end of a press that turned into a drag. So it takes the next one for a second
+    button of the same press, and tells nobody that it begins: there is a `mousedown` and no
+    `pointerdown`, and the first press after each drag would do nothing. Seen in the WebKit 27.2 of
+    Playwright. Here it is told. Where a `pointerdown` does come, this does nothing. */
+function onMouseDown(event: MouseEvent) {
+  if (!isAfterDrag) return
+  isAfterDrag = false
+  const { clientX, clientY, screenX, screenY, button, buttons, detail, metaKey, shiftKey, ctrlKey, altKey } = event
+  event.target?.dispatchEvent(new PointerEvent('pointerdown', {
+    bubbles: true, cancelable: true, composed: true, view: window, pointerId: 1, pointerType: 'mouse', isPrimary: true,
+    clientX, clientY, screenX, screenY, button, buttons, detail, metaKey, shiftKey, ctrlKey, altKey,
+  }))
+}
+
 const ON = Symbol.for('nonlinear.press')
 
 function watch() {
@@ -393,6 +412,11 @@ function watch() {
   for (const kind of ['scroll', 'scrollend']) window.addEventListener(kind, onRolled, { ...always, passive: true })
   for (const kind of ['keydown', 'visibilitychange']) window.addEventListener(kind, endTurn, { ...always, passive: true })
   window.addEventListener('pointerdown', onDown, always)
+  window.addEventListener('pointerdown', () => (isAfterDrag = false), { ...always, passive: true })
+  // Also `drop`: what was dragged can be gone by the end of it, and then nobody hears that.
+  for (const kind of ['dragend', 'drop']) window.addEventListener(kind, () => (isAfterDrag = true), { ...always, passive: true })
+  // Before the line that keeps the rest of a press back.
+  window.addEventListener('mousedown', onMouseDown, always)
   // Before the line below, which lets the end of a press through that isn't held back.
   window.addEventListener('pointerup', onUp, always)
   for (const kind of ['mousedown', 'pointerup', 'mouseup', 'click', 'dblclick']) window.addEventListener(kind, onRest, always)

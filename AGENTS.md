@@ -21,10 +21,10 @@ Read these before you change anything. The project owner is "the owner".
 - **Never lose work.** Nothing is deleted. `trashed_at` hides it. Only the
   owner empties the trash. By itself the program takes away only copies that it
   made (old backups, copies of attached files that nobody changed, and those in
-  `before-start/` beyond the newest 20), files that somebody sent and nobody
-  attached for a day, and what a backup folder keeps of an attached file once no
-  backup, no other copy of the database and the database itself needs it any
-  more. That is set aside in the backup folder first, in `set-aside`, and goes a
+  `before-start/` beyond the newest 20), files that somebody sent, that
+  nobody attached for a day and that no draft names, and what a backup folder
+  keeps of an attached file once no backup, no other copy of the database and the
+  database itself needs it any more. That is set aside in the backup folder first, in `set-aside`, and goes a
   day later, together with the `._` file that the Mac puts beside it on some
   disks. Every start also clears what was left unfinished in `before-start/`. `crates/core/src/backup_let_go.rs` is the only code that does it,
   and `crates/core/src/backup_needs.rs` says what is needed. Whoever keeps a
@@ -32,6 +32,14 @@ Read these before you change anything. The project owner is "the owner".
   way, changes that file too.
 - **Never refuse a folder that nobody changed,** whatever moment the last run
   was stopped at. `crates/core/src/before_start.rs` decides that.
+- **The table files** in `crates/core/src/migrations/` are still changed in place, and a start
+  refuses a database that other files built, before it writes anything. On the day of the first
+  release each file gets its line in `FROZEN` in `crates/core/src/shape.rs`: the test
+  `a_frozen_table_file_never_changes` holds it from then on, and every change is a new numbered
+  file. Such a file may build a table anew. SQLite doesn't watch what points to it meanwhile, and
+  all of that is looked at before anything is saved. A step in Rust does nothing but use the
+  connection that it is given, because it is also run on a database in memory. `table_files.rs`
+  runs them, and what has to be saved together with an upgrade belongs into its last step.
 - **Keep the text for people true.** `crates/core/src/before_start_read_me.txt`
   says what to do by hand after a file of the database was swapped. Whoever
   changes what a start does or keeps, or how Nonlinear is stopped, changes it
@@ -51,20 +59,33 @@ Read these before you change anything. The project owner is "the owner".
   for a moment, the data folder from before has such a name. After a change
   there, run `GO_BACK_STOPS=300 cargo test -p nonlinear-core --test go_back`,
   which stops a real process hard that often.
+- **A backup is from another day.** A database that Nonlinear goes back to, or that somebody
+  puts there by hand fresh from a backup, starts without open claims and sessions and without a
+  key that works, and the owner hears it: `crates/core/src/put_back.rs`. A copy that has a log
+  of its own isn't noticed: one from `before-start`, or one out of Time Machine. The text beside
+  the copies says what can come again then. Whoever keeps something else in the database that is only true
+  on the day it was saved ends it there too. When Nonlinear itself goes back, the numbers go on
+  above those that were given out, so a new table whose numbers stand in other places has
+  `AUTOINCREMENT`. If the database before is too damaged to say which those are, the notice says
+  that they can come again.
 - **Exit codes:** 0 worked, 1 error, 2 stand down.
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
   an `events` row. Five exceptions, because they would bury the real history:
   "last heard from" times, readings of usage (how much of an AI plan is used,
   and tokens by day), when the newest second copy of a backup was made,
   what the program notes for itself (which second copy is under way after
-  going back, which files were sent, how far the emptying of the trash has
-  come, that the name of a folder goes with that once its agent has left,
+  going back, which files were sent, that its database was put back from a
+  backup until the owner is told, and that no key from before opens anything
+  then, that the numbers in the copy of a backup go on above those given out
+  (one line in the history says that all the same), from which number on a
+  team goes on that a backup doesn't have, which table files built it, how far
+  the emptying of the trash has come, that the name of a folder goes with that once its agent has left,
   what is left of a removed account’s folder, what it knows of a repository
   on GitHub that nobody is shown, such as the newest commit of a pull
   request, how far back a change on GitHub can move
   an issue after going back, the word for names in the Keychain if a database
-  has none, that it took a message of a chat to send it, and what an AI
-  program calls its own copy of a chat), and
+  has none, that it took a message of a chat to send it, what an AI
+  program calls its own copy of a chat, and which model answers there), and
   the words of an answer in a chat as they come, at most twice a second for all
   chats together, with a line of Nonlinear's own in a chat. The owner's message
   has an `events` row, and so has the end of each answer. They are saved in such a
@@ -197,6 +218,22 @@ for three minutes and then fails.
 
 For the types alone use `npm run types`. `npx tsc` looks at nothing here, and
 says nothing about that.
+
+If you changed something under `online/`, also run these there. `npm ci` comes first.
+`online/.node-version` says which Node.
+
+```sh
+npm run style
+npm run types
+npm test
+npm run licenses
+```
+
+`npm test` starts `workerd` on `127.0.0.1`, so run it outside a command sandbox. It sets
+`CLOUDFLARE_CF_FETCH_ENABLED=false` so nothing contacts Cloudflare. `npm run licenses`
+uses `web/scripts/licenses.ts` and expects `web/node_modules` installed. To run
+`carry-kit` against local `wrangler dev` on this Mac, run `online/test/kit.sh` from the
+repository root (outside a command sandbox too). Nothing asks for a Cloudflare account.
 
 The server hands out the page from `web/dist` only if it was built with it:
 `npm run build` in `web/` first, then `cargo build -p nonlinear-server --features pages`.
@@ -422,10 +459,10 @@ way. Don't add Node's types to `web/tsconfig.page.json`.
   in a TypeScript file. `url()` and `new URL()` don't take a file of a package with
   `?inline`. `licenses` refuses both, because it can't see what comes in that way.
 - A known hole in a package fails the job `holes` in `.github/workflows/ci.yml`. For the window
-  that is `npm run holes`, which asks npm's registry. Take a version without the hole. If there is
-  none yet and it can't hurt us, let it through by its number, with the reason and a day after
-  which it counts again: in `web/known-holes.json` as
-  `{ "id": "GHSA-…", "reason": "…", "until": "2027-02-28" }`, for Rust in `deny.toml`.
+  and for `online/` that is `npm run holes`, which asks npm's registry. Take a version without the
+  hole. If there is none yet and it can't hurt us, let it through by its number, with the reason
+  and a day after which it counts again: in `web/known-holes.json` or `online/known-holes.json`
+  as `{ "id": "GHSA-…", "reason": "…", "until": "2027-02-28" }`, for Rust in `deny.toml`.
 - `licenses` can't see what was copied into `web/` by hand. Look at its license
   yourself. If you copied something into a file of ours, such as numbers from a list, put
   the license into a folder of its own, as in `web/unicode/LICENSE.txt`, and name it like
@@ -464,7 +501,12 @@ for each type. Those files are made. Never change one by hand.
 
 Everything goes to the server and comes from it through `web/src/store/`. A screen never
 calls the server itself: `check` refuses `fetch` and its like anywhere else, and the browser's
-storage everywhere. The parts of a screen get all they need as props, and what puts a screen
+storage everywhere. Only `screens/new/notes.ts` (issues and
+projects that are being filed), `screens/files/noted.ts` (files on their way) and
+`screens/issue/after-load.ts` (words that were sent from the page of an issue) use
+`sessionStorage`, because after a reload nobody else knows what was going on: each is a note for
+this window alone, and nothing that somebody
+wrote is kept only there. The parts of a screen get all they need as props, and what puts a screen
 together takes it from the hooks here. `const store = useStore()` gives the functions. They
 stay the same, so they can go into a list of dependencies.
 
@@ -487,7 +529,8 @@ stay the same, so they can go into a list of dependencies.
   ```
 - `useAnswer`: only calls marked `looks` in `calls.ts`. Say what it goes by, and it is asked again when
   that changes: `issues`, `parts`, or `anyIssue: true` for a list in which any could come up.
-  One of the three has to be there. Until the first answer `answer` is `undefined`. `problem` is
+  One of the three has to be there. A page of what was finished long ago also says of which time
+  it is, with `finished`: so an issue that comes back into it is seen, and no other asks for it. Until the first answer `answer` is `undefined`. `problem` is
   a sentence. After a temporary fault the last answer stays beside it while the store tries again.
   ```tsx
   const { answer: asks, problem } = useAnswer('ask_list', { parts: ['asks'] })
@@ -522,7 +565,8 @@ however long the server is away. If the server says no, it breaks with a `Refuse
   const number = await store.call({ comment: { id: 'TST-14', body } })
   ```
 - `useSend`: for forms and buttons. The callback runs once saved, even after the form goes.
-  It gets `undefined` if the answer expired. `forget` cancels after a no. A second `send` does
+  It gets `undefined` if the answer expired. `forget` cancels after a no. Call `changed` when
+  something else is written or ticked: the no goes, but not if it may have been done. A second `send` does
   nothing while saving. After a fault the same call keeps its number. If it changed, show
   `refused` before sending again. Two `call`s are two things.
   ```tsx
@@ -616,6 +660,9 @@ else wrote meanwhile may be written over without a question.
   ```tsx
   <Button off={useNotNow()} onPress={save}>Save</Button>
   ```
+- `useWhichData`, and `store.whichData()`: another number once the owner has gone back to a backup.
+  The number of an event means something else there. So whoever keeps one for later, as an "Undo"
+  does, keeps this number beside it, and sends nothing if it is another one by then.
 - `useStanding`: `here`, `away` with the time of what is on the screen, or `over`: Nonlinear was
   started again, and this window can never save anything more. `store.tryNow()` is for "Try now".
   ```tsx
@@ -689,6 +736,8 @@ halves: `npm run e2e -- --shard=1/2`, then `npx playwright test --shard=2/2`. Fo
 
 A new kind of call needs a line in `web/src/store/calls.ts`: what it answers, and whether it may
 be sent again when its answer got lost. It doesn't compile without one.
+If the server asks somebody else for the answer, such as another program, GitHub, the Mac or a
+disk, it also goes into `askOthers` there. Then nothing else in the window waits for it.
 
 **After a change to the store,** also run the random courses by hand. They break it in ways that
 nobody writes a test for: answers that come late or get lost, a server that comes back with a
@@ -750,6 +799,54 @@ What the window does for a screen, and what the screen does itself:
   beside an entry** is its `useCount`.
 - Try it with `openWindow({ shows: 'shell' })`: made-up screens, in `./shell/made-up/`.
 
+**Where the real data comes in.** Each folder of screens has a `screen.tsx`, such as
+`web/src/screens/issues/screen.tsx`, and that is what `all.ts` brings in: one component for each
+line. It takes `ScreenProps`, reads with the hooks of the store, and gives the built component its
+props. The built component asks for nothing by itself, so the gallery can still show it with
+made-up data. `web/tests/real.spec.ts` tries the real ones, in the window, on a real server.
+
+- **A way to a screen that isn't built yet** shows nowhere: `useIsBuilt()('/new')` says whether it
+  is, and the prop for it is optional. It comes by itself once that line has its screen. If the link
+  leads to one page of a screen, name that too: `isBuilt('/preferences/:page?', 'backups')`.
+- **After a change:** `useUndoing()` from `./shell/undoing.tsx`. `changed(text, events, issues, note)`
+  says it with an "Undo", for whatever doesn't show where it was pressed. `undo(event, together)` is for a
+  line of the history, and asks first if it takes back more than that line says.
+  `noted(events, issues, text)` is for a change that shows by itself: ⌘Z takes it back too. `text`
+  says what was changed if it is no issue. Settings and the shared brain take `useNotedEdit` and
+  `useNotedField` from `./shell/noted.ts` instead of the store's, which do that. Give
+  `sent(answer)` each of these calls at once, so that ⌘Z waits for it and doesn't take back the
+  change before. A form does that with `useSend(undoing.sent)`. ⌘Z takes back the changes of this
+  window first, and once there are none left, the owner's last one in the history. The command menu
+  names which one that is, and asks about it with `undoLast(here, true)`. `./shell/tells.test.ts`
+  finds a change that a screen sends and tells nobody of, if the core can take it back.
+- **After what can't be taken back**, such as something new, no screen has to tell anybody: the
+  store does. ⌘Z says once that it can't, and leaves the change before it alone.
+  `./shell/way-back.ts` has the words for each call. A new call doesn't compile until it stands
+  there, and a test compares the list with the core's own. "Put it in the trash instead" stands
+  there only if a page of this window can do that.
+- **An issue that goes to another team** gets another ID and is the same issue. Its screen goes on,
+  with the field that somebody types in. So a `key` for an issue is `useSameIssue(id)` and never the
+  ID, and what you note about an issue goes by `store.calledNow(id)`. A screen gets the new ID as a
+  prop, and what it asks for is asked for anew: keep the last answer until the next one is there.
+- **How far a change is, right where it was made:** the page of an issue notes what it sends by the
+  place that it was written in, with `useSendsFrom(issue)` from `./issue/sent.ts`, and `savingOf`
+  says it there. `<NotSaved />` leaves those out while the page is there. If somebody else changed
+  the same first, the window asks, and the page says nothing.
+- **Changes that wait for each other** outside of the store's line, such as those of "Done means",
+  go into `store.keepsBeside()`: only then the window stays open for them, and a no that comes after
+  the page was left is said.
+- **Files** go through `useIssueFiles`, `useFileVersions` or `useSending` in `./files/live.ts`, one
+  queue for the whole window. The store counts one that was refused as not saved. It is said once: by
+  the page that shows it, by a message, or in the list of what isn't saved.
+- **Before the trash:** `<TrashQuestion>` from `./issues/trash-question.tsx`, wherever a claim can end
+  by it.
+- **"Done means"** goes through `changeMeans` in `./issue/means-changes.ts`: one line after the
+  other, made from the lines as they are then. Never send the list as the page shows it.
+- **A bar with buttons at the bottom:** `useBelowToasts(ref)`, or messages lie on top of it.
+- **To copy a text that has to be asked for:** `copyLater` from `web/src/screens/copying.ts`. WebKit
+  lets a page write to the clipboard only in the moment of the press.
+- **To put issues in another team:** `<MovingTeam rows={…} onClose={…} />` from `./team/moving.tsx`.
+
 ## A guided way
 
 Whatever gets connected has one part that leads there: `web/src/walk/`, `<Walk>` for the way itself,
@@ -800,7 +897,11 @@ When you build a screen:
 - **Off:** what would change something while the server is away gets
   `off="Not while Nonlinear doesn’t answer"`. It can still be reached, says why, and
   does nothing. If it is open, it closes. A `Popup` with a `Field` in it stays instead,
-  and everything in it is off by itself. In a menu without a button, on a card, each
+  and every button in it is off by itself. A day to pick closes. **A field is never off for that reason:** what is
+  written can still be written, only saving waits, and `Field` says so below the words. Give it
+  the same `off` as its button, with `whileAway(off)` from `web/src/parts/away.ts` if other
+  reasons don't concern it. What only opens a field stays on: `<StillWrites>` around it, or
+  `offToWrite(off)`. In a menu without a button, on a card, each
   line needs `off` of its own. `isDisabled` is only for a button that waits for a field
   here. If it turns itself off, as "Send" does when the field is empty again, it loses
   the focus: give that to the field.
@@ -811,7 +912,10 @@ When you build a screen:
   says who has the focus then. If it only goes out of sight, below the edge of its list for
   example, that is the same: nobody may change what isn't seen. A small window in which
   somebody has written something is the exception. It stays, and its card comes back into
-  sight. For that take the `line` of `useLines` as its `anchor`. Without `returnTo` the
+  sight. For that take the `line` of `useLines` as its `anchor`. A day to pick stays in the
+  same way. Where a card can also go behind something like "3 more", the `anchor` is one of
+  your own that knows where it is then, as `datingOn` in
+  `web/src/screens/calendar/calendar.tsx`. Without `returnTo` the
   page has the focus: its `<main>` needs `tabIndex={-1}`. A question names its issue. Its
   `onClose` says that it is closed, not that nobody answered. Menus and questions stand beside
   the list, one for all its rows, and not in each row: one that goes away with its row
@@ -821,7 +925,8 @@ When you build a screen:
   `if (!event.currentTarget.contains(event.target as Node)) return`. A key that opens
   something calls `preventDefault`, or its letter is written into the line to search
   with. A list of React Aria on a page gets `{...lettersAreShortcuts}` from
-  `web/src/parts/lines.ts`, or it takes C and all the others for itself.
+  `web/src/parts/lines.ts`, or it takes C and all the others for itself. A closed `Picker` does
+  take letters: they open its list at the match, and change nothing.
 - **Agents change the lists while somebody uses the keyboard in them.** So the focus can
   stand on another line than a moment ago, and the next key would change an issue that
   nobody meant. One rule holds that: **a key that does something does nothing if the focus
@@ -846,9 +951,11 @@ When you build a screen:
     a fold or a search from here took out of sight or brought.
   - Once a key was held back, what follows is held back too, until there is a pause of 0.4
     seconds.
-  - **These always go through:** the arrows, Home, End and the page keys inside a list,
-    with Shift too; Tab and Esc; keys with ⌘ or Control; Shift, Alt and Caps Lock by
-    themselves; a key that an input method takes; and what is typed into a field. Enter in a field of one line is the
+  - **These always go through:** the arrows, Home, End and the page keys inside a list, and on a
+    button with `data-more` that is a line itself, such as "3 more" on a day of the calendar;
+    with Shift too, but not with ⌥, which moves a bar of the timeline; Tab and Esc; keys with ⌘ or
+    Control; Shift, Alt and Caps Lock by themselves; a key that an input method takes; and what is
+    typed into a field. Enter in a field of one line is the
     exception: it chooses a line of a menu, or leads to a card, so it waits. `keepBack`
     in `web/src/parts/hanging.ts` is the one place that says which keys these are.
   - A screen that leads to a line by something of its own, as the first hit of a search
@@ -902,6 +1009,16 @@ When you build a screen:
     `page.mouse.move`, or let `page.clock.runFor(1500)` go by. Every press that was held
     back is printed, so look for "A press was held back". `pointAt`, `press` and `twice` in
     `web/tests/gallery.ts` press as a hand does.
+- **Dragging:** `useDragging` and `useTaking` in `web/src/screens/calendar/day.tsx` show how. Three
+  things are easy to miss. The first press after a drag comes without its `pointerdown` in WebKit, so
+  whatever can be dragged imports `web/src/parts/after-drag.ts`. A list of React Aria that takes
+  something chooses it, and there is no way to say no to that, so the place that takes it is a
+  `useDrop`. And while something is picked up by the keyboard, nobody else hears where the focus is, so
+  the screen gives it to the issue afterwards. What was dragged is compared with how it is when it is
+  let go: if an agent finished it meanwhile, it is named, and nothing moves. Something of another window
+  can come down too, so the ID that comes down has to be that of what was taken.
+  If the line that the keyboard holds goes, React Aria tells of an end, but keeps every key and locks
+  the page until Esc. `useDragging` ends that, and the screen says why nothing moved.
 - **Keys that an input method takes,** such as the Enter that takes a Japanese word,
   never reach a part or a screen. There is nothing to do. Only what listens at the window
   before everything else asks `isComposing(event)` from `web/src/parts/composing.ts`.
@@ -985,6 +1102,13 @@ When you build a screen:
   picture or two after somebody closed a menu, nothing has the focus. A key in that
   moment is lost, so the keys rest then as well. They don't rest whenever nothing has the
   focus, as after the page opens: a key is for the whole window then.
+- **The map of what waits for what** (`web/src/screens/map/`) draws only what is in sight, so what
+  a key leads to may not be on the page yet. `goTo` draws it, `reveal` moves the map to it, and
+  then it gets the focus. `docs/notes/map-trial.md` says what React Flow and dagre can do and what
+  not, and which test to look at when one of them gets a new version.
+- **Work beside the page:** `web/src/screens/map/use-map.ts` is the one file that may start a
+  worker. What runs in there has no `document`. So it takes nothing from `web/src/icons/` or
+  `web/src/parts/` that draws, not even through another file: `finishes.ts` stands alone for that.
 - **"Nobody"** is a choice with an `id` of its own, in both directions: it comes out of
   `onChange`, and `value` needs it too, not `null`.
 - **Times:** from `web/src/parts/ago.tsx`, and `useClock` for anything else that

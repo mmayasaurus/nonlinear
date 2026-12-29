@@ -51,9 +51,17 @@ export function claimIn(value: JsonValue): Had | null {
     : null
 }
 
+/** What a change wants once something else stands there. The rules for proof go out as a whole
+    table, and somebody picked one line of it: only that one goes onto what is there. */
+export function putOnto({ field, from, to }: Change, now: JsonValue): JsonValue {
+  const isTable = (one: JsonValue): one is { [key in string]: JsonValue } => typeof one === 'object' && one !== null && !Array.isArray(one)
+  if (field !== 'proof_rules' || !isTable(from) || !isTable(to) || !isTable(now)) return to
+  return { ...now, ...Object.fromEntries(Object.entries(to).filter(([kind, level]) => from[kind] !== level)) }
+}
+
 /** A later press can go on from another status. Only the claim seen at that press counts. */
 export function rebase(change: Change, from: JsonValue): Change {
-  if (change.field !== 'status') return { ...change, from }
+  if (change.field !== 'status') return { ...change, from, to: putOnto(change, from) }
   const status = statusNumber(from)
   return typeof status === 'number' ? { ...change, from: statusSeen(status, claimIn(change.from)) } : change
 }
@@ -183,6 +191,7 @@ export function choiceOf(op: Op): string | undefined {
     if ('set_pref' in op.window) return prefThing(op.window.set_pref.key)
     if ('answer_name_folder' in op.window) return `folder ${String(op.window.answer_name_folder.id)}`
     if ('ask_about_folders' in op.window) return 'ask about folders'
+    if ('count_tokens' in op.window) return 'count tokens'
   }
   if (!('owner' in op) || typeof op.owner === 'string') return undefined
   const { owner } = op
@@ -198,6 +207,13 @@ export function choiceOf(op: Op): string | undefined {
 /** What it changes. Of two that change the same thing, one goes after the other. */
 export function thingsOf(op: Op, choice = choiceOf(op)): string[] {
   if (choice !== undefined) return [choice]
+  // A model has its own settings. Neither change may pass the other, even after the chat closes.
+  if (typeof op === 'object' && 'window' in op && typeof op.window === 'object' && 'chats' in op.window) {
+    const { chats } = op.window
+    if (typeof chats === 'object' && ('tune' in chats || 'model' in chats)) {
+      return [`chat ${String('tune' in chats ? chats.tune.chat : chats.model.chat)}`]
+    }
+  }
   const pref = prefOf(op)
   // Its blockers are no field, and one that changes only those has to wait for its turn too.
   if (typeof op === 'object' && 'edit_issue' in op) return [JSON.stringify({ issue: op.edit_issue.id })]
@@ -219,11 +235,12 @@ export function issuesOf(op: Op): string[] {
 }
 
 /** What else of the window looks different once this is done. */
-export function moreOf(op: Op): 'basics' | 'drafts' | 'asks' | 'crew' | 'backups' | 'brain' | undefined {
+export function moreOf(op: Op): 'basics' | 'drafts' | 'asks' | 'crew' | 'backups' | 'brain' | 'usage' | undefined {
   if (typeof op === 'string') return undefined
   if ('learn' in op) return 'brain'
   if ('window' in op && typeof op.window === 'object') {
     if ('change_hooks' in op.window) return 'crew'
+    if ('count_tokens' in op.window) return 'usage'
     // Turned off, it closes the questions that are open. Whoever shows the folders goes by both.
     if ('answer_name_folder' in op.window || 'ask_about_folders' in op.window) return 'asks'
   }
@@ -234,7 +251,9 @@ export function moreOf(op: Op): 'basics' | 'drafts' | 'asks' | 'crew' | 'backups
     if ('set_second_backup_folder' in op.owner) return 'backups'
   }
   if (pref) return isDraftKey(pref.key) ? 'drafts' : 'basics'
-  return changesOf(op).some(({ what }) => !('issue' in what)) ? 'basics' : undefined
+  const things = changesOf(op).map(({ what }) => what)
+  if (things.some((what) => 'fact' in what)) return 'brain'
+  return things.some((what) => !('issue' in what)) ? 'basics' : undefined
 }
 
 /** Each field that it changes, with what it expects to find there. A card that is dragged is a

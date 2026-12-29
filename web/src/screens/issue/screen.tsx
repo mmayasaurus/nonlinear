@@ -1,0 +1,349 @@
+import { useEffect, useMemo, useState, type MouseEvent } from 'react'
+import { lasting, useClock } from '../../parts/ago.tsx'
+import { clockNow } from '../../parts/clock.ts'
+import { restAfter } from '../../parts/drafts.ts'
+import { answerDraft } from '../../parts/question.tsx'
+import { toast } from '../../parts/toast.tsx'
+import { checkPlace, placeOf, type Choices, type CrewNow, type FoundIssue, type TieKind, type To, type Writing } from './props.ts'
+import { useAnswer, useBasics, useCalledNow, useDrafts, useIssue, useNotNow, useRow, useRows, useSameIssue, useStore, useUnsaved } from '../../store/hooks.tsx'
+import { hadOf, statusNumber, statusSeen } from '../../store/ops.ts'
+import type { Store } from '../../store/store.ts'
+import type { Change } from '../../wire/Change.ts'
+import type { IssueView } from '../../wire/IssueView.ts'
+import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
+import type { LabelView } from '../../wire/LabelView.ts'
+import type { Link } from '../../wire/Link.ts'
+import type { Op } from '../../wire/Op.ts'
+import { copyLater } from '../copying.ts'
+import { doingNow } from '../crew/words.ts'
+import { toIssue, useIssueFiles } from '../files/live.ts'
+import { onTheirWay } from '../files/on-their-way.ts'
+import { useIsBuilt, useKept } from '../shell/around.ts'
+import { useGo } from '../shell/router.tsx'
+import { addressOf, type ScreenProps } from '../shell/screen.ts'
+import { useUndoing } from '../shell/undoing.tsx'
+import { MovingTeam } from '../team/moving.tsx'
+import { asRow } from './as-row.ts'
+import { checkedSince, IssuePage } from './issue-page.tsx'
+import { changeMeans } from './means-changes.ts'
+import { useSendsFrom } from './sent.ts'
+
+// The page of an issue, with what the store has.
+
+export function IssueScreen({ issue: id = '' }: ScreenProps) {
+  const name = useSameIssue(id)
+  return <OneIssue key={name} id={id} name={name} />
+}
+
+/** The last answer there was, while the next one is on its way: what an issue has is asked for
+    anew once it has another ID, and nothing goes away meanwhile. */
+function useLast<T>(now: T): T {
+  const [last, setLast] = useState(now)
+  if (now !== undefined && now !== last) setLast(now)
+  return now ?? last
+}
+
+function OneIssue({ id, name }: { id: string; name: string }) {
+  const { issue, problem } = useIssue(id)
+  // Its drafts go by what the window calls it, so the page shows it under that ID and no other.
+  const now = useLast(issue?.id === useCalledNow(id) ? issue : undefined)
+  // The window has shown by now whether there is such an issue. What comes here only waits.
+  if (!now) return problem === undefined ? null : <p className="issue-quiet">{problem}</p>
+  return <Page issue={now} name={name} />
+}
+
+/** What an issue can be, as `non` names it. A team can have others, and they are found by its rules
+    for proof and by its issues. */
+const types = ['bug', 'feature', 'chore', 'docs']
+
+const inGroup = ({ group, name }: LabelView) => (group === null ? name : `${group} › ${name}`)
+const unique = (all: readonly (string | null)[]) => [...new Set(all)].filter((one) => one !== null)
+
+function useChoices({ team: prefix }: IssueView): Choices {
+  const { teams, labels, projects } = useBasics()
+  const rows = useRows({ team: prefix })
+  return useMemo(() => {
+    const team = teams.find((one) => one.prefix === prefix)
+    const ruled = Object.keys(team?.proof_rules ?? {}).filter((one) => one !== '*')
+    return {
+      statuses: team?.statuses ?? [],
+      labels: labels.filter((one) => one.team === null || one.team === prefix),
+      projects: projects.filter((one) => one.team === prefix),
+      types: unique([...types, ...ruled, ...rows.map(({ type }) => type)]),
+      areas: unique(rows.map(({ area }) => area)).sort(),
+    }
+  }, [teams, labels, projects, rows, prefix])
+}
+
+/** The crew, and what each of them does. Until that is known it is only who is on shift. */
+function useCrewNow({ id, team }: IssueView): readonly CrewNow[] {
+  const { crew } = useBasics()
+  const { answer: members } = useAnswer({ window: 'crew' }, { parts: ['crew'], issues: [id] })
+  return useMemo(
+    () => crew.filter(({ teams, teams_in_trash }) => teams.includes(team) || teams.length + teams_in_trash.length === 0).map(({ id: number, name, portrait, on_shift }): CrewNow => {
+      const its = members?.find((one) => one.crew.id === number)
+      const onShift = its?.crew.on_shift ?? on_shift
+      const now = its && onShift ? (its.work.has.length + its.work.checks.length === 0 ? 'Free' : doingNow(its.work, true).word) : onShift ? 'On shift' : 'Not on shift'
+      return { name, portrait, onShift, now }
+    }),
+    [crew, members, team],
+  )
+}
+
+/** How long somebody worked on it so far. It goes on while somebody does. */
+function useSpent(id: string): string | null {
+  const answer = useLast(useAnswer({ window: { time_spent: { id } } }, { issues: [id] }).answer)
+  // From when on it counts further: from the answer, and not from each draw.
+  const [since, setSince] = useState<{ of: typeof answer; at: number }>()
+  if (since?.of !== answer) setSince({ of: answer, at: clockNow() })
+  const words = useClock((now) => {
+    if (!answer || (answer.ms === 0 && !answer.counting)) return ''
+    const more = answer.counting && since ? Math.max(0, now - since.at) : 0
+    return lasting(now - answer.ms - more, now)
+  })
+  return words === '' ? null : words
+}
+
+/** The first page of the history, and so many more with each "Show older ones". */
+const PAGE = 50
+/** The server gives no more at once. The whole history has a screen of its own. */
+const MOST_LINES = 1_000
+
+/** Issues to tie this one to. `null` while they are looked for. */
+function useFound(typed: string): readonly FoundIssue[] | null {
+  const store = useStore()
+  const words = typed.trim()
+  const [found, setFound] = useState<{ for: string; all: readonly FoundIssue[] }>()
+  useEffect(() => {
+    if (words === '') return
+    let isOver = false
+    // Not with each letter of a word.
+    const timer = window.setTimeout(() => {
+      find(store, words).then(
+        (all) => {
+          if (!isOver) setFound({ for: words, all })
+        },
+        () => {
+          // The window says that the server is away, and nothing was found then.
+          if (!isOver) setFound({ for: words, all: [] })
+        },
+      )
+    }, 150)
+    return () => {
+      isOver = true
+      window.clearTimeout(timer)
+    }
+  }, [store, words])
+  const rows = useRows()
+  if (words === '') return rows.filter(({ finished_at }) => finished_at === null).toSorted((one, other) => other.updated_at - one.updated_at).slice(0, 20)
+  return found?.for === words ? found.all : null
+}
+
+async function find(store: Store, words: string): Promise<readonly FoundIssue[]> {
+  const hits = await store.call({ search: { words, limit: 30 } })
+  const ids = unique(hits.map(({ kind, id }) => (kind === 'issue' ? id : null)))
+  if (ids.length === 0) return []
+  const { rows } = await store.call({ window: { rows: { these: ids } } })
+  return ids.flatMap((id) => rows.find((row) => row.id === id) ?? [])
+}
+
+/** The call that ties two issues, or takes that away. The other way round is the same tie, seen
+    from the other issue. */
+function tie(id: string, kind: TieKind | 'duplicated_by', other: string, does: 'relate' | 'unrelate') {
+  const [from, name, to] =
+    kind === 'blocked_by' ? [other, 'blocks', id]
+    : kind === 'duplicated_by' ? [other, 'duplicate', id]
+    : kind === 'duplicate_of' ? [id, 'duplicate', other]
+    : [id, kind, other]
+  return does === 'relate' ? { relate: { from, kind: name, to } } : { unrelate: { from, kind: name, to } }
+}
+
+/** The words of a change, exactly as they were sent. */
+const wordsOf = ({ field, to }: Change) => (field === 'touches' ? (to as string[]).join('\n') : field === 'title' || field === 'description' ? (to as string) : null)
+
+function Page({ issue, name }: { issue: IssueView; name: string }) {
+  const { id } = issue
+  const store = useStore()
+  const { owner_name: owner, crew: everybody, teams } = useBasics()
+  const off = useNotNow()
+  const go = useGo()
+  const isBuilt = useIsBuilt()
+  const undoing = useUndoing()
+  const flags = useLast(useRow(id))?.flags ?? noFlags
+  const choices = useChoices(issue)
+  const crew = useCrewNow(issue)
+  const [lines, setLines] = useKept('history', PAGE)
+  // While more of them come, those that are there stay.
+  const past = useLast(useAnswer({ window: { history: { issue: id, before: null, limit: lines, by: 'everyone' } } }, { issues: [id] }).answer) ?? noLines
+  const spent = useSpent(id)
+  const [typed, setTyped] = useState('')
+  const found = useFound(typed)
+  const [isMoving, setMoving] = useState(false)
+  const uploads = useIssueFiles(id, issue.attachments)
+
+  const { saving, send, onAgain, onLeave } = useSendsFrom(id, issue.comments)
+  const drafts = useDrafts(id)
+  const unsaved = useUnsaved()
+  const writing: Writing = {
+    ...drafts,
+    saving,
+    unsaved,
+    onAgain,
+    onLeave,
+    writeOver: (name, text, shown) => {
+      store.write(id, name, text, shown)
+    },
+    takeOut: (name, sent) => {
+      // As it is now, and not as it was when it was sent.
+      store.write(id, name, restAfter(store.drafts(id).drafts[name], sent)?.text ?? null)
+    },
+  }
+
+  /** The page says itself what was saved. This is for ⌘Z, and lets the draft go. */
+  const saved = (then: () => void) => (events: readonly number[] | undefined) => {
+    if (events) undoing.noted(events, [id])
+    then()
+  }
+  const edit = (change: Change, then: () => void) => {
+    undoing.sent(send(change.field, wordsOf(change), { edit: [{ what: { issue: id }, changes: [withSeen(change, issue, choices)] }] }, saved(then)).answer)
+  }
+  const had = hadOf(issue.claim)
+  /** Whose claim it was when the owner was asked. Of somebody else the server hears a time that
+      never was, and says no. */
+  const hadBy = (whose: string | null) => (whose === null ? null : had?.crew === whose ? had : { crew: whose, since: 0 })
+  const endClaim = (whose: string | null, to: string | null) => {
+    const next = everybody.find(({ name }) => name === to)?.id ?? null
+    send('claim', null, { owner: { end_claim: { id, move_to: next, had: hadBy(whose) } } })
+  }
+  const check = (pass: boolean, text: string, then: () => void) => {
+    send(checkPlace(checkedSince(issue)), text, { check: { id, had, pass, text } }, then)
+  }
+  /** It shows on this page, whichever of the two issues it is a change of. */
+  const changeTie = (op: Extract<Op, { edit: unknown } | { relate: unknown } | { unrelate: unknown }>) => {
+    undoing.sent(send('ties', null, op, saved(nothing)).answer)
+  }
+  const parentOf = (child: string, from: string | null, to: string | null) => {
+    changeTie({ edit: [{ what: { issue: child }, changes: [{ field: 'parent', from, to }] }] })
+  }
+  const attach = async (file: File) => {
+    const { id: number, version } = await onTheirWay(store).addOne(file, toIssue(id), issue.attachments)
+    return { id: number, version }
+  }
+
+  const canShowFile = isBuilt('/issue/:issue/file/:file')
+  const at = { issue: id }
+  const to: To = {
+    issue: (other) => addressOf('/issue/:issue', { issue: other }),
+    file: (file, version) => addressOf('/issue/:issue/file/:file', { issue: id, file }) + (version === null ? '' : `?version=${String(version)}`),
+    project: issue.project === null ? null : addressOf('/project/:project/:page?', { project: issue.project }),
+    history: isBuilt('/issue/:issue/history') ? addressOf('/issue/:issue/history', at) : null,
+    labels: isBuilt('/team/:team/settings/:page?') ? addressOf('/team/:team/settings/:page?', { team: issue.team, page: 'labels' }) : null,
+  }
+  /** As long as a file has no screen, its link opens it on the Mac. */
+  const openFile = (event: MouseEvent) => {
+    if (canShowFile || !(event.target instanceof Element)) return
+    const [, file, version] = /\/file\/(\d+)(?:\?version=(\d+))?$/.exec(event.target.closest('a')?.getAttribute('href') ?? '') ?? []
+    if (file === undefined) return
+    event.preventDefault()
+    event.stopPropagation()
+    store.call({ window: { open_file: { id: Number(file), version: version === undefined ? null : Number(version) } } }).catch((why: unknown) => {
+      toast({ text: 'The file wasn’t opened.', note: why instanceof Error ? why.message : String(why), wrong: true })
+    })
+  }
+  const { row } = asRow(issue, flags, choices, crew)
+
+  return (
+    <div className="issue-screen" onClickCapture={openFile}>
+      <IssuePage
+        {...{ issue, name, flags, choices, crew, spent, to, writing, off, found, uploads }}
+        history={past}
+        isMoreHistory={past.length >= lines}
+        onOlder={lines < MOST_LINES ? () => { setLines(Math.min(MOST_LINES, lines * 4)) } : undefined}
+        owner={owner ?? 'You'}
+        onEdit={edit}
+        onMeans={(change, then) => {
+          changeMeans({ store, issue: id, shown: issue.done_means, attach, sent: undoing.sent }, change, saved(then))
+        }}
+        onAnswer={(ask, answer, then) => {
+          send(answerDraft(ask), answer, { owner: { answer: { ask, answer } } }, then)
+        }}
+        onNotStuck={() => {
+          edit({ field: 'not_stuck', from: issue.stuck, to: null }, nothing)
+        }}
+        onAccept={(text, then) => {
+          check(true, text, then)
+        }}
+        onSendBack={(text, then) => {
+          check(false, text, then)
+        }}
+        onComment={(text, then) => {
+          send('comment', text, { comment: { id, body: text } }, then)
+        }}
+        onEditComment={(comment, from, now, then) => {
+          undoing.sent(send(placeOf('comment', comment), now, { edit: [{ what: { comment }, changes: [{ field: 'body', from, to: now }] }] }, saved(then)).answer)
+        }}
+        onTrashComment={(comment) => {
+          undoing.sent(send(placeOf('comment', comment), null, { owner: { trash: [{ kind: 'comment', id: String(comment) }] } }, (events) => {
+            if (events) undoing.changed('The comment is in the trash.', events, [id])
+          }).answer)
+        }}
+        onEndClaim={(whose) => {
+          endClaim(whose, null)
+        }}
+        onGive={(next, from) => {
+          endClaim(from, next)
+        }}
+        onAddSubIssue={isBuilt('/new') ? () => { go.to(`/new?parent=${id}`) } : undefined}
+        onSearch={setTyped}
+        onTie={(kind, other) => {
+          if (kind === 'parent') parentOf(id, issue.parent, other)
+          else changeTie(tie(id, kind, other, 'relate'))
+        }}
+        onUntie={({ kind, issue: other }: Link) => {
+          if (kind === 'parent') parentOf(id, other, null)
+          else if (kind === 'child') parentOf(other, id, null)
+          else changeTie(tie(id, kind as TieKind | 'duplicated_by', other, 'unrelate'))
+        }}
+        onMoveTeam={teams.length > 1 ? () => { setMoving(true) } : undefined}
+        onCopyMarkdown={() => {
+          copyLater(id, store.call({ window: { as_text: { id } } }))
+        }}
+        onCopyBranch={() => {
+          copyLater('The name of its branch', Promise.resolve(issue.branch_name))
+        }}
+        onTrash={() => {
+          undoing.sent(send('trash', null, { owner: { trash: [{ kind: 'issue', id, held_by: had }] } }, (events) => {
+            const now = store.calledNow(id)
+            if (events) undoing.changed(`${now} is in the trash.`, events, [now])
+            // Its page would only say that there is no such issue. Whoever has gone on stays there.
+            if (window.location.pathname === addressOf('/issue/:issue', { issue: now })) go.to(addressOf('/team/:team/issues', { team: issue.team }), { instead: true })
+          }).answer)
+        }}
+      />
+      {isMoving && <MovingTeam rows={[row]} onClose={() => { setMoving(false) }} />}
+    </div>
+  )
+}
+
+const noFlags: never[] = []
+const noLines: never[] = []
+const nothing = () => undefined
+
+/** A change with all that the owner saw, where the page leaves that out: who had the issue when
+    its status was changed, and the owners and labels that it had. */
+export function withSeen(change: Change, { claim, owners, labels }: Pick<IssueView, 'claim' | 'owners' | 'labels'>, choices: Pick<Choices, 'labels'>): Change {
+  const { field, from } = change
+  const seen = (all: JsonValue[]) => ({ ...change, from: from ?? { add: all, remove: [] } })
+  switch (field) {
+    case 'status': {
+      const status = statusNumber(from)
+      return typeof status === 'number' && status === from ? { ...change, from: statusSeen(status, claim) } : change
+    }
+    case 'owners':
+      return seen(owners)
+    case 'labels':
+      return seen(choices.labels.filter((label) => labels.includes(inGroup(label))).map(({ id }) => id))
+    default:
+      return change
+  }
+}

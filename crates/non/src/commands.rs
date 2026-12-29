@@ -225,13 +225,21 @@ struct Claims {
     kept_out: bool,
 }
 
+/// Why a reading won't count, if there's no name to put it under.
+#[derive(Clone)]
+enum Unnamed {
+    Missing,
+    Refused,
+    TypeInstead(String),
+}
+
 /// Everything that a command needs to ask for something.
 pub(crate) struct Ready {
     pub client: Client,
     pub place: Place,
     pub(crate) show: Show,
     /// The agent's name as it was given, if the crew has it.
-    name: Option<String>,
+    name: Result<String, Unnamed>,
     /// What the hooks of this run have noted while the name in a file didn't count yet.
     waits: Option<Waits>,
 }
@@ -314,15 +322,22 @@ impl Ready {
             client,
             place,
             show: Show::new(name.as_deref()),
-            name,
+            name: name.ok_or(if only_reads.is_some() {
+                Unnamed::Refused
+            } else {
+                Unnamed::Missing
+            }),
             waits,
         };
         Ok((ready, only_reads))
     }
 
-    /// For somebody who used a tool of `non mcp`: what is said names no option to type.
-    pub(crate) fn by_a_tool(mut self) -> Ready {
+    /// A tool that can't tell which conversation this is can't use a name from a folder.
+    pub(crate) fn by_a_tool(mut self, instead: Option<String>) -> Ready {
         self.show.by_a_tool = true;
+        if let Some(line) = instead {
+            self.name = Err(Unnamed::TypeInstead(line));
+        }
         self
     }
 
@@ -392,7 +407,25 @@ impl Ready {
         words: impl FnOnce(&Show, T) -> String,
     ) -> Result<Done, Failed> {
         let Reply { ok, notice, .. } = self.call(command, op)?;
-        let text = words(&self.show, found(&ok)?);
+        let mut text = words(&self.show, found(&ok)?);
+        if let Err(why) = &self.name
+            && matches!(command, Command::View { .. } | Command::Brief { .. })
+        {
+            const NOTE: &str = "This reading won't count toward a check or proof.";
+            match why {
+                Unnamed::Missing => {
+                    let how = if self.show.by_a_tool {
+                        "Give the whole path of your folder in `folder`, with your name in .fleet-agent there or above it."
+                    } else {
+                        "Give your name with --agent NAME."
+                    };
+                    text.push_str(&format!("\n\n{WHO} {NOTE} {how}"));
+                }
+                // The reason and what to do about it came before the answer.
+                Unnamed::Refused => text.push_str(&format!("\n\n{NOTE}")),
+                Unnamed::TypeInstead(instead) => text.push_str(&format!("\n\n{NOTE} {instead}")),
+            }
+        }
         Ok(Done {
             ok,
             text,
@@ -934,6 +967,7 @@ impl Ready {
             issue: id.into(),
             name,
             sha,
+            file: None,
             from: file.from,
         };
         self.change(command, op, |_, attached: Attached| {

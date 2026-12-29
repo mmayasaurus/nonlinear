@@ -107,7 +107,7 @@ export function whoDid(by: string): string {
 /** Fields that are called what they are, after "changed the". */
 const plain = [
   'title', 'description', 'type', 'area', 'status', 'priority', 'estimate', 'project', 'owners', 'labels', 'name',
-  'goal', 'color', 'lead', 'health', 'agreement', 'orchestrator', 'state', 'group', 'label', 'strengths', 'account',
+  'goal', 'color', 'lead', 'health', 'orchestrator', 'state', 'group', 'label', 'strengths', 'account',
   'teams',
 ]
 /** Those that are called something else. */
@@ -115,7 +115,7 @@ const others: Record<string, string> = {
   due_on: 'due date', parent: 'issue above it', proof_level: 'proof it needs', touches: 'files it touches',
   done_means: 'lines of “Done means”', order: 'place in the column', position: 'place', starts_on: 'first day',
   shown_name: 'name', rename: 'name', repos: 'repositories', portrait: 'face', family: 'AI', text: 'words',
-  body: 'words',
+  body: 'words', agreement: 'text “How to work here”',
 }
 
 /** What isn't an issue, as it is called after "of" or before "in the trash". */
@@ -191,7 +191,7 @@ const deeds: Record<string, string> = {
   'status.hidden': 'changed whether a status is shown',
   'label.pick_one': 'changed how many labels of a group an issue can have',
   'brain.check_again_on': 'changed the day on which an entry of the shared brain is checked again',
-  'brain.checked_by': 'changed who checks an entry of the shared brain',
+  'brain.checked_by': 'changed who checked an entry of the shared brain',
   'team.agents_check': 'changed how the work of a team is checked',
   'team.proof_rules': 'changed the proof that the work of a team needs',
 }

@@ -382,7 +382,7 @@ async function trashMeanwhile(page: Page, nonlinear: Nonlinear, ids: readonly st
   const { rows } = await nonlinear.call({ window: { rows: { current: { team: 'TST' } } } })
   await nonlinear.call({ owner: { trash: ids.map((id) => ({ kind: 'issue' as const, id, held_by: hadBy(rows, id) })) } })
   const isOpen = ids.some((id) => path(page) === `/issue/${id}`)
-  if (isOpen) await expect(page.getByRole('heading', { name: /^There is no issue / })).toBeVisible()
+  if (isOpen) await expect(page.getByRole('heading', { name: /^TST-\d+ is in the trash$/ })).toBeVisible()
   else await expect(there).toHaveText(String(before - ids.length))
 }
 const issuesFrom = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, at) => `TST-${String(first + at)}`)
@@ -559,9 +559,9 @@ test('whoever comes back to a list that others made shorter has the focus on the
   await keys(page, 'Enter')
   await expect(heading(page, 'TST-36')).toBeVisible()
   await trash(['TST-36'])
-  await expect(page.getByRole('heading', { name: 'There is no issue TST-36' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'TST-36 is in the trash' })).toBeVisible()
   // From something in that screen, which goes with it.
-  await page.getByRole('main').getByRole('link').focus()
+  await page.getByRole('main').getByRole('link', { name: /^Go to / }).focus()
   await page.goBack()
   await expect(page.getByRole('row', { name: /^TST-40 / })).toBeVisible()
   await expect.poll(() => focused(page)).toBe('the screen')
@@ -682,8 +682,8 @@ test('an address that leads nowhere says so in plain words, with a way on', asyn
     ['/project/999999', 'There is no project with the number 999999', 'It may be in the trash'],
     ['/project/one', 'There is no project with the number one', 'It may be in the trash'],
     ['/crew/plan', 'Crew and accounts has no page “plan”', 'The address was written wrong'],
-    ['/issue/TST-99999', 'There is no issue TST-99999', 'there never was one with this ID'],
-    ['/issue/not-an-id', 'There is no issue not-an-id', 'there never was one with this ID'],
+    ['/issue/TST-99999', 'There is no issue TST-99999', 'There is no issue TST-99999'],
+    ['/issue/not-an-id', 'There is no issue not-an-id', 'an ID looks like ABC-12'],
   ] as const) {
     const page = await openWindow({ ...shell, path: address, mayComplain: true })
     await expect(page.getByRole('heading', { name: title }), address).toBeVisible()
@@ -749,13 +749,33 @@ test('the old ID of an issue that went to another team leads to the new one', as
   await expect(heading(page, 'Inbox')).toBeVisible()
 })
 
+test('an issue goes to another team while “New issue” stands over its page: that stays, and the page under it has the new address after', async ({ nonlinear, openWindow }) => {
+  await nonlinear.call({ owner: { add_team: { prefix: 'WEB', name: 'Website' } } })
+  const page = await openWindow({ ...shell, path: '/issue/TST-4' })
+  await expect(heading(page, 'TST-4')).toBeVisible()
+  await page.keyboard.press('c')
+  const title = page.getByRole('dialog', { name: 'New issue' }).getByLabel('Title')
+  await title.pressSequentially('Card the')
+  await nonlinear.call({ owner: { move_to_team: { ids: ['TST-4'], team: 'WEB', had: {} } } })
+  // The page under it knows by now.
+  await expect(page.locator('main .made-up a')).toHaveAttribute('href', '/team/WEB/issues')
+  await expect(title).toBeFocused()
+  await page.keyboard.type(' fleece')
+  await expect(title).toHaveValue('Card the fleece')
+  expect(path(page)).toBe('/new')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect.poll(() => path(page)).toBe('/issue/WEB-1')
+  await expect(heading(page, 'WEB-1')).toBeVisible()
+})
+
 test('an issue that comes back from the trash has its name again', async ({ nonlinear, openWindow }) => {
   const page = await openWindow({ ...shell, path: '/issue/TST-7', mayComplain: true })
   await expect(page).toHaveTitle(/^TST-7, /)
   const { rows } = await nonlinear.call({ window: { rows: { current: { team: 'TST' } } } })
   const held_by = hadBy(rows, 'TST-7')
   await nonlinear.call({ owner: { trash: [{ kind: 'issue', id: 'TST-7', held_by }] } })
-  await expect(page.getByRole('heading', { name: 'There is no issue TST-7' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'TST-7 is in the trash' })).toBeVisible()
   await expect(page).toHaveTitle('Nothing here')
   await nonlinear.call({ owner: { put_back: [{ kind: 'issue', id: 'TST-7' }] } })
   await expect(heading(page, 'TST-7')).toBeVisible()
@@ -1043,7 +1063,7 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
   // Without it: every entry, one after the other, and the edge at the end.
   await skip.focus()
   const reached: string[] = []
-  for (let at = 0; at < 13; at++) {
+  for (let at = 0; at < 14; at++) {
     await keys(page, 'Tab')
     reached.push((await focused(page)).replace(/\d+$/, ''))
   }
@@ -1053,6 +1073,7 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
     'Waiting on you',
     'Inbox',
     'All issues',
+    'Make a project',
     'project ',
     'project ',
     'project ',
@@ -1382,6 +1403,36 @@ test('the team’s menu leads to another team, and the sidebar shows what that o
   await page.getByRole('menuitem', { name: 'Settings of this team' }).click()
   await expect(heading(page, 'Settings of Test')).toBeVisible()
   expect(path(page)).toBe('/team/TST/settings')
+})
+
+test('whoever goes on while an address is put right stays where they went', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/inbox' })
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  // The window learns from the server how the issue is written. Here somebody presses another
+  // link at the moment in which that answer has come and nothing is drawn yet.
+  await page.evaluate(() => {
+    const read = Reflect.get<Response, 'text'>(Response.prototype, 'text')
+    Response.prototype.text = async function (this: Response) {
+      const said = await read.call(this)
+      if (window.location.pathname === '/issue/tst-3' && said.includes('"TST-3"')) {
+        Response.prototype.text = read
+        window.dispatchEvent(new CustomEvent('nonlinear:go', { cancelable: true, detail: '/project/1' }))
+        document.documentElement.dataset.went = 'on'
+      }
+      return said
+    }
+  })
+  await lead(page, '/issue/tst-3')
+  await expect(page.locator('html')).toHaveAttribute('data-went', 'on')
+  await expect(heading(page, 'project 0')).toBeVisible()
+  // The way to the right address would come within the next pictures.
+  await pictures(page, 10)
+  expect(path(page)).toBe('/project/1')
+  await expect(heading(page, 'project 0')).toBeVisible()
+  // Nobody goes on: the address is put right, as before.
+  await lead(page, '/issue/tst-3')
+  await expect(heading(page, 'TST-3')).toBeVisible()
+  await expect.poll(() => path(page)).toBe('/issue/TST-3')
 })
 
 // ---- A second window ----

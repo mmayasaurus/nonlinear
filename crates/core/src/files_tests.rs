@@ -43,7 +43,7 @@ fn a_file_over_the_limit_is_refused_and_leaves_nothing_behind() {
     let dir = TempDir::new().unwrap();
     let mut endless = Endless(0);
     let message = save(dir.path(), &mut endless, 10, &Mutex::default(), |_, _| {
-        Ok(())
+        Ok(None)
     })
     .unwrap_err()
     .to_string();
@@ -88,7 +88,7 @@ fn a_file_of_exactly_the_limit_is_kept() {
         &b"0123456789"[..],
         10,
         &Mutex::default(),
-        |_, _| Ok(()),
+        |_, _| Ok(None),
     )
     .unwrap();
     assert_eq!(size, 10);
@@ -201,9 +201,9 @@ fn if_two_send_the_same_file_the_note_is_about_the_one_that_is_there() {
     let (store, ctx) = (&b.store, &owner_ctx());
     let send = |then: &dyn Fn()| {
         let note = |sha: &str, written| {
-            store.note_sent(ctx, sha, written)?;
+            let theirs = store.note_sent(ctx, sha, written, false)?;
             then();
-            Ok(())
+            Ok(theirs)
         };
         save(store.dir(), &b"The same"[..], 100, &store.naming, note).unwrap()
     };
@@ -243,7 +243,7 @@ fn the_pause_waits_for_an_upload_to_get_its_name() {
     let (tell, done) = channel();
     thread::scope(|threads| {
         let note = |sha: &str, written| {
-            store.note_sent(&owner_ctx(), sha, written)?;
+            let theirs = store.note_sent(&owner_ctx(), sha, written, false)?;
             threads.spawn(move || {
                 let (paused, _) = store.take_no_changes().unwrap();
                 assert!(tell.send(paused).is_ok());
@@ -257,7 +257,7 @@ fn the_pause_waits_for_an_upload_to_get_its_name() {
                 done.recv_timeout(Duration::from_millis(100)),
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout)
             ));
-            Ok(())
+            Ok(theirs)
         };
         let (sha, _) = save(store.dir(), &b"sent"[..], 10, &store.naming, note).unwrap();
         done.recv_timeout(Duration::from_secs(10)).unwrap();
@@ -302,4 +302,35 @@ fn a_file_under_several_names_is_read_once() {
         Ok(None),
     ];
     assert_eq!(read, expected);
+}
+
+#[test]
+fn a_pause_still_syncs_the_folder_of_a_file_already_taken_away() {
+    for moved in [false, true] {
+        let b = Bench::quick();
+        let store = &b.store;
+        let save = |words: &[u8]| store.save_blob(&owner_ctx(), words).unwrap().0;
+        let (one, two) = (save(b"one"), save(b"two"));
+        let first = store.blob_path(&one).unwrap();
+        let second = store.blob_path(&two).unwrap();
+        assert_ne!(first.parent(), second.parent());
+        let files = [one.as_str(), two.as_str()].into_iter().map(|sha| {
+            if sha == two {
+                assert!(!first.exists());
+                // Moving the first folder makes its sync observable as a disk error.
+                if moved {
+                    fs::rename(first.parent().unwrap(), b.dir.path().join("away")).unwrap();
+                }
+                store.pause_removals(false);
+            }
+            (sha, written_at(store.dir(), sha).unwrap())
+        });
+        let result = super::take_away(store, files, &store.before_pause());
+        assert!(second.exists());
+        if moved {
+            assert!(matches!(result, Err(CoreError::Internal(_))), "{result:?}");
+        } else {
+            assert!(matches!(result, Err(CoreError::GoingBack)), "{result:?}");
+        }
+    }
 }

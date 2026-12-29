@@ -5,8 +5,8 @@ use std::path::Path;
 
 use nonlinear_server::Places;
 use nonlinear_wire::{
-    AiProgram, HistoryBy, HookDoes, NewAccount, Newest, Rows, SignInTo, TrashId, TrashKind,
-    WhichAccount, WindowOp,
+    AiProgram, ChatFind, ChatOp, HistoryBy, HookDoes, NewAccount, Newest, Rows, SignInTo, TrashId,
+    TrashKind, Tuning, WhichAccount, WindowOp,
 };
 use serde_json::json;
 
@@ -106,6 +106,31 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             value: json!({ "from": word, "text": word }),
         },
         WindowOp::BeforeJoin { from: 1, into: 2 },
+        // ---- What the screens read beside the rows ----
+        WindowOp::Alike {
+            team: "TST".into(),
+            title: word.into(),
+            parent: Some("TST-1".into()),
+        },
+        WindowOp::TimeSpent { id: "TST-1".into() },
+        WindowOp::AsText { id: "TST-1".into() },
+        WindowOp::Brain {
+            project: None,
+            before: None,
+            limit: 10,
+        },
+        WindowOp::HasEvent(Newest {
+            event: 1,
+            at: 2,
+            what: word.into(),
+        }),
+        // ---- Usage and stats ----
+        WindowOp::Limits,
+        WindowOp::Tokens { days: Some(7) },
+        WindowOp::SessionFolders,
+        WindowOp::CountTokens { on: true },
+        WindowOp::WorkStats { days: Some(7) },
+        WindowOp::InSettings { team: "TST".into() },
         // ---- The backups ----
         WindowOp::LookInside {
             backup: format!("/{word}").into(),
@@ -141,24 +166,6 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             account: SECOND,
             moves: Vec::new(),
         },
-        // ---- What the screens read beside the rows ----
-        WindowOp::Alike {
-            team: "TST".into(),
-            title: word.into(),
-            parent: Some("TST-1".into()),
-        },
-        WindowOp::TimeSpent { id: "TST-1".into() },
-        WindowOp::AsText { id: "TST-1".into() },
-        WindowOp::Brain {
-            project: None,
-            before: None,
-            limit: 10,
-        },
-        WindowOp::HasEvent(Newest {
-            event: 1,
-            at: 2,
-            what: word.into(),
-        }),
         WindowOp::NameFolders,
         // Nobody was asked about a folder yet.
         WindowOp::AnswerNameFolder {
@@ -167,6 +174,39 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             seen: None,
         },
         WindowOp::AskAboutFolders { on: false },
+        WindowOp::Chats(ChatOp::Models),
+        WindowOp::Chats(ChatOp::List(ChatFind {
+            words: word.into(),
+            limit: 10,
+        })),
+        WindowOp::Chats(ChatOp::Open {
+            chat: 1,
+            before: None,
+        }),
+        WindowOp::Chats(ChatOp::New { model: 1 }),
+        WindowOp::Chats(ChatOp::Say {
+            chat: 1,
+            words: word.into(),
+            files: Vec::new(),
+        }),
+        WindowOp::Chats(ChatOp::GoOn { chat: 1 }),
+        WindowOp::Chats(ChatOp::AskAgain { chat: 1 }),
+        WindowOp::Chats(ChatOp::Stop { chat: 1 }),
+        WindowOp::Chats(ChatOp::Tune {
+            chat: 1,
+            tuning: Tuning::default(),
+            instructions: Some(word.into()),
+        }),
+        WindowOp::Chats(ChatOp::Model { chat: 1, model: 1 }),
+        WindowOp::Chats(ChatOp::Rename {
+            chat: 1,
+            name: word.into(),
+        }),
+        WindowOp::Chats(ChatOp::Usual {
+            model: 1,
+            tuning: Tuning::default(),
+        }),
+        WindowOp::Chats(ChatOp::WhoWorks),
     ]
 }
 
@@ -211,28 +251,49 @@ pub fn window_place(op: &WindowOp) -> usize {
         WindowOp::DraftsNamed { .. } => 30,
         WindowOp::SetDraft { .. } => 31,
         WindowOp::BeforeJoin { .. } => 32,
-        WindowOp::LookInside { .. } => 33,
-        WindowOp::KeptInCopies => 34,
-        WindowOp::CloseCopy => 35,
-        WindowOp::AskToGoBack => 36,
-        WindowOp::Backups => 37,
-        WindowOp::LookAtFolder { .. } => 38,
-        WindowOp::ShowBackups => 39,
-        WindowOp::ShowFromBefore { .. } => 40,
-        WindowOp::TakeAwayLeftover => 41,
-        WindowOp::BeforeGoingBack { .. } => 42,
-        WindowOp::GoBack { .. } => 43,
-        WindowOp::RenameAccount { .. } => 44,
-        WindowOp::MoveCrew { .. } => 45,
-        WindowOp::RemoveAccount { .. } => 46,
-        WindowOp::Alike { .. } => 47,
-        WindowOp::TimeSpent { .. } => 48,
-        WindowOp::AsText { .. } => 49,
-        WindowOp::Brain { .. } => 50,
-        WindowOp::HasEvent(_) => 51,
-        WindowOp::NameFolders => 52,
-        WindowOp::AnswerNameFolder { .. } => 53,
-        WindowOp::AskAboutFolders { .. } => 54,
+        WindowOp::Alike { .. } => 33,
+        WindowOp::TimeSpent { .. } => 34,
+        WindowOp::AsText { .. } => 35,
+        WindowOp::Brain { .. } => 36,
+        WindowOp::HasEvent(_) => 37,
+        WindowOp::Limits => 38,
+        WindowOp::Tokens { .. } => 39,
+        WindowOp::SessionFolders => 40,
+        WindowOp::CountTokens { .. } => 41,
+        WindowOp::WorkStats { .. } => 42,
+        WindowOp::InSettings { .. } => 43,
+        WindowOp::LookInside { .. } => 44,
+        WindowOp::KeptInCopies => 45,
+        WindowOp::CloseCopy => 46,
+        WindowOp::AskToGoBack => 47,
+        WindowOp::Backups => 48,
+        WindowOp::LookAtFolder { .. } => 49,
+        WindowOp::ShowBackups => 50,
+        WindowOp::ShowFromBefore { .. } => 51,
+        WindowOp::TakeAwayLeftover => 52,
+        WindowOp::BeforeGoingBack { .. } => 53,
+        WindowOp::GoBack { .. } => 54,
+        WindowOp::RenameAccount { .. } => 55,
+        WindowOp::MoveCrew { .. } => 56,
+        WindowOp::RemoveAccount { .. } => 57,
+        WindowOp::NameFolders => 58,
+        WindowOp::AnswerNameFolder { .. } => 59,
+        WindowOp::AskAboutFolders { .. } => 60,
+        WindowOp::Chats(op) => match op {
+            ChatOp::Models => 61,
+            ChatOp::List(_) => 62,
+            ChatOp::Open { .. } => 63,
+            ChatOp::New { .. } => 64,
+            ChatOp::Say { .. } => 65,
+            ChatOp::GoOn { .. } => 66,
+            ChatOp::AskAgain { .. } => 67,
+            ChatOp::Stop { .. } => 68,
+            ChatOp::Tune { .. } => 69,
+            ChatOp::Model { .. } => 70,
+            ChatOp::Rename { .. } => 71,
+            ChatOp::Usual { .. } => 72,
+            ChatOp::WhoWorks => 73,
+        },
     }
 }
 

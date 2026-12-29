@@ -190,6 +190,19 @@
     font-weight: 500;
   }
 
+  .side-label-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 24px;
+
+    .side-more {
+      width: 24px;
+      height: 24px;
+      margin: -6px 6px 0 0;
+    }
+  }
+
   .side-entry {
     display: flex;
     align-items: center;
@@ -318,6 +331,24 @@
     min-height: 0;
     padding: 24px;
     overflow: auto;
+  }
+
+  /* With what somebody was writing for it below. */
+  .nowhere-issue {
+    flex-direction: column;
+    gap: 24px;
+
+    /* Never cut at the top if both are higher than the page. */
+    & > :first-child {
+      margin-top: auto;
+    }
+    & > :last-child {
+      margin-bottom: auto;
+    }
+    .were-writing {
+      width: 100%;
+      max-width: 560px;
+    }
   }
 
   /* Before the first issues are here, and when they never come. */

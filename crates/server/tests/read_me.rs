@@ -484,8 +484,13 @@ fn the_text_says_how_to_stop_nonlinear_wherever_it_runs() {
         "As nonlinear-server in a Terminal window. Press Control-C there, and wait until it has ended.",
         "If you find neither, restart the Mac.",
         "Look for both again a few minutes later: if Nonlinear has come back by itself, quit it as above before you go on.",
+        "If Nonlinear says work may be missing, check the last messages in your chats too.",
         "If the last words of a chat couldn't be saved, these copies won't have them either.",
+        "Close any other program that has the database open, even if the file has since been replaced.",
         "2. If you need a folder from here",
+        "Leave the folder \"chats\" where it is. A new chat never takes a folder it finds there.",
+        "A fresh backup leaves chat folders alone, even if the trash was being emptied.",
+        "5. Start Nonlinear.",
     ];
     let text = TEXT.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut rest = text.as_str();
@@ -827,8 +832,9 @@ fn attaches_a_file(place: &Place, issue: &str) {
 #[test]
 fn attached_files_that_are_gone_are_beside_the_backups() {
     says(
-        "If you took nonlinear.db from a backup, and an attached file is missing after that, look \
-         into the folder \"backups\": the folder \"files\" in there has the attached files.",
+        "If you took nonlinear.db from a backup, a notice in Nonlinear says from when the last \
+         thing in it is. No agent has an issue any more then, and each one signs on again before \
+         it goes on. If an attached file is missing after that, look into the folder \"backups\": the folder \"files\" in there has the attached files.",
     );
     says("whose name begins with nonlinear-backup-");
     let place = Place::new();
@@ -849,6 +855,11 @@ fn attached_files_that_are_gone_are_beside_the_backups() {
     );
     copy_folder(&place.data.join("backups/files"), &place.data.join("files"));
     assert_eq!(content(&place.data.join("files")), files);
+    says(
+        "With a nonlinear.db from a folder in here, Nonlinear goes on without a notice as if \
+         nothing had happened since then: agents that you have retired can be back, what you \
+         removed for good can be there again, and a new issue can get an ID that another one had.",
+    );
     // A copy from before a start can be newer than every backup, and so can the files that are there.
     says(
         "If you took nonlinear.db from a folder in here, do that only if the folder \"files\" is gone \
@@ -971,6 +982,9 @@ fn a_backup_in_a_new_folder_has_everything_that_was_in_it() {
     let asks = server.asks();
     let says_so = |ask: &String| ask.starts_with("There's no second backup folder yet");
     assert!(asks.iter().any(says_so), "{asks:?}");
+    says("a notice in Nonlinear says from when the last thing in it is.");
+    let from_when = "put back from a backup. The last thing in it is from ";
+    assert!(asks.iter().any(|ask| ask.contains(from_when)), "{asks:?}");
     server.stops();
     let home = Home::open(&new.data).unwrap();
     let store = Store::open(home, Arc::new(SystemClock)).unwrap();

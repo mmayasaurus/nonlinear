@@ -198,7 +198,8 @@ fn what_the_server_does_not_know_is_never_ignored() {
         json!({ "owner": { "add_project": { "team": "TST", "name": "x", "due": "x" } } }),
         json!({ "owner": { "undo": { "event": 5, "force": true } } }),
         json!({ "owner": { "trash": [{ "kind": "issue", "id": "TST-1", "anyway": true }] } }),
-        json!({ "owner": { "empty_trash": [{ "kind": "everything", "id": "", "at": 1 }] } }),
+        json!({ "owner": { "empty_trash": [{ "kind": "everything", "id": "", "event": 1 }] } }),
+        json!({ "owner": { "empty_trash": { "these": [], "anyway": "yes", "force": true } } }),
     ] {
         let error = from_value::<Call>(call(op.clone())).unwrap_err();
         // For that reason, and not because something is missing.
@@ -357,7 +358,13 @@ fn rows_and_what_they_come_with_look_like_this() {
         "why_not": "This was taken back already, so nothing changed.",
     });
     let read: HistoryLine = from_value(line.clone()).unwrap();
+    // Only an undo says what it takes back.
+    assert_eq!(read.undoes, None);
     assert_eq!(to_value(&read).unwrap(), line);
+    let mut undo = line;
+    undo["undoes"] = json!(8);
+    let read: HistoryLine = from_value(undo.clone()).unwrap();
+    assert_eq!(to_value(&read).unwrap(), undo);
 
     let draft = json!({
         "key": "draft.TST-1.comment", "value": { "from": "", "text": "Half a" }, "at": 1,
@@ -379,7 +386,7 @@ fn rows_and_what_they_come_with_look_like_this() {
         to_value(Part::ALL).unwrap(),
         json!([
             "teams", "projects", "labels", "crew", "brain", "asks", "inbox", "backups", "prefs",
-            "drafts", "trash", "chats"
+            "drafts", "trash", "usage", "chats"
         ])
     );
 }
@@ -556,7 +563,9 @@ fn chats_look_like_this() {
         { "waits": "no_program" },
         { "waits": { "problem": "Not enough memory is free." } },
     ]));
+    same::<nonlinear_wire::ChatSent>(json!([{"said":5,"waiting":[2,4]}]));
     same::<ChatPage>(json!([{
+        "limit": { "name": "5 hours", "used": 12.5, "full_again": 123, "runs_out": null },
         "chat": row, "tuning": { "effort": "high", "fast": false, "stop": ["a"] },
         "instructions": "Be short.",
         "said": [
@@ -646,16 +655,18 @@ fn the_trash_and_an_undo_look_like_this() {
     same::<Trash>(json!([
         {
             "items": [], "in_backups_until": null, "other_copies": 0, "unfinished": false,
+            "backup_folder_unreadable": false,
             "files_that_stay": { "sent_again": 0, "maybe_of_a_newer_copy": 0 },
             "files_may_stay_longer": [],
         },
         {
             "items": [{
-                "kind": "comment", "id": "4", "title": "Hm.", "by": "owner", "at": 1,
+                "kind": "comment", "id": "4", "title": "Hm.", "by": "owner", "at": 1, "event": 9,
                 "holds": holds, "on": "TST-1", "author": "agent-a", "fact": null,
                 "project": null, "outside": true, "copy_with": [],
             }],
             "in_backups_until": 5, "other_copies": 3, "unfinished": true,
+            "backup_folder_unreadable": true,
             "files_that_stay": { "sent_again": 1, "maybe_of_a_newer_copy": 2 },
             "files_may_stay_longer": ["there is something in the way: notes.txt."],
         },
@@ -678,10 +689,25 @@ fn the_trash_and_an_undo_look_like_this() {
         { "kind": "issue", "id": "TST-1", "held_by": { "crew": "agent-a", "since": 1234 } },
     ]));
     assert!(from_value::<ToTrash>(unknown).is_err());
-    same::<ShownInTrash>(json!([{ "kind": "file", "id": "4", "at": 5 }]));
+    let these = json!([{ "kind": "file", "id": "4", "event": 5 }]);
+    same::<ShownInTrash>(these.clone());
+    same::<OwnerOp>(json!([
+        { "empty_trash": these },
+        { "empty_trash": { "these": these, "anyway": "ab12" } },
+    ]));
+    assert!(
+        from_value::<OwnerOp>(json!({
+            "empty_trash": { "these": these, "anyway": true }
+        }))
+        .is_err()
+    );
     // Whoever doesn't say what they saw removes nothing.
-    let unseen = json!({ "kind": "file", "id": "4" });
-    assert!(from_value::<ShownInTrash>(unseen).is_err());
+    for unseen in [
+        json!({ "kind": "file", "id": "4" }),
+        json!({ "kind": "file", "id": "4", "at": 5 }),
+    ] {
+        assert!(from_value::<ShownInTrash>(unseen).is_err());
+    }
 
     same::<Undone>(json!([{
         "events": [7, 8], "needs_account": [],

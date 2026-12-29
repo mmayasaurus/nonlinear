@@ -1,0 +1,110 @@
+import type { ReactNode } from 'react'
+import type { Drafting, Sending } from '../../parts/drafts.ts'
+import type { ChatFile } from '../../wire/ChatFile.ts'
+import type { ChatPage } from '../../wire/ChatPage.ts'
+import type { ChatPlace } from '../../wire/ChatPlace.ts'
+import type { ModelView } from '../../wire/ModelView.ts'
+import type { Tuning } from '../../wire/Tuning.ts'
+import type { Writing } from '../issue/props.ts'
+import type { MoreOfChat, MoreOfModels } from './not-in-wire.ts'
+import type { ChatAccount } from './words.ts'
+
+/** The names of the drafts of one chat: what is written to the model, its new name, what is told
+    the model about the whole chat, and what is typed into a free line of its settings. The
+    store keeps them under the chat's number: `useDrafts('chat-12')`. */
+export const WORDS = 'words'
+export const NAME = 'name'
+export const INSTRUCTIONS = 'instructions'
+export const lineDraft = (setting: string) => `line ${setting}`
+/** The setting that such a line belongs to. */
+export const settingOfDraft = (name: string) => (name.startsWith(lineDraft('')) ? name.slice(lineDraft('').length) : undefined)
+
+/** What `useDrafts` gives, and beside it `takeOut`, as the issue page has it: only the words that
+    were sent go out of the field, and what was typed after them stays. `restAfter` in
+    `web/src/parts/drafts.ts` is that rule. */
+export type ChatWriting = Drafting & Pick<Writing, 'takeOut'>
+
+/** A file that goes along with the next message. It belongs to the draft, and stays with it. */
+export interface GoingAlong {
+  key: string
+  name: string
+  /** In bytes. */
+  size: number
+  isPicture: boolean
+  /** `here`: the server has it. Nothing is sent before all of them are. */
+  state: 'sending' | 'here' | { refused: string }
+}
+
+/** What can be on its way in a chat. Each has a `Sending` of its own, so none of them waits for
+    another one, and a no stands beside its button. Once an answer begins, let go of a no to
+    `stop`, `go_on` and `ask_again`: their buttons come again with the next answer. */
+export type ChatPlaceOfNo =
+  | 'say' | 'stop' | 'go_on' | 'ask_again' | 'older' | 'rename' | 'trash'
+  | 'tune' | 'usual' | 'money' | 'model' | 'ask_too'
+export type ChatSaving = Partial<Record<ChatPlaceOfNo, Sending>>
+
+/** What somebody does in a chat. `then` is called once the server has it, and not before: it
+    puts the words away that were sent. */
+export interface ChatDoes {
+  /** The words as they were written, and all files that go along. Only these files are let go
+      afterwards: another one can have come since. */
+  onSay: (words: string, then: () => void) => void
+  onStop: () => void
+  /** Goes on where it stopped, or sends what waits. */
+  onGoOn: () => void
+  onAskAgain: () => void
+  /** Older messages are asked for. */
+  onOlder: () => void
+  onAddFiles: (files: File[]) => void
+  onLeaveOut: (key: string) => void
+  onRename: (name: string, then: () => void) => void
+  /** Only what was changed: each setting by its name, `null` to take it back to its usual, and
+      `null` for instructions that stay. The server leaves every other setting as it is, so none is
+      ever set by this that nobody pressed. A switch that costs real money, or may, isn't in it:
+      `onMoney` is for those. Use `store.send`: when the chat closes, its last choice can come
+      while the one before it is still on its way. A single `useSend` would skip it. */
+  onTune: (change: Tuning, instructions: string | null, then: () => void) => void
+  /** New chats with this model begin like this. */
+  onUsual: (tuning: Tuning, then: () => void) => void
+  /** A switch that costs real money. The Mac asks in a window of its own, so nothing has
+      changed before `page.tuning` says so. `saving.money` is on its way as long as the Mac asks,
+      and has the reason if nothing came of it. */
+  onMoney: (name: string, isOn: boolean) => void
+  /** This chat goes on with another model. Use `store.send` as for `onTune`. */
+  onOtherModel: (model: ModelView, then: () => void) => void
+  /** Another chat begins with this one so far, with another model. `along`: what stands in the
+      line here is sent there as its first message, and goes out of this one with `then`. The
+      files are told by their `key`. */
+  onAskToo: (model: ModelView, along: { words: string; files: readonly string[] } | null, then: () => void) => void
+  /** Opens a new issue with these words in it. It saves nothing. */
+  onMakeIssue: (issue: { title: string; description: string }) => void
+  onTrash: () => void
+  onSignIn: (place: ChatPlace) => void
+  /** Opens the settings of a model on this Mac. */
+  onModelSettings?: (model: ModelView) => void
+}
+
+export interface ChatProps {
+  /** The chat with what has come since in it: see `withNews`. */
+  page: ChatPage
+  models: readonly ModelView[]
+  accounts: readonly ChatAccount[]
+  more?: MoreOfModels | undefined
+  moreOfChat?: MoreOfChat | undefined
+  writing: ChatWriting
+  files?: readonly GoingAlong[] | undefined
+  saving?: ChatSaving | undefined
+  does: ChatDoes
+  /** Why nothing can be changed now. */
+  off?: string | undefined
+  /** The address of a picture that was sent, for whoever can show it. */
+  pictureOf?: ((file: ChatFile) => string | undefined) | undefined
+  /** In the head, for whoever puts chats beside each other: what fills the page with it stands
+      before the menu, and what puts it away at the very end. */
+  panes?: ReactNode
+  putAway?: ReactNode
+  /** `MenuItem`s at the top of its menu, for the same. */
+  moves?: ReactNode
+  /** It is the one in which the keyboard writes, among several. */
+  isNow?: boolean | undefined
+}

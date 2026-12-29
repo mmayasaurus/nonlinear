@@ -114,6 +114,12 @@ export class Listed implements Carrier {
     this.#event({ issues: [], parts: [part] })
   }
 
+  /** Another window writes a draft. */
+  changeDraft(key: string, text: string) {
+    this.drafts.set(key, { key, value: { from: '', text }, at: this.when + this.at })
+    this.#event({ issues: [], parts: ['drafts'], draft: key })
+  }
+
   /** The stream breaks, and the server is still there. */
   cut() {
     for (const stream of [...this.#streams]) stream.end()
@@ -325,9 +331,19 @@ export class Listed implements Carrier {
   }
 
   #rowsOf(which: Rows): JsonValue {
-    const names = 'these' in which ? which.these : [...this.rows.keys()]
+    if ('finished' in which) return { rows: this.#finished(which.finished), gone: [], at: this.at }
+    const isCurrent = ({ finished_at }: IssueRow) => finished_at === null || finished_at >= Date.now() - 14 * 24 * 60 * 60_000
+    const names = 'these' in which ? which.these : [...this.rows.values()].filter(isCurrent).map(({ id }) => id)
     const found = names.map((id) => this.rows.get(id)).filter((one) => one !== undefined)
     return { rows: found, gone: names.filter((id) => !this.rows.has(id)), at: this.at }
+  }
+
+  /** As the core has it: so many before that time, the last finished first, and all that were
+      finished in the same moment as the last of them. They come by their numbers. */
+  #finished({ before, limit }: { before: number | null; limit: number }): IssueRow[] {
+    const all = [...this.rows.values()].flatMap((one) => (one.finished_at !== null && one.finished_at < (before ?? Infinity) ? [{ one, at: one.finished_at }] : []))
+    const last = all.map(({ at }) => at).sort((one, other) => other - one).slice(0, limit).at(-1) ?? 0
+    return all.filter(({ at }) => at >= last).map(({ one }) => one)
   }
 
   #history(before: number | null): JsonValue {

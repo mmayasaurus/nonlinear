@@ -12,8 +12,9 @@ use serde_json::json;
 use crate::backup_make::Order;
 use crate::backup_notices::{NOT_COPIED, over, raise, works_again};
 use crate::brief::shown_safely;
-use crate::files::{StoredFile, copy_kept, file_of_chat, is_kept, is_whole};
+use crate::files::{FILE_OF_A_DRAFT, Of, StoredFile, copy_kept, file_of_chat, is_kept, is_whole};
 use crate::issues::{quoted, quoted_from};
+use crate::prefs::files_in_drafts;
 use crate::views::file_is_outside;
 use crate::{CoreError, Ms, Store, Tx};
 
@@ -33,7 +34,11 @@ pub(crate) fn copy_files(
     let mut seen = BTreeSet::new();
     let mut missing = BTreeSet::new();
     for file in files {
-        if seen.insert(file.sha.clone()) && !has(order, &file) && !(order.fetch)(&file.sha)? {
+        if seen.insert(file.sha.clone())
+            && !has(order, &file)
+            && !(order.fetch)(&file.sha)?
+            && file.of != Of::MaybeDraft
+        {
             missing.insert(file.sha);
         }
     }
@@ -127,6 +132,11 @@ impl Lacking {
         for chat in chats {
             names.push((file_of_chat(chat?), false));
         }
+        // The same goes for a file of a draft.
+        let drafts = files_in_drafts(conn, "prefs")?;
+        if self.told.iter().any(|sha| drafts.get(sha) == Some(&true)) {
+            names.push((FILE_OF_A_DRAFT.into(), false));
+        }
         Ok(names)
     }
 
@@ -135,6 +145,18 @@ impl Lacking {
         if lacking.pending != pending {
             lacking.pending = pending;
             lacking.keep(tx)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn clear_pending(conn: &Connection) -> Result<(), CoreError> {
+        let mut lacking = Self::of(conn)?;
+        if lacking.pending.take().is_some() {
+            conn.execute(
+                "INSERT INTO settings(key, value) VALUES(?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![SETTING, serde_json::to_string(&lacking)?],
+            )?;
         }
         Ok(())
     }

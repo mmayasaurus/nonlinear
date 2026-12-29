@@ -79,6 +79,30 @@ pub struct Spent {
     pub counting: bool,
 }
 
+/// What the settings of a team say beside its statuses and labels.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct InSettings {
+    /// How many issues each status of the team has, finished ones too. One that has none isn't
+    /// named. What is in the trash never counts here.
+    pub statuses: Vec<HowMany>,
+    /// The same of each label that the team can use. One for every team is counted on all of
+    /// them.
+    pub labels: Vec<HowMany>,
+    /// The numbers of those labels that mean that only the owner can accept the work. The core
+    /// goes by their name, and nobody else should: they keep it, and can't be joined.
+    pub owner_checks: Vec<i64>,
+}
+
+/// How many issues something has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct HowMany {
+    /// The number of the status or the label.
+    pub id: i64,
+    pub issues: u32,
+}
+
 /// Whose lines of the history are wanted.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]

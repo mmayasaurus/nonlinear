@@ -5,13 +5,18 @@
 //! ask for reads these tables. The history has a line for whatever the owner does to a chat,
 //! with the chat's number and never a word of it.
 
+use std::fs;
+use std::path::Path;
+
 use nonlinear_wire::AiProgram;
+use nonlinear_wire::carry::NUMBER_MOST;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Value, json};
 
 use crate::chat_says::{first_words, said_before};
 use crate::chat_search::{self, Found};
 use crate::chat_tuning::{as_text, from_text, program_name, usual_of};
+use crate::files::{cant_look, look, real_folder};
 use crate::issues::one_line;
 use crate::search::all_typed;
 use crate::sizes::{INSTRUCTIONS, LINE, MODEL, NAME, SHORTER, at_most, at_once};
@@ -38,18 +43,39 @@ impl Store {
     /// Begins a chat with a model, set as that model usually is. Gives back its number.
     /// Owner only, as everything about chats.
     pub fn chat_new(&self, ctx: &Ctx, new: &NewChat) -> Result<i64, CoreError> {
+        self.new_chat(ctx, new, Some(new))
+    }
+
+    /// A window asked by number. Its list may be gone by the time it asks again.
+    pub fn chat_new_from_list(
+        &self,
+        ctx: &Ctx,
+        choice: u32,
+        new: Option<&NewChat>,
+    ) -> Result<i64, CoreError> {
+        self.new_chat(ctx, &choice, new)
+    }
+
+    fn new_chat(
+        &self,
+        ctx: &Ctx,
+        input: &impl serde::Serialize,
+        new: Option<&NewChat>,
+    ) -> Result<i64, CoreError> {
         owner_only(ctx)?;
-        let model = model_name(&new.model);
-        self.write(ctx, "chat_new", new, |tx| {
-            let model = model?;
-            let tuning = as_text(&usual_of(tx.conn, &new.place, &model)?)?;
-            let (program, account, mac_model) = columns_of(&new.place);
+        let (_, in_copies) =
+            crate::put_back::highest_known(self.dir(), &self.last_chat_in_copies, false);
+        self.write(ctx, "chat_new", input, |tx| {
+            let (place, name) = chosen(new)?;
+            let model = model_name(name)?;
+            let tuning = as_text(&usual_of(tx.conn, place, &model)?)?;
+            let (program, account, mac_model) = columns_of(place);
+            let chat = next_chat(tx.conn, self.dir(), in_copies)?;
             tx.conn.execute(
-                "INSERT INTO chats(program, account, mac_model, model, tuning, created_at, used_at)
-                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?6)",
-                params![program, account, mac_model, model, tuning, tx.now],
+                "INSERT INTO chats(id, program, account, mac_model, model, tuning, created_at, used_at)
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+                params![chat, program, account, mac_model, model, tuning, tx.now],
             )?;
-            let chat = tx.conn.last_insert_rowid();
             said_of(tx, "chat.new", chat)?;
             Ok(chat)
         })
@@ -92,10 +118,31 @@ impl Store {
         place: &ChatPlace,
         model: &str,
     ) -> Result<(), CoreError> {
+        self.set_model(ctx, chat, &(chat, place, model), Ok((place, model)))
+    }
+
+    /// The receipt goes by the number in the window's list, as for a new chat.
+    pub fn chat_set_model_from_list(
+        &self,
+        ctx: &Ctx,
+        chat: i64,
+        choice: u32,
+        new: Option<&NewChat>,
+    ) -> Result<(), CoreError> {
+        self.set_model(ctx, chat, &(chat, choice), chosen(new))
+    }
+
+    fn set_model(
+        &self,
+        ctx: &Ctx,
+        chat: i64,
+        input: &impl serde::Serialize,
+        selected: Result<(&ChatPlace, &str), CoreError>,
+    ) -> Result<(), CoreError> {
         owner_only(ctx)?;
-        let checked = model_name(model);
-        self.write(ctx, "chat_set_model", &(chat, place, model), |tx| {
-            let model = checked?;
+        self.write(ctx, "chat_set_model", input, |tx| {
+            let (place, name) = selected?;
+            let model = model_name(name)?;
             let was = there(tx.conn, chat)?;
             if (&was.row.place, &was.row.model) == (place, &model) {
                 return Ok(());
@@ -122,34 +169,42 @@ impl Store {
         })
     }
 
-    /// Sets how the model of a chat thinks and answers, and what the owner tells it about
-    /// the chat as a whole. It counts from the next message on.
+    /// Changes how the model of a chat thinks and answers, and what the owner tells it about
+    /// the chat as a whole. It counts from the next message on. Only what is named changes:
+    /// whoever asks may not know yet what somebody else set. `null` takes a setting back to
+    /// its usual, and without instructions those stay.
     pub fn chat_tune(
         &self,
         ctx: &Ctx,
         chat: i64,
-        tuning: &Tuning,
-        instructions: &str,
+        change: &Tuning,
+        instructions: Option<&str>,
     ) -> Result<(), CoreError> {
         owner_only(ctx)?;
         let checked = at_most(
             INSTRUCTIONS,
-            instructions,
+            instructions.unwrap_or_default(),
             "The instructions of a chat",
             "Make them shorter.",
-        )
-        .and_then(|()| as_text(tuning));
-        self.write(ctx, "chat_tune", &(chat, tuning, instructions), |tx| {
-            let text = checked?;
+        );
+        let check = self.before_pause();
+        self.write(ctx, "chat_tune", &(chat, change, instructions), |tx| {
+            check()?;
+            checked?;
             let was = there(tx.conn, chat)?;
-            if from_text(&was.tuning) == *tuning && was.instructions == instructions {
+            let before = from_text(&was.tuning);
+            let tuning = before.changed(change);
+            let instructions = instructions.unwrap_or(&was.instructions);
+            if before == tuning && was.instructions == instructions {
                 return Ok(());
             }
+            let text = as_text(&tuning)?;
             tx.conn.execute(
                 "UPDATE chats SET tuning = ?1, instructions = ?2 WHERE id = ?3",
                 params![text, instructions, chat],
             )?;
-            said_of(tx, "chat.tune", chat)
+            said_of(tx, "chat.tune", chat)?;
+            check()
         })
     }
 
@@ -200,6 +255,7 @@ impl Store {
             let chat = there(conn, id)?;
             let (said, more) = said_before(conn, id, before)?;
             Ok(ChatPage {
+                limit: None,
                 chat: chat.row,
                 tuning: from_text(&chat.tuning),
                 instructions: chat.instructions,
@@ -224,6 +280,39 @@ impl Store {
     }
 }
 
+/// Two copies of the database can take turns with the same folders. Either
+/// can have left a chat there since the other one was last used.
+fn next_chat(conn: &Connection, dir: &Path, in_copies: i64) -> Result<i64, CoreError> {
+    let mut last: i64 = conn.query_row(
+        "SELECT max(coalesce(max(id), 0),
+                    coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'chats'), 0)) FROM chats",
+        [],
+        |row| row.get(0),
+    )?;
+    last = last.max(in_copies);
+    let root = dir.join("chats");
+    if let Some(found) = look(&root, &root)? {
+        real_folder(dir, &root, &found)?;
+        let failed = |_| cant_look(&root);
+        for entry in fs::read_dir(&root).map_err(failed)? {
+            let name = entry.map_err(failed)?.file_name();
+            if let Some(name) = name.to_str()
+                && let Ok(id) = name.parse::<i64>()
+                && id > last
+                && id.to_string() == name
+            {
+                last = id;
+            }
+        }
+    }
+    if last >= NUMBER_MOST as i64 {
+        return Err(CoreError::Invalid(
+            "There’s no number left for a new chat. Check the folder names in chats.".into(),
+        ));
+    }
+    Ok(last + 1)
+}
+
 pub(crate) fn owner_only(ctx: &Ctx) -> Result<(), CoreError> {
     // Checked before every change, because a repeated request never reaches it.
     if ctx.actor == Actor::Owner {
@@ -232,6 +321,12 @@ pub(crate) fn owner_only(ctx: &Ctx) -> Result<(), CoreError> {
     Err(CoreError::Forbidden(
         "Only the owner has chats. They are no part of an agent's work.".into(),
     ))
+}
+
+/// A repeat can have no list. Only a new write needs this to succeed.
+pub(crate) fn chosen(new: Option<&NewChat>) -> Result<(&ChatPlace, &str), CoreError> {
+    let new = new.ok_or_else(|| CoreError::Invalid("Choose a model and try again.".into()))?;
+    Ok((&new.place, &new.model))
 }
 
 /// The name of a model as it is kept.

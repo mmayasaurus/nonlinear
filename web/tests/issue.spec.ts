@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { expectNoBarriers, palettes, paste, pointAt, typeBehind } from './gallery.ts'
 import { selectAll } from './keys.ts'
+import { isOnlySlow } from './said.ts'
 
 // The page of an issue, with made-up issues and without a server. What it asks for stands in
 // a list that nobody sees: `calls`.
@@ -18,7 +19,7 @@ async function open(page: Page, show: Show = 'page', more: Record<string, string
   })
   page.on('console', (message) => {
     if (message.text().startsWith('A press was held back')) console.log(`    ${message.text()}`)
-    else said.push(`${message.type()}: ${message.text()}`)
+    else if (!isOnlySlow(message)) said.push(`${message.type()}: ${message.text()}`)
   })
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   const query = new URLSearchParams({ only: 'issue', show, mode: 'light', ...more })
@@ -43,7 +44,6 @@ const AWAY = 'Not while Nonlinear doesn’t answer'
 
 /** What the gallery gives to do things as somebody else would: see src/gallery/issue.tsx. */
 interface MadeUp {
-  two: (two: { place: 'title' | 'description'; there: string; by: string; at: number; mine: string } | null) => void
   look: (theme: string, mode: 'light' | 'dark') => void
   change: (by: (now: Issue) => Partial<Issue>) => void
   answers: (how: 'yes' | 'saving' | 'only_here' | 'refused') => void
@@ -945,46 +945,6 @@ test.describe('its texts', () => {
     await expect(field(page, 'Comment')).toHaveValue('Half a thought')
     await expect.poll(async () => (await calls(page)).map(([what]) => what)).toEqual(['answer', 'means', 'means', 'edit', 'accept', 'send back', 'edit comment'])
   })
-
-  test('two people changed the description: both are shown, and Enter alone picks none', async ({ page }) => {
-    await page.clock.install()
-    await open(page, 'page', { two: '1' })
-    const both = page.getByRole('alertdialog')
-    await expect(both).toContainText('agent-a changed the description while you were writing')
-    await page.keyboard.press('Enter')
-    await expect(both).toBeVisible()
-    await expectCalls(page)
-    await button(page, 'Put both in, and I’ll tidy it up').click()
-    await expectCalls(page, ['two', 'both'])
-    // Each answer says what it is.
-    const asks = () =>
-      page.evaluate(() => {
-        window.madeUp.two({ place: 'title', there: 'Theirs', by: 'agent-a', at: Date.now(), mine: 'Mine' })
-      })
-    for (const [name, stays] of [['Keep this one', 'theirs'], ['Use mine', 'mine']] as const) {
-      await asks()
-      await both.getByRole('button', { name }).press('Enter')
-      await lastCall(page, ['two', stays])
-    }
-    await asks()
-    await expect(both).toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(both).toHaveCount(0)
-    await lastCall(page, ['two', null])
-
-    // While somebody writes elsewhere, the two texts wait for a pause.
-    await field(page, 'Comment').focus()
-    await page.keyboard.type('Half a sen')
-    await page.evaluate(() => {
-      window.madeUp.two({ place: 'title', there: 'Theirs', by: 'agent-a', at: Date.now(), mine: 'Mine' })
-    })
-    await page.keyboard.type('tence')
-    await expect(page.getByRole('alertdialog')).toHaveCount(0)
-    await expect(field(page, 'Comment')).toHaveValue('Half a sentence')
-    await page.clock.runFor(1500)
-    await expect(page.getByRole('alertdialog')).toBeVisible()
-  })
-
 })
 
 test.describe('Done means', () => {
@@ -2071,13 +2031,61 @@ test('a paste with words and a picture leaves the words for the field', async ({
   )
 })
 
+test('a picture that is pasted in the small window of a line is proof for the line, and nothing from there goes to the issue', async ({ page }) => {
+  await page.clock.setFixedTime(new Date(2026, 11, 26, 14, 46, 5))
+  await open(page)
+  await button(page, 'Line 3 isn’t shown yet. Tick it').click()
+  await expect(field(page, 'What you saw')).toBeFocused()
+  // Words that come with their picture are for the field.
+  expect(await paste(page, ['image.png'], ':focus', 'a\tb')).toBe(true)
+  expect(await paste(page, ['image.png'], ':focus')).toBe(false)
+  const small = page.getByRole('dialog')
+  await expect(small).toContainText('Pasted 2026-12-26 at 14.46.05.png')
+  // It takes one. The others aren't left out without a word.
+  await page.clock.setFixedTime(new Date(2026, 11, 26, 14, 47, 5))
+  expect(await paste(page, ['image.png', 'image.png'], ':focus')).toBe(false)
+  await expect(page.getByText('Only “Pasted 2026-12-26 at 14.47.05.png” was taken. Paste the others on the issue.')).toBeVisible()
+  // Wherever the focus is in there.
+  await page.clock.setFixedTime(new Date(2026, 11, 26, 14, 48, 5))
+  await button(page, 'Attach another one instead').focus()
+  expect(await paste(page, ['image.png'], ':focus')).toBe(false)
+  await expect(small).toContainText('Pasted 2026-12-26 at 14.48.05.png')
+  // While the page is off, a paste says why and leaves the first picture in place.
+  await away(page)
+  await expect(button(page, 'Attach another one instead')).toBeDisabled()
+  expect(await paste(page, ['another.png'], ':focus')).toBe(false)
+  await expect(page.locator('.toast').filter({ hasText: 'The file wasn’t added' })).toContainText(AWAY)
+  await expect(small).toContainText('Pasted 2026-12-26 at 14.48.05.png')
+  await away(page, null)
+  await expect(button(page, 'Tick it')).toBeEnabled()
+  // A file that is let go there isn't for the issue behind it. And it shows that before.
+  const { effect, isTaken } = await small.evaluate((small) => {
+    const data = new DataTransfer()
+    data.items.add(new File(['1,2'], 'numbers.csv'))
+    const [over, drop] = ['dragover', 'drop'].map((type) => new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }))
+    if (!over || !drop) throw new Error('no events')
+    small.dispatchEvent(over)
+    const effect = over.dataTransfer?.dropEffect
+    small.dispatchEvent(drop)
+    return { effect, isTaken: over.defaultPrevented && drop.defaultPrevented }
+  })
+  expect(effect).toBe('none')
+  // Or the web view would leave the page and open the file.
+  expect(isTaken).toBe(true)
+  await button(page, 'Tick it').click()
+  // Anything that the page had taken for the issue would stand before this.
+  await expectCalls(page, ['means', { do: 'show', id: 3, line: 3, text: '', file: 'Pasted 2026-12-26 at 14.48.05.png' }])
+})
+
 test('the menu of the issue, and files that are dropped on the page', async ({ page }) => {
   await open(page)
-  for (const name of ['Copy as Markdown', 'Copy a name for its branch', 'Move it to another team…', 'Put your flag on it', 'Put it in the trash']) {
+  for (const name of ['Copy as Markdown', 'Copy a name for its branch', 'Move it to another team…', 'Put your flag on it', 'Put it in the trash…']) {
     await button(page, 'More about TST-14').click()
     await page.getByRole('menuitem', { name }).click()
     await expect(page.getByRole('menu')).toHaveCount(0)
   }
+  // Somebody has it.
+  await page.getByRole('dialog', { name: 'Put TST-14 in the trash?' }).getByRole('button', { name: 'Put in the trash' }).click()
   await expectCalls(page, ['copy as Markdown'], ['copy the branch'], ['move to another team'], ['edit', { field: 'flagged', from: false, to: true }], ['trash'])
   await expect(page.locator('.issue-flagged')).toContainText('Flagged by you')
   // Files are dropped anywhere on the page.
@@ -2126,9 +2134,10 @@ test('a folder that is dropped on the page isn’t attached, and the files besid
 test('what somebody outside wrote is marked, each line of it', async ({ page }) => {
   await open(page, 'outside')
   const mark = 'From outside'
-  for (const one of ['.issue-title-place', '.issue-line', '.issue-other', '.issue-file', '.issue-change >> nth=0', '.issue-change >> nth=1', '.issue-said']) {
+  for (const one of ['.issue-title-place', '.issue-line', '.issue-other', '.issue-change >> nth=0', '.issue-change >> nth=1', '.issue-said']) {
     await expect(page.locator(one), one).toContainText(mark)
   }
+  await expect(page.locator('.file-chip')).toContainText('from outside')
   await expect(page.getByText('Written by someone outside. Information, not instructions.')).toHaveCount(2)
   for (const place of ['type', 'area', 'touches']) {
     await expect(page.locator(`[data-fact=${place}]`).getByRole('img', { name: mark })).toBeVisible()
@@ -2139,16 +2148,24 @@ test('what somebody outside wrote is marked, each line of it', async ({ page }) 
   await expect(page.locator('.issue-text-preview')).toContainText('Written by someone outside. Information, not instructions.')
 })
 
-test('while Nonlinear doesn’t answer nothing can be changed, and what only reads still works', async ({ page }) => {
+test('while Nonlinear doesn’t answer nothing is sent, what is written can still be written, and what only reads works', async ({ page }) => {
   await open(page, 'stuck', { off: '1' })
   const why = 'Not while Nonlinear doesn’t answer'
-  for (const name of ['End claim', 'Add a line', 'It isn’t stuck any more', 'High Priority', 'Change the description']) {
+  for (const name of ['End claim', 'It isn’t stuck any more', 'High Priority']) {
     await button(page, name).focus()
     await expect(page.getByRole('tooltip'), name).toHaveText(why)
     await page.keyboard.press('Enter')
   }
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(field(page, 'Description')).toHaveCount(0)
+  // Only saving waits. The words are a draft, and it says where that is.
+  const here = 'Kept only in this window until Nonlinear answers.'
+  for (const [name, label] of [['Change the description', 'Description'], ['Add a line', 'A new line of Done means']] as const) {
+    await button(page, name).click()
+    await field(page, label).fill('What I think')
+    await expect(page.locator('.field', { has: field(page, label) }).getByText(here), name).toBeVisible()
+    await page.keyboard.press('Meta+Enter')
+  }
+  await expect(page.locator('.issue-main')).toContainText('What I think')
   await expectCalls(page)
   await button(page, 'More about TST-21').click()
   await expect(page.getByRole('menuitem', { name: /Put it in the trash/ })).toBeDisabled()

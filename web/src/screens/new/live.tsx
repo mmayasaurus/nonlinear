@@ -1,0 +1,169 @@
+import { useEffectEvent, useLayoutEffect, useState, useSyncExternalStore } from 'react'
+import { useAllDrafts, useBasics, useDrafts, useNotNow, useStore } from '../../store/hooks.tsx'
+import type { DraftLine as Kept, DraftState } from '../../store/store.ts'
+import type { IssueRow } from '../../wire/IssueRow.ts'
+import { GoingFiles } from '../files/files.tsx'
+import { useSending } from '../files/live.ts'
+import { useLook, useSettled } from '../find/look.ts'
+import { useIsBuilt } from '../shell/around.ts'
+import { useGo, useWords } from '../shell/router.tsx'
+import { addressOf, type ScreenProps } from '../shell/screen.ts'
+import { useUndoing } from '../shell/undoing.tsx'
+import { isEmpty, type DraftLine } from './draft.ts'
+import { newIssuesOf, type NewIssues } from './filing.ts'
+import { aboutNew, draftIn, idOfNew, textsIn } from './kept.ts'
+import { isIssue, keptThings } from './kept-things.ts'
+import { NewIssue } from './new-issue.tsx'
+
+export function useNewIssues(): NewIssues {
+  return newIssuesOf(useStore())
+}
+
+const none: readonly IssueRow[] = []
+
+/** "New issue", over another screen, with the drafts that the store keeps. */
+export function LiveNewIssue({ close }: ScreenProps) {
+  const store = useStore()
+  const its = useNewIssues()
+  const now = useSyncExternalStore(its.subscribe, its.now)
+  const basics = useBasics()
+  const notNow = useNotNow()
+  const go = useGo()
+  const isBuilt = useIsBuilt()
+
+  /** From the page of an issue: what is written belongs to it. */
+  const [parent, setParent] = useWords('parent')
+
+  // It closes once: whoever presses Esc just when the answer comes isn't led back two steps.
+  const [isOpen, setIsOpen] = useState(true)
+  const shut = () => {
+    if (!isOpen) return
+    setIsOpen(false)
+    close()
+  }
+  const onFiled = useEffectEvent(shut)
+  useLayoutEffect(() => {
+    its.opens(parent === '' ? null : parent)
+    const end = its.shows(() => { onFiled() })
+    // Until it is saved it stands here, and in no list of what isn't saved.
+    const show = store.showsItself(its.isShownHere)
+    return () => {
+      end()
+      show()
+    }
+  }, [its, store, parent])
+
+  const { open: id, creating, unsure, unclear } = now
+  const { drafts, states } = useDrafts(aboutNew(id))
+  const [lines, setLines] = useState<{ id: string; its: ReturnType<typeof draftIn>['doneMeans'] }>({ id, its: [] })
+  const draft = draftIn(id, textsIn(drafts), now.begins, lines.id === id ? lines.its : [])
+  // By these names the keyboard stays in its line while the texts come and go.
+  if (lines.id !== id || lines.its !== draft.doneMeans) setLines({ id, its: draft.doneMeans })
+
+  const { found, isFor } = useAlike(draft.team, draft.title.trim(), draft.parent)
+  const all = useAllDrafts()
+  const canOpen = isBuilt('/issue/:issue')
+  const kept = keptThings(all).flatMap(({ id: one, about, drafts: its, at }): DraftLine[] => {
+    if (idOfNew(about) === undefined) {
+      const [text] = its
+      // A text for an issue that is there. The issue shows it beside what stands there now.
+      const isOfIssue = isIssue(about) && (text?.name === 'title' || text?.name === 'description')
+      return isOfIssue && canOpen ? [{ id: one, savedAt: at, title: '', lost: { issue: about } }] : []
+    }
+    // What is on its way to the server is no draft to open meanwhile.
+    if (one !== id && (one === creating || one in unsure)) return []
+    const of = draftIn(one, textsIn(Object.fromEntries(its.map((part) => [part.name, part]))), now.begins)
+    if (isEmpty(of)) return []
+    return [{
+      id: one, savedAt: at, title: of.title, begins: of.description.trim().slice(0, 60), refused: now.refused[one], isUnclear: one in unclear,
+      project: basics.projects.find((project) => project.id === of.project)?.name,
+    }]
+  })
+  const thing = (one: string) => keptThings(all).find((other) => other.id === one)
+
+  const { going, onStop, onAgain, onTakeAway } = useSending(its.intoDraft(id))
+  // What is there already stands among the files of the draft.
+  const coming = going.filter(({ state }) => state !== 'attached')
+
+  const waits = Object.keys(unsure).length > 0
+  const off = notNow
+    ?? (basics.teams.length === 0 ? 'Not before there is a team' : undefined)
+    ?? (coming.some(({ state }) => state === 'going' || state === 'next') ? 'Not before the file is here' : undefined)
+    ?? (waits ? 'Not before Nonlinear has answered about the one that you sent' : undefined)
+  return (
+    <NewIssue
+      isOpen={isOpen}
+      onClose={shut}
+      draft={draft}
+      onChange={(next, had) => {
+        setLines({ id: next.id, its: next.doneMeans })
+        its.change(next, had)
+      }}
+      basics={basics}
+      kept={stateOf(Object.values(states))}
+      drafts={kept}
+      onOpenDraft={(one) => {
+        const about = thing(one)?.about
+        if (about !== undefined && idOfNew(about) === undefined) go.to(addressOf('/issue/:issue', { issue: about }))
+        else {
+          its.openDraft(one)
+          // The address goes along, or it would begin a sub-issue again when the page is loaded anew.
+          if (parent !== '') setParent('')
+        }
+      }}
+      {...throwing(its, all)}
+      alike={found}
+      onOpenIssue={canOpen ? (issue) => { go.to(addressOf('/issue/:issue', { issue })) } : undefined}
+      filed={now.filed}
+      another={now.another}
+      onAnother={its.setAnother}
+      onCreate={() => { its.create(isFor && found.length > 0) }}
+      creating={creating}
+      refused={now.refused[id]}
+      unsure={unsure[id] === undefined ? unclear[id] : `${unsure[id]} You can write on, and nothing is filed twice.`}
+      onAttach={(files) => { its.attach(id, files) }}
+      coming={<GoingFiles going={coming} {...{ onStop, onAgain, onTakeAway }} off={notNow} />}
+      off={off}
+    />
+  )
+}
+
+/** The issues that may be the same one. While somebody types, the last answer stays. `isFor`: it
+    is the answer for this very title, so whoever sits here has seen them before they press. */
+function useAlike(team: string, title: string, parent: string | null): { found: readonly IssueRow[]; isFor: boolean } {
+  const settled = useSettled(title)
+  // A longer one is refused, and says so when it is sent.
+  const isAsked = settled !== '' && settled.length <= 500 && team !== ''
+  const answer = useLook(isAsked ? { window: { alike: { team, title: settled, parent } } } : undefined, { anyIssue: true })?.answer
+  const [last, setLast] = useState(none)
+  const next = isAsked ? (answer ?? last) : none
+  if (next !== last) setLast(next)
+  return { found: title === '' ? none : next, isFor: answer !== undefined && settled === title }
+}
+
+/** What takes things that are kept away, and brings them back as a whole. */
+export const throwing = (its: NewIssues, all: readonly Kept[]) => ({
+  onThrowAway: (id: string) => { its.throwAway(id, keptThings(all).find((one) => one.id === id)?.drafts ?? []) },
+  onPutBack: its.putBack,
+  onForget: its.forget,
+})
+
+/** How the parts of a draft stand together: what is worst counts. */
+function stateOf(states: readonly DraftState[]): DraftState {
+  for (const which of ['refused', 'only_here', 'saving'] as const) {
+    const found = states.find(({ state }) => state === which)
+    if (found) return found
+  }
+  return { state: 'saved' }
+}
+
+/** Always there, and shows nothing: says that an issue is filed, with its Undo, wherever
+    somebody is by then. And of a draft that isn't saved only the words are named, each once. */
+export function SaysFiled() {
+  const store = useStore()
+  const its = useNewIssues()
+  useLayoutEffect(() => store.showsItself(its.isBeside), [its, store])
+  const undoing = useUndoing()
+  useLayoutEffect(() => its.onFiled(undoing), [its, undoing])
+  return null
+}

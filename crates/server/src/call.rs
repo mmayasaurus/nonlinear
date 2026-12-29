@@ -66,6 +66,7 @@ impl Needs {
 /// one doesn't compile until somebody has decided this for it.
 fn rule(op: &Op) -> (&'static str, Needs) {
     use Needs::{Looks, Owner, Sets, Shift, Shows, Stores, Works};
+    use nonlinear_wire::ChatOp;
     match op {
         Op::Whoami => ("whoami", Looks),
         Op::LeftOut { .. } => ("left_out", Looks),
@@ -129,6 +130,21 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::CallOwner { .. }) => ("call owner", Owner),
         Op::Owner(OwnerOp::SetSecondBackupFolder { .. }) => ("set second backup folder", Owner),
         Op::Owner(OwnerOp::BackUpNow) => ("back up now", Owner),
+        Op::Window(WindowOp::Chats(chat)) => match chat {
+            ChatOp::Models => ("chat models", Shows),
+            ChatOp::Open { .. } => ("open chat", Shows),
+            ChatOp::List(_) => ("list chats", Shows),
+            ChatOp::WhoWorks => ("chat programs", Shows),
+            ChatOp::New { .. } => ("new chat", Sets),
+            ChatOp::Say { .. } => ("send message", Sets),
+            ChatOp::GoOn { .. } => ("go on", Sets),
+            ChatOp::AskAgain { .. } => ("ask again", Sets),
+            ChatOp::Stop { .. } => ("stop chat", Sets),
+            ChatOp::Rename { .. } => ("rename chat", Sets),
+            ChatOp::Model { .. } => ("choose model", Sets),
+            ChatOp::Tune { .. } => ("tune chat", Sets),
+            ChatOp::Usual { .. } => ("usual tuning", Sets),
+        },
         Op::Window(WindowOp::Rows(_)) => ("rows", Shows),
         Op::Window(WindowOp::Basics) => ("basics", Shows),
         Op::Window(WindowOp::History { .. }) => ("history", Shows),
@@ -139,6 +155,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::Alike { .. }) => ("alike", Shows),
         Op::Window(WindowOp::TimeSpent { .. }) => ("time spent", Shows),
         Op::Window(WindowOp::AsText { .. }) => ("as text", Shows),
+        Op::Window(WindowOp::InSettings { .. }) => ("in settings", Shows),
         Op::Window(WindowOp::Trash) => ("list the trash", Shows),
         Op::Window(WindowOp::BeforeTrash(_)) => ("before trash", Shows),
         Op::Window(WindowOp::BeforeJoin { .. }) => ("before join", Shows),
@@ -171,6 +188,11 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::SignIn { .. }) => ("sign in", Sets),
         Op::Window(WindowOp::AtLogin { on: Some(_) }) => ("at login", Sets),
         Op::Window(WindowOp::AtLogin { on: None }) => ("at login", Shows),
+        Op::Window(WindowOp::Limits) => ("limits", Shows),
+        Op::Window(WindowOp::Tokens { .. }) => ("tokens", Shows),
+        Op::Window(WindowOp::SessionFolders) => ("session folders", Shows),
+        Op::Window(WindowOp::CountTokens { .. }) => ("count tokens", Sets),
+        Op::Window(WindowOp::WorkStats { .. }) => ("work stats", Shows),
         // A copy beside the data folder is made for it, so not from inside such a copy.
         Op::Window(WindowOp::LookInside { .. }) => ("look inside", Sets),
         Op::Window(WindowOp::KeptInCopies) => ("kept in copies", Shows),
@@ -727,7 +749,7 @@ impl Asked<'_> {
                 *newest = at;
                 value(Ok(view))
             }
-            Op::View { id } => value(store.view_issue(&id)),
+            Op::View { id } => value(store.view_issue_for(ctx, &id)),
             Op::Comments { id } => value(store.view_issue(&id).map(|issue| issue.comments)),
             Op::File { id, version } => value(store.attached_file(id, version)),
             Op::Search { words, limit } => value(store.search(&words, limit)),
@@ -742,8 +764,17 @@ impl Asked<'_> {
                 issue,
                 name,
                 sha,
+                file,
                 from,
-            } => value(store.attach_from(ctx, &issue, &name, &sha, from.as_deref())),
+            } => {
+                if self.caller != Caller::Window {
+                    store.outside_chats(&sha, Some(ctx.actor))?;
+                }
+                value(match file {
+                    Some(file) => store.attach_to(ctx, &issue, file, &sha, from.as_deref()),
+                    None => store.attach_from(ctx, &issue, &name, &sha, from.as_deref()),
+                })
+            }
             Op::Prove {
                 id,
                 line,
@@ -766,7 +797,14 @@ impl Asked<'_> {
                 issue,
                 anyway,
                 blocked_by,
-            } => value(store.file_issue(ctx, issue, anyway, &blocked_by)),
+            } => {
+                if self.caller != Caller::Window {
+                    for file in &issue.files {
+                        store.outside_chats(&file.sha, Some(ctx.actor))?;
+                    }
+                }
+                value(store.file_issue(ctx, issue, anyway, &blocked_by))
+            }
             Op::Edit(edits) => value(self.app.keys.edit(store, ctx, &edits)),
             Op::EditIssue {
                 id,
@@ -870,16 +908,36 @@ impl Asked<'_> {
                 value(store.mark_done(ctx, &id, &text, had.as_ref()))
             }
             OwnerOp::Undo { event, anyway } => {
-                value(keys.undo(store, ctx, event, anyway.as_deref()))
+                let undone = keys.undo(store, ctx, event, anyway.as_deref())?;
+                self.app.talks.after_undo(self.app);
+                value(Ok(undone))
             }
-            OwnerOp::Trash(these) => value(keys.trash(store, ctx, &these)),
+            OwnerOp::Trash(these) => {
+                let events = keys.trash(store, ctx, &these)?;
+                for one in these {
+                    if one.kind == nonlinear_wire::TrashKind::Chat
+                        && let Ok(id) = one.id.parse()
+                    {
+                        self.app.talks.trashed(self.app, id);
+                    }
+                }
+                value(Ok(events))
+            }
             OwnerOp::PutBack(these) => value(keys.put_back(store, ctx, &these)),
-            OwnerOp::EmptyTrash(these) => {
+            OwnerOp::EmptyTrash(asked) => {
+                let check = store.before_pause();
                 let copies = Copies::of_what_is_attached(store)?;
-                let mut emptied = store.empty_trash(ctx, &these)?;
+                if let Err(why) = check()
+                    && !store.has_answered(ctx)?
+                {
+                    return Err(why.into());
+                }
+                let mut emptied = store
+                    .empty_trash_with(ctx, &asked, || self.app.talks.clear_folders(self.app))?;
                 // It is done, whatever comes of these. What stays goes when the server stops.
                 match self.app.copies.take_away_removed(store, &copies) {
                     Ok(changed) => emptied.changed_copies = changed,
+                    Err(CoreError::GoingBack | CoreError::Stopping) => {}
                     Err(error) => {
                         let why = without_folder(store, &error.to_string());
                         let log = &self.app.settings.log;
@@ -895,7 +953,14 @@ impl Asked<'_> {
                 issue,
                 anyway,
                 blocked_by,
-            } => value(store.file(ctx, issue, anyway, &blocked_by)),
+            } => {
+                if self.caller != Caller::Window {
+                    for file in &issue.files {
+                        store.outside_chats(&file.sha, Some(ctx.actor))?;
+                    }
+                }
+                value(store.file(ctx, issue, anyway, &blocked_by))
+            }
             OwnerOp::CallOwner { name, from } => {
                 let from = from.as_ref().map(Option::as_deref);
                 value(store.call_owner(ctx, name.as_deref(), from))

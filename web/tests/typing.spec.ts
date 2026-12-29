@@ -180,13 +180,11 @@ test('the rest of a name picks nobody else', async ({ page }) => {
   await soon(page)
   await expect(pop(page)).toHaveCount(0)
   await expect(picker).toBeVisible()
-  // After a pause the keys are heard again. Only in the open list a letter leads to a choice.
+  // After a pause the keys are heard again.
   await page.clock.runFor(500)
   await keys(page, 'u')
-  await expect(picker).toBeFocused()
+  await until(page, page.getByRole('option', { name: 'Urgent' }))
   await keys(page, 'Enter')
-  await until(page, page.getByRole('option', { name: 'High' }))
-  await keys(page, 'u', 'Enter')
   await until(page, off(page).getByRole('button', { name: 'Urgent Priority', exact: true }))
 })
 
@@ -202,11 +200,11 @@ test('a small window with a field in it stays, with what was written', async ({ 
   await tell(page, 'gallery-answers')
   await soon(page)
   await expect(why).toBeFocused()
-  await expect(why).toHaveAttribute('readonly')
-  await expect(tip(page)).toHaveText(words)
-  await page.keyboard.type('st')
+  // What is written can still be written. Only saving waits.
+  await expect(tip(page)).toHaveCount(0)
+  await page.keyboard.type('sts')
   await keys(page, 'Backspace', 'Enter')
-  await expect(why).toHaveValue('It was lo')
+  await expect(why).toHaveValue('It was lost')
   // Everything else in it is off too, for the same reason.
   await keys(page, 'Tab')
   const keep = page.getByRole('dialog', { name: 'A reason' }).getByRole('button', { name: 'Keep it' })
@@ -217,9 +215,6 @@ test('a small window with a field in it stays, with what was written', async ({ 
   await expect(page.getByRole('status').filter({ hasText: 'It was pressed' })).toHaveCount(0)
   await tell(page, 'gallery-answers')
   await expect(tip(page)).toHaveCount(0)
-  await why.focus()
-  await keys(page, 'End')
-  await page.keyboard.type('st')
   await expect(why).toHaveValue('It was lost')
   // Off again, and closed by hand: it doesn't open.
   await tell(page, 'gallery-answers')

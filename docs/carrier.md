@@ -25,7 +25,10 @@ hand it out too. These settings also work in the Rust program.
 | `CARRIER_LINES` | `none` | Open lines per home |
 | `CARRIER_DOOR_LINES` | 8 | Open lines per door in a place. Replace the oldest |
 | `CARRIER_QUEUE` | 32 | Room messages waiting for one reader. The separate queue for replies has the same size |
-| `CARRIER_PATIENCE` | 10 | Seconds to show the keys. Also seconds without progress partway through a message |
+| `CARRIER_PATIENCE` | 10 | Seconds to show the keys, finish an HTTP request head, or resume a message partway through |
+| `CARRIER_STRANGERS` | 128 | Connections waiting to show a key across this carrier. With no room left, the one that has done the least for the longest goes |
+| `CARRIER_STRANGER_BYTES` | 4194304 | Bytes held together by connections that haven't shown a key yet. At least 16384. The first message of a home can be up to 1048576 long, so less than that keeps out homes with very many devices |
+| `CARRIER_ANSWER` | 600 | Seconds in which somebody without a key may take no byte of an answer, such as a file of the app |
 | `CARRIER_MESSAGE` | 3600 | Seconds to finish one message, even if bytes keep coming |
 | `CARRIER_SLOW` | 10 | Seconds a write may be blocked since the last byte went out |
 | `CARRIER_QUIET` | 90 | Seconds without a byte from the device |
@@ -80,7 +83,10 @@ for 30 days and beyond is the carrier's promise. The kit can't wait for weeks.
 It can fill up to 64 MiB of `stored` after removing a closed box.
 It skips limits too large to try, checks pages over HTTP and never inspects files.
 Some checks need room for several frames at once. The kit says when it leaves them out.
-It counts refused lines in `strangers`. It doesn't wait out the deadlines for
+It counts refused lines in `strangers`. Once it stays quiet for 13 seconds, because
+some services let a program sleep after ten. Then `strangers`, `requests_today` and
+`looking` still have to be right. It doesn't look at `home_at` or the turns after a sleep.
+It doesn't wait out the deadlines for
 an unfinished message or a quiet line, or check the 60-second ceiling on a wait.
 Four pieces cross each way, but that alone can't show whether the carrier
 keeps reading during a blocked write.
@@ -128,6 +134,9 @@ Use `application/json` for JSON answers and `application/octet-stream` for bundl
 Read the body before every refusal, including 400, 404, 413, 429 and 507. Throw away what
 remains, up to the largest body allowed (four times `piece` plus 1,048,576 bytes). Beyond that
 the connection may close. Otherwise the sender might never hear the refusal.
+Do the same with a body that you don't need, before any other answer: what is left
+of it would be taken for the next request. If it doesn't end in time, close the
+connection. Refuse an upgrade that brings a body, with the usual 404.
 
 **The key** for HTTP calls comes in the header `Authorization: Bearer <64 letters>`, never in an address. A line takes its keys in the first message only.
 
@@ -141,8 +150,8 @@ Keep the work. Report a different version separately. Never follow a redirect.
 
 **The 404 that everybody gets.** Its body is empty. It is the answer to: no key, a wrong key, the
 key of another place, a key that may not do this, a place that isn't there, an address or a method
-that isn't on this page, a name or a number of the wrong shape. All of them are the same, byte for byte, headers
-too. (Only `date` may differ, and what a program in front of yours adds to every answer.) Look at
+that isn't on this page, a name or a number of the wrong shape. (For the files of the app see
+"The part `app`".) All of them are the same, byte for byte, headers too. (Only `date` may differ, and what a program in front of yours adds to every answer.) Look at
 the shape first, then at the key, and only then at anything else, so that a stranger costs little
 and stores nothing.
 
@@ -336,16 +345,25 @@ Do it in this order:
    given again until released. Go round the places with mail in a fixed order, one frame per
    place per turn, starting with its earliest remaining mark. Stop when the next frame won't
    fit. The next exchange starts with the place after the last one served for this home.
+   If your program forgot that place in a sleep or a restart, begin at one picked by chance.
+   Then each place still gets its turn.
 
 ```json
 { "now": 1798400000000, "looking": ["<name>"], "strangers": 3,
   "not_taken": [{ "frame": 0, "why": "too_big" }], "more": false }
 ```
 
-- `now`: your clock. `strangers`: how many requests got the 404 and how many
-  lists got the 1008 since you last started.
+- `now`: your clock. `strangers`: how many requests that reached the store got
+  the 404 and how many lists got the 1008 since you last started. A carrier may
+  refuse a bad path, a missing or malformed key or a wrong home key in front of
+  its store, without waking it. It doesn't count those here. They still count
+  toward what the service around it allows in a day. A service may let a program
+  sleep when nobody calls. Save `strangers` and `requests_today` before that. After a
+  hard stop the last calls may be missing. The program for Cloudflare can then lose
+  fewer than 100, unless a save failed or strangers have brought all the saves that
+  it allows them in a day.
 - `looking`: the places at which somebody asked with `looking=1` in the last 30 seconds, or is
-  waiting now with it. Count each door separately.
+  waiting now with it. Count each door separately. A quiet time must not end the 30 seconds.
 - `not_taken`: which frame, counted from 0, and why: `no_place` (not there, closed, or not this
   home's), `misfit`, `too_big` or `full`.
 - `more`: there is more mail than fits into this answer.
@@ -376,7 +394,8 @@ Any other shape gets the 404.
 { "now": 1798400000000, "home_at": 1798399995000, "more": false }
 ```
 
-- `home_at`: when the home last made any call to you, including `about`, or `null`. `more`: there are more frames than
+- `home_at`: when the home last made any call to you, including `about`, or `null`. After a sleep or
+  a restart it may be up to a minute too early. `more`: there are more frames than
   fit. Give at least one if there is one.
 - `?looking=1`: somebody has this open in front of them. `looking=0` or leaving it out ends that
   at once for this door alone. Count 30 seconds from the end of a wait, even if cut off.
@@ -432,7 +451,8 @@ in the address or headers. The first message is a JSON **text** array, at most
  {"place":"<box>","key":"<door key>"},{"place":"<room>","key":"<door key>"}]
 ```
 
-Check the entire list before admitting anything. An empty list fails. Each key must
+Send nothing more until the carrier answers `open`: until then, all that comes
+counts towards the list. Check the entire list before admitting anything. An empty list fails. Each key must
 fit its own open place. A browser sends `Origin`. It must be your own address or the
 exact `app_at` of **every** place. A native client sends none. A refused list gets
 one close with code 1008 and no reason. Treat a missing place, a wrong key, expired
@@ -466,6 +486,40 @@ After admission, give an unfinished message that long to make progress and
 at most `CARRIER_MESSAGE` in all. A ping on its own leaves no message open.
 A ping between fragments doesn't restart the hour. Keep a finite deadline
 so a trickle can't hold a place forever.
+
+Bound connections that haven't shown a key yet, both by count and by shared
+bytes, across plain requests, files of the app and waiting lines. In Rust,
+`CARRIER_STRANGERS` and `CARRIER_STRANGER_BYTES` bound them together. When a
+ceiling is reached, somebody goes: from the address that holds the most, the
+connection that has done the least for the longest. If bytes run out, that is the one
+that holds the most without coming closer to the end of its first message. If nobody
+but the one that asks is at that address, the next address is looked at. One with more than half of
+its first message here stays while there is another, but a few bytes are enough to
+look like that. So if more than half of those at that one address have come that
+far, or hold more than half of its bytes, that counts for nothing. Half a head counts
+for more than silence, until more than half of them have sent at least that. Once a
+key is checked, the connection leaves that pool until a
+request without one, and while the next head arrives nobody takes its place away:
+it only has its clock. (The beginning of a head that came in one packet with the
+body before it has none. It holds 8 KB at most.) Each request and each line on a connection that is used
+again counts for itself. A waiting line refused or evicted before admission closes
+with 1008 and no reason, and counts in `strangers`. Unfinished HTTP request heads also time out after
+`CARRIER_PATIENCE`, counted from the moment when the answer before them has gone
+out, and 404 responses close the connection. Blank lines before a request belong
+to its head, and more than four are refused. A slow phone may take as long as it
+needs for a file, but if it takes nothing for `CARRIER_ANSWER` seconds, the
+connection ends. That is ten minutes at first, because the system reports headway
+only in steps of several hundred kilobytes: a phone that takes 1 KB a second is
+silent for minutes in between. Until then its place can still go to somebody else.
+
+**Behind a proxy.** The carrier itself bounds how many strangers wait and how
+much they hold, but behind a proxy on the same computer all of them come from
+one address, so it can't tell a flood from a phone. The proxy in front has to
+limit how many connections each address may open at once and in a second.
+What is left without that: whoever has to wait while 128 others arrive can be sent
+away, also with a good key, if its list or a new connection's first head isn't
+whole by then. With 150 strangers a second, all the time, that hit about one in five
+of the devices that took a second.
 
 Every other message after the list is a **binary WebSocket message** with one bundle.
 The table gives its JSON part. Only rows that say “frame” carry a second part,
@@ -681,6 +735,9 @@ You also hand out the files of the phone's app, byte for byte, to anybody and wi
 `index.html`, and each other file is at its own path. Use plain names without spaces or escapes.
 Skip links and any file or folder whose name starts with a dot. Pass over `Origin` and keys here.
 `HEAD` gives the same headers as `GET` with no body. A path with no file gets the 404.
+So does any other method, and a path with `%` or `//` in it. A service that hands out the files by
+itself, without starting your program, may answer such a method at a file with 405, and such a path
+with a redirect to the file's own path. Everybody may see these files, so that tells nobody anything.
 A browser takes your word for the `content-type`. Use `text/html`, `text/javascript`, `text/css`, `image/svg+xml`,
 `image/png`, `font/woff2`, `application/wasm`, and `application/manifest+json` for `.webmanifest`. A
 `; charset=utf-8` may follow. Each file comes with exactly these headers:

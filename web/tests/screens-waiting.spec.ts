@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { expectNoBarriers, heldIn, palettes, pointAt, press, typeBehind, until } from './gallery.ts'
+import { isOnlySlow } from './said.ts'
 
 const all = ['WaitingAsk', 'WaitingCheck', 'WaitingGone', 'WaitingLines', 'WaitingSaid', 'WaitingNotice', 'WaitingEmpty', 'Inbox', 'InboxEmpty', 'MyIssues', 'BrainPage', 'TeamSwitch', 'ProjectNew', 'ProjectSettings']
 /** The screens with the most colors on them: these are looked at in every palette. */
@@ -15,7 +16,7 @@ async function open(page: Page, only: string, look: Record<string, string> = {})
       console.info(`A press was held back (${why}): ${on}`)
     })
   })
-  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('console', (message) => { if (!isOnlySlow(message)) said.push(`${message.type()}: ${message.text()}`) })
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   const query = new URLSearchParams({ only, ...look })
   await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}`)
@@ -1024,8 +1025,8 @@ test('another project takes nothing over from the one before, and the day window
   await page.getByRole('menuitem', { name: 'Check it again by…' }).click()
   await expect(page.getByRole('textbox', { name: 'Type a day' })).toBeFocused()
   await meanwhile(page, 'away')
-  // The page behind the small window says when it knows.
-  await expect(page.getByRole('button', { name: 'Add a rule', exact: true, includeHidden: true })).toBeDisabled()
+  // The page behind the small window says when it knows. "Add a rule" stays: that only writes.
+  await expect(page.getByRole('button', { name: 'New issue', exact: true, includeHidden: true })).toBeDisabled()
   await page.keyboard.type('tomorrow')
   await page.keyboard.press('Enter')
   await page.keyboard.press('Escape')
@@ -1035,8 +1036,13 @@ test('another project takes nothing over from the one before, and the day window
   await page.getByRole('menuitem', { name: 'I checked it: still right' }).click({ force: true })
   await page.keyboard.press('Escape')
   await page.locator('.agreement').click()
-  await button(page, 'Add a rule').click({ force: true })
-  await expect(page.getByRole('textbox')).toHaveCount(0)
+  await expect(sent(page)).toHaveCount(0)
+  // What is written can still be written, and only saving waits.
+  await button(page, 'Add a rule').click()
+  await page.keyboard.type('Never by hand')
+  await expect(page.getByRole('textbox').last()).toHaveValue('Never by hand')
+  await expect(page.getByText('Kept only in this window until Nonlinear answers.').first()).toBeVisible()
+  await page.keyboard.press('Meta+Enter')
   await expect(sent(page)).toHaveCount(0)
 })
 
@@ -1084,11 +1090,9 @@ test('a project is made with all that was chosen, and Esc and Cancel keep it', a
   await expect(field(page, 'Name')).toHaveValue('Night shift')
   await meanwhile(page, 'works')
   await page.keyboard.press('Enter')
-  // While it is being made the window stays, whatever is pressed.
-  await page.keyboard.press('Escape')
-  await expect(page.getByRole('dialog')).toBeVisible()
-  await expect(sent(page)).toHaveCount(2)
+  // It may be closed while it is being made. That goes on, and nothing is made twice.
   await page.keyboard.press('Enter')
+  await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   const made = { team: 'TST', name: 'Night shift', goal: 'In the morning I see what they did.', color: 'done', state: null, priority: 0, lead: 'agent-b', starts_on: null, due_on: null }
   await expect(sent(page)).toHaveText([JSON.stringify({ owner: { add_project: made } }), JSON.stringify({ owner: { add_project: made } })])
@@ -1198,6 +1202,29 @@ test('when the lead goes, its name can still be copied or put away after another
   await expect(lost(page)).toContainText('A local name')
   await meanwhile(page, 'other-project')
   await expect(lost(page)).toHaveCount(0)
+})
+
+test('what a project is for keeps its lines: Enter begins a new one, and leaving or ⌘Enter saves', async ({ page }) => {
+  await open(page, 'ProjectSettings')
+  const goal = field(page, 'What it is for')
+  await goal.fill('Read the plan first.\nThen ask.')
+  await expect(goal).toHaveValue('Read the plan first.\nThen ask.')
+  await goal.press('Meta+ArrowDown')
+  await goal.press('Enter')
+  await page.keyboard.type('Then begin.')
+  await expect(sent(page)).toHaveCount(0)
+  await goal.press('Meta+Enter')
+  const [first, second] = ['Read the plan first.\nThen ask.\nThen begin.', 'Read the plan first.\nThen ask.\nThen begin!']
+  await expect(sent(page).last()).toHaveText(edit({ project: 3 }, 'goal', 'It is pleasant to look at all day, in light and in dark.', first))
+  // The made-up store takes one save after the other, and drops one that comes too early.
+  await expect(page.locator('.project-saved')).toHaveText('Everything is saved')
+  // One letter that is mended later joins nothing together.
+  await expect(goal).toHaveValue(first)
+  await goal.press('Meta+ArrowDown')
+  await goal.press('Backspace')
+  await page.keyboard.type('!')
+  await page.keyboard.press('Tab')
+  await expect(sent(page).last()).toHaveText(edit({ project: 3 }, 'goal', first, second))
 })
 
 test('a setting that isn’t saved says so with a way to save it, and another project takes nothing over', async ({ page }) => {

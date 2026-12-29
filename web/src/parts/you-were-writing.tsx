@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { AnyWords } from './any-words.tsx'
 import { Button } from './button.tsx'
+import { copyHere } from './copy.ts'
 import type { Draft, Drafting } from './drafts.ts'
 import { useGoesAway, type ReturnTo } from './hanging.ts'
 import { useNextLine } from './lines.ts'
@@ -24,11 +25,6 @@ interface YouWereWritingProps extends Pick<Drafting, 'drafts' | 'write' | 'throw
 
 /** So many show at first. Each can be 240 pixels high, and the page is for other things too. */
 const FIRST = 5
-
-// `async`, so that it is also a no if the page may not do that at all.
-const copyHere = async (text: string) => {
-  await navigator.clipboard.writeText(text)
-}
 
 /** The one place for words whose own place has gone: the line was taken away, the question
     was answered by somebody else, the check is over. A draft is only ever shown by its own

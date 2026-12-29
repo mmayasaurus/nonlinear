@@ -5,7 +5,8 @@
 //! Whatever can't be placed or read is a doubt, and with one doubt nothing is known: such a
 //! copy may need everything. Nothing here ever turns a failure into "it needs nothing".
 //!
-//! The same tables feed backups and this check. See `files::file_tables`.
+//! The same tables feed backups and this check, and the same drafts. See `files::file_tables`
+//! and `prefs::files_in_drafts`.
 
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
@@ -24,6 +25,7 @@ use crate::before_start::{COPIES, TEXT_NAME, is_unfinished, unfinished_folder};
 use crate::brief::shown_safely;
 use crate::files::{FileTable, file_tables};
 use crate::guarded;
+use crate::prefs::files_in_drafts;
 use crate::remains::BEFORE_UPGRADE;
 use crate::store::newest_version;
 use crate::{CoreError, Store};
@@ -322,6 +324,9 @@ fn named_in(conn: &Connection) -> rusqlite::Result<Option<Vec<Hash>>> {
 /// of the two folders) and when it is put back (`restore.rs`, the backup and the new copy).
 /// A copy from before a start is checked before it is kept if it has a log, and a copy from
 /// before an upgrade never: nobody puts those back but by hand.
+///
+/// What a draft says stands in one place only. If a hash in there is another one by now, that
+/// draft names no file any more, and nobody could file it with this copy either.
 fn named_by(conn: &Connection, version: i64) -> rusqlite::Result<Option<Vec<Hash>>> {
     read_names(conn, version, true)
 }
@@ -343,6 +348,11 @@ fn read_names(conn: &Connection, version: i64, check: bool) -> rusqlite::Result<
         }
         all.extend(indexed);
     }
+    let drafts = files_in_drafts(conn, "prefs")?;
+    if check && drafts != files_in_drafts(conn, "prefs NOT INDEXED")? {
+        return Ok(None);
+    }
+    all.extend(drafts.into_keys());
     Ok(hashes(all))
 }
 
@@ -423,7 +433,9 @@ impl Reader<'_> {
                 asked(&conn, copy)?
             }
             // Only such a copy has a log, with the newest work in it.
-            Some(_) if copy == CopyOf::BeforeAStart => self.through_a_copy(db, &beside(LOG))?,
+            Some(_) if copy == CopyOf::BeforeAStart => {
+                Self::through_a_copy(&self.copies, db, &beside(LOG), |conn| asked(conn, copy))?
+            }
             Some(_) => return Err(Doubt::CantRead(copy)),
         };
         (self.meddle.before)(self.folder, LetGoStep::CopyRead);
@@ -449,10 +461,15 @@ impl Reader<'_> {
     /// and that folder goes again. The copy itself is only ever read as a file. On the Mac's
     /// own kind of disk such a copy shares what is in it with the first one until it is
     /// changed, so it takes no time and no room.
-    fn through_a_copy(&self, db: &Path, log: &Path) -> Result<Vec<Hash>, Doubt> {
+    pub(crate) fn through_a_copy<T>(
+        copies: &Path,
+        db: &Path,
+        log: &Path,
+        ask: impl FnOnce(&Connection) -> Result<T, Doubt>,
+    ) -> Result<T, Doubt> {
         let copy = CopyOf::BeforeAStart;
         let cant = |_: io::Error| Doubt::CantRead(copy);
-        let scratch = unfinished_folder(&self.copies).map_err(cant)?;
+        let scratch = unfinished_folder(copies).map_err(cant)?;
         let read = || {
             let new = scratch.join(DATABASE);
             for (from, to) in [(db, new.clone()), (log, scratch.join("nonlinear.db-wal"))] {
@@ -460,7 +477,7 @@ impl Reader<'_> {
             }
             let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
             let conn = guarded::open(&new, flags);
-            asked(&conn.map_err(|_| Doubt::CantRead(copy))?, copy)
+            ask(&conn.map_err(|_| Doubt::CantRead(copy))?)
         };
         let needs = read();
         // By the names of what was put there. If something else is in it by now, it stays, and

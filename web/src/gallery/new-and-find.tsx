@@ -335,9 +335,10 @@ export function NewAndFind() {
         onAnother={setAnother}
         onCreate={create}
         creating={creating}
-        onAttach={() => {
+        onAttach={(chosen) => {
           const { files } = drafts.draft
-          drafts.change({ ...drafts.draft, files: [...files, { sha: tried.twin === undefined ? crypto.randomUUID() : (files.at(-1)?.sha ?? ''), name: tried.twin ?? 'notes.txt' }] })
+          const sent = chosen.map(({ name }) => ({ sha: tried.twin === undefined ? crypto.randomUUID() : (files.at(-1)?.sha ?? ''), name: tried.twin ?? name }))
+          drafts.change({ ...drafts.draft, files: [...files, ...sent] })
         }}
         more={<MenuItem icon="shape">Type</MenuItem>}
         off={off}

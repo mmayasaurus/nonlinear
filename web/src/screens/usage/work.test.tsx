@@ -26,7 +26,7 @@ const stats: WorkStats = {
   open_now: 15,
   // The crew's order. agent-c finished the most, and still isn't first.
   agents: [agent('agent-a', 3, 4, 0, 26), agent('agent-b', 8, 3, 1, 48), agent('agent-c', 9, 2, 5, 35)],
-  projects: [{ name: 'Project A', color: 'prog', open: behind(14), finished: behind(8), overdue: behind(2), at_work: 96 * HOUR }],
+  projects: [{ id: 1, name: 'Project A', color: 'prog', open: behind(14), finished: behind(8), overdue: behind(2), at_work: 96 * HOUR }],
   waited: { half: 35 * MINUTE, longest: [{ id: 'TST-6', title: 'Undo', took: 27 * HOUR }] },
   took: { half: 160 * MINUTE, longest: [{ id: 'TST-32', title: 'Save a full copy first', took: 19 * HOUR }] },
   stuck: { times: { count: 3, issues: ['TST-32'] }, longest: { id: 'TST-32', lasted: 130 * MINUTE } },
@@ -36,7 +36,7 @@ const nothing = () => undefined
 const quiet: WorkNow = { waiting: 0, oldest: null, stuck: [] }
 const drawn = (of: WorkStats | null, span: Span = '7', at: WorkNow = quiet, off?: string) =>
   renderToStaticMarkup(
-    <UsageWork now={at} stats={of} span={span} onSpan={nothing} issueHref={(id) => `#${id}`} waitingHref="#waiting" onShowIssues={nothing} plansHref="#plans" workHref="#work" off={off} />,
+    <UsageWork now={at} stats={of} span={span} onSpan={nothing} asTable={false} onAsTable={nothing} issueHref={(id) => `#${id}`} waitingHref="#waiting" onShowIssues={nothing} plansHref="#plans" workHref="#work" off={off} />,
   )
 const says = (...given: Parameters<typeof drawn>) =>
   drawn(...given).replace(/<svg.*?<\/svg>/g, '').replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, '’').replace(/\s+/g, ' ')

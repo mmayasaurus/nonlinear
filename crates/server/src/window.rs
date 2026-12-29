@@ -19,7 +19,7 @@ use crate::inside::Inside;
 use crate::listen::Link;
 use crate::programs::Places;
 use crate::refusal::Refusal;
-use crate::{accounts, github, hooks, removed};
+use crate::{accounts, github, hooks, removed, usage};
 
 /// What the window's key starts with.
 pub(crate) const STARTS: &str = "nlw_";
@@ -68,6 +68,9 @@ pub(crate) async fn answer(
 ) -> Result<Value, Refusal> {
     let app = Arc::clone(app);
     match op {
+        WindowOp::Chats(op) => {
+            at_the_store(app, move |app| crate::chats::answer(app, &ctx, op)).await
+        }
         WindowOp::Rows(which) => at_the_store(app, move |app| value(app.store.rows(which))).await,
         WindowOp::Basics => {
             let copy = window.copy;
@@ -119,7 +122,17 @@ pub(crate) async fn answer(
         WindowOp::AsText { id } => {
             at_the_store(app, move |app| value(app.store.as_text(&id))).await
         }
-        WindowOp::Trash => at_the_store(app, move |app| value(app.store.trashed())).await,
+        WindowOp::InSettings { team } => {
+            at_the_store(app, move |app| value(app.store.in_settings(&team))).await
+        }
+        WindowOp::Trash => {
+            at_the_store(app, move |app| {
+                let mut trash = app.store.trashed()?;
+                crate::chat_folders::count(app, &mut trash);
+                value(Ok(trash))
+            })
+            .await
+        }
         WindowOp::BeforeTrash(one) => {
             at_the_store(app, move |app| {
                 value(app.store.before_trash(one.kind, &one.id))
@@ -240,6 +253,33 @@ pub(crate) async fn answer(
                 hooks::change(places(app)?, &app.store, data(app)?.as_deref(), &ctx, what)?;
                 drop(turn);
                 Ok(Value::Null)
+            })
+            .await
+        }
+
+        // ---- Usage and stats ----
+        WindowOp::Limits => at_the_store(app, |app| value(usage::limits(app))).await,
+        WindowOp::Tokens { days } => {
+            at_the_store(app, move |app| value(usage::tokens(app, days))).await
+        }
+        WindowOp::SessionFolders => at_the_store(app, |app| value(usage::folders(app))).await,
+        WindowOp::CountTokens { on } => {
+            at_the_store(app, move |app| {
+                // Where no file is ever read, the window would say for good that they are.
+                if on {
+                    places(app)?;
+                }
+                app.store.count_tokens(&ctx, on)?;
+                app.counting.goes_on(on);
+                Ok(Value::Null)
+            })
+            .await
+        }
+        WindowOp::WorkStats { days } => {
+            at_the_store(app, move |app| {
+                let store = &app.store;
+                let from = usage::since(store, days)?;
+                value(store.work_stats(from, store.now(), None))
             })
             .await
         }
@@ -493,7 +533,7 @@ fn data(app: &App) -> Result<Option<String>, Refusal> {
 /// Does something with the store, as one of the calls that are worked on.
 async fn at_the_store<T: Send + 'static>(
     app: Arc<App>,
-    work: impl FnOnce(&App) -> Result<T, Refusal> + Send + 'static,
+    work: impl FnOnce(&Arc<App>) -> Result<T, Refusal> + Send + 'static,
 ) -> Result<T, Refusal> {
     let place = Arc::clone(&app.at_once).acquire_owned().await.ok();
     blocking(move || {

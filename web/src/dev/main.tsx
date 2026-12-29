@@ -13,7 +13,10 @@ import { Field } from '../parts/field.tsx'
 import { NotSaved } from '../not-saved.tsx'
 import { Words } from '../parts/long-words.tsx'
 import { Toasts } from '../parts/toast.tsx'
-import { StoreProvider, useDrafts, useField, useNotNow, useRow, useRows, useSend, useStanding, useUnsaved, useUnsavedHere } from '../store/hooks.tsx'
+import { DropFiles } from '../screens/files/drop.tsx'
+import { Files } from '../screens/files/files.tsx'
+import { useIssueFiles } from '../screens/files/live.ts'
+import { StoreProvider, useDrafts, useField, useIssue, useNotNow, useRow, useRows, useSend, useStanding, useUnsaved, useUnsavedHere } from '../store/hooks.tsx'
 import { Store } from '../store/store.ts'
 import { useChosenLook } from '../theme/chosen-look.ts'
 
@@ -53,6 +56,19 @@ function Typed({ id, field, shown }: { id: string; field: 'title' | 'area'; show
 function NotSavedOf({ id }: { id: string }) {
   const left = useUnsavedHere({ issue: id })
   return <output aria-label={`What isn’t saved of ${id}`}>{left.filter((one) => one.state !== 'said').map((one) => `${one.state}: ${one.says}`).join(' ')}</output>
+}
+
+/** The files of an issue, with what sends some. */
+function FilesOf({ id }: { id: string }) {
+  const { issue } = useIssue(id)
+  const off = useNotNow()
+  const files = issue?.attachments ?? []
+  const sending = useIssueFiles(id, files)
+  return (
+    <DropFiles issue={id} onAttach={sending.onAttach} off={off}>
+      <Files {...sending} files={files} fileHref={(file) => `/issue/${id}/file/${String(file.id)}`} off={off} />
+    </DropFiles>
+  )
 }
 
 function NewTeam({ onClose }: { onClose: () => void }) {
@@ -126,6 +142,7 @@ function Dev() {
   const [isElsewhere, setElsewhere] = useState(false)
   const [adds, setAdds] = useState(false)
   const [hasForm, setForm] = useState(false)
+  const [hasFiles, setFiles] = useState(false)
   return (
     <main tabIndex={-1} style={{ background: 'var(--panel)' }}>
       <h1>{rows.length} issues</h1>
@@ -136,6 +153,8 @@ function Dev() {
       <Button onPress={() => { setAdds(true) }}>Add a team</Button>
       {adds && <NewTeam onClose={() => { setAdds(false) }} />}
       <Button onPress={() => { setForm(true) }}>A long form</Button>
+      <Button onPress={() => { setFiles(!hasFiles) }}>The files of an issue</Button>
+      {hasFiles && first && <FilesOf id={first.id} />}
       {hasForm && <LongForm onClose={() => { setForm(false) }} />}
       {first && !isElsewhere && (
         <>

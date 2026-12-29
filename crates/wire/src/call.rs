@@ -216,11 +216,15 @@ pub enum Op {
         handoff: NewHandoff,
     },
     /// Puts a file that was sent before on an issue. `from` is the path that it had, if that
-    /// wasn't in the folder where the agent works. Answers `Attached`.
+    /// wasn't in the folder where the agent works. With `file` it becomes the newest version of
+    /// the one on that issue with this number, whatever `name` says, and is refused if that one
+    /// is in the trash or gone. Without it, the first one of this name gets it. Answers `Attached`.
     Attach {
         issue: String,
         name: String,
         sha: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         from: Option<String>,
     },
@@ -342,6 +346,41 @@ pub enum Op {
     Window(WindowOp),
 }
 
+/// The list as shown in the trash. If unsent drafts would go, the server answers
+/// with a question and a mark in `detail.shown`. Send the same list in `these`
+/// with that mark in `anyway` only after the owner has agreed.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(untagged)]
+pub enum EmptyTrash {
+    These(Vec<ShownInTrash>),
+    Confirmed {
+        these: Vec<ShownInTrash>,
+        anyway: String,
+    },
+}
+
+// Trying both forms in turn would hide the reason for a refusal, such as
+// an unknown kind of thing in the list. Its shape already tells us which.
+impl<'de> Deserialize<'de> for EmptyTrash {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Confirmed {
+            these: Vec<ShownInTrash>,
+            anyway: String,
+        }
+        let value = Value::deserialize(from)?;
+        if value.is_array() {
+            let these = Vec::deserialize(value).map_err(D::Error::custom)?;
+            return Ok(Self::These(these));
+        }
+        let Confirmed { these, anyway } =
+            Confirmed::deserialize(value).map_err(D::Error::custom)?;
+        Ok(Self::Confirmed { these, anyway })
+    }
+}
+
 /// What only the owner may ask for.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
@@ -451,7 +490,7 @@ pub enum OwnerOp {
     PutBack(Vec<TrashId>),
     /// Removes exactly these from the trash for good, or none if one of them went there again
     /// since it was shown. Answers `Emptied`.
-    EmptyTrash(Vec<ShownInTrash>),
+    EmptyTrash(EmptyTrash),
     /// Joins the label `from` into the label `into`, by their numbers: every issue and
     /// project that has the first has the second afterwards, and the first goes into the
     /// trash. `seen` is the `mark` that `WindowOp::BeforeJoin` answered, and it is needed

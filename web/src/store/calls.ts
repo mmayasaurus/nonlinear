@@ -1,3 +1,4 @@
+import type { AccountLimits } from '../wire/AccountLimits.ts'
 import type { AccountRemoved } from '../wire/AccountRemoved.ts'
 import type { Accounts } from '../wire/Accounts.ts'
 import type { AskView } from '../wire/AskView.ts'
@@ -11,6 +12,10 @@ import type { BeforeTrash } from '../wire/BeforeTrash.ts'
 import type { BrainPage } from '../wire/BrainPage.ts'
 import type { CameBack } from '../wire/CameBack.ts'
 import type { Changes } from '../wire/Changes.ts'
+import type { ChatList } from '../wire/ChatList.ts'
+import type { ChatOp } from '../wire/ChatOp.ts'
+import type { ChatPage } from '../wire/ChatPage.ts'
+import type { ChatSent } from '../wire/ChatSent.ts'
 import type { ClaimReply } from '../wire/ClaimReply.ts'
 import type { CommentView } from '../wire/CommentView.ts'
 import type { CrewMember } from '../wire/CrewMember.ts'
@@ -22,12 +27,14 @@ import type { HistoryLine } from '../wire/HistoryLine.ts'
 import type { Hit } from '../wire/Hit.ts'
 import type { HookChange } from '../wire/HookChange.ts'
 import type { HookPlace } from '../wire/HookPlace.ts'
+import type { InSettings } from '../wire/InSettings.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Joining } from '../wire/Joining.ts'
 import type { KeptCopies } from '../wire/KeptCopies.ts'
 import type { MacShows } from '../wire/MacShows.ts'
 import type { Me } from '../wire/Me.ts'
+import type { ModelView } from '../wire/ModelView.ts'
 import type { MovedToTeam } from '../wire/MovedToTeam.ts'
 import type { NameCounts } from '../wire/NameCounts.ts'
 import type { NameFolders } from '../wire/NameFolders.ts'
@@ -41,10 +48,13 @@ import type { Reported } from '../wire/Reported.ts'
 import type { RowsPage } from '../wire/RowsPage.ts'
 import type { RunsOn } from '../wire/RunsOn.ts'
 import type { SecondPlace } from '../wire/SecondPlace.ts'
+import type { SessionFolder } from '../wire/SessionFolder.ts'
 import type { Spent } from '../wire/Spent.ts'
+import type { Tokens } from '../wire/Tokens.ts'
 import type { Trash } from '../wire/Trash.ts'
 import type { Undone } from '../wire/Undone.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
+import type { WorkStats } from '../wire/WorkStats.ts'
 
 /** The name of a call: the whole of a short one, or the one key of the others. */
 type Name<O> = O extends string ? O : O extends object ? keyof O : never
@@ -88,8 +98,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   create: string
   edit: number[]
   edit_issue: number[]
-  relate: null
-  unrelate: null
+  relate: number[]
+  unrelate: number[]
   resolve: null
   done: Outcome
   learn: number
@@ -123,7 +133,24 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   back_up_now: BackedUp
 }
 
+interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
+  models: ModelView[]
+  list: ChatList
+  open: ChatPage
+  new: number
+  say: ChatSent
+  go_on: number | null
+  ask_again: number | null
+  stop: null
+  tune: null
+  model: null
+  rename: null
+  usual: null
+  who_works: number[]
+}
+
 interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
+  chats: ChatAnswers
   rows: RowsPage
   basics: Basics
   history: HistoryLine[]
@@ -133,6 +160,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   alike: IssueRow[]
   time_spent: Spent
   as_text: string
+  in_settings: InSettings
   trash: Trash
   before_trash: BeforeTrash
   before_join: Joining
@@ -160,6 +188,11 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   show_in_finder: null
   new_window: null
   sign_in: null
+  limits: AccountLimits[]
+  tokens: Tokens
+  session_folders: SessionFolder[]
+  count_tokens: null
+  work_stats: WorkStats
   at_login: boolean
   github: GitHubNow
   repos_to_choose: RepoChoice[]
@@ -183,7 +216,9 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
 export type AnswerTo<O> = O extends { owner: infer Own }
   ? OwnerAnswers[Name<Own> & keyof OwnerAnswers]
   : O extends { window: infer Own }
-    ? WindowAnswers[Name<Own> & keyof WindowAnswers]
+    ? Own extends { chats: infer Chat }
+      ? ChatAnswers[Name<Chat> & keyof ChatAnswers]
+      : WindowAnswers[Name<Own> & keyof WindowAnswers]
     : Answers[Name<O> & keyof Answers]
 
 /** What to do with a call whose answer got lost on the way.
@@ -263,6 +298,22 @@ const ownerKinds = {
 } as const satisfies Record<Name<OwnerOp>, Kind>
 
 const windowKinds = {
+  chats: {
+    models: 'looks',
+    list: 'looks',
+    open: 'looks',
+    new: 'changes',
+    say: 'changes',
+    go_on: 'changes',
+    ask_again: 'changes',
+    // A second stop could end the next answer.
+    stop: 'once',
+    tune: 'changes',
+    model: 'changes',
+    rename: 'changes',
+    usual: 'changes',
+    who_works: 'looks',
+  },
   rows: 'looks',
   basics: 'looks',
   history: 'looks',
@@ -272,6 +323,7 @@ const windowKinds = {
   alike: 'looks',
   time_spent: 'looks',
   as_text: 'looks',
+  in_settings: 'looks',
   trash: 'looks',
   before_trash: 'looks',
   before_join: 'looks',
@@ -300,6 +352,11 @@ const windowKinds = {
   show_in_finder: 'once',
   new_window: 'once',
   sign_in: 'once',
+  limits: 'looks',
+  tokens: 'looks',
+  session_folders: 'looks',
+  count_tokens: 'changes',
+  work_stats: 'looks',
   at_login: 'once',
   github: 'looks',
   repos_to_choose: 'looks',
@@ -318,14 +375,27 @@ const windowKinds = {
   take_away_leftover: 'once',
   before_going_back: 'looks',
   go_back: 'once',
-} as const satisfies Record<Name<WindowOp>, Kind>
+} as const satisfies {
+  [K in Name<WindowOp>]: K extends 'chats' ? Record<Name<ChatOp>, Kind> : Kind
+}
+
+type Changing<Table> = { [K in keyof Table]: Table[K] extends 'changes' ? K : never }[keyof Table]
+/** Every call that changes something, by the name that `changeName` gives it. */
+export type ChangeName = Changing<typeof kinds> | Changing<typeof ownerKinds> | Changing<typeof windowKinds> | `chat ${Changing<typeof windowKinds.chats>}`
 
 type Looks<O, Table> = O extends unknown ? Table[Name<O> & keyof Table] extends 'looks' ? O : never : never
 export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>, typeof kinds>
   | { window: Looks<WindowOp, typeof windowKinds> }
+  | { window: { chats: Looks<ChatOp, typeof windowKinds.chats> } }
 
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp>>(['pick_folder', 'save_as'])
+
+/** Those for which the server asks somebody else first: another program, GitHub, the Mac, or a
+    disk that may be slow. That can take minutes. */
+const askOthers: ReadonlySet<string> = new Set<Name<WindowOp>>([
+  'accounts', 'github', 'repos_to_choose', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
+])
 
 function nameOf(op: object | string): string {
   return typeof op === 'string' ? op : (Object.keys(op)[0] ?? '')
@@ -338,15 +408,30 @@ export function callName(op: Op): string {
   return nameOf(op)
 }
 
+/** The same, but one about a chat says which: "chat new". */
+export function changeName(op: Op): string {
+  if (typeof op === 'object' && 'window' in op && typeof op.window === 'object' && 'chats' in op.window) return `chat ${nameOf(op.window.chats)}`
+  return callName(op)
+}
+
 export function kindOf(op: Op): Kind {
+  if (typeof op === 'object' && 'window' in op && typeof op.window === 'object' && 'chats' in op.window) {
+    return windowKinds.chats[nameOf(op.window.chats) as Name<ChatOp>]
+  }
   const name = callName(op)
-  const of: Partial<Record<string, Kind>> =
+  const of: Partial<Record<string, Kind | typeof windowKinds.chats>> =
     typeof op === 'object' && 'owner' in op
       ? ownerKinds
       : typeof op === 'object' && 'window' in op
         ? windowKinds
         : kinds
-  return of[name] ?? 'once'
+  const kind = of[name]
+  return typeof kind === 'string' ? kind : 'once'
+}
+
+/** Nothing else that a window loads may wait for this one. */
+export function asksOthers(op: Op): boolean {
+  return askOthers.has(callName(op))
 }
 
 export function takesItsTime(op: Op): boolean {

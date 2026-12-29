@@ -28,7 +28,8 @@ interface PreferencesHeadProps {
 export function PreferencesHead({ on, saving, written }: PreferencesHeadProps) {
   return (
     <PageHead title={preferencesPages[on]}>
-      {(saving ?? written) && <WhatIsSaved saving={saving} written={written} />}
+      {/* It is there before it has words, or VoiceOver wouldn’t read them when they come. */}
+      <WhatIsSaved saving={saving} written={written} />
     </PageHead>
   )
 }

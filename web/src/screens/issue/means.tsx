@@ -1,4 +1,4 @@
-import { use, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { use, useLayoutEffect, useRef, useState, type ClipboardEvent, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { Ago } from '../../parts/ago.tsx'
@@ -11,10 +11,12 @@ import { useNextLine } from '../../parts/lines.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
-import { AllOff } from '../../parts/off.tsx'
+import { AllOff, StillWrites } from '../../parts/off.tsx'
 import { Ask } from '../../parts/popup.tsx'
+import { toast } from '../../parts/toast.tsx'
 import type { DoneMeans } from '../../wire/DoneMeans.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
+import { inSmallWindow, isTextPaste, mayAttach, pastedFiles, taken } from '../files/drop.tsx'
 import { NoFile } from '../files/no-file.tsx'
 import { called } from './happened.ts'
 import { useAfterMenu, useInPlace, useLeaving } from './in-place.tsx'
@@ -92,19 +94,21 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
         )
       }
       add={
-        <Button
-          ref={adds}
-          look="quiet"
-          size="small"
-          icon="plus"
-          onPress={() => {
-            const place = free()
-            setEntry(place)
-            setSent(without(place))
-          }}
-        >
-          Add a line
-        </Button>
+        <StillWrites>
+          <Button
+            ref={adds}
+            look="quiet"
+            size="small"
+            icon="plus"
+            onPress={() => {
+              const place = free()
+              setEntry(place)
+              setSent(without(place))
+            }}
+          >
+            Add a line
+          </Button>
+        </StillWrites>
       }
     >
       {lines.length + places.length > 0 && (
@@ -301,9 +305,11 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
             />
           </div>
         ) : (
-          <MayBeOff ref={back} className="issue-line-text" onPress={it.start} aria-description="Press to change it">
-            {words}
-          </MayBeOff>
+          <StillWrites>
+            <MayBeOff ref={back} className="issue-line-text" onPress={it.start} aria-description="Press to change it">
+              {words}
+            </MayBeOff>
+          </StillWrites>
         )}
         <small className="issue-note">
           <Shown line={line} to={to} />
@@ -480,10 +486,22 @@ type ShowProps = Pick<LineProps, 'line' | 'at' | 'writing'> & {
 /** The ring of a line that nobody showed yet. You can do that yourself: with words, with a
     file, or without either. "Cancel" only closes the window: the words stay a draft. */
 function Show({ line: { id, text }, at, anchor, writing, isGoing, file, onFile, onShow, onTick, isOpen, onOpenChange, returnTo }: ShowProps) {
+  const off = use(AllOff)
   const place = placeOf('tick', id)
   const draft = textOf(writing, place)
+  /** A picture of what they saw is proof for this line, wherever the focus is in the small window. */
+  const onPaste = (event: ClipboardEvent) => {
+    const { files, folders } = taken(event.clipboardData)
+    if (files.length + folders === 0 || !inSmallWindow(event.target) || isTextPaste(event.target, event.clipboardData)) return
+    event.preventDefault()
+    if (!mayAttach(files, folders, off)) return
+    const [one, ...others] = pastedFiles(files)
+    if (one) onFile(one)
+    if (one && others.length > 0) toast({ text: 'A line takes one file', note: `Only “${one.name}” was taken. Paste the others on the issue.`, wrong: true })
+  }
   return (
-    <>
+    // It has no box of its own. React gives it what is pasted in the small window too.
+    <span style={{ display: 'contents' }} onPaste={onPaste}>
       <MayBeOff
         className="issue-ring"
         isPending={isGoing}
@@ -559,7 +577,7 @@ function Show({ line: { id, text }, at, anchor, writing, isGoing, file, onFile, 
           </span>
         )}
       </FieldAsk>
-    </>
+    </span>
   )
 }
 

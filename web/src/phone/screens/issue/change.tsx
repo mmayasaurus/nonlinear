@@ -5,7 +5,7 @@ import { dayInWords, useClock } from '../../../parts/ago.tsx'
 import { dayAt } from '../../../parts/days.ts'
 import { restKeys, useFocusBack } from '../../../parts/hanging.ts'
 import { Words } from '../../../parts/long-words.tsx'
-import { afterTheEnd } from '../../../screens/issue/holder.tsx'
+import { afterTheEnd } from '../../../screens/issue/end-claim.tsx'
 import type { Choices } from '../../../screens/issue/props.ts'
 import { labelChoices, projectChoices } from '../../../screens/issues/choices.tsx'
 import { labelInFull, pickedLabels } from '../../../screens/issues/edits.ts'
@@ -119,7 +119,7 @@ export function ChangeSheet({ issue, choices, tell, page, onPage, onChange }: Ch
           </>
         }
       >
-        <p className="between-text"><Words>{`${afterTheEnd(issue, choices.statuses)} ${claim.crew} is told at its next step.`}</Words></p>
+        <p className="between-text"><Words>{`${afterTheEnd({ crew: claim.crew, kind: claim.kind, status: issue.status, statusKind: issue.status_kind }, choices.statuses)} ${claim.crew} is told at its next step.`}</Words></p>
       </Sheet>
     )
   }

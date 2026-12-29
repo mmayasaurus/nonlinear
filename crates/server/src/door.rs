@@ -4,7 +4,7 @@
 use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicI64};
 use std::time::{Duration, Instant};
 
 use axum::body::{Body, Bytes};
@@ -43,6 +43,7 @@ use crate::look::Look;
 use crate::programs::Places;
 use crate::refusal::Refusal;
 use crate::turns::Turns;
+use crate::usage::Counting;
 use crate::watch::Watching;
 use crate::window::Window;
 use crate::{blobs, call, live, pages};
@@ -92,6 +93,14 @@ pub struct Settings {
     /// Where the AI programs and their settings are. Without it, no program is started and no
     /// settings are opened: only the finished app gets the real ones.
     pub places: Option<Places>,
+    /// How often is looked for something new in the session files of the AI programs, as long as
+    /// the owner wants tokens counted.
+    pub counting: Duration,
+    /// Without a provider the window can still read its chats.
+    pub talk_with: Option<Arc<dyn crate::talk::TalkWith>>,
+    pub chats_at_once: usize,
+    /// None keeps a quiet program until the server ends.
+    pub keep_chat: Option<Duration>,
 }
 
 impl Default for Settings {
@@ -112,6 +121,10 @@ impl Default for Settings {
             cloud: cloud_folder(),
             github: Asking::default(),
             places: None,
+            counting: Duration::from_secs(3 * 60),
+            talk_with: None,
+            chats_at_once: 6,
+            keep_chat: Some(Duration::from_secs(600)),
         }
     }
 }
@@ -135,6 +148,11 @@ pub struct App {
     /// The note about what the owner has been told couldn't be taken away, and the log says
     /// why.
     pub(crate) couldnt_forget: AtomicBool,
+    /// Whether `after_going_back` has succeeded once in this run. Until then, each round tries
+    /// again.
+    pub(crate) settled_going_back: AtomicBool,
+    /// Last answer still coming at startup, if marking it had to wait for a warning.
+    pub(crate) interrupted_through: AtomicI64,
     /// What `server.json` says about this server.
     pub(crate) here: ServerFile,
     /// Says to every page what changed.
@@ -149,6 +167,9 @@ pub struct App {
     pub(crate) github: GitHub,
     /// What the AI programs said last.
     pub(crate) asked: Asked,
+    /// The looks at the session files of the AI programs.
+    pub(crate) counting: Counting,
+    pub(crate) talks: crate::chats::Talks,
 }
 
 /// What the line in the log says about a request.
@@ -180,6 +201,34 @@ impl App {
         };
         let keys = KeyRing::open(&store, &settings.log, settings.window.as_ref())?;
         let live = Arc::new(Live::new()?);
+        let mut interrupted_through = 0;
+        if !matches!(
+            settings.window.as_ref().map(|w| w.copy),
+            Some(nonlinear_wire::CopyKind::Backup { .. })
+        ) {
+            let kept = &store.found().kept_chat_folders;
+            if !kept.is_empty() {
+                let numbers = kept
+                    .iter()
+                    .map(i64::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                settings
+                    .log
+                    .line(format!("Chat folders kept after going back: {numbers}."));
+            }
+            // Even with no interrupted chats this writes to the log. If the
+            // empty log is the only sign of a loss, tell_what_was_found goes first.
+            if store.found().not_noted.is_none() {
+                store.chats_were_cut_off()?;
+                crate::chat_folders::clear_folders(&store, folder, &settings.log, |_| true);
+            } else {
+                interrupted_through = store.read(|conn| {
+                    let sql = "SELECT coalesce(max(id), 0) FROM chat_said WHERE state = 'coming'";
+                    Ok(conn.query_row(sql, [], |row| row.get(0))?)
+                })?;
+            }
+        }
         live.hear(&store);
         Ok(App {
             github: GitHub::new(settings.github.clone(), settings.window.as_ref()),
@@ -193,12 +242,16 @@ impl App {
             moved: Arc::default(),
             news: Arc::default(),
             couldnt_forget: AtomicBool::default(),
+            settled_going_back: AtomicBool::default(),
+            interrupted_through: AtomicI64::new(interrupted_through),
             here,
             live,
             busy: Busy::default(),
             copies: Copies::default(),
             inside: Inside::default(),
             asked: Asked::default(),
+            counting: Counting::default(),
+            talks: crate::chats::Talks::default(),
         })
     }
 
@@ -349,6 +402,9 @@ impl App {
             (Address::SaveFile, Some(caller)) => blobs::save(self, caller, headers, body).await,
             (Address::FetchFile(sha), Some(caller)) => {
                 blobs::fetch(self, caller, headers, sha).await
+            }
+            (Address::Words, Some(_)) => {
+                crate::words::follow(self, request.uri.query(), link).map(Good::Whole)
             }
             (Address::Changes, Some(_)) => {
                 live::follow(self, request.uri.query(), link).map(Good::Whole)

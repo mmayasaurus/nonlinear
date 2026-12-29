@@ -108,6 +108,12 @@
     border-top: 1px solid var(--line);
   }
 
+  .empty-drafts {
+    max-height: 30vh;
+    overflow: auto;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
   .empty-top {
     display: flex;
     justify-content: space-between;

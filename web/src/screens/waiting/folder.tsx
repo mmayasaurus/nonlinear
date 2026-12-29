@@ -46,6 +46,7 @@ export function FolderAsk(props: FolderAskProps) {
   const { ask, face, foldersHref, off, setAgain, returnTo } = props
   const { folder } = ask
   const isOpen = ask.answered_at === null
+  const can = !isOpen && folder.counts === null ? 'still answer' : 'change your answer'
   const stands: Stands = isOpen ? 'open' : folder.counts
   const unsaved = props.useUnsaved()
   const going = folderOnItsWay(unsaved, folder)
@@ -106,9 +107,11 @@ export function FolderAsk(props: FolderAskProps) {
       )}
       {isAgain && <Ways {...{ ask, off, sending, going, isAgain, leave }} key={`again ${askKey(ask)}`} returnTo={() => again.current} />}
       <p className="opened-note">
-        {isOpen
-          ? `You can change your answer at any time${foldersHref === undefined ? '' : ', under Crew and accounts'}.`
-          : `You can ${folder.counts === null ? 'still answer' : 'change your answer'} here at any time.${foldersHref === undefined ? '' : ` All folders and what you said are under Crew and accounts, ${crewPages.crew}.`}`}
+        {foldersHref === undefined
+          ? `You can ${can} while this question is under “Over”.`
+          : isOpen
+            ? 'You can change your answer at any time, under Crew and accounts.'
+            : `You can ${can} here at any time. All folders and what you said are under Crew and accounts, ${crewPages.crew}.`}
       </p>
     </Opened>
   )

@@ -1,15 +1,19 @@
-import { use, useLayoutEffect, useRef, useState } from 'react'
+import { use, useRef, useState } from 'react'
+import { whileAway } from '../../parts/away.ts'
 import type { PickedColor } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
-import { textOf, type Drafting } from '../../parts/drafts.ts'
+import { letGoOfNo, textOf, type Drafting } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { isOnItsWay } from '../../parts/on-its-way.ts'
 import { Refused } from '../../parts/refused.tsx'
+import { same } from '../../store/shown.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { NewProject } from '../../wire/NewProject.ts'
 import type { Op } from '../../wire/Op.ts'
+import { notesOfThisWindow } from '../new/notes.ts'
+import { useStillSays } from '../panes/still-says.ts'
 import { aboutOf, type FromStore } from '../panes/store.ts'
 import { LeadPick, markColors, MarkPick } from './pieces.tsx'
 
@@ -19,6 +23,8 @@ export interface ProjectNewProps extends Pick<FromStore, 'useSend' | 'useUnsaved
   crew: readonly CrewView[]
   isOpen: boolean
   onClose: () => void
+  /** Asks the server itself whether it has a project of this number, and not only in the trash. */
+  isThere?: (project: number) => Promise<boolean>
   off?: string | undefined
 }
 
@@ -41,32 +47,46 @@ export function ProjectNew(props: ProjectNewProps) {
   return props.isOpen ? <Making key={props.team} {...props} /> : null
 }
 
-function Making({ team, crew, onClose, off, useSend, useUnsaved, useDrafts }: ProjectNewProps) {
+function Making({ team, crew, onClose, isThere, off, useSend, useUnsaved, useDrafts }: ProjectNewProps) {
   const writing = useDrafts(aboutOf({ team }))
   const sending = useSend()
   const allOff = use(AllOff)
   const all = [NAME, GOAL, MARK, LEAD].map((one) => textOf(writing, one)) as [string, string, string, string]
   const [name, goal, mark, lead] = all
-  /** What it all says at the moment when the answer comes. Nothing once this window has gone. */
-  const now = useRef<string>(undefined)
-  useLayoutEffect(() => {
-    now.current = JSON.stringify(all)
-    return () => {
-      now.current = undefined
-    }
-  })
+  const isStill = useStillSays(JSON.stringify(all))
   const color = markColors.find((one) => one === mark) ?? markColors[0] ?? null
   // The server has it, and the window is still there. Until then nothing is made twice.
   const [isTaken, setTaken] = useState(false)
+  const [isLooking, setLooking] = useState(false)
+  /** What became of it, if the server said yes and it isn't simply there. */
+  const [found, setFound] = useState<{ what: string; why: string }>()
+  /** The number under which somebody asked for it more than once. */
+  const askedAgain = useRef<string>(undefined)
   const project: NewProject = { team, name: name.trim(), goal: goal.trim(), color, state: null, priority: 0, lead: lead === '' ? null : lead, starts_on: null, due_on: null }
   const op: Op = { owner: { add_project: project } }
   // Also if it was sent before this window went and came back.
-  const isBusy = isOnItsWay(useUnsaved(), op) || sending.isSaving || isTaken
+  const isBusy = isOnItsWay(useUnsaved(), op) || sending.isSaving || isLooking || isTaken
+  const write = (which: string, text: string) => {
+    letGoOfNo(sending)
+    setFound(undefined)
+    writing.write(which, text)
+  }
   const make = () => {
     if (off !== undefined || allOff !== undefined || isBusy || name.trim() === '') return
-    sending.send(op, () => {
-      // Asked before anything is put away, which draws the window anew.
-      const isSame = now.current === JSON.stringify(all)
+    // The same words go out under the same number, also from a page that was loaded anew, or after
+    // the server broke before it said yes. By that it never makes a second project of them.
+    const notes = notesOfThisWindow('projects')
+    const texts = { name, goal, mark, lead }
+    const before = notes.all()[team]
+    const isRepeat = before !== undefined && same(before.texts, texts)
+    const { request, op: its } = isRepeat ? before : { request: crypto.randomUUID(), op }
+    if (isRepeat) askedAgain.current = request
+    setFound(undefined)
+    // Before it goes: the page can be loaded anew at any moment.
+    notes.put(team, { request, op: its, texts })
+    const isMade = () => {
+      notes.drop(team)
+      const isSame = isStill()
       // Each one goes only if it still says what was sent.
       for (const [one, sent] of [[NAME, name], [GOAL, goal], [MARK, mark], [LEAD, lead]] as const) writing.putAway(one, sent)
       // Whoever has written on meanwhile goes on with what is left. And if the window is about
@@ -74,21 +94,52 @@ function Making({ team, crew, onClose, off, useSend, useUnsaved, useDrafts }: Pr
       if (!isSame) return
       setTaken(true)
       onClose()
-    })
+    }
+    sending.send(its, (made) => {
+      if (isThere === undefined || typeof made !== 'number') {
+        isMade()
+        return
+      }
+      // The same number brings the same answer, however long ago that was. The project can be in the
+      // trash by now. Then it is made anew if somebody asked for it again, and else it stays there.
+      setLooking(true)
+      isThere(made)
+        .then(
+          (is) => {
+            if (is) {
+              isMade()
+              return
+            }
+            if (askedAgain.current !== request) {
+              notes.drop(team)
+              setFound({ what: `${name.trim()} is in the trash.`, why: '' })
+              return
+            }
+            const next = crypto.randomUUID()
+            notes.put(team, { request: next, op: its, texts })
+            sending.send(its, isMade, { request: next, isRepeat: false })
+          },
+          (why: unknown) => {
+            // The words and the number stay.
+            setFound({ what: 'Nonlinear can’t tell yet whether it was made.', why: `${why instanceof Error ? why.message : String(why)} Press “Make it” again to find out. It is never made twice.` })
+          },
+        )
+        .finally(() => {
+          setLooking(false)
+        })
+    }, { request, isRepeat })
   }
   return (
     <Dialog
       title="Make a project"
       isOpen
-      // While it is being made, the window stays: it closes when the project is there.
-      onClose={() => {
-        if (!isBusy) onClose()
-      }}
+      // Also while it is being made: that goes on, and if the server says no, the window says so.
+      onClose={onClose}
       width={560}
       note="Everything else is in its settings."
       actions={
         <>
-          <Button isDisabled={isBusy} onPress={onClose}>Cancel</Button>
+          <Button onPress={onClose}>{isBusy ? 'Close' : 'Cancel'}</Button>
           <Button look="primary" isDisabled={name.trim() === ''} isPending={isBusy} off={off} onPress={make}>Make it</Button>
         </>
       }
@@ -104,9 +155,10 @@ function Making({ team, crew, onClose, off, useSend, useUnsaved, useDrafts }: Pr
           <Field
             label="Name"
             autoFocus
+            off={whileAway(off)}
             value={name}
             onChange={(text) => {
-              writing.write(NAME, text)
+              write(NAME, text)
             }}
           />
         </div>
@@ -121,9 +173,10 @@ function Making({ team, crew, onClose, off, useSend, useUnsaved, useDrafts }: Pr
             label="What it is for"
             lines={1}
             hint="Every agent reads this before it starts."
+            off={whileAway(off)}
             value={goal}
             onChange={(text) => {
-              writing.write(GOAL, text)
+              write(GOAL, text)
             }}
           />
         </div>
@@ -133,7 +186,7 @@ function Making({ team, crew, onClose, off, useSend, useUnsaved, useDrafts }: Pr
             <MarkPick
               value={color}
               onChange={(to: PickedColor) => {
-                writing.write(MARK, to)
+                write(MARK, to)
               }}
             />
           </div>
@@ -143,13 +196,13 @@ function Making({ team, crew, onClose, off, useSend, useUnsaved, useDrafts }: Pr
               crew={crew}
               value={lead === '' ? null : lead}
               onChange={(to) => {
-                writing.write(LEAD, to ?? '')
+                write(LEAD, to ?? '')
               }}
             />
             <p className="opened-note">You can leave this empty.</p>
           </div>
         </div>
-        <Refused what="Not made." isKept>{sending.refused}</Refused>
+        <Refused what={found?.what ?? 'Not made.'} isKept>{found?.why ?? sending.refused}</Refused>
       </div>
     </Dialog>
   )

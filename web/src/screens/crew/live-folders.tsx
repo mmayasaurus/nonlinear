@@ -32,7 +32,7 @@ function useFolders() {
   const folders = useAnswer(FOLDERS, byFolders)
   const asks = useAnswer('ask_list', byAsks)
   return {
-    now: folders.answer, problem: folders.problem, open: asks.answer,
+    now: folders.answer, problem: folders.problem, open: asks.answer, asksProblem: asks.problem,
     isWaiting: asks.answer === undefined && asks.problem === undefined,
     knows: knowsHowTheyEnded(asks, folders),
   }
@@ -136,11 +136,12 @@ function asked(folder: NameFolder, answer: string, answered_at: number): FolderA
 }
 
 /** Those for the `asks` of "Waiting on you", beside the ones that are open. */
-export function useFoldersOver(): readonly FolderAskView[] {
-  const { now, open, knows } = useFolders()
+export function useFoldersOver() {
+  const { now, open, knows, asksProblem } = useFolders()
   const at = useClock((time) => Math.floor(time / MINUTE) * MINUTE)
   const [seen, setSeen] = useState<SeenOpen>(new Map())
   const next = lookAgain(seen, open, now, at, knows)
   if (next !== seen) setSeen(next)
-  return useMemo(() => foldersOver(next, open, now, at), [next, open, now, at])
+  const folders = useMemo(() => foldersOver(next, open, now, at), [next, open, now, at])
+  return { open, problem: asksProblem, folders }
 }

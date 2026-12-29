@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import type { Draft } from '../../parts/drafts.ts'
 import { answerOnItsWay } from '../../parts/on-its-way.ts'
 import { askOfDraft, questionOf } from '../../parts/question.tsx'
@@ -25,11 +26,24 @@ const lostKey = (about: string, name: string) => JSON.stringify([about, name])
     question was answered by somebody else or is gone, the check is over. A draft is only ever
     shown by its own field, so without this nobody could read such words again. */
 export function Lost({ asks, checks, knowsAll, again = null, useAllDrafts, useUnsaved, write }: LostProps) {
+  const all = useAllDrafts()
   const unsaved = useUnsaved()
+  /** The words are saved: they are the answer. The page was loaded anew before it could put the
+      draft away. */
+  const isSaid = (name: string, text: string) => {
+    const id = askOfDraft(name)
+    const ask = id === null || id === again ? undefined : asks.find((one) => one.id === id)
+    return ask !== undefined && ask.answered_at !== null && ask.answer?.trim() === text.trim()
+  }
+  const said = JSON.stringify(knowsAll ? all.flatMap(({ about, name, text }) => (isSaid(name, text) ? [[about, name]] : [])) : [])
+  useEffect(() => {
+    for (const [about = '', name = ''] of JSON.parse(said) as string[][]) write(about, name, null)
+  }, [said, write])
   const gone = (about: string, name: string, { text }: Draft) => {
     if (!knowsAll) return null
     const id = askOfDraft(name)
     if (id !== null) {
+      if (isSaid(name, text)) return null
       const ask = asks.find((one) => one.id === id)
       // An open one has its field. So has one that an agent answered without saying how, and
       // one that is being answered again.

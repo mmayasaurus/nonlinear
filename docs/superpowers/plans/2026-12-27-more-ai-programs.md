@@ -524,6 +524,9 @@ pub const OFFERS: &[Offer];
 - [ ] **Step 2: Run, implement, run.** One pull request that moves and changes nothing. *If the page looks different anywhere, it isn't done.* **Commit:** `git commit -m "wire, server: keep what is known about each AI program in one table"`
 
 ### Task 3: Where an account is at risk, the choices, and the form for nine companies
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 17 says which version of each program last worked, and shows the maker's own command.*
+
 **Files:** Create: `docs/mockups/more_programs.py`, `crates/wire/src/company_says.rs`, `crates/core/src/account_choices.rs`, `NNNN_account_choices.sql`, `web/src/parts/company-says.tsx`, `web/src/screens/crew/account-add/`, `scripts/company-says.sh`. Modify: `accounts-page.tsx`. Test: `crates/wire/tests/company_says.rs`, `crates/core/tests/account_choices.rs`, `web/tests/{company-says,account-add}.spec.ts`
 
 **Interfaces. Produces:**

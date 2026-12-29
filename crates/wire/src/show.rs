@@ -658,6 +658,7 @@ impl Show {
         let question = hit.kind == "decision" && hit.authors.iter().any(|author| author != &hit.by);
         if !hit.snippet.trim().is_empty() && (is_file || question || hit.snippet != hit.title) {
             let another = hit.authors.iter().find_map(|by| self.another(by));
+            // The name of a file has no author's mark anywhere.
             let by = another
                 .filter(|_| (is_title && !is_file) || hit.kind == "decision")
                 .unwrap_or("owner");

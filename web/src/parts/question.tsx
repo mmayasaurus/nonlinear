@@ -1,10 +1,11 @@
 import { use, useRef, useState, type ReactNode } from 'react'
+import { whileAway } from './away.ts'
 import type { AskView } from '../wire/AskView.ts'
 import { Ago } from './ago.tsx'
 import { AnyWords } from './any-words.tsx'
 import { Button } from './button.tsx'
 import { Answer } from './choices.tsx'
-import { textOf, type Drafting, type Sending } from './drafts.ts'
+import { letGoOfNo, textOf, type Drafting, type Sending } from './drafts.ts'
 import { Field } from './field.tsx'
 import { useGoesAway, type ReturnTo, useSentIt } from './hanging.ts'
 import { Words } from './long-words.tsx'
@@ -214,9 +215,11 @@ function Asked({ ask, writing, sending, onItsWay, onAnswer, off, face, about, hi
           placeholder={choices.length > 0 ? 'Or say it your way' : 'Your answer'}
           lines={1}
           inputRef={field}
+          off={whileAway(off)}
           value={text}
           onChange={(now) => {
             sentIt.typed()
+            letGoOfNo(sending)
             writing.write(name, now)
           }}
           end={

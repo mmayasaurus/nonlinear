@@ -2,6 +2,9 @@
 // of the window gives exactly this: `useDrafts(about)` is a `Drafting`, and `useSend()` is a
 // `Sending`. So a screen hands both on as they are.
 
+/** What "Accept" says without words of the owner's, because the server asks for a text. */
+export const ACCEPTED = 'Accepted.'
+
 /** A text that isn't sent yet. */
 export interface Draft {
   /** What stood there when the writing began. A change says it as its `from`, so that the
@@ -32,6 +35,14 @@ export interface Sending {
   isSaving: boolean
   /** Why the server said no, in its own words. */
   refused: string | undefined
+  /** Lets go of what was refused. */
+  forget?: () => void
+}
+
+/** A no goes away with the next letter: it was said of the words before. What is on its way is
+    left alone. */
+export function letGoOfNo({ refused, forget }: Sending) {
+  if (refused !== undefined) forget?.()
 }
 
 /** The rule behind `putAway`, for whatever keeps drafts itself: what a draft is once the

@@ -132,6 +132,13 @@ impl From<CoreError> for Refusal {
                 detail: json!({ "what": what, "field": field, "now": now, "changed": asked }),
                 nothing_done: false,
             },
+            CoreError::Unsent { message, shown } => Refusal {
+                status: StatusCode::CONFLICT,
+                stand_down: None,
+                message,
+                detail: json!({ "shown": shown }),
+                nothing_done: false,
+            },
             CoreError::ChangedSince { changed, shown } => Refusal {
                 status: StatusCode::CONFLICT,
                 stand_down: None,

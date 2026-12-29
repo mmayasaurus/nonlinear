@@ -7,8 +7,8 @@ import type { ReturnTo } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Popup } from '../../parts/popup.tsx'
-import { toast } from '../../parts/toast.tsx'
-import type { DraftLine } from './draft.ts'
+import { UNCLEAR, type DraftLine } from './draft.ts'
+import { useThrownDrafts } from './thrown-drafts.ts'
 
 export interface DraftsProps {
   /** The one that is being written. */
@@ -40,42 +40,7 @@ export function Drafts({ now, drafts, onOpen, onOpened, onThrowAway, onPutBack, 
   const list = useNextLine()
   /** Another draft was chosen here, and the list is about to go. */
   const isOther = useRef(false)
-  /** What the one message about drafts that were thrown away is about, while it shows. */
-  const thrown = useRef<Thrown>({ gone: [] })
-  const throwAway = (one: DraftLine) => {
-    onThrowAway(one.id)
-    // One message for all of them, with one way back. Several would push each other out,
-    // and a draft is nowhere else once its message is gone.
-    const { gone: before, close } = thrown.current
-    const gone = [...before, one]
-    const mine: Thrown = { gone }
-    // Before the old message goes, which would begin anew otherwise.
-    thrown.current = mine
-    close?.()
-    let isBack = false
-    mine.close = toast({
-      text: gone.length === 1 ? 'The draft is thrown away' : `${String(gone.length)} drafts are thrown away`,
-      note: gone.map(nameOf).join(', '),
-      icon: 'trash',
-      action: {
-        name: gone.length === 1 ? 'Put it back' : 'Put them back',
-        icon: 'undo',
-        onPress: () => {
-          isBack = true
-          for (const { id } of gone) onPutBack(id)
-        },
-      },
-      onlyWayBack: true,
-      onGone: () => {
-        if (thrown.current !== mine) return
-        thrown.current = { gone: [] }
-        // A message goes first, and only then does what its button is for.
-        queueMicrotask(() => {
-          if (!isBack) onForget(gone.map(({ id }) => id))
-        })
-      },
-    })
-  }
+  const throwAway = useThrownDrafts({ onThrowAway, onPutBack, onForget })
   // While it is open, what it hangs on has to stay.
   if (!isOpen && drafts.every(({ id }) => id === now)) return alone
   return (
@@ -129,7 +94,7 @@ export function Drafts({ now, drafts, onOpen, onOpened, onThrowAway, onPutBack, 
                   label={`Throw this draft away: ${nameOf(one)}`}
                   size={28}
                   onPress={() => {
-                    throwAway(one)
+                    throwAway({ id: one.id, name: nameOf(one) })
                   }}
                 />
               </li>
@@ -159,18 +124,13 @@ function Leaving({ onGone }: { onGone: () => void }) {
   return null
 }
 
-interface Thrown {
-  gone: readonly DraftLine[]
-  close?: () => void
-}
-
 function nameOf({ title, lost }: DraftLine): string {
   if (lost) return `Your text for ${lost.issue}`
   return title.trim() || 'No title yet'
 }
 
-function Note({ draft: { savedAt, lost, refused, project, title, begins }, isNow }: { draft: DraftLine; isNow: boolean }) {
-  const isFresh = useClock((at) => at - savedAt < 60_000)
+function Note({ draft: { savedAt, lost, refused, isUnclear, project, title, begins }, isNow }: { draft: DraftLine; isNow: boolean }) {
+  const isFresh = useClock((at) => savedAt === null || at - savedAt < 60_000)
   if (refused !== undefined) {
     return (
       <>
@@ -178,11 +138,13 @@ function Note({ draft: { savedAt, lost, refused, project, title, begins }, isNow
       </>
     )
   }
+  if (isUnclear === true) return UNCLEAR
+  if (savedAt === null) return isNow ? 'This one, saved just now' : 'Just now'
   if (isNow) return <>This one, saved {isFresh ? 'just now' : <Ago at={savedAt} short />}</>
   if (lost) {
     return (
       <>
-        <Ago at={savedAt} short />, when {lost.keptBy}’s was kept
+        <Ago at={savedAt} short />{lost.keptBy !== undefined && `, when ${lost.keptBy}’s was kept`}
       </>
     )
   }

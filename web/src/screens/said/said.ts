@@ -17,3 +17,6 @@ export function sizeInWords(bytes: number): string {
 export function counted(count: number, one: string, several = `${one}s`): string {
   return `${count.toLocaleString('en')} ${count === 1 ? one : several}`
 }
+
+/** A type of issue as the window writes it: agents say "bug", and a value stands there as "Bug". */
+export const typeName = (type: string): string => type.charAt(0).toUpperCase() + type.slice(1)

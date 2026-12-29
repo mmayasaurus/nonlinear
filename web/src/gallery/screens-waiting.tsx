@@ -16,6 +16,7 @@ import { isMakingProject, ProjectNew } from '../screens/project/new.tsx'
 import { ProjectSettings } from '../screens/project/settings.tsx'
 import { ProjectScreen } from '../screens/project/top.tsx'
 import { TeamSwitch } from '../screens/team/switch.tsx'
+import { countWaiting } from '../screens/waiting/sort.ts'
 import { Waiting } from '../screens/waiting/waiting.tsx'
 import { usualLook, useLook } from '../theme/look.ts'
 import type { AskView } from '../wire/AskView.ts'
@@ -320,6 +321,7 @@ function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[
       off={off}
       asks={all}
       checks={checks}
+      count={countWaiting(all, checks)}
       knowsAll={knowsAll}
       crew={crew}
       teams={teams}
@@ -561,7 +563,7 @@ const soon = (what: string) => () => {
 // ---------- The shared brain ----------
 
 const fact = (id: number, kind: BrainLine['kind'], text: string, more: Partial<BrainLine> = {}): BrainLine => ({
-  id, kind, text, author: null, at: now - 12 * DAY, source: null, asked: null, checked_at: null, checked_by: null, check_again_on: null,
+  id, kind, text, project: claims.id, author: null, at: now - 12 * DAY, source: null, asked: null, checked_at: null, checked_by: null, check_again_on: null,
   last_used_at: null, last_used_by: null, ...more,
 })
 const used = (by: string, ago: number) => ({ last_used_by: by, last_used_at: now - ago * MIN })
@@ -583,7 +585,7 @@ function BrainNow() {
   const [one, setOne] = useState(claims)
   const { store, isElsewhere, off } = useMade((op) => {
     const learn = inner(op, 'learn') as { kind: BrainLine['kind']; text: string } | undefined
-    if (learn) setLines((all) => [...all, fact(100 + all.length, learn.kind, learn.text, { at: Date.now() })])
+    if (learn) setLines((all) => [...all, fact(100 + all.length, learn.kind, learn.text, { project: one.id, at: Date.now() })])
     if (typeof op !== 'object' || !('edit' in op)) return undefined
     for (const { what, changes } of op.edit) {
       if ('project' in what) {
@@ -604,7 +606,7 @@ function BrainNow() {
   useAgent({
     'other-project': () => {
       setOne(other)
-      setLines([fact(50, 'rule', 'A rule of the other project.')])
+      setLines([fact(50, 'rule', 'A rule of the other project.', { project: other.id })])
     },
     'agent-changes': () => {
       setOne((before) => ({ ...before, agreement: 'New words of agent-a, all of them.' }))

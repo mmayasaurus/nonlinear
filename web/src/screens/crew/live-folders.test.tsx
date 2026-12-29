@@ -4,14 +4,20 @@ import type { AskView } from '../../wire/AskView.ts'
 import type { NameFolder } from '../../wire/NameFolder.ts'
 import type { NameFolders } from '../../wire/NameFolders.ts'
 import { NO, YES } from '../said/folders.ts'
-import type { FolderAskView } from '../waiting/folder.tsx'
+import { FolderAsk, type FolderAskView } from '../waiting/folder.tsx'
+import { WaitingOnYou } from '../waiting/live.tsx'
 import { sortWaiting } from '../waiting/sort.ts'
+import type { WaitingProps } from '../waiting/waiting.tsx'
 import type { FoldersPageProps } from './folders-page.tsx'
 import { foldersHref, foldersOver, knowsHowTheyEnded, LiveFolders, lookAgain, useFoldersCard, useFoldersOver, type SeenOpen } from './live-folders.tsx'
 
 const NOW = Date.UTC(2026, 11, 28, 12)
 const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE
+vi.mock('react', async (original) => ({
+  ...await original<typeof import('react')>(),
+  useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(),
+}))
 vi.mock('../../parts/clock.ts', () => ({ clockNow: () => Date.UTC(2026, 11, 28, 12), onClock: () => () => undefined }))
 
 const folder = (id: number, counts: boolean | null = null, more: Partial<NameFolder> = {}): NameFolder => ({
@@ -44,6 +50,10 @@ vi.mock('../../store/hooks.tsx', () => ({
   },
   useBasics: () => ({ crew: [{ name: 'agent-a', portrait: 'sheep-white' }], retired: [{ name: 'agent-z', portrait: 'skein-red' }] }),
   useNotNow: () => undefined,
+  useDrafts: vi.fn(),
+  useRows: () => [],
+  useAllDrafts: () => [],
+  useStore: () => ({ subscribe: vi.fn() }),
   useSend: () => send,
   useUnsaved: () => unsaved,
 }))
@@ -55,11 +65,18 @@ vi.mock('./folders-page.tsx', () => ({
   },
 }))
 
+const built = vi.fn<(address: string, page?: string) => boolean>()
+vi.mock('../shell/around.ts', () => ({ useIsBuilt: () => built, useTeamShown: () => undefined }))
+vi.mock('../shell/router.tsx', () => ({ useChoice: () => ['', vi.fn()] }))
+const waiting = vi.fn<(props: WaitingProps) => void>()
+vi.mock('../waiting/waiting.tsx', () => ({ Waiting: (props: WaitingProps) => { waiting(props); return null } }))
+
 beforeEach(() => {
   said = {}
   later = []
   asked.length = 0
   page.mockClear()
+  waiting.mockClear()
 })
 const given = () => {
   const [props] = page.mock.lastCall ?? []
@@ -184,7 +201,7 @@ test('one that closed is over also if nobody saw that asking was off for a momen
 })
 
 test('the folders know how a question ended if they are no older than the questions', () => {
-  const Over = () => <>{JSON.stringify(useFoldersOver().map(({ id, answer }) => [id, answer]))}</>
+  const Over = () => <>{JSON.stringify(useFoldersOver().folders.map(({ id, answer }) => [id, answer]))}</>
   const over = () => JSON.parse(renderToStaticMarkup(<Over />).replaceAll('&quot;', '"')) as unknown
   const [open, closed] = [folder(1), folder(2)]
   const now: NameFolders = { ask: true, folders: [open, closed] }
@@ -199,7 +216,7 @@ test('the folders know how a question ended if they are no older than the questi
 test('“Waiting on you” sees that a question closed by the times of the two answers', () => {
   const its = folder(1)
   const now: NameFolders = { ask: true, folders: [its] }
-  const Over = () => <>{JSON.stringify(useFoldersOver().map(({ answered_at }) => answered_at))}</>
+  const Over = () => <>{JSON.stringify(useFoldersOver().folders.map(({ answered_at }) => answered_at))}</>
   for (const [folders, closed] of [[9, NOW], [8, null]] as const) {
     said = { name_folders: { answer: now, at: 7 }, ask_list: { answer: [ask(its)], at: 7 } }
     later = [{ name_folders: { answer: now, at: folders }, ask_list: { answer: [], at: 9 } }]
@@ -209,7 +226,42 @@ test('“Waiting on you” sees that a question closed by the times of the two a
 })
 
 test('“Waiting on you” gets them from the store', () => {
-  const Over = () => <>{useFoldersOver().map(({ id }) => id).join()}</>
+  const Over = () => <>{useFoldersOver().folders.map(({ id }) => id).join()}</>
   said = { name_folders: { answer: { ask: true, folders: [folder(1, true), folder(2)] } }, ask_list: { answer: [ask(folder(2)), another] } }
   expect(renderToStaticMarkup(<Over />)).toBe('61')
+})
+
+test('an answered folder stays under Over without counting as an open question', () => {
+  const open = folder(2)
+  said = { name_folders: { answer: { ask: true, folders: [folder(1, true), open] } }, ask_list: { answer: [ask(open)] } }
+  built.mockReturnValue(false)
+  renderToStaticMarkup(<WaitingOnYou />)
+  const [props] = waiting.mock.lastCall ?? []
+  if (!props) throw new Error('The page wasn’t drawn.')
+  expect(props.count).toBe(1)
+  expect(props.foldersHref).toBeUndefined()
+  const { question, over } = sortWaiting(props.asks, [])
+  expect(question.map((one) => one.key)).toEqual(['ask-62'])
+  expect(over.map((one) => one.key)).toEqual(['ask-61'])
+})
+
+test('Waiting on you leads to Names in folders once that page is there', () => {
+  said = { ask_list: { answer: [] } }
+  built.mockImplementation((address, page) => address === '/crew/:page?' && page === 'folders')
+  renderToStaticMarkup(<WaitingOnYou />)
+  expect(waiting.mock.lastCall?.[0].foldersHref).toBe('/crew/folders')
+})
+
+test('without the folders page, another answer is offered while the question is here', () => {
+  const open = folder(1)
+  const [closed] = foldersOver(new Map(), [], { ask: true, folders: [folder(1, true)] }, NOW)
+  if (!closed) throw new Error('The question isn’t there.')
+  for (const one of [ask(open), closed]) {
+    const html = renderToStaticMarkup(
+      <FolderAsk ask={one} face={null} useSend={() => send} useUnsaved={() => []} returnTo={() => null} isAgain={false} setAgain={vi.fn()} off={undefined} />,
+    )
+    expect(html).not.toContain('at any time')
+    expect(html).not.toContain('Crew and accounts')
+    expect(html).toContain('under “Over”')
+  }
 })

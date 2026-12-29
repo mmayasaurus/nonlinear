@@ -6,7 +6,6 @@ use rusqlite::{Connection, OptionalExtension, Row};
 
 use crate::backup_keep::{all_gone_by, snapshots_in};
 use crate::backup_let_go::ASIDE_FOR;
-use crate::backup_second::is_there;
 use crate::before_start::how_many;
 use crate::chats::copy_with;
 use crate::claims::{holding, team_prefix};
@@ -31,7 +30,11 @@ impl Store {
     /// something is counted there. Those who are retired are in `basics`.
     pub fn trashed(&self) -> Result<Trash, CoreError> {
         // Before the look, because it looks at the disk.
-        let in_backups_until = self.in_backups_until()?;
+        let (backups, complete) = self.backups_made()?;
+        // A file that no backup needs any more stays set aside for a day,
+        // until the backup of the hour after that takes it away.
+        let in_backups_until =
+            all_gone_by(&backups, self.now()).map(|gone| gone + ASIDE_FOR + HOUR);
         let other_copies = self.other_copies();
         self.read(|conn| {
             let by = who_put_it_there(conn)?;
@@ -49,6 +52,7 @@ impl Store {
             Ok(Trash {
                 items,
                 in_backups_until,
+                backup_folder_unreadable: !complete,
                 other_copies: u32::try_from(other_copies).unwrap_or(u32::MAX),
                 unfinished: is_unfinished(conn)?,
                 files_that_stay: files_that_stay(conn, self.dir())?,
@@ -65,32 +69,25 @@ impl Store {
     /// Whether there is a backup, or another copy of the database, that can still have what was
     /// there until this moment. Also if nobody can tell.
     pub(crate) fn has_copies_from(&self, at: Ms) -> bool {
-        let is_from_before = |all: Vec<Ms>| all.iter().any(|made| *made <= at);
+        let is_from_before =
+            |(all, complete): (Vec<Ms>, bool)| !complete || all.iter().any(|made| *made <= at);
         self.other_copies() > 0 || self.backups_made().map_or(true, is_from_before)
     }
 
-    /// When the last of it is gone that the backups have which are there now: the day on
-    /// which the last of them goes, and then the time for which a file that no backup needs
-    /// any more is set aside, until the backup of the hour after that takes it away.
-    fn in_backups_until(&self) -> Result<Option<Ms>, CoreError> {
-        let last = all_gone_by(&self.backups_made()?, self.now());
-        Ok(last.map(|gone| gone + ASIDE_FOR + HOUR))
-    }
-
-    /// When each backup was made that is there now. Those in a second folder count if its disk
-    /// is there.
-    fn backups_made(&self) -> Result<Vec<Ms>, CoreError> {
-        let mut all: Vec<Ms> = self.snapshots()?.iter().map(|one| one.at).collect();
-        if let Some(second) = self
-            .second_choice()?
-            .folder
-            .filter(|folder| is_there(folder))
-        {
-            // What can't be read there says nothing about the others.
-            let there = snapshots_in(&second).unwrap_or_default();
-            all.extend(there.iter().map(|one| one.at));
+    /// When each backup was made that is there now, and whether every present backup folder
+    /// could be read. Those in a second folder count if its disk is there.
+    fn backups_made(&self) -> Result<(Vec<Ms>, bool), CoreError> {
+        let mut all = Vec::new();
+        let mut complete = true;
+        for folder in std::iter::once(self.backups()).chain(self.second_choice()?.folder) {
+            match snapshots_in(&folder) {
+                Ok(there) => all.extend(there.iter().map(|one| one.at)),
+                // What can't be read there says nothing about the others,
+                // but callers asking if any copy may remain must assume yes.
+                Err(_) => complete = false,
+            }
         }
-        Ok(all)
+        Ok((all, complete))
     }
 
     /// What goes along if something goes into the trash, and who stands in the way.
@@ -146,7 +143,8 @@ fn title(conn: &Connection, one: &Binned) -> Result<String, CoreError> {
         TrashKind::Issue => "SELECT NULL, title FROM issues WHERE id = ?1",
         // One that only came with a file says nothing by itself.
         TrashKind::Comment => {
-            "SELECT NULL, iif(trim(body) = '', coalesce((SELECT name FROM attachments
+            "SELECT NULL, iif(trim(body) = '', coalesce((SELECT iif(emptied_at IS NULL, name,
+                 'a file that was removed for good') FROM attachments
                  WHERE id = attachment_id), ''), body) FROM comments WHERE id = ?1"
         }
         TrashKind::File => "SELECT NULL, name FROM attachments WHERE id = ?1",
@@ -166,19 +164,20 @@ fn title(conn: &Connection, one: &Binned) -> Result<String, CoreError> {
     })
 }
 
-/// Who put each thing there last, by its kind and the number of its row.
-type ByWhom = HashMap<(TrashKind, i64), String>;
+/// Each thing's last way into the trash, by its kind and the number of its row: the number of
+/// its line in the history, and who did it.
+pub(crate) type WentThere = HashMap<(TrashKind, i64), (i64, String)>;
 
-fn who_put_it_there(conn: &Connection) -> Result<ByWhom, CoreError> {
+pub(crate) fn who_put_it_there(conn: &Connection) -> Result<WentThere, CoreError> {
     // As the index has it, so that no other event is read.
     let mut statement = conn.prepare(
-        "SELECT kind, issue_id, before, actor FROM events
+        "SELECT kind, issue_id, before, actor, id FROM events
          WHERE kind IN ('attachment.trash', 'brain.trash', 'chat.trash', 'comment.trash',
              'issue.trash', 'label.trash', 'project.trash', 'team.trash')
          ORDER BY id",
     )?;
     let mut rows = statement.query([])?;
-    let mut by = ByWhom::new();
+    let mut by = WentThere::new();
     while let Some(row) = rows.next()? {
         let of: String = row.get(0)?;
         let of = of.trim_end_matches(".trash");
@@ -196,7 +195,7 @@ fn who_put_it_there(conn: &Connection) -> Result<ByWhom, CoreError> {
             }
         };
         if let Some(id) = id {
-            by.insert((kind, id), row.get(3)?);
+            by.insert((kind, id), (row.get(4)?, row.get(3)?));
         }
     }
     Ok(by)
@@ -228,7 +227,11 @@ impl Found {
     }
 }
 
-fn of_kind(conn: &Connection, kind: TrashKind, by: &ByWhom) -> Result<Vec<TrashItem>, CoreError> {
+fn of_kind(
+    conn: &Connection,
+    kind: TrashKind,
+    by: &WentThere,
+) -> Result<Vec<TrashItem>, CoreError> {
     let (columns, more) = match kind {
         TrashKind::Issue => (
             "NULL, NULL, NULL, NULL, it.outside",
@@ -263,13 +266,14 @@ fn of_kind(conn: &Connection, kind: TrashKind, by: &ByWhom) -> Result<Vec<TrashI
     for one in found {
         let binned = Binned::numbered(conn, kind, one.id)?;
         // Nobody can tell for what an older version of Nonlinear put there.
-        let who = by.get(&(kind, one.id)).cloned();
+        let (event, who) = by.get(&(kind, one.id)).cloned().unzip();
         items.push(TrashItem {
             kind,
             id: shown_id(conn, &binned)?,
             title: title(conn, &binned)?,
             by: shown(conn, who.unwrap_or_else(|| "system".into()))?,
             at: one.at,
+            event: event.unwrap_or_default(),
             holds: holds(conn, kind, one.id, true)?,
             on: one.on.map(|issue| issue_name(conn, issue)).transpose()?,
             author: one.author.map(|who| shown(conn, who)).transpose()?,
@@ -385,6 +389,7 @@ fn holds(
             comments: r.get(5)?,
             facts: r.get(6)?,
             messages: 0,
+            folder: None,
         })
     })?;
     if kind == TrashKind::Issue {

@@ -34,6 +34,10 @@ function ForLinks({ children }: { children: ReactNode }) {
 /** Whoever goes to where they are makes no step: one step back has to lead away. */
 const isHere = (address: string) => address === window.location.pathname + window.location.search
 
+/** Whether the window is at this address now, or at one below it: `/project/3` also for its
+    settings. For what happens long after a press, when somebody may be somewhere else. */
+export const isAt = (address: string) => `${window.location.pathname}/`.startsWith(`${address}/`)
+
 /** In its plain form the router goes at once, and gives nothing back. It would give a promise
     if it had loaders to wait for, and it has none here. */
 function settle(going: void | Promise<void>) {
@@ -71,6 +75,10 @@ export function readEntry(name: string): unknown {
   if (typeof state !== 'object' || state === null) return undefined
   return (state as Record<string, unknown>)[name]
 }
+
+/** The entry that the window is at. `useAddress` says which one was drawn, and that comes a
+    moment later. */
+export const entryNow = () => readEntry('key') ?? 'default'
 
 /** Keeps a small value on the current history entry without making a new step or disturbing
     the router's own keys (`idx`, `key`, `usr`). */
@@ -131,6 +139,31 @@ export function find(screens: readonly Built[], path: string): { screen: Built; 
 /** The choices of a screen that something else stands over, such as "New issue": the address
     is the other one's then, and the screen below stays as it was. */
 export const ChoicesBelow = createContext<string | undefined>(undefined)
+
+/** Words that belong to the address of a screen, such as what is searched for. As a choice they
+    are no step of their own. Give them once nobody types for a moment, and not with each letter:
+    WebKit takes only so many addresses in a while. */
+export function useWords(name: string): [string, (to: string) => void] {
+  const below = use(ChoicesBelow)
+  const [inAddress, setAll] = useSearchParams()
+  const words = (below === undefined ? inAddress : new URLSearchParams(below)).get(name) ?? ''
+  const set = useCallback(
+    (to: string) => {
+      if (below !== undefined) return
+      setAll(
+        (before) => {
+          const next = new URLSearchParams(before)
+          if (to === '') next.delete(name)
+          else next.set(name, to)
+          return next
+        },
+        { replace: true },
+      )
+    },
+    [setAll, name, below],
+  )
+  return [words, set]
+}
 
 /** A choice of a view that belongs to its address: which tab, how it is grouped. Whoever opens
     the same address sees the same. It stands behind the `?`, and the usual one isn't written.

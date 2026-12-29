@@ -18,10 +18,10 @@ export interface PlansProps {
   /** The IDs of those that are being asked just now. */
   asking: readonly string[]
   /** Asks one again, or all of them. All: every one that can be asked, but not one that
-      Nonlinear has stopped asking. */
-  onAsk: (account?: string) => void
-  /** Leads to "AI accounts". */
-  accountsHref: string
+      Nonlinear has stopped asking. Without it there is no button: nobody can be asked yet. */
+  onAsk?: ((account?: string) => void) | undefined
+  /** Leads to "AI accounts". Without it nothing does: that page isn't there yet. */
+  accountsHref?: string | undefined
   /** Opens a list with these issues. `title` says what they have in common. */
   onShowIssues: (issues: string[], title: string) => void
   /** Why nothing can be asked now. */
@@ -43,7 +43,7 @@ export function Plans({ accounts, asking, onAsk, accountsHref, onShowIssues, off
   if (accounts.length === 0) {
     return (
       <section aria-label="How full your plans are">
-        <Empty title="No AI account is here yet" actions={<Button href={accountsHref}>Look at AI accounts</Button>}>
+        <Empty title="No AI account is here yet" actions={accountsHref !== undefined && <Button href={accountsHref}>Look at AI accounts</Button>}>
           As soon as one is, this says how much of its plan is left.
         </Empty>
       </section>
@@ -63,14 +63,16 @@ export function Plans({ accounts, asking, onAsk, accountsHref, onShowIssues, off
         </p>
         <span className="usage-asked">
           {isTogether && <span>Asked <Ago at={oldest} />.</span>}
-          <Button
-            look="text"
-            off={off ?? (early === '' ? undefined : early)}
-            isPending={asked.length > 0 && asked.every(({ id }) => asking.includes(id))}
-            onPress={() => { onAsk() }}
-          >
-            Ask again
-          </Button>
+          {onAsk && (
+            <Button
+              look="text"
+              off={off ?? (early === '' ? undefined : early)}
+              isPending={asked.length > 0 && asked.every(({ id }) => asking.includes(id))}
+              onPress={() => { onAsk() }}
+            >
+              Ask again
+            </Button>
+          )}
         </span>
       </div>
       <ul className="plans">
@@ -80,7 +82,7 @@ export function Plans({ accounts, asking, onAsk, accountsHref, onShowIssues, off
             account={account}
             isAsking={asking.includes(account.id)}
             saysWhen={!isTogether}
-            onAsk={() => { onAsk(account.id) }}
+            onAsk={onAsk && (() => { onAsk(account.id) })}
             accountsHref={accountsHref}
             onShowIssues={onShowIssues}
             off={off}
@@ -104,7 +106,7 @@ interface AccountProps extends Pick<PlansProps, 'accountsHref' | 'onShowIssues' 
   isAsking: boolean
   /** Its own time stands at it, because the accounts didn't answer together. */
   saysWhen: boolean
-  onAsk: () => void
+  onAsk: (() => void) | undefined
 }
 
 function Account({ account, isAsking, saysWhen, onAsk, accountsHref, onShowIssues, off }: AccountProps) {
@@ -114,7 +116,7 @@ function Account({ account, isAsking, saysWhen, onAsk, accountsHref, onShowIssue
   const early = useClock((now) => tooEarly([account], now))
   // It goes when the account answers. Then its line has the focus. With another kind of answer it
   // is another button: after one that used a model, it takes from the plan.
-  const again = (
+  const again = onAsk && (
     <Goes key={answer.kind} to={line}>
       <Button look="text" off={off ?? (early === '' ? undefined : early)} isPending={isAsking} label={`Ask again: ${name}`} onPress={onAsk}>Ask again</Button>
     </Goes>
@@ -156,7 +158,7 @@ function Answer({ account, again, accountsHref, onShowIssues }: AnswerProps) {
       return (
         <>
           <Said icon="away" look="prog" more={again}>Didn’t answer <AtTime at={answer.at} /></Said>
-          <p>It may not be signed in any more. <TextLink look="words" href={accountsHref}>Look at AI accounts</TextLink></p>
+          <p>It may not be signed in any more.{accountsHref !== undefined && <> <TextLink look="words" href={accountsHref}>Look at AI accounts</TextLink></>}</p>
           <Before last={answer.last} />
         </>
       )
@@ -187,8 +189,8 @@ function Answer({ account, again, accountsHref, onShowIssues }: AnswerProps) {
         <>
           <Said icon="key" look="stuck">Runs on a paid key</Said>
           <p>
-            So there is no limit to show, and each request costs money.{' '}
-            <TextLink look="words" href={accountsHref}>Sign in with your plan</TextLink>
+            So there is no limit to show, and each request costs money.
+            {accountsHref !== undefined && <> <TextLink look="words" href={accountsHref}>Sign in with your plan</TextLink></>}
           </p>
         </>
       )

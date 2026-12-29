@@ -1,19 +1,20 @@
+import { AWAY, ONLY_HERE } from '../parts/away.ts'
+
 // What the store, the carrier and the window's net for what isn't saved say by themselves:
 // the one place for it. Everything else that a person reads about a change is the server's own
 // sentence.
 
 export const words = {
   /** For `off`. */
-  notWhileAway: 'Not while Nonlinear doesn’t answer',
+  notWhileAway: AWAY,
   notInABackup: 'Not in a backup that you only look into',
   notInThisWindow: 'Not in this window. Open a new one',
   notYet: 'Not before everything is here',
 
   mayAlready: 'The earlier change may already be saved. Check first, then press again to send the new one.',
-  onlyHere: 'Kept only in this window until Nonlinear answers.',
+  onlyHere: ONLY_HERE,
   saving: 'Saving…',
-  /** Nonlinear is there, and has given no answer about this one. */
-  notTakenYet: 'Nonlinear hasn’t taken this yet. It is kept in this window and tried again.',
+  notTakenYet: 'Nonlinear hasn’t said whether this was saved. This window keeps it and tries again.',
   /** Nonlinear was started again, and this window's key is no good any more. */
   over: 'This is only in this window, and it can’t be saved from here. Copy it before you close the window.',
   /** The same, of something that had been sent. */
@@ -27,9 +28,13 @@ export const words = {
   /** The same of an answer about a folder. It names that by a number, which can be another one's in
       other data. */
   otherFolder:
-    'Nonlinear works with other data now, such as from a backup, so this answer wasn’t saved there. Let it go, and look at “Names in folders”. If the folder is there, you can answer again.',
+    'Nonlinear works with other data now, such as from a backup, so this answer wasn’t saved there. Let it go and look under “Waiting on you”. If the question is there, you can answer again.',
+  /** Of an undo whose change was made before the owner went back to a backup. */
+  notInThisData: 'Nonlinear works with other data now, such as from a backup. Look in the history whether that change is there.',
   unsureOnce: 'Nonlinear stopped answering before it said whether that worked. Look before you try again.',
   away: 'Nonlinear doesn’t answer, so nothing was done. Try again when it is back.',
+  /** Of one question of a screen. All else goes on. */
+  noAnswerToThis: 'There is no answer to this yet. Nonlinear is asked again by itself.',
   /** For the first screen, where nobody did anything, and the window goes on asking. */
   notThereYet: 'Nonlinear doesn’t answer yet. This window keeps asking, so there is nothing to do but wait.',
   /** What is left of a change after somebody chose anew what the no was about. */

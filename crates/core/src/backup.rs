@@ -14,14 +14,15 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::backup_files::{Lacking, tell_of_files};
 use crate::backup_keep::{
     BACKUPS, no_longer_needed, snapshots_in, take_away_emptied, take_away_old, time_and_number,
+    waits_for_the_clock,
 };
 use crate::backup_known::SECOND_COPIED;
 use crate::backup_let_go::{BackupFolder, LetGo, Meddle, take_back};
 use crate::backup_make::{DATABASE, Made, Order, copy_file, is_sound, make};
 use crate::backup_needs::Known;
 use crate::backup_notices::{
-    self as notices, DAMAGED, DAY, FAILED, NO_SECOND, NOT_COPIED, UNREACHABLE, no_longer_applies,
-    raise, told_otherwise, works_again,
+    self as notices, DAMAGED, DAY, FAILED, JUMPED, NO_SECOND, NOT_COPIED, UNREACHABLE,
+    no_longer_applies, raise, told_otherwise, works_again,
 };
 use crate::backup_second::{Choice, explain, kept_choice};
 use crate::error::{ToGoBackTo, about_path, damaged, is_damaged};
@@ -588,8 +589,9 @@ impl Store {
             tx.conn.execute(
                 "INSERT INTO settings(key, value) VALUES(?1, ?2)
                  ON CONFLICT(key) DO UPDATE SET value = excluded.value
-                 WHERE CAST(settings.value AS INTEGER) < CAST(excluded.value AS INTEGER)",
-                params![SECOND_COPIED, at.to_string()],
+                 WHERE CAST(settings.value AS INTEGER) < CAST(excluded.value AS INTEGER)
+                    OR CAST(settings.value AS INTEGER) > ?3",
+                params![SECOND_COPIED, at.to_string(), tx.now],
             )?;
             Ok(())
         })
@@ -762,7 +764,17 @@ impl Store {
         choice: Option<&Choice>,
         second: Second,
     ) -> Result<(), CoreError> {
+        let times: Option<Vec<Ms>> = snapshots_in(&self.backups())
+            .ok()
+            .map(|there| there.into_iter().map(|snapshot| snapshot.at).collect());
         let told = self.write(&SYSTEM, "backup.told", &(), |tx| {
+            if let Some(times) = &times {
+                if waits_for_the_clock(times, now) {
+                    raise(tx, &JUMPED, &JUMPED.text())?;
+                } else {
+                    no_longer_applies(tx, &JUMPED)?;
+                }
+            }
             // Another choice has closed what was open about the one before. What
             // came of that concerns nobody any more, and the next backup speaks
             // for the new one.
@@ -881,19 +893,16 @@ impl Store {
 /// since its newest copy, or since it was chosen if that was later or there never was a
 /// copy. If neither is known, it counts as long, and the owner is told at once.
 fn is_away_for_long(conn: &Connection, now: Ms) -> Result<bool, CoreError> {
-    let copied: Option<String> = conn
+    let copied = crate::backup_known::last_second_copy(conn, now)?;
+    // The latest choice by history, even after the clock was put back.
+    let chosen: Option<Ms> = conn
         .query_row(
-            "SELECT value FROM settings WHERE key = ?1",
-            [SECOND_COPIED],
+            "SELECT at FROM events WHERE kind = 'backup.second_folder' ORDER BY id DESC LIMIT 1",
+            [],
             |row| row.get(0),
         )
         .optional()?;
-    let copied = copied.and_then(|at| at.parse::<Ms>().ok());
-    let chosen: Option<Ms> = conn.query_row(
-        "SELECT max(at) FROM events WHERE kind = 'backup.second_folder'",
-        [],
-        |row| row.get(0),
-    )?;
+    let chosen = chosen.filter(|at| at.saturating_sub(now) <= DAY);
     Ok(match copied.max(chosen) {
         Some(since) => now.saturating_sub(since) > DAY,
         None => true,

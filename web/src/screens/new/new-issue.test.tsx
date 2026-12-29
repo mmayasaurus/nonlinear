@@ -22,5 +22,5 @@ test('New issue shows only the last size in a draft and keeps the newly picked s
   renderToStaticMarkup(<NewIssue {...props} />)
   expect.soft(picker.value).toEqual([1, 4])
   picker.onChange([1, 3, 4])
-  expect(onChange).toHaveBeenCalledWith({ ...draft, labels: [1, 3] })
+  expect(onChange).toHaveBeenCalledWith({ ...draft, labels: [1, 3] }, expect.objectContaining({ title: draft.title }))
 })

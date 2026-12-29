@@ -6,12 +6,13 @@ import { Button, IconButton } from '../../parts/button.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
-import { Ask } from '../../parts/popup.tsx'
+import { useBelowToasts } from '../../parts/toast.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { ChangeMenu } from './change-menu.tsx'
-import { few, useAsked } from './claim-question.tsx'
+import { useAsked } from './claim-question.tsx'
 import { toFlagged } from './edits.ts'
 import type { Changing } from './rows.ts'
+import { claimsOf, TrashQuestion } from './trash-question.tsx'
 import type { Known } from './view.ts'
 import { Face, issues, listed, whoName } from './words.tsx'
 
@@ -43,13 +44,6 @@ const changes: { what: Changing; name: string; icon: IconName | ReactElement; ke
   { what: 'owners', name: 'Owner', icon: 'person', key: 'A' },
 ]
 
-/** Who has some of them, one after the other: "agent-a has TST-14". */
-function claimsOf(rows: readonly IssueRow[]) {
-  const by = new Map<string, string[]>()
-  for (const { id, claim } of rows) if (claim) by.set(claim.crew, [...(by.get(claim.crew) ?? []), id])
-  return [...by].map(([crew, ids]) => ({ crew, ids }))
-}
-
 /** The bar over several issues that are chosen. It says who has one of them before anything
     changes, and that it is asked first. So it stands in a `ClaimQuestion`. */
 export function SeveralBar(props: SeveralProps) {
@@ -61,6 +55,7 @@ function Bar({ rows, known, onTrash, onMove, onCopy, onNone, onGone, returnTo, o
   const box = useRef<HTMLDivElement>(null)
   /** A question about all of them hangs on this. */
   const bar = useRef<HTMLDivElement>(null)
+  useBelowToasts(box)
   const leave = useEffectEvent(onGone)
   useLayoutEffect(() => {
     const { current } = box
@@ -191,49 +186,18 @@ function Bar({ rows, known, onTrash, onMove, onCopy, onNone, onGone, returnTo, o
           }}
         />
       )}
-      <Ask
-        title={`Put ${issues(ids.length)} in the trash?`}
-        about={few(ids)}
+      <TrashQuestion
+        {...{ rows, known, off, returnTo }}
         anchor={trash}
         side="top end"
-        width={348}
         isOpen={isAsking}
-        returnTo={returnTo}
         onClose={() => {
           setIsAsking(false)
         }}
-        answers={
-          <>
-            <Button
-              look="primary"
-              off={off}
-              onPress={() => {
-                setIsAsking(false)
-                onTrash(ids)
-              }}
-            >
-              Put in the trash
-            </Button>
-            <Button
-              onPress={() => {
-                setIsAsking(false)
-              }}
-            >
-              Keep {them}
-            </Button>
-          </>
-        }
-      >
-        {claims.map((one) => (
-          <span key={one.crew} className="issue-several-claim">
-            <Face name={one.crew} known={known} size={22} />
-            <span>
-              <strong>{whoName(one.crew)} has {few(one.ids)}.</strong> {one.ids.length > 1 ? 'Its claims end' : 'Its claim ends'}, and {whoName(one.crew)} is told at its next step.
-            </span>
-          </span>
-        ))}
-        <span className="issue-several-back">You can take {them} out of the trash again.</span>
-      </Ask>
+        onYes={() => {
+          onTrash(ids)
+        }}
+      />
     </div>
   )
 }

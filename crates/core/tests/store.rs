@@ -581,7 +581,7 @@ fn nothing_is_saved_any_more_once_that_is_said() {
         assert!(matches!(refused, CoreError::Stopping), "{what}: {refused}");
         let said = refused.to_string();
         assert!(said.contains("is stopping"), "{what}: {said}");
-        assert!(said.contains("nothing was saved"), "{what}: {said}");
+        assert!(!said.contains("nothing was saved"), "{what}: {said}");
     }
     // A backup is a file of its own. It counts, and only says nothing in here.
     let made = b.store.back_up().unwrap();
@@ -735,7 +735,12 @@ fn nothing_new_begins_where_there_was_a_database() {
         conn.execute_batch("PRAGMA page_size = 4096; VACUUM")
             .unwrap();
     };
-    for make in [None, Some(empty), Some(of_another), Some(only_begun)] {
+    for (make, foreign) in [
+        (None, false),
+        (Some(empty), false),
+        (Some(of_another), true),
+        (Some(only_begun), false),
+    ] {
         let dir = TempDir::new().unwrap();
         let folder = dir.path().join("data");
         fs::create_dir(&folder).unwrap();
@@ -747,13 +752,31 @@ fn nothing_new_begins_where_there_was_a_database() {
         for _ in 0..2 {
             let e = open(&folder).unwrap_err();
             assert!(
-                matches!(&e, CoreError::CantUse { why, .. } if *why == CantUse::NothingThere),
+                matches!(
+                    &e,
+                    CoreError::CantUse {
+                        why: CantUse::NothingThere,
+                        ..
+                    }
+                ),
                 "{e}"
             );
             let place = fs::canonicalize(&folder).unwrap();
             stands_alone(&e.to_string(), place.to_str().unwrap());
             assert!(fs::read(&database).ok() == before);
             assert_eq!(inside(&folder).len(), 1 + usize::from(before.is_some()));
+        }
+        if foreign {
+            // A foreign database is refused even when starting fresh, untouched.
+            let e = Store::open(Home::open(&folder).unwrap(), Arc::new(SystemClock))
+                .err()
+                .expect("a foreign database is refused");
+            assert!(
+                matches!(&e, CoreError::CantUse { why, .. } if *why == CantUse::OtherShape),
+                "{e}"
+            );
+            assert!(fs::read(&database).ok() == before);
+            continue;
         }
         // Whoever may begin does.
         Store::open(Home::open(&folder).unwrap(), Arc::new(SystemClock)).unwrap();
@@ -1166,6 +1189,32 @@ fn a_read_only_visitor_cannot_change_anything() {
     let e = b.store.write(&ctx, "note", &(), add_note).unwrap_err();
     assert!(matches!(e, CoreError::Forbidden(_)), "{e}");
     assert_eq!(count(&b, "brain"), 0);
+}
+
+/// The page gets each number exactly only up to 2 to the power of 53. And after the highest one
+/// that SQLite knows, it would give out any other.
+#[test]
+fn no_line_of_the_history_has_a_number_that_the_page_cant_tell_apart() {
+    let b = Bench::empty();
+    let line = |id: i64| {
+        let sql = "INSERT INTO events(id, at, actor, kind, before, after)
+                   VALUES(?1, 0, 'owner', 'x', 'null', 'null')";
+        let added = |conn: &mut Connection| {
+            let transaction = conn.transaction()?;
+            Ok(transaction.execute(sql, [id]).is_ok())
+        };
+        b.store.with_writer(added).unwrap()
+    };
+    let last = (1 << 53) - 1;
+    for (id, fits) in [
+        (1, true),
+        (last, true),
+        (last + 1, false),
+        (i64::MAX, false),
+        (0, false),
+    ] {
+        assert_eq!(line(id), fits, "{id}");
+    }
 }
 
 #[test]
@@ -1603,7 +1652,10 @@ fn history_cannot_be_replaced_even_with_recursive_triggers_off() {
     // there would get every ordinary event refused, so there can't be one.
     for (id, refused_as) in [
         (1, "history can not be changed"),
-        (-1, "CHECK constraint failed: id > 0"),
+        (
+            -1,
+            "CHECK constraint failed: id BETWEEN 1 AND 9007199254740991",
+        ),
     ] {
         let refusal = b
             .store
@@ -1626,4 +1678,68 @@ fn history_cannot_be_replaced_even_with_recursive_triggers_off() {
         .unwrap();
     assert_eq!(first, "brain.add");
     assert_eq!(count(&b, "events"), 3);
+}
+
+/// The answer was saved by a version that said less in it. The request was carried out all the
+/// same, and whoever repeats it hears that.
+#[test]
+fn an_answer_of_an_older_form_isnt_called_a_failure() {
+    #[derive(Debug, serde::Serialize, serde::Deserialize)]
+    struct Newer {
+        id: i64,
+        said_since: String,
+    }
+    let b = Bench::empty();
+    let ctx = owner_ctx();
+    b.store
+        .write(&ctx, "note", &(), |tx| Ok(json!({ "id": add_note(tx)? })))
+        .unwrap();
+    let again = b.store.write(&ctx, "note", &(), |tx| {
+        Ok(Newer {
+            id: add_note(tx)?,
+            said_since: String::new(),
+        })
+    });
+    assert_eq!(count(&b, "brain"), 1);
+    let e = again.unwrap_err();
+    assert!(matches!(e, CoreError::AlreadyDone(_)), "{e}");
+    assert!(!e.to_string().contains("nothing was saved"));
+    let earlier: Value = b
+        .store
+        .write(&ctx, "note", &(), |_| panic!("repeated"))
+        .unwrap();
+    assert_eq!(earlier["id"], 1);
+}
+
+#[test]
+fn a_repeat_can_fail_before_the_first_answer_is_looked_up() {
+    let b = Bench::empty();
+    let ctx = owner_ctx();
+    b.store.write(&ctx, "note", &(), add_note).unwrap();
+    b.store
+        .with_writer(|conn| Ok(conn.pragma_update(None, "query_only", true)?))
+        .unwrap();
+    let e = b.store.write(&ctx, "note", &(), add_note).unwrap_err();
+    assert!(!e.to_string().contains("nothing was saved"), "{e}");
+    assert_eq!(count(&b, "brain"), 1);
+}
+
+#[test]
+fn a_reply_that_cant_be_looked_up_says_nothing_about_the_save() {
+    let b = Bench::empty();
+    let ctx = owner_ctx();
+    b.store.write(&ctx, "note", &(), add_note).unwrap();
+    b.store
+        .write(&owner_ctx(), "seed", &(), |tx| {
+            tx.conn.execute(
+                "UPDATE requests SET reply = CAST(x'80' AS TEXT) WHERE op = 'note'",
+                [],
+            )?;
+            tx.event("seed", None, Value::Null, Value::Null)
+        })
+        .unwrap();
+    let e = b.store.write(&ctx, "note", &(), add_note).unwrap_err();
+    assert!(!e.to_string().contains("nothing was saved"), "{e}");
+    assert!(matches!(e, CoreError::AlreadyDone(_)), "{e}");
+    assert_eq!(count(&b, "brain"), 1);
 }

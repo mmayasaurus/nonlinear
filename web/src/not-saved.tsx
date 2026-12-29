@@ -65,7 +65,7 @@ export function NotSaved() {
         asked.add(one.key)
         const about = store.basics()
         // It stays until somebody has read it: nothing else in the window says it.
-        if (about) toast({ text: words.isNotSaved(nameOfChange(one.op, about)), note: one.says, wrong: true, stays: true })
+        if (about) toast({ text: words.isNotSaved(nameOfChange(one.op, about, store.calledNow)), note: one.says, wrong: true, stays: true })
         one.drop()
       }
       // Somebody has changed the same just before. That is asked at once, if nothing else is
@@ -91,7 +91,7 @@ export function NotSaved() {
         const op = { edit: [{ what, changes: [{ field, from: null, to: text }] }] }
         toast({
           text: words.putAway,
-          ...(about && { note: words.itWas(nameOfChange(op, about)) }),
+          ...(about && { note: words.itWas(nameOfChange(op, about, store.calledNow)) }),
           stays: true,
           action: { name: words.undo, icon: 'undo', onPress: undo },
         })
@@ -148,7 +148,7 @@ export function NotSaved() {
         onClose={close}
         lines={[...deciding, ...waiting].map((one) => ({
           id: one.key,
-          what: nameOfChange(one.op, basics),
+          what: nameOfChange(one.op, basics, store.calledNow),
           ...(one.before !== undefined && { before: one.before }),
           says: one.says,
           texts: writtenIn(one.op).map(({ key, text }) => ({ name: nameOfKey(key), text })),
@@ -157,7 +157,7 @@ export function NotSaved() {
             onDrop: () => {
               const undo = one.drop()
               toast({
-                text: words.wasLetGo(nameOfChange(one.op, basics)),
+                text: words.wasLetGo(nameOfChange(one.op, basics, store.calledNow)),
                 note: one.mayBeDone ? words.mayBeSaved : words.wontBeSaved,
                 action: {
                   name: words.undo,
@@ -186,10 +186,11 @@ export function NotSaved() {
 
 /** `until`: what stands there until the question can be asked. `byItself`: nobody asked for it. */
 function Clash({ one, onClose, until, byItself }: { one: Clashing; onClose: () => void; until: React.ReactNode; byItself: boolean }) {
+  const store = useStore()
   // The thing that the conflict is about: a call can change the same field of several.
   const what = one.both.what ?? changesOf(one.op).find(({ change }) => change.field === one.both.field)?.what
   return what && 'issue' in what ? (
-    <ClashOnIssue one={one} id={what.issue} onClose={onClose} until={until} byItself={byItself} />
+    <ClashOnIssue one={one} id={store.calledNow(what.issue)} onClose={onClose} until={until} byItself={byItself} />
   ) : (
     <ClashElsewhere one={one} onClose={onClose} />
   )

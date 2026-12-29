@@ -69,6 +69,14 @@ fn until_come(what: &str, many: usize, come: impl Fn() -> usize) {
     }
 }
 
+/// The system ended the connection before the server had seen it.
+fn turned_away(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        ErrorKind::ConnectionReset | ErrorKind::BrokenPipe
+    )
+}
+
 /// What became of many calls at once, each of which was sent from a thread of its own
 /// on a `patient` connection.
 fn all_ended<T>(calls: Vec<JoinHandle<T>>) -> Vec<thread::Result<T>> {
@@ -211,6 +219,10 @@ impl Running {
 
     /// Sends a call on a connection that stays open after it.
     fn write_on(&self, stream: &mut TcpStream, key: &str, call: &[u8]) {
+        self.write_or_not(stream, key, call).unwrap();
+    }
+
+    fn write_or_not(&self, stream: &mut TcpStream, key: &str, call: &[u8]) -> io::Result<()> {
         let head = format!(
             "POST /v1/call HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {key}\r\n\
              Content-Length: {}\r\n\r\n",
@@ -218,7 +230,7 @@ impl Running {
             call.len()
         );
         // At once, or a sender that goes away would leave half of it.
-        stream.write_all(&[head.as_bytes(), call].concat()).unwrap();
+        stream.write_all(&[head.as_bytes(), call].concat())
     }
 
     /// The status of a call on a connection that stays open after it.
@@ -279,11 +291,16 @@ impl Drop for Running {
 }
 
 /// Reads an answer to its end. The body has its length said in these tests.
-fn answer(mut stream: impl Read) -> Answer {
+fn answer(stream: impl Read) -> Answer {
+    answer_or_not(stream).unwrap()
+}
+
+/// The same for whoever may be turned away before there is an answer.
+fn answer_or_not(mut stream: impl Read) -> io::Result<Answer> {
     let mut all = Vec::new();
     let mut piece = [0; 64 * 1024];
     let (end, length) = loop {
-        let read = stream.read(&mut piece).unwrap();
+        let read = stream.read(&mut piece)?;
         assert!(read > 0, "no answer: {}", String::from_utf8_lossy(&all));
         all.extend_from_slice(&piece[..read]);
         // What comes before the answer to a careful sender isn't the answer.
@@ -303,18 +320,18 @@ fn answer(mut stream: impl Read) -> Answer {
         break (end + 4, length);
     };
     while all.len() < end + length {
-        let read = stream.read(&mut piece).unwrap();
+        let read = stream.read(&mut piece)?;
         assert!(read > 0, "the answer was cut off");
         all.extend_from_slice(&piece[..read]);
     }
     let headers = String::from_utf8(all[..end].to_vec())
         .unwrap()
         .to_lowercase();
-    Answer {
+    Ok(Answer {
         status: headers[9..12].parse().unwrap(),
         body: all[end..end + length].to_vec(),
         headers,
-    }
+    })
 }
 
 fn sha(bytes: &[u8]) -> String {
@@ -584,6 +601,9 @@ fn more_calls_at_once_than_there_is_room_for_all_get_an_answer() {
     ] {
         let s = Arc::new(running(|_| ()));
         let all_ready = Arc::new(Barrier::new(many));
+        // Since macOS 27 a Mac turns away whoever comes while 128 wait already. Before, they waited
+        // outside. `non` asks again with the same request then, which is never done twice.
+        let may_be_turned_away = cfg!(target_os = "macos") && many > 128;
         let calls: Vec<_> = (0..many)
             .map(|turn| {
                 let (s, all_ready, mut op) = (s.clone(), all_ready.clone(), op.clone());
@@ -591,14 +611,27 @@ fn more_calls_at_once_than_there_is_room_for_all_get_an_answer() {
                     *title = json!(format!("Number {turn}"));
                 }
                 thread::spawn(move || {
+                    let call = s.call_as_json(&op);
+                    let ask = || -> io::Result<u16> {
+                        // It waits for its answer however long that takes, as a `patient` one does.
+                        let mut stream = TcpStream::connect(("127.0.0.1", s.port))?;
+                        if health_first {
+                            let head = "GET /v1/health HTTP/1.1\r\nHost: 127.0.0.1:";
+                            write!(stream, "{head}{}\r\n\r\n", s.port)?;
+                            assert_eq!(answer_or_not(&stream)?.status, 200);
+                        }
+                        s.write_or_not(&mut stream, &s.key, &call)?;
+                        Ok(answer_or_not(&stream)?.status)
+                    };
                     all_ready.wait();
-                    let mut stream = s.patient();
-                    if health_first {
-                        let head = "GET /v1/health HTTP/1.1\r\nHost: 127.0.0.1:";
-                        write!(stream, "{head}{}\r\n\r\n", s.port).unwrap();
-                        assert_eq!(answer(&stream).status, 200);
+                    loop {
+                        match ask() {
+                            Err(error) if may_be_turned_away && turned_away(&error) => {
+                                thread::sleep(Duration::from_millis(20));
+                            }
+                            asked => break asked.unwrap(),
+                        }
                     }
-                    s.ask_on(&mut stream, &s.key, &s.call_as_json(&op))
                 })
             })
             .collect();
@@ -928,13 +961,14 @@ fn every_yes_is_in_the_database_itself_once_it_has_stopped() {
         assert_eq!(s.call(&create).status, 200);
         let over = Arc::new(AtomicBool::new(false));
         let at_work: Vec<_> = (0..4)
-            .map(|_| {
+            .map(|writer| {
                 let (store, over) = (Arc::clone(&s.store), Arc::clone(&over));
                 thread::spawn(move || {
-                    let mut yes = 0;
+                    let mut yes = Vec::new();
                     while !over.load(Ordering::SeqCst) {
-                        match store.comment(&owner_ctx(), "TST-1", "Hello.") {
-                            Ok(_) => yes += 1,
+                        let body = format!("Comment {} from {writer}", yes.len());
+                        match store.comment(&owner_ctx(), "TST-1", &body) {
+                            Ok(id) => yes.push((id, body)),
                             Err(CoreError::Stopping) => break,
                             Err(error) => panic!("{error}"),
                         }
@@ -948,19 +982,27 @@ fn every_yes_is_in_the_database_itself_once_it_has_stopped() {
             let come: i64 = common::one(&s.store, count);
             usize::try_from(come).unwrap()
         });
-        s.stop().unwrap();
-        let log = fs::metadata(s.store.dir().join("nonlinear.db-wal")).unwrap();
-        over.store(true, Ordering::SeqCst);
-        let yes: i64 = at_work.into_iter().map(|one| one.join().unwrap()).sum();
-        assert_eq!(log.len(), 0, "{turn}: something was saved after that");
         let place = TempDir::new().unwrap();
         let alone = place.path().join("nonlinear.db");
+        s.stop().unwrap();
+        over.store(true, Ordering::SeqCst);
+        // A reader of the newest work can keep the log from being emptied.
+        // Copy just the database as soon as the server stops, before the store closes.
         fs::copy(s.store.dir().join("nonlinear.db"), &alone).unwrap();
-        let there: i64 = Connection::open(&alone)
-            .unwrap()
-            .query_row(count, [], |row| row.get(0))
+        let mut yes: Vec<_> = at_work
+            .into_iter()
+            .flat_map(|one| one.join().unwrap())
+            .collect();
+        yes.sort_unstable();
+        let db = Connection::open(&alone).unwrap();
+        let mut comments = db
+            .prepare("SELECT id, body FROM comments ORDER BY id")
             .unwrap();
-        assert_eq!(there, yes, "{turn}");
+        let rows = comments
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap();
+        let there: Vec<(i64, String)> = rows.collect::<Result<_, _>>().unwrap();
+        assert_eq!(there, yes, "{turn}: {:?}", s.lines.all());
     }
 }
 

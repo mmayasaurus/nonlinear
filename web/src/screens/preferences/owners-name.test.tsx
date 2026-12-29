@@ -8,8 +8,11 @@ import { NameChanged } from './name-changed.tsx'
 import { ABOUT, NAME, useOwnersName } from './owners-name.ts'
 
 let store: Store
+let notNow: string | undefined
 beforeEach(() => {
   store = new Store(new Listed([]))
+  notNow = undefined
+  vi.spyOn(store, 'notNow').mockImplementation(() => notNow)
 })
 afterEach(() => { store.close() })
 
@@ -23,6 +26,26 @@ vi.mock('../../store/hooks.tsx', () => ({
     state: 'changed', both: { now: 'Kept' }, drop: () => undefined,
   }],
 }))
+
+const undoing = { sent: vi.fn((answer: Promise<unknown>) => { answer.catch(() => undefined) }), noted: vi.fn() }
+vi.mock('../shell/undoing.tsx', () => ({ useUndoing: () => undoing }))
+
+test('⌘Z waits for a new name, and knows it then', () => {
+  const sent = vi.spyOn(store, 'send')
+  undoing.sent.mockClear()
+  undoing.noted.mockClear()
+  function Field() {
+    const { writing } = useOwnersName(true)
+    writing.onChange('Skipper')
+    writing.saveShown()
+    return null
+  }
+  renderToStaticMarkup(<Field />)
+  expect(undoing.sent).toHaveBeenCalledExactlyOnceWith(expect.any(Promise))
+  expect(undoing.noted).not.toHaveBeenCalled()
+  sent.mock.calls[0]?.[1]?.([7], 'whoami')
+  expect(undoing.noted).toHaveBeenCalledExactlyOnceWith([7], [], 'Your name was changed.')
+})
 
 test('Undo leaves a newer name in the field and shows the one put away', () => {
   store.write(ABOUT, NAME, 'Earlier')
@@ -65,10 +88,32 @@ test('leaving still saves what was typed here while the previous name was on its
     writing.onChange('First')
     writing.saveShown()
     writing.onChange('Second')
-    sent.mock.calls[0]?.[1]?.(undefined)
+    sent.mock.calls[0]?.[1]?.(undefined, 'whoami')
     expect(store.drafts(ABOUT).drafts[NAME]).toEqual({ text: 'Second', from: 'First' })
     leave()
     expect(sent).toHaveBeenLastCalledWith({ owner: { call_owner: { name: 'Second', from: 'First' } } }, expect.any(Function))
+    return null
+  }
+  renderToStaticMarkup(<Field />)
+})
+
+test('whoever goes back to an earlier name while a later one is on its way keeps it in the field', () => {
+  const sent = vi.spyOn(store, 'send')
+  function Field() {
+    const { writing, leave } = useOwnersName(true)
+    writing.onChange('First')
+    writing.saveShown()
+    writing.onChange('Second')
+    writing.saveShown()
+    writing.onChange('First')
+    sent.mock.calls[0]?.[1]?.(undefined, 'whoami')
+    expect(store.drafts(ABOUT).drafts[NAME]?.text).toBe('First')
+    sent.mock.calls[1]?.[1]?.(undefined, 'whoami')
+    expect(store.drafts(ABOUT).drafts[NAME]).toEqual({ text: 'First', from: 'Second' })
+    // It was typed here, so leaving the field saves it.
+    store.unsaved()[0]?.drop()
+    leave()
+    expect(sent).toHaveBeenLastCalledWith({ owner: { call_owner: { name: 'First', from: 'Second' } } }, expect.any(Function))
     return null
   }
   renderToStaticMarkup(<Field />)
@@ -92,3 +137,23 @@ for (const [text, from] of [['More', ''], ['Here', 'Changed']] as const) {
     renderToStaticMarkup(<Field />)
   })
 }
+
+test('while nothing can be changed no name is sent, and it is still what was typed here afterwards', () => {
+  const sent = vi.spyOn(store, 'send')
+  function Field() {
+    const { writing, leave, save } = useOwnersName(true)
+    writing.onChange('Here')
+    notNow = 'Not while Nonlinear doesn’t answer'
+    writing.saveShown()
+    writing.saveTyped()
+    leave()
+    save(() => { throw new Error('It isn’t saved.') })
+    expect(sent).not.toHaveBeenCalled()
+    expect(store.drafts(ABOUT).drafts[NAME]).toEqual({ text: 'Here', from: '' })
+    notNow = undefined
+    leave()
+    expect(sent).toHaveBeenCalledExactlyOnceWith({ owner: { call_owner: { name: 'Here', from: null } } }, expect.any(Function))
+    return null
+  }
+  renderToStaticMarkup(<Field />)
+})

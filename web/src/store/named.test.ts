@@ -31,6 +31,7 @@ test('what was said about names in folders has a name that tells the two apart',
 })
 
 test('what a change is about, in words', () => {
+  expect(name({ owner: { empty_trash: [{ kind: 'issue', id: 'TST-1', event: 10 }] } })).toBe('Emptying the trash')
   expect(name({ edit: [issue('TST-1', 'priority')] })).toBe('The priority of TST-1')
   expect(name({ edit: [issue('TST-1', 'title', 'description')] })).toBe('The title and the description of TST-1')
   expect(name({ edit: [issue('TST-1', 'title', 'priority', 'estimate')] })).toBe('3 changes to TST-1')
@@ -42,6 +43,12 @@ test('what a change is about, in words', () => {
   expect(name({ edit: [{ what: { project: 8 }, changes: [{ field: 'goal', from: '', to: 'x' }] }] })).toBe(
     'The goal of a project',
   )
+  const ofLine = (field: 'text' | 'checked_by' | 'check_again_on') => name({ edit: [{ what: { fact: 4 }, changes: [{ field, from: null, to: null }] }] })
+  expect(ofLine('text')).toBe('The text of a line of the shared brain')
+  expect(ofLine('checked_by')).toBe('The last check of a line of the shared brain')
+  expect(ofLine('check_again_on')).toBe('The day of the next check of a line of the shared brain')
+  expect(name({ edit: [{ what: { project: 7 }, changes: [{ field: 'agreement', from: '', to: 'x' }] }] })).toBe('The text “How to work here” of The window')
+  expect(name({ learn: { kind: 'rule', text: 'x', source: null, project: 7 } })).toBe('A new line of the shared brain')
   expect(name({ owner: { place: { id: 'TST-3', from: 1, status: 2, after: null, had: null } } })).toBe('The status of TST-3')
   expect(name({ comment: { id: 'TST-1', body: 'x' } })).toBe('A comment on TST-1')
   expect(name({ owner: { move_to_team: { ids: ['TST-1'], team: 'ABC', had: {} } } })).toBe('The move to ABC')
@@ -56,6 +63,12 @@ test('what a change is about, in words', () => {
     'The stuck mark of TST-14',
   )
   expect(name({ window: { set_pref: { key: 'look.theme', value: 'indigo' } } })).toBe('One of your settings')
+  const ofNew = (part: string, text: string | null) =>
+    name({ window: { set_draft: { key: `draft.new-1.${part}`, there: null, value: text === null ? null : { from: '', text } } } })
+  expect(['title', 'description', 'done_means', 'picks'].map((part) => ofNew(part, 'x'))).toEqual([
+    'The title of a new issue', 'The description of a new issue', 'What done means for a new issue', 'What you picked for a new issue',
+  ])
+  expect(ofNew('title', null)).toBe('Putting away the title of a new issue')
 })
 
 test('whatever somebody wrote is found in a call, and nothing else is', () => {
@@ -90,7 +103,7 @@ test('whatever somebody wrote is found in a call, and nothing else is', () => {
   expect(texts({ owner: { trash: [{ kind: 'issue', id: 'TST-1', held_by: { crew: 'agent-a', since: 1 } }] } })).toEqual([])
   expect(texts({ owner: { join_labels: { from: 1, into: 2, seen: 'a1b2' } } })).toEqual([])
   expect(texts({ owner: { put_back: [{ kind: 'label', id: '7' }] } })).toEqual([])
-  expect(texts({ owner: { empty_trash: [{ kind: 'issue', id: 'TST-1', at: 5 }] } })).toEqual([])
+  expect(texts({ owner: { empty_trash: [{ kind: 'issue', id: 'TST-1', event: 5 }] } })).toEqual([])
   // One issue with what it waits for: its changes are found as those of an edit are.
   const withTies = { edit_issue: { id: 'TST-1', changes: [{ field: 'title' as const, from: 'Old', to: 'New' }], blocked_by: ['TST-2'], not_blocked_by: [] } }
   for (const key of ['related', 'not_related', 'duplicate', 'not_duplicate']) {

@@ -41,9 +41,8 @@ export function sortWaiting(asks: readonly AskView[], checks: readonly IssueView
   return all
 }
 
-/** How many things need the owner: the number in the sidebar, on the icon and in the menu bar.
-    All of them take it from here, so that it is the same everywhere. An answer that an agent
-    passed on isn't in it. */
+/** How many things need the owner. An answer that an agent passed on isn't in it. The window
+    itself takes the number from ./what-waits.ts: this is for the page with made-up things. */
 export function countWaiting(asks: readonly AskView[], checks: readonly IssueView[]): number {
   return asks.filter((ask) => ask.answered_at === null).length + checks.length
 }
@@ -87,6 +86,9 @@ export function nextWaiting(order: readonly WaitingThing[], after: string): stri
   const at = order.findIndex(({ key }) => key === after)
   return [...order.slice(at + 1), ...order.slice(0, Math.max(at, 0)).reverse()].find((one) => one.key !== after && waits(one))?.key
 }
+
+/** The owner's answer to a notice, which only closes it. */
+export const CLOSED = 'You closed it.'
 
 /** A notice in two parts: what happened, which is its first sentence, and what to do. */
 export function noticeOf(text: string): { what: string; advice: string } {

@@ -14,7 +14,7 @@ use crate::backup_make::{Checked, DATABASE, copy_file, new_file, random_ending};
 use crate::backup_opened::{Made, take_what_nonlinear_put};
 use crate::backup_second::is_own;
 use crate::error::about_path;
-use crate::files::{StoredFile, cant_look, copy_kept, kept_at, look, write_failed};
+use crate::files::{Of, StoredFile, cant_look, copy_kept, kept_at, look, write_failed};
 use crate::home::{is_inside, outside, real_data_folder, resolve};
 use crate::sizes::{DATA_FOLDER, ONE_BACKUP, PATH, at_most, leaves_room};
 use crate::store::{newest_version, sync_folder};
@@ -338,6 +338,18 @@ fn checked(db: &Path, snapshot: &Path, what_for: For) -> Result<Checked, CoreErr
             snapshot,
         )));
     }
+    // It couldn't be opened once it was back.
+    if !copy.is_as_made()? {
+        return Err(CoreError::Invalid(about_path(
+            &format!(
+                "The backup in the folder below isn't built the way this version of Nonlinear \
+                 builds its database, so nothing was {}. A version from before the first release \
+                 made it, or another program changed it. Choose another backup.",
+                what_for.done()
+            ),
+            snapshot,
+        )));
+    }
     Ok(copy)
 }
 
@@ -421,7 +433,7 @@ fn copy_files(
                     .map_err(|e| write_failed(build, e))?;
             }
             whole.insert(&file.sha);
-        } else if last != Some(file.of) {
+        } else if last != Some(file.of) && file.of != Of::MaybeDraft {
             // The versions of one attachment come one after another, and so do the files
             // of one chat.
             last = Some(file.of);

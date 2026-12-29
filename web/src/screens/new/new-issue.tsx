@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { Heading } from 'react-aria-components/Dialog'
+import { FileTrigger } from 'react-aria-components/FileTrigger'
+import { InputContext } from 'react-aria-components/Input'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside, LabelDot, priorities, PriorityMark, priorityName, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
@@ -23,7 +25,8 @@ import { Title } from '../../parts/title.tsx'
 import type { Basics } from '../../wire/Basics.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { pickedLabels } from '../issues/edits.ts'
-import { crewOf, intoTeam, isEmpty, oneLine, pastedLines, YOU, type DraftLine, type IssueDraft } from './draft.ts'
+import { Refused } from '../said/refused.tsx'
+import { crewOf, intoTeam, isEmpty, oneLine, pastedLines, UNCLEAR, YOU, type DraftLine, type IssueDraft } from './draft.ts'
 import { Drafts } from './drafts.tsx'
 import './new-issue.css'
 
@@ -34,7 +37,8 @@ export interface NewIssueProps {
   /** What stands there. It is kept outside, and nothing that is typed is anywhere else. */
   draft: IssueDraft
   /** With each letter and each choice. */
-  onChange: (draft: IssueDraft) => void
+  /** `had`: the draft as it was shown, before this was changed in it. */
+  onChange: (draft: IssueDraft, had: IssueDraft) => void
   basics: Pick<Basics, 'teams' | 'projects' | 'labels' | 'crew'>
   /** Whether the server has the draft, as the store says it of every draft. `only_here` and
       `refused`: it is kept in this window only. */
@@ -51,7 +55,8 @@ export interface NewIssueProps {
   onForget: (ids: string[]) => void
   /** Issues that may be the same one. The first three are shown. */
   alike: readonly IssueRow[]
-  onOpenIssue: (id: string) => void
+  /** Without it nothing leads to an issue. */
+  onOpenIssue?: ((id: string) => void) | undefined
   /** The one before, if it was filed a moment ago and "Create another" is on. */
   filed?: { id: string; hasOwner: boolean } | undefined
   another: boolean
@@ -77,7 +82,15 @@ export interface NewIssueProps {
   onCreate: (draft: IssueDraft) => void
   /** The `id` of the draft that is being filed, until the server answers. */
   creating?: string | undefined
-  onAttach: () => void
+  /** Why the open draft wasn't filed, in the server's words, until somebody writes on. */
+  refused?: string | undefined
+  /** It was sent, and nobody knows whether it was filed: there is no answer for so long that the
+      fields were woken up again, or the server ran into a fault. What is known, and what to do. */
+  unsure?: string | undefined
+  /** Somebody chose these. Put each into the draft once the server has it. */
+  onAttach: (files: File[]) => void
+  /** The files that are on their way into the draft, as `GoingFiles`. */
+  coming?: ReactNode
   /** The lines of the menu "More". Without them it isn't there. */
   more?: ReactNode
   /** Why nothing can be filed or attached now. Writing goes on. */
@@ -130,8 +143,8 @@ export function NewIssue(props: NewIssueProps) {
   }
   // If the answer comes at once, this still fades in, and stays on the page until that is over.
   // What stands in it is the next draft already, and the rest of a word isn't meant for that.
-  const onChange = (draft: IssueDraft) => {
-    if (isOpen) props.onChange(draft)
+  const onChange = (draft: IssueDraft, had: IssueDraft) => {
+    if (isOpen) props.onChange(draft, had)
   }
   // It closes by itself once the issue is filed, and whoever typed on is in the middle of a
   // word. The rest of that word would be shortcuts of the page, and a space would press the
@@ -155,7 +168,7 @@ export function NewIssue(props: NewIssueProps) {
 
 function Writing({
   draft: given, onChange, basics, kept, drafts, onOpenDraft, onThrowAway, onPutBack, onForget, alike, onOpenIssue, filed,
-  another, onAnother, onCreate, creating, onAttach, more, off, closedHere,
+  another, onAnother, onCreate, creating, refused, unsure, onAttach, coming, more, off, closedHere,
 }: NewIssueProps & { closedHere: () => boolean }) {
   const draft = { ...given, labels: pickedLabels(basics.labels, given.labels) }
   const box = useGoesAway<HTMLDivElement>(undefined, closedHere)
@@ -168,7 +181,7 @@ function Writing({
   // say why they take nothing.
   const rests = creating === draft.id ? FILING : undefined
   const set = (change: Partial<IssueDraft>) => {
-    if (rests === undefined) onChange({ ...draft, ...change })
+    if (rests === undefined) onChange({ ...draft, ...change }, draft)
   }
   const hasTitle = draft.title.trim() !== ''
   const isOnlyHere = kept.state === 'only_here' || kept.state === 'refused'
@@ -207,7 +220,7 @@ function Writing({
   return (
     <div ref={box} className="new-issue" onKeyDownCapture={onKey}>
       <header className="new-issue-head">
-        <Heading slot="title">New issue in</Heading>
+        <Heading slot="title">{draft.parent === null ? 'New issue in' : <><Words>{`Sub-issue of ${draft.parent}`}</Words> in</>}</Heading>
         <Picker
           label="Team"
           look="beside"
@@ -217,7 +230,7 @@ function Writing({
           value={draft.team}
           off={rests}
           onChange={(team) => {
-            if (rests === undefined) onChange(intoTeam(draft, team, basics))
+            if (rests === undefined) onChange(intoTeam(draft, team, basics), draft)
           }}
         />
         <span className="new-issue-kept">
@@ -261,14 +274,16 @@ function Writing({
                 <strong>{filed.id} is filed{filed.hasOwner ? '.' : ','}</strong>
                 {!filed.hasOwner && ' and nobody has it yet.'}
               </span>
-              <Button
-                look="text"
-                onPress={() => {
-                  onOpenIssue(filed.id)
-                }}
-              >
-                Open it
-              </Button>
+              {onOpenIssue && (
+                <Button
+                  look="text"
+                  onPress={() => {
+                    onOpenIssue(filed.id)
+                  }}
+                >
+                  Open it
+                </Button>
+              )}
             </p>
           )}
         </div>
@@ -352,15 +367,37 @@ function Writing({
             ))}
           </ul>
         )}
+        {coming}
         <Picks draft={draft} set={set} basics={basics} more={more} />
+        {refused !== undefined && <Refused what="It wasn’t filed.">{refused}</Refused>}
+        <div role="status">
+          {unsure !== undefined && (
+            <p className="new-issue-filed">
+              <Icon name="away" size={16} />
+              <span>
+                <strong>{UNCLEAR}</strong> <Words>{unsure}</Words>
+              </span>
+            </p>
+          )}
+        </div>
       </div>
       </AllOff>
 
       <footer className="new-issue-foot">
         <span ref={attach}>
-          <Button look="quiet" icon="clip" off={off ?? rests} onPress={onAttach}>
-            Attach
-          </Button>
+          {/* Its hidden input is one of React Aria's, and no field of what is around it. */}
+          <InputContext value={null}>
+            <FileTrigger
+              allowsMultiple
+              onSelect={(chosen) => {
+                if (chosen?.length) onAttach([...chosen])
+              }}
+            >
+              <Button look="quiet" icon="clip" off={off ?? rests}>
+                Attach
+              </Button>
+            </FileTrigger>
+          </InputContext>
         </span>
         <Button
           look="quiet"
@@ -385,7 +422,7 @@ function Writing({
 }
 
 /** What may be the same work. It is said once it is there: somebody is typing just then. */
-function Alike({ issues, crew, onOpen, returnTo }: { issues: readonly IssueRow[]; crew: Basics['crew']; onOpen: (id: string) => void; returnTo: () => HTMLElement | null }) {
+function Alike({ issues, crew, onOpen, returnTo }: { issues: readonly IssueRow[]; crew: Basics['crew']; onOpen: NewIssueProps['onOpenIssue']; returnTo: () => HTMLElement | null }) {
   return (
     <div role="status">
       {issues.length > 0 && (
@@ -408,8 +445,25 @@ function Alike({ issues, crew, onOpen, returnTo }: { issues: readonly IssueRow[]
 
 /** One issue that may be the same. They come and go while the title is typed. If this one goes
     while it has the focus, the title has it again. */
-function Same({ issue: { id, title, status_kind, claim, outside }, crew, onOpen, returnTo }: { issue: IssueRow; crew: Basics['crew']; onOpen: (id: string) => void; returnTo: () => HTMLElement | null }) {
+function Same({ issue: { id, title, status_kind, claim, outside }, crew, onOpen, returnTo }: { issue: IssueRow; crew: Basics['crew']; onOpen: NewIssueProps['onOpenIssue']; returnTo: () => HTMLElement | null }) {
   const box = useGoesAway<HTMLDivElement>(returnTo)
+  const its = (
+    <>
+      <StatusMark kind={status_kind} />
+      <span className="new-issue-id">{id}</span>
+      <span className="new-issue-same-title">
+        <Title>{title}</Title>
+      </span>
+      {outside && <FromOutside />}
+      {claim && (
+        <span className="new-issue-who">
+          <Portrait name={claim.crew} face={crew.find(({ name }) => name === claim.crew)?.portrait} size={20} silent />
+          <Words>{claim.crew}</Words> has it
+        </span>
+      )}
+    </>
+  )
+  if (!onOpen) return <div className="new-issue-same">{its}</div>
   return (
     <div ref={box} className="new-issue-same-box">
       <Pressed
@@ -418,18 +472,7 @@ function Same({ issue: { id, title, status_kind, claim, outside }, crew, onOpen,
           onOpen(id)
         }}
       >
-        <StatusMark kind={status_kind} />
-        <span className="new-issue-id">{id}</span>
-        <span className="new-issue-same-title">
-          <Title>{title}</Title>
-        </span>
-        {outside && <FromOutside />}
-        {claim && (
-          <span className="new-issue-who">
-            <Portrait name={claim.crew} face={crew.find(({ name }) => name === claim.crew)?.portrait} size={20} silent />
-            <Words>{claim.crew}</Words> has it
-          </span>
-        )}
+        {its}
         <span className="new-issue-open">Open it</span>
       </Pressed>
     </div>

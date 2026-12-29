@@ -325,28 +325,45 @@ fn the_words_of_a_check_that_passed_go_from_the_lines_too() {
     assert_eq!(proofs(id), [Some("Look again.".into()), said(), said()]);
     assert_eq!(proofs(&ids[1]), other);
     let after = events_after(&b, 0);
-    let mut blank: Vec<_> = before
+    let mut changed: Vec<_> = before
         .iter()
         .zip(&after)
         .filter(|(before, after)| before.before != after.before || before.after != after.after)
         .map(|(before, after)| {
-            assert_eq!(after.before, json!({ "removed": true }));
-            (&*before.kind, before.id > away)
+            let is_blank = after.before == json!({ "removed": true });
+            (&*before.kind, before.id > away, is_blank)
         })
         .collect();
-    blank.sort_unstable();
+    changed.sort_unstable();
     let gone = [
-        ("check.pass", false),
-        ("comment.add", false),
-        ("comment.body", true),
+        ("check.pass", false, true),
+        ("comment.add", false, true),
+        ("comment.body", true, true),
         // The one that took the first line away. The one that only moved two says nothing of
-        // what is under them.
-        ("issue.done_means", true),
-        // Both have what was under their line before.
-        ("proof.add", true),
-        ("proof.add", true),
+        // what is under them. It is about the line too, so only the proof goes.
+        ("issue.done_means", true, false),
+        // Both have what was under their line before, and what is there since.
+        ("proof.add", true, false),
+        ("proof.add", true, false),
     ];
-    assert_eq!(blank, gone);
+    assert_eq!(changed, gone);
+    let of = |kind: &'static str| {
+        let since = after.iter().filter(move |one| one.id > away);
+        since.filter(move |one| one.kind == kind)
+    };
+    let line = &of("issue.done_means").next().unwrap().before["fields"]["done_means"][0];
+    assert_eq!(
+        (&line["text"], &line["met"]["proof"]),
+        (&json!("One"), &json!(null))
+    );
+    let proofs: Vec<_> = of("proof.add")
+        .map(|one| [&one.before["proof"], &one.after["proof"]])
+        .collect();
+    let nothing = json!(null);
+    assert_eq!(
+        proofs,
+        [[&nothing, &json!("Look again.")], [&nothing, &json!(SAID)]]
+    );
 }
 
 /// Everything that is left of a word in the database: the table, the column and the text. For
@@ -486,6 +503,405 @@ fn a_question_about_a_folder_keeps_its_name_when_a_file_is_removed_that_was_call
 }
 
 const WORD: &str = "zyrkonflux";
+
+#[test]
+fn removing_a_comment_takes_its_edits_but_leaves_the_new_comment() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let comment = b.store.comment(&owner_ctx(), &id, WORD).unwrap();
+    let keys = [
+        format!("draft.{id}.comment {comment}"),
+        format!("draft.{id}.comment {comment}-2"),
+    ];
+    let draft = json!({"from": WORD, "text": ""});
+    for key in &keys {
+        common::keep(&b, key, draft.clone()).unwrap();
+    }
+    let new = format!("draft.{id}.comment");
+    common::keep(&b, &new, json!({"from": "", "text": "Keep this."})).unwrap();
+    common::keep(&b, &keys[0], json!({"from":WORD, "text":"A change."})).unwrap();
+    trash(&b, TrashKind::Comment, comment);
+    let these = shown(&b.store, &these(&[(TrashKind::Comment, &comment)]));
+    let CoreError::Unsent { message, shown } =
+        b.store.empty_trash(&owner_ctx(), &these).unwrap_err()
+    else {
+        panic!("nobody was asked about the edit");
+    };
+    assert!(
+        message.contains("You had begun to change a comment on TST-1."),
+        "{message}"
+    );
+    b.store
+        .empty_trash_as_shown(
+            &owner_ctx(),
+            &nonlinear_wire::EmptyTrash::Confirmed {
+                these,
+                anyway: shown,
+            },
+        )
+        .unwrap();
+    assert_eq!(left_of(&b, WORD), [""; 0]);
+    assert!(!has_the_word(&b));
+    assert_eq!(b.store.drafts().unwrap().len(), 1);
+    assert_eq!(b.store.drafts().unwrap()[0].key, new);
+    for key in &keys {
+        assert!(common::keep(&b, key, draft.clone()).is_err());
+    }
+}
+
+#[test]
+fn the_phone_keeps_a_comment_with_the_agent_but_it_goes_with_the_issue() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let key = format!("draft.crew-1.comment on {id}");
+    let draft = json!({"from": WORD, "text": ""});
+    common::keep(&b, &key, draft.clone()).unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    empty(&b, &[(TrashKind::Issue, &id)]);
+    assert_eq!(left_of(&b, WORD), [""; 0]);
+    assert!(common::keep(&b, &key, draft).is_err());
+}
+
+#[test]
+fn the_owners_name_and_the_welcome_steps_never_go_with_the_trash() {
+    let b = Bench::quick();
+    let draft = json!({"from": "Before", "text": "Keep this."});
+    let keys = [
+        "draft.owner.name",
+        "draft.owner.name-2",
+        "draft.owner.name-2-3",
+        "draft.welcome.team",
+        "draft.welcome.team-2",
+        "draft.welcome.prefix",
+        "draft.welcome.folder",
+        "draft.welcome.agent",
+    ];
+    for key in keys {
+        common::keep(&b, key, draft.clone()).unwrap();
+    }
+    let id = b.issue("One");
+    trash(&b, TrashKind::Issue, &id);
+    empty(&b, &[(TrashKind::Issue, &id)]);
+    for key in keys {
+        assert_eq!(b.store.pref(key).unwrap().as_ref(), Some(&draft), "{key}");
+    }
+}
+
+#[test]
+fn drafts_for_missing_things_are_never_part_of_the_question() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let other = b.issue("Two");
+    let comment = b
+        .store
+        .comment(&owner_ctx(), &other, "On the other issue")
+        .unwrap();
+    let wrong_issue = format!("draft.{id}.comment {comment}");
+    // A window can put these back after going back to an earlier backup.
+    let stays = [
+        "draft.TST-99.title",
+        "draft.TST-99.comment 1",
+        "draft.crew-1.comment on TST-99-2",
+        "draft.team-OTH.new project name",
+        "draft.status-99.name",
+        "draft.ask-99.answer 99",
+        "draft.project-99.goal",
+        "draft.fact-99.text",
+        "draft.label-99.name",
+        "draft.comment-99.body",
+        "draft.chat.99-2",
+        "draft.TST-1.comment 99-2",
+        &wrong_issue,
+        "draft.TST-2.description",
+        "draft.crew-1.comment on TST-2",
+        "draft.team-TST.name",
+        "draft.status-1.name",
+        "draft.owner.name",
+        "draft.welcome.team",
+    ];
+    let draft = json!({"from": "Before", "text": "Keep this."});
+    for key in stays {
+        common::keep(&b, key, draft.clone()).unwrap();
+    }
+    trash(&b, TrashKind::Issue, &id);
+    let seen = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    let goes = format!("draft.{id}.comment");
+    common::keep(&b, &goes, json!({"from": "", "text": "Only this."})).unwrap();
+    let CoreError::Unsent { message, shown } =
+        b.store.empty_trash(&owner_ctx(), &seen).unwrap_err()
+    else {
+        panic!("nobody was asked about the new comment");
+    };
+    assert_eq!(message.lines().count(), 3, "{message}");
+    assert!(message.contains("write a comment on TST-1."), "{message}");
+    // A later edit elsewhere doesn't change the question either.
+    common::keep(&b, stays[0], json!({"from": "Before", "text": "More."})).unwrap();
+    b.store
+        .empty_trash_as_shown(
+            &owner_ctx(),
+            &nonlinear_wire::EmptyTrash::Confirmed {
+                these: seen,
+                anyway: shown,
+            },
+        )
+        .unwrap();
+    assert!(b.store.pref(&goes).unwrap().is_none());
+    for key in stays {
+        let kept = b.store.pref(key).unwrap().unwrap();
+        assert_eq!(
+            kept["text"],
+            if key == stays[0] {
+                "More."
+            } else {
+                "Keep this."
+            },
+            "{key}"
+        );
+    }
+}
+
+#[test]
+fn copies_of_single_word_fields_are_named_in_the_question() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    for field in [
+        "title-2",
+        "description-2-3",
+        "comment-3",
+        "touches-2",
+        "area-2",
+        "prove-2",
+        "check-2",
+    ] {
+        common::keep(
+            &b,
+            &format!("draft.{id}.{field}"),
+            json!({"from": "", "text": "More."}),
+        )
+        .unwrap();
+    }
+    trash(&b, TrashKind::Issue, &id);
+    let seen = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    let message = b
+        .store
+        .empty_trash(&owner_ctx(), &seen)
+        .unwrap_err()
+        .to_string();
+    for what in [
+        "change the title of",
+        "change the description of",
+        "write a comment on",
+        "change the list of files on",
+        "change the area of",
+        "write a proof for",
+        "write a check on",
+    ] {
+        assert!(message.contains(&format!("{what} TST-1.")), "{message}");
+    }
+}
+
+#[test]
+fn emptying_reads_all_the_drafts_in_one_query() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    for name in ["TST-1.title", "TST-1.comment", "new.7", "crew.new name"] {
+        common::keep(
+            &b,
+            &format!("draft.{name}"),
+            json!({"from": "", "text": "Some words."}),
+        )
+        .unwrap();
+    }
+    trash(&b, TrashKind::Issue, &id);
+    let seen = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    let heard = common::listen_to_writing(&b);
+    assert!(matches!(
+        b.store.empty_trash(&owner_ctx(), &seen),
+        Err(CoreError::Unsent { .. })
+    ));
+    let queries = heard.lock().unwrap();
+    let reads: Vec<_> = queries
+        .iter()
+        .filter(|s| s.starts_with("SELECT") && s.contains("FROM prefs"))
+        .collect();
+    assert_eq!(reads.len(), 1, "{reads:?}");
+}
+
+#[test]
+fn a_copy_under_an_unknown_name_never_goes_unnoticed() {
+    let b = Bench::quick();
+    let id = b.issue(WORD);
+    common::keep(
+        &b,
+        "draft.unknown-4.other",
+        json!({"from": WORD, "text": ""}),
+    )
+    .unwrap();
+    common::keep(
+        &b,
+        "draft.unfamiliar.place",
+        json!({"from": "", "text": WORD}),
+    )
+    .unwrap();
+    common::keep(&b, "draft.new.7", json!({"from": "", "text": "Keep this."})).unwrap();
+    common::keep(
+        &b,
+        "draft.d1",
+        json!({"from": "", "text": "Another new issue."}),
+    )
+    .unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    let seen = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    let CoreError::Unsent { message, shown } =
+        b.store.empty_trash(&owner_ctx(), &seen).unwrap_err()
+    else {
+        panic!("nobody was asked about the unknown drafts");
+    };
+    assert_eq!(message.matches("couldn't identify").count(), 2, "{message}");
+    assert!(!message.contains("draft."), "{message}");
+    b.store
+        .empty_trash_as_shown(
+            &owner_ctx(),
+            &nonlinear_wire::EmptyTrash::Confirmed {
+                these: seen,
+                anyway: shown,
+            },
+        )
+        .unwrap();
+    assert_eq!(left_of(&b, WORD), [""; 0]);
+    let kept = b.store.drafts().unwrap();
+    assert_eq!(kept.len(), 2);
+    assert!(kept.iter().any(|draft| draft.key == "draft.new.7"));
+    assert!(kept.iter().any(|draft| draft.key == "draft.d1"));
+}
+
+#[test]
+fn drafts_go_only_with_their_own_issue() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let other = b.issue("Another");
+    set(&b, &id, Field::Description, json!(""), json!(WORD)).unwrap();
+    let key = format!("draft.{id}.description");
+    let draft = json!({"from": WORD, "text": WORD});
+    common::keep(&b, &key, draft.clone()).unwrap();
+    let stays = format!("draft.{other}.comment");
+    common::keep(&b, &stays, json!({"from": "", "text": "Mine."})).unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    empty(&b, &[(TrashKind::Issue, &id)]);
+    assert_eq!(left_of(&b, WORD), [""; 0]);
+    let drafts = b.store.drafts().unwrap();
+    assert_eq!(drafts.len(), 1);
+    assert_eq!(drafts[0].key, stays);
+    assert!(common::keep(&b, &key, draft).is_err());
+    assert!(!has_the_word(&b));
+    let later = b.store.back_up().unwrap();
+    let bytes = fs::read(later.dir.join("nonlinear.db")).unwrap();
+    assert!(!bytes.windows(WORD.len()).any(|s| s == WORD.as_bytes()));
+}
+
+#[test]
+fn a_project_color_and_spaces_are_no_words_to_lose() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    for (field, text) in [("new project name", " \n "), ("new project mark", "rev")] {
+        common::keep(
+            &b,
+            &format!("draft.team-OTH.{field}"),
+            json!({"from":"","text":text}),
+        )
+        .unwrap();
+    }
+    trash(&b, TrashKind::Team, "OTH");
+    empty(&b, &[(TrashKind::Team, &"OTH")]);
+    assert!(b.store.drafts().unwrap().is_empty());
+}
+
+#[test]
+fn a_late_draft_needs_another_look_before_removing_it() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    trash(&b, TrashKind::Issue, &id);
+    let one = [(TrashKind::Issue, &id as &dyn ToString)];
+    let seen = shown(&b.store, &these(&one));
+    let key = format!("draft.{id}.comment");
+    let draft = json!({"from": "", "text": "My only copy."});
+    common::keep(&b, &key, draft.clone()).unwrap();
+    let err = b.store.empty_trash(&owner_ctx(), &seen).unwrap_err();
+    assert!(err.to_string().contains("draft"), "{err}");
+    assert_eq!(b.store.pref(&key).unwrap(), Some(draft));
+    assert_eq!(trashed(&b).len(), 1);
+    common::keep(&b, &key, Value::Null).unwrap();
+    empty(&b, &one);
+}
+
+#[test]
+fn drafts_under_old_names_and_on_things_that_go_along() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let id = b.issue("One");
+    let comment = b.store.comment(&owner_ctx(), &id, "First").unwrap();
+    let moved = b
+        .store
+        .move_to_team(
+            &owner_ctx(),
+            std::slice::from_ref(&id),
+            "OTH",
+            &b.shown_all(std::slice::from_ref(&id)),
+        )
+        .unwrap();
+    let team = basics(&b)
+        .teams
+        .into_iter()
+        .find(|t| t.prefix == "OTH")
+        .unwrap();
+    let mut new = new_project("Project");
+    new.team = team.prefix.clone();
+    let project = b.store.add_project(&owner_ctx(), new).unwrap();
+    let fact = b
+        .store
+        .learn(&owner_ctx(), "learned", "One fact.", None, Some(project))
+        .unwrap();
+    let label = b
+        .store
+        .add_label_to_team(
+            &owner_ctx(),
+            NewLabel {
+                team: Some(team.prefix.clone()),
+                name: "Red".into(),
+                group: None,
+                color: None,
+            },
+        )
+        .unwrap();
+    let keys = [
+        format!("draft.{id}.description-2"),
+        format!("draft.{}.title", moved.issues[0].to),
+        format!("draft.comment-{comment}.body"),
+        format!("draft.status-{}.name", team.statuses[0].id),
+        format!("draft.project-{project}.agreement"),
+        format!("draft.fact-{fact}.text"),
+        format!("draft.label-{label}.name"),
+        "draft.team-OTH.name".into(),
+    ];
+    let draft = json!({"from": WORD, "text": ""});
+    for key in &keys {
+        common::keep(&b, key, draft.clone()).unwrap();
+    }
+    for other in [
+        "draft.new.7",
+        "draft.OTH-10.comment",
+        "draft.team-TST.new project name",
+    ] {
+        common::keep(&b, other, json!({"from": "", "text": "Keep."})).unwrap();
+    }
+    trash(&b, TrashKind::Team, "OTH");
+    empty(&b, &[(TrashKind::Team, &"OTH")]);
+    assert_eq!(left_of(&b, WORD), [""; 0]);
+    assert_eq!(b.store.drafts().unwrap().len(), 3);
+    for key in &keys {
+        assert!(common::keep(&b, key, draft.clone()).is_err(), "{key}");
+    }
+}
 
 /// The question that an agent asks on an issue, and what it is given as the answer.
 fn asks(b: &Bench, a: &Agent, id: &str, words: &str) -> i64 {
@@ -1402,6 +1818,43 @@ fn a_file_that_couldnt_be_attached_goes_a_day_later() {
     assert_eq!(left, 0);
 }
 
+/// Somebody writes a new issue, puts a file on it, and files it weeks later.
+#[test]
+fn a_file_that_a_draft_names_stays_until_the_draft_goes() {
+    let b = Bench::quick();
+    let send = |words: &str| b.store.save_blob(&owner_ctx(), words.as_bytes()).unwrap().0;
+    let (named, _) = (send("Named"), send("Not named"));
+    let key = "draft.new-1.picks";
+    let text = format!("file {named} a.csv\nteam TST");
+    let draft = json!({ "from": "", "text": text });
+    b.store
+        .set_draft(&owner_ctx(), key, None, draft, None)
+        .unwrap();
+    // A choice of the owner's is no draft, whatever it says.
+    let other = send("In a choice");
+    b.store
+        .set_pref(&owner_ctx(), "view.team-1", json!(other))
+        .unwrap();
+    b.clock.advance(30 * DAY);
+    b.store.forget_unattached().unwrap();
+    assert_eq!(files(b.dir.path()), ["Named"]);
+
+    // The same if something with the same content is removed for good meanwhile.
+    let id = b.issue("One");
+    let removed = attach(&b, &owner_ctx(), &id, "b.csv", b"Named");
+    trash(&b, TrashKind::File, removed);
+    empty(&b, &[(TrashKind::File, &removed)]);
+    assert_eq!(files(b.dir.path()), ["Named"]);
+
+    b.store
+        .set_draft(&owner_ctx(), key, Some(&text), Value::Null, None)
+        .unwrap();
+    // Nobody sends it again. The emptying has left a note about it, or it would stay for good.
+    b.clock.advance(DAY);
+    b.store.forget_unattached().unwrap();
+    assert_eq!(files(b.dir.path()), [""; 0]);
+}
+
 /// The text beside the copies from before a start tells people to put an older database back,
 /// and maybe the newer one again. The older one knows nothing of what was attached since.
 #[test]
@@ -1697,7 +2150,7 @@ fn fails_on_the_way(folder: &Path) {
     let one = [ShownInTrash {
         kind: one.kind,
         id: one.id.clone(),
-        at: one.at,
+        event: one.event,
     }];
     assert!(!b.store.empty_trash(&owner_ctx(), &one).unwrap().finished);
     assert_eq!((heard.load(Ordering::SeqCst), log()), (1, 0));
@@ -1909,4 +2362,174 @@ fn a_pause_before_taking_a_file_away_leaves_it_for_later() {
     assert!(!emptied.unwrap().finished);
     pause_after_reading_what_is_left(b, &backup.dir);
     assert!(!at.exists());
+}
+
+#[test]
+fn the_trash_says_when_the_first_backup_folder_cant_be_read() {
+    let b = Bench::quick();
+    let backup = b.store.back_up().unwrap();
+    let folder = backup.dir.parent().unwrap();
+    fs::set_permissions(folder, Permissions::from_mode(0o000)).unwrap();
+    let question = b.store.trashed();
+    fs::set_permissions(folder, Permissions::from_mode(0o700)).unwrap();
+    assert!(question.unwrap().backup_folder_unreadable);
+}
+
+/// When the second backup folder is present on disk but unreadable, emptying the trash must
+/// still assume backups may hold what was removed, never say "Nothing of it is left".
+#[test]
+fn an_unreadable_second_backup_folder_still_counts_as_having_backups() {
+    struct RestoreMode(PathBuf);
+    impl Drop for RestoreMode {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(&self.0, Permissions::from_mode(0o700));
+        }
+    }
+
+    let b = Bench::quick();
+    let disk = TempDir::new().unwrap();
+    b.store
+        .set_second_backup_folder(&owner_ctx(), Some(disk.path()))
+        .unwrap();
+    let second = b.store.second_folder().unwrap().unwrap().own;
+    let id = b.issue("In second backup");
+    let first = b.store.back_up().unwrap();
+    // Remove the first copy so only the second backup folder holds the backup.
+    fs::remove_dir_all(&first.dir).unwrap();
+    trash(&b, TrashKind::Issue, &id);
+
+    let guard = RestoreMode(second.clone());
+    fs::set_permissions(&second, Permissions::from_mode(0o000)).unwrap();
+    let question = b.store.trashed().unwrap();
+    assert!(question.backup_folder_unreadable);
+    assert!(question.in_backups_until.is_none());
+    empty(&b, &[(TrashKind::Issue, &id)]);
+    drop(guard);
+    let again = b.store.trashed().unwrap();
+    assert!(!again.backup_folder_unreadable);
+    assert!(again.in_backups_until.is_some());
+
+    let lines = b.store.history(None, None, 10).unwrap();
+    let line = lines
+        .into_iter()
+        .find(|line| line.what == "trash.finished")
+        .unwrap();
+    assert_eq!(
+        line.after.as_deref(),
+        Some("Nothing of it is left but in backups")
+    );
+}
+
+/// Stop just after the writer has been taken, before or during the long part.
+fn interrupt_emptying(store: &Arc<Store>, at: &'static str, stop: bool) -> Arc<AtomicUsize> {
+    let count = Arc::new(AtomicUsize::new(0));
+    let heard = count.clone();
+    let mut once = Some(Arc::downgrade(store));
+    let listen = move |event: TraceEvent<'_>| {
+        if let TraceEvent::Stmt(statement, _) = event {
+            let sql = statement.sql();
+            if sql == "VACUUM" {
+                heard.fetch_add(1, Ordering::SeqCst);
+            }
+            if sql.contains(at)
+                && let Some(store) = once.take().and_then(|s| s.upgrade())
+            {
+                store.pause_removals(stop);
+                if !stop {
+                    store.allow_removals();
+                }
+            }
+        }
+    };
+    store
+        .with_writer(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(listen))?))
+        .unwrap();
+    count
+}
+
+#[test]
+fn a_pause_while_checking_which_files_are_needed_spares_the_attachment() {
+    let b = Bench::quick();
+    let id = b.issue(WORD);
+    let file = attach(&b, &owner_ctx(), &id, "a.csv", b"Stays");
+    let path = b.store.blob_path(&file_of(&b, file)).unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    let store = Arc::new(b.store);
+    interrupt_emptying(&store, "SELECT sha FROM sent_files WHERE at >", false);
+    assert!(!store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+    assert!(path.exists());
+    assert!(store.finish_emptying().unwrap());
+    assert!(!path.exists());
+}
+
+#[test]
+fn a_pause_while_checking_which_files_are_needed_spares_an_upload() {
+    let b = Bench::quick();
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"Mine"[..]).unwrap();
+    let path = b.store.blob_path(&sha).unwrap();
+    b.clock.advance(DAY);
+    let store = Arc::new(b.store);
+    interrupt_emptying(&store, "SELECT sha FROM sent_files WHERE at >", false);
+    let taken = store.forget_unattached();
+    assert!(path.exists());
+    assert!(matches!(taken, Err(CoreError::GoingBack)));
+    store.forget_unattached().unwrap();
+    assert!(!path.exists());
+}
+
+#[test]
+fn a_pause_before_rewriting_the_database_leaves_it_alone() {
+    for stop in [false, true] {
+        let b = Bench::quick();
+        let id = b.issue(WORD);
+        trash(&b, TrashKind::Issue, &id);
+        let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+        let store = Arc::new(b.store);
+        let count = interrupt_emptying(&store, "PRAGMA wal_checkpoint", stop);
+        let answer = store.empty_trash(&owner_ctx(), &one).unwrap();
+        assert_eq!(count.load(Ordering::SeqCst), 0);
+        assert!(!answer.finished);
+        assert!(store.has_traces().unwrap());
+    }
+}
+
+#[test]
+fn a_pause_during_the_rewrite_keeps_the_note_for_the_next_round() {
+    let b = Bench::quick();
+    let id = b.issue(WORD);
+    trash(&b, TrashKind::Issue, &id);
+    let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    let store = Arc::new(b.store);
+    let count = interrupt_emptying(&store, "VACUUM", false);
+    assert!(!store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+    assert!(store.finish_emptying().unwrap());
+    assert_eq!(count.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn a_pause_after_sign_off_keeps_the_folder_name_for_the_next_round() {
+    let b = Bench::quick();
+    let id = b.issue(WORD);
+    let folder = b.store.view_issue(&id).unwrap().branch_name;
+    let agent = works_in(&b, "agent-a", &folder, Some(&folder));
+    b.store.claim(&agent.ctx(), &id, false, &[]).unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    empty(&b, &[(TrashKind::Issue, &id)]);
+    b.store.sign_off(&agent.ctx()).unwrap();
+    let store = Arc::new(b.store);
+    interrupt_emptying(&store, "secure_delete", false);
+    let result = store.finish_emptying();
+    let kept: String = store
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT folder FROM sessions WHERE id = ?1",
+                [&agent.session],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap();
+    assert!(!kept.is_empty());
+    assert!(matches!(result, Err(CoreError::GoingBack)), "{result:?}");
+    assert!(store.finish_emptying().unwrap());
 }

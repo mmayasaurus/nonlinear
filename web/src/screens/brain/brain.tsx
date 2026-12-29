@@ -1,10 +1,10 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Ago, Day, When } from '../../parts/ago.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { DayPick } from '../../parts/day-pick.tsx'
-import { textOf } from '../../parts/drafts.ts'
+import { letGoOfNo, textOf } from '../../parts/drafts.ts'
 import { Empty } from '../../parts/empty.tsx'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
@@ -13,6 +13,7 @@ import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
+import { offToWrite, whileAway } from '../../parts/away.ts'
 import { AllOff } from '../../parts/off.tsx'
 import { isOnItsWay } from '../../parts/on-its-way.ts'
 import { Refused } from '../../parts/refused.tsx'
@@ -21,6 +22,7 @@ import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { Op } from '../../wire/Op.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
+import { notesOfThisWindow } from '../new/notes.ts'
 import { useGoesOn } from '../panes/goes-on.ts'
 import { aboutOf, type FromStore } from '../panes/store.ts'
 import { linesOf, shortText, type BrainLine } from './line.ts'
@@ -30,8 +32,12 @@ export interface BrainProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
   /** `agreement` of it is "How to work here". */
   project: ProjectView
   lines: readonly BrainLine[]
+  /** The numbers of all lines that there are, of every project. For new words whose line isn't
+      among `lines`: only by this it is known that it has gone. Nothing as long as nobody knows. */
+  everywhere?: ReadonlySet<number> | undefined
   crew: readonly CrewView[]
-  hrefOf: (issue: string) => string
+  /** The page of an issue. Nothing if these words name none. */
+  hrefOf: (issue: string) => string | undefined
   /** Like "2026-12-26": for what is due for a new check. */
   today: string
   /** Puts a line in the trash. It fails with the server's words if the server says no.
@@ -59,19 +65,20 @@ function Inside(props: BrainProps) {
   const box = useGoesAway<HTMLDivElement>()
   return (
     <div ref={box} className="brain-around">
-      <Scroller label="Shared brain" className="brain">
+      <Scroller label="Shared brain" className="brain" place="brain">
         <Lost {...props} />
         <div className="brain-columns">
           <section>
             <div className="brain-head"><h2>How to work here</h2></div>
             <p className="brain-sub">Every agent reads this before it starts.</p>
             <Agreement {...props} />
-            <Adding {...props} kind="rule" head={<h3>Rules</h3>} words="Add a rule" does="Every agent has it in its next brief." />
+            <Adding {...props} there={rules ?? []} kind="rule" head={<h3>Rules</h3>} words="Add a rule" does="Every agent has it in its next brief." />
             <Lines {...props} lines={rules ?? []} nothing="There is no rule yet." />
           </section>
           <section>
             <Adding
               {...props}
+              there={decisions ?? []}
               kind="decision"
               head={<h2>Decisions</h2>}
               words="Add one"
@@ -93,15 +100,26 @@ function Inside(props: BrainProps) {
 
 type All = Omit<BrainProps, 'lines'>
 
+/** The number of the line that a draft is about. */
+export function factOf(about: string): number | undefined {
+  const [, id] = /^fact-(\d+)$/.exec(about) ?? []
+  return id === undefined ? undefined : Number(id)
+}
+
 // A line can go while the page is closed. Keep its project in the draft's name.
 const textIn = (project: number) => `text.${String(project)}`
 
-function Lost({ project, lines, useAllDrafts, write }: BrainProps) {
+/** New words for a line that was taken away while they were written: an answer that is taken
+    back takes its decision along. An older draft has no project in its name. Then only a look at
+    the lines of every project says whether its line has gone, and it shows in all of them. */
+function Lost({ project, lines, everywhere, useAllDrafts, write }: BrainProps) {
   const all = useAllDrafts()
   const now = new Set(lines.map(({ id }) => aboutOf({ fact: id })))
   const drafts = Object.fromEntries(all.flatMap(({ about, name, from, text }) => {
-    if (!/^fact-\d+$/.test(about) || (name !== 'text' && name !== textIn(project.id))) return []
-    return [[`${about} ${name}`, { from, text }]]
+    const id = factOf(about)
+    if (id === undefined) return []
+    const isHere = name === textIn(project.id) || (name === 'text' && everywhere !== undefined && !everywhere.has(id))
+    return isHere ? [[`${about} ${name}`, { from, text }]] : []
   }))
   const put = (key: string, text: string | null) => {
     const [about = '', name = ''] = key.split(' ')
@@ -170,7 +188,7 @@ function Writing({ label, value, onChange, lines, press, does, why, isSame, isSa
         event.stopPropagation()
       }}
     >
-      <Field label={label} hideLabel lines={lines} look="medium" autoFocus value={value} onChange={(text) => {
+      <Field label={label} hideLabel lines={lines} look="medium" autoFocus off={whileAway(off)} value={value} onChange={(text) => {
         sentIt.typed()
         onChange(text)
       }} error={why} />
@@ -225,14 +243,14 @@ function Agreement({ project, off, useField }: All) {
           data-takes-press
           onClick={(event) => {
             const isOther = event.target instanceof Element && event.target.closest('a, button')
-            if (off === undefined && !isOther && getSelection()?.isCollapsed !== false) open()
+            if (offToWrite(off) === undefined && !isOther && getSelection()?.isCollapsed !== false) open()
           }}
         >
           <Markdown text={project.agreement} />
         </div>
       )}
       <p className="brain-hint">
-        <Button ref={button} look="text" size="small" off={off} onPress={open}>
+        <Button ref={button} look="text" size="small" off={offToWrite(off)} onPress={open}>
           {writing.isWritten ? 'Go on writing' : project.agreement.trim() === '' ? 'Write it' : 'Change it'}
         </Button>
         {writing.isWritten ? 'What you wrote isn’t saved yet.' : 'The next brief has the new words.'}
@@ -242,6 +260,8 @@ function Agreement({ project, off, useField }: All) {
 }
 
 interface AddingProps extends All {
+  /** Those that there are already. */
+  there: readonly BrainLine[]
   kind: 'rule' | 'decision'
   head: ReactNode
   sub?: string
@@ -249,7 +269,7 @@ interface AddingProps extends All {
   does: string
 }
 
-function Adding({ kind, head, sub, words, does, project, off, useSend, useUnsaved, useDrafts }: AddingProps) {
+function Adding({ kind, there, head, sub, words, does, project, off, useSend, useUnsaved, useDrafts }: AddingProps) {
   const name = `new ${kind}`
   const writing = useDrafts(aboutOf({ project: project.id }))
   const sending = useSend()
@@ -264,6 +284,19 @@ function Adding({ kind, head, sub, words, does, project, off, useSend, useUnsave
   })
   const [isOpen, setOpen] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
+  // After a reload only a send from this field counts. The same rule can be inherited.
+  const key = `${String(project.id)}.${kind}`
+  const [notes] = useState(() => notesOfThisWindow('brain'))
+  const [before, setBefore] = useState(() => notes.all()[key])
+  const isThere = !isOpen && !isGoing && text !== '' && before?.texts.text === text
+    && there.some((line) => line.project === project.id && line.text.trim() === text.trim())
+  const { putAway } = writing
+  useEffect(() => {
+    if (!isThere) return
+    notes.drop(key)
+    putAway(name, text)
+  }, [isThere, putAway, name, text, notes, key])
+  const isBegun = text !== '' && !isThere
   return (
     <>
       <div className="brain-head">
@@ -273,13 +306,13 @@ function Adding({ kind, head, sub, words, does, project, off, useSend, useUnsave
           look="quiet"
           size="small"
           icon="plus"
-          off={off}
-          label={text === '' ? undefined : `Go on writing: ${words.toLowerCase()}`}
+          off={offToWrite(off)}
+          label={isBegun ? `Go on writing: ${words.toLowerCase()}` : undefined}
           onPress={() => {
             setOpen(true)
           }}
         >
-          {text === '' ? words : 'Go on writing'}
+          {isBegun ? 'Go on writing' : words}
         </Button>
       </div>
       {sub && <p className="brain-sub">{sub}</p>}
@@ -288,6 +321,11 @@ function Adding({ kind, head, sub, words, does, project, off, useSend, useUnsave
           label={words}
           value={text}
           onChange={(now) => {
+            letGoOfNo(sending)
+            if (before) {
+              notes.drop(key)
+              setBefore(undefined)
+            }
             writing.write(name, now)
           }}
           lines={2}
@@ -297,14 +335,17 @@ function Adding({ kind, head, sub, words, does, project, off, useSend, useUnsave
           isSaving={isGoing}
           refused={sending.refused}
           onSave={(closes) => {
+            const request = crypto.randomUUID()
+            notes.put(key, { request, op, texts: { text } })
             sending.send(op, () => {
+              notes.drop(key)
               // Whoever has written on meanwhile goes on with what is left.
               const isSame = now.current === text
               writing.putAway(name, text)
               if (!isSame) return
               closes()
               setOpen(false)
-            })
+            }, { request, isRepeat: false })
           }}
           onCancel={() => {
             setOpen(false)
@@ -396,10 +437,10 @@ function Line({ project, line, crew, today, off, hrefOf, useField, edit, onTrash
           width={252}
           button={<IconButton ref={button} icon="more" label={`More about: ${shortText(line).slice(0, 60)}`} size={26} iconSize={17} />}
         >
-          <MenuItem icon="write" off={off} onAction={() => { setOpen(true) }}>{writing.isWritten ? 'Go on writing its words' : 'Change its words'}</MenuItem>
+          <MenuItem icon="write" off={offToWrite(off)} onAction={() => { setOpen(true) }}>{writing.isWritten ? 'Go on writing its words' : 'Change its words'}</MenuItem>
           <MenuItem icon="check" off={off} onAction={() => { change('checked_by', 'owner') }}>I checked it: still right</MenuItem>
           <MenuItem icon="calendar" off={off} onAction={() => { setPicking(true) }}>Check it again by…</MenuItem>
-          {line.asked && <MenuItem icon="waiting" href={line.asked.href}>Show the question</MenuItem>}
+          {line.asked?.href !== undefined && <MenuItem icon="waiting" href={line.asked.href}>Show the question</MenuItem>}
           {onTrash && (
             <>
               <MenuRule />
@@ -440,14 +481,19 @@ function Line({ project, line, crew, today, off, hrefOf, useField, edit, onTrash
   )
 }
 
+/** A link, or only the words if there is nothing to lead to. */
+function Linked({ href, children }: { href: string | undefined; children: string }) {
+  return href === undefined ? <Words>{children}</Words> : <TextLink href={href}><Words>{children}</Words></TextLink>
+}
+
 /** "You, yesterday, asked by agent-a. Used by agent-b, 40 min ago" */
 function By({ line, hrefOf }: { line: BrainLine; hrefOf: BrainProps['hrefOf'] }) {
   const { author, at, source, asked, last_used_at: usedAt, last_used_by: usedBy } = line
   return (
     <>
       {author === null ? 'You' : <Words>{author}</Words>}
-      {line.kind === 'learned' ? (source !== null && <>, from <TextLink href={hrefOf(source)}>{source}</TextLink></>) : <>, <When at={at} form="on" /></>}
-      {asked && <>, <TextLink href={asked.href}><Words>{`asked by ${asked.by}`}</Words></TextLink></>}
+      {line.kind === 'learned' ? (source !== null && <>, from <Linked href={hrefOf(source)}>{source}</Linked></>) : <>, <When at={at} form="on" /></>}
+      {asked && <>, <Linked href={asked.href}>{`asked by ${asked.by}`}</Linked></>}
       {'. '}
       {usedAt === null ? 'Not used yet' : usedBy === null ? <>Used <Ago at={usedAt} short /></> : <>Used by <Words>{usedBy}</Words>, <Ago at={usedAt} short /></>}
     </>

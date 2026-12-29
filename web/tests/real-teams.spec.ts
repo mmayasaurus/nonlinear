@@ -1,0 +1,1179 @@
+import type { Locator, Page } from '@playwright/test'
+import type { NewIssue } from '../src/wire/NewIssue.ts'
+import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, looks, test, type Asks, type Nonlinear } from './nonlinear.ts'
+import { selectAll, toEndOfLine } from './keys.ts'
+
+// Teams, projects, the shared brain, "Waiting on you" and "My issues": the page that ships, on a
+// real server with a real database.
+
+const asks = (title: string, more: Partial<NewIssue> = {}): NewIssue => ({
+  team: 'TST', title, description: '', kind: 'feature', area: null, priority: 0, project: null, parent: null, labels: [],
+  done_means: [], touches: [], outside: false, status: null, owners: [], due_on: null, files: [], ...more,
+})
+const file = (call: Asks['call'], title: string, more?: Partial<NewIssue>) => call({ create: { issue: asks(title, more), anyway: true } })
+const heading = (page: Page, name: string | RegExp) => page.getByRole('heading', { name, level: 1 })
+const basics = (nonlinear: Nonlinear) => nonlinear.call({ window: 'basics' })
+/** The pointer goes somewhere else: what has just come up under one that rests takes no press. */
+const away = (page: Page) => page.mouse.move(3, 3)
+const message = (page: Page, text: string | RegExp) => page.locator('.toast').filter({ hasText: text })
+
+test.describe('My issues', () => {
+  for (const late of [true, false]) {
+    const when = late ? 'while the answer is on its way' : 'after the message goes'
+    test(`⌘Z puts the flag back ${when}`, async ({ nonlinear, openWindow }) => {
+      const agent = await nonlinear.asAgent('agent-a')
+      // Three flags put "Take it off" in the list behind "+1".
+      const id = await file(agent.call, 'Dye the wool', { due_on: '2020-01-01' })
+      await agent.call({ ask: { issue: id, question: 'Which dye?', choices: [], pick: null, reason: null, meanwhile: null } })
+      await nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'flagged', from: false, to: true }] }] })
+      const page = await openWindow({ path: '/mine', mayComplain: !late })
+      if (!late) {
+        await page.clock.install()
+        await page.reload()
+      }
+      const row = page.locator(`[data-issue="${id}"]`)
+      await row.getByRole('button', { name: /more, show all/ }).click()
+      const release = late ? await holdAnswer(page, '"field":"flagged"') : undefined
+      await button(page, 'Take it off').press('Enter')
+      await expect(row).toHaveCount(0)
+      await expect(page.locator('.pop')).toHaveCount(0)
+      if (!late) {
+        await expect(button(page, 'Undo')).toBeVisible()
+        await page.clock.runFor(13_000)
+        await expect(button(page, 'Undo')).toHaveCount(0)
+      }
+      await page.locator('main').focus()
+      await page.keyboard.press('Meta+z')
+      release?.()
+      await expect(row).toBeVisible()
+      await expect(message(page, 'Took back')).toBeVisible()
+    })
+  }
+
+  test('what the owner owns, flagged and filed, each once, and an agent’s work shows by itself', async ({ nonlinear, openWindow }) => {
+    const agent = await nonlinear.asAgent('agent-a')
+    const own = await file(agent.call, 'Dye the wool')
+    await nonlinear.call({ edit: [{ what: { issue: own }, changes: [{ field: 'owners', from: null, to: { add: ['owner'], remove: [] } }] }] })
+    const flagged = await file(agent.call, 'Card the fleece')
+    await nonlinear.call({ edit: [{ what: { issue: flagged }, changes: [{ field: 'flagged', from: false, to: true }] }] })
+    const filed = await file(nonlinear.call, 'Wind the skeins')
+    const other = await file(agent.call, 'Sweep the floor')
+    const page = await openWindow({ path: '/mine' })
+    await expect(heading(page, 'My issues')).toBeVisible()
+    const lines = page.getByRole('grid', { name: 'My issues' }).getByRole('row')
+    await expect(lines).toHaveText([/You own 1/, /Dye the wool/, /Flagged by you 1/, /Card the fleece/, /Filed by you 1/, /Wind the skeins/])
+    await expect(page.getByText('Sweep the floor')).toHaveCount(0)
+    expect(other).not.toBe(filed)
+
+    // An agent claims it, and it goes to "Done" under its own head.
+    await agent.call({ claim: { id: filed, anyway: false, with: [] } })
+    await expect(page.locator(`[data-issue="${filed}"]`)).toContainText('agent-a')
+    await nonlinear.call({ owner: { mark_done: { id: filed, text: 'I saw it.', had: await hadOf(nonlinear, filed) } } })
+    await expect(lines).toContainText(['You own', 'Dye the wool', 'Flagged by you', 'Card the fleece', 'Done in the last 2 weeks', 'Wind the skeins'])
+  })
+
+  test('the filter is kept, says how much it lets through, and one press shows all again', async ({ nonlinear, openWindow }) => {
+    await file(nonlinear.call, 'Dye the wool', { priority: 1 })
+    await file(nonlinear.call, 'Card the fleece')
+    const page = await openWindow({ path: '/mine' })
+    await page.getByRole('button', { name: 'Filter' }).click()
+    await page.getByRole('menuitem', { name: 'Priority' }).click()
+    await away(page)
+    await page.getByRole('menuitemcheckbox', { name: /Urgent/ }).click()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('menu')).toHaveCount(1)
+    await expect(page.getByRole('searchbox', { name: 'Filter by' })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await expect(page.getByText('1 of 2 issues')).toBeVisible()
+    await expect(page.locator('[data-issue]')).toHaveCount(1)
+    const another = await openWindow({ path: '/mine' })
+    await expect(another.getByText('1 of 2 issues')).toBeVisible()
+    await page.getByRole('button', { name: 'Show all' }).click()
+    await expect(page.locator('[data-issue]')).toHaveCount(2)
+  })
+})
+
+/** Holds back the answer to the next call that has this in it, and gives what lets it go: the
+    server has it by then, and the window doesn't know. */
+async function holdAnswer(page: Page, has: string) {
+  let letGo = () => {}
+  const free = new Promise<void>((done) => (letGo = done))
+  let isHeld = false
+  await page.route('**/v1/call', async (route) => {
+    if (isHeld || !(route.request().postData() ?? '').includes(has)) return route.fallback()
+    isHeld = true
+    const response = await route.fetch()
+    await free
+    await route.fulfill({ response })
+  })
+  return letGo
+}
+/** Says no to the next call that has this in it, once it is let go: a no that comes late. */
+async function refuseLate(page: Page, has: string, says: string) {
+  let letGo = () => {}
+  const free = new Promise<void>((done) => (letGo = done))
+  let isDone = false
+  await page.route('**/v1/call', async (route) => {
+    if (isDone || !(route.request().postData() ?? '').includes(has)) return route.fallback()
+    isDone = true
+    await free
+    await route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ stand_down: null, message: says, detail: null, notice: null }) })
+  })
+  return letGo
+}
+const project = (nonlinear: Nonlinear, name: string) =>
+  nonlinear.call({ owner: { add_project: { team: 'TST', name, goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } } })
+const projectNow = async (nonlinear: Nonlinear, id: number) => (await basics(nonlinear)).projects.find((one) => one.id === id)
+const field = (page: Page, name: string) => page.getByRole('textbox', { name })
+const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name })
+const inMenu = (page: Page, name: string | RegExp) => page.getByRole('menuitem', { name })
+
+test.describe('projects', () => {
+  test('the first one is made by keys, a second at the plus, and closing keeps what was begun', async ({ nonlinear, openWindow }) => {
+    const page = await openWindow({ path: '/mine', mayComplain: true })
+    await page.getByRole('link', { name: 'Add a project' }).click()
+    await expect(field(page, 'Name')).toBeFocused()
+    await page.keyboard.type('Night shift')
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(heading(page, 'My issues')).toBeVisible()
+    await away(page)
+    await page.getByRole('link', { name: 'Add a project' }).click()
+    await expect(field(page, 'Name')).toHaveValue('Night shift')
+    // Nothing of it is lost with the window.
+    await expect.poll(async () => (await nonlinear.call({ window: 'drafts' })).length).toBe(1)
+    await page.reload()
+    await expect(field(page, 'Name')).toHaveValue('Night shift')
+    await field(page, 'What it is for').fill('In the morning I see what they did.')
+    await page.getByRole('radio', { name: 'Moss' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: /Who leads it/ }).click()
+    await page.getByRole('option', { name: 'agent-b' }).click()
+    await field(page, 'Name').press('Enter')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Night shift' })).toBeVisible()
+    const [made] = (await basics(nonlinear)).projects
+    expect(made).toMatchObject({ name: 'Night shift', goal: 'In the morning I see what they did.', color: 'done', lead: 'agent-b', team: 'TST' })
+    await expect.poll(async () => (await nonlinear.call({ window: 'drafts' })).length).toBe(0)
+    await away(page)
+    await page.getByRole('link', { name: 'Make a project' }).click()
+    await expect(field(page, 'Name')).toHaveValue('')
+  })
+
+  test('closed while it is on its way: it is made once, and a no that comes late is said', async ({ nonlinear, openWindow }) => {
+    const page = await openWindow({ path: '/projects/new', mayComplain: true })
+    const letGo = await holdAnswer(page, 'add_project')
+    await field(page, 'Name').fill('Night shift')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    letGo()
+    await expect(page.getByRole('link', { name: 'Night shift' })).toBeVisible()
+    expect((await basics(nonlinear)).projects).toHaveLength(1)
+    await expect.poll(async () => (await nonlinear.call({ window: 'drafts' })).length).toBe(0)
+
+    const refuse = await refuseLate(page, 'add_project', 'The test said no.')
+    await page.getByRole('link', { name: 'Make a project' }).click()
+    await field(page, 'Name').fill('Day shift')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Escape')
+    refuse()
+    // The window has gone, so the bar at the edge says it, and the words are still a draft.
+    await button(page, 'Look at it').click()
+    await expect(page.getByText('The test said no.')).toBeVisible()
+    await expect.poll(async () => JSON.stringify(await nonlinear.call({ window: 'drafts' }))).toContain('Day shift')
+  })
+
+  test('its settings are saved one by one, a second window follows, and two at once are asked about', async ({ nonlinear, openWindow }) => {
+    const id = await project(nonlinear, 'Look and feel')
+    const path = `/project/${String(id)}/settings`
+    const [page, other] = [await openWindow({ path, mayComplain: true }), await openWindow({ path, mayComplain: true })]
+    await expect(heading(page, 'Settings of Look and feel')).toBeVisible()
+    await page.getByRole('radio', { name: 'Started' }).click()
+    await expect.poll(async () => (await projectNow(nonlinear, id))?.state).toBe('started')
+    await expect(other.getByRole('radio', { name: 'Started' })).toBeChecked()
+    await field(page, 'Name').fill('Look')
+    await page.keyboard.press('Enter')
+    await expect.poll(async () => (await projectNow(nonlinear, id))?.name).toBe('Look')
+    await expect(heading(other, 'Settings of Look')).toBeVisible()
+    await expect(page.getByRole('status').filter({ hasText: 'Everything is saved' })).toBeVisible()
+    // Somebody else changes the text while it is being written. Nothing is written over.
+    await field(other, 'What it is for').fill('Calm at night.')
+    await nonlinear.call({ edit: [{ what: { project: id }, changes: [{ field: 'goal', from: '', to: 'Pleasant all day.' }] }] })
+    await field(other, 'Name').focus()
+    await button(other, 'Look at it').click()
+    const both = other.getByRole('alertdialog')
+    await expect(both).toContainText('Pleasant all day.')
+    await expect(both).toContainText('Calm at night.')
+    expect((await projectNow(nonlinear, id))?.goal).toBe('Pleasant all day.')
+  })
+
+  test('⌘Z takes back what was changed in its settings, before anything older, and names it on the page of an issue', async ({ nonlinear, openWindow }) => {
+    const id = await project(nonlinear, 'Look and feel')
+    const issue = await file(nonlinear.call, 'Dye the wool', { project: id })
+    const priority = async () => (await nonlinear.call({ view: { id: issue } })).priority
+    const undo = async () => {
+      await page.locator('main').focus()
+      await page.keyboard.press('Meta+z')
+    }
+    const page = await openWindow({ path: `/issue/${issue}` })
+    await page.locator('[data-fact=priority]').getByRole('button').click()
+    await page.getByRole('option', { name: 'High' }).click()
+    await expect.poll(priority).toBe(2)
+    await page.getByRole('link', { name: 'Look and feel' }).first().click()
+    await heading(page, 'Look and feel').getByRole('button').click()
+    await inMenu(page, 'Settings of this project').click()
+    await expect(heading(page, 'Settings of Look and feel')).toBeVisible()
+    await page.getByRole('radio', { name: 'Paused' }).click()
+    await expect.poll(async () => (await projectNow(nonlinear, id))?.state).toBe('paused')
+    await field(page, 'Name').fill('Look')
+    // The answer to this one is still on its way when somebody presses ⌘Z.
+    const letGo = await holdAnswer(page, '"field":"name"')
+    await page.keyboard.press('Enter')
+    await expect.poll(async () => (await projectNow(nonlinear, id))?.name).toBe('Look')
+    await page.getByRole('link', { name: 'All issues' }).first().click()
+    await expect(heading(page, 'All issues')).toBeVisible()
+    await undo()
+    letGo()
+    await expect.poll(async () => (await projectNow(nonlinear, id))?.name).toBe('Look and feel')
+    expect(await projectNow(nonlinear, id)).toMatchObject({ state: 'paused' })
+
+    await page.locator(`[data-issue="${issue}"]`).focus()
+    await page.keyboard.press('Enter')
+    await expect(heading(page, 'Dye the wool')).toBeVisible()
+    await undo()
+    const elsewhere = page.getByRole('alertdialog', { name: 'Undo a change that isn’t on this page?' })
+    await expect(elsewhere).toContainText('The last change of this window was on no issue: The state of Look and feel was changed.')
+    await away(page)
+    await elsewhere.getByRole('button', { name: 'Undo it' }).click()
+    await expect.poll(async () => (await projectNow(nonlinear, id))?.state).toBe('planned')
+    await expect(elsewhere).toHaveCount(0)
+    expect(await priority()).toBe(2)
+    // Then the one before it, which is on this page.
+    await undo()
+    await expect.poll(priority).toBe(0)
+  })
+
+  test('what a reload finds half written is still there, and each refusal is said', async ({ nonlinear, openWindow }) => {
+    const id = await project(nonlinear, 'Look and feel')
+    const page = await openWindow({ path: `/project/${String(id)}/settings`, mayComplain: true })
+    await field(page, 'What it is for').fill('Half a sen')
+    await expect.poll(async () => JSON.stringify(await nonlinear.call({ window: 'drafts' }))).toContain('Half a sen')
+    await page.reload()
+    await expect(field(page, 'What it is for')).toHaveValue('Half a sen')
+    expect((await projectNow(nonlinear, id))?.goal).toBe('')
+    await button(page, 'Save it').click()
+    await expect.poll(async () => (await projectNow(nonlinear, id))?.goal).toBe('Half a sen')
+    await expectRefusalIsSaid(page, () => page.getByRole('radio', { name: 'Paused' }).click())
+    await expectRefusalIsSaid(page, () => page.getByRole('radio', { name: 'Plum' }).click())
+    expect(await projectNow(nonlinear, id)).toMatchObject({ state: 'planned', color: null })
+    // The server is gone for a moment: nothing can be changed, and it goes on by itself.
+    await nonlinear.kill()
+    await expect(page.getByText(/doesn’t answer/).first()).toBeVisible()
+    await nonlinear.startAgain()
+    await expect(page.getByText(/doesn’t answer/)).toHaveCount(0)
+    await page.getByRole('radio', { name: 'Paused' }).click()
+    await expect.poll(async () => (await projectNow(nonlinear, id))?.state).toBe('paused')
+  })
+
+  test('the trash says what goes along, waits for whoever works there, and one press brings all back', async ({ nonlinear, openWindow }) => {
+    const id = await project(nonlinear, 'Look and feel')
+    const agent = await nonlinear.asAgent('agent-a')
+    const issue = await file(nonlinear.call, 'Dye the wool', { project: id })
+    await nonlinear.call({ learn: { kind: 'rule', text: 'Keep it calm.', source: null, project: id } })
+    await agent.call({ claim: { id: issue, anyway: false, with: [] } })
+    // What goes along is asked once more in the moment when it is gone already.
+    const page = await openWindow({ path: `/project/${String(id)}/settings`, mayComplain: true })
+    await button(page, 'Put this project in the trash…').click()
+    const held = page.getByRole('dialog', { name: 'Look and feel can’t go to the trash now' })
+    await expect(held).toContainText('agent-a')
+    await expect(held).toContainText(issue)
+    // The agent lets go while the owner reads that: now it can be asked.
+    await agent.call({ unclaim: { id: issue, reason: 'It has to dry first.' } })
+    const ask = page.getByRole('dialog', { name: 'Put Look and feel in the trash?' })
+    await expect(ask).toContainText('1 issue: open')
+    await expect(ask).toContainText('1 decision, rule or thing that an agent learned')
+    await away(page)
+    await ask.getByRole('button', { name: 'Put it in the trash' }).click()
+    await expect(ask).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Look and feel' })).toHaveCount(0)
+    expect((await basics(nonlinear)).projects).toHaveLength(0)
+    await message(page, 'Look and feel is in the trash.').getByRole('button', { name: 'Undo' }).click()
+    await expect(page.getByRole('link', { name: 'Look and feel' })).toBeVisible()
+    expect((await nonlinear.call({ view: { id: issue } })).project).toBe(id)
+  })
+
+  test('its page has only its own issues, leads to its shared brain and back, and its trash leaves the page', async ({ nonlinear, openWindow }) => {
+    const id = await project(nonlinear, 'Look and feel')
+    const own = await file(nonlinear.call, 'Dye the wool', { project: id })
+    await file(nonlinear.call, 'Sweep the floor')
+    const page = await openWindow({ path: '/mine', mayComplain: true })
+    await page.getByRole('link', { name: 'Look and feel' }).click()
+    await expect(heading(page, 'Look and feel')).toBeVisible()
+    await expect(page.locator(`[data-issue="${own}"]`)).toBeVisible()
+    await expect(page.locator('[data-issue]')).toHaveCount(1)
+    // What an agent files in it comes by itself, and what goes somewhere else goes from here.
+    const agent = await nonlinear.asAgent('agent-a')
+    await file(agent.call, 'Card the fleece', { project: id })
+    await expect(page.locator('[data-issue]')).toHaveCount(2)
+    await page.getByRole('link', { name: 'Shared brain' }).click()
+    await expect(page.getByText('How to work here')).toBeVisible()
+    expect(new URL(page.url()).pathname).toBe(`/project/${String(id)}/brain`)
+    await page.getByRole('link', { name: 'Issues', exact: true }).click()
+    await expect(page.locator('[data-issue]')).toHaveCount(2)
+    await heading(page, 'Look and feel').getByRole('button').click()
+    await inMenu(page, 'Put it in the trash…').click()
+    const ask = page.getByRole('dialog', { name: 'Put Look and feel in the trash?' })
+    await expect(ask).toContainText('2 issues: open')
+    await away(page)
+    await ask.getByRole('button', { name: 'Put it in the trash' }).click()
+    await expect(ask).toHaveCount(0)
+    await expect(heading(page, 'Look and feel')).toHaveCount(0)
+    expect(new URL(page.url()).pathname).not.toContain('/project/')
+    expect((await basics(nonlinear)).projects).toHaveLength(0)
+  })
+})
+
+test.describe('the shared brain', () => {
+  const lines = (page: Page) => page.locator('.brain-lines').getByRole('listitem')
+
+  test('how to work here, a rule and a decision are written, and what an agent learned comes by itself', async ({ nonlinear, openWindow }) => {
+    const id = await project(nonlinear, 'Look and feel')
+    const page = await openWindow({ path: `/project/${String(id)}/brain` })
+    await expect(page.getByText('Nothing is written down yet.')).toBeVisible()
+    await button(page, 'Write it').click()
+    await page.keyboard.type('Write in plain English.')
+    await page.keyboard.press('Meta+Enter')
+    await expect(page.locator('.agreement')).toHaveText('Write in plain English.')
+    await expect.poll(async () => (await projectNow(nonlinear, id))?.agreement).toBe('Write in plain English.')
+    await button(page, 'Add a rule').click()
+    await page.keyboard.type('Claim before you code.')
+    await page.keyboard.press('Meta+Enter')
+    await expect(lines(page)).toContainText(['Claim before you code.'])
+    await expect(page.getByRole('textbox')).toHaveCount(0)
+    const agent = await nonlinear.asAgent('agent-a')
+    // Its source is in words of its own, and leads nowhere.
+    await agent.call({ learn: { kind: 'learned', text: 'The dye needs an hour.', source: 'a talk about TST-1 / dyes', project: id } })
+    const learned = lines(page).filter({ hasText: 'The dye needs an hour.' })
+    await expect(learned).toContainText('agent-a, from a talk about TST-1 / dyes. Not used yet')
+
+    // Its words, a check, the day of the next one, and the trash with an Undo.
+    const more = learned.getByRole('button', { name: /^More about/ })
+    await more.click()
+    await inMenu(page, 'I checked it: still right').click()
+    await expect(learned).toContainText('Checked by you, today')
+    await away(page)
+    await more.click()
+    await inMenu(page, 'Change its words').click()
+    await field(page, 'What was learned').fill('The dye needs two hours.')
+    await page.keyboard.press('Meta+Enter')
+    await expect(lines(page).filter({ hasText: 'The dye needs two hours.' })).toBeVisible()
+    await lines(page).filter({ hasText: 'two hours' }).getByRole('button', { name: /^More about/ }).click()
+    await inMenu(page, 'Put it in the trash').click()
+    await expect(lines(page).filter({ hasText: 'two hours' })).toHaveCount(0)
+    await message(page, 'A line of the shared brain is in the trash.').getByRole('button', { name: 'Undo' }).click()
+    await expect(lines(page).filter({ hasText: 'two hours' })).toBeVisible()
+  })
+
+  test('two write at once: nothing is written over without a word, and a reload keeps the words', async ({ nonlinear, openWindow }) => {
+    const id = await project(nonlinear, 'Look and feel')
+    const path = `/project/${String(id)}/brain`
+    const page = await openWindow({ path, mayComplain: true })
+    await button(page, 'Write it').click()
+    await page.keyboard.type('Mine.')
+    await expect.poll(async () => JSON.stringify(await nonlinear.call({ window: 'drafts' }))).toContain('Mine.')
+    await nonlinear.call({ edit: [{ what: { project: id }, changes: [{ field: 'agreement', from: '', to: 'Theirs.' }] }] })
+    await page.reload()
+    await expect(page.locator('.agreement')).toHaveText('Theirs.')
+    await button(page, 'Go on writing').click()
+    await expect(field(page, 'How to work here')).toHaveValue('Mine.')
+    await page.keyboard.press('Meta+Enter')
+    const both = page.getByRole('alertdialog')
+    await expect(both).toContainText('Mine.')
+    await expect(both).toContainText('Theirs.')
+    expect((await projectNow(nonlinear, id))?.agreement).toBe('Theirs.')
+  })
+
+  const undo = async (page: Page) => {
+    await page.locator('main').focus()
+    await page.keyboard.press('Meta+z')
+  }
+  const priorityOf = async (nonlinear: Nonlinear, issue: string) => (await nonlinear.call({ view: { id: issue } })).priority
+  const linesNow = async (nonlinear: Nonlinear, id: number) => (await nonlinear.call({ window: { brain: { project: id, before: null, limit: 50 } } })).lines
+
+  test('⌘Z takes back what was changed there, one after the other, before anything older', async ({ nonlinear, openWindow }) => {
+    const id = await project(nonlinear, 'Look and feel')
+    const issue = await file(nonlinear.call, 'Dye the wool', { project: id })
+    await nonlinear.call({ learn: { kind: 'rule', text: 'Keep it calm.', source: null, project: id } })
+    const lineNow = async () => (await linesNow(nonlinear, id))[0]
+    const page = await openWindow({ path: `/issue/${issue}` })
+    await page.locator('[data-fact=priority]').getByRole('button').click()
+    await page.getByRole('option', { name: 'High' }).click()
+    await expect.poll(() => priorityOf(nonlinear, issue)).toBe(2)
+    await page.getByRole('link', { name: 'Look and feel' }).first().click()
+    await page.getByRole('link', { name: 'Shared brain' }).click()
+
+    await button(page, 'Write it').click()
+    await page.keyboard.type('Write in plain English.')
+    await page.keyboard.press('Meta+Enter')
+    await expect.poll(async () => (await projectNow(nonlinear, id))?.agreement).toBe('Write in plain English.')
+    const more = lines(page).getByRole('button', { name: /^More about/ })
+    await more.click()
+    await inMenu(page, 'Change its words').click()
+    await field(page, 'This rule').fill('Keep it very calm.')
+    await page.keyboard.press('Meta+Enter')
+    await expect.poll(async () => (await lineNow())?.text).toBe('Keep it very calm.')
+    await away(page)
+    await more.click()
+    await inMenu(page, 'I checked it: still right').click()
+    await expect.poll(async () => (await lineNow())?.checked_by).toBe('owner')
+    await away(page)
+    // The answer to this one is still on its way when somebody presses ⌘Z.
+    const letGo = await holdAnswer(page, '"field":"check_again_on"')
+    await more.click()
+    await inMenu(page, 'Check it again by…').click()
+    await field(page, 'Type a day').fill('2099-12-31')
+    await page.keyboard.press('Enter')
+    await expect.poll(async () => (await lineNow())?.check_again_on).toBe('2099-12-31')
+    // The core can take back each of them, and the history offers it.
+    const past = await nonlinear.call({ window: { history: { by: 'everyone', issue: null, before: null, limit: 20 } } })
+    const ofIt = past.filter(({ what }) => /^brain\.(?!add)|^project\.agreement$/.test(what))
+    expect(ofIt.map(({ what, can_undo, why_not }) => [what, can_undo, why_not])).toEqual(
+      ['brain.check_again_on', 'brain.checked_by', 'brain.text', 'project.agreement'].map((what) => [what, true, null]),
+    )
+
+    await page.getByRole('link', { name: 'All issues' }).first().click()
+    await expect(heading(page, 'All issues')).toBeVisible()
+    await undo(page)
+    letGo()
+    await expect.poll(async () => (await lineNow())?.check_again_on).toBe(null)
+    expect(await lineNow()).toMatchObject({ checked_by: 'owner', text: 'Keep it very calm.' })
+    await page.locator(`[data-issue="${issue}"]`).focus()
+    await page.keyboard.press('Enter')
+    await expect(heading(page, 'Dye the wool')).toBeVisible()
+    const elsewhere = page.getByRole('alertdialog', { name: 'Undo a change that isn’t on this page?' })
+    for (const [says, isBack] of [
+      ['The last check of a line of the shared brain was changed.', async () => (await lineNow())?.checked_by === null],
+      ['The text of a line of the shared brain was changed.', async () => (await lineNow())?.text === 'Keep it calm.'],
+      ['The text “How to work here” of Look and feel was changed.', async () => (await projectNow(nonlinear, id))?.agreement === ''],
+    ] as const) {
+      await undo(page)
+      await expect(elsewhere).toContainText(`The last change of this window was on no issue: ${says}`)
+      await away(page)
+      await elsewhere.getByRole('button', { name: 'Undo it' }).click()
+      await expect.poll(isBack).toBe(true)
+      await expect(elsewhere).toHaveCount(0)
+    }
+    expect(await priorityOf(nonlinear, issue)).toBe(2)
+    await undo(page)
+    await expect.poll(() => priorityOf(nonlinear, issue)).toBe(0)
+  })
+
+  test('⌘Z says that a new line can’t be taken back, and waits for one that goes to the trash', async ({ nonlinear, openWindow }) => {
+    const id = await project(nonlinear, 'Look and feel')
+    const issue = await file(nonlinear.call, 'Dye the wool', { project: id })
+    const page = await openWindow({ path: `/project/${String(id)}/issues` })
+    const line = page.locator(`[data-issue="${issue}"]`)
+    await expect(line).toBeVisible()
+    // Keys of a line rest for a moment after it has come.
+    await page.waitForTimeout(500)
+    await line.focus()
+    await page.keyboard.press('p')
+    await away(page)
+    await page.locator('.pop').getByRole('menuitemradio', { name: 'High' }).click()
+    await expect.poll(() => priorityOf(nonlinear, issue)).toBe(2)
+    const changed = message(page, `The priority of ${issue} was changed.`)
+    await expect(changed).toBeVisible()
+    // The message about the older change is still there all the time.
+    await page.getByRole('link', { name: 'Shared brain' }).click()
+    await button(page, 'Add a rule').click()
+    await page.keyboard.type('Keep it calm.')
+    await page.keyboard.press('Meta+Enter')
+    await expect(lines(page)).toContainText(['Keep it calm.'])
+    await page.getByRole('link', { name: 'Issues', exact: true }).click()
+    await expect(line).toBeVisible()
+    await undo(page)
+    const no = message(page, 'It wasn’t taken back.')
+    await expect(no).toContainText('A new line of the shared brain was added last. What is new can’t be taken back. Put it in the trash instead.')
+    expect(await priorityOf(nonlinear, issue)).toBe(2)
+    expect(await linesNow(nonlinear, id)).toHaveLength(1)
+
+    await page.getByRole('link', { name: 'Shared brain' }).click()
+    const letGo = await holdAnswer(page, '"trash":[{"kind":"fact"')
+    await lines(page).getByRole('button', { name: /^More about/ }).click()
+    await inMenu(page, 'Put it in the trash').click()
+    await expect.poll(async () => (await linesNow(nonlinear, id)).length).toBe(0)
+    await page.getByRole('link', { name: 'Issues', exact: true }).click()
+    await expect(line).toBeVisible()
+    await undo(page)
+    letGo()
+    await expect.poll(async () => (await linesNow(nonlinear, id)).length).toBe(1)
+    expect(await priorityOf(nonlinear, issue)).toBe(2)
+    await expect(message(page, 'A line of the shared brain is in the trash.')).toHaveCount(0)
+    // Done again, it is the last change once more.
+    await button(page, 'Do it again').click()
+    await expect.poll(async () => (await linesNow(nonlinear, id)).length).toBe(0)
+    await undo(page)
+    await expect.poll(async () => (await linesNow(nonlinear, id)).length).toBe(1)
+    await undo(page)
+    await expect.poll(() => priorityOf(nonlinear, issue)).toBe(0)
+    await expect(changed).toHaveCount(0)
+  })
+
+  test('a line that can’t go to the trash says why beside it', async ({ nonlinear, openWindow }) => {
+    const id = await project(nonlinear, 'Look and feel')
+    await nonlinear.call({ learn: { kind: 'rule', text: 'Keep it calm.', source: null, project: id } })
+    const page = await openWindow({ path: `/project/${String(id)}/brain`, mayComplain: true })
+    await expectRefusalIsSaid(page, async () => {
+      await lines(page).getByRole('button', { name: /^More about/ }).click()
+      await inMenu(page, 'Put it in the trash').click()
+    })
+    await expect(lines(page)).toContainText('It is still here.')
+    await expect(page.getByText('Not saved', { exact: true })).toHaveCount(0)
+  })
+})
+
+test.describe('⌘Z after something that can’t be taken back', () => {
+  const said = (page: Page) => message(page, 'It wasn’t taken back.')
+  const line = (page: Page, issue: string) => page.locator(`[data-issue="${issue}"]`)
+  const priorityOf = async (nonlinear: Nonlinear, issue: string) => (await nonlinear.call({ view: { id: issue } })).priority
+  const toList = async (page: Page) => {
+    const back = button(page, 'Back to app')
+    if (await back.count() > 0) await back.click()
+    await page.getByRole('link', { name: 'All issues' }).first().click()
+    await expect(heading(page, 'All issues')).toBeVisible()
+  }
+  const undo = async (page: Page) => {
+    await expect(page.locator('.dialog-frame')).toHaveCount(0)
+    // Keys rest for a moment after something took the place of something else.
+    await page.waitForTimeout(500)
+    await page.locator('main').focus()
+    await page.keyboard.press('Meta+z')
+  }
+  const inSettings = async (page: Page, name: string) => {
+    await button(page, 'Test, go to another team').click()
+    await away(page)
+    await inMenu(page, 'Settings of this team').click()
+    await page.getByRole('link', { name, exact: true }).click()
+  }
+  const things: [string, string, (page: Page, nonlinear: Nonlinear, issue: string) => Promise<void>][] = [
+    ['a comment', 'A comment on TST-1 was added last. What is new can’t be taken back. Put it in the trash instead.', async (page, nonlinear, issue) => {
+      await line(page, issue).focus()
+      await page.keyboard.press('Enter')
+      await field(page, 'Comment').fill('The vat is warm.')
+      await page.keyboard.press('Meta+Enter')
+      await expect.poll(async () => (await nonlinear.call({ view: { id: issue } })).comments.length).toBe(1)
+      await toList(page)
+    }],
+    ['two files', 'A file for TST-1 was added last. What is new can’t be taken back. Put it in the trash instead.', async (page, nonlinear, issue) => {
+      await line(page, issue).focus()
+      await page.keyboard.press('Enter')
+      const both = ['warp.txt', 'weft.txt'].map((name) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(name) }))
+      await page.getByRole('region', { name: 'Files' }).locator('input[type=file]').setInputFiles(both)
+      await expect.poll(async () => (await nonlinear.call({ view: { id: issue } })).attachments.length).toBe(2)
+      await toList(page)
+    }],
+    ['a label', 'A new label was added last. What is new can’t be taken back. Put it in the trash instead.', async (page, nonlinear) => {
+      await inSettings(page, 'Labels')
+      await button(page, 'Add a label').first().click()
+      await page.locator('.dialog-frame').getByRole('textbox').first().fill('Wool')
+      await page.keyboard.press('Enter')
+      await expect.poll(async () => (await basics(nonlinear)).labels.map(({ name }) => name)).toContain('Wool')
+      await toList(page)
+    }],
+    ['a status', 'A new status was added last. What is new can’t be taken back. Hide it instead.', async (page, nonlinear) => {
+      await inSettings(page, 'Statuses')
+      await button(page, 'Add a status').click()
+      await field(page, 'Name').fill('Drying')
+      await page.locator('.choice-line').filter({ hasText: 'In review' }).click()
+      await button(page, 'Add it').click()
+      await expect.poll(async () => (await basics(nonlinear)).teams[0]?.statuses.map(({ name }) => name)).toContain('Drying')
+      await toList(page)
+    }],
+    ['a team', 'A new team was added last. What is new can’t be taken back. Put it in the trash instead.', async (page, nonlinear) => {
+      await button(page, 'Test, go to another team').click()
+      await away(page)
+      await inMenu(page, 'Add a team').click()
+      await field(page, 'What is it called?').fill('Garden')
+      await page.keyboard.press('Enter')
+      await expect.poll(async () => (await basics(nonlinear)).teams.length).toBe(2)
+      await expect(page).toHaveURL(/\/team\/(?!TST)[A-Z]+\/issues/)
+    }],
+    ['a project', 'A new project was added last. What is new can’t be taken back. Put it in the trash instead.', async (page, nonlinear) => {
+      await page.getByRole('link', { name: 'Add a project' }).click()
+      await field(page, 'Name').fill('Garden')
+      await page.keyboard.press('Enter')
+      await expect.poll(async () => (await basics(nonlinear)).projects.map(({ name }) => name)).toContain('Garden')
+      await toList(page)
+    }],
+    ['an answer', 'Your answer to question 2 came last. It can’t be taken back, because an agent went on from there. Leave a comment if something else is right.', async (page, nonlinear, issue) => {
+      const agent = await nonlinear.asAgent('agent-a')
+      const ask = await agent.call({ ask: { issue, question: 'Blue or green?', choices: ['Blue', 'Green'], pick: 'Blue', reason: null, meanwhile: null } })
+      expect(ask).toBe(2)
+      await page.getByRole('link', { name: /^Waiting on you/ }).click()
+      await page.getByRole('option', { name: /Blue or green/ }).click()
+      await away(page)
+      await page.getByRole('region', { name: 'What is open' }).getByRole('button', { name: /^Green/ }).click()
+      await expect.poll(async () => (await nonlinear.call({ view: { id: issue } })).asks[0]?.answer).toBe('Green')
+      await toList(page)
+    }],
+    ['a notice that was closed', 'You closed a notice last. There is nothing to take back.', async (page, nonlinear) => {
+      await page.getByRole('link', { name: /^Waiting on you/ }).click()
+      await button(page, 'Close it for now').click()
+      await expect.poll(() => nonlinear.call('ask_list')).toEqual([])
+      await toList(page)
+    }],
+  ]
+  for (const [what, words, make] of things) {
+    test(`${what}: it says so once, and the change before it stays`, async ({ nonlinear, openWindow }) => {
+      const issue = await file(nonlinear.call, 'Dye the wool')
+      const page = await openWindow({ path: '/team/TST/issues', mayComplain: true })
+      await expect(line(page, issue)).toBeVisible()
+      await page.waitForTimeout(500)
+      await line(page, issue).focus()
+      await page.keyboard.press('p')
+      await away(page)
+      await page.locator('.pop').getByRole('menuitemradio', { name: 'High' }).click()
+      await expect.poll(() => priorityOf(nonlinear, issue)).toBe(2)
+      await make(page, nonlinear, issue)
+      await undo(page)
+      await expect(said(page)).toContainText(words)
+      expect(await priorityOf(nonlinear, issue)).toBe(2)
+      // Said once. The next one goes on to the change before.
+      await undo(page)
+      await expect.poll(() => priorityOf(nonlinear, issue)).toBe(0)
+    })
+  }
+
+  test('a change of another window before it stays too', async ({ nonlinear, openWindow }) => {
+    const issue = await file(nonlinear.call, 'Dye the wool')
+    await nonlinear.call({ edit: [{ what: { issue }, changes: [{ field: 'priority', from: 0, to: 2 }] }] })
+    const page = await openWindow({ path: '/team/TST/issues', mayComplain: true })
+    await expect(line(page, issue)).toBeVisible()
+    await things.find(([what]) => what === 'a label')?.[2](page, nonlinear, issue)
+    await undo(page)
+    await expect(said(page)).toContainText('A new label was added last.')
+    expect(await priorityOf(nonlinear, issue)).toBe(2)
+  })
+})
+
+test.describe('Waiting on you', () => {
+  const list = (page: Page) => page.getByRole('listbox', { name: 'What waits for you' })
+  const opened = (page: Page) => page.getByRole('region', { name: 'What is open' })
+  const number = (page: Page) => page.getByRole('link', { name: /^Waiting on you/ }).locator('.side-count')
+  const ask = (agent: Asks, issue: string, question: string, choices: string[] = []) =>
+    agent.call({ ask: { issue, question, choices, pick: choices[0] ?? null, reason: null, meanwhile: null } })
+  const answerOf = async (nonlinear: Nonlinear, issue: string, id: number) => (await nonlinear.call({ view: { id: issue } })).asks.find((one) => one.id === id)
+  // A new copy begins with a notice of Nonlinear's own. Only one test is about that.
+  test.beforeEach(async ({ nonlinear }, { title }) => {
+    if (title.includes('notice')) return
+    for (const { id } of await nonlinear.call('ask_list')) await nonlinear.call({ owner: { answer: { ask: id, answer: 'You closed it.' } } })
+  })
+  /** Work that only the owner can accept. */
+  async function toCheck(nonlinear: Nonlinear, agent: Asks, title: string) {
+    const id = await file(nonlinear.call, title, { labels: ['I want to see it'], done_means: ['It is blue'] })
+    await agent.call({ claim: { id, anyway: false, with: [] } })
+    await agent.call({ prove: { id, line: 1, text: 'I held it to the light.', attachment: null } })
+    await agent.call({ done: { id, text: 'It is dyed.' } })
+    return id
+  }
+
+  test('a notice of Nonlinear’s own has its advice and no field, and one press closes it', async ({ nonlinear, openWindow }) => {
+    const page = await openWindow({ path: '/waiting' })
+    await expect(number(page)).toHaveText('1')
+    await expect(opened(page)).toContainText('There\'s no second backup folder yet')
+    await expect(opened(page).getByRole('button', { name: 'Choose a folder…' })).toBeVisible()
+    // The preferences are there, and their page about the backups isn't yet. So no way leads to it.
+    await expect(opened(page).getByRole('link', { name: 'Look at the backups' })).toHaveCount(0)
+    await expect(opened(page).getByRole('textbox')).toHaveCount(0)
+    await expect(button(page, 'Choose a folder…')).toBeVisible()
+    await button(page, 'Close it for now').click()
+    await expect(page.getByText('Nothing waits for you')).toBeVisible()
+    expect(await nonlinear.call('ask_list')).toEqual([])
+    await page.locator('main').focus()
+    await page.keyboard.press('Meta+z')
+    await expect(message(page, 'It wasn’t taken back.')).toContainText('You closed a notice last.')
+  })
+
+  test('a folder stays under Over after an answer and can be answered again', async ({ nonlinear, openWindow }) => {
+    const agent = await nonlinear.asAgent('agent-b')
+    expect(await agent.call({ name_in_folder: { name: 'agent-a', folder: nonlinear.folder } })).toBe('asked')
+    const page = await openWindow({ path: '/waiting' })
+    await expect(number(page)).toHaveText('1')
+    await expect(opened(page)).toContainText('Is this one of your agents?')
+    await opened(page).getByRole('button', { name: /^Yes, that is them/ }).click()
+    await expect(number(page)).toHaveCount(0)
+    await expect(opened(page)).toContainText('You answered')
+    await expect(list(page)).toContainText('Over')
+    await away(page)
+    await button(page, 'Answer it again').click()
+    await away(page)
+    await opened(page).getByRole('button', { name: /^No/ }).click()
+    await expect.poll(() => nonlinear.call({ window: 'name_folders' })).toMatchObject({ folders: [{ counts: false }] })
+    await expect(opened(page)).toContainText('“No”')
+  })
+
+  test('a question is answered by a press and by keys, and the number goes down in every window', async ({ nonlinear, openWindow }) => {
+    const agent = await nonlinear.asAgent('agent-a')
+    const issue = await file(nonlinear.call, 'Dye the wool')
+    const page = await openWindow({ path: '/waiting' })
+    await expect(page.getByText('Nothing waits for you')).toBeVisible()
+    await expect(number(page)).toHaveCount(0)
+    const first = await ask(agent, issue, 'Blue or green?', ['Blue', 'Green'])
+    await expect(number(page)).toHaveText('1')
+    await expect(opened(page)).toContainText('Blue or green?')
+    const other = await openWindow({ path: '/waiting' })
+    await expect(opened(other)).toContainText('Blue or green?')
+    await away(page)
+    await opened(page).getByRole('button', { name: /^Green/ }).click()
+    await expect.poll(async () => (await answerOf(nonlinear, issue, first))?.answer).toBe('Green')
+    // Both windows say that it is over, and what was said.
+    for (const one of [page, other]) {
+      await expect(opened(one)).toContainText('You answered')
+      await expect(opened(one)).toContainText('Green')
+      await expect(number(one)).toHaveCount(0)
+    }
+    const second = await ask(agent, issue, 'How long?')
+    await list(page).getByRole('option', { name: /How long/ }).click()
+    await opened(page).getByRole('textbox').fill('One hour.')
+    await page.keyboard.press('Meta+Enter')
+    await expect.poll(async () => (await answerOf(nonlinear, issue, second))?.answer).toBe('One hour.')
+  })
+
+  test('a draft stays with its question over a reload, and when it is answered elsewhere it says so', async ({ nonlinear, openWindow }) => {
+    const agent = await nonlinear.asAgent('agent-a')
+    const issue = await file(nonlinear.call, 'Dye the wool')
+    const [first, second] = [await ask(agent, issue, 'Blue or green?'), await ask(agent, issue, 'How long?')]
+    const page = await openWindow({ path: `/waiting?open=ask-${String(first)}`, mayComplain: true })
+    await expect(opened(page)).toContainText('Blue or green?')
+    await opened(page).getByRole('textbox').fill('Rather a dark b')
+    await expect.poll(async () => JSON.stringify(await nonlinear.call({ window: 'drafts' }))).toContain('Rather a dark b')
+    await page.reload()
+    await expect(opened(page).getByRole('textbox')).toHaveValue('Rather a dark b')
+    // The other question has a field of its own, with nothing in it.
+    await list(page).getByRole('option', { name: /How long/ }).click()
+    await expect(opened(page)).toContainText('How long?')
+    await expect(opened(page).getByRole('textbox')).toHaveValue('')
+    await expect(page.getByText('You were writing')).toHaveCount(0)
+    // The agent heard the answer in chat, and passes it on.
+    await agent.call({ ask_answered: { issue: String(first), answer: 'Blue, please.' } })
+    await expect(page.getByText('You were writing')).toBeVisible()
+    await expect(page.getByText('Rather a dark b')).toBeVisible()
+    await expect(opened(page)).toContainText('How long?')
+    await list(page).getByRole('option', { name: /Blue or green/ }).click()
+    await expect(opened(page)).toContainText('agent-a passed on an answer of yours')
+    await opened(page).getByRole('button', { name: 'That’s not what I said' }).click()
+    // It is open again, and its words are in its field.
+    await expect(opened(page).getByRole('textbox')).toHaveValue('Rather a dark b')
+    expect((await answerOf(nonlinear, issue, second))?.answer).toBeNull()
+    await expect(number(page)).toHaveText('2')
+  })
+
+  test('an answer that is refused stays with its words, and the no comes to its own question', async ({ nonlinear, openWindow }) => {
+    const agent = await nonlinear.asAgent('agent-a')
+    const issue = await file(nonlinear.call, 'Dye the wool')
+    const [first, second] = [await ask(agent, issue, 'Blue or green?'), await ask(agent, issue, 'How long?')]
+    const page = await openWindow({ path: `/waiting?open=ask-${String(first)}`, mayComplain: true })
+    const refuse = await refuseLate(page, '"answer":{"ask"', 'The test said no.')
+    await opened(page).getByRole('textbox').fill('Blue.')
+    await page.keyboard.press('Meta+Enter')
+    await list(page).getByRole('option', { name: /How long/ }).click()
+    refuse()
+    // Whoever looks at something else hears it at the edge, and not at the question that is open.
+    await expect(button(page, 'Look at it')).toBeVisible()
+    await expect(opened(page)).not.toContainText('The test said no.')
+    await list(page).getByRole('option', { name: /Blue or green/ }).click()
+    await expect(opened(page).getByRole('textbox')).toHaveValue('Blue.')
+    await opened(page).getByRole('textbox').focus()
+    await page.keyboard.press('Meta+Enter')
+    await expect.poll(async () => (await answerOf(nonlinear, issue, first))?.answer).toBe('Blue.')
+    expect((await answerOf(nonlinear, issue, second))?.answer).toBeNull()
+  })
+
+  test('work is accepted without words and sent back with them', async ({ nonlinear, openWindow }) => {
+    const agent = await nonlinear.asAgent('agent-a')
+    const [good, bad] = [await toCheck(nonlinear, agent, 'Dye the wool'), await toCheck(nonlinear, agent, 'Card the fleece')]
+    const page = await openWindow({ path: `/waiting?open=check-${good}` })
+    await expect(number(page)).toHaveText('2')
+    await expect(opened(page)).toContainText('agent-a finished this')
+    await expect(opened(page)).toContainText('I held it to the light.')
+    await button(page, 'Accept').click()
+    await expect.poll(async () => (await nonlinear.call({ view: { id: good } })).status_kind).toBe('done')
+    await expect(number(page)).toHaveText('1')
+    await list(page).getByRole('option', { name: /Card the fleece/ }).click()
+    await expect(opened(page)).toContainText('Card the fleece')
+    await opened(page).getByRole('button', { name: /Send (it )?back/ }).click()
+    await page.keyboard.type('It is green.')
+    await opened(page).getByRole('button', { name: 'Send it back' }).click()
+    await expect.poll(async () => (await nonlinear.call({ view: { id: bad } })).status_kind).not.toBe('needs_check')
+    expect(JSON.stringify((await nonlinear.call({ view: { id: bad } })).comments)).toContain('It is green.')
+    await expect(number(page)).toHaveCount(0)
+  })
+
+  test('the server is gone while an answer is written, and has it after it is back', async ({ nonlinear, openWindow }) => {
+    const agent = await nonlinear.asAgent('agent-a')
+    const issue = await file(nonlinear.call, 'Dye the wool')
+    const first = await ask(agent, issue, 'Blue or green?')
+    const page = await openWindow({ path: '/waiting', mayComplain: true })
+    await opened(page).getByRole('textbox').fill('Bl')
+    await nonlinear.kill()
+    await expect(page.getByText(/doesn’t answer/).first()).toBeVisible()
+    await opened(page).getByRole('textbox').fill('Blue.')
+    await nonlinear.startAgain()
+    await expect(page.getByText(/doesn’t answer/)).toHaveCount(0)
+    await expect(opened(page).getByRole('textbox')).toHaveValue('Blue.')
+    await opened(page).getByRole('textbox').focus()
+    await page.keyboard.press('Meta+Enter')
+    await expect.poll(async () => (await answerOf(nonlinear, issue, first))?.answer).toBe('Blue.')
+  })
+})
+
+/** Takes a line at its handle and lets go of it at the lower edge of another one, as a hand does. */
+async function drag(page: Page, line: Locator, below: Locator) {
+  const [from, to] = [await line.boundingBox(), await below.boundingBox()]
+  if (!from || !to) throw new Error('There is no such line')
+  await page.mouse.move(from.x + 18, from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(to.x + 100, to.y + to.height / 2, { steps: 5 })
+  await page.mouse.move(to.x + 200, to.y + to.height - 3, { steps: 5 })
+  await page.mouse.up()
+}
+
+test.describe('teams', () => {
+  const team = async (nonlinear: Nonlinear, prefix = 'TST') => (await basics(nonlinear)).teams.find((one) => one.prefix === prefix)
+  const line = (page: Page, name: string) => page.locator('.team-line').filter({ has: page.getByText(name, { exact: true }) }).first()
+  const label = (nonlinear: Nonlinear, name: string, group: string | null = null) =>
+    nonlinear.call({ owner: { add_label_to_team: { team: 'TST', group, name, color: null } } })
+  const labelNow = async (nonlinear: Nonlinear, id: number) => (await basics(nonlinear)).labels.find((one) => one.id === id)
+
+  test('a team is added from the switcher, with a prefix that nobody has, and the window goes there', async ({ nonlinear, openWindow }) => {
+    const page = await openWindow({ path: '/mine' })
+    await button(page, 'Test, go to another team').click()
+    await inMenu(page, 'Add a team').click()
+    await field(page, 'What is it called?').fill('Test garden')
+    await expect(field(page, 'What do its issues begin with?')).toHaveValue('TES')
+    await field(page, 'What do its issues begin with?').fill('tst')
+    await expect(page.getByText('Another team has TST already.')).toBeVisible()
+    await expect(button(page, 'Add Test garden')).toBeDisabled()
+    await field(page, 'What do its issues begin with?').fill('gar')
+    await expect(page.getByText('The first one will be called GAR-1.')).toBeVisible()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(button(page, 'Test garden, go to another team')).toBeVisible()
+    expect(new URL(page.url()).pathname).toContain('/team/GAR/')
+    expect(await team(nonlinear, 'GAR')).toMatchObject({ name: 'Test garden' })
+    await expect(heading(page, 'All issues')).toBeVisible()
+    // The switcher says what each team has, and leads back.
+    await file(nonlinear.call, 'Dye the wool')
+    await away(page)
+    await button(page, 'Test garden, go to another team').click()
+    await expect(page.getByRole('menu').getByText('1 open')).toBeVisible()
+    await inMenu(page, 'Settings of this team').click()
+    await expect(heading(page, 'Settings of Test garden')).toBeVisible()
+  })
+
+  test('its name is changed, and in the trash it takes all along until one press brings it back', async ({ nonlinear, openWindow }) => {
+    await project(nonlinear, 'Look and feel')
+    await file(nonlinear.call, 'Dye the wool')
+    const page = await openWindow({ path: '/team/TST/settings', mayComplain: true })
+    await field(page, 'Name').fill('Wool')
+    await page.keyboard.press('Enter')
+    await expect(heading(page, 'Settings of Wool')).toBeVisible()
+    await expect.poll(async () => (await team(nonlinear))?.name).toBe('Wool')
+    await button(page, 'Put this team in the trash…').click()
+    const ask = page.getByRole('dialog', { name: 'Put Wool in the trash?' })
+    await expect(ask).toContainText('1 project')
+    await expect(ask).toContainText('1 issue: open')
+    await away(page)
+    await ask.getByRole('button', { name: 'Put it in the trash' }).click()
+    // It was the only one. The window leads to its first page, and says how to add another.
+    // The first start isn't for whoever had one: it would hide the way back.
+    await expect(page.getByRole('link', { name: 'Add a team' }).first()).toBeVisible()
+    await expect.poll(() => new URL(page.url()).pathname).not.toContain('/team/')
+    expect(new URL(page.url()).pathname).not.toBe('/welcome')
+    await message(page, 'Wool is in the trash.').getByRole('button', { name: 'Undo' }).click()
+    await expect(button(page, 'Wool, go to another team')).toBeVisible()
+    expect((await basics(nonlinear)).projects).toHaveLength(1)
+  })
+
+  test('statuses are renamed, hidden, ordered by mouse and by keys, and added', async ({ nonlinear, openWindow }) => {
+    const names = async () => (await team(nonlinear))?.statuses.map(({ name }) => name)
+    await file(nonlinear.call, 'Dye the wool')
+    const page = await openWindow({ path: '/team/TST/settings/statuses' })
+    await expect(line(page, 'To do')).toContainText('Always shown')
+    await expect(page.locator('.team-line').filter({ hasText: '1 issue' })).toHaveCount(1)
+    await button(page, 'Backlog, change its name').click()
+    await field(page, 'Name of Backlog').press(selectAll)
+    await page.keyboard.type('Some day, maybe')
+    await page.keyboard.press('Enter')
+    await expect(button(page, 'Some day, maybe, change its name')).toBeFocused()
+    await expect.poll(names).toContain('Some day, maybe')
+    // Esc leaves it as it was.
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('x y')
+    await page.keyboard.press('Escape')
+    await expect(button(page, 'Some day, maybe, change its name')).toBeFocused()
+    await line(page, 'In review').locator('.switch').click()
+    await expect(line(page, 'In review')).toContainText('Hidden')
+    await expect.poll(async () => (await team(nonlinear))?.statuses.find(({ name }) => name === 'In review')?.hidden).toBe(true)
+    // By mouse, to the end.
+    await drag(page, line(page, 'Canceled'), line(page, 'Duplicate'))
+    await expect.poll(async () => (await names())?.slice(-2)).toEqual(['Duplicate', 'Canceled'])
+    // By keys: picked up at its handle, one place up, put down. The focus goes along.
+    await line(page, 'Canceled').focus()
+    await page.keyboard.press('Tab')
+    await expect(button(page, 'Move Canceled')).toBeFocused()
+    await page.keyboard.press('Enter')
+    // It is in the hand from the next frame on, and shows where it would go.
+    await expect(page.locator('.team-list [data-drop-target]')).toHaveCount(1)
+    await page.keyboard.press('ArrowUp')
+    await page.keyboard.press('ArrowUp')
+    await page.keyboard.press('Enter')
+    await expect.poll(async () => (await names())?.slice(-2)).toEqual(['Canceled', 'Duplicate'])
+    await expect(line(page, 'Canceled')).toBeFocused()
+    // Downwards it is this line that the page puts somewhere else.
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.team-list [data-drop-target]')).toHaveCount(1)
+    await page.keyboard.press('ArrowDown')
+    // On a slow Mac the focus can be lost a moment after the drop: that is made to happen here.
+    await page.evaluate(() => {
+      const lose = () => {
+        ;(document.activeElement as HTMLElement).blur()
+      }
+      addEventListener('keyup', () => setTimeout(lose, 70), { capture: true, once: true })
+    })
+    await page.keyboard.press('Enter')
+    await expect.poll(async () => (await names())?.slice(-2)).toEqual(['Duplicate', 'Canceled'])
+    await expect(line(page, 'Canceled')).toBeFocused()
+
+    await button(page, 'Add a status').click()
+    await field(page, 'Name').fill('Trying it out')
+    await page.locator('.choice-line').filter({ hasText: 'In review' }).click()
+    await button(page, 'Add it').click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(line(page, 'Trying it out')).toContainText('Its pull request is open')
+    expect((await team(nonlinear))?.statuses.find(({ name }) => name === 'Trying it out')?.kind).toBe('review')
+  })
+
+  test('a new status that is refused stays with its words, and the no goes with the next letter', async ({ openWindow }) => {
+    const page = await openWindow({ path: '/team/TST/settings/statuses', mayComplain: true })
+    await button(page, 'Add a status').click()
+    await field(page, 'Name').fill('to do')
+    await page.locator('.choice-line').filter({ hasText: 'To do' }).click()
+    await button(page, 'Add it').click()
+    const no = page.getByText('This team has a status called "To do" already.')
+    await expect(no).toBeVisible()
+    await field(page, 'Name').press(toEndOfLine)
+    await page.keyboard.type(' later')
+    await expect(no).toHaveCount(0)
+    await expect(field(page, 'Name')).toHaveValue('to do later')
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(line(page, 'to do later')).toBeVisible()
+  })
+
+  test('labels get names, colors and groups, and an agent’s new one comes by itself', async ({ nonlinear, openWindow }) => {
+    const [idea, small] = [await label(nonlinear, 'Old idea'), await label(nonlinear, 'Small', 'Size')]
+    await label(nonlinear, 'Big', 'Size')
+    const page = await openWindow({ path: '/team/TST/settings/labels', mayComplain: true })
+    await expect(line(page, 'Old idea')).toBeVisible()
+    await button(page, 'More about Old idea').click()
+    await inMenu(page, 'Change its color').click()
+    await away(page)
+    await page.getByRole('menuitemradio', { name: 'Moss' }).click()
+    await expect.poll(async () => (await labelNow(nonlinear, idea))?.color).toBe('done')
+    await button(page, 'More about Old idea').click()
+    await inMenu(page, 'Move it to a group').click()
+    await away(page)
+    await page.getByRole('menuitemradio', { name: 'Size' }).click()
+    await expect.poll(async () => (await labelNow(nonlinear, idea))?.group).toBe('Size')
+    await button(page, 'More about Old idea').click()
+    await inMenu(page, 'Change its name').click()
+    await field(page, 'Name of Old idea').fill('Middle')
+    await page.keyboard.press('Enter')
+    await expect.poll(async () => (await labelNow(nonlinear, idea))?.name).toBe('Middle')
+    // The group as a whole: how many of it, and its name.
+    await page.locator('.team-group').filter({ hasText: 'Size' }).locator('.switch').click()
+    await expect.poll(async () => (await labelNow(nonlinear, small))?.pick_one).toBe(false)
+    await button(page, 'More about the group Size').click()
+    await inMenu(page, 'Change its name…').click()
+    await field(page, 'Name').fill('How big')
+    await page.keyboard.press('Enter')
+    await expect.poll(async () => (await basics(nonlinear)).labels.map(({ group, pick_one }) => [group, pick_one])).toEqual([['How big', false], ['How big', false], ['How big', false]])
+
+    const agent = await nonlinear.asAgent('agent-a')
+    await file(agent.call, 'Dye the wool', { labels: ['I want to see it', 'Wool'] })
+    await expect(line(page, 'Wool')).toContainText('1 issue')
+    await expect(line(page, 'I want to see it')).toContainText('Only you can say that such an issue is done')
+    await button(page, 'More about I want to see it').click()
+    await expect(inMenu(page, 'Change its color')).toBeVisible()
+    await expect(inMenu(page, 'Change its name')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+
+    await button(page, 'Add a label').click()
+    await field(page, 'Name').fill('Good to start with')
+    await page.keyboard.press('Enter')
+    await expect(line(page, 'Good to start with')).toBeVisible()
+    await button(page, 'Add a group').click()
+    await field(page, 'Name of the group').fill('Area')
+    await field(page, 'Its first label').fill('Screens')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.team-group').filter({ hasText: 'Area' })).toBeVisible()
+    expect((await basics(nonlinear)).labels.find(({ name }) => name === 'Screens')).toMatchObject({ group: 'Area', pick_one: true })
+  })
+
+  test('two labels are joined, and one goes into the trash, and both come back', async ({ nonlinear, openWindow }) => {
+    const [idea, start] = [await label(nonlinear, 'Old idea'), await label(nonlinear, 'Good to start with')]
+    const one = await file(nonlinear.call, 'Dye the wool', { labels: ['Old idea'] })
+    await file(nonlinear.call, 'Card the fleece', { labels: ['Old idea', 'Good to start with'] })
+    const page = await openWindow({ path: '/team/TST/settings/labels', mayComplain: true })
+    await expect(line(page, 'Old idea')).toContainText('2 issues')
+    await button(page, 'More about Old idea').click()
+    await inMenu(page, 'Join it with another label…').click()
+    const ask = page.getByRole('dialog', { name: 'Join Old idea with another label' })
+    await expect(ask).toContainText('All 2 issues of Old idea get the other label. Then Old idea is gone.')
+    await away(page)
+    await ask.locator('.choice-line').filter({ hasText: 'Good to start with' }).click()
+    await expect(ask).toContainText('1 issue gets Good to start with.')
+    await ask.getByRole('button', { name: 'Join them' }).click()
+    await expect(ask).toHaveCount(0)
+    await expect(line(page, 'Good to start with')).toContainText('2 issues')
+    expect((await nonlinear.call({ view: { id: one } })).labels).toEqual(['Good to start with'])
+    await message(page, 'Old idea is joined with Good to start with.').getByRole('button', { name: 'Undo' }).click()
+    await expect(line(page, 'Old idea')).toContainText('2 issues')
+    expect(await labelNow(nonlinear, idea)).toBeDefined()
+
+    await button(page, 'More about Good to start with').click()
+    await inMenu(page, 'Put it in the trash…').click()
+    const question = page.getByRole('dialog', { name: 'Put Good to start with in the trash?' })
+    await expect(question).toContainText('It comes off these:')
+    await away(page)
+    await question.getByRole('button', { name: 'Put it in the trash' }).click()
+    await expect(line(page, 'Good to start with')).toHaveCount(0)
+    expect(await labelNow(nonlinear, start)).toBeUndefined()
+    await message(page, 'Good to start with is in the trash.').getByRole('button', { name: 'Undo' }).click()
+    await expect(line(page, 'Good to start with')).toContainText('1 issue')
+  })
+
+  test('⌘Z takes back what was changed in its settings, one after the other, before anything older', async ({ nonlinear, openWindow }) => {
+    const issue = await file(nonlinear.call, 'Dye the wool')
+    const priority = async () => (await nonlinear.call({ view: { id: issue } })).priority
+    const status = async (name: string) => (await team(nonlinear))?.statuses.find((one) => one.name === name)
+    const wool = await label(nonlinear, 'Wool')
+    const page = await openWindow({ path: `/issue/${issue}` })
+    await page.locator('[data-fact=priority]').getByRole('button').click()
+    await page.getByRole('option', { name: 'High' }).click()
+    await expect.poll(priority).toBe(2)
+    await away(page)
+    await button(page, 'Test, go to another team').click()
+    await inMenu(page, 'Settings of this team').click()
+    await field(page, 'Name').fill('Garden')
+    await page.keyboard.press('Enter')
+    await expect.poll(async () => (await team(nonlinear))?.name).toBe('Garden')
+    const tab = (name: string) => page.getByRole('main').getByRole('link', { name, exact: true })
+    await tab('Statuses').click()
+    await line(page, 'In review').locator('.switch').click()
+    await expect.poll(async () => (await status('In review'))?.hidden).toBe(true)
+    await tab('Labels').click()
+    await button(page, 'Wool, change its name').click()
+    await field(page, 'Name of Wool').press(selectAll)
+    await page.keyboard.type('Fleece')
+    await page.keyboard.press('Enter')
+    await expect.poll(async () => (await labelNow(nonlinear, wool))?.name).toBe('Fleece')
+    await tab('Proof').click()
+    await page.locator('.team-each .switch').click()
+    await expect.poll(async () => (await team(nonlinear))?.agents_check).toBe(false)
+
+    await page.getByRole('link', { name: 'All issues' }).first().click()
+    await expect(heading(page, 'All issues')).toBeVisible()
+    const undo = async () => {
+      await page.locator('main').focus()
+      await page.keyboard.press('Meta+z')
+    }
+    await undo()
+    await expect.poll(async () => (await team(nonlinear))?.agents_check).toBe(true)
+    await undo()
+    await expect.poll(async () => (await labelNow(nonlinear, wool))?.name).toBe('Wool')
+    await undo()
+    await expect.poll(async () => (await status('In review'))?.hidden).toBe(false)
+    await undo()
+    await expect.poll(async () => (await team(nonlinear))?.name).toBe('Test')
+    expect(await priority()).toBe(2)
+    await undo()
+    await expect.poll(priority).toBe(0)
+  })
+
+  test('how much proof each type needs, and who checks, follow in a second window', async ({ nonlinear, openWindow }) => {
+    const path = '/team/TST/settings/proof'
+    const [page, other] = [await openWindow({ path, mayComplain: true }), await openWindow({ path })]
+    const bugs = (of: Page) => line(of, 'Bugs')
+    await expect(line(page, 'Docs').getByRole('radio', { name: 'Checks' })).toBeChecked()
+    await bugs(page).getByRole('radio', { name: 'You' }).click()
+    await line(page, 'Features').getByRole('radio', { name: 'Checks' }).click()
+    await expect.poll(async () => (await team(nonlinear))?.proof_rules).toEqual({ '*': 'agent', chore: 'checks', docs: 'checks', bug: 'owner', feature: 'checks' })
+    await expect(bugs(other).getByRole('radio', { name: 'You' })).toBeChecked()
+    await page.locator('.team-each .switch').click()
+    await expect.poll(async () => (await team(nonlinear))?.agents_check).toBe(false)
+    await expect(other.locator('.team-each')).toContainText('Off')
+    await expectRefusalIsSaid(page, () => line(page, 'Chores').getByRole('radio', { name: 'You' }).click())
+    await expect(line(page, 'Chores').getByRole('radio', { name: 'Checks' })).toBeChecked()
+  })
+})
+
+/** Who has an issue now, as a window would say it. */
+async function hadOf(nonlinear: Nonlinear, id: string) {
+  const { claim } = await nonlinear.call({ view: { id } })
+  return claim && { crew: claim.crew, since: claim.since }
+}
+
+/** The same for what stands over the page: what is below can't be pressed then. */
+async function expectOverWellMade(page: Page) {
+  await expectNoBarriers(page)
+  await expectNothingCutOff(page)
+  await expectBigEnough(page, '.dialog')
+}
+
+test.describe('how they look', () => {
+  for (const { name, ...look } of looks) {
+    test(`My issues: ${name}`, async ({ nonlinear, openWindow }) => {
+      await file(nonlinear.call, 'Dye the wool')
+      const page = await openWindow({ path: '/mine', ...look })
+      await expect(page.locator('[data-issue]')).toHaveCount(1)
+      await expectWellMade(page)
+    })
+
+    test(`a project, its settings and its shared brain: ${name}`, async ({ nonlinear, openWindow }) => {
+      const id = await project(nonlinear, 'Look and feel')
+      await nonlinear.call({ learn: { kind: 'rule', text: 'Keep it calm.', source: null, project: id } })
+      await file(nonlinear.call, 'Dye the wool', { project: id })
+      for (const [path, sees] of [['', 'Settings of Look and feel'], ['issues', 'Dye the wool'], ['brain', 'Keep it calm.'], ['new', 'What it is for']] as const) {
+        const page = await openWindow({ path: path === 'new' ? '/projects/new' : `/project/${String(id)}/${path || 'settings'}`, ...look })
+        await expect(page.getByText(sees).first()).toBeVisible()
+        await (path.endsWith('new') ? expectOverWellMade(page) : expectWellMade(page))
+      }
+    })
+
+    test(`the settings of a team: ${name}`, async ({ nonlinear, openWindow }) => {
+      await file(nonlinear.call, 'Dye the wool', { labels: ['I want to see it', 'Size › Big'] })
+      for (const [path, sees] of [['', 'Its issues begin with'], ['/statuses', 'Always shown'], ['/labels', '1 issue'], ['/proof', 'Another agent'], ['/github', 'GitHub isn’t asked here']] as const) {
+        const page = await openWindow({ path: `/team/TST/settings${path}`, ...look })
+        await expect(page.getByText(sees).first()).toBeVisible()
+        await expectNoBarriers(page)
+        await expectNothingCutOff(page)
+        // The whole line can be dragged, and its handle takes no press of its own from a pointer.
+        await expectBigEnough(page, ':is(.page-head, .side, .team-line-name, .team-line-shown, .team-label-name, .team-line:not(:has(.team-grip)), .team-list-more, .settings-line)')
+      }
+    })
+
+    test(`what waits, and a new team: ${name}`, async ({ openWindow }) => {
+      for (const [path, sees] of [['/waiting', 'Close it for now'], ['/teams/new', 'What do its issues begin with?']] as const) {
+        const page = await openWindow({ path, ...look })
+        await expect(page.getByText(sees).first()).toBeVisible()
+        await (path.endsWith('new') ? expectOverWellMade(page) : expectWellMade(page))
+      }
+    })
+  }
+})

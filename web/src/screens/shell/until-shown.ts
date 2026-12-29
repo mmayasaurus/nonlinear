@@ -5,6 +5,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 
 interface Done<T> {
   one: T
+  data: number
   /** The first event of what the server did. */
   event: number
 }
@@ -20,10 +21,10 @@ export interface UntilShown<T> {
 
 /** Keeps what was done until the page shows it. `at`: of which moment the answer is that the page
     goes by, as `useAnswer` gives it. */
-export function useUntilShown<T>(at: number | undefined): UntilShown<T> {
+export function useUntilShown<T>(at: number | undefined, data: number): UntilShown<T> {
   const [all, setAll] = useState<readonly Done<T>[]>([])
   const now = useRef(all)
-  const isLeft = ({ event }: Done<T>) => at === undefined || at < event
+  const isLeft = (done: Done<T>) => done.data === data && (at === undefined || at < done.event)
   const left = all.filter(isLeft)
   if (left.length !== all.length) setAll(left)
   // Another filter can have an older answer, or none yet. Forget what was shown here.
@@ -34,7 +35,7 @@ export function useUntilShown<T>(at: number | undefined): UntilShown<T> {
     done: left.map(({ one }) => one),
     note: (one, event) => {
       if (event === undefined) return
-      now.current = [...now.current.filter(isLeft), { one, event }]
+      now.current = [...now.current.filter(isLeft), { one, event, data }]
       setAll(now.current)
     },
     has: (isIt) => now.current.some((done) => isLeft(done) && isIt(done.one)),

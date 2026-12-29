@@ -46,7 +46,8 @@ describe('what happened, in words', () => {
     expect(says('status.hidden')).toBe('agent-a changed whether a status is shown')
     expect(says('label.pick_one')).toBe('agent-a changed how many labels of a group an issue can have')
     expect(says('brain.check_again_on')).toBe('agent-a changed the day on which an entry of the shared brain is checked again')
-    expect(says('brain.checked_by')).toBe('agent-a changed who checks an entry of the shared brain')
+    expect(says('brain.checked_by')).toBe('agent-a changed who checked an entry of the shared brain')
+    expect(says('project.agreement')).toBe('agent-a changed the text “How to work here” of a project')
     expect(says('team.agents_check')).toBe('agent-a changed how the work of a team is checked')
     expect(says('team.proof_rules')).toBe('agent-a changed the proof that the work of a team needs')
   })
@@ -111,6 +112,14 @@ test('who took back several changes meanwhile is said, or only that somebody did
 
 describe('what goes back with a line', () => {
   const made = (event: number, step: number | null, more: Partial<PastLine> = {}) => line('issue.priority', { event, step, can_undo: true, ...more })
+
+  test('in the history of one issue a line that stands alone asks first if the same call changed another issue', () => {
+    const one = made(12, 12)
+    const goes = goingBack([one], false)
+    expect(goesWithOthers(goes(one))).toBe(false)
+    expect(goesWithOthers(goes({ ...one, together: 1 }))).toBe(true)
+    expect(goes({ ...one, together: 3 })).toEqual({ others: 0, issues: 3, isCut: true })
+  })
 
   test('one change goes back alone, also if something came along with it', () => {
     const lines = [made(12, 12), made(11, 10), line('claim.end', { event: 10, step: 10 }), made(9, null)]
