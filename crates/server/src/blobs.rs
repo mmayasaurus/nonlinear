@@ -116,9 +116,9 @@ async fn pass_on(app: &App, body: &mut Body, to: mpsc::Sender<Piece>) -> Result<
 
 fn too_large(max: u64) -> Refusal {
     Refusal::too_large(format!(
-        "That file is too big, so nothing was saved. A file can be {} MB at most. Make it \
+        "That file is too big, so nothing was saved. A file can be {} at most. Make it \
          smaller, or attach only the part that matters.",
-        max.div_ceil(1024 * 1024)
+        nonlinear_wire::size(max)
     ))
 }
 

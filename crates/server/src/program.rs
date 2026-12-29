@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use nonlinear_core::{CoreError, Home, Limits, Ms, Store, SystemClock};
-use nonlinear_wire::CopyKind;
+use nonlinear_wire::{CopyKind, hides_in, write_escaped};
 use tokio::runtime::Runtime;
 
 use crate::desk::{Answers, StandIn};
@@ -198,10 +198,11 @@ fn pretended(
     Ok(Some(places))
 }
 
-/// Prints one line at once.
-fn say(line: &str) -> io::Result<()> {
+/// Prints the local address or a line of JSON, with the same escapes as `non`.
+pub(crate) fn say(line: &str) -> io::Result<()> {
     let mut out = io::stdout().lock();
-    writeln!(out, "{line}")?;
+    write_escaped(&mut out, line, hides_in)?;
+    writeln!(out)?;
     out.flush()
 }
 

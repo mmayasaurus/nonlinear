@@ -2,7 +2,6 @@
 //! there is an app. It sends one call and prints the answer.
 
 use std::ffi::OsStr;
-use std::io::{self, Write};
 use std::path::Path;
 use std::time::Duration;
 
@@ -85,7 +84,7 @@ pub(crate) fn ask(home: &Path, call: &OsStr) -> Result<(), CoreError> {
         .send(serde_json::to_vec(&call)?)
         .map_err(lost)?;
     let text = answer.body_mut().read_to_string().map_err(lost)?;
-    writeln!(io::stdout().lock(), "{text}").map_err(|_| {
+    crate::program::say(&text).map_err(|_| {
         CoreError::Internal("The answer couldn't be written out, but the server gave one.".into())
     })?;
     if answer.status().is_success() {

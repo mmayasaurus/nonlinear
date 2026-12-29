@@ -13,9 +13,7 @@ use std::time::Duration;
 
 use tempfile::TempDir;
 
-use super::{
-    UntilTrouble, each_read_once, opened_after_clearing, plain_size, save, write_failed, written_at,
-};
+use super::{UntilTrouble, each_read_once, opened_after_clearing, save, write_failed, written_at};
 use crate::testing::{Bench, owner_ctx};
 use crate::{CoreError, NewFile};
 
@@ -42,15 +40,15 @@ fn entries(dir: &Path) -> usize {
 fn a_file_over_the_limit_is_refused_and_leaves_nothing_behind() {
     let dir = TempDir::new().unwrap();
     let mut endless = Endless(0);
-    let message = save(dir.path(), &mut endless, 10, &Mutex::default(), |_, _| {
+    let message = save(dir.path(), &mut endless, 1500, &Mutex::default(), |_, _| {
         Ok(())
     })
     .unwrap_err()
     .to_string();
     assert!(message.contains("too big"), "{message}");
-    assert!(message.contains("10 bytes"), "{message}");
+    assert!(message.contains("1.5 KB"), "{message}");
     // It stops at the first byte over.
-    assert_eq!(endless.0, 11);
+    assert_eq!(endless.0, 1501);
     let files = dir.path().join("files");
     assert_eq!(entries(&files.join("tmp")), 0);
     assert_eq!(entries(&files), 1, "only the folder for unfinished copies");
@@ -174,23 +172,6 @@ fn a_store_that_is_refused_is_not_tried_again_and_nothing_is_cleared() {
     assert!(opened.is_err());
     assert_eq!(tries, 1);
     assert!(left.exists());
-}
-
-#[test]
-fn sizes_are_said_in_plain_words() {
-    for (bytes, words) in [
-        (0, "0 bytes"),
-        (1, "1 byte"),
-        (1023, "1023 bytes"),
-        (1024, "1 KB"),
-        (1536, "1.5 KB"),
-        (1_048_575, "1 MB"),
-        (5 * 1024 * 1024, "5 MB"),
-        (super::MAX_FILE, "500 MB"),
-        (3 * 1024 * 1024 * 1024, "3 GB"),
-    ] {
-        assert_eq!(plain_size(bytes), words, "{bytes}");
-    }
 }
 
 /// Two people send the same file at the same moment. If the note were about the one that isn't

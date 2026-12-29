@@ -330,6 +330,16 @@ fn a_command_that_cant_be_read_is_a_failure() {
     }
 }
 
+#[test]
+fn an_unknown_option_cannot_hide_letters_in_the_terminal() {
+    let ran = Command::new(env!("CARGO_BIN_EXE_carry-kit"))
+        .arg("--my\u{200b}option")
+        .output()
+        .unwrap();
+    let why = String::from_utf8(ran.stderr).unwrap();
+    assert!(why.contains("--my�option"), "{why:?}");
+}
+
 fn start(folder: &Path, port: u16) -> (Stopped, String) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_kit-carrier"))
         .env_clear()

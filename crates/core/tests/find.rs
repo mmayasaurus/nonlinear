@@ -2094,12 +2094,14 @@ fn each_word_is_looked_for_once_and_32_at_most() {
 fn a_brief_shows_no_hidden_control_characters() {
     let b = Bench::quick();
     let mut new = new_issue("Plain");
-    new.description = "one\u{1b}[2K\u{8}two\u{202e}three\ttab\r\nnext".into();
+    let emoji = "👩\u{200d}💻 🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}";
+    let hidden = "\u{200b}\u{ad}\u{feff}\u{2060}\u{3164}";
+    new.description = format!("one\u{1b}[2K\u{8}two\u{202e}three\ttab\r\nnext{hidden} {emoji}");
     let id = file(&b, new);
     for part in [None, Some("issue")] {
         let text = b.store.brief(&owner_ctx(), &id, part).unwrap();
         assert!(
-            text.contains("> one\u{fffd}[2K\u{fffd}two\u{fffd}three\ttab\n> next"),
+            text.contains(&format!("> one�[2K�two�three\ttab\n> next����� {emoji}")),
             "{text:?}"
         );
     }

@@ -7,7 +7,7 @@ use std::io::{self, BufWriter, ErrorKind, Write};
 use std::os::fd::AsFd;
 
 use nix::unistd::dup2_stdout;
-use nonlinear_wire::{hides_in, is_plain, line_shown, text_shown};
+use nonlinear_wire::{hides_in, line_shown, text_shown, write_escaped};
 use serde::Serialize;
 use serde_json::ser::{Formatter, Serializer};
 use serde_json::{Error, Value};
@@ -109,19 +109,7 @@ impl Formatter for Escaped {
     where
         W: ?Sized + Write,
     {
-        if is_plain(text) {
-            return to.write_all(text.as_bytes());
-        }
-        for (c, escape) in (self.0)(text) {
-            if escape {
-                for unit in c.encode_utf16(&mut [0; 2]) {
-                    write!(to, "\\u{unit:04x}")?;
-                }
-            } else {
-                to.write_all(c.encode_utf8(&mut [0; 4]).as_bytes())?;
-            }
-        }
-        Ok(())
+        write_escaped(to, text, self.0)
     }
 }
 

@@ -433,9 +433,9 @@ impl App {
         };
         let too_large = || {
             Refusal::too_large(format!(
-                "That is too long, so nothing was done. A call can be {} MB at most. Send a long \
+                "That is too long, so nothing was done. A call can be {} at most. Send a long \
                  text as a file, and attach that.",
-                max.div_ceil(1024 * 1024)
+                nonlinear_wire::size(max as u64)
             ))
         };
         if length(headers).is_some_and(|length| length > max as u64) {

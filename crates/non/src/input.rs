@@ -201,9 +201,9 @@ fn read(from: impl Read) -> Result<String, String> {
     let place = "standard input";
     let all = all_of(from, place)?.ok_or_else(|| {
         format!(
-            "There is more than {} MB on {place}, so nothing was done. Put a long text in a file, \
+            "There is more than {} on {place}, so nothing was done. Put a long text in a file, \
              and attach that: non attach ABC-12 PATH",
-            MAX_CALL / (1024 * 1024)
+            nonlinear_wire::size(MAX_CALL as u64)
         )
     })?;
     as_text(all, place)

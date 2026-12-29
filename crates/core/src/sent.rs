@@ -14,7 +14,7 @@ use std::path::Path;
 use rusqlite::{Connection, params};
 
 use crate::crew::still_here;
-use crate::files::{files_in_use, take_away, written_at};
+use crate::files::{FILE_TABLES, files_in_use, take_away, written_at};
 use crate::{CoreError, Ctx, FilesThatStay, Ms, Store, Tx};
 
 /// How long a file is kept that was sent and isn't attached.
@@ -88,11 +88,12 @@ impl Store {
                 [now - UNATTACHED],
             )?;
             // A note stays as long as its file, or nobody would ever take that away.
+            let sql = format!(
+                "DELETE FROM sent_files WHERE sha = ?1 AND written = ?2 AND (?3 OR {})",
+                is_named()
+            );
             for (sha, written) in &old {
                 let gone = written_at(self.dir(), sha) != Some(*written);
-                let sql = format!(
-                    "DELETE FROM sent_files WHERE sha = ?1 AND written = ?2 AND (?3 OR {IS_NAMED})"
-                );
                 tx.conn.execute(&sql, params![sha, written, gone])?;
             }
             Ok(())
@@ -110,7 +111,8 @@ pub(crate) fn those_that_stay<'a>(
 ) -> Result<FilesThatStay, CoreError> {
     let mut stay = FilesThatStay::default();
     let mut names = conn.prepare(&format!(
-        "SELECT {IS_NAMED}, EXISTS(SELECT 1 FROM sent_files WHERE sha = ?1)"
+        "SELECT {}, EXISTS(SELECT 1 FROM sent_files WHERE sha = ?1)",
+        is_named()
     ))?;
     for (sha, written) in files {
         let Some(now) = written_at(dir, sha) else {
@@ -129,15 +131,22 @@ pub(crate) fn those_that_stay<'a>(
 
 /// The note goes, if the file is attached now.
 pub(crate) fn is_attached(tx: &Tx, sha: &str) -> Result<(), CoreError> {
-    let sql = format!("DELETE FROM sent_files WHERE sha = ?1 AND {IS_NAMED}");
+    let sql = format!("DELETE FROM sent_files WHERE sha = ?1 AND {}", is_named());
     tx.conn.execute(&sql, [sha])?;
     Ok(())
 }
 
-/// Whether something that is kept names the file with the hash `?1`: an attachment, or a
-/// message in a chat.
-const IS_NAMED: &str = "(EXISTS(SELECT 1 FROM attachment_versions WHERE sha = ?1)
-         OR EXISTS(SELECT 1 FROM chat_files WHERE sha = ?1))";
+/// Whether anything that is kept names the file with the hash ?1.
+fn is_named() -> String {
+    let checks: Vec<_> = FILE_TABLES
+        .iter()
+        .map(|source| {
+            let (table, _) = source.names();
+            format!("EXISTS(SELECT 1 FROM {table} WHERE sha = ?1)")
+        })
+        .collect();
+    format!("({})", checks.join(" OR "))
+}
 
 /// The files that were sent until then, each with when it was written.
 fn sent_before(conn: &Connection, then: Ms) -> Result<Vec<(String, i64)>, CoreError> {

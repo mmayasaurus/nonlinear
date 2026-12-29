@@ -790,9 +790,11 @@ fn reply(
         Err(Error::BodyExceedsLimit(_)) => {
             return Err(ClientError::Unclear {
                 status,
-                why: "The answer is longer than 1 GB, and that is more than `non` reads. Ask for \
-                 less, for example with a smaller --limit."
-                    .into(),
+                why: format!(
+                    "The answer is longer than {}, and that is more than `non` reads. Ask for \
+                     less, for example with a smaller --limit.",
+                    nonlinear_wire::size(LONGEST)
+                ),
             });
         }
         Err(Error::Io(_) | Error::ConnectionFailed | Error::Protocol(_)) => return Ok(None),

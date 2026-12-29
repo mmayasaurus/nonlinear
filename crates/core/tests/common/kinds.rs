@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// What looks like a kind of event in the core's sources and isn't one: the names of
 /// three requests, the name of a setting that is a reading, a column, and a file's name in
@@ -33,16 +33,32 @@ fn kinds_in(source: &str) -> BTreeSet<String> {
     quoted.map(Into::into).collect()
 }
 
+pub fn source_files(folder: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    for file in fs::read_dir(folder).unwrap() {
+        let file = file.unwrap();
+        let name = file.file_name();
+        let name = name.to_str().unwrap();
+        if name.starts_with('.') || name.ends_with("_tests.rs") {
+            continue;
+        }
+        let kind = file.file_type().unwrap();
+        if kind.is_dir() {
+            files.extend(source_files(&file.path()));
+        } else if kind.is_file() {
+            files.push(file.path());
+        }
+    }
+    files
+}
+
 /// Every kind of event that the core writes, by its sources.
 pub fn all_kinds() -> BTreeSet<String> {
     let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut kinds = BTreeSet::new();
-    for file in fs::read_dir(sources).unwrap() {
-        let path = file.unwrap().path();
-        let name = path.file_name().unwrap().to_str().unwrap();
-        // These two only read events, and the tests are no part of the core.
-        let skipped = ["changes.rs", "history.rs"].contains(&name) || name.ends_with("_tests.rs");
-        if path.is_file() && !name.starts_with('.') && !skipped {
+    for path in source_files(&sources) {
+        // These two only read events.
+        if path != sources.join("changes.rs") && path != sources.join("history.rs") {
             kinds.extend(kinds_in(&fs::read_to_string(&path).unwrap()));
         }
     }
@@ -58,15 +74,10 @@ pub fn all_kinds() -> BTreeSet<String> {
 pub fn all_calls() -> BTreeSet<String> {
     let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut calls = BTreeSet::new();
-    for file in fs::read_dir(sources).unwrap() {
-        let path = file.unwrap().path();
+    for path in source_files(&sources) {
         let name = path.file_name().unwrap().to_str().unwrap();
         // The bench fills itself in a call of its own.
-        if !path.is_file()
-            || name.starts_with('.')
-            || name == "testing.rs"
-            || name.ends_with("_tests.rs")
-        {
+        if path == sources.join("testing.rs") {
             continue;
         }
         let source = fs::read_to_string(&path).unwrap();
@@ -74,6 +85,14 @@ pub fn all_calls() -> BTreeSet<String> {
             for (at, _) in source.match_indices(how) {
                 let call = &source[at + how.len()..];
                 let op = call.split(',').nth(1).unwrap().trim();
+                // The page writers end their call after the second argument. Store::write
+                // has two more. Still check any writes to the store in the same files.
+                if how == "self.write("
+                    && matches!(name, "draft.rs" | "spelling.rs")
+                    && op.contains(')')
+                {
+                    continue;
+                }
                 if op.starts_with('"') {
                     calls.insert(op.trim_matches('"').to_owned());
                     continue;

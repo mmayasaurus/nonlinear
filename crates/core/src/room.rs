@@ -46,7 +46,7 @@ impl NoRoom {
              is only {}. So it didn't begin.",
             about(self.needed),
             self.disk,
-            in_megabytes(self.free)
+            nonlinear_wire::size(self.free)
         ))
     }
 }
@@ -127,23 +127,12 @@ const MEGABYTE: u64 = 1_000_000;
 fn about(bytes: u64) -> String {
     let megabytes = bytes.div_ceil(MEGABYTE).max(1);
     let digit = 10u64.pow(megabytes.ilog10());
-    in_megabytes(
+    nonlinear_wire::size(
         megabytes
             .div_ceil(digit)
             .saturating_mul(digit)
             .saturating_mul(MEGABYTE),
     )
-}
-
-/// In whole ones of the largest unit that fits.
-fn in_megabytes(bytes: u64) -> String {
-    let megabytes = bytes / MEGABYTE;
-    let (count, unit) = match megabytes {
-        0..1000 => (megabytes, "MB"),
-        1000..1_000_000 => (megabytes / 1000, "GB"),
-        _ => (megabytes / 1_000_000, "TB"),
-    };
-    format!("{count} {unit}")
 }
 
 #[cfg(test)]

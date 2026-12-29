@@ -884,7 +884,7 @@ fn a_file_goes_there_and_back() {
 
     let said = b.does(&["save", &number, "--to", "copy.png", "--version", "1"]);
     let expected =
-        format!("File number {number} of TST-1, version 1, 292 KB, is saved here:\n> copy.png\n");
+        format!("File number {number} of TST-1, version 1, 300 KB, is saved here:\n> copy.png\n");
     assert!(said.starts_with(&expected), "{said}");
     assert!(said.ends_with(" Version 2 is newer.\n"), "{said}");
     let copy = b.folder.join("copy.png");

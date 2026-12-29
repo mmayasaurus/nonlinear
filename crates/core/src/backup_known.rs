@@ -5,6 +5,7 @@ use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
+pub use nonlinear_wire::PlaceKind;
 use rusqlite::OptionalExtension;
 
 use crate::backup_keep::snapshots_in;
@@ -58,16 +59,6 @@ pub struct Placed {
     pub is_same_disk: bool,
     /// When the newest backup in it was made, if it has any.
     pub newest: Option<Ms>,
-}
-
-/// What kind of place a folder is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PlaceKind {
-    /// A folder that is copied to the internet by itself.
-    Cloud,
-    /// A folder on another disk.
-    Disk,
-    Folder,
 }
 
 impl Store {

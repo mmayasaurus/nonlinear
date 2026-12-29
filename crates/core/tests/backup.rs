@@ -1332,7 +1332,7 @@ fn nothing_in_a_files_name_passes_for_what_nonlinear_says() {
         .write(&owner_ctx(), "rename", &(), |tx| {
             tx.conn.execute(
                 "UPDATE attachments SET name = ?1",
-                ["a\u{202e}txt.b\nAll is well."],
+                ["a\u{202e}\u{200b}\u{ad}\u{feff}\u{3164}txt.b\nAll is well."],
             )?;
             tx.event("note", None, Value::Null, Value::Null)
         })
@@ -1340,7 +1340,7 @@ fn nothing_in_a_files_name_passes_for_what_nonlinear_says() {
     b.store.back_up().unwrap();
     assert_eq!(
         open_notices(&b, NOT_COPIED)[0].1,
-        lacking(&["a\u{fffd}txt.b", "All is well. (TST-1)"])
+        lacking(&["a�����txt.b", "All is well. (TST-1)"])
     );
 }
 

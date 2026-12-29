@@ -48,18 +48,29 @@ pub fn counted(count: usize, what: &str) -> String {
     format!("{count} {what}{s}")
 }
 
-/// A size as a person reads it.
+/// A size as the Finder counts it, to one decimal at most.
 pub fn size(bytes: u64) -> String {
-    const UNITS: [&str; 3] = ["KB", "MB", "GB"];
-    if bytes < 1024 {
+    if bytes < 1000 {
         return counted(usize::try_from(bytes).unwrap_or(usize::MAX), "byte");
     }
-    let (mut whole, mut unit) = (bytes / 1024, 0);
-    while whole >= 1024 && unit + 1 < UNITS.len() {
-        whole /= 1024;
-        unit += 1;
+    // Even the largest number of bytes fits when multiplied by ten here.
+    let tenths = |unit: u128| (u128::from(bytes) * 10 + unit / 2) / unit;
+    let mut unit = 1000;
+    let mut name = "KB";
+    for larger in ["MB", "GB", "TB"] {
+        // What rounds to 1000 is one of the next unit up.
+        if tenths(unit) < 10_000 {
+            break;
+        }
+        unit *= 1000;
+        name = larger;
     }
-    format!("{whole} {}", UNITS[unit])
+    let (whole, tenth) = (tenths(unit) / 10, tenths(unit) % 10);
+    if tenth == 0 {
+        format!("{whole} {name}")
+    } else {
+        format!("{whole}.{tenth} {name}")
+    }
 }
 
 impl Show {

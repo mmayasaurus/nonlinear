@@ -17,8 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use nonlinear_wire::{
-    ChatFile, ChatSaid, NewChatFile, SaidBy, SaidState, breaks_line, hidden_in, is_hidden,
-    is_invisible,
+    ChatFile, ChatSaid, NewChatFile, SaidBy, SaidState, breaks_line, is_invisible, stripped,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -41,8 +40,6 @@ const WORDS_AT_ONCE: usize = 1_000_000;
 /// that at first.
 const NAME_SHOWN: usize = 60;
 const BEGINNING: usize = 2000;
-/// How often `shown` looks for what means nothing before it leaves out everything invisible.
-const ROUNDS: usize = 4;
 /// The answers that are still coming, the oldest first. An index has the same condition.
 const COMING: &str = "SELECT id FROM chat_said WHERE state = 'coming' AND id <= ?1 ORDER BY id";
 
@@ -664,26 +661,7 @@ pub(crate) fn shown(text: &str) -> String {
     if says_nothing(text) {
         return String::new();
     }
-    let space = |c: char| if c.is_whitespace() { ' ' } else { c };
-    let mut text: String = text.chars().map(space).collect();
-    let mut rounds = 0;
-    // Again, because without one of them the next can stand where it means nothing.
-    loop {
-        let marked = hidden_in(&text).into_iter();
-        let seen = marked.filter(|(c, why)| why.is_none() && !is_hidden(*c));
-        let seen: String = seen.map(|(c, _)| c).collect();
-        if seen.len() == text.len() {
-            return one_line(&text);
-        }
-        text = seen;
-        rounds += 1;
-        if rounds == ROUNDS {
-            // Invisible ones that hang on one another, each kept by the one before it. A
-            // text can be made so that every round takes away one. None of them is worth
-            // that, so all of them go, and nothing is left that another round could mark.
-            text.retain(|c| !is_invisible(c));
-        }
-    }
+    one_line(&stripped(text, false))
 }
 
 /// Whether nothing of a text shows: no character of it is anything but a space, a control

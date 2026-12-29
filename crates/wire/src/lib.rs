@@ -71,8 +71,10 @@ pub use server_file::{
 };
 pub use shell::for_a_shell;
 pub use show::{Show, counted, size};
-pub use shown::{hides_in, is_plain, line_shown, text_shown};
-pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, is_readable_line, name_key};
+pub use shown::{
+    hides_in, is_plain, is_readable_line, line_shown, stripped, text_shown, write_escaped,
+};
+pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, name_key};
 pub use time::Times;
 pub use trash::{
     BeforeTrash, CameBack, ChatFolder, DecisionStays, Emptied, FilesThatStay, GoneFile, Holds,

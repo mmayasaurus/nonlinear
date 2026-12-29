@@ -13,6 +13,7 @@ use clap::{Args, Parser, Subcommand};
 use nonlinear_carry_kit::{CHECKS, Kit, LONG, Liar, Lie, Stop, stand_before};
 use nonlinear_server::carry::OverHttp;
 use nonlinear_wire::carry::DoorKey;
+use nonlinear_wire::text_shown;
 use tokio::net::TcpListener;
 use tokio::runtime::Runtime;
 
@@ -70,10 +71,11 @@ fn main() -> ExitCode {
         Ok(asked) => asked,
         Err(error) => {
             // By itself it would end with 2, and that says here that nothing was found wrong.
-            let _ = error.print();
             return if error.use_stderr() {
+                let _ = write!(io::stderr().lock(), "{}", text_shown(&error.to_string()));
                 ExitCode::FAILURE
             } else {
+                let _ = error.print();
                 ExitCode::SUCCESS
             };
         }
@@ -96,14 +98,14 @@ fn main() -> ExitCode {
         Ok(code) => code,
         Err(why) => {
             // If nobody listens, there is nobody to tell.
-            let _ = writeln!(io::stderr().lock(), "{why}");
+            let _ = writeln!(io::stderr().lock(), "{}", text_shown(&why));
             ExitCode::FAILURE
         }
     }
 }
 
 fn say(what: impl Display) -> Result<(), String> {
-    writeln!(io::stdout().lock(), "{what}")
+    writeln!(io::stdout().lock(), "{}", text_shown(&what.to_string()))
         .map_err(|error| format!("Nothing can be written out. Details: {error}"))
 }
 

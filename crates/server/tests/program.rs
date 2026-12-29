@@ -368,6 +368,13 @@ fn the_owner_can_ask_from_the_command_line() {
             .contains("already used")
     );
 
+    // The terminal shows the escape, but whoever reads the JSON gets the exact name.
+    let kind = "a\u{200b}b";
+    let bad = place.owner(&json!({"add_status": {"team": "TST", "name": "new", "kind": kind}}));
+    let reply: Value = serde_json::from_slice(&bad.stdout).unwrap();
+    assert!(reply["message"].as_str().unwrap().contains(kind));
+    assert!(text(&bad.stdout).contains(r"a\u200bb"));
+
     // It sends the owner's calls and nothing else.
     for call in [
         json!("whoami"),

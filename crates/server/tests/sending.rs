@@ -498,16 +498,16 @@ fn too_many_files_at_once_leave_room_for_calls() {
 #[test]
 fn too_much_is_refused_in_words_that_arrive() {
     let s = running(|settings| {
-        settings.max_file = 2_000_000;
+        settings.max_file = 2_500_000;
         settings.max_call = 1_000_000;
     });
     // To the last byte that fits.
-    assert_eq!(s.save(&some_bytes(2_000_000)).status, 200);
+    assert_eq!(s.save(&some_bytes(2_500_000)).status, 200);
     let (before, _) = s.kept();
-    let bytes = some_bytes(2_000_001);
+    let bytes = some_bytes(2_500_001);
     let refused = s.save(&bytes);
     assert_eq!(refused.status, 413);
-    assert!(refused.message().contains("too big"));
+    assert!(refused.message().contains("A file can be 2.5 MB at most."));
     // Without saying it first, it is only found out on the way.
     let mut stream = s.put("Transfer-Encoding: chunked\r\n");
     write!(stream, "{:x}\r\n", bytes.len()).unwrap();

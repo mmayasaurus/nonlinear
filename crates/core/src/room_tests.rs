@@ -7,7 +7,7 @@ use std::os::unix::fs::MetadataExt;
 
 use rusqlite::Connection;
 
-use super::{about, free_bytes, free_space, in_megabytes, needed_on_each, temporary_folder};
+use super::{about, free_bytes, free_space, needed_on_each, temporary_folder};
 
 #[test]
 fn free_bytes_works_with_signed_and_unsigned_block_sizes() {
@@ -35,11 +35,8 @@ fn sizes_are_rounded_up_as_the_mac_counts() {
     for (bytes, said) in rounded {
         assert_eq!(about(bytes), said, "{bytes}");
     }
-    assert_eq!(in_megabytes(999_999_999), "999 MB");
-    assert_eq!(in_megabytes(63_900_000_000), "63 GB");
     // However large the number is.
     about(u64::MAX);
-    in_megabytes(u64::MAX);
 }
 
 /// The new database is there twice on the way: among the temporary files, and in the log.

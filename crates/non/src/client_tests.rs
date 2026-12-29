@@ -699,6 +699,15 @@ fn a_server_that_goes_away_says_whether_a_call_was_on_its_way() {
 }
 
 #[test]
+fn an_answer_over_the_limit_names_the_size_that_fits() {
+    let error = ureq::Error::BodyExceedsLimit(super::LONGEST);
+    let Err(ClientError::Unclear { why, .. }) = super::reply(Err(error), SHORT) else {
+        panic!("the limit should be explained");
+    };
+    assert!(why.contains("longer than 1.1 GB"), "{why}");
+}
+
+#[test]
 fn a_long_answer_is_read_to_its_end() {
     let home = home();
     let long = "é".repeat(6 * 1024 * 1024);

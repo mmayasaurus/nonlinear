@@ -73,7 +73,7 @@ fn what_comes_is_kept_but_for_one_line_break_at_the_end() {
     let most = vec![b'x'; MAX_CALL];
     assert_eq!(read(&most[..]).unwrap().len(), MAX_CALL);
     let why = read(&[most, vec![b'x']].concat()[..]).unwrap_err();
-    assert!(why.contains("more than 5 MB"), "{why}");
+    assert!(why.contains("more than 5.2 MB"), "{why}");
 }
 
 #[test]

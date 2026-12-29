@@ -565,7 +565,7 @@ fn copy_and_hash(
             return Err(CoreError::Invalid(format!(
                 "That file is too big, so nothing was saved. A file can be {} at most. \
                  Make it smaller, or attach only the part that matters.",
-                plain_size(limit)
+                nonlinear_wire::size(limit)
             )));
         }
         hash.update(&piece[..read]);
@@ -938,31 +938,6 @@ fn name_from_outside(conn: &Connection, id: i64) -> Result<bool, CoreError> {
         crate::views::file_is_outside("attachments")
     );
     Ok(conn.prepare_cached(&sql)?.query_row([id], |r| r.get(0))?)
-}
-
-/// A size as a person says it, to one decimal at most.
-pub(crate) fn plain_size(bytes: u64) -> String {
-    if bytes < 1024 {
-        let s = if bytes == 1 { "" } else { "s" };
-        return format!("{bytes} byte{s}");
-    }
-    let mut unit = 1024;
-    let mut name = "KB";
-    let tenths = |unit: u64| bytes.saturating_mul(10).saturating_add(unit / 2) / unit;
-    for larger in ["MB", "GB"] {
-        // What would round to 1024 is one of the next unit up.
-        if tenths(unit) < 10_240 {
-            break;
-        }
-        unit *= 1024;
-        name = larger;
-    }
-    let (whole, tenth) = (tenths(unit) / 10, tenths(unit) % 10);
-    if tenth == 0 {
-        format!("{whole} {name}")
-    } else {
-        format!("{whole}.{tenth} {name}")
-    }
 }
 
 #[cfg(test)]

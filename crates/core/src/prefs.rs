@@ -802,8 +802,8 @@ fn fits(key: &str, value: &Value, text: &str) -> Result<(), CoreError> {
     }
     if text.len() > PREF {
         return refuse(format!(
-            "What is kept under one name can be {} KB at most. Make it shorter.",
-            PREF / 1024
+            "What is kept under one name can be {} at most. Make it shorter.",
+            nonlinear_wire::size(PREF as u64)
         ));
     }
     Ok(())
