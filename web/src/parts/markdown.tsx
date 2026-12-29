@@ -970,10 +970,16 @@ const marksToo = [...allowed, 'mark', 'span', 'div']
 
 const optionsFor = (watch: Watch, known: string): Options => {
   const { issues, places, slots, pages } = readKnown(known)
+  const deadline = {
+    end: watch.end,
+    stop: (): never => {
+      throw new TimeIsUp()
+    },
+  }
   return {
     // `readInTime` after `remarkGfm`: what comes later is asked first. `markChanges` before
     // `findIssues`: it goes by where each word stands in the text as it was written.
-    remarkPlugins: [remarkGfm, [readInTime, watch], showNumbers, showAll, [stopBeforeItGrows, watch], [markChanges, places], [makeSlots, slots], [findPages, pages], [findIssues, issues]],
+    remarkPlugins: [remarkGfm, [readInTime, watch], showNumbers, showAll, [stopBeforeItGrows, watch], [markChanges, places, deadline], [makeSlots, slots], [findPages, pages], [findIssues, issues]],
     // `countAll` after everything that puts words into the text. What follows only cuts them.
     rehypePlugins: [[countAll, watch], breakLongWords],
     // `a` and `img` look at each address themselves. Nothing else that is allowed has one.

@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { Refused } from '../said/refused.tsx'
 import { FileFrame } from './file-frame.tsx'
@@ -20,6 +20,13 @@ export function TableFile({ name, open: { table, changes, onChanges, onSave, isS
   const thrown = useRef(new Map<string, readonly CellChange[]>())
   /** Keeps several calls to `bringBack` from one Undo from writing over each other. */
   const batch = useRef<{ from: readonly CellChange[]; now: readonly CellChange[] } | null>(null)
+  /** The changes that are on their way to the file: they can't be undone while the save runs. */
+  const [inFlight, setInFlight] = useState<ReadonlySet<number> | null>(null)
+  const [wasSaving, setWasSaving] = useState(isSaving)
+  if (wasSaving !== isSaving) {
+    setWasSaving(isSaving)
+    if (!isSaving) setInFlight(null)
+  }
   const current = () => (batch.current?.from === changes ? batch.current.now : changes)
   const apply = (next: readonly CellChange[]) => {
     batch.current = { from: changes, now: next }
@@ -51,18 +58,22 @@ export function TableFile({ name, open: { table, changes, onChanges, onSave, isS
   const cells = unsaved(rows, changes)
   const { lost } = placed(rows, changes)
   const lastOne = changes.findLast((one) => !lost.includes(one))
+  const isInFlight = isSaving && lastOne !== undefined && (inFlight === null || inFlight.has(lastOne.id))
   return (
     <FileFrame
       name={name}
       isUnsaved={cells.length > 0}
       isSaving={isSaving}
-      canUndo={lastOne !== undefined}
+      canUndo={lastOne !== undefined && !isInFlight}
       onUndo={() => {
+        if (!lastOne || isInFlight) return
         onChanges(changes.filter((one) => one !== lastOne))
       }}
       onOpenIn={onOpenIn}
       onSave={() => {
-        onSave(cells, changes.filter((one) => !lost.includes(one)))
+        const sent = changes.filter((one) => !lost.includes(one))
+        setInFlight(new Set(sent.map(({ id }) => id)))
+        onSave(cells, sent)
       }}
       // It gives the focus to the cell that had it last.
       toField={() => document.querySelector<HTMLElement>('.folder-open .grid')}

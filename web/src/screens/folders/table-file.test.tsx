@@ -2,11 +2,13 @@ import { useState, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
 import type { YouWereWriting } from '../../parts/you-were-writing.tsx'
+import type { FileFrame } from './file-frame.tsx'
 import type { CellChange } from './made-of.ts'
-import { placed, rowAt, unsaved, type Rows } from './rows.ts'
+import { afterSaving, placed, rowAt, unsaved, type Rows } from './rows.ts'
 import { TableFile } from './table-file.tsx'
 
 type LostProps = Parameters<typeof YouWereWriting>[0]
+type FrameProps = Parameters<typeof FileFrame>[0]
 const nothing = () => undefined
 
 function findLost(node: unknown): LostProps | undefined {
@@ -21,6 +23,20 @@ function findLost(node: unknown): LostProps | undefined {
   const el = node as ReactElement<{ children?: unknown; gone?: unknown }>
   if (typeof el.props.gone === 'function') return el.props as LostProps
   return findLost(el.props.children)
+}
+
+function findFrame(node: unknown): FrameProps | undefined {
+  if (!node || typeof node !== 'object') return undefined
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findFrame(child)
+      if (found) return found
+    }
+    return undefined
+  }
+  const el = node as ReactElement<{ children?: unknown; canUndo?: unknown; onUndo?: unknown }>
+  if (typeof el.props.canUndo === 'boolean' && typeof el.props.onUndo === 'function') return el.props as FrameProps
+  return findFrame(el.props.children)
 }
 
 test('Undo that never wins over newer words in the same cell; the old words wait above the table to be copied', () => {
@@ -62,4 +78,157 @@ test('Undo that never wins over newer words in the same cell; the old words wait
   expect(unsaved(initial, finalChanges)).toEqual([{ row: 1, column: 1, to: '55' }])
   expect(placed(initial, finalChanges).lost.map(({ to }) => to)).toEqual(['99'])
   expect(finalWhere).toContain('newer')
+})
+
+test('Undo cannot take back a change whose save is on its way, while a newer change still can be undone', () => {
+  const initial: Rows = [['Internet', '45'], ['Phone', '20']]
+  const firstDraft: CellChange = { id: 1, row: rowAt(initial, 1), column: 1, to: '99' }
+  const newerDraft: CellChange = { id: 2, row: rowAt(initial, 0), column: 1, to: '50' }
+  let sentChanges: readonly CellChange[] = []
+  let canUndoBeforeSave: boolean | undefined
+  let canUndoWhileSaving: boolean | undefined
+  let changesAfterBlockedUndo: readonly CellChange[] = []
+  let canUndoNewer: boolean | undefined
+  let canUndoAfterNewerUndo: boolean | undefined
+  let changesAfterNewerUndo: readonly CellChange[] = []
+  let finalChanges: readonly CellChange[] = []
+
+  function Host() {
+    const [step, setStep] = useState(0)
+    const [rows, setRows] = useState<Rows>(initial)
+    const [changes, setChanges] = useState<readonly CellChange[]>([firstDraft])
+    const [isSaving, setSaving] = useState(false)
+    const tree = TableFile({
+      name: 'costs.csv',
+      open: {
+        table: { heading: ['What', 'How much'], rows },
+        changes,
+        onChanges: setChanges,
+        onSave: (_cells, sent) => {
+          sentChanges = sent
+          setSaving(true)
+        },
+        isSaving,
+        problem: undefined,
+      },
+      onOpenIn: nothing,
+    })
+    const frame = findFrame(tree)
+    if (step === 0) {
+      canUndoBeforeSave = frame?.canUndo
+      frame?.onSave()
+      setStep(1)
+    } else if (step === 1) {
+      canUndoWhileSaving = frame?.canUndo
+      frame?.onUndo()
+      setStep(2)
+    } else if (step === 2) {
+      changesAfterBlockedUndo = changes
+      setChanges([...changes, newerDraft])
+      setStep(3)
+    } else if (step === 3) {
+      canUndoNewer = frame?.canUndo
+      frame?.onUndo()
+      setStep(4)
+    } else if (step === 4) {
+      canUndoAfterNewerUndo = frame?.canUndo
+      changesAfterNewerUndo = changes
+      setRows([['Internet', '45'], ['Phone', '99']])
+      setChanges(afterSaving(changes, sentChanges, initial))
+      setSaving(false)
+      setStep(5)
+    } else {
+      finalChanges = changes
+    }
+    return null
+  }
+
+  renderToStaticMarkup(<Host />)
+  expect(canUndoBeforeSave).toBe(true)
+  expect(canUndoWhileSaving).toBe(false)
+  expect(changesAfterBlockedUndo).toEqual([firstDraft])
+  expect(canUndoNewer).toBe(true)
+  expect(canUndoAfterNewerUndo).toBe(false)
+  expect(changesAfterNewerUndo).toEqual([firstDraft])
+  expect(finalChanges).toEqual([])
+})
+
+test('Undo works again if a save is refused, and stays off when mounted during a pending save', () => {
+  const initial: Rows = [['Internet', '45'], ['Phone', '20']]
+  const draft: CellChange = { id: 1, row: rowAt(initial, 1), column: 1, to: '99' }
+  let canUndoWhileSaving: boolean | undefined
+  let canUndoAfterRefusal: boolean | undefined
+  let changesAfterUndo: readonly CellChange[] = []
+
+  function RefusedHost() {
+    const [step, setStep] = useState(0)
+    const [changes, setChanges] = useState<readonly CellChange[]>([draft])
+    const [isSaving, setSaving] = useState(false)
+    const tree = TableFile({
+      name: 'costs.csv',
+      open: {
+        table: { heading: ['What', 'How much'], rows: initial },
+        changes,
+        onChanges: setChanges,
+        onSave: () => { setSaving(true) },
+        isSaving,
+        problem: step >= 2 ? 'Refused' : undefined,
+      },
+      onOpenIn: nothing,
+    })
+    const frame = findFrame(tree)
+    if (step === 0) {
+      frame?.onSave()
+      setStep(1)
+    } else if (step === 1) {
+      canUndoWhileSaving = frame?.canUndo
+      setSaving(false)
+      setStep(2)
+    } else if (step === 2) {
+      canUndoAfterRefusal = frame?.canUndo
+      frame?.onUndo()
+      setStep(3)
+    } else {
+      changesAfterUndo = changes
+    }
+    return null
+  }
+
+  renderToStaticMarkup(<RefusedHost />)
+  expect(canUndoWhileSaving).toBe(false)
+  expect(canUndoAfterRefusal).toBe(true)
+  expect(changesAfterUndo).toEqual([])
+
+  let mountedCanUndo: boolean | undefined
+  let mountedChanges: readonly CellChange[] = [draft]
+
+  function RemountedHost() {
+    const [step, setStep] = useState(0)
+    const [changes, setChanges] = useState<readonly CellChange[]>([draft])
+    const tree = TableFile({
+      name: 'costs.csv',
+      open: {
+        table: { heading: ['What', 'How much'], rows: initial },
+        changes,
+        onChanges: setChanges,
+        onSave: nothing,
+        isSaving: true,
+        problem: undefined,
+      },
+      onOpenIn: nothing,
+    })
+    const frame = findFrame(tree)
+    if (step === 0) {
+      mountedCanUndo = frame?.canUndo
+      frame?.onUndo()
+      setStep(1)
+    } else {
+      mountedChanges = changes
+    }
+    return null
+  }
+
+  renderToStaticMarkup(<RemountedHost />)
+  expect(mountedCanUndo).toBe(false)
+  expect(mountedChanges).toEqual([draft])
 })

@@ -1,11 +1,15 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { expect, test, vi } from 'vitest'
-import { plainWords, stillThere, wordsChanged, type ChangedPlace } from './changed.ts'
+import { afterEach, expect, test, vi } from 'vitest'
+import { markChanges, plainWords, stillThere, wordsChanged, type ChangedPlace } from './changed.ts'
 import { Markdown, shownBy } from './markdown.tsx'
 import { renew } from './share.ts'
 
 // One test draws hundreds of pages.
 vi.setConfig({ testTimeout: 60_000 })
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 const drawn = (text: string, places: readonly ChangedPlace[]) => {
   // As if nothing else had been drawn for a while.
@@ -103,6 +107,19 @@ test('what was taken out at the very end stands behind the last line, and nothin
   const table = drawn('| a | b |\n|---|---|\n| 1 | 2 |', [{ line: 3, was: '| 3 | 4 |', now: null }])
   expect(all(table, 'del')).toEqual(['3', '4'])
   expect(table).toMatch(/<tr data-changed="1"><td[^>]*>.*?3/)
+})
+
+test('escaped pipes in a removed table row stay in their cell and keep the cells behind them', () => {
+  const base = '| a | b |\n|---|---|\n| 1 | 2 |'
+  const escaped = drawn(base, [{ line: 3, was: '| left \\| middle | right |', now: null }])
+  expect(all(escaped, 'del')).toEqual(['left | middle', 'right'])
+  // Escaped pipe at the end without a closing pipe, and inside inline code.
+  expect(all(drawn(base, [{ line: 3, was: '| left | right \\|', now: null }]), 'del')).toEqual(['left', 'right |'])
+  expect(all(drawn(base, [{ line: 3, was: '| `a \\| b` | right |', now: null }]), 'del')).toEqual(['a | b', 'right'])
+  // An even number of backslashes before a pipe leaves it as a cell separator; an odd number escapes it.
+  expect(all(drawn(base, [{ line: 3, was: '| left \\\\| right |', now: null }]), 'del')).toEqual(['left \\\\', 'right'])
+  expect(all(drawn(base, [{ line: 3, was: '| left \\\\\\| middle | right |', now: null }]), 'del')).toEqual(['left \\\\| middle', 'right'])
+  expect(plainWords('| left \\| middle | right |')).toBe('left | middle right')
 })
 
 test('new words in bold, code and a link are marked, and stay what they are', () => {
@@ -228,4 +245,149 @@ test('what the page puts into a text stands at its line, and in the place of a p
   // A text that gets no format has it above.
   renew()
   expect(order(renderToStaticMarkup(<Markdown text={'word '.repeat(12_000)} slots={[slot(0, null)]} />))).toMatch(/^\(slot a\)/)
+})
+
+test('marking thousands of changed pieces stays within the half-second budget', () => {
+  const count = 3_900
+  const item = '- A word.'
+  const lines = Array.from({ length: count }, () => item)
+  const many = lines.join('\n')
+  const places: ChangedPlace[] = lines.map((now, line) => ({ line, was: null, now }))
+  // Parsed-shaped tree of 3,900 newly added list items, 39,000 characters and 3,900 lines.
+  const listItems = lines.map((line, i) => {
+    const start = i * (item.length + 1)
+    return {
+      type: 'listItem',
+      position: { start: { line: i + 1, offset: start }, end: { line: i + 1, offset: start + item.length } },
+      children: [{
+        type: 'paragraph',
+        position: { start: { line: i + 1, offset: start + 2 }, end: { line: i + 1, offset: start + item.length } },
+        children: [{
+          type: 'text',
+          value: 'A word.',
+          position: { start: { line: i + 1, offset: start + 2 }, end: { line: i + 1, offset: start + item.length } },
+        }],
+      }],
+    }
+  })
+  const tree = {
+    type: 'root',
+    children: [{
+      type: 'list',
+      position: { start: { line: 1, offset: 0 }, end: { line: count, offset: many.length } },
+      children: listItems,
+    }],
+  }
+  const began = performance.now()
+  markChanges(places)(tree, { toString: () => many })
+  expect(performance.now() - began).toBeLessThan(500)
+  expect(listItems.every((one) => (one as { data?: { hProperties?: { dataChanged?: string } } }).data?.hProperties?.dataChanged !== undefined)).toBe(true)
+
+  // Changed items with leftover gone words stay fast too (exercises `nearestHolder`).
+  const changedLines = Array.from({ length: count }, () => '- A word.')
+  const changedText = changedLines.join('\n')
+  const changedPlaces: ChangedPlace[] = changedLines.map((now, line) => ({ line, was: '- A word. Old', now }))
+  const changedItems = changedLines.map((_line, i) => {
+    const start = i * (item.length + 1)
+    return {
+      type: 'listItem',
+      position: { start: { line: i + 1, offset: start }, end: { line: i + 1, offset: start + item.length } },
+      children: [{
+        type: 'paragraph',
+        position: { start: { line: i + 1, offset: start + 2 }, end: { line: i + 1, offset: start + item.length } },
+        children: [{
+          type: 'text',
+          value: 'A word.',
+          position: { start: { line: i + 1, offset: start + 2 }, end: { line: i + 1, offset: start + item.length } },
+        }],
+      }],
+    }
+  })
+  const changedTree = {
+    type: 'root',
+    children: [{
+      type: 'list',
+      position: { start: { line: 1, offset: 0 }, end: { line: count, offset: changedText.length } },
+      children: changedItems,
+    }],
+  }
+  const beganChanged = performance.now()
+  markChanges(changedPlaces)(changedTree, { toString: () => changedText })
+  expect(performance.now() - beganChanged).toBeLessThan(500)
+
+  // Removed items put back into a long list stay fast too.
+  const removedTree = {
+    type: 'root',
+    children: [{
+      type: 'list',
+      position: { start: { line: 1, offset: 0 }, end: { line: count, offset: many.length } },
+      children: listItems.map((one) => ({ ...one })),
+    }],
+  }
+  const removed: ChangedPlace[] = lines.map((was, line) => ({ line, was, now: null }))
+  const beganRemoved = performance.now()
+  markChanges(removed)(removedTree, { toString: () => many })
+  expect(performance.now() - beganRemoved).toBeLessThan(500)
+  expect(removedTree.children[0]?.children).toHaveLength(count * 2)
+})
+
+test('change marking stops when Markdown’s shared rendering deadline runs out', () => {
+  // Tiny text so parsing finishes with plenty of budget left, and many removed places so marking runs out of time.
+  let now = 1_000_000
+  vi.spyOn(performance, 'now').mockImplementation(() => (now += 30))
+  const manyRemoved: ChangedPlace[] = Array.from({ length: 100 }, () => ({ line: 1, was: 'Removed line.', now: null }))
+  renew()
+  const before = now
+  const html = renderToStaticMarkup(<Markdown text="a" places={manyRemoved} />)
+  expect(html).toContain('markdown-written')
+  // Stopped once the 500ms budget ran out, instead of processing all 100 places.
+  expect(now - before).toBeLessThan(1_000)
+
+  // Stopping during `markIn` when the deadline runs out after spots are built.
+  let ticks = 0
+  vi.spyOn(performance, 'now').mockImplementation(() => (++ticks > 15 ? 10_000 : 0))
+  const activeLines = Array.from({ length: 5 }, (_, i) => `- Item ${String(i)}`)
+  const activeText = activeLines.join('\n')
+  const activePlaces: ChangedPlace[] = activeLines.map((lineText, line) => ({ line, was: null, now: lineText }))
+  const activeTree = {
+    type: 'root',
+    children: [{
+      type: 'list',
+      position: { start: { line: 1, offset: 0 }, end: { line: activeLines.length, offset: activeText.length } },
+      children: activeLines.map((lineText, i) => {
+        const start = i * (lineText.length + 1)
+        return {
+          type: 'listItem',
+          position: { start: { line: i + 1, offset: start }, end: { line: i + 1, offset: start + lineText.length } },
+          children: [{
+            type: 'paragraph',
+            position: { start: { line: i + 1, offset: start + 2 }, end: { line: i + 1, offset: start + lineText.length } },
+            children: [{
+              type: 'text',
+              value: lineText.slice(2),
+              position: { start: { line: i + 1, offset: start + 2 }, end: { line: i + 1, offset: start + lineText.length } },
+            }],
+          }],
+        }
+      }),
+    }],
+  }
+  expect(() => {
+    markChanges(activePlaces, {
+      end: 500,
+      stop: (): never => { throw new Error('time is up') },
+    })(activeTree, { toString: () => activeText })
+  }).toThrow('time is up')
+
+  // When another text already used part of the budget, marking defers rather than giving up permanently.
+  now = 2_000_000
+  vi.spyOn(performance, 'now').mockImplementation(() => (now += 30))
+  renew()
+  expect(renderToStaticMarkup(<Markdown text="one two three four five six seven eight nine ten" />)).not.toContain('markdown-written')
+  const fewRemoved: ChangedPlace[] = Array.from({ length: 10 }, () => ({ line: 1, was: 'Gone line.', now: null }))
+  expect(renderToStaticMarkup(<Markdown text="b" places={fewRemoved} />)).toContain('markdown-written')
+  // Later, with a fresh budget and normal clock, it formats cleanly instead of staying given up.
+  vi.restoreAllMocks()
+  renew()
+  expect(all(renderToStaticMarkup(<Markdown text="b" places={fewRemoved} />), 'del')).toHaveLength(10)
 })
