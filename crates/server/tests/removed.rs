@@ -272,7 +272,7 @@ fn an_account_that_is_removed_signs_out_first_and_then_goes_to_the_trash() {
     // All of it was still in its place when its program signed out, and that looked for no
     // sign-in outside of it.
     let own = folder.display();
-    assert_eq!(logouts(&s), [format!("{own} {own}/no-profiles 2")]);
+    assert_eq!(logouts(&s), [format!("{own} /var/empty 2")]);
     assert!(nothing_is_left(&s));
     assert_eq!(labels(&s), ["Claude", "Codex", "Antigravity", "Third"]);
     assert_eq!(accounts_of_the_crew(&s), [Some("Claude".into())]);

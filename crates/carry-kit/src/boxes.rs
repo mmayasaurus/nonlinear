@@ -5,14 +5,15 @@ use std::time::{Duration, Instant};
 
 use nonlinear_server::carry::{Asking, CarryError};
 use nonlinear_wire::carry::{
-    CarrierLimits, CarrierPart, DoorKey, Frame, Mark, May, NotTaken, PlaceId, Taken, Up, Way,
-    WhyNot, unbundle,
+    CarrierLimits, CarrierPart, DoorKey, Frame, Frames, Mark, May, NotTaken, PlaceId, Taken, Up,
+    Way, WhyNot, unbundle,
 };
 use serde_json::Value;
 
 use crate::marks::{mail_in_order, room, steps_after};
 use crate::{
-    Kit, LONG, Seen, Stop, as_it_is, frame, misfit, not_looked_at, refused, same, until, wrong,
+    Kit, LONG, Opened, Seen, Stop, as_it_is, frame, misfit, not_looked_at, refused, same, until,
+    wrong,
 };
 
 const NOT_OURS: CarryError = CarryError::NotOurs;
@@ -421,35 +422,19 @@ pub(crate) fn a_closed_place_gives_only_its_last_frame(kit: &Kit) -> Seen {
         &vec![waiting],
     )?;
     let waits = kit.has(CarrierPart::Wait)?;
-    thread::scope(|scope| {
-        let waiting = scope.spawn(|| {
-            let how = Asking {
-                looking: true,
-                wait: if waits { 15 } else { 0 },
-            };
-            kit.carrier
-                .after(&one.key, &one.name, Mark { series: 1, n: 2 }, &how)
-        });
-        if waits {
-            is_looked_at(kit, &one.name)?;
-        }
-        let start = Instant::now();
-        empty(Some(&last))?;
-        let got = waiting
-            .join()
-            .map_err(|_| Stop::Wrong("The kit itself broke off.".into()))??;
-        if waits {
-            same(
-                "what came when the place closed",
-                &got.frames,
-                &vec![last.clone()],
-            )?;
-            if start.elapsed() > Duration::from_secs(6) {
-                return wrong("the place closed and the request went on waiting");
-            }
-        }
-        Ok(())
+    let from = Mark { series: 1, n: 2 };
+    let (got, waited) = while_waiting(&one, from, if waits { 15 } else { 0 }, || {
+        Ok(empty(Some(&last))?)
     })?;
+    let got = got?;
+    if waits {
+        same(
+            "what came when the place closed",
+            &got.frames,
+            &vec![last.clone()],
+        )?;
+        waited.check(6, "the place closed and the request went on waiting")?;
+    }
     // The home asks again if an answer got lost.
     empty(Some(&last))?;
     empty(Some(&another))?;
@@ -597,35 +582,18 @@ pub(crate) fn the_doors_as_they_are_now_shut_out_whoever_isnt_among_them(kit: &K
     )?;
     let now = as_it_is(&[(&next, May::Both)]);
     let waits = kit.has(CarrierPart::Wait)?;
-    thread::scope(|scope| {
-        let waiting = scope.spawn(|| {
-            let how = Asking {
-                looking: true,
-                wait: if waits { 25 } else { 0 },
-            };
-            let from = Mark { series: 1, n: 1 };
-            let since = Instant::now();
-            let got = kit.carrier.after(&one.key, &one.name, from, &how);
-            (got, since.elapsed())
-        });
-        if waits {
-            is_looked_at(kit, &one.name)?;
-        }
-        kit.carrier.place(&kit.home, &one.name, &now)?;
-        let waited = waiting.join();
-        let (got, took) = waited.map_err(|_| Stop::Wrong("The kit itself broke off.".into()))?;
-        if waits {
-            refused(
-                "whoever waited as their door was taken away",
-                got,
-                &NOT_OURS,
-            )?;
-            if took > Duration::from_secs(15) {
-                return wrong("whoever waited heard of it only at the end");
-            }
-        }
-        Ok(())
+    let from = Mark { series: 1, n: 1 };
+    let (got, waited) = while_waiting(one, from, if waits { 25 } else { 0 }, || {
+        Ok(kit.carrier.place(&kit.home, &one.name, &now)?)
     })?;
+    if waits {
+        refused(
+            "whoever waited as their door was taken away",
+            got,
+            &NOT_OURS,
+        )?;
+        waited.check(15, "whoever waited heard of it only at the end")?;
+    }
     refused("the old door", one.after(0, 0), &NOT_OURS)?;
     refused(
         "about after the last door for this key closed",
@@ -655,6 +623,75 @@ pub(crate) fn the_doors_as_they_are_now_shut_out_whoever_isnt_among_them(kit: &K
 fn is_looked_at(kit: &Kit, place: &PlaceId) -> Seen {
     until("the place to be looked at", || {
         Ok(kit.exchange(Up::default())?.looking.contains(place))
+    })
+}
+
+#[derive(Default)]
+pub(crate) struct Waited {
+    pub after_change: Duration,
+    pub full: bool,
+}
+
+impl Waited {
+    pub fn check(&self, seconds: u64, why: &str) -> Seen {
+        if self.after_change > Duration::from_secs(seconds) {
+            return wrong(why);
+        }
+        // A reader that slept to the end could have found the change on its last look.
+        if self.full {
+            return not_looked_at("the answer came only after the full wait. Try again");
+        }
+        Ok(())
+    }
+}
+
+fn while_waiting(
+    one: &Opened,
+    from: Mark,
+    wait: u64,
+    change: impl FnOnce() -> Seen,
+) -> Result<(Result<Frames, CarryError>, Waited), Stop> {
+    thread::scope(|scope| {
+        let waiting = scope.spawn(|| {
+            let how = Asking {
+                looking: true,
+                wait,
+            };
+            let started = Instant::now();
+            let got = one.kit.carrier.after(&one.key, &one.name, from, &how);
+            (got, started, Instant::now())
+        });
+        if wait > 0 {
+            is_looked_at(one.kit, &one.name)?;
+        }
+        let changing = Instant::now();
+        change()?;
+        let changed = Instant::now();
+        let (got, started, ended) = waiting
+            .join()
+            .map_err(|_| Stop::Wrong("The kit itself broke off.".into()))?;
+        let nothing = matches!(&got, Ok(reply) if reply.frames.is_empty());
+        let times = [started, changing, changed, ended];
+        let waited = waited(times, Duration::from_secs(wait), nothing)?;
+        Ok((got, waited))
+    })
+}
+
+/// What the times say: when the reader began to wait, when the home began its change and had
+/// made it, and when the reader had its answer. `nothing` if that was no frame.
+fn waited(times: [Instant; 4], wait: Duration, nothing: bool) -> Result<Waited, Stop> {
+    let [started, changing, changed, ended] = times;
+    // Whatever the reader was given. A carrier called directly may have no timeout of its own.
+    if changing.duration_since(started) > LONG || changed.duration_since(changing) > LONG {
+        return wrong("the home couldn't get through while a request waited");
+    }
+    let full = !wait.is_zero() && ended.duration_since(started) >= wait;
+    if full && nothing && changed.duration_since(started) >= wait {
+        return not_looked_at("the wait may have ended before the change. Try again");
+    }
+    Ok(Waited {
+        after_change: ended.duration_since(changed),
+        full,
     })
 }
 
@@ -711,19 +748,12 @@ pub(crate) fn a_request_that_waits_ends_with_the_first_frame(kit: &Kit) -> Seen 
         return wrong(format!("a wait of 1 second took {:?}", since.elapsed()));
     }
     let step = one.step(1, 1)?;
-    thread::scope(|scope| {
-        let waiting = scope.spawn(|| (ask(true, 25), Instant::now()));
-        is_looked_at(kit, &one.name)?;
-        let sent = Instant::now();
-        kit.send(vec![step.clone()])?;
-        let waited = waiting.join();
-        let (got, ended) = waited.map_err(|_| Stop::Wrong("The kit itself broke off.".into()))?;
-        same("what it was given", &got?.frames, &vec![step])?;
-        if ended.duration_since(sent) > Duration::from_secs(15) {
-            return wrong("the frame was there, and the request went on waiting");
-        }
-        Ok(())
-    })
+    // The home must get through even if the reader waits longer than a call can take.
+    let (got, waited) = while_waiting(one, from, LONG.as_secs() + 5, || {
+        kit.send(vec![step.clone()])
+    })?;
+    same("what it was given", &got?.frames, &vec![step])?;
+    waited.check(15, "the frame was there, and the request went on waiting")
 }
 
 pub(crate) fn nothing_it_answers_says_what_kind_of_piece_it_was(kit: &Kit) -> Seen {
@@ -857,26 +887,122 @@ pub(crate) fn a_box_takes_no_frame_to_all_and_a_log_no_other(kit: &Kit) -> Seen 
     Ok(())
 }
 
-// A single slow answer says nothing. Look for a large difference every time,
-// alternating which place is asked about first.
+/// Asks about both in turns, and compares the fastest answer of each: a busy computer only ever
+/// adds time. Four times at least, or one slow answer could hide that the other place is always
+/// slower. If they still differ, it goes on, so that a slow moment counts for nothing.
 pub(crate) fn same_time<T>(
     here: &T,
     away: &T,
     timed: impl Fn(&T) -> Result<Duration, Stop>,
 ) -> Seen {
-    for i in 0..8 {
-        let (here, away) = if i % 2 == 0 {
-            (timed(here)?, timed(away)?)
-        } else {
-            let away = timed(away)?;
-            (timed(here)?, away)
+    let mut fastest = [Duration::MAX; 2];
+    for i in 0..32 {
+        // Who comes first changes, too.
+        for which in [i % 2, 1 - i % 2] {
+            fastest[which] = fastest[which].min(timed([here, away][which])?);
+        }
+        if i >= 3 && fastest[0].abs_diff(fastest[1]) < Duration::from_millis(35) {
+            return Ok(());
+        }
+    }
+    wrong("a stranger can tell the places apart by the time it takes to answer")
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use super::*;
+
+    fn seconds(n: u64) -> Duration {
+        Duration::from_secs(n)
+    }
+
+    #[test]
+    fn a_home_that_was_held_up_counts_whatever_the_reader_was_given() {
+        let start = Instant::now();
+        let at = |[a, b, c, d]: [u64; 4]| [a, b, c, d].map(|n| start + seconds(n));
+        for nothing in [false, true] {
+            let held_up = waited(at([0, 1, 33, 35]), seconds(35), nothing);
+            assert!(matches!(held_up, Err(Stop::Wrong(_))), "nothing: {nothing}");
+        }
+        let fine = waited(at([0, 1, 2, 3]), seconds(35), false).unwrap();
+        assert_eq!((fine.after_change, fine.full), (seconds(1), false));
+        let late = waited(at([0, 25, 36, 36]), seconds(35), true);
+        assert!(matches!(late, Err(Stop::NotLookedAt(_))));
+    }
+
+    /// Asks two places that answer after these times, over and over.
+    fn told_apart(here: &[u64], away: &[u64]) -> bool {
+        let asked = RefCell::new([0, 0]);
+        let seen = same_time(&0, &1, |which: &usize| {
+            let times = [here, away][*which];
+            let n = &mut asked.borrow_mut()[*which];
+            *n += 1;
+            Ok(Duration::from_millis(times[(*n - 1) % times.len()]))
+        });
+        seen.is_err()
+    }
+
+    #[test]
+    fn one_slow_answer_never_hides_that_the_other_place_is_always_slower() {
+        assert!(told_apart(&[1], &[71]));
+        assert!(told_apart(&[80, 1, 1, 90, 1], &[71]));
+        assert!(told_apart(&[71], &[1, 1, 1, 80]));
+    }
+
+    #[test]
+    fn a_busy_computer_makes_no_difference_between_two_places() {
+        assert!(!told_apart(&[1], &[1]));
+        assert!(!told_apart(&[200, 90, 5], &[10, 300, 150, 60]));
+        assert!(!told_apart(&[1], &[90, 90, 90, 90, 90, 90, 90, 90, 90, 1]));
+    }
+}
+
+/// Longer than the ten seconds after which some services let a program sleep.
+const QUIET: Duration = Duration::from_secs(13);
+
+pub(crate) fn a_quiet_time_forgets_no_count_and_no_look(kit: &Kit) -> Seen {
+    let one = kit.open(May::Both)?;
+    let stranger = DoorKey::random()?;
+    let ask = |key: &DoorKey, looking| {
+        let how = Asking {
+            looking,
+            ..Asking::default()
         };
-        if here.abs_diff(away) < Duration::from_millis(35) {
-            break;
-        }
-        if i == 7 {
-            return wrong("a stranger can tell the places apart by the time it takes to answer");
-        }
+        kit.carrier.after(key, &one.name, Mark::default(), &how)
+    };
+    let counted = || {
+        let down = kit.exchange(Up::default())?;
+        let today = kit.carrier.about(&kit.home)?.requests_today;
+        let calls = today.get(&one.name).copied().unwrap_or(0);
+        Ok::<_, Stop>((down.strangers, calls, down.now.div_euclid(86_400_000)))
+    };
+    // The first save may come at once, so let some calls follow it.
+    for _ in 0..3 {
+        refused("a wrong key", ask(&stranger, false), &NOT_OURS)?;
+        ask(&one.key, false)?;
+    }
+    let before = counted()?;
+    ask(&one.key, true)?;
+    thread::sleep(QUIET);
+    if !kit.exchange(Up::default())?.looking.contains(&one.name) {
+        return wrong("after 13 quiet seconds it forgot who was looking");
+    }
+    let now = counted()?;
+    if now.0 < before.0 {
+        return wrong(format!(
+            "after 13 quiet seconds strangers went from {} to {}",
+            before.0, now.0
+        ));
+    }
+    // The look counts too. At midnight the count begins anew.
+    if now.2 == before.2 && now.1 < before.1 + 1 {
+        return wrong(format!(
+            "after 13 quiet seconds requests_today was {}, and not {}",
+            now.1,
+            before.1 + 1
+        ));
     }
     Ok(())
 }
