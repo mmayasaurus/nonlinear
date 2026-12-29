@@ -242,17 +242,27 @@ def PageVersions(small=False, mode="Light"):
 
 # ------------------------------------------------ 11. A page that needs a fresh look
 BRIEF = "Writing a good brief"
+FRESH = lambda p: state(p, "Needs a fresh look", "--prog", "away")
+def answers(*names):
+    """The answers to a question, side by side. None is filled, so nobody presses one without reading."""
+    return f'<div style="display: flex; gap: 8px">{"".join(f"<button style=\"{SEC}\">{n}</button>" for n in names)}</div>'
 def PageCheck(small=False, mode="Light"):
     p = Page()
     ask = f'<div style="padding: 15px 18px 17px"><h3 style="margin: 0; font-size: 15px; font-weight: 700">Is this page still right?</h3><p style="margin: 3px 0 14px">It was good until December 3. Nobody has checked it since.</p>'
     label = lambda t: f'<span style="flex: none; width: 104px; font-weight: 600">{t}</span>'
     ask += f'<div style="display: flex; align-items: center; margin-bottom: 9px">{label("Good for")}{radios(p, "Good for", "1 month", "1 month", "3 months", "Until a day…", "For good")}<span style="margin-left: 12px; {MUT}">until January 28</span></div>'
     ask += f'<div style="display: flex; align-items: center; margin-bottom: 15px">{label("How you know")}<span role="textbox" aria-label="How you know" style="flex: 1; box-sizing: border-box; height: 32px; padding: 0 11px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); line-height: 30px; {MUT}">You can leave this empty</span></div>'
-    ask += f'<div style="display: flex; align-items: center; gap: 6px"><button style="{PRIM}">Yes, it is still right</button><button style="{QUIET}">Not now</button></div></div>'
+    ask += answers("Yes, it is still right", "No, it needs work…", "Not now") + "</div>"
     text = P_("A brief is what an agent reads before it begins. It says what is wanted, and how somebody can tell that it is done.") + H3_("What belongs in it")
     text += bullets("One sentence on what is wanted", "“Done means”, with lines that can be shown to work", "What was tried before, and why it didn’t work", "The pages that help, at most 5") + H3_("What doesn’t") + P_("How to do it. The agent finds its own way, and asks if it can’t.")
-    html = shell("A page that needs a fresh look", p, BRIEF, article(p, BRIEF, state(p, "Needs a fresh look", "--prog", "away"), text, panel(ask, "Is this page still right?"), small, whose="Distaff"), small, mode)
-    return html.replace(f'<button style="{PRIM}">{p.ic("plus", 16)}New issue', f'<button style="{SEC}">{p.ic("plus", 16)}New issue')
+    return shell("A page that needs a fresh look", p, BRIEF, article(p, BRIEF, FRESH(p), text, panel(ask, "Is this page still right?"), small, whose="Distaff"), small, mode)
+WRONG = (760, 344)
+def PageWrong(mode="Light"):
+    """The second answer, opened: a small sheet with only the top of the page."""
+    p = Page()
+    line = f'<div role="textbox" aria-label="What is wrong with it?" style="margin: 9px 0 11px; padding: 8px 12px 10px; min-height: 48px; border: 1.5px solid var(--acc); border-radius: 8px; background: var(--panel); font-size: 15px; line-height: 1.5">The pages that fit are missing. A brief names them now, too.{CARET}</div>'
+    ask = f'<div style="padding: 15px 18px 17px"><h3 style="margin: 0; font-size: 15px; font-weight: 700">What is wrong with it?</h3>{line}<p style="margin: 0 0 14px; {MUT}">The page keeps “Needs a fresh look”, and your words stand beside it.</p>{answers("Make an issue of it…", "Only keep my words", "Back")}</div>'
+    return wrap("A page that needs work", article(p, BRIEF, FRESH(p), "", panel(ask, "What is wrong with it?"), True, whose="Distaff"), p, *WRONG, "box-sizing: border-box; height: 100vh; overflow: hidden; display: flex; background: var(--panel)", mode=mode)
 
 # ------------------------------------------------ 12. A page that only you see
 UNSURE = "What I’m not sure about"
@@ -270,6 +280,6 @@ DP = [
  [("PageWrite", "A page that you write", PageWrite, False), ("PageSlash", "The menu behind /", PageSlash, False), ("PageChosen", "The bar over chosen words", PageChosen, False)],
  [("PagesEmpty", "No page yet", PagesEmpty, False), ("PageChanged", "What an agent has just changed", PageChanged, False)],
  [("PageTable", "The menu of a table", PageTable, False), ("PageAbout", "About this page, while an agent reads it", PageAbout, False), ("PageBoth", "You both changed this paragraph", PageBoth, False), ("PageLeftOut", "An agent took out what you wrote", PageLeftOut, False)],
- [("PageVersions", "Two versions side by side", PageVersions, False), ("PageCheck", "A page that needs a fresh look", PageCheck, False), ("PagePrivate", "A page that only you see", PagePrivate, False)],
+ [("PageVersions", "Two versions side by side", PageVersions, False), ("PageCheck", "A page that needs a fresh look", PageCheck, False), ("PageWrong", "A page that needs work", PageWrong, WRONG), ("PagePrivate", "A page that only you see", PagePrivate, False)],
 ]
 DP = [[(name, title_, told(draw), small) for name, title_, draw, small in row] for row in DP]
