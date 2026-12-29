@@ -113,7 +113,14 @@ pub async fn serve(
     settings
         .check()
         .map_err(|why| io::Error::new(io::ErrorKind::InvalidInput, why))?;
-    let app = Arc::new(door::App::new(settings));
+    serve_app(listener, Arc::new(door::App::new(settings)), stop).await
+}
+
+async fn serve_app(
+    listener: TcpListener,
+    app: Arc<door::App>,
+    stop: impl Future<Output = ()>,
+) -> io::Result<()> {
     let router = Router::new().fallback(door::door).with_state(app.clone());
     let listening = progress::Listening::new(
         listener,

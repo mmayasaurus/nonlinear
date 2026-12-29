@@ -309,6 +309,7 @@ impl Guest {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::*;
 
     const PROXY: [u8; 4] = [127, 0, 0, 1];
@@ -476,6 +477,59 @@ mod tests {
         a.is_gone();
         b.is_gone();
         assert_eq!(endless.here().bytes, 0);
+    }
+
+    /// A refused line hears its 1008 only after a moment. Until it is gone, what it made us hold
+    /// is still there, and so it still counts.
+    #[test]
+    fn a_refused_line_counts_until_its_connection_is_gone() {
+        use std::io::{Read, Write};
+        let mut settings = crate::Settings::new(vec![]);
+        settings.patience = None;
+        let app = Arc::new(crate::door::App::new(settings));
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let listener = runtime
+            .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+            .unwrap();
+        let at = listener.local_addr().unwrap();
+        runtime.spawn(crate::serve_app(
+            listener,
+            app.clone(),
+            std::future::pending(),
+        ));
+        for _ in 0..3 {
+            let mut line = std::net::TcpStream::connect(at).unwrap();
+            line.write_all(
+                b"GET /v1/line HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\n\
+                  Connection: Upgrade\r\nSec-WebSocket-Version: 13\r\n\
+                  Sec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\n\r\n",
+            )
+            .unwrap();
+            let mut answer = Vec::new();
+            while !answer.ends_with(b"\r\n\r\n") {
+                let mut byte = [0];
+                line.read_exact(&mut byte).unwrap();
+                answer.extend(byte);
+            }
+            // A ping of 100 bytes, and a list with nothing in it.
+            line.write_all(&[&[0x89, 0x80 | 100, 0, 0, 0, 0][..], &[b'p'; 100]].concat())
+                .unwrap();
+            line.write_all(&[0x81, 0x82, 0, 0, 0, 0, b'[', b']'])
+                .unwrap();
+            let mut most = 0;
+            loop {
+                let here = app.waiting.here();
+                let Some(it) = here.all.values().next() else {
+                    break;
+                };
+                assert!(it.bytes >= most, "{} bytes came back early", most);
+                most = it.bytes;
+                drop(here);
+                std::thread::yield_now();
+            }
+            assert!(most >= 100, "only {most} bytes were seen");
+            assert_eq!(app.waiting.here().bytes, 0);
+        }
     }
 
     #[test]
