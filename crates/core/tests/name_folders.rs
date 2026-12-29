@@ -591,6 +591,54 @@ fn whoever_was_on_shift_when_they_were_retired_still_has_to_stop() {
     assert_eq!(asks("run-2"), NameCounts::NotNow);
 }
 
+/// A helper can type one command under the name of another agent. That makes its run no run of
+/// theirs: once they are retired, nobody else has to stop because of it.
+#[test]
+fn one_command_under_a_retired_name_stops_nobody_else() {
+    let (b, a) = bench();
+    let other = b.agent("agent-b", "one");
+    let [there, new, no] = ["there", "new", "no"].map(|name| folder(&b, name));
+    signs_on(&b, &a, &there, Some("run-1"));
+    b.store.sign_off(&other.ctx()).unwrap();
+    let command = |run: &str| {
+        let on = SignOn {
+            program: "claude".into(),
+            folder: there.clone(),
+            worktree: None,
+            external_id: Some(run.into()),
+            hooked: false,
+            wrapped: false,
+            take_over: false,
+        };
+        b.store.start_session(other.id, on).unwrap()
+    };
+    command("run-1");
+    // Of the other run it was more than a command: it has had an issue.
+    let ctx = Ctx {
+        session: Some(command("run-2")),
+        ..other.ctx()
+    };
+    let issue = b.issue("An issue");
+    b.store.claim(&ctx, &issue, false, &[]).unwrap();
+    let had = b.shown(&issue);
+    b.store
+        .end_claim(&owner_ctx(), &issue, None, had.as_ref())
+        .unwrap();
+    counts(&b, "agent-b", &no);
+    answer(&b, "No");
+    retire(&b, &other);
+    let asks = |run, folder: &Path| {
+        let from = from(folder, Some(run));
+        b.store
+            .name_in_folder("agent-b", folder, None, &from)
+            .unwrap()
+    };
+    use NameCounts::{No, NotNow, Yes};
+    assert_eq!([asks("run-1", &new), asks("run-1", &no)], [NotNow, No]);
+    // Whoever was at work under the name still has to stop, and so has whoever had an issue.
+    assert_eq!([asks("run-2", &new), asks("run-2", &no)], [Yes, Yes]);
+}
+
 /// Somebody can leave many such folders behind, and each would be a question.
 #[test]
 fn too_many_open_questions_are_not_asked() {

@@ -324,9 +324,12 @@ fn look_up(conn: &Connection, asked: &Asked, now: Ms) -> Result<Known, CoreError
     }
 }
 
-/// Whether the run that asks was ever on shift as this crew member.
+/// Whether the run that asks was ever on shift as this crew member. A single command that was
+/// given the name is no shift, as in `is_on_shift_at`, unless it took an issue.
 fn was_on_shift_in(conn: &Connection, crew: i64, spot: &Spot) -> Result<bool, CoreError> {
-    let sql = "SELECT EXISTS(SELECT 1 FROM sessions WHERE crew_id = ?1 AND external_id = ?2)";
+    let sql = "SELECT EXISTS(SELECT 1 FROM sessions WHERE crew_id = ?1 AND external_id = ?2
+                   AND (NOT by_itself OR EXISTS(
+                       SELECT 1 FROM claims WHERE session_id = sessions.id)))";
     Ok(conn.query_row(sql, params![crew, spot.run], |r| r.get(0))?)
 }
 
