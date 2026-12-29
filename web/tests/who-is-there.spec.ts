@@ -1,0 +1,569 @@
+import { expect, test, type Page } from '@playwright/test'
+import { expectNoBarriers, palettes, sayHeld } from './gallery.ts'
+import { expectBigEnough, expectNothingCutOff, expectWellMade } from './well-made.ts'
+
+// "Who is there" and what belongs to it, with made-up agents and no server: `gallery.html?only=there`.
+// The clock of the page says 2:55 PM on a Tuesday, as in the drawings.
+
+const NOW = new Date(2026, 11, 29, 14, 55, 30)
+const at = (hour: number, minute = 0, day = 29) => new Date(2026, 11, day, hour, minute).getTime()
+
+async function open(page: Page, hash = 'who', look: Record<string, string> = {}, now = NOW): Promise<string[]> {
+  const said: string[] = []
+  await sayHeld(page)
+  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('pageerror', (error) => said.push(`error: ${error.message}`))
+  await page.clock.install({ time: now })
+  const query = new URLSearchParams({ only: 'there', mode: 'light', ...look })
+  await page.goto('about:blank')
+  await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}#${hash}`)
+  await expect(page.getByRole('main')).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  return said
+}
+const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true })
+const enter = async (page: Page, name: string | RegExp) => {
+  await button(page, name).focus()
+  await page.keyboard.press('Enter')
+}
+const dialog = (page: Page) => page.locator('.dialog-frame').getByRole('dialog')
+const row = (page: Page, id: number) => page.locator(`.crew-row[data-agent="${String(id)}"]`)
+const line = (page: Page, id: number) => row(page, id).locator('.crew-line')
+const heads = (page: Page) => page.locator('.there-list h2')
+const sent = (page: Page) => page.getByRole('list', { name: 'What was sent' }).getByRole('listitem')
+const radio = (page: Page, name: string | RegExp) => page.getByRole('radio', { name })
+/** Presses a line of several, which is as big as the whole line. */
+const pick = (page: Page, name: string) => page.locator('.choice-line').filter({ hasText: name }).click()
+/** Something that somebody else does meanwhile. */
+const meanwhile = (page: Page, what: string) => page.evaluate((does) => window.dispatchEvent(new CustomEvent('gallery-do', { detail: does })), what)
+/** After something went by itself, keys rest for 0.4 seconds. */
+const rested = (page: Page) => page.clock.runFor(500)
+/** Opens "Take back since…" of agent-a, and waits until the list has come and somebody has seen it. */
+const takeBack = async (page: Page) => {
+  await choose(page, 1, 'Take back since…')
+  await expect(dialog(page)).toContainText('Goes back, 5')
+  await rested(page)
+}
+const choose = async (page: Page, id: number, name: string) => {
+  await row(page, id).getByRole('button', { name: /^More about/ }).focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('menuitem', { name }).focus()
+  await page.keyboard.press('Enter')
+  await expect(dialog(page)).toBeVisible()
+}
+
+/** All that holds for every screen. Of a window that is open only that counts. */
+async function wellMade(page: Page) {
+  if (await dialog(page).count() === 0) return expectWellMade(page)
+  await expectNoBarriers(page, '.dialog-frame')
+  await expectNothingCutOff(page, '.dialog-frame')
+  await expectBigEnough(page, '.dialog')
+}
+
+/** Every state, and what brings it up. */
+const states: [name: string, hash: string, look: Record<string, string>, does?: (page: Page) => Promise<void>][] = [
+  ['who is there', 'who', { nearly: '1', paused: '1', free: '1', retired: '1', paid: '1' }],
+  ['the work of one beside it', 'who/1', { paused: '1' }],
+  ['everything is stopped', 'who', { stopped: '1' }],
+  ['nobody in the crew', 'who', { empty: '1' }],
+  ['talk between agents', 'talk', {}, (page) => button(page, /^More options/).click()],
+  ['the bar on a board', 'board', { paused: '1' }],
+  ['pausing', 'who', {}, async (page) => {
+    await button(page, 'Pause…').click()
+    await radio(page, 'A project').click()
+    await pick(page, 'Until a time of my own')
+    await page.getByRole('textbox', { name: 'Time' }).fill('later')
+  }],
+  ['stopping', 'who', {}, (page) => button(page, 'Stop everything').click()],
+  ['taking back', 'who', {}, async (page) => {
+    await choose(page, 1, 'Take back since…')
+    await expect(dialog(page)).toContainText('Goes back, 5')
+  }],
+]
+const looked = process.env['PALETTES'] === 'all' ? palettes : palettes.filter(({ theme, mode }) => ['fleece light', 'black-sheep dark'].includes(`${theme} ${mode}`))
+for (const [name, hash, look, does] of states) {
+  test(`${name}: it can be read in light and dark, and nothing complains`, async ({ page }) => {
+    test.slow() // axe looks several times
+    for (const { theme, mode } of looked) {
+      await test.step(`${theme}, ${mode}`, async () => {
+        const said = await open(page, hash, { theme, mode, ...look })
+        await does?.(page)
+        await rested(page)
+        await wellMade(page)
+        expect(said.filter((one) => !one.includes('stylesheet'))).toEqual([])
+      })
+    }
+  })
+
+  test(`${name}: nothing is cut off in the smallest window, with the widest font and the longest names`, async ({ page }) => {
+    test.slow()
+    await page.setViewportSize({ width: 960, height: 640 })
+    await open(page, hash, { ...look, font: 'lexend', long: '1' })
+    await does?.(page)
+    await rested(page)
+    await wellMade(page)
+  })
+}
+
+test('each group has its title and what is so for all in it, and each agent says when it is back', async ({ page }) => {
+  await open(page, 'who', { free: '1' })
+  await expect(heads(page)).toHaveText(['On shift, 6', 'Resting, 1', 'Out of plan, 1', 'Free, 1'])
+  await expect(page.locator('.there-head').nth(1)).toContainText('Its 5 hours are used up. It keeps its issue and comes back by itself.')
+  await expect(line(page, 9)).toContainText('Leads the move from the old tracker')
+  await expect(line(page, 5)).toContainText('Checking TST-28')
+  await expect(line(page, 6)).toContainText(/Has TST-33, half done.*Back at 4:10 PM/)
+  await expect(line(page, 7)).toContainText(/Had TST-34.*Friday, 7:00 PM/)
+  await expect(line(page, 8)).toContainText('Can take something')
+  await row(page, 7).getByRole('button', { name: /^Give it to/ }).click()
+  await expect(page.getByText('This would open who gets TST-34')).toBeVisible()
+})
+
+test('an agent that goes to another group keeps the focus, and the next key is for that agent', async ({ page }) => {
+  await open(page)
+  await line(page, 1).focus()
+  await meanwhile(page, 'agent-rests')
+  await expect(heads(page)).toHaveText(['On shift, 5', 'Resting, 2', 'Out of plan, 1', 'Not on shift, 1'])
+  await expect(line(page, 1)).toBeFocused()
+  // The same for one above which others go away.
+  await line(page, 6).focus()
+  await meanwhile(page, 'agent-comes-back')
+  await expect(heads(page).first()).toHaveText('On shift, 6')
+  await expect(line(page, 6)).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('complementary', { name: 'What agent-f is working on' })).toBeVisible()
+})
+
+test('nobody takes the focus back from somebody who went somewhere else', async ({ page }) => {
+  await open(page)
+  await line(page, 1).focus()
+  await button(page, 'Pause…').focus()
+  await meanwhile(page, 'agent-rests')
+  await expect(heads(page).first()).toHaveText('On shift, 5')
+  await expect(button(page, 'Pause…')).toBeFocused()
+})
+
+test('when an agent leaves the crew, the next line has the focus, and a key that was on its way does nothing', async ({ page }) => {
+  await open(page)
+  await line(page, 1).focus()
+  await meanwhile(page, 'agent-gone')
+  await expect(row(page, 1)).toHaveCount(0)
+  await expect(row(page, 2)).toBeFocused()
+})
+
+test('the strip of an agent closes, and its line has the focus', async ({ page }) => {
+  await open(page, 'who/2')
+  const strip = page.getByRole('complementary', { name: 'What agent-b is working on' })
+  await strip.getByRole('button', { name: /^Close/ }).focus()
+  await page.keyboard.press('Enter')
+  await expect(strip).toHaveCount(0)
+  await expect(line(page, 2)).toBeFocused()
+})
+
+test.describe('pausing', () => {
+  test('by keyboard: a project until this evening, and it stands above the crew', async ({ page }) => {
+    await open(page)
+    await enter(page, 'Pause…')
+    await expect(button(page, 'Pause until 6:00 PM')).toBeVisible()
+    await expect(dialog(page)).toContainText('Nobody takes a new issue. Whoever has an issue keeps it, works on, and hears messages as before.')
+    await radio(page, 'A project').focus()
+    await page.keyboard.press('Space')
+    // Which one isn't said yet.
+    await expect(button(page, 'Pause until 6:00 PM')).toBeDisabled()
+    await page.getByRole('button', { name: /Which project/ }).focus()
+    await page.keyboard.press('Enter')
+    await page.getByRole('option', { name: 'Claims and status' }).focus()
+    await page.keyboard.press('Enter')
+    await expect(dialog(page)).toContainText('Nobody takes a new issue there.')
+    await enter(page, 'Pause until 6:00 PM')
+    await expect(dialog(page)).toHaveCount(0)
+    await expect(sent(page).last()).toHaveText(JSON.stringify({ pause: { project: 1 }, until: at(18) }))
+    await expect(page.getByRole('region', { name: 'Paused' })).toContainText(/Claims and status.*You paused it at 2:55 PM.*Until 6:00 PM/)
+    await expect(button(page, 'Pause…')).toBeFocused()
+  })
+
+  test('each length says its end, and the button says the same', async ({ page }) => {
+    await open(page)
+    await button(page, 'Pause…').click()
+    for (const [name, says] of [['For 1 hour', 'Pause until 3:55 PM'], ['Until tomorrow morning', 'Pause until tomorrow at 9:00 AM'], ['Until I say “Go on”', 'Pause']] as const) {
+      await pick(page, name)
+      await expect(dialog(page).getByRole('button').last()).toHaveText(says)
+    }
+    await button(page, 'Pause').click()
+    await expect(sent(page).last()).toHaveText(JSON.stringify({ pause: 'all', until: null }))
+    // Whoever has nothing takes nothing now, and whoever has an issue works on.
+    await expect(line(page, 8)).toContainText('Paused, takes nothing new')
+    await expect(line(page, 1)).toContainText('Working on TST-14')
+  })
+
+  test('a time of one’s own: only one that is still to come', async ({ page }) => {
+    await open(page)
+    await button(page, 'Pause…').click()
+    await pick(page, 'Until a time of my own')
+    const time = page.getByRole('textbox', { name: 'Time' })
+    await expect(time).toBeFocused()
+    await expect(button(page, 'Pause')).toBeDisabled()
+    for (const [text, says] of [['six', 'That isn’t a time.'], ['1 pm', 'That is over already.']] as const) {
+      await time.fill(text)
+      await expect(dialog(page)).toContainText(says)
+      await expect(button(page, 'Pause')).toBeDisabled()
+    }
+    await time.fill('19:30')
+    await expect(button(page, 'Pause until 7:30 PM')).toBeEnabled()
+    await button(page, /change the day/).click()
+    await page.getByRole('menuitemradio', { name: 'Tomorrow' }).click()
+    await expect(button(page, 'Pause until tomorrow at 7:30 PM')).toBeEnabled()
+    await expect(time).toHaveValue('19:30')
+    await button(page, 'Pause until tomorrow at 7:30 PM').click()
+    await expect(sent(page).last()).toHaveText(JSON.stringify({ pause: 'all', until: at(19, 30, 30) }))
+  })
+
+  test('when the evening comes while it is open, that line goes and the morning is chosen', async ({ page }) => {
+    await open(page, 'who', {}, new Date(2026, 11, 29, 17, 59, 30))
+    await button(page, 'Pause…').click()
+    await expect(button(page, 'Pause until 6:00 PM')).toBeVisible()
+    await page.clock.runFor(60_000)
+    await expect(radio(page, 'Until this evening')).toHaveCount(0)
+    await expect(button(page, 'Pause until tomorrow at 9:00 AM')).toBeVisible()
+  })
+
+  test('from the menu of an agent it is about that one, and the focus goes back there', async ({ page }) => {
+    await open(page)
+    await choose(page, 1, 'Pause…')
+    await expect(radio(page, 'One agent')).toBeChecked()
+    await expect(dialog(page)).toContainText('agent-a takes no new issue.')
+    await page.keyboard.press('Escape')
+    await expect(dialog(page)).toHaveCount(0)
+    await expect(row(page, 1).getByRole('button', { name: /^More about/ })).toBeFocused()
+  })
+
+  test('two quick presses pause once, a no stays in the window, and Esc doesn’t lose what is on its way', async ({ page }) => {
+    await open(page)
+    await button(page, 'Pause…').click()
+    await meanwhile(page, 'holds')
+    await button(page, 'Pause until 6:00 PM').focus()
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Escape')
+    await expect(dialog(page)).toBeVisible()
+    await expect(sent(page)).toHaveCount(1)
+    await meanwhile(page, 'fails')
+    await meanwhile(page, 'answers')
+    await expect(dialog(page).getByRole('alert')).toHaveText('Nonlinear isn’t running. Try again in a moment.')
+    await expect(button(page, 'Pause until 6:00 PM')).toBeFocused()
+    await meanwhile(page, 'works')
+    await page.keyboard.press('Enter')
+    await expect(dialog(page)).toHaveCount(0)
+    await expect(sent(page)).toHaveCount(2)
+  })
+
+  test('“Go on” takes its line away, and the next line has the focus', async ({ page }) => {
+    await open(page, 'who', { paused: '1' })
+    const paused = page.getByRole('region', { name: 'Paused' })
+    await enter(page, 'Go on with Claims and status')
+    await expect(paused.getByRole('listitem')).toHaveCount(1)
+    await expect(paused.getByRole('listitem')).toBeFocused()
+    await expect(paused).toContainText(/Paused, 1.*agent-h.*You paused it yesterday.*Until you say “Go on”/)
+    await enter(page, 'Go on with agent-h')
+    await expect(paused).toHaveCount(0)
+    await expect(page.locator('main')).toBeFocused()
+    await expect(line(page, 8)).toContainText('Nothing to do')
+  })
+
+  test('a no to “Go on” stands at its own line', async ({ page }) => {
+    await open(page, 'who', { paused: '1', fails: '1' })
+    await enter(page, 'Go on with agent-h')
+    const its = page.getByRole('region', { name: 'Paused' }).getByRole('listitem')
+    await expect(its.nth(1).getByRole('alert')).toBeVisible()
+    await expect(its.nth(0).getByRole('alert')).toHaveCount(0)
+  })
+
+  test('a pause that is over goes by itself', async ({ page }) => {
+    await open(page, 'who', { paused: '1' }, new Date(2026, 11, 29, 17, 59, 30))
+    await expect(page.getByRole('region', { name: 'Paused' }).getByRole('listitem')).toHaveCount(2)
+    await page.clock.runFor(60_000)
+    await expect(page.getByRole('region', { name: 'Paused' }).getByRole('listitem')).toHaveCount(1)
+  })
+
+  test('the bar on a board says until when, and what comes later is read out', async ({ page }) => {
+    await open(page, 'board')
+    const bar = page.locator('.paused-bar').getByRole('status')
+    await expect(bar).toBeAttached()
+    await expect(bar).toBeEmpty()
+    await open(page, 'board', { paused: '1' })
+    await expect(bar).toHaveText('Paused until 6:00 PM. Nobody takes a new issue here. Whoever has one works on.')
+    await enter(page, 'Another time…')
+    // It is about this project, and nothing else can be chosen.
+    await expect(dialog(page)).toContainText('Claims and status')
+    await expect(radio(page, 'A team')).toHaveCount(0)
+    await pick(page, 'For 1 hour')
+    await enter(page, 'Pause until 3:55 PM')
+    await expect(bar).toContainText('Paused until 3:55 PM.')
+    await expect(button(page, 'Another time…')).toBeFocused()
+    await enter(page, 'Go on')
+    await expect(bar).toBeEmpty()
+    await expect(page.locator('main')).toBeFocused()
+  })
+})
+
+test('a plan that is nearly used up: who has what, who could take over, and nothing moves by itself', async ({ page }) => {
+  await open(page, 'who', { nearly: '1', free: '1' })
+  const card = page.getByRole('region', { name: 'Codex is nearly used up' })
+  await expect(card).toContainText('At this speed it runs out today around 5 PM. It is full again on January 9.')
+  await expect(card).toContainText('91% used')
+  await expect(card).toContainText('If Codex runs out first, the issue waits until January 9.')
+  await expect(card).toContainText('Is free, and Claude, account 2 has room: 33% used.')
+  await card.getByRole('button', { name: 'Give TST-21 to agent-h…' }).click()
+  await expect(page.getByText('This would ask before TST-21 goes to somebody else')).toBeVisible()
+  await expect(sent(page)).toHaveCount(0)
+  await enter(page, 'Leave it with agent-c')
+  await expect(card).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Crew' })).toBeFocused()
+})
+
+test.describe('taking back', () => {
+  const since = at(13, 55)
+  const back = (page: Page) => sent(page).filter({ hasText: 'take_back' })
+
+  test('it shows what goes back, what somebody changed since, and what stays, and does nothing before the press', async ({ page }) => {
+    await open(page)
+    await takeBack(page)
+    const says = dialog(page)
+    await expect(says).toContainText('Goes back, 5')
+    await expect(says.locator('.take-back-goes li').nth(2)).toContainText(/TST-35.*The day it is due.*December 23.*December 28/)
+    await expect(says).toContainText('agent-a set High. You set Medium at 2:50 PM.')
+    await expect(says).toContainText(/Stays as it is, 3 Others went on from there/)
+    await expect(says).toContainText('2 lines of “Done means” were shown to work')
+    await expect(says).toContainText('Nothing is changed yet. Afterwards one Undo puts all of it back.')
+    await expect(back(page)).toHaveCount(0)
+    await enter(page, 'Take back 5 changes')
+    await expect(says).toHaveCount(0)
+    await expect(back(page)).toHaveText([JSON.stringify({ take_back: [501, 502, 503, 504, 505], since })])
+    await expect(row(page, 1).getByRole('button', { name: /^More about/ })).toBeFocused()
+  })
+
+  test('what somebody has changed since goes back only if one says so, and is counted then', async ({ page }) => {
+    await open(page)
+    await takeBack(page)
+    await expect(radio(page, 'Keep Medium')).toBeChecked()
+    await radio(page, 'Put back Urgent').focus()
+    await page.keyboard.press('Space')
+    await enter(page, 'Take back 6 changes')
+    await expect(back(page)).toHaveText([JSON.stringify({ take_back: [501, 502, 503, 504, 505, 490], since })])
+  })
+
+  test('if the list changes while a key is down, that yes doesn’t count', async ({ page }) => {
+    await open(page)
+    await takeBack(page)
+    await button(page, 'Take back 5 changes').focus()
+    await page.keyboard.down('Enter')
+    await meanwhile(page, 'changes-more')
+    await expect(button(page, 'Take back 4 changes')).toBeFocused()
+    await page.keyboard.up('Enter')
+    await rested(page)
+    await expect(back(page)).toHaveCount(0)
+    await page.keyboard.press('Enter')
+    await expect(back(page)).toHaveText([JSON.stringify({ take_back: [502, 503, 504, 505], since })])
+  })
+
+  test('another time: it looks again, and nothing can be taken back meanwhile', async ({ page }) => {
+    await open(page)
+    await takeBack(page)
+    await expect(button(page, 'Take back 5 changes')).toBeEnabled()
+    await meanwhile(page, 'holds')
+    await page.getByRole('button', { name: /Since when/ }).focus()
+    await page.keyboard.press('Enter')
+    await page.getByRole('option', { name: /3 hours ago/ }).focus()
+    await page.keyboard.press('Enter')
+    await expect(sent(page).last()).toHaveText(JSON.stringify({ look: 'agent-a', since: at(11, 55) }))
+    await expect(dialog(page).getByRole('status')).toHaveText('Looking at what agent-a changed…')
+    await expect(button(page, 'Take back')).toBeDisabled()
+    await meanwhile(page, 'answers')
+    await expect(button(page, 'Take back 5 changes')).toBeEnabled()
+    // A press rests for 1.5 seconds after the list has changed.
+    await page.clock.runFor(1600)
+    // A time of one's own, which can't be one that is still to come.
+    await page.getByRole('button', { name: /Since when/ }).click()
+    await page.getByRole('option', { name: 'Another time…' }).click()
+    const time = page.getByRole('textbox', { name: 'Time' })
+    await time.fill('5 pm')
+    await expect(dialog(page)).toContainText('That is still to come.')
+    await time.fill('10:20 am')
+    await button(page, 'Look since then').click()
+    await expect(sent(page).last()).toHaveText(JSON.stringify({ look: 'agent-a', since: at(10, 20) }))
+    await expect(page.getByRole('button', { name: /Since when/ })).toContainText('Today, 10:20 AM')
+  })
+
+  test('nothing was changed, and Nonlinear can’t look', async ({ page }) => {
+    await open(page, 'who', { quiet: '1' })
+    await choose(page, 1, 'Take back since…')
+    await expect(dialog(page).getByRole('status')).toHaveText('agent-a has changed nothing since then.')
+    await expect(button(page, 'Take back')).toBeDisabled()
+    await open(page, 'who', { fails: '1' })
+    await choose(page, 1, 'Take back since…')
+    await expect(dialog(page).getByRole('alert')).toHaveText('Nonlinear isn’t running. Try again in a moment.')
+    await meanwhile(page, 'works')
+    await enter(page, 'Look again')
+    await expect(button(page, 'Take back 5 changes')).toBeEnabled()
+    await expect(page.locator('.take-back')).toBeFocused()
+  })
+
+  test('a no stays in the window', async ({ page }) => {
+    await open(page)
+    await takeBack(page)
+    await meanwhile(page, 'fails')
+    await enter(page, 'Take back 5 changes')
+    await expect(dialog(page).getByRole('alert')).toBeVisible()
+    await expect(button(page, 'Take back 5 changes')).toBeFocused()
+  })
+})
+
+test.describe('stopping everything', () => {
+  test('it says who stops and who can only be asked, and then what became of each', async ({ page }) => {
+    await open(page)
+    await enter(page, 'Stop everything')
+    const says = dialog(page)
+    await expect(says).toContainText('3 agents stop')
+    await expect(says).toContainText('They run in the Claude app. Nonlinear tells them at their next step. To be sure, close them there.')
+    await expect(says).toContainText('Everybody keeps their issue.')
+    await expect(sent(page)).toHaveCount(0)
+    await enter(page, 'Stop everything now')
+    await expect(says).toHaveCount(0)
+    await expect(sent(page)).toHaveText([JSON.stringify({ stop: 'now' })])
+    await expect(page.locator('.stopped-bar').getByRole('status')).toContainText('You stopped everything at 2:55 PM.')
+    await expect(heads(page)).toHaveText(['Stopped, 3', 'Told to stop, 3', 'Weren’t working, 3'])
+    await expect(line(page, 2)).toContainText(/Hasn’t looked yet.*In the Claude app.*Close it there/)
+    // What opened the window is gone, so the page has the focus.
+    await expect(button(page, 'Stop everything')).toHaveCount(0)
+    await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY')
+  })
+
+  test('the other way lets each finish its step', async ({ page }) => {
+    await open(page)
+    await button(page, 'Stop everything').click()
+    await enter(page, 'Let them finish their step first')
+    await expect(sent(page)).toHaveText([JSON.stringify({ stop: 'after_step' })])
+  })
+
+  test('one starts again, and keeps the focus; all go on', async ({ page }) => {
+    await open(page, 'who', { stopped: '1' })
+    await enter(page, 'Start again: agent-c')
+    await expect(sent(page).last()).toHaveText(JSON.stringify({ start: 'agent-c' }))
+    await expect(button(page, 'Start again: agent-c')).toHaveCount(0)
+    await expect(row(page, 3)).toBeFocused()
+    await enter(page, 'Let them go on…')
+    await expect(heads(page).first()).toHaveText('On shift, 6')
+    await expect(page.locator('.stopped-bar').getByRole('status')).toBeEmpty()
+    await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY')
+  })
+})
+
+test.describe('talk between agents', () => {
+  test('a step is chosen by keyboard, and its numbers come with it', async ({ page }) => {
+    await open(page)
+    await expect(page.getByRole('region', { name: 'Talk between agents' })).toContainText('A little · It uses their plans')
+    await page.getByRole('link', { name: /^Change…/ }).focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Talk between agents')
+    await expect(radio(page, /^A little/)).toBeChecked()
+    await radio(page, /^A little/).focus()
+    await page.keyboard.press('ArrowDown')
+    await expect(sent(page)).toHaveText([JSON.stringify({ talk: 'more' })])
+    await expect(radio(page, /^More/)).toBeChecked()
+    await expect(radio(page, /^More/)).toBeFocused()
+    await page.getByRole('link', { name: 'Who is there' }).last().click()
+    await expect(page.getByRole('region', { name: 'Talk between agents' })).toContainText('More · It uses their plans')
+  })
+
+  test('each number can be one’s own, or have no limit, and the step says it', async ({ page }) => {
+    await open(page, 'talk')
+    await enter(page, /^More options/)
+    await expect(button(page, /^More options/)).toBeFocused()
+    const hears = page.getByRole('button', { name: /Hears from other agents at most/ })
+    await expect(hears).toContainText('6 times an hour')
+    await hears.focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('option')).toHaveText(['3 times an hour', '6 times an hour', '20 times an hour', 'Another number…', 'No limit'])
+    await page.getByRole('option', { name: 'Another number…' }).focus()
+    await page.keyboard.press('Enter')
+    const field = page.getByRole('textbox', { name: 'How many times an hour?' })
+    await expect(field).toBeFocused()
+    await field.fill('none')
+    await expect(page.getByText('Type a whole number, from 1 on.')).toBeVisible()
+    await page.keyboard.press('Enter')
+    await expect(sent(page)).toHaveCount(0)
+    await field.fill('8')
+    await page.keyboard.press('Enter')
+    await expect(sent(page)).toHaveText([JSON.stringify({ numbers: { an_hour: 8 } })])
+    await expect(field).toHaveCount(0)
+    await expect(hears).toBeFocused()
+    await expect(hears).toContainText('8 times an hour')
+    await expect(radio(page, /^A little/)).toHaveAccessibleName(/Up to 8 times an hour\./)
+    await rested(page)
+    await hears.click()
+    await page.getByRole('option', { name: 'No limit' }).click()
+    await expect(sent(page).last()).toHaveText(JSON.stringify({ numbers: { an_hour: null } }))
+  })
+
+  test('what was typed stays after “Cancel”', async ({ page }) => {
+    await open(page, 'talk')
+    await button(page, /^More options/).click()
+    const ask = async () => {
+      await page.getByRole('button', { name: /Longest message of an agent/ }).click()
+      await page.getByRole('option', { name: 'Another number…' }).click()
+    }
+    await ask()
+    await page.getByRole('textbox', { name: 'How many letters?' }).fill('3,500')
+    await button(page, 'Cancel').click()
+    await rested(page)
+    await ask()
+    await expect(page.getByRole('textbox', { name: 'How many letters?' })).toHaveValue('3,500')
+    await button(page, 'Save').click()
+    await expect(sent(page)).toHaveText([JSON.stringify({ numbers: { letters: 3500 } })])
+  })
+
+  test('everybody at once is a switch, a no is said, and today says who was told how often', async ({ page }) => {
+    await open(page, 'talk')
+    const all = page.getByRole('switch', { name: 'Agents may write to everybody at once' })
+    await expect(all).toHaveAccessibleDescription('One such message uses the plan of everybody who is at work.')
+    await all.focus()
+    await page.keyboard.press('Space')
+    await expect(all).toBeChecked()
+    await expect(page.locator('.agent-talk-today li')).toHaveCount(6)
+    await expect(page.locator('.agent-talk-today li').nth(1)).toHaveText('agent-bTold once, read it')
+    await meanwhile(page, 'fails')
+    await pick(page, 'Off')
+    await expect(page.locator('.agent-talk .refused')).toHaveText('Not changed. Nonlinear isn’t running. Try again in a moment.')
+    await expect(radio(page, /^A little/)).toBeChecked()
+    await open(page, 'talk', { quiet: '1' })
+    await expect(page.getByText('Nobody was told of one today.')).toBeVisible()
+  })
+
+  test('another window changes it, and this one shows that', async ({ page }) => {
+    await open(page, 'talk')
+    await meanwhile(page, 'talk-changes')
+    await expect(radio(page, /^More/)).toBeChecked()
+    await expect(sent(page)).toHaveCount(0)
+  })
+})
+
+test('while Nonlinear doesn’t answer, nothing is sent, and every button says why', async ({ page }) => {
+  const AWAY = 'Not while Nonlinear doesn’t answer'
+  await open(page, 'who', { away: '1', paused: '1', nearly: '1' })
+  for (const name of ['Pause…', 'Stop everything', 'Go on with agent-h', 'Leave it with agent-c', 'Somebody else…']) {
+    await button(page, name).focus()
+    await expect(button(page, name)).toHaveAccessibleDescription(AWAY)
+    await page.keyboard.press('Enter')
+  }
+  await expect(dialog(page)).toHaveCount(0)
+  await expect(sent(page)).toHaveCount(0)
+  // A window that is open stays, and what was chosen in it too.
+  await open(page)
+  await button(page, 'Pause…').click()
+  await pick(page, 'For 1 hour')
+  await meanwhile(page, 'away')
+  await expect(button(page, 'Pause until 3:55 PM')).toHaveAccessibleDescription(AWAY)
+  await enter(page, 'Pause until 3:55 PM')
+  await expect(sent(page)).toHaveCount(0)
+  await enter(page, 'Cancel')
+  await expect(dialog(page)).toHaveCount(0)
+})

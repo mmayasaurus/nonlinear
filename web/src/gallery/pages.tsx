@@ -19,6 +19,7 @@ import { SettingsSideGallery } from './settings-side.tsx'
 import { RoomsGallery } from './rooms.tsx'
 import { Shared } from './shared.tsx'
 import { Screens as UsageAndFiles } from './usage.tsx'
+import { ThereGallery } from './who-is-there.tsx'
 
 /** Everything that the gallery can show alone, by its name: `gallery.html?only=crew`. This is the
     one list of them. Whoever adds a page adds its name here. */
@@ -27,6 +28,7 @@ export const pages: Readonly<Record<string, { about: string; show: () => ReactNo
   issue: { about: 'The page of one issue', show: () => <IssueGallery /> },
   crew: { about: 'Crew, one agent, adding one, AI accounts and hooks', show: () => <CrewScreens /> },
   rooms: { about: 'Rooms: the list, what was said, and who hears it', show: () => <RoomsGallery /> },
+  there: { about: 'Who is there, pausing, talk between agents, and taking back', show: () => <ThereGallery /> },
   settings: { about: 'The settings left list, search, and pages', show: () => <SettingsSideGallery /> },
   usage: { about: 'Usage and stats, and the files of an issue', show: () => <UsageAndFiles /> },
   prefs: { about: 'Preferences, history, backups, trash and the first start', show: () => <PrefsScreens /> },

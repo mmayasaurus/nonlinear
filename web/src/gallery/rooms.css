@@ -6,4 +6,10 @@
     height: 100%;
     border-right: 1px solid var(--line);
   }
+
+  /* The pages of the crew fill what is around them, as in the window. */
+  .one-screen > main:has(> .crew-screen) {
+    display: flex;
+    overflow: hidden;
+  }
 }

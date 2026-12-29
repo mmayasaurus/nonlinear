@@ -133,6 +133,13 @@ const things: Record<string, string> = {
   attachment: 'a file', chat: 'a chat',
 }
 
+/** What a line is about, in words: the field that it changed, "priority", and what that is a part
+    of, if it is no issue: "a project". Nothing of what nobody here has words for. */
+export function aboutWhat(what: string): { field: string | undefined; thing: string | undefined } {
+  const [thing = '', deed = ''] = what.split('.')
+  return { field: plain.includes(deed) ? deed : others[deed], thing: things[thing] }
+}
+
 const deeds: Record<string, string> = {
   'issue.create': 'filed it',
   'issue.relate': 'tied it to another issue',

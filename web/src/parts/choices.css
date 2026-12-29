@@ -76,6 +76,34 @@
     text-align: right;
   }
 
+  /* A name with a sentence below it. The ring stands beside the name. */
+  .choices-steps {
+    > .choices-all {
+      border-radius: 10px;
+      background: var(--card);
+      --ko: var(--card);
+    }
+    .choice-line {
+      align-items: flex-start;
+      gap: 12px;
+      padding: 12px 16px 13px;
+      line-height: 1.45;
+
+      @media (max-height: 700px) {
+        padding-block: 9px 10px;
+      }
+    }
+    .choice-ring {
+      margin-top: 3px;
+    }
+    .choice-name {
+      font-weight: 600;
+    }
+    [data-selected] .choice-note {
+      color: inherit;
+    }
+  }
+
   .swatches-row {
     display: flex;
     flex-wrap: wrap;

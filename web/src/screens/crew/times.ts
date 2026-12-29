@@ -1,0 +1,89 @@
+import { when } from '../../parts/ago.tsx'
+import type { Ms } from '../rooms/made-of.ts'
+import { atTime } from '../rooms/words.ts'
+
+// Until when something is paused, and since when something is taken back. All of it goes by the
+// clock on the wall.
+
+const HOUR = 60 * 60_000
+
+/** That hour of the same day, or of so many days later. */
+function atHour(now: Ms, hour: number, days = 0): Ms {
+  const at = new Date(now)
+  at.setDate(at.getDate() + days)
+  at.setHours(hour, 0, 0, 0)
+  return at.getTime()
+}
+
+export type Until = 'hour' | 'evening' | 'morning' | 'own' | 'open'
+export interface UntilChoice {
+  id: Until
+  name: string
+  note: string
+  /** `null`: it has no end. Nothing for a time of one's own. */
+  at?: Ms | null
+}
+
+/** Whoever is up before this hour still calls it night: the next morning is that of today. */
+const NIGHT = 5
+const [MORNING, EVENING] = [9, 18]
+
+/** How long something can be paused. From 6 PM on "this evening" isn't among them. */
+export function untilChoices(now: Ms): UntilChoice[] {
+  const isNight = new Date(now).getHours() < NIGHT
+  const [evening, morning] = [atHour(now, EVENING), atHour(now, MORNING, isNight ? 0 : 1)]
+  const time = (at: Ms) => when(at, now, 'time')
+  return [
+    { id: 'hour', name: 'For 1 hour', note: `Until ${time(now + HOUR)}`, at: now + HOUR },
+    ...(evening > now ? [{ id: 'evening', name: 'Until this evening', note: time(evening), at: evening } as const] : []),
+    { id: 'morning', name: isNight ? 'Until this morning' : 'Until tomorrow morning', note: time(morning), at: morning },
+    { id: 'own', name: 'Until a time of my own', note: '' },
+    { id: 'open', name: 'Until I say “Go on”', note: '', at: null },
+  ]
+}
+
+/** Behind "Until" and "Paused until": "6:00 PM", "tomorrow at 9:00 AM", "Friday at 9:00 AM". */
+export function untilSaid(at: Ms | null, now: Ms): string {
+  return at === null ? 'you say “Go on”' : atTime(at, now).replace(/^(at|on) /, '')
+}
+
+/** What somebody means by "6:30 PM", "6 pm", "18:30" or "noon", in minutes after midnight. A
+    number alone can be both halves of the day, so it is none. */
+export function typedTime(text: string): number | undefined {
+  const words = text.trim().toLowerCase()
+  if (words === 'noon') return 12 * 60
+  if (words === 'midnight') return 0
+  const [, hour = '', minute, half] = /^(\d{1,2})(?:[:.](\d\d))?(?: ?([ap])\.?(?:m\.?)?)?$/.exec(words) ?? []
+  if (hour === '' || (minute === undefined && half === undefined)) return undefined
+  const [h, m] = [Number(hour), Number(minute ?? 0)]
+  if (m > 59 || (half === undefined ? h > 23 : h < 1 || h > 12)) return undefined
+  return (half === undefined ? h : (h % 12) + (half === 'p' ? 12 : 0)) * 60 + m
+}
+
+/** That time on a day as the core keeps it, "2026-12-30". Nothing if one of them isn't there. */
+export function atTyped(day: string, text: string): Ms | undefined {
+  const minutes = typedTime(text)
+  const [year, month, date] = day.split('-').map(Number)
+  if (minutes === undefined || year === undefined || month === undefined || date === undefined) return undefined
+  return new Date(year, month - 1, date, 0, minutes).getTime()
+}
+
+export interface SinceChoice {
+  id: string
+  /** "Today, 2:00 PM" */
+  name: string
+  note: string
+  at: Ms
+}
+
+/** Since when what an agent did can be taken back, the newest first. */
+export function sinceChoices(now: Ms): SinceChoice[] {
+  const minute = Math.floor(now / 60_000) * 60_000
+  const one = (id: string, note: string, at: Ms): SinceChoice => ({ id, name: when(at, now, 'line'), note, at })
+  return [
+    one('hour', 'An hour ago', minute - HOUR),
+    one('hours', '3 hours ago', minute - 3 * HOUR),
+    one('today', 'All of today', atHour(now, 0)),
+    one('yesterday', 'Yesterday and today', atHour(now, 0, -1)),
+  ]
+}

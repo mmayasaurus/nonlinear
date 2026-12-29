@@ -84,7 +84,7 @@ export function Sent({ store }: { store: MadeUp }) {
 }
 
 /** One thing that is sent at a time, for each name. */
-function useSendings(store: MadeUp) {
+export function useSendings(store: MadeUp) {
   const [all, setAll] = useState<Readonly<Record<string, Sending>>>({})
   const set = (name: string, to: Sending) => { setAll((now) => ({ ...now, [name]: to })) }
   return {
