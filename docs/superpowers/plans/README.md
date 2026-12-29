@@ -22,7 +22,7 @@ Each stage ends with something the owner can use. The order in the design still 
 | [11, the workbench](2026-12-26-stage-11-the-workbench.md) | drawn and approved, planned; its first part can come right after stage 3 |
 | [12, chats](2026-12-26-stage-12-chats.md) | drawn and approved, planned. Its first part comes right after 1b and doesn't wait for 1c; the second needs a yes of its own. How long conversations are kept is a task at the end of the first |
 | [13, for everybody](2026-12-27-stage-13-for-everybody.md), added on 2026-12-27 | planned. Easy settings early (its Task 1), a download and updates after the first real use, the setup last |
-| 14, add-ons that people build themselves | no plan yet. An extra after everything else, and nothing waits for it. The design has a few lines about it (2.13) |
+| [14, add-ons](2026-12-29-stage-14-add-ons.md), added on 2026-12-29 | planned, not drawn yet. An extra after everything else, and nothing waits for it. Its first two pieces (named places in the window, and packs without code) can come early after 1b, 9e's 10d and 13's 1 |
 | [15, a Windows version](2026-12-29-stage-15-windows.md), added on 2026-12-28 | planned. After the Mac version is finished and in real use, and nothing waits for it. Core, server and `non` come first, then the pages and shortcuts, and the owner tries both in a browser. Then comes the Windows app. "Where it runs", Task 13 (the core on Linux) prepares it |
 | [Tools and skills](2026-12-27-tools-and-skills.md), added on 2026-12-27 | planned. Part A (what is there) after 1b, part B (tools through Nonlinear) beside 12b, part C (skills) with 6c, part D (suggestions) last. It takes the place of 9e's Task 14 |
 | [API keys, and agents in the cloud](2026-12-27-api-keys-and-cloud-agents.md), added on 2026-12-27 | planned, not drawn yet. Part A (keys, on this Mac) comes after 12b; part B (the company's cloud) is the second half of stage 10. Both need a yes of their own |
@@ -66,7 +66,7 @@ lane N     finding things: trial done ▸ issues, decisions and comments after 1
 later      5;  12a + crew ▸ 6a (does not wait for 5, see 2026-12-28-one-page-several-plans.md);  the canvas, second part;  7;  9a to 9f beside each other;  10
            12a ▸ "Automatic" (6c);  12b ▸ instructions (6c);  6b ▸ 6c ▸ 6d, with 11a's 3 and 4 and 9c's 2 to 4 before 6d
            9e's 9 and 10, and 12a ▸ 9e's 10b and 10c;  2, 7 and 12a ▸ 9f's 6b ▸ the first half of its part two ▸ 9g;  10 ▸ 9f's 13b
-last       14, add-ons  ·  15, a Windows version (1 trials ▸ 2 to 6 core, server and non, with 7 pages and keys beside them ▸ the owner tries both in Edge, with 8 CI beside it ▸ 9 and 10 Windows app on a real PC)
+last       14, add-ons (named places and packs can come early after 1b, 9e's 10d and 13's 1; then rights, pieces, workers, Make me an add-on, sharing, marketplace, attack)  ·  15, a Windows version (1 trials ▸ 2 to 6 core, server and non, with 7 pages and keys beside them ▸ the owner tries both in Edge, with 8 CI beside it ▸ 9 and 10 Windows app on a real PC)
 ```
 
 ## Rules for working side by side
