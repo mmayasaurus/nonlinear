@@ -425,6 +425,9 @@
       margin-bottom: 12px;
     }
   }
+  .folder-goes {
+    display: contents;
+  }
   .folder-refused {
     display: grid;
     gap: 10px;

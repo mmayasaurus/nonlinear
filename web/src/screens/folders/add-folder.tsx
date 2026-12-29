@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Choices } from '../../parts/choices.tsx'
+import { useGoesAway } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
@@ -51,9 +52,11 @@ export function AddFolder({ choice: { name: given, path, notes }, projects, docs
     setHidden(false)
   }
   const { send, stateOf } = useSending()
+  // The folder comes in its place.
+  const box = useGoesAway<HTMLDivElement>()
   const [adding, choosing] = [stateOf('add'), stateOf('choose')]
   return (
-    <div className="screen">
+    <div ref={box} className="screen">
       <div className="screen-inside">
         <FolderHead steps={[{ name: 'Docs', href: docsHref }, { name: 'Folders' }, { name: 'Add a folder' }]} />
         <Scroller label="Add a folder" className="folder-scroll">

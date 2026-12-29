@@ -1009,6 +1009,42 @@ test.describe('the focus is somewhere when what had it goes', () => {
       await press(page, 'Put 1 back as it was')
       await expect(page.locator('.toast')).toContainText('It is as it was')
     }, (page) => page.getByRole('checkbox').first()],
+    ['“Change it…” at a file with passwords', { open: KEYS }, async (page) => {
+      await press(page, 'Show it anyway')
+      await press(page, 'Change it…')
+    }, (page) => page.getByRole('region', { name: 'keys.env' })],
+    ['“Leave it as it is”', { open: KEYS }, async (page) => {
+      await press(page, 'Show it anyway')
+      await press(page, 'Change it…')
+      await press(page, 'Leave it as it is')
+    }, (page) => page.getByRole('region', { name: 'keys.env' })],
+    ['“Show in Finder”, because the disk goes', { open: 'Work' }, async (page) => {
+      await button(page, 'Show in Finder').focus()
+      await meanwhile(page, 'disk-goes')
+      await expect(button(page, 'Show in Finder')).toHaveCount(0)
+    }, pane],
+    ['a file that goes while its line has it', { open: CODE }, async (page) => {
+      await line(page, 'count-words.js').focus()
+      await meanwhile(page, 'open-goes')
+      await expect(line(page, 'count-words.js')).toHaveCount(0)
+    }, (page) => line(page, 'old-logo.png')],
+    ['a row of a table that goes while one of its cells has it', { open: COSTS }, async (page) => {
+      await page.locator('[data-cell="1:1"]').click()
+      await meanwhile(page, 'phone-goes')
+      await expect(page.locator('[data-cell="1:0"]')).toHaveText('Music')
+    }, (page) => page.getByRole('gridcell').filter({ has: page.locator('[data-cell="1:1"]') })],
+    ['what is beside a note that goes', { open: IDEAS, about: '' }, async (page) => {
+      await page.getByRole('complementary').getByRole('switch').focus()
+      await meanwhile(page, 'open-goes')
+    }, (page) => page.locator('.folder-list :focus')],
+    ['“Add this folder”, with its page', { add: '' }, async (page) => {
+      await press(page, 'Add this folder')
+      await expect(where(page)).toHaveText('Notes')
+    }, (page) => page.getByRole('main')],
+    ['“Add a folder…”, with its page', {}, async (page) => {
+      await press(page, 'Add a folder…')
+      await expect(where(page)).toHaveText('Add a folder')
+    }, (page) => page.getByRole('main')],
     ['“Look again”, because the disk is back', { away: '' }, async (page) => {
       await page.locator('.folder-column').getByRole('button', { name: 'Look again' }).focus()
       await meanwhile(page, 'disk-back')

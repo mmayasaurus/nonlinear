@@ -61,11 +61,7 @@ export function Docs({ pages, projects, hrefOf, projectHref, onNew, ownerName, f
       await onNew('New page')
     })
   }
-  const button = (
-    <Button look="primary" icon="plus" off={off} isPending={isSending} onPress={make}>
-      New page
-    </Button>
-  )
+  const button = <NewPage {...{ off, isSending }} onPress={make} />
   const refused = problem !== undefined && <Refused what="There is no new page.">{problem}</Refused>
   if (pages.length === 0) {
     return (
@@ -165,6 +161,19 @@ export function Docs({ pages, projects, hrefOf, projectHref, onNew, ownerName, f
         </div>
       </Scroller>
     </Screen>
+  )
+}
+
+/** It stands in the middle while there is no page, and at the top from then on. Whoever is at the one
+    is at the other then. */
+function NewPage({ onPress, isSending, off }: { onPress: () => void; isSending: boolean; off: string | undefined }) {
+  const box = useGoesAway<HTMLSpanElement>(() => document.querySelector<HTMLElement>('.docs-home-new button'))
+  return (
+    <span ref={box} className="docs-home-new">
+      <Button look="primary" icon="plus" off={off} isPending={isSending} onPress={onPress}>
+        New page
+      </Button>
+    </span>
   )
 }
 

@@ -985,6 +985,11 @@ test.describe('the focus is somewhere when what had it goes', () => {
       await page.getByRole('complementary').getByRole('switch').focus()
       await meanwhile(page, 'open-goes')
     }, (page) => line(page, 'Writing a good brief, needs a fresh look')],
+    ['“New page” in Docs, because somebody else made the first one', { home: '', empty: '' }, async (page) => {
+      await button(page, 'New page').focus()
+      await meanwhile(page, 'comes')
+      await expect(page.getByRole('table')).toBeVisible()
+    }, (page) => button(page, 'New page')],
     ['the versions of a page that goes', { page: '1', versions: '' }, async (page) => {
       await button(page, 'Put this one back').focus()
       await meanwhile(page, 'open-goes')

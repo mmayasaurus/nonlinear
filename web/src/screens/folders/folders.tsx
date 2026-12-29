@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
+import { useGoesAway } from '../../parts/hanging.ts'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { toast } from '../../parts/toast.tsx'
 import type { OldVersions, PageChanges } from '../docs/made-of.ts'
@@ -86,6 +87,8 @@ export function Folders(props: FoldersProps) {
   const folder = useMemo(() => plainEntry(given), [given])
   const seen = useMemo(() => Object.fromEntries(Object.entries(all).map(([path, some]) => [path, some.map(plainEntry)])), [all])
   const entry = useMemo(() => (its ? plainEntry(its) : its), [its])
+  // "Add a folder" comes in its place. The whole window has the focus then, as for any other page.
+  const box = useGoesAway<HTMLDivElement>()
   const [words, setWords] = useState('')
   const hits = useFound(words.trim())
   const found = useMemo(() => hits?.map(plainEntry), [hits])
@@ -156,11 +159,11 @@ export function Folders(props: FoldersProps) {
     })
   }
   return (
-    <div className="screen">
+    <div ref={box} className="screen">
       <div className="screen-inside">
         <FolderHead steps={steps}>
           {isFolder && !isAtChanges && <Button size="snug" href={changesHref}>{CHANGED}</Button>}
-          {!folder.away && <Button size="snug" onPress={showInFinder}>Show in Finder</Button>}
+          {!folder.away && <ShowInFinder onPress={showInFinder} />}
           <Menu label="More about this folder" width={230} button={<IconButton icon="more" iconSize={18} label="More about this folder" />}>
             <MenuItem icon="display" href={settingsHref}>Settings of this folder</MenuItem>
           </Menu>
@@ -243,6 +246,12 @@ export function Folders(props: FoldersProps) {
       </div>
     </div>
   )
+}
+
+/** It goes when the disk does. */
+function ShowInFinder({ onPress }: { onPress: () => void }) {
+  const box = useGoesAway<HTMLSpanElement>(toOpen)
+  return <span ref={box} className="folder-goes"><Button size="snug" onPress={onPress}>Show in Finder</Button></span>
 }
 
 interface OpenedProps extends FoldersProps {

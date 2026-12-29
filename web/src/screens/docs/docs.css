@@ -242,6 +242,9 @@
   }
 
   /* What the page asks. */
+  .docs-home-new {
+    display: contents;
+  }
   .docs-panel {
     margin-bottom: 20px;
     border: 1px solid var(--line);
