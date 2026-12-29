@@ -1577,7 +1577,7 @@ impl Copying<'_> {
                             "INSERT INTO imported_history(issue_id,at,who,what,after,theirs)
                             VALUES(?1,?2,'system','assigned',?3,?4)
                             ON CONFLICT(issue_id,theirs,what) WHERE emptied_at IS NULL
-                            DO UPDATE SET at=excluded.at,after=excluded.after",
+                            DO UPDATE SET after=excluded.after",
                             (id, i.updated_at, name, &theirs),
                         )?;
                         kept_assignments.push(theirs);
@@ -1633,6 +1633,8 @@ impl Copying<'_> {
             return Ok(false);
         }
         let Some((id, team)) = self.issue_ref(&pair.child)? else {
+                        // The same assignment keeps its time. With another one its line would
+                        // move, and a page of the history could show lines twice.
             self.stays_away("parent", &pair.child);
             return Ok(false);
         };

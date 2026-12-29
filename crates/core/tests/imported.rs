@@ -5639,3 +5639,36 @@ fn a_label_of_two_teams_keeps_its_record_until_the_last_one_goes() {
         assert_eq!(s.keep_raw(&owner_ctx(), &raw).unwrap(), 1 - left);
     }
 }
+
+#[test]
+fn a_line_of_the_history_comes_once_when_its_issue_is_copied_again() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = batch();
+    d.issues[0].owners = vec![By::Person("user:1".into())];
+    d.issues[0].updated_at = 2000;
+    d.history = (1..=6)
+        .map(|n| PastIn {
+            theirs: format!("h{n}"),
+            what: "title".into(),
+            after: Some(format!("T{n}")),
+            at: n * 700,
+            ..d.history[0].clone()
+        })
+        .collect();
+    s.import(&owner_ctx(), d.clone()).unwrap();
+    let past = |before| -> Vec<(i64, i64)> {
+        let lines = s.history(Some(ID), before, 50).unwrap();
+        let old = lines.into_iter().filter(|line| line.imported);
+        old.map(|line| (line.event, line.at)).collect()
+    };
+    let all = past(None);
+    assert_eq!(all.len(), 7);
+    // A page ends with the line about who it was assigned to, and then the issue comes again.
+    let end = all.iter().position(|(_, at)| *at == 2000).unwrap();
+    d.issues[0].updated_at = 4000;
+    d.issues[0].title = "Another title".into();
+    assert_eq!(s.import(&owner_ctx(), d).unwrap().changed, 1);
+    assert_eq!(past(Some(all[end].0)), all[end + 1..]);
+    assert_eq!(past(None), all);
+}
