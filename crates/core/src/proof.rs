@@ -556,7 +556,10 @@ macro_rules! had_the_work {
                 AND (end_reason IS NOT 'merged'
                   OR EXISTS(SELECT 1 FROM events
                       WHERE events.issue_id = ?1 AND events.kind = 'pull.new'
-                        AND events.id > after_event AND events.id <= ended_event)
+                        AND events.id > after_event AND events.id <= ended_event
+                        AND NOT EXISTS(SELECT 1 FROM issue_pulls
+                            WHERE issue_id = ?1 AND pull_id = events.after ->> 'pull'
+                              AND kind = 'not'))
                   OR EXISTS(SELECT 1 FROM handoffs
                       WHERE handoffs.issue_id = ?1 AND NOT handoffs.automatic
                         AND handoffs.author = 'crew:' || crew.id)

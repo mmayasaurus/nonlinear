@@ -779,8 +779,8 @@ fn empty(
         let written = written_at(dir, &sha)?;
         Some((sha, written))
     }));
-    if going.of(TrashKind::Team).next().is_some() {
-        repositories_of_nobody(tx.conn)?;
+    if going.of(TrashKind::Team).next().is_some() || going.of(TrashKind::Issue).next().is_some() {
+        repositories_of_nobody(tx.conn, &going.list(TrashKind::Team))?;
     }
     for (kind, of) in [
         (TrashKind::Issue, "issue"),
@@ -958,10 +958,6 @@ const BLANK: &[(TrashKind, &str)] = &[
     (
         TrashKind::Chat,
         "DELETE FROM chat_said WHERE chat_id IN (SELECT value FROM json_each(:these))",
-    ),
-    (
-        TrashKind::Team,
-        "DELETE FROM repo_teams WHERE team_id IN (SELECT value FROM json_each(:these))",
     ),
 ];
 
@@ -1344,43 +1340,67 @@ fn names_in_notices(tx: &Tx, going: &Going) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// A repository that no team has any more goes with its team, and with it what was known of its
-/// pull requests: all of that is on GitHub. If an issue that stays has one of them, the
-/// repository stays too.
-fn repositories_of_nobody(conn: &Connection) -> Result<(), CoreError> {
+/// The last team takes the words with it. A choice on a surviving issue needs only
+/// GitHub's two numbers, until the issue itself goes too.
+fn repositories_of_nobody(conn: &Connection, teams: &str) -> Result<(), CoreError> {
     let mut statement = conn.prepare(
         "SELECT id FROM repos
-         WHERE NOT EXISTS(SELECT 1 FROM repo_teams
-                 WHERE repo_id = repos.id AND linked_at IS NOT NULL)
-             AND NOT EXISTS(SELECT 1 FROM pull_requests JOIN issue_pulls ON pull_id = pull_requests.id
-                 WHERE repo_id = repos.id AND issue_pulls.kind <> 'not')",
+         WHERE name = '' OR (?1 <> '[]'
+             AND NOT EXISTS(SELECT 1 FROM repo_teams WHERE repo_id = repos.id
+                 AND linked_at IS NOT NULL AND team_id NOT IN (SELECT value FROM json_each(?1)))
+             AND (EXISTS(SELECT 1 FROM repo_teams WHERE repo_id = repos.id
+                     AND team_id IN (SELECT value FROM json_each(?1)))
+                 OR NOT EXISTS(SELECT 1 FROM pull_requests JOIN issue_pulls ON pull_id = pull_requests.id
+                     WHERE repo_id = repos.id AND issue_pulls.kind <> 'not')))",
     )?;
     let repos = statement
-        .query_map([], |r| r.get(0))?
+        .query_map([teams], |r| r.get(0))?
         .collect::<Result<Vec<i64>, _>>()?;
     let repos = json!(repos).to_string();
-    // Those that other teams once had.
+    // A surviving issue's team may have taken the repository off its list.
+    // Keep that fact with its finishing link if another team links it again.
     conn.execute(
-        "DELETE FROM repo_teams WHERE repo_id IN (SELECT value FROM json_each(?1))",
-        [&repos],
+        "DELETE FROM repo_teams WHERE team_id IN (SELECT value FROM json_each(?2))
+             OR (repo_id IN (SELECT value FROM json_each(?1))
+                 AND NOT EXISTS(SELECT 1 FROM pull_requests JOIN issue_pulls ON pull_id = pull_requests.id
+                     JOIN issues ON issues.id = issue_id
+                     WHERE pull_requests.repo_id = repo_teams.repo_id AND issues.team_id = repo_teams.team_id
+                         AND kind = 'finishes' AND by IS NOT NULL))",
+        [&repos, teams],
     )?;
+    if repos == "[]" {
+        return Ok(());
+    }
     conn.execute(
         "DELETE FROM pull_commits WHERE pull_id IN (SELECT id FROM pull_requests
              WHERE repo_id IN (SELECT value FROM json_each(?1)))",
         [&repos],
     )?;
-    // Only ignored links can be left. They show nothing on the surviving issues.
     conn.execute(
-        "DELETE FROM issue_pulls WHERE pull_id IN (SELECT id FROM pull_requests
+        "DELETE FROM issue_pulls WHERE by IS NULL AND pull_id IN (SELECT id FROM pull_requests
              WHERE repo_id IN (SELECT value FROM json_each(?1)))",
         [&repos],
     )?;
     conn.execute(
-        "DELETE FROM pull_requests WHERE repo_id IN (SELECT value FROM json_each(?1))",
+        "DELETE FROM pull_requests WHERE repo_id IN (SELECT value FROM json_each(?1))
+             AND NOT EXISTS(SELECT 1 FROM issue_pulls WHERE pull_id = pull_requests.id)",
         [&repos],
     )?;
     conn.execute(
-        "DELETE FROM repos WHERE id IN (SELECT value FROM json_each(?1))",
+        "DELETE FROM repos WHERE id IN (SELECT value FROM json_each(?1))
+             AND NOT EXISTS(SELECT 1 FROM pull_requests WHERE repo_id = repos.id)",
+        [&repos],
+    )?;
+    conn.execute(
+        "UPDATE repos SET name = '', default_branch = NULL, private = 1
+         WHERE id IN (SELECT value FROM json_each(?1))",
+        [&repos],
+    )?;
+    conn.execute(
+        "UPDATE pull_requests SET title = '', branch = '', commit_id = '', state = 'closed',
+             into_default = 0, stacked = 0, from_outside = 0, by_a_person = 0, updated_at = 0,
+             ready_at = NULL, merged_at = NULL, github_ready = NULL, github_merged = NULL
+         WHERE repo_id IN (SELECT value FROM json_each(?1))",
         [&repos],
     )?;
     // Every other event has only its number.

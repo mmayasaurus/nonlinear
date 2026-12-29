@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::history::one;
-use crate::issues::known_issue;
+use crate::issues::{is_there, known_issue};
 use crate::pull_ids::named_in;
 use crate::pull_moves::{Changed, Counts, follow, is_its_branch, moves_issues_of};
 use crate::store::SYSTEM;
@@ -359,6 +359,7 @@ struct Tie {
     issue: i64,
     before: Option<PullKind>,
     now: Option<PullKind>,
+    by_hand: bool,
 }
 
 impl Tie {
@@ -587,15 +588,26 @@ impl<'a> Look<'a> {
                 let said = named.remove(&issue);
                 // Whoever merged it saw the old words. Neither later edits nor a new
                 // reading of the same words can change that, or a choice made by hand.
-                let now = if by_a_look && was.now.state != PullState::Merged {
-                    said
-                } else {
+                let would_upgrade = said == Some(PullKind::Finishes)
+                    && kind != PullKind::Finishes
+                    && !eligible.contains(&issue);
+                let now = if !by_a_look || was.now.state == PullState::Merged {
                     Some(kind)
+                } else if would_upgrade {
+                    // A new finishing link needs the same word on an eligible issue.
+                    Some(if seen.state == PullState::Merged {
+                        PullKind::Related
+                    } else {
+                        kind
+                    })
+                } else {
+                    said
                 };
                 all.push(Tie {
                     issue,
                     before: Some(kind),
                     now,
+                    by_hand: !by_a_look,
                 });
             }
         }
@@ -605,6 +617,7 @@ impl<'a> Look<'a> {
                     issue,
                     before: None,
                     now: Some(kind),
+                    by_hand: false,
                 });
             }
         }
@@ -616,7 +629,7 @@ impl<'a> Look<'a> {
     /// The repository has another name than the one that is known here.
     fn new_name(&self) -> Option<&str> {
         let (row, facts) = (self.row.as_ref()?, self.repo.facts.as_ref()?);
-        (row.name != facts.name).then_some(&facts.name)
+        (!row.name.is_empty() && row.name != facts.name).then_some(&facts.name)
     }
 
     /// A team has it under a name that isn't its own any more.
@@ -851,10 +864,11 @@ impl Pull<'_> {
             params![repo, self.seen.number],
             |r| r.get(0),
         )?;
+        // Emptying can leave a choice without an earlier commit to compare with.
         if self
             .was
             .as_ref()
-            .is_some_and(|was| was.commit != self.seen.commit)
+            .is_some_and(|was| !was.commit.is_empty() && was.commit != self.seen.commit)
         {
             // If nobody can tell since when, it can have been at any time.
             let after = self.times.as_it_was.unwrap_or_default();
@@ -868,9 +882,9 @@ impl Pull<'_> {
             if let Some(mut kind) = tie.now {
                 // A late link and a merge while the team had no repository must
                 // never finish the issue, even after the team links it again.
-                if kind == PullKind::Finishes
-                    && now.state == PullState::Merged
-                    && (!moves_issues_of(conn, repo, issue)? || self.is_late(conn, tie)?)
+                if !tie.by_hand
+                    && kind == PullKind::Finishes
+                    && (self.missed_merge(conn, repo, issue)? || self.is_late(conn, tie)?)
                 {
                     kind = PullKind::Related;
                 }
@@ -904,9 +918,13 @@ impl Pull<'_> {
         )?;
         let side = |state: PullState| json!({ "pull": pull, "repo": repo, "number": number, "state": state });
         let (is, was) = (self.now.state, self.was.as_ref().map(|was| was.now.state));
-        let say = |kind: &str, issue: Option<i64>, what: &str| {
+        let say = |kind: &str, issue: Option<i64>, what: &str, missed: bool| {
             let mut after = side(is);
             after["what"] = json!(what);
+            if missed {
+                // The choice stays. Only this merge must stay out of later counts.
+                after["missed_merge"] = json!(true);
+            }
             let before = match kind {
                 "pull.new" => Value::Null,
                 _ => side(was.unwrap_or(is)),
@@ -944,11 +962,12 @@ impl Pull<'_> {
                 _ if tie.shown() && self.is_another() => ("pull.change", self.what_changed()),
                 _ => continue,
             };
-            say(event, Some(issue), what)?;
+            let missed = tie.now == finishes && self.missed_merge(tx.conn, repo, issue)?;
+            say(event, Some(issue), what, missed && tie.by_hand)?;
             told = true;
             // Reading different words alone is no change of state. In particular,
             // dropping a finishing link must not let an older merge end a claim.
-            if late || self.is_old {
+            if missed || late || self.is_old {
                 continue;
             }
             if tie.before.is_none() && tie.now == finishes {
@@ -968,13 +987,13 @@ impl Pull<'_> {
         }
         if !told {
             match was {
-                None => say("pull.new", None, self.how_it_is())?,
-                Some(_) if !self.is_another() => say("pull.change", None, "ignored issues")?,
-                Some(_) => say("pull.change", None, self.what_changed())?,
+                None => say("pull.new", None, self.how_it_is(), false)?,
+                Some(_) if !self.is_another() => say("pull.change", None, "ignored issues", false)?,
+                Some(_) => say("pull.change", None, self.what_changed(), false)?,
             }
         }
         for (issue, was, is) in changes {
-            if !moves_issues_of(tx.conn, repo, issue)? {
+            if !moves_issues_of(tx.conn, repo, issue, None)? {
                 continue;
             }
             // One of a stranger or a program is only shown, until it is merged. And one that was
@@ -1005,6 +1024,19 @@ impl Pull<'_> {
         Ok(())
     }
 
+    /// Another team may have seen the merge while this one was away.
+    fn missed_merge(&self, conn: &Connection, repo: i64, issue: i64) -> Result<bool, CoreError> {
+        if self.now.state != PullState::Merged
+            || self
+                .was
+                .as_ref()
+                .is_some_and(|was| was.now.state == PullState::Merged)
+        {
+            return Ok(false);
+        }
+        Ok(!is_there(conn, issue)? || !moves_issues_of(conn, repo, issue, self.seen.merged_at)?)
+    }
+
     /// Whoever opened it can write into it for ever, also after it was merged. Whoever merged
     /// it hasn't said yes to that. If it is from a copy or a program's, that holds as well for
     /// what was never seen before the merge. Only the branch of a program can't have come later.
@@ -1032,6 +1064,9 @@ impl Pull<'_> {
     }
 
     fn what_changed(&self) -> &'static str {
+        if self.was.as_ref().is_some_and(|was| was.commit.is_empty()) {
+            return self.how_it_is();
+        }
         let was = self.was.as_ref().map(|was| was.now.state);
         match (was, self.now.state) {
             _ if !self.state_changed() => "other words",
@@ -1075,7 +1110,7 @@ pub(crate) fn about_a_pull(conn: &Connection, side: &Value) -> Result<Option<Str
     let Some(number) = side["number"].as_i64() else {
         return Ok(None);
     };
-    let sql = "SELECT name FROM repos WHERE id = ?1";
+    let sql = "SELECT name FROM repos WHERE id = ?1 AND name <> ''";
     let repo = side["repo"].as_i64().map(|repo| one(conn, sql, repo));
     let of = match repo.transpose()?.flatten() {
         Some(name) => format!(" of {name}"),
@@ -1238,7 +1273,7 @@ const SHOWN: &str = "
         pull_requests.from_outside, pull_requests.title, pull_requests.branch
     FROM json_each(?1) these
     CROSS JOIN issue_pulls ON issue_pulls.issue_id = these.value AND issue_pulls.kind <> 'not'
-    CROSS JOIN pull_requests ON pull_requests.id = issue_pulls.pull_id
+    CROSS JOIN pull_requests ON pull_requests.id = issue_pulls.pull_id AND commit_id <> ''
     CROSS JOIN repos ON repos.id = pull_requests.repo_id
     ORDER BY pull_requests.from_outside, pull_requests.number DESC, repos.name";
 
@@ -1261,7 +1296,7 @@ pub(crate) fn pulls_by_crew(conn: &Connection, only: Option<i64>) -> Result<Mark
             WHERE claims.issue_id = issue_pulls.issue_id AND claims.kind = 'work')
         JOIN issues ON issues.id = issue_pulls.issue_id AND issues.trashed_at IS NULL
         JOIN teams ON teams.id = issues.team_id AND teams.trashed_at IS NULL
-        JOIN pull_requests ON pull_requests.id = issue_pulls.pull_id
+        JOIN pull_requests ON pull_requests.id = issue_pulls.pull_id AND commit_id <> ''
         JOIN repos ON repos.id = pull_requests.repo_id
         WHERE issue_pulls.kind <> 'not' AND (?1 IS NULL OR claims.crew_id = ?1)
         ORDER BY pull_requests.from_outside, pull_requests.number DESC, repos.name";

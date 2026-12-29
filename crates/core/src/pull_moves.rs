@@ -62,12 +62,18 @@ pub(crate) fn is_its_branch(
 /// isn't in the trash: those are the ones that `repos_to_ask` asks for, and about any other nobody
 /// knows how it is by now. And it doesn't if the issue's own team took it off its list. A team
 /// that never had it is another matter: its issue came from one that has.
-pub(crate) fn moves_issues_of(conn: &Connection, repo: i64, issue: i64) -> Result<bool, CoreError> {
+pub(crate) fn moves_issues_of(
+    conn: &Connection,
+    repo: i64,
+    issue: i64,
+    merged_at: Option<Ms>,
+) -> Result<bool, CoreError> {
     let sql = "SELECT EXISTS(SELECT 1 FROM repo_teams JOIN teams ON teams.id = team_id
                    WHERE repo_id = ?1 AND linked_at IS NOT NULL AND teams.trashed_at IS NULL)
                AND NOT EXISTS(SELECT 1 FROM repo_teams JOIN issues USING(team_id)
-                   WHERE repo_id = ?1 AND linked_at IS NULL AND issues.id = ?2)";
-    Ok(conn.query_row(sql, [repo, issue], |r| r.get(0))?)
+                   WHERE repo_id = ?1 AND issues.id = ?2
+                     AND (linked_at IS NULL OR linked_at >= ?3))";
+    Ok(conn.query_row(sql, params![repo, issue, merged_at], |r| r.get(0))?)
 }
 
 /// What changed about the pull requests of one issue since the last look.
@@ -231,6 +237,10 @@ fn those_that_count(
              branch, pull_requests.repo_id
          FROM issue_pulls JOIN pull_requests ON pull_requests.id = pull_id
          WHERE issue_id = ?1 AND kind = 'finishes'
+             AND (issue_pulls.by IS NULL OR pull_requests.state <> 'merged'
+                 OR NOT EXISTS(SELECT 1 FROM events WHERE events.issue_id = ?1
+                     AND events.kind = 'pull.change' AND events.after ->> 'missed_merge'
+                     AND events.after ->> 'pull' = pull_requests.id))
              AND (pull_requests.state <> 'merged' OR NOT into_default
                  OR CASE WHEN ?3 THEN github_merged ELSE merged_at END > coalesce(?2,
                      (SELECT created_at FROM issues WHERE issues.id = ?1)))",
@@ -238,7 +248,7 @@ fn those_that_count(
     let mut rows = statement.query(params![issue, by_hand, restored])?;
     let mut all = Vec::new();
     while let Some(row) = rows.next()? {
-        if !moves_issues_of(conn, row.get(6)?, issue)? {
+        if !moves_issues_of(conn, row.get(6)?, issue, None)? {
             continue;
         }
         let state = crate::pulls::state_of(&row.get::<_, String>(0)?)?;
