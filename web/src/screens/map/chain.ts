@@ -1,5 +1,5 @@
 import { daysTo } from '../../parts/days.ts'
-import { around, circles, inOrder, linked, type Linked, type LinkedRow } from './links.ts'
+import { around, circles, inOrder, linked, type Linked, type Knot } from './links.ts'
 
 /** What makes a chain long: how many issues it has, or how many days they are planned for. */
 export type Measure = 'steps' | 'days'
@@ -17,7 +17,7 @@ const noChain: Chain = { ids: [], length: 0, undated: 0 }
 /** The longest chain of issues that wait for each other. It is looked for among all unfinished
     issues that hang together with one that shows: a chain with a hole would lie. Whoever waits in
     a circle is in no chain, because nobody there can begin. */
-export function chain(all: readonly LinkedRow[], shown: readonly LinkedRow[], measure: Measure): Chain {
+export function chain(all: readonly Knot[], shown: readonly Pick<Knot, 'id'>[], measure: Measure): Chain {
   return chainIn(linked(all), shown.map(({ id }) => id), measure)
 }
 
@@ -64,16 +64,16 @@ export function chainIn(ties: Linked, shown: readonly string[], measure: Measure
 }
 
 /** 1 is urgent, and none comes after low. */
-function urgency(row: LinkedRow | undefined): number {
+function urgency(row: Knot | undefined): number {
   return row?.priority ? row.priority : Number.MAX_SAFE_INTEGER
 }
 
 /** From its start to the day it is due, both included. `null` without both. */
-function daysOf(row: LinkedRow | undefined): number | null {
+function daysOf(row: Knot | undefined): number | null {
   if (!row?.starts_on || !row.due_on) return null
   return Math.max(1, daysTo(row.due_on, row.starts_on) + 1)
 }
 
-function weight(row: LinkedRow | undefined, measure: Measure): number {
+function weight(row: Knot | undefined, measure: Measure): number {
   return measure === 'days' ? (daysOf(row) ?? 1) : 1
 }

@@ -1,0 +1,38 @@
+import { BaseEdge, type ConnectionLineComponentProps, type Edge, type EdgeProps } from '@xyflow/react'
+import { HEAD, pathOf } from './path.ts'
+import type { Point } from './places.ts'
+
+export type LineEdge = Edge<{
+  isChain: boolean
+  /** One of its two issues isn't in this view. */
+  isHidden: boolean
+  /** Its menu is open. */
+  isPicked: boolean
+  /** Where it passes other columns. */
+  by: readonly Point[]
+}, 'line'>
+
+export function Line({ sourceX, sourceY, targetX, targetY, data }: EdgeProps<LineEdge>) {
+  const look = data?.isPicked ? 'picked' : data?.isChain ? 'chain' : data?.isHidden ? 'hidden' : 'usual'
+  return (
+    <g className="map-line" data-look={look}>
+      <BaseEdge path={pathOf({ x: sourceX, y: sourceY }, { x: targetX, y: targetY }, data?.by)} interactionWidth={24} />
+      <Head x={targetX} y={targetY} />
+    </g>
+  )
+}
+
+/** While somebody draws it: from the box to the pointer. */
+export function LineDrawn({ fromX, fromY, toX, toY, toNode }: ConnectionLineComponentProps) {
+  const end = toNode ? { x: toNode.internals.positionAbsolute.x, y: toNode.internals.positionAbsolute.y + (toNode.height ?? 0) / 2 } : { x: toX, y: toY }
+  return (
+    <g className="map-line" data-look="picked">
+      <path className="react-flow__edge-path" d={pathOf({ x: fromX, y: fromY }, end)} />
+      <Head {...end} />
+    </g>
+  )
+}
+
+function Head({ x, y }: Point) {
+  return <path className="map-head" d={`M${String(x - HEAD)} ${String(y - 6)}l${String(HEAD)} 6-${String(HEAD)} 6z`} />
+}

@@ -1,5 +1,5 @@
 import { chainIn, type Chain, type Measure } from './chain.ts'
-import { around, circles, inOrder, linked, type LinkedRow, type Tie } from './links.ts'
+import { around, circles, inOrder, linked, type Knot, type Tie } from './links.ts'
 import { piecesIn } from './pieces.ts'
 
 /** A piece with more issues than this is drawn in parts at first. The owner can have all of it. */
@@ -40,7 +40,7 @@ export interface Outline {
 }
 
 /** What a map has on it, without the places. */
-export function outline(all: readonly LinkedRow[], shown: readonly LinkedRow[], { measure, opened, isAll }: Wanted): Outline {
+export function outline(all: readonly Knot[], shown: readonly Pick<Knot, 'id'>[], { measure, opened, isAll }: Wanted): Outline {
   const ties = linked(all)
   const { rows, before, after } = ties
   const inView = new Set(shown.map(({ id }) => id).filter((id) => rows.has(id)))

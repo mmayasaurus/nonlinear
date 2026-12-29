@@ -4,7 +4,7 @@ import type { Known } from '../issues/view.ts'
 import { rowSaid } from '../issues/words.tsx'
 import type { Chain, Measure } from './chain.ts'
 import type { LinkedRow, Tie } from './links.ts'
-import type { Outline } from './outline.ts'
+import type { Box, Outline } from './outline.ts'
 
 // What the map says in words. It isn't only for eyes, so everything that a line or a color shows
 // is said here too.
@@ -32,25 +32,46 @@ export function chainNote({ chain, follow }: Outline, first: LinkedRow | undefin
 /** What isn't drawn, because no line leads there. */
 export function aloneSaid(count: number): string {
   if (count === 0) return ''
-  return count === 1 ? '1 more issue waits for nothing, and nothing waits for it.' : `${String(count)} more issues wait for nothing, and nothing waits for them.`
+  return count === 1 ? '1 more issue waits for nothing, and nothing waits for it.' : `${count.toLocaleString('en-US')} more issues wait for nothing, and nothing waits for them.`
+}
+
+interface AboutBox {
+  box: Box
+  /** How many steps the longest chain has. */
+  steps: number
+  isInCircle: boolean
+  /** Its team by name, if it is another one than that of most issues here. */
+  team: string | null
+  waits: readonly string[]
+  holds: readonly string[]
 }
 
 /** What VoiceOver says of a box. "Blocked by" is left out: what it waits for says the same. */
-export function boxSaid(row: LinkedRow, { boxes, ties, chain }: Outline, known: Known, today: string): string {
-  const box = boxes.find(({ id }) => id === row.id)
-  const [waits, holds] = [ties.filter(({ to }) => to === row.id).map(({ from }) => from), ties.filter(({ from }) => from === row.id).map(({ to }) => to)]
+export function boxSaid(row: LinkedRow, { box, steps, isInCircle, team, waits, holds }: AboutBox, known: Known, today: string): string {
   return [
     rowSaid({ ...row, flags: row.flags.filter((flag) => flagKind(flag) !== 'blocked') }, known, today),
-    box?.isHidden && 'not in this view',
-    box?.step != null && `step ${String(box.step)} of ${String(chain.ids.length)} of the longest chain`,
+    team !== null && `team ${team}`,
+    box.isHidden && 'not in this view',
+    box.step !== null && `step ${String(box.step)} of ${String(steps)} of the longest chain`,
+    isInCircle && 'waits in a circle',
     waits.length > 0 && `waits for ${few(waits)}`,
     holds.length > 0 && `holds up ${few(holds)}`,
   ].filter(Boolean).join(', ')
 }
 
-/** What a line means: also before it is let go. */
+/** What a line means. */
 export function tieSaid({ from, to }: Tie): string {
   return `${to} waits for ${from}`
+}
+
+/** The same before the line is let go. */
+export function willWait({ from, to }: Tie): string {
+  return `${to} will wait for ${from}.`
+}
+
+/** After it was taken away. */
+export function tieGoneSaid({ from, to }: Tie): string {
+  return `${to} doesn’t wait for ${from} any more.`
 }
 
 export function circleSaid(circle: readonly string[]): string {

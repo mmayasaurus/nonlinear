@@ -4,7 +4,8 @@ import { around, inOrder, linked, type Linked, type LinkedRow } from './links.ts
     none of them. */
 export function pieces(shown: readonly LinkedRow[]): LinkedRow[][] {
   const ties = linked(shown)
-  return piecesIn(ties, ties.rows.keys()).map((ids) => ids.flatMap((id) => ties.rows.get(id) ?? []))
+  const rows = new Map(shown.map((row) => [row.id, row]))
+  return piecesIn(ties, ties.rows.keys()).map((ids) => ids.flatMap((id) => rows.get(id) ?? []))
 }
 
 /** The same with IDs, among some of the issues only. */

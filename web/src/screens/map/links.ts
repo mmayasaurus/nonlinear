@@ -1,5 +1,5 @@
 import type { IssueRow } from '../../wire/IssueRow.ts'
-import { finishes } from '../issues/flags.ts'
+import { finishes } from '../issues/finishes.ts'
 
 // What waits for what, as numbers and lists. All of it is plain arithmetic without a page, and
 // none of it calls itself: a chain of 5,000 issues would be too deep for that.
@@ -11,6 +11,9 @@ export type LinkedRow = IssueRow & {
   starts_on?: string | null
 }
 
+/** As much of an issue as the arithmetic needs. */
+export type Knot = Pick<LinkedRow, 'id' | 'status_kind' | 'priority' | 'due_on' | 'starts_on' | 'blocked_by'>
+
 /** A line of the map: `to` waits for `from`, so it goes the way that the work goes. */
 export interface Tie {
   from: string
@@ -19,7 +22,7 @@ export interface Tie {
 
 /** The unfinished issues and the lines between them. A finished one holds nothing up. */
 export interface Linked {
-  rows: ReadonlyMap<string, LinkedRow>
+  rows: ReadonlyMap<string, Knot>
   /** What an issue waits for. */
   before: ReadonlyMap<string, readonly string[]>
   /** What waits for it. */
@@ -33,7 +36,7 @@ export function inOrder(one: string, other: string): number {
   return numberOf(one) - numberOf(other) || (one < other ? -1 : one > other ? 1 : 0)
 }
 
-export function linked(all: readonly LinkedRow[]): Linked {
+export function linked(all: readonly Knot[]): Linked {
   const rows = new Map(all.filter(({ status_kind }) => !finishes(status_kind)).map((row) => [row.id, row]))
   const before = new Map<string, string[]>()
   const after = new Map<string, string[]>()
@@ -117,7 +120,7 @@ export function circles({ rows, after }: Linked): string[][] {
 /** Why this line can't be drawn, or `null` if it can. The words are those of `insert_relation` and
     `Tie::between` in crates/core/src/relations.rs, which has the last word: here they are known
     before the line is let go. Like there, finished issues count too. */
-export function circleMade(all: readonly LinkedRow[], { from, to }: Tie): string | null {
+export function circleMade(all: readonly Pick<Knot, 'id' | 'blocked_by'>[], { from, to }: Tie): string | null {
   if (from === to) return `${from} can't block itself.`
   const after = new Map<string, string[]>()
   for (const { id, blocked_by = [] } of all) for (const one of blocked_by) put(after, one, id)

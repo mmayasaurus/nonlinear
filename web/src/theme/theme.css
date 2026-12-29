@@ -1,6 +1,6 @@
 /* The first style sheet of the page. What a later layer says wins: a screen over a
-   part, and a part over the base. */
-@layer base, parts, screens;
+   part, and a part over the base. `xyflow` is the layer of React Flow's own sheet, below ours. */
+@layer xyflow, base, parts, screens;
 
 @import './themes.css';
 @import './fonts.css';

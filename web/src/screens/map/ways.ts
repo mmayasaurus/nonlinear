@@ -5,10 +5,13 @@ export interface Placed {
   id: string
   x: number
   y: number
+  /** Which piece it belongs to. The one with the longest chain is 0. */
+  piece: number
 }
 
-/** Column by column, as one reads the map: what can begin first, then what waits for it. */
-const reading = (one: Placed, other: Placed) => one.x - other.x || one.y - other.y || inOrder(one.id, other.id)
+/** Piece by piece and column by column, as one reads the map: what can begin first, then what
+    waits for it. */
+const reading = (one: Placed, other: Placed) => one.piece - other.piece || one.x - other.x || one.y - other.y || inOrder(one.id, other.id)
 
 /** Where an arrow leads from a box, or `null`. Right goes to what waits for it, left to what holds
     it up, each time to the nearest one. Down and up go through all boxes, so that every one can be

@@ -64,3 +64,40 @@ export function manyLinked(count: number, lines: number): LinkedRow[] {
     return issue(`TST-${String(i + 1)}`, like?.status_kind ?? 'todo', i % 5, `${like?.title ?? 'An issue'}, number ${String(i + 1)}`, [...(waits.get(i + 1) ?? [])])
   })
 }
+
+/** A piece of 512 issues, too many to draw at once: the chain of 11 steps in the drawing `MapBig`,
+    and what hangs on the issues around it. */
+export function bigPiece(): LinkedRow[] {
+  const inDrawing = ['TST-21', 'TST-33', 'TST-34', 'TST-35', 'TST-36', 'TST-19', 'TST-17', 'TST-12', 'TST-23', 'OTH-12']
+  const waits: Record<string, string[]> = { 'TST-17': ['TST-21'], 'TST-12': ['TST-28'], 'TST-23': ['TST-35'] }
+  const rows: LinkedRow[] = linkedRows.filter(({ id }) => inDrawing.includes(id)).map((row) => ({ ...row, blocked_by: waits[row.id] ?? row.blocked_by ?? [] }))
+  rows.push(
+    issue('TST-16', 'todo', 3, 'Show who read a decision', ['TST-19']), issue('TST-25', 'backlog', 4, 'A sound when something is done', ['TST-17']),
+    issue('TST-28', 'review', 3, 'Work without the internet, catch up later', ['TST-34'], has('agent-a')),
+  )
+  let number = 100
+  const more = (blocked_by: string) => {
+    const id = `TST-${String(number++)}`
+    rows.push(issue(id, 'todo', 3, `${linkedRows[number % linkedRows.length]?.title ?? 'An issue'}, number ${String(number)}`, [blocked_by]))
+    return id
+  }
+  // The other six steps of the chain.
+  let last = 'TST-36'
+  for (let i = 0; i < 6; i++) last = more(last)
+  // Bushes that hang two steps and more away from the chain, none of them longer than it.
+  const hangs = { 'TST-16': 31, 'TST-25': 8, 'TST-12': 46, 'TST-23': 9 }
+  for (const [on, count] of Object.entries(hangs)) {
+    const first = more(on)
+    for (let i = 1; i < count; i++) more(first)
+  }
+  const bush = more('TST-23')
+  while (rows.length < 512) more(bush)
+  for (let i = 0; i < 96; i++) rows.push(issue(`TST-${String(number++)}`, 'todo', 3, `Alone, number ${String(number)}`))
+  return rows
+}
+
+/** Two circles, as they can come over from another tracker, and a chain beside them. */
+export function inCircle(): LinkedRow[] {
+  const waits: Record<string, string[]> = { 'TST-14': ['TST-25'], 'TST-12': ['TST-23'] }
+  return linkedRows.map((row) => ({ ...row, blocked_by: [...(row.blocked_by ?? []), ...(waits[row.id] ?? [])] }))
+}
