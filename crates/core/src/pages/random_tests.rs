@@ -944,3 +944,61 @@ fn every_kind_of_piece_was_in_the_random_pages() {
         assert!(kinds.contains(&std::mem::discriminant(&kind)), "{kind:?}");
     }
 }
+
+#[test]
+fn an_editor_changes_the_spelling_and_somebody_changes_the_words() {
+    let mut dice = Dice::new("an_editor_changes_the_spelling_and_somebody_changes_the_words");
+    for i in 0..rounds(3_000) {
+        let mut old = String::new();
+        let mut lined = String::new();
+        let mut edited = String::new();
+        let mut wanted = String::new();
+        let change = 1 + dice.below(15);
+        let mut add = |which: usize, source: &str, other: &str, from: &str, to: &str| {
+            let writes = if dice.one_in(3) { source } else { other };
+            old += source;
+            lined += writes;
+            if change & (1 << which) != 0 {
+                edited += &writes.replace(from, to);
+                wanted += &source.replace(from, to);
+            } else {
+                edited += writes;
+                wanted += source;
+            }
+        };
+        add(
+            0,
+            "Title\n=====\n\nfirst\n\n",
+            "# Title\n\nfirst\n\n",
+            "first",
+            "start",
+        );
+        add(
+            1,
+            "- one\n  - [X] two\n- three\n\n",
+            "* one\n    * [X] two\n* three\n\n",
+            "[X]",
+            "[x]",
+        );
+        add(
+            2,
+            "|a|b|\n|-|-|\n|*one*|\n|x|y|extra|\n\n",
+            "a | b\n--- | ---\n| _one_ | |\n|x|y|extra|\n\n",
+            "extra",
+            &format!("more{i}"),
+        );
+        add(
+            3,
+            "one  \ntwo\n\n    code  \n\nend\n",
+            "one\\\ntwo\n\n~~~\ncode  \n~~~\n\nend\n",
+            "end",
+            "last",
+        );
+        assert_eq!(keep_spelling(&old, &lined), old, "lined {lined:?}");
+        assert_eq!(
+            keep_spelling(&old, &edited),
+            wanted,
+            "old {old:?}, edited {edited:?}"
+        );
+    }
+}

@@ -132,6 +132,11 @@ fn the_letter_in_a_box_stays() {
 
 #[test]
 fn blanks_at_the_end_of_a_line_stay() {
+    for old in ["---\n", "~~~\nwords\n~~~\n", "# Heading\n", "[a]: /here\n"] {
+        let new = old.replacen('\n', "  \n", 1);
+        keeps(old, &new, &new);
+        keeps(&new, old, old);
+    }
     for new in ["one \ntwo\n", "one\ntwo  \n", "one\t\ntwo\n"] {
         keeps("one\ntwo\n", new, new);
         keeps(new, "one\ntwo\n", "one\ntwo\n");
@@ -276,8 +281,141 @@ fn a_list_begins_where_the_new_text_says() {
     keeps(
         old,
         "5. one\n2. two\n\nThe end.\n",
-        "5. one\n2.  two\n\nThe end.\n",
+        "5.  one\n2.  two\n\nThe end.\n",
     );
     let new = "5. one\n6. two\n\nThe end.\n";
-    keeps(old, new, new);
+    keeps(old, new, "5.  one\n6.  two\n\nThe end.\n");
+}
+
+#[test]
+fn a_table_keeps_the_spelling_inside_its_cells() {
+    let old = "|*a*|b|\n|-|-|\n|*one*|[[two]]|\n|**three**|four|*extra*|\n";
+    let new =
+        "| _a_ | b |\n| --- | --- |\n| _one_ | \\[\\[two]] |\n| __three__ | four | *extra* |\n";
+    keeps(old, new, old);
+    keeps(
+        old,
+        &new.replace("*extra*", "_extra_"),
+        &old.replace("|**three**|four|*extra*|", "| __three__ | four | _extra_ |"),
+    );
+}
+
+#[test]
+fn a_short_row_can_be_filled_in() {
+    let old = "|a|b|\n|-|-|\n|only one|\n";
+    keeps(old, "| a | b |\n| --- | --- |\n| only one |  |\n", old);
+    let extra = old.replace("|only one|", "|only one|||");
+    keeps(old, &extra, &extra);
+    keeps(&extra, old, old);
+}
+
+#[test]
+fn a_table_can_begin_on_the_first_line_of_a_point_or_note() {
+    for (before, after, indent) in [("- ", "* ", "  "), ("[^1]: ", "[^1]: ", "    ")] {
+        let old = format!("{before}|a|b|\n{indent}|-|-|\n{indent}|1|2|extra|\n");
+        let new = format!("{after}a | b\n{indent}--- | ---\n{indent}1 | 2 | extra\n");
+        keeps(&old, &new, &old);
+        keeps(
+            &old,
+            &new.replace("extra", "more"),
+            &old.replace("|1|2|extra|", "1 | 2 | more"),
+        );
+    }
+}
+
+#[test]
+fn a_change_that_reads_the_same_keeps_the_marks_of_the_list() {
+    for (before, after) in [
+        ("[X] two", "[x] two"),
+        ("two &amp; more", "two & more"),
+        ("two", "two "),
+    ] {
+        let old = format!("- one\n- {before}\n- three\n");
+        let new = format!("* one\n* {after}\n* three\n");
+        keeps(&old, &new, &old.replace(before, after));
+    }
+}
+
+#[test]
+fn shifting_the_numbers_keeps_the_blanks_and_the_depth() {
+    keeps(
+        "1.  alpha\n2.  beta\n",
+        "1. zero\n2. alpha\n3. beta\n",
+        "1.  zero\n2.  alpha\n3.  beta\n",
+    );
+    keeps(
+        "- a\n  - b\n    1. alpha\n    2. beta\n",
+        "* a\n    * b\n        1. zero\n        2. alpha\n        3. beta\n",
+        "- a\n  - b\n    1. zero\n    2. alpha\n    3. beta\n",
+    );
+}
+
+#[test]
+fn a_hard_break_can_be_written_both_ways() {
+    for (old, new) in [
+        ("one  \ntwo\n", "one\\\ntwo\n"),
+        ("- one   \n  two\n", "* one\\\n  two\n"),
+    ] {
+        keeps(old, new, old);
+        keeps(new, old, new);
+    }
+    keeps("one  \ntwo\n", "one   \ntwo\n", "one   \ntwo\n");
+}
+
+#[test]
+fn indented_code_keeps_its_form_with_blanks_at_the_ends_of_lines() {
+    for (old, new) in [
+        ("    first\n    second  \n", "~~~\nfirst\nsecond  \n~~~\n"),
+        (
+            "    first\n    \n    second\n",
+            "~~~\nfirst\n\nsecond\n~~~\n",
+        ),
+    ] {
+        keeps(old, new, old);
+        keeps(new, old, new);
+    }
+}
+
+#[test]
+fn a_megabyte_of_new_points_takes_its_form_from_the_last_one() {
+    use std::time::{Duration, Instant};
+    let old = "- last\n";
+    let new = "* another new point\n".repeat(50_000) + "* last\n";
+    assert!(new.len() >= 1_000_000);
+    let start = Instant::now();
+    let kept = keep_spelling(old, &new);
+    println!("New points in {:?}", start.elapsed());
+    let slower = if cfg!(debug_assertions) { 40 } else { 1 };
+    assert!(start.elapsed() < Duration::from_secs(5 * slower));
+    assert_eq!(kept.matches("- another new point\n").count(), 50_000);
+    assert!(kept.ends_with(old));
+}
+
+#[test]
+fn one_edit_in_a_megabyte_of_lists_keeps_the_other_marks() {
+    let mut old = String::new();
+    for i in 0..100 {
+        old += &format!(
+            "# Part {i}\n\n- first\n- [X] two\n- last\n\n{}\n\n",
+            "paragraph ".repeat(1000)
+        );
+    }
+    let new = old.replace("\n- ", "\n* ").replacen("[X]", "[x]", 1);
+    let kept = keep_spelling(&old, &new);
+    assert_eq!(kept.matches("\n- ").count(), 300);
+    assert!(kept == old.replacen("[X]", "[x]", 1));
+}
+
+#[test]
+fn indented_code_in_a_point_can_get_a_fence() {
+    let old = "- one\n\n      code  \n\n- two\n";
+    let new = "* one\n\n  ~~~\n  code  \n  ~~~\n\n* two\n";
+    keeps(old, new, old);
+}
+
+#[test]
+fn a_table_on_a_point_can_have_padding_after_the_last_bar() {
+    let old = "- |a|b|\n  |-|-|\n  |1|2|\n";
+    let new = "* | a | b |  \n  | --- | --- |  \n  | 1 | 2 |  \n";
+    keeps(old, new, old);
 }

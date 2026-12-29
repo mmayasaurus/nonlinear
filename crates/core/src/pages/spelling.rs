@@ -11,7 +11,7 @@ use comrak::nodes::NodeValue;
 use comrak::{Arena, Node, format_xml, parse_document};
 
 use super::compare::{
-    Change, Compared, Names, Origin, Part, Side, compare, only_line_end, plain_ends, with_ends,
+    Compared, Names, Origin, Side, compare, only_line_end, plain_ends, with_ends,
 };
 use super::pieces::{PieceKind, cut, options};
 use super::words::words_of;
@@ -29,7 +29,7 @@ pub fn keep_spelling(old: &str, new: &str) -> String {
     let mut keys = |read: &Read| -> Vec<u32> {
         let parts = read.meanings.iter().zip(&read.side.parts);
         parts
-            .map(|(says, part)| names.number(says.clone().into(), part.kind))
+            .map(|(says, part)| names.number(says.text.clone().into(), part.kind))
             .collect()
     };
     let (old_keys, new_keys) = (keys(&old), keys(&new));
@@ -78,9 +78,9 @@ fn xml(node: Node, lines: &[&str]) -> String {
     for child in node.descendants() {
         let data = child.data();
         match &data.value {
-            NodeValue::TableRow(_) => {
+            NodeValue::TableRow(row) if !row.header => {
                 if let Some(line) = lines.get(data.sourcepos.start.line.saturating_sub(1)) {
-                    row(&mut text, line);
+                    extra_cells(&mut text, line, child.children().count());
                 }
             }
             // Two definitions can have the same address and title today.
@@ -93,9 +93,9 @@ fn xml(node: Node, lines: &[&str]) -> String {
     text
 }
 
-/// Comrak stops at the width of the head. Keep every cell, even an empty one,
-/// but let the editor line them up. The XML already gives the alignment of the dashes.
-fn row(text: &mut String, line: &str) {
+/// Comrak fills short rows up to the width of the head. Only the cells
+/// beyond that have no XML and need their own words, without the padding.
+fn extra_cells(text: &mut String, line: &str, width: usize) {
     let line = line
         .trim_start_matches([' ', '\t', '>'])
         .trim_end_matches([' ', '\t']);
@@ -107,7 +107,7 @@ fn row(text: &mut String, line: &str) {
         ends
     };
     text.push_str("row");
-    for cell in line.split_terminator(bar) {
+    for cell in line.split_terminator(bar).skip(width) {
         let _ = write!(text, " {:?}", cell.trim_matches([' ', '\t']));
     }
     text.push('\n');
@@ -117,8 +117,67 @@ struct Read<'t> {
     text: &'t str,
     side: Side<'t>,
     /// What each part means, taken by itself.
-    meanings: Vec<String>,
+    meanings: Vec<Meaning>,
     meaning: String,
+}
+
+#[derive(Default)]
+struct Meaning {
+    text: String,
+    /// Blanks that Markdown trims, by where the block starts in the XML
+    /// and the line within it. A fence on an earlier block can shift the source lines.
+    ends: Vec<(usize, usize, String)>,
+}
+
+impl Meaning {
+    fn line_ends(&mut self, node: Node, lines: &[&str]) {
+        let data = node.data();
+        let fence = match &data.value {
+            NodeValue::Paragraph
+            | NodeValue::Heading(_)
+            | NodeValue::ThematicBreak(_)
+            | NodeValue::LinkReferenceDefinition(_) => false,
+            NodeValue::CodeBlock(code) if code.fenced => true,
+            // Code already includes its blanks. A table can be lined up anew.
+            _ => return,
+        };
+        let first = data.sourcepos.start.line.saturating_sub(1);
+        let end = data.sourcepos.end.line.min(lines.len());
+        let Some(block) = lines.get(first..end) else {
+            return;
+        };
+        for (i, line) in block.iter().enumerate() {
+            if fence && i != 0 && i + 1 != block.len() {
+                continue;
+            }
+            let blanks = &line[line.trim_end_matches([' ', '\t']).len()..];
+            let suffix = if !fence && i + 1 < block.len() && line.ends_with('\\') {
+                "\\"
+            } else {
+                blanks
+            };
+            if !suffix.is_empty() {
+                self.ends.push((self.text.len(), i, suffix.to_owned()));
+            }
+        }
+    }
+
+    /// The XML already agrees about where the hard breaks are. A backslash
+    /// can spell one too, but a change in the number of blanks alone stays.
+    fn same_ends(&self, other: &Self) -> bool {
+        self.ends.len() == other.ends.len()
+            && self
+                .ends
+                .iter()
+                .zip(&other.ends)
+                .all(|((block, line, a), (there, at, b))| {
+                    block == there
+                        && line == at
+                        && (a == b
+                            || (a == "\\" && b.ends_with("  "))
+                            || (b == "\\" && a.ends_with("  ")))
+                })
+    }
 }
 
 impl<'t> Read<'t> {
@@ -126,9 +185,11 @@ impl<'t> Read<'t> {
         let plain = plain_ends(text);
         let page = parse_document(arena, &plain, &options());
         let lines: Vec<_> = plain.lines().collect();
-        let mut of_piece: HashMap<usize, String> = HashMap::new();
+        let mut of_piece: HashMap<usize, Meaning> = HashMap::new();
         let pieces = cut(text, page, |piece, node| {
-            let says = of_piece.entry(piece).or_default();
+            let meaning = of_piece.entry(piece).or_default();
+            meaning.line_ends(node, &lines);
+            let says = &mut meaning.text;
             // What a block lies in isn't in the block.
             for around in node.ancestors().skip(1) {
                 match &around.data().value {
@@ -148,11 +209,14 @@ impl<'t> Read<'t> {
             .zip(&side.parts)
             .map(|((number, _), part)| {
                 let kind = part.kind;
-                match of_piece.get(&number) {
-                    // All properties are one block, so each goes by its own words.
-                    Some(says) if kind != PieceKind::Property => format!("{kind:?} {says}"),
-                    _ => format!("{kind:?} {}", plain_ends(part.words)),
-                }
+                let mut meaning = of_piece.remove(&number).unwrap_or_default();
+                // All properties are one block, so each goes by its own words.
+                meaning.text = if kind == PieceKind::Property || meaning.text.is_empty() {
+                    format!("{kind:?} {}", plain_ends(part.words))
+                } else {
+                    format!("{kind:?} {}", meaning.text)
+                };
+                meaning
             })
             .collect();
         Read {
@@ -183,18 +247,29 @@ impl<'a, 't> Respelled<'a, 't> {
         let same: Vec<Option<usize>> = compared
             .origins
             .iter()
-            .zip(&new.side.parts)
-            .map(|(origin, part)| match origin {
+            .enumerate()
+            .map(|(now, origin)| match origin {
                 Origin::Same(was) | Origin::Moved(was) => {
-                    same_words(&old.side.parts[*was], part).then_some(*was)
+                    let before = old.side.parts[*was].words;
+                    let after = new.side.parts[now].words;
+                    // Reading can change words, such as the case of a footnote label,
+                    // or leave them out, as with later numbers in a list.
+                    (before == after
+                        || (old.meanings[*was].same_ends(&new.meanings[now])
+                            && words_of(before).eq(words_of(after))))
+                    .then_some(*was)
                 }
                 _ => None,
             })
             .collect();
-        let formed = (0..same.len())
-            .map(|now| {
-                let model = model(old, new, compared, now)?;
-                in_form_of(old.side.parts[model].words, new.side.parts[now].words)
+        let formed = models(&old.side, &new.side, compared)
+            .into_iter()
+            .enumerate()
+            .map(|(now, model)| {
+                if same[now].is_some() {
+                    return None;
+                }
+                in_form_of(old.side.parts[model?].words, new.side.parts[now].words)
             })
             .collect();
         Respelled {
@@ -317,23 +392,6 @@ impl<'a, 't> Respelled<'a, 't> {
     }
 }
 
-/// Reading Markdown can change words, for instance the case of a footnote label,
-/// or leave them out, as with later numbers in a list. It also trims line ends.
-fn same_words(old: &Part, new: &Part) -> bool {
-    fn blanks(words: &str) -> impl Iterator<Item = (usize, &str)> {
-        words.lines().enumerate().filter_map(|(at, line)| {
-            let end = line.trim_end_matches([' ', '\t']).len();
-            (end < line.len()).then_some((at, &line[end..]))
-        })
-    }
-    if old.words == new.words {
-        return true;
-    }
-    let (before, after) = (plain_ends(old.words), plain_ends(new.words));
-    words_of(&before).eq(words_of(&after))
-        && (new.kind == PieceKind::Row || blanks(&before).eq(blanks(&after)))
-}
-
 /// Two halves of these, the first one last. None if there is only one.
 fn halves(parts: Range<usize>) -> Vec<Range<usize>> {
     let middle = usize::midpoint(parts.start, parts.end);
@@ -366,38 +424,49 @@ impl Taken {
     }
 }
 
-/// The old point whose indent and mark a new or changed one gets: the one that it was, or else
-/// the closest one before it at the same depth, or after it.
-fn model(old: &Read, new: &Read, compared: &Compared, now: usize) -> Option<usize> {
-    let kind = new.side.parts[now].kind;
-    let PieceKind::Item { depth, .. } = kind else {
-        return None;
-    };
-    let fits = |was: usize| {
-        matches!(old.side.parts[was].kind, PieceKind::Item { depth: own, .. } if own == depth)
-            .then_some(was)
-    };
-    let was_of = |at: usize| match compared.origins[at] {
-        Origin::Same(was) | Origin::Moved(was) => fits(was),
-        Origin::Changed(change) => {
-            let Change { was, now, .. } = &compared.changes[change];
-            let place = now.iter().position(|&one| one == at)?;
-            was.get(place).copied().and_then(fits)
-        }
-        Origin::New => None,
-    };
-    match compared.origins[now] {
-        Origin::Same(_) | Origin::Moved(_) => return None,
-        _ => {}
-    }
-    let is_point = |at: &usize| matches!(new.side.parts[*at].kind, PieceKind::Item { .. });
-    was_of(now)
-        .or_else(|| (0..now).rev().take_while(is_point).find_map(was_of))
-        .or_else(|| {
-            (now + 1..new.side.parts.len())
-                .take_while(is_point)
-                .find_map(was_of)
+/// Each point takes its old form, else that of the last point at its depth,
+/// else that of the first one ahead. Don't search the list again for each point.
+fn models(old: &Side, new: &Side, compared: &Compared) -> Vec<Option<usize>> {
+    let mut models: Vec<_> = compared
+        .origins
+        .iter()
+        .map(|origin| match origin {
+            Origin::Same(was) | Origin::Moved(was) => Some(*was),
+            _ => None,
         })
+        .collect();
+    for change in &compared.changes {
+        for (&now, &was) in change.now.iter().zip(&change.was) {
+            models[now] = Some(was);
+        }
+    }
+
+    let mut last = HashMap::new();
+    let mut waiting: HashMap<u8, Vec<usize>> = HashMap::new();
+    for (now, part) in new.parts.iter().enumerate() {
+        let PieceKind::Item { depth, .. } = part.kind else {
+            last.clear();
+            waiting.clear();
+            models[now] = None;
+            continue;
+        };
+        if let Some(was) = models[now]
+            && matches!(old.parts[was].kind, PieceKind::Item { depth: own, .. } if own == depth)
+        {
+            last.insert(depth, was);
+            if let Some(points) = waiting.remove(&depth) {
+                for point in points {
+                    models[point] = Some(was);
+                }
+            }
+        } else {
+            models[now] = last.get(&depth).copied();
+            if models[now].is_none() {
+                waiting.entry(depth).or_default().push(now);
+            }
+        }
+    }
+    models
 }
 
 /// A point with the indent, the mark and the blanks behind it as another one has them. Its
