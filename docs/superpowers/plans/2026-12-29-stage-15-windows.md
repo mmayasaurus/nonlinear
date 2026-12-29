@@ -156,7 +156,7 @@ Rows for stage 13's table. The first choice is in bold.
 | Let agents find `non` | **Asked once, nothing before a yes** / on / off. It adds the program's folder to your own `PATH` | Another `non` that comes first is started instead |
 | Windows' notices | **Off** until you turn them on / on | With "Do not disturb" they wait in the notification center |
 | How long to wait for the vault, for an AI program, and for a file that another program holds (going back) | **10, 3 and 10 seconds** / a number / **never give up** (`None`) | With "never", one that hangs holds up the next, or the start |
-| How long "Nonlinear before …" stays | **For good** (`None`) / a number of days. As on the Mac | What went is gone |
+| "Nonlinear before …", the folder from before a backup came back | Stays for good, as on the Mac. No choice of days: it can hold the only copy of newer work. The page shows where it lies, and only the owner takes it away | It needs room |
 | Where the data lies | **`Nonlinear Data`** / another folder, by [Where work is saved](2026-12-27-where-work-is-saved.md), Task 10. For a network drive or OneDrive the page warns and offers backups there. "Use it anyway" stays | "It can break the database" |
 
 ## Try these first
