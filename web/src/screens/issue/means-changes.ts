@@ -37,9 +37,22 @@ export class Outdated extends Error {
   }
 }
 
+/** The line that a moved one was to go past, as the owner saw it. By its number, because an agent can
+    add one above or take one away before the change gets there. */
+interface Past {
+  id: number
+  isUp: boolean
+}
+function pastIn(shown: readonly DoneMeans[], change: MeansChange): Past | undefined {
+  if (change.do !== 'move') return undefined
+  const isUp = change.to < shown.findIndex(({ id }) => id === change.id)
+  const passed = shown.filter(({ id }) => id !== change.id)[isUp ? change.to : change.to - 1]
+  return passed && { id: passed.id, isUp }
+}
+
 /** The change of the whole list that makes this one change. `lines`: as they are now. `file`: the
-    one that shows the line, once the server has it. */
-export function listWith(lines: readonly DoneMeans[], change: MeansChange, seen: Seen | null, file: ProofFile | null = null): Change {
+    one that shows the line, once the server has it. `past`: for one that is moved. */
+export function listWith(lines: readonly DoneMeans[], change: MeansChange, seen: Seen | null, file: ProofFile | null = null, past?: Past): Change {
   const there = ({ id }: DoneMeans) => ({ id })
   const all = lines.map(there)
   if (change.do === 'add') return { field: 'done_means', from: all, to: [...all, { text: change.text }] }
@@ -47,7 +60,12 @@ export function listWith(lines: readonly DoneMeans[], change: MeansChange, seen:
   if (!line) throw new Outdated('This line was taken away meanwhile.', null)
   const others = all.filter(({ id }) => id !== line.id)
   // Where a line stands has nothing to do with what it says.
-  if (change.do === 'move') return { field: 'done_means', from: all, to: [...others.slice(0, change.to), { id: line.id }, ...others.slice(change.to)] }
+  if (change.do === 'move') {
+    const passed = others.findIndex(({ id }) => id === past?.id)
+    // If that one has gone, there is nothing to go past: it stays where it is.
+    const to = !past ? change.to : passed < 0 ? lines.indexOf(line) : past.isUp ? passed : passed + 1
+    return { field: 'done_means', from: all, to: [...others.slice(0, to), { id: line.id }, ...others.slice(to)] }
+  }
   const isMet = line.met_at !== null
   if (seen && line.text !== seen.text) throw new Outdated(`Somebody else changed this line meanwhile. It says “${line.text}” now.`, seenIn(line))
   if (seen && isMet && !seen.isMet && change.do !== 'untick') {
@@ -114,6 +132,7 @@ export interface MeansOf {
 interface AtFirst {
   /** Those that said the same as a new line. */
   had?: readonly number[]
+  past?: Past | undefined
 }
 
 type Then = (events: readonly number[]) => void
@@ -126,7 +145,7 @@ export function changeMeans(of: MeansOf, change: MeansChange, then: Then): { ans
   const seen = seenIn(line)
   const had = change.do === 'add' ? shown.filter(({ text }) => text.trim() === change.text.trim()).map(({ id }) => id) : []
   // The words that the page says it saw count: the field can be older than what shows.
-  return go({ ...of, had }, change, change.do === 'reword' && seen ? { ...seen, text: change.from } : seen, then)
+  return go({ ...of, had, past: pastIn(shown, change) }, change, change.do === 'reword' && seen ? { ...seen, text: change.from } : seen, then)
 }
 
 function go(of: MeansOf & AtFirst, change: MeansChange, seen: Seen | null, then: Then): { answer: Promise<void> } {
@@ -169,7 +188,7 @@ function go(of: MeansOf & AtFirst, change: MeansChange, seen: Seen | null, then:
     // the server hasn't numbered yet can't be named.
     let lines = before === undefined && shown.length > 0 && shown.every(({ id }) => id > 0) ? shown : await linesNow()
     for (let tries = 0; tries < TRIES; tries++) {
-      const events = await send(listWith(lines, change, seen, file))
+      const events = await send(listWith(lines, change, seen, file, of.past))
       if (events) return events
       note({ is: 'before' })
       lines = await linesNow()

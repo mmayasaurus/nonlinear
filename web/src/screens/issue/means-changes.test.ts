@@ -131,3 +131,24 @@ test('a new line notes which lines said the same already, also when it is tried 
     vi.unstubAllGlobals()
   }
 })
+
+test('a line that is moved goes past the one that it was to pass, whatever an agent adds or takes away meanwhile', async () => {
+  for (const [change, now, order] of [
+    // One came between them, and one above both.
+    [{ do: 'move', id: 3, to: 1 }, [line(8, 'New'), line(1, 'It is dyed'), line(9, 'Newer'), line(2, 'It is dry', 5), line(3, 'It is packed')], [8, 1, 9, 3, 2]],
+    [{ do: 'move', id: 1, to: 1 }, [line(8, 'New'), line(1, 'It is dyed'), line(9, 'Newer'), line(2, 'It is dry', 5), line(3, 'It is packed')], [8, 9, 2, 1, 3]],
+    // One above both went.
+    [{ do: 'move', id: 3, to: 1 }, [line(2, 'It is dry', 5), line(3, 'It is packed')], [3, 2]],
+    // The one that it was to pass went, so it stands above that already.
+    [{ do: 'move', id: 3, to: 1 }, [line(1, 'It is dyed'), line(3, 'It is packed')], [1, 3]],
+  ] as const) {
+    const { of, sent, become, answer } = madeUp(lines)
+    become(now)
+    changeMeans(of, change, nothing)
+    await new Promise((done) => setTimeout(done))
+    await answer()
+    await answer()
+    expect((sent.at(-1)?.to as { id: number }[]).map(({ id }) => id)).toEqual(order)
+    expect(sent).toHaveLength(2)
+  }
+})
