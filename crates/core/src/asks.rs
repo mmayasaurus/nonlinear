@@ -150,14 +150,14 @@ impl Store {
         })?;
         // A later shift that asks the same open question again hears its answer too,
         // while leaving the earlier shift's own delivery intact.
-        if let Some(session) = ctx.session.as_deref()
-            && !self.is_going_back()
-        {
+        // An answer can come in between, or Nonlinear can begin to go back to a backup and then
+        // stay after all. So the shift is noted whatever the question is by now: it was given
+        // the number, and hears what became of it.
+        if let Some(session) = ctx.session.as_deref() {
             let needs = self.read(|conn| {
                 Ok(conn.query_row(
                     "SELECT EXISTS(SELECT 1 FROM asks
-                     WHERE id = ?1 AND crew_id = ?2 AND closed_at IS NULL
-                       AND session_id IS NOT ?3
+                     WHERE id = ?1 AND crew_id = ?2 AND session_id IS NOT ?3
                        AND NOT EXISTS(
                            SELECT 1 FROM ask_shifts WHERE ask_id = ?1 AND session_id = ?3))",
                     params![id, crew, session],
@@ -168,16 +168,14 @@ impl Store {
                 self.without_history(|tx| {
                     let filled = tx.conn.execute(
                         "UPDATE asks SET session_id = ?1
-                         WHERE id = ?2 AND crew_id = ?3 AND closed_at IS NULL
-                           AND session_id IS NULL",
+                         WHERE id = ?2 AND crew_id = ?3 AND session_id IS NULL",
                         params![session, id, crew],
                     )?;
                     if filled == 0 {
                         tx.conn.execute(
                             "INSERT OR IGNORE INTO ask_shifts(ask_id, session_id)
                              SELECT id, ?1 FROM asks
-                             WHERE id = ?2 AND crew_id = ?3 AND closed_at IS NULL
-                               AND session_id IS NOT ?1",
+                             WHERE id = ?2 AND crew_id = ?3 AND session_id IS NOT ?1",
                             params![session, id, crew],
                         )?;
                     }

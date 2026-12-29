@@ -6,7 +6,10 @@ use std::sync::{Arc, Barrier};
 use std::thread;
 
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
-use nonlinear_core::{NewAsk, NewIssue, Notice, NoticeNews, SignOn, ToTrash, TrashId, TrashKind};
+use nonlinear_core::{
+    Actor, CoreError, Ctx, NewAsk, NewIssue, Notice, NoticeNews, SignOn, ToTrash, TrashId,
+    TrashKind,
+};
 use serde_json::Value;
 
 const HEARD: &str = "Answered: TST-1. Run `non view TST-1`.";
@@ -1394,4 +1397,72 @@ fn what_every_answer_looks_up_doesnt_grow_with_the_questions_of_long_ago() {
         many < few + 1_000,
         "{few} steps without any, {many} with 20,000"
     );
+}
+
+/// A shift in this folder, with or without the name of its run, and where it speaks from.
+fn shift_at(b: &Bench, crew: i64, folder: &str, run: Option<&str>) -> (Ctx, nonlinear_core::Spot) {
+    let folder = b.dir.path().join(folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let spot = nonlinear_core::Spot::look_up(&nonlinear_wire::Place {
+        program: "test".into(),
+        folder: folder.clone(),
+        worktree: None,
+        session: run.map(str::to_owned),
+        program_run: None,
+        settings: None,
+    })
+    .unwrap();
+    let on = SignOn {
+        program: "test".into(),
+        folder,
+        worktree: None,
+        external_id: run.map(str::to_owned),
+        hooked: true,
+        wrapped: false,
+        take_over: true,
+    };
+    let mut ctx = Ctx {
+        actor: Actor::Crew(crew),
+        session: None,
+        request_id: None,
+    };
+    ctx.session = Some(b.store.sign_on_at(&ctx, &on, &spot).unwrap());
+    (ctx, spot)
+}
+
+fn a_question() -> NewAsk {
+    NewAsk {
+        issue: "TST-1".into(),
+        question: "Use JSON or TOML?".into(),
+        choices: Vec::new(),
+        pick: None,
+        reason: None,
+        meanwhile: None,
+    }
+}
+
+fn hears_at(b: &Bench, crew: i64, spot: &nonlinear_core::Spot) -> Option<String> {
+    let notice = b.store.notice_after(crew, Some(spot), None).unwrap()?;
+    b.store.told_in(crew, Some(spot), &notice).unwrap();
+    Some(notice.line)
+}
+
+/// Asking and noting which shift asked are two steps, and the owner can answer in between.
+/// A repeated request stands for that here: it gives the number and does nothing else.
+#[test]
+fn a_shift_that_was_given_a_question_hears_an_answer_that_came_at_that_moment() {
+    let b = Bench::quick();
+    b.issue("one");
+    let a = b.agent("agent-a", "one");
+    let request = |ctx: &Ctx| Ctx {
+        request_id: Some(uuid::Uuid::from_u128(1)),
+        ..ctx.clone()
+    };
+    let (first, _) = shift_at(&b, a.id, "first", Some("run-1"));
+    let ask = b.store.ask(&request(&first), a_question()).unwrap();
+    let (second, here) = shift_at(&b, a.id, "second", Some("run-2"));
+    b.store.answer(&owner_ctx(), ask, "JSON").unwrap();
+    assert_eq!(b.store.ask(&request(&second), a_question()).unwrap(), ask);
+    let news = hears_at(&b, a.id, &here).unwrap();
+    assert!(news.contains("Answered: TST-1"), "{news}");
 }
