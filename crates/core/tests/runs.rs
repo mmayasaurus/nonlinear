@@ -2857,6 +2857,33 @@ fn a_companion_that_fell_silent_ends_its_run_if_that_is_still_so() {
     }
 }
 
+/// The original shift still holds the account after sign-off. As soon as the helper's
+/// end is in the history, even a late word from the companion must find the hold gone.
+#[test]
+fn a_silent_companions_hold_ends_together_with_the_helpers_shift() {
+    let b = Arc::new(Bench::quick());
+    let here = folder(&b, "here");
+    let crew = agent(&b, "agent-a");
+    let run = Run::plain(&b, crew, &here, "run-1");
+    let session = run.wraps().unwrap();
+    let helper = Run::plain(&b, agent(&b, "agent-b"), &here, "run-1");
+    helper.signs_on(false, false).unwrap();
+    b.store.sign_off(&run.ctx(Some(session))).unwrap();
+    let silent = b.store.nameless().unwrap().remove(0);
+    b.clock.advance(MINUTE);
+
+    let weak = Arc::downgrade(&b);
+    let (send, seen) = std::sync::mpsc::channel();
+    b.store.when_changed(Box::new(move |_| {
+        let b = weak.upgrade().unwrap();
+        let run = Run::plain(&b, crew, &here, "run-1");
+        run.says(Report::Running).unwrap();
+        send.send(b.store.nameless().unwrap()).unwrap();
+    }));
+    b.store.fell_silent(&silent).unwrap();
+    assert_eq!(seen.try_recv().unwrap(), []);
+}
+
 /// If a helper in the same conversation says the end first, that is the end for everybody too.
 #[test]
 fn an_end_that_a_helper_says_leaves_no_process_to_look_for() {

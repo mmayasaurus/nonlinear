@@ -147,12 +147,13 @@ impl Store {
         &self,
         crew: i64,
         run: &str,
-        is_so: impl FnOnce(&Connection) -> Result<bool, CoreError>,
+        is_so: impl Fn(&Connection) -> Result<bool, CoreError>,
     ) -> Result<(), CoreError> {
-        let was_open = self.write(&SYSTEM, "run_ended", &(run, crew), |tx| {
+        let only_the_hold = self.write(&SYSTEM, "run_ended", &(run, crew), |tx| {
             if !is_so(tx.conn)? {
                 return Ok(false);
             }
+            let before = tx.conn.total_changes();
             let at = Spot::in_run(run);
             if known_run(tx.conn, crew, &at)?.is_none() {
                 waits_no_more(tx, crew, &at)?;
@@ -162,14 +163,24 @@ impl Store {
                     is_over(tx, &shift, &at)?;
                 }
             }
-            Ok(true)
+            if tx.conn.total_changes() == before {
+                return Ok(true);
+            }
+            // The companion must find the hold gone as soon as the end is in the history.
+            nothing_runs(tx, crew, run)?;
+            Ok(false)
         })?;
-        if !was_open {
+        if !only_the_hold {
             return Ok(());
         }
-        // On its own, because it has no line in the history: whoever signed off before that, or
-        // was retired, has no shift left that could end.
-        self.without_history(|tx| nothing_runs(tx, crew, run))
+        // After sign-off or retirement there may be no shift left to end. The hold alone
+        // has no history. Ask again here, in case the companion spoke or a shift began.
+        self.without_history(|tx| {
+            if is_so(tx.conn)? && agents_in_run(tx.conn, run, None)?.is_empty() {
+                nothing_runs(tx, crew, run)?;
+            }
+            Ok(())
+        })
     }
 
     /// Notes what was said about the run at `at`, by a program that is called
