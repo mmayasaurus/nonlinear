@@ -770,6 +770,26 @@ fn a_merge_can_leave_out_the_stack_that_was_there_while_open() {
     }
 }
 
+/// What was remembered from the open one gives way to what GitHub says of the merge itself.
+#[test]
+fn a_later_word_about_the_stack_goes_before_what_was_remembered() {
+    let b = bench();
+    let id = with_lines(&b, "chore", 0, 0);
+    let mut one = pull(1, &id, 1);
+    one.base = "below".into();
+    one.stack_base = Some("main".into());
+    look(&b, slice::from_ref(&one));
+    let mut merged = now(&one, Merged, 2);
+    merged.stack_base = None;
+    look(&b, slice::from_ref(&merged));
+    assert_eq!(status(&b, &id), "done");
+    merged.stack_base = Some("release".into());
+    // What is finished stays so, but the history says that it was merged elsewhere.
+    assert_eq!(look(&b, slice::from_ref(&merged)), []);
+    assert_eq!(status(&b, &id), "done");
+    assert_eq!(count(&b, "SELECT into_default FROM pull_requests"), 0);
+}
+
 #[test]
 fn learning_the_stack_of_an_old_merge_counts_once_and_keeps_its_time() {
     let b = bench();

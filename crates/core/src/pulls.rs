@@ -481,9 +481,8 @@ impl<'a> Look<'a> {
                     && old.stacked
                     && matches!(old.state, PullState::Open | PullState::Draft) =>
             {
-                // Only what we remembered is held against a later word about the stack.
-                let into_it = seen.base == facts.default_branch;
-                (into_it || old.into_default, !into_it && old.into_default)
+                // This is only remembered: what GitHub says of the stack later goes before it.
+                (seen.base == facts.default_branch || old.into_default, false)
             }
             _ => (seen.base == facts.default_branch, false),
         };
