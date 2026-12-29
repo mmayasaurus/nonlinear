@@ -416,6 +416,26 @@ test('the rest of a word that is typed into the search changes nothing when it c
   expect(await sent(page)).toEqual([])
 })
 
+test('a map that can’t be worked out says so, and "Try again" draws it', async ({ page }) => {
+  await page.addInitScript(() => {
+    const Real = window.Worker
+    let isFirst = true
+    window.Worker = class extends Real {
+      constructor(...its: ConstructorParameters<typeof Worker>) {
+        super(...its)
+        if (!isFirst) return
+        isFirst = false
+        this.postMessage = () => { setTimeout(() => { this.dispatchEvent(new ErrorEvent('error')) }) }
+      }
+    }
+  })
+  await openGallery(page, { only: 'map' })
+  await expect(page.getByRole('heading', { name: 'The map couldn’t be drawn' })).toBeVisible()
+  await page.getByRole('button', { name: 'Try again' }).press('Enter')
+  await expect(box(page, 'TST-21')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'The map couldn’t be drawn' })).toHaveCount(0)
+})
+
 test('when an agent takes the last line, the map says that nothing waits any more', async ({ page }) => {
   await open(page)
   await box(page, 'TST-19').focus()
