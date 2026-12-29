@@ -132,7 +132,13 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::Rows(_)) => ("rows", Shows),
         Op::Window(WindowOp::Basics) => ("basics", Shows),
         Op::Window(WindowOp::History { .. }) => ("history", Shows),
+        Op::Window(WindowOp::HasEvent(_)) => ("has event", Shows),
         Op::Window(WindowOp::ChangesSince { .. }) => ("changes since", Shows),
+        // ---- What the screens read beside the rows ----
+        Op::Window(WindowOp::Brain { .. }) => ("brain", Shows),
+        Op::Window(WindowOp::Alike { .. }) => ("alike", Shows),
+        Op::Window(WindowOp::TimeSpent { .. }) => ("time spent", Shows),
+        Op::Window(WindowOp::AsText { .. }) => ("as text", Shows),
         Op::Window(WindowOp::Trash) => ("list the trash", Shows),
         Op::Window(WindowOp::BeforeTrash(_)) => ("before trash", Shows),
         Op::Window(WindowOp::BeforeJoin { .. }) => ("before join", Shows),
@@ -890,7 +896,10 @@ impl Asked<'_> {
                 anyway,
                 blocked_by,
             } => value(store.file(ctx, issue, anyway, &blocked_by)),
-            OwnerOp::CallOwner { name } => value(store.call_owner(ctx, name.as_deref())),
+            OwnerOp::CallOwner { name, from } => {
+                let from = from.as_ref().map(Option::as_deref);
+                value(store.call_owner(ctx, name.as_deref(), from))
+            }
             OwnerOp::SetSecondBackupFolder { folder } => {
                 value(store.set_second_backup_folder(ctx, folder.as_deref()))
             }

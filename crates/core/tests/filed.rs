@@ -116,6 +116,10 @@ fn a_new_issue_has_its_status_its_owners_its_day_and_its_files_at_once() {
         .map(|file| file.name.as_str())
         .collect();
     assert_eq!(names, ["plan.md", "sketch.png"]);
+    let found = b.store.search("sketch", 10).unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].id, id);
+    assert_eq!(found[0].file, Some(issue.attachments[1].id));
     for (file, sha) in issue.attachments.iter().zip(&hashes) {
         let [version] = &file.versions[..] else {
             panic!("{file:?}")
@@ -413,6 +417,11 @@ fn the_history_shows_no_undo_beside_a_filing() {
     assert_eq!(lines.len(), 7);
     assert_eq!(lines[0].what, "issue.create");
     assert!(lines.iter().all(|line| !line.can_undo), "{lines:?}");
+    assert_eq!(
+        lines[0].why_not.as_deref(),
+        Some("To remove this issue, put it in the trash.")
+    );
+    assert!(lines.iter().all(|line| line.why_not.is_some()));
 }
 
 const HAPPENED: &str = "Something has happened to TST-1 since. Put it into the trash instead: \

@@ -2825,6 +2825,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "comrak",
+ "heck",
  "jiff",
  "nonlinear-core",
  "nonlinear-wire",
@@ -2918,6 +2919,7 @@ dependencies = [
 name = "nonlinear-wire"
 version = "0.1.0"
 dependencies = [
+ "jiff",
  "rand 0.10.5",
  "serde",
  "serde_json",
