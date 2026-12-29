@@ -4,9 +4,10 @@ import type { Trash } from '../../wire/Trash.ts'
 import type { TrashItem } from '../../wire/TrashItem.ts'
 import { counted } from '../said/said.ts'
 
-/** The same thing has the same key as long as it isn't put back. */
-export function keyOf({ kind, id, at }: ShownInTrash): string {
-  return `${kind} ${id} ${String(at)}`
+/** The same thing has the same key as long as it isn't put back. The line of the history that put
+    it there never comes a second time, and its time can. */
+export function keyOf({ kind, id, event }: ShownInTrash): string {
+  return `${kind} ${id} ${String(event)}`
 }
 
 /** What it is called in the list. */

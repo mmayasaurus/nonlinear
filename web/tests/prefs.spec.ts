@@ -950,7 +950,7 @@ test('emptying the trash stays as it is while it removes, sends nothing while no
   await expect(empty.getByRole('checkbox', { checked: true })).toHaveCount(2)
   await settled(page)
   await expect(empty).toBeVisible()
-  expect(await asked(page)).toEqual([`remove file 3, label 4 [${String(-208 * 60_000)},${String(-4 * 24 * 60 * 60_000)}]`])
+  expect(await asked(page)).toEqual(['remove file 3, label 4 [903,904]'])
 
   // Nonlinear goes away after the word was typed: no yes is sent.
   await openStill(page, 'TrashEmpty')
@@ -1342,5 +1342,5 @@ test('a second press closes no question again, sends nothing twice, and ticks no
   await pointAt(page, empty.getByRole('button', { name: 'Remove 1 thing for good' }))
   await twice(page, 30)
   await page.clock.runFor(250)
-  expect(await asked(page)).toEqual([`remove file 3 [${String(-208 * 60_000)}]`])
+  expect(await asked(page)).toEqual(['remove file 3 [903]'])
 })

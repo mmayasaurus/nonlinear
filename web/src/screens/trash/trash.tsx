@@ -213,7 +213,7 @@ function Emptying({ trash, onClose, onRemove, isRemoving, error = null, off }: T
             isDisabled={!isSure || chosen.length === 0}
             isPending={isRemoving}
             onPress={() => {
-              onRemove(chosen.map(({ kind, id, at }) => ({ kind, id, at })))
+              onRemove(chosen.map(({ kind, id, event }) => ({ kind, id, event })))
             }}
             off={off}
           >

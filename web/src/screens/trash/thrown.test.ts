@@ -7,7 +7,7 @@ const nothing: Holds = {
   open_issues: 0, finished_issues: 0, projects: 0, labels: 0, files: 0, versions: 0, comments: 0, facts: 0, messages: 0,
 }
 const item = (more: Partial<TrashItem>, holds: Partial<Holds> = {}): TrashItem => ({
-  kind: 'issue', id: 'TST-16', title: 'A title', by: 'owner', at: 1, on: null, author: null, fact: null, project: null,
+  kind: 'issue', id: 'TST-16', title: 'A title', by: 'owner', at: 1, event: 7, on: null, author: null, fact: null, project: null,
   outside: false, copy_with: [], ...more, holds: { ...nothing, ...holds },
 })
 
@@ -42,7 +42,8 @@ test('an issue is called by its ID too, and a comment stands in quotes', () => {
 })
 
 test('what was put back and thrown away again is another thing', () => {
-  expect(keyOf(item({ at: 1 }))).not.toBe(keyOf(item({ at: 2 })))
+  // The clock can say the same time twice, and the history never has the same line twice.
+  expect(keyOf(item({ at: 1, event: 7 }))).not.toBe(keyOf(item({ at: 1, event: 9 })))
 })
 
 test('who still has what is removed for good is said as it is', () => {
