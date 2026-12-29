@@ -27,21 +27,21 @@
 
 ### The way back for files
 
-Tried on 2026-12-29 in a throwaway repository with git 2.51, against its pages on `update-ref`, `write-tree`, `hash-object`, `gc` and `worktree`. What is decided:
+Tried on 2026-12-29 in a throwaway repository with git 2.51, against its pages on `update-ref`, `write-tree`, `hash-object`, `update-index`, `for-each-ref`, `gc` and `worktree`. The trial's code stayed in the scratch folder; Task 2 does it again as tests. What is decided:
 
 1. **Where.** A state is a commit without a parent, named `refs/nonlinear/states/<folder>/<number>`, in the repository's own git. Stage 3 keeps commits beside it, under `refs/nonlinear/kept/`. By git's page all names under `refs/` are shared by the worktrees of a repository, so a state outlives its worktree. git's own clean-up keeps everything such a name holds: tried with `gc --prune=now`.
 2. **How it is made.** With an index file of our own in the data folder: `ls-files` says what differs, `hash-object -w --no-filters` keeps the exact bytes, then `update-index --index-info`, `write-tree`, `commit-tree`, and `update-ref --stdin` with `create`, which never replaces a name. Every call has `core.hooksPath=/dev/null` and `GIT_OPTIONAL_LOCKS=0`. Tried: the owner's index file, stash, branches, tags and `HEAD` are the same byte for byte, and `git status` says the same. Without the first setting two hooks of the owner's ran (`post-index-change`, `reference-transaction`); with it, none.
 3. **When.** When a chat gets its folder (the first one, in the background), then before each turn and after it. If nothing changed, no new state is made and the turn names the one before.
 4. **What is in it.** Tracked files, new files, and ignored files such as `.env`. Named and left out: an ignored folder with more than 1,000 files, what tools can make again by stage 3's list, and one file over 50 MB. A repository inside it, a submodule or a clone, gets states of its own in its own git at the same moment, and the outer state names them.
-5. **A folder that isn't a repository** gets a store of ours, `states/<folder>.git` beside the data folder, with that folder as its work tree. Nothing is written into the folder. Above 20,000 files or 2 GB it asks first. The home folder and a whole disk never get one.
+5. **A folder that isn't a repository** gets a store of ours, `states/<folder>.git` in the data folder, with that folder as its work tree. Nothing is written into the folder. Above 20,000 files or 2 GB it asks first. The home folder and a whole disk never get one.
 6. **Going back.** First "now" is kept as a state. Then Nonlinear writes each file itself from `cat-file`, and takes away those made since. **It touches only paths whose bytes are in the state of "now".** Everything else is left as it is and named: "Left alone: node_modules, big.mov". No `reset`, `clean`, `checkout`, `stash`, `gc` or `prune`, ever.
 7. **It never touches a commit, a branch, the owner's index or anything on GitHub.** If the agent committed since, the commits stay, and the page says: "Its 2 commits are still there. The files are as before them, so git shows the difference as changes that aren't committed."
 8. **Who changed what.** A file that changed only in turns of this chat, while nobody else worked in the folder, is ticked. One that also changed between turns, or while another chat, a run or the owner worked there, stands apart and isn't ticked, with both texts to look at. It is shown and asked, never guessed.
 9. **Going back can be taken back:** it is the same step, toward the state of "now".
 10. **With the talk.** "Only the files", "Only the talk" or "Both". The talk goes back as a new chat that begins with the words up to there. The old chat stays whole and says where somebody went back. Where a program can branch its own conversation, that is used (a trial for each); else the words are handed over as text.
-11. **How long.** "Never thrown out" at first. When a state is thrown out, its name goes, and git frees the room at its own next clean-up. Nonlinear never runs one. The room is counted for each repository (`rev-list --objects --disk-usage`, without what branches hold) and shown beside its worktrees.
+11. **How long.** "Never thrown out" at first. When a state is thrown out, its name goes (`update-ref -d` with the value it must still have), and git frees the room at its own next clean-up. Nonlinear never runs one. The room is counted for each repository (`rev-list --objects --disk-usage`, without what branches hold) and shown beside its worktrees.
 12. **What others can see, said on the page.** `git log --all` and some git programs list the states. An ordinary push never sends them. `git push --mirror` would. Nonlinear's own push refuses every name under `refs/nonlinear/`.
-13. **How long it takes.** On a busy Mac that twenty helpers shared: 50,000 tracked files, 8 seconds for the first state, 0.3 for a turn in which nothing changed, 1 with 51 changed files. 10,000 new files took 15. So the first is made before the first message. A turn waits for its state for 20 seconds at most, then starts, and the chat says "No way back for this turn: keeping the files took too long." Never silently.
+13. **How long it takes.** On a busy Mac, at a load of 25, in a throwaway repository: 50,000 tracked files, 8 seconds for the first state, 0.3 for a turn in which nothing changed, 1 with 51 changed files. 10,000 new files took 15. So the first is made before the first message. A turn waits for its state for 20 seconds at most, then starts, and the chat says "No way back for this turn: keeping the files took too long." Never silently.
 
 ### What can be set
 
@@ -67,7 +67,7 @@ The first choice is in bold. A number can be any other number, or "Never" or "No
 | What gets a new copy ready | **Ask me for each new line** / Run what the file says | "A line in that file runs on your Mac." | A repository's page, in sight. 14 |
 | Agents write on GitHub as | **You** / A second account of yours / An app of yours | "You open it, and you answer for it." | A repository's page, folded. 18 |
 | Keep what was asked and not found | **Yes** / No | "The list holds what your agents asked." | Finding, folded. 21 |
-| On this page | Agents write at once (as stage 7 has it) / **only for the pages you pick:** Agents suggest here / Only I write here | "A suggestion waits until you look." | A page's menu. 22 |
+| Agents on this page | **Write at once** (as stage 7 decided) / Suggest here / Only I write here | "A suggestion waits until you look." | A page's menu. 22 |
 | A list job | **10 at once, after a try on 3** / a number / No end | "Many starts use a plan quickly." | At the job. 24 |
 | "What would you do next?" by the clock | **Never** / Each morning / a number | "It uses your plan while nobody looks." | The orchestrator's page, folded. 25 |
 | I'm away | **Off** / Until a time | "Your agents go on with their own choice. You read it afterwards." | The menu bar icon, and Crew. 26 |
@@ -87,7 +87,7 @@ Each is decided as recommended. A word changes it.
 
 | | Decided |
 |---|---|
-| 1. The settings list: one list first, or the two final lists at once? | **As approved on 2026-12-28: one list with two groups, which splits into two lists once an area has more than six pages.** That is what `main` builds (`SettingsToday`). The comparison would begin with the final form, so that nothing moves. It is cheap to change today: `SettingsSide` already takes `title`, `other` and `searchGroups`, and has a test for the split form. What it costs: `LiveSettingsSide` and `buildSettingsGroups` learn the three groups of each area, one unit test and one browser test with its pictures change, and `SettingsToday` needs a new drawing, since the final ones show 12 and 9 pages and day one has 3 and 3. Two of the three groups would hold one page or none. And three moves stay either way: `Hooks` goes under AI accounts, your name goes to "Your profile" (9f), the Mac's notices go to "Notices". After the first real use (1b, Task 20) it costs the owner a habit as well. So the rule of Task 28 is the better cure: whatever moves leaves a line at its old place |
+| 1. The settings list: one list first, or the two final lists at once? | **As approved on 2026-12-28: one list with two groups, which splits into two lists once an area has more than six pages.** That is what `main` builds (`SettingsToday`). The comparison would begin with the final form, so that nothing moves. It is cheap to change today: `SettingsSide` already takes `title`, `other` and `searchGroups`, and has a test for the split form. What it costs: `LiveSettingsSide` and `buildSettingsGroups` learn the three groups of each area, one unit test and one browser test change, and `SettingsToday` needs a new drawing, since the final ones show 12 and 9 pages and day one has 3 and 3. Two of the three groups would hold one page or none. And three moves stay either way: `Hooks` goes under AI accounts, your name goes to "Your profile" (9f), the Mac's notices go to "Notices". After the first real use (1b, Task 20) it costs the owner a habit as well. So the rule of Task 28 is the better cure: whatever moves leaves a line at its old place |
 | 2. Are ignored files such as `.env` kept in a state? | Yes. Losing one hurts more than a copy inside the same `.git` folder |
 | 3. How long are states kept? | Never thrown out, with the room in sight |
 | 4. Does work stop while much waits for you? | Not at first. The setup offers 6 |
@@ -277,7 +277,7 @@ last              25 look around, and a watched first run (6a, 9b) · 27 small t
 
 ### Task 16: An idea without a repository
 
-**Files:** Modify: 12b's `runner.rs` and `Pick.tsx`, `states/keep.rs`, `git.rs` (`init`), stage 3's linking. Test: `crates/server/tests/idea_folder.rs`. **Waits for:** Task 2, 12b's Task 12; GitHub for stage 3's Task 5. **Interfaces. Produces:** `Start::Chat` may name a new folder `work/<number>` beside the data folder, or one that the owner picks; `OwnerOp::MakeProject { chat, team, name, from_state: i64 } -> Made { project, folder }`.
+**Files:** Modify: 12b's `runner.rs` and `Pick.tsx`, `states/keep.rs`, `git.rs` (`init`), stage 3's linking. Test: `crates/server/tests/idea_folder.rs`. **Waits for:** Task 2, 12b's Task 12; GitHub for stage 3's Task 5. **Interfaces. Produces:** `Start::Chat` may name the chat's own folder (`chats/<number>`, as stage 12 has it) or one that the owner picks; `OwnerOp::MakeProject { chat, team, name, from_state: i64 } -> Made { project, folder }`.
 
 - [ ] **Step 1: Write the failing tests:** "Work in a new folder" starts an agent there with states from the first turn on; `it_works_for_what_isnt_code` (a table, a comparison); `make_it_a_project_keeps_every_file_and_the_chat`; its first commit is the newest state, after a yes that lists the files; `a_file_that_may_hold_passwords_is_named_first`; "Put it on GitHub, private" is one more press, later, with stage 3; `nothing_is_ever_made_public_by_this`.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "server: begin with an idea and no repository"`
@@ -392,6 +392,12 @@ last              25 look around, and a watched first run (6a, 9b) · 27 small t
 - [ ] **Step 2:** A fresh agent tries to get past the last stop and the look for keys, and to make two chats wake each other. Each find is a test, or a sentence on the page.
 - [ ] **Step 3:** A night with an empty plan: nothing went to a paid key, and nothing was tried more often than its number.
 - [ ] **Step 4 (owner):** Without a manual: let an agent break a throwaway project, put it back, and take that back. Answer one sentence of a long answer. Let an agent ask first. **Commit.** `git commit -m "docs: record what stage 9i proved"`
+
+## Where each idea of the comparison is
+
+- **Its 25 missing ideas, in its order:** 1 in Tasks 2 to 4 · 2 in 7 · 3 in 11 · 4 in 9 · 5 in 5 · 6 in 6 · 7 in 16 · 8 in 19 · 9 in 8 · 10 in 10 · 11 in 12 · 12 in 14 · 13 in 12 · 14 in 13 · 15 in 17 · 16 in 5 · 17 in 15 · 18 in 25 · 19 in 21 · 20 in 18 · 21 in 21 · 22 in 24 · 23 in 20 · 24 in 25 · 25 in 20.
+- **The ten that our plans had, but smaller:** tell me when it is done, going on after a limit, awake while agents work, and keeping at a pull request in 11 · the warning before a cold chat in 7 · what an agent decided without asking, and "I'm away", in 26 · one file that gets every copy ready in 14 · a question in plain words in 5 · drawings and small pages in an answer in 8.
+- **The five that a plan named and nobody built:** a note on the running app in 12 · templates for pages, fields on pages, and "suggest in place of change" in 22 · asking right where you are in 20.
 
 ## Already there
 
