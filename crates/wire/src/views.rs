@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{GoneFile, Ms, PullView};
+use crate::{GoneFile, Ms, NameFolder, PullView};
 
 /// Everything about one issue.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -284,6 +284,11 @@ pub struct AskView {
     pub reported_by: Option<String>,
     /// When the owner last rejected a reported answer to it.
     pub reopened_at: Option<Ms>,
+    /// The question is whether the name in the file of this folder counts. Then it has no issue
+    /// and nobody asked it, as a notice, but it has `choices`, and only the owner answers it, with
+    /// one of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<NameFolder>,
 }
 
 /// What an agent hasn't heard: what became of its questions, and which of its issues have

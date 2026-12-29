@@ -166,6 +166,8 @@ const deeds: Record<string, string> = {
   'pref.set': 'changed a setting',
   'owner.name': 'changed what the agents call you',
   'tokens.count': 'changed whether tokens are counted',
+  'folder.name': 'said whether the name in a folder counts',
+  'folders.ask': 'changed whether you are asked about new folders',
   'draft.set': 'changed a draft',
   'pull.new': 'saw a new pull request',
   'pull.change': 'saw that a pull request has changed',
@@ -258,10 +260,12 @@ const gone = 'What was emptied out of the trash for good can’t be undone.'
 const account = 'A new account can’t be undone. Remove it on the page “AI accounts” instead.'
 const removed = 'A removed account can’t be undone. Add it again on the page “AI accounts”.'
 const hooks = 'Hooks can’t be undone here, because they are in the settings of another program. Add them or take them away on the page “Hooks”.'
+const folder = 'What you said about a folder can’t be undone. Give the folder the other answer instead.'
 const reasons: [RegExp, string][] = [
   [/^(?:claim|ask|check|proof|handoff)\./, wentOn],
   [/^(?:issue|label)\.create$|^(?:comment|attachment|brain|project|team)\.add$/, isNew],
-  [/^pref\.|^backup\.second_folder$/, settings],
+  [/^pref\.|^folders\.ask$|^backup\.second_folder$/, settings],
+  [/^folder\.name$/, folder],
   [/^trash\.empty$/, gone],
   [/^account\.add$/, account],
   [/^account\.remove$/, removed],

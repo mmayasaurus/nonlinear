@@ -355,6 +355,17 @@ fn words(
         "label.join" | "label.unjoin" => {
             label_names(conn, &json!([number("label").or(number("into"))]))?
         }
+        "folder.name" => text("name")
+            .zip(text("folder"))
+            .zip(side["counts"].as_bool())
+            .map(|((name, folder), counts)| {
+                let says = if counts { "yes" } else { "no" };
+                format!("{name} in {}: {says}", in_one_line(&folder))
+            }),
+        "folders.ask" => side["on"].as_bool().map(|on| match on {
+            true => "You are asked about new folders".into(),
+            false => "You aren't asked about new folders".into(),
+        }),
         "tokens.count" => side["on"].as_bool().map(|on| match on {
             true => "Tokens are counted".into(),
             false => "Tokens aren't counted".into(),

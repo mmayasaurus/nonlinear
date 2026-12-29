@@ -1931,6 +1931,7 @@ fn every_column_with_a_text_is_thought_of() {
             "account cleared_in crew_id external_id folder id program program_run run_before
              worktree",
         ),
+        ("name_folders", "folder name name_key repo"),
         // What the owner chose, and what Nonlinear keeps for itself.
         ("prefs", "key value"),
         ("settings", "key value"),
