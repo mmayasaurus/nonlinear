@@ -389,13 +389,32 @@ for (const [what, gone, words] of [
     await gone(page)
     await expect(field(page)).toHaveCount(0)
     await expect(message(page)).toContainText(words)
-    // The rest of the word does nothing: S would open a menu.
-    await page.keyboard.type('ims')
     await expect(page.getByRole('menu')).toHaveCount(0)
     expect(await sent(page)).toEqual([])
     await expect.poll(() => focused(page)).toMatch(/^(TST|OTH)-/)
   })
 }
+
+test('the rest of a word that is typed into the search changes nothing when it closes, also on a slow Mac', async ({ page }) => {
+  // With many issues a new map takes a moment. Until then the box is still there, and gets the focus.
+  await page.addInitScript(() => {
+    const Real = window.Worker
+    window.Worker = class extends Real {
+      override set onmessage(hear: ((this: Worker, event: MessageEvent) => unknown) | null) {
+        this.addEventListener('message', (event) => { setTimeout(() => { hear?.call(this, event) }, 700) })
+      }
+    }
+  })
+  await open(page)
+  await search(page, 'cla')
+  await agent(page, 'TST-19', DONE)
+  await expect(field(page)).toHaveCount(0)
+  await expect.poll(() => focused(page)).toBe('TST-19')
+  await page.keyboard.type('ims')
+  await expect(message(page)).toContainText('TST-19 was finished meanwhile')
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  expect(await sent(page)).toEqual([])
+})
 
 test('when an agent takes the last line, the map says that nothing waits any more', async ({ page }) => {
   await open(page)
@@ -602,9 +621,15 @@ test('as drawn: where the chain goes on out of sight it says how many come, and 
   await expect(page.locator('.map-box:focus .map-step, .react-flow__node:has(.map-box:focus) .map-step')).toHaveText('6')
   const at = await box(page, next).boundingBox()
   expect(at?.x).toBeLessThan(60)
-  // From there all of it is in sight.
-  await expect(goesOn(page)).toHaveCount(1)
   await expect(goesOn(page)).toHaveText('1 more')
+  // Moved back until it is cut off, the box that somebody is at stays a box, and the words hang on
+  // the one before it. The map moves half as far as the wheel.
+  await page.mouse.move(600, 600)
+  await page.mouse.wheel(-2160, 0)
+  await expect(goesOn(page)).toHaveText('6 more')
+  expect(await focused(page)).toBe(next)
+  await expect(box(page, next)).toHaveCSS('opacity', '1')
+  expect((await goesOn(page).boundingBox())?.x).toBeLessThan((await box(page, next).boundingBox())?.x ?? 0)
   // Whoever goes there with the arrows sees the box itself, and never the words instead of it.
   await page.keyboard.press('End')
   for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowLeft')

@@ -6,7 +6,6 @@ import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { useLines } from '../../parts/lines.ts'
 import { useOpenLink } from '../../parts/link.tsx'
-import { restKeys } from '../../parts/hanging.ts'
 import { Popup } from '../../parts/popup.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { toast } from '../../parts/toast.tsx'
@@ -309,20 +308,17 @@ export function IssueMap(props: IssueMapProps) {
   else if (open?.what === 'line' && map && !map.ties.some(({ from: one, to }) => one === open.tie.from && to === open.tie.to)) setOpen(null)
   const pick = open?.what === 'pick' ? open : null
   /** An agent took away the issue that somebody draws a line from, or looks for another one to. */
-  const [missed, setMissed] = useState<{ text: string; hadKeys: boolean } | null>(null)
+  const [missed, setMissed] = useState<{ text: string } | null>(null)
   if (from !== null && !byId.has(from)) {
     setFrom(null)
-    setMissed({ text: goneSaid(from), hadKeys: false })
+    setMissed({ text: goneSaid(from) })
   }
   if (pick && isGone(pick.id)) {
     setOpen(null)
-    setMissed({ text: goneSaid(pick.id), hadKeys: true })
+    setMissed({ text: goneSaid(pick.id) })
   }
-  useLayoutEffect(() => {
-    if (!missed) return
-    // The rest of the word that is typed would go to the next box.
-    if (missed.hadKeys) restKeys()
-    toast({ text: missed.text, wrong: true })
+  useEffect(() => {
+    if (missed) toast({ text: missed.text, wrong: true })
   }, [missed])
   const tieOf = (other: string): Tie => (pick?.how === 'blocks' ? { from: pick.id, to: other } : { from: other, to: pick?.id ?? '' })
 
