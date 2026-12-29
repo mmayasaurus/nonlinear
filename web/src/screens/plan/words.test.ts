@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { known, madeUp } from '../../gallery/made-up.ts'
-import type { DidLine, LiveIssue } from './made-of.ts'
-import { ask, calledIn, changeInWords, foundInWords, goalDraft, goneFrom, intoLine, leadName, newLineOf, noteDraft, offerTitle, oneLine, stateOf, tookInWords, undoOf } from './words.ts'
+import type { DidLine, LiveIssue, RunningPiece, RunState } from './made-of.ts'
+import { ask, calledIn, changeInWords, foundInWords, goalDraft, goneFrom, groupsOf, intoLine, leadName, leadsInWords, newLineOf, newsOf, noteDraft, offerTitle, oneLine, runInWords, stateOf, tookInWords, tryOf, undoOf } from './words.ts'
 
 const issue = (id: string): LiveIssue => {
   const row = madeUp.find((one) => one.id === id)
@@ -120,4 +120,38 @@ test('words whose place has gone are told where they were written', () => {
   expect(newLineOf(goalDraft(4, 'line', 2), 4)).toBeNull()
   expect(newLineOf(goalDraft(4, 'new', 2), 5)).toBeNull()
   expect(oneLine('one\r\n  two\n\nthree')).toBe('one two three')
+})
+
+const running = (issue: string, who: number, state: RunState): RunningPiece => ({ issue, title: issue, status_kind: 'progress', who, model: 'a model', tries: 1, note: null, state, href: '#' })
+
+test('every state of a run has words, and what is loud has a mark or a word of its own', () => {
+  expect(runInWords({ works: { since: 1 } })).toEqual({ words: 'Working', since: 1, color: 'mut' })
+  expect(runInWords({ stuck: { since: 1, says: null } })).toEqual({ words: 'Stuck', since: 1, color: 'stuck' })
+  expect(runInWords({ stuck: { since: 1, says: 'Asked its room for help' } })).toEqual({ words: 'Asked its room for help', color: 'stuck' })
+  expect(runInWords({ being_checked: { since: 1 } }).words).toBe('Being checked')
+  expect(runInWords({ rests: { until: 5 } })).toMatchObject({ words: 'Rests until', until: 5 })
+  expect(runInWords({ rests: { until: null } }).words).toBe('Rests')
+  expect(runInWords('waits_for_merge').words).toBe('Waits for your merge')
+  expect(runInWords({ next: { blocked_by: ['TST-1', 'TST-2'] } }).words).toBe('Blocked by 2 issues')
+  expect(runInWords({ next: { blocked_by: [] } }).words).toBe('Comes next')
+  expect(runInWords({ proven: { at: 1 } })).toMatchObject({ words: 'Proven', at: 1 })
+  expect([1, 2, 3, 4].map(tryOf)).toEqual(['', 'second try', 'third try', '4th try'])
+})
+
+test('the pieces stand by what happens with them, and an empty group isn’t there', () => {
+  const all = [running('TST-1', 1, { proven: { at: 1 } }), running('TST-2', 2, { works: { since: 1 } }), running('TST-3', 3, 'waits_for_merge'), running('TST-4', 1, { next: { blocked_by: [] } })]
+  const said = (pieces: RunningPiece[], state: 'running' | 'paused' = 'running') => groupsOf(pieces, state).map(({ title, sub, pieces: its }) => [title, sub, its.map(({ issue }) => issue).join()])
+  expect(said(all)).toEqual([['Working now', '2 agents, each in its own copy of the code', 'TST-2,TST-3'], ['Next', 'starts by itself', 'TST-4'], ['Done', '', 'TST-1']])
+  // Nothing starts by itself while it is paused.
+  expect(said(all, 'paused')[1]).toEqual(['Next', '', 'TST-4'])
+  expect(said(all.slice(0, 2))).toEqual([['Working now', '1 agent, in its own copy of the code', 'TST-2'], ['Done', '', 'TST-1']])
+})
+
+test('only what has another state now is said', () => {
+  const before = [running('TST-1', 1, { works: { since: 1 } }), running('TST-2', 2, { works: { since: 1 } })]
+  expect(newsOf(before, [running('TST-1', 1, { proven: { at: 9 } }), running('TST-2', 2, { works: { since: 2 } })])).toBe('TST-1: Proven.')
+  expect(newsOf(before, before)).toBe('')
+  expect(newsOf(before, [running('TST-1', 1, { rests: { until: 9 } })])).toBe('TST-1: Rests.')
+  expect(leadsInWords({ name: 'a', start: 'A' }, 'paused')).toBe('A leads this, paused')
+  expect(leadsInWords({ name: 'a', start: 'A' }, 'finished')).toBe('A led this')
 })

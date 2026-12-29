@@ -490,9 +490,126 @@ test('a plan is asked for once, and only for a goal that says what it wants', as
   expect(await did(page)).toEqual(['ask for a plan'])
 })
 
+// ---------------------------------------------------------------- A plan that waits for the yes
+
+const whole = (page: Page) => page.getByRole('list', { name: 'The plan' })
+
+test('a plan says what comes when, who does it and when it is proven, and that nothing has started', async ({ page }) => {
+  await open(page, 'plan')
+  await expect(whole(page).getByRole('heading')).toHaveText(['First', 'Then, side by side 3 agents at once', 'Then when all three are proven', 'Last by somebody who did none of it'])
+  await expect(whole(page).locator('[data-key=import]')).toContainText('Proven when: The count is the same on both sides')
+  await expect(page.getByText('Nothing has started. With your yes agent-e makes these 6 issues and starts agent-b.')).toBeVisible()
+  await expect(page.getByText('It uses your plans, never money. Codex has the least left: 29% of the week.')).toBeVisible()
+  expect(await did(page)).toEqual([])
+})
+
+test('the page starts nobody: its button only brings up the window for the yes, once', async ({ page }) => {
+  await open(page, 'plan', { wait: '1' })
+  await press(page, 'Look at it and start')
+  await page.keyboard.press('Enter')
+  expect(await did(page)).toEqual(['look'])
+  await answer(page, 'The window of the Mac is open already.')
+  await expect(page.getByText('It didn’t open. The window of the Mac is open already.')).toBeVisible()
+  await expect(button(page, 'Look at it and start')).toBeFocused()
+})
+
+test('somebody else does a step: it shows at once, and a no takes it back and says why', async ({ page }) => {
+  await open(page, 'plan', { wait: '1' })
+  const who = page.getByRole('button', { name: /Who does step 2, “Bring the issues over”/ })
+  await who.focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('option', { name: 'agent-d' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(who).toContainText('agent-d')
+  await expect(who).toBeFocused()
+  await answer(page, 'agent-d may not work in this team.')
+  await expect(who).toContainText('agent-c')
+  await expect(whole(page).locator('[data-key=import]')).toContainText('Not changed. agent-d may not work in this team.')
+  expect(await did(page)).toEqual([['who', 'import', 3, 4]])
+})
+
+test('“Add a step” and the menu of a step write into the chat, below what stands there, and send nothing', async ({ page }) => {
+  await open(page, 'plan', { typed: 'Is the copy enough?' })
+  await press(page, 'Add a step')
+  await expect(field(page)).toBeFocused()
+  await expect(field(page)).toHaveValue('Is the copy enough?\nAdd a step: ')
+  await press(page, /^More about step 5/)
+  await page.getByRole('menuitem', { name: 'Leave it out…' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(field(page)).toHaveValue('Is the copy enough?\nAdd a step: \nLeave out step 5, “Compare both sides and list anything missing”.')
+  expect((await did(page)).map((one) => (one as string[])[0])).toEqual(['write', 'write'])
+})
+
+test('the plan changes while a step has the focus: it goes to the next step, not out of the page', async ({ page }) => {
+  await open(page, 'plan')
+  await page.getByRole('button', { name: /Who does step 3/ }).focus()
+  await page.evaluate(() => { window.lead.plan((now) => ({ ...now, version: 2, pieces: now.pieces.filter(({ key }) => key !== 'closed') })) })
+  await expect(whole(page).locator('[data-key=labels]')).toBeFocused()
+  await expect(whole(page).getByRole('heading').nth(1)).toHaveText('Then, side by side 2 agents at once')
+})
+
+// ---------------------------------------------------------------- A plan while it runs
+
+test('a plan that runs says of each piece who does it, on what, and what it does or waits for', async ({ page }) => {
+  await open(page, 'run')
+  await expect(whole(page).getByRole('heading')).toHaveText(['Working now 3 agents, each in its own copy of the code', 'Next starts by itself', 'Done'])
+  const one = (id: string) => whole(page).locator(`[data-key=${id}]`)
+  await expect(one('TST-21')).toHaveText(/TST-21, second try.*agent-c.*GPT-6.3-Astra.*Asked its room for help/)
+  await expect(one('TST-33')).toHaveText(/agent-d.*Working, 6 min/)
+  await expect(one('TST-35')).toHaveText(/Blocked by 3 issues/)
+  await expect(one('TST-40')).toHaveText(/264 issues in the copy.*Proven/)
+  await expect(page.getByText(/^1 of 6 proven, since /)).toBeVisible()
+})
+
+test('a piece that is proven while its link has the focus keeps it, and VoiceOver hears of it', async ({ page }) => {
+  await open(page, 'run')
+  const link = whole(page).getByRole('link', { name: /^Bring over closed and archived issues/ })
+  await link.focus()
+  await page.evaluate(() => { window.lead.pieces((all) => all.map((one) => (one.issue === 'TST-33' ? { ...one, status_kind: 'done', state: { proven: { at: Date.now() } } } : one))) })
+  await expect(page.getByRole('status').filter({ hasText: 'TST-33: Proven.' })).toHaveCount(1)
+  await expect(link).toBeFocused()
+  await expect(page.getByText(/^2 of 6 proven/)).toBeVisible()
+  await expect(whole(page).getByRole('listitem').last()).toContainText('TST-33')
+})
+
+test('“Stop all agents” asks nothing first, goes out once, and both buttons stay in their place', async ({ page }) => {
+  await open(page, 'run', { wait: '1' })
+  const place = await button(page, 'Stop all agents').boundingBox()
+  await press(page, 'Stop all agents')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await answer(page)
+  await expect(page.getByText('agent-e leads this, stopped')).toBeVisible()
+  await expect(button(page, 'Stop all agents')).toBeFocused()
+  await expect(button(page, 'Stop all agents')).toHaveAccessibleDescription('Everything is stopped already')
+  expect(await button(page, 'Stop all agents').boundingBox()).toEqual(place)
+  await page.keyboard.press('Enter')
+  expect(await did(page)).toEqual(['stop all'])
+})
+
+test('a pause can be refused, and then it says so and everything goes on', async ({ page }) => {
+  await open(page, 'run', { wait: '1' })
+  await press(page, 'Pause')
+  await answer(page, 'The database is busy. Try again in a moment.')
+  await expect(page.getByText('Not paused. The database is busy. Try again in a moment.')).toBeVisible()
+  await expect(whole(page).getByRole('heading').nth(1)).toHaveText('Next starts by itself')
+  await press(page, 'Pause')
+  await answer(page)
+  await expect(page.getByText('agent-e leads this, paused')).toBeVisible()
+  await expect(whole(page).getByRole('heading').nth(1)).toHaveText('Next')
+})
+
+test('in the smallest window the plan has the room, and the chat is one press away', async ({ page }) => {
+  await page.setViewportSize(SMALL)
+  await open(page, 'plan')
+  await expect(panel(page)).toBeHidden()
+  await press(page, 'Talk about it')
+  expect(await did(page)).toEqual(['talk'])
+})
+
 // ---------------------------------------------------------------- How all of it looks
 
-const everything = ['board', 'issue', 'offers', 'notes', 'goal']
+const everything = ['board', 'issue', 'offers', 'notes', 'goal', 'plan', 'run']
 for (const show of everything) {
   test(`${show}: nothing keeps anybody out in any theme`, async ({ page }) => {
     test.slow()
@@ -508,7 +625,7 @@ for (const show of everything) {
       await page.setViewportSize(size)
       await open(page, show, { font })
       // The page of an issue has tests of its own, and in a small window the page is out of sight.
-      if (show === 'issue' || size === SMALL) await page.evaluate(() => { document.querySelector<HTMLElement>('.lead-page')?.style.setProperty('display', 'none') })
+      if (show === 'issue' || (show === 'board' && size === SMALL)) await page.evaluate(() => { document.querySelector<HTMLElement>('.lead-page')?.style.setProperty('display', 'none') })
       await expectNothingCutOff(page)
       await expectBigEnough(page)
     }

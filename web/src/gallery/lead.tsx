@@ -11,9 +11,11 @@ import { usualView, type View } from '../screens/issues/view.ts'
 import { AskAbout, Beside } from '../screens/plan/beside.tsx'
 import { ASK_FOR_PLAN, GoalNew, takeLinePlace, takeWishPlace, type UseGoalField } from '../screens/plan/goal-new.tsx'
 import { PlanFrame } from '../screens/plan/frame.tsx'
-import type { BelowAll, GoalView, LiveIssue, NotesView, OfferState } from '../screens/plan/made-of.ts'
+import type { BelowAll, GoalView, LiveIssue, NotesView, OfferState, PlanView, RunningPiece } from '../screens/plan/made-of.ts'
 import { Notes, sayMade } from '../screens/plan/notes.tsx'
-import { askAbout, goToLine, Talk, type LeadChat, type TalkProps } from '../screens/plan/talk.tsx'
+import { PAUSE, PlanRuns, STOP } from '../screens/plan/plan-runs.tsx'
+import { LOOK, PlanWaits, whoPlace } from '../screens/plan/plan-waits.tsx'
+import { askAbout, goToLine, Talk, writeInto, type LeadChat, type TalkProps } from '../screens/plan/talk.tsx'
 import { leadName } from '../screens/plan/words.ts'
 import { useLook } from '../theme/look.ts'
 import type { ChatPage } from '../wire/ChatPage.ts'
@@ -21,7 +23,7 @@ import type { ChatSaid } from '../wire/ChatSaid.ts'
 import { asked as look } from './asked.ts'
 import { accounts, models, more } from './chats-samples.ts'
 import { OneIssue } from './issue.tsx'
-import { FACE, goal as firstGoal, LEAD, leadSamples, live, notes as firstNotes, PROJECT, type LeadSample } from './lead-samples.ts'
+import { began, FACE, goal as firstGoal, LEAD, leadSamples, live, notes as firstNotes, plan as firstPlan, running, PROJECT, type LeadSample } from './lead-samples.ts'
 import { did, useMadeUpDrafts, useServer } from './lead-server.ts'
 import { known, today } from './made-up.ts'
 import './lead.css'
@@ -40,11 +42,13 @@ export interface Others {
   changedSince: () => void
   goal: (by: (now: GoalView) => GoalView) => void
   notes: (by: (now: NotesView) => NotesView) => void
+  plan: (by: (now: PlanView) => PlanView) => void
+  pieces: (by: (now: RunningPiece[]) => RunningPiece[]) => void
 }
 
 /** Everything about a project's orchestrator, with made-up data: `gallery.html?only=lead&show=board`.
     Others: `issue`, and `offers` in a panel that is as wide as a chat, `notes` that become issues,
-    and a `goal` that is being written. `&off=1`, `&wait=1` (nothing is answered before the event `gallery-answer`),
+    a `goal` that is being written, a `plan` that waits for the yes, and one while it `run`s. `&off=1`, `&wait=1` (nothing is answered before the event `gallery-answer`),
     `&closed=1` (the panel is closed at first), `&unnamed=1` (the owner gave it no name). What was
     asked for is in `window.did`. */
 export function LeadScreens() {
@@ -63,6 +67,7 @@ export function LeadScreens() {
 
 const pages: Readonly<Record<string, () => ReactNode>> = {
   issue: () => <BesideIssue />, offers: () => <Offers />, notes: () => <NotesPage />, goal: () => <GoalPage />,
+  plan: () => <PlanPage />, run: () => <RunPage />,
 }
 
 function titleOf(id: string) {
@@ -360,6 +365,63 @@ function GoalPage() {
           onTakeWish={(id) => { did('take wish', id); server.send(takeWishPlace(id), () => { setGoal((now) => ({ ...now, wishes: now.wishes.filter(({ said }) => said !== id) })) }) }}
           onAsk={() => { did('ask for a plan'); server.send(ASK_FOR_PLAN, () => { say('This would ask for a plan') }) }}
           onNotNow={() => { did('not now') }}
+        />
+      </PlanFrame>
+    </>
+  )
+}
+
+/** One more than on the board: whoever checks what the others did. */
+const crew = [...known.crew, { id: 6, name: 'agent-f', family: 'model', portrait: 'skein-red', strengths: '', account: null, teams: [], teams_in_trash: [] }]
+
+function PlanPage() {
+  const { talk, writing, server, off } = useLead(leadSamples.plan)
+  const drafts = useMadeUpDrafts()
+  const [plan, setPlan] = useState(firstPlan)
+  useOthers('plan', setPlan)
+  return (
+    <>
+      <Head page="plan" />
+      <PlanFrame writing={drafts} talk={<Talk {...talk} place={planPlace} />}>
+        <PlanWaits
+          {...{ plan, crew, off, onTalk }}
+          goal={{ ...firstGoal, state: 'waits_for_yes' }}
+          lead={talk.lead}
+          face={FACE}
+          saving={server.saving}
+          onWho={(key, before, to, then) => {
+            did('who', key, before, to)
+            server.send(whoPlace(key), () => { setPlan((now) => ({ ...now, version: now.version + 1, pieces: now.pieces.map((one) => (one.key === key ? { ...one, who: to } : one)) })); then() }, then)
+          }}
+          onWrite={(words) => { did('write', words); writeInto(writing, words); goToLine() }}
+          onLook={() => { did('look'); server.send(LOOK, () => { say('This would open the window of the Mac for your yes') }) }}
+          onNotNow={() => { did('not now') }}
+        />
+      </PlanFrame>
+    </>
+  )
+}
+
+function RunPage() {
+  const { talk, writing, server, off } = useLead(leadSamples.run)
+  const drafts = useMadeUpDrafts()
+  const [pieces, setPieces] = useState(running)
+  const [state, setState] = useState<GoalView['state']>('running')
+  useOthers('pieces', setPieces)
+  return (
+    <>
+      <Head page="plan" />
+      <PlanFrame writing={drafts} talk={<Talk {...talk} place={planPlace} />}>
+        <PlanRuns
+          {...{ pieces, crew, off, onTalk }}
+          goal={{ ...firstGoal, state }}
+          since={began}
+          lead={talk.lead}
+          face={FACE}
+          saving={server.saving}
+          onPause={() => { did('pause'); server.send(PAUSE, () => { setState('paused') }) }}
+          onStop={() => { did('stop all'); server.send(STOP, () => { setState('stopped') }) }}
+          onWrite={(words) => { did('write', words); writeInto(writing, words); goToLine() }}
         />
       </PlanFrame>
     </>

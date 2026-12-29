@@ -1,4 +1,4 @@
-import type { BelowAll, Did, DidLine, FoundInNotes, GoalView, LiveIssue, NotesView, OfferView } from '../screens/plan/made-of.ts'
+import type { BelowAll, Did, DidLine, FoundInNotes, GoalView, LiveIssue, NotesView, OfferView, PieceView, PlanView, RunningPiece, StepLine } from '../screens/plan/made-of.ts'
 import type { AskView } from '../wire/AskView.ts'
 import type { ChatPage } from '../wire/ChatPage.ts'
 import type { ChatSaid } from '../wire/ChatSaid.ts'
@@ -93,6 +93,34 @@ export const goal: GoalView = {
   state: 'draft',
 }
 
+const piece = (key: string, title: string, who: number, means: string, ...after: string[]): PieceView => ({ key, title, who, done_means: [means], after })
+export const plan: PlanView = {
+  goal: 4, version: 1, at_once: 4, costs_money: false, least: { account: 'Codex', left: 29, window: 'the week' },
+  pieces: [
+    piece('copy', 'Save a full copy of the old tracker', 2, 'The copy opens, and has all 264 issues'),
+    piece('import', 'Bring the issues over', 3, 'The count is the same on both sides', 'copy'),
+    piece('closed', 'Bring over closed and archived issues', 4, 'The count is the same on both sides', 'copy'),
+    piece('labels', 'Match labels and people to ours', 1, 'No issue is left without its label', 'copy'),
+    piece('compare', 'Compare both sides and list anything missing', 2, 'A list that is empty, or that you accept', 'import', 'closed', 'labels'),
+    piece('review', 'Review the whole move', 6, 'Nothing open in the review', 'compare'),
+  ],
+}
+/** When the plan that runs was started. */
+export const began = now - 100 * MINUTE
+const runs = (issue: string, title: string, status_kind: string, who: number, model: string, state: RunningPiece['state'], some: Partial<RunningPiece> = {}): RunningPiece => ({
+  issue, title, status_kind, who, model, tries: 1, note: null, state, href: `#${issue}`, ...some,
+})
+export const running: RunningPiece[] = [
+  runs('TST-40', 'Save a full copy of the old tracker', 'done', 2, 'Opus 5.6', { proven: { at: now - 85 * MINUTE } }, { note: '264 issues in the copy' }),
+  runs('TST-21', 'Bring issues over from another tracker', 'progress', 3, 'GPT-6.3-Astra', { stuck: { since: now - 9 * MINUTE, says: 'Asked its room for help' } }, { tries: 2 }),
+  runs('TST-33', 'Bring over closed and archived issues', 'progress', 4, 'Sonnet 5.6', { works: { since: now - 6 * MINUTE } }),
+  runs('TST-34', 'Match labels and people to ours', 'progress', 1, 'Gemma 27B', { works: { since: now - 14 * MINUTE } }),
+  runs('TST-35', 'Compare both sides and list anything missing', 'todo', 2, 'Opus 5.6', { next: { blocked_by: ['TST-21', 'TST-33', 'TST-34'] } }),
+  runs('TST-36', 'Review the whole import', 'todo', 6, 'Opus 5.6', { next: { blocked_by: ['TST-35'] } }, { note: 'by somebody who did none of it' }),
+]
+const step = (key: string, does: StepLine['does'], text: string, minutes: number): StepLine => ({ key, does, text, at: now - minutes * MINUTE, href: `#step-${key}` })
+const maybe: AskView = { ...question, id: 32, question: 'If it still stands there in 15 minutes, shall I give TST-21 to agent-a?', choices: ['Yes, do that', 'Give agent-c longer'] }
+
 export const leadSamples = {
   board: sample(21, CHANGES, [
     { one: you('What is TST-35 waiting for?') },
@@ -133,5 +161,18 @@ export const leadSamples = {
     },
     { one: you(WISH) },
     { one: it('That’s in the goal now, in your words.'), below: { did: [changed(null, change('goal.wish', null, WISH, { issue: null }))] } },
+  ]),
+  plan: sample(26, 'Writing “yes” here starts nothing. The button does.', [
+    { one: you('Move everything out of the old tracker, with nothing lost.') },
+    { one: it('Two things before I plan. Do closed issues come along too? And does the old tracker stay as it is until both sides are compared?') },
+    { one: you('Yes to both.'), below: { steps: [step('read', 'read', 'Read 9 issues and 4 facts', 4)] } },
+    { one: it('Then it is six steps. The plan is beside this. The copy comes first, so that nothing can get lost.') },
+    { one: it('agent-c does the import because it has done two before. Change who does what, or tell me what you’d do otherwise.') },
+  ]),
+  run: sample(27, 'Between messages it uses nothing of your plan.', [
+    { one: it('The copy is there, so the next three can begin.', 80), below: { steps: [step('start', 'started', 'Started agent-c, agent-d and agent-a', 80), step('back', 'sent_back', 'Sent TST-21 back to agent-c', 46)] } },
+    { one: you('Why did you send it back?', 40) },
+    { one: it('agent-c said it was done, but only 212 of the 264 issues had come over. I asked it to count both sides first.', 40), below: { steps: [step('help', 'asked', 'Asked agent-a and agent-d to help agent-c', 9)] } },
+    { one: it('agent-c is stuck again.', 3), below: { asks: [maybe] } },
   ]),
 } satisfies Record<string, LeadSample>

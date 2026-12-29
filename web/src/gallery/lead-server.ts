@@ -29,7 +29,7 @@ const quiet: Sending = { isSaving: false, refused: undefined }
 export function useServer() {
   const [saving, setSaving] = useState<Readonly<Record<string, Sending>>>({})
   const onItsWay = useRef(new Set<string>())
-  const send = useCallback((place: string, then: () => void) => {
+  const send = useCallback((place: string, then: () => void, onNo: () => void = () => undefined) => {
     // As `useSend` of the store: a second one does nothing while the first is on its way.
     if (onItsWay.current.has(place)) return
     onItsWay.current.add(place)
@@ -44,6 +44,7 @@ export function useServer() {
       no: (refused) => {
         onItsWay.current.delete(place)
         tell({ isSaving: false, refused })
+        onNo()
       },
     }
     if (asked.has('wait')) waiting.push(answers)

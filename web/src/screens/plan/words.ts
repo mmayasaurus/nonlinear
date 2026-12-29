@@ -2,7 +2,8 @@ import type { Color } from '../../theme/palettes.ts'
 import { flagWords } from '../../parts/flag-words.ts'
 import { statusName } from '../../icons/marks.tsx'
 import { isLong, pastInWords, whoDid } from '../history/past.ts'
-import type { DidLine, FoundInNotes, GoalView, LiveIssue, OfferView, Orchestrator } from './made-of.ts'
+import type { IconName } from '../../icons/icons.ts'
+import type { DidLine, FoundInNotes, GoalView, LiveIssue, OfferView, Orchestrator, RunningPiece, RunState } from './made-of.ts'
 
 // What these pages say, wherever it is more than a fixed sentence.
 
@@ -158,4 +159,75 @@ export function goneFrom(name: string, offer: number | undefined, goal: GoalView
   if (of === undefined) return null
   if (Number(of) !== goal?.id) return 'in a goal that isn’t being written any more'
   return what === 'line' && !goal.done_means.some((line) => String(line.id) === id) ? 'in a line of “Done means” that was taken away since' : null
+}
+
+// ---------------------------------------------------------------- A plan, and while it runs
+
+export const stepsOf = (count: number) => `${String(count)} ${count === 1 ? 'step' : 'steps'}`
+
+/** What stands above the goal: whose it is, and if it doesn't go on, that. */
+export function leadsInWords({ start }: LeadName, state: GoalView['state']): string {
+  const also: Partial<Record<GoalView['state'], string>> = { paused: ', paused', stopped: ', stopped', waits_for_you: ', and waits for you' }
+  return state === 'finished' ? `${start} led this` : `${start} leads this${also[state] ?? ''}`
+}
+
+const kindOf = (state: RunState) => (typeof state === 'string' ? state : (Object.keys(state)[0] ?? ''))
+
+export interface RunWords {
+  words: string
+  /** How long it has been so. */
+  since?: number
+  /** Until when, or at what time. */
+  until?: number | null
+  at?: number
+  color: Color
+  icon?: IconName
+}
+
+/** What a piece does, or what it waits for. */
+export function runInWords(state: RunState): RunWords {
+  if (state === 'waits_for_merge') return { words: 'Waits for your merge', color: 'ask', icon: 'waiting' }
+  if ('works' in state) return { words: 'Working', since: state.works.since, color: 'mut' }
+  if ('stuck' in state) return state.stuck.says === null ? { words: 'Stuck', since: state.stuck.since, color: 'stuck' } : { words: state.stuck.says, color: 'stuck' }
+  if ('being_checked' in state) return { words: 'Being checked', since: state.being_checked.since, color: 'mut' }
+  if ('rests' in state) return { words: state.rests.until === null ? 'Rests' : 'Rests until', until: state.rests.until, color: 'prog', icon: 'away' }
+  if ('proven' in state) return { words: 'Proven', at: state.proven.at, color: 'done' }
+  const { blocked_by: by } = state.next
+  return by.length === 0 ? { words: 'Comes next', color: 'mut' } : { words: flagWords({ blocked: { by: [...by] } }), color: 'mut', icon: 'blocked' }
+}
+
+/** Which try it is, from the second one on. */
+export function tryOf(tries: number): string {
+  return tries < 2 ? '' : `${['', '', 'second', 'third'][tries] ?? `${String(tries)}th`} try`
+}
+
+export interface RunGroup {
+  title: string
+  sub: string
+  pieces: readonly RunningPiece[]
+}
+
+/** The pieces by what happens with them, each group in the order of the plan. */
+export function groupsOf(pieces: readonly RunningPiece[], goal: GoalView['state']): RunGroup[] {
+  const isNext = ({ state }: RunningPiece) => kindOf(state) === 'next'
+  const isDone = ({ state }: RunningPiece) => kindOf(state) === 'proven'
+  const now = pieces.filter((one) => !isNext(one) && !isDone(one))
+  const agents = new Set(now.map(({ who }) => who)).size
+  return [
+    { title: 'Working now', sub: agents === 1 ? '1 agent, in its own copy of the code' : `${String(agents)} agents, each in its own copy of the code`, pieces: now },
+    { title: 'Next', sub: goal === 'running' ? 'starts by itself' : '', pieces: pieces.filter(isNext) },
+    { title: 'Done', sub: '', pieces: pieces.filter(isDone) },
+  ].filter((group) => group.pieces.length > 0)
+}
+
+/** What has changed, in a sentence for each piece whose state is another one now. */
+export function newsOf(before: readonly RunningPiece[], now: readonly RunningPiece[]): string {
+  return now
+    .flatMap((piece) => {
+      const was = before.find(({ issue }) => issue === piece.issue)
+      if (!was || kindOf(was.state) === kindOf(piece.state)) return []
+      const { words } = runInWords(piece.state)
+      return `${piece.issue}: ${words.replace(/ until$/, '')}.`
+    })
+    .join(' ')
 }
