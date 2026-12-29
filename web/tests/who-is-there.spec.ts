@@ -626,6 +626,16 @@ test('the second half of a double press never sends a second time, nor presses w
 })
 
 test.describe('talk between agents', () => {
+  test('“More options” shows a press that was held back as it shows the focus: inside of its line', async ({ page }) => {
+    await open(page, 'talk')
+    const ring = () => button(page, /^More options/).evaluate((one) => {
+      const { outlineWidth, outlineStyle, outlineOffset } = getComputedStyle(one)
+      return [outlineWidth, outlineStyle, outlineOffset]
+    })
+    await button(page, /^More options/).evaluate((one) => { one.setAttribute('data-press-held', '') })
+    expect(await ring()).toEqual(['2px', 'solid', '-2px'])
+  })
+
   test('a number of one’s own waits while Nonlinear is away', async ({ page }) => {
     await open(page, 'talk')
     await button(page, /More options/).click()
