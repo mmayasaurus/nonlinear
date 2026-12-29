@@ -58,13 +58,16 @@ pub fn join(base: &str, first: &str, second: &str) -> Joined {
         )
     };
     let wrong = unanswered(&now, &joined);
-    if wrong.is_empty() {
+    let doubled = |now: &Side| places::doubled([&sides.base, &sides.first, &sides.second, now]);
+    let spans = doubled(&now);
+    if wrong.is_empty() && spans.is_none() {
         return joined;
     }
     let stretches = Stretches::of(&sides, Posts::Any);
-    if let Some(asked) = stretches.ask_about(&now, &joined, &wrong) {
+    if let Some(asked) = stretches.ask_about(&now, &joined, &wrong, spans) {
         let page = Side::of(&asked.text);
-        if unanswered(&page, &asked).is_empty()
+        if doubled(&page).is_none()
+            && unanswered(&page, &asked).is_empty()
             && check::look([&sides.base, &sides.first, &sides.second], &asked, &page).is_empty()
         {
             return asked;
@@ -73,7 +76,7 @@ pub fn join(base: &str, first: &str, second: &str) -> Joined {
     whole(base, first, second)
 }
 
-/// What the join would save before the independent check of list points.
+/// What the join would save before the independent checks of the four pages.
 pub(super) fn proposal(base: &str, first: &str, second: &str) -> Joined {
     join_if(base, first, second, |sides, joined, now| {
         check::look(sides, joined, now)

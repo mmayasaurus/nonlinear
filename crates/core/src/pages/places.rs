@@ -3,6 +3,7 @@
 //! there is no way to follow that point through the two rewrites.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use super::compare::{Side, label, says};
 use super::join::Place;
@@ -263,6 +264,80 @@ fn check<'t>(pages: [&Side<'t>; 4]) -> Vec<Doubt<'t>> {
     wrong
 }
 
+/// A passage that both writers kept once must not end up in two places.
+/// Look within each piece, including across line breaks in a paragraph.
+pub(super) fn doubled(pages: [&Side; 4]) -> Option<[Range<usize>; 4]> {
+    // For each writer, at least one copy must be in a piece that occurs
+    // more often in the join. Usually those pieces share no runs at all.
+    let mut copies = HashMap::new();
+    for (i, page) in pages[1..].iter().enumerate() {
+        for part in &page.parts {
+            copies.entry(part.words).or_insert([0; 3])[i] += 1;
+        }
+    }
+    let mut extra = [Vec::new(), Vec::new()];
+    for (text, [first, second, now]) in copies {
+        for (i, count) in [first, second].into_iter().enumerate() {
+            if now > count {
+                extra[i].push(text.split_whitespace().collect::<Vec<_>>());
+            }
+        }
+    }
+    extra.sort_by_key(Vec::len);
+    let mut possible = HashSet::new();
+    for words in &extra[0] {
+        possible.extend(words.windows(6));
+    }
+    let mut found = HashMap::new();
+    for words in &extra[1] {
+        for run in words.windows(6) {
+            if !possible.contains(run) {
+                continue;
+            }
+            let mut letters = 0;
+            let mut words = 0;
+            for word in run {
+                let n = word.chars().filter(|c| c.is_alphanumeric()).count();
+                letters += n;
+                words += usize::from(n > 0);
+            }
+            if letters >= 10 && words >= 3 {
+                found.insert(run, [const { Vec::new() }; 4]);
+            }
+        }
+    }
+    let mut words = Vec::new();
+    for (i, page) in pages.iter().enumerate() {
+        if found.is_empty() {
+            return None;
+        }
+        for (at, part) in page.parts.iter().enumerate() {
+            words.clear();
+            words.extend(part.words.split_whitespace());
+            for run in words.windows(6) {
+                if let Some(places) = found.get_mut(run) {
+                    places[i].push(at);
+                }
+            }
+        }
+        found.retain(|_, at| {
+            if i == 3 {
+                at[i].len() > 1
+            } else {
+                at[i].len() == 1
+            }
+        });
+    }
+    let mut spans = pages.map(|page| page.parts.len()..0);
+    for places in found.values() {
+        for (span, at) in spans.iter_mut().zip(places) {
+            span.start = span.start.min(at[0]);
+            span.end = span.end.max(at[at.len() - 1] + 1);
+        }
+    }
+    (!found.is_empty()).then_some(spans)
+}
+
 /// Questions are evidence only for the words actually named on that side.
 /// One occurrence in a question can account for only one missing point.
 pub(super) fn unanswered(pages: [&Side; 4], questions: &[Place]) -> HashSet<String> {
@@ -343,6 +418,30 @@ mod tests {
         for (first, second) in [(a, b), (b, a)] {
             let sides = [base, first, second, page].map(Side::of);
             assert!(!check(sides.each_ref()).is_empty(), "{page}");
+        }
+    }
+
+    #[test]
+    fn a_run_must_be_whole_and_unique_in_each_original() {
+        let once = "one two three four five six";
+        let twice = "one two three\nfour five six and one two three four five six";
+        let pages = [once, once, once, twice].map(Side::of);
+        assert_eq!(doubled(pages.each_ref()), Some([0..1, 0..1, 0..1, 0..1]));
+        for i in 0..3 {
+            for other in [twice, "one two three\n\nfour five six"] {
+                let mut texts = [once, once, once, twice];
+                texts[i] = other;
+                assert!(doubled(texts.map(Side::of).each_ref()).is_none());
+            }
+        }
+        for short in [
+            "one two three four five",
+            "a b c d e f",
+            "longer words ! ! ! !",
+        ] {
+            let both = format!("{short}\n\n{short}");
+            let pages = [short, short, short, &both].map(Side::of);
+            assert!(doubled(pages.each_ref()).is_none());
         }
     }
 

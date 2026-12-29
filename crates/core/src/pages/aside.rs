@@ -164,13 +164,14 @@ impl<'s, 't> Stretches<'s, 't> {
     }
 
     /// The final check has no record of moves. Keep everything outside
-    /// the nearest posts that enclose the points and their headings on
+    /// the nearest posts that enclose the passages or disputed points on
     /// all four pages. Inside, show the first version and ask about both.
     pub fn ask_about(
         &self,
         now: &Side,
         joined: &Joined,
         words: &HashSet<String>,
+        doubled: Option<[std::ops::Range<usize>; 4]>,
     ) -> Option<Joined> {
         let pages = [self.side(BASE), self.side(FIRST), self.side(SECOND), now];
         let mut titles = HashSet::new();
@@ -186,7 +187,7 @@ impl<'s, 't> Stretches<'s, 't> {
                 }
             }
         }
-        let spans = pages.map(|page| {
+        let mut spans = pages.map(|page| {
             let mut heading = None;
             let mut span = page.parts.len()..0;
             for (at, part) in page.parts.iter().enumerate() {
@@ -202,6 +203,12 @@ impl<'s, 't> Stretches<'s, 't> {
             }
             span
         });
+        if let Some(doubled) = doubled {
+            for (span, passage) in spans.iter_mut().zip(doubled) {
+                span.start = span.start.min(passage.start);
+                span.end = span.end.max(passage.end);
+            }
+        }
         let mut once = HashMap::new();
         for (at, part) in now.parts.iter().enumerate() {
             once.entry(plain_ends(part.words))

@@ -1708,3 +1708,35 @@ fn the_oracle_needs_a_question_about_the_tick_that_came_back() {
         assert!(!points_agree(sides, &joined));
     }
 }
+
+/// From a run on GitHub, 29 December: one side cuts a paragraph in two and takes the beginning
+/// to the end of the page, the other one writes elsewhere.
+#[test]
+fn the_beginning_of_a_paragraph_that_moves_is_there_once() {
+    let base = "---\np3: everybody so so 二 it it 👍🏽 until before everybody w3w read\n---\n\nw1w what until 一 agent\nw2w نص what agent read waits page the 👍🏽 waits waits has\n\n## 一 the before was 一 there 請求 before owner was quiet w4w\n\n## says 二 ends w5w ends until claim read after everybody quiet 一 the\n\n## claim 二 w6w read 👍🏽 ends has everybody the quiet 請求 minutes there\n\n<div>\nsays was w7w has so minutes what\n</div>\n\nhas w8w ends was 請求 👍🏽 page claim read agent page was page\n\nw9w claim after so waits 請求 before 請求 until page everybody 二 ends\n\n## before quiet claim after until w10w the 👍🏽 after\n";
+    let first = "---\np3: everybody so so 二 it it 👍🏽 until before everybody w3w w11w read\n---\n\nw1w what until 一 agent\nw2w نص what agent read waits page the 👍🏽 waits waits has\n\n## 一 the before was 一 there 請求 before owner was quiet w4w\n\n## says 二 ends w5w ends until claim read after everybody quiet 一 the\n\n## claim 二 w6w read 👍🏽 ends has everybody the quiet 請求 minutes there\n\n<div>\nsays was w7w has so minutes what\n</div>\n\nhas w8w ends was 請求 👍🏽 page\n\nw13w claim read agent page was page\n\nw9w w12w claim after so waits 請求 before 請求 until page everybody 二 ends\n\n## before quiet claim after until w10w the 👍🏽 after\n";
+    let second = "w14w read waits page the 👍🏽 waits waits has\n\n## 一 the before was 一 there 請求 before owner was quiet w4w\n\n## says 二 ends w5w ends until claim read after everybody quiet 一 the\n\n## claim 二 w6w read 👍🏽 ends has everybody the quiet 請求 minutes there\n\n<div>\nsays was w7w has so minutes what\n</div>\n\nw9w claim after so waits 請求 before 請求 until page everybody 二 ends\n\n## before quiet claim after until w10w the 👍🏽 after\n\nw1w what until 一 agent\nw2w نص what agent\n";
+    for (first, second) in [(first, second), (second, first)] {
+        let joined = join(base, first, second);
+        nothing_lost_doubled_or_mixed([base, first, second], &joined, true);
+    }
+}
+
+#[test]
+fn a_question_about_a_doubled_passage_shows_it_once_on_each_side() {
+    let opening = "one two three four five six";
+    let base = "---\np3: words to take away here.\n---\n\none two three four five six\nmore of this read waits page the 👍🏽 waits waits has\n\n## Middle\n\n## Still here\n\n## Again\n\nBelow.\n\nEnd.\n";
+    let edited = base.replace("away here", "away right here");
+    let split = "new read waits page the 👍🏽 waits waits has\n\n## Middle\n\n## Still here\n\n## Again\n\none two three four five six\nmore of this\n\nBelow.\n\nEnd.\n";
+    let joined = join(base, &edited, split);
+    assert_eq!(joined.text.matches(opening).count(), 1, "{joined:?}");
+    let [place] = joined.places.as_slice() else {
+        panic!("{joined:?}")
+    };
+    for version in [&place.was, &place.first, &place.second] {
+        let text = version.as_deref().unwrap();
+        assert_eq!(text.matches(opening).count(), 1);
+        assert!(!text.contains("Below."));
+    }
+    assert!(joined.text.ends_with("Below.\n\nEnd.\n"));
+}
