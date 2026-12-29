@@ -106,11 +106,19 @@ pub(crate) const NO_SECOND: About = About {
     quiet: Some(7 * DAY),
 };
 
+pub(crate) const NOT_PUT_BACK: About = About {
+    what: "Nonlinear couldn't put back these files from a backup.",
+    advice: "Keep the backup. Check that there's room on the disk and that Nonlinear can write \
+             in the folder \"files\", then back up again.",
+    quiet: Some(DAY),
+};
+
 pub(crate) const NOT_COPIED: About = About {
     what: "Some attached files couldn't be copied into the last backup.",
     advice: "If it's all of them, check that the folder \"files\" in Nonlinear's data folder is \
              there, that it's a real folder and not a link, and that you're allowed to open it. \
-             Everything else is in the backup. If you still have those files, attach them again.",
+             No good copy was found for these files. Look in the folder \"files\" beside the backups \
+             on another disk. If you still have the originals, attach them again.",
     // What is lost stays lost, and the owner has seen which files they are.
     quiet: None,
 };

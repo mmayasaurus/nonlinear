@@ -842,9 +842,9 @@ impl Ready {
         name: Option<&str>,
     ) -> Result<Done, Failed> {
         let all_the_same = || {
-            let mut all = format!("non attach {id} {}", for_a_shell(&path.to_string_lossy()));
-            with_option(&mut all, "--name", name);
-            all + " --anyway"
+            let mut options = String::new();
+            with_option(&mut options, "--name", name);
+            crate::words::attach_line(id, path, &(options + " --anyway"))
         };
         // Where the shift is, and not where this was typed: whoever goes to another folder for
         // one command still works in the first.

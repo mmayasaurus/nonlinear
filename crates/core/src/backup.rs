@@ -360,13 +360,15 @@ impl Store {
         let Some(checked) = crate::backup_make::Checked::open(&snapshot.dir.join(DATABASE)) else {
             return refused(damaged(), check);
         };
-        let first = Made {
+        let mut first = Made {
             snapshot,
             version: checked.version,
             missing: BTreeSet::new(),
+            mend: BTreeSet::new(),
         };
         drop(checked);
-        self.copy_to_choice(&first, None, first.snapshot.at, written, choice, None)?;
+        let at = first.snapshot.at;
+        self.copy_to_choice(&mut first, None, at, written, choice, None)?;
         Ok(first.snapshot)
     }
 
@@ -392,8 +394,8 @@ impl Store {
         meddle: &Meddle,
     ) -> Result<Snapshot, CoreError> {
         let now = self.now();
-        let (made, number, held) = self.begin_backup(now, written)?;
-        self.second_step(&made, number, now, written, meddle)?;
+        let (mut made, number, held) = self.begin_backup(now, written)?;
+        self.second_step(&mut made, number, now, written, meddle)?;
         drop(held);
         // Last of all, so that it holds up neither the copies nor what is told of them.
         if let Some(went) = self.let_go_in_the_first(meddle) {
@@ -469,7 +471,7 @@ impl Store {
     /// last one. Telling waits for the store's writer. Nobody who has that waits
     /// for this lock, so it can't take for ever.
     fn first_step(&self, now: Ms, written: &dyn Fn(&Path)) -> Result<(Made, u64), CoreError> {
-        let made = match self.first_copy(now, written) {
+        let mut made = match self.first_copy(now, written) {
             Ok(made) => made,
             Err(error) => {
                 // Whatever went wrong, it was no fault of the disk then.
@@ -479,6 +481,9 @@ impl Store {
                 return Err(error);
             }
         };
+        if !made.mend.is_empty() && !self.is_going_back() {
+            self.mend_files(&mut made, &self.backups(), false)?;
+        }
         let number = self.running.made.fetch_add(1, Ordering::SeqCst) + 1;
         // If this can't be saved, the next one tries again.
         let _ = self.write(&SYSTEM, "backup.made", &(), |tx| {
@@ -492,7 +497,7 @@ impl Store {
     /// of that and of the attachments.
     fn second_step(
         &self,
-        first: &Made,
+        first: &mut Made,
         number: u64,
         now: Ms,
         written: &dyn Fn(&Path),
@@ -507,7 +512,7 @@ impl Store {
 
     fn copy_to_choice(
         &self,
-        first: &Made,
+        first: &mut Made,
         number: Option<u64>,
         now: Ms,
         written: &dyn Fn(&Path),
@@ -544,6 +549,13 @@ impl Store {
             return Ok(());
         }
         if let Second::Copied(made) = &second {
+            if !first.missing.is_empty() {
+                // A failed copy can reveal damage even when the length was right.
+                first
+                    .mend
+                    .extend(first.missing.difference(&made.missing).cloned());
+                self.mend_files(first, top, true)?;
+            }
             // A partial copy keeps the mark until its notice is saved.
             let finished = number.is_none() && made.missing.is_empty();
             let _ = self.note_second_copy(&choice, made.snapshot.at, finished);
@@ -661,6 +673,7 @@ impl Store {
         make_folder(self.dir(), &top)?;
         let order = Order {
             top: &top,
+            live: Some(self.dir()),
             now,
             // What was set aside there comes back first. A new copy beside it would keep the
             // content twice, for as long as anybody needs it.
@@ -697,8 +710,12 @@ impl Store {
             }
             _ => return Second::Failed(CoreError::Invalid(UNREACHABLE.text())),
         }
+        // If this could be the only copy, check it even outside its turn.
+        let mut doubted = self.read(Lacking::of).unwrap_or_default().all();
+        doubted.extend(first.missing.iter().cloned());
         let order = Order {
             top,
+            live: None,
             now,
             version: first.version,
             // The first copy just looked in vain for the ones it lacks.
@@ -707,7 +724,7 @@ impl Store {
                 let taken = take_back(top, sha, &self.running.known);
                 Ok(taken || (!first.missing.contains(sha) && self.fetch_for_second(top, sha)?))
             },
-            doubted: &self.read(Lacking::of).unwrap_or_default().all(),
+            doubted: &doubted,
             // What it is copied from goes by its path in the data folder.
             may_count: &|| self.still_in_place(),
         };
@@ -785,7 +802,7 @@ impl Store {
             // Only the newest backup of this data can speak for its files.
             // A copy from before going back has no number in this run.
             if number == Some(self.running.made.load(Ordering::SeqCst)) {
-                tell_of_files(tx, &first.missing, missing_there)?;
+                tell_of_files(tx, first, missing_there)?;
             }
             if number.is_none() {
                 let backup = time_and_number(&first.snapshot);

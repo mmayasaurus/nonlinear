@@ -34,6 +34,9 @@ fn a_damaged_database_is_told_with_what_people_can_do() {
             (false, false) => "there is nothing to go back to that Nonlinear can find: no backup, ",
         };
         assert!(then.starts_with(otherwise), "{what}");
+        if said.contains("nonlinear.db from the newest backup") {
+            assert!(said.contains("folder \"files\""), "{what}");
+        }
         assert!(!said.contains("restore"), "{what}");
         assert_eq!(said.contains("READ ME.txt"), copy && explained, "{what}");
         assert_eq!(
@@ -52,4 +55,10 @@ fn a_damaged_database_is_told_with_what_people_can_do() {
         assert_eq!(elsewhere, !backup && (explained || !copy), "{what}");
         assert!(said.ends_with('.') && !said.contains(".."), "{what}");
     }
+}
+
+#[test]
+fn the_other_advice_about_a_backup_names_the_files_too() {
+    assert!(crate::error::WRONG_WORD.contains("beside the backups"));
+    assert!(super::NOT_COPIED.advice.contains("beside the backups"));
 }

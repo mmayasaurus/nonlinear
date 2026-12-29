@@ -255,7 +255,7 @@ fn of_another_database(
     changed.map(Some).map_err(|error| write_failed(dir, error))
 }
 
-fn is_named(conn: &Connection, sha: &str) -> rusqlite::Result<bool> {
+pub(crate) fn is_named(conn: &Connection, sha: &str) -> rusqlite::Result<bool> {
     conn.query_row(&format!("SELECT {IS_NAMED}"), [sha], |r| r.get(0))
 }
 

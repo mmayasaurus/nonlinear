@@ -67,7 +67,7 @@ fn what_the_help_hides_is_taken_and_not_shown() {
     for hidden in ["type", "status", "owner", "done_means", "proof"] {
         assert!(shown.get(hidden).is_none(), "{shown}");
         let typed = edit.typed(given(json!({ "id": "TST-1", hidden: "x" })), None);
-        assert!(typed.unwrap().line.contains("=x"), "{hidden}");
+        assert!(typed.unwrap().line.unwrap().contains("=x"), "{hidden}");
     }
     let Err(why) = edit.typed(given(json!({ "id": "TST-1", "colour": "red" })), None) else {
         panic!("a colour");
@@ -132,7 +132,7 @@ fn the_line_is_what_a_shell_would_need() {
         None,
     );
     assert_eq!(
-        typed.unwrap().line,
+        typed.unwrap().line.unwrap(),
         "non ask '--choice=A b' '--choice=C' '--pick=C' TST-1 'What'\\''s next?'"
     );
 }
@@ -140,7 +140,7 @@ fn the_line_is_what_a_shell_would_need() {
 #[test]
 fn a_text_that_looks_like_an_option_goes_behind_dashes_in_the_line() {
     let typed = tool("comment").typed(given(json!({ "id": "TST-1", "text": "--json" })), None);
-    assert_eq!(typed.unwrap().line, "non comment -- TST-1 --json");
+    assert_eq!(typed.unwrap().line.unwrap(), "non comment -- TST-1 --json");
 }
 
 #[test]

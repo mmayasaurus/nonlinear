@@ -933,6 +933,20 @@ fn a_file_that_is_too_long_is_to_be_attached() {
         let words = ["create", "A new one", "--description-file", name];
         assert_eq!(a.fails(1, &words), way("ABC-12"));
     }
+    fs::write(a.folder.join("-dash.md"), "x".repeat(2_000_001)).unwrap();
+    let why = a.fails(
+        1,
+        &[
+            "edit",
+            &id,
+            "--seen",
+            &number,
+            "--description-file=-dash.md",
+        ],
+    );
+    let line = why.trim().split_once("Attach it: ").unwrap().1;
+    assert_eq!(line, "non attach TST-1 -- -dash.md");
+    a.does(&line.split_whitespace().skip(1).collect::<Vec<_>>());
     // The longest that fits, of letters that take two bytes each.
     fs::write(a.folder.join("fits.md"), "é".repeat(2_000_000)).unwrap();
     a.does(&[

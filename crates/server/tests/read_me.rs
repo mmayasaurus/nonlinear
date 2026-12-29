@@ -832,6 +832,7 @@ fn attached_files_that_are_gone_are_beside_the_backups() {
          it goes on. If an attached file is missing after that, look into the folder \"backups\": the folder \"files\" in there has the attached files.",
     );
     says("whose name begins with nonlinear-backup-");
+    says("The next backup looks for missing files there and puts back good copies.");
     let place = Place::new();
     let mut server = Running::start(&place.top);
     server.is_quiet();

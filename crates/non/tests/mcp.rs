@@ -262,6 +262,8 @@ fn an_agent_changes_its_issue_as_with_the_command() {
             json!({ "status": "Done" }),
             "Only the owner sets a status by hand. ",
         ),
+        (json!({ "done_means": ["one", "two"] }), "Only the owner "),
+        (json!({ "owner": ["agent-a"] }), "Only the owner "),
         (
             json!({ "description_file": "x" }),
             "`edit` takes no `description_file`.",
@@ -523,6 +525,28 @@ fn in_claude_code_nothing_is_changed_without_a_word_about_the_conversation() {
     claude
         .with("CLAUDE_CODE_SESSION_ID", "run-2")
         .does(&["claim", &id]);
+}
+
+#[test]
+fn a_dash_in_an_option_is_never_offered_as_a_command_to_type() {
+    let team = Team::new();
+    let a = team
+        .agent("agent-a")
+        .with("CLAUDE_CODE_SESSION_ID", "run-1");
+    let mut mcp = Mcp::start(&a);
+    for (name, given) in [
+        ("edit", json!({"id": "TST-1", "desc": "-", "seen": 1})),
+        ("edit", json!({"id": "TST-1", "title": "-", "seen": 1})),
+        ("create", json!({"title": "One", "desc": "-"})),
+    ] {
+        let said = mcp.fails(name, given);
+        assert!(
+            !said.contains("=-") && said.contains("standard input"),
+            "{said}"
+        );
+    }
+    let said = mcp.fails("comment", json!({"id": "TST-1", "text": "-"}));
+    assert!(said.contains("non comment -- TST-1 -"), "{said}");
 }
 
 /// The other window works on, and what is meant for it isn't used up.

@@ -115,6 +115,14 @@ fn a_file_from_elsewhere_needs_a_word_and_is_written_down() {
         added(&team, &id),
         [format!("what I saw.png{}", from(&shot))]
     );
+    symlink(&shot, a.folder.join("-notes.txt")).unwrap();
+    let why = a.fails(
+        1,
+        &["attach", &id, "--name", "other.txt", "--", "-notes.txt"],
+    );
+    let (_, line) = why.lines().last().unwrap().split_once(": ").unwrap();
+    assert!(line.ends_with("-- -notes.txt"), "{line}");
+    a.types(line);
     // In JSON it says as much.
     let (code, value) = a.json(&["attach", &id, text(&beside)]);
     assert_eq!((code, &value["error"]["stand_down"]), (1, &Value::Null));

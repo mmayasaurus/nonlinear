@@ -112,7 +112,8 @@ again.
 If you took nonlinear.db from a folder in here, do that only if the folder
 "files" is gone from the data folder, or empty. If it isn't, leave it where it
 is: it may have newer files that no backup has. What is missing then may still
-be in "backups". Leave that there too: Nonlinear can't put the two together yet.
+be in "backups". Leave that there too. The next backup looks for missing
+files there and puts back good copies.
 
 With a nonlinear.db from a folder in here, Nonlinear goes on without a notice as
 if nothing had happened since then: agents that you have retired can be back,

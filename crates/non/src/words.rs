@@ -80,6 +80,17 @@ pub(crate) fn with_option(command: &mut String, name: &str, value: Option<&str>)
     }
 }
 
+/// Options must come before the -- that protects a file name beginning with a dash.
+pub(crate) fn attach_line(id: &str, path: &std::path::Path, options: &str) -> String {
+    let path = path.to_string_lossy();
+    let file = for_a_shell(&path);
+    if path.starts_with('-') {
+        format!("non attach {id}{options} -- {file}")
+    } else {
+        format!("non attach {id} {file}{options}")
+    }
+}
+
 pub(crate) fn whoami(show: &Show, me: Me) -> String {
     let owner = me
         .owner_name

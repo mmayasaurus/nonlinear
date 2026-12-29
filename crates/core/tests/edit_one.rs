@@ -228,13 +228,17 @@ fn a_tie_goes_back_also_if_the_other_issue_is_in_the_trash() {
             let undone = undo(put[0]).unwrap();
             assert_eq!(row_count(&b), 0, "{kind}, {gone}");
             // And there again, which is the other direction.
-            undo(undone.events[0]).unwrap();
+            let again = undo(undone.events[0]).unwrap();
+            let wait = format!("until {gone} is out of the trash");
+            assert!(again.message.contains(&wait), "{}", again.message);
+            assert!(!undone.message.contains(&wait));
             assert_eq!(row_count(&b), 1, "{kind}, {gone}");
             trash(gone, "NULL");
 
             let off = b.store.unrelate(&owner_ctx(), &one, kind, &two).unwrap();
             trash(gone, "1");
-            undo(off[0]).unwrap();
+            let again = undo(off[0]).unwrap();
+            assert!(again.message.contains(&wait), "{}", again.message);
             trash(gone, "NULL");
             let links = view(&b, &one).links;
             assert_eq!(links.len(), 1, "{kind}, {gone}");

@@ -26,6 +26,8 @@ pub(crate) const DATABASE: &str = "nonlinear.db";
 pub(crate) struct Order<'a> {
     /// The backup folder it goes in.
     pub top: &'a Path,
+    /// Only the first copy looks at the live files.
+    pub live: Option<&'a Path>,
     pub now: Ms,
     /// The version its database has to have.
     pub version: i64,
@@ -44,6 +46,8 @@ pub(crate) struct Made {
     pub version: i64,
     /// The hashes of the attachments that couldn't be copied.
     pub missing: BTreeSet<String>,
+    /// Live files to look for once the backup counts.
+    pub mend: BTreeSet<String>,
 }
 
 /// Makes a snapshot. `write` fills a new, empty file with the database, and
@@ -69,7 +73,8 @@ pub(crate) fn make(
         .mode(0o700)
         .create(&partial)
         .map_err(|error| write_failed(top, error))?;
-    let made = fill(order, &partial, write, written).and_then(|made| {
+    let mut mend = BTreeSet::new();
+    let made = fill(order, &partial, write, written, &mut mend).and_then(|made| {
         (order.may_count)()?;
         rename_in(top, &partial, &dir).map_err(|error| write_failed(top, error))?;
         Ok(made)
@@ -83,6 +88,7 @@ pub(crate) fn make(
         snapshot: Snapshot { at, dir, bytes },
         version: order.version,
         missing,
+        mend,
     })
 }
 
@@ -93,6 +99,7 @@ fn fill(
     partial: &Path,
     write: impl FnOnce(&Path) -> Result<(), CoreError>,
     written: &dyn Fn(&Path),
+    mend: &mut BTreeSet<String>,
 ) -> Result<(u64, BTreeSet<String>), CoreError> {
     let failed = |error| write_failed(order.top, error);
     let db = partial.join(DATABASE);
@@ -102,7 +109,7 @@ fn fill(
     let copy = Checked::open(&db)
         .filter(|copy| copy.version == order.version)
         .ok_or_else(damaged)?;
-    let missing = copy_files(copy.files().map_err(|_| damaged())?, order)?;
+    let missing = copy_files(copy.files().map_err(|_| damaged())?, order, mend)?;
     File::open(partial)
         .and_then(|folder| wait_for_the_disk(&folder))
         .map_err(failed)?;

@@ -59,7 +59,7 @@ struct FlagThen {
     flagged_at: Ms,
 }
 
-/// What was seen of a group of labels, and how many things would lose a label of it.
+/// What was seen of a group, including the mark of who would lose which labels.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct GroupSeen {
@@ -69,6 +69,7 @@ pub(crate) struct GroupSeen {
     group: Option<String>,
     pub issues: u64,
     pub projects: u64,
+    pub mark: Option<String>,
 }
 
 impl GroupSeen {

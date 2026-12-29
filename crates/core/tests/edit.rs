@@ -1904,10 +1904,15 @@ fn another_parent_and_a_lost_label_are_changes_of_the_issue() {
         set(&b, &id, Field::Labels, json!(null), add(json!([worn]))).unwrap();
     }
     b.clock.advance(60_000);
-    pick_one(
-        json!({ "pick_one": false, "issues": 1, "projects": 0 }),
+    let seen = changed(change_it(
+        &b,
+        What::Label(big),
+        Field::PickOne,
+        json!(false),
         json!(true),
-    );
+    ))
+    .2;
+    pick_one(seen, json!(true));
     assert_eq!(updated(), start + 120_000);
 }
 

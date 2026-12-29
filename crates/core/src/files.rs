@@ -119,9 +119,7 @@ impl Store {
         if self.read(|conn| recorded(conn, &saved))? {
             return Ok(None);
         }
-        let file = File::open(&saved.path).map_err(|_| cant_look(self.dir()))?;
-        let (sha, size) = copy_and_hash(self.dir(), file, &mut io::sink(), u64::MAX)?;
-        Ok((sha == saved.sha).then_some(size))
+        saved.checked_size(self.dir())
     }
 
     /// The hash of every file that is attached somewhere, with each name that it has there.
@@ -201,7 +199,25 @@ impl Store {
 
     /// Where the saved file with this hash is.
     pub fn blob_path(&self, sha: &str) -> Result<PathBuf, CoreError> {
-        Ok(saved(self.dir(), sha)?.path)
+        match saved(self.dir(), sha) {
+            Ok(saved) if saved.checked_size(self.dir())?.is_some() => Ok(saved.path),
+            Ok(_) => Err(CoreError::Invalid(
+                "This file is damaged. The next backup will look for a good copy. \
+                 Tell the owner if the file is still damaged then."
+                    .into(),
+            )),
+            Err(CoreError::NotFound(_))
+                if self
+                    .read(|conn| Ok(crate::sent::is_named(conn, &sha.to_ascii_lowercase())?))? =>
+            {
+                Err(CoreError::NotFound(
+                    "This file is missing from the data folder. The next backup will look for a \
+                 good copy. Tell the owner if the file is still missing then."
+                        .into(),
+                ))
+            }
+            Err(error) => Err(error),
+        }
     }
 }
 
@@ -263,6 +279,14 @@ struct Saved {
     sha: String,
     size: u64,
     path: PathBuf,
+}
+
+impl Saved {
+    fn checked_size(&self, dir: &Path) -> Result<Option<u64>, CoreError> {
+        let file = File::open(&self.path).map_err(|_| cant_look(dir))?;
+        let (sha, size) = copy_and_hash(dir, file, &mut io::sink(), u64::MAX)?;
+        Ok((sha == self.sha).then_some(size))
+    }
 }
 
 /// Where the file with a hash belongs: in a folder for its first two characters,
@@ -412,18 +436,60 @@ fn save(
 /// comes from. If the folder there can't be looked into, or is a link, that goes
 /// for all of its files.
 pub(crate) fn copy_kept(from: &Path, to: &Path, sha: &str) -> Result<bool, CoreError> {
-    let Ok(source) = saved(from, sha) else {
+    let Some(copy) = checked_copy(from, to, sha)? else {
         return Ok(false);
     };
+    finish(to, copy, &sha.to_ascii_lowercase())?;
+    Ok(true)
+}
+
+/// A replacement is checked before anything happens to the old file.
+pub(crate) fn checked_copy(
+    from: &Path,
+    to: &Path,
+    sha: &str,
+) -> Result<Option<NamedTempFile>, CoreError> {
+    let Ok(source) = saved(from, sha) else {
+        return Ok(None);
+    };
     let Ok(file) = File::open(&source.path) else {
-        return Ok(false);
+        return Ok(None);
     };
     let (copy, found, _) = unfinished(to, UntilTrouble(file), u64::MAX)?;
     if found != source.sha {
-        return Ok(false);
+        return Ok(None);
     }
-    finish(to, copy, &found)?;
-    Ok(true)
+    Ok(Some(copy))
+}
+
+impl Store {
+    /// Keep a damaged file under another name before the good copy takes its place.
+    /// If that cannot be done, leave it where it is. Never follow or replace a link.
+    pub(crate) fn put_file_back(&self, copy: NamedTempFile, sha: &str) -> Result<bool, CoreError> {
+        let dir = self.dir();
+        let failed = |error| write_failed(dir, error);
+        let _alone = self.naming.lock().unwrap_or_else(PoisonError::into_inner);
+        if !self.is_in_place() || self.is_going_back() {
+            return Err(cant_look(dir));
+        }
+        let (folder, path) = place(dir, sha);
+        make_folder(dir, &folder)?;
+        let old = look(dir, &path)?;
+        if let Some(found) = &old {
+            if !found.is_file() {
+                return Err(cant_look(dir));
+            }
+            let aside = dir.join("files/damaged");
+            make_folder(dir, &aside)?;
+            let name = format!("{sha}-{}", crate::backup_make::random_ending()?);
+            fs::hard_link(&path, aside.join(name)).map_err(failed)?;
+            sync_folder(&aside)
+                .and_then(|()| sync_folder(&dir.join("files")))
+                .map_err(failed)?;
+        }
+        finish(dir, copy, sha)?;
+        Ok(old.is_some())
+    }
 }
 
 /// Where the files in a folder have the one with this hash, if they do. No link
@@ -441,13 +507,9 @@ pub(crate) fn is_kept(dir: &Path, sha: &str, size: u64) -> bool {
 /// Whether the files in a folder have one with this hash, and what is in it still
 /// fits. Reads all of it.
 pub(crate) fn is_whole(dir: &Path, sha: &str) -> bool {
-    let Some(saved) = saved(dir, sha).ok() else {
-        return false;
-    };
-    File::open(&saved.path)
-        .ok()
-        .and_then(|file| copy_and_hash(dir, file, &mut io::sink(), u64::MAX).ok())
-        .is_some_and(|(found, _)| found == saved.sha)
+    saved(dir, sha)
+        .and_then(|file| file.checked_size(dir))
+        .is_ok_and(|size| size.is_some())
 }
 
 /// Ends where reading fails. The hash then shows that not all of it came, and

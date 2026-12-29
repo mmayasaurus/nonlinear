@@ -6,9 +6,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use nonlinear_wire::name_key;
+use nonlinear_wire::{hex, name_key};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::edit::{Purpose, nobody_knows};
 use crate::edit_events::Said;
@@ -262,7 +263,7 @@ pub(crate) fn tidied(field: Field, to: &Value) -> Result<Option<Value>, CoreErro
 }
 
 /// What is there, if that is something else than the asker saw. For a change that lets
-/// things lose a label, that is also how many do: whoever asks has to know it.
+/// things lose a label, a yes belongs only to those things and those labels.
 pub(crate) fn not_as_seen(
     tx: &Tx,
     label: &Thing,
@@ -300,19 +301,31 @@ pub(crate) fn not_as_seen(
         },
         _ => Losing::new(),
     };
-    let projects = losing.keys().filter(|on| matches!(on, On::Project(_)));
-    let projects = projects.count();
-    let issues = losing.len() - projects;
-    let (seen, issues_seen, projects_seen) = match object::<GroupSeen>(from) {
-        Some(seen) => (seen.value(*field), seen.issues, seen.projects),
-        None => (from.clone(), 0, 0),
-    };
-    let knows = issues as u64 <= issues_seen && projects as u64 <= projects_seen;
-    if seen == now && knows {
-        return Ok(None);
-    }
+    let seen = object::<GroupSeen>(from);
+    let value = seen
+        .as_ref()
+        .map_or_else(|| from.clone(), |seen| seen.value(*field));
     if losing.is_empty() {
-        return Ok(Some(now));
+        return Ok((value != now).then_some(now));
+    }
+    let projects = losing
+        .keys()
+        .filter(|on| matches!(on, On::Project(_)))
+        .count();
+    let issues = losing.len() - projects;
+    // The same counts can mean another issue, or another label on it. The map
+    // puts issues and projects in a fixed order, each with the labels coming off.
+    let losses: Vec<_> = losing.iter().collect();
+    let said = json!([label.id, field, wanted, losses]).to_string();
+    let mark = hex(&Sha256::digest(said)[..8]);
+    if value == now
+        && seen.is_some_and(|seen| {
+            seen.mark.as_deref() == Some(&mark)
+                && seen.issues == issues as u64
+                && seen.projects == projects as u64
+        })
+    {
+        return Ok(None);
     }
     let name = if *field == Field::Group {
         "group"
@@ -320,7 +333,7 @@ pub(crate) fn not_as_seen(
         "pick_one"
     };
     Ok(Some(
-        json!({ name: now, "issues": issues, "projects": projects }),
+        json!({ name: now, "issues": issues, "projects": projects, "mark": mark }),
     ))
 }
 

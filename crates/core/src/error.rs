@@ -255,7 +255,8 @@ const DAMAGED: &str = "The database file is damaged, so nothing was saved. Stop 
 pub(crate) const WRONG_WORD: &str = "Nonlinear can't find its keys in the Mac's Keychain, because \
      the word for that in the database was changed. No key was read or kept. To put it right, stop \
      Nonlinear, move every file whose name begins with nonlinear.db out of its data folder, keep \
-     them, and put a copy of nonlinear.db from a backup from before that in their place.";
+     them, and put a copy of nonlinear.db from a backup from before that in their place. \
+     If the folder \"files\" is missing too, copy it from beside the backups.";
 
 /// The live database is no longer in order.
 pub(crate) fn damaged() -> CoreError {
@@ -305,7 +306,8 @@ pub(crate) fn go_on_from(there: ToGoBackTo) -> String {
         format!(
             "take what was created last (not by a backup's name, the time in there is UTC): what \
              is in the newest folder in before-start, or nonlinear.db from the newest backup in \
-             {backups}. WHAT TO DO in before-start/READ ME.txt says how."
+             {backups}. WHAT TO DO in before-start/READ ME.txt says how. If you use a backup \
+             and the folder \"files\" is missing too, copy it from beside the backups."
         )
     } else if there.backup {
         let go_back = by_hand(

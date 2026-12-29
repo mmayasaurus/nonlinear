@@ -370,7 +370,7 @@ fn asked(
             let folder = there(folder.or_else(started_in).unwrap_or_default())?;
             let (place, run) = place::of_a_tool(&folder)?;
             if run == Run::NotKnown && is_about_who_asks(command) {
-                return Err(which_conversation(&typed.line));
+                return Err(which_conversation(typed.line.as_deref()));
             }
             // If the hook is there, this call's word went with another one's, or got lost. So
             // nobody knows whose it is either, unless the agent says the folder.
@@ -407,7 +407,7 @@ fn asked(
     } = ready.answer(command);
     if kept_out && run == Run::MayBeOld {
         // What the server says goes for another run, and this may be the same one.
-        return Err(which_conversation(&typed.line));
+        return Err(which_conversation(typed.line.as_deref()));
     }
     if let Some(only_reads) = only_reads {
         text.insert_str(0, &format!("{only_reads}\n"));
@@ -464,10 +464,15 @@ fn started_in() -> Option<PathBuf> {
 /// nothing when another one begins. A change under an old name would be refused as another
 /// run's, and one without a name would keep the agent's own commands out from then on. A
 /// look at what is somebody's own would show another run's, and use up what is new for it.
-fn which_conversation(line: &str) -> Failed {
+fn which_conversation(line: Option<&str>) -> Failed {
+    let next = match line {
+        Some(line) => format!("Type it as a command instead, in the folder you work in:\n{line}"),
+        None => "Use the tool for a text that is just a dash. In a command that option would \
+                 read standard input."
+            .into(),
+    };
     Failed::new(format!(
-        "This tool can't tell which conversation you're in, so nothing was done. Type it as a \
-         command instead, in the folder you work in:\n{line}\nIf this comes each time, tell the \
+        "This tool can't tell which conversation you're in, so nothing was done. {next}\nIf this comes each time, tell the \
          owner. A hook in the settings of your program makes the tools work, and it isn't there or \
          doesn't arrive. For Claude Code it is shown by: non hooks show --program claude\nFor \
          Codex: non hooks show --program codex\nIt needs this server to be called \"{SERVER}\"."

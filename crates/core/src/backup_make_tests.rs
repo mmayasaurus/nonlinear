@@ -14,6 +14,7 @@ fn a_backup_folder_that_is_gone_is_never_made() {
     let top = disk.path().join("disk/nonlinear-backup-0123abcd");
     let order = Order {
         top: &top,
+        live: None,
         now: 0,
         version: 1,
         fetch: &|_| panic!("nothing to copy into"),

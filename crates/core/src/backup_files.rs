@@ -9,10 +9,11 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::backup_make::Order;
-use crate::backup_notices::{NOT_COPIED, over, raise, works_again};
+use crate::asks::add_notice;
+use crate::backup_make::{Made, Order};
+use crate::backup_notices::{NOT_COPIED, NOT_PUT_BACK, over, raise, works_again};
 use crate::brief::shown_safely;
-use crate::files::{StoredFile, copy_kept, file_of_chat, is_kept, is_whole};
+use crate::files::{StoredFile, checked_copy, copy_kept, file_of_chat, is_kept, is_whole};
 use crate::issues::{quoted, quoted_from};
 use crate::views::file_is_outside;
 use crate::{CoreError, Ms, Store, Tx};
@@ -29,34 +30,33 @@ const NAMED: usize = 10;
 pub(crate) fn copy_files(
     files: Vec<StoredFile>,
     order: &Order,
+    mend: &mut BTreeSet<String>,
 ) -> Result<BTreeSet<String>, CoreError> {
     let mut seen = BTreeSet::new();
     let mut missing = BTreeSet::new();
     for file in files {
-        if seen.insert(file.sha.clone()) && !has(order, &file) && !(order.fetch)(&file.sha)? {
+        if !seen.insert(file.sha.clone()) {
+            continue;
+        }
+        let read = order.doubted.contains(&file.sha) || is_due(&file.sha, order.now);
+        let has = |top: &Path, read| {
+            is_kept(top, &file.sha, file.size) && (!read || is_whole(top, &file.sha))
+        };
+        let bad = order.live.is_some_and(|dir| !has(dir, read));
+        if !has(order.top, read || bad) && !(order.fetch)(&file.sha)? {
             missing.insert(file.sha);
+        } else if bad {
+            mend.insert(file.sha);
         }
     }
     Ok(missing)
 }
 
-/// Whether a file is there already. Reading all of them each time would take too
-/// long, so mostly its size has to do.
-fn has(order: &Order, file: &StoredFile) -> bool {
-    let read = order.doubted.contains(&file.sha) || is_due(&file.sha, order.now);
-    is_kept(order.top, &file.sha, file.size) && (!read || is_whole(order.top, &file.sha))
-}
-
-/// Whether it is a file's turn to be read again. Each hour has the hashes that
-/// begin with its own two digits, so that on a Mac that is always on all have had
-/// theirs after 12 days.
-///
-/// The days are taken off for a Mac that is on for a few hours each day. The
-/// hours alone go up by 24 from one day to the next, which divides too well into
-/// 256: some files would never have a turn. By 23 a day, all of them do.
+/// Each hour has two of the 256 beginnings, so all have a turn within a week.
+/// Stepping by 23 each day reaches them all even on a Mac used at the same hour each day.
 fn is_due(sha: &str, now: Ms) -> bool {
-    let turn = (now.div_euclid(HOUR) - now.div_euclid(DAY)).rem_euclid(256);
-    sha.starts_with(&format!("{turn:02x}"))
+    let turn = (now.div_euclid(HOUR) - now.div_euclid(DAY)).rem_euclid(128);
+    sha.starts_with(&format!("{turn:02x}")) || sha.starts_with(&format!("{:02x}", turn + 128))
 }
 
 /// The hashes of the attachments that the last copies lack. It is kept from one
@@ -65,6 +65,9 @@ fn is_due(sha: &str, now: Ms) -> bool {
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Lacking {
     first: BTreeSet<String>,
+    /// A good backup exists, but the live file could not be put back.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    live: BTreeSet<String>,
     /// In the second folder, when it could last be reached.
     second: BTreeSet<String>,
     /// Those of them that the owner was last told of.
@@ -91,12 +94,19 @@ impl Lacking {
 
     /// All that are known, to be looked into next time.
     pub(crate) fn all(&self) -> BTreeSet<String> {
-        self.first.union(&self.second).cloned().collect()
+        self.first
+            .union(&self.second)
+            .chain(&self.live)
+            .cloned()
+            .collect()
     }
 
     /// The names of those to tell of, each with the issue it is on, and whether it is
     /// from outside.
-    fn names(&self, conn: &Connection) -> Result<Vec<(String, bool)>, CoreError> {
+    fn names(
+        hashes: &BTreeSet<String>,
+        conn: &Connection,
+    ) -> Result<Vec<(String, bool)>, CoreError> {
         let mut found = conn.prepare(&format!(
             "SELECT DISTINCT a.id, a.name, t.prefix || '-' || i.number, {}
              FROM json_each(?1) lacking
@@ -107,7 +117,7 @@ impl Lacking {
              ORDER BY a.id",
             file_is_outside("a")
         ))?;
-        let rows = found.query_map([serde_json::to_string(&self.told)?], |r| {
+        let rows = found.query_map([serde_json::to_string(hashes)?], |r| {
             let name: String = r.get(1)?;
             let named = match r.get::<_, Option<String>>(2)? {
                 Some(issue) => format!("{name} ({issue})"),
@@ -123,7 +133,7 @@ impl Lacking {
              JOIN chat_files f ON f.sha = lacking.value
              JOIN chat_said s ON s.id = f.said_id ORDER BY s.chat_id",
         )?;
-        let chats = found.query_map([serde_json::to_string(&self.told)?], |r| r.get(0))?;
+        let chats = found.query_map([serde_json::to_string(hashes)?], |r| r.get(0))?;
         for chat in chats {
             names.push((file_of_chat(chat?), false));
         }
@@ -168,16 +178,18 @@ impl Lacking {
 /// for.
 pub(crate) fn tell_of_files(
     tx: &Tx,
-    first: &BTreeSet<String>,
+    made: &Made,
     second: Option<&BTreeSet<String>>,
 ) -> Result<(), CoreError> {
     let before = Lacking::of(tx.conn)?;
+    let first = &made.missing;
     let now = Lacking {
+        live: made.mend.clone(),
         pending: before.pending,
         first: first.clone(),
         second: second.unwrap_or(&before.second).clone(),
         told: first
-            .iter()
+            .difference(&made.mend)
             .chain(second.into_iter().flatten())
             .cloned()
             .collect(),
@@ -185,11 +197,17 @@ pub(crate) fn tell_of_files(
     if now != before {
         now.save(tx, &before)?;
     }
+    if now.live.is_empty() {
+        works_again(tx, &NOT_PUT_BACK)?;
+    } else {
+        let names = Lacking::names(&now.live, tx.conn)?;
+        raise(tx, &NOT_PUT_BACK, &NOT_PUT_BACK.listing(&lines(&names)))?;
+    }
     if now.told != before.told {
         // What the owner has heard of were others.
         over(tx, &NOT_COPIED)?;
     }
-    let names = now.names(tx.conn)?;
+    let names = Lacking::names(&now.told, tx.conn)?;
     if names.is_empty() {
         works_again(tx, &NOT_COPIED)
     } else {
@@ -198,6 +216,10 @@ pub(crate) fn tell_of_files(
 }
 
 fn text(names: &[(String, bool)]) -> String {
+    NOT_COPIED.listing(&lines(names))
+}
+
+fn lines(names: &[(String, bool)]) -> String {
     let mut lines: Vec<String> = names
         .iter()
         .take(NAMED)
@@ -206,7 +228,7 @@ fn text(names: &[(String, bool)]) -> String {
     if let more @ 1.. = names.len().saturating_sub(NAMED) {
         lines.push(format!("And {more} more."));
     }
-    NOT_COPIED.listing(&lines.join("\n"))
+    lines.join("\n")
 }
 
 /// The words of such a notice with something else in the place of a file's name, wherever
@@ -239,6 +261,72 @@ pub(crate) fn without_name(notice: &str, name: &str, instead: &str) -> String {
 }
 
 impl Store {
+    /// The first copy has its name by now. Only what it couldn't supply needs
+    /// another look on the second disk. Never wait for that disk with a lock held.
+    pub(crate) fn mend_files(
+        &self,
+        first: &mut Made,
+        from: &Path,
+        second: bool,
+    ) -> Result<(), CoreError> {
+        let mut gone = BTreeSet::new();
+        let mut damaged = BTreeSet::new();
+        first.mend.retain(|sha| {
+            if first.missing.contains(sha) != second || !self.is_in_place() || self.is_going_back()
+            {
+                return true;
+            }
+            let Ok(Some(copy)) = checked_copy(from, self.dir(), sha) else {
+                return true;
+            };
+            let mut still_bad = true;
+            let put_back = || {
+                if !self.is_in_place() || self.is_going_back() {
+                    return;
+                }
+                if !is_whole(self.dir(), sha) {
+                    let Ok(kept) = self.put_file_back(copy, sha) else {
+                        return;
+                    };
+                    if kept {
+                        damaged.insert(sha.clone());
+                    } else {
+                        gone.insert(sha.clone());
+                    }
+                }
+                // Somebody may have put it back while the second disk was busy.
+                still_bad = false;
+                if second && copy_kept(self.dir(), &self.backups(), sha).unwrap_or(false) {
+                    first.missing.remove(sha);
+                }
+            };
+            if second {
+                self.while_no_first_copy(put_back);
+            } else {
+                put_back();
+            }
+            still_bad
+        });
+        if gone.is_empty() && damaged.is_empty() {
+            return Ok(());
+        }
+        self.write(&crate::store::SYSTEM, "backup.told", &(), |tx| {
+            let mut text = String::from("Nonlinear put back these files from a backup.");
+            for (hashes, why) in [(&gone, "missing"), (&damaged, "damaged")] {
+                if !hashes.is_empty() {
+                    let names = Lacking::names(hashes, tx.conn)?;
+                    text.push_str(&format!("\nThese were {why}:\n{}", lines(&names)));
+                }
+            }
+            if !damaged.is_empty() {
+                text.push_str(
+                    "\nThe old files are in “damaged” inside “files” in the data folder.",
+                );
+            }
+            add_notice(tx, &text)
+        })
+    }
+
     /// Brings one file to the second backup folder, from the first one, or from
     /// the live files if it went bad there. These mend the first one too.
     pub(crate) fn fetch_for_second(&self, top: &Path, sha: &str) -> Result<bool, CoreError> {

@@ -645,6 +645,49 @@ fn labels_are_added_to_a_team_or_to_all() {
     assert!(matches!(refused, Err(CoreError::Forbidden(_))));
 }
 
+#[test]
+fn a_yes_to_losing_a_label_is_only_for_that_issue_and_that_label() {
+    for field in [Field::PickOne, Field::Group] {
+        let b = Bench::quick();
+        let (one, two) = (b.issue("One"), b.issue("Two"));
+        let size = |name| new_label(Some("TST"), Some("Size"), name);
+        let new = |label| b.store.add_label_to_team(&owner_ctx(), label).unwrap();
+        let big = new(size("Big"));
+        let (small, from, to) = if field == Field::PickOne {
+            change_it(&b, What::Label(big), field, json!(true), json!(false)).unwrap();
+            (new(size("Small")), json!(false), json!(true))
+        } else {
+            (
+                new(new_label(Some("TST"), None, "Small")),
+                json!(null),
+                json!("Size"),
+            )
+        };
+        let ask = |from| change_it(&b, What::Label(small), field, from, to.clone());
+        let labels = |id: &str, diff| set(&b, id, Field::Labels, json!(null), diff).unwrap();
+        for id in [&one, &two] {
+            labels(id, add(json!([big])));
+        }
+        labels(&one, add(json!([small])));
+        let first = changed(ask(from.clone())).2;
+        assert_eq!(first["mark"].as_str().unwrap().len(), 16);
+        assert_eq!(changed(ask(from)).2, first);
+        labels(&one, remove(json!([small])));
+        labels(&two, add(json!([small])));
+        let second = changed(ask(first.clone())).2;
+        assert_eq!(first["issues"], second["issues"]);
+        assert_ne!(first["mark"], second["mark"]);
+        assert_eq!(row(&b, &two).labels.len(), 2);
+        // Same issue, but now the other label would come off.
+        labels(&two, remove(json!([big])));
+        labels(&two, add(json!([big])));
+        let third = changed(ask(second.clone())).2;
+        assert_ne!(second["mark"], third["mark"]);
+        ask(third).unwrap();
+        assert_eq!(row(&b, &two).labels, [big]);
+    }
+}
+
 /// Of several labels the one that was put on last stays, and nobody is surprised by how
 /// many issues that changes.
 #[test]
@@ -717,7 +760,7 @@ fn a_group_that_becomes_pick_one_leaves_one_label_each() {
     );
     assert_eq!(
         now,
-        json!({ "pick_one": false, "issues": 2, "projects": 1 })
+        json!({ "pick_one": false, "issues": 2, "projects": 1, "mark": now["mark"] })
     );
     // One more meanwhile: nobody said yes to that.
     put(&three, json!([tiny]));
@@ -778,9 +821,15 @@ fn a_label_that_comes_into_a_pick_one_group_is_like_any_other_there() {
     let group = |from: Value, to: Value| change_it(&b, What::Label(tiny), Field::Group, from, to);
     // However the group is written, nobody loses a label without a word.
     let now = changed(group(json!(null), json!(" size "))).2;
-    assert_eq!(now, json!({ "group": null, "issues": 1, "projects": 0 }));
+    assert_eq!(
+        now,
+        json!({ "group": null, "issues": 1, "projects": 0, "mark": now["mark"] })
+    );
     let now = changed(group(json!(null), json!("size"))).2;
-    assert_eq!(now, json!({ "group": null, "issues": 1, "projects": 0 }));
+    assert_eq!(
+        now,
+        json!({ "group": null, "issues": 1, "projects": 0, "mark": now["mark"] })
+    );
     let before = all_there_is(&b);
     let (_, events) = left(&b, || group(now, json!("size")).unwrap());
     assert_eq!(kinds(&events), ["issue.label", "label.group"]);
@@ -874,7 +923,7 @@ fn a_label_for_every_team_comes_into_a_group_as_each_team_has_it() {
         let now = changed::<()>(Err(refused)).2;
         assert_eq!(
             now,
-            json!({ "group": null, "issues": losing, "projects": losing })
+            json!({ "group": null, "issues": losing, "projects": losing, "mark": now["mark"] })
         );
         let before = all_there_is(&b);
         let (_, events) = left(&b, || b.store.edit(&owner_ctx(), &into(now)).unwrap());

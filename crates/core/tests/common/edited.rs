@@ -350,7 +350,7 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
     change_each(b, &what, label, says);
     // Then it has two of the group, and loses the older one.
     b.store.add_label(&owner(), &waits, "Size › Lime").unwrap();
-    let seen = json!({ "pick_one": false, "issues": 1, "projects": 0 });
+    let seen = super::edits::changed(change_it(b, what.clone(), Field::PickOne, no(), yes())).2;
     says(
         &|| drop(change_it(b, what.clone(), Field::PickOne, seen.clone(), yes()).unwrap()),
         &[
