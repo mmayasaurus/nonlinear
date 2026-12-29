@@ -3060,7 +3060,13 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
 fn sets_something(op: &WindowOp) -> bool {
     match op {
         WindowOp::Chats(chat) => match chat {
-            ChatOp::Models | ChatOp::List(_) | ChatOp::Open { .. } | ChatOp::WhoWorks => false,
+            ChatOp::Models
+            | ChatOp::List(_)
+            | ChatOp::Open { .. }
+            | ChatOp::WhoWorks
+            | ChatOp::MacEngines
+            | ChatOp::MacModels
+            | ChatOp::MacBefore { .. } => false,
             ChatOp::New { .. }
             | ChatOp::Say { .. }
             | ChatOp::GoOn { .. }
@@ -3069,7 +3075,12 @@ fn sets_something(op: &WindowOp) -> bool {
             | ChatOp::Tune { .. }
             | ChatOp::Model { .. }
             | ChatOp::Rename { .. }
-            | ChatOp::Usual { .. } => true,
+            | ChatOp::Usual { .. }
+            | ChatOp::MacPick { .. }
+            | ChatOp::MacAdd { .. }
+            | ChatOp::MacChange { .. }
+            | ChatOp::MacStart { .. }
+            | ChatOp::MacStop { .. } => true,
         },
         WindowOp::SetPref { .. }
         | WindowOp::SetDraft { .. }

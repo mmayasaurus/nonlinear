@@ -1,7 +1,18 @@
 //! One conversation, whether the program has a process of its own, shares one
 //! with other chats or answers at an address. No operation here grants a tool.
 
+pub mod engine;
+pub mod forms;
+pub mod line;
+pub(crate) mod own;
+pub(crate) mod own_calls;
+mod reach;
+pub(crate) mod run;
+mod splash;
+mod splash_options;
+mod splash_script;
 mod stand_in;
+pub use splash::Splash;
 pub use stand_in::Prepared;
 
 use std::fmt::Debug;
@@ -10,7 +21,7 @@ use std::sync::Weak;
 use std::sync::atomic::AtomicBool;
 
 use nonlinear_core::{Account, ChatToRun};
-use nonlinear_wire::{ChatFile, LimitView, ModelView, SignedIn};
+use nonlinear_wire::{ChatFile, ChatState, LimitView, ModelView, SignedIn};
 
 /// A program is never found by a name or an option from the page. Where a program
 /// keeps its own copy, it checks the number before it accepts a message.
@@ -49,6 +60,11 @@ pub enum TalkError {
     Forgotten,
     SignIn,
     NoProgram,
+    /// One of the owner's own models isn't running, and there is something to think about
+    /// before it starts. The message stays where it is.
+    AskFirst {
+        model: i64,
+    },
     Failed,
 }
 
@@ -57,6 +73,9 @@ pub struct Said {
     pub words: String,
     pub files: Vec<ChatFile>,
     pub their_id: Option<String>,
+    /// What was said before this message has smaller numbers. For whoever keeps no
+    /// conversation and reads it from the store each time.
+    pub before: i64,
     pub answer: ReplyTo,
 }
 
@@ -86,7 +105,11 @@ pub enum Heard {
     Words(String),
     /// A reading below 100 percent is only for display.
     Limit(LimitView),
+    /// What the chat is doing until its first word comes, such as waiting for its turn.
+    Now(ChatState),
     TurnEnded,
     Ended(Option<String>),
+    /// The answer ends here, and this says why, in words for the owner.
+    Problem(String),
     Tool(String),
 }

@@ -5,8 +5,8 @@ use std::path::Path;
 
 use nonlinear_server::Places;
 use nonlinear_wire::{
-    AiProgram, ChatFind, ChatOp, HookDoes, NewAccount, Rows, SignInTo, TrashId, TrashKind, Tuning,
-    WhichAccount, WindowOp,
+    AiProgram, ChatFind, ChatOp, HookDoes, MacChange, MacPick, NewAccount, Rows, SignInTo, TrashId,
+    TrashKind, Tuning, WhichAccount, WindowOp,
 };
 use serde_json::json;
 
@@ -172,6 +172,19 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             tuning: Tuning::default(),
         }),
         WindowOp::Chats(ChatOp::WhoWorks),
+        WindowOp::Chats(ChatOp::MacEngines),
+        WindowOp::Chats(ChatOp::MacModels),
+        WindowOp::Chats(ChatOp::MacPick {
+            what: MacPick::Folder,
+        }),
+        WindowOp::Chats(ChatOp::MacAdd { picked: 1 }),
+        WindowOp::Chats(ChatOp::MacChange {
+            model: 1,
+            change: MacChange::Name(word.into()),
+        }),
+        WindowOp::Chats(ChatOp::MacStart { model: 1 }),
+        WindowOp::Chats(ChatOp::MacStop { model: 1 }),
+        WindowOp::Chats(ChatOp::MacBefore { model: 1 }),
     ]
 }
 
@@ -244,6 +257,14 @@ pub fn window_place(op: &WindowOp) -> usize {
             ChatOp::Rename { .. } => 57,
             ChatOp::Usual { .. } => 58,
             ChatOp::WhoWorks => 59,
+            ChatOp::MacEngines => 60,
+            ChatOp::MacModels => 61,
+            ChatOp::MacPick { .. } => 62,
+            ChatOp::MacAdd { .. } => 63,
+            ChatOp::MacChange { .. } => 64,
+            ChatOp::MacStart { .. } => 65,
+            ChatOp::MacStop { .. } => 66,
+            ChatOp::MacBefore { .. } => 67,
         },
     }
 }

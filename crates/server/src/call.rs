@@ -132,6 +132,16 @@ fn rule(op: &Op) -> (&'static str, Needs) {
             ChatOp::Open { .. } => ("open chat", Shows),
             ChatOp::List(_) => ("list chats", Shows),
             ChatOp::WhoWorks => ("chat programs", Shows),
+            ChatOp::MacEngines => ("own engines", Shows),
+            ChatOp::MacModels => ("own models", Shows),
+            ChatOp::MacBefore { .. } => ("before own model", Shows),
+            // What is chosen is kept for the next call, so not from a backup that is only
+            // looked into.
+            ChatOp::MacPick { .. } => ("pick own model", Sets),
+            ChatOp::MacAdd { .. } => ("add own model", Sets),
+            ChatOp::MacChange { .. } => ("change own model", Sets),
+            ChatOp::MacStart { .. } => ("start own model", Sets),
+            ChatOp::MacStop { .. } => ("stop own model", Sets),
             ChatOp::New { .. } => ("new chat", Sets),
             ChatOp::Say { .. } => ("send message", Sets),
             ChatOp::GoOn { .. } => ("go on", Sets),

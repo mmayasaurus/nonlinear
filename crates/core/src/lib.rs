@@ -61,6 +61,7 @@ mod labels;
 mod left_out;
 mod limits;
 mod lines;
+mod mac_models;
 mod made_here;
 mod moved;
 mod moved_issues;
@@ -138,6 +139,7 @@ pub use go_back::{go_back_with, take_away_leftover_with};
 pub use home::Home;
 pub use keys::{key_hash, new_key, random_bytes, same_hash};
 pub use limits::{Reading, runs_out};
+pub use mac_models::{MacEngine, MacModel, MacModelChange, ModelAt, NewMacModel};
 // The shapes that `non` and the server exchange are in `wire`, so that `non` can
 // read them without this library.
 pub use moved::Moved;
@@ -164,12 +166,14 @@ pub use nonlinear_wire::{
     BY_ITSELF, ChatFile, ChatFind, ChatList, ChatPage, ChatPlace, ChatRow, ChatSaid, ChatState,
     ChatWait, NewChat, NewChatFile, SaidBy, SaidState, Tuning,
 };
+// The owner's own models.
+pub use nonlinear_wire::{EngineKind, OwnTokens, OwnUse};
 // `Moved` is what became of the data folder.
 pub use nonlinear_wire::{Moved as MovedIssue, MovedToTeam};
 pub use pulls::{Followed, RepoFacts, RepoSeen, RepoToAsk, SeenPull, is_repo_name};
 // What the screens asked for.
 pub use nonlinear_wire::{Filed, Had, Joining, NewFile};
-pub use remains::{FOR_OTHERS, Remains, what_remains};
+pub use remains::{ENGINES, FOR_OTHERS, Remains, what_remains};
 pub use restore::{Restored, restore_into};
 pub use store::{Store, Tx};
 pub use to_tell::{Kept, ToTell};

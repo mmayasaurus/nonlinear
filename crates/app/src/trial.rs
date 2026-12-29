@@ -227,6 +227,10 @@ impl Outside for Told {
         let answer = self.answer(json!({ "choose_folder": why }));
         answer.as_str().map(PathBuf::from)
     }
+    fn choose_file(&self, why: &str) -> Option<PathBuf> {
+        let answer = self.answer(json!({ "choose_file": why }));
+        answer.as_str().map(PathBuf::from)
+    }
     fn choose_place(&self, name: &str) -> Option<PathBuf> {
         let answer = self.answer(json!({ "choose_place": name }));
         answer.as_str().map(PathBuf::from)

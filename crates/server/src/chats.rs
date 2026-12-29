@@ -12,15 +12,15 @@ use std::time::{Duration, Instant};
 
 use nonlinear_core::{ChatToRun, CoreError, Ctx, Store};
 use nonlinear_wire::{
-    ChatOp, ChatPlace, ChatSaid, ChatSetting, ChatState, ChatWait, MAX_TEXT, ModelView, NewChat,
-    Part, SaidBy, SaidState, SignedIn, Tuning,
+    CHATS_AT_ONCE, CHATS_KEEP, ChatOp, ChatPlace, ChatSaid, ChatSetting, ChatState, ChatWait,
+    MAX_TEXT, MORE, ModelView, NewChat, Part, SaidBy, SaidState, SignedIn, Tuning, UNTIL_QUIT,
 };
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
 use crate::App;
 use crate::refusal::Refusal;
-use crate::talk::{Heard, ReplyTo, Said, Talk, TalkError};
+use crate::talk::{Heard, ReplyTo, Said, Talk, TalkError, forms, own_calls};
 
 const ROOM: &str = "All the other chats are busy. This message will go when one finishes.";
 const FAILED: &str = "The program couldn't answer. Try again or choose another model.";
@@ -120,17 +120,52 @@ impl Talks {
             return;
         }
         let _one = lock(&self.looking);
-        if needed()
-            && let Some(provider) = &app.settings.talk_with
-            && let Ok(models) = provider.models(&app.asked.stop)
-        {
-            self.book().offer(models);
+        if !needed() {
+            return;
+        }
+        // Whoever doesn't answer keeps what it offered last.
+        let of_accounts = match &app.settings.talk_with {
+            Some(provider) => provider.models(&app.asked.stop).ok(),
+            None => Some(Vec::new()),
+        };
+        let own = app.own.offered(&app.store).ok();
+        if of_accounts.is_none() && own.is_none() {
+            return;
+        }
+        let mut book = self.book();
+        let mut offered = Vec::new();
+        for (is_own, new) in [(false, of_accounts), (true, own)] {
+            offered.extend(new.unwrap_or_else(|| {
+                let last = book.models.iter().filter(|m| is_an_own(&m.place) == is_own);
+                last.cloned().collect()
+            }));
+        }
+        book.offer(offered);
+    }
+
+    /// After a change to the owner's own models.
+    pub(crate) fn look_again(&self) {
+        self.book().looked_at = None;
+    }
+
+    /// The owner has started a model after all. Its chats don't ask any more.
+    pub(crate) fn no_longer_waits_for(&self, app: &App, model: i64) {
+        let mut book = self.book();
+        let asks = ChatState::Waits(ChatWait::Start { model });
+        let chats: Vec<_> = book.states.iter().filter(|(_, is)| **is == asks).collect();
+        let chats: Vec<_> = chats.into_iter().map(|(chat, _)| *chat).collect();
+        for chat in chats {
+            book.set(app, chat, ChatState::Quiet);
         }
     }
 
     fn book(&self) -> MutexGuard<'_, Book> {
         lock(&self.book)
     }
+}
+
+fn is_an_own(place: &ChatPlace) -> bool {
+    matches!(place, ChatPlace::Mac { .. })
 }
 
 impl App {
@@ -271,6 +306,14 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         | ChatOp::Rename { chat, .. }
         | ChatOp::Tune { chat, .. }
         | ChatOp::Model { chat, .. } => *chat,
+        ChatOp::MacEngines
+        | ChatOp::MacModels
+        | ChatOp::MacPick { .. }
+        | ChatOp::MacAdd { .. }
+        | ChatOp::MacChange { .. }
+        | ChatOp::MacStart { .. }
+        | ChatOp::MacStop { .. }
+        | ChatOp::MacBefore { .. } => return own_calls::answer(app, ctx, op),
     };
     if matches!(op, ChatOp::Tune { .. }) {
         talks.refresh(app, Some(&store.chat_to_run(number)?));
@@ -365,7 +408,8 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             }
             Value::Null
         }
-        ChatOp::Models | ChatOp::List(_) | ChatOp::Open { .. } | ChatOp::WhoWorks => unreachable!(),
+        // Answered above.
+        _ => unreachable!(),
     };
     drop(one);
     if !repeat && let Some(chat) = send_to {
@@ -393,8 +437,36 @@ fn check(model: &ModelView, tuning: &Tuning) -> Result<(), Refusal> {
         if !known {
             return Err(Refusal::invalid(CHOOSE));
         }
+        // What the owner writes there is sent as it is, but never a tool.
+        if key == MORE
+            && is_an_own(&model.place)
+            && let Some(typed) = value.as_str()
+        {
+            forms::free_fields(typed).map_err(Refusal::invalid)?;
+        }
     }
     Ok(())
+}
+
+/// How many chats may have a program at once, as the owner set it.
+fn chats_at_once(app: &App) -> usize {
+    let set = app.store.pref(CHATS_AT_ONCE).ok().flatten();
+    let set = set.and_then(|n| n.as_u64()).filter(|n| *n > 0);
+    set.map_or(app.settings.chats_at_once, |n| {
+        usize::try_from(n).unwrap_or(usize::MAX)
+    })
+}
+
+/// How long a quiet one keeps its program. Nothing: until the server ends.
+fn keep_chat(app: &App) -> Option<Duration> {
+    match app.store.pref(CHATS_KEEP).ok().flatten() {
+        Some(set) if set == UNTIL_QUIT => None,
+        Some(set) if set.as_u64().is_some_and(|n| n > 0) => {
+            let minutes = set.as_u64().unwrap_or(u64::MAX);
+            Some(Duration::from_secs(minutes.saturating_mul(60)))
+        }
+        _ => app.settings.keep_chat,
+    }
 }
 
 impl Book {
@@ -428,7 +500,7 @@ impl Book {
             if let Some(was) = self
                 .models
                 .iter()
-                .find(|m| m.place == model.place && m.name == model.name)
+                .find(|m| m.place == model.place && (m.name == model.name || is_an_own(&m.place)))
             {
                 model.id = was.id;
             } else {
@@ -454,7 +526,8 @@ impl Book {
     fn model_of(&self, run: &ChatToRun) -> Result<&ModelView, Refusal> {
         self.models
             .iter()
-            .find(|m| m.place == run.place && m.name == run.model)
+            // One of the owner's own can have got another name since. Its number is its own.
+            .find(|m| m.place == run.place && (m.name == run.model || is_an_own(&m.place)))
             .ok_or_else(|| Refusal::invalid(CHOOSE))
     }
 
@@ -474,6 +547,7 @@ impl Book {
         &mut self,
         app: &App,
         only: Option<i64>,
+        at_once: usize,
     ) -> Option<(i64, Request, Option<Running>)> {
         if self.paused || app.asked.is_over() {
             return None;
@@ -494,7 +568,7 @@ impl Book {
                 .filter(|id| !self.running.contains_key(id) && !self.stopping.contains(id))
                 .count();
             if !self.running.contains_key(&chat)
-                && self.running.len() + self.stopping.len() + starting >= app.settings.chats_at_once
+                && self.running.len() + self.stopping.len() + starting >= at_once
             {
                 let quiet = self
                     .running
@@ -665,7 +739,9 @@ fn stop(app: &App, chat: i64, how: Stop) -> Result<(), CoreError> {
 
 fn dispatch(app: &Arc<App>, only: Option<i64>) {
     loop {
-        let next = app.talks.book().next_request(app, only);
+        // Read before the lock: the store can be busy.
+        let at_once = chats_at_once(app);
+        let next = app.talks.book().next_request(app, only, at_once);
         let Some((chat, request, evicted)) = next else {
             return;
         };
@@ -727,8 +803,11 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
     let mut launching = None;
     let prepared = (|| {
         clock?;
-        let provider = app.settings.talk_with.as_ref().ok_or(ChatWait::NoProgram)?;
         let mut run = app.store.chat_to_run(chat).map_err(|_| problem())?;
+        let provider = app.settings.talk_with.as_ref();
+        if provider.is_none() && !is_an_own(&run.place) {
+            return Err(ChatWait::NoProgram);
+        }
         if !new {
             return Ok((run, None));
         }
@@ -760,6 +839,7 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
                 // or the check finds the account gone and asks nothing.
                 let checking = account.map(|id| app.asked.checking_sign_in(id));
                 let found = find()?;
+                let provider = provider.ok_or(ChatWait::NoProgram)?;
                 if !found.own_key && provider.sign_in(&found, &app.asked.stop) != SignedIn::Plan {
                     return Err(ChatWait::SignIn);
                 }
@@ -788,7 +868,11 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
             if !current(run) {
                 return Err(TalkError::Failed);
             }
-            provider.start(chat, &folder, run, account.as_ref())
+            match (run.place, provider) {
+                (ChatPlace::Mac { model }, _) => app.own.talk(app, chat, model, run),
+                (_, Some(provider)) => provider.start(chat, &folder, run, account.as_ref()),
+                (_, None) => Err(TalkError::NoProgram),
+            }
         };
         let program = match start(&run) {
             Err(TalkError::Forgotten) if run.their_id.is_some() && current(&run) => {
@@ -877,7 +961,9 @@ fn send(app: &Arc<App>, chat: i64, request: Request, run: ChatToRun) -> Result<(
         .get(&chat)
         .ok_or_else(problem)?
         .spoke;
-    if run.their_id.is_none() && !spoke {
+    // One of the owner's own models is told everything each time, so no copy goes ahead.
+    let is_an_own = is_an_own(&run.place);
+    if run.their_id.is_none() && !spoke && !is_an_own {
         let prior = match request {
             Request::Again { go_on: false, .. } => store.chat_before(chat, owner.id, MAX_TEXT),
             _ => store.chat_so_far(chat, MAX_TEXT),
@@ -900,6 +986,7 @@ fn send(app: &Arc<App>, chat: i64, request: Request, run: ChatToRun) -> Result<(
         Request::Begin => unreachable!(),
     };
     let said = Said {
+        before: if go_on { answer } else { owner.id },
         words,
         files: if go_on { Vec::new() } else { owner.files },
         their_id: run.their_id,
@@ -958,6 +1045,7 @@ fn wait(error: TalkError) -> ChatWait {
     match error {
         TalkError::SignIn => ChatWait::SignIn,
         TalkError::NoProgram => ChatWait::NoProgram,
+        TalkError::AskFirst { model } => ChatWait::Start { model },
         TalkError::Failed | TalkError::Forgotten => problem(),
     }
 }
@@ -1114,6 +1202,7 @@ fn tick(app: &Arc<App>) {
         }
     }
     let now = app.store.now();
+    let keep = keep_chat(app);
     let done = {
         let mut book = app.talks.book();
         let quiet: Vec<_> = book
@@ -1121,10 +1210,7 @@ fn tick(app: &Arc<App>) {
             .iter()
             .filter_map(|(&chat, run)| {
                 let time = now.saturating_sub(run.quiet_since).max(0) as u128;
-                let idle = app
-                    .settings
-                    .keep_chat
-                    .is_some_and(|after| time >= after.as_millis());
+                let idle = keep.is_some_and(|after| time >= after.as_millis());
                 (!book.answers.contains_key(&chat)
                     && !book.starting.contains_key(&chat)
                     && (idle || run.program.has_ended()))
@@ -1190,7 +1276,7 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
                 Heard::TurnEnded => {
                     let _ = ack.try_send(true);
                 }
-                Heard::Ended(_) | Heard::Tool(_) => {
+                Heard::Ended(_) | Heard::Problem(_) | Heard::Tool(_) => {
                     let _ = ack.try_send(false);
                 }
                 _ => return true,
@@ -1230,6 +1316,10 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
             SaidState::Stopped
         }
         Heard::Thinks => return true,
+        Heard::Now(state) => {
+            book.set(app, chat, state);
+            return true;
+        }
         Heard::Words(mut words) => {
             let Some(answer) = book.answers.get_mut(&chat) else {
                 return false;
@@ -1261,6 +1351,7 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
         Heard::TurnEnded => SaidState::Whole,
         Heard::Ended(None) => SaidState::Stopped,
         Heard::Ended(Some(_)) => SaidState::Failed(FAILED.into()),
+        Heard::Problem(says) => SaidState::Failed(says),
         Heard::Limit(limit) => {
             let full = limit.used >= 100.;
             let until = limit.full_again;
@@ -1287,6 +1378,9 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
     };
     if let Some(wait) = wait {
         book.set(app, chat, ChatState::Waits(wait));
+    } else if matches!(book.state(chat), ChatState::Waits(ChatWait::Turn { .. })) {
+        // It doesn't wait for its turn any more, however this went.
+        book.set(app, chat, ChatState::Writes);
     }
     drop(book);
     if let Some(run) = run {

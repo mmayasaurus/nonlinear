@@ -19,6 +19,7 @@ import type { CommentView } from '../wire/CommentView.ts'
 import type { CrewMember } from '../wire/CrewMember.ts'
 import type { DraftView } from '../wire/DraftView.ts'
 import type { Emptied } from '../wire/Emptied.ts'
+import type { EngineView } from '../wire/EngineView.ts'
 import type { Filed } from '../wire/Filed.ts'
 import type { GitHubNow } from '../wire/GitHubNow.ts'
 import type { HistoryLine } from '../wire/HistoryLine.ts'
@@ -28,7 +29,10 @@ import type { HookPlace } from '../wire/HookPlace.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Joining } from '../wire/Joining.ts'
 import type { KeptCopies } from '../wire/KeptCopies.ts'
+import type { MacModels } from '../wire/MacModels.ts'
+import type { MacPicked } from '../wire/MacPicked.ts'
 import type { MacShows } from '../wire/MacShows.ts'
+import type { MacWarning } from '../wire/MacWarning.ts'
 import type { Me } from '../wire/Me.ts'
 import type { ModelView } from '../wire/ModelView.ts'
 import type { MovedToTeam } from '../wire/MovedToTeam.ts'
@@ -135,6 +139,15 @@ interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
   rename: null
   usual: null
   who_works: number[]
+  mac_engines: EngineView[]
+  mac_models: MacModels
+  mac_pick: MacPicked | null
+  /** The number of the model, or nothing if it was the program itself. */
+  mac_add: number | null
+  mac_change: null
+  mac_start: null
+  mac_stop: null
+  mac_before: MacWarning[]
 }
 
 interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
@@ -285,6 +298,16 @@ const windowKinds = {
     rename: 'changes',
     usual: 'changes',
     who_works: 'looks',
+    mac_engines: 'looks',
+    mac_models: 'looks',
+    // It opens a window of the Mac.
+    mac_pick: 'once',
+    mac_add: 'changes',
+    mac_change: 'changes',
+    // A second one could start again what was stopped meanwhile, or stop what was started.
+    mac_start: 'once',
+    mac_stop: 'once',
+    mac_before: 'looks',
   },
   rows: 'looks',
   basics: 'looks',

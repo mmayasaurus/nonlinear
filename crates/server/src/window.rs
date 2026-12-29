@@ -1,12 +1,15 @@
 //! Nonlinear's own window: its key, and what it asks for.
 
 use std::fmt;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
 use axum::http::{StatusCode, Uri};
 use nonlinear_core::{CoreError, Ctx, FOR_OTHERS, new_key, others_in_copy};
-use nonlinear_wire::{CopyKind, GO_BACK_PAGE, KeptCopies, Part, WindowOp, is_readable_line};
+use nonlinear_wire::{
+    ChatOp, CopyKind, GO_BACK_PAGE, KeptCopies, Part, WindowOp, is_readable_line,
+};
 use serde_json::{Value, json};
 use tokio::task;
 
@@ -19,6 +22,7 @@ use crate::inside::Inside;
 use crate::listen::Link;
 use crate::programs::Places;
 use crate::refusal::Refusal;
+use crate::talk::own_calls;
 use crate::{accounts, github, hooks, removed};
 
 /// What the window's key starts with.
@@ -68,6 +72,49 @@ pub(crate) async fn answer(
 ) -> Result<Value, Refusal> {
     let app = Arc::clone(app);
     match op {
+        WindowOp::Chats(ChatOp::MacPick { what }) => {
+            takes_its_time(link);
+            let turn = app.busy.with_dialog("pick own model")?;
+            let known = Arc::clone(&app);
+            // The path stays in the server. The page gets a number and a name for it.
+            let path: Value = ask(&app, window, turn, nothing_first, move |desk, ()| {
+                let why = own_calls::why(what);
+                Ok(json!(if own_calls::is_a_folder(what) {
+                    desk.pick_folder(why)
+                } else {
+                    desk.pick_file(why)
+                }))
+            })
+            .await?;
+            let Some(path) = path.as_str().map(PathBuf::from) else {
+                return Ok(Value::Null);
+            };
+            at_the_store(known, move |app| {
+                Ok(json!(own_calls::picked(app, what, &path)?))
+            })
+            .await
+        }
+        WindowOp::Chats(op @ (ChatOp::MacAdd { .. } | ChatOp::MacChange { .. })) => {
+            let (asks, by) = (op.clone(), ctx.clone());
+            let words = at_the_store(Arc::clone(&app), move |app| {
+                own_calls::question(app, &by, &asks)
+            })
+            .await?;
+            if let Some(words) = words.clone() {
+                takes_its_time(link);
+                let turn = app.busy.with_dialog("yes to own model")?;
+                let yes = ask(&app, window, turn, nothing_first, move |desk, ()| {
+                    Ok(json!(desk.yes(&words, "Allow")))
+                });
+                if yes.await? != json!(true) {
+                    return Err(own_calls::no_yes());
+                }
+            }
+            at_the_store(app, move |app| {
+                own_calls::set(app, &ctx, op, words.as_deref())
+            })
+            .await
+        }
         WindowOp::Chats(op) => {
             at_the_store(app, move |app| crate::chats::answer(app, &ctx, op)).await
         }

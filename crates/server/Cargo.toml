@@ -16,8 +16,11 @@ pages = ["dep:rust-embed"]
 nonlinear-core = { path = "../core" }
 nonlinear-wire = { path = "../wire" }
 axum = { workspace = true }
+base64 = { workspace = true }
 futures-util = { workspace = true }
 http-body-util = { workspace = true }
+hyper = { workspace = true }
+hyper-util = { workspace = true }
 jiff = { workspace = true }
 # Says which home folder an account really has, whatever HOME says.
 nix = { workspace = true, features = ["user"] }
@@ -27,6 +30,7 @@ rustix = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
+shlex = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 unicode-normalization = { workspace = true }

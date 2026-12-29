@@ -207,7 +207,13 @@ pub async fn serve_until(
     // Give the programs the same time as open calls. In particular don't
     // leave them running while we wait for the last connection.
     let chats = Arc::clone(&app);
-    let ending_chats = task::spawn_blocking(move || chats.stop_chats());
+    let ending_chats = task::spawn_blocking(move || {
+        // The owner's own models take the same time to end as the chats do.
+        chats.own.runs.begin_the_end();
+        let ended = chats.stop_chats();
+        chats.own.runs.wait_for_the_end();
+        ended
+    });
     app.copies.give_way();
     // A backup that is looked into goes with the server that opened it.
     let closing = {

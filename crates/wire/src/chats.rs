@@ -104,6 +104,15 @@ pub enum ChatWait {
     SignIn,
     /// The program isn't on this Mac.
     NoProgram,
+    /// One of the owner's own models isn't running, and there is something to think about
+    /// first: see `MacBefore`. After `MacStart`, `GoOn` sends what waits.
+    Start {
+        model: i64,
+    },
+    /// Others are before it at the same model.
+    Turn {
+        before: u32,
+    },
     /// Anything else, in words of Nonlinear's own.
     Problem(String),
 }
@@ -252,6 +261,35 @@ pub enum ChatOp {
     },
     /// The numbers of the chats with a program, even a quiet one.
     WhoWorks,
+    /// The programs that run the owner's own models. Answers a list of `EngineView`.
+    MacEngines,
+    /// Answers `MacModels`.
+    MacModels,
+    /// Lets the owner choose something in the Mac's own window. Answers `MacPicked`, or
+    /// `null` if they didn't.
+    MacPick {
+        what: crate::MacPick,
+    },
+    /// Adds what was picked: a model, which gives its number, or where the program is.
+    MacAdd {
+        picked: u32,
+    },
+    MacChange {
+        model: i64,
+        change: crate::MacChange,
+    },
+    /// Starts one, whatever `MacBefore` says about it. Sends no message.
+    MacStart {
+        model: i64,
+    },
+    /// Ends one. An answer that is coming from it stops there.
+    MacStop {
+        model: i64,
+    },
+    /// What to think about before it starts. Answers a list of `MacWarning`.
+    MacBefore {
+        model: i64,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -309,6 +347,18 @@ pub enum ChatSetting {
         says: String,
         usual: String,
     },
+}
+
+impl ChatSetting {
+    pub fn name(&self) -> &str {
+        match self {
+            ChatSetting::Steps { name, .. }
+            | ChatSetting::Switch { name, .. }
+            | ChatSetting::Pick { name, .. }
+            | ChatSetting::Number { name, .. }
+            | ChatSetting::Words { name, .. } => name,
+        }
+    }
 }
 
 /// What one window follows for all of its chats. A whole piece replaces what was

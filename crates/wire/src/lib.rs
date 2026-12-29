@@ -8,6 +8,7 @@ mod chats;
 mod crew;
 mod edit;
 mod hooks;
+mod own_models;
 mod paid;
 mod path;
 mod pulls;
@@ -44,6 +45,11 @@ pub use crew::{
 };
 pub use edit::{Change, Edit, Field, Moved, MovedToTeam, NewLabel, NewProject, What};
 pub use hooks::{HOOK, hook_command, hook_groups, is_hook_command};
+pub use own_models::{
+    CHATS_AT_ONCE, CHATS_KEEP, EngineKind, EngineView, MODELS_AT_ONCE, MORE, MacChange,
+    MacModelView, MacModels, MacPick, MacPicked, MacState, MacWarning, OwnTokens, OwnUse,
+    RunsWhere, UNTIL_QUIT,
+};
 pub use paid::{PAID, before_the_folder, paid};
 pub use path::plain;
 pub use pulls::{GhState, GitHubNow, PullMark, PullState, PullView, RepoChoice, RepoNow};

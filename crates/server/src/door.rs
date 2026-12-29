@@ -3,8 +3,8 @@
 
 use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use axum::body::{Body, Bytes};
@@ -42,6 +42,7 @@ use crate::log::Log;
 use crate::look::Look;
 use crate::programs::Places;
 use crate::refusal::Refusal;
+use crate::talk::own::Own;
 use crate::turns::Turns;
 use crate::watch::Watching;
 use crate::window::Window;
@@ -94,8 +95,13 @@ pub struct Settings {
     pub places: Option<Places>,
     /// Without a provider the window can still read its chats.
     pub talk_with: Option<Arc<dyn crate::talk::TalkWith>>,
+    /// What runs the owner's own models, besides what `places` has. For tests.
+    pub engines: Vec<Arc<dyn crate::talk::engine::Engine>>,
+    /// How much memory this computer has, in bytes, if it says so.
+    pub memory: fn() -> Option<u64>,
+    /// How many at first. The owner can set another number.
     pub chats_at_once: usize,
-    /// None keeps a quiet program until the server ends.
+    /// At first, as above. None keeps a quiet program until the server ends.
     pub keep_chat: Option<Duration>,
 }
 
@@ -118,10 +124,30 @@ impl Default for Settings {
             github: Asking::default(),
             places: None,
             talk_with: None,
+            engines: Vec::new(),
+            memory: this_macs_memory,
             chats_at_once: 6,
             keep_chat: Some(Duration::from_secs(600)),
         }
     }
+}
+
+/// How much memory this Mac has, in bytes. It never changes while Nonlinear runs.
+fn this_macs_memory() -> Option<u64> {
+    static MEMORY: OnceLock<Option<u64>> = OnceLock::new();
+    *MEMORY.get_or_init(|| {
+        if !cfg!(target_os = "macos") {
+            return None;
+        }
+        // The Mac's own tool, by its whole path. It only says the one number.
+        let said = std::process::Command::new("/usr/sbin/sysctl")
+            .args(["-n", "hw.memsize"])
+            .env_clear()
+            .stdin(std::process::Stdio::null())
+            .output()
+            .ok()?;
+        String::from_utf8(said.stdout).ok()?.trim().parse().ok()
+    })
 }
 
 /// Everything a request needs.
@@ -160,6 +186,10 @@ pub struct App {
     /// What the AI programs said last.
     pub(crate) asked: Asked,
     pub(crate) talks: crate::chats::Talks,
+    /// The owner's own models.
+    pub(crate) own: Arc<Own>,
+    /// What the owner chose for them in the Mac's own window.
+    pub(crate) picks: crate::talk::own_calls::Picks,
 }
 
 /// What the line in the log says about a request.
@@ -207,6 +237,11 @@ impl App {
                 })?;
             }
             crate::chat_folders::clear_folders(&store, &settings.log);
+            crate::talk::run::end_leftovers(store.dir(), &settings.log);
+        }
+        let mut engines = settings.engines.clone();
+        if let Some(places) = &settings.places {
+            engines.push(Arc::new(crate::talk::Splash::new(places.clone())));
         }
         live.hear(&store);
         Ok(App {
@@ -229,6 +264,8 @@ impl App {
             inside: Inside::default(),
             asked: Asked::default(),
             talks: crate::chats::Talks::default(),
+            own: Arc::new(Own::new(engines)),
+            picks: crate::talk::own_calls::Picks::default(),
         })
     }
 

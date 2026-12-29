@@ -183,6 +183,14 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("chat_set_model", Err(OF_A_CHAT)),
     ("chat_tune", Err(OF_A_CHAT)),
     ("set_tuning_usual", Err(SETTING)),
+    // ---- The owner's own models. What opens one needs the Mac's own yes each time, so
+    // nothing of it comes back by an undo. ----
+    ("mac_engine_at", Err(SETTING)),
+    (
+        "mac_model_add",
+        Err("A new model can't be taken back. Put it away instead."),
+    ),
+    ("mac_model_change", Err(SETTING)),
     ("chat_said", Err(OWN)),
     ("chats_were_cut_off", Err(OWN)),
     // ---- What is gone ----

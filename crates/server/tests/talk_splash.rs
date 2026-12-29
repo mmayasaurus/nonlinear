@@ -1,0 +1,875 @@
+//! Splash as Nonlinear starts it, talks with it and ends it. The real one is never started:
+//! what stands in its place is this test program itself. See `common/engine.rs`.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+#[path = "common/engine.rs"]
+mod engine;
+
+use std::fs;
+use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use common::open::{Got, Open, Sender, until};
+use engine::{Played, as_splash};
+use nonlinear_server::{Answers, AskedOfMac, Places};
+use nonlinear_wire::{CopyKind, SaidState};
+use rustix::process::{Pid, test_kill_process};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+const ANSWER: &str = "Here is an answer.";
+
+/// A home folder with a stand-in for Splash and the files of two models, and a server on it.
+struct Bench {
+    s: Open,
+    played: Played,
+    home: TempDir,
+}
+
+fn bench() -> Bench {
+    bench_with(|| Some(1 << 40))
+}
+
+fn bench_with(memory: fn() -> Option<u64>) -> Bench {
+    let home = TempDir::new().unwrap();
+    let played = as_splash(home.path());
+    for name in ["model-a", "model-b"] {
+        let folder = home.path().join("models").join(name);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("weights"), vec![0; 600]).unwrap();
+    }
+    let places = Places::under(home.path());
+    let s = Open::with(|settings| {
+        settings.places = Some(places);
+        settings.memory = memory;
+    });
+    Bench { s, played, home }
+}
+
+fn chats(op: Value) -> Value {
+    json!({ "chats": op })
+}
+
+impl Bench {
+    fn ask(&self, op: Value) -> Value {
+        self.s.asks(&chats(op)).ok()
+    }
+
+    fn refused(&self, op: Value) -> String {
+        self.s.asks(&chats(op)).refused(400)
+    }
+
+    /// What is chosen in the Mac's own window, and what the owner says there.
+    fn mac(&self, folder: Option<PathBuf>, file: Option<PathBuf>, yes: bool) {
+        self.s.desk.prepare(Answers {
+            folder,
+            file,
+            yes,
+            ..Answers::default()
+        });
+    }
+
+    /// Adds a model by its folder, as the page does, and gives back its number.
+    fn add(&self, name: &str) -> i64 {
+        let folder = self.home.path().join("models").join(name);
+        self.mac(Some(folder), None, false);
+        let picked = self.ask(json!({ "mac_pick": { "what": "folder" } }));
+        assert_eq!(picked["name"], name);
+        let added = self.ask(json!({ "mac_add": { "picked": picked["picked"] } }));
+        added.as_i64().unwrap()
+    }
+
+    fn start(&self, model: i64) {
+        self.ask(json!({ "mac_start": { "model": model } }));
+        self.waits_until(model, "running");
+    }
+
+    fn model(&self, id: i64) -> Value {
+        let all = self.ask(json!("mac_models"));
+        let mut all = all["models"].as_array().unwrap().iter();
+        all.find(|one| one["id"] == id).unwrap().clone()
+    }
+
+    fn waits_until(&self, model: i64, state: &str) {
+        until(state, || {
+            let is = &self.model(model)["state"];
+            let is_there = is == state || is.get(state).is_some();
+            assert!(is_there || is.get("failed").is_none(), "{is}");
+            is_there
+        });
+    }
+
+    fn chat(&self, model: i64) -> i64 {
+        let all = self.ask(json!("models"));
+        let place = json!({ "mac": { "model": model } });
+        let mut all = all.as_array().unwrap().iter();
+        let choice = &all.find(|one| one["place"] == place).unwrap()["id"];
+        let new = self.ask(json!({ "new": { "model": choice } }));
+        new.as_i64().unwrap()
+    }
+
+    fn say(&self, chat: i64, words: &str) {
+        self.ask(json!({ "say": { "chat": chat, "words": words, "files": [] } }));
+    }
+
+    fn state(&self, chat: i64) -> Value {
+        self.ask(json!({ "open": { "chat": chat, "before": null } }))["chat"]["state"].clone()
+    }
+
+    fn last(&self, chat: i64) -> (String, SaidState) {
+        let said = self.s.store.chat(chat, None).unwrap().said;
+        let last = said.last().unwrap();
+        (last.words.clone(), last.state.clone())
+    }
+
+    /// Waits for so many messages at the engine, and for the end of the last answer.
+    fn answered(&self, chat: i64, asked: usize) {
+        until("an answer", || {
+            self.played.asked().len() == asked
+                && self.last(chat) == (ANSWER.into(), SaidState::Whole)
+        });
+    }
+
+    fn set_start(&self, model: i64, start: Value) -> Got {
+        let change = json!({ "model": model, "change": { "start": start } });
+        self.s.asks(&chats(json!({ "mac_change": change })))
+    }
+}
+
+fn is_running(pid: &str) -> bool {
+    let pid = pid.trim().parse().ok().and_then(Pid::from_raw);
+    pid.is_some_and(|pid| test_kill_process(pid).is_ok())
+}
+
+#[test]
+fn a_model_is_picked_started_by_a_message_and_answers() {
+    let b = bench();
+    assert_eq!(
+        b.ask(json!("mac_engines")),
+        json!([{ "id": 1, "kind": "splash", "name": "Splash", "is_there": true,
+            "version": "1.9.1", "is_ours": true }])
+    );
+    let model = b.add("model-a");
+    let view = b.model(model);
+    assert_eq!(
+        (&view["name"], &view["from"]),
+        (&json!("model-a"), &json!("model-a"))
+    );
+    assert_eq!(
+        (&view["size"], &view["state"]),
+        (&json!(600), &json!("not_running"))
+    );
+    assert_eq!(view["line"], "Stays on this Mac.");
+    assert_eq!(view["crew_in"], json!(["codex", "claude"]));
+    assert!(!b.played.has("starts"), "nothing starts by itself");
+    let chat = b.chat(model);
+    b.say(chat, "Hello?");
+    b.answered(chat, 1);
+    b.say(chat, "And now?");
+    b.answered(chat, 2);
+    // It gets everything each time, and no tool.
+    assert_eq!(
+        b.played.asked()[1]["body"],
+        json!({ "stream": true, "stream_options": { "include_usage": true }, "messages": [
+            { "role": "user", "content": "Hello?" },
+            { "role": "assistant", "content": ANSWER },
+            { "role": "user", "content": "And now?" }]})
+    );
+    // One start for both, and no line about a copy.
+    assert_eq!(b.played.read("starts"), "x\n");
+    assert_eq!(b.s.store.chat(chat, None).unwrap().said.len(), 4);
+    let view = b.model(model);
+    assert_eq!(view["chats"], json!([chat]));
+    assert_eq!(view["state"]["running"]["memory"], 1234);
+    assert!(view["last_start_secs"].is_number());
+    let tokens = &b.ask(json!("mac_models"))["tokens"][0];
+    assert_eq!(
+        (&tokens["input"], &tokens["output"]),
+        (&json!(14), &json!(4))
+    );
+    assert_eq!(
+        (&tokens["model"], &tokens["what"]),
+        (&json!(model), &json!("chat"))
+    );
+}
+
+#[test]
+fn it_is_shut_in_with_a_key_that_nobody_else_sees() {
+    let b = bench();
+    let model = b.add("model-a");
+    let mut keys = Vec::new();
+    let mut sockets = Vec::new();
+    for _ in 0..2 {
+        b.start(model);
+        let host = b.played.after("--host");
+        let port = b.played.after("--port");
+        let socket = PathBuf::from(host.strip_prefix("unix:").unwrap());
+        assert!(socket.as_os_str().len() <= 103);
+        let folder = socket.parent().unwrap();
+        let mode = folder.metadata().unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+        let files = b.home.path().join("models/model-a");
+        let files = files.to_str().unwrap();
+        let expected = [
+            "serve",
+            "--model",
+            "local/model-a",
+            "--model-dir",
+            files,
+            "--host",
+            &host,
+            "--port",
+            &port,
+            "--offline",
+            "--no-webui",
+        ];
+        assert_eq!(b.played.args(), expected);
+        // The number names a lock of Splash's own. Nothing listens there.
+        assert_ne!(port, "8000");
+        let port: u16 = port.parse().unwrap();
+        assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err());
+        let env = b.played.read("env");
+        let key = env
+            .lines()
+            .find_map(|line| line.strip_prefix("SPLASH_API_KEY="));
+        keys.push(key.unwrap().to_owned());
+        let few = "PATH HOME TMPDIR USER LOGNAME LANG LC_ALL LC_CTYPE SPLASH_API_KEY";
+        // What the shell of the stand-in and the Mac add themselves.
+        let own = "PWD SHLVL _ OLDPWD __CF_USER_TEXT_ENCODING";
+        for line in env.lines() {
+            let name = line.split('=').next().unwrap();
+            let is_one = |all: &str| all.split(' ').any(|one| one == name);
+            assert!(is_one(few) || is_one(own), "{name}");
+        }
+        assert!(env.contains(&format!("HOME={}\n", b.home.path().display())));
+        b.ask(json!({ "mac_stop": { "model": model } }));
+        assert!(!folder.exists());
+        assert!(!is_running(&b.played.pid()));
+        sockets.push(socket);
+    }
+    assert_ne!(keys[0], keys[1]);
+    assert_ne!(sockets[0], sockets[1]);
+    assert!(keys[0].len() >= 40);
+    // In no command line, no log and no file of the data folder.
+    let args = b.played.read("args");
+    let log = b.s.lines.all().join("\n");
+    b.s.store.back_up().unwrap();
+    for key in &keys {
+        assert!(!args.contains(key) && !log.contains(key));
+        assert!(!is_in(b.s.store.dir(), key.as_bytes()));
+    }
+    assert!(!log.contains("model-a"));
+}
+
+fn is_in(folder: &Path, word: &[u8]) -> bool {
+    fs::read_dir(folder).unwrap().flatten().any(|one| {
+        let path = one.path();
+        if path.is_dir() {
+            return is_in(&path, word);
+        }
+        let bytes = fs::read(&path).unwrap_or_default();
+        bytes.windows(word.len()).any(|here| here == word)
+    })
+}
+
+#[test]
+fn what_is_written_while_it_starts_goes_when_it_is_ready() {
+    let b = bench();
+    b.played.set("loading", "");
+    let model = b.add("model-a");
+    let chat = b.chat(model);
+    // Nobody waits for it but the answer itself: this comes back while it still loads.
+    b.say(chat, "Hello?");
+    until("it to start", || b.state(chat) == "starts");
+    assert!(b.model(model)["state"]["starting"]["since"].is_number());
+    // Everything else goes on meanwhile.
+    b.ask(json!({ "list": { "words": "", "limit": 0 } }));
+    assert_eq!(b.played.asked().len(), 0);
+    b.played.unset("loading");
+    b.answered(chat, 1);
+}
+
+#[test]
+fn a_start_that_fails_says_why_and_shows_its_last_lines() {
+    let b = bench();
+    let model = b.add("model-a");
+    b.played.set("fails", "");
+    b.played.set("tells", "");
+    for (prints, says) in [
+        (
+            "error: not enough free memory to start",
+            "There is too little memory",
+        ),
+        (
+            "error: local model preparation failed",
+            "A file of this model is missing",
+        ),
+        (
+            "error: unrecognized arguments: --x",
+            "This version of Splash can't run it",
+        ),
+        ("something else", "Splash ended before the model was there."),
+    ] {
+        let many: String = (0..30).map(|nth| format!("line {nth}\n")).collect();
+        b.played.set("prints", &format!("{many}{prints}\n"));
+        b.ask(json!({ "mac_start": { "model": model } }));
+        until("this reason", || {
+            let failed = &b.model(model)["state"]["failed"];
+            let lines = failed["lines"].as_array();
+            lines.is_some_and(|lines| lines.len() == 20 && lines[18] == prints)
+        });
+        let failed = b.model(model)["state"]["failed"].clone();
+        assert!(
+            failed["says"].as_str().unwrap().starts_with(says),
+            "{failed}"
+        );
+        // Even if it prints its own key.
+        assert_eq!(failed["lines"][19], "key (the key)");
+    }
+    // A chat hears the same, and its next message tries again.
+    let chat = b.chat(model);
+    b.say(chat, "Hello?");
+    until(
+        "the reason",
+        || matches!(b.last(chat).1, SaidState::Failed(why) if why.contains("ended before")),
+    );
+    b.played.unset("fails");
+    b.say(chat, "Hello again?");
+    b.answered(chat, 1);
+}
+
+#[test]
+fn a_stop_ends_the_answer_and_never_the_model() {
+    let b = bench();
+    let model = b.add("model-a");
+    b.played.set("hold", "");
+    let chat = b.chat(model);
+    b.say(chat, "Hello?");
+    until("its first words", || b.last(chat).0 == "Here is ");
+    let since = Instant::now();
+    b.ask(json!({ "stop": { "chat": chat } }));
+    assert!(since.elapsed() < Duration::from_secs(2));
+    assert_eq!(b.last(chat), ("Here is ".into(), SaidState::Stopped));
+    b.played.unset("hold");
+    // "Go on" tells it what it had said.
+    b.ask(json!({ "go_on": { "chat": chat } }));
+    b.answered(chat, 2);
+    assert_eq!(
+        b.played.asked()[1]["body"]["messages"],
+        json!([{ "role": "user", "content": "Hello?" },
+            { "role": "assistant", "content": "Here is " },
+            { "role": "user", "content": "Go on." }])
+    );
+    // Asked again, it hears the question alone.
+    b.ask(json!({ "ask_again": { "chat": chat } }));
+    b.answered(chat, 3);
+    assert_eq!(
+        b.played.asked()[2]["body"]["messages"],
+        json!([{ "role": "user", "content": "Hello?" }])
+    );
+    assert_eq!(b.played.read("starts"), "x\n");
+}
+
+#[test]
+fn another_model_takes_its_place_and_both_chats_can_go_on() {
+    let b = bench();
+    let (one, two) = (b.add("model-a"), b.add("model-b"));
+    let first = b.chat(one);
+    b.say(first, "Hello?");
+    b.answered(first, 1);
+    let pid = b.played.pid();
+    // It says which chats stop, and until somebody has answered nothing starts.
+    let warnings = json!([{ "stops": { "model": one, "name": "model-a", "chats": [first] } }]);
+    assert_eq!(b.ask(json!({ "mac_before": { "model": two } })), warnings);
+    let second = b.chat(two);
+    b.say(second, "Hello, you?");
+    let asks = json!({ "waits": { "start": { "model": two } } });
+    until("the question", || b.state(second) == asks);
+    assert_eq!(b.last(second), ("Hello, you?".into(), SaidState::Waits));
+    assert_eq!(b.played.pid(), pid);
+    b.ask(json!({ "mac_start": { "model": two } }));
+    assert_eq!(b.state(second), "quiet");
+    b.ask(json!({ "go_on": { "chat": second } }));
+    b.answered(second, 2);
+    assert!(!is_running(&pid));
+    assert_eq!(b.model(one)["state"], "not_running");
+    // The first chat didn't fail. Once the second model is stopped it goes on.
+    assert_eq!(b.last(first).1, SaidState::Whole);
+    b.ask(json!({ "mac_stop": { "model": two } }));
+    b.say(first, "Still there?");
+    b.answered(first, 3);
+}
+
+#[test]
+fn an_answer_that_is_coming_stops_with_its_model_and_can_go_on() {
+    let b = bench();
+    let model = b.add("model-a");
+    b.played.set("hold", "");
+    let chat = b.chat(model);
+    b.say(chat, "Hello?");
+    until("its first words", || b.last(chat).0 == "Here is ");
+    b.ask(json!({ "mac_stop": { "model": model } }));
+    until("the end", || {
+        b.last(chat) == ("Here is ".into(), SaidState::Stopped)
+    });
+    b.played.unset("hold");
+    b.ask(json!({ "go_on": { "chat": chat } }));
+    b.answered(chat, 2);
+    assert_eq!(b.played.read("starts"), "x\nx\n");
+}
+
+#[test]
+fn two_at_once_if_the_owner_wants_that() {
+    let b = bench();
+    let (one, two) = (b.add("model-a"), b.add("model-b"));
+    let many = json!({ "set_pref": { "key": "own.models_at_once", "value": 1_000_000_000 } });
+    b.s.asks(&many).ok();
+    b.start(one);
+    let pid = b.played.pid();
+    assert_eq!(b.ask(json!({ "mac_before": { "model": two } })), json!([]));
+    b.start(two);
+    assert!(is_running(&pid));
+    assert_eq!(b.model(one)["state"]["running"]["asleep"], false);
+    assert_eq!(b.ask(json!("mac_models"))["at_once"], 1_000_000_000);
+}
+
+#[test]
+fn before_a_big_one_the_warnings_are_these() {
+    let b = bench_with(|| Some(1_000));
+    let model = b.add("model-a");
+    let before = json!({ "mac_before": { "model": model } });
+    let mut expected = vec![
+        json!({ "big": { "size": 600, "memory": 1000 } }),
+        json!({ "little_left": { "left": 400 } }),
+    ];
+    assert_eq!(b.ask(before.clone()), json!(expected));
+    let issue = json!({ "title": "one", "team": "TST" });
+    let create = json!({ "create": { "issue": issue, "anyway": true } });
+    let id = b.s.call(&b.s.owner_key(), &create).ok();
+    let claim = json!({ "claim": { "id": id, "anyway": true, "with": [] } });
+    b.s.call(&b.s.crew_key(), &claim).ok();
+    expected.push(json!({ "agents_work": { "agents": 1 } }));
+    assert_eq!(b.ask(before.clone()), json!(expected));
+    // The owner starts it all the same. Then there is nothing more to ask.
+    b.start(model);
+    assert_eq!(b.ask(before), json!([]));
+}
+
+#[test]
+fn a_computer_that_says_nothing_about_its_memory_warns_of_nothing_unknown() {
+    let b = bench_with(|| None);
+    let model = b.add("model-a");
+    let before = json!({ "mac_before": { "model": model } });
+    assert_eq!(b.ask(before), json!([]));
+    assert_eq!(b.ask(json!("mac_models"))["memory"], Value::Null);
+}
+
+#[test]
+fn asleep_and_awake_again() {
+    let b = bench();
+    let model = b.add("model-a");
+    let chat = b.chat(model);
+    b.waits_until(model, "running");
+    b.played.set("asleep", "");
+    assert_eq!(b.model(model)["state"]["running"]["asleep"], true);
+    // Only a message wakes it. Looking doesn't.
+    assert!(b.played.asked().is_empty());
+    b.say(chat, "Hello?");
+    b.answered(chat, 1);
+}
+
+#[test]
+fn a_third_chat_waits_when_two_are_allowed() {
+    let b = bench();
+    let model = b.add("model-a");
+    let two = json!({ "--max-concurrent-requests": 2 });
+    b.set_start(model, two).ok();
+    b.played.set("hold", "");
+    let turn = |before: usize| json!({ "waits": { "turn": { "before": before } } });
+    let chats: Vec<i64> = (0..4).map(|_| b.chat(model)).collect();
+    for (nth, &chat) in chats.iter().enumerate() {
+        b.say(chat, "Hello?");
+        // One after the other, so that each knows its place.
+        until("its place", || match nth.checked_sub(2) {
+            None => b.last(chat).0 == "Here is ",
+            Some(before) => b.state(chat) == turn(before),
+        });
+    }
+    assert_eq!(b.played.asked().len(), 2);
+    // Whoever leaves lets the others move up.
+    b.ask(json!({ "stop": { "chat": chats[2] } }));
+    until("the next place", || b.state(chats[3]) == turn(0));
+    b.played.unset("hold");
+    for chat in [chats[0], chats[1], chats[3]] {
+        b.answered(chat, 3);
+    }
+    until("quiet", || b.state(chats[3]) == "quiet");
+}
+
+#[test]
+fn what_opens_something_needs_the_macs_own_yes_and_shows_the_whole_line() {
+    let b = bench();
+    let model = b.add("model-a");
+    let free = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = free.local_addr().unwrap().port();
+    drop(free);
+    let open = |context: &str| json!({ "internet": true, "port": port.to_string(), "--max-context": context });
+    b.mac(None, None, false);
+    let before = b.s.desk.asked().len();
+    let refused = b.set_start(model, open("48K")).refused(400);
+    assert!(refused.starts_with("Nothing was changed"), "{refused}");
+    assert_eq!(b.model(model)["start"], json!({}));
+    let asked = b.s.desk.asked()[before..].to_vec();
+    let [AskedOfMac::Yes { words, button }] = &asked[..] else {
+        panic!("{asked:?}");
+    };
+    assert_eq!(button, "Allow");
+    for part in [
+        "model-a will start with this line:",
+        "splash serve --model local/model-a --model-dir",
+        &format!("--port {port}"),
+        "--max-context=48K",
+        "It may use the internet.",
+        &format!("It lets other programs use it at port {port}."),
+    ] {
+        assert!(words.contains(part), "{part}: {words}");
+    }
+    assert!(!words.contains("--offline"));
+    b.mac(None, None, true);
+    b.set_start(model, open("48K")).ok();
+    let view = b.model(model);
+    assert_eq!(view["line"], "It no longer stays on this Mac alone.");
+    assert_eq!(view["opened"].as_array().unwrap().len(), 2);
+    // The history says what was opened.
+    let lines = b.s.store.history(None, None, 5).unwrap();
+    let opened = lines.iter().find(|line| line.what == "mac_model.open");
+    let said = opened.unwrap().after.as_deref().unwrap();
+    assert!(
+        said.starts_with("Own model number 1 may use the internet"),
+        "{said}"
+    );
+    // It runs at that port now, and still wants the key.
+    b.start(model);
+    assert!(!b.played.args().contains(&"--offline".to_owned()));
+    let chat = b.chat(model);
+    b.say(chat, "Hello?");
+    b.answered(chat, 1);
+    let sender = Sender {
+        port,
+        key: "wrong",
+        is_page: false,
+    };
+    assert_eq!(sender.send("GET /status", b"").status, 401);
+    // Something that opens nothing asks nobody, and counts from the next start.
+    let asked = b.s.desk.asked().len();
+    b.set_start(model, open("64K")).ok();
+    assert_eq!(b.model(model)["needs_restart"], true);
+    // And it is shut again without a question.
+    b.set_start(model, json!({})).ok();
+    assert_eq!(b.s.desk.asked().len(), asked);
+    assert_eq!(b.model(model)["line"], "Stays on this Mac.");
+}
+
+#[test]
+fn an_option_that_nobody_looked_at_needs_that_yes_too() {
+    let b = bench();
+    let model = b.add("model-a");
+    let more = |line: &str| b.set_start(model, json!({ "more": line }));
+    b.mac(None, None, false);
+    more("--brand-new 3").refused(400);
+    b.mac(None, None, true);
+    more("--brand-new 3").ok();
+    // It is shut in all the same.
+    assert_eq!(b.model(model)["line"], "Stays on this Mac.");
+    let asked = b.s.desk.asked();
+    let AskedOfMac::Yes { words, .. } = asked.last().unwrap() else {
+        panic!("{asked:?}");
+    };
+    let says = "It uses `--brand-new`, which nobody has looked at yet. It may not work.";
+    assert!(words.contains(says), "{words}");
+    // With another value it is asked again.
+    b.mac(None, None, false);
+    more("--brand-new 4").refused(400);
+    // What Nonlinear needs itself is no question.
+    let refused = more("--api-key abc").refused(400);
+    assert!(refused.contains("needs to get in itself"), "{refused}");
+    b.start(model);
+    assert!(b.played.args().contains(&"--brand-new=3".to_owned()));
+}
+
+#[test]
+fn each_setting_of_a_message_goes_as_the_field_that_splash_names() {
+    let b = bench();
+    let model = b.add("model-a");
+    let chat = b.chat(model);
+    let tune = |tuning: Value| {
+        let tune = json!({ "chat": chat, "tuning": tuning, "instructions": "Be short." });
+        b.s.asks(&chats(json!({ "tune": tune })))
+    };
+    tune(json!({
+        "reasoning_effort": "high", "thinking_token_budget": -1, "max_tokens": 200,
+        "temperature": 0.5, "top_p": 0.9, "top_k": 40, "min_p": 0.1, "presence_penalty": 1,
+        "frequency_penalty": -1, "repetition_penalty": 1.1, "seed": 7, "stop": "END\nOVER",
+        "more": "priority = background"
+    }))
+    .ok();
+    b.say(chat, "Hello?");
+    b.answered(chat, 1);
+    assert_eq!(
+        b.played.asked()[0]["body"],
+        json!({ "stream": true, "stream_options": { "include_usage": true },
+            "reasoning_effort": "high", "thinking_token_budget": -1, "max_tokens": 200,
+            "temperature": 0.5, "top_p": 0.9, "top_k": 40, "min_p": 0.1, "presence_penalty": 1,
+            "frequency_penalty": -1, "repetition_penalty": 1.1, "seed": 7,
+            "stop": ["END", "OVER"], "priority": "background",
+            "messages": [{ "role": "system", "content": "Be short." },
+                { "role": "user", "content": "Hello?" }]})
+    );
+    for refused in [
+        json!({ "temperature": 3 }),
+        json!({ "not_there": 1 }),
+        json!({ "more": "tools = []" }),
+    ] {
+        tune(refused).refused(400);
+    }
+    // What it says about a field that nobody looked at is shown as it is.
+    let says = json!({ "error": { "message": "no field x" } });
+    b.played.set("answer", &format!("400\n{says}"));
+    b.say(chat, "Hello again?");
+    until("what it says", || {
+        b.last(chat).1 == SaidState::Failed("Splash says: no field x.".into())
+    });
+}
+
+#[test]
+fn everything_ends_with_the_server_also_what_ignores_it() {
+    for stubborn in [false, true] {
+        let mut b = bench();
+        let model = b.add("model-a");
+        b.played.set("child", "");
+        if stubborn {
+            b.played.set("stubborn", "");
+        }
+        b.start(model);
+        let (pid, child) = (b.played.pid(), b.played.read("child"));
+        assert!(is_running(&pid) && is_running(&child));
+        let since = Instant::now();
+        b.s.stop();
+        assert!(since.elapsed() < Duration::from_secs(10));
+        until("the end of both", || {
+            !is_running(&pid) && !is_running(&child)
+        });
+        let notes = b.s.store.dir().join("engines");
+        assert_eq!(fs::read_dir(notes).unwrap().count(), 0);
+    }
+}
+
+#[test]
+fn an_old_one_is_found_and_ended_only_if_it_is_ours() {
+    let mut s = Open::with(|_| ());
+    s.stop();
+    let engines = s.store.dir().join("engines");
+    fs::create_dir(&engines).unwrap();
+    let sockets = TempDir::with_prefix("nonlinear-engine-").unwrap();
+    fs::write(sockets.path().join("s.sock"), "").unwrap();
+    // As after a hard stop: the program goes on, and has its note open and locked.
+    let path = engines.join("1");
+    fs::write(&path, format!("{}\n", sockets.path().display())).unwrap();
+    let note = fs::OpenOptions::new().read(true).append(true).open(&path);
+    let note = note.unwrap();
+    note.try_lock().unwrap();
+    let mut ours = Command::new("sleep")
+        .arg("1000")
+        .stdin(note.try_clone().unwrap())
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    writeln!(&note, "{}", ours.id()).unwrap();
+    drop(note);
+    // Somebody else's: its number stands in a note that nobody holds.
+    let mut other = Command::new("sleep").arg("1000").spawn().unwrap();
+    fs::write(engines.join("2"), format!("/\n{}\n", other.id())).unwrap();
+    fs::write(engines.join("not-a-number"), "").unwrap();
+    // Waited for beside it: only whoever began a process can put it away.
+    let ended = std::thread::spawn(move || ours.wait().unwrap());
+    let s = Open::on(s.leave(), CopyKind::Test, |_| ());
+    assert!(!ended.join().unwrap().success());
+    assert!(other.try_wait().unwrap().is_none(), "it wasn't ours");
+    other.kill().unwrap();
+    other.wait().unwrap();
+    let left: Vec<_> = fs::read_dir(s.store.dir().join("engines"))
+        .unwrap()
+        .map(|one| one.unwrap().file_name())
+        .collect();
+    assert_eq!(left, ["not-a-number"]);
+    assert!(!sockets.path().exists());
+}
+
+#[test]
+fn a_start_script_is_read_and_never_run() {
+    let b = bench();
+    let folder = b.home.path().join("models/model-a");
+    let trace = b.home.path().join("trace");
+    let script = b.home.path().join("start.sh");
+    let text = [
+        "#!/bin/sh",
+        &format!("touch {}", trace.display()),
+        "export HF_TOKEN=abc",
+        &format!(
+            "exec splash serve --model x/y --model-dir {} \\",
+            folder.display()
+        ),
+        "  --max-context 48K --port 8000 --api-key abc \\",
+        &format!(
+            "  --brand-new 1 --max-memory \"$(big)\" && touch {}",
+            trace.display()
+        ),
+        "",
+    ];
+    fs::write(&script, text.join("\n")).unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    b.mac(None, Some(script), false);
+    let picked = b.ask(json!({ "mac_pick": { "what": "script" } }));
+    assert_eq!(
+        picked["start"],
+        json!({ "--max-context": "48K", "more": "--brand-new 1" })
+    );
+    let left_out = picked["left_out"].to_string();
+    for word in [
+        "Line 2",
+        "Line 3",
+        "--port",
+        "--api-key",
+        "--max-memory",
+        "behind",
+    ] {
+        assert!(left_out.contains(word), "{word}: {left_out}");
+    }
+    assert!(!left_out.contains("abc"), "{left_out}");
+    // It has an option that nobody looked at, so the Mac asks.
+    let add = json!({ "mac_add": { "picked": picked["picked"] } });
+    b.refused(add.clone());
+    b.mac(None, None, true);
+    let model = b.ask(add).as_i64().unwrap();
+    assert_eq!(b.model(model)["from"], "model-a");
+    assert_eq!(b.model(model)["line"], "Stays on this Mac.");
+    b.start(model);
+    assert!(!trace.exists());
+    // One without Splash in it says so.
+    let other = b.home.path().join("other.sh");
+    fs::write(&other, "echo hello\n").unwrap();
+    b.mac(None, Some(other), false);
+    let refused = b.refused(json!({ "mac_pick": { "what": "script" } }));
+    assert!(refused.contains("no line with `splash serve`"), "{refused}");
+}
+
+#[test]
+fn the_page_never_gets_a_path_and_never_sends_one() {
+    let b = bench();
+    let model = b.add("model-a");
+    let home = b.home.path().to_str().unwrap().to_owned();
+    b.start(model);
+    for op in [json!("mac_models"), json!("mac_engines"), json!("models")] {
+        let all = b.ask(op).to_string();
+        assert!(
+            !all.contains(&home) && !all.contains("nonlinear-engine-"),
+            "{all}"
+        );
+    }
+    let path = json!("/models/a");
+    let change = |change: Value| json!({ "mac_change": { "model": model, "change": change } });
+    for op in [
+        json!({ "mac_pick": { "what": "folder", "path": path } }),
+        json!({ "mac_add": { "picked": path } }),
+        json!({ "mac_add": { "folder": path } }),
+        json!({ "mac_start": { "model": path } }),
+        change(json!({ "quicker_by": path })),
+        change(json!({ "folder": path })),
+        change(json!({ "start": { "--model-dir": path } })),
+        change(json!({ "start": { "program": path } })),
+    ] {
+        let got = b.s.asks(&chats(op.clone()));
+        assert!((400..500).contains(&got.status), "{op}: {}", got.all());
+    }
+    // A number that nobody gave is none.
+    b.refused(json!({ "mac_add": { "picked": 99 } }));
+    // A dialog that was closed again adds nothing.
+    b.mac(None, None, false);
+    let picked = b.ask(json!({ "mac_pick": { "what": "file" } }));
+    assert_eq!(picked, Value::Null);
+}
+
+#[test]
+fn a_model_is_put_away_and_the_program_can_be_somewhere_else() {
+    let b = bench();
+    let model = b.add("model-a");
+    let chat = b.chat(model);
+    b.waits_until(model, "running");
+    let change = |change: Value| {
+        b.ask(json!({ "mac_change": { "model": model, "change": change } }));
+    };
+    change(json!({ "name": "model-z" }));
+    // Another name doesn't take it away from its chats.
+    b.say(chat, "Hello?");
+    b.answered(chat, 1);
+    change(json!({ "away": true }));
+    assert!(!is_running(&b.played.pid()));
+    assert_eq!(b.ask(json!("models")), json!([]));
+    let refused = b.refused(json!({ "mac_start": { "model": model } }));
+    assert!(refused.contains("put away"), "{refused}");
+    change(json!({ "away": false }));
+    // The program has gone from its usual place, and the owner says where it is.
+    let usual = b.home.path().join(".local/bin/splash");
+    let elsewhere = b.home.path().join("elsewhere");
+    fs::rename(usual, &elsewhere).unwrap();
+    assert_eq!(b.ask(json!("mac_engines"))[0]["is_there"], false);
+    b.say(chat, "Hello again?");
+    until("the word that it is gone", || {
+        b.state(chat) == json!({ "waits": "no_program" })
+    });
+    b.mac(None, Some(elsewhere), false);
+    let picked = b.ask(json!({ "mac_pick": { "what": "engine" } }));
+    b.ask(json!({ "mac_add": { "picked": picked["picked"] } }));
+    assert_eq!(b.ask(json!("mac_engines"))[0]["is_there"], true);
+    b.ask(json!({ "go_on": { "chat": chat } }));
+    b.answered(chat, 2);
+}
+
+#[test]
+fn no_other_key_reaches_it_and_nothing_starts() {
+    let b = bench();
+    let model = b.add("model-a");
+    let start = json!({ "internet": true });
+    let ops = [
+        json!("mac_models"),
+        json!("mac_engines"),
+        json!({ "mac_pick": { "what": "folder" } }),
+        json!({ "mac_add": { "picked": 1 } }),
+        json!({ "mac_change": { "model": model, "change": { "start": start } } }),
+        json!({ "mac_start": { "model": model } }),
+        json!({ "mac_stop": { "model": model } }),
+        json!({ "mac_before": { "model": model } }),
+    ];
+    for key in [b.s.crew_key(), b.s.owner_key(), b.s.reader_key()] {
+        for op in &ops {
+            let op = json!({ "window": chats(op.clone()) });
+            b.s.call(&key, &op).refused(403);
+        }
+    }
+    assert!(!b.played.has("starts"));
+    // A backup that is only looked into starts nothing either.
+    let places = Places::under(b.home.path());
+    let looked_into = Open::of(CopyKind::Backup { of: 1 }, |settings| {
+        settings.places = Some(places);
+    });
+    for op in [&ops[2], &ops[3], &ops[5]] {
+        let got = looked_into.asks(&chats(op.clone()));
+        assert!((400..500).contains(&got.status), "{op}: {}", got.all());
+    }
+    assert!(!b.played.has("starts"));
+}

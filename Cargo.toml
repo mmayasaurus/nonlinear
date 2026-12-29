@@ -21,6 +21,11 @@ tokio = "1.55"
 # These two come with axum.
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 http-body-util = "0.1"
+# These two as well. The server speaks with programs that run models over a socket file.
+hyper = { version = "1.13", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+# Reads and writes the words of a command as a shell does, and runs none.
+shlex = "2.0"
 # Without colors.
 clap = { version = "4.6", default-features = false, features = [
     "derive",

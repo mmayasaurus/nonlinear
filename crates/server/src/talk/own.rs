@@ -1,0 +1,668 @@
+//! Talks with the owner's own models, whatever runs them. An engine keeps no conversation, so
+//! each message goes out with all that was said before it, from Nonlinear's own database.
+//!
+//! **A conversation here isn't the engine.** Ten quiet minutes, a Stop or another setting end
+//! the conversation, and the model stays in the memory. It ends by "Stop" at the model, when
+//! another one takes its place, or with the server.
+//!
+//! No tool is ever sent. A chat has none because none is built here.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::{fs, thread};
+
+use axum::http::Method;
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use http_body_util::BodyExt;
+use nonlinear_core::{ChatToRun, CoreError, MacEngine, MacModel, Store};
+use nonlinear_wire::{
+    ChatFile, ChatPlace, ChatState, ChatWait, MODELS_AT_ONCE, MORE, MacWarning, ModelView, OwnUse,
+    SaidBy, SaidState,
+};
+use serde_json::{Map, Value};
+use tokio::sync::watch;
+
+use super::engine::{Engine, EngineCan, EngineError, Reach, takes_this_macs_memory, where_line};
+use super::forms::{self, End, Form, Picture, Piece, Question, Turn};
+use super::line::{self, Asks, Line};
+use super::reach::{self, NoReach};
+use super::run::{Is, Runs};
+use super::{Heard, Said, Talk, TalkError};
+use crate::App;
+
+/// So much of this Mac's memory should be left for whoever builds and tests, in bytes.
+const LEFT_FOR_OTHERS: u64 = 8 << 30;
+/// How much of an engine's own sentence is shown.
+const SENTENCE: usize = 600;
+
+const NO_FORM: &str = "It answers in no form that Nonlinear speaks. Choose another model.";
+const LONGEST: &str =
+    "This answer is as long as it may be. Press \"Go on\", or set a longer answer.";
+
+/// The owner's own models, for as long as the server runs.
+pub(crate) struct Own {
+    engines: Vec<Arc<dyn Engine>>,
+    pub(crate) runs: Runs,
+    line: Arc<Line>,
+    /// Which form a model answered in, or nothing if it has none of the three. A model that
+    /// isn't here hasn't been asked yet.
+    forms: Mutex<BTreeMap<i64, Option<Form>>>,
+    /// Which chats are with which model.
+    chats: Mutex<BTreeMap<i64, i64>>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Own {
+    pub(crate) fn new(engines: Vec<Arc<dyn Engine>>) -> Own {
+        Own {
+            engines,
+            runs: Runs::default(),
+            line: Arc::default(),
+            forms: Mutex::default(),
+            chats: Mutex::default(),
+        }
+    }
+
+    /// Nothing, if this Nonlinear doesn't know such a program yet.
+    pub(crate) fn engine(&self, engine: &MacEngine) -> Option<&Arc<dyn Engine>> {
+        self.engines.iter().find(|one| one.kind() == engine.kind)
+    }
+
+    /// What is known of its forms: what its program says, and what it showed since.
+    pub(crate) fn can(&self, engine: &dyn Engine, model: &MacModel) -> EngineCan {
+        let mut can = engine.can(model);
+        match lock(&self.forms).get(&model.id) {
+            None => {}
+            Some(None) => {
+                (can.chat, can.messages, can.responses) = (Some(false), Some(false), Some(false));
+            }
+            Some(Some(Form::Chat)) => can.chat = Some(true),
+            Some(Some(Form::Messages)) => can.messages = Some(true),
+            Some(Some(Form::Responses)) => can.responses = Some(true),
+        }
+        can
+    }
+
+    pub(crate) fn chats_with(&self, model: i64) -> Vec<i64> {
+        let chats = lock(&self.chats);
+        let with = chats.iter().filter(|(_, with)| **with == model);
+        with.map(|(chat, _)| *chat).collect()
+    }
+
+    /// What the picker offers. One that was put away isn't there, and neither is one that
+    /// can't answer.
+    pub(crate) fn offered(&self, store: &Store) -> Result<Vec<ModelView>, CoreError> {
+        let models = store.mac_models()?.into_iter().filter(|m| !m.is_away);
+        Ok(models
+            .filter_map(|model| {
+                let engine = self.engine(&model.engine)?;
+                if self.can(&**engine, &model).can_chat() == Some(false) {
+                    return None;
+                }
+                Some(ModelView {
+                    id: 0,
+                    place: ChatPlace::Mac { model: model.id },
+                    can: engine.settings(&model),
+                    usual: model.usual.clone(),
+                    note: Some(line_of(&**engine, &model)),
+                    name: model.name,
+                })
+            })
+            .collect())
+    }
+
+    /// What to think about before it starts, over all programs on this Mac. Nothing for one
+    /// that runs elsewhere.
+    pub(crate) fn before(&self, app: &App, model: &MacModel) -> Result<Vec<MacWarning>, CoreError> {
+        let mut all = Vec::new();
+        let Some(engine) = self.engine(&model.engine) else {
+            return Ok(all);
+        };
+        if !takes_this_macs_memory(&engine.runs(model)) || self.runs.is_up(model.id) {
+            return Ok(all);
+        }
+        let agents = app.store.agents_at_work()?;
+        if let (Some(size), Some(memory)) = (engine.size(model), (app.settings.memory)()) {
+            if size.saturating_mul(2) > memory {
+                all.push(MacWarning::Big { size, memory });
+            }
+            let left = memory.saturating_sub(size);
+            if left < LEFT_FOR_OTHERS {
+                all.push(MacWarning::LittleLeft { left });
+            }
+        }
+        if agents > 0 {
+            all.push(MacWarning::AgentsWork { agents });
+        }
+        let models = app.store.mac_models()?;
+        for other in self.runs.in_the_way(model.id, at_once(&app.store)?) {
+            let name = models.iter().find(|one| one.id == other.model);
+            let chats = self.chats_with(other.model);
+            // One that nobody is with only gives its place back.
+            if !chats.is_empty() {
+                all.push(MacWarning::Stops {
+                    model: other.model,
+                    name: name.map(|one| one.name.clone()).unwrap_or_default(),
+                    chats,
+                });
+            }
+        }
+        for held in app.store.mac_engines()? {
+            let Some(engine) = self.engine(&held).filter(|one| one.ours().is_none()) else {
+                continue;
+            };
+            // One that doesn't answer holds nothing that anybody could name.
+            let loaded = engine.models(&held).unwrap_or_default();
+            for one in loaded.into_iter().filter(|one| one.is_loaded) {
+                all.push(MacWarning::Held {
+                    engine: held.name.clone(),
+                    name: one.name,
+                    size: one.memory.or(one.size),
+                });
+            }
+        }
+        Ok(all)
+    }
+
+    /// Starts a model that Nonlinear starts itself, whatever there is to think about.
+    pub(crate) fn launch(&self, app: &Arc<App>, model: &MacModel) -> Result<(), String> {
+        let engine = self
+            .engine(&model.engine)
+            .ok_or("Nonlinear can't use this program yet.")?;
+        if model.is_away {
+            return Err("This model was put away. Take it back first.".into());
+        }
+        let at_once = at_once(&app.store).map_err(|error| error.to_string())?;
+        self.runs.start(app, engine, model, at_once)?;
+        app.live.name(nonlinear_wire::Part::Chats);
+        Ok(())
+    }
+
+    /// Begins to talk. Comes back at once: a model that has to start first does that meanwhile.
+    pub(crate) fn talk(
+        self: &Arc<Self>,
+        app: &Arc<App>,
+        chat: i64,
+        model: i64,
+        run: &ChatToRun,
+    ) -> Result<Box<dyn Talk>, TalkError> {
+        let model = app
+            .store
+            .mac_model(model)
+            .map_err(|_| TalkError::NoProgram)?;
+        let engine = self.engine(&model.engine).ok_or(TalkError::NoProgram)?;
+        if let Some(ours) = engine.ours()
+            && !self.runs.is_up(model.id)
+        {
+            if ours.program(&model.engine).is_none() {
+                return Err(TalkError::NoProgram);
+            }
+            let before = self.before(app, &model).map_err(|_| TalkError::Failed)?;
+            if !before.is_empty() {
+                return Err(TalkError::AskFirst { model: model.id });
+            }
+            self.launch(app, &model).map_err(|_| TalkError::Failed)?;
+        }
+        lock(&self.chats).insert(chat, model.id);
+        Ok(Box::new(Conversation {
+            own: Arc::clone(self),
+            chat,
+            model: model.id,
+            is_ours: engine.ours().is_some(),
+            run: run.clone(),
+            stop: None,
+        }))
+    }
+
+    fn settle(&self, model: i64, form: Option<Form>) {
+        lock(&self.forms).insert(model, form);
+    }
+
+    /// The forms to try, the one that worked last first. One that its program doesn't have
+    /// isn't among them.
+    fn forms_to_try(&self, engine: &dyn Engine, model: &MacModel) -> Vec<Form> {
+        let last = lock(&self.forms).get(&model.id).copied().flatten();
+        let can = engine.can(model);
+        let others = Form::ALL
+            .into_iter()
+            .filter(|form| Some(*form) != last && can.has(*form) != Some(false));
+        let mut all: Vec<Form> = last.into_iter().chain(others).collect();
+        // What it surely has goes before what nobody knows.
+        all.sort_by_key(|form| (Some(*form) != last, can.has(*form) != Some(true)));
+        all
+    }
+}
+
+/// Where a model runs, as the page says it.
+pub(crate) fn line_of(engine: &dyn Engine, model: &MacModel) -> String {
+    let ours = engine.ours();
+    where_line(
+        &model.engine.name,
+        &engine.runs(model),
+        ours.is_some(),
+        !opened(engine, model).is_empty(),
+    )
+}
+
+/// What was opened for a model, in words.
+pub(crate) fn opened(engine: &dyn Engine, model: &MacModel) -> Vec<String> {
+    let opens = engine.ours().map(|ours| ours.opens(&model.start));
+    let opens = opens.and_then(Result::ok).unwrap_or_default();
+    let opens = opens.into_iter().filter(|one| !one.is_unknown);
+    opens.map(|one| one.words).collect()
+}
+
+/// How many models of this Mac may be up at the same time, as the owner set it.
+pub(crate) fn at_once(store: &Store) -> Result<usize, CoreError> {
+    let set = store.pref(MODELS_AT_ONCE)?.and_then(|n| n.as_u64());
+    Ok(set.map_or(1, |n| usize::try_from(n).unwrap_or(usize::MAX).max(1)))
+}
+
+struct Conversation {
+    own: Arc<Own>,
+    chat: i64,
+    model: i64,
+    is_ours: bool,
+    run: ChatToRun,
+    /// Stops the answer that is coming.
+    stop: Option<watch::Sender<bool>>,
+}
+
+impl Conversation {
+    fn stop(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            stop.send_replace(true);
+        }
+    }
+}
+
+impl Talk for Conversation {
+    fn say(&mut self, said: &Said) -> Result<(), TalkError> {
+        let (stop, stopped) = watch::channel(false);
+        let answer = Answer {
+            own: Arc::clone(&self.own),
+            model: self.model,
+            run: self.run.clone(),
+            said: said.clone(),
+        };
+        thread::Builder::new()
+            .spawn(move || answer.come(stopped))
+            .map_err(|_| TalkError::Failed)?;
+        self.stop = Some(stop);
+        Ok(())
+    }
+
+    fn stop_turn(&mut self) -> Result<(), TalkError> {
+        self.stop();
+        Ok(())
+    }
+
+    /// The model was stopped, or it failed. The next message begins anew, and starts it.
+    fn has_ended(&self) -> bool {
+        self.is_ours && !self.own.runs.is_up(self.model)
+    }
+
+    fn end(mut self: Box<Self>) {
+        self.stop();
+    }
+}
+
+impl Drop for Conversation {
+    fn drop(&mut self) {
+        self.stop();
+        lock(&self.own.chats).remove(&self.chat);
+    }
+}
+
+/// One message and its answer, on a thread of its own.
+struct Answer {
+    own: Arc<Own>,
+    model: i64,
+    run: ChatToRun,
+    said: Said,
+}
+
+/// How an answer ended, if it didn't end well.
+enum Ended {
+    /// Somebody pressed Stop, or nobody listens any more.
+    Stopped,
+    /// It broke off, and nobody can say more.
+    BrokeOff,
+    /// In words for the owner.
+    Says(String),
+    Tool(String),
+}
+
+impl From<CoreError> for Ended {
+    fn from(error: CoreError) -> Ended {
+        Ended::Says(format!("The chat couldn't be read. {error}"))
+    }
+}
+
+impl Answer {
+    fn come(self, mut stopped: watch::Receiver<bool>) {
+        let Ok(runtime) = reach::runtime() else {
+            self.said.answer.send(Heard::Ended(None));
+            return;
+        };
+        let ended = runtime.block_on(async {
+            tokio::select! {
+                ended = self.answer() => ended,
+                // Also if the conversation is gone. This drops the connection, and an engine
+                // stops writing then.
+                _ = stopped.wait_for(|stop| *stop) => Err(Ended::Stopped),
+            }
+        });
+        drop(runtime);
+        self.said.answer.send(match ended {
+            Ok(()) | Err(Ended::Stopped) => Heard::TurnEnded,
+            Err(Ended::BrokeOff) => Heard::Ended(None),
+            Err(Ended::Says(says)) => Heard::Problem(says),
+            Err(Ended::Tool(name)) => Heard::Tool(name),
+        });
+    }
+
+    /// Nothing of the server is held while something is waited for.
+    fn app(&self) -> Result<Arc<App>, Ended> {
+        self.said.answer.app.upgrade().ok_or(Ended::Stopped)
+    }
+
+    fn now(&self, state: ChatState) {
+        self.said.answer.send(Heard::Now(state));
+    }
+
+    async fn answer(&self) -> Result<(), Ended> {
+        let model = self.app()?.store.mac_model(self.model)?;
+        let engine = self.own.engine(&model.engine).ok_or(Ended::BrokeOff)?;
+        let reach = self.reach(&**engine, &model).await?;
+        let can = engine.can(&model);
+        let place = line::ask(
+            &self.own.line,
+            Asks::Owner,
+            &engine.runs(&model),
+            model.id,
+            can.at_once,
+        );
+        place
+            .turn(|before| self.now(ChatState::Waits(ChatWait::Turn { before })))
+            .await;
+        self.now(ChatState::Writes);
+        let question = self.question(&**engine, &model)?;
+        for form in self.own.forms_to_try(&**engine, &model) {
+            let body = form.body(&question);
+            let asked = reach::send(&reach, Method::POST, form.path(), Some(&body)).await;
+            let answer = asked.map_err(|error| match error {
+                NoReach::NotThere => Ended::Says(format!(
+                    "{} doesn't answer. Open it, then ask again.",
+                    model.engine.name
+                )),
+                NoReach::BrokeOff => Ended::BrokeOff,
+            })?;
+            let status = answer.status().as_u16();
+            if answer.status().is_success() {
+                self.own.settle(model.id, Some(form));
+                return self.listen(form, answer.into_body()).await;
+            }
+            let said = reach::whole(answer).await;
+            let said: Value = serde_json::from_slice(&said).unwrap_or_default();
+            // An engine that doesn't have a form says that there is no such page. No model has
+            // seen the message then, so the next form is no second sending.
+            let has_no_such_model = said["error"]["code"] == "model_not_found";
+            if matches!(status, 404 | 405 | 501) && !has_no_such_model {
+                continue;
+            }
+            return Err(Ended::Says(refused(&model.engine.name, status, &said)));
+        }
+        self.own.settle(model.id, None);
+        Err(Ended::Says(NO_FORM.into()))
+    }
+
+    /// The door of the model, once it is open.
+    async fn reach(&self, engine: &dyn Engine, model: &MacModel) -> Result<Reach, Ended> {
+        if engine.ours().is_none() {
+            return engine.reach(model).map_err(|error| match error {
+                EngineError::Says(says) => Ended::Says(says),
+                EngineError::NotRunning | EngineError::Silent => Ended::Says(format!(
+                    "{} isn't running. Open it, then ask again.",
+                    model.engine.name
+                )),
+            });
+        }
+        let run = self.own.runs.of(model.id).ok_or(Ended::BrokeOff)?;
+        let mut is = run.watch();
+        if *is.borrow() == Is::Starting {
+            self.now(ChatState::Starts);
+        }
+        let is = is.wait_for(|is| *is != Is::Starting).await;
+        match is.map(|is| is.clone()) {
+            Ok(Is::Ready) => Ok(run.reach.clone()),
+            Ok(Is::Failed { says, .. }) => Err(Ended::Says(says)),
+            Ok(Is::Starting | Is::Ended) | Err(_) => Err(Ended::BrokeOff),
+        }
+    }
+
+    async fn listen(&self, form: Form, mut body: hyper::body::Incoming) -> Result<(), Ended> {
+        let answer = &self.said.answer;
+        let mut reader = form.reader();
+        let (mut end, mut used) = (None, (0, 0));
+        while let Some(frame) = body.frame().await {
+            let Ok(frame) = frame else { break };
+            let Some(bytes) = frame.data_ref() else {
+                continue;
+            };
+            for piece in reader.read(bytes) {
+                let heard = match piece {
+                    Piece::Model(_) => continue,
+                    Piece::Thinks => Heard::Thinks,
+                    // Words after an end would belong to nothing.
+                    Piece::Words(words) if end.is_none() => Heard::Words(words),
+                    Piece::Words(_) => continue,
+                    Piece::Tool(name) => return Err(Ended::Tool(name)),
+                    Piece::Tokens { input, output } => {
+                        used = (input.unwrap_or(used.0), output.unwrap_or(used.1));
+                        continue;
+                    }
+                    Piece::End(how) => {
+                        // Whatever is said about the end, the first bad news stays.
+                        if !matches!(end, Some(End::Broken(_))) {
+                            end = Some(how);
+                        }
+                        continue;
+                    }
+                };
+                if !answer.send(heard) {
+                    return Err(Ended::Stopped);
+                }
+            }
+        }
+        if used != (0, 0) {
+            let app = self.app()?;
+            let counted = app
+                .store
+                .own_tokens_add(self.model, OwnUse::Chat, used.0, used.1);
+            if counted.is_err() {
+                app.settings
+                    .log
+                    .line("The tokens of an answer of one of your own models weren't counted.");
+            }
+        }
+        match end {
+            Some(End::Whole) => Ok(()),
+            Some(End::Longest) => Err(Ended::Says(LONGEST.into())),
+            Some(End::Broken(Some(says))) => Err(Ended::Says(short(&says))),
+            // It ended without saying that it was done.
+            Some(End::Broken(None)) | None => Err(Ended::BrokeOff),
+        }
+    }
+
+    fn question(&self, engine: &dyn Engine, model: &MacModel) -> Result<Question, Ended> {
+        let app = self.app()?;
+        let mut turns = so_far(&app.store, self.said.answer.chat, self.said.before)?;
+        turns.push(turn(&app.store, true, &self.said.words, &self.said.files)?);
+        Ok(Question {
+            model: match &model.model {
+                nonlinear_core::ModelAt::Named(name) => Some(name.clone()),
+                // One that Nonlinear starts runs one model only.
+                _ => None,
+            },
+            instructions: self.run.instructions.clone(),
+            turns,
+            fields: fields(engine, model, &self.run)?,
+        })
+    }
+}
+
+/// The settings of a chat as this engine's own fields. What the engine doesn't have isn't
+/// sent.
+fn fields(
+    engine: &dyn Engine,
+    model: &MacModel,
+    run: &ChatToRun,
+) -> Result<Map<String, Value>, Ended> {
+    let settings = engine.settings(model);
+    let mut fields = Map::new();
+    for (name, value) in &run.tuning.0 {
+        if !settings.iter().any(|one| one.name() == name) {
+            continue;
+        }
+        if name == MORE {
+            let typed = value.as_str().unwrap_or_default();
+            fields.extend(forms::free_fields(typed).map_err(Ended::Says)?);
+        } else {
+            fields.extend(engine.field(name, value));
+        }
+    }
+    Ok(fields)
+}
+
+/// Everything that was said in a chat before this message, the oldest first. Lines of
+/// Nonlinear's own aren't among it, and neither is what still waits.
+fn so_far(store: &Store, chat: i64, before: i64) -> Result<Vec<Turn>, Ended> {
+    let mut before = Some(before);
+    let mut pages = Vec::new();
+    loop {
+        let page = store.chat(chat, before)?;
+        before = page.said.first().map(|said| said.id);
+        let is_last = !page.more || before.is_none();
+        pages.push(page.said);
+        if is_last {
+            break;
+        }
+    }
+    let mut turns = Vec::new();
+    for said in pages.into_iter().rev().flatten() {
+        let is_owner = match said.by {
+            SaidBy::Owner if said.state == SaidState::Whole => true,
+            SaidBy::Model if said.state != SaidState::Coming => false,
+            _ => continue,
+        };
+        if said.words.trim().is_empty() && said.files.is_empty() {
+            continue;
+        }
+        turns.push(turn(store, is_owner, &said.words, &said.files)?);
+    }
+    Ok(turns)
+}
+
+/// One message with its files. A text goes along as words, and a picture as a picture.
+fn turn(store: &Store, is_owner: bool, words: &str, files: &[ChatFile]) -> Result<Turn, Ended> {
+    let mut turn = Turn {
+        is_owner,
+        words: words.to_owned(),
+        pictures: Vec::new(),
+    };
+    for file in files {
+        let (_, sha) = store.chat_file(file.id)?;
+        let bytes = read(&store.blob_path(&sha)?, &file.name)?;
+        if let Some(kind) = picture(&bytes) {
+            turn.pictures.push(Picture {
+                kind,
+                base64: STANDARD.encode(&bytes),
+            });
+            continue;
+        }
+        let text = String::from_utf8(bytes)
+            .ok()
+            .filter(|text| !text.contains('\0'));
+        let text = text.ok_or_else(|| {
+            Ended::Says(format!(
+                "\"{}\" is neither a text nor a picture that a model can look at. Send the \
+                 message again without it.",
+                file.name
+            ))
+        })?;
+        if !turn.words.is_empty() {
+            turn.words.push_str("\n\n");
+        }
+        turn.words
+            .push_str(&format!("The file \"{}\":\n{text}", file.name));
+    }
+    Ok(turn)
+}
+
+fn read(path: &Path, name: &str) -> Result<Vec<u8>, Ended> {
+    fs::read(path).map_err(|_| {
+        Ended::Says(format!(
+            "The file \"{name}\" couldn't be read. Send the message again with the file."
+        ))
+    })
+}
+
+/// By how it begins, because a name can say anything.
+fn picture(bytes: &[u8]) -> Option<&'static str> {
+    match bytes {
+        [0x89, b'P', b'N', b'G', ..] => Some("image/png"),
+        [0xff, 0xd8, 0xff, ..] => Some("image/jpeg"),
+        [b'G', b'I', b'F', b'8', ..] => Some("image/gif"),
+        [
+            b'R',
+            b'I',
+            b'F',
+            b'F',
+            _,
+            _,
+            _,
+            _,
+            b'W',
+            b'E',
+            b'B',
+            b'P',
+            ..,
+        ] => Some("image/webp"),
+        _ => None,
+    }
+}
+
+/// What an engine said instead of an answer. Its own sentence stands there as it is, because
+/// it knows what was wrong: which field, or by how much a conversation is too long.
+fn refused(engine: &str, status: u16, said: &Value) -> String {
+    let own = forms::error_in(said).map(|own| short(&own));
+    let says = own.map(|own| format!("{engine} says: {own}"));
+    if said["error"]["code"] == "context_length_exceeded" {
+        let says = says.unwrap_or_default();
+        return format!(
+            "This chat is too long for this model, so nothing was sent to it. {says} Begin a new \
+             chat, or let the model keep more in mind."
+        );
+    }
+    says.unwrap_or_else(|| {
+        format!("{engine} didn't take the message, and only gave the number {status}. Ask again.")
+    })
+}
+
+/// A sentence that isn't Nonlinear's own, on one line, with an end to it.
+fn short(text: &str) -> String {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut short: String = line.chars().take(SENTENCE).collect();
+    if short.len() < line.len() {
+        short.push('…');
+    } else if !short.ends_with(['.', '!', '?']) {
+        short.push('.');
+    }
+    short
+}

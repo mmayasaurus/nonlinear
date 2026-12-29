@@ -22,7 +22,9 @@ use nix::unistd::{Uid, User};
 use nonlinear_core::Account;
 use nonlinear_wire::{ACCOUNTS_FOLDER, AiProgram, SignedIn, before_the_folder, paid};
 use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
-use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
+use rustix::process::{
+    Pid, Signal, WaitId, WaitIdOptions, kill_process, kill_process_group, waitid,
+};
 use serde::Deserialize;
 
 /// How long a program may take for one answer.
@@ -142,15 +144,11 @@ impl Places {
     }
 
     /// The first program by this name, if it can be started.
-    fn find(&self, name: &str) -> Option<PathBuf> {
-        let can_run = |file: &PathBuf| {
-            let about = file.metadata();
-            about.is_ok_and(|about| about.is_file() && about.permissions().mode() & 0o111 != 0)
-        };
+    pub(crate) fn find(&self, name: &str) -> Option<PathBuf> {
         self.search
             .iter()
             .map(|folder| folder.join(name))
-            .find(can_run)
+            .find(|file| can_run(file))
     }
 
     pub(crate) fn has(&self, program: AiProgram) -> bool {
@@ -177,6 +175,11 @@ impl Places {
     pub(crate) fn own_folder(&self, name: &str) -> Option<PathBuf> {
         Account::is_folder_name(name).then(|| self.accounts.join(name))
     }
+}
+
+pub(crate) fn can_run(file: &Path) -> bool {
+    let about = file.metadata();
+    about.is_ok_and(|about| about.is_file() && about.permissions().mode() & 0o111 != 0)
 }
 
 /// An AI program as it says that it is, for one account.
@@ -550,7 +553,7 @@ fn antigravity(said: &Said) -> Option<SignedIn> {
 
 /// The first word that is a version, such as `2.1.354`. Nothing else is ever taken out of
 /// what a program prints.
-fn version_in(text: &str) -> Option<String> {
+pub(crate) fn version_in(text: &str) -> Option<String> {
     let is_version = |word: &&str| {
         let of_a_version = |c: char| c.is_ascii_alphanumeric() || ".-+".contains(c);
         word.len() <= VERSION
@@ -610,6 +613,14 @@ impl Asked {
             waitid(WaitId::Pid(Pid::from_child(&self.program)), look),
             Ok(None)
         )
+    }
+
+    /// Asks only the program itself. What it has started is its own to end, and whoever asks
+    /// still ends all of them by letting go of this.
+    pub(crate) fn ask_to_end(&self) {
+        if !self.is_over {
+            let _ = kill_process(Pid::from_child(&self.program), Signal::TERM);
+        }
     }
 
     fn end(&mut self) -> Option<i32> {
