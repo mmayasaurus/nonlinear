@@ -9,33 +9,59 @@ Read these before you change anything. The project owner is "the owner".
   the team prefix `TST`. `scripts/check-names.sh` checks for the sample names
   used in the mockups.
 - **Never block an agent.** Hooks finish within 2 seconds and always exit 0.
-  When the server can't be reached, `non` retries for 5 seconds, then exits 1
-  with exactly this message:
+  If the sandbox denies a connection to the server in `server.json`, `non` says so and
+  suggests the tools of `non mcp`. If nobody listens, `non` retries for 5 seconds,
+  then exits 1 with this message:
   `Nonlinear isn't running. Carry on with your work and try again later.`
+  If somebody listens but doesn't answer the first check in time, `non` exits 1 with
+  `Nonlinear doesn't answer. Carry on with your work and try again later.`
 - **Never lose work.** Nothing is deleted. `trashed_at` hides it. Only the
   owner empties the trash. By itself the program takes away only copies that it
   made (old backups, copies of attached files that nobody changed, and those in
-  `before-start/` beyond the newest 20), and files that somebody sent and nobody
-  attached for a day.
+  `before-start/` beyond the newest 20), files that somebody sent and nobody
+  attached for a day, and what a backup folder keeps of an attached file once no
+  backup, no other copy of the database and the database itself needs it any
+  more. That is set aside in the backup folder first, in `set-aside`, and goes a
+  day later, together with the `._` file that the Mac puts beside it on some
+  disks. Every start also clears what was left unfinished in `before-start/`. `crates/core/src/backup_let_go.rs` is the only code that does it,
+  and `crates/core/src/backup_needs.rs` says what is needed. Whoever keeps a
+  copy of the database in a new place, or lets a database name a file in a new
+  way, changes that file too.
 - **Never refuse a folder that nobody changed,** whatever moment the last run
   was stopped at. `crates/core/src/before_start.rs` decides that.
 - **Keep the text for people true.** `crates/core/src/before_start_read_me.txt`
   says what to do by hand after a file of the database was swapped. Whoever
   changes what a start does or keeps, or how Nonlinear is stopped, changes it
-  too, and `crates/server/tests/read_me.rs`, which does what it says. Nobody can
-  restore a backup but by hand yet, so no message says to. Once the app can,
-  change `go_on_from`, `DAMAGED` and `WRONG_WORD` in `error.rs`, `damaged` in
-  `backup_notices.rs`, and the text.
+  too, and `crates/server/tests/read_me.rs`, which does what it says. The app can
+  go back to a backup while it runs, but no page offers that yet. So no message
+  names a screen for it, and all of them still say the way by hand. Whoever
+  wires that page changes what is read while Nonlinear runs, so that it names
+  the app's way first and keeps the way by hand below it. Change `DAMAGED` and
+  `WRONG_WORD` in `error.rs`, `damaged` in `backup_notices.rs`, and the text, with a test that
+  ties the words to the labels on the page. What is said when a start is
+  refused stays by hand, since there is no window then: `go_on_from` in
+  `error.rs`, and `by_hand` in the app's `reasons.rs`.
+- **Going back to a backup never removes anything, and never leaves less than a
+  whole data folder.** `crates/core/src/go_back.rs` says at its top what is on
+  the disk after each step. A folder whose name begins with `.restoring-` is
+  only ever taken away if it has the note in it that names that very folder:
+  for a moment, the data folder from before has such a name. After a change
+  there, run `GO_BACK_STOPS=300 cargo test -p nonlinear-core --test go_back`,
+  which stops a real process hard that often.
 - **Exit codes:** 0 worked, 1 error, 2 stand down.
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
-  an `events` row. Four exceptions, because they would bury the real history:
+  an `events` row. Five exceptions, because they would bury the real history:
   "last heard from" times, readings of usage (how much of an AI plan is used,
-  and tokens by day), what the program notes for itself (which files were
-  sent, how far the emptying of the trash has come, that the name of a folder
-  goes with that once its agent has left, what it knows of a repository on
-  GitHub that nobody is shown, such as the newest commit of a pull request, the
-  word for names in the Keychain if a database has none, that it took a message
-  of a chat to send it, and what an AI program calls its own copy of a chat), and
+  and tokens by day), when the newest second copy of a backup was made,
+  what the program notes for itself (which second copy is under way after
+  going back, which files were sent, how far the emptying of the trash has
+  come, that the name of a folder goes with that once its agent has left,
+  what is left of a removed account’s folder, what it knows of a repository
+  on GitHub that nobody is shown, such as the newest commit of a pull
+  request, how far back a change on GitHub can move
+  an issue after going back, the word for names in the Keychain if a database
+  has none, that it took a message of a chat to send it, and what an AI
+  program calls its own copy of a chat), and
   the words of an answer in a chat as they come, at most twice a second for all
   chats together, with a line of Nonlinear's own in a chat. The owner's message
   has an `events` row, and so has the end of each answer. They are saved in such a
@@ -72,6 +98,10 @@ cargo test --workspace --locked
 scripts/check-names.sh
 scripts/check-private.sh
 ```
+
+A script that a test or the server starts, such as one in the place of git, is written with
+`stand_in`, and the path of a program that was just built comes from `built`. Both are in
+`crates/core/src/testing.rs` and see to its first start, which takes long on a Mac.
 
 `check-private.sh` skips itself, and says so, on a computer with no private word list.
 If a list is set up but can't be read, it fails.
@@ -176,6 +206,20 @@ nowhere else: in no file, database, log, answer or message.
 - Whoever starts one takes the names in `crates/wire/src/paid.rs` out of its environment: those
   in `PAID` always, and those of `before_the_folder` if the account has a folder of its own. It is
   asked through `ask` in `programs.rs`, or it could outlive the server.
+- The crew points to an account by its name. So whatever renames one or takes one out changes the
+  crew in the same step, those who are retired too, and the history of somebody's account has the
+  account's number as well: taking something back leads to the account, whatever it is called by
+  now. Compare names with `name_key`, never in SQL. A number never comes a second time.
+- A program stays on the account that it was started on, whatever its agent is given meanwhile. So a
+  session notes the account when its run begins (`sessions.account`), and an account can't be
+  removed while a run is on it.
+- The folder of an account has its sign-in and its old conversations. It is never deleted.
+  `crates/server/src/removed.rs` is the only code that takes one away: first the list changes, then
+  the program itself signs out in that folder, then the Mac puts it into its Trash. The store
+  remembers it until then, and the next start goes on. A usual sign-in only goes out of the list:
+  nobody signs out of it, and its folder isn't touched.
+- Whoever starts a program in the folder of an account holds `Asked::alone`, or does it in `ask` of
+  `accounts.rs`. Otherwise it could write into a folder that has just gone, and make a new one.
 - The settings of these programs hold other things of the owner's. Only lines of our own
   ever leave `crates/server/src/hooks.rs`, and nothing is written before the owner has seen
   those lines and said yes. Only `crates/server/src/settings_file.rs` writes there: the program
@@ -230,7 +274,8 @@ their names: if you add or rename one of them, do the same in the job `page` in
   `crates/server/tests/left.rs` starts a real one and fails until that is done.
 - What the owner reads when Nonlinear can't start is in `src/reasons.rs`. A new reason why the core
   refuses a data folder needs a kind in `CantUse` and a page there, with steps for the Finder and
-  no command. Once the app can put a backup back, change `by_hand` there too.
+  no command. Such a page is shown when there is no server, so nobody can go back to a backup
+  from it yet: `by_hand` there stays the way by hand.
 - Every window is made by `build` in `src/windows.rs`, and no page can call the app. It has no
   Tauri commands and no permissions. A page asks the server, and the server asks the app
   through `Desk`. `tests/rules.rs` checks that. When the app needs to know something of a page,
@@ -270,8 +315,14 @@ runs a small script in the page (`crates/app/src/leaving.js`). The store answers
 front, as does one still saving after two seconds. If a page says nothing at all twice in a
 row within a minute, the window closes on the second try. A second Quit within a minute goes
 through in any case: the pages are asked once more, and then put what still isn't saved into
-drafts. `crates/app/src/leaving.rs`
-says what was looked up about this in tao, Tauri and AppKit. A screen has nothing to do for it.
+drafts.
+
+Going back to a backup asks every page that can save, including hidden ones, before preparing
+the copy and again before stopping the server. Windows looking into a backup don't count.
+If anything isn't saved, the windows stay open and can save again. Only a page that stays
+silent on a second try within a minute can be passed over. It is asked again before the
+server stops, and if it answers, its answer counts. `crates/app/src/leaving.rs` says what was
+looked up about this in tao, Tauri and AppKit. A screen has nothing to do for it.
 
 Nothing that a page saves in `pagehide` gets to the server when the app throws a window away.
 That was tried. So nothing may wait for `pagehide` to be saved in the app.
@@ -385,7 +436,7 @@ stay the same, so they can go into a list of dependencies.
   a sentence. After a temporary fault the last answer stays beside it while the store tries again.
   ```tsx
   const { answer: asks, problem } = useAnswer('ask_list', { parts: ['asks'] })
-  const { answer: lines } = useAnswer({ window: { history: { issue: id, before: null, limit: 50 } } }, { issues: [id] })
+  const { answer: lines } = useAnswer({ window: { history: { by: 'everyone', issue: id, before: null, limit: 50 } } }, { issues: [id] })
   ```
 - `useBasics`: teams with their statuses, projects, labels, crew, and which copy this is.
   ```tsx
@@ -463,8 +514,10 @@ else wrote meanwhile may be written over without a question.
   write('comment', text)
   ```
   **After a send, put the draft away with the text that was sent.** It stays if somebody has
-  written on since. Until the server has it the words are still in the field, so the button
-  waits, or a second press makes a second comment. `throwAway` is only for "Cancel". What was
+  written on since; in a comment only what follows the sent words does. A rule is one sentence, so whoever
+  goes on with it keeps all of it. Until the server has it the words are still in the field, so
+  the button waits, or a second press makes a second comment. It waits by the field (`isOnItsWay`
+  in `parts/on-its-way.ts`), whatever is written there by then. `throwAway` is only for "Cancel". What was
   refused stands in `refused`, and only this screen says it: `<NotSaved />` leaves it out.
   ```tsx
   const { send, isSaving, refused } = useSend()
@@ -517,7 +570,8 @@ else wrote meanwhile may be written over without a question.
 
 **To test a screen,** take `test` from `web/tests/nonlinear.ts` instead of Playwright's. Each
 test gets a real server with data of its own, and a window opens as in the app. That takes
-about a third of a second. Until the window has its frame, a screen stands in `Dev` of
+about a third of a second: the data is a copy of a finished folder, which is made once a minute
+at most, with its first backup. Nothing there waits for the disk. Until the window has its frame, a screen stands in `Dev` of
 `web/src/dev/main.tsx`, which calls `useChosenLook()` for the looks, and `shows: 'dev'` opens it.
 
 ```ts
@@ -595,6 +649,47 @@ node scripts/random/run.ts --tally --no-backups --no-new-keys   # how often a wi
 Its first lines name the other kinds of run. If you change `scripts/random/course.ts`, say in
 the pull request what changed in it: a rule that was loosened looks the same as a mend.
 
+## Putting a screen into the window
+
+`web/src/screens/all.ts` lists every screen: its address, name, place in the sidebar and key.
+A line without `screen` isn't built yet, and has no entry, no key and no address. So a screen
+is put in by its `screen` on that line, and its import. `./shell/screen.ts` says what each word
+means.
+
+```ts
+{ address: '/waiting', name: 'Waiting on you', place: 'news', icon: 'waiting', key: 'waiting', screen: Waiting },
+```
+
+That is all that has to be written: no test asks for a list without screens. Then:
+
+1. `npx vitest run src/screens/shell`: `faults` says in a sentence what is wrong with a line. An
+   entry needs a name that is no function. The window itself leads to the lines with `is`: the
+   settings of a team, "Add a team" and "Add a project" show as soon as those have a screen.
+2. If an address or `pages` changed: `MAKE_ADDRESSES=1 npx vitest run src/screens/shell/screen.test.ts`,
+   and commit `addresses.txt`. Then the tests of the server that read it:
+   `cargo test -p nonlinear-server --features pages --lib -- pages_tests window_tests`.
+3. `npm run e2e -- tests/shell.spec.ts`, and a browser test of the screen's own.
+
+What the window does for a screen, and what the screen does itself:
+
+- The screen gets what its address names, looked up: `function Issues({ team, page }: ScreenProps)`.
+  What isn't there never reaches it: the window says so. One that is `over` another gets `close`.
+- It begins with an `<h1>`: `PageHead` from `web/src/parts/`, or its own. `<main>`, the window's
+  title, the focus after a change and the frame around an error are the window's.
+- Addresses come from `addressOf('/issue/:issue', { issue: id })`.
+- **A choice that belongs to the address:** `useChoice('view', 'board', ['board', 'list'])` from
+  `./shell/router.tsx`. Only that file knows the router: `check` refuses it anywhere else.
+- **Going back to where one was:** give a list that scrolls a `data-place="issues"`, on the element
+  that scrolls itself, and with a name of its own for each list or column. The window
+  keeps how far it was scrolled and which line (`data-key`) had the focus, also if the lines come
+  later: it goes there once the list is long enough. Anything else:
+  `const [folded, setFolded] = useKept('folded', [])` from `./shell/around.ts`.
+- **Keys:** only those of `web/src/keys.ts`, through `useScreenKeys(where, act)`. Backspace, ⌘[,
+  ⌘] and ⌘Z for a message are the window's, and so is the letter after G. A letter never
+  changes a `Picker` that is closed. On a screen that stands alone no key leads away. **The number
+  beside an entry** is its `useCount`.
+- Try it with `openWindow({ shows: 'shell' })`: made-up screens, in `./shell/made-up/`.
+
 ## The look of the window
 
 - The parts that every screen is made of are in `web/src/parts/`, the icons, marks
@@ -606,6 +701,10 @@ the pull request what changed in it: a rule that was loosened looks the same as 
 - The server writes the owner's theme and font into `<html>`, so that no other colors flash up
   first. It writes only names that it knows. So a new theme or font goes into
   `crates/server/src/look.rs` too, and a test says so if you forget it.
+- What has to be readable on what is one list, `web/src/theme/rules.ts`. The tests of the
+  themes go by it, and so does what mends a person's own colors. If you put words or marks on a
+  ground where none stood before, or mix two colors, add a rule there. Otherwise nobody
+  notices when they can't be read in another theme.
 - For something to press or to write in, take one of the parts. WebKit's Tab key
   passes by a plain `<button>` and `<a>`. `check` refuses those too.
 - Put a new part into the gallery, `web/src/gallery/`. The tests in
@@ -639,7 +738,8 @@ When you build a screen:
   its `onKeyDown` as well. So that begins with
   `if (!event.currentTarget.contains(event.target as Node)) return`. A key that opens
   something calls `preventDefault`, or its letter is written into the line to search
-  with.
+  with. A list of React Aria on a page gets `{...lettersAreShortcuts}` from
+  `web/src/parts/lines.ts`, or it takes C and all the others for itself.
 - **Agents change the lists while somebody uses the keyboard in them.** So the focus can
   stand on another line than a moment ago, and the next key would change an issue that
   nobody meant. One rule holds that: **a key that does something does nothing if the focus
@@ -747,7 +847,11 @@ When you build a screen:
   three. So what a message offers has to be somewhere else too: the undo of a change is in
   the history of its issue. Where it is nowhere else, as with words that were thrown away,
   the message gets `onlyWayBack`. Then it stays its whole time, and there is only ever one
-  of it, which counts what comes after. `YouWereWriting` does that by itself.
+  of it, which counts what comes after. `YouWereWriting` does that by itself. A page with
+  more buttons that throw words away calls `useThrowAway` from `web/src/parts/thrown-away.ts`
+  once, and gives what it gets to its `YouWereWriting` as `drop`. Its Undo never writes over
+  newer words. Where a draft is something new, such as a comment or a new line of a list,
+  give it `isOnItsWay` and `placeAgain` too.
 - **A question and a check** are `Question` and `Verdict` (with `OnlyYou`) from
   `web/src/parts/`, on every page. Each one stands in a small component of its own, which
   calls `useSend()` for it alone, and which gets a `key` where it is used:
@@ -851,8 +955,8 @@ When you build a screen:
   range into the list measures it first, in whole words of 38 and of 20 by chance, in
   four shapes: 48,000 letters in a column of 186 pixels and in one of 100, a title of
   46,400 letters that four links show inside of 32 quotes, and a page of twenty comments
-  of 5,000. The test "the letters of no block of Unicode" in `web/tests/texts.spec.ts`
-  has these shapes.
+  of 5,000. The tests "the letters of no block of Unicode" in `web/tests/texts.spec.ts`
+  have these shapes.
 - **Whatever shows a long text in another way** has to be tried in WebKit first, layout
   included. `web/tests/texts.spec.ts` has the texts for that, and
   `TEXTS=5000 npx playwright test tests/texts.spec.ts` looks for more. Measure in the

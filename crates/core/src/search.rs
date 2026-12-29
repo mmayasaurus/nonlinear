@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 
+use heck::ToSnakeCase;
 use nonlinear_wire::{is_invisible, name_key};
 use rusqlite::{Connection, OptionalExtension, params};
 use unicode_normalization::char::is_combining_mark;
@@ -18,6 +19,16 @@ const TITLE_SHOWN: usize = 80;
 pub(crate) const SNIPPET_SHOWN: usize = 160;
 /// How many different words are looked for: more would keep the database busy.
 const WORDS_LOOKED_FOR: usize = 32;
+/// The time that a hit shows: when a comment was written, when the newest version of a file
+/// was added, when a line of the shared brain was written, and when an issue last changed.
+/// Hits that match as well are in the order of it.
+const SHOWN_AT: &str = "coalesce(c.at, fv.at, b.at, i.updated_at)";
+/// The kind of a row that is an attachment.
+pub(crate) const FILE: &str = "file";
+
+/// How much a word counts by where it stands: in a title five times as much as in the rest.
+/// The first two are the columns that aren't looked through.
+pub(crate) const WEIGHTS: &str = "1.0, 1.0, 5.0, 1.0, 1.0";
 
 /// The tables that search looks through. Each row there has a number made from this and
 /// the number that it has in its table, so that it is found without reading the others.
@@ -26,9 +37,11 @@ enum Of {
     Issues,
     Comments,
     Brain,
+    /// Attachments, which are found by their names.
+    Files,
 }
 
-const TABLES: i64 = 3;
+const TABLES: i64 = 4;
 
 impl Of {
     fn row(self, id: i64) -> i64 {
@@ -39,6 +52,8 @@ impl Of {
         match kind {
             "issue" => Of::Issues,
             "comment" => Of::Comments,
+            FILE => Of::Files,
+            // By its own kind: a decision, a rule, or what somebody learned.
             _ => Of::Brain,
         }
     }
@@ -56,10 +71,10 @@ pub(crate) fn add_row(
     body: &str,
 ) -> Result<(), CoreError> {
     let row = Of::kind(kind).row(ref_id);
-    conn.execute(
-        "INSERT INTO search(rowid, kind, ref, title, body) VALUES(?1, ?2, ?3, ?4, ?5)",
-        params![row, kind, ref_id, visible(title), visible(body)],
-    )?;
+    conn.prepare_cached(
+        "INSERT INTO search(rowid, kind, ref, title, body, lines) VALUES(?1, ?2, ?3, ?4, ?5, '')",
+    )?
+    .execute(params![row, kind, ref_id, visible(title), visible(body)])?;
     Ok(())
 }
 
@@ -86,9 +101,50 @@ pub(crate) fn take_out(conn: &Connection, kind: &str, ref_id: i64) -> Result<(),
     Ok(())
 }
 
-/// What an issue is found by, apart from its title.
-pub(crate) fn issue_body(description: &str, lines: &[&str]) -> String {
-    [&[description][..], lines].concat().join("\n")
+/// Adds the row of an issue: its title, its description, and apart from that what "done"
+/// means for it.
+pub(crate) fn add_issue(
+    conn: &Connection,
+    issue: i64,
+    title: &str,
+    description: &str,
+    lines: &[&str],
+) -> Result<(), CoreError> {
+    add_row(conn, "issue", issue, title, description)?;
+    set_lines(conn, issue, lines)
+}
+
+/// Adds the row of a file: its name, as it was first spelled. A name of code is often
+/// several words written as one, such as `LoginPage`. Those words stand beside it, so that
+/// the file is found by each of them too. They are never shown.
+pub(crate) fn add_file(conn: &Connection, file: i64, name: &str) -> Result<(), CoreError> {
+    add_row(conn, FILE, file, "", name)?;
+    conn.execute(
+        "UPDATE search SET lines = ?1 WHERE rowid = ?2",
+        params![written_as_one(name), Of::Files.row(file)],
+    )?;
+    Ok(())
+}
+
+/// The words inside the words of a name, where one of them is several written as one.
+fn written_as_one(name: &str) -> String {
+    let inside = words(name)
+        .into_iter()
+        // A mark on a letter isn't the end of a word, and would pass for one.
+        .filter(|word| !word.chars().any(is_combining_mark))
+        .map(|word| word.to_snake_case())
+        .filter(|parts| parts.contains('_'))
+        .map(|parts| parts.replace('_', " "));
+    inside.collect::<Vec<_>>().join(" ")
+}
+
+/// What "done" means for an issue, as it is found.
+fn set_lines(conn: &Connection, issue: i64, lines: &[&str]) -> Result<(), CoreError> {
+    conn.execute(
+        "UPDATE search SET lines = ?1 WHERE rowid = ?2",
+        params![visible(&lines.join("\n")), Of::Issues.row(issue)],
+    )?;
+    Ok(())
 }
 
 /// Brings what an issue is found by up to date with its text.
@@ -104,8 +160,8 @@ pub(crate) fn refresh_issue(conn: &Connection, issue: i64) -> Result<(), CoreErr
         .query_map([issue], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
     let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
-    let body = issue_body(&description, &lines);
-    change_row(conn, Of::Issues, issue, &title, &body)
+    change_row(conn, Of::Issues, issue, &title, &description)?;
+    set_lines(conn, issue, &lines)
 }
 
 /// The same for a comment.
@@ -213,8 +269,8 @@ pub(crate) fn all_typed(typed: &str) -> Vec<String> {
 }
 
 impl Store {
-    /// Looks through issues, comments and the shared brain, the best match
-    /// first and then the newest. An issue's ID finds that issue first. 0 means
+    /// Looks through issues, comments, the names of files and the shared brain, the best
+    /// match first and then the newest. An issue's ID finds that issue first. 0 means
     /// no limit.
     pub fn search(&self, words: &str, limit: usize) -> Result<Vec<Hit>, CoreError> {
         at_most(LINE, words, "A search", "Look for fewer words.")?;
@@ -226,30 +282,39 @@ impl Store {
                 return Ok(hits);
             }
             let limit = if limit == 0 { usize::MAX } else { limit };
-            // The trash is decided here, by the real tables. A title counts five
-            // times as much as the rest.
-            let mut statement = conn.prepare(
+            // The trash is decided here, by the real tables. Last comes how much of what was
+            // found is in an issue's title, in its description and in what "done" means for
+            // it: nothing is 0, and more is further below it.
+            let mut statement = conn.prepare(&format!(
                 "SELECT search.kind, search.ref, search.rowid,
-                     t.prefix || '-' || i.number, i.title, i.outside OR ifnull(c.outside, 0),
-                     b.text, coalesce(c.author, b.author, i.created_by),
-                     ifnull(b.kind = 'decision' AND b.author <> 'owner', 0)
+                     t.prefix || '-' || i.number, i.title,
+                     ifnull(i.outside, 0) OR ifnull(c.outside, 0) OR ifnull(f.outside, 0),
+                     b.text, coalesce(c.author, fv.author, b.author, i.created_by),
+                     ifnull(b.kind = 'decision' AND b.author <> 'owner', 0),
+                     {SHOWN_AT}, c.kind,
+                     coalesce(i.project_id, b.project_id), c.id, f.id, fv.version, f.name,
+                     bm25(search, 0.0, 0.0, 1.0, 0.0, 0.0), bm25(search, 0.0, 0.0, 0.0, 1.0, 0.0),
+                     bm25(search, 0.0, 0.0, 0.0, 0.0, 1.0),
+                     (SELECT author FROM attachment_versions WHERE attachment_id = f.id AND version = 1)
                  FROM search
                  LEFT JOIN comments c ON search.kind = 'comment' AND c.id = search.ref
-                 LEFT JOIN issues i ON i.id =
-                     CASE search.kind WHEN 'issue' THEN search.ref ELSE c.issue_id END
+                 LEFT JOIN attachments f ON search.kind = '{FILE}' AND f.id = search.ref
+                 LEFT JOIN attachment_versions fv ON fv.attachment_id = f.id AND fv.version =
+                     (SELECT max(version) FROM attachment_versions WHERE attachment_id = f.id)
+                 LEFT JOIN issues i ON i.id = CASE search.kind WHEN 'issue' THEN search.ref
+                     WHEN 'comment' THEN c.issue_id WHEN '{FILE}' THEN f.issue_id END
                  LEFT JOIN teams t ON t.id = i.team_id
                  LEFT JOIN brain b
-                     ON search.kind NOT IN ('issue', 'comment') AND b.id = search.ref
+                     ON search.kind NOT IN ('issue', 'comment', '{FILE}') AND b.id = search.ref
                  LEFT JOIN teams bt ON bt.id = b.team_id
                  LEFT JOIN projects bp ON bp.id = b.project_id
                  WHERE search MATCH ?1
                    AND ((i.id IS NOT NULL AND i.trashed_at IS NULL AND t.trashed_at IS NULL
-                         AND c.trashed_at IS NULL)
+                         AND c.trashed_at IS NULL AND f.trashed_at IS NULL)
                         OR (b.id IS NOT NULL AND b.trashed_at IS NULL AND bt.trashed_at IS NULL
                             AND bp.trashed_at IS NULL))
-                 ORDER BY bm25(search, 1.0, 1.0, 5.0, 1.0),
-                     coalesce(c.at, i.created_at, b.at) DESC, search.rowid DESC",
-            )?;
+                 ORDER BY bm25(search, {WEIGHTS}), {SHOWN_AT} DESC, search.rowid DESC"
+            ))?;
             let mut rows = statement.query([query_of(&typed, " ")])?;
             // The snippets only once it is known which hits are left.
             let mut found = Vec::new();
@@ -258,43 +323,99 @@ impl Store {
             {
                 let kind: String = row.get(0)?;
                 let issue: Option<String> = row.get(3)?;
-                let hit = match issue {
-                    Some(id) => Hit {
-                        title: row.get(4)?,
-                        outside: row.get(5)?,
-                        by: row.get(7)?,
-                        authors: vec![row.get(7)?],
-                        reported: row.get(8)?,
-                        kind,
-                        id,
-                        snippet: String::new(),
-                    },
-                    None => Hit {
-                        id: row.get::<_, i64>(1)?.to_string(),
-                        title: title_of(&row.get::<_, String>(6)?),
-                        outside: false,
-                        by: row.get(7)?,
-                        authors: vec![row.get(7)?],
-                        reported: row.get(8)?,
-                        kind,
-                        snippet: String::new(),
-                    },
+                let place = match kind.as_str() {
+                    "issue" => in_the_issue([row.get(16)?, row.get(17)?, row.get(18)?]),
+                    "comment" => row.get(10)?,
+                    FILE => FILE.to_owned(),
+                    _ => "fact".to_owned(),
                 };
+                // A file is found by its name, and that is what is shown of it.
+                let name: Option<String> = row.get(15)?;
+                let is_file = name.is_some();
+                // A file keeps the name given by whoever added its first version. For an
+                // issue we look up the authors once we have the snippet.
+                let author = if is_file { row.get(19)? } else { row.get(7)? };
+                let mut hit = Hit {
+                    by_person:false,
+                    outside: row.get(5)?,
+                    by: row.get(7)?,
+                    authors: vec![author],
+                    reported: row.get(8)?,
+                    at: row.get(9)?,
+                    project: row.get(11)?,
+                    comment: row.get(12)?,
+                    file: row.get(13)?,
+                    versions: row.get(14)?,
+                    kind,
+                    place,
+                    snippet: name.unwrap_or_default(),
+                    id: String::new(),
+                    title: String::new(),
+                };
+                match issue {
+                    Some(id) => (hit.id, hit.title) = (id, row.get(4)?),
+                    None => {
+                        hit.id = row.get::<_, i64>(1)?.to_string();
+                        hit.title = title_of(&row.get::<_, String>(6)?);
+                    }
+                }
                 // The issue that was asked for by name is there already.
                 if hit.kind == "issue" && Some(&hit.id) == named.as_ref() {
                     continue;
                 }
-                found.push((hits.len(), row.get(2)?));
+                if !is_file {
+                    found.push((hits.len(), row.get(2)?));
+                }
                 hits.push(hit);
             }
             for (at, row) in found {
                 let hit = &mut hits[at];
+                if hit.kind == "decision" {
+                    let parts = conn
+                        .prepare_cached(
+                            "SELECT a.question, a.crew_id, b.text, b.source, a.choices
+                         FROM asks a JOIN brain b ON b.id = a.decision_id
+                         WHERE b.id = ?1 AND a.crew_id IS NOT NULL AND a.answer IS NOT NULL",
+                        )?
+                        .query_row([row / TABLES], |r| {
+                            Ok((
+                                r.get::<_, String>(0)?,
+                                r.get::<_, i64>(1)?,
+                                r.get::<_, String>(2)?,
+                                r.get::<_, Option<String>>(3)?,
+                                r.get::<_, String>(4)?,
+                            ))
+                        })
+                        .optional()?;
+                    if let Some((question, asker, text, source, choices)) = parts {
+                        let choices: Vec<String> = serde_json::from_str(&choices)?;
+                        let end = crate::asks::question_end(&question, &choices);
+                        let by = format!("crew:{asker}");
+                        if let Some(answer) = text.strip_suffix(&end) {
+                            // A pasted copy needn't have the blank line before it.
+                            let answer = answer.replace(end.trim_start_matches('\n'), "\n\n");
+                            let answer = visible(&fact_body(&answer, source.as_deref()));
+                            let (excerpt, asked) =
+                                crate::snippets::decision(&answer, &visible(&end), &typed)?;
+                            hit.snippet = excerpt;
+                            if asked {
+                                hit.authors = vec![by];
+                            }
+                            continue;
+                        }
+                        // The owner edited the quotation too. We can't tell where it starts.
+                        if !hit.authors.contains(&by) {
+                            hit.authors.push(by);
+                        }
+                    }
+                }
                 hit.snippet = snippet(conn, row, &typed)?;
                 if hit.kind == "issue" {
                     hit.authors = who_wrote(conn, row / TABLES, hit)?;
                 }
             }
             for hit in &mut hits {
+                hit.by_person=hit.by.starts_with("person:");
                 hit.by = shown(conn, std::mem::take(&mut hit.by))?;
                 for author in &mut hit.authors {
                     *author = shown(conn, std::mem::take(author))?;
@@ -316,11 +437,13 @@ fn by_id(conn: &Connection, typed: &str) -> Result<Option<Hit>, CoreError> {
     let described_by = who_described(conn, issue.id)?;
     Ok(conn
         .query_row(
-            "SELECT title, description, outside, created_by FROM issues WHERE id = ?1",
+            "SELECT title, description, outside, created_by, updated_at, project_id
+             FROM issues WHERE id = ?1",
             [issue.id],
             |r| {
                 let description: String = r.get(1)?;
                 Ok(Hit {
+                    by_person: false,
                     kind: "issue".into(),
                     id: issue.name.clone(),
                     title: r.get(0)?,
@@ -329,10 +452,30 @@ fn by_id(conn: &Connection, typed: &str) -> Result<Option<Hit>, CoreError> {
                     by: r.get(3)?,
                     authors: vec![described_by.map_or_else(|| r.get(3), Ok)?],
                     reported: false,
+                    at: r.get(4)?,
+                    place: "id".into(),
+                    project: r.get(5)?,
+                    comment: None,
+                    file: None,
+                    versions: None,
                 })
             },
         )
         .optional()?)
+}
+
+/// In which text of an issue the most of what was looked for is: its title, its
+/// description, or what "done" means for it. Each number says how much of it one of them
+/// has, 0 for nothing and further below 0 for more. Of two that have as much, the first.
+fn in_the_issue(found: [f64; 3]) -> String {
+    let places = ["title", "description", "done_means"];
+    let mut best = 0;
+    for at in 1..places.len() {
+        if found[at] < found[best] {
+            best = at;
+        }
+    }
+    places[best].to_owned()
 }
 
 /// Everybody who wrote some of what the snippet of an issue shows. It is a piece of the

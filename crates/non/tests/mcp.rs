@@ -116,6 +116,30 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
 }
 
 #[test]
+fn a_tool_in_a_numbered_run_follows_the_number_until_given_a_name() {
+    let team = Team::new();
+    let run = team.agent("agent-a").after_rename();
+    let mut inherited = Mcp::start(&run);
+    let mut named = Mcp::of(&team, run.command(&["--agent", "agent-a", "mcp"]));
+    named.begin("2025-11-25");
+    for (tool, name) in [(&mut inherited, "agent-b"), (&mut named, "agent-a")] {
+        let said = tool.does("whoami", json!({"folder":here(&run)}));
+        assert!(said.starts_with(&format!("You are \"{name}\".")), "{said}");
+    }
+}
+
+#[test]
+fn a_tool_in_a_retired_numbered_run_stands_down_after_a_rename() {
+    let team = Team::new();
+    let run = team.agent("agent-a").after_rename();
+    let id = run.ok(&["whoami"])["crew"].to_string();
+    let mut tool = Mcp::start(&run);
+    team.owner(json!({"owner":{"trash":[{"kind":"crew","id":id}]}}));
+    let said = tool.fails("mine", json!({"folder":here(&run)}));
+    assert!(said.contains("STAND DOWN: stop working."), "{said}");
+}
+
+#[test]
 fn the_name_can_come_with_the_command_that_starts_it() {
     let team = Team::new();
     team.agent("agent-a");
@@ -195,6 +219,50 @@ fn in_a_terminal_it_says_what_it_is_for() {
         return;
     }
     assert!(said.out.contains("non hooks show"), "{said:?}");
+}
+
+#[test]
+fn the_edit_tool_changes_relations() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let (id, one, two) = (team.issue("One"), team.issue("Two"), team.issue("Three"));
+    let mut mcp = Mcp::start(&a);
+    let folder = here(&a);
+    mcp.does("claim", json!({"folder":folder,"ids":[id]}));
+    mcp.does(
+        "edit",
+        json!({"folder":folder,"id":id,"related":[one],"duplicate":[two]}),
+    );
+    assert_eq!(a.ok(&["view", &id])["links"].as_array().unwrap().len(), 2);
+    mcp.does(
+        "edit",
+        json!({"folder":folder,"id":id,"no_related":[one],"no_duplicate":[two]}),
+    );
+    assert_eq!(a.ok(&["view", &id])["links"], json!([]));
+}
+
+#[test]
+fn the_tools_keep_the_origin_of_text() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let mut mcp = Mcp::start(&a);
+    let folder = here(&a);
+    mcp.does(
+        "create",
+        json!({"folder":folder, "title":"From elsewhere", "outside":true}),
+    );
+    assert_eq!(a.ok(&["view", "TST-1"])["outside"], true);
+    let id = team.issue("Mine");
+    mcp.does("claim", json!({"folder":folder, "ids":[id]}));
+    mcp.does(
+        "comment",
+        json!({"folder":folder, "id":id, "text":"Another voice", "outside":true}),
+    );
+    let view = a.ok(&["view", &id]);
+    assert_eq!(view["comments"][0]["outside"], true);
+    assert_eq!(view["outside"], false);
+    mcp.does("edit", json!({"folder":folder,"id":id,"desc":"Someone else's words","outside":true,"seen":view["seen"]}));
+    assert_eq!(a.ok(&["view", &id])["outside"], true);
 }
 
 #[test]

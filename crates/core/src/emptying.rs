@@ -134,12 +134,23 @@ impl Store {
         changed_at_once(these.len())?;
         // Before the first row is touched. It costs time with every change, so it goes off
         // again once all is done.
-        self.overwrite_what_goes(true)?;
+        let paused = self.is_going_back();
+        if !paused {
+            self.overwrite_what_goes(true)?;
+        }
         let removed = self.write(ctx, "empty_trash", &these, |tx| {
+            // If the pause ended meanwhile, we still didn't turn on overwriting.
+            if paused {
+                return Err(CoreError::GoingBack);
+            }
             let (mut chosen, mut came_again) = (Vec::new(), Vec::new());
-            for ShownInTrash { kind, id, at } in these {
+            let mut teams = BTreeMap::new();
+            for ShownInTrash { kind, id, at, shared_projects } in these {
                 let one = Binned::find(tx.conn, *kind, id)?.inside()?;
                 can_be_removed(tx.conn, &one)?;
+                if one.kind == TrashKind::Team {
+                    teams.insert(crate::claims::team_prefix(tx.conn, one.id)?, shared_projects);
+                }
                 if one.since != Some(*at) {
                     came_again.push(one.name.clone());
                 }
@@ -153,6 +164,34 @@ impl Store {
             if chosen.is_empty() {
                 return Ok(0);
             }
+            if !teams.is_empty() {
+                let current = crate::trash_list::shared_projects(tx.conn)?;
+                for project in &current {
+                    if project.teams.iter().all(|t| teams.contains_key(t))
+                        && project.teams.iter().any(|t| !teams[t].contains(project))
+                    {
+                        let title = crate::given_back(&search::one_line(&project.title));
+                        return Err(CoreError::Invalid(format!(
+                            "Nothing was removed. The list has changed for project {title:?}. Look at the trash again, then choose what goes."
+                        )));
+                    }
+                }
+                // A former partner may now be the only team. A put-back
+                // and a second trashing can have the same time as the first.
+                if came_again.is_empty() {
+                    for (team, shown) in &teams {
+                        if shown.iter().any(|p| !current.contains(p)) {
+                            came_again.push(team.clone());
+                        }
+                    }
+                }
+            }
+            if !came_again.is_empty() && !teams.is_empty() {
+                return Err(CoreError::Invalid(format!(
+                    "Nothing was removed. The list has changed for {}. Look at the trash again, then choose what goes.",
+                    came_again.join(", ")
+                )));
+            }
             if !came_again.is_empty() {
                 return Err(CoreError::Invalid(format!(
                     "Nothing was removed, because there can be more on something by now than you \
@@ -164,14 +203,14 @@ impl Store {
             empty(tx, self.dir(), &chosen)?;
             Ok(u32::try_from(chosen.len()).unwrap_or(u32::MAX))
         });
-        if removed.is_err() {
+        if !paused && removed.is_err() {
             self.overwrite_what_goes(false)?;
         }
         let removed = removed?;
         // What was chosen is gone, whatever comes of the traces. They are tried again.
         let finished = self.finish_emptying().unwrap_or(false);
         let has_no_words = |todo: Option<Unfinished>| todo.is_none_or(|todo| todo.written_anew);
-        if has_no_words(self.read(Unfinished::of)?) {
+        if !paused && has_no_words(self.read(Unfinished::of)?) {
             // Also if nothing went just now: nothing was chosen, or it was done before.
             self.overwrite_what_goes(false)?;
         }
@@ -192,6 +231,8 @@ impl Store {
     /// Says whether nothing is left of it, but for the name of a folder that an agent is still
     /// at work in.
     pub fn finish_emptying(&self) -> Result<bool, CoreError> {
+        // Even a saved reply can bring us here again.
+        self.takes_changes()?;
         let Some(todo) = self.read(Unfinished::of)? else {
             return Ok(true);
         };
@@ -202,11 +243,15 @@ impl Store {
         let Some(todo) = self.forget_folders(todo)? else {
             return Ok(true);
         };
+        self.takes_changes()?;
         if todo.only_folders {
             return Ok(true);
         }
         // Whatever comes of the files: one that is locked holds up nothing else.
         let files = self.take_files_away(&todo);
+        if matches!(files, Err(CoreError::GoingBack)) {
+            return Err(CoreError::GoingBack);
+        }
         if !todo.only_files {
             if !todo.written_anew && !self.leaves_no_words(&todo)? {
                 return Ok(false);
@@ -230,6 +275,7 @@ impl Store {
                     now.gone += all - now.files.len();
                 })?;
             }
+            self.takes_changes()?;
             return files.map(|()| false);
         }
         // Before the change, because it looks at the disk.
@@ -238,6 +284,7 @@ impl Store {
         // only a note of the program's own. Whatever changes either of the two has another round.
         let is_said = !(todo.told && !todo.sessions.is_empty());
         let finish = |tx: &Tx| {
+            self.takes_changes()?;
             // Somebody may have emptied more of it meanwhile, and finishes that.
             let now = Unfinished::of(tx.conn)?.filter(|now| now.round == todo.round);
             let Some(mut now) = now else {
@@ -293,6 +340,7 @@ impl Store {
         self.overwrite_what_goes(true)?;
         // Nobody has decided anything, so the history has no line for it.
         let now = self.without_history(|tx| {
+            self.takes_changes()?;
             let Some(mut now) = Unfinished::of(tx.conn)? else {
                 return Ok(None);
             };
@@ -326,6 +374,9 @@ impl Store {
             return Err(disk.refusal());
         }
         if let Err(error) = self.write_anew() {
+            if matches!(error, CoreError::GoingBack) {
+                return Err(error);
+            }
             // The log can have grown to the size of the database until then, and would stay
             // that large.
             let _ = self.log_is_empty();
@@ -342,6 +393,8 @@ impl Store {
     fn note(&self, todo: &Unfinished, how: impl Fn(&mut Unfinished)) -> Result<bool, CoreError> {
         // It changes nothing that anybody would look for in the history.
         self.without_history(|tx| {
+            // The pause can have begun while SQLite was writing the database anew.
+            self.takes_changes()?;
             let now = Unfinished::of(tx.conn)?.filter(|now| now.round == todo.round);
             let Some(mut now) = now else {
                 return Ok(false);
@@ -368,6 +421,7 @@ impl Store {
             return Ok(());
         }
         self.while_nobody_writes(|conn| {
+            self.takes_changes()?;
             let needed = needed(conn, self.now())?;
             let files = todo.files.iter().filter(|(sha, _)| !needed.contains(*sha));
             take_away(self, files.map(|(sha, written)| (sha.as_str(), *written)))
@@ -431,6 +485,10 @@ impl Going {
                 TrashKind::File,
                 "SELECT id FROM attachments
                  WHERE issue_id IN (SELECT value FROM json_each(:issues))",
+            ),
+            (
+                TrashKind::Link,
+                "SELECT id FROM links WHERE issue_id IN (SELECT value FROM json_each(:issues))",
             ),
             (
                 TrashKind::Comment,
@@ -506,6 +564,28 @@ impl Going {
 
 /// Takes everything out of the database that says something about these.
 fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
+    // A team still in the trash can come back with its shared projects.
+    let teams: Vec<_> = chosen
+        .iter()
+        .filter(|one| one.kind == TrashKind::Team)
+        .map(|one| one.id)
+        .collect();
+    if !teams.is_empty() {
+        let leaving = json!(teams).to_string();
+        for team in teams {
+            crate::trash::pass_projects(tx.conn, team, crate::trash::Lead::Empty(&leaving))?;
+        }
+        // The departing lead now occupies the other team's old seat.
+        // A lead that simply lost its last partner needs a fresh look too.
+        tx.conn.execute(
+            "UPDATE teams SET trashed_at=max(trashed_at+1,?1)
+             WHERE trashed_at IS NOT NULL AND emptied_at IS NULL
+               AND id NOT IN (SELECT value FROM json_each(?2))
+               AND id IN (SELECT p.team_id FROM projects p JOIN project_teams m ON m.project_id=p.id
+                          WHERE m.team_id IN (SELECT value FROM json_each(?2)))",
+            (tx.now, &leaving),
+        )?;
+    }
     let going = Going::from(tx.conn, chosen)?;
     going.all_chosen(tx.conn, chosen)?;
     let mut todo = Unfinished::of(tx.conn)?.unwrap_or_default();
@@ -519,6 +599,7 @@ fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
     names_in_notices(tx, &going)?;
     todo.files.extend(its_files(tx.conn, dir, &going)?);
     stay_without_their_project(tx, &going)?;
+    imported_words(tx.conn, &going)?;
     for (kind, sql) in BLANK {
         let list = going.list(*kind);
         let values: &[(&str, &dyn rusqlite::ToSql)] = &[(":these", &list), (":now", &tx.now)];
@@ -538,6 +619,7 @@ fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
         (TrashKind::Issue, "issue"),
         (TrashKind::Comment, "comment"),
         (TrashKind::Fact, "learned"),
+        (TrashKind::File, search::FILE),
     ] {
         for id in going.of(kind) {
             search::take_out(tx.conn, of, id)?;
@@ -567,6 +649,15 @@ fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
 /// The row stays, with its number, who made it and when. A test goes through every column of
 /// the database that has text in it, so nobody can add one and forget it here.
 const BLANK: &[(TrashKind, &str)] = &[
+    (
+        TrashKind::Issue,
+        "DELETE FROM imported_history WHERE issue_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Link,
+        "UPDATE links SET url='',title='',subtitle=NULL,emptied_at=:now,trashed_at=coalesce(trashed_at,:now)
+         WHERE id IN (SELECT value FROM json_each(:these))",
+    ),
     (
         TrashKind::Issue,
         "UPDATE issues SET parent_id = NULL
@@ -654,6 +745,14 @@ const BLANK: &[(TrashKind, &str)] = &[
         TrashKind::Project,
         "UPDATE project_roles SET shown_name = NULL
          WHERE project_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Team,
+        "DELETE FROM project_teams WHERE team_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Project,
+        "DELETE FROM project_teams WHERE project_id IN (SELECT value FROM json_each(:these))",
     ),
     (
         TrashKind::Project,
@@ -1122,6 +1221,300 @@ fn blank(conn: &Connection, condition: &str, of: impl rusqlite::ToSql) -> Result
     Ok(())
 }
 
+// The same link or relation can be on a page of its own and inside another
+// issue's first page. Keep the other issue, without that copy of the words.
+fn imported_words(conn: &Connection, going: &Going) -> Result<(), CoreError> {
+    let mut gone = Removed::new();
+    // A separate history record can identify the issue only through its translation.
+    let history = conn.prepare(
+        "SELECT theirs FROM imported_history WHERE issue_id IN (SELECT value FROM json_each(?1))",
+    )?.query_map([going.list(TrashKind::Issue)], |r| r.get::<_, String>(0))?
+        .collect::<Result<HashSet<_>, _>>()?;
+    if !history.is_empty() {
+        gone.insert("history".into(), history);
+    }
+    for (kind, of) in [
+        (TrashKind::Issue, "issue"),
+        (TrashKind::Comment, "comment"),
+        (TrashKind::Link, "link"),
+        (TrashKind::File, "file"),
+        (TrashKind::Team, "team"),
+        (TrashKind::Project, "project"),
+        (TrashKind::Label, "label"),
+    ] {
+        let mut statement = conn.prepare_cached(
+            "SELECT theirs FROM imported_ids WHERE kind=?1
+            AND ours IN (SELECT value FROM json_each(?2))",
+        )?;
+        let ids = statement
+            .query_map((of, going.list(kind)), |r| r.get::<_, String>(0))?
+            .collect::<Result<HashSet<_>, _>>()?;
+        if !ids.is_empty() {
+            // Going already includes the issues and projects that go with a team.
+            conn.execute(
+                "DELETE FROM import_waiting WHERE (source,kind,theirs) IN
+                 (SELECT source,kind,theirs FROM imported_ids WHERE kind=?1
+                  AND ours IN (SELECT value FROM json_each(?2)))",
+                (of, going.list(kind)),
+            )?;
+            gone.insert(of.into(), ids);
+        }
+    }
+    let none = BTreeSet::new();
+    let labels = going.0.get(&TrashKind::Label).unwrap_or(&none);
+    let projects = going.0.get(&TrashKind::Project).unwrap_or(&none);
+    if !labels.is_empty() || !projects.is_empty() {
+        // Keep unrelated parts, such as an area the team may start using.
+        let mut q =
+            conn.prepare("SELECT rowid,parts FROM import_waiting WHERE parts IS NOT NULL")?;
+        let rows = q.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+        let mut prune = Vec::new();
+        for row in rows {
+            let (id, parts) = row?;
+            let mut missing: crate::imported::Missing = serde_json::from_str(&parts)?;
+            let before = missing.labels.len();
+            missing.labels.retain(|l| !labels.contains(l));
+            if missing.project.is_some_and(|p| projects.contains(&p)) {
+                missing.project = None;
+            } else if before == missing.labels.len() {
+                continue;
+            }
+            prune.push((id, missing));
+        }
+        for (id, missing) in prune {
+            if missing == crate::imported::Missing::default() {
+                conn.execute("DELETE FROM import_waiting WHERE rowid=?1", [id])?;
+            } else {
+                conn.execute(
+                    "UPDATE import_waiting SET parts=?1 WHERE rowid=?2",
+                    (serde_json::to_string(&missing)?, id),
+                )?;
+            }
+        }
+    }
+    let mut pending = vec![];
+    for (kind, ids) in gone {
+        for id in ids {
+            pending.push((kind.clone(), id));
+        }
+    }
+    forget_raw(conn, &mut Removed::new(), pending)
+}
+
+// The source may have moved a record to a team we emptied. Only
+// emptying the local record itself can remove its ID for good.
+pub(crate) fn has_copy(
+    conn: &Connection,
+    source: Option<&str>,
+    kind: &str,
+    id: &str,
+) -> Result<bool, CoreError> {
+    let table = match kind {
+        "issue" => "issues",
+        "project" => "projects",
+        _ => return Ok(false),
+    };
+    let sql = format!(
+        "SELECT EXISTS(SELECT 1 FROM imported_ids m JOIN {table} it ON it.id=m.ours
+        WHERE m.kind=?1 AND m.theirs=?2 AND (?3 IS NULL OR m.source=?3) AND it.emptied_at IS NULL)"
+    );
+    Ok(conn
+        .prepare_cached(&sql)?
+        .query_row((kind, id, source), |r| r.get(0))?)
+}
+
+// Comments can name the content, which has its own ID.
+fn dropped(kind: &str, id: &str, value: &Value) -> Vec<(String, String)> {
+    let mut ids = vec![(kind.trim_end_matches('s').to_owned(), id.to_owned())];
+    let content = match kind {
+        "documents" => value["documentContentId"].as_str(),
+        "issues" | "projects" => value["documentContent"]["id"].as_str(),
+        _ => None,
+    };
+    if let Some(content) = content {
+        ids.push(("document content".into(), content.into()));
+    }
+    ids
+}
+
+// A later page can name an update before we know the project it belongs
+// to. Follow the same index here and at emptying, one generation at a time.
+pub(crate) fn forget_raw(
+    conn: &Connection,
+    gone: &mut Removed,
+    mut pending: Vec<(String, String)>,
+) -> Result<(), CoreError> {
+    let mut find = conn.prepare_cached(
+        "SELECT kind,id,json FROM linear_raw WHERE (kind,id) IN
+           (SELECT kind,id FROM linear_refs WHERE parent=?1)",
+    )?;
+    while !pending.is_empty() {
+        let mut changed = BTreeMap::new();
+        for (of, id) in std::mem::take(&mut pending) {
+            if !gone.entry(of.clone()).or_default().insert(id.clone()) {
+                continue;
+            }
+            conn.prepare_cached("INSERT OR IGNORE INTO linear_removed VALUES(?1,?2)")?
+                .execute((&of, &id))?;
+            let mut rows = find.query([id])?;
+            while let Some(row) = rows.next()? {
+                changed.insert(
+                    (row.get::<_, String>(0)?, row.get::<_, String>(1)?),
+                    row.get::<_, String>(2)?,
+                );
+            }
+        }
+        for ((kind, id), text) in changed {
+            let mut value = serde_json::from_str(&text)?;
+            if !keep_record(conn, &kind, &id, &mut value, gone, None)? {
+                let of = kind.trim_end_matches('s');
+                if gone.get(of).is_some_and(|ids| ids.contains(&id))
+                    || !has_copy(conn, None, of, &id)?
+                {
+                    pending.extend(dropped(&kind, &id, &value));
+                }
+                conn.execute("DELETE FROM linear_raw WHERE kind=?1 AND id=?2", (kind, id))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn keep_fetched(
+    conn: &Connection,
+    kind: &str,
+    id: &str,
+    value: &Value,
+    gone: &mut Removed,
+    at: Ms,
+) -> Result<bool, CoreError> {
+    if keep_record(conn, kind, id, &mut value.clone(), gone, Some(at))? {
+        return Ok(true);
+    }
+    if !has_copy(conn, None, kind.trim_end_matches('s'), id)? {
+        forget_raw(conn, gone, dropped(kind, id, value))?;
+    }
+    Ok(false)
+}
+
+pub(crate) type Removed = BTreeMap<String, HashSet<String>>;
+
+pub(crate) fn removed_records(conn: &Connection) -> Result<Removed, CoreError> {
+    let mut gone = Removed::new();
+    let mut statement = conn.prepare("SELECT kind,id FROM linear_removed")?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        gone.entry(row.get(0)?).or_default().insert(row.get(1)?);
+    }
+    Ok(gone)
+}
+
+// Record each reference where we check it. Otherwise emptying and a later
+// page can disagree about which words go with an issue.
+fn keep_record(
+    conn: &Connection,
+    kind: &str,
+    id: &str,
+    v: &mut Value,
+    gone: &Removed,
+    fetched: Option<Ms>,
+) -> Result<bool, CoreError> {
+    let mut refs = BTreeSet::new();
+    let mut has = |of: &str, id: &str| {
+        refs.insert(id.to_owned());
+        gone.get(of).is_some_and(|ids| ids.contains(id))
+    };
+    if has(kind.trim_end_matches('s'), id) {
+        return Ok(false);
+    }
+    // A project still belongs to the teams that remain.
+    if kind == "projects"
+        && let Some(teams) = v
+            .get_mut("teams")
+            .and_then(|t| t.get_mut("nodes"))
+            .and_then(Value::as_array_mut)
+        && !teams.is_empty()
+    {
+        teams.retain(|t| !t["id"].as_str().is_some_and(|id| has("team", id)));
+        if teams.is_empty() {
+            return Ok(false);
+        }
+    }
+    let mut about = |of: &str, id: &Value| id.as_str().is_some_and(|id| has(of, id));
+    if about("team", &v["team"]["id"])
+        || about("team", &v["teamId"])
+        || about("project update", &v["projectUpdateId"])
+        || about("document content", &v["documentContentId"])
+    {
+        return Ok(false);
+    }
+    let mut hangs = |v: &Value| {
+        [&v["issueId"], &v["issue"]["id"], &v["relatedIssue"]["id"]]
+            .iter()
+            .any(|id| about("issue", id))
+            || [
+                &v["projectId"],
+                &v["project"]["id"],
+                &v["relatedProject"]["id"],
+            ]
+            .iter()
+            .any(|id| about("project", id))
+            || about("team", &v["team"]["id"])
+            || about("team", &v["teamId"])
+    };
+    if !matches!(kind, "issues" | "projects") && hangs(v) {
+        return Ok(false);
+    }
+    for (key, of) in [
+        ("relations", "relation"),
+        ("inverseRelations", "relation"),
+        ("attachments", "link"),
+        ("history", "history"),
+    ] {
+        if let Some(nodes) = v
+            .get_mut(key)
+            .and_then(|list| list.get_mut("nodes"))
+            .and_then(Value::as_array_mut)
+        {
+            nodes.retain(|child| {
+                !hangs(child)
+                    && !child["id"]
+                        .as_str()
+                        .is_some_and(|id| gone.get(of).is_some_and(|ids| ids.contains(id)))
+            });
+        }
+    }
+    for key in ["attachments", "history"] {
+        if let Some(nodes) = v[key]["nodes"].as_array() {
+            refs.extend(
+                nodes
+                    .iter()
+                    .filter_map(|n| n["id"].as_str().map(str::to_owned)),
+            );
+        }
+    }
+    let text = serde_json::to_string(v)?;
+    if let Some(at) = fetched {
+        conn.prepare_cached(
+            "INSERT INTO linear_raw(kind,id,json,fetched_at) VALUES(?1,?2,?3,?4)
+            ON CONFLICT(kind,id) DO UPDATE SET json=excluded.json,fetched_at=excluded.fetched_at",
+        )?
+        .execute((kind, id, &text, at))?;
+    } else {
+        conn.execute(
+            "UPDATE linear_raw SET json=?1 WHERE kind=?2 AND id=?3",
+            (&text, kind, id),
+        )?;
+    }
+    conn.prepare_cached("DELETE FROM linear_refs WHERE kind=?1 AND id=?2")?
+        .execute((kind, id))?;
+    let mut add = conn.prepare_cached("INSERT INTO linear_refs VALUES(?1,?2,?3)")?;
+    for parent in refs {
+        add.execute((kind, id, parent))?;
+    }
+    Ok(true)
+}
+
 fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
     let conn = tx.conn;
     // What says who made a fact and who put it in the trash has only its number, and the fact
@@ -1141,6 +1534,7 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
             "(kind LIKE 'comment.%' OR kind LIKE 'check.%' OR kind = 'proof.add')",
         ),
         (TrashKind::File, "kind LIKE 'attachment.%'"),
+        (TrashKind::Link, "kind LIKE 'link.%'"),
     ] {
         let condition = format!(
             "{} AND {kinds} AND {}",

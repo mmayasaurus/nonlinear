@@ -25,6 +25,17 @@ pub(crate) struct Thing {
 }
 
 impl Thing {
+    /// Somebody of the crew whose row is known already, retired or not.
+    pub(crate) fn crew(id: i64, name: &str) -> Thing {
+        Thing {
+            kind: Kind::Crew,
+            id,
+            team: None,
+            name: format!("\"{name}\""),
+            issue: None,
+        }
+    }
+
     /// Finds it, unless it is in the trash.
     pub(crate) fn find(conn: &Connection, what: &What) -> Result<Thing, CoreError> {
         match what {
@@ -107,7 +118,13 @@ impl Thing {
         let (name, team, trashed) = found.ok_or_else(|| {
             CoreError::NotFound(format!("There is no {} number {id}.", kind.word()))
         })?;
-        let name = named(&name);
+        let name = if matches!(kind, Kind::Status | Kind::Label | Kind::Project)
+            && crate::imported::from_outside(conn, kind.word(), id)?
+        {
+            format!("the {} number {id}", kind.word())
+        } else {
+            named(&name)
+        };
         if trashed && !matches!(kind, Kind::Crew | Kind::Status) {
             let sql = format!(
                 "SELECT emptied_at IS NOT NULL FROM {} WHERE id = ?1",

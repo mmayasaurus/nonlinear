@@ -17,21 +17,9 @@ use crate::{Actor, CoreError, Ctx, Field, Ms, Store, Tx, What};
 const PREFIX_LIMIT: usize = 7;
 
 /// How much proof an issue needs, by its type. `*` is every other type.
-const PROOF_RULES: &str = r#"{"*":"agent","chore":"checks","docs":"checks"}"#;
+pub(crate) const PROOF_RULES: &str = r#"{"*":"agent","chore":"checks","docs":"checks"}"#;
 
-/// A new team's statuses, in order: name, kind, hidden. Rules go by the kind,
-/// never the name.
-const STATUSES: [(&str, &str, bool); 9] = [
-    ("Triage", "triage", true),
-    ("Backlog", "backlog", false),
-    ("To do", "todo", false),
-    ("In progress", "progress", false),
-    ("In review", "review", false),
-    ("Needs a check", "needs_check", false),
-    ("Done", "done", false),
-    ("Canceled", "canceled", false),
-    ("Duplicate", "duplicate", false),
-];
+pub(crate) use nonlinear_wire::STATUSES;
 
 /// The kinds of status that finish an issue. An issue of any other kind is open.
 const FINISHED: [&str; 3] = ["done", "canceled", "duplicate"];
@@ -49,6 +37,7 @@ pub(crate) fn open_condition(kind_column: &str) -> String {
 
 /// A status an issue can be moved to.
 pub(crate) struct Status {
+    pub outside: bool,
     pub id: i64,
     pub name: String,
     pub kind: String,
@@ -201,10 +190,11 @@ fn status_where(
 ) -> Result<Option<Status>, CoreError> {
     Ok(conn
         .query_row(
-            &format!("SELECT id, name, kind, hidden FROM statuses WHERE {condition}"),
+            &format!("SELECT id, name, kind, hidden, EXISTS(SELECT 1 FROM imported_ids WHERE kind='status' AND ours=statuses.id) FROM statuses WHERE {condition}"),
             values,
             |r| {
                 Ok(Status {
+                    outside:r.get(4)?,
                     id: r.get(0)?,
                     name: r.get(1)?,
                     kind: r.get(2)?,
@@ -264,7 +254,11 @@ pub(crate) fn shows(status: &Status) -> Result<(), CoreError> {
     if status.hidden {
         return Err(CoreError::Invalid(format!(
             "The status \"{}\" is hidden, so an issue can't be moved to it. Show it again first.",
-            status.name
+            if status.outside {
+                nonlinear_wire::status_word(&status.kind)
+            } else {
+                &status.name
+            }
         )));
     }
     Ok(())
@@ -385,7 +379,7 @@ pub(crate) fn status_value(status: i64, finished_at: Option<Ms>) -> Value {
     }
 }
 
-fn insert_team(tx: &Tx, prefix: &str, name: &str) -> Result<i64, CoreError> {
+pub(crate) fn clean_prefix(prefix: &str) -> Result<String, CoreError> {
     let starts_with_letter = prefix.starts_with(|c: char| c.is_ascii_alphabetic());
     if !starts_with_letter
         || prefix.len() > PREFIX_LIMIT
@@ -395,7 +389,11 @@ fn insert_team(tx: &Tx, prefix: &str, name: &str) -> Result<i64, CoreError> {
             "A team's prefix is 1 to 7 letters or digits, and starts with a letter.".into(),
         ));
     }
-    let prefix = prefix.to_ascii_uppercase();
+    Ok(prefix.to_ascii_uppercase())
+}
+
+fn insert_team(tx: &Tx, prefix: &str, name: &str) -> Result<i64, CoreError> {
+    let prefix = clean_prefix(prefix)?;
     let name = readable_name(name)?;
     let holder: Option<(bool, bool)> = tx
         .conn

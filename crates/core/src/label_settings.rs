@@ -64,6 +64,7 @@ impl Store {
 }
 
 struct Label {
+    outside: bool,
     id: i64,
     team: Option<i64>,
     group: Option<String>,
@@ -113,13 +114,15 @@ struct Known {
 impl Known {
     fn read(conn: &Connection, team: Option<i64>) -> Result<Known, CoreError> {
         let mut statement = conn.prepare(
-            "SELECT labels.id, team_id, grp, labels.name, pick_one
+            "SELECT labels.id, team_id, grp, labels.name, pick_one,
+             EXISTS(SELECT 1 FROM imported_ids WHERE kind='label' AND ours=labels.id)
              FROM labels LEFT JOIN teams ON teams.id = team_id
              WHERE labels.trashed_at IS NULL AND teams.trashed_at IS NULL ORDER BY labels.id",
         )?;
         let all = statement
             .query_map([], |r| {
                 Ok(Label {
+                    outside: r.get(5)?,
                     id: r.get(0)?,
                     team: r.get(1)?,
                     group: r.get(2)?,
@@ -162,6 +165,10 @@ impl Known {
             });
         match same {
             None => Ok(()),
+            Some(there) if there.outside => Err(CoreError::Invalid(format!(
+                "Label number {} already has that name. Choose another.",
+                there.id
+            ))),
             Some(there) => Err(CoreError::Invalid(format!(
                 "The label \"{}\" is there already.",
                 in_group(there.group.as_deref(), &there.name)

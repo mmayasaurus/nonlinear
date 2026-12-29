@@ -257,10 +257,7 @@ pub(crate) fn set_proof_level(tx: &Tx, issue: i64, to: &Value) -> Result<(), Cor
         return Ok(());
     }
     let before = chosen_level(tx.conn, issue)?;
-    tx.conn.execute(
-        "UPDATE issues SET proof_level = ?1 WHERE id = ?2",
-        params![to.as_str(), issue],
-    )?;
+    crate::issues::write_level(tx, issue, to.as_str())?;
     touch(tx, issue)?;
     let after = chosen_level(tx.conn, issue)?;
     let looks = own_looks(tx.conn, issue)?;
@@ -427,7 +424,7 @@ fn hidden_parent(conn: &Connection, event: i64) -> Result<Option<i64>, CoreError
 }
 
 /// Refuses a parent that is the issue itself or somewhere below it.
-fn not_below(tx: &Tx, issue: &Thing, parent: i64) -> Result<(), CoreError> {
+pub(crate) fn not_below(tx: &Tx, issue: &Thing, parent: i64) -> Result<(), CoreError> {
     if parent == issue.id {
         return Err(CoreError::Invalid(format!(
             "{} can't be its own parent.",

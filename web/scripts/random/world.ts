@@ -47,6 +47,8 @@ interface Data {
   levels: Map<string, string | null>
   files: Map<string, string[]>
   lines: Map<string, IssueView['done_means']>
+  answers: Map<number, string>
+  checks: Map<string, boolean>
   comments: Comment[]
   prefs: Record<string, JsonValue>
   drafts: Map<string, { key: string; value: JsonValue; at: number }>
@@ -66,6 +68,8 @@ const copyOf = (data: Data): Data => ({
   levels: new Map(data.levels),
   files: new Map(data.files),
   lines: new Map(data.lines),
+  answers: new Map(data.answers),
+  checks: new Map(data.checks),
   comments: [...data.comments],
   prefs: { ...data.prefs },
   drafts: new Map(data.drafts),
@@ -133,7 +137,7 @@ export class World {
   constructor(issues: number) {
     this.data = {
       events: [], rows: new Map(), descriptions: new Map(), levels: new Map(), files: new Map(), lines: new Map(), comments: [], prefs: {}, drafts: new Map(),
-      replies: new Map(), nextIssue: 1, issueOf: new Map(), idOf: new Map(),
+      answers: new Map(), checks: new Map(), replies: new Map(), nextIssue: 1, issueOf: new Map(), idOf: new Map(),
     }
     for (let i = 0; i < issues; i++) this.agentCreates()
   }
@@ -434,6 +438,19 @@ export class World {
     if (typeof op !== 'object') return null
     if ('edit' in op) return this.edit(op.edit)
     if ('edit_issue' in op) return this.edit([{ what: { issue: op.edit_issue.id }, changes: op.edit_issue.changes }])
+    if ('owner' in op && typeof op.owner === 'object' && 'answer' in op.owner) {
+      const { ask, answer } = op.owner.answer
+      this.data.answers.set(ask, answer)
+      this.#event('ask.answer', null, 'asks')
+      return null
+    }
+    if ('check' in op) {
+      const { id, pass } = op.check
+      if (this.data.checks.has(id)) throw this.#no(400, `${id} isn't waiting for a check.`)
+      this.data.checks.set(id, pass)
+      this.#event(pass ? 'check.pass' : 'check.fail', id, null)
+      return pass ? 'done' : 'sent_back'
+    }
     if ('comment' in op) {
       const id = this.idNow(op.comment.id) ?? op.comment.id
       const { body } = op.comment
@@ -599,6 +616,7 @@ export class World {
     const other = this.data.issueOf.get(row.id) === 1 ? 2 : this.data.issueOf.get(row.id) === 2 ? 1 : 0
     const link = this.data.rows.get(this.data.idOf.get(other) ?? '')
     return {
+      status_outside: false, project_outside: false, labels_outside: [], creator_is_person: false,
       id: row.id, team: row.team, title: row.title, description: this.data.descriptions.get(row.id) ?? '', priority: row.priority,
       type: row.type, pulls: [], stuck: null, stuck_at: null, stuck_by: null, estimate: null, due_on: row.due_on,
       project: row.project, parent: row.parent, claim: row.claim, needs_owner: false, blocked_by: [], attachments: [],
@@ -607,9 +625,9 @@ export class World {
       area: row.area, status: status?.name ?? '', status_kind: status?.kind ?? '', labels: [], owners: [],
       done_means: this.data.lines.get(row.id) ?? [], touches: this.data.files.get(row.id) ?? [],
       comments: this.data.comments.filter(({ issue }) => issue === id).map(({ id: number, body }) => ({
-        id: number, body, author: 'owner', kind: 'comment', check_mark: null, at: number, outside: false, attachment: null, gone_file: null,
+        id: number, body, author: 'owner', author_is_person: false, kind: 'comment', check_mark: null, at: number, outside: false, attachment: null, gone_file: null,
       })),
-      links: link ? [{ kind: 'related', issue: link.id, title: link.title, status: statusOf(link.status)?.name ?? '', open: link.status !== 4, outside: false }] : [],
+      links: link ? [{ kind: 'related', issue: link.id, title: link.title, status_outside: false, status_kind: statusOf(link.status)?.kind ?? '', status: statusOf(link.status)?.name ?? '', open: link.status !== 4, outside: false }] : [],
       finished_at: null,
     }
   }
@@ -638,11 +656,16 @@ export class World {
       const found = [...this.data.drafts.values()].filter(({ key }) => keys.includes(key))
       return found.sort((one, other) => other.at - one.at)
     }
+    if ('has_event' in asked) {
+      const { event, at, what } = asked.has_event
+      const found = this.data.events[event - 1]
+      return found?.when === at && found.kind === what
+    }
     if ('history' in asked) {
       const { issue, before, limit } = asked.history
       const lines = this.data.events
         .map((event, i) => ({ ...event, number: i + 1 }))
-        .filter(({ number, issue: its }) => number < (before ?? Infinity) && (issue === null || its === issue))
+        .filter(({ number, issue: its, kind }) => kind !== 'draft.set' && number < (before ?? Infinity) && (issue === null || its === issue))
         .reverse()
         .slice(0, limit)
       return lines.map(({ number, when, kind, issue: its }) => ({

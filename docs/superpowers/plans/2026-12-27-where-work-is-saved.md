@@ -16,7 +16,7 @@
 
 ## What you get
 
-- **Places,** in Preferences. The first is always there: "This Mac". Any number can be added.
+- **Where work is saved** (Places), in Preferences. The first is always there: "This Mac". Any number can be added. *(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): sits under **This Mac** in Preferences' grouped left list once Preferences passes six sections, waiting for the owner. Where copies of conversations are saved lives here under "More options"; how long they are kept lives under `AI accounts > More options > Conversations`.)*
 - **For each project** one line in sight: "Files that agents make: This Mac". By kind under "More options": files, documents, attachments, conversations, backups. Each has "As for all projects" or a place, and "Also a copy in …".
 - **For one issue** "Save to …", or in words to an agent: "put it in my Drive".
 - **At each file one quiet line:** "On this Mac", "Going up", "Handed to Google Drive", "In Google Drive", "Couldn't go up: the storage is full".

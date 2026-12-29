@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use rusqlite::{Connection, OptionalExtension, named_params};
 
-use crate::claims::{ON_SHIFT, awake_until, quiet_before, working};
+use crate::claims::{awake_until, quiet_before, working};
 use crate::pulls::pulls_by_crew;
 use crate::rows::{crew, rows_of};
 use crate::undo_rules::held_after;
@@ -70,7 +70,8 @@ impl Store {
             let mut works = works(ties, &rows, only.is_none());
             let mut signs = signs(conn, only, awake)?;
             let mut pulls = pulls_by_crew(conn, only)?;
-            let there = crew(conn)?.into_iter();
+            // By the same time as the signs below, so that nobody works who isn't on shift.
+            let there = crew(conn, awake)?.into_iter();
             let members = there
                 .filter(|member| only.is_none_or(|id| id == member.id))
                 .map(|crew| {
@@ -79,7 +80,6 @@ impl Store {
                     work.waiting_on_you = sign.waiting;
                     (work.pulls, work.pulls_in_all) = pulls.remove(&crew.id).unwrap_or_default();
                     CrewMember {
-                        on_shift: sign.on_shift,
                         working: sign.working,
                         last_heard: sign.last_heard,
                         crew,
@@ -105,7 +105,6 @@ pub(crate) fn not_there(conn: &Connection, crew: i64) -> Result<CoreError, CoreE
 /// What goes by the sessions of an agent, and its questions.
 #[derive(Default)]
 struct Signs {
-    on_shift: bool,
     working: bool,
     last_heard: Option<Ms>,
     waiting: u32,
@@ -115,7 +114,6 @@ fn signs(conn: &Connection, only: Option<i64>, now: Ms) -> Result<HashMap<i64, S
     let working = working();
     let mut statement = conn.prepare(&format!(
         "SELECT crew.id,
-             EXISTS(SELECT 1 FROM sessions WHERE crew_id = crew.id AND {ON_SHIFT}),
              EXISTS(SELECT 1 FROM sessions WHERE crew_id = crew.id AND {working}),
              heard.last,
              (SELECT count(*) FROM asks LEFT JOIN issues ON issues.id = asks.issue_id
@@ -130,10 +128,9 @@ fn signs(conn: &Connection, only: Option<i64>, now: Ms) -> Result<HashMap<i64, S
     let signs = statement
         .query_map(named_params! { ":only": only, ":now": now }, |r| {
             let signs = Signs {
-                on_shift: r.get(1)?,
-                working: r.get(2)?,
-                last_heard: r.get(3)?,
-                waiting: r.get(4)?,
+                working: r.get(1)?,
+                last_heard: r.get(2)?,
+                waiting: r.get(3)?,
             };
             Ok((r.get(0)?, signs))
         })?

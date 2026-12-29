@@ -1,0 +1,54 @@
+@layer screens {
+  .one-screen {
+    display: flex;
+    height: 100vh;
+    overflow: hidden;
+
+    > nav {
+      flex: none;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 12px;
+      width: 236px;
+      padding: 13px 18px;
+
+      @media (max-width: 1000px) {
+        width: 224px;
+      }
+    }
+    > main {
+      flex: 1;
+      min-width: 0;
+      margin: 8px 8px 8px 0;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--panel);
+      overflow: hidden;
+    }
+  }
+
+  .one-screen-alone {
+    padding: 18px;
+    font-size: 17px;
+  }
+
+  /* What was sent and what isn't saved, for whoever tries a screen out. */
+  .one-screen-said {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    font-size: 12px;
+    line-height: 1.35;
+    overflow: auto;
+    overflow-wrap: anywhere;
+
+    li + li {
+      margin-top: 6px;
+    }
+    ul {
+      margin-top: 10px;
+      color: var(--stuck);
+    }
+  }
+}

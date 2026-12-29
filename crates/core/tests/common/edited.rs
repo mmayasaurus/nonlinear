@@ -370,7 +370,7 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
         (Field::Portrait, null(), json!("cat"), "crew.portrait", "", "cat"),
         (Field::Family, json!("one"), json!("three"), "crew.family", "one", "three"),
         (Field::Strengths, json!(""), json!("Tests"), "crew.strengths", "", "Tests"),
-        (Field::Account, null(), json!("work"), "crew.account", "", "work"),
+        (Field::Account, null(), json!("Claude"), "crew.account", "", "Claude"),
         (Field::Teams, json!([]), json!(["TST"]), "crew.teams", "Every team", "TST"),
     ];
     change_each(b, &What::Crew(crew), member, says);
@@ -499,6 +499,15 @@ pub fn all_goes_into_the_trash(b: &Bench, one: &Ctx, says: Says) {
     let comment = store.comment(&owner(), &id, "Hm.").unwrap();
     let (sha, _) = store.save_blob(&owner(), &b"1"[..]).unwrap();
     let file = store.attach(&owner(), &id, "a.csv", &sha).unwrap().id;
+    says(
+        &|| {
+            store
+                .add_link(&owner(), &id, "https://example.org", "More")
+                .unwrap();
+        },
+        &[("owner", "link.add", "", "More")],
+    );
+    let link = store.links(&id).unwrap()[0].id;
     let fact = store.learn(&owner(), "rule", "Be quick.", None, None);
     let labels = basics(b).labels;
     let label = labels.iter().find(|one| one.name == "For the trash");
@@ -535,6 +544,13 @@ pub fn all_goes_into_the_trash(b: &Bench, one: &Ctx, says: Says) {
             comment.to_string(),
             "Hm.",
             ["comment.trash", "comment.put_back"],
+            None,
+        ),
+        (
+            TrashKind::Link,
+            link.to_string(),
+            "More",
+            ["link.trash", "link.put_back"],
             None,
         ),
         (

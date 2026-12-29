@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::access::find_to_change;
 use crate::access::in_the_team;
 use crate::board::by_hand;
-use crate::brief_parts::who;
+use crate::brief_parts;
 use crate::claims::{
     self, Ending, Held, NEEDS_CHECK, ON_SHIFT, awake_until, free_or_mine, holder, may_work_in,
     not_finished, status_kind, wrong_team,
@@ -25,7 +25,8 @@ use crate::teams::{Way, first_status, hand_to_checkers, move_to};
 use crate::undo_rules::events_of_step;
 use crate::views::shown;
 use crate::{
-    Actor, CoreError, Ctx, Had, Ms, NewHandoff, Outcome, ProofFile, StandDownCode, Store, Tx,
+    Actor, CoreError, Ctx, Had, Limits, Ms, NewHandoff, Outcome, ProofFile, Spent, StandDownCode,
+    Store, Tx,
 };
 
 /// How many versions a refusal lists.
@@ -365,36 +366,48 @@ impl Store {
     /// two minutes (`Limits::gap`) isn't recorded, so the time can be off by
     /// that much.
     pub fn time_spent(&self, id: &str) -> Result<Ms, CoreError> {
-        self.read(|conn| {
-            let issue = find_issue(conn, id)?;
-            let now = awake_until(conn, self.now(), self.limits())?;
-            let mut statement = conn.prepare(
-                "SELECT started_at, ended_at, after_event, ended_event FROM claims
-                 WHERE issue_id = ?1 AND kind = 'work'",
-            )?;
-            let claims: Vec<stats_times::Held> = statement
-                .query_map([issue.id], |r| {
-                    Ok(stats_times::Held {
-                        time: (r.get(0)?, r.get::<_, Option<Ms>>(1)?.unwrap_or(now)),
-                        after_event: r.get(2)?,
-                        ended_event: r.get(3)?,
-                    })
-                })?
-                .collect::<Result<_, _>>()?;
-            // Only what was recorded while somebody worked on it.
-            let ends = |claim: &stats_times::Held| claim.ended_event.unwrap_or(i64::MAX);
-            let first = claims.iter().map(|claim| claim.after_event).min();
-            let last = claims.iter().map(ends).max();
-            let jumps = Jumps::of(conn, first.unwrap_or(0), last.unwrap_or(0))?;
-            let mut spent = 0;
-            for claim in &claims {
-                let stretches = jumps.between(claim).into_iter();
-                let long: Ms = stretches.map(|one| one.time.1 - one.time.0).sum();
-                spent += long.max(0);
-            }
-            Ok(spent)
-        })
+        self.read(|conn| Ok(spent_on(conn, id, self.now(), self.limits())?.ms))
     }
+}
+
+/// The same, and whether a claim to work on it is live, so that the time still grows.
+pub(crate) fn spent_on(
+    conn: &Connection,
+    id: &str,
+    now: Ms,
+    limits: Limits,
+) -> Result<Spent, CoreError> {
+    let issue = find_issue(conn, id)?;
+    let now = awake_until(conn, now, limits)?;
+    let mut statement = conn.prepare(
+        "SELECT started_at, ended_at, after_event, ended_event FROM claims
+                 WHERE issue_id = ?1 AND kind = 'work'",
+    )?;
+    let claims: Vec<stats_times::Held> = statement
+        .query_map([issue.id], |r| {
+            Ok(stats_times::Held {
+                time: (r.get(0)?, r.get::<_, Option<Ms>>(1)?.unwrap_or(now)),
+                after_event: r.get(2)?,
+                ended_event: r.get(3)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    // Only what was recorded while somebody worked on it.
+    let ends = |claim: &stats_times::Held| claim.ended_event.unwrap_or(i64::MAX);
+    let first = claims.iter().map(|claim| claim.after_event).min();
+    let last = claims.iter().map(ends).max();
+    let jumps = Jumps::of(conn, first.unwrap_or(0), last.unwrap_or(0))?;
+    let mut spent = Spent {
+        ms: 0,
+        counting: false,
+    };
+    for claim in &claims {
+        let stretches = jumps.between(claim).into_iter();
+        let long: Ms = stretches.map(|one| one.time.1 - one.time.0).sum();
+        spent.ms += long.max(0);
+        spent.counting |= claim.ended_event.is_none();
+    }
+    Ok(spent)
 }
 
 /// The issue, if whoever asks may act on it as the one who works on it.
@@ -875,10 +888,7 @@ fn send_back(
     let mut after = json!({ "comment": comment, "handoff": handoff });
     // After a failure, meeting the lines alone won't pass it again.
     if proof_level(tx.conn, issue.id)? == "checks" {
-        tx.conn.execute(
-            "UPDATE issues SET proof_level = 'agent' WHERE id = ?1",
-            [issue.id],
-        )?;
+        crate::issues::write_level(tx, issue.id, Some("agent"))?;
         before["proof_level"] = json!("checks");
         after["proof_level"] = json!("agent");
     }
@@ -977,7 +987,10 @@ fn version_of(tx: &Tx, wanted: ProofFile) -> Result<u32, CoreError> {
     };
     let mut listed = Vec::new();
     for (version, author) in versions.iter().take(VERSIONS_LISTED) {
-        let by = who(&shown(tx.conn, author.clone())?);
+        let by = brief_parts::author(
+            &shown(tx.conn, author.clone())?,
+            author.starts_with("person:"),
+        );
         listed.push(format!("version {version} by {by}"));
     }
     let older = versions.len().saturating_sub(VERSIONS_LISTED);

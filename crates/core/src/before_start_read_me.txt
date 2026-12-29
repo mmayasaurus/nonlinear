@@ -98,12 +98,12 @@ what you lost, leave everything as it is.
 
 If you took nonlinear.db from a backup, and an attached file is missing after
 that, look into the folder "backups": the folder "files" in there has the
-attached files. If you took it from a second backup folder, the folder "files"
-is beside the backups there too, in the folder whose name begins with
-nonlinear-backup-. Stop Nonlinear. Move the folder "files" out of the data
-folder, if it is there, and keep it: what was attached after that backup may be
-only in there. Copy the one from "backups", or from the second folder, into its
-place, and start Nonlinear again.
+attached files. It has the files of chats too. If you took it from a second
+backup folder, the folder "files" is beside the backups there too, in the
+folder whose name begins with nonlinear-backup-. Stop Nonlinear. Move the
+folder "files" out of the data folder, if it is there, and keep it: what was
+attached after that backup may be only in there. Copy the one from "backups",
+or from the second folder, into its place, and start Nonlinear again.
 
 If you took nonlinear.db from a folder in here, do that only if the folder
 "files" is gone from the data folder, or empty. If it isn't, leave it where it
@@ -148,7 +148,8 @@ whose name ends in .partial: it was cut off.
 3. Copy nonlinear.db from the newest backup into the new folder. Nothing else
    from that backup is needed.
 4. Copy the whole folder "files" too, which is beside the backups. It has the
-   attached files, under names that only Nonlinear knows.
+   attached files, under names that only Nonlinear knows. It has the files of
+   chats too.
 5. Start Nonlinear, and look whether your issues are there. If they aren't, do
    this again with the backup before, or with an older folder: somebody may have
    begun with an empty database first. Open an attached file. If one is missing,

@@ -2,7 +2,7 @@
 import type { AttachmentView } from "./AttachmentView.ts";
 import type { GoneFile } from "./GoneFile.ts";
 
-export type CommentView = { id: number, 
+export type CommentView = { author_is_person: boolean, id: number, 
 /**
  * Where a verdict came from, if the agent, run or folder was the same as for the work.
  */

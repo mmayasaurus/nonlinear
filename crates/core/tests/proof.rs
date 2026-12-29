@@ -2995,29 +2995,30 @@ fn a_waiting_check_and_its_undo_stay_put_in_the_trash() {
         if again {
             event = b.store.undo(&owner_ctx(), event, None).unwrap().events[0];
         }
-        let offered = || {
+        let line = || {
             b.store
                 .history(None, None, 20)
                 .unwrap()
                 .into_iter()
                 .find(|line| line.event == event)
                 .unwrap()
-                .can_undo
         };
-        assert!(offered());
+        assert!(line().can_undo);
         trash(&b, TrashKind::Issue, &id);
         let at = common::newest_event(&b);
-        let shown = offered();
+        let shown = line();
         let result = b.store.undo(&owner_ctx(), event, None);
         assert_eq!(
             result.unwrap_err().to_string(),
             format!("{id} is in the trash.")
         );
-        assert!(!shown);
+        assert!(!shown.can_undo);
+        assert_eq!(shown.why_not, Some(format!("{id} is in the trash.")));
         assert_eq!(common::newest_event(&b), at);
         put_back(&b, TrashKind::Issue, &id);
-        assert!(offered());
+        assert!(line().can_undo);
         b.store.undo(&owner_ctx(), event, None).unwrap();
+        assert_eq!(line().undone_by.as_deref(), Some("owner"));
         assert_eq!(view(&b, &id).owner_accepts, again);
     }
 }

@@ -79,6 +79,43 @@ fn what_the_help_hides_is_taken_and_not_shown() {
 }
 
 #[test]
+fn the_tools_say_what_they_need() {
+    for name in ["comment", "resolve", "done"] {
+        assert_eq!(
+            tool(name).takes()["required"],
+            json!(["id", "text"]),
+            "{name}"
+        );
+    }
+    for (name, one, other) in [("check", "pass", "fail"), ("stuck", "why", "clear")] {
+        let says = tool(name).says;
+        assert!(
+            says.contains(one) && says.contains(other) && says.contains(" or "),
+            "{says}"
+        );
+    }
+}
+
+#[test]
+fn the_tools_can_mark_outside_words() {
+    for name in ["create", "edit", "comment"] {
+        let words = tool(name).takes()["properties"]["outside"]["description"].to_string();
+        assert!(
+            words.contains("text") && words.contains("outside the crew"),
+            "{words}"
+        );
+        if name == "edit" {
+            assert!(words.contains("whole issue"));
+        }
+        assert_eq!(
+            tool(name).takes()["properties"]["outside"]["type"],
+            "boolean",
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn a_number_can_have_a_point_where_the_command_takes_one() {
     let edit = tool("edit");
     let shown = edit.takes()["properties"].clone();
@@ -107,10 +144,21 @@ fn a_number_can_have_a_point_where_the_command_takes_one() {
 
 #[test]
 fn a_text_is_never_taken_for_an_option() {
-    for text in ["--json", "-", "--", "help", "--clear", "-h", ""] {
+    for text in [
+        "--json",
+        "--outside",
+        "-",
+        "--",
+        "help",
+        "--clear",
+        "-h",
+        "",
+    ] {
         let typed = tool("comment").typed(given(json!({ "id": "TST-1", "text": text })), None);
         match typed.unwrap().command {
-            Command::Comment { id, text: words } => {
+            Command::Comment {
+                id, text: words, ..
+            } => {
                 assert_eq!((id.as_str(), words.join(" ").as_str()), ("TST-1", text));
             }
             other => panic!("{other:?}"),

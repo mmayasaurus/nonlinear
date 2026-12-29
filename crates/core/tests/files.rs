@@ -195,6 +195,25 @@ fn outside_issue(b: &Bench) -> String {
 // ---- Keeping what is in a file ----
 
 #[test]
+fn a_saved_reply_from_before_file_names_had_a_mark_still_warns() {
+    let b = Bench::quick();
+    let id = outside_issue(&b);
+    let ctx = Ctx {
+        request_id: Some(uuid::Uuid::new_v4()),
+        ..owner_ctx()
+    };
+    let first = attach_as(&b, &owner_ctx(), &id, "first.txt", "one");
+    let sha = save(&b, "one");
+    let asked = (&id, "first.txt", &sha, None::<&str>);
+    b.store
+        .write(&ctx, "attach", &asked, |_| {
+            Ok(serde_json::json!({"id":first.id, "version":1, "name":"first.txt"}))
+        })
+        .unwrap();
+    assert_eq!(b.store.attach(&ctx, &id, "first.txt", &sha).unwrap(), first);
+}
+
+#[test]
 fn the_same_file_twice_is_stored_once() {
     let b = Bench::new();
     assert_eq!(
@@ -1133,6 +1152,7 @@ fn attaching_says_the_number_the_version_and_the_stored_name() {
     let (b, id) = bench();
     let first = attach_as(&b, &owner_ctx(), &id, "maße.txt", "one");
     let wanted = |version| Attached {
+        outside: false,
         id: first.id,
         version,
         name: "maße.txt".into(),
@@ -1338,6 +1358,7 @@ fn a_file_is_found_by_its_number_alone() {
     attach(&b, &id, "z.txt", "three");
     let found = |version| b.store.attached_file(number, version);
     let first = AttachedFile {
+        outside: false,
         issue: id.clone(),
         name: "z.txt".into(),
         version: 1,

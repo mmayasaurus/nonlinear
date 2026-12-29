@@ -102,6 +102,31 @@ fn the_numbers_fit_into_the_window() {
     assert!(i64::try_from(MAX_FILE).unwrap() < MOST);
 }
 
+/// "Filed by" in a list goes by this, and it is a name that can change.
+#[test]
+fn a_row_says_who_filed_it_by_the_name_of_today() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let own = b.issue("The owner's");
+    let theirs = b
+        .store
+        .create_issue(&a.ctx(), new_issue("An agent's"), true)
+        .unwrap();
+    assert_eq!(row(&b, &own).created_by, "owner");
+    assert_eq!(row(&b, &theirs).created_by, "agent-a");
+    assert_eq!(
+        row(&b, &theirs).created_by,
+        b.store.view_issue(&theirs).unwrap().created_by
+    );
+
+    // Whoever holds the row hears that it says another name now.
+    let at = newest_event(&b);
+    b.store.rename_crew(&owner_ctx(), a.id, "agent-z").unwrap();
+    let changes = b.store.changes_since(at).unwrap();
+    assert_eq!(changes.issues, std::slice::from_ref(&theirs));
+    assert_eq!(row(&b, &theirs).created_by, "agent-z");
+}
+
 // ---- How long it takes ----
 
 /// As long as the window may take to show a board. By far the most of it is
@@ -181,10 +206,16 @@ fn what_the_window_asks_reads_no_long_table_through() {
     let history = |issue| b.store.history(issue, None, 5).unwrap().len();
     assert_eq!((history(Some("TST-1")), history(None)), (5, 5));
 
+    b.store.write(&owner_ctx(), "seed", &0, |tx| {
+        tx.conn.execute("INSERT INTO imported_history(issue_id,at,who,what,theirs) VALUES(1,1,'system','x','y')", [])?;
+        tx.event("import.batch", None, json!(null), json!({"count":1}))
+    }).unwrap();
+    assert_eq!((history(Some("TST-1")), history(None)), (5, 5));
     let heard = std::mem::take(&mut *heard.lock().unwrap());
     assert!(heard.len() > 30, "it was listened to");
     let mut counted = false;
     let mut indexed_pass = false;
+    let mut history_lookups = 0;
     let with_values = |sql| [plan(&b, sql, None), plan(&b, sql, Some(1))].concat();
     for sql in &heard {
         for step in with_values(sql) {
@@ -193,11 +224,25 @@ fn what_the_window_asks_reads_no_long_table_through() {
             assert!(short || !step.starts_with("SCAN"), "{step}\n{sql}");
             // An index that is made for one look reads all of it too.
             assert!(!step.contains("AUTOMATIC"), "{step}\n{sql}");
-            // So does looking for one issue's events from the newest event on.
-            let of_one =
-                sql.contains("FROM events") && sql.contains("WHERE issue_id = ?1 AND events.id <");
-            let by_issue = step.contains("events_by_issue (issue_id=? AND rowid<?)");
-            assert!(!of_one || by_issue || !step.contains("events"), "{step}");
+            // By event number for local history, by time when there are earlier lines.
+            if let Some(table) =
+                ["events", "import_issues", "imported_history"]
+                    .iter()
+                    .find(|table| {
+                        sql.contains(&format!("AND {table}.issue_id = ?4"))
+                            && step.starts_with(&format!("SEARCH {table} "))
+                    })
+            {
+                history_lookups += 1;
+                let range = if sql.contains(".at<=") {
+                    "(issue_id=? AND at<?)"
+                } else if *table == "import_issues" {
+                    "(issue_id=? AND event<?)"
+                } else {
+                    "events_by_issue (issue_id=? AND rowid<?)"
+                };
+                assert!(step.contains(range), "{step}\n{sql}");
+            }
             // An issue's comments are only counted, which takes none of their text.
             let of_issue = step.contains("SEARCH comments") && step.contains("(issue_id=?");
             assert!(!of_issue || step.contains("COVERING INDEX"), "{step}");
@@ -206,6 +251,8 @@ fn what_the_window_asks_reads_no_long_table_through() {
     }
     assert!(counted, "nobody counted the comments");
     assert!(indexed_pass, "the list must find passes by issue");
+    // Two local lookups, then the same two and the earlier history, each planned twice.
+    assert_eq!(history_lookups, 10);
 }
 
 /// Nor does whoever opens the trash, though it is looked for in everything.
@@ -382,6 +429,7 @@ fn same_as_the_issue(world: &World) -> Result<(), TestCaseError> {
             due_on: view.due_on.clone(),
             order: row.order,
             outside: view.outside,
+            created_by: view.created_by.clone(),
             created_at: view.created_at,
             updated_at: view.updated_at,
             finished_at: view.finished_at,
@@ -755,7 +803,7 @@ fn the_basics_have_everything_that_rows_name_and_no_trash() {
         family: "one".into(),
         portrait: Some("cat".into()),
         strengths: "Tests".into(),
-        account_label: Some("work".into()),
+        account_label: Some("Claude".into()),
         teams: teams.iter().map(|team| (*team).into()).collect(),
     };
     let crew = [
@@ -872,8 +920,9 @@ fn the_basics_have_everything_that_rows_name_and_no_trash() {
         member,
         json!({
             "id": crew[0], "name": "agent-b", "family": "one", "portrait": "cat",
-            "strengths": "Tests", "account": "work", "teams": ["OTH", "TST"],
+            "strengths": "Tests", "account": "Claude", "teams": ["OTH", "TST"],
             "teams_in_trash": ["BIN"],
+            "on_shift": false,
         })
     );
 }

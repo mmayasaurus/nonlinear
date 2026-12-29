@@ -1,20 +1,23 @@
-//! Changing one issue together with the issues that it waits for. Whoever asks for both
-//! gets both or neither.
+//! Changing one issue and its relations together.
 
-use nonlinear_wire::{Change, Edit, What};
+use nonlinear_wire::{Change, Edit, Field, What};
+use serde_json::json;
 
 use crate::edit::{Purpose, edit_in};
-use crate::issues::find_issue;
-use crate::relations::set_blockers;
+use crate::issues::{clean_area, outside_area, outside_label, touch};
+use crate::label_names::parse_label;
+use crate::labels::Labels;
+use crate::relations::{RELATIONS, set_relations};
 use crate::sizes::changed_at_once;
 use crate::store::newest_event;
-use crate::{CoreError, Ctx, Store};
+use crate::undo_rules::{Way, way};
+use crate::{CoreError, Ctx, Store, Tx};
 
 impl Store {
-    /// Changes fields of an issue, and which issues block it, as one step. Gives back the
-    /// numbers of the events that this left in the issue's own history, none if all of it
-    /// was so already.
+    /// Changes fields and relations of an issue as one step. Gives back the
+    /// events in this issue's history that can take it back, none if nothing changed.
     ///
+    /// Each pair gives the IDs to add and remove, for blockers, related issues and duplicates in that order.
     /// Whoever asks has to be allowed to change this issue. For the ones that block it,
     /// nothing is needed: it is this one that is held up.
     pub fn edit_issue(
@@ -22,28 +25,109 @@ impl Store {
         ctx: &Ctx,
         id: &str,
         changes: &[Change],
-        blocked_by: &[String],
-        not_blocked_by: &[String],
+        links: [(&[String], &[String]); 3],
+        outside: bool,
     ) -> Result<Vec<i64>, CoreError> {
-        let edits = [Edit {
+        let mut edits = [Edit {
             what: What::Issue(id.into()),
             changes: changes.to_vec(),
         }];
-        self.write(ctx, "edit", &(&edits, blocked_by, not_blocked_by), |tx| {
+        self.write(ctx, "edit", &(id, changes, links, outside), |tx| {
             // All of it together, as for other edits.
-            changed_at_once(changes.len() + blocked_by.len() + not_blocked_by.len())?;
+            changed_at_once(
+                changes.len()
+                    + links
+                        .iter()
+                        .map(|(on, off)| on.len() + off.len())
+                        .sum::<usize>(),
+            )?;
             let since = newest_event(tx.conn)?;
-            // Also without any change to a field, because it refuses whoever may not.
+            let issue = crate::access::find_to_change(tx, id)?;
+            if outside {
+                crate::access::may_change(tx, &issue)?;
+                if !changes
+                    .iter()
+                    .any(|change| matches!(change.field, Field::Title | Field::Description))
+                {
+                    return Err(CoreError::Invalid(
+                        "Say which title or description came from outside.".into(),
+                    ));
+                }
+                for change in &mut edits[0].changes {
+                    match change.field {
+                        Field::Area => {
+                            if let Some(area) = clean_area(change.to.as_str())? {
+                                change.to = json!(outside_area(tx.conn, issue.team, area)?);
+                            }
+                        }
+                        Field::Labels => {
+                            if let Some(add) = change.to["add"].as_array() {
+                                let labels = Labels::of_team(tx.conn, issue.team)?;
+                                for name in add.iter().filter_map(|v| v.as_str()) {
+                                    outside_label(&labels, &parse_label(name)?)?;
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
             edit_in(tx, &edits, Purpose::Change)?;
-            let issue = find_issue(tx.conn, id)?;
-            set_blockers(tx, &issue, blocked_by, not_blocked_by)?;
-            let mut statement = tx
-                .conn
-                .prepare("SELECT id FROM events WHERE id > ?1 AND issue_id = ?2 ORDER BY id")?;
-            let events = statement
-                .query_map([since, issue.id], |r| r.get(0))?
-                .collect::<Result<_, _>>()?;
+            let marked = outside && set_outside(tx, issue.id, true)?;
+            for (kind, (on, off)) in RELATIONS.into_iter().zip(links) {
+                set_relations(tx, &issue, kind, on, off)?;
+            }
+            // Each link also has a line on the other issue. A claim that ended
+            // with this edit has a line here but can't take the edit back.
+            let mut statement = tx.conn.prepare(
+                "SELECT id, kind FROM events WHERE id > ?1 AND issue_id = ?2 ORDER BY id",
+            )?;
+            let mut rows = statement.query([since, issue.id])?;
+            let mut events = Vec::new();
+            while let Some(row) = rows.next()? {
+                if !matches!(way(&row.get::<_, String>(1)?), Way::None | Way::Never) {
+                    events.push(row.get(0)?);
+                }
+            }
+            // A confirmation needs a change that can take it back.
+            if outside
+                && !marked
+                && !events.is_empty()
+                && tx.conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM events WHERE issue_id=?1 AND kind='issue.outside')",
+                    [issue.id],
+                    |row| row.get::<_, bool>(0),
+                )?
+            {
+                confirm_outside(tx, issue.id, true)?;
+            }
             Ok(events)
         })
     }
+}
+
+pub(crate) fn confirm_outside(tx: &Tx, issue: i64, outside: bool) -> Result<(), CoreError> {
+    let same = json!({"with":true,"outside":outside});
+    tx.event("issue.outside", Some(issue), same.clone(), same)
+}
+
+/// Only a change of the mark itself gets a line of its own.
+pub(crate) fn set_outside(tx: &Tx, issue: i64, outside: bool) -> Result<bool, CoreError> {
+    if tx.conn.execute(
+        "UPDATE issues SET outside = ?2 WHERE id = ?1 AND outside <> ?2",
+        (issue, outside),
+    )? == 0
+    {
+        return Ok(false);
+    }
+    touch(tx, issue)?;
+    let side = |marked| {
+        if marked {
+            json!({"outside":true})
+        } else {
+            json!(null)
+        }
+    };
+    tx.event("issue.outside", Some(issue), side(!outside), side(outside))?;
+    Ok(true)
 }

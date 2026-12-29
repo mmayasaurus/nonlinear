@@ -1300,7 +1300,7 @@ fn second_at(b: &Bench, at: Ms) {
 /// A look that goes by what the last one saw, `at` seconds after the link.
 fn look_after(b: &Bench, last: Ms, seen: &[SeenPull]) -> Vec<Followed> {
     let repo = RepoSeen {
-        last_look: Some(LINKED + last * 1000 + AHEAD),
+        last_look: Some((LINKED + last * 1000 + AHEAD, Some(LINKED + last * 1000))),
         ..seen_as(REPO, Some(facts(5, REPO)))
     };
     b.store.saw_pulls(&repo, seen).unwrap()
@@ -1581,7 +1581,7 @@ fn a_merge_never_takes_an_issue_back() {
     let one = pull(1, &id, later(&b));
     look(&b, slice::from_ref(&one));
     assert_eq!(status(&b, &id), "review");
-    let last_look = Some(b.store.now());
+    let last_look = Some((b.store.now(), None));
     // The Mac takes this answer for hours older than it is.
     let hour = 3600;
     let merged = now(&one, Merged, later(&b) + 5 * hour);
@@ -3123,4 +3123,57 @@ fn a_checkers_handoff_does_not_make_a_merged_claim_work() {
             nonlinear_core::Outcome::Done
         );
     }
+}
+
+#[test]
+fn an_imported_address_is_only_a_link_until_the_repository_names_the_issue() {
+    use nonlinear_core::{Batch, By, IssueIn, LinkIn, StatusIn, TeamIn};
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = Batch {
+        source: "test".into(),
+        teams: vec![TeamIn {
+            theirs: "t".into(),
+            prefix: "TST".into(),
+            name: "Test".into(),
+            highest: 1,
+        }],
+        statuses: vec![StatusIn {
+            theirs: "s".into(),
+            team: "t".into(),
+            name: "Todo".into(),
+            kind: "todo".into(),
+            position: 1,
+        }],
+        issues: vec![IssueIn {
+            theirs: "i".into(),
+            team: "t".into(),
+            status: "s".into(),
+            number: 1,
+            title: "An issue".into(),
+            ..Default::default()
+        }],
+        links: vec![LinkIn {
+            theirs: "l".into(),
+            issue: "i".into(),
+            by: By::System,
+            url: format!("https://github.com/{REPO}/pull/1"),
+            title: "A link".into(),
+            subtitle: None,
+            at: 1,
+            outside: true,
+        }],
+        ..Default::default()
+    };
+    let copy = s.import(&owner_ctx(), d.clone()).unwrap();
+    assert!(copy.warnings.is_empty(), "{copy:?}");
+    assert_eq!(s.links("TST-1").unwrap().len(), 1);
+    assert_eq!(count(&b, "SELECT count(*) FROM issue_pulls"), 0);
+    link(&b, "TST", &[], &[REPO]);
+    look(&b, &[pull(1, "tst-1-a-change", 1)]);
+    assert_eq!(shown(&b, "TST-1"), [(1, Open)]);
+    d.links[0].title = "Another title".into();
+    assert_eq!(s.import(&owner_ctx(), d).unwrap().changed, 1);
+    assert_eq!(shown(&b, "TST-1"), [(1, Open)]);
+    assert_eq!(count(&b, "SELECT count(*) FROM issue_pulls"), 1);
 }

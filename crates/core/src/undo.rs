@@ -6,6 +6,7 @@
 //! whoever asks has seen that.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::slice;
 
 use nonlinear_wire::hex;
@@ -13,6 +14,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
+use crate::accounts::{name_back, todays_names, without_account};
 use crate::board::place_in_words;
 use crate::claims::{NEEDS_CHECK, holder, status_kind};
 use crate::crew_settings::teams_in_words;
@@ -23,7 +25,7 @@ use crate::edit_rules::{Kind, changed_by};
 use crate::error::{given_back, losing_words, nobody_changed};
 use crate::history::{label_names, one, relation};
 use crate::history_fields::field_words;
-use crate::issues::{find_issue, is_there, issue_name};
+use crate::issues::{is_there, issue_name};
 use crate::label_join::{current_join, held_up_by, lies_in_the_trash, turned_around, worn_again};
 use crate::label_names::OWNER_CHECKS;
 use crate::labels::{level_since, one_shows, own_level, own_looks};
@@ -100,8 +102,8 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     let for_event = |id| verdict_on(tx.conn, id)?.map_err(|why| CoreError::Invalid(why.into()));
     let mut verdict = for_event(event)?;
     // The server asks about crew keys before a repeat can get its saved answer.
-    if let Some(issue) = verdict.check_in_trash {
-        find_issue(tx.conn, &issue_name(tx.conn, issue)?)?;
+    if let Some(why) = verdict.check_in_trash {
+        return Err(CoreError::NotFound(why));
     }
     let mut joining_again = false;
     if let Some(&(id, _)) = verdict.ways.iter().find(|(_, way)| *way == Way::Joined) {
@@ -111,9 +113,9 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
             verdict = for_event(latest)?;
         }
     }
-    let step = verdict.ways.first().map(|(first, _)| *first);
+    let taking_back = verdict.ways.first().map(|(first, _)| *first);
     let call = tx.call.map(|call| Call {
-        undoes: step,
+        undoes: taking_back,
         ..call
     });
     let tx = &Tx { call, ..*tx };
@@ -121,7 +123,8 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     let marks = Marks::of(tx.conn, &step)?;
     let since = RefCell::default();
     let mut said = Told::default();
-    let mut went_too = Vec::new();
+    let (mut went_too, mut came_back) = (Vec::new(), Vec::new());
+    let mut warnings = BTreeMap::new();
     let mut join_mark = None;
     for (id, way) in &verdict.ways {
         if *way == Way::Trash {
@@ -130,6 +133,11 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     }
     for (id, way) in verdict.ways.iter().rev() {
         let event = Event::read(tx.conn, *id)?;
+        if matches!(event.kind.as_str(), "issue.title" | "issue.description")
+            && let Some(issue) = event.issue
+        {
+            warnings.entry(issue).or_insert(None);
+        }
         let purpose = Purpose::TakeBack {
             event: *id,
             since: Some(&since),
@@ -177,6 +185,17 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                     )?;
                 }
             }
+            Way::Outside => {
+                warnings.insert(
+                    event.issue.unwrap_or_default(),
+                    Some(event.before["outside"] == true),
+                );
+            }
+            // A confirmation has no line of its own. The edit it confirmed
+            // may already have been taken back.
+            Way::None if event.kind == "issue.outside" => {
+                warnings.insert(event.issue.unwrap_or_default(), Some(false));
+            }
             // A repeat join works out all the changes together, just like a new join.
             Way::Worn(_) if joining_again => {}
             Way::Worn(kind) => {
@@ -202,9 +221,17 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
             }
             Way::Untie => tie_again(tx, &event.after, false)?,
             Way::Tie => tie_again(tx, &event.before, true)?,
+            Way::Account => {
+                let (so, more) = name_back(tx, &event, at)?;
+                said.also.push((None, so));
+                went_too.extend(more);
+            }
             Way::Team => said.moving(move_back(tx, &event)?),
             Way::PutBack | Way::Trash => {
                 let back = *way == Way::PutBack;
+                if back && event.kind == "crew.retire" {
+                    came_back.extend(event.before["crew"].as_i64());
+                }
                 let (so, more) = turn_around(tx, &event, &step, back)?;
                 let issue = event.issue.filter(|_| event.kind.starts_with("issue."));
                 let issue = issue.map(|issue| issue_name(tx.conn, issue)).transpose()?;
@@ -245,6 +272,27 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
             said.tied(side, *way == Way::Tie);
         }
     }
+    // Wait for both fields. An undo can bring outside words back even when
+    // the step being undone was an edit by hand.
+    for (issue, change) in warnings {
+        let mark = match change {
+            _ if standing_warning(tx.conn, issue, taking_back)? => true,
+            _ if holds_outside_words(tx.conn, issue)? => true,
+            Some(before) => before,
+            None => continue,
+        };
+        if crate::edit_one::set_outside(tx, issue, mark)? {
+            let name = issue_name(tx.conn, issue)?;
+            let what = if mark { "Restored" } else { "Removed" };
+            said.also.push((
+                None,
+                format!("{what} the warning about outside text on {name}."),
+            ));
+        } else if change.is_some() && newest_event(tx.conn)? > at {
+            // Redo must check the warning even if it was already on or off.
+            crate::edit_one::confirm_outside(tx, issue, mark)?;
+        }
+    }
     said.ended.reverse();
     let mut over = said.moving_over(tx.conn, at)?;
     over.extend(went_too);
@@ -276,6 +324,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     };
     Ok(Undone {
         events,
+        needs_account: without_account(tx.conn, &came_back)?,
         message,
         over,
         had,
@@ -285,6 +334,40 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
             .map(|moving| moving.moved.clone())
             .collect(),
     })
+}
+
+// A redo can put an earlier edit back without changing the warning.
+fn standing_warning(
+    conn: &Connection,
+    issue: i64,
+    taking_back: Option<i64>,
+) -> Result<bool, CoreError> {
+    let mut edits = conn.prepare(
+        "SELECT step FROM events WHERE issue_id=?1
+         AND kind='issue.outside' AND op='edit'",
+    )?;
+    for step in edits.query_map([issue], |row| row.get(0))? {
+        if crate::undo_rules::last_about(conn, step?, i64::MAX, taking_back)?
+            .is_some_and(|(_, holds)| holds)
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn holds_outside_words(conn: &Connection, issue: i64) -> Result<bool, CoreError> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM events e JOIN issues i ON i.id = e.issue_id
+           WHERE e.issue_id = ?1 AND e.op = 'edit'
+             AND ((e.kind = 'issue.title' AND e.after -> 'fields' ->> 'title' = i.title)
+               OR (e.kind = 'issue.description'
+                   AND e.after -> 'fields' ->> 'description' = i.description))
+             AND EXISTS(SELECT 1 FROM events m WHERE m.step = e.step AND m.issue_id = e.issue_id
+                   AND m.kind = 'issue.outside' AND m.after ->> 'outside' = 1))",
+        [issue],
+        |row| row.get(0),
+    )?)
 }
 
 // ---- The way back ----
@@ -310,15 +393,14 @@ fn way_back(conn: &Connection, kind: Kind, event: &Event) -> Result<Edit, CoreEr
     let mut changes = Vec::new();
     for (name, from) in fields {
         let field: Field = serde_json::from_value(json!(name))?;
-        let mut to = event.before["fields"][name].clone();
+        let (mut from, mut to) = (from.clone(), event.before["fields"][name].clone());
         if field == Field::DoneMeans {
             with_their_words(conn, event.issue.unwrap_or_default(), &mut to)?;
         }
-        changes.push(Change {
-            field,
-            from: from.clone(),
-            to,
-        });
+        if field == Field::Account {
+            todays_names(conn, event, &mut from, &mut to)?;
+        }
+        changes.push(Change { field, from, to });
     }
     Ok(Edit { what, changes })
 }
@@ -585,11 +667,18 @@ impl Told {
         let mut had = Vec::new();
         for (issue, crew) in &self.ended {
             if is_there(conn, *issue)? && holder(conn, *issue)?.is_none() {
-                let sql = "SELECT statuses.name FROM issues
-                           JOIN statuses ON statuses.id = status_id WHERE issues.id = ?1";
+                let id =
+                    conn.query_row("SELECT status_id FROM issues WHERE id=?1", [issue], |r| {
+                        r.get(0)
+                    })?;
+                let status = crate::teams::status_numbered(conn, id)?;
                 had.push(HadIt {
                     issue: issue_name(conn, *issue)?,
-                    status: one(conn, sql, *issue)?.unwrap_or_default(),
+                    status: if status.outside {
+                        nonlinear_wire::status_word(&status.kind).into()
+                    } else {
+                        status.name
+                    },
                     crew: shown(conn, Actor::Crew(*crew).author()?)?,
                 });
             }

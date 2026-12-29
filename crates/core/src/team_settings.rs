@@ -222,6 +222,12 @@ fn free_name(conn: &Connection, team: i64, name: &str, own: Option<i64>) -> Resu
     let key = name_key(name);
     for status in statuses(conn, team)? {
         if Some(status.id) != own && name_key(&status.name) == key {
+            if crate::imported::from_outside(conn, "status", status.id)? {
+                return Err(CoreError::Invalid(format!(
+                    "Status number {} already has that name. Choose another.",
+                    status.id
+                )));
+            }
             return Err(CoreError::Invalid(format!(
                 "This team has a status called \"{}\" already.",
                 status.name

@@ -21,13 +21,15 @@ async function start(page: Page) {
   await page.clock.pauseAt(Date.now() + 60_000)
 }
 
-/** Goes on from picture to picture until this has the focus, but not so long that the keys
-    are heard again. */
+/** Focus moves on an animation frame. Waiting between checks leaves the page's clock
+    stopped. Even 24 frames must fit inside the 400 ms that the keys rest. */
 async function until(page: Page, one: Locator) {
-  await expect(async () => {
-    await page.clock.runFor(8)
-    await expect(one).toBeFocused({ timeout: 100 })
-  }).toPass()
+  const focused = one.and(page.locator(':focus'))
+  for (let frame = 0; frame < 24; frame++) {
+    await page.clock.runFor(16)
+    if (await focused.count()) break
+  }
+  await expect(one).toBeFocused()
 }
 
 /** For whatever would open. */
@@ -39,9 +41,10 @@ test('the rest of a word does nothing on the next card', async ({ page }) => {
   await start(page)
   await card(page, 'TST-1').focus()
   await keys(page, 'f')
-  await soon(page)
+  const search = page.getByRole('searchbox', { name: 'Find a label' })
+  await until(page, search)
   await keys(page, 'a')
-  await expect(page.getByRole('searchbox', { name: 'Find a label' })).toHaveValue('a')
+  await expect(search).toHaveValue('a')
   await tell(page, 'gallery-first-goes')
   await until(page, card(page, 'TST-2'))
   await expect(pop(page)).toHaveCount(0)
@@ -55,7 +58,7 @@ test('the rest of a word does nothing on the next card', async ({ page }) => {
   // After a pause it is meant for the card.
   await page.clock.runFor(200)
   await keys(page, 's')
-  await soon(page)
+  await until(page, page.getByRole('menuitemradio', { name: 'To do' }))
   await expect(page.getByRole('menu', { name: 'TST-2' })).toBeVisible()
 })
 
@@ -177,9 +180,14 @@ test('the rest of a name picks nobody else', async ({ page }) => {
   await soon(page)
   await expect(pop(page)).toHaveCount(0)
   await expect(picker).toBeVisible()
+  // After a pause the keys are heard again. Only in the open list a letter leads to a choice.
   await page.clock.runFor(500)
   await keys(page, 'u')
-  await expect(off(page).getByRole('button', { name: 'Urgent Priority', exact: true })).toBeFocused()
+  await expect(picker).toBeFocused()
+  await keys(page, 'Enter')
+  await until(page, page.getByRole('option', { name: 'High' }))
+  await keys(page, 'u', 'Enter')
+  await until(page, off(page).getByRole('button', { name: 'Urgent Priority', exact: true }))
 })
 
 test('a small window with a field in it stays, with what was written', async ({ page }) => {

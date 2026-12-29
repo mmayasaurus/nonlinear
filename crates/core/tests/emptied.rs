@@ -1578,6 +1578,7 @@ fn fails_on_the_way(folder: &Path) {
         kind: one.kind,
         id: one.id.clone(),
         at: one.at,
+        shared_projects: one.shared_projects.clone(),
     }];
     assert!(!b.store.empty_trash(&owner_ctx(), &one).unwrap().finished);
     assert_eq!((heard.load(Ordering::SeqCst), log()), (1, 0));
@@ -1731,4 +1732,152 @@ fn a_claim_made_after_emptying_forgets_the_folder_when_the_agent_leaves() {
     b.store.finish_emptying().unwrap();
     assert!(!b.store.has_traces().unwrap());
     assert!(left_of(&b, WORD).is_empty(), "{:?}", left_of(&b, WORD));
+}
+
+#[test]
+fn neither_a_repeat_nor_a_round_finishes_emptying_during_the_pause() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let backup = b.store.back_up().unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    let ctx = owner_ctx();
+    let reader = reads_on(&b);
+    assert!(!b.store.empty_trash(&ctx, &one).unwrap().finished);
+    drop(reader);
+    let store = Arc::new(b.store);
+    let ready = store.get_ready_to_go_back(&backup.dir).unwrap();
+    let heard = heard_by_the_writer(&store);
+    let repeated = store.empty_trash(&ctx, &one).unwrap();
+    assert_eq!(repeated.removed, 1);
+    assert!(!repeated.finished);
+    assert!(matches!(store.finish_emptying(), Err(CoreError::GoingBack)));
+    assert!(store.has_traces().unwrap());
+    assert!(
+        !heard
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|sql| sql.contains("secure_delete") || sql.contains("VACUUM"))
+    );
+    ready.give_up();
+    assert!(store.finish_emptying().unwrap());
+    assert!(!store.has_traces().unwrap());
+}
+
+#[test]
+fn a_pause_during_the_rewrite_leaves_the_finish_for_later() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let backup = b.store.back_up().unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    let (tell, wait) = std::sync::mpsc::channel();
+    let store = Arc::new(b.store);
+    let weak = Arc::downgrade(&store);
+    let listen = move |event: TraceEvent<'_>| {
+        if let TraceEvent::Stmt(statement, _) = event
+            && statement.sql() == "VACUUM"
+        {
+            let store = weak.upgrade().unwrap();
+            tell.send(()).unwrap();
+            let since = std::time::Instant::now();
+            while !store.is_going_back() && since.elapsed().as_secs() < 10 {
+                std::thread::yield_now();
+            }
+        }
+    };
+    store
+        .with_writer(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(listen))?))
+        .unwrap();
+    let other = store.clone();
+    let empty = std::thread::spawn(move || other.empty_trash(&owner_ctx(), &one));
+    wait.recv_timeout(std::time::Duration::from_secs(60))
+        .unwrap();
+    let ready = store.get_ready_to_go_back(&backup.dir).unwrap();
+    assert!(!empty.join().unwrap().unwrap().finished);
+    assert!(store.has_traces().unwrap());
+    ready.give_up();
+}
+
+#[test]
+fn daily_cleanup_rechecks_the_pause_before_removing_a_file() {
+    let b = Bench::quick();
+    let backup = b.store.back_up().unwrap();
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"Mine"[..]).unwrap();
+    let path = b.store.blob_path(&sha).unwrap();
+    b.clock.advance(DAY);
+    let store = Arc::new(b.store);
+    let ready = store.get_ready_to_go_back(&backup.dir).unwrap();
+    store.forget_unattached().unwrap();
+    assert!(path.exists());
+    ready.give_up();
+    store.forget_unattached().unwrap();
+    assert!(!path.exists());
+}
+
+fn pause_after_reading_what_is_left(b: Bench, backup: &Path) {
+    let (tell, wait) = std::sync::mpsc::channel();
+    let store = Arc::new(b.store);
+    let weak = Arc::downgrade(&store);
+    let listen = move |event: TraceEvent<'_>| {
+        if let TraceEvent::Stmt(statement, _) = event
+            && statement.sql() == "SELECT value FROM settings WHERE key = ?1"
+        {
+            let store = weak.upgrade().unwrap();
+            if store.is_going_back() || tell.send(()).is_err() {
+                return;
+            }
+            let since = std::time::Instant::now();
+            while !store.is_going_back() && since.elapsed().as_secs() < 10 {
+                std::thread::yield_now();
+            }
+        }
+    };
+    store
+        .with_reader(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(listen))?))
+        .unwrap();
+    let other = store.clone();
+    let finish = std::thread::spawn(move || other.finish_emptying());
+    wait.recv_timeout(std::time::Duration::from_secs(30))
+        .unwrap();
+    let ready = store.get_ready_to_go_back(backup).unwrap();
+    let result = finish.join().unwrap();
+    assert!(matches!(result, Err(CoreError::GoingBack)), "{result:?}");
+    assert!(store.has_traces().unwrap());
+    ready.give_up();
+    drop(wait);
+    assert!(store.finish_emptying().unwrap());
+}
+
+#[test]
+fn a_pause_before_forgetting_a_folder_leaves_it_for_later() {
+    let b = Bench::quick();
+    let backup = b.store.back_up().unwrap();
+    let id = b.issue(WORD);
+    let folder = b.store.view_issue(&id).unwrap().branch_name;
+    let agent = works_in(&b, "agent-a", &folder, Some(&folder));
+    b.store.claim(&agent.ctx(), &id, false, &[]).unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    empty(&b, &[(TrashKind::Issue, &id)]);
+    b.store.sign_off(&agent.ctx()).unwrap();
+    pause_after_reading_what_is_left(b, &backup.dir);
+}
+
+#[test]
+fn a_pause_before_taking_a_file_away_leaves_it_for_later() {
+    let b = Bench::quick();
+    let backup = b.store.back_up().unwrap();
+    let id = b.issue(WORD);
+    let file = attach(&b, &owner_ctx(), &id, "a.csv", b"Stays");
+    let at = b.store.blob_path(&file_of(&b, file)).unwrap();
+    let folder = at.parent().unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    fs::set_permissions(folder, Permissions::from_mode(0o500)).unwrap();
+    let emptied = b.store.empty_trash(&owner_ctx(), &one);
+    fs::set_permissions(folder, Permissions::from_mode(0o700)).unwrap();
+    assert!(!emptied.unwrap().finished);
+    pause_after_reading_what_is_left(b, &backup.dir);
+    assert!(!at.exists());
 }

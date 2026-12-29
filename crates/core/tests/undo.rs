@@ -18,8 +18,8 @@ use common::kinds::{all_calls, all_kinds};
 use common::{LABELS, World, create, led_by, new_issue, newest_event, question, seed, step};
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
-    Actor, ChangedSince, CoreError, Ctx, Edit, Field, HadIt, HistoryLine, NewHandoff, NewLabel,
-    Undone, What,
+    Actor, AiProgram, ChangedSince, CoreError, Ctx, Edit, Field, HadIt, HistoryLine, NewHandoff,
+    NewLabel, Undone, What, WhichAccount,
 };
 use proptest::prelude::*;
 use serde_json::{Value, json};
@@ -43,6 +43,59 @@ fn since(result: Result<Undone, CoreError>) -> Vec<ChangedSince> {
         Err(CoreError::ChangedSince { changed, .. }) => changed,
         other => panic!("nobody was asked: {other:?}"),
     }
+}
+
+#[test]
+fn the_list_of_calls_includes_both_ways_to_save_a_preference() {
+    let calls = all_calls();
+    assert!(calls.contains("set_pref"));
+    assert!(calls.contains("set_draft"));
+}
+
+#[test]
+fn saving_a_draft_says_why_it_cannot_be_taken_back() {
+    let b = Bench::quick();
+    common::keep(
+        &b,
+        "draft.TST-1.comment",
+        json!({"from":"","text":"Still writing"}),
+    )
+    .unwrap();
+    let draft = b.store.newest().unwrap();
+    assert_eq!(draft.what, "draft.set");
+    let why = "A draft can't be taken back. Edit the draft instead.";
+    assert_eq!(invalid(undo(&b, draft.event)), why);
+}
+
+#[test]
+fn one_line_of_one_issue_says_what_else_goes_back_and_who_took_it_back() {
+    let b = Bench::quick();
+    let first = b.issue("First");
+    let other = b.issue("Other");
+    let priority = |id| edit(issue(id), Field::Priority, json!(0), json!(2));
+    let mut second = priority(&other);
+    second
+        .changes
+        .push(change(Field::Title, json!("Other"), json!("Second")));
+    let events = b
+        .store
+        .edit(&owner_ctx(), &[priority(&first), second])
+        .unwrap();
+    let line = || {
+        let lines = b
+            .store
+            .history(Some(&first), Some(events[0] + 1), 1)
+            .unwrap();
+        assert_eq!(lines[0].event, events[0]);
+        lines.into_iter().next().unwrap()
+    };
+    assert_eq!(line().together, 1);
+    assert_eq!(line().undone_by, None);
+    let back = undo(&b, events[0]).unwrap();
+    assert_eq!(line().undone_by.as_deref(), Some("owner"));
+    assert_eq!(line().together, 1);
+    undo(&b, back.events[0]).unwrap();
+    assert_eq!(line().undone_by, None);
 }
 
 // ---- Everything that can be changed ----
@@ -91,6 +144,15 @@ fn every_kind_of_edit_goes_back_and_there_again() {
     the_rest_is_edited(&b, agents[0].id, &mut says);
     an_issue_goes_to_another_team(&b, [&one, &other], &mut says);
     let (first, second) = (b.issue("One"), b.issue("Two"));
+    says(
+        &|| {
+            let same = change(Field::Title, json!("One"), json!("One"));
+            b.store
+                .edit_issue(&owner_ctx(), &first, &[same], Default::default(), true)
+                .unwrap();
+        },
+        &[],
+    );
     let relate = || b.store.relate(&owner_ctx(), &first, "blocks", &second);
     says(&|| drop(relate().unwrap()), &[]);
     let unrelate = || b.store.unrelate(&owner_ctx(), &first, "blocks", &second);
@@ -100,6 +162,17 @@ fn every_kind_of_edit_goes_back_and_there_again() {
         &[],
     );
     let rename = || b.store.rename_crew(&owner_ctx(), agents[1].id, "agent-x");
+    says(&|| drop(rename().unwrap()), &[]);
+    let usual = |program| WhichAccount { program, id: None };
+    let move_it = || {
+        b.store
+            .move_crew(&owner_ctx(), &[agents[1].id], usual(AiProgram::Codex))
+    };
+    says(&|| drop(move_it().unwrap()), &[]);
+    let rename = || {
+        b.store
+            .rename_account(&owner_ctx(), usual(AiProgram::Codex), "Another")
+    };
     says(&|| drop(rename().unwrap()), &[]);
 
     let missed: Vec<String> = all_kinds()
@@ -113,10 +186,10 @@ fn every_kind_of_edit_goes_back_and_there_again() {
 }
 
 /// Every kind of event that can be taken back, if somebody made it by hand.
-const GO_BACK: &str = "brain.check_again_on brain.checked_by brain.text comment.body
+const GO_BACK: &str = "account.rename brain.check_again_on brain.checked_by brain.text comment.body
     crew.account crew.family crew.portrait crew.rename crew.strengths crew.teams
     issue.area issue.description issue.done_means issue.due_on issue.estimate issue.flag
-    issue.label issue.order issue.owners issue.parent issue.priority issue.project
+    issue.label issue.order issue.outside issue.owners issue.parent issue.priority issue.project
     issue.proof_level issue.relate issue.status issue.stuck issue.team issue.title
     issue.touches issue.type issue.unrelate label.color label.group label.join label.name
     label.pick_one label.unjoin owner.name project.agreement project.color project.due_on project.goal project.health project.labels
@@ -127,7 +200,7 @@ const GO_BACK: &str = "brain.check_again_on brain.checked_by brain.text comment.
 /// Those of the trash go back too. `trash.rs` holds how.
 const OF_THE_TRASH: &str = "attachment.put_back attachment.trash brain.put_back brain.trash
     chat.put_back chat.trash comment.put_back comment.trash crew.bring_back crew.retire issue.put_back
-    issue.trash label.put_back label.trash project.put_back project.trash team.put_back
+    issue.trash link.put_back link.trash label.put_back label.trash project.put_back project.trash team.put_back
     team.trash";
 
 /// That an issue was filed has no way back in the history. Whoever has just filed it can
@@ -135,10 +208,10 @@ const OF_THE_TRASH: &str = "attachment.put_back attachment.trash brain.put_back 
 const NOT_OFFERED: &str = "issue.create";
 
 /// And every kind that can't, or only goes along with another one.
-const STAY: &str = "account.add ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
-    backup.not_copied backup.second_folder board.renumber brain.add check.fail
+const STAY: &str = "account.add account.remove ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
+    import.page import.batch link.add backup.not_copied backup.second_folder board.renumber brain.add check.fail
     check.pass check.wait claim.ask_handoff claim.end claim.override claim.start claim.told clock.gap comment.add crew.add
-    crew.key draft.set handoff.add hooks.add hooks.take_away issue.create label.create pref.set project.add
+    crew.key draft.set handoff.add hooks.add hooks.take_away label.create pref.set project.add
     proof.add pull.change pull.new repo.name
     requests.forget session.clear session.continue session.end session.lapse session.run
     session.run_end session.start session.take_over session.watch status.add team.add tokens.count
@@ -161,6 +234,13 @@ fn every_kind_and_every_call_is_thought_of() {
         .map(Into::into)
         .collect();
     assert_eq!(all_kinds(), known);
+    assert_eq!(
+        known.len(),
+        [GO_BACK, OF_THE_TRASH, NOT_OFFERED, STAY]
+            .iter()
+            .flat_map(|kinds| kinds.split_whitespace())
+            .count()
+    );
 
     // By a call that can be taken back, and still there are kinds that can't.
     let b = Bench::quick();
@@ -171,8 +251,12 @@ fn every_kind_and_every_call_is_thought_of() {
                 tx.event(kind, None, json!({}), json!({}))
             })
             .unwrap();
-        let line = &lines_after(&b, at)[0];
-        assert_eq!(line.can_undo, can_go_back(kind), "{kind}");
+        let lines = lines_after(&b, at);
+        if kind == "draft.set" {
+            assert!(lines.is_empty());
+        } else {
+            assert_eq!(lines[0].can_undo, can_go_back(kind), "{kind}");
+        }
     }
     // And each call that can't says why, in words of its own.
     for call in all_calls() {
@@ -190,6 +274,70 @@ fn every_kind_and_every_call_is_thought_of() {
     }
     let unknown = event_by(&b, "something_new");
     assert_eq!(invalid(undo(&b, unknown)), "This can't be taken back.");
+}
+
+/// The history shows the sentence beside a line, so nobody has to try it to read it.
+#[test]
+fn a_line_says_why_it_cant_be_taken_back_in_the_words_of_the_refusal() {
+    let b = Bench::quick();
+    let id = b.issue("An issue");
+    let at = newest_event(&b);
+    // By every call, by a kind that can't go back, and by nobody's call.
+    for call in all_calls() {
+        b.store
+            .write(&owner_ctx(), &call, &(), |tx| {
+                tx.event("issue.title", None, json!({}), json!({}))
+            })
+            .unwrap();
+    }
+    b.store
+        .write(&owner_ctx(), "edit", &(), |tx| {
+            tx.event("claim.start", None, json!({}), json!({}))
+        })
+        .unwrap();
+    // What the housekeeping does by itself: somebody wasn't heard from for too long.
+    let (c, quiet) = (b.agent("agent-c", "one"), b.issue("Another"));
+    b.store.claim(&c.ctx(), &quiet, false, &[]).unwrap();
+    b.pass(31 * 60_000);
+    // One that only came along, and one that was taken back.
+    let a = b.agent("agent-a", "one");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.set_status(&owner_ctx(), &id, "todo").unwrap();
+    let event = set(&b, &id, Field::Priority, json!(0), json!(2)).unwrap()[0];
+    undo(&b, event).unwrap();
+
+    let lines = lines_after(&b, at);
+    let mut sentences = BTreeSet::new();
+    for line in &lines {
+        assert_eq!(line.can_undo, line.why_not.is_none(), "{line:?}");
+        let Some(why) = &line.why_not else {
+            continue;
+        };
+        // Only the filing confirmation offers Undo. The history points to the trash
+        // even before anything else has happened to the issue.
+        if line.what == "issue.create" {
+            assert_eq!(why, "To remove this issue, put it in the trash.");
+        } else {
+            assert_eq!(&invalid(undo(&b, line.event)), why, "{line:?}");
+        }
+        sentences.insert(why.clone());
+    }
+    for said in [
+        "This can't be taken back.",
+        "This can't be taken back, because it wasn't a change to anything of yours.",
+        "This was taken back already, so nothing changed.",
+        "This only came with another change. Take that one back, and this goes with it.",
+        "Something new can't be taken back. Put it in the trash instead.",
+    ] {
+        assert!(sentences.contains(said), "{said}: {sentences:?}");
+    }
+    assert!(lines.iter().any(|line| line.can_undo));
+    let by_itself: Vec<&HistoryLine> = lines.iter().filter(|line| line.step.is_none()).collect();
+    assert_ne!(by_itself, [&lines[0]; 0]);
+    for line in by_itself {
+        let own = "This can't be taken back, because it wasn't a change to anything of yours.";
+        assert_eq!(line.why_not.as_deref(), Some(own), "{line:?}");
+    }
 }
 
 fn event_by(b: &Bench, call: &str) -> i64 {

@@ -112,6 +112,25 @@ test('what a test names is not all that it may say', async ({ openWindow }) => {
   test.fail()
 })
 
+// A window that stays goes on asking a server that is gone, and each one makes all tests after it
+// slower: they share a browser.
+test.describe('a test that fails by what its window says', () => {
+  // One after the other in the same browser.
+  test.describe.configure({ mode: 'serial' })
+
+  test('leaves something in the console', async ({ openWindow }) => {
+    const page = await openWindow({ shows: 'dev' })
+    await ready(page)
+    await page.evaluate(() => { console.log('left behind') })
+    await heard(page)
+    test.fail()
+  })
+
+  test('has closed its window all the same', ({ browser }) => {
+    expect(browser.contexts()).toHaveLength(0)
+  })
+})
+
 // ---- Pictures ----
 
 for (const mayComplain of [false, true]) {
@@ -248,25 +267,26 @@ test('words that stand where nobody gets to see them are found', async ({ openWi
   await expectNothingCutOff(page)
 })
 
-test('a change that is refused has to be said, and a screen that keeps it to itself is found', async ({ nonlinear, openWindow }) => {
+const edit = (page: Page, edits: Edit[]) =>
+  page.evaluate((all) => {
+    const { store } = window as unknown as { store: Store }
+    store.edit(JSON.parse(all) as Edit[]).catch(() => undefined)
+  }, JSON.stringify(edits))
+
+test('a change that is refused has to be said, wherever a screen says it', async ({ nonlinear, openWindow }) => {
   // The browser writes down each answer that is a no.
   const page = await openWindow({ shows: 'dev', mayComplain: true })
   await expect(page.getByRole('row').first()).toBeVisible()
-  const edit = (edits: Edit[]) =>
-    page.evaluate((all) => {
-      const { store } = window as unknown as { store: Store }
-      store.edit(JSON.parse(all) as Edit[]).catch(() => undefined)
-    }, JSON.stringify(edits))
-  const { title, priority, description } = await nonlinear.call({ view: { id: 'TST-2' } })
+  const { title, priority } = await nonlinear.call({ view: { id: 'TST-2' } })
   // Something short: a message says it.
-  await expectRefusalIsSaid(page, () => edit([{ what: { issue: 'TST-2' }, changes: [{ field: 'priority', from: priority, to: 1 }] }]))
+  await expectRefusalIsSaid(page, () => edit(page, [{ what: { issue: 'TST-2' }, changes: [{ field: 'priority', from: priority, to: 1 }] }]))
   // Words that no screen shows: they are in the list behind the bar. Afterwards the list is
   // closed and nothing of it is left, so the next one can come at once.
-  await expectRefusalIsSaid(page, () => edit([{ what: { issue: 'TST-2' }, changes: [{ field: 'title', from: title, to: 'Another title' }] }]))
+  await expectRefusalIsSaid(page, () => edit(page, [{ what: { issue: 'TST-2' }, changes: [{ field: 'title', from: title, to: 'Another title' }] }]))
   await expect(page.getByRole('dialog', { name: 'Not saved' })).toHaveCount(0)
   await expect(page.locator('.not-saved-bar')).toHaveCount(0)
   await expect(page.locator('.toast[data-stays]')).toHaveCount(0)
-  await expectRefusalIsSaid(page, () => edit([{ what: { issue: 'TST-2' }, changes: [{ field: 'title', from: title, to: 'Yet another title' }] }]))
+  await expectRefusalIsSaid(page, () => edit(page, [{ what: { issue: 'TST-2' }, changes: [{ field: 'title', from: title, to: 'Yet another title' }] }]))
   expect(await page.evaluate(() => (window as unknown as { store: Store }).store.unsaved().length)).toBe(0)
   // What a screen shows by itself, beside its field. The letters before that are only a draft.
   const field = page.getByRole('textbox', { name: 'The title of TST-1', exact: true })
@@ -274,6 +294,12 @@ test('a change that is refused has to be said, and a screen that keeps it to its
     await field.fill('Typed into the field')
     await field.press('Enter')
   })
+})
+
+test('a screen that keeps a refusal to itself is found', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await expect(page.getByRole('row').first()).toBeVisible()
+  const { description } = await nonlinear.call({ view: { id: 'TST-1' } })
   // A screen that takes all of its issue from the window's list and then shows nothing of it:
   // that one is said nowhere. Here the test hides what the page shows of it.
   for (const shows of [page.getByRole('list', { name: 'Not saved' }), page.getByLabel('What isn’t saved of TST-1')]) {
@@ -281,8 +307,8 @@ test('a change that is refused has to be said, and a screen that keeps it to its
       part.style.display = 'none'
     })
   }
-  const second = () => edit([{ what: { issue: 'TST-1' }, changes: [{ field: 'description', from: description, to: 'Kept quiet' }] }])
-  await expect(expectRefusalIsSaid(page, second, { timeout: 2_000 })).rejects.toThrow(/nothing in the window says/)
+  const quiet = () => edit(page, [{ what: { issue: 'TST-1' }, changes: [{ field: 'description', from: description, to: 'Kept quiet' }] }])
+  await expect(expectRefusalIsSaid(page, quiet, { timeout: 2_000 })).rejects.toThrow(/nothing in the window says/)
   // And what changes nothing is no change.
   await expect(expectRefusalIsSaid(page, () => Promise.resolve(), { timeout: 1_000 })).rejects.toThrow(/sent nothing that changes/)
 })

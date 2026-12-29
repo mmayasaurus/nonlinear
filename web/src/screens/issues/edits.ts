@@ -3,6 +3,7 @@ import { statusSeen } from '../../store/ops.ts'
 import type { Edit } from '../../wire/Edit.ts'
 import type { Field } from '../../wire/Field.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import type { LabelView } from '../../wire/LabelView.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { endsClaim } from './ends.ts'
 import { finishes } from './flags.ts'
@@ -40,10 +41,33 @@ export function toOwner(rows: readonly IssueRow[], owner: string, isOn: boolean)
     .map((row) => edit(row, 'owners', { add: row.owners, remove: [] }, { add: isOn ? [owner] : [], remove: isOn ? [] : [owner] }))
 }
 
+/** What came on and what came off, as the field wants it. */
+export function onAndOff<T>(before: readonly T[], after: readonly T[]) {
+  return { add: after.filter((one) => !before.includes(one)), remove: before.filter((one) => !after.includes(one)) }
+}
+
+/** The labels that can't stay beside a newly picked one. */
+function replacedBy(label: number, labels: readonly LabelView[]) {
+  const { group = null, pick_one = false } = labels.find(({ id }) => id === label) ?? {}
+  return pick_one && group !== null ? labels.filter((one) => one.group === group && one.id !== label).map(({ id }) => id) : []
+}
+
+/** A picker gives menu order, so put the new choices on last. A draft already has them
+    in the order they were picked. In either case the last one of a pick-one group stays. */
+export function pickedLabels(labels: readonly LabelView[], picked: readonly number[], before: readonly number[] = []) {
+  let kept = before.filter((id) => picked.includes(id))
+  for (const id of picked) {
+    if (before.includes(id)) continue
+    const others = replacedBy(id, labels)
+    kept = kept.filter((one) => !others.includes(one))
+    kept.push(id)
+  }
+  return kept
+}
+
 /** Puts a label on, or takes it off. Of a group that has only one, the other one goes. */
 export function toLabel(rows: readonly IssueRow[], label: number, isOn: boolean, { labels }: Known): Edit[] {
-  const { group = null, pick_one = false } = labels.find(({ id }) => id === label) ?? {}
-  const others = pick_one && group !== null ? labels.filter((one) => one.group === group && one.id !== label).map(({ id }) => id) : []
+  const others = replacedBy(label, labels)
   return rows.flatMap((row) => {
     if (row.labels.includes(label) === isOn) return []
     const remove = isOn ? row.labels.filter((id) => others.includes(id)) : [label]
@@ -82,7 +106,7 @@ export function isAllAsSent(row: IssueRow, edits: readonly Edit[]): boolean {
 // height. Any edit can change updated_at. A move, a claim and the flags have rules below.
 const named = [
   'id', 'team', 'title', 'type', 'area', 'status', 'priority', 'due_on', 'project', 'parent', 'owners', 'labels',
-  'done_means', 'children', 'files', 'pulls', 'pulls_in_all', 'comments', 'outside', 'created_at',
+  'done_means', 'children', 'files', 'pulls', 'pulls_in_all', 'comments', 'outside', 'created_by', 'created_at',
 ] as const
 
 /** Whether an issue is by now as it was sent from here, and nobody else changed it in the same

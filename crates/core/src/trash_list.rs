@@ -1,10 +1,11 @@
 //! What is in the trash, and what somebody should know before something goes there.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use rusqlite::{Connection, OptionalExtension, Row};
 
 use crate::backup_keep::{all_gone_by, snapshots_in};
+use crate::backup_let_go::ASIDE_FOR;
 use crate::backup_second::is_there;
 use crate::before_start::how_many;
 use crate::chats::copy_with;
@@ -16,10 +17,15 @@ use crate::label_names::in_group;
 use crate::search::{cut, one_line};
 use crate::store::how_many_aside;
 use crate::teams::open_condition;
-use crate::trash::{Binned, in_events, table};
+use crate::trash::{Binned, Lead, in_events, table};
 use crate::views::shown;
-use crate::{BeforeTrash, CoreError, DecisionStays, Holds, Ms, Store, Trash, TrashItem, TrashKind};
+use crate::{
+    BeforeTrash, CoreError, DecisionStays, Holds, Ms, SharedProject, Store, Trash, TrashItem,
+    TrashKind,
+};
 
+/// Backups are made each hour.
+const HOUR: Ms = 60 * 60_000;
 /// How much is shown of a text that has no title.
 const BEGINNING: usize = 120;
 
@@ -49,6 +55,7 @@ impl Store {
                 other_copies: u32::try_from(other_copies).unwrap_or(u32::MAX),
                 unfinished: is_unfinished(conn)?,
                 files_that_stay: files_that_stay(conn, self.dir())?,
+                files_may_stay_longer: self.files_may_stay_longer(),
             })
         })
     }
@@ -65,9 +72,12 @@ impl Store {
         self.other_copies() > 0 || self.backups_made().map_or(true, is_from_before)
     }
 
-    /// The day on which the last backup goes that is there now.
+    /// When the last of it is gone that the backups have which are there now: the day on
+    /// which the last of them goes, and then the time for which a file that no backup needs
+    /// any more is set aside, until the backup of the hour after that takes it away.
     fn in_backups_until(&self) -> Result<Option<Ms>, CoreError> {
-        Ok(all_gone_by(&self.backups_made()?, self.now()))
+        let last = all_gone_by(&self.backups_made()?, self.now());
+        Ok(last.map(|gone| gone + ASIDE_FOR + HOUR))
     }
 
     /// When each backup was made that is there now. Those in a second folder count if its disk
@@ -143,6 +153,7 @@ fn title(conn: &Connection, one: &Binned) -> Result<String, CoreError> {
                  iif(trim(body) = '', coalesce((SELECT name FROM attachments
                      WHERE id = attachment_id), ''), body) FROM comments WHERE id = ?1"
         }
+        TrashKind::Link => "SELECT NULL, title FROM links WHERE id = ?1",
         TrashKind::File => "SELECT NULL, name FROM attachments WHERE id = ?1",
         TrashKind::Project => "SELECT NULL, name FROM projects WHERE id = ?1",
         TrashKind::Label => "SELECT grp, name FROM labels WHERE id = ?1",
@@ -168,7 +179,7 @@ fn who_put_it_there(conn: &Connection) -> Result<ByWhom, CoreError> {
     let mut statement = conn.prepare(
         "SELECT kind, issue_id, before, actor FROM events
          WHERE kind IN ('attachment.trash', 'brain.trash', 'chat.trash', 'comment.trash',
-             'issue.trash', 'label.trash', 'project.trash', 'team.trash')
+             'issue.trash', 'label.trash', 'link.trash', 'project.trash', 'team.trash')
          ORDER BY id",
     )?;
     let mut rows = statement.query([])?;
@@ -222,19 +233,45 @@ impl Found {
     }
 }
 
+// The list and the final check must agree even after a change of lead.
+pub(crate) fn shared_projects(conn: &Connection) -> Result<Vec<SharedProject>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT p.id,p.name,t.prefix FROM projects p JOIN teams t
+           ON t.id=p.team_id OR t.id IN (SELECT team_id FROM project_teams WHERE project_id=p.id)
+         WHERE p.trashed_at IS NULL AND t.emptied_at IS NULL
+           AND p.id IN (SELECT project_id FROM project_teams)
+         ORDER BY p.id,t.prefix",
+    )?;
+    let mut projects = BTreeMap::new();
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let id = row.get(0)?;
+        let project = projects.entry(id).or_insert(SharedProject {
+            id,
+            title: row.get(1)?,
+            teams: Vec::new(),
+        });
+        project.teams.push(row.get(2)?);
+    }
+    Ok(projects
+        .into_values()
+        .filter(|p| p.teams.len() > 1)
+        .collect())
+}
+
 fn of_kind(conn: &Connection, kind: TrashKind, by: &ByWhom) -> Result<Vec<TrashItem>, CoreError> {
     let (columns, more) = match kind {
         TrashKind::Issue => (
-            "NULL, NULL, NULL, NULL, it.outside",
+            "NULL, it.created_by, NULL, NULL, it.outside",
             "AND trashed_with IS NULL",
         ),
-        TrashKind::Comment => (
+        TrashKind::Link | TrashKind::Comment => (
             "it.issue_id, it.author, NULL, NULL, it.outside OR
                  (SELECT outside FROM issues WHERE issues.id = it.issue_id)",
             "",
         ),
         TrashKind::File => (
-            "it.issue_id, NULL, NULL, NULL, it.outside OR
+            "it.issue_id, (SELECT author FROM attachment_versions WHERE attachment_id=it.id AND version=1), NULL, NULL, it.outside OR
                  (SELECT outside FROM issues WHERE issues.id = it.issue_id)",
             "",
         ),
@@ -253,14 +290,26 @@ fn of_kind(conn: &Connection, kind: TrashKind, by: &ByWhom) -> Result<Vec<TrashI
     let found = statement
         .query_map([], Found::read)?
         .collect::<Result<Vec<_>, _>>()?;
+    let shared = if kind == TrashKind::Team && !found.is_empty() {
+        shared_projects(conn)?
+    } else {
+        Vec::new()
+    };
     let mut items = Vec::new();
     for one in found {
         let binned = Binned::numbered(conn, kind, one.id)?;
         // Nobody can tell for what an older version of Nonlinear put there.
         let who = by.get(&(kind, one.id)).cloned();
+        let id = shown_id(conn, &binned)?;
+        let shared_projects = shared
+            .iter()
+            .filter(|p| p.teams.contains(&id))
+            .cloned()
+            .collect();
         items.push(TrashItem {
             kind,
-            id: shown_id(conn, &binned)?,
+            id,
+            shared_projects,
             title: title(conn, &binned)?,
             by: shown(conn, who.unwrap_or_else(|| "system".into()))?,
             at: one.at,
@@ -269,7 +318,9 @@ fn of_kind(conn: &Connection, kind: TrashKind, by: &ByWhom) -> Result<Vec<TrashI
             author: one.author.map(|who| shown(conn, who)).transpose()?,
             fact: one.fact,
             project: one.project,
-            outside: one.outside,
+            outside: one.outside
+                || (matches!(kind, TrashKind::Label | TrashKind::Project)
+                    && crate::imported::from_outside(conn, crate::trash::word(kind), one.id)?),
             copy_with: its_copy(conn, kind, one.id)?,
         });
     }
@@ -373,6 +424,7 @@ fn holds(
             open_issues: r.get(0)?,
             finished_issues: r.get(1)?,
             projects: r.get(2)?,
+            project_leads: vec![],
             labels: r.get(3)?,
             files: r.get(4)?,
             versions: 0,
@@ -384,6 +436,31 @@ fn holds(
     if kind == TrashKind::Issue {
         // It holds no other issue.
         (holds.open_issues, holds.finished_issues) = (0, 0);
+    }
+    if kind == TrashKind::Team {
+        // A project already handed on isn't in this team's counts. One
+        // that will pass on at emptying is, along with its shared facts.
+        let change = if in_the_trash {
+            Lead::Empty("[]")
+        } else {
+            Lead::Trash
+        };
+        for (project, _, prefix) in crate::trash::next_leads(conn, id, change)? {
+            let (projects, facts): (u32, u32) = conn
+                .prepare_cached(
+                    "SELECT trashed_at IS NULL, (SELECT count(*) FROM brain WHERE project_id=?1
+                    AND team_id IS NULL AND trashed_at IS NULL) FROM projects WHERE id=?1",
+                )?
+                .query_row([project], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            holds.projects -= projects;
+            holds.facts -= facts;
+            holds.project_leads.push((project, prefix));
+        }
+        if in_the_trash {
+            for (project, _, prefix) in crate::trash::next_leads(conn, id, Lead::PutBack)? {
+                holds.project_leads.push((project, prefix));
+            }
+        }
     }
     Ok(holds)
 }

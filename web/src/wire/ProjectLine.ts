@@ -3,7 +3,7 @@
 /**
  * A project as somebody needs it who wants to put an issue into it.
  */
-export type ProjectLine = { 
+export type ProjectLine = { outside: boolean, 
 /**
  * The number that `NewIssue` and an edit take.
  */

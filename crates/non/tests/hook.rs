@@ -15,7 +15,9 @@ use std::time::{Duration, Instant};
 
 use common::events::{Session, claude, codex};
 use common::fake::{Answer, Fake, write_server_file};
-use common::{Agent, Said, Server, Team, again, in_time, non, run, until_read};
+use common::{
+    Agent, Said, Server, Team, again, in_time, non, program, run, until_read, when_no_backup_runs,
+};
 use nonlinear_server::{StandIn, Window};
 use nonlinear_wire::{CopyKind, OUTSIDE, ServerFile, hex};
 use serde_json::{Value, json};
@@ -100,9 +102,13 @@ fn who_has(agent: &Agent, id: &str) -> Value {
 const HERE: &str = "This folder's work is tracked in Nonlinear. You're on shift there as \
                     \"agent-a\", and it notices by itself that you're at work.";
 
+fn starts_to_try() -> [Session<'static>; 2] {
+    [claude("run-1"), codex("run-1")]
+}
+
 #[test]
 fn session_start_signs_on_and_says_where_things_stand() {
-    for session in [claude("run-1"), codex("run-1")] {
+    for session in starts_to_try() {
         let team = Team::new();
         let a = agent(&team, "agent-a");
         let id = team.issue("One");
@@ -430,6 +436,82 @@ fn stand_in() -> (TempDir, Command) {
         .env("NONLINEAR_AGENT", "agent-a")
         .args(["hook", "--program", "claude"]);
     (dir, command)
+}
+
+#[test]
+fn a_name_given_to_the_hook_in_a_numbered_run_means_its_current_holder() {
+    for first in [false, true] {
+        let team = Team::new();
+        let run = agent(&team, "agent-a").after_rename();
+        let own = team.run("run-1");
+        let session = claude(&own);
+        let input = session.starts(&run.folder, "startup").to_string();
+        let words = if first {
+            ["--agent", "agent-a", "hook", "--program", session.program]
+        } else {
+            ["hook", "--program", session.program, "--agent", "agent-a"]
+        };
+        let said = run.non_with(&words, Some(input.as_bytes()));
+        assert_eq!(said.code, Some(0), "{said:?}");
+        let text = context(serde_json::from_str(&said.out).ok());
+        assert!(text.contains("on shift there as \"agent-a\""), "{text}");
+    }
+}
+
+#[test]
+fn a_live_name_in_a_numbered_run_means_its_current_holder() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let run = a.after_rename();
+    a.with(CLAUDE, "run-1").does(&["sign-on"]);
+    let said = starts(&run, claude("run-1"));
+    assert!(said.contains("on shift there as \"agent-a\""), "{said}");
+}
+
+#[test]
+fn a_folder_name_in_a_numbered_run_means_its_current_holder() {
+    let team = Team::new();
+    let run = agent(&team, "agent-a").after_rename();
+    fs::write(run.folder.join(".fleet-agent"), team.real("agent-a")).unwrap();
+    let said = starts(&nameless(&run), claude("run-1"));
+    assert!(said.contains("on shift there as \"agent-a\""), "{said}");
+}
+
+#[test]
+fn a_rename_still_reports_issues_when_whoami_fails() {
+    for silent in [false, true] {
+        let (dir, mut command) = stand_in();
+        let home = dir.path().join("home");
+        let keys = json!({"crew:1": "AGENT-B", "AGENT-B": "key"});
+        fs::write(home.join("keys.json"), keys.to_string()).unwrap();
+        fs::write(home.join("read.key"), "read").unwrap();
+        let fake = Fake::on(&home, move |seen| {
+            if seen.json()["op"] == "whose_run" {
+                return Answer::ok(Value::Null);
+            }
+            if seen.json()["op"] == "whoami" {
+                if silent {
+                    return Answer::Silence;
+                }
+                return Answer::Json(
+                    500,
+                    json!({"message":"Try again.", "stand_down":null, "detail":null, "notice":null}),
+                );
+            }
+            Answer::ok(json!({"known":true,"issues":[{
+                "id":"TST-1","title":"One","crew":"agent-b","outside":false,"check":false,"since":1
+            }]}))
+        });
+        let binding = json!([fake.file.folder, 1, "AGENT-A"]);
+        command.env("NONLINEAR_CREW", binding.to_string());
+        let start = claude("run-1").starts(&dir.path().join("work"), "startup");
+        let said = run(command, Some(start.to_string().as_bytes()));
+        assert_eq!((said.code, said.err.as_str()), (Some(0), ""));
+        assert_eq!(fake.asked()[2].json()["op"], "whoami");
+        let text = context(serde_json::from_str(&said.out).ok());
+        assert!(text.contains("on shift there as \"AGENT-B\""), "{text}");
+        assert!(text.contains("TST-1:\n> One"), "{text}");
+    }
 }
 
 /// The run is nobody's yet, so the hook may use the name from the folder.
@@ -1113,6 +1195,8 @@ fn an_input_that_never_ends_isnt_waited_for() {
 fn in_a_shell(agent: &Agent, before: &str, event: &Value) -> Said {
     let real = agent.command(&["hook", "--program", "claude"]);
     let mut shell = Command::new("/bin/sh");
+    // An inherited session would give the shell's hook a second file for the same test.
+    shell.env_clear();
     for (name, value) in real.get_envs() {
         if let Some(value) = value {
             shell.env(name, value);
@@ -1134,7 +1218,8 @@ fn nothing_that_is_full_or_missing_or_closed_troubles_the_program() {
     let a = agent(&team, "agent-a");
     let id = team.issue("One");
     // Some of these events go to the program as they are written here, so with the run's
-    // whole name.
+    // whole name. With two names for one run, two files would count its tools, and the
+    // one that is swapped below could be the other one's.
     let run = team.run("run-1");
     let session = claude(&run);
     starts(&a, session);
@@ -1177,18 +1262,15 @@ fn nothing_that_is_full_or_missing_or_closed_troubles_the_program() {
             assert!(heard() > before, "{missing}");
         }
     }
-    // Start with an empty folder so we replace this hook's counter, even if
-    // the shell above counted its tools separately.
-    let temporary = team.server.folder(&team.real("counter agent-a"));
-    let a = a.with("TMPDIR", temporary.to_str().unwrap());
+    // Something that isn't its own file is left as it is.
+    let temporary = team.server.folder(&team.real("temporary agent-a"));
     hook(&a, session, &used);
-    assert_eq!(fs::read_dir(&temporary).unwrap().count(), 1);
-    let file = fs::read_dir(&temporary)
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
+    let mut files = fs::read_dir(&temporary).unwrap();
+    let file = files.next().unwrap().unwrap().path();
+    assert!(
+        files.next().is_none(),
+        "one run should have just one counter"
+    );
     fs::remove_file(&file).unwrap();
     let elsewhere = temporary.join("elsewhere");
     std::os::unix::fs::symlink(&elsewhere, &file).unwrap();
@@ -1654,9 +1736,11 @@ fn a_server_that_comes_back_hears_from_the_agent_again() {
     assert!(said.out.contains("You're stopping"), "{said:?}");
 }
 
-/// Somebody has opened a backup to look into it, and an agent's program finds that one.
+/// Somebody has opened a backup to look into it. No program of an agent's finds that server,
+/// not even one whose data folder it is: it says in no file where it listens, and an agent's
+/// key opens nothing there. So to such a program Nonlinear isn't running.
 #[test]
-fn in_a_backup_a_hook_does_nothing_and_a_run_starts_nothing() {
+fn a_backup_that_is_looked_into_is_never_found_by_an_agents_program() {
     let server = Arc::new(Server::start());
     let (hook, start, events, mark) = {
         let team = Team::on(Arc::clone(&server));
@@ -1681,6 +1765,7 @@ fn in_a_backup_a_hook_does_nothing_and_a_run_starts_nothing() {
     let dir = Arc::into_inner(server).unwrap().stop();
     let window = Window::new(Arc::new(StandIn::default()), CopyKind::Backup { of: 1 });
     let server = Server::with(dir, Some(window.unwrap()));
+    assert!(!server.home.join("server.json").exists());
     let about = || -> String {
         let all = "SELECT (SELECT max(id) FROM events) || (SELECT json_group_array(json_array(
                        id, folder, external_id, hooked, wrapped, last_heard, expires_at, ended_at,
@@ -1696,13 +1781,62 @@ fn in_a_backup_a_hook_does_nothing_and_a_run_starts_nothing() {
         let got = (said.code, said.out.as_str(), said.err.as_str());
         assert_eq!(got, (Some(0), "", ""), "{event}");
     }
+    // As with no Nonlinear at all: the agent's program isn't held up.
     let said = run(again(&start), None);
-    let only = "This is a backup that was opened to look into";
-    assert_eq!((said.code, said.out.as_str()), (Some(1), ""), "{said:?}");
-    assert!(said.err.starts_with(only), "{said:?}");
-    assert!(said.err.ends_with("\nNothing was started.\n"), "{said:?}");
-    assert!(!mark.exists());
+    let words = "Nonlinear isn't running. Carry on with your work and try again later. The \
+                 program starts all the same, on its usual sign-in. If this agent has an account \
+                 with a folder of its own, this run isn't on it.\n";
+    assert_eq!((said.code, said.out.as_str()), (Some(0), ""), "{said:?}");
+    assert_eq!(said.err, words);
+    assert!(mark.exists());
+    // And nothing in the backup has changed.
     assert_eq!(about(), before);
+    assert!(!server.home.join("server.json").exists());
+}
+
+/// From the press on "Go back" to the stop, Nonlinear takes no changes: they would be gone
+/// without a word. A command says so, and when to try again. A hook says nothing and holds
+/// nobody up. Looking goes on.
+#[test]
+fn while_nonlinear_goes_back_to_a_backup_a_command_says_so_and_a_hook_says_nothing() {
+    const WAIT: &str =
+        "Nonlinear is going back to a backup, so nothing was saved. Try again in a minute.";
+    // A server of its own: nobody else's test may meet this.
+    let server = Arc::new(Server::start());
+    let team = Team::on(Arc::clone(&server));
+    let a = agent(&team, "agent-a");
+    let id = team.issue("One");
+    let session = claude("run-1");
+    starts(&a, session);
+    a.does(&["claim", &id]);
+    let snapshot = when_no_backup_runs(|| server.store.back_up());
+    let ready = when_no_backup_runs(|| server.store.get_ready_to_go_back(&snapshot.dir));
+
+    // An error like any other: nobody has to stand down, and nothing is unsure.
+    assert_eq!(a.fails(1, &["comment", &id, "Hello"]), format!("{WAIT}\n"));
+    let (code, value) = a.json(&["done", &id, "--summary", "It is done."]);
+    assert_eq!(code, 1, "{value}");
+    assert_eq!(value["error"]["stand_down"], Value::Null);
+    // A report that wasn't saved is one to keep, as with every other refusal.
+    let kept = format!("{WAIT}\nYour report wasn't saved, so keep it.");
+    assert_eq!(value["error"]["message"], kept);
+    let events = [
+        session.starts_a_command(&a.folder),
+        session.used_a_tool(&a.folder),
+        session.ends(&a.folder, "other"),
+        session.starts(&a.folder, "resume"),
+    ];
+    for event in &events {
+        // `hook` holds that it ends with 0 and writes no error.
+        hook(&a, session, event);
+    }
+    // Looking still works, and the claim is as it was.
+    assert_eq!(a.ok(&["view", &id])["comments"], json!([]));
+    assert_ne!(who_has(&a, &id), Value::Null);
+
+    // Nothing comes of it: changes go on at once.
+    ready.give_up();
+    a.does(&["comment", &id, "Hello"]);
 }
 
 #[test]
@@ -1714,7 +1848,7 @@ fn what_is_shown_for_the_settings_runs_this_non_and_no_other() {
     let odd = dir.path().join("it's $HOME; \"here\"");
     fs::create_dir_all(&odd).unwrap();
     let this = odd.join("non");
-    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_non"), &this).unwrap();
+    std::os::unix::fs::symlink(program(), &this).unwrap();
     // One that a repository has brought along, in a PATH that begins with it.
     let other = work.join("non");
     fs::write(&other, "#!/bin/sh\necho another").unwrap();
@@ -1781,4 +1915,227 @@ fn a_command_inside_a_wrapper_names_the_run_that_did_the_work() {
         assert_eq!(pass.contains("waits for the owner"), !inner, "{pass}");
         assert_eq!(claim.contains("same run"), !inner, "{claim}");
     }
+}
+
+#[test]
+fn what_an_agent_reads_from_a_copy_is_marked() {
+    use nonlinear_core::{
+        Batch, By, IssueIn, LabelIn, LinkIn, PersonIn, ProjectIn, StatusIn, TeamIn,
+        testing::owner_ctx,
+    };
+    let team = Team::on(Arc::new(Server::start()));
+    let a = agent(&team, "agent-a");
+    let s = &team.server.store;
+    let by = By::Person("p".into());
+    let data = Batch {
+        source: "test".into(),
+        teams: vec![TeamIn {
+            theirs: "t".into(),
+            prefix: "OTH".into(),
+            name: "Outside team".into(),
+            highest: 1,
+        }],
+        statuses: vec![StatusIn {
+            theirs: "s".into(),
+            team: "t".into(),
+            kind: "todo".into(),
+            name: "Outside status".into(),
+            position: 1,
+        }],
+        labels: vec![LabelIn {
+            theirs: "l".into(),
+            team: Some("t".into()),
+            name: "Outside label".into(),
+            ..Default::default()
+        }],
+        people: vec![PersonIn {
+            theirs: "p".into(),
+            name: "agent-b".into(),
+        }],
+        projects: vec![ProjectIn {
+            theirs: "pr".into(),
+            teams: vec!["t".into()],
+            name: "Outside project".into(),
+            state: Some("paused".into()),
+            ..Default::default()
+        }],
+        issues: vec![IssueIn {
+            theirs: "i".into(),
+            team: "t".into(),
+            number: 1,
+            title: "Outside title".into(),
+            area: Some("Outside area".into()),
+            labels: vec!["l".into()],
+            status: "s".into(),
+            project: Some("pr".into()),
+            by: by.clone(),
+            ..Default::default()
+        }],
+        links: vec![LinkIn {
+            theirs: "a".into(),
+            issue: "i".into(),
+            by,
+            url: "https://example.org".into(),
+            title: "Outside link".into(),
+            subtitle: None,
+            at: 1,
+            outside: false,
+        }],
+        ..Default::default()
+    };
+    s.import(&owner_ctx(), data).unwrap();
+    let session = starts_to_try()[0];
+    starts(&a, session);
+    let both = json!({ "field": "teams", "from": ["TST"], "to": ["TST", "OTH"] });
+    let who = json!({ "crew": a.ok(&["whoami"])["crew"] });
+    team.owner(json!({ "edit": [{ "what": who, "changes": [both] }] }));
+    let marked = |said: &str, what: &str| {
+        assert!(
+            said.contains(&format!("{OUTSIDE}\n> Outside {what}")),
+            "{said}"
+        );
+    };
+    marked(&a.does(&["projects"]), "project");
+    let view = a.does(&["view", "OTH-1"]);
+    for what in ["status", "label", "title"] {
+        marked(&view, what);
+    }
+    assert!(view.contains("\"agent-b\" (from outside)"), "{view}");
+    let brief = a.does(&["brief", "OTH-1"]);
+    marked(&brief, "project");
+    assert!(!a.does(&["areas"]).contains("Outside area"));
+    let me = a.does(&["whoami"]);
+    assert!(me.contains("OTH") && !me.contains("Outside team"), "{me}");
+    let link = &s.links("OTH-1").unwrap()[0];
+    assert!(link.outside && link.title == "Outside link");
+    let claim = a.does(&["claim", "OTH-1"]);
+    marked(&claim, "project");
+    assert_eq!(a.ok(&["claim", "OTH-1"])["paused_project_outside"], true);
+    let refused = a.fails(1, &["edit", "OTH-1", "--desc", "Changed", "--seen", "1"]);
+    marked(&refused, "title");
+    let ask = a.ok(&["ask", "OTH-1", "Which?"]);
+    team.owner(json!({ "owner": { "answer": { "ask": ask, "answer": "This" } } }));
+    let said = context(hook(&a, session, &session.starts(&a.folder, "compact")));
+    marked(&said, "title");
+    assert!(
+        said.ends_with("Answered: OTH-1. Run `non view OTH-1`."),
+        "{said}"
+    );
+}
+
+/// What Grok Build sets for each hook, by the user guide in its repository. A program that
+/// such a hook starts has it too.
+fn set_by_grok(event: &str, folder: &Path) -> [(&'static str, String); 5] {
+    let folder = folder.to_str().unwrap().to_owned();
+    [
+        ("GROK_HOOK_EVENT", event.to_owned()),
+        ("GROK_HOOK_NAME", "settings".to_owned()),
+        ("GROK_SESSION_ID", "run-1".to_owned()),
+        ("GROK_WORKSPACE_ROOT", folder.clone()),
+        ("CLAUDE_PROJECT_DIR", folder),
+    ]
+}
+
+/// The hooks of an agent whose program was started in a Grok session.
+fn in_grok<'a>(a: &Agent<'a>, event: &str) -> Agent<'a> {
+    let set = set_by_grok(event, &a.folder);
+    let with = |agent: Agent<'a>, (name, value): &(&str, String)| agent.with(name, value);
+    set.iter().fold(a.with("NON_TEST_LONGEST", "60"), with)
+}
+
+#[test]
+fn nobody_is_asked_about_a_grok_session() {
+    for program in ["claude", "codex"] {
+        let (dir, _) = stand_in();
+        let (home, work) = (dir.path().join("home"), dir.path().join("work"));
+        let fake = hears_hooks(&home);
+        let command = |event: &str| {
+            let mut command = non(&home, &work);
+            command
+                .env("TMPDIR", dir.path())
+                .env("NONLINEAR_AGENT", "agent-a")
+                .envs(set_by_grok(event, &work))
+                .args(["hook", "--program", program]);
+            command
+        };
+        let all = common::events::a_grok_session("run-1", &work);
+        for event in &all {
+            let own = event["hookEventName"].as_str().unwrap();
+            unnoticed(command(own), Some(event.to_string().as_bytes()), own);
+            assert!(fake.seen().is_empty(), "{program} was heard: {own}");
+            // Nor is it counted. After the end nothing would be left to see of that.
+            let counted = fs::read_dir(dir.path()).unwrap().filter(|file| {
+                let name = file.as_ref().unwrap().file_name();
+                name.to_str().unwrap().starts_with("nonlinear-hook-")
+            });
+            assert_eq!(counted.count(), 0, "{program}: {own}");
+        }
+        // What is on the standard input isn't enough. The variable has to be there, and
+        // one that is empty says nothing.
+        let ends = all.last().unwrap().to_string();
+        for set in [Some(""), None] {
+            let mut command = command("");
+            command.env("NON_TEST_LONGEST", "60");
+            if set.is_none() {
+                command.env_remove("GROK_HOOK_EVENT");
+            }
+            let before = fake.asked().len();
+            let said = run(command, Some(ends.as_bytes()));
+            let got = (said.code, said.out.as_str(), said.err.as_str());
+            assert_eq!(got, (Some(0), "", ""), "{set:?}");
+            // Whose run it is gets asked first. Only what comes after that is the end.
+            let asked = &fake.asked()[before..];
+            let ended = |seen: &common::fake::Seen| seen.json()["op"] == json!({ "run": "ended" });
+            assert!(asked.iter().any(ended), "{program} wasn't heard: {set:?}");
+        }
+    }
+}
+
+#[test]
+fn a_grok_session_signs_nobody_on_but_a_program_that_it_starts_is_heard() {
+    for session in [claude("run-2"), codex("run-2")] {
+        let team = Team::new();
+        let a = agent(&team, "agent-a");
+        for event in common::events::a_grok_session("run-1", &a.folder) {
+            let hooks = in_grok(&a, event["hookEventName"].as_str().unwrap());
+            assert_eq!(hook(&hooks, session, &event), None, "{event}");
+        }
+        assert_eq!(a.ok(&["whoami"])["session"], Value::Null);
+        // It has the variable from the hook that started it. But what it writes is its own.
+        let hooks = in_grok(&a, "session_start");
+        assert!(starts(&hooks, session).starts_with(HERE));
+        assert!(about::<bool>(&a, "iif(hooked, 'true', 'false')"));
+        let before: i64 = about(&a, "program_heard");
+        let mut used = session.used_a_tool(&a.folder);
+        // Whatever somebody works on isn't who somebody is.
+        used["tool_input"] = json!({ "hookEventName": "post_tool_use" });
+        assert_eq!(hook(&hooks, session, &used), None);
+        assert!(about::<i64>(&a, "program_heard") > before);
+    }
+}
+
+#[test]
+fn in_a_grok_session_an_input_that_is_no_event_is_harmless_too() {
+    let (dir, mut command) = stand_in();
+    let fake = Fake::on(&dir.path().join("home"), |_| Answer::ok(json!(null)));
+    command.envs(set_by_grok("session_start", &dir.path().join("work")));
+    for input in [
+        &b""[..],
+        b"rubbish",
+        b"[]",
+        b"{\"hookEventName\": 7}",
+        b"{\"hookEventName\": \"session_start\"",
+        b"{\"hookEventName\": \"session_start\", \"sessionId\": \"run-1\"}",
+    ] {
+        unnoticed(again(&command), Some(input), "rubbish");
+    }
+    in_time(LONGEST, "one that never comes", || {
+        let mut child = again(&command).stdin(Stdio::piped()).spawn().unwrap();
+        let open = child.stdin.take().unwrap();
+        let said = child.wait_with_output().unwrap();
+        let got = (said.status.code(), said.stdout, said.stderr);
+        assert_eq!(got, (Some(0), vec![], vec![]));
+        drop(open);
+    });
+    assert!(fake.seen().is_empty(), "somebody was asked");
 }
