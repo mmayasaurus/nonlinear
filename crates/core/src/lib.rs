@@ -46,6 +46,7 @@ mod emptying;
 mod error;
 mod events;
 mod files;
+pub mod find;
 mod go_back;
 mod guarded;
 mod history;
