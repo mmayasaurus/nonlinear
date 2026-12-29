@@ -9,11 +9,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use common::edits::new_project;
 use common::{DAY, new_issue, question};
 use nonlinear_core::testing::{TestClock, owner_ctx, shown};
 use nonlinear_core::{
-    Actor, Ctx, Home, NewCrew, NewIssue, SignOn, Snapshot, Store, TrashId, TrashKind, go_back,
-    restore_into,
+    Actor, Ctx, Home, NewCrew, NewIssue, NewLabel, SignOn, Snapshot, Store, TrashId, TrashKind,
+    go_back, restore_into,
 };
 use tempfile::TempDir;
 use uuid::Uuid;
@@ -260,6 +261,87 @@ fn new_numbers_begin_above_those_that_were_given_out() {
     assert!(p.store.comment(&owner_ctx(), "TST-1", "Hm.").unwrap() > comment);
     let newest = count(&p.store, "SELECT max(id) FROM asks");
     assert!(newest > first, "the notice has a number of its own");
+}
+
+/// The same for a team that the backup doesn't have, if the owner makes it again. Nobody has to
+/// do that at once: the number is kept, also when Nonlinear goes back once more.
+#[test]
+fn a_team_that_the_backup_doesnt_have_goes_on_with_its_numbers() {
+    let mut p = place();
+    let (snapshot, ..) = worked(&p);
+    let files = |p: &Place, title: &str| {
+        let new = NewIssue {
+            team: Some("OTH".into()),
+            ..new_issue(title)
+        };
+        p.store.create_issue(&owner_ctx(), new, true).unwrap()
+    };
+    p.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    assert_eq!(files(&p, "One"), "OTH-1");
+    assert_eq!(files(&p, "Two"), "OTH-2");
+    for _ in 0..2 {
+        p.clock.advance(61_000);
+        goes_back(&mut p, &snapshot);
+    }
+    p.store.add_team(&owner_ctx(), "oth", "Other").unwrap();
+    assert_eq!(files(&p, "Three"), "OTH-3");
+    p.store.add_team(&owner_ctx(), "NEW", "New").unwrap();
+    let next = "SELECT next_number FROM teams WHERE prefix = ";
+    assert_eq!(count(&p.store, &format!("{next}'NEW'")), 1);
+
+    // Nothing is left of it once there is such a team, and the next going back knows the team's
+    // own number.
+    let kept = "SELECT count(*) FROM settings WHERE key = 'next_numbers'";
+    assert_eq!(count(&p.store, kept), 0);
+    p.clock.advance(61_000);
+    goes_back(&mut p, &snapshot);
+    p.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    assert_eq!(files(&p, "Four"), "OTH-4");
+}
+
+/// What has only a number in the history, in drafts and in what an agent was told keeps it for
+/// itself too.
+#[test]
+fn a_new_team_status_agent_project_or_label_gets_a_number_of_its_own() {
+    let tables = ["teams", "statuses", "crew", "projects", "labels"];
+    let mut p = place();
+    let (snapshot, ..) = worked(&p);
+    let makes = |p: &Place, name: &str| {
+        p.store.add_team(&owner_ctx(), name, name).unwrap();
+        agent(p, name);
+        p.store
+            .add_project(&owner_ctx(), new_project(name))
+            .unwrap();
+        let label = NewLabel {
+            team: Some(name.into()),
+            group: None,
+            name: name.into(),
+            color: None,
+        };
+        p.store.add_label_to_team(&owner_ctx(), label).unwrap();
+    };
+    let highest = |p: &Place| {
+        tables.map(|table| {
+            count(
+                &p.store,
+                &format!("SELECT coalesce(max(id), 0) FROM {table}"),
+            )
+        })
+    };
+    let in_the_backup = highest(&p);
+    makes(&p, "ONE");
+    let given_out = highest(&p);
+    p.clock.advance(61_000);
+    goes_back(&mut p, &snapshot);
+    assert_eq!(highest(&p), in_the_backup);
+    makes(&p, "TWO");
+    for (at, table) in tables.iter().enumerate() {
+        let new = format!(
+            "SELECT min(id) FROM {table} WHERE id > {}",
+            in_the_backup[at]
+        );
+        assert_eq!(count(&p.store, &new), given_out[at] + 1, "{table}");
+    }
 }
 
 /// The notice says who is in the crew again although they were retired since, and that what

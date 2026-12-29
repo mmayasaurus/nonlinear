@@ -25,6 +25,10 @@ use crate::{Actor, CoreError, Ms, TrashKind, Tx, crew};
 /// thing in it.
 const SETTING: &str = "put_back";
 
+/// Where the copy of a backup keeps from which number on a team goes on that it doesn't have,
+/// by the prefix. It is a setting, because there is no row for such a team.
+const NEXT: &str = "next_numbers";
+
 const PUT_BACK: About = About {
     what: "Nonlinear's database was put back from a backup.",
     advice: "",
@@ -117,7 +121,8 @@ pub(crate) fn settle(tx: &Tx) -> Result<(), CoreError> {
 pub(crate) struct Replaced {
     /// The last number of each table that gives none out twice.
     last: BTreeMap<String, i64>,
-    /// The next number for an issue, by the prefix of the team.
+    /// The next number for an issue, by the prefix of the team. Also of those that an earlier
+    /// going back left out.
     next: BTreeMap<String, i64>,
     /// The number of the last line of the history.
     history: i64,
@@ -170,9 +175,11 @@ impl Replaced {
             .query_map([], |row| Ok((kind, row.get(0)?)))?
             .collect()
         };
+        let mut next = next_of_the_missing(conn).unwrap_or_default();
+        next.extend(numbers("SELECT prefix, next_number FROM teams").unwrap_or_default());
         Replaced {
             last: numbers("SELECT name, seq FROM sqlite_sequence").unwrap_or_default(),
-            next: numbers("SELECT prefix, next_number FROM teams").unwrap_or_default(),
+            next,
             history: newest_event(conn).unwrap_or_default(),
             crew: crew().ok(),
             removed: REMOVABLE
@@ -204,12 +211,18 @@ impl Replaced {
                 )?;
             }
         }
+        let mut missing = next_of_the_missing(tx.conn)?;
         for (prefix, next) in self.next.iter().filter(|(_, next)| sound(**next)) {
-            tx.conn.execute(
+            let raised = tx.conn.execute(
                 "UPDATE teams SET next_number = max(next_number, ?2) WHERE prefix = ?1",
                 params![prefix, next],
             )?;
+            if raised == 0 {
+                let kept = missing.entry(prefix.clone()).or_default();
+                *kept = (*next).max(*kept);
+            }
         }
+        keep_next(tx, &missing)?;
         // The history gives a line the number after the last one. So this line gets a number
         // above all, and the others follow.
         let until_then = if sound(self.history) { self.history } else { 0 };
@@ -257,6 +270,39 @@ impl Replaced {
         }
         Ok(again)
     }
+}
+
+/// From which number on a new team with this prefix files its issues: the first one, unless
+/// there was such a team before Nonlinear went back to a backup that doesn't have it. For the
+/// change that makes the team. What was kept goes.
+pub(crate) fn first_number(tx: &Tx, prefix: &str) -> Result<i64, CoreError> {
+    let mut missing = next_of_the_missing(tx.conn)?;
+    let Some(next) = missing.remove(prefix) else {
+        return Ok(1);
+    };
+    keep_next(tx, &missing)?;
+    Ok(next)
+}
+
+fn next_of_the_missing(conn: &Connection) -> rusqlite::Result<BTreeMap<String, i64>> {
+    let sql = "SELECT value FROM settings WHERE key = ?1";
+    let text: Option<String> = conn.query_row(sql, [NEXT], |row| row.get(0)).optional()?;
+    // What can't be read is as if it weren't there: it never stands in the way of a new team.
+    let read = text.and_then(|text| serde_json::from_str(&text).ok());
+    Ok(read.unwrap_or_default())
+}
+
+fn keep_next(tx: &Tx, missing: &BTreeMap<String, i64>) -> Result<(), CoreError> {
+    if missing.is_empty() {
+        tx.conn
+            .execute("DELETE FROM settings WHERE key = ?1", [NEXT])?;
+        return Ok(());
+    }
+    tx.conn.execute(
+        "INSERT OR REPLACE INTO settings(key, value) VALUES(?1, ?2)",
+        params![NEXT, serde_json::to_string(missing)?],
+    )?;
+    Ok(())
 }
 
 /// What the owner's notice says about that. `more` is how many of the crew there are besides
