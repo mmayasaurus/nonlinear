@@ -27,7 +27,7 @@ hand it out too. These settings also work in the Rust program.
 | `CARRIER_QUEUE` | 32 | Room messages waiting for one reader. The separate queue for replies has the same size |
 | `CARRIER_PATIENCE` | 10 | Seconds to show the keys, finish an HTTP request head, or resume a message partway through |
 | `CARRIER_STRANGERS` | 128 | Connections waiting to show a key across this carrier. With no room left, the one that has done the least for the longest goes |
-| `CARRIER_STRANGER_BYTES` | 4194304 | Bytes held together by connections that haven't shown a key yet. At least 16384 |
+| `CARRIER_STRANGER_BYTES` | 4194304 | Bytes held together by connections that haven't shown a key yet. At least 16384. The first message of a home can be up to 1048576 long, so less than that keeps out homes with very many devices |
 | `CARRIER_ANSWER` | 600 | Seconds in which somebody without a key may take no byte of an answer, such as a file of the app |
 | `CARRIER_MESSAGE` | 3600 | Seconds to finish one message, even if bytes keep coming |
 | `CARRIER_SLOW` | 10 | Seconds a write may be blocked since the last byte went out |
@@ -491,7 +491,9 @@ Bound connections that haven't shown a key yet, both by count and by shared
 bytes, across plain requests, files of the app and waiting lines. In Rust,
 `CARRIER_STRANGERS` and `CARRIER_STRANGER_BYTES` bound them together. When a
 ceiling is reached, somebody goes: from the address that holds the most, the
-connection that has done the least for the longest. One with more than half of
+connection that has done the least for the longest. If bytes run out, that is the one
+that holds the most without coming closer to the end of its first message. If nobody
+but the one that asks is at that address, the next address is looked at. One with more than half of
 its first message here stays while there is another, but a few bytes are enough to
 look like that. So if more than half of those who wait have come that far, or
 hold more than half of the bytes, that counts for nothing. Half a head counts for

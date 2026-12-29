@@ -60,6 +60,8 @@ pub struct Stream {
     patience: Option<Duration>,
     answer: Option<Duration>,
     head: Head,
+    /// So many bytes of the head are counted already and still have to be read.
+    counted: usize,
     /// More came before the answer to a request.
     came_early: bool,
     /// Runs while a stranger's request isn't whole.
@@ -200,6 +202,7 @@ impl Listener for Listening {
             patience: self.patience,
             answer: self.answer,
             head: Head::new(),
+            counted: 0,
             came_early: false,
             asking: None,
             stuck: None,
@@ -270,7 +273,8 @@ impl Stream {
         }
         let room = buf.remaining().min(READ_MOST);
         let mut part = ReadBuf::new(buf.initialize_unfilled_to(room));
-        if turn != Turn::Body {
+        // Tokio can say "not yet" to a read right after a look. What was counted then isn't again.
+        if turn != Turn::Body && self.counted == 0 {
             let waits = turn != Turn::Head || self.head.is_whole;
             if ready!(self.tcp.poll_peek(cx, &mut part))? == 0 {
                 return Poll::Ready(Ok(()));
@@ -290,10 +294,14 @@ impl Stream {
             if self.head.began && !had_begun {
                 guest.has_done(Done::HeadBegun, 0);
             }
-            part = ReadBuf::new(buf.initialize_unfilled_to(size));
+            self.counted = size;
+        }
+        if turn != Turn::Body {
+            part = ReadBuf::new(buf.initialize_unfilled_to(self.counted.min(room)));
         }
         ready!(Pin::new(&mut self.tcp).poll_read(cx, &mut part))?;
         let read = part.filled().len();
+        self.counted = self.counted.saturating_sub(read);
         buf.advance(read);
         Poll::Ready(Ok(()))
     }
@@ -481,5 +489,50 @@ pub async fn stalled(last: &watch::Sender<Option<Instant>>, limit: Option<Durati
         } else if when.changed().await.is_err() {
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use std::future::poll_fn;
+
+    use tokio::io::AsyncWriteExt;
+
+    use super::*;
+
+    /// Tokio lets a task do only so much at once. Then it says "not yet", also between a look at
+    /// what has come and the reading of it.
+    #[tokio::test]
+    async fn each_byte_of_a_head_counts_once() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = listener.local_addr().unwrap();
+        let strangers = Arc::new(Strangers::new(None, None));
+        let mut listening = Listening {
+            listener,
+            strangers,
+            patience: None,
+            answer: None,
+        };
+        let mut phone = TcpStream::connect(at).await.unwrap();
+        let (mut stream, _) = Listener::accept(&mut listening).await;
+        let head = format!("GET / HTTP/1.1\r\nx: {}\r\n\r\n", "a".repeat(1_000));
+        phone.write_all(head.as_bytes()).await.unwrap();
+        let mut got: Vec<u8> = Vec::new();
+        // A look and a read take two of it, so one more makes it end between them.
+        tokio::task::consume_budget().await;
+        poll_fn(|cx| {
+            while got.len() < head.len() {
+                let mut one = [0];
+                let mut buf = ReadBuf::new(&mut one);
+                ready!(Pin::new(&mut stream).poll_read(cx, &mut buf))?;
+                got.extend(buf.filled());
+            }
+            Poll::Ready(io::Result::Ok(()))
+        })
+        .await
+        .unwrap();
+        assert_eq!(got, head.as_bytes());
+        assert_eq!(stream.head.bytes, head.len() as u64);
     }
 }

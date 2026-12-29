@@ -60,6 +60,9 @@ impl Settings {
         if self.queue == 0 || self.queue > tokio::sync::Semaphore::MAX_PERMITS {
             return Err("Choose a queue size that fits in memory.".into());
         }
+        if self.strangers == Some(0) {
+            return Err("Leave room for at least one stranger, or nobody can show a key.".into());
+        }
         if self
             .stranger_bytes
             .is_some_and(|n| n < STRANGER_BYTES_LEAST)

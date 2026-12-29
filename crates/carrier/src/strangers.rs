@@ -98,14 +98,17 @@ impl Here {
         }
     }
 
-    /// Who has to go when places or bytes run out. Never whoever asks for them.
+    /// Who has to go when places or bytes run out. Never whoever asks for them: if nobody else
+    /// is at the address that holds the most, the next address is looked at.
     fn who_goes(&self, asks: u64, bytes: bool) -> Option<u64> {
         let holds = |it: &Stranger| if bytes { it.bytes } else { 1 };
         let mut held: HashMap<IpAddr, u64> = HashMap::new();
         for it in self.all.values() {
             *held.entry(it.guest.from).or_default() += holds(it);
         }
-        let most = *held.values().max()?;
+        let may_go = |id: u64, it: &Stranger| id != asks && holds(it) > 0;
+        let others = self.all.iter().filter(|(id, it)| may_go(**id, it));
+        let most = others.map(|(_, it)| held[&it.guest.from]).max()?;
         let mut there: Vec<_> = self.all.iter().collect();
         there.retain(|(_, it)| held[&it.guest.from] == most);
         // How far those have come who hold more than half. Whoever hasn't is no worse for it.
@@ -119,7 +122,7 @@ impl Here {
         let far_is_usual = usual == Done::MostlyHere;
         there
             .into_iter()
-            .filter(|(id, it)| **id != asks && holds(it) > 0)
+            .filter(|(id, it)| may_go(**id, it))
             .min_by_key(|(_, it)| {
                 let done = it.done.max(usual);
                 let useless = match (bytes, far_is_usual) {
@@ -322,6 +325,26 @@ mod tests {
 
     fn from(strangers: &Arc<Strangers>, ip: [u8; 4]) -> Arc<Guest> {
         Guest::new(strangers.clone(), ip.into())
+    }
+
+    #[test]
+    fn many_addresses_together_hold_no_more_than_the_limit() {
+        let strangers = at_most(100, 1_000);
+        let guests: Vec<_> = (1..=20).map(|n| from(&strangers, [10, 0, 1, n])).collect();
+        for guest in &guests {
+            assert!(guest.holds(40));
+        }
+        // Whoever goes on asking is alone at its address, and soon that one holds the most.
+        for guest in &guests {
+            for _ in 0..5 {
+                guest.holds(90);
+                assert!(strangers.here().bytes <= 1_000);
+            }
+        }
+        // Whoever asks stays while somebody else can go.
+        let last = from(&strangers, HONEST);
+        assert!(last.holds(950));
+        assert!(!last.is_sent_away());
     }
 
     /// A line that has sent so much of a message.
