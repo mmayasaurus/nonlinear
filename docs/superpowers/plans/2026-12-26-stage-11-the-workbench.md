@@ -276,7 +276,7 @@ nobody_looks_nobody_watches()                        // after the last window cl
 
 ### Task 6: Web: the Code screen
 
-*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 4 shows the states of the folder here, and its Task 27, Step 3, adds "Agents may still read it" at a hidden password file.*
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 2 shows here what each turn of a chat changed, with each file as it was, and its Task 27, Step 3, adds "Agents may still read it" at a hidden password file.*
 
 **Files:** Create: `web/src/screens/code/{Code,Files,Changes}.tsx`, `editor.ts` (the only file that calls CodeMirror). Modify: `screens/issue/`, `keys.ts`. Test: `web/tests/code.spec.ts`
 **Interfaces — Consumes:** `web/src/parts/notes/` (stage 8), `<AgentWork>` (1b). **Produces:** `openText(root: ShadowRoot, two: Two, how: { side: "one" | "two", readOnly: boolean }): Shown`, used by 10, 20 and the phone; `Desk::open_in(&self, folder: &Path) -> Result<(), String>`, with the program that the owner picked in a window of the Mac.

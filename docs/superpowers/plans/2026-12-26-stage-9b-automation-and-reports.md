@@ -447,7 +447,7 @@ a_release_name_from_outside_is_text();  it_stays_within_githubs_share();  nothin
 
 ### Task 19: Automations that start an agent (after 6b and 12b, and a separate yes)
 
-*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 25 begins such an automation with a watched first run, and its Task 11 has the one guard for everything that wakes a chat.*
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 25 begins such an automation with a watched first run, and its Task 11 has the one guard for everything that wakes a chat or starts a run by the clock, these runs too.*
 
 **Files:** Modify: `rule_effects.rs`, `crates/server/src/runner.rs` (12b), `screens/automations/`. Create: `NNNN_runs.sql`. Test: `crates/core/tests/runs.rs`, `crates/server/tests/automation_runs.rs` with the stand-in programs
 

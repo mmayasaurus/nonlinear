@@ -293,6 +293,8 @@ A project has its room (stage 5), and a word about an update goes there with a l
 
 ### Task 17: The answer that settled it, and a summary with its sources
 
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 7 uses `summary::check` for a chat. A message of a chat is `ChatSaid.id`, a number, and not a `SaidId`, so the check has to take both.*
+
 **Files:** Create: `crates/core/src/summary.rs`, `NNNN_summaries.sql`, `web/src/parts/summary.tsx`. Modify: `rooms/settled.rs`, `room-talk.tsx`, `crates/server/src/chats.rs`, `crates/non/src/show.rs`. Test: `crates/core/tests/summary.rs`, `crates/server/tests/sum_up.rs`. **Waits for:** stage 5's Task 11b; the summary for 12a's Task 3 and "Quick questions" (6c, Task 26)
 
 **Interfaces. Produces:** `Store::settle` takes `answer: Option<SaidId>`; `summary::check(raw: &str, said: &[SaidId]) -> Result<Vec<Line { text, from: Vec<SaidId> }>, BadSummary>`, pure; `summaries(id, room, lines, upto, model, at)`; `WindowOp::SumUp { room }`; `non view TST-12 --summary`.
@@ -339,6 +341,8 @@ The text is short: `non start TST-12`, `non brief TST-12`, then the owner's own 
 - [ ] **Step 3: Run, implement as drawn, run. Commit.** `git commit -m "core, server, web: let the next message wait its turn"`
 
 ### Task 21: Chats on the phone
+
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): from a reading of that plan: `Want::Chat { before }` names a message of a chat, which is `ChatSaid.id`, a number, and not a `SaidId`.*
 
 **Files:** Create: `NNNN_phone_chats.sql` (`repos.chats_on_phone`). Modify: `crates/wire/src/phone.rs`, `phone_copy.rs`, `phone_mail.rs`, `web/src/phone/`, `docs/security/`. Test: `crates/server/tests/phone_chats.rs`, `web/tests/phone-chats.spec.ts`. **Waits for:** stage 2, 6a's Task 8, 12b's Tasks 15 and 16, 11a's Task 8, Task 20
 

@@ -293,7 +293,7 @@ Three functions in `overlaps.rs` answer the same question (`overlaps`, `same_fil
 
 ### Task 6: Worktrees: judging
 
-*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 2 needs the list of git's commands too. Whichever comes first makes it, and the test that reads it.*
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 2 asks git one thing only, which paths are ignored, as `git.rs` does today. Its Task 16 needs this list for "Make it a project".*
 
 **Files:** Create: `worktrees/judge.rs`, `clones.rs`. Modify: `crates/server/src/git.rs`. Test: `crates/server/tests/worktrees.rs`, in throwaway repositories
 
@@ -326,7 +326,7 @@ A worktree **can go** only if all ten hold. For any other one there is "Take it 
 
 ### Task 7: Worktrees: removing after a yes, and bringing back
 
-*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 2 keeps states of a folder under `refs/nonlinear/states/`, beside the names made here. They stay when a worktree goes, and its Task 3 shows their room in this list.*
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 2 keeps the files of a folder before each turn of a chat, in Nonlinear's data folder and not in git, so they stay when a worktree goes. Its Task 3 shows their room in this list. A reader of that plan found, in a trial: in a clone made with `--mirror`, one `git fetch --prune` takes away every name under `refs/nonlinear/`, also the ones made here, and nobody is told. This task needs a line for that.*
 
 **Files:** Create: `worktrees/remove.rs`. Modify: `clones.rs`. Test: `crates/server/tests/worktrees_remove.rs`
 
