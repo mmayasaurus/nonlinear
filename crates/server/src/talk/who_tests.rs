@@ -7,6 +7,34 @@ use std::time::Instant;
 use super::*;
 
 #[test]
+fn our_own_open_note_never_counts() {
+    let note = tempfile::NamedTempFile::new().unwrap();
+    assert!(!group_has_note(getpgid(None).unwrap(), note.path()));
+}
+
+#[test]
+fn on_linux_a_child_can_move_the_note_off_standard_input() {
+    use std::os::unix::process::CommandExt;
+    let proc = tempfile::TempDir::new().unwrap();
+    let note = proc.path().join("note");
+    fs::write(&note, "").unwrap();
+    let mut child = Command::new("/bin/sleep")
+        .arg("30")
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let group = Pid::from_child(&child);
+    let files = proc.path().join(child.id().to_string()).join("fd");
+    fs::create_dir_all(&files).unwrap();
+    symlink("/dev/null", files.join("0")).unwrap();
+    symlink(&note, files.join("4")).unwrap();
+    let found = group_has_note_in(proc.path(), group, &note);
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(found);
+}
+
+#[test]
 fn a_connection_is_its_owners_once_it_was_taken() {
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let ours = TcpStream::connect(listener.local_addr().unwrap()).unwrap();

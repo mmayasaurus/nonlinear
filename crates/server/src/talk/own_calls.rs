@@ -605,6 +605,10 @@ fn view(app: &App, model: MacModel) -> MacModelView {
     let start = model.start.clone();
     let quicker_by = model.helper.as_deref().map(short_name);
     let (model, needs_restart, is) = as_it_runs(model, run.as_deref());
+    let line = engine.map_or_else(
+        || NO_ENGINE.into(),
+        |one| line_of(&**one, &model, needs_restart, &is),
+    );
     let state = run.map_or(MacState::NotRunning, |run| {
         let doing = |status: &Value| ours.map(|ours| ours.doing(status)).unwrap_or_default();
         state(&run, is, ours.map_or("/", |ours| ours.status()), doing)
@@ -621,10 +625,7 @@ fn view(app: &App, model: MacModel) -> MacModelView {
         size: engine.and_then(|engine| engine.size(&model)),
         state,
         runs: engine.map_or(nonlinear_wire::RunsWhere::ThisMac, |one| one.runs(&model)),
-        line: engine.map_or_else(
-            || NO_ENGINE.into(),
-            |one| line_of(&**one, &model, needs_restart),
-        ),
+        line,
         can_start: ours.map(|ours| ours.can_start()).unwrap_or_default(),
         opened: engine.map(|one| opened(&**one, &model)).unwrap_or_default(),
         needs_restart,
@@ -643,7 +644,7 @@ fn state(run: &Run, is: Is, status: &str, doing: impl Fn(&Value) -> Doing) -> Ma
     match is {
         Is::Ended => MacState::NotRunning,
         Is::Failed { says, lines } => MacState::Failed { says, lines },
-        Is::Starting => MacState::Starting { since },
+        Is::Waiting | Is::Starting => MacState::Starting { since },
         Is::Ready => {
             let said = reach::look(&run.reach, status, PATIENCE);
             let said = said.filter(|(status, _)| *status == 200);

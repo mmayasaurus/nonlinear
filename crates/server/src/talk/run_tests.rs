@@ -4,7 +4,7 @@ use super::*;
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{ModelAt, NewMacModel};
 use nonlinear_wire::ChatOp;
-use serde_json::json;
+use serde_json::{Value, json};
 
 fn with_model() -> (TempDir, Arc<App>, i64) {
     let b = Bench::new();
@@ -49,13 +49,10 @@ fn a_held_note_says_what_to_end() {
     assert!(says.contains("Activity Monitor"), "{says}");
 }
 
-#[test]
-fn a_new_setting_counts_only_from_the_next_start() {
-    let (_dir, app, model) = with_model();
-    let store = &app.store;
-    let run = Arc::new(Run {
+fn running(model: i64, since: Ms) -> Arc<Run> {
+    Arc::new(Run {
         model,
-        since: store.now(),
+        since,
         with: (
             serde_json::from_value(json!({"internet": true})).unwrap(),
             None,
@@ -67,20 +64,67 @@ fn a_new_setting_counts_only_from_the_next_start() {
         },
         is: watch::Sender::new(Is::Starting),
         stop: AtomicBool::new(false),
-    });
+    })
+}
+
+fn view(app: &Arc<App>) -> Value {
+    let answer = crate::talk::own_calls::answer(app, &owner_ctx(), ChatOp::MacModels).unwrap();
+    answer["models"][0].clone()
+}
+
+fn picker(app: &Arc<App>) -> Value {
+    let answer = crate::chats::answer(app, &owner_ctx(), ChatOp::Models).unwrap();
+    answer[0]["note"].clone()
+}
+
+#[test]
+fn a_model_waits_for_one_already_stopping() {
+    let (_dir, app, model) = with_model();
+    let old = running(model + 1, app.store.now());
+    old.ask_to_end();
+    app.own.runs.all().insert(old.model, Arc::clone(&old));
+    // A busy note tells us when the new one actually tries to start.
+    let (_note, _input) =
+        Note::begin(&app.store.dir().join(ENGINES), model, app.store.dir()).unwrap();
+    assert_eq!(picker(&app), "Stays on this Mac.");
+    app.own
+        .launch(&app, &app.store.mac_model(model).unwrap())
+        .unwrap();
+    let next = app.own.runs.of(model).unwrap();
+    let waiting = view(&app);
+    let offered = picker(&app);
+    set(&Arc::downgrade(&app), &old, Is::Ended);
+    let until = Instant::now() + GRACE;
+    while !next.is().is_over() {
+        assert!(Instant::now() < until, "the new model never tried to start");
+        thread::sleep(PAUSE);
+    }
+    assert_eq!(
+        offered,
+        "Stays on this Mac. Waiting for another model to stop."
+    );
+    assert_eq!(waiting["line"], offered);
+    assert!(waiting["state"]["starting"].is_object());
+    assert!(
+        view(&app)["state"]["failed"]["says"]
+            .as_str()
+            .unwrap()
+            .contains("Activity Monitor")
+    );
+    assert_eq!(view(&app)["line"], "Stays on this Mac.");
+    assert_eq!(picker(&app), "Stays on this Mac.");
+}
+
+#[test]
+fn a_new_setting_counts_only_from_the_next_start() {
+    let (_dir, app, model) = with_model();
+    let store = &app.store;
+    let run = running(model, store.now());
     app.own.runs.all().insert(model, run.clone());
-    let view = || {
-        let answer = crate::talk::own_calls::answer(&app, &owner_ctx(), ChatOp::MacModels).unwrap();
-        answer["models"][0].clone()
-    };
-    let running = view();
-    let picker = || {
-        let answer = crate::chats::answer(&app, &owner_ctx(), ChatOp::Models).unwrap();
-        answer[0]["note"].clone()
-    };
-    let offered = picker();
+    let running = view(&app);
+    let offered = picker(&app);
     run.ask_to_end();
-    let stopping = view();
+    let stopping = view(&app);
     let again = app.own.launch(&app, &store.mac_model(model).unwrap());
     let still = app.own.runs.of(model).unwrap();
     set(&Arc::downgrade(&app), &run, Is::Ended);
@@ -92,20 +136,22 @@ fn a_new_setting_counts_only_from_the_next_start() {
         "It no longer stays on this Mac alone. Changes take effect at the next start."
     );
     assert_eq!(offered, running["line"]);
-    assert_eq!(picker(), "Stays on this Mac.");
+    assert_eq!(picker(&app), "Stays on this Mac.");
     assert_eq!(stopping["opened"], running["opened"]);
     assert!(again.is_err() && Arc::ptr_eq(&run, &still));
     assert_eq!(stopping["state"], running["state"]);
-    assert_eq!(view()["line"], "Stays on this Mac.");
+    assert_eq!(view(&app)["line"], "Stays on this Mac.");
 }
 
 #[test]
 fn a_child_keeps_the_group_and_the_note_after_the_leader_ends() {
     use std::os::unix::process::CommandExt;
-    for (gone, detached) in [(false, false), (true, false), (true, true)] {
+    for (gone, detached) in [(false, false), (true, false), (true, true), (false, true)] {
         let dir = TempDir::new().unwrap();
         let (note, input) = Note::begin(dir.path(), 1, dir.path()).unwrap();
+        // In the last case the group loses the note between TERM and KILL.
         let mut leader = Command::new("/bin/sleep")
+            .stdin(input.try_clone().unwrap())
             .arg("30")
             .process_group(0)
             .spawn()
@@ -157,6 +203,30 @@ fn a_child_keeps_the_group_and_the_note_after_the_leader_ends() {
             assert!(!path.exists());
         }
     }
+}
+
+#[test]
+fn even_a_matching_leader_needs_the_note_in_its_group() {
+    use std::os::unix::process::CommandExt;
+    let dir = TempDir::new().unwrap();
+    let (note, _held_elsewhere) = Note::begin(dir.path(), 1, dir.path()).unwrap();
+    let mut leader = Command::new("/bin/sleep")
+        .arg("30")
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let pid = leader.id();
+    writeln!(&note.file, "{pid}\nthen").unwrap();
+    let result = end_leftover(&note.path, |_| {
+        Some(vec![Process {
+            pid,
+            began: "then".into(),
+        }])
+    });
+    let survived = leader.try_wait().unwrap().is_none();
+    let _ = leader.kill();
+    leader.wait().unwrap();
+    assert!(survived && result.is_err());
 }
 
 #[test]

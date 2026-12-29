@@ -143,7 +143,7 @@ impl Own {
             .filter_map(|model| {
                 let engine = self.engine(&model.engine)?;
                 let run = self.runs.of(model.id);
-                let (model, needs_restart, _) = as_it_runs(model, run.as_deref());
+                let (model, needs_restart, is) = as_it_runs(model, run.as_deref());
                 if self.can(&**engine, &model).can_chat() == Some(false) {
                     return None;
                 }
@@ -152,7 +152,7 @@ impl Own {
                     place: ChatPlace::Mac { model: model.id },
                     can: self.settings(&**engine, &model),
                     usual: model.usual.clone(),
-                    note: Some(line_of(&**engine, &model, needs_restart)),
+                    note: Some(line_of(&**engine, &model, needs_restart, &is)),
                     name: model.name,
                 })
             })
@@ -320,7 +320,12 @@ pub(crate) fn as_it_runs(mut model: MacModel, run: Option<&Run>) -> (MacModel, b
 }
 
 /// Where a model runs, as the page says it.
-pub(crate) fn line_of(engine: &dyn Engine, model: &MacModel, needs_restart: bool) -> String {
+pub(crate) fn line_of(
+    engine: &dyn Engine,
+    model: &MacModel,
+    needs_restart: bool,
+    is: &Is,
+) -> String {
     let ours = engine.ours();
     let mut line = where_line(
         &model.engine.name,
@@ -328,6 +333,9 @@ pub(crate) fn line_of(engine: &dyn Engine, model: &MacModel, needs_restart: bool
         ours.is_some(),
         !opened(engine, model).is_empty(),
     );
+    if *is == Is::Waiting {
+        line.push_str(" Waiting for another model to stop.");
+    }
     if needs_restart {
         line.push_str(" Changes take effect at the next start.");
     }
@@ -539,14 +547,15 @@ impl Answer {
         }
         let run = self.own.runs.of(model.id).ok_or(Ended::BrokeOff)?;
         let mut is = run.watch();
-        if *is.borrow() == Is::Starting {
+        let starting = |is: &Is| matches!(is, Is::Waiting | Is::Starting);
+        if starting(&is.borrow()) {
             self.now(ChatState::Starts);
         }
-        let is = is.wait_for(|is| *is != Is::Starting).await;
+        let is = is.wait_for(|is| !starting(is)).await;
         match is.map(|is| is.clone()) {
             Ok(Is::Ready) => Ok(run.reach.clone()),
             Ok(Is::Failed { says, .. }) => Err(Ended::Says(says)),
-            Ok(Is::Starting | Is::Ended) | Err(_) => Err(Ended::BrokeOff),
+            Ok(Is::Waiting | Is::Starting | Is::Ended) | Err(_) => Err(Ended::BrokeOff),
         }
     }
 

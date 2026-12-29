@@ -67,6 +67,7 @@ const PASSED_ON: [&str; 7] = [
 /// How a start is going.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Is {
+    Waiting,
     Starting,
     Ready,
     /// It ended, and nobody had asked for that.
@@ -184,6 +185,16 @@ impl Runs {
         let folder = folder_for_a_socket()?;
         let line = ours.line(model, &folder.path().join(SOCKET_NAME), a_free_number()?)?;
         let key = new_key("").map_err(|error| error.to_string())?;
+        for other in in_the_way(&all, model.id, at_once) {
+            other.ask_to_end();
+        }
+        // Even one asked to stop earlier can still have its memory and port.
+        let before: Vec<_> = all
+            .values()
+            .filter(|other| !other.is_up() && !other.is().is_over())
+            .cloned()
+            .collect();
+        let waiting = !before.is_empty();
         let run = Arc::new(Run {
             model: model.id,
             since: app.store.now(),
@@ -193,13 +204,9 @@ impl Runs {
                 key: Some(Arc::new(Secret::new(key.into_bytes()))),
                 only: Some(Arc::default()),
             },
-            is: watch::Sender::new(Is::Starting),
+            is: watch::Sender::new(if waiting { Is::Waiting } else { Is::Starting }),
             stop: AtomicBool::new(false),
         });
-        let before = in_the_way(&all, model.id, at_once);
-        for other in &before {
-            other.ask_to_end();
-        }
         let keeper = Keeper {
             app: Arc::downgrade(app),
             engine: Arc::clone(engine),
@@ -213,10 +220,17 @@ impl Runs {
                 for other in before {
                     other.wait();
                 }
+                if waiting {
+                    set(&keeper.app, &keeper.run, Is::Starting);
+                }
                 keeper.keep();
             })
             .map_err(|_| "This Mac is too busy to start another program. Try again.")?;
         all.insert(model.id, run);
+        drop(all);
+        if waiting {
+            app.talks.look_again();
+        }
         Ok(())
     }
 
@@ -528,11 +542,11 @@ impl Keeper {
 }
 
 fn set(app: &Weak<App>, run: &Run, is: Is) {
-    let ended = is.is_over();
+    let refresh = is.is_over() || is == Is::Starting;
     run.is.send_replace(is);
     if let Some(app) = app.upgrade() {
-        if ended {
-            // The picker can now show the settings for the next start.
+        if refresh {
+            // The picker shows the wait and the settings for the next start.
             app.talks.look_again();
         }
         app.live.name(Part::Chats);
@@ -804,17 +818,18 @@ fn end_leftover(
         let began = lines.next();
         // A shell that never got the word to start lets go as the pipe closes.
         if let (Some(pid), Some(began), None) = (pid, began, lines.next()) {
-            // A group keeps its number until its last member goes. Once we have
-            // found ours, the leader can go before the rest without losing them.
-            // If it was gone before we looked, a child in a different group could
-            // have kept the lock while this number went to somebody else.
+            // A group keeps its number while any member stays. But it can
+            // disappear between signals while a child elsewhere keeps the lock.
+            // Check the group still has the note before each signal.
             let mut send = |signal| -> io::Result<()> {
                 let number = pid.as_raw_pid().cast_unsigned();
                 match find(&[number]).as_deref() {
                     Some([leader]) if leader.began == began => {}
-                    Some([]) if signal == Signal::KILL || super::who::group_has_note(pid, path) => {
-                    }
+                    Some([]) => {}
                     _ => return Err(ErrorKind::InvalidData.into()),
+                }
+                if !super::who::group_has_note(pid, path) {
+                    return Err(ErrorKind::InvalidData.into());
                 }
                 let _ = kill_process_group(pid, signal);
                 Ok(())

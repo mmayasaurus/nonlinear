@@ -3712,12 +3712,28 @@ for (const chats of [
     server.byHand.add('chats')
     vi.useFakeTimers()
     const done = outcome(store.call({ window: { chats } }))
-    await vi.advanceTimersByTimeAsync(100)
+    await vi.advanceTimersByTimeAsync(6000)
+    if (!('mac_pick' in chats)) expect(store.unshown()).toMatchObject([{ state: 'saving' }])
     expect(server.names().filter((name) => name === 'chats')).toHaveLength(1)
     held(server).answer(null)
     expect(await done).toBe('kept')
   })
 }
+
+test('a change waiting for the Mac is spoken of if Nonlinear goes away', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('chats')
+  const saved = outcome(store.call({ window: { chats: { mac_add: { picked: 1 } } } }))
+  await until('the dialog', () => server.held.length === 1)
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  expect(store.unshown()).toMatchObject([{ state: 'only_here', mayBeDone: true }])
+  server.comeBack()
+  await until('the retry', () => server.held.length === 1)
+  held(server).answer(1)
+  expect(await saved).toBe('kept')
+})
 
 for (const chats of ['mac_models', 'mac_engines', { mac_before: { model: 1 } }] as const) {
   test(`a slow answer to ${typeof chats === 'string' ? chats : 'mac_before'} leaves the window up and says what is missing`, async () => {

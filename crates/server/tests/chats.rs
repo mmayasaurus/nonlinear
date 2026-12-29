@@ -844,6 +844,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 answer.ok();
                 starts.push(index);
                 let sends = !matches!(op, Op::Window(WindowOp::Chats(ChatOp::New { .. })));
+                // The page has its answer as soon as the words are saved. They go out after that.
+                until(|| fake.sent().len() > before.1 || !sends).await;
+                let after = (fake.begun().len(), fake.sent().len(), fake.looks());
                 assert_eq!(
                     after,
                     (before.0 + 1, before.1 + usize::from(sends), before.2),

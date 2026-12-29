@@ -24,25 +24,12 @@ const PATIENCE: Duration = Duration::from_secs(10);
 
 /// A child can keep the note open after its group's leader has gone.
 pub(super) fn group_has_note(group: Pid, path: &Path) -> bool {
+    // We opened the note to read it. Our own group can never be evidence.
+    if !getpgid(None).is_ok_and(|ours| ours != group) {
+        return false;
+    }
     if cfg!(target_os = "linux") {
-        use std::os::unix::fs::MetadataExt;
-        let (Ok(all), Ok(note)) = (fs::read_dir("/proc"), path.metadata()) else {
-            return false;
-        };
-        return all.flatten().any(|one| {
-            let pid = one
-                .file_name()
-                .to_str()
-                .and_then(|name| name.parse().ok())
-                .and_then(Pid::from_raw);
-            pid.is_some()
-                && getpgid(pid) == Ok(group)
-                && one
-                    .path()
-                    .join("fd/0")
-                    .metadata()
-                    .is_ok_and(|input| (input.dev(), input.ino()) == (note.dev(), note.ino()))
-        });
+        return group_has_note_in(Path::new("/proc"), group, path);
     }
     // lsof -a asks for both the group and the file. Only the numbers come back.
     let mut command = Command::new("/usr/sbin/lsof");
@@ -54,6 +41,33 @@ pub(super) fn group_has_note(group: Pid, path: &Path) -> bool {
         .env_clear();
     ask(command, PATIENCE, &AtomicBool::new(false))
         .is_ok_and(|said| said.code == Some(0) && said.out.starts_with('p'))
+}
+
+fn group_has_note_in(proc: &Path, group: Pid, path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let (Ok(all), Ok(note)) = (fs::read_dir(proc), path.metadata()) else {
+        return false;
+    };
+    all.flatten().any(|one| {
+        let pid = one
+            .file_name()
+            .to_str()
+            .and_then(|name| name.parse().ok())
+            .and_then(Pid::from_raw);
+        // A child can keep the note on another descriptor and replace its input.
+        let Ok(open) = fs::read_dir(one.path().join("fd")) else {
+            return false;
+        };
+        let mut open = open.flatten();
+        let has_note = open.any(|fd| {
+            fd.path()
+                .metadata()
+                .is_ok_and(|file| (file.dev(), file.ino()) == (note.dev(), note.ino()))
+        });
+        // Only now: the kernel's own threads stand there too, in group 0, and `getpgid` has
+        // no answer for that.
+        has_note && pid.is_some() && getpgid(pid) == Ok(group)
+    })
 }
 
 /// A process that has it open.
