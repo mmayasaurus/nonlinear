@@ -199,11 +199,22 @@ impl App {
             settings.window.as_ref().map(|w| w.copy),
             Some(nonlinear_wire::CopyKind::Backup { .. })
         ) {
+            let kept = &store.found().kept_chat_folders;
+            if !kept.is_empty() {
+                let numbers = kept
+                    .iter()
+                    .map(i64::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                settings
+                    .log
+                    .line(format!("Chat folders kept after going back: {numbers}."));
+            }
             // Even with no interrupted chats this writes to the log. If the
             // empty log is the only sign of a loss, tell_what_was_found goes first.
             if store.found().not_noted.is_none() {
                 store.chats_were_cut_off()?;
-                crate::chat_folders::clear_folders(&store, &settings.log, |_| true);
+                crate::chat_folders::clear_folders(&store, folder, &settings.log, |_| true);
             } else {
                 interrupted_through = store.read(|conn| {
                     let sql = "SELECT coalesce(max(id), 0) FROM chat_said WHERE state = 'coming'";

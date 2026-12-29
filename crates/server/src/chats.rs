@@ -1499,7 +1499,7 @@ impl Talks {
                         || book.stopping.contains_key(&chat))
             }) && check().is_ok()
         };
-        crate::chat_folders::clear_folders(&app.store, &app.settings.log, free)
+        crate::chat_folders::clear_folders(&app.store, app.here.folder, &app.settings.log, free)
     }
 
     /// Keep a new start from slipping between the check and the change.
@@ -2229,6 +2229,77 @@ mod going_back {
             assert!(done.join().unwrap());
             assert!(!path.exists());
         });
+    }
+
+    #[test]
+    fn a_replacement_data_folder_is_safe_while_emptying_waits() {
+        let b = Bench::new();
+        let (app, chat, path) = emptied_chat(b.store);
+        let aside = tempfile::TempDir::new().unwrap();
+        let (tell, waiting) = mpsc::channel();
+        app.talks.book().waiting_for_end = Some(tell);
+        app.talks.book().stopping.insert(chat, None);
+        let place = Place::Stopping(&app.talks, chat);
+        thread::scope(|scope| {
+            let done = scope.spawn(|| app.talks.clear_folders(&app));
+            waiting.recv_timeout(WAIT).unwrap();
+            std::fs::rename(app.store.dir(), aside.path().join("old")).unwrap();
+            std::fs::create_dir_all(&path).unwrap();
+            let file = path.join("report.md");
+            std::fs::write(&file, "kept").unwrap();
+            drop(place);
+            let cleared = done.join().unwrap();
+            assert_eq!(std::fs::read_to_string(file).unwrap(), "kept");
+            assert!(!cleared);
+        });
+    }
+
+    #[test]
+    fn two_emptyings_take_a_chat_folder_away_only_once() {
+        let b = Bench::new();
+        let (app, _, _) = emptied_chat(b.store);
+        let (entered, inside) = mpsc::channel();
+        let (release, wait) = mpsc::channel();
+        let store = &app.store;
+        thread::scope(|scope| {
+            let first = scope.spawn(move || {
+                store.clear_chat_folders(|_| {
+                    entered.send(()).unwrap();
+                    wait.recv_timeout(WAIT).unwrap();
+                    true
+                })
+            });
+            inside.recv_timeout(WAIT).unwrap();
+            let (again, second) = mpsc::channel();
+            let next = scope.spawn(move || {
+                store.clear_chat_folders(|_| {
+                    again.send(()).unwrap();
+                    true
+                })
+            });
+            let twice = second.recv_timeout(Duration::from_millis(100)).is_ok();
+            release.send(()).unwrap();
+            assert!(first.join().unwrap().unwrap());
+            assert!(next.join().unwrap().unwrap());
+            assert!(!twice);
+        });
+    }
+
+    #[test]
+    fn a_pause_while_waiting_for_a_chat_folder_is_quiet() {
+        let b = Bench::new();
+        let (app, _, path) = emptied_chat(b.store);
+        let log = crate::Log::new(|line| panic!("{line}"));
+        assert!(!crate::chat_folders::clear_folders(
+            &app.store,
+            app.here.folder,
+            &log,
+            |_| {
+                app.store.pause_removals(false);
+                false
+            }
+        ));
+        assert!(path.exists());
     }
 
     #[test]

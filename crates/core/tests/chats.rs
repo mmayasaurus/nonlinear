@@ -223,6 +223,72 @@ fn a_database_put_back_by_hand_skips_chat_numbers_known_only_to_other_copies() {
 }
 
 #[test]
+fn a_chat_skips_the_copy_still_being_made() {
+    let b = Bench::quick();
+    assert_eq!(new_chat(&b), 1);
+    let backup = b.store.back_up().unwrap();
+    let other = Bench::quick();
+    let scratch = other
+        .dir
+        .path()
+        .join("before-start")
+        .join(format!(".nonlinear-unfinished-{}", "a".repeat(32)));
+    fs::create_dir_all(&scratch).unwrap();
+    fs::copy(
+        backup.dir.join("nonlinear.db"),
+        scratch.join("nonlinear.db"),
+    )
+    .unwrap();
+    assert_eq!(new_chat(&other), 1);
+}
+
+#[test]
+fn a_chat_looks_again_if_one_backup_was_locked() {
+    use std::os::unix::fs::PermissionsExt;
+    let b = Bench::quick();
+    assert_eq!(new_chat(&b), 1);
+    assert_eq!(new_chat(&b), 2);
+    let backup = b.store.back_up().unwrap().dir;
+    let other = Bench::quick();
+    let copies = other.dir.path().join("backups");
+    fs::create_dir_all(&copies).unwrap();
+    let locked = copies.join(backup.file_name().unwrap());
+    fs::rename(&backup, &locked).unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    let first = new_chat(&other);
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(first, 1);
+    assert_eq!(new_chat(&other), 3);
+}
+
+#[test]
+fn a_chat_looks_again_after_a_copy_could_not_be_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let b = Bench::quick();
+    assert_eq!(new_chat(&b), 1);
+    b.store.fold_in_the_log().unwrap();
+    let older = stopped_hard(&b);
+    assert_eq!(new_chat(&b), 2);
+    let newer = stopped_hard(&b);
+    let old = open(older.path());
+    let copies = older.path().join("before-start");
+    fs::create_dir_all(&copies).unwrap();
+    fs::rename(newer.path(), copies.join("1")).unwrap();
+    let new = NewChat {
+        place: ON_AN_ACCOUNT,
+        model: "model-a".into(),
+    };
+    fs::set_permissions(&copies, fs::Permissions::from_mode(0o500)).unwrap();
+    let blocked = older.path().join("chats");
+    fs::write(&blocked, "blocked").unwrap();
+    let failed = old.chat_new(&owner_ctx(), &new);
+    fs::set_permissions(&copies, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(failed.is_err());
+    fs::rename(blocked, older.path().join("aside")).unwrap();
+    assert_eq!(old.chat_new(&owner_ctx(), &new).unwrap(), 3);
+}
+
+#[test]
 fn a_new_chat_waits_if_its_folders_cant_be_read() {
     use std::os::unix::fs::PermissionsExt;
     let b = Bench::quick();

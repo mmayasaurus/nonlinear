@@ -488,7 +488,7 @@ fn the_text_says_how_to_stop_nonlinear_wherever_it_runs() {
         "If the last words of a chat couldn't be saved, these copies won't have them either.",
         "2. If you need a folder from here",
         "Leave the folder \"chats\" where it is. A new chat never takes a folder it finds there.",
-        "When Nonlinear starts, it removes a chat folder only to finish emptying the trash.",
+        "A fresh backup leaves chat folders alone, even if the trash was being emptied.",
         "5. Start Nonlinear.",
     ];
     let text = TEXT.split_whitespace().collect::<Vec<_>>().join(" ");

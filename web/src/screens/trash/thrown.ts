@@ -111,7 +111,7 @@ export function stillThere({ unfinished, files_that_stay: stay }: Pick<Trash, 'u
   const [again, newer] = [stay.sent_again, stay.maybe_of_a_newer_copy]
   return [
     unfinished &&
-      'Traces of what you removed for good can still be in Nonlinear’s files. Where something else was reading them, it is tried again by itself.',
+      'Some files or chat folders may still be there. Nonlinear will try again.',
     again > 0 &&
       `${files(again)} ${again === 1 ? 'is' : 'are'} still there, because somebody sent the same file again and hasn’t attached it yet. If nobody does, ${again === 1 ? 'it goes by itself' : 'they go by themselves'} in a day or two.`,
     newer > 0 &&

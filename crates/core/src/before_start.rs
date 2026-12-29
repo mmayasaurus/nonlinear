@@ -159,6 +159,7 @@ fn look_and(
         no_text: text.err().map(|why| why.to_string()),
         to_tell,
         not_noted: noted.err().map(|why| why.to_string()),
+        kept_chat_folders: Vec::new(),
     })
 }
 

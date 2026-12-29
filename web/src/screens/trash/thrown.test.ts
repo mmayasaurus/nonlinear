@@ -75,7 +75,7 @@ test('why something of what was removed is still there is said for each reason, 
   const none = { sent_again: 0, maybe_of_a_newer_copy: 0 }
   expect(stillThere({ unfinished: false, files_that_stay: none })).toEqual([])
   expect(stillThere({ unfinished: true, files_that_stay: none })).toEqual([
-    'Traces of what you removed for good can still be in Nonlinear’s files. Where something else was reading them, it is tried again by itself.',
+    'Some files or chat folders may still be there. Nonlinear will try again.',
   ])
   expect(stillThere({ unfinished: false, files_that_stay: { sent_again: 1, maybe_of_a_newer_copy: 3 } })).toEqual([
     '1 file of what you removed for good is still there, because somebody sent the same file again and hasn’t attached it yet. If nobody does, it goes by itself in a day or two.',

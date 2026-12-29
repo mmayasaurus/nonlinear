@@ -96,6 +96,8 @@ pub struct Store {
     /// A database with its own log can be put back by hand too. Ask the other
     /// copies once, when the first chat starts, without writing at startup.
     pub(crate) last_chat_in_copies: OnceLock<i64>,
+    /// Taken before reading which chat folders still have to go, never under the writer.
+    pub(crate) clearing_chats: Mutex<()>,
     /// Held by whoever saves such words, from before they are taken until they are saved or
     /// back. Always taken before the writer, and let go before anybody is told of a change.
     pub(crate) chat_saving: Mutex<()>,
@@ -210,10 +212,12 @@ impl Store {
         let unchanged = crate::backup_opened::before_opening(&home.dir);
         let last_chat_in_copies = OnceLock::new();
         let open = || {
-            if found.is_none() {
-                found = Some(before_start::look(&home, migrations, clock.now())?);
-            }
-            let mut writer = open_database(&home, migrations, clock.now(), &last_chat_in_copies)?;
+            let found = match &mut found {
+                Some(found) => found,
+                None => found.insert(before_start::look(&home, migrations, clock.now())?),
+            };
+            let mut writer =
+                open_database(&home, migrations, clock.now(), &last_chat_in_copies, found)?;
             let allowed = Arc::clone(&may_commit);
             // Returning true turns the commit into a rollback.
             writer.commit_hook(Some(move || !allowed.load(Ordering::SeqCst)))?;
@@ -244,6 +248,7 @@ impl Store {
             news: News::since(newest),
             chat_words: Mutex::default(),
             last_chat_in_copies,
+            clearing_chats: Mutex::default(),
             chat_saving: Mutex::default(),
             found: found.unwrap_or_default(),
             told: AtomicBool::new(false),
@@ -992,6 +997,7 @@ fn open_database(
     migrations: &[TableFile],
     now: Ms,
     chats: &OnceLock<i64>,
+    found: &mut Found,
 ) -> Result<Connection, CoreError> {
     let database = home.database()?;
     let mut how = OpenFlags::default();
@@ -1024,7 +1030,7 @@ fn open_database(
     // One from before there was such a mark. Every other one has it by now.
     shape::note(&conn, &shape::mark_after(migrations)?)?;
     if version > 0 {
-        put_back::note(&mut conn, &home.dir, now, chats)?;
+        put_back::note(&mut conn, &home.dir, now, chats, found)?;
     }
 
     let journal: String =

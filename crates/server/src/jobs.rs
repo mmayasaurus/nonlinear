@@ -148,6 +148,16 @@ impl Jobs {
     /// a while, longer each time.
     fn finish_emptying(&mut self, now: Ms) {
         let (store, log) = (&self.app.store, &self.app.settings.log);
+        // A chat program may have stopped since the last round, even while
+        // writing the database anew has to wait.
+        let check = store.before_pause();
+        let cleared = self.app.talks.clear_folders(&self.app);
+        if check().is_err() || !store.is_in_place() {
+            return;
+        }
+        if !cleared {
+            tell(store, log, Trouble::Emptying, true);
+        }
         // Whoever empties the trash meanwhile finishes this too, and then it is over.
         if !self.emptying.is_over(now) && store.has_traces().unwrap_or(true) {
             return;
@@ -347,7 +357,7 @@ fn tell_then_settle(app: &App, say_so: bool) -> bool {
             Ok(())
         });
     }
-    if app.store.found().not_noted.is_some() && !app.settled_going_back.load(Ordering::SeqCst) {
+    if say_so && app.store.found().not_noted.is_some() {
         app.talks.clear_folders(app);
     }
     forget_what_was_told(app);

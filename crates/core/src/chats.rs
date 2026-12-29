@@ -63,9 +63,8 @@ impl Store {
         new: Option<&NewChat>,
     ) -> Result<i64, CoreError> {
         owner_only(ctx)?;
-        let in_copies = *self
-            .last_chat_in_copies
-            .get_or_init(|| crate::put_back::highest_known(self.dir(), "chats"));
+        let (_, in_copies) =
+            crate::put_back::highest_known(self.dir(), &self.last_chat_in_copies, false);
         self.write(ctx, "chat_new", input, |tx| {
             let (place, name) = chosen(new)?;
             let model = model_name(name)?;

@@ -70,6 +70,10 @@ struct Unfinished {
     /// Only until the server has taken the folders away. Another database can
     /// later leave a new folder under the same number.
     chats: BTreeSet<i64>,
+    /// A copy from before-start has its own log, but is another file.
+    database: Option<(u64, u64)>,
+    /// Even the original database can come back beside a different folder.
+    chat_folders: BTreeMap<i64, (u64, u64)>,
     /// How many there were besides these. They are gone.
     gone: usize,
     /// Nothing of the words is left in the database any more, only files.
@@ -114,14 +118,56 @@ impl Unfinished {
         Ok(value.map(|value| serde_json::from_str(&value).unwrap_or_default()))
     }
 
-    fn save(&self, tx: &Tx) -> Result<(), CoreError> {
-        tx.conn.execute(
+    fn save(&self, conn: &Connection) -> Result<(), CoreError> {
+        conn.execute(
             "INSERT INTO settings(key, value) VALUES(?1, ?2)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             params![SETTING, serde_json::to_string(self)?],
         )?;
         Ok(())
     }
+}
+
+fn chat_folder(dir: &Path, id: i64) -> std::io::Result<(u64, u64)> {
+    let root = dir.join("chats");
+    if !root.symlink_metadata()?.is_dir() {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    let folder = root.join(id.to_string()).symlink_metadata()?;
+    Ok(crate::home::number(&folder))
+}
+
+/// A folder under the same number today may belong to a different chat.
+pub(crate) fn leave_chat_folders_alone(
+    conn: &Connection,
+    original: Option<&Path>,
+    found: &mut crate::Found,
+) -> Result<(), CoreError> {
+    let Some(mut todo) = Unfinished::of(conn)? else {
+        return Ok(());
+    };
+    if todo.chats.is_empty() {
+        return Ok(());
+    }
+    if let Some(dir) = original
+        && todo.database.is_some()
+        && todo.database == crate::home::identity(&dir.join(crate::backup_make::DATABASE))
+        && todo.chats.iter().all(|id| match chat_folder(dir, *id) {
+            Ok(folder) => todo.chat_folders.get(id) == Some(&folder),
+            Err(why) => why.kind() == std::io::ErrorKind::NotFound,
+        })
+    {
+        return Ok(());
+    }
+    todo.chat_folders.clear();
+    // The next emptying notes this one.
+    todo.database = None;
+    found.kept_chat_folders = std::mem::take(&mut todo.chats).into_iter().collect();
+    // If the empty log is the only sign of a loss, forget these after the notice.
+    if found.not_noted.is_none() {
+        todo.save(conn)?;
+    }
+    Ok(())
 }
 
 /// Whether an emptying still has to take this very file away.
@@ -222,8 +268,7 @@ impl Store {
         }
         let removed = removed?;
         // What was chosen is gone, whatever comes of the traces. They are tried again.
-        let cleared = !these.iter().any(|one| one.kind == TrashKind::Chat)
-            || (check().is_ok() && clear_folders());
+        let cleared = check().is_ok() && clear_folders();
         let finished = self.finish_before_pause(&check).unwrap_or(false) && cleared;
         let has_no_words = |todo: Option<Unfinished>| todo.is_none_or(|todo| todo.written_anew);
         if !paused && has_no_words(self.read(Unfinished::of)?) {
@@ -242,41 +287,53 @@ impl Store {
     /// leave the writer free. Another emptying may add to the list in the meantime.
     pub fn clear_chat_folders(&self, clear: impl Fn(i64) -> bool) -> Result<bool, CoreError> {
         let check = self.before_pause();
-        let Some(todo) = self.read(Unfinished::of)? else {
-            return Ok(true);
-        };
-        if todo.chats.is_empty() {
-            return Ok(true);
-        }
-        if !self.is_in_place() {
-            return Ok(false);
-        }
-        let mut gone = Vec::new();
-        for id in &todo.chats {
-            check()?;
-            let emptied = self.read(|conn| {
-                let sql =
-                    "SELECT EXISTS(SELECT 1 FROM chats WHERE id = ?1 AND emptied_at IS NOT NULL)";
-                Ok(conn.query_row(sql, [id], |r| r.get::<_, bool>(0))?)
-            })?;
-            if !emptied || clear(*id) {
-                gone.push(*id);
-            }
-        }
-        if gone.is_empty() {
-            return Ok(false);
-        }
-        self.without_history(|tx| {
-            check()?;
-            let Some(mut now) = Unfinished::of(tx.conn)? else {
+        let _clearing = self
+            .clearing_chats
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        loop {
+            let Some(todo) = self.read(Unfinished::of)? else {
                 return Ok(true);
             };
-            for id in gone {
-                now.chats.remove(&id);
+            if todo.chats.is_empty() {
+                return Ok(true);
             }
-            now.save(tx)?;
-            Ok(now.chats.is_empty())
-        })
+            let mut gone = Vec::new();
+            for id in &todo.chats {
+                check()?;
+                if !self.is_in_place() {
+                    return Ok(false);
+                }
+                let emptied = self.read(|conn| {
+                    let sql =
+                        "SELECT EXISTS(SELECT 1 FROM chats WHERE id = ?1 AND emptied_at IS NOT NULL)";
+                    Ok(conn.query_row(sql, [id], |r| r.get::<_, bool>(0))?)
+                })?;
+                if !emptied || self.found.kept_chat_folders.contains(id) || clear(*id) {
+                    gone.push(*id);
+                }
+            }
+            check()?;
+            if gone.is_empty() {
+                return Ok(false);
+            }
+            let all = gone.len() == todo.chats.len();
+            let done = self.without_history(|tx| {
+                check()?;
+                let Some(mut now) = Unfinished::of(tx.conn)? else {
+                    return Ok(true);
+                };
+                for id in gone {
+                    now.chats.remove(&id);
+                    now.chat_folders.remove(&id);
+                }
+                now.save(tx.conn)?;
+                Ok(now.chats.is_empty())
+            })?;
+            if done || !all {
+                return Ok(done);
+            }
+        }
     }
 
     /// Finishes what emptying the trash began, if there is something to finish. Whoever runs
@@ -355,7 +412,7 @@ impl Store {
                 now.files.clear();
                 now.gone = 0;
                 (now.only_files, now.only_folders) = (true, true);
-                now.save(tx)?;
+                now.save(tx.conn)?;
             } else {
                 tx.conn
                     .execute("DELETE FROM settings WHERE key = ?1", [SETTING])?;
@@ -380,7 +437,7 @@ impl Store {
     /// knows. If the last attempt didn't fail, then nothing is wrong, however long they stay.
     pub fn waits_only_for_files(&self) -> Result<bool, CoreError> {
         let todo = self.read(Unfinished::of)?;
-        Ok(todo.is_some_and(|todo| todo.only_files))
+        Ok(todo.is_some_and(|todo| todo.only_files && todo.chats.is_empty()))
     }
 
     /// Whether there is something to look at from time to time: traces of something that was
@@ -413,7 +470,7 @@ impl Store {
                 now.sessions.retain(|session| !over.contains(session));
                 now.told |= now.only_folders;
                 now.begins(tx.now);
-                now.save(tx)?;
+                now.save(tx.conn)?;
             }
             Ok(Some(now))
         });
@@ -472,7 +529,7 @@ impl Store {
                 return Ok(false);
             };
             how(&mut now);
-            now.save(tx)?;
+            now.save(tx.conn)?;
             Ok(true)
         })
     }
@@ -646,7 +703,15 @@ fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
     proofs_of_checks(tx, &going)?;
     rejected_answers(tx.conn, &going)?;
     todo.sessions.extend(folders_named_after_it(tx, &going)?);
-    todo.chats.extend(going.of(TrashKind::Chat));
+    for id in going.of(TrashKind::Chat) {
+        todo.chats.insert(id);
+        if let Ok(folder) = chat_folder(dir, id) {
+            todo.chat_folders.insert(id, folder);
+        }
+    }
+    if !todo.chats.is_empty() && todo.database.is_none() {
+        todo.database = crate::home::identity(&dir.join(crate::backup_make::DATABASE));
+    }
     names_in_notices(tx, &going)?;
     let hashes = its_files(tx.conn, &going)?;
     let gone = Gone {
@@ -715,7 +780,7 @@ fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
     let ids: Value = ids.collect();
     tx.event("trash.empty", None, Value::Null, json!({ "these": ids }))?;
     todo.event = newest_event(tx.conn)?;
-    todo.save(tx)
+    todo.save(tx.conn)
 }
 
 /// What becomes of each row. `:these` are the numbers of the things of one kind.

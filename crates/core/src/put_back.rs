@@ -14,6 +14,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io::ErrorKind;
 use std::path::Path;
 
 use nonlinear_wire::{CREW_FILE, CREW_HIGHEST, CREW_NUMBER};
@@ -22,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::backup_files::Lacking;
-use crate::backup_keep::{BACKUPS, snapshots_in};
+use crate::backup_keep::BACKUPS;
 use crate::backup_make::{DATABASE, open_as_it_is};
 use crate::backup_notices::{About, raise};
 use crate::before_start::COPIES;
@@ -108,9 +109,13 @@ pub(crate) fn note(
     dir: &Path,
     now: Ms,
     chats: &std::sync::OnceLock<i64>,
+    found: &mut crate::Found,
 ) -> Result<(), CoreError> {
     let journal: String = conn.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
     if journal.eq_ignore_ascii_case("wal") {
+        let tx = conn.transaction()?;
+        crate::emptying::leave_chat_folders_alone(&tx, Some(dir), found)?;
+        tx.commit()?;
         return Ok(());
     }
     // A start that was cut off can have made the tables and no more.
@@ -135,8 +140,7 @@ pub(crate) fn note(
         conn.query_row("SELECT coalesce(max(id), 0) FROM chat_said", [], |row| {
             row.get(0)
         })?;
-    let crew = highest_known(dir, "crew");
-    let chats = *chats.get_or_init(|| highest_known(dir, "chats"));
+    let (crew, chats) = highest_known(dir, chats, true);
 
     let tx = conn.transaction()?;
     tx.execute(
@@ -160,6 +164,7 @@ pub(crate) fn note(
     // Leave backup's removed account folders alone immediately so `removed::once_more` can't
     // touch them even if `settle` fails at start.
     let left_folders = crate::accounts::leave_folders_alone(&tx)?;
+    crate::emptying::leave_chat_folders_alone(&tx, None, found)?;
     for (table, last) in [("crew", crew), ("chats", chats)] {
         if last > 0 {
             raise_number(&tx, table, last)?;
@@ -182,101 +187,147 @@ pub(crate) fn note(
 }
 
 /// Another copy can know a number even after a chat folder or a key has gone.
-pub(crate) fn highest_known(dir: &Path, table: &str) -> i64 {
-    let highest_in = |db: &Path| open_as_it_is(db).map_or(0, |conn| highest_in_db(&conn, table));
-    let mut highest = 0_i64;
-    let take = |highest: &mut i64, candidate: i64| {
-        if (1..TOO_HIGH).contains(&candidate) {
-            *highest = (*highest).max(candidate);
-        }
-    };
+/// Only a restore needs crew numbers. Read them on the same visit to each copy.
+pub(crate) fn highest_known(
+    dir: &Path,
+    cache: &std::sync::OnceLock<i64>,
+    with_crew: bool,
+) -> (i64, i64) {
+    if !with_crew && let Some(&known) = cache.get() {
+        return (0, known);
+    }
+    let (mut crew, mut chats) = (0, 0);
+    let mut complete = true;
     let set_aside = format!("{CREW_FILE}.set-aside");
-    if let Ok(entries) = fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            let Some(name) = name.to_str() else {
-                continue;
-            };
-            let path = entry.path();
-            if !fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
+    for place in ["", BACKUPS, COPIES] {
+        let top = dir.join(place);
+        match fs::symlink_metadata(&top) {
+            Err(why) if why.kind() == ErrorKind::NotFound => continue,
+            Ok(meta) if meta.is_dir() => {}
+            _ => {
+                complete = false;
                 continue;
             }
-            if table == "crew" && (name == CREW_FILE || name.starts_with(&set_aside)) {
-                if let Ok(text) = fs::read_to_string(&path)
+        }
+        let Ok(entries) = fs::read_dir(&top) else {
+            complete = false;
+            continue;
+        };
+        for entry in entries {
+            let Ok(entry) = entry else {
+                complete = false;
+                continue;
+            };
+            let name = entry.file_name();
+            let name = name.to_str().unwrap_or_default();
+            let path = entry.path();
+            let Ok(kind) = entry.file_type() else {
+                complete = false;
+                continue;
+            };
+            let db = if place.is_empty() {
+                if !kind.is_file() {
+                    continue;
+                }
+                if with_crew
+                    && (name == CREW_FILE || name.starts_with(&set_aside))
+                    && let Ok(text) = fs::read_to_string(&path)
                     && let Ok(keys) = serde_json::from_str::<BTreeMap<String, String>>(&text)
                 {
                     for (k, v) in keys {
-                        if k == CREW_HIGHEST {
-                            if let Ok(id) = v.parse::<i64>() {
-                                take(&mut highest, id);
-                            }
-                        } else if let Some(rest) = k.strip_prefix(CREW_NUMBER)
-                            && let Ok(id) = rest.parse::<i64>()
+                        let number = if k == CREW_HIGHEST {
+                            Some(v.as_str())
+                        } else {
+                            k.strip_prefix(CREW_NUMBER)
+                        };
+                        if let Some(id) = number.and_then(|n| n.parse::<i64>().ok())
+                            && (1..TOO_HIGH).contains(&id)
                         {
-                            take(&mut highest, id);
+                            crew = crew.max(id);
                         }
                     }
                 }
-            } else if name.starts_with(BEFORE_UPGRADE) && name.ends_with(".db") {
-                take(&mut highest, highest_in(&path));
-            }
-        }
-    }
-    if let Ok(snapshots) = snapshots_in(&dir.join(BACKUPS)) {
-        for snapshot in snapshots {
-            take(&mut highest, highest_in(&snapshot.dir.join(DATABASE)));
-        }
-    }
-    let copies = dir.join(COPIES);
-    if fs::symlink_metadata(&copies).is_ok_and(|meta| meta.is_dir())
-        && let Ok(entries) = fs::read_dir(&copies)
-    {
-        for entry in entries.flatten() {
-            let folder = entry.path();
-            if fs::symlink_metadata(&folder).is_ok_and(|meta| meta.is_dir()) {
-                let db = folder.join(DATABASE);
-                if fs::symlink_metadata(&db).is_ok_and(|meta| meta.is_file()) {
-                    let log = folder.join("nonlinear.db-wal");
-                    let last = if fs::symlink_metadata(&log)
-                        .is_ok_and(|m| m.is_file() && m.len() > 0)
-                    {
-                        crate::backup_needs::Reader::through_a_copy(&copies, &db, &log, |conn| {
-                            Ok(highest_in_db(conn, table))
-                        })
-                        .unwrap_or_else(|_| highest_in(&db))
-                    } else {
-                        highest_in(&db)
-                    };
-                    take(&mut highest, last);
+                if !name.starts_with(BEFORE_UPGRADE) || !name.ends_with(".db") {
+                    continue;
+                }
+                path
+            } else {
+                if !kind.is_dir()
+                    || place == BACKUPS && crate::backup_keep::read_name(name).is_none()
+                    || place == COPIES && crate::before_start::is_unfinished(name)
+                {
+                    continue;
+                }
+                let db = path.join(DATABASE);
+                match fs::symlink_metadata(&db) {
+                    Ok(meta) if meta.is_file() => db,
+                    Err(why) if why.kind() == ErrorKind::NotFound => continue,
+                    _ => {
+                        complete = false;
+                        continue;
+                    }
+                }
+            };
+            let read = |conn: &Connection| {
+                let crew = if with_crew {
+                    highest_in_db(conn, "crew")
+                } else {
+                    Ok(0)
+                };
+                (crew, highest_in_db(conn, "chats"))
+            };
+            let mut numbers = None;
+            if place == COPIES {
+                let log = db.with_file_name("nonlinear.db-wal");
+                match fs::symlink_metadata(&log) {
+                    Ok(m) if m.is_file() && m.len() > 0 => {
+                        numbers =
+                            crate::backup_needs::Reader::through_a_copy(&top, &db, &log, |conn| {
+                                Ok(read(conn))
+                            })
+                            .ok();
+                        complete &= numbers.is_some();
+                    }
+                    Ok(m) if m.is_file() => {}
+                    Err(why) if why.kind() == ErrorKind::NotFound => {}
+                    _ => complete = false,
                 }
             }
+            let Some((last_crew, last_chat)) =
+                numbers.or_else(|| open_as_it_is(&db).ok().map(|conn| read(&conn)))
+            else {
+                complete = false;
+                continue;
+            };
+            complete &= last_crew.is_ok() && last_chat.is_ok();
+            crew = crew.max(last_crew.unwrap_or_default());
+            chats = chats.max(last_chat.unwrap_or_default());
         }
     }
-    highest
+    if complete {
+        let _ = cache.set(chats);
+    }
+    (crew, chats)
 }
 
-fn highest_in_db(conn: &Connection, table: &str) -> i64 {
-    let row_max: i64 = conn
-        .query_row(
-            &format!("SELECT coalesce(max(id), 0) FROM {table}"),
-            [],
-            |r| r.get(0),
-        )
-        .ok()
-        .filter(|n| (1..TOO_HIGH).contains(n))
-        .unwrap_or(0);
-    let seq_max: i64 = conn
+fn highest_in_db(conn: &Connection, table: &str) -> rusqlite::Result<i64> {
+    let row_max: i64 = conn.query_row(
+        &format!("SELECT coalesce(max(id), 0) FROM {table}"),
+        [],
+        |r| r.get(0),
+    )?;
+    let seq_max: Option<i64> = conn
         .query_row(
             "SELECT seq FROM sqlite_sequence WHERE name = ?1",
             [table],
             |r| r.get(0),
         )
-        .optional()
-        .ok()
-        .flatten()
+        .optional()?;
+    Ok([row_max, seq_max.unwrap_or_default()]
+        .into_iter()
         .filter(|n| (1..TOO_HIGH).contains(n))
-        .unwrap_or(0);
-    row_max.max(seq_max)
+        .max()
+        .unwrap_or_default())
 }
 
 fn raise_number(conn: &Connection, table: &str, last: i64) -> rusqlite::Result<()> {
