@@ -27,6 +27,7 @@ test.beforeEach(async ({ page }) => {
 
 const states: Record<string, string>[] = [
   { add: '' }, { open: 'Work' }, { open: KEYS }, { open: IDEAS }, { open: CODE }, { changes: '' }, { open: COSTS }, { open: IDEAS, out: '' }, { away: '' },
+  { open: 'Recipes', fails: '' }, { open: KEYS, agents: '' },
 ]
 for (const { theme, mode } of palettes) {
   test(`${theme}, ${mode}: the folders can be read, and have nothing to complain about`, async ({ page }) => {
@@ -537,6 +538,8 @@ test.describe('a file that may hold passwords', () => {
     await line(page, 'keys.env, may hold passwords').click()
     // It says so without showing any of it.
     await expect(page.getByText('You were writing here.')).toBeVisible()
+    await expectNoBarriers(page)
+    await expectNothingCutOff(page, 'a file with passwords that somebody was writing in')
     await expect(page.getByText(/PASSWORD=/)).toHaveCount(0)
     await button(page, 'Show it anyway').click()
     await expect(page.getByRole('group', { name: 'keys.env' })).toContainText('PASSWORD=not-a-real-one')
@@ -699,7 +702,7 @@ test.describe('a table', () => {
     await page.keyboard.type('28')
     await page.keyboard.press('Enter')
     await meanwhile(page, 'open-goes')
-    await expect(page.getByRole('region', { name: 'You were writing' })).toContainText('Row 5, column 2: 28')
+    await expect(page.getByRole('region', { name: 'You were writing' })).toContainText('Coffee, column 2: 28')
   })
 
   test('each letter is kept at once: also without Enter, and if its row goes out of sight', async ({ page }) => {
@@ -712,7 +715,7 @@ test.describe('a table', () => {
     await expect(cell(page, 0, 1)).toHaveCount(0)
     await page.keyboard.type('5')
     await meanwhile(page, 'open-goes')
-    await expect(page.getByRole('region', { name: 'You were writing' })).toContainText('Row 3, column 2: 285')
+    await expect(page.getByRole('region', { name: 'You were writing' })).toContainText('Thing 3, column 2: 285')
   })
 
   test('the focus stays in the table at its edges, and when the next row isn’t drawn', async ({ page }) => {
@@ -756,6 +759,114 @@ test.describe('a table', () => {
     await expect(field).toBeFocused()
     await field.press('Enter')
     await expect(field).toHaveCount(0)
+  })
+
+  const lost = (page: Page) => page.getByRole('region', { name: 'You were writing' })
+
+  test('a change goes along with its row when another program puts one in above', async ({ page }) => {
+    await open(page, { open: COSTS })
+    await cell(page, 1, 1).click()
+    await page.keyboard.type('99')
+    await page.keyboard.press('Enter')
+    await meanwhile(page, 'row-comes')
+    await expect(cell(page, 0, 0)).toHaveText('Rent')
+    await expect(cell(page, 1, 1)).toHaveText('45')
+    await expect(cell(page, 2, 0)).toHaveText('Phone')
+    await expect(cell(page, 2, 1)).toHaveText('99')
+    await expect(lost(page)).toHaveCount(0)
+    await page.keyboard.press(save)
+    await expect(sent(page)).toHaveText([`{"change_table":{"path":"${COSTS}","changes":[{"row":2,"column":1,"to":"99"}]}}`])
+    await expect(cell(page, 2, 1)).toHaveText('99')
+    await expect(page.locator('.file-frame-state')).toHaveText('')
+  })
+
+  test('whoever is writing in a row meanwhile goes on in it, with the focus', async ({ page }) => {
+    await open(page, { open: COSTS })
+    await cell(page, 1, 1).click()
+    await page.keyboard.type('9')
+    await meanwhile(page, 'row-comes')
+    await expect(cell(page, 0, 0)).toHaveText('Rent')
+    const field = page.getByRole('textbox', { name: 'How much, Phone' })
+    await expect(field).toBeFocused()
+    await page.keyboard.type('8')
+    await expect(field).toHaveValue('98')
+    await page.keyboard.press('Enter')
+    await expect(cell(page, 2, 1)).toHaveText('98')
+    await expect.poll(() => at(page)).toBe('3:1')
+  })
+
+  for (const [what, does] of [['was changed', 'phone-changes'], ['is gone', 'phone-goes']] as const) {
+    test(`if its row ${what}, what was written asks and isn’t saved into another one`, async ({ page }) => {
+      await open(page, { open: COSTS })
+      await cell(page, 1, 1).click()
+      await page.keyboard.type('99')
+      await page.keyboard.press('Enter')
+      await cell(page, 4, 1).click()
+      await page.keyboard.type('28')
+      await page.keyboard.press('Enter')
+      await meanwhile(page, does)
+      await expect(lost(page)).toContainText('in “How much” of the row “Phone”, which was changed or taken away since')
+      await expect(lost(page)).toContainText('99')
+      await expect(page.locator('.grid')).not.toContainText('99')
+      await expectNoBarriers(page)
+      await expectNothingCutOff(page, 'words of a row that is gone')
+      await expect(page.locator('.grid-row[data-written]')).toHaveCount(1)
+      await button(page, 'Save').click()
+      await expect(sent(page)).toHaveText([new RegExp(`"changes":\\[{"row":${what === 'is gone' ? '3' : '4'},"column":1,"to":"28"}\\]`)])
+      await expect(page.locator('.file-frame-state')).toHaveText('')
+      // It is still there, can be thrown away, and had back.
+      await lost(page).getByRole('button', { name: 'Throw mine away' }).click()
+      await expect(lost(page)).toHaveCount(0)
+      await button(page, 'Undo that').click()
+      await expect(lost(page)).toContainText('99')
+    })
+
+    test(`if the row that somebody writes in ${what}, the cell closes, and no letter goes`, async ({ page }) => {
+      await still(page, { open: COSTS })
+      await cell(page, 1, 1).click()
+      await until(page, () => expect(cell(page, 1, 1)).toBeVisible({ timeout: 1 }))
+      await page.keyboard.type('99')
+      await meanwhile(page, does)
+      await until(page, () => expect(lost(page)).toContainText('99', { timeout: 1 }))
+      await expect(page.locator('.grid-field')).toHaveCount(0)
+      expect(await at(page)).toMatch(/^\d+:\d+$/)
+      // The rest of the word changes nothing else.
+      await page.keyboard.type('9')
+      await page.clock.runFor(50)
+      await expect(page.locator('.grid-field')).toHaveCount(0)
+    })
+  }
+
+  test('what is written while the changes before are being saved is there afterwards, in the same row, too', async ({ page }) => {
+    await open(page, { open: COSTS })
+    await cell(page, 1, 1).click()
+    await page.keyboard.type('99')
+    await meanwhile(page, 'holds')
+    await page.keyboard.press(save)
+    await cell(page, 1, 4).dblclick()
+    await page.keyboard.type('!')
+    await meanwhile(page, 'answers')
+    await expect(sent(page)).toHaveCount(1)
+    await expect(page.getByRole('textbox', { name: 'Note, Phone' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(cell(page, 1, 1)).toHaveText('99')
+    await expect(cell(page, 1, 4)).toHaveText('With the tablet!')
+    await expect(page.locator('.file-frame-state')).toHaveText('Not saved yet')
+    await expect(lost(page)).toHaveCount(0)
+    await page.keyboard.press(save)
+    await expect(sent(page).last()).toHaveText(`{"change_table":{"path":"${COSTS}","changes":[{"row":1,"column":4,"to":"With the tablet!"}]}}`)
+  })
+
+  test('what was thrown away after the table went can be had back', async ({ page }) => {
+    await open(page, { open: COSTS })
+    await cell(page, 4, 1).click()
+    await page.keyboard.type('28')
+    await page.keyboard.press('Enter')
+    await meanwhile(page, 'open-goes')
+    await lost(page).getByRole('button', { name: 'Throw mine away' }).click()
+    await expect(lost(page)).toHaveCount(0)
+    await button(page, 'Undo that').click()
+    await expect(lost(page)).toContainText('28')
   })
 
   test('20,000 rows: only what is in sight is drawn, and a letter is drawn within a second', async ({ page }) => {

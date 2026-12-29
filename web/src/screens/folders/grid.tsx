@@ -2,9 +2,11 @@ import { use, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, ty
 import { Input } from 'react-aria-components/Input'
 import { Cell, Column, Row, Table, TableBody, TableHeader, TableStateContext } from 'react-aria-components/Table'
 import { TableLayout, Virtualizer } from 'react-aria-components/Virtualizer'
+import { restKeys } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Title } from '../../parts/title.tsx'
 import type { CellChange } from './made-of.ts'
+import { linesOf, placed, placeOf, rowAt, unsaved, type Rows } from './rows.ts'
 
 const HIGH = 34
 /** The first column names a row, and React Aria calls its cells by another role. */
@@ -13,73 +15,80 @@ const CELL = '[role=gridcell], [role=rowheader]'
     and all of it is read by whoever points at it or writes in it. */
 const wideFor = (letters: number) => Math.min(340, Math.max(110, 26 + letters * 9))
 
-/** What stands in each cell now: the file, with what was changed here put over it. The last change
-    of a cell counts. */
-export function changedCells(changes: readonly CellChange[]): ReadonlyMap<string, string> {
-  return new Map(changes.map(({ row, column, to }) => [`${String(row)}:${String(column)}`, to]))
-}
-
-/** The rows that the file doesn't have as they are here. Somebody who writes a thing and then the old
-    one again has changed nothing. */
-export function rowsWritten(changes: readonly CellChange[], rows: GridProps['rows']): ReadonlySet<number> {
-  const found = new Set<number>()
-  for (const [cell, to] of changedCells(changes)) {
-    const [row = 0, column = 0] = cell.split(':').map(Number)
-    if ((rows[row]?.[column] ?? '') !== to) found.add(row)
-  }
-  return found
-}
-
 /** So many rows down, and so many columns to the right. */
 type Goes = readonly [number, number]
 
 interface GridProps {
   name: string
   heading: readonly string[]
-  rows: readonly (readonly string[])[]
+  rows: Rows
   changes: readonly CellChange[]
   /** All that is changed now. It comes with each letter, so that none of them is only in a field. */
   onChanges: (changes: readonly CellChange[]) => void
   off?: string | undefined
 }
 
-/** The cell that is being written in, and with what it began: a letter that was typed takes the
-    place of what was there. */
+/** The cell that is being written in. */
 interface At {
-  row: number
+  /** Of the change that comes of it. */
+  id: number
+  /** The line of the screen, and not the number of the row: that can be another one by now. */
+  line: number
   column: number
+  /** What it begins with: a letter that was typed takes the place of what was there. */
   begins: string | null
-  /** What was changed before. The whole table is drawn from it while somebody writes: only their
-      cell has other words then, and a long table would take its time with each letter. */
-  before: readonly CellChange[]
 }
 
 /** A table to write in. The arrow keys go from cell to cell, Enter or a letter begins to write, Enter
     and Tab go on, and Esc leaves the cell as it was. It draws only what is in sight. */
 export function Grid({ name, heading, rows, changes: all, onChanges, off }: GridProps) {
   const [at, setAt] = useState<At | null>(null)
-  const changes = at?.before ?? all
+  const [lines, setLines] = useState(() => linesOf(rows))
+  /** The number of the row that is being written in, before the table became another one. */
+  const [rowBefore, setRowBefore] = useState(0)
+  if (lines.rows !== rows) {
+    if (at !== null) setRowBefore(lines.ids.indexOf(at.line))
+    setLines(linesOf(rows, lines))
+  }
+  // While somebody writes, the table is drawn from all but their own change: with each letter only
+  // their cell has other words, and a long table would take its time.
+  const others = at === null ? all : all.filter(({ id }) => id !== at.id)
+  const [changes, setChanges] = useState(others)
+  if (changes.length !== others.length || changes.some((one, i) => one !== others[i])) setChanges(others)
+  const mine = at === null ? undefined : all.find(({ id }) => id === at.id)
+  const row = at === null ? -1 : lines.ids.indexOf(at.line)
+  /** Somebody else took the row away that is being written in, or changed it. What was typed is one of
+      the changes that ask, and nobody can go on writing it here. */
+  const isLost = at !== null && lines.rows === rows && (row < 0 || (mine !== undefined && placeOf(rows, mine.row) === null))
+  /** The cell that stands there now, once one was closed for that. */
+  const [closed, setClosed] = useState<{ cell: string } | null>(null)
+  if (isLost) {
+    setClosed({ cell: `${String(Math.max(0, Math.min(rows.length - 1, row < 0 ? rowBefore : row)))}:${String(at.column)}` })
+    setAt(null)
+  }
   const around = useRef<HTMLDivElement>(null)
   /** Where the focus goes once nobody writes any more: `to`, or `from` if that isn't drawn. */
   const next = useRef<{ to: string; from: string; isByKey: boolean } | null>(null)
-  const cells = useMemo(() => changedCells(changes), [changes])
-  const written = useMemo(() => rowsWritten(changes, rows), [changes, rows])
+  /** The highest number that a change of this table had. */
+  const last = useRef(0)
+  const { cells } = useMemo(() => placed(rows, changes), [rows, changes])
+  const written = useMemo(() => new Set(unsaved(rows, changes).map((one) => one.row)), [rows, changes])
   /** The row that somebody writes in has its bar with the first letter. */
-  const isWrittenNow = at !== null && rowsWritten(all, rows).has(at.row)
+  const isWrittenNow = at !== null && (written.has(row) || (mine !== undefined && unsaved(rows, [mine]).length > 0))
   const { wide, columns } = useMemo(() => {
     // The longest row says how many columns there are. How wide they are goes by the first rows, or
     // it would take a while in a long table.
-    const count = rows.reduce((most, row) => Math.max(most, row.length), heading.length)
+    const count = rows.reduce((most, one) => Math.max(most, one.length), heading.length)
     const first = [heading, ...rows.slice(0, 200)]
     return {
       wide: count,
-      columns: Array.from({ length: count }, (_, id) => ({ id, name: heading[id] ?? '', least: wideFor(Math.max(...first.map((row) => row[id]?.length ?? 0))) })),
+      columns: Array.from({ length: count }, (_, id) => ({ id, name: heading[id] ?? '', least: wideFor(Math.max(...first.map((one) => one[id]?.length ?? 0))) })),
     }
   }, [heading, rows])
   // Not the number alone: React Aria takes a row called 0 for none, and lets go of it when it
   // scrolls out of sight, with the field that somebody writes in.
-  const lines = useMemo(() => rows.map((_, row) => ({ id: `r${String(row)}`, row })), [rows])
-  const valueOf = (row: number, column: number) => cells.get(`${String(row)}:${String(column)}`) ?? rows[row]?.[column] ?? ''
+  const shown = useMemo(() => lines.ids.map((line, i) => ({ id: `r${String(line)}`, row: i })), [lines])
+  const valueOf = (one: number, column: number) => cells.get(`${String(one)}:${String(column)}`)?.to ?? rows[one]?.[column] ?? ''
   useLayoutEffect(() => {
     if (at !== null || next.current === null) return
     const { to, from, isByKey } = next.current
@@ -90,40 +99,51 @@ export function Grid({ name, heading, rows, changes: all, onChanges, off }: Grid
     // Whoever went somewhere else is there a moment later, and stays there.
     else requestAnimationFrame(() => { if (document.activeElement === null || document.activeElement === document.body) focus() })
   }, [at])
-  const begin = (row: number, column: number, begins: string | null) => {
-    if (off !== undefined) return
-    setAt({ row, column, begins, before: all })
-    if (begins !== null && begins !== valueOf(row, column)) onChanges([...all, { row, column, to: begins }])
+  useLayoutEffect(() => {
+    if (!closed) return
+    // Nobody here closed it, and somebody may be in the middle of a word.
+    restKeys()
+    around.current?.querySelector<HTMLElement>(`[data-cell="${closed.cell}"]`)?.closest<HTMLElement>(CELL)?.focus()
+  }, [closed])
+  const nextId = () => {
+    last.current = all.reduce((most, { id }) => Math.max(most, id), last.current) + 1
+    return last.current
+  }
+  const begin = (one: number, column: number, begins: string | null) => {
+    const line = lines.ids[one]
+    if (off !== undefined || line === undefined) return
+    const id = nextId()
+    setAt({ id, line, column, begins })
+    if (begins !== null && begins !== valueOf(one, column)) onChanges([...all, { id, row: rowAt(rows, one), column, to: begins }])
   }
   /** What stands in the cell now, letter by letter. `null`: what stood there before. */
   const write = (to: string | null) => {
-    if (!at) return
-    const { row, column, before } = at
-    onChanges(to === null || to === valueOf(row, column) ? before : [...before, { row, column, to }])
+    if (!at || isLost) return
+    const { id, column } = at
+    onChanges(to === null || to === valueOf(row, column) ? others : [...others, { id, row: mine?.row ?? rowAt(rows, row), column, to }])
   }
   /** Ends the writing, and goes on to another cell. `null`: somebody went away from the cell. */
   const end = (goes: Goes | null) => {
-    if (!at) return
-    const { row, column } = at
+    if (!at || isLost) return
     const [down, right] = goes ?? [0, 0]
     const within = (to: number, count: number) => Math.max(0, Math.min(count - 1, to))
-    next.current = { to: `${String(within(row + down, rows.length))}:${String(within(column + right, wide))}`, from: `${String(row)}:${String(column)}`, isByKey: goes !== null }
+    next.current = { to: `${String(within(row + down, rows.length))}:${String(within(at.column + right, wide))}`, from: `${String(row)}:${String(at.column)}`, isByKey: goes !== null }
     setAt(null)
   }
   const onKeyDown = (event: KeyboardEvent) => {
     if (at !== null || !(event.target instanceof Element)) return
     const its = event.target.closest(CELL)?.querySelector<HTMLElement>('[data-cell]')?.dataset['cell']
     if (its === undefined) return
-    const [row = 0, column = 0] = its.split(':').map(Number)
+    const [one = 0, column = 0] = its.split(':').map(Number)
     const isLetter = event.key.length === 1 && !event.metaKey && !event.ctrlKey && event.key !== ' '
     if (event.key !== 'Enter' && event.key !== 'F2' && event.key !== 'Backspace' && !isLetter) return
     event.preventDefault()
     event.stopPropagation()
     if (event.key === 'Backspace') {
-      if (off === undefined && valueOf(row, column) !== '') onChanges([...all, { row, column, to: '' }])
+      if (off === undefined && valueOf(one, column) !== '') onChanges([...all, { id: nextId(), row: rowAt(rows, one), column, to: '' }])
       return
     }
-    begin(row, column, isLetter ? event.key : null)
+    begin(one, column, isLetter ? event.key : null)
   }
   return (
     <div ref={around} className="grid-around" onKeyDownCapture={onKeyDown}>
@@ -140,29 +160,30 @@ export function Grid({ name, heading, rows, changes: all, onChanges, off }: Grid
               ))}
             </>
           </TableHeader>
-          <TableBody items={lines} dependencies={[cells, at, columns, off, isWrittenNow]}>
-            {({ id, row }) => (
-              <Row id={id} textValue={valueOf(row, 0)} className="grid-row" data-written={(at?.row === row ? isWrittenNow : written.has(row)) || undefined}>
-                <Cell className="grid-number">{row + 1}</Cell>
+          <TableBody items={shown} dependencies={[cells, at, row, columns, off, isWrittenNow, written]}>
+            {({ id, row: one }) => (
+              <Row id={id} textValue={valueOf(one, 0)} className="grid-row" data-written={(at !== null && one === row ? isWrittenNow : written.has(one)) || undefined}>
+                <Cell className="grid-number">{one + 1}</Cell>
                 <>
                   {columns.map(({ id: column, name: called }) => (
-                    <Cell key={column} className="grid-cell" textValue={valueOf(row, column)}>
+                    <Cell key={column} className="grid-cell" textValue={valueOf(one, column)}>
                       <span
-                        data-cell={`${String(row)}:${String(column)}`}
+                        data-cell={`${String(one)}:${String(column)}`}
                         className="grid-words"
                         onDoubleClick={() => {
-                          begin(row, column, null)
+                          begin(one, column, null)
                         }}
                       >
-                        {at?.row === row && at.column === column ? (
+                        {at?.column === column && one === row ? (
                           <Writes
-                            label={`${called === '' ? `Column ${String(column + 1)}` : called}, ${valueOf(row, 0) || `row ${String(row + 1)}`}`}
-                            begins={at.begins ?? valueOf(row, column)}
+                            label={`${called === '' ? `Column ${String(column + 1)}` : called}, ${valueOf(one, 0) || `row ${String(one + 1)}`}`}
+                            stands={valueOf(one, column)}
+                            begins={at.begins}
                             onText={write}
                             onEnd={end}
                           />
                         ) : (
-                          <Title lines={1}>{valueOf(row, column)}</Title>
+                          <Title lines={1}>{valueOf(one, column)}</Title>
                         )}
                       </span>
                     </Cell>
@@ -179,15 +200,17 @@ export function Grid({ name, heading, rows, changes: all, onChanges, off }: Grid
 
 interface WritesProps {
   label: string
-  begins: string
+  /** What stands in the cell. It shows until somebody types. */
+  stands: string
+  begins: string | null
   /** `null`: the cell gets back what stood in it. */
   onText: (text: string | null) => void
   onEnd: (goes: Goes | null) => void
 }
 
 /** The cell that is being written in. Meanwhile the arrow keys are its own, and not the table's. */
-function Writes({ label, begins, onText, onEnd }: WritesProps): ReactNode {
-  const [text, setText] = useState(begins)
+function Writes({ label, stands, begins, onText, onEnd }: WritesProps): ReactNode {
+  const [typed, setTyped] = useState(begins)
   const state = use(TableStateContext)
   const field = useRef<HTMLInputElement>(null)
   const isOver = useRef(false)
@@ -212,9 +235,9 @@ function Writes({ label, begins, onText, onEnd }: WritesProps): ReactNode {
       ref={field}
       aria-label={label}
       className="grid-field"
-      value={text}
+      value={typed ?? stands}
       onChange={({ target }) => {
-        setText(target.value)
+        setTyped(target.value)
         onText(target.value)
       }}
       onBlur={() => {

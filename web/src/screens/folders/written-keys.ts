@@ -75,7 +75,7 @@ export const hasWrittenKeys = (folder: number, path: string) => all.has(keyOf(fo
 /** What was typed in this file and isn't saved, and the way to change that. */
 export function useWrittenKeys(folder: number, path: string) {
   const key = keyOf(folder, path)
-  const written = useSyncExternalStore(listen, () => all.get(key))
+  const written = useSyncExternalStore(listen, () => all.get(key), () => all.get(key))
   return {
     written,
     /** With each letter. What the file has already is nothing to keep, and neither is `null`. */

@@ -378,8 +378,15 @@
     border-radius: 5px;
     background: var(--acc);
   }
+  .file-refused:empty {
+    display: none;
+  }
   .file-refused {
+    /* The file itself keeps its room. */
+    flex: none;
+    max-height: 45%;
     padding: 10px 16px;
+    overflow-y: auto;
     border-bottom: 1px solid var(--line);
   }
   .save-bar {
@@ -413,6 +420,15 @@
   /* Only so that something is around both of its shapes. */
   .keys-file {
     display: contents;
+
+    .docs-strip {
+      margin-bottom: 12px;
+    }
+  }
+  .folder-refused {
+    display: grid;
+    gap: 10px;
+    justify-items: start;
   }
   .code-field {
     flex: 1;

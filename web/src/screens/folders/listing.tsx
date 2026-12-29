@@ -129,7 +129,7 @@ export function More({ count, onPress, returnTo }: { count: number; onPress: () 
 function NotLooked({ onLook, children }: { onLook: () => void; children: string }) {
   const box = useGoesAway<HTMLDivElement>(toOpen)
   return (
-    <div ref={box} className="folder-more">
+    <div ref={box} className="folder-refused">
       <Refused what="It wasn’t looked into.">{children}</Refused>
       <Button size="small" onPress={onLook}>Look again</Button>
     </div>

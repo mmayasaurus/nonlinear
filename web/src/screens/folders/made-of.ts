@@ -113,9 +113,29 @@ export interface SaveKeys {
   keeps_old: boolean
 }
 
-/** A change to a table, as `TableChange` of Task 17 names it. Rows and columns are counted from 0,
-    without the heading. */
+/** Which row of a table is meant: the one with this in it. A number alone would be another row as soon
+    as another program puts one in above. */
+export interface RowAt {
+  /** What the file had in it when the change began. */
+  cells: readonly string[]
+  /** Which one it is of the rows that have the same in them, from 0, and how many of those there were. */
+  nth: number
+  of: number
+}
+
+/** A cell that somebody changed, and that the file doesn't have yet. It is a draft: keep all of it. */
 export interface CellChange {
+  /** One for each time that somebody writes in a cell. It stays the same with each letter. */
+  id: number
+  row: RowAt
+  /** From 0. */
+  column: number
+  to: string
+}
+
+/** A change as it is saved, as `TableChange::Cell` of Task 17 names it: the row has the number that it
+    has in `table` as the window has it now. Both are counted from 0, without the heading. */
+export interface CellAt {
   row: number
   column: number
   to: string
@@ -126,10 +146,13 @@ export interface OpenTable {
   /** `rows` can be of different length, and stay so. */
   table: { heading: readonly string[]; rows: readonly (readonly string[])[] } | null | undefined
   /** What somebody changed and the file doesn't have yet, in the order in which they did. It is a
-      draft like any other. */
+      draft like any other, and comes with each letter. One whose row isn't in `table` any more is in
+      here, too, until somebody throws it away. */
   changes: readonly CellChange[]
   onChanges: (changes: readonly CellChange[]) => void
-  onSave: () => void
+  /** Saves these. `sent`: the changes that they come from. Once they are in the file, `afterSaving` of
+      `rows.ts` says what is left of `changes`. */
+  onSave: (cells: readonly CellAt[], sent: readonly CellChange[]) => void
   isSaving: boolean
   problem: string | undefined
 }

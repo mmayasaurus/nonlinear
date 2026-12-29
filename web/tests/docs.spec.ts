@@ -32,6 +32,7 @@ test.beforeEach(async ({ page }) => {
 
 const states: Record<string, string>[] = [
   { page: '1' }, { page: 'changed', about: '' }, { empty: '' }, { home: '' }, { page: 'both' }, { page: 'out' }, { page: '4' }, { page: 'private' }, { page: '1', versions: '' },
+  { page: 'private', due: '' }, { page: 'both', due: '' },
 ]
 for (const { theme, mode } of palettes) {
   // The usual theme with every state, and the one with the most colors in all the others.

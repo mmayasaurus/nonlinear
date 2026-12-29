@@ -1,8 +1,11 @@
+import { useRef } from 'react'
+import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { Refused } from '../said/refused.tsx'
 import { FileFrame } from './file-frame.tsx'
 import { Gone } from './gone.tsx'
-import { changedCells, Grid, rowsWritten } from './grid.tsx'
-import type { OpenTable } from './made-of.ts'
+import { Grid } from './grid.tsx'
+import type { CellChange, OpenTable } from './made-of.ts'
+import { placed, placeOf, unsaved } from './rows.ts'
 
 interface TableFileProps {
   name: string
@@ -13,36 +16,47 @@ interface TableFileProps {
 
 /** A file with a table in it. Only the rows that somebody changes are written anew. */
 export function TableFile({ name, open: { table, changes, onChanges, onSave, isSaving, problem }, onOpenIn, off }: TableFileProps) {
+  /** What was thrown away, for its Undo: the changes themselves, and not only the words for them. */
+  const thrown = useRef(new Map<string, readonly CellChange[]>())
+  const throwAway = (which: string, its: readonly CellChange[]) => {
+    thrown.current.set(which, its)
+    onChanges(changes.filter((one) => !its.includes(one)))
+  }
+  const bringBack = (which: string) => {
+    onChanges([...changes, ...(thrown.current.get(which) ?? [])])
+  }
   if (table === undefined) return <p className="docs-waits" aria-busy="true">Opening the file…</p>
   if (table === null) {
-    const written = [...changedCells(changes)].map(([cell, to]) => {
-      const [row = 0, column = 0] = cell.split(':').map(Number)
-      return `Row ${String(row + 1)}, column ${String(column + 1)}: ${to}`
-    })
+    const words = [...new Map(changes.map((one) => [`${one.row.cells.join('\u0000')} ${String(one.row.nth)}:${String(one.column)}`, one])).values()]
+      .map(({ row, column, to }) => `${row.cells[0] || 'A row'}, column ${String(column + 1)}: ${to}`)
     return (
       <Gone
         what="file"
         writing={{
-          drafts: written.length > 0 ? { cells: { from: '', text: written.join('\n') } } : {},
-          // Its Undo: the changes themselves, and not the words for them.
-          write: () => { onChanges(changes) },
-          throwAway: () => { onChanges([]) },
+          drafts: words.length > 0 ? { cells: { from: '', text: words.join('\n') } } : {},
+          write: bringBack,
+          throwAway: (which) => { throwAway(which, changes) },
         }}
       />
     )
   }
   const { heading, rows } = table
+  const cells = unsaved(rows, changes)
+  const { lost } = placed(rows, changes)
+  const lastOne = changes.findLast(({ row }) => placeOf(rows, row) !== null)
   return (
     <FileFrame
       name={name}
-      isUnsaved={rowsWritten(changes, rows).size > 0}
+      isUnsaved={cells.length > 0}
       isSaving={isSaving}
-      canUndo={changes.length > 0}
+      canUndo={lastOne !== undefined}
       onUndo={() => {
-        onChanges(changes.slice(0, -1))
+        onChanges(changes.filter((one) => one !== lastOne))
       }}
       onOpenIn={onOpenIn}
-      onSave={onSave}
+      onSave={() => {
+        onSave(cells, changes.filter((one) => !lost.includes(one)))
+      }}
       // It gives the focus to the cell that had it last.
       toField={() => document.querySelector<HTMLElement>('.folder-open .grid')}
       off={off}
@@ -50,14 +64,19 @@ export function TableFile({ name, open: { table, changes, onChanges, onSave, isS
       footRight="It holds text, and never works anything out."
     >
       {problem !== undefined && !isSaving && <div className="file-refused"><Refused what="It isn’t saved.">{problem}</Refused></div>}
-      <Grid
-        name={name}
-        heading={heading}
-        rows={rows}
-        changes={changes}
-        onChanges={onChanges}
-        off={off}
-      />
+      {/* Always there: with it the way back for what was thrown away would go. */}
+      <div className="file-refused">
+        <YouWereWriting
+          drafts={Object.fromEntries(lost.map(({ id, to }) => [String(id), { from: '', text: to === '' ? 'You emptied this cell.' : to }]))}
+          gone={(id) => {
+            const its = lost.find((one) => String(one.id) === id)
+            return its && `in “${heading[its.column] || `Column ${String(its.column + 1)}`}” of the row “${its.row.cells[0] ?? ''}”, which was changed or taken away since`
+          }}
+          write={bringBack}
+          throwAway={(id) => { throwAway(id, lost.filter((one) => String(one.id) === id)) }}
+        />
+      </div>
+      <Grid name={name} heading={heading} rows={rows} changes={changes} onChanges={onChanges} off={off} />
     </FileFrame>
   )
 }

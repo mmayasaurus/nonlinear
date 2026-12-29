@@ -7,6 +7,7 @@ import type { PageView } from '../screens/docs/made-of.ts'
 import { AddFolder } from '../screens/folders/add-folder.tsx'
 import { Folders } from '../screens/folders/folders.tsx'
 import type { CellChange, FolderEntry, OpenKeys, OpenNote, OpenTable, OpenText } from '../screens/folders/made-of.ts'
+import { afterSaving } from '../screens/folders/rows.ts'
 import type { Seen } from '../screens/folders/tree.tsx'
 import { Quiet } from '../screens/panes/panes.tsx'
 import { useLook } from '../theme/look.ts'
@@ -95,6 +96,16 @@ export function FolderScreens() {
     finds: () => {
       setFinding(false)
     },
+    // Another program changes the table.
+    'row-comes': () => {
+      setTable({ ...table, rows: [['Rent', '900', 'Each month', '2020', ''], ...table.rows] })
+    },
+    'phone-changes': () => {
+      setTable({ ...table, rows: table.rows.map((row) => (row[0] === 'Phone' ? ['Phone', '20', 'Each year', '2023', ''] : row)) })
+    },
+    'phone-goes': () => {
+      setTable({ ...table, rows: table.rows.filter(([what]) => what !== 'Phone') })
+    },
     'disk-goes': () => {
       setFolder({ ...folder, away: { disk: 'Blue disk', seen_at: Date.now() } })
     },
@@ -143,13 +154,15 @@ export function FolderScreens() {
   })
   const useTable = (path: string): OpenTable => ({
     table: all.some((one) => one.path === path) ? table : null, changes: cells, onChanges: setCells, isSaving, problem,
-    onSave: () => {
+    onSave: (some, sent) => {
       setSaving(true)
       setProblem(undefined)
-      does({ change_table: { path, changes: cells } }, () => {
-        setTable({ ...table, rows: table.rows.map((row, i) => row.map((cell, j) => cells.findLast((one) => one.row === i && one.column === j)?.to ?? cell)) })
+      does({ change_table: { path, changes: some } }, () => {
+        const next = { ...table, rows: table.rows.map((row, i) => row.map((cell, j) => some.find((one) => one.row === i && one.column === j)?.to ?? cell)) }
+        setTable(next)
+        setCells((now) => afterSaving(now, sent, table.rows, next.rows))
       })
-        .then(() => { setCells([]) }, (why: unknown) => { setProblem(why instanceof Error ? why.message : String(why)) })
+        .catch((why: unknown) => { setProblem(why instanceof Error ? why.message : String(why)) })
         .finally(() => { setSaving(false) })
     },
   })

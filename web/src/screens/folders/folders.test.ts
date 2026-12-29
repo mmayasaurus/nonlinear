@@ -1,5 +1,4 @@
 import { expect, test } from 'vitest'
-import { changedCells } from './grid.tsx'
 import type { OutsideChange } from './made-of.ts'
 import { changeInWords, folderOf, kindInWords, propertiesOf, waysTo } from './words.ts'
 import { writtenLines } from './written-lines.ts'
@@ -34,10 +33,6 @@ test('the lines that the file doesn’t have are found, in short files and in lo
   // Nothing in common at all: all of it counts as written, and nobody waits for it.
   expect(writtenLines(long.join('\n'), long.map((one) => `${one}!`).join('\n'))).toEqual([{ from: 0, to: 20_000 }])
   expect(performance.now() - began).toBeLessThan(2_000)
-})
-
-test('the last change of a cell counts', () => {
-  expect([...changedCells([{ row: 1, column: 2, to: 'a' }, { row: 0, column: 0, to: 'b' }, { row: 1, column: 2, to: 'c' }])]).toEqual([['1:2', 'c'], ['0:0', 'b']])
 })
 
 test('where something lies, what it is, and what was done to it', () => {
