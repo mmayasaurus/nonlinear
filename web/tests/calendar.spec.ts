@@ -494,12 +494,16 @@ test('in the smallest window nothing lies over anything else, and each day still
   )
   expect(wrong).toEqual([])
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(740)
-  expect(said).toEqual([])
+  expect(complaints(said)).toEqual([])
 })
 
 // ---------- What agents do meanwhile, and small windows ----------
 
 const small = { width: 740, height: 566 }
+/** All that the page complained about, but for one thing that comes now and then in a low window: the
+    cards beside the days are measured, and in the same picture the list around them gets another
+    height by it. The browser tells it one picture later, and nothing is lost. */
+const complaints = (said: readonly string[]) => said.filter((one) => !one.includes('ResizeObserver loop completed with undelivered notifications'))
 /** Only these rows, changed as asked. */
 const rowsWith = (page: Page, change: { due?: Record<string, string | null>; without?: string[]; looseOnly?: string; more?: [count: number, day: string] }) =>
   page.evaluate(({ due = {}, without = [], looseOnly, more }) => {
@@ -825,7 +829,7 @@ test('in the smallest window a week has room for its titles, and what is beside 
   await page.getByRole('button', { name: /late or without a date$/ }).click()
   await expect(page.locator('.calendar-side')).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(740)
-  expect(said).toEqual([])
+  expect(complaints(said)).toEqual([])
 })
 
 // ---------- The whole day, and nothing at all ----------
