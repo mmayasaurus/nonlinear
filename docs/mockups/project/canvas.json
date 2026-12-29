@@ -7462,9 +7462,323 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "RoomName.dc.html": {
+   "x": 0,
+   "y": 103290,
+   "w": 1440,
+   "h": 900,
+   "title": "Writing @ and choosing a name",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "RoomHeard.dc.html": {
+   "x": 1520,
+   "y": 103290,
+   "w": 1440,
+   "h": 900,
+   "title": "How far each name got with a message",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "RoomCircles.dc.html": {
+   "x": 3040,
+   "y": 103290,
+   "w": 1440,
+   "h": 900,
+   "title": "Two agents went back and forth 3 times",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "RoomCirclesInbox.dc.html": {
+   "x": 4560,
+   "y": 103290,
+   "w": 1440,
+   "h": 900,
+   "title": "The same in the Inbox",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "RoomSettled.dc.html": {
+   "x": 6080,
+   "y": 103290,
+   "w": 1440,
+   "h": 900,
+   "title": "A thread that is settled, folded and open",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "RoomEmpty.dc.html": {
+   "x": 7600,
+   "y": 103290,
+   "w": 1440,
+   "h": 900,
+   "title": "An empty room",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "RoomHeardDark.dc.html": {
+   "x": 9120,
+   "y": 103290,
+   "w": 1440,
+   "h": 900,
+   "title": "How far each name got, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "RoomCirclesDark.dc.html": {
+   "x": 10640,
+   "y": 103290,
+   "w": 1440,
+   "h": 900,
+   "title": "Two agents went back and forth, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "RoomNameSmall.dc.html": {
+   "x": 12160,
+   "y": 103290,
+   "w": 960,
+   "h": 640,
+   "title": "Writing @ and choosing a name, smallest window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "RoomHeardSmall.dc.html": {
+   "x": 13200,
+   "y": 103290,
+   "w": 960,
+   "h": 640,
+   "title": "How far each name got, smallest window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PairTalk.dc.html": {
+   "x": 0,
+   "y": 104420,
+   "w": 1440,
+   "h": 900,
+   "title": "Between two agents: the list and their talk",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PairIssue.dc.html": {
+   "x": 1520,
+   "y": 104420,
+   "w": 1440,
+   "h": 900,
+   "title": "Their talk on the page of the issue",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PairTalkSmall.dc.html": {
+   "x": 3040,
+   "y": 104420,
+   "w": 960,
+   "h": 640,
+   "title": "Between two agents, smallest window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Letters.dc.html": {
+   "x": 0,
+   "y": 105550,
+   "w": 1440,
+   "h": 900,
+   "title": "Letters to an agent in another app",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LettersChat.dc.html": {
+   "x": 1520,
+   "y": 105550,
+   "w": 1440,
+   "h": 900,
+   "title": "The same agent begins to run in a chat",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LettersDark.dc.html": {
+   "x": 3040,
+   "y": 105550,
+   "w": 1440,
+   "h": 900,
+   "title": "Letters, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "CrewNearly.dc.html": {
+   "x": 0,
+   "y": 106680,
+   "w": 1440,
+   "h": 900,
+   "title": "A plan that is nearly used up, and who could take over",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PauseNew.dc.html": {
+   "x": 1520,
+   "y": 106680,
+   "w": 1440,
+   "h": 900,
+   "title": "Pausing new work",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PausedCrew.dc.html": {
+   "x": 3040,
+   "y": 106680,
+   "w": 1440,
+   "h": 900,
+   "title": "What is paused",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PausedBoard.dc.html": {
+   "x": 4560,
+   "y": 106680,
+   "w": 1440,
+   "h": 900,
+   "title": "A board while its project is paused",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CrewNearlyDark.dc.html": {
+   "x": 6080,
+   "y": 106680,
+   "w": 1440,
+   "h": 900,
+   "title": "A plan that is nearly used up, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "PausedBoardDark.dc.html": {
+   "x": 7600,
+   "y": 106680,
+   "w": 1440,
+   "h": 900,
+   "title": "A paused board, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "CrewNearlySmall.dc.html": {
+   "x": 9120,
+   "y": 106680,
+   "w": 960,
+   "h": 640,
+   "title": "A plan that is nearly used up, smallest window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PauseNewSmall.dc.html": {
+   "x": 10160,
+   "y": 106680,
+   "w": 960,
+   "h": 640,
+   "title": "Pausing new work, smallest window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PausedBoardSmall.dc.html": {
+   "x": 11200,
+   "y": 106680,
+   "w": 960,
+   "h": 640,
+   "title": "A paused board, smallest window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AgentTalk.dc.html": {
+   "x": 0,
+   "y": 107810,
+   "w": 1440,
+   "h": 900,
+   "title": "Talk between agents",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AgentTalkMore.dc.html": {
+   "x": 1520,
+   "y": 107810,
+   "w": 1440,
+   "h": 900,
+   "title": "Talk between agents, with the numbers open",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CrewWays.dc.html": {
+   "x": 3040,
+   "y": 107810,
+   "w": 1440,
+   "h": 900,
+   "title": "Who is there, with the menu of an agent",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "TakeBack.dc.html": {
+   "x": 4560,
+   "y": 107810,
+   "w": 1440,
+   "h": 900,
+   "title": "Before anything is taken back",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "TakeBackDark.dc.html": {
+   "x": 6080,
+   "y": 107810,
+   "w": 1440,
+   "h": 900,
+   "title": "Before anything is taken back, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "AgentTalkSmall.dc.html": {
+   "x": 7600,
+   "y": 107810,
+   "w": 960,
+   "h": 640,
+   "title": "Talk between agents, smallest window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "TakeBackSmall.dc.html": {
+   "x": 8640,
+   "y": 107810,
+   "w": 960,
+   "h": 640,
+   "title": "Before anything is taken back, smallest window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "CanvasAll.dc.html": {
    "x": 0,
-   "y": 103520,
+   "y": 109170,
    "w": 1440,
    "h": 900,
    "title": "All canvases of a project",
@@ -7474,7 +7788,7 @@
   },
   "CanvasEmpty.dc.html": {
    "x": 1520,
-   "y": 103520,
+   "y": 109170,
    "w": 1440,
    "h": 900,
    "title": "An empty canvas, and how one begins",
@@ -7484,7 +7798,7 @@
   },
   "CanvasSketch.dc.html": {
    "x": 3040,
-   "y": 103520,
+   "y": 109170,
    "w": 1440,
    "h": 900,
    "title": "A sketch by hand, and the screen made from it",
@@ -7494,7 +7808,7 @@
   },
   "CanvasMark.dc.html": {
    "x": 0,
-   "y": 104650,
+   "y": 110300,
    "w": 1440,
    "h": 900,
    "title": "Marking a spot, an area and a part, and writing the note",
@@ -7504,7 +7818,7 @@
   },
   "CanvasThread.dc.html": {
    "x": 1520,
-   "y": 104650,
+   "y": 110300,
    "w": 1440,
    "h": 900,
    "title": "The answer to a note, while the screen changes",
@@ -7514,7 +7828,7 @@
   },
   "CanvasMarkDark.dc.html": {
    "x": 3040,
-   "y": 104650,
+   "y": 110300,
    "w": 1440,
    "h": 900,
    "title": "Marking, dark",
@@ -7523,7 +7837,7 @@
   },
   "CanvasWait.dc.html": {
    "x": 4560,
-   "y": 104650,
+   "y": 110300,
    "w": 960,
    "h": 640,
    "title": "An agent waits for the next note, smallest window",
@@ -7533,7 +7847,7 @@
   },
   "CanvasTalk.dc.html": {
    "x": 0,
-   "y": 105780,
+   "y": 111430,
    "w": 1440,
    "h": 900,
    "title": "Talking beside the canvas, with the agent\u2019s work",
@@ -7543,7 +7857,7 @@
   },
   "CanvasTwo.dc.html": {
    "x": 1520,
-   "y": 105780,
+   "y": 111430,
    "w": 1440,
    "h": 900,
    "title": "Two agents at once",
@@ -7553,7 +7867,7 @@
   },
   "CanvasTalkSmall.dc.html": {
    "x": 3040,
-   "y": 105780,
+   "y": 111430,
    "w": 960,
    "h": 640,
    "title": "Talking beside the canvas, smallest window",
@@ -7563,7 +7877,7 @@
   },
   "CanvasVersions.dc.html": {
    "x": 0,
-   "y": 106910,
+   "y": 112560,
    "w": 1440,
    "h": 900,
    "title": "Several versions, and picking one",
@@ -7573,7 +7887,7 @@
   },
   "CanvasChanged.dc.html": {
    "x": 1520,
-   "y": 106910,
+   "y": 112560,
    "w": 1440,
    "h": 900,
    "title": "What changed between two versions",
@@ -7583,7 +7897,7 @@
   },
   "CanvasIssues.dc.html": {
    "x": 3040,
-   "y": 106910,
+   "y": 112560,
    "w": 1440,
    "h": 900,
    "title": "Turn into issues",
@@ -7593,7 +7907,7 @@
   },
   "CanvasTry.dc.html": {
    "x": 4560,
-   "y": 106910,
+   "y": 112560,
    "w": 1440,
    "h": 900,
    "title": "Try it, in a window of its own",
@@ -7603,7 +7917,7 @@
   },
   "CanvasVersionsDark.dc.html": {
    "x": 6080,
-   "y": 106910,
+   "y": 112560,
    "w": 1440,
    "h": 900,
    "title": "Several versions, dark",
@@ -7612,7 +7926,7 @@
   },
   "CanvasGuess.dc.html": {
    "x": 0,
-   "y": 108040,
+   "y": 113690,
    "w": 1440,
    "h": 900,
    "title": "A note that isn\u2019t sure of its place",
@@ -7622,7 +7936,7 @@
   },
   "CanvasLost.dc.html": {
    "x": 1520,
-   "y": 108040,
+   "y": 113690,
    "w": 1440,
    "h": 900,
    "title": "A note that lost its place",
@@ -7632,7 +7946,7 @@
   },
   "CanvasPlace.dc.html": {
    "x": 3040,
-   "y": 108040,
+   "y": 113690,
    "w": 960,
    "h": 640,
    "title": "Putting a note elsewhere, smallest window",
@@ -7642,7 +7956,7 @@
   },
   "CanvasList.dc.html": {
    "x": 0,
-   "y": 109170,
+   "y": 114820,
    "w": 1440,
    "h": 900,
    "title": "The list of all things, for the keyboard and VoiceOver",
@@ -7652,7 +7966,7 @@
   },
   "CanvasIssue.dc.html": {
    "x": 1520,
-   "y": 109170,
+   "y": 114820,
    "w": 1440,
    "h": 900,
    "title": "A canvas on the page of an issue",
@@ -7662,7 +7976,7 @@
   },
   "CanvasListSmall.dc.html": {
    "x": 3040,
-   "y": 109170,
+   "y": 114820,
    "w": 960,
    "h": 640,
    "title": "The list of all things, smallest window",
@@ -7672,7 +7986,7 @@
   },
   "CanvasNoAnswer.dc.html": {
    "x": 0,
-   "y": 110300,
+   "y": 115950,
    "w": 1440,
    "h": 900,
    "title": "A canvas while Nonlinear doesn\u2019t answer",
@@ -7682,7 +7996,7 @@
   },
   "CanvasNoAnswerDark.dc.html": {
    "x": 1520,
-   "y": 110300,
+   "y": 115950,
    "w": 1440,
    "h": 900,
    "title": "A canvas while Nonlinear doesn\u2019t answer, dark",
@@ -7691,7 +8005,7 @@
   },
   "CanvasNoAnswerClose.dc.html": {
    "x": 3040,
-   "y": 110300,
+   "y": 115950,
    "w": 960,
    "h": 640,
    "title": "Closing the window before it is saved, smallest window",
@@ -7701,7 +8015,7 @@
   },
   "Code.dc.html": {
    "x": 0,
-   "y": 111660,
+   "y": 117310,
    "w": 1440,
    "h": 900,
    "title": "The code of an issue, live while an agent works",
@@ -7711,7 +8025,7 @@
   },
   "CodeBeside.dc.html": {
    "x": 1520,
-   "y": 111660,
+   "y": 117310,
    "w": 1440,
    "h": 900,
    "title": "One changed file: old and new beside each other",
@@ -7721,7 +8035,7 @@
   },
   "CodeBelow.dc.html": {
    "x": 3040,
-   "y": 111660,
+   "y": 117310,
    "w": 1440,
    "h": 900,
    "title": "One changed file: one below the other",
@@ -7731,7 +8045,7 @@
   },
   "CodeDark.dc.html": {
    "x": 4560,
-   "y": 111660,
+   "y": 117310,
    "w": 1440,
    "h": 900,
    "title": "The code of an issue, dark",
@@ -7740,7 +8054,7 @@
   },
   "CodeSmall.dc.html": {
    "x": 6080,
-   "y": 111660,
+   "y": 117310,
    "w": 960,
    "h": 640,
    "title": "The code of an issue, smallest window",
@@ -7750,7 +8064,7 @@
   },
   "CodeNote.dc.html": {
    "x": 0,
-   "y": 112790,
+   "y": 118440,
    "w": 1440,
    "h": 900,
    "title": "Marking lines and writing a note",
@@ -7760,7 +8074,7 @@
   },
   "CodeNotes.dc.html": {
    "x": 1520,
-   "y": 112790,
+   "y": 118440,
    "w": 1440,
    "h": 900,
    "title": "The agent\u2019s answer, right at the lines",
@@ -7770,7 +8084,7 @@
   },
   "CodeAgents.dc.html": {
    "x": 3040,
-   "y": 112790,
+   "y": 118440,
    "w": 1440,
    "h": 900,
    "title": "Several agents at work, beside each other",
@@ -7780,7 +8094,7 @@
   },
   "CodeChat.dc.html": {
    "x": 4560,
-   "y": 112790,
+   "y": 118440,
    "w": 1440,
    "h": 900,
    "title": "A chat beside the code, with the agent\u2019s issues and pull requests",
@@ -7790,7 +8104,7 @@
   },
   "CodeEdit.dc.html": {
    "x": 0,
-   "y": 113920,
+   "y": 119570,
    "w": 1440,
    "h": 900,
    "title": "Writing by hand, while an agent writes in the same file",
@@ -7800,7 +8114,7 @@
   },
   "CodeBoth.dc.html": {
    "x": 1520,
-   "y": 113920,
+   "y": 119570,
    "w": 1440,
    "h": 900,
    "title": "You both changed the same lines",
@@ -7810,7 +8124,7 @@
   },
   "CodeGone.dc.html": {
    "x": 3040,
-   "y": 113920,
+   "y": 119570,
    "w": 1440,
    "h": 900,
    "title": "An agent\u2019s write took your lines out",
@@ -7820,7 +8134,7 @@
   },
   "CodeFind.dc.html": {
    "x": 0,
-   "y": 115050,
+   "y": 120700,
    "w": 1440,
    "h": 900,
    "title": "Finding a file or a word",
@@ -7830,7 +8144,7 @@
   },
   "CodeError.dc.html": {
    "x": 1520,
-   "y": 115050,
+   "y": 120700,
    "w": 1440,
    "h": 900,
    "title": "An error, with its explanation",
@@ -7840,7 +8154,7 @@
   },
   "CodeTerminal.dc.html": {
    "x": 0,
-   "y": 116180,
+   "y": 121830,
    "w": 1440,
    "h": 900,
    "title": "The terminal below",
@@ -7850,7 +8164,7 @@
   },
   "CodeApp.dc.html": {
    "x": 1520,
-   "y": 116180,
+   "y": 121830,
    "w": 1440,
    "h": 900,
    "title": "The running app beside the code",
@@ -7860,7 +8174,7 @@
   },
   "CodeTests.dc.html": {
    "x": 3040,
-   "y": 116180,
+   "y": 121830,
    "w": 1440,
    "h": 900,
    "title": "Tests that ran, in plain words",
@@ -7870,7 +8184,7 @@
   },
   "ShowMe.dc.html": {
    "x": 0,
-   "y": 117310,
+   "y": 122960,
    "w": 1440,
    "h": 900,
    "title": "Show me what changed: in words and pictures",
@@ -7880,7 +8194,7 @@
   },
   "ShowMeDark.dc.html": {
    "x": 1520,
-   "y": 117310,
+   "y": 122960,
    "w": 1440,
    "h": 900,
    "title": "Show me what changed, dark",
@@ -7889,7 +8203,7 @@
   },
   "ShowMeSmall.dc.html": {
    "x": 3040,
-   "y": 117310,
+   "y": 122960,
    "w": 960,
    "h": 640,
    "title": "Show me what changed, smallest window",
@@ -7899,7 +8213,7 @@
   },
   "AskLook.dc.html": {
    "x": 0,
-   "y": 118440,
+   "y": 124090,
    "w": 1440,
    "h": 900,
    "title": "Before a command that only reads",
@@ -7909,7 +8223,7 @@
   },
   "AskSend.dc.html": {
    "x": 1520,
-   "y": 118440,
+   "y": 124090,
    "w": 1440,
    "h": 900,
    "title": "Before a command that sends something out",
@@ -7919,7 +8233,7 @@
   },
   "AskUnknown.dc.html": {
    "x": 3040,
-   "y": 118440,
+   "y": 124090,
    "w": 1440,
    "h": 900,
    "title": "Before a command that Nonlinear can\u2019t explain",
@@ -7929,7 +8243,7 @@
   },
   "AskChanged.dc.html": {
    "x": 4560,
-   "y": 118440,
+   "y": 124090,
    "w": 1440,
    "h": 900,
    "title": "A command that isn\u2019t what it was",
@@ -7939,7 +8253,7 @@
   },
   "AskSendDark.dc.html": {
    "x": 6080,
-   "y": 118440,
+   "y": 124090,
    "w": 1440,
    "h": 900,
    "title": "Before a command that sends something out, dark",
@@ -7948,7 +8262,7 @@
   },
   "AskSendSmall.dc.html": {
    "x": 7600,
-   "y": 118440,
+   "y": 124090,
    "w": 960,
    "h": 640,
    "title": "The part that sends is ticked, smallest window",
@@ -7958,7 +8272,7 @@
   },
   "CodeMain.dc.html": {
    "x": 0,
-   "y": 119570,
+   "y": 125220,
    "w": 1440,
    "h": 900,
    "title": "The main copy, which can only be read",
@@ -7968,7 +8282,7 @@
   },
   "CodeReview.dc.html": {
    "x": 1520,
-   "y": 119570,
+   "y": 125220,
    "w": 1440,
    "h": 900,
    "title": "Reviewing a pull request, with the talks from GitHub",
@@ -7978,7 +8292,7 @@
   },
   "CodeReviewSend.dc.html": {
    "x": 3040,
-   "y": 119570,
+   "y": 125220,
    "w": 1440,
    "h": 900,
    "title": "Before a review is sent",
@@ -8424,9 +8738,61 @@
    "page": "phone",
    "is_interactive": true
   },
-  "PhoneCode.dc.html": {
+  "PhoneInboxRooms.dc.html": {
    "x": 0,
    "y": 13734,
+   "w": 390,
+   "h": 844,
+   "title": "Inbox, with the switch to the rooms",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneRooms.dc.html": {
+   "x": 470,
+   "y": 13734,
+   "w": 390,
+   "h": 844,
+   "title": "The rooms, inside the tab Inbox",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneRoomOne.dc.html": {
+   "x": 940,
+   "y": 13734,
+   "w": 390,
+   "h": 844,
+   "title": "One room",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneRoomAt.dc.html": {
+   "x": 1410,
+   "y": 13734,
+   "w": 390,
+   "h": 844,
+   "title": "Writing in a room, with a name",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneRoomsDark.dc.html": {
+   "x": 1880,
+   "y": 13734,
+   "w": 390,
+   "h": 844,
+   "title": "The rooms, dark",
+   "page": "phone"
+  },
+  "PhoneRoomOneDark.dc.html": {
+   "x": 2350,
+   "y": 13734,
+   "w": 390,
+   "h": 844,
+   "title": "One room, dark",
+   "page": "phone"
+  },
+  "PhoneCode.dc.html": {
+   "x": 0,
+   "y": 14864,
    "w": 390,
    "h": 844,
    "title": "Phone: what changed, in words",
@@ -8435,7 +8801,7 @@
   },
   "PhoneFile.dc.html": {
    "x": 470,
-   "y": 13734,
+   "y": 14864,
    "w": 390,
    "h": 844,
    "title": "Phone: one changed file, with a note",
@@ -8444,7 +8810,7 @@
   },
   "PhoneNote.dc.html": {
    "x": 940,
-   "y": 13734,
+   "y": 14864,
    "w": 390,
    "h": 844,
    "title": "Phone: writing a note on lines",
@@ -8453,7 +8819,7 @@
   },
   "PhoneCodeOff.dc.html": {
    "x": 1410,
-   "y": 13734,
+   "y": 14864,
    "w": 390,
    "h": 844,
    "title": "Phone: the code stays on the Mac",
@@ -8462,7 +8828,7 @@
   },
   "PhoneCodeDark.dc.html": {
    "x": 1880,
-   "y": 13734,
+   "y": 14864,
    "w": 390,
    "h": 844,
    "title": "Phone: what changed, dark",
@@ -9226,6 +9592,38 @@
   "LeadStoppedDark.dc.html",
   "LeadFailedDark.dc.html",
   "LeadFailedSmall.dc.html",
+  "RoomName.dc.html",
+  "RoomHeard.dc.html",
+  "RoomCircles.dc.html",
+  "RoomCirclesInbox.dc.html",
+  "RoomSettled.dc.html",
+  "RoomEmpty.dc.html",
+  "RoomHeardDark.dc.html",
+  "RoomCirclesDark.dc.html",
+  "RoomNameSmall.dc.html",
+  "RoomHeardSmall.dc.html",
+  "PairTalk.dc.html",
+  "PairIssue.dc.html",
+  "PairTalkSmall.dc.html",
+  "Letters.dc.html",
+  "LettersChat.dc.html",
+  "LettersDark.dc.html",
+  "CrewNearly.dc.html",
+  "PauseNew.dc.html",
+  "PausedCrew.dc.html",
+  "PausedBoard.dc.html",
+  "CrewNearlyDark.dc.html",
+  "PausedBoardDark.dc.html",
+  "CrewNearlySmall.dc.html",
+  "PauseNewSmall.dc.html",
+  "PausedBoardSmall.dc.html",
+  "AgentTalk.dc.html",
+  "AgentTalkMore.dc.html",
+  "CrewWays.dc.html",
+  "TakeBack.dc.html",
+  "TakeBackDark.dc.html",
+  "AgentTalkSmall.dc.html",
+  "TakeBackSmall.dc.html",
   "CanvasAll.dc.html",
   "CanvasEmpty.dc.html",
   "CanvasSketch.dc.html",
@@ -9327,6 +9725,12 @@
   "PhonesUsedUp.dc.html",
   "PhonePage.dc.html",
   "ProfilePhone.dc.html",
+  "PhoneInboxRooms.dc.html",
+  "PhoneRooms.dc.html",
+  "PhoneRoomOne.dc.html",
+  "PhoneRoomAt.dc.html",
+  "PhoneRoomsDark.dc.html",
+  "PhoneRoomOneDark.dc.html",
   "PhoneCode.dc.html",
   "PhoneFile.dc.html",
   "PhoneNote.dc.html",
