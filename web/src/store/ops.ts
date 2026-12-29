@@ -125,6 +125,11 @@ export const prefThing = (key: string) => `pref ${key}`
 
 const ties = ['blocked_by', 'not_blocked_by', 'related', 'not_related', 'duplicate', 'not_duplicate'] as const
 
+/** Whether this answers for a folder. The number of one that isn't in a backup is given again after
+    going back to that, so in other data such an answer could be for another folder. */
+export const isForFolder = (op: Op): boolean =>
+  typeof op === 'object' && 'window' in op && typeof op.window === 'object' && 'answer_name_folder' in op.window
+
 /** The same answer about a folder, from somebody who has read by now which one is there. */
 export function hasSeen(op: Op, answered_at: number): Op {
   if (typeof op !== 'object' || !('window' in op) || typeof op.window !== 'object' || !('answer_name_folder' in op.window)) return op

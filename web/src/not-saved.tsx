@@ -170,7 +170,7 @@ export function NotSaved() {
               })
             },
           }),
-          ...(one.needsYou && !isClashing(one) && store.standing().is !== 'over' && { onAgain: one.again }),
+          ...(one.needsYou && one.canAgain && !isClashing(one) && store.standing().is !== 'over' && { onAgain: one.again }),
           ...(isClashing(one) && {
             onBoth: () => {
               setByItself(false)

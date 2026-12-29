@@ -41,6 +41,8 @@ export interface Unsaved {
   /** It can be let go now: somebody has to decide about it, or it only waits because
       Nonlinear is away. Not while it is being sent, and not once the server has it. */
   canDrop: boolean
+  /** Whether it may be sent again at all. */
+  canAgain: boolean
   /** It was sent, and nobody knows whether Nonlinear did it. Whoever lets it go is told so. */
   mayBeDone: boolean
   /** Lets it go, if `canDrop`. Gives back what takes that back, for an "Undo". */
@@ -914,6 +916,7 @@ export class Line {
       ...this.#stateOf(one),
       needsYou: one.state === 'refused' || one.state === 'changed' || one.held !== undefined,
       canDrop: this.#canDrop(one),
+      canAgain: true,
       mayBeDone: one.state !== 'said' && (one.unsure || one.mayBeDone === true),
       ...(clash && { both: { ...clash, ...(now !== undefined && { now }), mine: mine?.change.to ?? null } }),
       again: () => {

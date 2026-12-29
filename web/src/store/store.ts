@@ -20,7 +20,7 @@ import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { kindOf, takesItsTime, type AnswerTo, type Look } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { Line, type Before, type Unsaved } from './line.ts'
-import { asDraft, bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKey, isKeptIn, issuesOf, keeps, moreOf, prefOf, statusSeen, textOf } from './ops.ts'
+import { asDraft, bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKey, isForFolder, isKeptIn, issuesOf, keeps, moreOf, prefOf, statusSeen, textOf } from './ops.ts'
 import { byTeamAndNumber, isView, nothingSeen, see, viewSeen, type Seen, type SharedBasics, type There } from './seen.ts'
 import { plain, same, thingOf } from './shown.ts'
 import { words } from './words.ts'
@@ -1516,6 +1516,8 @@ export class Store {
   /** Nothing here is sent, retried or put on a field until the owner takes it along. */
   #fromBefore(entry: Before): Unsaved {
     const { op } = entry
+    const canAgain = !isForFolder(op)
+    const otherData = canAgain ? words.otherData : words.otherFolder
     const remove = () => {
       const i = this.#before.indexOf(entry)
       if (i < 0) return false
@@ -1523,10 +1525,10 @@ export class Store {
       return true
     }
     return {
-      ...entry, state: 'only_here', says: this.#standing.is === 'over' ? words.over : words.otherData, needsYou: true, canDrop: true,
+      ...entry, state: 'only_here', says: this.#standing.is === 'over' ? words.over : otherData, needsYou: true, canDrop: true, canAgain,
       answer: () => undefined,
       again: () => {
-        if (this.#previous || this.#standing.is === 'over' || !remove()) return
+        if (!canAgain || this.#previous || this.#standing.is === 'over' || !remove()) return
         const pref = prefOf(op)
         const draft = pref && isDraftKey(pref.key) && asDraft(pref.value)
         if (pref && draft) {

@@ -826,6 +826,28 @@ test('after going back to a backup nothing typed goes there by itself', async ({
   await expect.poll(async () => (await issue(nonlinear)).title).toBe('Typed meanwhile')
 })
 
+test('after going back to a backup an answer about a folder can’t be saved again: its number can be another folder’s', async ({ nonlinear, openWindow }) => {
+  const before = await nonlinear.copyData()
+  const { title } = await issue(nonlinear)
+  await nonlinear.call({ edit: change('title', title, 'After the backup') })
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await expect(page.getByRole('row', { name: free })).toContainText('After the backup')
+  await nonlinear.stop()
+  await expect(page.getByText('away', { exact: true })).toBeVisible()
+  await page.evaluate(() => {
+    const { store } = window as unknown as { store: Store }
+    store.call({ window: { answer_name_folder: { id: 1, counts: true, seen: null } } }).catch(() => undefined)
+  })
+  await nonlinear.startAgain({ folder: before })
+  await here(page)
+  await bar(page).getByRole('button', { name: 'Look at it' }).click()
+  await expect(list(page)).toContainText('Your answer about a name in a folder')
+  await expect(list(page)).toContainText('look at “Names in folders”')
+  await expect(list(page).getByRole('button', { name: 'Save it again' })).toHaveCount(0)
+  await list(page).getByRole('button', { name: 'Let it go' }).click()
+  await expect(bar(page)).toHaveCount(0)
+})
+
 test('an earlier comment stays in Not saved beside the backup draft, also after Undo', async ({ nonlinear, openWindow }) => {
   const key = 'draft.TST-1.comment'
   await nonlinear.call({ window: { set_draft: { key, there: null, value: { from: '', text: 'From the backup' } } } })

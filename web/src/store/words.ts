@@ -24,6 +24,10 @@ export const words = {
     'Your earlier choice may be saved. This one is only here. Copy it and check in a new window.',
   otherData:
     'Nonlinear works with other data now, such as from a backup, so this wasn’t saved there. Look at what is there, then save it again or let it go.',
+  /** The same of an answer about a folder. It names that by a number, which can be another one's in
+      other data. */
+  otherFolder:
+    'Nonlinear works with other data now, such as from a backup, so this answer wasn’t saved there. Let it go, and look at “Names in folders”. If the folder is there, you can answer again.',
   unsureOnce: 'Nonlinear stopped answering before it said whether that worked. Look before you try again.',
   away: 'Nonlinear doesn’t answer, so nothing was done. Try again when it is back.',
   /** For the first screen, where nobody did anything, and the window goes on asking. */

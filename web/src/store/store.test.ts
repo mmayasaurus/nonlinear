@@ -483,6 +483,28 @@ test('an answer that waited in a window without a connection doesn’t win over 
   }
 })
 
+test('after going back to a backup an answer about a folder can only be let go: its number can be another folder’s', async () => {
+  const server = one()
+  const took: Op[] = []
+  server.answers = { answer_name_folder: (op) => { took.push(op); return null }, comment: () => 1 }
+  const store = await open(server)
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  const waited = [outcome(store.call(toFolder(3, true))), outcome(store.call({ comment: { id: 'TST-1', body: 'Some words' } }))]
+  server.comeBack('two', { rows: [row('TST-1')], at: 40 })
+  expect(await Promise.all(waited)).toEqual([new Lost(words.otherData), new Lost(words.otherData)])
+  await until('the window to be here', () => store.standing().is === 'here')
+  const [answer, comment] = store.unsaved()
+  expect(answer).toMatchObject({ op: toFolder(3, true), needsYou: true, canDrop: true, canAgain: false, says: words.otherFolder })
+  // Everything else is as it was.
+  expect(comment).toMatchObject({ canAgain: true, says: words.otherData })
+  answer?.again()
+  await store.call(asking(false))
+  expect(took).toEqual([])
+  answer?.drop()
+  expect(store.unsaved().map(({ op }) => op)).not.toContainEqual(toFolder(3, true))
+})
+
 test('a later answer to the same folder replaces the one that the server didn’t take, and no other', async () => {
   for (const [first, again, other] of [
     [toFolder(3, true), toFolder(3, false), toFolder(4, true)],
