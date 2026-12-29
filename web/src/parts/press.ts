@@ -44,6 +44,8 @@ const TAKES =
 const LINES = '[role=row], [role=option]'
 /** A box of the map: its `data-key` says which issue it is, whatever an agent calls that. */
 const BOX = '.map-box'
+/** The map itself. The wheel moves it, and nothing scrolls. */
+const MAP = '.react-flow'
 /** The ground around a dialog, and around a sheet of the phone. A press on it closes the dialog,
     so it takes a press too. */
 const VEIL = '.veil, .veil-of-phone'
@@ -232,10 +234,12 @@ function scrolledBy(list: Element | Document): Place {
   return { x: box?.scrollLeft ?? 0, y: box?.scrollTop ?? 0 }
 }
 
-/** Whether the wheel has rolled something without the page having heard of it yet. */
+/** Whether the wheel has rolled something without the page having heard of it yet. Of the map nobody
+    ever hears: it is moved and not scrolled, so every turn over it counts. */
 function isRolledUnheard(): boolean {
   return isByWheel() && turn?.around.some((one) => {
     if (!(one instanceof Element)) return false
+    if (one.matches(MAP)) return true
     const [now, before] = [scrolledBy(one), heard.get(one) ?? { x: 0, y: 0 }]
     return now.x !== before.x || now.y !== before.y
   }) === true
