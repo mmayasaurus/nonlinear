@@ -6,7 +6,7 @@ use std::ops::Bound::Unbounded;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::progress::{Progress, stalled};
+use crate::progress::{LIST_MOST, Progress, stalled};
 use axum::extract::{
     FromRequestParts,
     ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade, close_code},
@@ -31,7 +31,14 @@ use super::{Boxes, No};
 use crate::door::{App, is_own, now};
 use crate::logs;
 
-const LIST_MOST: usize = 1024 * 1024;
+const LIST_BYTES: usize = LIST_MOST as usize;
+
+fn policy_close() -> Message {
+    Message::Close(Some(CloseFrame {
+        code: close_code::POLICY,
+        reason: "".into(),
+    }))
+}
 
 pub(crate) async fn upgrade(app: &Arc<App>, parts: &mut Parts) -> Option<Response> {
     let headers = &parts.headers;
@@ -64,7 +71,8 @@ pub(crate) async fn upgrade(app: &Arc<App>, parts: &mut Parts) -> Option<Respons
         .limits
         .piece
         .map_or(ANSWER_MOST, |n| n.saturating_add(1024)) as usize;
-    let most = LIST_MOST.max(bundle_most);
+    let most = LIST_BYTES.max(bundle_most);
+    let evicted = progress.upgrade_line();
     let app = app.clone();
     Some(
         ws.read_buffer_size(8192)
@@ -79,7 +87,7 @@ pub(crate) async fn upgrade(app: &Arc<App>, parts: &mut Parts) -> Option<Respons
                 tokio::select! {
                     biased;
                     _ = stopped.wait_for(|done| *done) => (),
-                    _ = run(&app, stream, origin.as_deref(), bundle_most, progress) => (),
+                    _ = run(&app, stream, origin.as_deref(), bundle_most, progress, evicted) => (),
                 }
             }),
     )
@@ -430,17 +438,30 @@ async fn run(
     origin: Option<&str>,
     bundle_most: usize,
     progress: Progress,
+    mut evicted: oneshot::Receiver<()>,
 ) -> io::Result<()> {
     let patience = app.settings.patience;
     progress.heard.send_replace(Some(Instant::now()));
-    let first = match patience.into_iter().chain(app.settings.message).min() {
-        Some(d) => timeout(d, read(&mut stream))
-            .await
-            .map_err(io::Error::other)??,
-        None => read(&mut stream).await?,
+    let wait_first = async {
+        match patience.into_iter().chain(app.settings.message).min() {
+            Some(d) => timeout(d, read(&mut stream))
+                .await
+                .map_err(io::Error::other)?,
+            None => read(&mut stream).await,
+        }
+    };
+    let first = tokio::select! {
+        biased;
+        Ok(()) = &mut evicted => {
+            app.refused();
+            // Send 1008 without letting a non-reading stranger hold this task or buffer.
+            let _ = timeout(Duration::from_millis(50), stream.send(policy_close())).await;
+            return Ok(());
+        }
+        result = wait_first => result?,
     };
     let asked = match first {
-        Message::Text(text) if text.len() <= LIST_MOST => {
+        Message::Text(text) if text.len() <= LIST_BYTES => {
             serde_json::from_str::<Vec<AtDoor>>(&text).ok()
         }
         _ => None,
@@ -458,18 +479,30 @@ async fn run(
         mut messages,
         stop,
     } = match joined {
-        Ok(joined) => joined,
+        Ok(joined) => {
+            progress.admit();
+            joined
+        }
         Err(no) => {
+            // The first message has been dropped; free its share of the byte cap.
+            progress.reset_bytes();
             let message = match no {
-                No::UsedUp(until) => encoded(&News::UsedUp { until }, &[])?,
-                No::Full => encoded(&News::Full, &[])?,
+                No::UsedUp(until) => {
+                    progress.admit();
+                    encoded(&News::UsedUp { until }, &[])?
+                }
+                No::Full => {
+                    progress.admit();
+                    encoded(&News::Full, &[])?
+                }
                 _ => {
                     app.refused();
-                    sleep_until(refuse_at).await;
-                    Message::Close(Some(CloseFrame {
-                        code: close_code::POLICY,
-                        reason: "".into(),
-                    }))
+                    tokio::select! {
+                        biased;
+                        Ok(()) = &mut evicted => (),
+                        () = sleep_until(refuse_at) => (),
+                    }
+                    policy_close()
                 }
             };
             progress.wrote.send_replace(Some(Instant::now()));

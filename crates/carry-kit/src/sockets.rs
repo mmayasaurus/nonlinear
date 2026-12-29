@@ -1,7 +1,7 @@
 //! Checks at the WebSocket door, including things our client never sends.
 use crate::{Kit, Opened, Seen, Stop, lines::at, not_looked_at, same, wrong};
 use nonlinear_wire::carry::{
-    CarrierPart, May, News, PlaceId, PlaceKind, Say, Way, bundle, unbundle,
+    CARRY_HEADER, CarrierPart, May, News, PlaceId, PlaceKind, Say, Way, bundle, unbundle,
 };
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
@@ -37,8 +37,9 @@ fn connect(kit: &Kit) -> Result<Socket, Stop> {
     if !about.parts.contains(&CarrierPart::Line) {
         return not_looked_at("it has no lines");
     }
-    let host = kit.web()?.host;
-    let stream = small_stream(host).ok_or_else(|| failed(()))?;
+    let web = kit.web()?;
+    let at = web.target().ok_or_else(|| failed(()))?;
+    let stream = small_stream(at).ok_or_else(|| failed(()))?;
     stream
         .set_read_timeout(Some(Duration::from_secs(3)))
         .map_err(failed)?;
@@ -46,8 +47,14 @@ fn connect(kit: &Kit) -> Result<Socket, Stop> {
         .set_write_timeout(Some(Duration::from_secs(3)))
         .map_err(failed)?;
     let (socket, reply) =
-        tungstenite::client(format!("ws://{host}/v1/line"), stream).map_err(failed)?;
-    if reply.headers().get("nonlinear").is_none_or(|h| h != "1")
+        tungstenite::client(format!("ws://{}/v1/line", web.host), stream).map_err(failed)?;
+    let versions: Option<Vec<&str>> = reply
+        .headers()
+        .get_all(CARRY_HEADER)
+        .iter()
+        .map(|h| h.to_str().ok())
+        .collect();
+    if !versions.is_some_and(|v| crate::raw::speaks_carry(v.into_iter()))
         || reply
             .headers()
             .get("cache-control")
@@ -458,5 +465,24 @@ mod tests {
             cut_off(&[0; 160][..], 10),
             Err(Stop::NotLookedAt(_))
         ));
+    }
+
+    #[test]
+    fn portless_hosts_resolve_for_lines() {
+        for (host, want) in [
+            ("127.0.0.1", "127.0.0.1:80"),
+            ("127.0.0.1:8080", "127.0.0.1:8080"),
+            ("[::1]", "[::1]:80"),
+            ("[::1]:8080", "[::1]:8080"),
+        ] {
+            let at = crate::raw::Web { host }
+                .target()
+                .unwrap_or_else(|| panic!("{host}: missing target"));
+            let addrs: Vec<_> = at
+                .to_socket_addrs()
+                .unwrap_or_else(|e| panic!("{host}: {e}"))
+                .collect();
+            assert_eq!(addrs, vec![want.parse().unwrap()], "{host}");
+        }
     }
 }

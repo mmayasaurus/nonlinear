@@ -25,7 +25,9 @@ hand it out too. These settings also work in the Rust program.
 | `CARRIER_LINES` | `none` | Open lines per home |
 | `CARRIER_DOOR_LINES` | 8 | Open lines per door in a place. Replace the oldest |
 | `CARRIER_QUEUE` | 32 | Room messages waiting for one reader. The separate queue for replies has the same size |
-| `CARRIER_PATIENCE` | 10 | Seconds to show the keys. Also seconds without progress partway through a message |
+| `CARRIER_PATIENCE` | 10 | Seconds to show the keys, finish an HTTP request head, or resume a message partway through |
+| `CARRIER_STRANGERS` | 128 | Connections waiting to show a key across this carrier. Replace the oldest of the busiest address |
+| `CARRIER_STRANGER_BYTES` | 4194304 | Bytes held together by connections that haven't shown a key yet |
 | `CARRIER_MESSAGE` | 3600 | Seconds to finish one message, even if bytes keep coming |
 | `CARRIER_SLOW` | 10 | Seconds a write may be blocked since the last byte went out |
 | `CARRIER_QUIET` | 90 | Seconds without a byte from the device |
@@ -453,6 +455,16 @@ After admission, give an unfinished message that long to make progress and
 at most `CARRIER_MESSAGE` in all. A ping on its own leaves no message open.
 A ping between fragments doesn't restart the hour. Keep a finite deadline
 so a trickle can't hold a place forever.
+
+Bound connections that haven't shown a key yet, both by count and by shared
+bytes, across plain requests and waiting lines. In Rust, `CARRIER_STRANGERS`
+and `CARRIER_STRANGER_BYTES` bound them together and evict the oldest waiting
+connection of the busiest address when a ceiling is reached, so an honest
+device can still get in while strangers hold all places. Once a door or key
+is checked, the connection leaves that pool. A waiting line refused or evicted
+before admission closes with 1008 and no reason, and counts in `strangers`.
+Unfinished HTTP request heads also time out after `CARRIER_PATIENCE`, and
+404 responses close the connection.
 
 Every other message after the list is a **binary WebSocket message** with one bundle.
 The table gives its JSON part. Only rows that say “frame” carry a second part,

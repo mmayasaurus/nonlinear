@@ -8,6 +8,7 @@ mod files;
 mod logs;
 mod progress;
 mod rooms;
+mod strangers;
 
 use std::future::Future;
 use std::io;
@@ -33,6 +34,10 @@ pub struct Settings {
     pub slow: Option<std::time::Duration>,
     /// How long to wait for a sign of life.
     pub quiet: Option<std::time::Duration>,
+    /// Connections waiting to show a key across this carrier. Replace the oldest of the busiest address.
+    pub strangers: Option<usize>,
+    /// Bytes held together by connections that haven't shown a key yet.
+    pub stranger_bytes: Option<u64>,
     /// How many requests with a good key a day has. `None`: no end.
     pub requests_a_day: Option<u64>,
     /// The phone's app, if it is handed out here.
@@ -61,6 +66,8 @@ impl Settings {
             )),
             slow: Some(std::time::Duration::from_secs(10)),
             quiet: Some(std::time::Duration::from_secs(90)),
+            strangers: Some(128),
+            stranger_bytes: Some(4 * 1024 * 1024),
             requests_a_day: None,
             app: None,
         }
@@ -89,8 +96,9 @@ pub async fn serve(
     }
     let app = Arc::new(door::App::new(settings));
     let router = Router::new().fallback(door::door).with_state(app.clone());
+    let listening = progress::Listening::new(listener, app.waiting.clone(), app.settings.patience);
     let result = tokio::select! {
-        ended = async { axum::serve(progress::Listening(listener), router.into_make_service_with_connect_info::<progress::Progress>()).await } => ended,
+        ended = async { axum::serve(listening, router.into_make_service_with_connect_info::<progress::Progress>()).await } => ended,
         () = stop => Ok(()),
     };
     // An upgraded connection lives outside the HTTP server.

@@ -10,7 +10,7 @@ use axum::extract::{Request, State};
 use axum::http::header::{
     ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS, ACCESS_CONTROL_ALLOW_ORIGIN,
     ACCESS_CONTROL_EXPOSE_HEADERS, ACCESS_CONTROL_REQUEST_METHOD, AUTHORIZATION, CACHE_CONTROL,
-    CONTENT_TYPE, HOST, ORIGIN,
+    CONNECTION, CONTENT_TYPE, HOST, ORIGIN,
 };
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
@@ -27,6 +27,8 @@ use tokio::time::{Instant, timeout, timeout_at};
 
 use crate::Settings;
 use crate::boxes::{Boxes, No};
+use crate::progress::Progress;
+use crate::strangers::Strangers;
 
 /// A connection can go away while the request is asleep.
 struct Looking(Arc<std::sync::atomic::AtomicI64>);
@@ -48,6 +50,7 @@ pub(crate) struct App {
     boxes: Mutex<Boxes>,
     pub(crate) stopped: tokio::sync::watch::Sender<bool>,
     pub(crate) settings: Settings,
+    pub(crate) waiting: Arc<Strangers>,
     strangers: AtomicU64,
     /// How many requests this day has had, and when it ends.
     day: Mutex<(u64, Ms)>,
@@ -56,10 +59,12 @@ pub(crate) struct App {
 impl App {
     pub(crate) fn new(settings: Settings) -> App {
         let boxes = Boxes::new(settings.homes.clone(), settings.limits.clone());
+        let waiting = Arc::new(Strangers::new(settings.strangers, settings.stranger_bytes));
         App {
             boxes: Mutex::new(boxes),
             stopped: tokio::sync::watch::Sender::new(false),
             settings,
+            waiting,
             strangers: AtomicU64::new(0),
             day: Mutex::new((0, 0)),
         }
@@ -261,15 +266,32 @@ pub(crate) async fn door(State(app): State<Arc<App>>, request: Request) -> Respo
         return reply;
     }
     let path = parts.uri.path();
+    let progress = parts
+        .extensions
+        .get::<axum::extract::ConnectInfo<Progress>>()
+        .map(|info| info.0.clone());
     if !path.starts_with("/v1/")
         && matches!(parts.method, Method::GET | Method::HEAD)
         && let Some(file) = file(&app, path)
     {
+        if let Some(progress) = &progress {
+            progress.reset_http();
+        }
         return file;
     }
     let mut page = None;
     let answer = match Wants::read(&parts) {
-        Some(wants) => answer(&app, &parts.headers, wants, &mut body, &mut page).await,
+        Some(wants) => {
+            answer(
+                &app,
+                &parts.headers,
+                wants,
+                &mut body,
+                &mut page,
+                progress.as_ref(),
+            )
+            .await
+        }
         None => Err(No::Nobody),
     };
     let mut answer = answer.unwrap_or_else(refusal);
@@ -281,11 +303,20 @@ pub(crate) async fn door(State(app): State<Arc<App>>, request: Request) -> Respo
     // Don't close on a sender that is still writing. A reset would hide the
     // refusal, including when the day starts again.
     if !answer.status().is_success() {
-        let _ = read(&mut body, 0, &app).await;
+        let wait = if answer.status() == StatusCode::NOT_FOUND {
+            app.settings.patience.unwrap_or(PATIENCE)
+        } else {
+            PATIENCE
+        };
+        let _ = read_with(&mut body, 0, &app, wait).await;
     }
+    let not_found = answer.status() == StatusCode::NOT_FOUND;
     let headers = answer.headers_mut();
     headers.insert(CARRY_HEADER, HeaderValue::from(CARRY));
     headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if not_found {
+        headers.insert(CONNECTION, HeaderValue::from_static("close"));
+    }
     if let Some(page) = page {
         headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, page);
         let ours = HeaderValue::from_static(CARRY_HEADER);
@@ -301,10 +332,15 @@ async fn answer(
     wants: Wants,
     body: &mut Body,
     page: &mut Option<HeaderValue>,
+    progress: Option<&Progress>,
 ) -> Result<Response, No> {
     let origin = headers.get(ORIGIN);
     if let Wants::Before(place) = &wants {
-        return before(app, place, headers);
+        let reply = before(app, place, headers)?;
+        if let Some(progress) = progress {
+            progress.reset_http();
+        }
+        return Ok(reply);
     }
     let key = key(headers).ok_or(No::Nobody)?;
     who(app, &key, &wants)?;
@@ -315,6 +351,9 @@ async fn answer(
         } else if !is_own(origin, headers) {
             return Err(No::Nobody);
         }
+    }
+    if let Some(progress) = progress {
+        progress.admit();
     }
     app.count(&key, &wants)?;
     let limits = &app.settings.limits;
@@ -440,6 +479,10 @@ fn before(app: &App, place: &PlaceId, headers: &HeaderMap) -> Result<Response, N
 /// The whole body, if it has at most so many bytes. What is too much is read and thrown away,
 /// up to four pieces and a little, or the connection would break before the answer arrives.
 async fn read(body: &mut Body, most: u64, app: &App) -> Result<Bytes, No> {
+    read_with(body, most, app, PATIENCE).await
+}
+
+async fn read_with(body: &mut Body, most: u64, app: &App, wait: Duration) -> Result<Bytes, No> {
     let together = app.settings.limits.together().unwrap_or(0);
     // Take it once. On a refusal the caller drains only a body we haven't read.
     let mut body = std::mem::take(body);
@@ -465,7 +508,7 @@ async fn read(body: &mut Body, most: u64, app: &App) -> Result<Bytes, No> {
         Ok(kept.into())
     };
     let late = No::Misfit("It took too long to arrive. Send it again.");
-    timeout(PATIENCE, all).await.unwrap_or(Err(late))
+    timeout(wait, all).await.unwrap_or(Err(late))
 }
 
 fn refusal(no: No) -> Response {

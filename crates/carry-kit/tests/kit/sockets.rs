@@ -313,3 +313,323 @@ fn the_upgrade_names_the_largest_piece_for_the_mail_clock() {
         );
     }
 }
+
+#[test]
+fn a_finished_three_piece_message_with_a_ping_does_not_end_the_line() {
+    let ours = Ours::with_limits(None, |s| {
+        s.message = Some(Duration::from_millis(250));
+        s.patience = Some(Duration::from_millis(250));
+    });
+    let (mut line, door) = opened(&ours);
+    let bytes = bundle(
+        &Say::Looking {
+            place: door.place,
+            yes: true,
+        },
+        &[],
+    )
+    .unwrap();
+    let third = bytes.len() / 3;
+    line.send(Message::Frame(Frame::message(
+        bytes[..third].to_vec(),
+        OpCode::Data(Data::Binary),
+        false,
+    )))
+    .unwrap();
+    line.send(Message::Ping(vec![9].into())).unwrap();
+    assert_eq!(line.read().unwrap(), Message::Pong(vec![9].into()));
+    line.send(Message::Frame(Frame::message(
+        bytes[third..2 * third].to_vec(),
+        OpCode::Data(Data::Continue),
+        false,
+    )))
+    .unwrap();
+    line.send(Message::Frame(Frame::message(
+        bytes[2 * third..].to_vec(),
+        OpCode::Data(Data::Continue),
+        true,
+    )))
+    .unwrap();
+    assert_eq!(
+        line.read().unwrap(),
+        Message::binary(bundle(&News::Looking, &[]).unwrap())
+    );
+    std::thread::sleep(Duration::from_millis(350));
+    line.send(Message::text("here")).unwrap();
+    assert_eq!(line.read().unwrap(), Message::text("here"));
+}
+
+#[test]
+fn many_strangers_holding_half_a_first_message_are_bounded_and_do_not_block_a_door() {
+    use tungstenite::protocol::frame::coding::CloseCode;
+    let ours = Ours::new();
+    let carrier = over_http(&ours.address);
+    let before = carrier
+        .exchange(&ours.home, &Default::default())
+        .unwrap()
+        .strangers;
+    // Open 160 strangers, each sending half of a 1 MiB first message (80 MiB total if unbounded).
+    let half = vec![b' '; 512 * 1024];
+    let mut strangers = Vec::new();
+    for _ in 0..160 {
+        let mut s = connect(&ours);
+        let _ = s.send(Message::Frame(Frame::message(
+            half.clone(),
+            OpCode::Data(Data::Text),
+            false,
+        )));
+        strangers.push(s);
+    }
+    // An honest phone must still open a line while strangers fill the places.
+    let (mut honest, door) = opened(&ours);
+    honest
+        .send(Message::binary(
+            bundle(
+                &Say::Looking {
+                    place: door.place,
+                    yes: true,
+                },
+                &[],
+            )
+            .unwrap(),
+        ))
+        .unwrap();
+    assert_eq!(
+        honest.read().unwrap(),
+        Message::binary(bundle(&News::Looking, &[]).unwrap())
+    );
+    // Strangers beyond the bound must have been closed cleanly (1008, no reason) and counted.
+    let mut refused = 0;
+    let mut got_1008 = 0;
+    for s in &mut strangers {
+        s.get_mut()
+            .set_read_timeout(Some(Duration::from_millis(20)))
+            .unwrap();
+        match s.read() {
+            Ok(Message::Close(Some(close)))
+                if close.code == CloseCode::Policy && close.reason.is_empty() =>
+            {
+                refused += 1;
+                got_1008 += 1;
+            }
+            Ok(Message::Close(_)) => panic!("stranger refusal must be 1008 with no reason"),
+            Err(
+                tungstenite::Error::ConnectionClosed
+                | tungstenite::Error::Protocol(
+                    tungstenite::error::ProtocolError::ResetWithoutClosingHandshake,
+                ),
+            ) => refused += 1,
+            Err(tungstenite::Error::Io(e))
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) => {}
+            Err(tungstenite::Error::Io(e)) if e.kind() == std::io::ErrorKind::ConnectionReset => {
+                refused += 1;
+            }
+            other => panic!("unexpected stranger read: {other:?}"),
+        }
+    }
+    assert!(
+        refused >= 140,
+        "only {refused} of 160 strangers were refused"
+    );
+    assert!(
+        got_1008 >= 140,
+        "only {got_1008} of {refused} closed with 1008"
+    );
+    let after = carrier
+        .exchange(&ours.home, &Default::default())
+        .unwrap()
+        .strangers;
+    assert!(
+        after.saturating_sub(before) >= refused as u64,
+        "strangers count rose by {} for {refused} refusals",
+        after.saturating_sub(before)
+    );
+}
+
+#[test]
+fn a_silent_or_half_http_head_does_not_stay_open_forever() {
+    use std::io::{Read, Write};
+    let ours = Ours::with_limits(None, |s| s.patience = Some(Duration::from_millis(200)));
+    let host = ours.address.strip_prefix("http://").unwrap();
+    let mut stream = TcpStream::connect(host).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_millis(600)))
+        .unwrap();
+    stream
+        .write_all(b"GET /v1/nothing HTTP/1.1\r\nX-Pad: incomplete")
+        .unwrap();
+    let mut buf = [0u8; 16];
+    let got = stream.read(&mut buf);
+    assert!(
+        matches!(got, Ok(0))
+            || got
+                .as_ref()
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::ConnectionReset),
+        "incomplete HTTP head stayed open: {got:?}"
+    );
+}
+
+#[test]
+fn stranger_byte_cap_evicts_old_strangers_and_spares_an_honest_door() {
+    use tungstenite::protocol::frame::coding::CloseCode;
+    let ours = Ours::with_limits(None, |s| {
+        s.strangers = Some(10);
+        s.stranger_bytes = Some(200_000);
+    });
+    let carrier = over_http(&ours.address);
+    let before = carrier
+        .exchange(&ours.home, &Default::default())
+        .unwrap()
+        .strangers;
+    let mut held = Vec::new();
+    for _ in 0..4 {
+        let mut s = connect(&ours);
+        s.send(Message::Frame(Frame::message(
+            vec![b' '; 49_950],
+            OpCode::Data(Data::Text),
+            false,
+        )))
+        .unwrap();
+        held.push(s);
+    }
+    // Wait briefly so all 4 frames have been read and charged (~199.8 KiB).
+    std::thread::sleep(Duration::from_millis(40));
+    // An honest phone sending its door list pushes past 200_000, evicting the oldest stranger.
+    let (mut honest, door) = opened(&ours);
+    honest
+        .send(Message::binary(
+            bundle(
+                &Say::Looking {
+                    place: door.place,
+                    yes: true,
+                },
+                &[],
+            )
+            .unwrap(),
+        ))
+        .unwrap();
+    assert_eq!(
+        honest.read().unwrap(),
+        Message::binary(bundle(&News::Looking, &[]).unwrap())
+    );
+    // The oldest stranger received Close(1008, "") and was counted in `strangers`.
+    let close = held[0].read().unwrap();
+    assert!(
+        matches!(close, Message::Close(Some(ref c)) if c.code == CloseCode::Policy && c.reason.is_empty()),
+        "got {close:?}"
+    );
+    let after = carrier
+        .exchange(&ours.home, &Default::default())
+        .unwrap()
+        .strangers;
+    assert!(after > before);
+}
+
+#[test]
+fn a_single_stranger_over_the_byte_cap_is_refused_without_evicting_others() {
+    use tungstenite::protocol::frame::coding::CloseCode;
+    let ours = Ours::with_limits(None, |s| {
+        s.strangers = Some(4);
+        s.stranger_bytes = Some(100_000);
+    });
+    let carrier = over_http(&ours.address);
+    let before = carrier
+        .exchange(&ours.home, &Default::default())
+        .unwrap()
+        .strangers;
+    let door = door(&ours);
+    // Honest phone upgrades first and hasn't finished sending its door list yet.
+    let mut honest = connect(&ours);
+    // Stranger declares a 200_000-byte frame (exceeding the whole 100_000 cap by itself).
+    let mut attacker = connect(&ours);
+    tungstenite::protocol::frame::FrameHeader {
+        opcode: OpCode::Data(Data::Text),
+        mask: Some([1, 2, 3, 4]),
+        ..Default::default()
+    }
+    .format(200_000, attacker.get_mut())
+    .unwrap();
+    let close = attacker.read().unwrap();
+    assert!(
+        matches!(close, Message::Close(Some(ref c)) if c.code == CloseCode::Policy && c.reason.is_empty()),
+        "got {close:?}"
+    );
+    // The honest phone waiting alongside was NOT evicted.
+    honest
+        .send(Message::text(serde_json::to_string(&[&door]).unwrap()))
+        .unwrap();
+    assert_eq!(
+        honest.read().unwrap(),
+        Message::binary(bundle(&News::Open, &[]).unwrap())
+    );
+    let after = carrier
+        .exchange(&ours.home, &Default::default())
+        .unwrap()
+        .strangers;
+    assert_eq!(after, before + 1);
+}
+
+#[test]
+fn admitted_lines_do_not_count_as_strangers() {
+    let ours = Ours::with_limits(None, |s| {
+        s.strangers = Some(2);
+        s.stranger_bytes = Some(64 * 1024);
+    });
+    // Open 5 admitted lines — well above `strangers = 2`.
+    let mut lines: Vec<_> = (0..5).map(|_| opened(&ours)).collect();
+    // Flood with strangers; none of the 5 admitted lines may be affected.
+    let _strangers: Vec<_> = (0..10).map(|_| connect(&ours)).collect();
+    for (line, door) in &mut lines {
+        line.send(Message::binary(
+            bundle(
+                &Say::Looking {
+                    place: door.place.clone(),
+                    yes: true,
+                },
+                &[],
+            )
+            .unwrap(),
+        ))
+        .unwrap();
+        assert_eq!(
+            line.read().unwrap(),
+            Message::binary(bundle(&News::Looking, &[]).unwrap())
+        );
+    }
+}
+
+#[test]
+fn a_stalled_404_http_body_is_evicted_when_strangers_fill_the_limit() {
+    use std::io::{Read, Write};
+    let ours = Ours::with_limits(None, |s| {
+        s.strangers = Some(4);
+        s.patience = Some(Duration::from_secs(10));
+    });
+    let host = ours.address.strip_prefix("http://").unwrap();
+    let mut stalled = Vec::new();
+    for _ in 0..4 {
+        let mut s = TcpStream::connect(host).unwrap();
+        s.write_all(b"POST /v1/nothing HTTP/1.1\r\nHost: x\r\nContent-Length: 1000000\r\n\r\n")
+            .unwrap();
+        stalled.push(s);
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    // An honest home call still gets through immediately by evicting the oldest stalled 404.
+    let carrier = over_http(&ours.address);
+    carrier.about(&ours.home).unwrap();
+    stalled[0]
+        .set_read_timeout(Some(Duration::from_millis(300)))
+        .unwrap();
+    let mut got = Vec::new();
+    let ended = stalled[0].read_to_end(&mut got);
+    assert!(
+        ended.is_ok()
+            || ended
+                .as_ref()
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::ConnectionReset),
+        "oldest stalled 404 stayed open past eviction: {ended:?}"
+    );
+}
