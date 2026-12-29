@@ -1,0 +1,140 @@
+import { expect, test } from 'vitest'
+import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
+import { Keeper } from './keeping.ts'
+import { asTab, beside, bringUp, closeTab, leaves, readPage, saves, type Change } from './layout.ts'
+
+/** A server with one preference, as the store shows it: each window sees its own change at once,
+    until the server has taken it, and then what the server has. Nothing goes on by itself. */
+function server(kept: JsonValue | undefined) {
+  const at = { kept }
+  const line: (() => void)[] = []
+  const aside: JsonValue[] = []
+  const open = () => {
+    const own: JsonValue[] = []
+    const shows = () => own.at(-1) ?? at.kept
+    let clock = 0
+    const keeper = new Keeper({
+      keep: (value) => {
+        own.push(value)
+        line.push(() => {
+          at.kept = value
+          own.shift()
+        })
+      },
+      setAside: (value) => { aside.push(value) },
+      now: () => clock,
+    })
+    keeper.hear(shows())
+    return {
+      does: (change: Change) => { keeper.change(change) },
+      hears: () => { keeper.hear(shows()) },
+      later: (by: number) => { clock += by },
+      page: () => readPage(shows()).page,
+      saves: () => own.length,
+    }
+  }
+  /** The server takes the next one, or all that waits. Then every window hears of it. */
+  const goesOn = (windows: { hears: () => void }[], most = 200) => {
+    for (let i = 0; i < most && line.length > 0; i++) {
+      line.shift()?.()
+      for (const one of windows) one.hears()
+    }
+    expect(line.length, 'it comes to rest').toBe(most === 200 ? 0 : line.length)
+  }
+  return { at, aside, line, open, goesOn }
+}
+const three = [bringUp(1, null), beside(2, { side: 'right', of: [1] }), beside(3, { side: 'below', of: [2] })].reduce((page, one) => one(page), readPage(null).page)
+
+test('two windows change the page at the same moment, and nothing of either is lost', () => {
+  const all = server(saves(three))
+  const [one, other] = [all.open(), all.open()]
+  one.does(asTab(7))
+  other.does(closeTab(3))
+  all.goesOn([one, other])
+  for (const window of [one, other]) {
+    expect(window.page().tabs).toEqual([1, 2, 7])
+    expect(leaves(window.page().places)).toEqual([1, 2])
+  }
+})
+
+test('that is so in whatever order the changes come', () => {
+  for (let seed = 1; seed < 1_000; seed++) {
+    let luck = seed * 7_919
+    const up = (to: number) => (luck = (luck * 48_271) % 2_147_483_647) % to
+    const all = server(saves(three))
+    const windows = [all.open(), all.open(), all.open()]
+    // Each window opens chats of its own, and closes one of those that were there.
+    for (let step = 0; step < 12; step++) {
+      const which = up(3)
+      windows[which]?.does(step < 9 ? asTab(10 + step) : closeTab(1 + which))
+      if (up(2)) all.goesOn(windows, 1)
+    }
+    all.goesOn(windows)
+    const { tabs } = readPage(all.at.kept).page
+    expect(tabs, `seed ${String(seed)}`).toEqual(expect.arrayContaining(Array.from({ length: 9 }, (_, i) => 10 + i)))
+  }
+})
+
+test('whoever only hears of a change writes nothing', () => {
+  const all = server(saves(three))
+  const [one, other] = [all.open(), all.open()]
+  one.does(asTab(7))
+  all.goesOn([one, other], 1)
+  expect(other.page().tabs).toContain(7)
+  expect(other.saves()).toBe(0)
+  expect(all.line).toHaveLength(0)
+})
+
+test('several changes in one moment go on from each other', () => {
+  const all = server(undefined)
+  const one = all.open()
+  one.does(bringUp(1, null))
+  one.does(asTab(2))
+  one.does(asTab(3))
+  all.goesOn([one])
+  expect(readPage(all.at.kept).page.tabs).toEqual([1, 2, 3])
+})
+
+test('a page that comes back from before is no change of somebody else', () => {
+  const all = server(saves(three))
+  const one = all.open()
+  const before = all.at.kept
+  one.does(asTab(7))
+  all.goesOn([one])
+  // A refusal takes it back, and a backup can too: it isn't sent again and again.
+  all.at.kept = before
+  one.hears()
+  expect(one.saves()).toBe(0)
+  expect(one.page().tabs).toEqual([1, 2, 3])
+})
+
+test('what was changed long ago isn’t done again', () => {
+  const all = server(saves(three))
+  const [one, other] = [all.open(), all.open()]
+  one.does(closeTab(3))
+  all.goesOn([one, other])
+  one.later(60_000)
+  all.at.kept = saves({ ...three, last: ['somebody'] })
+  one.hears()
+  expect(one.page().tabs).toEqual([1, 2, 3])
+})
+
+test('a page that nobody can read is set aside once, and nothing is written before somebody does something', () => {
+  const all = server('scrambled')
+  const one = all.open()
+  one.hears()
+  one.hears()
+  expect(all.aside).toEqual(['scrambled'])
+  expect(one.saves()).toBe(0)
+  one.does(bringUp(4, null))
+  all.goesOn([one])
+  expect(readPage(all.at.kept)).toMatchObject({ isBroken: false, page: { tabs: [4] } })
+  expect(all.aside).toEqual(['scrambled'])
+})
+
+test('a change that changes nothing isn’t written', () => {
+  const all = server(saves(three))
+  const one = all.open()
+  one.does(asTab(2))
+  expect(one.saves()).toBe(0)
+})
