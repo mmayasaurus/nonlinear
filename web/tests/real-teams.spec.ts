@@ -750,6 +750,54 @@ test.describe('teams', () => {
     await expect(line(page, 'Good to start with')).toContainText('1 issue')
   })
 
+  test('⌘Z takes back what was changed in its settings, one after the other, before anything older', async ({ nonlinear, openWindow }) => {
+    const issue = await file(nonlinear.call, 'Dye the wool')
+    const priority = async () => (await nonlinear.call({ view: { id: issue } })).priority
+    const status = async (name: string) => (await team(nonlinear))?.statuses.find((one) => one.name === name)
+    const wool = await label(nonlinear, 'Wool')
+    const page = await openWindow({ path: `/issue/${issue}` })
+    await page.locator('[data-fact=priority]').getByRole('button').click()
+    await page.getByRole('option', { name: 'High' }).click()
+    await expect.poll(priority).toBe(2)
+    await away(page)
+    await button(page, 'Test, go to another team').click()
+    await inMenu(page, 'Settings of this team').click()
+    await field(page, 'Name').fill('Garden')
+    await page.keyboard.press('Enter')
+    await expect.poll(async () => (await team(nonlinear))?.name).toBe('Garden')
+    const tab = (name: string) => page.getByRole('main').getByRole('link', { name, exact: true })
+    await tab('Statuses').click()
+    await line(page, 'In review').locator('.switch').click()
+    await expect.poll(async () => (await status('In review'))?.hidden).toBe(true)
+    await tab('Labels').click()
+    await button(page, 'Wool, change its name').click()
+    await field(page, 'Name of Wool').press(selectAll)
+    await page.keyboard.type('Fleece')
+    await page.keyboard.press('Enter')
+    await expect.poll(async () => (await labelNow(nonlinear, wool))?.name).toBe('Fleece')
+    await tab('Proof').click()
+    await page.locator('.team-each .switch').click()
+    await expect.poll(async () => (await team(nonlinear))?.agents_check).toBe(false)
+
+    await page.getByRole('link', { name: 'All issues' }).first().click()
+    await expect(heading(page, 'All issues')).toBeVisible()
+    const undo = async () => {
+      await page.locator('main').focus()
+      await page.keyboard.press('Meta+z')
+    }
+    await undo()
+    await expect.poll(async () => (await team(nonlinear))?.agents_check).toBe(true)
+    await undo()
+    await expect.poll(async () => (await labelNow(nonlinear, wool))?.name).toBe('Wool')
+    await undo()
+    await expect.poll(async () => (await status('In review'))?.hidden).toBe(false)
+    await undo()
+    await expect.poll(async () => (await team(nonlinear))?.name).toBe('Test')
+    expect(await priority()).toBe(2)
+    await undo()
+    await expect.poll(priority).toBe(0)
+  })
+
   test('how much proof each type needs, and who checks, follow in a second window', async ({ nonlinear, openWindow }) => {
     const path = '/team/TST/settings/proof'
     const [page, other] = [await openWindow({ path, mayComplain: true }), await openWindow({ path })]

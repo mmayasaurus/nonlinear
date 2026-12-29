@@ -3,7 +3,7 @@ import type { ReturnTo } from '../../parts/hanging.ts'
 import { PageHead } from '../../parts/page-head.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
-import { useAllDrafts, useAnswer, useBasics, useDrafts, useField, useNotNow, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
+import { useAllDrafts, useAnswer, useBasics, useDrafts, useNotNow, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
 import type { GitHubNow } from '../../wire/GitHubNow.ts'
 import type { Joining as BeforeJoin } from '../../wire/Joining.ts'
 import type { LabelView } from '../../wire/LabelView.ts'
@@ -12,6 +12,7 @@ import type { TeamView } from '../../wire/TeamView.ts'
 import { useNeighbor } from '../issue/pieces.tsx'
 import { useStillSays } from '../panes/still-says.ts'
 import { useIsBuilt } from '../shell/around.ts'
+import { useNotedEdit, useNotedField } from '../shell/noted.ts'
 import { isAt, useGo } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
@@ -81,11 +82,11 @@ function Lost({ team }: { team: TeamView }) {
 }
 
 function Page({ team, page }: { team: TeamView; page: string }) {
-  const store = useStore()
+  const edit = useNotedEdit()
   const off = useNotNow()
   if (page === 'labels') return <LabelsPage team={team} />
   if (page === 'statuses') return <StatusesPage team={team} />
-  if (page === 'proof') return <Proof team={team} off={off} edit={store.edit} />
+  if (page === 'proof') return <Proof team={team} off={off} edit={edit} />
   if (page === 'github') return <GitHubPage team={team} />
   return <GeneralPage team={team} />
 }
@@ -103,7 +104,7 @@ function GeneralPage({ team }: { team: TeamView }) {
   }
   return (
     <>
-      <General {...{ team, off, useField, useUnsaved }} onTrash={() => { setAsking(true) }} />
+      <General {...{ team, off, useUnsaved }} useField={useNotedField} onTrash={() => { setAsking(true) }} />
       {isAsking && (
         <PuttingInTrash
           what={{ kind: 'team', id: team.prefix }}
@@ -119,14 +120,14 @@ function GeneralPage({ team }: { team: TeamView }) {
 }
 
 function StatusesPage({ team }: { team: TeamView }) {
-  const store = useStore()
+  const edit = useNotedEdit()
   const off = useNotNow()
   const counts = useCounts(team.prefix)
-  return <Statuses {...{ team, off, useSend, useUnsaved, useDrafts, useField }} counts={counts?.statuses} edit={store.edit} />
+  return <Statuses {...{ team, off, useSend, useUnsaved, useDrafts, edit }} useField={useNotedField} counts={counts?.statuses} />
 }
 
 function LabelsPage({ team }: { team: TeamView }) {
-  const store = useStore()
+  const edit = useNotedEdit()
   const off = useNotNow()
   const basics = useBasics()
   const counts = useCounts(team.prefix)
@@ -152,8 +153,8 @@ function LabelsPage({ team }: { team: TeamView }) {
   return (
     <>
       <Labels
-        {...{ team, labels, counts, off, useSend, useUnsaved, useDrafts, useField }}
-        edit={store.edit}
+        {...{ team, labels, counts, off, useSend, useUnsaved, useDrafts, edit }}
+        useField={useNotedField}
         onJoin={(one) => { ask('join', one) }}
         onTrash={(one) => { ask('trash', one) }}
       />
@@ -213,6 +214,7 @@ function Joining({ label, others, issuesOf, onClose, returnTo }: { label: LabelV
 
 function GitHubPage({ team }: { team: TeamView }) {
   const store = useStore()
+  const edit = useNotedEdit()
   const off = useNotNow()
   const [now, setNow] = useState<GitHubNow>()
   const [looks, setLooks] = useState(0)
@@ -279,7 +281,7 @@ function GitHubPage({ team }: { team: TeamView }) {
           })
       }}
       onRepos={(repos) => {
-        store.edit([{ what: { team: team.prefix }, changes: [{ field: 'repos', from: team.repos, to: repos }] }]).catch(() => {
+        edit([{ what: { team: team.prefix }, changes: [{ field: 'repos', from: team.repos, to: repos }] }]).catch(() => {
           // The window says what was refused, and the page shows what is there.
         })
       }}
