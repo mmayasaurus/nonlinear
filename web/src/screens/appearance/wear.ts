@@ -130,10 +130,11 @@ export function useWholeLook(look: WholeLook, own: readonly OwnFont[] = []): Ico
 
 // ---- Looks that are saved
 
+const sorted = (one: object = {}) => Object.entries(one).sort(([a], [b]) => (a < b ? -1 : 1))
+
 /** What makes two looks the same: all but light or dark, and the colors of other themes. */
 function sameAs({ theme, rows, icons, fonts: chosen, own }: WholeLook): string {
   const sides = own[theme]
-  const sorted = (one: object = {}) => Object.entries(one).sort(([a], [b]) => (a < b ? -1 : 1))
   return JSON.stringify([theme, rows, icons, sorted(chosen), sorted(sides?.light), sorted(sides?.dark)])
 }
 
@@ -176,6 +177,26 @@ export function noteOfLook(look: WholeLook, own: readonly OwnFont[]): string {
 export function chooseSaved(now: WholeLook, { theme, rows, icons, fonts: chosen, own }: WholeLook): WholeLook {
   const others = Object.entries(now.own).filter(([one]) => one !== theme)
   return { ...now, theme, rows, icons, fonts: chosen, own: Object.fromEntries([...others, ...(own[theme] ? [[theme, own[theme]] as const] : [])]) }
+}
+
+const colorsIn = (look: WholeLook, theme: string): string => {
+  const sides = look.own[theme]
+  return JSON.stringify([sorted(sides?.light), sorted(sides?.dark)])
+}
+
+/** Whether colors go that are saved nowhere, if `to` is put on: those that somebody picked for its
+    theme, also a while ago, before another theme was on. */
+export function losesColors(now: WholeLook, to: WholeLook, saved: readonly SavedLook[]): boolean {
+  const { theme } = to
+  const mine = colorsIn(now, theme)
+  const isKept = (one: WholeLook) => one.theme === theme && colorsIn(one, theme) === mine
+  return mine !== colorsIn(usualWhole, theme) && !isKept(to) && !saved.some((one) => isKept(one.look))
+}
+
+/** The theme of a look by itself, without anything that the look brought along. Light or dark stays,
+    and so do the colors of other themes. */
+export function themeAlone({ theme, mode, own }: WholeLook): WholeLook {
+  return { ...usualWhole, theme, mode, own: Object.fromEntries(Object.entries(own).filter(([one]) => one !== theme)) }
 }
 
 /** Every look that is saved has two sides: the one that nobody colored is worked out. */

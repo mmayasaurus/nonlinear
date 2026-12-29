@@ -172,7 +172,7 @@ export function Fonts({ look, onLook, own, onAddFont, isAdding, refused, onOneFo
           ) : (
             <>
               {bad || (
-                <Drop off={off} onFiles={adding.take}>
+                <Drop isDisabled={off !== undefined || isAdding} onFiles={adding.take}>
                   {add('Add a font file…', 'plus')}
                 </Drop>
               )}
@@ -206,21 +206,30 @@ async function lookAt(given: Given): Promise<File | BadFont> {
 /** What came in as fonts: looked at here first, so that the answer is there at once. All good ones
     go out together, because Regular, Bold and Italic are one font. The others are named. */
 function useAdding(onAddFont: FontsProps['onAddFont'], refused: FontsProps['refused']) {
-  const [here, setHere] = useState<{ bad: readonly BadFont[]; someWent: boolean }>({ bad: [], someWent: false })
+  /** `sent`: how many went on to the core. */
+  const [here, setHere] = useState<{ bad: readonly BadFont[]; sent: number }>({ bad: [], sent: 0 })
+  /** How often something came in. */
+  const times = useRef(0)
   /** The no of the core that somebody has gone on from. */
   const [over, setOver] = useState<FontsProps['refused'] | null>(null)
   const take: Takes = (all) => {
     if (all.length === 0) return
     setOver(refused)
+    const mine = ++times.current
+    /** Reading takes a while. What was looked at for longer than what came after it is said beside that. */
+    const say = (bad: readonly BadFont[], sent: number) => {
+      setHere((now) => (mine === times.current ? { bad, sent } : { bad: [...now.bad, ...bad], sent: now.sent + sent }))
+    }
     Promise.all(all.map(lookAt)).then((looked) => {
       const good = looked.filter((one) => one instanceof File)
-      setHere({ bad: looked.flatMap((one) => (one instanceof File ? [] : [one])), someWent: good.length > 0 })
+      say(looked.flatMap((one) => (one instanceof File ? [] : [one])), good.length)
       if (good.length > 0) onAddFont(good)
     }).catch(() => {
-      setHere({ bad: [{ file: 'What you chose', why: UNREAD }], someWent: false })
+      say([{ file: 'What you chose', why: UNREAD }], 0)
     })
   }
-  return { bad: [...here.bad, ...(refused === over ? [] : refused)], someWent: here.someWent, take }
+  const no = refused === over ? [] : refused
+  return { bad: [...here.bad, ...no], someWent: here.sent > no.length, take }
 }
 
 interface Choice {
@@ -340,12 +349,12 @@ function AddFont({ words, icon, isQuiet, isAdding, off, onFiles }: { words: stri
   )
 }
 
-function Drop({ off, onFiles, children }: { off: string | undefined; onFiles: Takes; children: ReactNode }) {
+function Drop({ isDisabled, onFiles, children }: { isDisabled: boolean; onFiles: Takes; children: ReactNode }) {
   return (
     <DropZone
       aria-label="Drop a font file here"
       className="looks-drop"
-      isDisabled={off !== undefined}
+      isDisabled={isDisabled}
       getDropOperation={(types) => (types.has('text/plain') ? 'cancel' : 'copy')}
       onDrop={({ items }) => {
         onFiles(items.flatMap((one): Given[] => {

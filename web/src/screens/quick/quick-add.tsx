@@ -155,7 +155,8 @@ function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCr
   const goesBack = useRef(false)
   const back = {
     onOpenChange: (isOpen: boolean) => {
-      goesBack.current = !isOpen
+      // Whoever closed it with a press on the words is there already.
+      goesBack.current = !isOpen && document.activeElement !== words.current
     },
   }
   const copy = () => {
@@ -181,7 +182,10 @@ function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCr
             setMarked(null)
             set({ title: oneLine(now) })
           }}
-          onFocus={() => { setInWords(true) }}
+          onFocus={() => {
+            goesBack.current = false
+            setInWords(true)
+          }}
           onBlur={() => { setInWords(false) }}
           onKeyDown={onWordsKey}
           // As in Search: the focus stays here, and the mark moves in the list.
@@ -198,7 +202,7 @@ function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCr
           words.current?.focus()
         }}
       >
-        <Picks draft={draft} set={set} onInto={(to) => { if (!isCreating) onChange(to) }} basics={basics} back={back} />
+        <Picks draft={draft} set={set} onInto={(to) => { if (!isCreating) onChange(to) }} basics={basics} back={back} off={isCreating ? 'It is being added' : undefined} />
       </div>
       <p role="status" className="unseen">{found.length > 0 ? `Is it one of these? ${String(found.length)} found` : ''}</p>
       {found.length > 0 && (
@@ -275,9 +279,10 @@ interface PicksProps {
   onInto: (draft: IssueDraft) => void
   basics: QuickAddProps['basics']
   back: { onOpenChange: (isOpen: boolean) => void }
+  off: string | undefined
 }
 
-function Picks({ draft, set, onInto, basics, back }: PicksProps) {
+function Picks({ draft, set, onInto, basics, back, off }: PicksProps) {
   const { team } = draft
   // The project says which team it is. With several teams each stands under its name.
   const teams = basics.teams.filter(({ prefix }) => prefix === team || basics.projects.some((one) => one.team === prefix))
@@ -285,6 +290,7 @@ function Picks({ draft, set, onInto, basics, back }: PicksProps) {
     <>
       <Picker
         {...back}
+        off={off}
         label="Project"
         none="No project"
         icon="folder"
@@ -300,6 +306,7 @@ function Picks({ draft, set, onInto, basics, back }: PicksProps) {
       />
       <Picker
         {...back}
+        off={off}
         label="Priority"
         none="Priority"
         icon={<PriorityMark level={0} size={14} silent />}
@@ -309,6 +316,7 @@ function Picks({ draft, set, onInto, basics, back }: PicksProps) {
       />
       <Picker
         {...back}
+        off={off}
         label="Owner"
         none="Nobody yet"
         icon="nobody"
@@ -319,6 +327,7 @@ function Picks({ draft, set, onInto, basics, back }: PicksProps) {
       />
       <Picker
         {...back}
+        off={off}
         label="Label"
         none="Label"
         icon="tag"

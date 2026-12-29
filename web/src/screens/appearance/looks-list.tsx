@@ -1,7 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { Button as Pressed } from 'react-aria-components/Button'
 import { Icon } from '../../icons/icon.tsx'
-import { Button, IconButton } from '../../parts/button.tsx'
+import { Button, IconButton, MayBeOff } from '../../parts/button.tsx'
 import { FieldAsk } from '../../parts/field-ask.tsx'
 import { Field } from '../../parts/field.tsx'
 import { useNextLine } from '../../parts/lines.ts'
@@ -66,6 +65,7 @@ export function LooksList({ name, saved, on, own, onChoose, onName, onTrash, sav
                   name={one.name}
                   taken={[...saved.filter(({ id }) => id !== one.id), ...themes].map((other) => other.name)}
                   what="A look"
+                  off={off}
                   onName={(to, was) => {
                     onName(one.id, to, was)
                     setRenames(null)
@@ -78,17 +78,17 @@ export function LooksList({ name, saved, on, own, onChoose, onName, onTrash, sav
                 />
               ) : (
                 <>
-                  <Pressed
+                  <MayBeOff
                     className="looks-saved-name"
                     aria-current={one.id === on || undefined}
-                    isDisabled={off !== undefined}
+                    off={off}
                     onPress={() => {
                       onChoose(one)
                     }}
                   >
                     <strong><Words>{one.name}</Words></strong>
                     <span className="looks-quiet looks-small">{noteOfLook(one.look, own)}</span>
-                  </Pressed>
+                  </MayBeOff>
                   <span className="looks-tick">{one.id === on && <Icon name="check" color="acc" label="This one is on" />}</span>
                   <Menu
                     label={one.name}
