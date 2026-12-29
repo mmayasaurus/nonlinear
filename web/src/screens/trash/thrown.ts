@@ -119,8 +119,9 @@ export function keptElsewhere(until: string | null, copies: number, hasFiles: bo
 }
 
 /** Why something of what was removed for good is still on this Mac, a sentence for each
-    reason. Only one of them goes away by being tried again. */
-export function stillThere({ unfinished, files_that_stay: stay }: Pick<Trash, 'unfinished' | 'files_that_stay'>): string[] {
+    reason. Only one of them goes away by being tried again. What the server says of the backups
+    can have words of the owner's in it, such as the name of a file. */
+export function stillThere({ unfinished, files_that_stay: stay, files_may_stay_longer: longer }: Pick<Trash, 'unfinished' | 'files_that_stay' | 'files_may_stay_longer'>): string[] {
   const files = (count: number) => `${counted(count, 'file')} of what you removed for good`
   const [again, newer] = [stay.sent_again, stay.maybe_of_a_newer_copy]
   return [
@@ -130,6 +131,7 @@ export function stillThere({ unfinished, files_that_stay: stay }: Pick<Trash, 'u
       `${files(again)} ${again === 1 ? 'is' : 'are'} still there, because somebody sent the same file again and hasn’t attached it yet. If nobody does, ${again === 1 ? 'it goes by itself' : 'they go by themselves'} in a day or two.`,
     newer > 0 &&
       `${files(newer)} ${newer === 1 ? 'stays, because it' : 'stay, because they'} may belong to a newer copy of your data. Nonlinear never removes ${newer === 1 ? 'it' : 'them'} by itself.`,
+    ...longer.map((why) => `Files may stay longer: ${why}`),
   ].filter((one) => one !== false)
 }
 
