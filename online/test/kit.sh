@@ -161,7 +161,11 @@ EOF
 chmod +x "$tmp/again.sh"
 
 "$tmp/start.sh"
-CARRY_KIT_HOME="$key" "$kit_bin" "http://127.0.0.1:$port" --app "$tmp/app" --again "$tmp/again.sh"
+# 2 says that nothing was wrong and that something wasn't looked at. That is always so here: this
+# program has no live lines, no rooms and no logs.
+seen=0
+CARRY_KIT_HOME="$key" "$kit_bin" "http://127.0.0.1:$port" --app "$tmp/app" --again "$tmp/again.sh" || seen=$?
+[ "$seen" = 0 ] || [ "$seen" = 2 ] || exit "$seen"
 stop_wrangler
 assert_no_leftovers
 
