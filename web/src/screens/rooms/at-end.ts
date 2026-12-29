@@ -23,8 +23,6 @@ export function useAtEnd({ hasNewest, last, wrote, onEnd, onMoved }: AtEnd) {
   const isAtEnd = useRef(true)
   /** How high everything was, and how much of it showed, when somebody last looked. */
   const size = useRef('')
-  /** How far down it was then. */
-  const top = useRef(0)
   const nearEnd = (at: HTMLElement) => hasNewest && at.scrollHeight - at.scrollTop - at.clientHeight <= NEAR
   const isNear = useEffectEvent(nearEnd)
   const seen = useEffectEvent(() => {
@@ -37,11 +35,13 @@ export function useAtEnd({ hasNewest, last, wrote, onEnd, onMoved }: AtEnd) {
     onMoved(now)
   }
   const be = useEffectEvent(goes)
-  /** Whoever scrolls up leaves the end, also if the browser hasn't said so yet. What grows never
-      leads up, and what shrinks leads to the end. */
-  const lookUp = useEffectEvent((at: HTMLElement) => {
-    if (at.scrollTop < top.current && !nearEnd(at)) goes(false)
-  })
+  /** Whoever scrolls up leaves the end. If the size is another one, something has just grown, and
+      nobody went anywhere: `grown` goes along with it. */
+  const lookUp = () => {
+    const at = box.current
+    if (at && sizeOf(at) === size.current && !nearEnd(at)) goes(false)
+  }
+  const hasGoneUp = useEffectEvent(lookUp)
 
   useLayoutEffect(() => {
     const at = box.current
@@ -51,17 +51,12 @@ export function useAtEnd({ hasNewest, last, wrote, onEnd, onMoved }: AtEnd) {
       if (isNear(at)) {
         be(true)
         seen()
-        // If something has just grown, the end is further down and nobody went anywhere: `grown` goes
-        // along with it.
-      } else if (sizeOf(at) === size.current) be(false)
-      else lookUp(at)
-      top.current = at.scrollTop
+      } else hasGoneUp()
     }
     const grown = new ResizeObserver(() => {
       if (sizeOf(at) === size.current) return
       if (isAtEnd.current) at.scrollTop = at.scrollHeight
       size.current = sizeOf(at)
-      top.current = at.scrollTop
       seen()
     })
     grown.observe(at)
@@ -79,12 +74,10 @@ export function useAtEnd({ hasNewest, last, wrote, onEnd, onMoved }: AtEnd) {
   useLayoutEffect(() => {
     const at = box.current
     if (!at) return
-    lookUp(at)
     if (wrote !== had.current) be(true)
     had.current = wrote
     if (isAtEnd.current) at.scrollTop = at.scrollHeight
     size.current = sizeOf(at)
-    top.current = at.scrollTop
   }, [wrote, last])
 
   useEffect(() => {
@@ -93,6 +86,9 @@ export function useAtEnd({ hasNewest, last, wrote, onEnd, onMoved }: AtEnd) {
   return {
     box,
     isAtEnd,
+    /** To call right before what is drawn changes: the browser says a moment later that somebody
+        scrolled, and that would be too late. */
+    lookUp,
     /** To call when something has just opened or closed by a press: what was pressed stays where it
         is, also if somebody was at the end. */
     toggled: () => {
@@ -100,7 +96,6 @@ export function useAtEnd({ hasNewest, last, wrote, onEnd, onMoved }: AtEnd) {
       if (!at) return
       goes(nearEnd(at))
       size.current = sizeOf(at)
-      top.current = at.scrollTop
     },
   }
 }
@@ -111,6 +106,8 @@ interface KeepsPlaceProps {
   box: RefObject<HTMLElement | null>
   /** Whoever is at the end goes along, and nothing is kept. */
   isAtEnd: RefObject<boolean>
+  /** Looks whether they still are. */
+  lookUp: () => void
   /** What is drawn. Something can only move when this is another one. */
   of: unknown
 }
@@ -142,7 +139,8 @@ export class KeepsPlace extends Component<KeepsPlaceProps> {
   }
 
   override getSnapshotBeforeUpdate(): Map<string, number> | null {
-    const { box, isAtEnd } = this.props
+    const { box, isAtEnd, lookUp } = this.props
+    lookUp()
     return box.current && !isAtEnd.current ? placesIn(box.current) : null
   }
 

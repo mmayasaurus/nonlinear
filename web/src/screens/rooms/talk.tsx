@@ -70,7 +70,7 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
   const { lines, newest, wrote, hasEarlier, hasLater, earlier, later, follow } = useInSight(page?.lines)
   const entries = useMemo(() => talksOf(lines), [lines])
   const shown = hidesSettled ? entries.filter((one) => !isSettled(one)) : entries
-  const { box, isAtEnd, toggled } = useAtEnd({
+  const { box, isAtEnd, lookUp, toggled } = useAtEnd({
     hasNewest: !hasLater,
     last: newest && saidKey(newest.id),
     wrote,
@@ -101,7 +101,7 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
           {hasLater && <Further isPending={false} returnTo={toBox} onPress={later}>Show later messages</Further>}
         </div>
       </div>
-      <KeepsPlace box={box} isAtEnd={isAtEnd} of={shown} />
+      <KeepsPlace box={box} isAtEnd={isAtEnd} lookUp={lookUp} of={shown} />
       <div className="room-lost">
         <YouWereWriting {...writing} gone={(name) => (name.startsWith('become ') && page !== null && !keys.has(name.slice(7)) ? 'about a message that isn’t on this page' : null)} />
       </div>

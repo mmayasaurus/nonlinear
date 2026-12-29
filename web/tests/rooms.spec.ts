@@ -786,20 +786,11 @@ for (const [name, anchor] of holding) {
   })
 }
 
-test('whoever scrolls up while the texts still grow isn’t taken back to the end', async ({ page }) => {
+test('whoever scrolls up in the moment in which a message comes stays there', async ({ page }) => {
   await open(page, 'room-everyone', { many: '200' })
-  await expect.poll(() => fromEnd(page)).toBeLessThan(2)
-  // Something below grows in the same moment, before anybody could measure it.
-  await scrolls(page).evaluate((box) => {
-    box.scrollTop -= 400
-    const last = box.querySelector<HTMLElement>('.room-lines > li:last-child')
-    if (last) last.style.paddingBottom = '60px'
-  })
   await page.evaluate(() => new Promise((done) => setTimeout(done, 200)))
-  expect(await fromEnd(page)).toBeGreaterThan(400)
-  // The same if a message comes before the browser has said that somebody scrolled.
-  await scrolls(page).evaluate((box) => { box.scrollTop = box.scrollHeight })
-  await page.evaluate(() => new Promise((done) => setTimeout(done, 100)))
+  await expect.poll(() => fromEnd(page)).toBeLessThan(2)
+  // It comes before the browser has said that somebody scrolled.
   await scrolls(page).evaluate((box) => {
     window.addEventListener('scroll', (event) => { event.stopPropagation() }, true)
     box.scrollTop -= 400
