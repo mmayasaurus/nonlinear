@@ -42,20 +42,24 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [core-1, core-2, server-1, server-2, non, proof, rest]
+        include:
+          - { part: one-a, at_once: 1, rounds: 24 }
+          - { part: one-b, at_once: 1, rounds: 24 }
+          - { part: two-a, at_once: 2, rounds: 16 }
+          - { part: two-b, at_once: 2, rounds: 16 }
+          - { part: four-a, at_once: 4, rounds: 8 }
+          - { part: four-b, at_once: 4, rounds: 8 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.branch || github.sha }}
           persist-credentials: false
       - run: rustup toolchain install
-      - run: scripts/rust-part.sh "${{ matrix.part }}"
-      - if: ${{ !cancelled() && matrix.part == 'proof' }}
-        run: cat target/tmp/proof-times.txt || echo "No proof has run."
+      - run: scripts/look.sh "${{ matrix.at_once }}" "${{ matrix.rounds }}"
 
   browser:
     name: browser (${{ matrix.shard }}/8)
-    if: github.event_name == 'push' || inputs.what == 'all' || inputs.what == 'browser'
+    if: inputs.what == 'browser'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:

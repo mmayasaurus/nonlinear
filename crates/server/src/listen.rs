@@ -146,6 +146,8 @@ impl Listener for Few {
             writing: false,
             ending: false,
             over: Box::pin(sleep(self.patience.silence)),
+            got: 0,
+            polls: 0,
             _seat: Seat {
                 open: Arc::clone(&self.open),
                 number: self.count,
@@ -360,6 +362,8 @@ pub(crate) struct Watched {
     /// The other end has gone, or stopped sending.
     ending: bool,
     over: Pin<Box<Sleep>>,
+    got: usize,
+    polls: usize,
     _seat: Seat,
 }
 
@@ -396,6 +400,27 @@ impl Watched {
             let mut facts = self.link.facts();
             // Not if something has just come in after all.
             if facts.told && facts.can_go() {
+                let look = rustix::net::recv(
+                    &self.stream,
+                    &mut [0u8; 1],
+                    rustix::net::RecvFlags::PEEK | rustix::net::RecvFlags::DONTWAIT,
+                )
+                .map(|(_, n)| n);
+                let _ = std::io::Write::write_all(
+                    &mut std::io::stderr(),
+                    format!(
+                        "CUT server={} peer={} got={} polls={} there={look:?} age={:?} moved={:?} waited={:?} strange={}\n",
+                        self.stream.local_addr().map_or(0, |a| a.port()),
+                        self.stream.peer_addr().map_or(0, |a| a.port()),
+                        self.got,
+                        self.polls,
+                        facts.came.elapsed(),
+                        facts.moved.elapsed(),
+                        facts.waited.saturating_duration_since(facts.came),
+                        facts.strange,
+                    )
+                    .as_bytes(),
+                );
                 return Err(ErrorKind::ConnectionAborted.into());
             }
             facts.told = false;
@@ -436,7 +461,9 @@ impl AsyncRead for Watched {
         into: &mut ReadBuf,
     ) -> Poll<io::Result<()>> {
         let before = into.filled().len();
+        self.polls += 1;
         let tried = Pin::new(&mut self.stream).poll_read(context, into);
+        self.got += into.filled().len() - before;
         let ends = match &tried {
             Poll::Ready(Ok(())) => into.filled().len() == before,
             Poll::Ready(Err(_)) => true,

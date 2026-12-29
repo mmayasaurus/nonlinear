@@ -964,9 +964,24 @@ fn an_agent_that_hangs_up_a_lot_holds_up_nobody_else() {
     let (clock, mut s, first) = held(|settings| settings.grace = LONG);
     // One after another they wait for the first one, and their senders are gone.
     let comment = json!({ "comment": { "id": "TST-1", "body": "Good bye." } });
+    let mut say = String::new();
     for _ in 0..1500 {
-        s.write_on(&mut s.connect(), &s.key, &s.call_as_json(&comment));
+        let began = Instant::now();
+        let mut stream = s.connect();
+        let connected = began.elapsed();
+        let port = stream.local_addr().unwrap().port();
+        let call = s.call_as_json(&comment);
+        s.write_on(&mut stream, &s.key, &call);
+        let silent = began.elapsed() - connected;
+        if silent > Duration::from_millis(80) || connected > Duration::from_millis(500) {
+            say += &format!(
+                "SLOW server={} peer={port} connect={connected:?} silent={silent:?}\n",
+                s.port
+            );
+        }
     }
+    say += &format!("SENT server={}\n", s.port);
+    let _ = io::stderr().write_all(say.as_bytes());
     // Not one of them ends before the clock goes on. So whoever gets an answer now
     // has waited for none of them.
     let mut other = s.connect();
@@ -983,7 +998,16 @@ fn an_agent_that_hangs_up_a_lot_holds_up_nobody_else() {
             .filter(|line| line.contains(" crew 1 comment 200 "));
         of_them.count()
     };
-    until_come("all of them", 1500, done);
+    let (mut before, mut since) = (done(), Instant::now());
+    while before < 1500 && since.elapsed() < Duration::from_secs(20) {
+        thread::sleep(Duration::from_millis(50));
+        let now = done();
+        if now != before {
+            (before, since) = (now, Instant::now());
+        }
+    }
+    let end = format!("DONE server={} {} of 1500\n", s.port, done());
+    let _ = io::stderr().write_all(end.as_bytes());
     assert_eq!(done(), 1500);
     let comments: i64 = common::one(&s.store, "SELECT count(*) FROM comments");
     assert_eq!(comments, 1500);
