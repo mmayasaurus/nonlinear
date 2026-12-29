@@ -708,6 +708,23 @@ fn a_greater_than_sign_in_code_does_not_continue_a_quote() {
 }
 
 #[test]
+fn an_underlined_heading_keeps_a_mark_that_makes_no_heading() {
+    for (text, heading) in [
+        ("#topic\n======\n\nbody", "#topic"),
+        ("#topic #\n===\n\nbody", "#topic #"),
+        ("####### seven\n---\n\nbody", "####### seven"),
+        ("> #topic\n> ===\n>\n> body", "#topic"),
+        ("#\ttopic ##\n\nbody", "topic"),
+    ] {
+        assert_eq!(
+            cut(text, 300)[0].heading.as_ref(),
+            [heading.into()],
+            "{text}"
+        );
+    }
+}
+
+#[test]
 fn an_underlined_heading_keeps_a_literal_greater_than_sign() {
     let p = cut("> words\n>     > sign\n> ===\n> body", 300);
     assert_eq!(p[0].heading.as_ref(), ["words > sign".into()]);

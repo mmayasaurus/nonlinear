@@ -46,8 +46,11 @@ fn heading(text: &str, depth: usize) -> Arc<str> {
     }
     let text = text.trim_end();
     let first = unquote(text, depth);
-    if first.starts_with('#') {
-        let rest = first.trim_start_matches('#');
+    let rest = first.trim_start_matches('#');
+    // Up to six marks and a space. "#topic" above a line of dashes is a title with a mark in it.
+    if (1..=6).contains(&(first.len() - rest.len()))
+        && !rest.starts_with(|c: char| !c.is_whitespace())
+    {
         let without_end = rest.trim_end_matches('#');
         if without_end.ends_with(char::is_whitespace) {
             return without_end.trim().into();
