@@ -16,7 +16,13 @@ export interface Note {
 }
 
 /** By the `id` of the draft. */
-export type Notes = { all: () => Readonly<Record<string, Note>>; put: (id: string, note: Note) => void; drop: (id: string) => void }
+export type Notes = {
+  /** The browser keeps nothing for this page, so after a reload nobody knows what went out. */
+  isOff: boolean
+  all: () => Readonly<Record<string, Note>>
+  put: (id: string, note: Note) => void
+  drop: (id: string) => void
+}
 
 const PLACE = 'nonlinear.new.sent'
 
@@ -32,12 +38,24 @@ export const notesOfThisWindow = (): Notes => {
   }
 }
 
-/** `box`: `sessionStorage`, which lasts as long as the window. Without one, or if it is full,
-    nothing is remembered, and a likely copy is all that is left to tell. */
+/** A note with another description in what went out. */
+function withDescription(note: Note, make: (now: string) => string): Note {
+  const { op } = note
+  if (typeof op !== 'object' || !('owner' in op) || typeof op.owner !== 'object' || !('file_issue' in op.owner)) return note
+  const { file_issue: what } = op.owner
+  return { ...note, op: { owner: { file_issue: { ...what, issue: { ...what.issue, description: make(what.issue.description) } } } } }
+}
+
+/** `box`: `sessionStorage`, which lasts as long as the window. Without one nothing is remembered,
+    and a likely copy is all that is left to tell. The Mac app always has one.
+
+    A description can have two million letters, and WebKit keeps 2.6 million for a page if one of
+    them isn't Latin. So it stands in a note once, and `texts` has it. */
 export function notesIn(box: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | undefined): Notes {
   const all = (): Record<string, Note> => {
     try {
-      return JSON.parse(box?.getItem(PLACE) ?? '{}') as Record<string, Note>
+      const notes = JSON.parse(box?.getItem(PLACE) ?? '{}') as Record<string, Note>
+      return Object.fromEntries(Object.entries(notes).map(([id, note]) => [id, withDescription(note, (now) => (now === '' ? note.texts.description : now))]))
     } catch {
       return {}
     }
@@ -45,12 +63,25 @@ export function notesIn(box: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
   const keep = (notes: Record<string, Note>) => {
     try {
       if (Object.keys(notes).length === 0) box?.removeItem(PLACE)
-      else box?.setItem(PLACE, JSON.stringify(notes))
+      else {
+        const short = Object.entries(notes).map(([id, note]) => [id, withDescription(note, (now) => (now === note.texts.description ? '' : now))])
+        box?.setItem(PLACE, JSON.stringify(Object.fromEntries(short)))
+      }
     } catch {
       // It goes out all the same.
     }
   }
+  const isOff = () => {
+    try {
+      box?.setItem(`${PLACE}.try`, 'x')
+      box?.removeItem(`${PLACE}.try`)
+      return box === undefined
+    } catch {
+      return true
+    }
+  }
   return {
+    isOff: isOff(),
     all,
     put: (id, note) => { keep({ ...all(), [id]: note }) },
     drop: (id) => {

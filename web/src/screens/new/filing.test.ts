@@ -7,7 +7,7 @@ import { Store, type Patience } from '../../store/store.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
 import type { IssueDraft } from './draft.ts'
 import { NewIssues } from './filing.ts'
-import { aboutNew } from './kept.ts'
+import { aboutNew, parts } from './kept.ts'
 import { notesIn } from './notes.ts'
 
 /** What is said at the edge of the window, by New issue and about files. */
@@ -266,6 +266,47 @@ test('the page is loaded anew before the answer, and the same words go out as th
   await until('the draft to go', () => server.drafts.size === 0 && !store.hasUnsaved())
   // Once there is an answer, there is no note.
   expect([...notes.kept.values()].join()).not.toContain(id)
+})
+
+test('loaded anew, the longest description that there can be is known too', async () => {
+  // So much WebKit keeps for a page, in letters, if one of them isn't Latin.
+  const most = 2_621_093
+  const box = ofOneWindow()
+  const notes = { ...box, setItem: (key: string, value: string) => {
+    if (value.length > most) throw new Error('The quota has been exceeded.')
+    box.setItem(key, value)
+  } }
+  const server = one()
+  server.byHand.add('file_issue')
+  const old = page(server)
+  const before = await open(old.carrier, {}, notes)
+  const { open: id } = before.its.now()
+  before.its.change({ ...before.its.draft(id), title: 'Dye', description: `“${'With indigo. '.repeat(153_000)}”`, doneMeans: [{ id: 'a', text: 'It is blue' }] })
+  await until('the draft', () => parts.every((part) => kept(server, id, part) !== null))
+  before.its.create(false)
+  const first = await waiting(server)
+  old.goes()
+  first.answer()
+  await until('the issue', () => server.rows.size === 2)
+  const { its } = await open(server, {}, notes)
+  await until('the word', () => id in its.now().unclear)
+  its.create(true)
+  expect((await waiting(server)).call).toEqual(first.call)
+})
+
+test('a browser that keeps nothing: the draft from before says that it may be filed, until somebody goes on', async () => {
+  const box = { getItem: () => null, setItem: () => { throw new Error('The operation is insecure.') }, removeItem: () => undefined }
+  const server = one()
+  const before = await open(server, {}, box)
+  // An empty one says nothing.
+  expect(before.its.now().unclear).toEqual({})
+  write(before.its, 'Dye')
+  const { open: id } = before.its.now()
+  await until('the draft', () => kept(server, id) === 'Dye' && kept(server, id, 'picks') !== null && server.basics.prefs['new.open'] === id)
+  const { its } = await open(server, {}, box)
+  expect(its.now().unclear).toEqual({ [id]: 'This browser keeps nothing for this page. If you pressed “Create issue” before the page was loaded, look first whether the issue is there.' })
+  write(its, 'Dye it')
+  expect(its.now().unclear).toEqual({})
 })
 
 test('loaded anew, the last part of the draft can come after the page, and it is known all the same', async () => {

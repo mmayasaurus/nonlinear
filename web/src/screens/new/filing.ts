@@ -63,6 +63,7 @@ const LOOKS_FILED = 'It looks like it is filed already. Look at the issues above
 /** The same request never files anything twice, so pressing once more is always right. */
 const AGAIN = 'Press “Create issue” again to find out. It is never filed twice.'
 const LOADED_ANEW = 'It was on its way when this page was loaded anew.'
+const KEEPS_NOTHING = 'This browser keeps nothing for this page. If you pressed “Create issue” before the page was loaded, look first whether the issue is there.'
 /** The server names the likely ones, and says how a program files it all the same. */
 const likelyIn = (why: unknown) => (why instanceof Refused && typeof why.detail === 'object' && why.detail !== null && 'issues' in why.detail ? (why.detail as unknown as { issues: Sent['likely'] }).issues : undefined)
 
@@ -92,7 +93,10 @@ export class NewIssues {
     for (const [id, note] of Object.entries(notes.all())) this.#mayBeFiled.set(id, { ...note, id, another: false, isFromBefore: true })
     const kept = store.pref(prefs.open)
     const isKept = typeof kept === 'string' && !isNothing(this.#textsOf(kept))
-    this.#now = { open: isKept ? kept : crypto.randomUUID(), begins: this.#last(), another: false, unsure: {}, refused: {}, unclear: {} }
+    this.#now = {
+      open: isKept ? kept : crypto.randomUUID(), begins: this.#last(), another: false, unsure: {}, refused: {},
+      unclear: isKept && notes.isOff ? { [kept]: KEEPS_NOTHING } : {},
+    }
     store.subscribe(this.#look)
     this.#look()
   }
