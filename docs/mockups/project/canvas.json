@@ -2898,6 +2898,105 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "FolderAsk.dc.html": {
+   "x": 0,
+   "y": 70540,
+   "w": 1440,
+   "h": 900,
+   "title": "Waiting on you: a name in a new folder",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FolderAskTwo.dc.html": {
+   "x": 1520,
+   "y": 70540,
+   "w": 1440,
+   "h": 900,
+   "title": "Waiting on you: two of them among other questions",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FolderAnswered.dc.html": {
+   "x": 3040,
+   "y": 70540,
+   "w": 1440,
+   "h": 900,
+   "title": "Waiting on you: after a yes, and after a no",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FolderAskDark.dc.html": {
+   "x": 4560,
+   "y": 70540,
+   "w": 1440,
+   "h": 900,
+   "title": "Waiting on you: a name in a new folder, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "FolderAskSmall.dc.html": {
+   "x": 6080,
+   "y": 70540,
+   "w": 960,
+   "h": 640,
+   "title": "Waiting on you: a name in a new folder, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FolderSettings.dc.html": {
+   "x": 0,
+   "y": 71670,
+   "w": 1440,
+   "h": 900,
+   "title": "Crew and accounts: names in folders",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FolderSettingsEmpty.dc.html": {
+   "x": 1520,
+   "y": 71670,
+   "w": 1440,
+   "h": 900,
+   "title": "Names in folders: none yet, with the little i open",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FolderWay.dc.html": {
+   "x": 3040,
+   "y": 71670,
+   "w": 1440,
+   "h": 900,
+   "title": "Who is there: the way to the folders",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FolderSettingsSmall.dc.html": {
+   "x": 4560,
+   "y": 71670,
+   "w": 960,
+   "h": 640,
+   "title": "Crew and accounts: names in folders, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FolderNotice.dc.html": {
+   "x": 5600,
+   "y": 71670,
+   "w": 960,
+   "h": 640,
+   "title": "A notice on the Mac: a new folder",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "PullStates.dc.html": {
    "x": 0,
    "y": 0,
@@ -8428,6 +8527,16 @@
   "ChatModelAdd.dc.html",
   "ChatNoSplash.dc.html",
   "ChatWindow.dc.html",
+  "FolderAsk.dc.html",
+  "FolderAskTwo.dc.html",
+  "FolderAnswered.dc.html",
+  "FolderAskDark.dc.html",
+  "FolderAskSmall.dc.html",
+  "FolderSettings.dc.html",
+  "FolderSettingsEmpty.dc.html",
+  "FolderWay.dc.html",
+  "FolderSettingsSmall.dc.html",
+  "FolderNotice.dc.html",
   "PullStates.dc.html",
   "PullBoard.dc.html",
   "PullList.dc.html",

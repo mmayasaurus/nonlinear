@@ -787,6 +787,21 @@ fn what_was_found_says_what_it_is() {
 }
 
 #[test]
+fn a_file_is_named_even_when_its_name_is_the_issues_title() {
+    let hit: Hit = serde_json::from_value(json!({
+        "kind": "file", "id": "TST-1", "title": "crash.log", "snippet": "crash.log",
+        "outside": false, "by": "agent-b", "authors": ["agent-b"], "reported": false,
+        "file": 7, "versions": 1,
+    }))
+    .unwrap();
+    assert_eq!(
+        show().hits(&[hit]),
+        "File number 7 on TST-1, added by \"agent-b\". The issue is called:\n> crash.log\n\
+         The file is called:\n> crash.log"
+    );
+}
+
+#[test]
 fn areas_are_counted() {
     let areas = [(FAKE.to_owned(), 1), ("web".to_owned(), 12)];
     let shown = show().areas(&areas);

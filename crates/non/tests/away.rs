@@ -8,11 +8,14 @@ use std::io::Read;
 use std::net::TcpListener;
 use std::path::Path;
 use std::process::Command;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use common::fake::{Answer, Fake, Seen};
 use common::{NOT_RUNNING, Said, Server, Team, non, run, when_no_backup_runs};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use nonlinear_core::testing::owner_ctx;
 use nonlinear_core::{Home, Store, SystemClock, go_back};
 use nonlinear_wire::SERVER_FILE;
@@ -112,23 +115,84 @@ fn a_copy_of_the_data_folder_gets_nobodys_answer() {
 
 #[test]
 fn a_server_is_asked_for_every_quarter_of_a_second_for_five_seconds() {
+    let (pause, wait) = (Duration::from_millis(250), Duration::from_secs(5));
+    // The five seconds begin a moment before the first request is here, and on a busy computer
+    // that can be a long one. Then too few are seen to say anything, and it is tried again. One
+    // that gives up too early does so each time.
+    let mut too_few = Vec::new();
+    while too_few.len() < 5 {
+        match asks_until_the_time_is_up(pause, wait) {
+            Ok(()) => return,
+            Err(seen) => too_few.push(seen),
+        }
+    }
+    panic!("it gave up too early: {too_few:?}");
+}
+
+/// Has `non` ask a server that breaks off each time, and holds what is so however busy the
+/// computer is. If too little was seen for that, it gives back how many tries there were, and how
+/// long it was from the first to the last.
+fn asks_until_the_time_is_up(pause: Duration, wait: Duration) -> Result<(), (usize, Duration)> {
     let dir = data_folder();
     let times = Arc::new(Mutex::new(Vec::new()));
     let asked = Arc::clone(&times);
+    let (first, has_begun) = mpsc::channel();
     let fake = Fake::without_proof(&dir.path().join("data"), move |_| {
         asked.lock().unwrap().push(Instant::now());
+        let _ = first.send(());
         Answer::HangUp
     });
-    let said = says(&dir, &["list"]);
+    // How long such a pause takes on this Mac just now, and so how many go into the same time.
+    let pauses = thread::spawn(move || {
+        let mut took = Vec::new();
+        if has_begun.recv().is_ok() {
+            let begun = Instant::now();
+            while begun.elapsed() < wait {
+                let since = Instant::now();
+                thread::sleep(pause);
+                took.push(since.elapsed());
+            }
+        }
+        took
+    });
+    let command = typed(&dir, &["list"]);
+    let begun = Instant::now();
+    let said = run(command, None);
+    let took = begun.elapsed();
     assert_eq!(plain(1, &said), NOT_RUNNING);
+    assert!(took >= wait, "{took:?}");
     let times = times.lock().unwrap();
-    // From the first try to the last, so that starting the program doesn't count.
-    let took = *times.last().unwrap() - times[0];
-    assert!(took > Duration::from_millis(4500), "{took:?}");
-    assert!(took < Duration::from_secs(7), "{took:?}");
     let tries = times.len();
-    assert!((10..=21).contains(&tries), "{tries}");
+    let since = |nth: usize| times[nth] - times[0];
+    let span = times.last().map_or(Duration::ZERO, |_| since(tries - 1));
+    if tries < 3 || span < wait.saturating_sub(pause) {
+        return Err((tries, span));
+    }
+    // At least half as many as there are pauses: 10 on a Mac that has nothing else to do.
+    let pauses = pauses.join().unwrap();
+    let least = pauses.len() / 2;
+    assert!((least..=21).contains(&tries), "{tries} of {least}");
+    // The second try comes a pause after the first one ended. Five seconds later there may only be
+    // one more. So this doesn't count how long it takes to start the program.
+    let (second, last_but_one) = (since(1), since(tries - 2));
+    assert!(second >= pause, "{second:?}");
+    assert!(
+        last_but_one + pause <= second + wait,
+        "{last_but_one:?} and {second:?}"
+    );
+    // Most of the pauses are as long as they should be.
+    let middle = |mut all: Vec<Duration>| {
+        all.sort();
+        all[all.len() / 2]
+    };
+    let between = times.windows(2).map(|two| two[1] - two[0]).collect();
+    let (between, usual) = (middle(between), middle(pauses));
+    assert!(
+        between < usual * 2,
+        "{between:?}, where a pause takes {usual:?}"
+    );
     assert!(fake.asked().is_empty());
+    Ok(())
 }
 
 #[test]
@@ -330,17 +394,32 @@ fn after_nonlinear_went_back_to_a_backup_each_agent_hears_what_became_of_it() {
         ),
         "{said}"
     );
+    // Midnight can be between the two, or the end of the year. Then it isn't from today any more.
+    let backup_from = |now: i64| {
+        let here = |at| {
+            let at = Timestamp::from_millisecond(at).unwrap();
+            at.to_zoned_datetime(TimeZone::system())
+        };
+        let (at, now) = (here(snapshot.at), here(now));
+        let form = match (at.date() == now.date(), at.year() == now.year()) {
+            (true, _) => "today at %H:%M",
+            (_, true) => "%-d %B at %H:%M",
+            _ => "%-d %B %Y at %H:%M",
+        };
+        let from = at.strftime(form);
+        format!("Nonlinear went back to a backup from {from}. That backup's crew")
+    };
     for words in [&["mine"][..], &["comment", "BAK-1", "And me"], &["sign-on"]] {
+        let before = Timestamp::now().as_millisecond();
         let (code, said) = says(&server, "agent-b", words);
         assert_eq!(code, Some(1), "{said}");
         assert!(
             said.contains("Nobody in the crew has this name, which NONLINEAR_AGENT gives:"),
             "{said}"
         );
-        assert!(
-            said.contains("Nonlinear went back to a backup from today at "),
-            "{said}"
-        );
+        let after = Timestamp::now().as_millisecond();
+        let mut from = [before, after].map(backup_from).into_iter();
+        assert!(from.any(|from| said.contains(&from)), "{said}");
         assert!(
             said.ends_with(
                 "That backup's crew doesn't have you, so you aren't in the crew now. Ask the \

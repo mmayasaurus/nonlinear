@@ -238,15 +238,22 @@ fn compare(
         }
         _ => {
             // As it left it, or somebody else did the same already.
-            let [as_left, as_wanted] =
-                if let (Field::Teams, Purpose::TakeBack { event, .. }) = (field, purpose) {
+            let [as_left, as_wanted] = match (field, purpose) {
+                (Field::Teams, Purpose::TakeBack { event, .. }) => {
                     let same = |teams, side| has_the_same_teams(tx.conn, thing, teams, event, side);
                     [same(&change.from, "after")?, same(&change.to, "before")?]
-                } else {
+                }
+                (Field::CheckedBy, Purpose::TakeBack { event, .. }) => {
+                    let same =
+                        |who, side| texts::has_the_same_check(tx.conn, thing, who, event, side);
+                    [same(&change.from, "after")?, same(&change.to, "before")?]
+                }
+                _ => {
                     let now = now(tx.conn, thing, field)?;
                     let same = |side| means(tx, field, &now, side);
                     [same(&change.from)?, same(&change.to)?]
-                };
+                }
+            };
             as_wanted || as_left && !ruled_since(tx, thing, field, purpose)?
         }
     };

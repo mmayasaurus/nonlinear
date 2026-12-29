@@ -96,6 +96,6 @@ export const hits: readonly SearchHit[] = [
   hit('comment', 'TST-21', 'Bring issues over from another tracker', 'I was counting rows. Trying the marker now.', 'agent-b', 20),
   hit('comment', 'TST-21', 'Bring issues over from another tracker', 'Are you asking for the next page with the marker from the last reply?', 'agent-a', 21),
   hit('comment', 'TST-35', 'Compare both sides and list anything missing', 'Does the marker ever run out?', 'someone', 30, { outside: true }),
-  hit('file', '9', 'marker-test.csv', 'File on TST-21, 2 versions', 'agent-b', 27),
+  hit('file', 'TST-21', 'Bring issues over from another tracker', 'marker-test.csv', 'agent-b', 27, { file: 9, versions: 2 }),
   hit('learned', '4', 'The other tracker sends issues one page at a time. Use the marker, not a row count.', 'Use the marker, not a row count.', 'agent-a', 17),
 ]
