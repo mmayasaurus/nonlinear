@@ -14,8 +14,8 @@ interface LinesProps {
   shown: readonly ShownLines[]
   /** Whether whoever sits here took this line away, and not an agent. */
   isOwn: (key: string) => boolean
-  /** The other lists of this one, by their ids, the nearest first: for the focus, if the last line
-      of a list goes. Without it they come in the order in which they stand. */
+  /** The other lists of this one, by their ids, the nearest first: for the focus, if a line goes
+      and none is left in its list. What came into that list in the same moment comes before them. Without it they come in the order in which they stand. */
   nearest?: (list: string) => readonly string[]
 }
 
@@ -363,6 +363,13 @@ export function useLines({ around, shown, isOwn, nearest }: LinesProps) {
     // nobody may be asked to which: a list of React Aria takes the focus that comes back for
     // the line that had it last, and hands it to the next one by itself if that line has left
     // the list meanwhile. So it is noted here that it left, and `onFocus` looks at that.
+    // Where a screen says what is near, a line that came in the same list in the same moment is the
+    // nearest: the one issue that is left when "4 more" goes.
+    if (line && !list && nearest) {
+      const its = shown.find(({ id }) => id === line.list)?.keys ?? []
+      const left = line.next.filter((key) => its.includes(key))
+      line.next = [...left, ...its.filter((key) => !left.includes(key)), ...line.next.filter((key) => !its.includes(key))]
+    }
     const isMeant = line !== null && !line.hasFocus && (isNowhere() || document.activeElement?.closest(HANGS) != null)
     if (line && list) {
       at.current = { ...line, list: list.id, next: after(shown, line.key, nearest), hasLeft: line.hasLeft === true || (isMeant && list.id !== line.list), isGone: false }

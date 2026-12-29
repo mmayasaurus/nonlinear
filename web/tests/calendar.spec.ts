@@ -655,24 +655,60 @@ test('while some are chosen, a press at the side chooses too, on the box and on 
   expect(await page.evaluate(() => window.plan.opened)).toEqual([])
 })
 
-test('what is dropped from another window moves nothing here', async ({ page }) => {
-  await open(page)
-  await drag(page, inMonth(page, 'TST-36'), page.getByRole('heading', { name: 'December 2026' }))
-  await page.evaluate(async () => {
-    const over = document.querySelector('[data-day="2027-01-06"]')
+/** An issue comes down on a day from another window. */
+const dropFromOutside = (page: Page, id: string, on: string) =>
+  page.evaluate(async ({ id, on }) => {
+    const over = document.querySelector(`[data-day="${on}"]`)
     const box = over?.getBoundingClientRect()
     if (!over || !box) return
     const dataTransfer = new DataTransfer()
-    dataTransfer.setData('nonlinear-issue', 'TST-99')
+    dataTransfer.setData('nonlinear-issue', id)
     const at = { bubbles: true, cancelable: true, dataTransfer, clientX: box.x + 20, clientY: box.y + 20 }
     for (const type of ['dragenter', 'dragover', 'drop']) {
       over.dispatchEvent(new DragEvent(type, at))
       await new Promise(requestAnimationFrame)
     }
-  })
-  await expect(page.locator('.calendar-day[data-aimed]')).toHaveCount(0)
-  await page.evaluate(() => new Promise((done) => setTimeout(done, 100)))
-  expect(await sent(page)).toEqual([])
+  }, { id, on })
+
+test('what is dropped from another window moves nothing here', async ({ page }) => {
+  await open(page)
+  // Whatever was dragged onto nothing before, one or several, this very issue too.
+  for (const id of ['TST-36', 'TST-13']) await inMonth(page, id).click({ modifiers: ['Meta'] })
+  await drag(page, inMonth(page, 'TST-36'), page.getByRole('heading', { name: 'December 2026' }))
+  await inMonth(page, 'TST-36').focus()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('toolbar')).toHaveCount(0)
+  for (const id of ['TST-36', 'TST-99']) await dropFromOutside(page, id, '2027-01-06')
+  // What comes down is read a moment later. This one of our own comes after it, so all is known by then.
+  await drag(page, inMonth(page, 'TST-17'), day(page, '2027-01-08'))
+  await expect(day(page, '2027-01-08').locator('[data-issue="TST-17"]')).toBeVisible()
+  expect(await sent(page)).toEqual([['TST-17 due_on 2027-01-08']])
+})
+
+test('what was picked up by the keyboard and put back is forgotten too', async ({ page }) => {
+  await open(page)
+  await inMonth(page, 'TST-36').focus()
+  await pickUp(page, '2027-01-04')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.calendar[data-dragging]')).toHaveCount(0)
+  await dropFromOutside(page, 'TST-36', '2027-01-06')
+  await drag(page, inMonth(page, 'TST-17'), day(page, '2027-01-08'))
+  await expect(day(page, '2027-01-08').locator('[data-issue="TST-17"]')).toBeVisible()
+  expect(await sent(page)).toEqual([['TST-17 due_on 2027-01-08']])
+})
+
+test('an issue that went while it was held, and was let go over nothing, is forgotten too', async ({ page }) => {
+  await open(page, { finished: 'none' })
+  await hold(page, inMonth(page, 'TST-36'), page.getByRole('heading', { name: 'December 2026' }))
+  await agent(page, 'TST-36', 'status', DONE)
+  await expect(inMonth(page, 'TST-36')).toHaveCount(0)
+  await page.mouse.up()
+  await page.mouse.move(300, 300, { steps: 3 })
+  await dropFromOutside(page, 'TST-36', '2027-01-06')
+  await drag(page, inMonth(page, 'TST-17'), day(page, '2027-01-08'))
+  await expect(day(page, '2027-01-08').locator('[data-issue="TST-17"]')).toBeVisible()
+  // Else it would say that this one was finished meanwhile.
+  await expect(message(page)).not.toContainText('TST-36')
 })
 
 test('if nothing moves, nobody says that 0 issues are due', async ({ page }) => {
@@ -832,6 +868,48 @@ test('in the first picture each day has the lines that it has afterwards', async
   expect(first?.length).toBeGreaterThan(5)
   expect(first).toEqual(now)
 })
+
+test('the button for what is beside a small week goes with the focus on it: “Today” has it then', async ({ page }) => {
+  await page.setViewportSize(small)
+  await open(page, { zoom: 'week' })
+  await page.getByRole('button', { name: '11 late or without a date' }).focus()
+  await page.evaluate(() => { window.plan.give({ rows: window.plan.rows.filter(({ due_on }) => due_on !== null && due_on > '2026-12-26') }) })
+  await expect(page.getByRole('button', { name: /late or without a date$/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Today' })).toBeFocused()
+})
+
+test('“6 more” beside the month goes with the focus on it: an issue without a date has it then', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: '6 more without a date, show all' }).focus()
+  await rowsWith(page, { without: ['TST-43', 'TST-44', 'TST-45', 'TST-46', 'TST-47', 'TST-48'] })
+  await expect(page.getByRole('button', { name: /without a date, show all$/ })).toHaveCount(0)
+  await expect(loose(page).getByRole('row').first()).toBeFocused()
+})
+
+for (const isOpen of [false, true]) {
+  test(`“4 more” becomes one issue ${isOpen ? 'while its list is open' : 'with the focus on it'}: that issue has the focus then`, async ({ page }) => {
+    await page.setViewportSize(small)
+    await open(page)
+    const more = page.getByRole('button', { name: '4 more on Wednesday, December 30, show all' })
+    await more.focus()
+    if (isOpen) {
+      await more.click()
+      await expect(page.getByRole('menu')).toBeVisible()
+    }
+    await rowsWith(page, { without: ['TST-34', 'TST-9', 'TST-33'] })
+    await expect(more).toHaveCount(0)
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await expect(day(page, '2026-12-30').locator('[data-issue="TST-37"]')).toBeFocused()
+  })
+}
+
+for (const [region, from, said] of [['en-US', '2026-12-20', 'December 20 to 26'], ['en-AT', '2026-12-21', 'December 21 to 27'], ['en-EG', '2026-12-26', 'December 26 to January 1']] as const) {
+  test(`in ${region} the week of today is ${said}`, async ({ page }) => {
+    await open(page, { region, zoom: 'week' })
+    await expect(page.locator('[data-day]').first()).toHaveAttribute('data-day', from)
+    await expect(page.getByRole('heading', { level: 2 })).toHaveText(said)
+  })
+}
 
 for (const { theme, mode } of palettes) {
   test(`${theme}, ${mode}: the month, what is chosen and the day to pick can be read`, async ({ page }) => {

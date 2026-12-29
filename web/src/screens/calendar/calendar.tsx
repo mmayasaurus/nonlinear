@@ -104,6 +104,7 @@ export function Calendar(props: CalendarProps) {
   const { locale } = useLocale()
   const begins = props.begins ?? weekBegins(locale)
   const place = useRef<HTMLDivElement>(null)
+  const todayButton = useRef<HTMLButtonElement>(null)
   const weeksBox = useRef<HTMLDivElement>(null)
   const [ownZoom, setOwnZoom] = useState<CalendarZoom>('month')
   const zoom = props.zoom ?? ownZoom
@@ -229,9 +230,19 @@ export function Calendar(props: CalendarProps) {
   // ---------- Moving them ----------
 
   const [said, setSaid] = useState({ text: '', at: 0 })
-  /** What is dragged now. It isn't forgotten when the drag ends: an issue that goes from the page
-      meanwhile ends it early, and what is let go after that has to be named. */
+  /** What is dragged now. It is forgotten when the drag ends, wherever that is. Only an issue that
+      goes from the page meanwhile ends it early for React Aria, while the pointer still holds it.
+      What is let go after that has to be named, so it is kept until the pointer or a key says that
+      nothing is held any more. */
   const taken = useRef<Held>(null)
+  const isByPointer = useRef(false)
+  const letGo = useRef<AbortController>(null)
+  useEffect(() => () => { letGo.current?.abort() }, [])
+  const forget = () => {
+    letGo.current?.abort()
+    taken.current = null
+    isByPointer.current = false
+  }
   const [isDragging, setIsDragging] = useState(false)
   const [dating, setDating] = useState<Dating | null>(null)
   const [asking, setAsking] = useState<(Held & { move: Move }) | null>(null)
@@ -283,11 +294,19 @@ export function Calendar(props: CalendarProps) {
   }
   const dragging: Dragging = {
     onTake: ([id]) => {
+      letGo.current?.abort()
       taken.current = id === undefined ? null : together(id)
       setIsDragging(true)
     },
     onEnd: () => {
       setIsDragging(false)
+      if (!isByPointer.current || !taken.current) {
+        forget()
+        return
+      }
+      // While the system drags, the page hears of no pointer and no key.
+      letGo.current = new AbortController()
+      for (const over of ['pointermove', 'pointerdown', 'keydown']) window.addEventListener(over, forget, { capture: true, signal: letGo.current.signal })
     },
     countOf: ([id]) => (id === undefined ? 0 : (together(id)?.rows.length ?? 0)),
     isHeld: isDragging,
@@ -295,7 +314,7 @@ export function Calendar(props: CalendarProps) {
   }
   const drop = (day: string | null, ids: Promise<string[]>) => {
     const { current } = taken
-    taken.current = null
+    forget()
     if (!current) return
     ids.then(
       (dropped) => {
@@ -407,18 +426,22 @@ export function Calendar(props: CalendarProps) {
             step={zoom}
             onTurn={(by) => { turnTo(isWeek ? later(from, { weeks: by }) : later(month, { months: by })) }}
             onToday={() => { setTurned(null) }}
+            today={todayButton}
           >
             <span className="calendar-zoom"><Segments label="How much shows at once" choices={zooms} value={zoom} onChange={props.onZoom ?? setOwnZoom} /></span>
             {isWeek && isNarrow && (besides > 0 || isSideOpen) && (
-              <span className="calendar-besides">
-                <Button size="small" aria-expanded={isSideOpen} onPress={() => { setIsSideOpen(!isSideOpen) }}>
-                  {besides} late or without a date
-                </Button>
-              </span>
+              <Besides count={besides} isOpen={isSideOpen} onOpenChange={setIsSideOpen} returnTo={() => todayButton.current} />
             )}
           </Turner>
         )}
-            <div className="calendar-place issues-place" ref={place} onKeyDown={onDate}>
+            <div
+              className="calendar-place issues-place"
+              ref={place}
+              onKeyDown={onDate}
+              // Before React Aria hears of it. If something came down somewhere, that was before.
+              onDragStartCapture={() => { isByPointer.current = true }}
+              onDragEndCapture={forget}
+            >
               {isEmpty ? (
                 <div className="issues-empty">
                   {rows.length === 0 ? empty : (
@@ -481,7 +504,7 @@ export function Calendar(props: CalendarProps) {
                         {week.days.map((one) => (
                           <Day
                             key={one.day}
-                            {...{ one, today, known, chosen, list, onOpen }}
+                            {...{ one, today, known, chosen, list, onOpen, returnTo }}
                             isFar={!one.day.startsWith(month.slice(0, 7))}
                             isFirst={one.day === from}
                             late={countLate(late, one.day)}
@@ -578,6 +601,24 @@ export function Calendar(props: CalendarProps) {
         )}
       </div>
     </ClaimQuestion>
+  )
+}
+
+/** In a small week: how many issues stand beside it, and whether they show. Agents can take away all
+    that it counts while it has the focus. */
+function Besides({ count, isOpen, onOpenChange, returnTo }: {
+  count: number
+  isOpen: boolean
+  onOpenChange: (isOpen: boolean) => void
+  returnTo: () => HTMLElement | null
+}) {
+  const box = useGoesAway<HTMLSpanElement>(returnTo)
+  return (
+    <span className="calendar-besides" ref={box}>
+      <Button size="small" aria-expanded={isOpen} onPress={() => { onOpenChange(!isOpen) }}>
+        {count} late or without a date
+      </Button>
+    </span>
   )
 }
 

@@ -510,10 +510,14 @@
       outline-offset: 6px;
     }
   }
-  .calendar-loose > .button {
+  .calendar-all-loose {
     flex: none;
+    display: flex;
     align-self: flex-start;
-    padding: 0;
+
+    .button {
+      padding: 0;
+    }
   }
   .calendar-cards-around {
     flex: 0 1 auto;

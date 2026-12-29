@@ -3,7 +3,7 @@ import { daysTo, later } from '../../parts/days.ts'
 import { madeUp } from '../../gallery/made-up.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { Group } from '../issues/arrange.ts'
-import { byDay, monthShown, SHOWN } from './by-day.ts'
+import { byDay, monthShown, SHOWN, weekShown } from './by-day.ts'
 
 const [like] = madeUp
 if (!like) throw new Error('There is no made-up issue.')
@@ -86,4 +86,9 @@ test('it doesn’t change what it is given', () => {
   const rows = Object.freeze([issue('TST-2', '2026-12-28'), issue('TST-1', '2026-12-28')]) as unknown as IssueRow[]
   byDay([group(rows)], '2026-12-28', 1, 1)
   expect(ids(rows)).toEqual(['TST-2', 'TST-1'])
+})
+
+test('a week begins as in the region, over the end of the year and where the clocks change too', () => {
+  expect((['sun', 'mon', 'sat'] as const).map((begins) => weekShown('2027-01-01', begins))).toEqual(['2026-12-27', '2026-12-28', '2026-12-26'])
+  expect((['sun', 'mon', 'sat'] as const).map((begins) => weekShown('2026-03-29', begins))).toEqual(['2026-03-29', '2026-03-23', '2026-03-28'])
 })

@@ -1,10 +1,11 @@
-import { useMemo, useState, type FocusEvent } from 'react'
+import { useMemo, useRef, useState, type FocusEvent } from 'react'
 import { GridList, GridListItem, type Selection } from 'react-aria-components/GridList'
 import { ListLayout, Virtualizer } from 'react-aria-components/Virtualizer'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
 import { daysTo } from '../../parts/days.ts'
 import { Field } from '../../parts/field.tsx'
+import { useGoesAway } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { TickBox } from '../../parts/tick.tsx'
@@ -40,8 +41,9 @@ export function Side({ late, loose, looseCount, found, typed, onType, onAll, dra
   const word = typed.trim()
   const taking = useTaking('Without a date', dragging.isHeld, onNoDate)
   const [isWriting, setIsWriting] = useState(false)
+  const around = useRef<HTMLElement>(null)
   return (
-    <aside className="calendar-side" aria-label="Late, and without a date">
+    <aside className="calendar-side" ref={around} aria-label="Late, and without a date">
       {late.length > 0 && (
         <>
           <h3 className="calendar-side-head">Late <span>{late.length}</span></h3>
@@ -76,15 +78,26 @@ export function Side({ late, loose, looseCount, found, typed, onType, onAll, dra
       {word !== '' && found === 0 && looseCount > 0 && <p className="calendar-side-note">None of them has “<Words>{word}</Words>” in it.</p>}
       <Cards {...props} label={`Without a date, ${counted(looseCount)}`} rows={loose} words={word} dragging={dragging} />
       {found > loose.length && (
-        <Button look="text" size="small" onPress={onAll} label={`${String(found - loose.length)} more without a date, show all`}>
-          {found - loose.length} more
-        </Button>
+        <AllLoose count={found - loose.length} onAll={onAll} returnTo={() => around.current?.querySelector<HTMLElement>('.calendar-loose [data-issue]') ?? null} />
       )}
       <p className="calendar-side-note">
         Drag one onto a day, or choose it, press <Keys press={['D']} /> and say when.
       </p>
       </div>
     </aside>
+  )
+}
+
+/** "6 more". An agent can take away what it counts while it has the focus: the first issue that is
+    left has it then. */
+function AllLoose({ count, onAll, returnTo }: { count: number; onAll: () => void; returnTo: () => HTMLElement | null }) {
+  const box = useGoesAway<HTMLSpanElement>(returnTo)
+  return (
+    <span className="calendar-all-loose" ref={box}>
+      <Button look="text" size="small" onPress={onAll} label={`${String(count)} more without a date, show all`}>
+        {count} more
+      </Button>
+    </span>
   )
 }
 

@@ -111,10 +111,12 @@ interface DayProps {
   /** These came down here. */
   onDrop: (ids: Promise<string[]>) => void
   onOpen: (id: string) => void
+  /** Where the focus goes if "2 more" goes while its list is open. */
+  returnTo: () => HTMLElement | null
 }
 
 /** One day of the month, with what is due on it. */
-export function Day({ one: { day, issues, more }, all, today, known, isFar, isFirst, late, isHigh, chosen, isStop, list, dragging, onDrop, onOpen }: DayProps) {
+export function Day({ one: { day, issues, more }, all, today, known, isFar, isFirst, late, isHigh, chosen, isStop, list, dragging, onDrop, onOpen, returnTo }: DayProps) {
   const dragAndDropHooks = useDragging(issues, dragging)
   const [, month = '', date = ''] = day.split('-')
   const number = Number(date)
@@ -171,7 +173,7 @@ export function Day({ one: { day, issues, more }, all, today, known, isFar, isFi
       </GridList>
       {more > 0 && (
         <span className="calendar-more" style={{ '--above': issues.length } as CSSProperties}>
-          <More day={day} name={name} more={more} isStop={isStop} known={known} onOpen={onOpen} all={all} />
+          <More {...{ day, name, more, isStop, known, onOpen, all, returnTo }} />
         </span>
       )}
       {/* Only while something is held over this day. */}
@@ -187,12 +189,12 @@ export function markOf({ status_kind, flags }: IssueRow): string {
 
 const shortMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
-function More({ day, name, more, isStop, known, onOpen, all }: Pick<DayProps, 'isStop' | 'known' | 'onOpen' | 'all'> & { day: string; name: string; more: number }) {
+function More({ day, name, more, isStop, known, onOpen, all, returnTo }: Pick<DayProps, 'isStop' | 'known' | 'onOpen' | 'all' | 'returnTo'> & { day: string; name: string; more: number }) {
   return (
     <IssuesMenu
       title={name}
       rows={all()}
-      {...{ known, onOpen }}
+      {...{ known, onOpen, returnTo }}
       side="left"
       button={
         <Button look="text" size="small" data-key={moreKey(day)} data-more label={`${String(more)} more on ${name}, show all`} excludeFromTabOrder={!isStop}>
@@ -204,12 +206,13 @@ function More({ day, name, more, isStop, known, onOpen, all }: Pick<DayProps, 'i
 }
 
 /** Issues that have no room where they belong: a press on a button shows them all. */
-export function IssuesMenu({ title, rows, known, onOpen, button, side = 'bottom start' }: {
+export function IssuesMenu({ title, rows, known, onOpen, button, returnTo, side = 'bottom start' }: {
   title: string
   rows: readonly IssueRow[]
   known: Known
   onOpen: (id: string) => void
   button: ReactElement
+  returnTo?: () => HTMLElement | null
   side?: 'bottom start' | 'left'
 }) {
   const [isOpen, setIsOpen] = useState(false)
@@ -220,6 +223,7 @@ export function IssuesMenu({ title, rows, known, onOpen, button, side = 'bottom 
       width={386}
       isOpen={isOpen}
       onOpenChange={setIsOpen}
+      {...(returnTo && { returnTo })}
       head={
         <>
           <h3 className="calendar-all-title"><Words>{title}</Words></h3>
