@@ -257,7 +257,7 @@ test('what somebody finishes meanwhile can’t be put away any more', async ({ p
   await expectFocusKept(page)
 })
 
-test('the same in the list, also for one that is finished already', async ({ page }) => {
+test('the same in the list', async ({ page }) => {
   await openYours(page, 'snoozed')
   await button(page, 'Show all').click()
   await page.locator('[data-issue=TST-23]').focus()
@@ -265,15 +265,17 @@ test('the same in the list, also for one that is finished already', async ({ pag
   await expect(page.getByRole('menu')).toBeVisible()
   await others(page, 'finish', 'TST-23')
   await expect(page.getByRole('menu')).toHaveCount(0)
-  await page.locator('[data-issue=TST-23]').focus()
-  await page.keyboard.press('h')
-  await page.keyboard.press('ArrowDown')
-  await expect(page.locator('[data-issue=TST-23]')).not.toBeFocused()
-  // H did nothing, so the key right after it does what it always does.
-  await page.locator('[data-issue=TST-23]').focus()
+  await expectSent(page)
+  await expectFocusKept(page)
+})
+
+test('H does nothing to a finished issue of the list, and takes no other key with it', async ({ page }) => {
+  await openYours(page, 'snoozed')
+  await button(page, 'Show all').click()
+  await page.locator('[data-issue=TST-40]').focus()
   await page.keyboard.press('h')
   await page.keyboard.press('s')
-  await expect(page.getByRole('menu', { name: /status/i })).toBeVisible()
+  await expect(page.getByRole('menu', { name: 'Status of TST-40' })).toBeVisible()
   await expectSent(page)
 })
 
