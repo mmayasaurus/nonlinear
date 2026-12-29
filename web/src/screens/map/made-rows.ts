@@ -7,7 +7,8 @@ export function row(id: string, blocked_by: readonly string[] = [], more: Partia
   return {
     id, team: id.slice(0, id.lastIndexOf('-')), title: `Issue ${id}`, status: 3, status_kind: kind, priority: 0, type: null, area: null, project: 1,
     parent: null, labels: [], owners: [], claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, comments: 0, pulls: [],
-    pulls_in_all: 0, due_on: null, order: 1, outside: false, created_at: 1, updated_at: 1, finished_at: kind === 'done' ? 1 : null, blocked_by, ...more,
+    pulls_in_all: 0, due_on: null, order: 1, outside: false, created_by: 'owner', created_at: 1, updated_at: 1,
+    finished_at: kind === 'done' ? 1 : null, blocked_by, ...more,
   }
 }
 

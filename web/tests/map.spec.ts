@@ -208,7 +208,7 @@ test('while a line is drawn an agent finishes the other issue: nothing moves, an
 })
 
 for (const [what, more] of [
-  ['claims', { claim: { crew: 'agent-b', kind: 'work', since: 1, last_heard: 1, running_quiet: false } }],
+  ['claims', { claim: { crew: 'agent-b', kind: 'work', since: 1, last_heard: 1, running_quiet: false, ends_at: 1 } }],
   ['renames', { title: 'Another name' }],
 ] as const) {
   test(`an agent ${what} the issue that a line begins at: the line goes on and is drawn`, async ({ page }) => {

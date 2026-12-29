@@ -20,11 +20,13 @@ function issue(id: string, kind: string, priority: number, title: string, blocke
   return {
     id, team: id.slice(0, 3), title, status: team?.statuses.find((one) => one.kind === kind)?.id ?? 3, status_kind: kind, priority, type: null, area: null,
     project: 1, parent: null, labels: [], owners: [], claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, comments: 0, pulls: [],
-    pulls_in_all: 0, due_on: null, order: number, outside: false, created_at: at('2026-12-01') + number, updated_at: at(today), finished_at: null,
-    starts_on: null, blocked_by, ...more,
+    pulls_in_all: 0, due_on: null, order: number, outside: false, created_by: 'owner',
+    created_at: at('2026-12-01') + number, updated_at: at(today), finished_at: null, starts_on: null, blocked_by, ...more,
   }
 }
-const has = (crew: string) => ({ claim: { crew, kind: 'work', since: at(today), last_heard: at(today), running_quiet: false } })
+const has = (crew: string) => ({
+  claim: { crew, kind: 'work', since: at(today), last_heard: at(today), running_quiet: false, ends_at: at(today) + 3_600_000 },
+})
 
 export const linkedRows: LinkedRow[] = [
   issue('TST-21', 'progress', 2, 'Bring issues over from another tracker', [], { flags: ['stuck'], starts_on: '2026-12-16', due_on: '2026-12-24', ...has('agent-c') }),
