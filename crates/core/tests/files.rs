@@ -1928,8 +1928,8 @@ fn a_letter_further_on_or_one_that_shows_nothing_excuses_no_joiner() {
         let message = invalid(b.store.attach(&owner_ctx(), &id, name, &sha));
         assert!(message.contains("invisible"), "{name:?}: {message}");
     }
-    // A brief has no rule for names to fall back on.
+    // A brief marks both: the joiner that nothing needs, and what only looks like a gap.
     seed(&b, "UPDATE issues SET description = 'a\u{200d}\u{3164}'");
     let text = brief(&b, &id);
-    assert!(text.contains("> a\u{fffd}\u{3164}"), "{text}");
+    assert!(text.contains("> a\u{fffd}\u{fffd}"), "{text}");
 }
