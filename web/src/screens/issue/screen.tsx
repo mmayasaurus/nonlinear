@@ -18,7 +18,7 @@ import { copyLater } from '../copying.ts'
 import { doingNow } from '../crew/words.ts'
 import { toIssue, useIssueFiles } from '../files/live.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
-import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
+import { useIsBuilt, useKept } from '../shell/around.ts'
 import { useGo } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
@@ -229,8 +229,6 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
     const { id: number, version } = await onTheirWay(store).addOne(file, toIssue(id))
     return { id: number, version }
   }
-
-  useScreenKeys(() => 'page', (does) => does === 'undo' && undoing.undoLast(id))
 
   const canShowFile = isBuilt('/issue/:issue/file/:file')
   const at = { issue: id }

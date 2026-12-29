@@ -41,7 +41,9 @@ export function Shell(props: ShellProps) {
   return (
     <Broke as="window" name="Nonlinear">
       <Router>
-        <Window {...props} />
+        <UndoingProvider>
+          <Window {...props} />
+        </UndoingProvider>
       </Router>
     </Broke>
   )
@@ -263,11 +265,16 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   // ---- Keys ----
 
   const keys = useRef<ScreenKeys>(undefined)
+  const undoing = useUndoing()
   const [open, setOpen] = useState<string>()
   const newWindow = useCallback((to: string) => store.call({ window: { new_window: { address: to } } }), [store])
   useOwnKeys({ ...go, newWindow })
   const press = (does: Does) => {
     if (keys.current?.act(does) === true) return true
+    // The message may have gone, or the change may still be on its way.
+    if (does === 'undo' && shown.to === 'screen' && !isOver && !isAlone) {
+      return undoing.undoLast(shown.at.issue)
+    }
     if (does === 'back' && isSettings && !isOver && !isAlone) {
       const active = document.activeElement
       if (active instanceof Element && main.current?.contains(active) === true && active.closest(WRITING) !== null) {
@@ -336,7 +343,6 @@ function Window({ lines, copy: madeUp }: ShellProps) {
 
   return (
     <LinksProvider openLink={openLink} issue={issue}>
-      <UndoingProvider>
       <Around value={around}>
         <div className="window">
           <div className="unseen skip">
@@ -408,7 +414,6 @@ function Window({ lines, copy: madeUp }: ShellProps) {
         })}
       </Around>
       <FilesFromBefore />
-      </UndoingProvider>
       <NameChanged />
       <Toasts>
         <NotSaved />

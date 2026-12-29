@@ -2,9 +2,8 @@ import { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { toast } from '../../parts/toast.tsx'
 import { useBasics, useRows } from '../../store/hooks.tsx'
 import { useNewIssues } from '../new/live.tsx'
-import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
+import { useIsBuilt, useKept } from '../shell/around.ts'
 import { useAddress, useGo, useWords } from '../shell/router.tsx'
-import { useUndoing } from '../shell/undoing.tsx'
 import { hitChoices, MOST, type Found, type HitChoice } from './hits.ts'
 import { leadsTo, placeOfHit } from './leads.ts'
 import { useLook } from './look.ts'
@@ -28,9 +27,6 @@ export function LiveSearch() {
   const { crew } = useBasics()
   const newIssues = useNewIssues()
   const { typed, asked, onType, flush } = useTyped()
-  const { undoLast } = useUndoing()
-  // Only beside the line to type in: there ⌘Z takes back what was typed.
-  useScreenKeys(() => 'page', (does) => does === 'undo' && undoLast())
 
   const words = asked.trim()
   // One more than there is room for says that there are more.
