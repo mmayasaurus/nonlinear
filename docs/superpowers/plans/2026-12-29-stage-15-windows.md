@@ -69,7 +69,7 @@ A search for Unix and Mac calls finds 130 of our 484 Rust files: 36 of 232 outsi
 |---|---|---|---|
 | Folders for data and accounts | `wire/src/server_file.rs`, `core/src/{home,room,sizes}.rs`, `server/src/programs.rs` | `%USERPROFILE%\AppData\Local\Nonlinear Data` and `…\Nonlinear Accounts`. Not `…\Nonlinear`: the installer puts the program there | 2 |
 | Which file is which, second names, same disk | 14 files, such as `core/src/{home,room,go_back}.rs`, `server/src/{copies,watch}.rs`, `non/src/from_where.rs` | Volume and a 128-bit number (`FileIdInfo`). 64 bits aren't enough on a Dev Drive | 2 |
-| Who may read | 20 files with `mode(0o700)`, `0o600` and the like | One access list on the data folder. What is made inside inherits it | 2 |
+| Who may read | 20 files with `mode(0o700)`, `0o600` and the like | An access list on the data folder, which what is made inside inherits, and one on each folder and file beside it | 2 |
 | Names safe from a power cut | Seven places that open a folder to sync it | See "Where a mistake loses work" | 2, 3 |
 | Moves that never write over anything, two things that change places | `core/src/{go_back,backup_let_go}.rs`, `server/src/settings_file.rs`, `app/src/link.rs` | `MoveFileExW`, `ReplaceFileW`, and a note beside the folders | 3, 4 |
 | Room on the disk, a clock that knows sleep, files that are only in a cloud | `core/src/{room,clock,backup_let_go}.rs` | `GetDiskFreeSpaceExW`, `QueryUnbiasedInterruptTime`, `FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS` | 3 |
@@ -86,7 +86,7 @@ A search for Unix and Mac calls finds 130 of our 484 Rust files: 36 of 232 outsi
 
 ### One place for each difference
 
-- **`crates/win`** (new): only for Windows, and empty everywhere else. The one crate besides the app that may use `unsafe` (`deny` in its own `Cargo.toml`, `allow` at the top of its one file, a `SAFETY:` line at each call). 
+- **`crates/win`** (new): only for Windows, and empty everywhere else. The one crate besides the app that may use `unsafe`, and only where neither Rust's library nor a package here has a safe way: `deny` in its own `Cargo.toml`, `allow` at the top of its one file, a `SAFETY:` line at each call, safe functions to the outside. All others keep the workspace's `forbid`. Task 2 writes this exception into `AGENTS.md`, in the commit that makes the crate.
 - **`wire/src/places.rs`** (new): folders, which file it is, who may read, names.
 - **`core/src/swap.rs`** (new): moves and swaps. **`server/src/proc_group.rs`** (new): programs and how they end. **`non/src/os.rs`** (new): what `non` asks of the system.
 - **`server/src/safe.rs`, `downloaded.rs`:** stay, with a part for Windows.
@@ -98,12 +98,13 @@ Nothing else imports `std::os::unix`, `std::os::windows`, `nix`, `rustix`, `objc
 
 1. **A file that is saved.** As today: a new file beside it, written and synced, then put in its place. After a power cut the old or the new name is there, by NTFS' log. Whether the *newest* save can be undone is said nowhere. So `sync_folder` opens the folder with write access and `FILE_FLAG_BACKUP_SEMANTICS` and syncs it, if Task 1 shows that Windows takes that, and does nothing otherwise.
 2. **Two folders that change places** (going back). Windows has no call for it, its old way with transactions may go, and a folder can't be moved while anything in it is open. So:
-   - A lock file beside both folders is taken, and a note `.going-back-<name>.json` is written there and synced: the names of the data folder and the copy, the name to wait under, and the identity of the original and of the copy (the disk and the 128-bit number, `FileIdentity`). It has names only and no paths, and only this person may write it.
+   - A lock file beside both folders is taken, and a note `.going-back-<name>.json` is written there and synced: the names of the data folder and the copy, the name to wait under, and the identity of the original and of the copy (the disk and the 128-bit number, `FileIdentity`). It has names only and no paths, and only this person may write it. It gets its name by a move with `MOVEFILE_WRITE_THROUGH`, which comes back once it is on the disk, so no folder has to be synced for it.
    - Store and data folder are closed. The data folder gets the waiting name, then the copy gets its place, both with `MOVEFILE_WRITE_THROUGH`. Then the note goes, and `go_back.rs` goes on as on the Mac.
    - If a move is refused, say because of a virus scanner, it is tried again for ten seconds, or as long as is set. If the second one still fails, the first one is taken back, and everything is as it was.
    - Each start looks for that note before it opens or makes anything. With no data folder there, it puts the copy in its place if the note fits, and otherwise the original. **The note fits** if all of this is so: every name in it lies right beside the data folder and is no link; what waits has the identity that the note gives the original; what stands under the copy's name has the identity of the copy; and the copy passes the checks that going back made before. If not even the original is there under the identity of the note, nothing is moved, and the start says what it found. After a crash nobody knows more than the disk says, so all of it stands in the note, and a forged one can't bring in a folder from elsewhere.
+   - **A start doesn't count on the note.** The name to wait under is always `.waiting-<ending>`. With no data folder and no note that can be read, the start looks for such a folder before it makes one. If there is just one, and it is no link, belongs to this person and has a database, it is the original and gets its place back. Otherwise nothing is made or moved, and the start says what it found. Only where nothing waits does an empty data folder begin.
 3. **One owner of the data folder.** `nonlinear.lock` is opened with `read(true).append(true)`. The lock is on the bytes, and whoever only asks which file it is reads none. After a hard stop Windows lets go of it a little later, so the second that `lock_soon` waits stays. Windows can't lock a folder. For the folder of an account it is a file `<name>.lock` beside it; on the Mac and Linux it stays the folder.
-4. **Who may read.** The data folder gets an access list of its own: this person and `SYSTEM`, nobody else, nothing inherited from above. Keys of other services go to Credential Manager, only for the finished app and only in the account's own home. Written with `persistence = local`, or a company's network may carry them to other PCs. A key longer than 2,560 bytes is refused with a sentence.
+4. **Who may read.** The data folder gets an access list of its own: this person and `SYSTEM`, nobody else, nothing inherited from above. **What lies beside it inherits nothing from it,** so it gets the same list in the moment in which it is made: the copy that going back prepares, the note and the lock of a swap, the folders of accounts, backups on a second disk. A disk that has no such lists (exFAT) can't keep anybody out: the page says so before a backup goes there. Keys of other services go to Credential Manager, only for the finished app and only in the account's own home. Written with `persistence = local`, or a company's network may carry them to other PCs. A key longer than 2,560 bytes is refused with a sentence.
 5. **Ending a program.** A check of an AI program and `git` start inside a job that ends with us. **`gh` is never ended on Windows:** only a hard end is possible there, and its sign-in can be lost by that. As today, no second one starts until it is gone. `non run` stays there as the parent. Its program is tied to it by a job, but what that program starts lives on, as on the Mac.
 
 ### Hooks without a shell
@@ -165,12 +166,12 @@ Task 1. **G** is GitHub's computer, **PC** the owner's.
 | | Question | If not |
 |---|---|---|
 | 1 | **G:** Do `core`, `server` and `non` build, and do 200 programs claim one issue within 20 minutes? Is there a `python3` in its Bash? | More parts; `python` instead |
-| 2 | **G:** Can a folder that was opened with write access and `FILE_FLAG_BACKUP_SEMANTICS` be synced? | `sync_folder` does nothing on Windows, and the note about power cuts says so |
+| 2 | **G:** Can a folder that was opened with write access and `FILE_FLAG_BACKUP_SEMANTICS` be synced? | `sync_folder` does nothing on Windows, and its comment says so. A swap doesn't need it |
 | 3 | **PC,** scanner on: do the two moves of going back hold over 300 hard stops? How often are they refused, and for how long? | A longer wait before giving up |
 | 4 | **PC:** Does Windows ask before it opens a file with our mark? What do the mark and the file's number do on a stick with exFAT? | Without a mark no program is handed out there, and the page says why. The older number (`GetFileInformationByHandle`) |
 | 5 | **PC:** Which shell runs Codex's `commandWindows`? Does Claude Code start `non.exe` by `args`, and how long does one hook take? What does `non.exe` need of the environment (`SystemRoot`)? | The words for that shell, and by hand from `non hooks show` until then. The companion gets that one variable |
 | 6 | **G, PC:** Do ten InPrivate windows each keep a line open to the server? Does a hidden window go on? | A folder of its own for each window (`data_directory`). Microsoft's flag `disable-background-timer-throttling`, else a lock that the page holds (what Tauri names) |
-| 7 | **G:** Can a page make Windows look up a name? By `preconnect`, `dns-prefetch`, a link that a script presses, WebRTC. First without a wall, then with a proxy that leads nowhere (`proxy-server`, `proxy-bypass-list`), then with a rule for names | The strongest that held. If none does, it stands in `docs/security/windows.md`, and the owner decides |
+| 7 | **G:** Can a page make Windows look up a name? By `preconnect`, `dns-prefetch`, a link that a script presses. And WebRTC, also from a frame made just now, where our script may come too late. First without a wall, then with a proxy that leads nowhere (`proxy-server`, `proxy-bypass-list`) and WebRTC bound to it, then with a rule for names | The strongest that held. If none does, it stands in `docs/security/windows.md`, and the owner decides |
 | 8 | **G, PC:** Is the way from the page to the app shut if `IsWebMessageEnabled` is off before our page loads? | Each window begins empty, is shut, and only then gets its page |
 | 9 | **PC:** May a page in Edge take `Ctrl+K`, `Ctrl+F`, `Alt+←`? Do they reach the page in WebView2 with the browser's keys off? | `/` in Edge; the event `AcceleratorKeyPressed` in the app |
 | 10 | **G:** Does a WebView2 window open there? | `win-page` warns and stays green |
@@ -185,9 +186,9 @@ Task 1. **G** is GitHub's computer, **PC** the owner's.
 
 - **Costs nothing:** no certificate, no card, no fee.
 - **Nothing on the Mac or Linux gets weaker,** no test either.
-- **`unsafe`** only in `crates/win`, and in the app in `platform/{mac,win}.rs`, `notice_center.rs` and `trial.rs`. `rules.rs` checks the app.
+- **`unsafe`** only in `crates/win`, and in the app in `platform/{mac,win}.rs`, `notice_center.rs` and `trial.rs`. `rules.rs` checks the app, `crates/win/tests/rules.rs` the rest. `AGENTS.md` gets the exception for `win` in Task 2, and the app's new file names in Task 9.
 - **`deny.toml` gets `x86_64-pc-windows-msvc` first.** Until then no license and no hole of a Windows package is looked at. A license that isn't on the list is the owner's to allow.
-- **Every program for Windows passes `check-addresses.sh`.** The installer asks Microsoft for WebView2 if it is missing: a line in `docs/addresses.txt`.
+- **Every program for Windows passes `check-addresses.sh`.** Lines in `docs/addresses.txt` come with the code that has the address: in Task 9, for `http://tauri.localhost`, and for `https://go.microsoft.com/fwlink/p/?LinkId=2124703`, which the installer asks for WebView2 if that is missing. The installer is packed, so the script can't see that one, and the line is written by hand.
 
 ## Review Focus
 
@@ -236,15 +237,15 @@ The browser first: what could lose work or show a key lies in `wire`, `core`, `s
 
 ### Task 2: Which file, whose folder, who may read
 
-**Files:** Create: `crates/win/`, `crates/wire/src/places.rs`, `crates/wire/tests/places.rs`. Modify: `Cargo.toml`, `deny.toml`, `scripts/rust-part.sh` (the list of crates), `ci.yml` (`windows`), `crates/wire/src/{lib,server_file}.rs`, and what uses a mode or a file's number in `crates/core/src/`. Test: also `crates/core/tests/{files,home}.rs`
+**Files:** Create: `crates/win/`, `crates/win/tests/rules.rs`, `crates/wire/src/places.rs`, `crates/wire/tests/places.rs`. Modify: `AGENTS.md` (where `unsafe` may stand), `Cargo.toml`, `deny.toml`, `scripts/rust-part.sh` (the list of crates), `ci.yml` (`windows`), `crates/wire/src/{lib,server_file}.rs`, and what uses a mode or a file's number in `crates/core/src/`. Test: also `crates/core/tests/{files,home}.rs`
 
 **Interfaces. Produces** in `crates/win` (Windows only; each gives `io::Result` unless it says otherwise):
 
 ```rust
 pub struct Identity { pub volume: u64, pub id: u128, pub links: u32 }
 pub fn identity(path: &Path, follow: bool) -> Identity;             // GetFileInformationByHandleEx
-pub fn make_private(folder: &Path);                                 // this person and SYSTEM, protected, inherited by what is inside
-pub fn who_may(path: &Path) -> Vec<String>;                         // the account numbers, for tests
+pub fn make_private(path: &Path, what: Kind);                       // a folder or a file, new or there: this person and SYSTEM, protected
+pub fn who_may(path: &Path) -> (String, Vec<String>);               // the owner's account number, and of all who may open it
 pub fn home_of_the_account() -> PathBuf;                            // GetUserProfileDirectoryW, whatever USERPROFILE says
 ```
 
@@ -252,7 +253,7 @@ in `wire::places`, for every system: `everyday_folder()`, `accounts_folder()`, `
 
 **How:** The folder goes by `USERPROFILE`, as it goes by `HOME` on the Mac, so that one variable is enough for a test. A path for SQLite is `file:///C:/…`; one on a network drive without a letter SQLite refuses itself. The path of a database can have 251 characters: 260 with the end, less SQLite's `-journal`. `find_program` takes `.exe` before `.cmd`. Rust's own documentation says that its way to start a `.cmd` may go. So where only that is there, the page names the maker's own installer.
 
-- [ ] **Step 1: Write the failing tests:** `the_everyday_folder_of_each_system_is_where_it_was` (Mac and Linux as before; on Windows `Nonlinear Data`, and never where the installer puts the program); `a_second_name_of_the_lock_is_refused`; `only_this_person_may_read_the_data_folder` (by `who_may`, of the folder and of a key, a database and a backup made in it later); `the_real_folder_is_refused_however_it_is_written` (other case, `/`, `..`, a junction, a short name such as `NONLIN~1`); `a_database_opens_at_any_path` (a space, `#`, `%`, `é`, a drive letter); `a_copy_gets_a_name_that_windows_takes` (`< > : " | ? *`, characters below 32, a dot or a space at the end, `CON`, `NUL.txt`, `COM1` to `COM9`, `COM¹`, `LPT…`, in any case; a name so long that the whole path would have more than 259 characters; all others stay); `a_program_is_found_with_and_without_its_ending`; `a_saved_file_is_the_old_or_the_new_one` (200 saves with a reader, and with hard stops).
+- [ ] **Step 1: Write the failing tests:** `only_the_app_and_win_may_use_unsafe` (on every system: each other crate takes the workspace's lints, and `win` allows it in one file, with a `SAFETY:` line at each); `the_everyday_folder_of_each_system_is_where_it_was` (Mac and Linux as before; on Windows `Nonlinear Data`, and never where the installer puts the program); `a_second_name_of_the_lock_is_refused`; `only_this_person_may_read_the_data_folder` (by `who_may`, of the folder and of a key, a database and a backup made in it later); `what_lies_beside_is_as_private` (each of these, made in a folder that everybody may read; "Nonlinear before …" too, in Task 3); `the_real_folder_is_refused_however_it_is_written` (other case, `/`, `..`, a junction, a short name such as `NONLIN~1`); `a_database_opens_at_any_path` (a space, `#`, `%`, `é`, a drive letter); `a_copy_gets_a_name_that_windows_takes` (`< > : " | ? *`, characters below 32, a dot or a space at the end, `CON`, `NUL.txt`, `COM1` to `COM9`, `COM¹`, `LPT…`, in any case; a name so long that the whole path would have more than 259 characters; all others stay); `a_program_is_found_with_and_without_its_ending`; `a_saved_file_is_the_old_or_the_new_one` (200 saves with a reader, and with hard stops).
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "wire, core: one place for folders, files and who may read them"`
 
 ### Task 3: Moves, swaps, room and sleep
@@ -267,12 +268,12 @@ pub fn move_no_replace(from: &Path, to: &Path) -> Result<(), MoveError>;
 pub fn exchange_files(one: &Path, other: &Path) -> io::Result<()>;
 pub struct FolderSwap<'a> { pub data: &'a Path, pub copy: &'a Path, pub waiting: &'a Path, pub original: FileIdentity }
 pub fn exchange_folders(plan: &FolderSwap<'_>) -> io::Result<()>;   // in one step on the Mac and Linux
-pub fn finish_a_swap(data: &Path) -> Result<bool, CoreError>;       // before anything is opened, by the identities in the note. Nothing to do there
+pub fn finish_a_swap(data: &Path) -> Result<bool, CoreError>;       // first thing in `Home::open_resolved`, by the note or, without one, by what waits. Nothing to do there
 ```
 
 **How:** `exchange_files` on Windows is `ReplaceFileW` with a name for what comes out, which then gets the place of the new one. Our own handle on the new file has to be closed first. It is several steps by its page: with `HalfDone` (1177) what came out goes back at once. `SystemClock::elapsed` takes `awake` from `crates/win` and the other from `Instant` on Windows, the other way round than on a Mac. SQLite's temporary folder there is `env::temp_dir()`. `desktop.ini` and `Thumbs.db` are passed by like `.DS_Store`. `testing::built` knows `.exe`, and `stand_in` gets a small Rust program in the place of a script. `AGENTS.md` names the second read-me beside the first.
 
-- [ ] **Step 1: Write the failing tests:** `a_move_never_writes_over_anything`; `a_swap_cut_at_any_step_is_finished_or_taken_back` (before the note, after it, between the moves, after both; the copy damaged; the note from another folder; two data folders in one place); `a_note_that_doesnt_fit_moves_nothing_from_elsewhere` (the number of the original or of the copy is another one; a path or `..` in a name; a junction under the copy's name; the copy exchanged for another whole data folder); `a_refused_move_is_tried_again_and_then_all_is_as_it_was` (a file held open for one second, and for longer); the two `stopped_hard_…` of `go_back.rs` with `GO_BACK_STOPS=300`; `a_second_start_waits_for_a_killed_one` (within the second of `lock_soon`); `sleep_shows_between_the_two_clocks` (with made-up ones; the real one in Task 10); `a_file_that_is_only_in_the_cloud_isnt_read`; `the_read_me_for_windows_is_true` (it does what the text says).
+- [ ] **Step 1: Write the failing tests:** `a_move_never_writes_over_anything`; `a_swap_cut_at_any_step_is_finished_or_taken_back` (before the note, after it, between the moves, after both; the copy damaged; the note from another folder; two data folders in one place); `a_start_never_makes_an_empty_folder_while_one_waits` (the disk laid out as a power cut could leave it: the note whole, half written, empty or gone, at each point of the two moves; two that wait; a link; somebody else's); `a_note_that_doesnt_fit_moves_nothing_from_elsewhere` (the number of the original or of the copy is another one; a path or `..` in a name; a junction under the copy's name; the copy exchanged for another whole data folder); `a_refused_move_is_tried_again_and_then_all_is_as_it_was` (a file held open for one second, and for longer); the two `stopped_hard_…` of `go_back.rs` with `GO_BACK_STOPS=300`; `a_second_start_waits_for_a_killed_one` (within the second of `lock_soon`); `sleep_shows_between_the_two_clocks` (with made-up ones; the real one in Task 10); `a_file_that_is_only_in_the_cloud_isnt_read`; `the_read_me_for_windows_is_true` (it does what the text says).
 - [ ] **Step 2: Run, implement, run,** with all of `core`, `carrier` and `carry-kit` on three systems. **Commit.** `git commit -m "core: pass on Windows, and go back safely there"`
 
 ### Task 4: Programs, worktrees, settings of others
@@ -299,13 +300,13 @@ pub fn finish_a_swap(data: &Path) -> Result<bool, CoreError>;       // before an
 
 ### Task 6: `non`, hooks and the proofs. The first try
 
-**Files:** Create: `crates/non/src/os.rs`, `crates/non/tests/windows.rs`. Modify: `crates/{non,proof}/Cargo.toml`, `crates/non/src/{run,follow,from_where,once,output,save,hooks,args}.rs`, `crates/wire/src/hooks.rs`, `crates/server/src/hooks.rs`, `try.yml`. Test: also `crates/non/tests/{run,hook,mcp,attaching}.rs`, `crates/proof/tests/{claims_race,crash,restore}.rs`
+**Files:** Create: `crates/non/src/os.rs`, `crates/non/tests/windows.rs`. Modify: `crates/{non,proof}/Cargo.toml`, `crates/non/src/{run,follow,from_where,once,output,save,hooks,args}.rs`, `crates/wire/src/{hooks,shell}.rs`, `crates/server/src/hooks.rs`, `try.yml`. Test: also `crates/non/tests/{run,hook,mcp,attaching}.rs`, `crates/proof/tests/{claims_race,crash,restore}.rs`
 
 **Interfaces. Produces:** in `crates/win`: `Watched::find(pid) -> Option<Watched>`, `Watched::has_ended_within(Duration) -> bool`, `tie(child: &Child) -> io::Result<Tie>` (ends the child with us, and lets its own children go), `path_of(file) -> io::Result<PathBuf>`, `stdout_to_stderr() -> io::Result<File>`, `leave_ctrl_c_to_the_program()`. In `non::os`: `run(Command, …) -> u8`, `start_apart(…)`, `path_of_open_file`, `for_a_protocol`. In `wire::hooks`: `hook_entry(program, non, home) -> Value` beside `hook_command`, and `is_ours(program, entry: &Value) -> bool`. `non hook` takes `--home`.
 
-**How:** The companion starts with `DETACHED_PROCESS` and `CREATE_NEW_PROCESS_GROUP`, and with the temporary folder as its own. It holds a handle to the program, so another one with the same number is never taken for it. `for_a_shell` stays: a path in single quotes means the same in Git Bash and PowerShell, unless there is a `'` in it, and for that `non` on Windows writes `''`.
+**How:** The companion starts with `DETACHED_PROCESS` and `CREATE_NEW_PROCESS_GROUP`, and with the temporary folder as its own. It holds a handle to the program, so another one with the same number is never taken for it. **A word for a shell** has to mean the same in Git Bash and in PowerShell, because Claude Code has both. In single quotes it does, until there is a `'` in it, or a `’`, which PowerShell takes for one: each shell has its own way for that. So `for_a_shell` on Windows puts such a word into double quotes. Those mean the same in both, unless there is also a `$`, a backquote, any double quote, a `!`, a `\\` or a `\` at the end. Then `non` prints the line once for each shell, with its name. `commandWindows` is written for the one shell that Task 1 found.
 
-- [ ] **Step 1: Write the failing tests:** `non_run_gives_back_the_programs_own_code` (paid keys taken out; Ctrl-C reaches the program and not `non`); `the_companion_hears_the_end` (within 2 seconds, also after a hard one, and after `non.exe` itself was ended); `what_the_program_started_lives_on`; `nothing_from_the_data_folder_goes_out` (by a junction, by `\\?\`, by a short name; `\\.\pipe\…` and `CON` are refused and never waited for); `only_the_protocol_is_on_the_output`; `a_hook_starts_without_a_shell` (a path with a space and one with `'`; exit code 0 with the server gone); `only_our_own_entries_are_taken_out` (both forms); `of_many_who_claim_an_issue_at_once_one_gets_it` with 200 real programs.
+- [ ] **Step 1: Write the failing tests:** `non_run_gives_back_the_programs_own_code` (paid keys taken out; Ctrl-C reaches the program and not `non`); `the_companion_hears_the_end` (within 2 seconds, also after a hard one, and after `non.exe` itself was ended); `what_the_program_started_lives_on`; `nothing_from_the_data_folder_goes_out` (by a junction, by `\\?\`, by a short name; `\\.\pipe\…` and `CON` are refused and never waited for); `only_the_protocol_is_on_the_output`; `a_hook_starts_without_a_shell` (a path with a space and one with `'`; exit code 0 with the server gone); `both_shells_read_the_word_that_was_meant` (through the real ones and back: `O'Neil`, `O’Neil`, a space, `$x`, a backquote, `\\server\a`, `C:\a b\`); `only_our_own_entries_are_taken_out` (both forms); `of_many_who_claim_an_issue_at_once_one_gets_it` with 200 real programs.
 - [ ] **Step 2: Run, implement, run** `cargo test --workspace --exclude nonlinear-app --locked` on three systems. **Commit.** `git commit -m "non, proof: work and prove it on Windows"`
 - [ ] **Step 3 (owner), after Task 7:** the file from `windows-pack`, a folder for tests, and the board in Edge for about an hour: claim, answer, back up, go back. An agent on that PC claims an issue with `non.exe`.
 
@@ -322,14 +323,14 @@ pub fn finish_a_swap(data: &Path) -> Result<bool, CoreError>;       // before an
 
 ### Task 8: Every test on Windows
 
-**Files:** Modify: `.github/workflows/{ci,try}.yml`, `scripts/{rust-part,check-addresses,test-guards}.sh`, `docs/addresses.txt`
+**Files:** Modify: `.github/workflows/{ci,try}.yml`, `scripts/{rust-part,check-addresses,test-guards}.sh`
 
 - [ ] **Step 1: Write the failing checks:** `rust-part.sh --check` knows the jobs for Windows; an `.exe` with an address that isn't listed fails, and a program is found with `.exe` and without.
 - [ ] **Step 2: Implement.** The scripts stay in Bash: a step with `shell: bash` runs in the one that comes with Git for Windows. **Push a `try/` branch:** all is green and within its time. If a pull request waits longer than today for its last job, `look-windows` moves to `main`. **Commit.** `git commit -m "ci: run the Rust tests on Windows, too"`
 
 ### Task 9: The app
 
-**Files:** Create: `crates/app/src/platform/{mod,win}.rs`, `crates/app/src/{win_notices,win_path}.rs`, `crates/app/src/sign_in/{claude,codex,antigravity,github}.ps1`, `crates/app/icons/icon.ico`, `scripts/build-windows.sh`. Move: `crates/app/src/mac.rs` to `platform/mac.rs`. Modify: `crates/app/{Cargo.toml,build.rs,whole.rs,tauri.conf.json}`, `crates/app/src/{app,bundle,desk,given,leaving,link,login,menu,note,notices,outside,problem,reasons,saved,trial,turn,windows}.rs`, `scripts/{make-icons.py,test-app-builds.sh}`, `ci.yml`. Test: `crates/app/tests/{rules,whole,tries}.rs`
+**Files:** Create: `crates/app/src/platform/{mod,win}.rs`, `crates/app/src/{win_notices,win_path}.rs`, `crates/app/src/sign_in/{claude,codex,antigravity,github}.ps1`, `crates/app/icons/icon.ico`, `scripts/build-windows.sh`. Move: `crates/app/src/mac.rs` to `platform/mac.rs`. Modify: `crates/app/{Cargo.toml,build.rs,whole.rs,tauri.conf.json}`, `crates/app/src/{app,bundle,desk,given,leaving,link,login,menu,note,notices,outside,problem,reasons,saved,trial,turn,windows}.rs`, `scripts/{make-icons.py,test-app-builds.sh}`, `docs/addresses.txt`, `AGENTS.md`, `ci.yml`. Test: `crates/app/tests/{rules,whole,tries}.rs`
 
 **Interfaces. Produces:** `platform` with the fifteen public functions of today's `mac.rs`, by the same names; `win_notices::Toasts: Center`; `win_path::{look, add, take_out}` with `Link` as `link.rs` has it; `key_script` gives `givenPlatform` too.
 
@@ -338,7 +339,7 @@ pub fn finish_a_swap(data: &Path) -> Result<bool, CoreError>;       // before an
 | Part | On Windows |
 |---|---|
 | Where our own pages are | `http://tauri.localhost/` instead of `tauri://localhost/`: `OWN` in `windows.rs` |
-| The walls | Our pages load only from `127.0.0.1`: `WebResourceRequested` on everything, with the filter that also hears frames, answers all else with a no. Names: what Task 1 showed. The bridge: `IsWebMessageEnabled` and `AreHostObjectsAllowed` off, before our page loads. WebRTC goes by our own script, as on the Mac. Flags may go at any time, so a try holds each one, and the log says if one is missing |
+| The walls | `WebResourceRequested` on everything, with the filter that also hears frames. Two hosts go through, compared whole: `127.0.0.1` for the board, and `tauri.localhost` for our own pages, which Tauri answers itself. All else gets a no. Names: what Task 1 showed. The bridge: `IsWebMessageEnabled` and `AreHostObjectsAllowed` off, before our page loads. WebRTC has two walls, as on the Mac: our script in every frame, and one outside of the page: `force-webrtc-ip-handling-policy=disable_non_proxied_udp`, with the proxy that leads nowhere. Flags may go at any time, so a try holds each one, and the log says if one is missing |
 | A hidden window | `background_throttling` does nothing there. What Task 1 showed. Own flags have to repeat the three that Tauri sets |
 | Leaving | The X asks the page, as on the Mac, and the app stays in the tray. At shutdown Windows asks with `WM_QUERYENDSESSION`, which Tauri doesn't pass on. So the app listens itself, and says no while something isn't saved, and why. After five seconds Windows shows that to the owner, who can shut down anyway |
 | Notices | WinRT by the `windows` crate, with our identifier. The installer makes the entry in the Start menu that they need. They are taken away again by their name |
@@ -354,7 +355,7 @@ pub fn finish_a_swap(data: &Path) -> Result<bool, CoreError>;       // before an
 
 `icon.ico` comes from `cargo tauri icon`, which `make-icons.py` calls. `whole.rs` asks for `non-x86_64-pc-windows-msvc.exe`. The build looks for `C:\Users\` in what it made.
 
-- [ ] **Step 1: Write the failing tests:** `rules.rs` on three systems (`windows_are_made_in_one_place_and_each_has_what_it_needs`, `no_page_can_call_the_app`, and `only_three_files_talk_to_the_mac_itself` with its twin for Windows); every try that the job `page` names, in WebView2; `a_hidden_window_goes_on`; `ten_windows_each_hear_a_change`; `uninstalling_leaves_the_data` (also with "Delete the application data" ticked, and after an update); `an_app_without_non_isnt_built`; `the_path_gets_one_entry_and_loses_only_ours` (on a made-up registry key); `each_reason_for_windows_has_steps_for_file_explorer`; `a_folder_that_cant_be_recycled_stays`.
+- [ ] **Step 1: Write the failing tests:** `rules.rs` on three systems (`windows_are_made_in_one_place_and_each_has_what_it_needs`, `no_page_can_call_the_app`, and `only_three_files_talk_to_the_mac_itself` with its twin for Windows); every try that the job `page` names, in WebView2, and of those `a_page_cant_call_another_computer` (WebRTC) twice more, without our script and without the flag; `our_own_pages_open_behind_the_wall` (and `tauri.localhost.example.org` gets a no); `a_hidden_window_goes_on`; `ten_windows_each_hear_a_change`; `uninstalling_leaves_the_data` (also with "Delete the application data" ticked, and after an update); `an_app_without_non_isnt_built`; `the_path_gets_one_entry_and_loses_only_ours` (on a made-up registry key); `each_reason_for_windows_has_steps_for_file_explorer`; `a_folder_that_cant_be_recycled_stays`.
 - [ ] **Step 2: Run, implement, run,** the tries on GitHub and on the PC. **Commit** in at least four steps: the move of `mac.rs` alone, the window and its walls, what surrounds it, the installer. `git commit -m "app: the window on Windows"`
 
 ### Task 10: Prove it, attack it, use it
@@ -362,7 +363,7 @@ pub fn finish_a_swap(data: &Path) -> Result<bool, CoreError>;       // before an
 **Files:** Create: `docs/security/windows.md`, `docs/notes/windows-results.md`
 
 - [ ] **Step 1: The long proofs on Windows:** `HARD_STOPS=500 CHANCE=2` for `cut_off every_start`, `GO_BACK_STOPS=300` for `go_back`, the ignored ones of `nonlinear-proof`, and once more on the PC with its scanner on.
-- [ ] **Step 2: The attack,** by a fresh agent on a test copy: as a second person on the same PC, read the key or the database; get the window's key out by `fetch`, a socket, `preconnect`, a name, WebRTC or the bridge; write outside a folder by `CON`, `C:foo`, `name:stream` or a junction; leave something running after a check; forge the note of a swap, so that the next start puts a wrong folder in place. Each finding: a failing test, the mend, the same attack again.
+- [ ] **Step 2: The attack,** by a fresh agent on a test copy: as a second person on the same PC, read the key, the database or anything beside the data folder; get the window's key out by `fetch`, a socket, `preconnect`, a name, WebRTC or the bridge; write outside a folder by `CON`, `C:foo`, `name:stream` or a junction; leave something running after a check; forge the note of a swap, so that the next start puts a wrong folder in place. Each finding: a failing test, the mend, the same attack again.
 - [ ] **Step 3 (owner): On the PC, about two hours.** Ticked once seen.
   - [ ] **First start:** download it. "Windows protected your PC", "More info", "Run anyway". Then one window.
   - [ ] **Window and tray:** make an issue, press X, start it again from the Start menu: the same window, and no second one. Quit in the tray, start it, the issue is there.
@@ -415,7 +416,7 @@ Official pages, or the published source of the version in our `Cargo.lock`. `L/`
 | `MOVEFILE_WRITE_THROUGH` comes back once it is on the disk | New | `W/api/winbase/nf-winbase-movefileexw` |
 | `ReplaceFileW` keeps what was there under a name, so hooks can be written | **No** | `W/api/winbase/nf-winbase-replacefilew` |
 | NTFS mends its names by a log. Syncing a folder | Yes; not said | `L/windows-server/storage/file-server/ntfs-overview`, `W/api/fileapi/nf-fileapi-flushfilebuffers` |
-| An access list can be shut against what is above, and be inherited below | Yes | `W/secauthz/security-information`, `W/secauthz/ace-inheritance-rules` |
+| An access list can be shut against what is above, be inherited below, and be there from the first moment | Yes | `W/secauthz/security-information`, `W/secauthz/ace-inheritance-rules`, `W/api/fileapi/nf-fileapi-createdirectoryw` |
 | Names that Windows forbids, `COM¹` too; 260 characters for a path | Yes | `W/fileio/naming-a-file`, `/maximum-file-path-limitation` |
 | SQLite: `/C:/`; no network share in an address; the temporary folder; no WAL over a network | Yes | `sqlite.org/uri.html`, `/tempfiles.html`, `/wal.html` |
 | SQLite's files can't be moved while they are open | New | the source of SQLite 3.54.1 (`winOpen`) |
@@ -427,6 +428,7 @@ Official pages, or the published source of the version in our `Cargo.lock`. `L/`
 | `CREATE_NO_WINDOW` counts for nothing beside `DETACHED_PROCESS` | **No** | `W/procthread/process-creation-flags` |
 | A gentle signal reaches only the same console; shutting down is told only to services | **No** | `L/windows/console/generateconsolectrlevent`, `/handlerroutine` |
 | `GetDiskFreeSpaceExW`, `GetDriveTypeW`, `GetFinalPathNameByHandleW`, `GetUserProfileDirectoryW`, `GetUserDefaultGeoName`, `GetTimeFormatEx`, `GetLastInputInfo` do what the tasks say | Yes | their pages under `W/api/` |
+| PowerShell: `''` in single quotes, and `‘ ’ “ ”` count as quotes. Bash: no `'` in single quotes | New | `L/powershell/module/microsoft.powershell.core/about/about_quoting_rules`, `gnu.org/software/bash/manual`, "Single Quotes" |
 | Lost changes are told | Yes | `W/api/winbase/nf-winbase-readdirectorychangesw`, the source of `notify` 9.0.1 |
 | Claude Code: `args` starts without a shell; `Bash` and `PowerShell`; `%USERPROFILE%\.claude` | **No** | `code.claude.com/docs/en/hooks`, `/settings` |
 | Codex: `%USERPROFILE%\.codex\hooks.json`, `commandWindows`, `Bash`. The shell: not said | Yes; not said | `learn.chatgpt.com/docs/hooks` |
@@ -434,7 +436,8 @@ Official pages, or the published source of the version in our `Cargo.lock`. `L/`
 | `browser_accelerator_keys`, `set_overlay_icon`; no title at the tray; `http://tauri.localhost` | Yes | the same |
 | `Ctrl+K` and `Alt+←` are Edge's. May a page take them | Yes; not said | `support.microsoft.com`, "Keyboard shortcuts in Microsoft Edge" |
 | `IsWebMessageEnabled` counts from the next page on; which keys of the browser go off | Yes | `L/microsoft-edge/webview2/reference/win32/icorewebview2settings`, `…settings3` |
-| Flags aren't for finished apps. Those for a proxy are on the list, one for names isn't | New | `L/microsoft-edge/webview2/concepts/webview-features-flags` |
+| Flags aren't for finished apps. Those for a proxy are on the list, one for names or WebRTC isn't | New | `L/microsoft-edge/webview2/concepts/webview-features-flags`. The one for WebRTC: Chromium's `content_switches.cc` |
+| Our script runs at each navigation of a page or a frame. In a frame just made | Yes; not said | `L/microsoft-edge/webview2/reference/win32/icorewebview2` |
 | Tauri doesn't pass on `WM_QUERYENDSESSION`; Windows waits five seconds | **No** | the source of `tao` 0.38.0; `W/shutdown/wm-queryendsession` |
 | Tauri's installer puts the program into `%LOCALAPPDATA%\Nonlinear`, and can clear `%LOCALAPPDATA%\<identifier>` | **No** | the source of `tauri-bundler` 2.11.1 (`installer.nsi`) |
 | It makes the entry that notices need; the Recycle Bin has a flag | Yes | the same; `W/shell/enable-desktop-toast-with-appusermodelid`, `W/api/shobjidl_core/nf-shobjidl_core-ifileoperation-setoperationflags` |
