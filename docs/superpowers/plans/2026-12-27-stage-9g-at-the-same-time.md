@@ -70,7 +70,7 @@ Money and rights are always in sight. The first choice is in bold.
 
 | Setting | Choices | Its sentence | Where | Task |
 |---|---|---|---|---|
-| Live bundles | **20 a second for all together** / any number | "More uses more of the day's allowance." | People, folded | 2 |
+| Live bundles | **20 a second for all together** / any number / No limit | "More uses more of the day's allowance." | People, folded | 2 |
 | One person's live day | **5 percent of the day** / any number / No end | "One person can then use up your day." | At the person, folded | 2 |
 | Hold back what looks like a key while it is typed | **Yes** / No | "A key is then at the others before you have finished it." | Behind the faces, in sight | 2 |
 | Work live in this | **Yes** / No, then changes go as in 9f's Task 7b | "What you type is at the others at once. Only what looks like a key waits." | At the first letter typed while others are there, then behind the faces, in sight | 2, 5 |
