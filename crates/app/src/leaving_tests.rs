@@ -34,9 +34,14 @@ fn the_script_asks_with_an_event_and_takes_no_words_from_anybody() {
         (How::Stayed, "stayed"),
         (How::Last, "last"),
     ] {
-        let script = script(how);
-        assert!(script.contains("'nonlinear:leaving'"), "{script}");
-        assert!(script.ends_with(&format!(")(\"{word}\")")), "{script}");
+        for closing in [false, true] {
+            let script = script(how, closing);
+            assert!(script.contains("'nonlinear:leaving'"), "{script}");
+            assert!(
+                script.ends_with(&format!(")(\"{word}\", {closing})")),
+                "{script}"
+            );
+        }
     }
 }
 

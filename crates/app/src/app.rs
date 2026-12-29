@@ -635,7 +635,7 @@ impl Nonlinear {
                 Some(Said::Done) => continue,
                 Some(Said::NeedsYou) => {}
                 Some(Said::Saving) | None => {
-                    let _ = window.eval(leaving::script(How::Stayed));
+                    let _ = window.eval(leaving::script(How::Stayed, false));
                 }
             }
             let _ = self.bring_into_sight(&window);
@@ -669,7 +669,7 @@ impl Nonlinear {
                 let needs = leaving::all(answers.values().copied()) == All::NeedsYou;
                 for (label, answer) in &answers {
                     if let Some(window) = me.app.get_webview_window(label) {
-                        let _ = window.eval(leaving::script(How::Stayed));
+                        let _ = window.eval(leaving::script(How::Stayed, false));
                         if *answer == Some(Said::NeedsYou)
                             || (!needs && *answer != Some(Said::Done))
                         {
@@ -710,7 +710,7 @@ impl Nonlinear {
                     continue;
                 }
                 let (said, label) = (Arc::clone(&said), label.clone());
-                let _ = window.eval_with_callback(leaving::script(how), move |answer| {
+                let _ = window.eval_with_callback(leaving::script(how, false), move |answer| {
                     if let Some(answer) = read(&answer) {
                         lock(&said).insert(label.clone(), answer);
                     }
@@ -1004,7 +1004,7 @@ impl Nonlinear {
             .map(|(label, window)| {
                 let me = Arc::clone(self);
                 let may_be_silent = silent.contains(&label);
-                let ask = async move { me.ask_the_page(&label).await };
+                let ask = async move { me.ask_the_page(&label, true).await };
                 ((window, may_be_silent), ask)
             })
             .collect();
@@ -1017,10 +1017,8 @@ impl Nonlinear {
             };
             // It may be hidden, and nobody would know that something is in it.
             me.on_main(move |me| {
-                if goes {
-                    let _ = window.destroy();
-                } else {
-                    let _ = window.eval(leaving::script(How::Stayed));
+                if !goes || window.destroy().is_err() {
+                    let _ = window.eval(leaving::script(How::Stayed, true));
                     let _ = me.bring_into_sight(&window);
                 }
             });
@@ -1142,7 +1140,7 @@ impl Nonlinear {
         } else if lock(&self.asked).insert(label.to_owned()) {
             let (me, label) = (Arc::clone(self), label.to_owned());
             tauri::async_runtime::spawn(async move {
-                let left = me.ask_the_page(&label).await;
+                let left = me.ask_the_page(&label, false).await;
                 Nonlinear::of(&me.app).on_main(move |me| me.has_answered(&label, &left, hides));
             });
         }
@@ -1150,7 +1148,7 @@ impl Nonlinear {
 
     /// Asks a page whether its window may go, and again until it is done, needs somebody, or
     /// took too long.
-    async fn ask_the_page(self: &Arc<Self>, label: &str) -> Left {
+    async fn ask_the_page(self: &Arc<Self>, label: &str, closing: bool) -> Left {
         let (say, mut said) = tokio::sync::mpsc::unbounded_channel::<String>();
         let until = tokio::time::Instant::now() + leaving::LONGEST;
         let mut how = How::Begin;
@@ -1159,7 +1157,7 @@ impl Nonlinear {
             let (say, of) = (say.clone(), label.to_owned());
             self.on_main(move |me| {
                 if let Some(window) = me.app.get_webview_window(&of) {
-                    let script = leaving::script(how);
+                    let script = leaving::script(how, closing);
                     let _ = window.eval_with_callback(script, move |answer| {
                         let _ = say.send(answer);
                     });
@@ -1205,7 +1203,7 @@ impl Nonlinear {
                 let _ = self.bring_into_sight(&window);
             }
             Left::TooLong => {
-                let _ = window.eval(leaving::script(How::Stayed));
+                let _ = window.eval(leaving::script(How::Stayed, false));
                 let _ = self.bring_into_sight(&window);
             }
             Left::Silent => {}

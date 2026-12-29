@@ -57,15 +57,15 @@ pub enum Said {
     NeedsYou,
 }
 
-/// The script that asks a page.
-pub fn script(how: How) -> String {
+/// Only a window of the stopped server is held from its last answer until it closes.
+pub fn script(how: How, closing: bool) -> String {
     let how = match how {
         How::Begin => "begin",
         How::Ask => "ask",
         How::Stayed => "stayed",
         How::Last => "last",
     };
-    format!("({})({})", ASKS.trim_end(), json!(how))
+    format!("({})({}, {closing})", ASKS.trim_end(), json!(how))
 }
 
 /// What a page said, from the JSON that the web view gives. Nothing if it can't be read.

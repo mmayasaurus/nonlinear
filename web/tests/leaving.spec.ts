@@ -13,8 +13,8 @@ test.use({ issues: 5 })
 
 /** The function that the app runs in a page: see crates/app/src/leaving.rs. */
 const asks = readFileSync(join(import.meta.dirname, '../../crates/app/src/leaving.js'), 'utf8').trim()
-const asked = (page: Page, how: 'begin' | 'ask' | 'stayed' | 'last') =>
-  page.evaluate<string>(`(${asks})(${JSON.stringify(how)})`)
+const asked = (page: Page, how: 'begin' | 'ask' | 'stayed' | 'last', closing = false) =>
+  page.evaluate<string>(`(${asks})(${JSON.stringify(how)}, ${JSON.stringify(closing)})`)
 
 /** The bench has finished the first one long ago, so nobody works on it any more. */
 const free = 'TST-3'
@@ -54,6 +54,26 @@ test('a window with nothing unsaved may go, and a page without a store has nothi
   expect(await asked(page, 'begin')).toBe('done')
   const empty = await page.context().newPage()
   expect(await empty.evaluate<string>(`(${asks})("begin")`)).toBe('none')
+})
+
+test('after the last answer when going back, no letter can arrive before the window goes', async ({ openWindow }) => {
+  const page = await openWindow({ shows: 'dev' })
+  await here(page)
+  const field = page.getByRole('textbox', { name: 'A comment' })
+  await field.focus()
+  expect(await asked(page, 'begin')).toBe('done')
+  await expect(field).toBeFocused()
+  for (const how of ['begin', 'ask'] as const) {
+    await field.focus()
+    expect(await asked(page, how, true)).toBe('done')
+    await page.keyboard.type('late')
+    // If the answer took too long to arrive, the window stays and takes letters again.
+    await asked(page, 'stayed', true)
+    await expect(field).toHaveValue('')
+  }
+  await field.focus()
+  await page.keyboard.type('here')
+  await expect(field).toHaveValue('here')
 })
 
 test('what is on its way gets there in its order while the app waits, and then the window may go', async ({ nonlinear, openWindow }) => {
