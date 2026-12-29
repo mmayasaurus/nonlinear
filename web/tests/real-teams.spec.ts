@@ -503,6 +503,122 @@ test.describe('the shared brain', () => {
   })
 })
 
+test.describe('⌘Z after something that can’t be taken back', () => {
+  const said = (page: Page) => message(page, 'It wasn’t taken back.')
+  const line = (page: Page, issue: string) => page.locator(`[data-issue="${issue}"]`)
+  const priorityOf = async (nonlinear: Nonlinear, issue: string) => (await nonlinear.call({ view: { id: issue } })).priority
+  const toList = async (page: Page) => {
+    const back = button(page, 'Back to app')
+    if (await back.count() > 0) await back.click()
+    await page.getByRole('link', { name: 'All issues' }).first().click()
+    await expect(heading(page, 'All issues')).toBeVisible()
+  }
+  const undo = async (page: Page) => {
+    await expect(page.locator('.dialog-frame')).toHaveCount(0)
+    // Keys rest for a moment after something took the place of something else.
+    await page.waitForTimeout(500)
+    await page.locator('main').focus()
+    await page.keyboard.press('Meta+z')
+  }
+  const inSettings = async (page: Page, name: string) => {
+    await button(page, 'Test, go to another team').click()
+    await away(page)
+    await inMenu(page, 'Settings of this team').click()
+    await page.getByRole('link', { name, exact: true }).click()
+  }
+  const things: [string, string, (page: Page, nonlinear: Nonlinear, issue: string) => Promise<void>][] = [
+    ['a comment', 'A comment on TST-1 was added last. What is new can’t be taken back. Put it in the trash instead.', async (page, nonlinear, issue) => {
+      await line(page, issue).focus()
+      await page.keyboard.press('Enter')
+      await field(page, 'Comment').fill('The vat is warm.')
+      await page.keyboard.press('Meta+Enter')
+      await expect.poll(async () => (await nonlinear.call({ view: { id: issue } })).comments.length).toBe(1)
+      await toList(page)
+    }],
+    ['a label', 'A new label was added last. What is new can’t be taken back. Put it in the trash instead.', async (page, nonlinear) => {
+      await inSettings(page, 'Labels')
+      await button(page, 'Add a label').first().click()
+      await page.locator('.dialog-frame').getByRole('textbox').first().fill('Wool')
+      await page.keyboard.press('Enter')
+      await expect.poll(async () => (await basics(nonlinear)).labels.map(({ name }) => name)).toContain('Wool')
+      await toList(page)
+    }],
+    ['a status', 'A new status was added last. What is new can’t be taken back. Hide it instead.', async (page, nonlinear) => {
+      await inSettings(page, 'Statuses')
+      await button(page, 'Add a status').click()
+      await field(page, 'Name').fill('Drying')
+      await page.locator('.choice-line').filter({ hasText: 'In review' }).click()
+      await button(page, 'Add it').click()
+      await expect.poll(async () => (await basics(nonlinear)).teams[0]?.statuses.map(({ name }) => name)).toContain('Drying')
+      await toList(page)
+    }],
+    ['a team', 'A new team was added last. What is new can’t be taken back. Put it in the trash instead.', async (page, nonlinear) => {
+      await button(page, 'Test, go to another team').click()
+      await away(page)
+      await inMenu(page, 'Add a team').click()
+      await field(page, 'What is it called?').fill('Garden')
+      await page.keyboard.press('Enter')
+      await expect.poll(async () => (await basics(nonlinear)).teams.length).toBe(2)
+      await expect(page).toHaveURL(/\/team\/(?!TST)[A-Z]+\/issues/)
+    }],
+    ['a project', 'A new project was added last. What is new can’t be taken back. Put it in the trash instead.', async (page, nonlinear) => {
+      await page.getByRole('link', { name: 'Add a project' }).click()
+      await field(page, 'Name').fill('Garden')
+      await page.keyboard.press('Enter')
+      await expect.poll(async () => (await basics(nonlinear)).projects.map(({ name }) => name)).toContain('Garden')
+      await toList(page)
+    }],
+    ['an answer', 'Your answer to question 2 came last. It can’t be taken back, because an agent went on from there. Leave a comment if something else is right.', async (page, nonlinear, issue) => {
+      const agent = await nonlinear.asAgent('agent-a')
+      const ask = await agent.call({ ask: { issue, question: 'Blue or green?', choices: ['Blue', 'Green'], pick: 'Blue', reason: null, meanwhile: null } })
+      expect(ask).toBe(2)
+      await page.getByRole('link', { name: /^Waiting on you/ }).click()
+      await page.getByRole('option', { name: /Blue or green/ }).click()
+      await away(page)
+      await page.getByRole('region', { name: 'What is open' }).getByRole('button', { name: /^Green/ }).click()
+      await expect.poll(async () => (await nonlinear.call({ view: { id: issue } })).asks[0]?.answer).toBe('Green')
+      await toList(page)
+    }],
+    ['a notice that was closed', 'You closed a notice last. There is nothing to take back.', async (page, nonlinear) => {
+      await page.getByRole('link', { name: /^Waiting on you/ }).click()
+      await button(page, 'Close it for now').click()
+      await expect.poll(() => nonlinear.call('ask_list')).toEqual([])
+      await toList(page)
+    }],
+  ]
+  for (const [what, words, make] of things) {
+    test(`${what}: it says so once, and the change before it stays`, async ({ nonlinear, openWindow }) => {
+      const issue = await file(nonlinear.call, 'Dye the wool')
+      const page = await openWindow({ path: '/team/TST/issues', mayComplain: true })
+      await expect(line(page, issue)).toBeVisible()
+      await page.waitForTimeout(500)
+      await line(page, issue).focus()
+      await page.keyboard.press('p')
+      await away(page)
+      await page.locator('.pop').getByRole('menuitemradio', { name: 'High' }).click()
+      await expect.poll(() => priorityOf(nonlinear, issue)).toBe(2)
+      await make(page, nonlinear, issue)
+      await undo(page)
+      await expect(said(page)).toContainText(words)
+      expect(await priorityOf(nonlinear, issue)).toBe(2)
+      // Said once. The next one goes on to the change before.
+      await undo(page)
+      await expect.poll(() => priorityOf(nonlinear, issue)).toBe(0)
+    })
+  }
+
+  test('a change of another window before it stays too', async ({ nonlinear, openWindow }) => {
+    const issue = await file(nonlinear.call, 'Dye the wool')
+    await nonlinear.call({ edit: [{ what: { issue }, changes: [{ field: 'priority', from: 0, to: 2 }] }] })
+    const page = await openWindow({ path: '/team/TST/issues', mayComplain: true })
+    await expect(line(page, issue)).toBeVisible()
+    await things[1]?.[2](page, nonlinear, issue)
+    await undo(page)
+    await expect(said(page)).toContainText('A new label was added last.')
+    expect(await priorityOf(nonlinear, issue)).toBe(2)
+  })
+})
+
 test.describe('Waiting on you', () => {
   const list = (page: Page) => page.getByRole('listbox', { name: 'What waits for you' })
   const opened = (page: Page) => page.getByRole('region', { name: 'What is open' })

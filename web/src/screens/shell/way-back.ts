@@ -1,0 +1,98 @@
+import { callName, type ChangeName } from '../../store/calls.ts'
+import { nameOfChange } from '../../store/named.ts'
+import { insideOf } from '../../store/ops.ts'
+import type { SharedBasics } from '../../store/store.ts'
+import type { Op } from '../../wire/Op.ts'
+import { CLOSED } from '../waiting/sort.ts'
+
+// What ⌘Z does after each change that this window sends. The core has the same in `undo_rules.rs`,
+// and `tells.test.ts` compares them.
+
+/** Why a change can't be taken back. */
+interface NoWay {
+  /** After what it is called: "A new label was added last." */
+  last: string
+  why: string
+  /** What somebody can do instead. Nothing, as long as no page of this window can do that. */
+  instead?: string
+}
+
+const isNew = (instead?: string): NoWay => ({ last: 'was added last.', why: 'What is new can’t be taken back.', ...(instead !== undefined && { instead }) })
+const wentOn = (instead: string): NoWay => ({ last: 'came last.', why: 'It can’t be taken back, because an agent went on from there.', instead })
+const isGone: NoWay = { last: 'came last.', why: 'It can’t be taken back.' }
+
+/** `goes back`: the core takes it back. `passed over`: ⌘Z is no way to it, and goes on to the change
+    before. A setting is set back where it was set, and the rest are calls of agents. A call that
+    is missing here doesn't compile. */
+export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' | NoWay>> = {
+  edit: 'goes back',
+  edit_issue: 'goes back',
+  relate: 'goes back',
+  unrelate: 'goes back',
+  stuck: 'goes back',
+  create: 'goes back',
+  file_issue: 'goes back',
+  place: 'goes back',
+  move_to_team: 'goes back',
+  join_labels: 'goes back',
+  trash: 'goes back',
+  put_back: 'goes back',
+  call_owner: 'goes back',
+  rename_crew: 'goes back',
+  rename_account: 'goes back',
+  move_crew: 'goes back',
+  undo: 'goes back',
+
+  comment: isNew('Put it in the trash instead.'),
+  learn: isNew('Put it in the trash instead.'),
+  add_team: isNew('Put it in the trash instead.'),
+  add_project: isNew('Put it in the trash instead.'),
+  add_label_to_team: isNew('Put it in the trash instead.'),
+  add_status: isNew('Hide it instead.'),
+  attach: isNew(),
+  resolve: isNew(),
+  add_crew: isNew(),
+  add_account: isNew(),
+
+  answer: wentOn('Leave a comment if something else is right.'),
+  reject_report: wentOn('Answer its question.'),
+  check: wentOn('Give the issue another status instead.'),
+  mark_done: wentOn('Give the issue another status instead.'),
+  end_claim: wentOn('Give the issue to somebody instead.'),
+  remove_account: isGone,
+  empty_trash: isGone,
+
+  set_pref: 'passed over',
+  set_draft: 'passed over',
+  set_second_backup_folder: 'passed over',
+  ask_about_folders: 'passed over',
+  answer_name_folder: 'passed over',
+  change_hooks: 'passed over',
+  sign_on: 'passed over',
+  sign_off: 'passed over',
+  claim: 'passed over',
+  unclaim: 'passed over',
+  handoff: 'passed over',
+  prove: 'passed over',
+  ask: 'passed over',
+  ask_answered: 'passed over',
+  done: 'passed over',
+}
+
+const noWay = (op: Op): NoWay | undefined => {
+  const way = (waysBack as Readonly<Record<string, (typeof waysBack)[ChangeName] | undefined>>)[callName(op)]
+  return typeof way === 'object' ? way : undefined
+}
+
+/** `none`: it can't be taken back, and `saysNoWayBack` has the words. */
+export const wayBack = (op: Op): 'none' | undefined => (noWay(op) ? 'none' : undefined)
+
+/** What ⌘Z says of a change that can't be taken back. */
+export function saysNoWayBack(op: Op, basics: SharedBasics | undefined, calledNow?: (id: string) => string): string | undefined {
+  const way = noWay(op)
+  if (!way) return undefined
+  // Nobody went on from a notice of Nonlinear's own.
+  if (insideOf(op)['answer'] === CLOSED) return 'You closed a notice last. There is nothing to take back.'
+  const { last, why, instead } = way
+  return [basics && `${nameOfChange(op, basics, calledNow)} ${last}`, why, instead].filter((one) => one !== undefined).join(' ')
+}

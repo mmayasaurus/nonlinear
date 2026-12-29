@@ -6,10 +6,10 @@ import { toast } from '../../parts/toast.tsx'
 import { Refused } from '../../store/carrier.ts'
 import { useBasics, useNotNow, useStore } from '../../store/hooks.tsx'
 import type { Store } from '../../store/store.ts'
-import { nameOfChange } from '../../store/named.ts'
 import { words } from '../../store/words.ts'
 import type { ChangedSince } from '../../wire/ChangedSince.ts'
 import type { Op } from '../../wire/Op.ts'
+import { saysNoWayBack, wayBack } from './way-back.ts'
 import { UndoChanged } from '../history/undo-changed.tsx'
 import { counted } from '../said/said.ts'
 
@@ -29,9 +29,6 @@ export interface Undoing {
   /** Tells of such a change as soon as it is sent. ⌘Z then waits for its answer, and doesn't take
       back the one before it. `answer` fails if the server says no. */
   sent: (answer: Promise<unknown>) => void
-  /** The same for something new, such as a line of the shared brain. That can't be taken back. So
-      ⌘Z says that once, and doesn't take back the change before it in its place. */
-  isNew: (answer: Promise<unknown>, op: Op) => void
   /** For ⌘Z once no message with an "Undo" is there any more: takes back the last change that was
       made in this window, then the one before it. Says whether there was one. `here`: the only
       issue that shows. If that change was about others, it is asked first. */
@@ -68,8 +65,10 @@ function sinceIn(why: unknown, event: number, data: number): Since | undefined {
 }
 
 interface Mine {
-  /** The first event. `null`: it was something new, and can't be taken back. */
+  /** The first event. `null`: it can't be taken back, such as something new. */
   event: number | null
+  /** What was sent, if it can't be taken back. */
+  op?: Op
   issues: readonly string[]
   /** Which data that was in. */
   data: number
@@ -159,6 +158,18 @@ function takeBack(store: Store, setSince: Dispatch<SetStateAction<Asked[]>>, { e
   )
 }
 
+/** Says once that the last change can't be taken back. The changes before it stay as they are, and
+    the next ⌘Z goes on with them. */
+function saysNo(store: Store, last: Mine) {
+  const says = ({ event, op }: Mine) => (event === null && op ? saysNoWayBack(op, store.basics(), store.calledNow) : undefined)
+  const why = says(last)
+  // Several files, say: nobody has to read the same words for each of them.
+  const other = mine.findLast((one) => one.data === last.data && says(one) !== why)
+  const since = other ? mine.indexOf(other) : -1
+  forget((one) => one.data === last.data && mine.indexOf(one) > since)
+  toast({ text: 'It wasn’t taken back.', ...(why !== undefined && { note: why }), wrong: true })
+}
+
 export function UndoingProvider({ children }: { children: ReactNode }) {
   const store = useStore()
   const { crew, owner_name: owner } = useBasics()
@@ -168,6 +179,17 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
 
   // A no to an undo is said here, and never a second time.
   useLayoutEffect(() => store.showsItself(({ op, needsYou }) => needsYou && isUndo(op)), [store])
+
+  // The store knows of all that is sent here. So no screen has to tell of what can't be taken
+  // back: ⌘Z says that, and doesn't take back the change before it in its place.
+  useLayoutEffect(() => store.hears((op) => {
+    if (wayBack(op) !== 'none') return undefined
+    const data = store.whichData()
+    return {
+      sent: (answer) => { waitFor(answer, data) },
+      saved: () => { note({ event: null, issues: [], data, op }) },
+    }
+  }), [store])
 
   const send = useCallback(({ event, data, then }: Omit<Goes, 'one'>, asked?: Asked) => {
     const one = mine.find((its) => its.event === event && its.data === data)
@@ -197,8 +219,7 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
       if (!last) return false
       const { event, data, text } = last
       if (event === null) {
-        forget((one) => one === last)
-        toast({ text: 'It wasn’t taken back.', note: `${text === undefined ? '' : `${text} was added last. `}What is new can’t be taken back. Put it in the trash instead.`, wrong: true })
+        saysNo(store, last)
         return true
       }
       const issues = last.issues.map(store.calledNow)
@@ -215,11 +236,6 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
       undoLast,
       sent: (answer) => {
         waitFor(answer, store.whichData())
-      },
-      isNew: (answer, op) => {
-        const [data, about] = [store.whichData(), store.basics()]
-        waitFor(answer, data)
-        answer.then(() => { note({ event: null, issues: [], data, text: about && nameOfChange(op, about) }) }, () => undefined)
       },
       changed: (text, events, issues, more) => {
         const [first] = events

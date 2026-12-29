@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
-import { useAllDrafts, useBasics, useDrafts, useNotNow, useStore, useUnsaved } from '../../store/hooks.tsx'
+import { useAllDrafts, useBasics, useDrafts, useNotNow, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
 import type { Store } from '../../store/store.ts'
 import type { BrainPage } from '../../wire/BrainPage.ts'
 import type { FactView } from '../../wire/FactView.ts'
@@ -7,7 +7,7 @@ import type { ProjectView } from '../../wire/ProjectView.ts'
 import { Problem } from '../panes/sending.tsx'
 import { useSaidHere } from '../panes/said-here.ts'
 import { useIsBuilt } from '../shell/around.ts'
-import { useNotedEdit, useNotedField, useNotedNew } from '../shell/noted.ts'
+import { useNotedEdit, useNotedField } from '../shell/noted.ts'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { Brain, factOf } from './brain.tsx'
@@ -112,8 +112,7 @@ function Inside({ project }: { project: ProjectView }) {
   if (!shown) return <Problem>{problem}</Problem>
   return (
     <Brain
-      {...{ project, crew, hrefOf, today, off, edit, useUnsaved, useDrafts, useAllDrafts }}
-      useSend={useNotedNew}
+      {...{ project, crew, hrefOf, today, off, edit, useSend, useUnsaved, useDrafts, useAllDrafts }}
       useField={useNotedField}
       lines={shown}
       everywhere={everywhere}
