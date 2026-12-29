@@ -5,9 +5,9 @@ use std::io::Read;
 use std::path::Path;
 
 use nonlinear_wire::{
-    AskView, Attached, AttachedFile, CommentView, Hit, IssueView, ListFilter, Me, NewAsk,
-    NewHandoff, NewIssue, NextItem, Notice, Op, Place, ProjectLine, ProofFile, Reply, Saved,
-    for_a_shell, quoted, quoted_from,
+    AskView, Attached, AttachedFile, CommentView, Hit, IssueView, ListFilter, Me, NameCounts,
+    NewAsk, NewHandoff, NewIssue, NextItem, Notice, Op, Place, ProjectLine, ProofFile, Reply,
+    Saved, for_a_shell, quoted, quoted_from,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -16,13 +16,15 @@ use crate::args::{self, Asks, Command, Hooks, NotRead};
 use crate::client::{Client, ClientError, SignedIn, WAIT, home, shaped};
 use crate::edit::{number_of, was_read};
 use crate::ending::{Done, Ending, FAILED, Failed, STAND_DOWN, WORKED};
+use crate::hook::Waits;
 use crate::identity::{self, Named, Source};
+use crate::new_folder::InFile;
 use crate::output::{To, What, print};
 use crate::place;
 use crate::run::Run;
 use crate::words::{
-    SPELLING, WHO, checked, claimed, failed, finished, hint, nobody, not_saved, nothing_next,
-    open_questions, retired, summed_up, unknown, whoami, with_option,
+    READS_AFTER_A_NO, SPELLING, WHO, checked, claimed, failed, finished, hint, nobody, not_saved,
+    not_there, nothing_next, open_questions, retired, summed_up, unknown, whoami, with_option,
 };
 use crate::{from_where, input, mcp, save};
 use nonlinear_wire::{Show, size};
@@ -173,6 +175,34 @@ pub(crate) fn who(
     Ok(named)
 }
 
+/// Whether the name that a file gives counts in this place. If it doesn't, a command that needs
+/// somebody is refused, and there are words about it for one that only looks.
+fn only_reads_here(
+    client: &mut Client,
+    command: &Command,
+    place: &Place,
+    file: &InFile,
+) -> Result<Option<String>, Failed> {
+    // What was typed wasn't asked for yet. So what goes wrong here is about a look only, and
+    // leaves nothing open.
+    let of_a_look = |error| failed(error, &Command::Whoami);
+    client.sign_in(None, WAIT).map_err(of_a_look)?;
+    let why = match file.counts(client, place) {
+        Ok(NameCounts::Yes) => return Ok(None),
+        Ok(NameCounts::No) if !needs_somebody(command) => {
+            return Ok(Some(READS_AFTER_A_NO.into()));
+        }
+        Ok(says) => not_there(says, file),
+        // The server may be older than this, and not know the question. Reading goes on.
+        Err(ClientError::Refused(no)) => no.message,
+        Err(error) => return Err(of_a_look(error)),
+    };
+    if needs_somebody(command) {
+        return Err(Failed::new(format!("{why}\nSo nothing was done.")));
+    }
+    Ok(Some(format!("{why}\nSo this only reads.\n")))
+}
+
 pub(crate) fn needs_somebody(command: &Command) -> bool {
     changes(command) || is_about_me(command)
 }
@@ -202,6 +232,8 @@ pub(crate) struct Ready {
     pub(crate) show: Show,
     /// The agent's name as it was given, if the crew has it.
     name: Option<String>,
+    /// What the hooks of this run have noted while the name in a file didn't count yet.
+    waits: Option<Waits>,
 }
 
 impl Ready {
@@ -228,14 +260,23 @@ impl Ready {
         Ok(ready)
     }
 
-    /// Finds the server and the key. If the crew has nobody by a name, a command that only
-    /// looks goes on without one, and there are words about that.
+    /// Finds the server and the key. If the crew has nobody by a name, or if it doesn't count
+    /// here, a command that only looks goes on without one, and there are words about that.
     pub(crate) fn signed_in(
         command: &Command,
         mut client: Client,
         place: Place,
-        named: Option<Named>,
+        mut named: Option<Named>,
     ) -> Result<(Ready, Option<String>), Failed> {
+        let mut only_reads = None;
+        let mut waits = None;
+        if let Some(file) = named.as_ref().and_then(InFile::of) {
+            only_reads = only_reads_here(&mut client, command, &place, &file)?;
+            match only_reads {
+                Some(_) => named = None,
+                None => waits = Some(Waits::new(client.home(), &place, &file)),
+            }
+        }
         if let Some(named) = &named {
             client.inherit_number(named).map_err(Failed::new)?;
         }
@@ -243,7 +284,6 @@ impl Ready {
         let signed_in = client
             .sign_in(name, WAIT)
             .map_err(|error| failed(error, command))?;
-        let mut only_reads = None;
         if let (SignedIn::Unknown, Some(named)) = (signed_in, &named) {
             // The name of somebody who was retired is in no file any more either. That one
             // has to stop, whatever it asks for.
@@ -275,6 +315,7 @@ impl Ready {
             place,
             show: Show::new(name.as_deref()),
             name,
+            waits,
         };
         Ok((ready, only_reads))
     }
@@ -288,10 +329,18 @@ impl Ready {
     // ---- Each command ----
 
     fn carry_out(&mut self, command: &Command) -> Result<Done, Failed> {
-        self.ask_for(command).map_err(|failed| Failed {
+        let done = self.ask_for(command).map_err(|failed| Failed {
             hint: failed.hint.clone().or_else(|| hint(&failed, command)),
             ..failed
-        })
+        })?;
+        // It came on shift by its own word, and leaves by its own word. Whoever only looks isn't
+        // there by that, and the next hook still has to bring them on shift.
+        if let Some(waits) = &self.waits
+            && changes(command)
+        {
+            waits.forget();
+        }
+        Ok(done)
     }
 
     /// The same in the words that would be printed.

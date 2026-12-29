@@ -317,7 +317,7 @@ Nonlinear says what can go wrong, and the owner chooses. What gives rights or co
 | Setting | Choices | Its sentence | Where | Task |
 |---|---|---|---|---|
 | Later changes of a share | **Go, if nothing is found** / Wait for me / Go without being looked through | "Without the look-through a key in the text goes out, too." | The window "Share…", in sight | 7c, 11b |
-| A shared chat | **Can look** / Can write in it, too | "What they write there is an order for your agent, and it uses your plan." | "Share…", in sight | 13c |
+| A shared chat | **Can look** / Can write in it, too / Can also stop it and send at once | "What they write there is an order for your agent, and it uses your plan." · "They can break off what your agent is doing." | "Share…", in sight | 13c |
 | May pass it on | **No** / Yes | "Then others come in whom you didn't choose." | "Share…", in sight | 7b, 11b |
 | An agent in a room | **Everybody can talk to it** / Also give it work, for all or for some / Only I talk to it | "That uses your plan." · "It then does on your Mac what they write." | At the room, in sight | 7e |
 | What it answers others from | **What the room may see** / also what else it knows | "It could tell what it knows from elsewhere." For an agent in another app only the second is there | At the room, in sight | 7e |
@@ -538,9 +538,9 @@ The tasks stand in the order of their numbers. The order of building is in the p
 ### Task 6: Core: people, roles and rights
 **Files:** Create: `crates/core/src/{people,roles}.rs`, `people.sql`. Modify: `events.rs` (`Actor::Person(i64)`, written `person:<id>`), `crates/wire/src/phone.rs`, `issue_owners` in its table, `asks.rs`. `people.rs` is there today with another meaning ("the owner and the crew as an edit names them"): it becomes `named.rs` first. Test: `crates/core/tests/{people,roles}.rs`. **Interfaces, produces:** tables `persons(id, name, name_key UNIQUE, picture, role, own_nonlinear, made_at, paused_at, suspended_at)`, `may_ask(person_id, place, what)` with `what` as `nothing`, `answer` or `work`, `team_people(team_id, person_id, owns, PRIMARY KEY)`; `asks.to_person`, `asks.answered_by`; and `issue_owners` with `person_id`. **Today a row without `crew_id` is the owner,** and the index `one_owner_row` allows one such row for each issue. So in the same file that index is made anew for rows without `crew_id` *and* without `person_id`, a second one keeps each person once for each issue (`issue_id, person_id`, where there is a person), and a `CHECK` allows only one of the two numbers in a row. The rows from before stay as they are: owner or crew. Every place in the code that reads "no `crew_id`" as the owner asks one function from then on (Task 7b names them).
 ```rust
-pub enum Role { Admin, Member, Guest }           // somebody with a Nonlinear of their own is a guest without a team
+pub enum PersonRole { Admin, Member, Guest }           // somebody with a Nonlinear of their own is a guest without a team
 pub enum Right { Look, Comment, Change }
-pub struct Standing { pub role: Role, pub out: bool /* paused or suspended */, pub in_team: bool, pub owns_team: bool, pub made_it: bool, pub shared: Option<Right>,
+pub struct Standing { pub role: PersonRole, pub out: bool /* paused or suspended */, pub in_team: bool, pub owns_team: bool, pub made_it: bool, pub shared: Option<Right>,
                       pub passed_to_them: bool }                         // the question that is answered here was passed to this person
 pub fn may_person(standing: &Standing, ticks: &RoleTicks, op: &PhoneOp) -> Result<(), NotAllowed>;         // pure; `out` is looked at first, then one line for every `PhoneOp`
 Store::reach_of_person(&self, person: i64) -> Result<Reach, CoreError>;
@@ -648,7 +648,7 @@ the_days_measure_stops_one_person_and_nobody_else()     // 200 changes, 20 files
 - [ ] **Step 2: Run, implement, run.** **Commit:** `git commit -m "core: look through everything before it leaves, also later"`
 
 ### Task 7d: Core: how much each person gets *(first half)*
-**Files:** Create: `crates/core/src/gets.rs`, `NNNN_gets.sql`. Modify: `shares.rs`, `reach.rs`, `logs.rs`, `pages/tree.rs` (the private mark). Test: `crates/core/tests/gets.rs`. **Interfaces, produces:** tables `rules(id, tag, person_id, group_id, kind, scope, project_id, may, ends_at, made_at, ended_at)`, `only_me(what, what_id, but_picked, no_agent, at, PRIMARY KEY(what, what_id))`, `groups(id, name, fills)`, where `fills` is `by_hand`, `everybody` or `organization`, `group_people(group_id, person_id, PRIMARY KEY)`; `Right::LooksAfter`, for a project;
+**Files:** Create: `crates/core/src/gets.rs`, `NNNN_gets.sql`. Modify: `shares.rs`, `reach.rs`, `logs.rs`, `pages/tree.rs` (the private mark). Test: `crates/core/tests/gets.rs`. **Interfaces, produces:** tables `share_rules(id, tag, person_id, group_id, kind, scope, project_id, may, ends_at, made_at, ended_at)`, `only_me(what, what_id, but_picked, no_agent, at, PRIMARY KEY(what, what_id))`, `groups(id, name, fills)`, where `fills` is `by_hand`, `everybody` or `organization`, `group_people(group_id, person_id, PRIMARY KEY)`; `Right::LooksAfter`, for a project;
 ```rust
 pub struct InProject { pub project: i64, pub may: Option<Right>, pub conversations: bool }      // None: "Not this one". `conversations`: chats. The project's room comes along unless a rule for `Rooms` says "Nothing"
 pub enum Amount { OnlyWhatIPick, Projects(Vec<InProject>), Everything { may: Right, conversations: bool, but: Vec<InProject> } }      // what a page shows. It is never saved as a whole
@@ -730,7 +730,7 @@ Store::{profile(&Ctx, whose) -> Mine, set_part(&Ctx, whose, Part, Option<Value>)
 **Files:** Modify: `gets.rs`, `shares.rs`, 9e's `going.rs`, `me.rs`. Test: `crates/core/tests/who_sees.rs`. **Interfaces, consumes:** `gets`, `who_has`, `what_has`, `only_me`, `as_they_see` (Task 7d). **Produces:** `Thing::{Repository(i64), Agent(i64), Mine(Part)}`; `enum WhoSees { AsRulesSay, OnlyMe, Picked(Vec<Who>), EverybodyIShareWith, Organization }`; `Store::{who_sees(&Ctx, &Thing) -> (WhoSees, Vec<PersonSeen>), set_who_sees(&Ctx, &Thing, from: &WhoSees, to: &WhoSees) -> Result<(), Conflict>, all_that_is_seen(&Ctx) -> Vec<SeenLine>}`. **`set_who_sees` writes only `only_me` and `shares`,** and has no table of its own.
 - [ ] **Step 1: Write the failing tests:**
 ```rust
-there_is_one_rule_and_one_place()                       // the source: who sees something is asked of `gets` alone. No other function reads `rules`, `only_me` or the group of a share
+there_is_one_rule_and_one_place()                       // the source: who sees something is asked of `gets` alone. No other function reads `share_rules`, `only_me` or the group of a share
 from_the_thing_and_from_the_person_say_the_same()       // proptest, 5 people, all kinds: set at one end, read at the other
 at_first_others_see_name_username_and_picture()         // goes through every `Part`, and a new one is "Only me" until it has its line here
 everybody_i_share_with_fills_itself()                   // a first share, a room, the last one that ends; whoever is in the same project; and a new person sees it at once, as it says
@@ -934,11 +934,13 @@ without_a_home_nothing_is_asked_anywhere()              // no call, no timer
 - [ ] **Step 3 (owner): First with a test copy** and one real person: invite, share, work, stop, suspend. Pause and go on, too. Then a week with the real board and one team. Compare Cloudflare's numbers with the table. **Commit:** `git commit -m "docs: record the first weeks with a second person"`
 
 ### Task 13c: Writing in a shared chat *(after the first half has its yes)*
-**Files:** Modify: `shares.rs` (`Right::Write`, for a chat only), `crates/wire/src/{phone,chats}.rs` (`PhoneOp::SayInChat`, the same as in 9h's Task 21: whichever comes first makes it; `SaidBy::Person(i64)`), `crates/core/src/{chats,chat_says}.rs`, `crates/server/src/chats.rs`, `web/src/screens/{share,shared-with-me,chats}/`. Test: `crates/core/tests/shared_chats.rs`, `crates/server/tests/shared_chats.rs`
+**Files:** Modify: `shares.rs` (`Right::Write { steers: bool }`, for a chat only, `false` at first), `crates/wire/src/{phone,chats}.rs` (`PhoneOp::SayInChat { chat, words, later: bool }`, the same as in 9h's Task 21: whichever comes first makes it; `PhoneOp::StopChat { chat }`, also of that task; `SaidBy::Person(i64)`), `may_person` (a line for each of the two: `SayInChat` with `Write`, `StopChat` only with `steers`), `crates/core/src/{chats,chat_says}.rs`, `crates/server/src/chats.rs`, `web/src/screens/{share,shared-with-me,chats}/`. Test: `crates/core/tests/shared_chats.rs`, `crates/server/tests/shared_chats.rs`
 
 What somebody else writes there goes to the owner's agent as a turn, on the owner's account. What each company says about letting somebody else use an account is looked up first. Only if it can suspend or close the account for that, or if that is unclear, one sentence says so, when the choice is picked: "<Company> can suspend an account for this", with "Read it at <Company>". The same holds for agents in rooms (Task 7e).
 
-- [ ] **Step 1: Write the failing tests:** it is off, and its sentence stands beside it; the company's sentence comes only when it is picked, and only where the account is at risk; each message says who wrote it, on both sides and to the model; two who write at once stand in a row, and none is lost or sent twice; the owner sees how much of the plan it used and can end it in the middle; in a chat that works, every "May I?" still goes to the owner alone; the Mac asleep: it waits and says so; "Stop sharing" ends it, also for what still waits; an old message isn't sent days later without a yes.
+**What a guest writes always stands in line,** behind what waits already. `later: false`, which breaks into a turn, counts only from the owner and from whoever the owner gave `steers`. From anybody else it is taken as `true`, and the page says "It waits its turn".
+
+- [ ] **Step 1: Write the failing tests:** `a_guest_stands_in_line_whatever_the_message_says` (`later: false` from a changed app too), and `StopChat` from them is refused; `with_the_right_they_can_stop_and_send_at_once`, in this chat only, and an old backup doesn't give it back; it is off, and its sentence stands beside it; the company's sentence comes only when it is picked, and only where the account is at risk; each message says who wrote it, on both sides and to the model; two who write at once stand in a row, and none is lost or sent twice; the owner sees how much of the plan it used and can end it in the middle; in a chat that works, every "May I?" still goes to the owner alone; the Mac asleep: it waits and says so; "Stop sharing" ends it, also for what still waits; an old message isn't sent days later without a yes.
 - [ ] **Step 2: Run, implement, run. Then the attack** (a person who tries to get the agent to do more than the chat may) **and a yes of its own.** **Commit:** `git commit -m "core, server, web: let somebody write in a shared chat"`
 
 ### Task 13d: One project moves to somebody else's Nonlinear for good *(after "Where it runs", its task on moving a home's carrier)*
@@ -1017,7 +1019,7 @@ Each in light and dark, at 1440 × 900 and 960 × 640. The second half has its o
 10. "Go on from here", with the choice of the account.
 11. The sharing ended, with one's own words kept; "Leave this".
 12. The free allowance is used up; one more person, with what it takes of a day; 25 people in a list, with search, and faces that fold up ("Person B, Person C and 9 more").
-13. The settings of a share with their sentences: later changes, "Can write in it, too", and picked with a company's one sentence, "May pass it on", "May keep a copy when it ends", "What this person may ask your agents outside of rooms"; and "More options" with the numbers.
+13. The settings of a share with their sentences: later changes, "Can write in it, too", "Can also stop it and send at once", and picked with a company's one sentence, "May pass it on", "May keep a copy when it ends", "What this person may ask your agents outside of rooms"; and "More options" with the numbers.
 14. "Use it anyway" at a private address; "Works in a project" at "Go on from here"; "Try it" at a screen of somebody else's.
 15. The ticks in the table of roles; how long the log is kept, with its one question.
 16. "People", with 3 and with 25, and "Share everything with…". A project's settings with "Share this project with…" and "Not this one". One person's page, with where each thing comes from, and with "More options" open. "See it as they do". Groups. A project's "People", with "Looks after this project, too".
@@ -1034,7 +1036,7 @@ Each in light and dark, at 1440 × 900 and 960 × 640. The second half has its o
 
 ## Sentences that have to change elsewhere
 
-**Since 2026-12-27 the rows for the design, the README, and stages 2, 3, 6, 7, 8, 9d, 9e, 10 and 13 stand in those files.** They are kept here because they say why. The rows for 1b wait: its pages are being built. The five marked *(new)* are of 2026-12-29 and don't stand there yet.
+**Since 2026-12-27 the rows for the design, the README, and stages 2, 3, 6, 7, 8, 9d, 9e, 10 and 13 stand in those files. Since 2026-12-29 the five rows marked *(new)* do, too.** They are kept here because they say why. The rows for 1b wait: its pages are being built.
 
 | File | Place | What it should say |
 |---|---|---|
@@ -1046,7 +1048,7 @@ Each in light and dark, at 1440 × 900 and 960 × 640. The second half has its o
 | | 2.1, point 8 | The list in brackets gets "what other people share or send" |
 | | 2.4, "Server", and 2.9, "from the Mac itself only" | At first. The owner can open one more door for what they tick (9e, Task 15b) |
 | | 2.5, "`events` is never edited" | Never edited, but what stood in a line can be emptied: with the trash, as today, and by age in lines on ways in, rights and settings, if the owner chose that |
-| | 2.5, main records | `persons`, `groups`, `shares`, `rules`, `only_me`, `logs`, `held`, `homes`, `sent`; and that what others share lies in a file of its own, which isn't part of the database |
+| | 2.5, main records | `persons`, `groups`, `shares`, `share_rules`, `only_me`, `logs`, `held`, `homes`, `sent`; and that what others share lies in a file of its own, which isn't part of the database |
 | | 2.5, rules: "Two things are saved without an event" | It says two, `AGENTS.md` three. The copy of what others share is one more |
 | | 2.9, "Three levels" | Beside owner, crew and read only there is a *person*, with a role or a right, never the owner's. "Accepting proof at owner level" is the owner's, but for the one check that they passed on to a person (Task 7f). Then it says who looked |
 | Stage 6 | The list of what holds a merge back, "level 'owner' without the owner" | Or without the person to whom the owner passed this check |

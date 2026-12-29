@@ -143,6 +143,17 @@ pub enum WindowOp {
         crew: Vec<i64>,
         account: WhichAccount,
     },
+    /// The folders whose file names somebody of the crew, with what the owner said to each, and
+    /// whether they are asked about new ones. Answers `NameFolders`.
+    NameFolders,
+    /// Whether the owner is asked before a name counts that stands in the file of a new folder.
+    /// Off until they turn it on. If it is turned off again, the open questions close, and such a
+    /// name counts at once.
+    AskAboutFolders { on: bool },
+    /// Whether the name in the file of a folder counts, by the number of the `NameFolder`. It
+    /// answers the question, or gives it another answer. For who starts from now on: whoever is
+    /// on shift stays there.
+    AnswerNameFolder { id: i64, counts: bool },
     /// The files that hooks can be in. Answers a list of `HookPlace`.
     Hooks,
     /// Looks what would change in one of them. Answers a `HookChange`.

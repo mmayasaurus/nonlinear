@@ -732,6 +732,15 @@ fn agent_ops() -> Vec<(Op, bool)> {
             },
             true,
         ),
+        (
+            Op::NameInFolder {
+                name: "agent-b".into(),
+                folder: "/work/new".into(),
+                repo: Some("/work/repo/.git".into()),
+                repo_unknown: false,
+            },
+            true,
+        ),
     ]
 }
 
@@ -778,6 +787,7 @@ fn agent_place(op: &Op) -> usize {
         Op::EditIssue { .. } => 36,
         Op::Projects => 37,
         Op::LeftOut { .. } => 38,
+        Op::NameInFolder { .. } => 39,
         Op::Owner(_) | Op::Window(_) => usize::MAX,
     }
 }
@@ -3088,7 +3098,9 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
             | WindowOp::GoBack { .. } => 404,
             WindowOp::KeptInCopies | WindowOp::CloseCopy | WindowOp::AskToGoBack => 400,
             // There are no two labels to join, and the window hears that as the owner would.
-            WindowOp::BeforeJoin { .. } | WindowOp::Chats(ChatOp::Open { .. }) => 404,
+            WindowOp::BeforeJoin { .. }
+            | WindowOp::Chats(ChatOp::Open { .. })
+            | WindowOp::AnswerNameFolder { .. } => 404,
             // Nobody has seen the file that this one is about.
             WindowOp::ChangeHooks { .. } => 409,
             _ => 200,
@@ -3122,6 +3134,8 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::RenameAccount { .. }
         | WindowOp::RemoveAccount { .. }
         | WindowOp::MoveCrew { .. }
+        | WindowOp::AskAboutFolders { .. }
+        | WindowOp::AnswerNameFolder { .. }
         | WindowOp::ChangeHooks { .. }
         | WindowOp::SignIn { .. }
         | WindowOp::AtLogin { on: Some(_) }
@@ -3142,6 +3156,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::Crew
         | WindowOp::WorkOf { .. }
         | WindowOp::Accounts
+        | WindowOp::NameFolders
         | WindowOp::Hooks
         | WindowOp::HookChange { .. }
         | WindowOp::AtLogin { on: None }

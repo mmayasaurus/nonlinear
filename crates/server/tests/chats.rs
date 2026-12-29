@@ -668,7 +668,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::Learn { .. }
             | Op::Heard { .. }
             | Op::Run(_)
-            | Op::Told { .. } => "nothing",
+            | Op::Told { .. }
+            | Op::NameInFolder { .. } => "nothing",
             Op::Owner(one) => match one {
                 OwnerOp::AddTeam { .. }
                 | OwnerOp::AddProject(_)
@@ -711,6 +712,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::RenameAccount { .. }
                 | WindowOp::RemoveAccount { .. }
                 | WindowOp::MoveCrew { .. }
+                | WindowOp::NameFolders
+                | WindowOp::AskAboutFolders { .. }
+                | WindowOp::AnswerNameFolder { .. }
                 | WindowOp::Hooks
                 | WindowOp::HookChange { .. }
                 | WindowOp::ChangeHooks { .. }
@@ -797,8 +801,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             _ => assert_eq!(after, before, "{op:?}"),
         }
     }
-    assert_eq!(starts, [55, 56, 57, 58]);
-    assert_eq!(asks, [52]);
+    assert_eq!(starts, [58, 59, 60, 61]);
+    assert_eq!(asks, [55]);
 }
 
 async fn stream(s: &Server, page: &Agent, path: &str) -> Body {
