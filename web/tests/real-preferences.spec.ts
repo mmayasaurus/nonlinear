@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Locator, Page, Request, Route } from '@playwright/test'
 import { kindOf } from '../src/store/calls.ts'
@@ -1434,6 +1434,25 @@ test.describe('the trash', () => {
     await expect(heading(page, 'Trash')).toBeVisible()
   })
 
+  test('before emptying, an unreadable backup folder leaves the last day unknown', async ({ nonlinear, openWindow }, testInfo) => {
+    await throwAway(nonlinear, await file(nonlinear.call, 'Dye the wool'))
+    const folder = testInfo.outputPath('copies')
+    mkdirSync(folder, { recursive: true })
+    await nonlinear.call({ owner: { set_second_backup_folder: { folder } } })
+    const name = readdirSync(folder).find((one) => one.startsWith('nonlinear-backup-'))
+    if (!name) throw new Error('The second backup folder is missing.')
+    const second = `${folder}/${name}`
+    chmodSync(second, 0o000)
+    try {
+      const page = await openWindow({ path: '/trash' })
+      await page.getByRole('button', { name: 'Empty the trash' }).click()
+      await expect(ask(page)).toContainText('Nonlinear couldn’t read a backup folder, so there may still be copies in it.')
+      await expect(ask(page)).not.toContainText(/No backup has them|the last one until/)
+    } finally {
+      chmodSync(second, 0o700)
+    }
+  })
+
   test('a second press after the yes, while the list is still the old one, does nothing', async ({ nonlinear, openWindow }) => {
     const id = await file(nonlinear.call, 'Dye the wool')
     await throwAway(nonlinear, id)
@@ -1548,7 +1567,7 @@ test.describe('the trash', () => {
     await askAboutOne(page)
     await expect(aboutDrafts(page)).toContainText(`write a comment on ${id}.`)
     await expect(aboutDrafts(page)).not.toContainText('change the title')
-    expect(sent.map(({ op }) => op)).toEqual([{ owner: { empty_trash: [{ kind: 'issue', id, at: expect.any(Number) }] } }])
+    expect(sent.map(({ op }) => op)).toEqual([{ owner: { empty_trash: [{ kind: 'issue', id, event: expect.any(Number) }] } }])
     expect(await nonlinear.call({ window: 'drafts' })).toHaveLength(1)
   })
 

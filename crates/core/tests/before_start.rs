@@ -89,10 +89,11 @@ fn a_first_start_that_was_cut_off_lacks_no_log() {
     let (halfway, dir) = (TempDir::new().unwrap(), TempDir::new().unwrap());
     let conn = Connection::open(halfway.path().join(DATABASE)).unwrap();
     // So little fits into memory that some of the change is in the database already.
+    // The whole schema creation is inside the uncommitted transaction, as on a real first start.
     conn.execute_batch(
         "PRAGMA cache_size = 5;
-         CREATE TABLE a(b);
          BEGIN;
+         CREATE TABLE a(b);
          WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200)
          INSERT INTO a SELECT printf('%.*c', 3000, 'x') FROM n;",
     )
@@ -106,11 +107,17 @@ fn a_first_start_that_was_cut_off_lacks_no_log() {
 
     let store = open(dir.path()).unwrap();
     assert_eq!(*store.found(), Found::default());
-    // SQLite has taken the change back.
-    let rows: i64 = store
-        .read(|conn| Ok(conn.query_row("SELECT count(*) FROM a", [], |row| row.get(0))?))
+    // SQLite has taken the whole uncommitted change back before Nonlinear built its tables.
+    let kept: i64 = store
+        .read(|conn| {
+            Ok(conn.query_row(
+                "SELECT count(*) FROM sqlite_schema WHERE name = 'a'",
+                [],
+                |row| row.get(0),
+            )?)
+        })
         .unwrap();
-    assert_eq!(rows, 0);
+    assert_eq!(kept, 0);
     store.add_team(&owner_ctx(), "TST", "Test").unwrap();
 }
 
@@ -289,6 +296,27 @@ fn only_the_newest_20_copies_stay() {
     assert_eq!(names(&copies), expected);
     assert_eq!(names(&copies.join("2")), [MADE_HERE, "mine", DATABASE, LOG]);
     assert_eq!(names(&other), [DATABASE]);
+}
+
+/// The owner still has to be told that work may be missing, and that a copy has the database
+/// as it was. Starts that come after it make copies too, and none of them pushes that one out.
+#[test]
+fn a_copy_that_the_owner_has_to_be_told_of_stays() {
+    let (_dir, folder) = cut_off();
+    let copies = folder.join("before-start");
+    for number in 1..=20 {
+        made_by_hand(&copies, number);
+    }
+    let left = json!([{ "log": "gone", "copy": { "as": 2 }, "at": 5 }]);
+    fs::write(folder.join(TO_TELL), left.to_string()).unwrap();
+    for number in 21..=23 {
+        assert_eq!(is_cut_off_again(&folder).copy, kept(number).copy);
+    }
+    let there = names(&copies);
+    let there: Vec<_> = (1..=5)
+        .filter(|number| there.contains(&number.to_string()))
+        .collect();
+    assert_eq!(there, [2, 4, 5]);
 }
 
 /// It may be the only database that somebody has left. Whatever it is called and however old

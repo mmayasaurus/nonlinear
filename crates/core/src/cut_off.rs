@@ -39,6 +39,8 @@ pub struct Found {
     /// Why that couldn't be written down, for a log. The next start doesn't know of it then,
     /// if this one is refused.
     pub not_noted: Option<String>,
+    /// A different database left these chat folders to be removed.
+    pub kept_chat_folders: Vec<i64>,
 }
 
 impl Found {
