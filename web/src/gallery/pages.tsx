@@ -17,6 +17,7 @@ import { Presses } from './presses.tsx'
 import { OneScreen, screens, WaitingList } from './screens-waiting.tsx'
 import { SettingsSideGallery } from './settings-side.tsx'
 import { Shared } from './shared.tsx'
+import { triageScreens } from './triage.tsx'
 import { Screens as UsageAndFiles } from './usage.tsx'
 
 /** Everything that the gallery can show alone, by its name: `gallery.html?only=crew`. This is the
@@ -30,6 +31,7 @@ export const pages: Readonly<Record<string, { about: string; show: () => ReactNo
   prefs: { about: 'Preferences, history, backups, trash and the first start', show: () => <PrefsScreens /> },
   waiting: { about: 'Waiting on you, Inbox, My issues, How to work here, teams and projects', show: () => <WaitingList /> },
   ...Object.fromEntries(Object.keys(screens).map((name) => [name, { about: 'One of “waiting”', show: () => <OneScreen name={name} /> }])),
+  ...Object.fromEntries(Object.entries(triageScreens).map(([name, show]) => [name, { about: 'Triage: what waits for a yes', show: () => <OneScreen name={name} show={show} /> }])),
   new: { about: 'New issue, the command menu, Search and the shortcuts', show: () => <NewAndFindAlone /> },
   icons: { about: 'Every icon in every set', show: () => <IconSets /> },
   shared: { about: 'What all screens share', show: () => <Shared /> },

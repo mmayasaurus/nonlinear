@@ -1,0 +1,346 @@
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Icon } from '../../icons/icon.tsx'
+import { FromOutside } from '../../icons/marks.tsx'
+import type { Does, Where } from '../../keys.ts'
+import { Lasting, useClock, When, when } from '../../parts/ago.tsx'
+import { Button, MayBeOff } from '../../parts/button.tsx'
+import { Empty } from '../../parts/empty.tsx'
+import { restKeys, useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { Words } from '../../parts/long-words.tsx'
+import { Refused } from '../../parts/refused.tsx'
+import { Title } from '../../parts/title.tsx'
+import { toast } from '../../parts/toast.tsx'
+import { YouWereWriting } from '../../parts/you-were-writing.tsx'
+import type { Basics } from '../../wire/Basics.ts'
+import type { CrewView } from '../../wire/CrewView.ts'
+import type { Edit } from '../../wire/Edit.ts'
+import type { IssueRow } from '../../wire/IssueRow.ts'
+import type { TeamView } from '../../wire/TeamView.ts'
+import type { FoundIssue } from '../issue/props.ts'
+import { PaneList, Panes, Quiet, Screen, useStaysOpen, type PaneGroup, type PaneItem, type PaneListRef } from '../panes/panes.tsx'
+import { useSending } from '../panes/sending.tsx'
+import type { FromStore } from '../panes/store.ts'
+import type { InTriage, SentAnswer, TriageAnswer, TriageSettings, TriageVerdict } from './made-of.ts'
+import { Filed, filedBy } from './filed.tsx'
+import { Shown } from './shown.tsx'
+import { awaySays, comesBack, isGone, nextOf, QUESTION, sortTriage, WHY } from './sort.ts'
+// The lines of the list look as those of "Waiting on you" do.
+import '../waiting/waiting.css'
+import './triage.css'
+
+export interface TriageProps extends Pick<FromStore, 'useDrafts' | 'useAllDrafts' | 'write'> {
+  team: TeamView
+  settings: TriageSettings
+  /** Whether to ask if what agents find should wait here: it doesn't, and nobody has said yet
+      that it may stay so. */
+  isAsking: boolean
+  /** Everything of this team that waits, with what is put away. Draw the screen once that is
+      there: until then it would say that nothing waits. */
+  waiting: readonly InTriage[]
+  /** What was answered here and the server doesn't have yet, by the ID of the issue. An answer
+      stays in it until `waiting` shows what became of it, or until the next answer if the
+      server said no. It is kept outside, so it is still known after a look at something else. */
+  sent: Readonly<Record<string, SentAnswer>>
+  known: Pick<Basics, 'projects' | 'labels' | 'crew'>
+  /** The types that an issue of this team can have. */
+  types: readonly string[]
+  /** Another issue as it is now: one that something was found at, or that is similar. */
+  row: (issue: string) => IssueRow | undefined
+  hrefOf: (issue: string) => string
+  /** Like "2026-12-26". */
+  today: string
+  /** The ID of the one that is open. `null`: the first one. */
+  open: string | null
+  onOpen: (issue: string | null) => void
+  /** Each of these gives a promise, as `call` of the store does. It is kept once the server has
+      it, and breaks with the server's sentence if that says no. */
+  onJudge: (issue: string, verdict: TriageVerdict) => Promise<unknown>
+  onPutAway: (issue: string, until: string | null) => Promise<unknown>
+  onAskBack: (issue: string, question: string) => Promise<unknown>
+  /** Takes a suggestion, or turns it down. */
+  onSettle: (issue: string, suggestion: string, take: boolean) => Promise<unknown>
+  /** Whether what agents find waits here from now on. */
+  onWait: (waits: boolean) => Promise<unknown>
+  /** For what is picked. The store shows it at once, and the window says so if it is refused. */
+  onEdit: (edits: Edit[]) => void
+  /** Issues that one can be a duplicate of. `null` while they are looked for. With nothing
+      typed those that are most like it would be good ones. */
+  found: readonly FoundIssue[] | null
+  onSearch: (typed: string) => void
+  /** `useScreenKeys` of the window. */
+  useKeys: (where: () => Exclude<Where, 'dialog'>, act: (does: Does) => boolean) => void
+  /** Where the rules of the team are. Without it there is no button for them. */
+  rulesHref?: string
+  /** Why nothing can be changed now. What is being written can still be written. */
+  off?: string | undefined
+}
+
+/** "Triage": what agents found and what came from outside waits here for the owner's yes.
+
+    An answer goes out at the press, and the next issue is open at once. If the server says no,
+    the issue is back in its place, a message says why, and nothing that was written is lost. */
+export function Triage(props: TriageProps) {
+  const { waiting, sent, known: { crew }, today, open, onOpen } = props
+  const here = waiting.filter(({ id }) => !isGone(sent[id]))
+  const { found, outside, away } = sortTriage(here)
+  const now = [...found, ...outside]
+  const isOpen = useStaysOpen(open, now[0]?.id)
+  const shown = here.find(({ id }) => id === isOpen)
+  const [isUnfolded, setUnfolded] = useState(() => away.some(({ id }) => id === open))
+  const [said, setSaid] = useState('')
+  const list = useRef<PaneListRef>(null)
+  const below = useRef<PaneListRef>(null)
+  const awayId = useId()
+  /** The last one that was answered here, and which one is next. */
+  const answered = useRef<{ id: string; next: string | null; isNew: boolean } | null>(null)
+
+  const isAway = (id: string) => away.some((one) => one.id === id)
+  /** Those that stand in the same list as this one, and what comes after it there. */
+  const nextAfter = (id: string) => nextOf((isAway(id) ? away : now).map((one) => one.id), id) ?? now.find((one) => one.id !== id)?.id ?? null
+  const focusOn = (id: string | null) => {
+    if (id === null) document.querySelector('main')?.focus()
+    else (isAway(id) ? below : list).current?.focusOn(id)
+  }
+  // Once the next one is open, its line has the focus, wherever the answer was given.
+  useLayoutEffect(() => {
+    if (!answered.current?.isNew) return
+    answered.current.isNew = false
+    focusOn(answered.current.next)
+  })
+
+  const send = (issue: InTriage, answer: TriageAnswer, call: () => Promise<unknown>, then?: () => void) => {
+    const next = nextAfter(issue.id)
+    answered.current = { id: issue.id, next, isNew: true }
+    call().then(then, (why: unknown) => {
+      toast({ text: `${issue.id} waits for your answer again.`, note: why instanceof Error ? why.message : String(why), wrong: true })
+    })
+    onOpen(next)
+    const now = whatHappened(issue.id, answer, today)
+    setSaid(next === null ? `${now} Nothing else waits.` : `${now} ${next} is open now.`)
+    // Nobody can have seen the next one yet, so a second press of the same key isn't for it.
+    restKeys()
+  }
+
+  const lost = <Lost {...props} />
+  const status = <p className="unseen" role="status">{said}</p>
+  const count = now.length
+  const head = {
+    title: 'Triage',
+    ...(count > 0 && { sub: count === 1 ? '1 waits for your yes. No agent begins on it before that.' : `${String(count)} wait for your yes. No agent begins on them before that.` }),
+    ...(props.rulesHref !== undefined && { right: <Button icon="filter" href={props.rulesHref}>Rules</Button> }),
+  }
+  if (here.length === 0) {
+    return (
+      <Screen {...head}>
+        {status}
+        {lost}
+        <Quiet><Nothing {...props} /></Quiet>
+      </Screen>
+    )
+  }
+
+  const lineOf = (issue: InTriage): PaneItem => ({ key: issue.id, said: lineSaid(issue, today), content: <Line issue={issue} crew={crew} today={today} /> })
+  const group = (key: string, title: string, some: readonly InTriage[]): PaneGroup[] =>
+    some.length === 0 ? [] : [{ key, title, note: some.length, items: some.map(lineOf) }]
+  const isOwn = (id: string) => isGone(sent[id])
+  /** Where the focus goes when what is open goes away with the focus in it: to the line that
+      comes after it. If somebody else took it away, that one isn't opened by it. */
+  const goOn: ReturnTo = () => {
+    if (!shown) return null
+    const next = answered.current?.id === shown.id ? answered.current.next : nextAfter(shown.id)
+    focusOn(next)
+    const has = document.activeElement
+    return has instanceof HTMLElement && has.dataset['key'] === next ? has : null
+  }
+  return (
+    <Screen {...head}>
+      {status}
+      {lost}
+      <Panes>
+        <div className="triage-lists">
+          {count > 0 && (
+            <PaneList
+              ref={list}
+              label="What waits for your yes"
+              groups={[...group('found', 'Found by your agents', found), ...group('outside', 'Sent from outside', outside)]}
+              open={shown?.id ?? null}
+              onOpen={onOpen}
+              isOwn={isOwn}
+            />
+          )}
+          {away.length > 0 && (
+            <>
+              <MayBeOff
+                again
+                className="triage-away"
+                aria-expanded={isUnfolded}
+                aria-controls={awayId}
+                onPress={() => {
+                  setUnfolded(!isUnfolded)
+                }}
+              >
+                <span className="triage-away-caret"><Icon name="chevron" size={13} color="mut" /></span>
+                <strong>Put away</strong>
+                <span className="triage-away-note">{awaySays(away, today)}</span>
+              </MayBeOff>
+              <div id={awayId} className="triage-away-lines" hidden={!isUnfolded}>
+                {isUnfolded && (
+                  <PaneList ref={below} label="Put away" groups={[{ key: 'away', items: away.map(lineOf) }]} open={shown?.id ?? null} onOpen={onOpen} isOwn={isOwn} />
+                )}
+              </div>
+            </>
+          )}
+        </div>
+        {shown ? (
+          <Goes key={shown.id} returnTo={goOn} isOwn={() => answered.current?.id === shown.id}>
+            <Shown
+              {...props}
+              issue={shown}
+              refused={sent[shown.id]?.refused}
+              returnTo={goOn}
+              onAnswer={(answer, then) => {
+                const { id } = shown
+                if ('put_away' in answer) send(shown, answer, () => props.onPutAway(id, answer.put_away.until), then)
+                else if ('ask_back' in answer) send(shown, answer, () => props.onAskBack(id, answer.ask_back.question), then)
+                else send(shown, answer, () => props.onJudge(id, answer), then)
+              }}
+            />
+          </Goes>
+        ) : (
+          <Quiet>{count === 0 ? <Nothing {...props} /> : <Empty title="This isn’t here any more.">Choose something else at the left.</Empty>}</Quiet>
+        )}
+      </Panes>
+    </Screen>
+  )
+}
+
+/** What VoiceOver hears about an answer. */
+function whatHappened(id: string, answer: TriageAnswer, today: string): string {
+  if ('take' in answer) return `${id} goes to ${answer.take.to}.`
+  if ('decline' in answer) return `${id} is declined.`
+  if ('duplicate' in answer) return `${id} is a duplicate of ${answer.duplicate.of}.`
+  if ('ask_back' in answer) return `You asked about ${id}. It comes back when somebody writes.`
+  return `${id} is put away. It comes back ${comesBack(answer.put_away.until, today)}.`
+}
+
+/** Around what is open: it goes with its issue, also while the focus is in it. */
+function Goes({ returnTo, isOwn, children }: { returnTo: ReturnTo; isOwn: () => boolean; children: ReactNode }) {
+  const box = useGoesAway<HTMLDivElement>(returnTo, isOwn)
+  return <div ref={box} className="triage-shown">{children}</div>
+}
+
+/** What somebody began to write to an issue that isn't in Triage any more. */
+function Lost({ waiting, sent, team, useAllDrafts, write }: TriageProps) {
+  const all = useAllDrafts()
+  const places: Record<string, string> = { [WHY]: 'why you decline', [QUESTION]: 'a question about' }
+  const mine = all.filter(({ about, name }) => Object.hasOwn(places, name) && about.startsWith(`${team.prefix}-`))
+  const drafts = Object.fromEntries(mine.map(({ about, name, from, text }) => [JSON.stringify([about, name]), { from, text }]))
+  const of = (key: string) => JSON.parse(key) as [string, string]
+  return (
+    <div className="pane-lost">
+      <YouWereWriting
+        drafts={drafts}
+        gone={(key) => {
+          const [about, name] = of(key)
+          if (sent[about] !== undefined || waiting.some(({ id }) => id === about)) return null
+          return `${places[name] ?? ''} ${about}, which isn’t in Triage any more`
+        }}
+        write={(key, text) => {
+          write(...of(key), text)
+        }}
+        throwAway={(key) => {
+          write(...of(key), null)
+        }}
+      />
+    </div>
+  )
+}
+
+/** Nothing waits. At first it asks whether what agents find should wait here. */
+function Nothing({ team, isAsking, settings, onWait, off }: TriageProps) {
+  const todo = team.statuses.find(({ kind }) => kind === 'todo')?.name ?? 'To do'
+  if (isAsking) return <FirstQuestion todo={todo} onWait={onWait} off={off} />
+  return (
+    <Empty icon="triage" title="Nothing waits for your yes" note="You can change this at any time in the settings of the team.">
+      {settings.agents_wait
+        ? 'What your agents find while they work waits here, and no agent begins on it before your yes.'
+        : <Words>{`What your agents find while they work goes straight to ${todo}. What somebody sends from outside waits here.`}</Words>}
+    </Empty>
+  )
+}
+
+function FirstQuestion({ todo, onWait, off }: { todo: string } & Pick<TriageProps, 'onWait' | 'off'>) {
+  const { send, stateOf } = useSending()
+  const [asked, setAsked] = useState<boolean | null>(null)
+  const { isSending, problem } = stateOf('waits')
+  const box = useGoesAway<HTMLDivElement>(undefined, () => asked !== null)
+  const say = (waits: boolean) => {
+    setAsked(waits)
+    send('waits', async () => {
+      await onWait(waits)
+    })
+  }
+  return (
+    <div ref={box}>
+      <Empty
+        icon="triage"
+        title="Nothing waits for your yes"
+        actions={
+          <>
+            <Button look="primary" size="large" off={off} isPending={isSending && asked === true} isDisabled={isSending && asked === false} onPress={() => { say(true) }}>
+              Yes, let it wait here first
+            </Button>
+            <Button look="quiet" size="large" off={off} isPending={isSending && asked === false} isDisabled={isSending && asked === true} onPress={() => { say(false) }}>
+              Leave it as it is
+            </Button>
+          </>
+        }
+        note={
+          <div className="triage-first-note">
+            <Refused what="Not changed.">{problem}</Refused>
+            The agent that found it is never held up: it goes on with its own work. You can change this at any time in the settings of the team.
+          </div>
+        }
+      >
+        <Words>
+          {`While they work, your agents often find something else that needs doing. Right now that goes straight to ${todo}, and the next agent may begin on it. Do you want to say yes to each one first?`}
+        </Words>
+      </Empty>
+    </div>
+  )
+}
+
+// ---------- The lists at the left ----------
+
+function lineSaid(issue: InTriage, today: string) {
+  const more = issue.away ? `comes back ${comesBack(issue.away.until, today)}` : issue.outside ? 'from outside' : issue.found_at === null ? '' : `found while at ${issue.found_at}`
+  return [filedBy(issue), issue.id, issue.title, more].filter(Boolean).join(', ')
+}
+
+function Line({ issue, crew, today }: { issue: InTriage; crew: readonly CrewView[]; today: string }) {
+  return (
+    <>
+      <span className="waits-face"><Filed issue={issue} crew={crew} size={32} /></span>
+      <span className="waits-words">
+        <span className="waits-who">
+          <span><Words>{`${filedBy(issue)}, ${issue.id}`}</Words></span>
+          <span className="waits-when"><Since at={issue.created_at} /></span>
+        </span>
+        <span className="waits-what"><Title>{issue.title}</Title></span>
+        {issue.away ? (
+          <span className="waits-ended">Comes back {comesBack(issue.away.until, today)}</span>
+        ) : issue.outside ? (
+          <span className="triage-outside"><FromOutside /></span>
+        ) : (
+          issue.found_at !== null && <span className="waits-ended"><Words>{`Found while at ${issue.found_at}`}</Words></span>
+        )}
+      </span>
+    </>
+  )
+}
+
+/** For how long it has been waiting: "8 min". From yesterday on it is the day. */
+function Since({ at }: { at: number }) {
+  const isToday = useClock((now) => when(at, now, 'on') === 'today')
+  return isToday ? <Lasting since={at} /> : <When at={at} />
+}

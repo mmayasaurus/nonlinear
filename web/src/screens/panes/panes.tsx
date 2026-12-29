@@ -47,7 +47,8 @@ export interface PaneItem {
 
 export interface PaneGroup {
   key: string
-  title: string
+  /** Without one its lines stand alone: something above the list names them already. */
+  title?: string
   /** Behind the title: how many there are, or since when. */
   note?: ReactNode
   /** Above the title, if a larger part begins here: "While you were away". */
@@ -88,7 +89,7 @@ const headKey = (key: string) => `head ${key}`
     next one gets it, and the keys rest. */
 export function PaneList({ label, groups, open, onOpen, onPress, isOwn = nobodyHere, ref }: PaneListProps) {
   const around = useRef<HTMLDivElement>(null)
-  const lines = groups.flatMap((group): (PaneGroup | PaneItem)[] => [group, ...group.items])
+  const lines = groups.flatMap((group): (PaneGroup | PaneItem)[] => (group.title === undefined ? [...group.items] : [group, ...group.items]))
   const keys = groups.flatMap(({ items }) => items.map(({ key }) => key))
   const named = keys.join('\n')
   const shown = useMemo(() => [{ id: 'list', keys: named === '' ? [] : named.split('\n') }], [named])
@@ -128,10 +129,10 @@ export function PaneList({ label, groups, open, onOpen, onPress, isOwn = nobodyH
         >
           {(line) =>
             'items' in line ? (
-              <ListBoxItem id={headKey(line.key)} isDisabled textValue={line.title} className="pane-title">
+              <ListBoxItem id={headKey(line.key)} isDisabled textValue={line.title ?? ''} className="pane-title">
                 {line.part && <span className="pane-part">{line.part}</span>}
                 <span className={line.isPart ? 'pane-part' : undefined}>
-                  <Words>{line.title}</Words>
+                  <Words>{line.title ?? ''}</Words>
                   {line.note !== undefined && <> {line.note}</>}
                 </span>
               </ListBoxItem>

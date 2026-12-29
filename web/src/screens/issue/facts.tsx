@@ -15,6 +15,7 @@ import type { IssueView } from '../../wire/IssueView.ts'
 import type { LabelView } from '../../wire/LabelView.ts'
 import { useAsked } from '../issues/claim-question.tsx'
 import { onAndOff, pickedLabels } from '../issues/edits.ts'
+import { useAsSeen } from './as-seen.ts'
 import { Face, type People } from './pieces.tsx'
 import { isOnItsWay, sentFrom, type Choices, type Place, type To, type Writing } from './props.ts'
 import { forget, SavingNote } from './saving.tsx'
@@ -38,19 +39,6 @@ const levels = { checks: 'The checks', agent: 'Another agent', owner: 'You' } as
 const levelName = (level: string) => (Object.hasOwn(levels, level) ? levels[level as keyof typeof levels] : level)
 
 const inGroup = ({ group, name }: LabelView) => (group === null ? name : `${group} › ${name}`)
-
-/** A value as it was when its choices opened. An agent can change it while they are open, and
-    then the change still says what the owner saw, so that the server can ask about it. Also if
-    the owner chooses just what they saw: that is a change by then. */
-function useAsSeen<T>(value: T) {
-  const [seen, setSeen] = useState<{ value: T } | null>(null)
-  return {
-    from: seen ? seen.value : value,
-    onOpenChange: (isOpen: boolean) => {
-      setSeen(isOpen ? { value } : null)
-    },
-  }
-}
 
 /** The lines of the column stay in sight while a value is chosen: its choices hang beside it. */
 const BESIDE = 'left top'
@@ -308,7 +296,7 @@ function Due({ issue: { due_on: on, finished_at: finished }, onChange }: { issue
 
 /** Whoever opens the list wants to add to it, so the caret stands behind the last path. One
     and the same function, or it would move the caret with each letter. */
-function caretAtEnd(field: HTMLTextAreaElement | null) {
+export function caretAtEnd(field: HTMLTextAreaElement | null) {
   field?.setSelectionRange(field.value.length, field.value.length)
 }
 

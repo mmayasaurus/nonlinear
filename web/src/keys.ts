@@ -2,12 +2,13 @@
 // keys in the command menu all come from here, so they can't say different things.
 
 /** A key counts in one of these. `go` is what comes after G. */
-type Area = 'anywhere' | 'go' | 'list' | 'moving' | 'issue'
+type Area = 'anywhere' | 'go' | 'list' | 'moving' | 'issue' | 'triage'
 
 /** Where the keyboard is. `list`: at an issue in a list or on the board, or some are selected.
-    `moving`: a card is picked up. `issue`: the page of an issue. `dialog`: a dialog, a menu or
-    anything else is open over the page. `page`: anywhere else. */
-export type Where = 'page' | 'list' | 'moving' | 'issue' | 'dialog'
+    `moving`: a card is picked up. `issue`: the page of an issue. `triage`: in Triage, while an
+    issue is open there. `dialog`: a dialog, a menu or anything else is open over the page.
+    `page`: anywhere else. */
+export type Where = 'page' | 'list' | 'moving' | 'issue' | 'triage' | 'dialog'
 
 /** Which areas count there. Behind a dialog nothing does: it has keys of its own. */
 export const areas: Record<Where, readonly Area[]> = {
@@ -15,6 +16,7 @@ export const areas: Record<Where, readonly Area[]> = {
   list: ['anywhere', 'list', 'issue'],
   moving: ['moving'],
   issue: ['anywhere', 'issue'],
+  triage: ['anywhere', 'triage'],
   dialog: [],
 }
 
@@ -66,6 +68,21 @@ const all = [
       { words: 'My issues', does: [{ id: 'mine', area: 'go', keys: ['M'] }] },
       { words: 'All issues', does: [{ id: 'all', area: 'go', keys: ['A'] }] },
       { words: 'Crew and accounts', does: [{ id: 'crew', area: 'go', keys: ['C'] }] },
+    ],
+  },
+  {
+    title: 'In Triage',
+    side: 'left',
+    lines: [
+      {
+        words: 'Take, decline, duplicate, put away',
+        does: [
+          { id: 'take', area: 'triage', keys: ['1'] },
+          { id: 'decline', area: 'triage', keys: ['2'] },
+          { id: 'duplicate', area: 'triage', keys: ['3'] },
+          { id: 'put-away', area: 'triage', keys: ['H'] },
+        ],
+      },
     ],
   },
   {

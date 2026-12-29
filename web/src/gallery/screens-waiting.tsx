@@ -135,7 +135,7 @@ const agentsLines: IssueView = {
 const Made = createContext<{ store: MadeUp; isElsewhere: boolean; off: string | undefined; lose: () => void } | null>(null)
 
 /** The store of the page, with a server that does this with what it gets. */
-function useMade(takes: Takes) {
+export function useMade(takes: Takes) {
   const made = use(Made)
   if (!made) throw new Error('A screen of the gallery needs its made-up store around it.')
   const { store } = made
@@ -146,7 +146,7 @@ function useMade(takes: Takes) {
 }
 
 /** What an agent does meanwhile, by its name, as a test says it. */
-function useAgent(does: Record<string, () => void>) {
+export function useAgent(does: Record<string, () => void>) {
   const made = use(Made)
   useEffect(() => {
     const hear = (event: Event) => {
@@ -165,7 +165,7 @@ function useAgent(does: Record<string, () => void>) {
   })
 }
 
-const elsewhere = <p className="one-screen-alone">Something else is looked at meanwhile.</p>
+export const elsewhere = <p className="one-screen-alone">Something else is looked at meanwhile.</p>
 const inner = (op: Op, kind: string): Record<string, unknown> | undefined => {
   const from = typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' ? op.owner : op
   return typeof from === 'object' && kind in from ? (from as Record<string, Record<string, unknown>>)[kind] : undefined
@@ -602,8 +602,9 @@ export const screens: Record<string, () => ReactNode> = {
   ProjectSettings: () => <SettingsNow />,
 }
 
-/** One of them alone, in a frame as large as the window's. Nothing if there is none. */
-export function OneScreen({ name }: { name: string }) {
+/** One of them alone, in a frame as large as the window's. Nothing if there is none. `show`: a
+    screen of another list, in the same frame and with the same made-up store. */
+export function OneScreen({ name, show = screens[name] }: { name: string; show?: (() => ReactNode) | undefined }) {
   useLook({
     theme: asked.get('theme') ?? usualLook.theme,
     mode: asked.get('mode') === 'dark' ? 'dark' : 'light',
@@ -622,7 +623,7 @@ export function OneScreen({ name }: { name: string }) {
           <Said store={store} />
         </nav>
         <Made value={{ store, isElsewhere, off, lose: () => { setOff(AWAY) } }}>
-          <main tabIndex={-1}>{screens[name]?.()}</main>
+          <main tabIndex={-1}>{show?.()}</main>
         </Made>
       </div>
       <Toasts />
