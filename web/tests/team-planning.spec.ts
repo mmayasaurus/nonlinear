@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { button, called, enter, expectGood, expectGoodInside, looks, open, smallLooks, take } from './planning.ts'
+import { button, called, enter, expectGood, expectGoodInside, looks, open, others, smallLooks, take } from './planning.ts'
 
 // What planning adds to the settings of a team.
 
@@ -128,4 +128,32 @@ test('nothing can be changed while Nonlinear doesn’t answer', async ({ page })
   await page.keyboard.press('Space')
   await expect(page.getByRole('radio', { name: '1 2 3 5 8' })).toBeChecked()
   expect(await called(page)).toEqual([])
+})
+
+test('when Nonlinear stops answering while "Split it above" is open, Enter does not submit it', async ({ page }) => {
+  await open(page, 'TeamPlanning')
+  await page.getByRole('radio', { name: 'Any number' }).focus()
+  await page.keyboard.press('Space')
+  await enter(page, 'Split it above: 8')
+  const dialog = page.getByRole('dialog', { name: 'Split it above' })
+  const field = dialog.getByRole('textbox', { name: 'Split it above' })
+  await field.fill('20')
+
+  await others(page, { off: 'Not while Nonlinear doesn’t answer' })
+  await expect(dialog).toBeVisible()
+  await expect(field).toHaveAttribute('readonly')
+  await field.focus()
+  await page.keyboard.press('Enter')
+  await expect(dialog).toBeVisible()
+  expect(await saved(page)).toMatchObject([['estimates', { scale: 'any', split_above: 8 }]])
+
+  await others(page, { off: null })
+  await expect(field).not.toHaveAttribute('readonly')
+  await field.focus()
+  await page.keyboard.press('Enter')
+  await expect(dialog).toHaveCount(0)
+  expect(await saved(page)).toMatchObject([
+    ['estimates', { scale: 'any', split_above: 8 }],
+    ['estimates', { scale: 'any', split_above: 20 }],
+  ])
 })

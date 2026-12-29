@@ -4,6 +4,7 @@ import { Button } from '../../parts/button.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { number } from '../../parts/number.ts'
+import { Refused } from '../../parts/refused.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { sizeName } from '../estimates/scale.ts'
 import { estimateButton } from '../estimates/size.tsx'
@@ -30,15 +31,26 @@ const words = ['', 'One', 'Both', 'All three', 'All four', 'All five', 'All six'
 export function VoteOver({ result, estimates, crew, onTake, onLeave, onAskAgain, off }: VoteOverProps) {
   const box = useGoesAway<HTMLElement>(estimateButton)
   const [going, setGoing] = useState<number | 'leave' | null>(null)
+  const [refused, setRefused] = useState<{ how: 'take' | 'leave'; why: string } | null>(null)
   const send = (how: number | 'leave', by: () => Promise<unknown>) => () => {
     if (going !== null) return
+    setRefused(null)
     setGoing(how)
     const over = () => { setGoing(null) }
-    by().then(over, over)
+    Promise.resolve()
+      .then(by)
+      .then(over, (wrong: unknown) => {
+        setRefused({
+          how: how === 'leave' ? 'leave' : 'take',
+          why: wrong instanceof Error && wrong.message ? wrong.message : 'This couldn’t be sent.',
+        })
+        over()
+      })
   }
   const name = (size: number) => sizeName(size, estimates)
   const take = (size: number, look: 'primary' | 'secondary') => <Button look={look} off={off} isPending={going === size} onPress={send(size, () => onTake(size))}>{`Take ${name(size)}`}</Button>
   const leave = <Button off={off} isPending={going === 'leave'} onPress={send('leave', onLeave)}>Leave it open</Button>
+  const no = <Refused what={refused?.how === 'take' ? 'Not set.' : 'That didn’t work.'}>{refused?.why}</Refused>
   const face = (who: string, size: number) => <Portrait key={who} name={whoName(who)} face={crew.find((one) => one.name === who)?.portrait} owner={who === OWNER} size={size} silent />
   const others = (said: readonly VoteSaid[]) => (
     <ul className="vote-others">
@@ -68,6 +80,7 @@ export function VoteOver({ result, estimates, crew, onTake, onLeave, onAskAgain,
           </div>
         )}
         <div className="vote-ways">{take(size, 'primary')}{leave}</div>
+        {no}
         <p className="vote-note plan-quiet">Nothing is set before you press.</p>
       </>
     ))
@@ -79,6 +92,7 @@ export function VoteOver({ result, estimates, crew, onTake, onLeave, onAskAgain,
         <h2>{said.length === 0 ? 'Nobody has voted' : `Only ${number(said.length)} of ${number(of)} ${said.length === 1 ? 'has' : 'have'} voted`}</h2>
         {others(said)}
         <div className="vote-ways"><Button look="primary" off={off} onPress={onAskAgain}>Ask again</Button>{leave}</div>
+        {no}
       </>
     ))
   }
@@ -102,6 +116,7 @@ export function VoteOver({ result, estimates, crew, onTake, onLeave, onAskAgain,
           </section>
         ))}
       </div>
+      {no}
       {rest.length > 0 && others(rest)}
       <div className="vote-again">
         <Button look="primary" off={off} onPress={onAskAgain}>Change the text, and ask again</Button>

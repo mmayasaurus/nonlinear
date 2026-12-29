@@ -9,6 +9,7 @@ import { Field } from '../../parts/field.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { number } from '../../parts/number.ts'
+import { Refused } from '../../parts/refused.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { sizeName } from '../estimates/scale.ts'
 import { Size } from '../estimates/size-mark.tsx'
@@ -39,6 +40,7 @@ function Inside({ vote: { id, until, shows_at_once, asked, mine }, estimates, cr
   // It can end by itself while somebody chooses or writes here. What came of it has the focus then.
   const box = useGoesAway<HTMLElement>(() => document.querySelector<HTMLElement>('[data-vote-over]') ?? document.querySelector<HTMLElement>('[data-fact=estimate] button'))
   const [going, setGoing] = useState<'vote' | 'end' | null>(null)
+  const [refused, setRefused] = useState<{ how: 'vote' | 'end'; why: string } | null>(null)
   const ends = useClock((now) => until === null ? 'It ends when you end it.' : `It ends ${dayAt(until) === dayAt(now) ? `at ${when(until, now, 'time')}` : `on ${when(until, now, 'at')}`}.`)
   const voted = asked.filter(({ has_voted }) => has_voted).length
   const chosen = writing.drafts[sizeDraft(id)]?.text
@@ -48,12 +50,18 @@ function Inside({ vote: { id, until, shows_at_once, asked, mine }, estimates, cr
   const isSame = mine !== null && mine.size === size && mine.why === why
   const send = (how: 'vote' | 'end', by: () => Promise<unknown>, then?: () => void) => {
     if (going !== null) return
+    setRefused(null)
     setGoing(how)
     const over = () => { setGoing(null) }
-    by().then(() => {
-      then?.()
-      over()
-    }, over)
+    Promise.resolve()
+      .then(by)
+      .then(() => {
+        then?.()
+        over()
+      }, (wrong: unknown) => {
+        setRefused({ how, why: wrong instanceof Error && wrong.message ? wrong.message : 'This couldn’t be sent.' })
+        over()
+      })
   }
   return (
     <section ref={box} tabIndex={-1} data-vote-runs aria-label="Vote on the estimate" className="vote">
@@ -80,8 +88,8 @@ function Inside({ vote: { id, until, shows_at_once, asked, mine }, estimates, cr
       </ul>
       <div className="vote-mine">
         <h3>How big is it for you?</h3>
-        <Steps label="How big is it for you?" estimates={estimates} value={size} onChange={(to) => { writing.write(sizeDraft(id), String(to)) }} />
-        <Field label="Why?" hideLabel look="medium" placeholder="Why? If you like" value={why} onChange={(text) => { writing.write(whyDraft(id), text) }} />
+        <Steps label="How big is it for you?" estimates={estimates} value={size} off={off} onChange={(to) => { writing.write(sizeDraft(id), String(to)) }} />
+        <Field label="Why?" hideLabel look="medium" placeholder="Why? If you like" off={off} value={why} onChange={(text) => { writing.write(whyDraft(id), text) }} />
         <div className="vote-ways">
           <Button
             look="primary"
@@ -100,6 +108,7 @@ function Inside({ vote: { id, until, shows_at_once, asked, mine }, estimates, cr
           </Button>
           <Button look="quiet" off={off} isPending={going === 'end'} onPress={() => { send('end', () => onEnd(id)) }}>End it now</Button>
         </div>
+        <Refused what={refused?.how === 'end' ? 'Not ended.' : 'Not sent.'} isKept={refused?.how === 'vote' && why.trim() !== ''}>{refused?.why}</Refused>
       </div>
       <p className="vote-note plan-quiet">{shows_at_once ? 'The numbers show as they come in.' : 'Nobody sees a number before it is over.'}</p>
     </section>

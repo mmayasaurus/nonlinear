@@ -7,6 +7,7 @@ import { later } from '../../parts/days.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { number } from '../../parts/number.ts'
+import { Refused } from '../../parts/refused.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { Tick } from '../../parts/tick.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
@@ -39,6 +40,7 @@ export function AskVote({ crew, suggested, today, issues, onAsk, onDone, off }: 
   const [isPicking, setPicking] = useState(false)
   const [shows, setShows] = useState<'over' | 'at_once'>('over')
   const [isGoing, setGoing] = useState(false)
+  const [refused, setRefused] = useState<string>()
   const box = useRef<HTMLDivElement>(null)
   const times = useRef<HTMLDivElement>(null)
   // It takes the place of what was pressed to open it.
@@ -47,8 +49,14 @@ export function AskVote({ crew, suggested, today, issues, onAsk, onDone, off }: 
   const of: Record<Exclude<Until, 'other'>, VoteUntil> = { hour: { hours: 1 }, today: { day: today }, day: { day }, none: null }
   const ask = () => {
     if (isGoing || who.length === 0) return
+    setRefused(undefined)
     setGoing(true)
-    onAsk({ who: [...who], until: of[until], shows_at_once: shows === 'at_once' }).then(onDone, () => { setGoing(false) })
+    Promise.resolve()
+      .then(() => onAsk({ who: [...who], until: of[until], shows_at_once: shows === 'at_once' }))
+      .then(onDone, (wrong: unknown) => {
+        setRefused(wrong instanceof Error && wrong.message ? wrong.message : 'This couldn’t be sent.')
+        setGoing(false)
+      })
   }
   return (
     <div ref={box} tabIndex={-1} className="vote-ask">
@@ -111,6 +119,7 @@ export function AskVote({ crew, suggested, today, issues, onAsk, onDone, off }: 
         <span className="plan-quiet">{number(who.length)} {who.length === 1 ? 'agent reads' : 'agents read'} {number(issues)} {issues === 1 ? 'issue' : 'issues'}.</span>
         <Button look="primary" off={off} isPending={isGoing} isDisabled={who.length === 0} onPress={ask}>Ask them</Button>
       </div>
+      <Refused what="Not asked.">{refused}</Refused>
     </div>
   )
 }

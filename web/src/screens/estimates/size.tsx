@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { use, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Boxes } from '../../parts/boxes.tsx'
 import { Button, MayBeOff } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
+import { AllOff, type CanBeOff } from '../../parts/off.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { useGoesOn } from '../panes/goes-on.ts'
 import type { Estimates } from '../planning/made-of.ts'
@@ -12,7 +13,7 @@ import { isOnScale, sizeName, stepsOf } from './scale.ts'
 import { Size } from './size-mark.tsx'
 import './estimates.css'
 
-interface StepsProps {
+interface StepsProps extends CanBeOff {
   label: string
   estimates: Estimates
   /** `null`: nothing is chosen. */
@@ -21,33 +22,40 @@ interface StepsProps {
 }
 
 /** The steps of a team's scale to choose from, or a field if it takes any number. */
-export function Steps({ label, estimates, value, onChange }: StepsProps) {
+export function Steps({ label, estimates, value, onChange, off }: StepsProps) {
   const steps = stepsOf(estimates)
-  if (steps.length === 0) return <AnyNumber label={label} value={value} onChange={onChange} />
+  if (steps.length === 0) return <AnyNumber label={label} value={value} onChange={onChange} off={off} />
   return (
     <Boxes
       label={label}
       choices={steps.map((step) => ({ id: String(step.value), name: step.name }))}
       value={value === null ? null : String(value)}
+      off={off}
       onChange={(to) => { onChange(Number(to)) }}
     />
   )
 }
 
-function AnyNumber({ label, value, onChange }: Omit<StepsProps, 'estimates'>) {
+function AnyNumber({ label, value, onChange, off }: Omit<StepsProps, 'estimates'>) {
+  const around = use(AllOff)
+  const isOff = (off ?? around) !== undefined
   const [typed, setTyped] = useState(value === null ? '' : String(value))
   const given = /^\s*\d{1,6}(?:[.,]\d{1,2})?\s*$/.test(typed) ? Number(typed.replace(',', '.')) : null
+  const accept = () => {
+    if (!isOff && given !== null) onChange(given)
+  }
   return (
     <div
       className="size-any"
       onKeyDown={(event) => {
         if (event.key !== 'Enter') return
+        if (typeof Element !== 'undefined' && event.target instanceof Element && event.target.closest('button') !== null) return
         event.preventDefault()
-        if (given !== null) onChange(given)
+        accept()
       }}
     >
-      <Field label={label} hideLabel look="medium" inputMode="decimal" value={typed} onChange={setTyped} error={typed.trim() !== '' && given === null ? 'A number, such as 3 or 0.5.' : undefined} />
-      <Button isDisabled={given === null} onPress={() => { if (given !== null) onChange(given) }}>Take it</Button>
+      <Field label={label} hideLabel look="medium" inputMode="decimal" off={off} value={typed} onChange={setTyped} error={typed.trim() !== '' && given === null ? 'A number, such as 3 or 0.5.' : undefined} />
+      <Button off={off} isDisabled={given === null} onPress={accept}>Take it</Button>
     </div>
   )
 }
@@ -71,11 +79,14 @@ export function EstimatePick({ isVotedOn, ...props }: EstimatePickProps) {
 const runningVote = () => document.querySelector<HTMLElement>('[data-vote-runs]')
 
 function Pick({ value, estimates, onEstimate, off, ...voting }: Omit<EstimatePickProps, 'isVotedOn'>) {
+  const around = use(AllOff)
+  const isOff = (off ?? around) !== undefined
   const button = useGoesAway<HTMLButtonElement>(runningVote)
   const { now, sent } = useGoesOn(value)
   /** What stands in the small window, and what stood there when it opened. */
   const [open, setOpen] = useState<{ step: 'size' | 'ask'; from: number | null } | null>(null)
   const pick = (to: number | null) => {
+    if (isOff) return
     const from = open ? open.from : now
     setOpen(null)
     if (to === now) return

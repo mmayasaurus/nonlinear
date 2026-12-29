@@ -24,6 +24,7 @@ const vote = (page: Page) => page.getByRole('region', { name: 'Vote on the estim
 const over = (page: Page) => page.locator('[data-vote-over]')
 const size = (page: Page, name: string) => page.getByRole('radio', { name, exact: true })
 const estimate = (page: Page) => page.locator('[data-fact=estimate] button')
+const answerNext = (page: Page, detail?: 'no') => page.evaluate((with_) => { window.dispatchEvent(new CustomEvent('gallery-next', { detail: with_ })) }, detail)
 const running = { id: 3, until: null, shows_at_once: false, asked: [{ crew: 'agent-a', has_voted: true }, { crew: 'agent-b', has_voted: false }], mine: null }
 const five = { all_say: { size: 5, said: [{ who: 'agent-a', size: 5, why: 'Two screens.' }, { who: 'agent-b', size: 5, why: '' }] } }
 
@@ -154,17 +155,76 @@ test('while a vote runs nobody sees a number, and nothing is chosen before the o
   expect((await called(page))[1]).toBe('onVote 3 8 One number.')
 })
 
-test('after a no the owner’s vote is still there, and can be sent again', async ({ page }) => {
+test('after a no the owner’s vote is still there, says why, and can be sent again', async ({ page }) => {
   await open(page, 'VoteRuns', { answers: 'no' })
   await size(page, '3').click()
   await page.getByRole('textbox', { name: 'Why?' }).fill('One number.')
   await enter(page, 'Vote 3')
-  await expect.poll(async () => {
-    await page.keyboard.press('Enter')
-    return (await called(page)).length
-  }).toBeGreaterThan(1)
+  await expect(vote(page).locator('.refused')).toHaveText('Not sent. The server said no. What you wrote is still here.')
+  await expect(button(page, 'Vote 3')).not.toHaveAttribute('data-pending')
   await expect(size(page, '3')).toBeChecked()
   await expect(page.getByRole('textbox', { name: 'Why?' })).toHaveValue('One number.')
+  await page.keyboard.press('Enter')
+  await expect.poll(() => called(page)).toHaveLength(2)
+  await expect(button(page, 'Vote 3')).not.toHaveAttribute('data-pending')
+  await expect(vote(page).locator('.refused')).toHaveText('Not sent. The server said no. What you wrote is still here.')
+  await expect(size(page, '3')).toBeChecked()
+  await expect(page.getByRole('textbox', { name: 'Why?' })).toHaveValue('One number.')
+
+  await enter(page, 'End it now')
+  await expect(vote(page).locator('.refused')).toHaveText('Not ended. The server said no.')
+})
+
+test('a refusal in asking to vote stays in the popup, and clears on a later try', async ({ page }) => {
+  await open(page, 'IssueSize', { answers: 'wait' })
+  await estimate(page).focus()
+  await page.keyboard.press('Enter')
+  await enter(page, 'Let agents vote on it…')
+  const ask = page.getByRole('dialog', { name: 'Let agents vote on it' })
+  await enter(page, 'Ask them')
+  await expect(button(page, 'Ask them')).toHaveAttribute('data-pending')
+  await answerNext(page, 'no')
+  await expect(ask).toBeVisible()
+  await expect(button(page, 'Ask them')).not.toHaveAttribute('data-pending')
+  await expect(ask.locator('.refused')).toHaveText('Not asked. The server said no.')
+  await expectGoodInside(page)
+
+  await enter(page, 'Ask them')
+  await expect(ask.locator('.refused')).toBeEmpty()
+  await answerNext(page)
+  await expect(ask).toHaveCount(0)
+  await expect(vote(page)).toBeVisible()
+})
+
+test('a refusal when the vote is over stands in the box, and clears on the next try', async ({ page }) => {
+  await open(page, 'VoteSame', { answers: 'wait' })
+  await enter(page, 'Take 5')
+  await expect(button(page, 'Take 5')).toHaveAttribute('data-pending')
+  await answerNext(page, 'no')
+  await expect(over(page)).toBeVisible()
+  await expect(button(page, 'Take 5')).not.toHaveAttribute('data-pending')
+  await expect(over(page).locator('.refused')).toHaveText('Not set. The server said no.')
+  await expectGoodInside(page, '[data-vote-over]')
+
+  await enter(page, 'Leave it open')
+  await expect(over(page).locator('.refused')).toBeEmpty()
+  await answerNext(page, 'no')
+  await expect(over(page).locator('.refused')).toHaveText('That didn’t work. The server said no.')
+
+  await enter(page, 'Leave it open')
+  await expect(over(page).locator('.refused')).toBeEmpty()
+  await answerNext(page)
+  await expect(over(page)).toHaveCount(0)
+
+  await open(page, 'VoteApart', { answers: 'no' })
+  await enter(page, 'Take 8')
+  await expect(over(page).locator('.refused')).toHaveText('Not set. The server said no.')
+  await expect(over(page)).toBeVisible()
+
+  await open(page, 'VoteFew', { answers: 'no' })
+  await enter(page, 'Leave it open')
+  await expect(over(page).locator('.refused')).toHaveText('That didn’t work. The server said no.')
+  await expect(over(page)).toBeVisible()
 })
 
 test('if it ends by itself while the owner writes, the words are kept, and the focus is at what came of it', async ({ page }) => {
@@ -335,4 +395,38 @@ test('while Nonlinear doesn’t answer, nothing is set and nobody is asked', asy
   await open(page, 'VoteRuns', { off: '1' })
   await enter(page, 'End it now')
   expect(await called(page)).toEqual([])
+})
+
+test('when Nonlinear stops answering while an any-number estimate is open, Enter does not submit it', async ({ page }) => {
+  await open(page, 'IssueSize')
+  await others(page, { estimates: { scale: 'any', longer: false, zero: false, split_above: null } })
+  await estimate(page).focus()
+  await page.keyboard.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'How big is it?' })
+  const field = dialog.getByRole('textbox', { name: 'How big is it?' })
+  await field.fill('2.5')
+
+  await others(page, { off: 'Not while Nonlinear doesn’t answer' })
+  await expect(dialog).toBeVisible()
+  await expect(field).toHaveAttribute('readonly')
+  await expect(dialog.getByRole('button', { name: 'Take it' })).toHaveAccessibleDescription('Not while Nonlinear doesn’t answer')
+
+  await field.focus()
+  await page.keyboard.press('Enter')
+  await expect(dialog).toBeVisible()
+  await expect(estimate(page)).toHaveText('Estimate: 5')
+  expect(await called(page)).toEqual([])
+
+  await dialog.getByRole('button', { name: 'Take it' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(dialog).toBeVisible()
+  expect(await called(page)).toEqual([])
+
+  await others(page, { off: null })
+  await expect(field).not.toHaveAttribute('readonly')
+  await field.focus()
+  await page.keyboard.press('Enter')
+  await expect(dialog).toHaveCount(0)
+  await expect(estimate(page)).toHaveText('Estimate: 2.5')
+  expect(await called(page)).toEqual(['onEstimate 2.5 from 5'])
 })

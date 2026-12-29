@@ -295,11 +295,13 @@ interface SizedGiven {
   result: VoteResult | null
   /** The owner left it as it is. */
   isLeft: boolean
+  off?: string | null | undefined
 }
 
 /** One issue, with its size and the vote on it. */
 function Sized(first: Partial<SizedGiven>) {
-  const [{ estimates, size, vote, result, isLeft, ...given }, change] = useOthers<SizedGiven>({ today, estimates: fibonacci, size: null, vote: null, result: null, isLeft: false, ...first })
+  const [{ estimates, size, vote, result, isLeft, off: isOff, ...given }, change] = useOthers<SizedGiven>({ today, estimates: fibonacci, size: null, vote: null, result: null, isLeft: false, off, ...first })
+  const away = isOff ?? undefined
   const [step, setStep] = useState<number | null>(3)
   const [inCycleOf, setInCycleOf] = useState<number | null>(7)
   const onAsk: Parameters<typeof EstimatePick>[0]['onAsk'] = (asked) => {
@@ -314,27 +316,30 @@ function Sized(first: Partial<SizedGiven>) {
         vote: vote?.id ?? null,
         beside: vote && (
           <VoteRuns
-            {...{ vote, estimates, crew, writing, off }}
+            {...{ vote, estimates, crew, writing }}
+            off={away}
             onVote={(id, mine, why) => { called('onVote', id, mine, why); return answer(() => { change({ vote: { ...vote, mine: { size: mine, why } } }) }) }}
             onEnd={(id) => { called('onEnd', id); return answer(() => { change({ vote: null, result: { too_few: { said: [], of: 3 } } }) }) }}
           />
         ),
         top: result ? (
           <VoteOver
-            {...{ result, estimates, crew, off }}
+            {...{ result, estimates, crew }}
+            off={away}
             onTake={(to) => { called('onTake', to); return answer(() => { change({ size: to, result: null }) }) }}
             onLeave={() => { called('onLeave'); return answer(() => { change({ result: null }) }) }}
             onAskAgain={() => { called('onAskAgain') }}
           />
         ) : size !== null && size > (estimates.split_above ?? Infinity) && !isLeft && (
-          <TooBig {...{ estimates, off }} value={size} onAddSubIssue={() => { called('onAddSubIssue') }} onLeave={() => { called('onLeave'); change({ isLeft: true }) }} />
+          <TooBig {...{ estimates }} off={away} value={size} onAddSubIssue={() => { called('onAddSubIssue') }} onLeave={() => { called('onLeave'); change({ isLeft: true }) }} />
         ),
         facts: (
           <PlanFacts
-            off={off}
+            off={away}
             estimate={estimates.scale === 'off' ? undefined : (
               <EstimatePick
-                {...{ estimates, crew, onAsk, off }}
+                {...{ estimates, crew, onAsk }}
+                off={away}
                 today={given.today}
                 value={size}
                 isVotedOn={vote !== null}
@@ -370,7 +375,7 @@ const bare = { ...claims, project: { ...claims.project, goal: '', lead: null, st
 
 const teamTabs = ['General', 'Statuses', 'Labels', 'Proof', 'GitHub'].map((name) => ({ id: name.toLowerCase(), name, href: `#${name.toLowerCase()}` }))
 
-type TeamGiven = Pick<TeamPlanningProps, 'triage' | 'estimates' | 'cycles' | 'more'>
+type TeamGiven = Pick<TeamPlanningProps, 'triage' | 'estimates' | 'cycles' | 'more'> & { off?: string | null | undefined }
 const team: TeamGiven = {
   triage: { on: true, agents_wait: true, sorted_by: null },
   estimates: fibonacci,
@@ -380,7 +385,8 @@ const team: TeamGiven = {
 
 /** The first page of a team's settings. Its name and its letters are here already, and only stand around it. */
 function OneTeam(first: Partial<TeamGiven>) {
-  const [given, change] = useOthers<TeamGiven>({ ...team, ...first })
+  const [{ off: isOff, ...given }, change] = useOthers<TeamGiven>({ ...team, off, ...first })
+  const away = isOff ?? undefined
   const save = (what: 'triage' | 'estimates' | 'cycles') => (to: object, was: object) => {
     called(what, JSON.stringify(to), 'from', JSON.stringify(was))
     return answer(() => { change({ [what]: to }) })
@@ -390,7 +396,7 @@ function OneTeam(first: Partial<TeamGiven>) {
       <PageHead title="Settings of Test" tabs={teamTabs} page="general" />
       <TeamGeneral label="Settings of Test">
         <SettingsLine name="Name"><div><Field label="Name" hideLabel look="medium" width={300} defaultValue="Test" /></div></SettingsLine>
-        <TeamPlanning {...given} {...{ crew, off }} onTriage={save('triage')} onEstimates={save('estimates')} onCycles={save('cycles')} />
+        <TeamPlanning {...given} crew={crew} off={away} onTriage={save('triage')} onEstimates={save('estimates')} onCycles={save('cycles')} />
       </TeamGeneral>
     </div></div>
   )

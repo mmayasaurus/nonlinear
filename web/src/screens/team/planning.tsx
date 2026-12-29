@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from 'react'
+import { use, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Leads } from '../../parts/link.tsx'
 import { number } from '../../parts/number.ts'
+import { AllOff } from '../../parts/off.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { Refused } from '../../parts/refused.tsx'
@@ -176,10 +177,16 @@ function EstimatesLine({ off, ...of }: LineProps<Estimates>) {
 
 /** With any number as an estimate, any number can be the one above which it is too big. */
 function AnySplit({ value, estimates, off, onChange }: { value: number | null; estimates: Estimates; off: string | undefined; onChange: (to: number | null) => void }) {
+  const around = use(AllOff)
+  const isOff = (off ?? around) !== undefined
   return (
     <Popup label="Split it above" side="bottom start" width={260} button={<Button size="snug" off={off}><span className="unseen">Split it above: </span>{value === null ? 'Never' : sizeName(value, estimates)}<span className="picker-caret"><Icon name="chevron" size={12} color="mut" /></span></Button>}>
       {(close) => {
-        const take = (to: number | null) => { onChange(to); close() }
+        const take = (to: number | null) => {
+          if (isOff) return
+          onChange(to)
+          close()
+        }
         return (
           <div className="team-split">
             <Steps label="Split it above" estimates={estimates} value={value} onChange={take} />
