@@ -290,13 +290,17 @@ fn what_cant_be_attached_at_all_says_why() {
 #[test]
 fn a_description_from_elsewhere_isnt_sent_by_its_path_alone() {
     let team = Team::new();
-    let a = team.agent("agent-a");
+    // Its run has a name, so its shift is known in every folder.
+    let a = team
+        .agent("agent-a")
+        .with("CLAUDE_CODE_SESSION_ID", "run-1");
     let id = team.issue("One");
     a.does(&["claim", &id]);
     let elsewhere = team.server.folder(&team.real("a folder of TST"));
     let key = file(elsewhere.join("id x"), "a secret of elsewhere");
     symlink(&key, a.folder.join("notes.md")).unwrap();
     let there = a.at(&elsewhere);
+    let where_it_works = format!("You work here:\n> {}\n", team.plain(text(&a.folder)));
     for (who, path) in [(&a, text(&key)), (&a, "notes.md"), (&there, "id x")] {
         for words in [
             &["edit", &id, "--seen", "1", "--description-file", path][..],
@@ -307,6 +311,7 @@ fn a_description_from_elsewhere_isnt_sent_by_its_path_alone() {
             let why = who.fails(1, words);
             assert!(why.contains("isn't in the folder where you work"), "{why}");
             assert!(why.contains("So nothing was sent"), "{why}");
+            assert!(why.contains(&where_it_works), "{why}");
             assert!(why.contains(&team.plain(text(&key))), "{why}");
             let path = team.plain(path);
             let shown = match path.contains(' ') {
