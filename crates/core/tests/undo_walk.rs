@@ -1211,17 +1211,11 @@ fn that_stay(mut all: Values, now: &Values) -> Values {
 
 /// A few worlds, or as many as proptest's own variable says.
 fn worlds(usual: u32) -> ProptestConfig {
-    let mut config = ProptestConfig {
-        // What fails is printed. No file is kept.
-        failure_persistence: None,
+    ProptestConfig {
         // Each try is a whole world, and that is what takes time.
         max_shrink_iters: 200,
-        ..ProptestConfig::default()
-    };
-    if std::env::var_os("PROPTEST_CASES").is_none() {
-        config.cases = usual;
+        ..common::proptest_cases(usual)
     }
-    config
 }
 
 proptest! {
