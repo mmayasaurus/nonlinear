@@ -54,7 +54,7 @@
 
 **3. Risk has four steps, in words:** small, usual, look closer, be careful. Rules of ours give the first estimate, for free: does it change the tables of a database, sign-in or keys, the removal of something, the packages of others, what runs by itself, or a part that you named; how big it is; does a test change with it; how many other issues touch the same files. A reviewer can raise it and say why. **At first nobody can lower it but the owner,** and a mark in `.gitattributes` never does.
 
-**4. Who reviews.** At first not whoever worked on the issue, and another model family if one is on shift. That is 1a's rule for checks, used again (`may_take_check` in `proof.rs`), and the setting is the same, too: "Who checks an agent's work" (1b, Task 20) goes for finished issues and for pull requests. With "Only me" agents aren't asked for a review, and with "Nobody" none is waited for and whoever built it may read it, which the page then says. With this stage the page "Proof" shows "Something else for pull requests" under it, for whoever wants the two apart. There are two ways:
+**4. Who reviews.** At first not whoever worked on the issue, and another model family if one is on shift. That is 1a's rule for checks, used again (`may_take_check` in `proof.rs`), and the setting is the same, too: "Who checks an agent's work" (1b, Task 20) goes for finished issues and for pull requests. With "Only me" agents aren't asked for a review, and with "Nobody" none is waited for and whoever built it may read it, which the page then says. With Task 6b the page "Proof" shows "Something else for pull requests" under it, for whoever wants the two apart. There are two ways:
 
 | Way | How | What it can see | Good for |
 |---|---|---|---|
@@ -130,7 +130,7 @@ crates/core/src/review/   sorts.rs risk.rs guide.rs reviews.rs rules.rs chains.r
 crates/wire/src/          review.rs;  merge.rs is there (3)
 crates/server/src/review/ gather.rs quick.rs turn.rs;   github/questions/look.graphql grows;   code/review.rs grows (11d)
 crates/non/src/           review.rs;  start.rs, pull.rs and merge.rs grow (3)
-web/src/screens/code/     Guide.tsx Findings.tsx Chain.tsx;   screens/settings/ReviewRules.tsx;   phone/Guide.tsx
+web/src/screens/code/     Guide.tsx Findings.tsx Chain.tsx;   screens/github/ (a repository's page) grows;   phone/Guide.tsx
 docs/notes/               stage-9c-trial.md stage-9c-results.md
 ```
 
@@ -289,10 +289,10 @@ a_question_gets_one_finding_and_its_lines()   a_second_look_gets_the_open_ones_a
 
 ### Task 6b: Web: findings, rules for reviewers, and the queue (after 11d)
 
-**Files:** Create: `web/src/screens/code/Findings.tsx`. Modify: `Review.tsx`, `web/src/screens/rules/{Rules,RuleBox,ForSome}.tsx` (6c, Task 34). Test: `web/tests/findings.spec.ts`
+**Files:** Create: `web/src/screens/code/Findings.tsx`. Modify: `Review.tsx`, `web/src/screens/rules/{Rules,RuleBox,ForSome}.tsx` (6c, Task 34), the team's page "Proof" (1b, Task 20). Test: `web/tests/findings.spec.ts`. **Waits for:** Tasks 3 to 5, 11d, and 6c's Task 34
 **Interfaces. Consumes:** `<Review>`, its queue and its collected answers (11d), `wave_through`, `HowHeard::Reviewers`.
 
-- [ ] **Step 1: Write the failing tests:** findings: must, should, think, and "Wrong before this change" as a group of its own, each with its lines, "Send to agent-a", "Ask about it", "It isn't true" and "True, but go on", both with a reason and who said it, "Make an issue of this", "Put into the review on GitHub" (11d's collection); "Look again"; a rule for reviewers is written on the page "Rules", where they stand together under the kind of work "Adversarial review", is tried on one pull request before it is on, and switched off; the rules that weren't looked at are named; the queue is sorted by what holds up the most, then by risk, and `H` puts an item aside, in the one window for that (stage 4, 9h's Task 12), until a time or until something new comes; files grouped by sort, tests and generated ones folded unless there is nothing else, and the number of lines says what it leaves out; one commit alone; pictures and Markdown show how they look, both versions.
+- [ ] **Step 1: Write the failing tests:** findings: must, should, think, and "Wrong before this change" as a group of its own, each with its lines, "Send to agent-a", "Ask about it", "It isn't true" and "True, but go on", both with a reason and who said it, "Make an issue of this", "Put into the review on GitHub" (11d's collection); "Look again"; a rule for reviewers is written on the page "Rules", where they stand together under the kind of work "Adversarial review", is tried on one pull request before it is on, and switched off; the rules that weren't looked at are named; under "Who checks an agent's work" on "Proof" stands "Something else for pull requests", with "The same" at first, and what is chosen there counts for the next review; the queue is sorted by what holds up the most, then by risk, and `H` puts an item aside, in the one window for that (stage 4, 9h's Task 12), until a time or until something new comes; files grouped by sort, tests and generated ones folded unless there is nothing else, and the number of lines says what it leaves out; one commit alone; pictures and Markdown show how they look, both versions.
 - [ ] **Step 2: Implement. Step 3: Commit.** `git commit -m "web: findings beside the code, rules, and a queue by risk"`
 
 ### Task 7: Chains: core, GitHub and `non`
@@ -331,7 +331,7 @@ the_question_still_costs_one_point()             // `stack`, `stackEntry { posit
 
 **This task is built as Task 52 of [6d](2026-12-27-ways-of-working-and-rules.md),** with what stands here. If 6d is there first, nothing of it is built twice.
 
-**Files:** Create: `crates/server/src/review/turn.rs`, `NNNN_review_turns.sql`. Modify: `crates/wire/src/call.rs` (`OwnerOp::SetReviews`), `jobs.rs`, `ReviewRules.tsx`, 1b's "Usage and stats". Test: `crates/server/tests/review_turn.rs`
+**Files:** Create: `crates/server/src/review/turn.rs`, `NNNN_review_turns.sql`. Modify: `crates/wire/src/call.rs` (`OwnerOp::SetReviews`), `jobs.rs`, a repository's page (`web/src/screens/github/`), 1b's "Usage and stats". Test: `crates/server/tests/review_turn.rs`
 **Interfaces. Produces:** columns on stage 3's `repos`: `review_when CHECK(review_when IN ('never','ready','push'))`, `review_account`, `review_a_day`, `review_from_risk`; `never` at first. Only the owner sets it.
 
 - [ ] **Step 1: Write the failing tests:** nothing starts with `Never`; "when ready" is once for each pull request, after its checks passed, and never for a draft; "each push" waits until 10 minutes were quiet, reads only what changed and looks again at what is open; the eleventh of a day waits for tomorrow and says so, or goes on where the number is higher or "No end"; at the share of the plan for work that starts by itself it waits for the reset; one at a time; a pull request by a stranger (not the owner's account, and nobody on "People you trust") never starts one by itself; the Mac slept through twenty pushes: one review; switched off in the middle: the running one ends, nothing is lost; "Usage and stats" shows them as a line of their own.

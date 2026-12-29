@@ -255,13 +255,13 @@ interface Group { …; inside: readonly Group[]; parts: number }
 
 ### Task 13: The bell at a saved view
 
-**Files:** Create: `NNNN_view_bell.sql` (`rules.view_id`, `rules.whose`). Modify: 9b's `automations.rs`, `inbox.rs`, `screens/{views,automations}/`. Test: `crates/core/tests/view_bell.rs`, `web/tests/automations.spec.ts`. **Waits for:** 9b's Tasks 2 and 6, stage 2's Task 4, stage 4's Task 9
+**Files:** Create: `NNNN_view_bell.sql` (`rules.view_id`, `rules.whose`). Modify: 9b's `automations.rs`, `crates/wire/src/rule.rs`, `inbox.rs`, `screens/{views,automations}/`. Test: `crates/core/tests/view_bell.rs`, `web/tests/automations.spec.ts`. **Waits for:** 9b's Tasks 2 and 6, stage 2's Task 4, stage 4's Task 9
 
-**The bell is a line on the page "Automations",** and has no store of its own: "When an issue begins to fit *Payments*, tell me", a row of `rules` with `When::BeginsToFit` and `Tell`. It stays where it is, at the view, as the door to that line: a press makes it or switches it, and "More…" opens it on the page, where it can do more than tell.
+**The bell is two lines on the page "Automations",** and has no store of its own: "When an issue begins to fit *Payments*, tell me" and "When an issue in *Payments* is finished, tell me", each a row of `rules` with its own `when` and `Tell`. So each can be switched off by itself there. The bell stays where it is, at the view, as the door to both, and shows them as its two choices: a press makes a line or switches it, and "More…" opens it on the page, where it can do more than tell.
 
-**Interfaces. Produces:** `rules.view_id`: the line goes by the filter of that view, also after the view changed, and goes to the trash with it; `OwnerOp::ViewBell { view: i64, begins: bool, finished: bool }`, which makes, changes or switches off that one row; `InboxKind::InView`.
+**Interfaces. Produces:** `When::Finished`, for an issue that fitted just before and is done now, beside 9b's `BeginsToFit`; `rules.view_id`: a line goes by the filter of that view, also after the view changed, and goes to the trash with it; `OwnerOp::ViewBell { view: i64, begins: bool, finished: bool }`, which makes or switches each of the two rows by itself; `InboxKind::InView`.
 
-- [ ] **Step 1: Write the failing tests:** `the_bell_and_the_line_are_one` (changed at either place, the other shows it); `an_issue_that_begins_to_fit_is_told_once`; `finished_ones_only_if_asked_for`; `fitting_for_less_than_a_minute_is_silence`; `your_own_change_is_silence`; `what_the_inbox_says_already_isnt_said_twice`; `another_filter_doesnt_tell_all_that_fit_now`; `time_alone_can_do_it` (due today, 7 days in review); `ten_at_once_are_one_line_with_a_number`; it begins under "The rest" and goes to the phone only if chosen.
+- [ ] **Step 1: Write the failing tests:** `the_bell_and_its_two_lines_are_one` (changed at either place, the other shows it); `each_of_the_two_is_switched_off_by_itself`; `an_issue_that_begins_to_fit_is_told_once`; `finished_ones_only_if_asked_for`; `fitting_for_less_than_a_minute_is_silence`; `your_own_change_is_silence`; `what_the_inbox_says_already_isnt_said_twice`; `another_filter_doesnt_tell_all_that_fit_now`; `time_alone_can_do_it` (due today, 7 days in review); `ten_at_once_are_one_line_with_a_number`; it begins under "The rest" and goes to the phone only if chosen.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core, web: a bell at a saved view, as one more thing that happens by itself"`
 
 ### Task 14: A look as one line

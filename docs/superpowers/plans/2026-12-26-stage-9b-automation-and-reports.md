@@ -223,7 +223,7 @@ docs/notes/stage-9b-trial.md, docs/notes/stage-9b-results.md
 pub enum When { EntersTriage, Filed, Becomes(String), Changed(Field), BeginsToFit, PartsEnded { one_done: bool }, AboveEnded, GotStuck, LostItsAgent { times: u8 }, SentBack { times: u8 }, Commented(Whom), Answered,                            // Whom takes a person, too (9f). A rule of one's own never runs in somebody else's Nonlinear
   PullMerged, PullClean, ChangesRequested, ChecksFailed, TakenBack, ProjectBecomes(String), UpdateOut, CycleEnds, ReleaseOut, TargetNear, TargetMissed, FactDue, Clock(Repeat), Called(String), OnlyByHand }
 // PartsEnded: this issue's last open part was done or canceled. AboveEnded: the issue that this one belongs to was finished. Called: a program on this Mac asked for it by that name, which only one automation can have; 9e's Task 4 makes the door
-pub enum Effect { /* 9a's */ Tell(String), Relate { kind: String, to: String }, EndSnooze }           // Task 5 adds `File`
+pub enum Effect { /* 9a's */ Tell(String), Relate { kind: String, to: String }, EndSnooze }           // `File` is there from 9a's Task 12, and Task 5 adds to it
 pub struct Would { pub at: Ms, pub issue: String, pub changes: Vec<(Field, Value, Value)>, pub said: Vec<String> }
 pub struct Trial { pub would: Vec<Would>, pub looked_at: u32, pub from: Ms, pub not_known: u32 }
 impl Store { pub fn try_on_the_past(&self, rule: &Rule, days: u16) -> Result<Trial, CoreError>;

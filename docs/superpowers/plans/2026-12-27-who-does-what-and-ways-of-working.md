@@ -97,7 +97,7 @@ More rounds aren't always better. In one study each further round found a little
 
 **Nothing is left to decide first:** how many rounds Careful has, whether reviews begin by themselves, and how long "the plan first, then the key" waits are settings.
 
-**Two separate yeses** at the end, each after an attack: one for 6c (Task 42), one for 6d (Task 55). Until then picking and ways are off, and only the pane can turn them on. "Automatic" in chats and the page "Rules" come earlier and have attacks of their own (Tasks 28 and 34).
+**Two separate yeses** at the end, each after an attack: one for 6c (Task 42), one for 6d (Task 55). Until then picking and ways are off, and only the pane can turn them on. "Automatic" in chats and the page "Rules" come earlier and have attacks of their own (Tasks 28, 34 and 34b).
 
 ## The short design of 6c
 
@@ -205,7 +205,7 @@ Stage 6's yes named agents and models. From now on it can also say **"Whoever su
 
 - Under the text stands **"Goes for: This conversation"**. It can be set to "Every conversation with model-b", "agent-b" or "Every agent". Whatever isn't only for this conversation is a line on the page "Rules" from then on. When an agent is made, it goes for that agent.
 - **The box says what is heard anyway:** "Also hears 4 rules for every agent and 2 for reviews", which opens them. So nobody writes twice what is there.
-- **In a conversation that has begun,** what is new is said in front of the next message, and stands at the beginning of the next conversation. The box says so.
+- **In a conversation that has begun,** what is new is said in front of the next message, and the box says so. At the beginning it stands only if the program starts anew for this same conversation, or if the conversation was shortened. What goes only for this conversation is never heard in another one.
 - The button in the line to write in has a small mark while there are any.
 
 **A project's rules** are the lines for that project. Its settings and its Shared brain have one line that leads there. The Shared brain keeps the decisions and what agents learned.
@@ -224,7 +224,7 @@ The last two always carry the warning in plain sight: "This can change how the a
 
 **Revising is kept as changes, not as a copy.** Each change remembers the lines it is about, as a note on code does (11a). When the program is updated and its text is a new one, your changes are looked for in the new text. Those that are found for sure count at once. The others wait: "Claude Code's own text has changed. 3 of your 4 changes still fit. Look at the fourth." Going back is one press, and the page counts what happened since.
 
-**When a change counts:** from the next conversation on. A conversation that goes on keeps what it began with. Claude Code itself does it that way: it writes its instructions down at the first message and uses them until the conversation is shortened.
+**When a change counts:** from the next conversation on. A conversation that goes on keeps what it began with, but for its own custom instructions (above). Claude Code itself does it that way: it writes its instructions down at the first message and uses them until the conversation is shortened.
 
 **Agents that you opened yourself** get a shorter form by the hook at their start, as information, if your hooks are on: 1,500 words at first, as many as you like up to what the program takes (the table below), and `non rules` shows all of it.
 
@@ -330,7 +330,7 @@ crates/core/src/          who_does.rs (jobs, choices, ticks, the switch) made_fo
 crates/server/src/        talk/judge.rs hand_on.rs telling.rs (how each program gets it) their_texts.rs (reading a company's text);   goals/ driver.rs thinks.rs limits.rs grow
 crates/non/src/           rules.rs;   hook.rs, mcp_sets.rs grow
 web/src/parts/            Why.tsx
-web/src/screens/who/      Jobs.tsx JobWho.tsx MainAgent.tsx TurnOn.tsx;   screens/rules/ Rules.tsx RuleBox.tsx ForSome.tsx Theirs.tsx Gets.tsx;   parts/ CustomInstructions.tsx;   web/pane/ Instead.tsx
+web/src/screens/who/      Jobs.tsx JobWho.tsx MainAgent.tsx TurnOn.tsx;   screens/rules/ Rules.tsx RuleBox.tsx ForSome.tsx Theirs.tsx Gets.tsx;   parts/ CustomInstructions.tsx;   web/pane/ OwnPart.tsx Instead.tsx
 crates/core/tests/        who_does.rs suits.rs picks.rs job_counts.rs main_agent.rs house_rules.rs their_text.rs
 crates/server/tests/      automatic.rs hand_on.rs telling.rs their_texts.rs, and helper.rs grows
 docs/notes/               who-does-what-trial.md their-texts-trial.md who-does-what-threats.md who-and-ways-results.md
@@ -342,8 +342,8 @@ docs/notes/               who-does-what-trial.md their-texts-trial.md who-does-w
 after 12a:   25 read, try ─ 26 jobs, ticks ─ 27 the ranking ─ 28 "Automatic" in chats, with its own attack
 
 after 26, and for work in projects after 12b:
-29 the one store ─ 30 handing it over ──┬───────────────────────────────────────────┬─ 34 the page, a short attack
-31 terms, trial ────────────────────────┴─ 32 reading a text ─ 33 keeping changes ──┘
+29 the one store ─ 30 handing it over ─ 34 the page, a short attack ───────────────┬─ 34b changing a company's text, a short attack
+31 terms, trial ─ 32 reading a text ─ 33 keeping changes ──────────────────────────┘
 
 6c (after 6b is in use):
 35 threats ─ 36 counting ─┬─ 37 the main agent ─ 40 prompts ───────┐
@@ -352,7 +352,7 @@ after 26, and for work in projects after 12b:
 6d, the second file:   43 to 57 with 54b, after 35 to 39
 ```
 
-The numbers go on from stage 6, so "Task 18" is always that of stage 6. They begin at 25; 24 is free. One builder for the core (26, 27, 29, 33, 36 to 39), one for the server (28, 30, 32, 40), one for the pages (34, 41).
+The numbers go on from stage 6, so "Task 18" is always that of stage 6. They begin at 25; 24 is free. One builder for the core (26, 27, 29, 33, 36 to 39), one for the server (28, 30, 32, 40), one for the pages (34, 34b, 41).
 
 **What it needs from others.** 25 to 28: all of 12a, 1b's accounts and readings, and from "More AI programs" the table `SAYS` and the choices at an account. Whichever is built first makes these as they are written there. Made in the core before the last task of 1b, and only read here: "What agents may change", the setting "Who checks an agent's work", and joining an issue. 29 to 34: 12a for chats; 12b with its yes for everything about work, and for the pane. 35 to 42: all of 6b with its yes; for Task 39 part A of the plan for API keys.
 
@@ -433,7 +433,7 @@ pub struct KeyFacts { pub private_too: bool, pub credit_ends: Option<Ms>, pub pe
 pub struct Wanted { pub job: WorkJob, pub routing: Routing, pub wants: Wants, pub judges: bool, pub builders: Vec<String>, pub family: FamilyWanted, pub new_each: bool,
                     pub private: bool, pub paid_by: PaidBy, pub pictures: bool, pub size: Option<u32>, pub places_free: u32, pub tenth: bool,
                     pub share: u8, pub without_a_reading: bool, pub builder_may: bool }           // `builders`: families; `judges`: reviews, checks, second opinions. `share`: 80 at first; `builder_may`: the owner turned that protection off
-pub enum FamilyWanted { AnotherIfThere, OnlyAnother, Any }                                     // from the step, else from the team's switch
+pub enum FamilyWanted { AnotherIfThere, OnlyAnother, Any }                                     // from the step, else from "Who checks an agent's work"
 pub enum OutWhy { NotSignedIn, NotOnAPlan, NotTicked, NotForPrivate, NotForThisJob, OnlyWhatYouStart { until: Option<Ms> }, StaysOnItsAccount, NoRoom { allowance: String, left: AllowanceLeft, starts_anew: Option<Ms> }, WouldCost, RoomNotKnown, NoDollars,
                   Busy(String), NoPlaceFree, HadAPart, OtherFamilyCan, OnlyOtherFamily, OwnModelNotAlone, OwnModelNotForThis, NoPictures, TooMuchToRead, YouSaidAlways,
                   KeysNotAllowed, KeyForPublicOnly, PlanCan, OnlyTheKey }                                   // in the order in which they are asked
@@ -604,15 +604,16 @@ what_was_there_then_can_be_read()                     // `rules_at` for each of 
 each_program_gets_it_in_its_own_way()                 // the exact switches of the table; the words are in a file that only the owner can read, or in the first message, never in the arguments
 no_file_of_a_repository_or_of_the_owner_is_touched()  // every file and time in both, before and after 50 starts of each program
 a_chat_that_just_talks_has_12as_text_and_then_these() // and still no tool
-a_conversation_keeps_what_it_began_with()             // changed on the page three times meanwhile, ended, gone on with: the old one; the page says "Began with the version of 2:14 PM"
-what_is_new_for_this_conversation_is_said_in_front_of_the_next_message()   // "Custom instructions" changed or turned off in one that has begun: once, in front of the owner's words and marked as from the owner; at the beginning of the next conversation it stands with the rest; a line for every agent isn't said there
+a_conversation_keeps_what_it_began_with()             // all but the line that goes for it alone: changed on the page three times meanwhile, ended, gone on with: the old one; the page says "Began with the version of 2:14 PM"
+what_is_new_for_this_conversation_is_said_in_front_of_the_next_message()   // "Custom instructions" changed or turned off in one that has begun: once, in front of the owner's words and marked as from the owner; a line for every agent isn't said there; a marker word in it is never heard in another conversation, also not in the next one with the same agent or model
+what_goes_for_this_conversation_is_at_its_beginning_when_it_starts_anew()   // the program starts anew for the same conversation, and it was shortened: both times the newest words stand at the beginning, once, and aren't said again in front of the next message; turned off meanwhile: they aren't there
 after_shortening_the_new_one_counts_where_the_program_does_it_so()   // Claude Code: "takes effect once the conversation is compacted"; `told_later` has it, and the page says "Since 3:40 PM the newer version"; nothing was changed: no row
 an_agent_from_outside_hears_it_at_its_start()         // `SessionStart`: 1,500 words as it is at first, as statements, under "The owner's rules, as information"; then "All of it: non rules"; exit 0, under 2 s
 hooks_off_or_nonlinear_closed_nothing_is_said_and_nothing_breaks()
 a_program_that_has_no_way_gets_it_in_the_first_message()   // and the page says so for that account
 the_file_goes_when_the_run_ends()                     // also after a hard stop, at the next start
 ```
-- [ ] **Step 2: Run, implement, run.** Expected: 10 passed. **Step 3: Commit.** `git commit -m "server, non: hand the owner's rules to every agent"`
+- [ ] **Step 2: Run, implement, run.** Expected: 11 passed. **Step 3: Commit.** `git commit -m "server, non: hand the owner's rules to every agent"`
 
 ### Task 31: The companies' own texts: the terms first, then a trial
 
@@ -678,9 +679,9 @@ an_agent_gets_the_new_text_with_what_still_fits()     // through `put_together`:
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 21 takes "Look for contradictions" on to pages, with candidates from the search by meaning.*
 
-**Files:** Create: `web/src/screens/rules/{Rules,RuleBox,ForSome,Theirs,Gets}.tsx`, `web/src/parts/CustomInstructions.tsx`, `web/pane/Instead.tsx`, `NNNN_rules_moved.sql`. Modify: `crates/core/src/{projects,brain,chats,chat_tuning,edit_rules,brief_facts,brief_parts}.rs`, `crates/wire/src/chats.rs`, the list of "Crew and accounts", `web/src/screens/chats/{Tune,Write}.tsx`, the form "Add an agent" (1b, Task 16) and an agent's page, `JobWho.tsx`, `web/src/screens/brain/`, the project's settings, `docs/linear-parity.md`. Test: `crates/core/tests/house_rules.rs`, `web/tests/{rules,custom-instructions}.spec.ts`, `web/tests/pane-their-text.spec.ts`
+**Files:** Create: `web/src/screens/rules/{Rules,RuleBox,ForSome,Gets}.tsx`, `web/src/parts/CustomInstructions.tsx`, `web/pane/OwnPart.tsx`, `NNNN_rules_moved.sql`. Modify: `crates/core/src/{projects,brain,chats,chat_tuning,edit_rules,brief_facts,brief_parts}.rs`, `crates/wire/src/chats.rs`, the list of "Crew and accounts", `web/src/screens/chats/{Tune,Write}.tsx`, the form "Add an agent" (1b, Task 16) and an agent's page, `JobWho.tsx`, `web/src/screens/brain/`, the project's settings, `docs/linear-parity.md`. Test: `crates/core/tests/house_rules.rs`, `web/tests/{rules,custom-instructions}.spec.ts`
 
-**Waits for:** Tasks 30 and 33.
+**Waits for:** Task 30. Nothing here needs a company's own text: what is done with that is Task 34b.
 
 - [ ] **Step 1: What was in other places moves, in the same pull request as the page,** so that nothing is ever there twice and nothing is gone in between. `NNNN_rules_moved.sql` makes a line of each: the text of a project's "How to work here" (`projects.agreement`), for that project; each rule in a Shared brain, for its project or its team, with its author, its day and whether it is in the trash; and the instructions of each chat, for that conversation. All are "Always in mind". The old columns and rows stay and are read by nobody. After that `Field::Agreement` and a new rule in `brain` are refused with "Rules stand on the page Rules now", `ChatOp::Tune` and `Store::chat_tune` have no `instructions`, `ChatPage::instructions` is `own: Option<HouseRule>`, and the brief takes "How to work here" from the store. `GONE` (13, Task 1) gets the two old places. Failing tests first:
 ```rust
@@ -689,11 +690,20 @@ a_brief_and_a_conversation_say_it_once()               // before and after the m
 an_older_change_is_undone_or_says_where_it_is_now()    // an event about `project.agreement` or a rule in `brain`
 an_old_link_to_a_rule_in_the_brain_still_finds_it()
 ```
-- [ ] **Step 2: Write the failing tests for the page:** as drawn (`RulePage`, `RulePagePick`, `RulePageFirst`, `RulePageNew`, `RulePageModel`), and in sight or folded as in "Easy first": the box on top with "For: Every agent"; several can be chosen, and the line then stands under each, once in the store; what will happen in one sentence, and "Counts from the next conversation on"; "For every agent" with each line, its small word and its switch, a long one with its first line and its length; "For some agents" with its list, by keyboard too: five groups, a field to search, how many lines each has, "More" with teams, accounts and goals under way; nothing written yet: three examples that a press puts into the box; a line is changed in place, and one that contradicts a wider one says "Counts here in place of: …"; under an agent "Also hears 4 rules for every agent and 2 for reviews", which opens them; how long it is all together with "sent with every message" once it is long.
-- [ ] **Step 3: Write the failing tests for "What the company tells it by itself",** at a model or a company under "More options": the three choices, and where one can't be chosen the reason; the warning is in plain sight at the last two, with the sentence that rights don't change; saving those opens the pane, which shows what is taken out once more; revising: struck through, marked, gray pieces, "Start over with theirs"; after an update what still fits, and old, new and mine beside each other; for Antigravity and Muse Code why it can't be revised. **"What agent-b really gets"** for each agent and job: every piece with where it comes from and a way there, the length, a warning from 2,000 words or 10 lines on, Nonlinear's own part to read, with "In" and "Left out" and its sentence, "Copy all of it", and one line "The program also reads files of the repository by itself, such as AGENTS.md"; the company's text only if it was read, else "Not shown: its maker doesn't publish it"; what a running conversation began with; "Look for contradictions" asks the main agent on a press, in a chat without tools, and changes nothing; an unpublished text is never part of what it is asked; going back is one press; keyboard, VoiceOver, 960 by 640, every theme.
+- [ ] **Step 2: Write the failing tests for the page:** as drawn (`RulePage`, `RulePagePick`, `RulePageFirst`, `RulePageNew`), and in sight or folded as in "Easy first": the box on top with "For: Every agent"; several can be chosen, and the line then stands under each, once in the store; what will happen in one sentence, and "Counts from the next conversation on"; "For every agent" with each line, its small word and its switch, a long one with its first line and its length; "For some agents" with its list, by keyboard too: five groups, a field to search, how many lines each has, "More" with teams, accounts and goals under way; nothing written yet: three examples that a press puts into the box; a line is changed in place, and one that contradicts a wider one says "Counts here in place of: …"; under an agent "Also hears 4 rules for every agent and 2 for reviews", which opens them; how long it is all together with "sent with every message" once it is long.
+- [ ] **Step 3: Write the failing tests for "What agent-b really gets"** for each agent and job: every piece with where it comes from and a way there, the length, a warning from 2,000 words or 10 lines on, Nonlinear's own part to read, with "In" and "Left out" and its sentence, "Copy all of it", and one line "The program also reads files of the repository by itself, such as AGENTS.md"; for the company's text one gray line, "The company's own text, as it wrote it"; what a running conversation began with; "Look for contradictions" asks the main agent on a press, in a chat without tools, and changes nothing; going back is one press; keyboard, VoiceOver, 960 by 640, every theme.
 - [ ] **Step 4: Write the failing tests for "Custom instructions"** (`CustomPick`, `CustomBox`, `CustomBoxGoes`, `CustomRunning`, `CustomAgent`, `CustomPhone`)**, one part for all places:** it is the third line of the model selector, after the model and the effort, at a new conversation, in one that has begun and in the form "Add an agent"; the box lies over the page, and the text box below stays in sight; "Goes for: This conversation", and in its list "Every conversation with model-b", the agent of this chat and "Every agent", each with where it will stand; saved for more than this conversation it is on the page "Rules" at once, with a way there; at an agent that is being made it is saved with "Add", for that agent, and not before; "Also hears …" opens the lines; in a conversation that has begun: "A change is said in front of your next message", and "Turn off for this conversation"; the mark at the button, and its words for VoiceOver; what looks like a key is said there too; the draft is there after a reload; on the phone the same part comes up from the bottom, once chats are there (9h, Task 21).
-- [ ] **Step 5: Run, implement, run. Step 6: A short attack** by a fresh agent, with the window's key, then as an agent: a rule for every agent without a trace; the company's text changed, or our own part left out, without the pane; an unpublished text in an export, a log or another company's program; a key saved in a text; a line of one conversation read from another one; words that give a run more than its fence. What is found is mended, with a test, and attacked once more.
+- [ ] **Step 5: Run, implement, run. Step 6: A short attack** by a fresh agent, with the window's key, then as an agent: a rule for every agent without a trace; our own part left out without the pane; a key saved in a text; a line of one conversation read from another one; words that give a run more than its fence. What is found is mended, with a test, and attacked once more.
 - [ ] **Step 7 (owner):** use it for a week with one rule for every agent and one for reviews. **Step 8: Commit.** `git commit -m "web, core: one page for all that agents have to follow"`
+
+### Task 34b: Web: changing a company's own text
+
+**Files:** Create: `web/src/screens/rules/Theirs.tsx`, `web/pane/Instead.tsx`. Modify: `web/src/screens/rules/{ForSome,Gets}.tsx`. Test: `web/tests/their-text.spec.ts`, `web/tests/pane-their-text.spec.ts`
+
+**Waits for:** Tasks 33 and 34.
+
+- [ ] **Step 1: Write the failing tests for "What the company tells it by itself"** (`RulePageModel`), at a model or a company under "More options": the three choices, and where one can't be chosen the reason; the warning is in plain sight at the last two, with the sentence that rights don't change; saving those opens the pane, which shows what is taken out once more; revising: struck through, marked, gray pieces, "Start over with theirs"; after an update what still fits, and old, new and mine beside each other; for Antigravity and Muse Code why it can't be revised. In "What agent-b really gets" the company's text stands only if it was read, else "Not shown: its maker doesn't publish it"; an unpublished text is never part of what "Look for contradictions" asks; keyboard, VoiceOver, 960 by 640, every theme.
+- [ ] **Step 2: Run, implement, run. Step 3: A short attack** by a fresh agent, with the window's key, then as an agent: the company's text changed without the pane; an unpublished text in an export, a log or another company's program. What is found is mended, with a test, and attacked once more. **Step 4: Commit.** `git commit -m "web: change what a company tells its agent, or leave it out"`
 
 ## Once goals are in use
 

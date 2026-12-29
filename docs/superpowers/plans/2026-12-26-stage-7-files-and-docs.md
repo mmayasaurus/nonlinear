@@ -554,7 +554,7 @@ What was tried and how is in [the note](../../notes/stage-7-trial.md), "The rule
 
 ### Task 11: Web: the same editor in issues
 **Files:** Modify: `screens/issue/`, `screens/new/`, 1b's `parts/` Markdown field; `crates/core/src/edit_issue.rs`. Test: `web/tests/issue-text.spec.ts`, `crates/core/tests/edit_text.rs`
-- [ ] **Step 1: Write the failing tests:** description, comments, a project's goal and agreement have the slash menu and the bar; `⌘Enter` sends, as before; the owner and an agent change different pieces of a description: both are in, and 1b's page with both texts comes only for a real place; 1b's drafts, checks and history work as they did (its own tests pass unchanged); a description of 5 lines shows no more than it needs.
+- [ ] **Step 1: Write the failing tests:** description, comments and a project's goal have the slash menu and the bar; `⌘Enter` sends, as before; the owner and an agent change different pieces of a description: both are in, and 1b's page with both texts comes only for a real place; 1b's drafts, checks and history work as they did (its own tests pass unchanged); a description of 5 lines shows no more than it needs.
 - [ ] **Step 2: Implement, run, commit.** `git commit -m "web, core: write issues with the page editor"`
 
 ### Task 12: Web: issues from the board, and diagrams

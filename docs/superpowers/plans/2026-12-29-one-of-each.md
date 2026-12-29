@@ -9,7 +9,7 @@ Many plans need the same thing: a setting, a list, a word on the screen, a store
 | Was there more than once | There is now | Where it lives | Built by |
 |---|---|---|---|
 | What agents may do without asking | Ask me before anything (at first) / Ask me for the risky things / Go ahead. "Use for new chats" leaves it out | For all, a project or one chat; the nearest counts. Goals go by it | 12 15; the setup (13 12) shows the same part |
-| Who looks at what an agent made | "Who checks an agent's work", for finished issues and for pull requests, which can be set apart: Another kind of model / Any other agent / Only me / Nobody | A team's "Proof"; a project or a type of work can differ, and the nearest counts (`who_checks`) | 1b 20; "Something else for pull requests" 9c 3 |
+| Who looks at what an agent made | "Who checks an agent's work", for finished issues and for pull requests, which can be set apart: Another kind of model / Any other agent / Only me / Nobody | A team's "Proof"; a project or a type of work can differ, and the nearest counts (`who_checks`) | 1b 20; "Something else for pull requests" 9c 6b |
 | Who gets a thing, agents and people | One button "Share…", one window with two parts: "Your agents" (Can't see it / Can read it / Can suggest / Can write) and "Other people", which is one quiet line while that is off | At the thing (`agents_may`) | 7 5 and 9b; "Can suggest" 9i 22; "Other people" 9f 11b |
 | Who else can see a thing | "Who can see this", the first line of "Other people". At a part of your profile it stands in its row | "Share…"; your profile | 9f 7i, 11e |
 | Who is at work where | "Who is where", two lines: who works on an issue, where I am in a page or a canvas | Preferences, People | 9f 7f; 9g 5 |
@@ -30,9 +30,10 @@ Many plans need the same thing: a setting, a list, a word on the screen, a store
 | The phone's files online aren't ours | Sending and taking stop, it shows what changed, and ours go up again only after a look | Phones | 2 8, 11 |
 | Opening something in another program | One menu "Open in…", first the apps for files, then the AI apps for the issue | An issue, a folder, a file; its list (`open_in`) in Preferences, General | 9h 19 or 11 6 |
 | A backup, also the locked one online | One page | Preferences, Backups | 1b 17; Where work is saved 11 |
-| What agents have to follow: rules, instructions, "How to work here", questions for reviewers | One page "Rules" with "For every agent" and "For some agents", and one box to write in, "What should be different?" | Crew and accounts; a project and its Shared brain lead there (`house_rules`) | 6c 29, 34; how each is kept 6d 45 to 47, 54; the box finds steps and jobs 6d 54b |
+| What agents have to follow: rules, instructions, "How to work here", questions for reviewers | One page "Rules" with "For every agent" and "For some agents", and one box to write in, "What should be different?" | Crew and accounts; a project and its Shared brain lead there (`house_rules`) | 6c 29, 34; a company's own text 6c 34b; how each is kept 6d 45 to 47, 54; the box finds steps and jobs 6d 54b |
 | "Custom instructions" | Another door to the same lines: "Goes for: This conversation", or for more | The model selector, at a conversation and at a new agent | 12 8; "Goes for" 6c 34 |
 | What happens by itself | One page "Automations": what Triage does with a new issue, issues that come back, the bell at a saved view, and your own | A team's settings, also "For: all teams" (`rules`) | 9a 4, 7, 12; 9b 2, 6; the bell 9h 13 |
+| What agents suggest | It stays where it belongs, at the issue, the page or the rule, always with one look and three answers: "Take it", "Change it", "Leave it". The Inbox lists all of them under "Suggested" | At the thing; the Inbox (`web/src/parts/Suggested.tsx`) | 9a 7, 9i 9 or 22, or 6d 54, whichever is first |
 | What has to be true before a card moves | "Required before moving" and "Branch checks", together | A team's "Proof" | 9b 3, 4, 6 |
 | Chats on the phone | One switch, "Chats of this project on the phone". "Code on the phone" at a repository shows the changed files themselves | The project | 9h 21; code 11 8 |
 | Requests as a table file | "Save as CSV" at a customer, an issue or a project | Requests | 9d 7 |
@@ -59,7 +60,7 @@ Many plans need the same thing: a setting, a list, a word on the screen, a store
 | The store of what agents have to follow | `house_rules`, with versions, several "for whom" for a line, and `goes_for` as the one place that says for whom it counts. Rules for one goal (`RuleFor::Goal`) and one conversation (`RuleFor::Chat`) are in it, too. What is done with a company's own text is no line: `their_words` | `crates/core/src/house_rules.rs` | 6c 29; what was elsewhere moves with 6c 34 |
 | May agents use a sign-in of another app | One store, also for tools that stand alone (`SignInOf`) | `crates/core/src/may_sign_in.rs` | More AI programs 3b |
 | A window for a secret | `Desk::ask_secret` | `crates/app/src/ask_secret.rs` | 1c 5, API keys 5 or 12 5d, as API keys 5 has it |
-| A window for a yes or no | `Desk::ask` | The Mac's own window | 11 9 or 12 5d |
+| A window for a yes or no | `Desk::ask` | `crates/app/src/desk.rs` | 11 9 or 12 5d |
 | A place for longer decisions | The pane, with a switch for each thing it allows (`pane.terminal`, `pane.agents`, `pane.wake`) and one `Inside::freer` | `web/pane/` | 11 11 or 12 11 |
 | A look for keys and private words | `look_through`, with the quick `keys_only`, one list of forms, one "Never send these" and one "Not a key" | `crates/core/src/look_through/` | 9i 6 (keys); 9e 10b (the rest) |
 | Secrets for a command | One helper in `non run`, which refuses the name of a paid key | `crates/non/src/run_secrets.rs` | 9h 22 |
@@ -70,7 +71,7 @@ Many plans need the same thing: a setting, a list, a word on the screen, a store
 | Keys for other programs | An app's key with its rights. The mail's key is one | `crates/core/src/{apps,reach}.rs` | 9e 2, 3; 9d 18 |
 | What may be framed | One list, `FRAMES` | `crates/server/src/pages.rs` | 8 7 or 7 12 |
 | When an issue begins to fit a view | `begins_to_fit` | `crates/core/src/automations.rs` | 9b 2 |
-| Opening another home in the app | `other_board.rs`. Where it runs gives it the open line | `crates/app/` | 13 12c; Where it runs 16 |
+| Opening another home in the app | `other_board.rs`. Where it runs gives it the open line | `crates/app/src/other_board.rs` | 13 12c; Where it runs 16 |
 | Something passed on by hand | `.nonlinear-setup`, opened by one sheet. `.nonlinear/ways.json` is what lies in a repository, and an add-on, being a program, has a file of its own | `crates/core/src/setup_file.rs` | 13 10 or 9e 10d; 6d 57 |
 | Shortcuts that the browser has too | `⌘F`, `⌘S` and `⌘P` are ours where a screen of ours answers them, on Windows with `Ctrl` | `web/src/keys.ts` | `⌘F` 9h 7; `⌘S` 11 10; `⌘P` 11 13; Windows 15 7 |
 | Kinds of place | `SavePlaceKind` (where work is saved), `BackupPlaceKind` (backups), `CarrierSlot` (what a carrier holds) | `crates/wire/` | Where work is saved 11b; Where it runs 1b |

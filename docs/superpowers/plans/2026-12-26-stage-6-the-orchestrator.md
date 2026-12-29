@@ -324,7 +324,7 @@ name_face_and_model_are_this_projects_own()           // the same crew member in
 one_of_the_owners_own_models_leads_only_with_that_right()   // off at first; also when the crew member is moved to one later. No agent can give it
 it_may_order_and_assign_issues_of_its_project()       // and no other agent may, nor it in another project
 an_issue_that_somebody_has_keeps_its_words()          // priority, labels, order: yes. Title, description, touches: no, a comment instead
-what_only_the_owner_changes_stays_so()                // as the ticks of "What agents may change" stand at first, and with each tick given the one field changes; goes through every field: type, status, project, proof level, done means, flag, goal, agreement
+what_only_the_owner_changes_stays_so()                // as the ticks of "What agents may change" stand at first, and with each tick given the one field changes; goes through every field: type, status, project, proof level, done means, flag, goal, agreement (until 6c's Task 34 moves it into the rules)
 taking_the_role_away_ends_it_at_once()
 an_orchestrator_isnt_the_owner_in_the_history()
 ```
