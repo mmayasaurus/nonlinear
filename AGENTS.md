@@ -113,12 +113,12 @@ or starting `.github/workflows/try.yml` runs the Linux Rust and browser parts be
 request. `scripts/rust-part.sh --check` runs in `guards` to verify every non-app crate and test
 file lands in the seven parts once.
 
-Every night at 08:23 UTC on `main`, `.github/workflows/night.yml` runs the long random walks,
-hard-stop tests, store courses and Linux `#[ignore]` tests on GitHub's Linux computers, and keeps
-the last 200 lines of any failed log and its seeds for 14 days. To start a run by hand on GitHub,
-run the `Night` workflow from the Actions tab (with the case count as input). To run one part here
-with a smaller count, run `scripts/night.sh <part> 20` (for example `scripts/night.sh walks 20`, or
-`scripts/night.sh --list` for all parts).
+Every night at 08:23 UTC on `main`, `.github/workflows/night.yml` runs long random walks,
+hard stops, store courses and slow tests on Linux. To choose a count, start `Night` in Actions.
+Each failed part keeps its log for 14 days. The first line from the script gives the command to
+repeat that part with the same seed on a Mac. The exact moments of hard stops can differ.
+For a short run, try `scripts/night.sh walks 20`. The other parts are `more-walks`, `chats`,
+`stops-server`, `stops-core`, `long` and `store`.
 
 After a change to how a start or a stop works, also stop the real program hard
 many times, at other moments than usual:

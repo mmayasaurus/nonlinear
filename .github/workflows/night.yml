@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       cases:
-        description: Number of cases or stops for each test
+        description: Cases or stops per test (the long proofs have their own limits)
         type: string
         required: true
         default: "500"
@@ -29,7 +29,8 @@ jobs:
     name: night (${{ matrix.part }})
     if: github.repository == 'mmayasaurus/nonlinear'
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ matrix.minutes }}
+    # Leave time to upload the log even if a test hangs.
+    timeout-minutes: 70
     strategy:
       fail-fast: false
       matrix:
@@ -61,13 +62,14 @@ jobs:
           package-manager-cache: false
       - if: matrix.part != 'store'
         run: rustup toolchain install
-      - env:
-          NIGHT_OUT: ${{ runner.temp }}/night-out/${{ matrix.part }}
-        run: scripts/night.sh "${{ matrix.part }}" "$CASES"
+      - name: Run the tests
+        timeout-minutes: ${{ matrix.minutes }}
+        shell: bash
+        run: scripts/night.sh "${{ matrix.part }}" "$CASES" 2>&1 | tee "$RUNNER_TEMP/night.log"
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: night-${{ matrix.part }}-try-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/night-out/${{ matrix.part }}
+          path: ${{ runner.temp }}/night.log
           if-no-files-found: ignore
           retention-days: 14

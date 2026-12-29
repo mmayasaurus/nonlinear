@@ -1741,19 +1741,12 @@ fn by_the_rule(all: &[Ms], now: Ms) -> BTreeSet<Ms> {
     kept
 }
 
-fn proptest_cases(usual: u32) -> ProptestConfig {
-    let mut config = ProptestConfig::default();
-    if std::env::var_os("PROPTEST_CASES").is_none() {
-        config.cases = usual;
-    }
-    if std::env::var_os("PROPTEST_PERSIST").is_none() {
-        config.failure_persistence = None;
-    }
-    config
-}
-
 proptest! {
-    #![proptest_config(proptest_cases(256))]
+    #![proptest_config(ProptestConfig {
+        // What fails is printed. No file is kept.
+        failure_persistence: None,
+        ..ProptestConfig::with_cases(256)
+    })]
 
     #[test]
     fn what_is_kept_is_what_the_rule_says(

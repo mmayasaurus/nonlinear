@@ -2502,19 +2502,12 @@ fn a_file_that_changes_after_the_clock_was_set_back_takes_nothing_away() {
     check(&steps).unwrap();
 }
 
-fn proptest_cases(usual: u32) -> ProptestConfig {
-    let mut config = ProptestConfig::default();
-    if std::env::var_os("PROPTEST_CASES").is_none() {
-        config.cases = usual;
-    }
-    if std::env::var_os("PROPTEST_PERSIST").is_none() {
-        config.failure_persistence = None;
-    }
-    config
-}
-
 proptest! {
-    #![proptest_config(proptest_cases(256))]
+    #![proptest_config(ProptestConfig {
+        // What fails is printed. No file is kept.
+        failure_persistence: None,
+        ..ProptestConfig::with_cases(256)
+    })]
 
     #[test]
     fn any_order_of_events_keeps_claims_apart_and_busy_agents_working(

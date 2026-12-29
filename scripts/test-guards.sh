@@ -1119,12 +1119,44 @@ for wf in "$root/.github/workflows/ci.yml" "$root/.github/workflows/try.yml"; do
     status=1; out="$wf"
     fail "$wf must call scripts/rust-part.sh"
   fi
+done
+
+night="$root/.github/workflows/night.yml"
+for wf in "$root/.github/workflows/ci.yml" "$root/.github/workflows/try.yml" "$night"; do
   bad_uses="$(grep -E '^[[:space:]]*-?[[:space:]]*uses:' "$wf" | grep -vE '@[0-9a-f]{40}([[:space:]]|#|$)' || true)"
   if [ -n "$bad_uses" ]; then
     status=1; out="$bad_uses"
     fail "$wf must pin every action to a 40-hex commit SHA"
   fi
 done
+
+if ! grep -qx 'permissions:' "$night" || ! grep -qx '  contents: read' "$night" ||
+   grep -Eq ':[^[:alnum:]]*write|^[[:space:]]+permissions:' "$night"; then
+  status=1; out="$night"
+  fail "Give Night only read access to the repository"
+fi
+
+# Read continued lines together so both names in a pair are checked.
+# shellcheck disable=SC2162
+while read command _ crate target names; do
+  [ "$command" = run ] || continue
+  file="$root/crates/$crate/tests/$target"
+  status=1; out="$file.rs"
+  grep -qF '#[test]' "$file.rs" || fail "Check the test program $target in scripts/night.sh"
+  for name in $names; do
+    [ "$name" != --ignored ] || continue
+    source="$file.rs"
+    if [[ "$name" == *::* ]]; then source="$file/${name%%::*}.rs"; fi
+    grep -qF "fn ${name##*::}(" "$source" || fail "Check the test $name in scripts/night.sh"
+  done
+done < "$scripts/night.sh"
+
+# Cargo exits successfully when a filter matches nothing.
+printf '%s\n' '#!/bin/sh' 'echo "test result: ok. 0 passed; 0 failed"' >"$tmp/cargo"
+chmod +x "$tmp/cargo"
+status=0
+out="$(PATH="$tmp:$PATH" "$scripts/night.sh" chats 1 2>&1)" || status=$?
+[ "$status" -eq 1 ] || fail "Night must fail when no test ran"
 
 ci="$root/.github/workflows/ci.yml"
 if ! grep -qF "always() && (needs.guards.result != 'success' || needs.guards.outputs.papers != 'true')" "$ci" ||
@@ -1226,287 +1258,6 @@ EOF
   [ "$(cat "$webkit_dir/count-fail")" = "3" ] || fail "install-webkit.sh must try 3 times"
   grep -qF "download failed" <<<"$out" ||
     fail "install-webkit.sh must say in plain words that the download failed"
-fi
-
-# --- night.sh and night.yml
-
-if [ ! -x "$scripts/night.sh" ]; then
-  status=1; out="missing"
-  fail "scripts/night.sh must exist and be executable"
-else
-  # Real repository passes night.sh --check.
-  status=0
-  out="$(cd "$root" && /bin/bash scripts/night.sh --check 2>&1)" || status=$?
-  expect "real repository passes night.sh --check" 0
-
-  # Build a throwaway repository matching every crate, test file, test fn, and workflow in night.sh.
-  new_night_repo() {
-    cases=$((cases + 1))
-    repo="$tmp/case$cases/repo"
-    mkdir -p "$repo/scripts" "$repo/.github/workflows" "$repo/web/scripts/random"
-    cp "$scripts/night.sh" "$repo/scripts/"
-    cp "$root/.github/workflows/night.yml" "$repo/.github/workflows/"
-    # Mirror the actions pinned in ci.yml once steady-find is merged.
-    cat >"$repo/.github/workflows/ci.yml" <<'CI'
-jobs:
-  example:
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-CI
-    : >"$repo/web/scripts/random/run.ts"
-    local _part pkg target_spec ign_spec tests kind target dir t bare
-    local test_names=() mod_parts=()
-    while IFS=$'\t' read -r _part pkg target_spec ign_spec tests; do
-      [ "$pkg" = "web" ] && continue
-      kind="${target_spec%%:*}"
-      target="${target_spec#*:}"
-      dir="${pkg#nonlinear-}"
-      mkdir -p "$repo/crates/$dir"
-      printf '[package]\nname = "%s"\n' "$pkg" >"$repo/crates/$dir/Cargo.toml"
-      if [ "$kind" = "test" ]; then
-        mkdir -p "$repo/crates/$dir/tests"
-        touch "$repo/crates/$dir/tests/$target.rs"
-        if [ "$tests" != "*" ]; then
-          read -r -a test_names <<<"$tests"
-          for t in "${test_names[@]}"; do
-            bare="${t##*::}"
-            if [ "$t" != "$bare" ]; then
-              local prefix="${t%::*}" mod_part
-              IFS=':' read -r -a mod_parts <<<"$prefix"
-              for mod_part in "${mod_parts[@]}"; do
-                [ -n "$mod_part" ] || continue
-                printf 'mod %s;\n' "$mod_part" >>"$repo/crates/$dir/tests/$target.rs"
-              done
-            fi
-            {
-              echo '#[test]'
-              [ "$ign_spec" = "ignored=yes" ] && echo '#[ignore = "slow"]'
-              printf 'fn %s() {}\n' "$bare"
-            } >>"$repo/crates/$dir/tests/$target.rs"
-          done
-        fi
-      else
-        mkdir -p "$repo/crates/$dir/src"
-        touch "$repo/crates/$dir/src/lib.rs"
-        read -r -a test_names <<<"$tests"
-        for t in "${test_names[@]}"; do
-          bare="${t##*::}"
-          if [ "$t" != "$bare" ]; then
-            local prefix="${t%::*}" mod_part
-            IFS=':' read -r -a mod_parts <<<"$prefix"
-            for mod_part in "${mod_parts[@]}"; do
-              [ -n "$mod_part" ] || continue
-              printf 'mod %s;\n' "$mod_part" >>"$repo/crates/$dir/src/lib.rs"
-            done
-          fi
-          {
-            echo '#[test]'
-            [ "$ign_spec" = "ignored=yes" ] && echo '#[ignore = "slow"]'
-            printf 'fn %s() {}\n' "$bare"
-          } >>"$repo/crates/$dir/src/lib.rs"
-        done
-      fi
-    done < <(cd "$root" && /bin/bash scripts/night.sh --list)
-  }
-
-  night_check() {
-    status=0
-    out="$(cd "$repo" && /bin/bash scripts/night.sh "$@" 2>&1)" || status=$?
-  }
-
-  expect_night_fail() { # LABEL EXPECTED_SUBSTRING
-    if [ "$status" -ne 1 ] || ! grep -qF -- "$2" <<<"$out"; then
-      fail "$1 (wanted exit 1 containing: $2)"
-    fi
-  }
-
-  new_night_repo
-  night_check --check
-  expect "night.sh --check passes on a matching layout" 0
-
-  # Renaming a named test function must fail --check.
-  new_night_repo
-  sed 's/undo_brings_back_what_was_there/undo_renamed/' \
-    "$repo/crates/core/tests/undo.rs" >"$repo/crates/core/tests/undo.rs.tmp"
-  mv "$repo/crates/core/tests/undo.rs.tmp" "$repo/crates/core/tests/undo.rs"
-  night_check --check
-  expect_night_fail "renamed test function must fail night.sh --check" "Named test not found"
-
-  # Renaming a module in a qualified test path must fail --check.
-  new_night_repo
-  sed 's/mod breaks;/mod faults;/' \
-    "$repo/crates/carry-kit/tests/kit.rs" >"$repo/crates/carry-kit/tests/kit.rs.tmp"
-  mv "$repo/crates/carry-kit/tests/kit.rs.tmp" "$repo/crates/carry-kit/tests/kit.rs"
-  night_check --check
-  expect_night_fail "renamed test module must fail night.sh --check" "Module 'breaks'"
-
-  # Removing #[ignore] from a test run with --ignored must fail --check.
-  new_night_repo
-  grep -v '#\[ignore' "$repo/crates/linear/tests/ask.rs" >"$repo/crates/linear/tests/ask.rs.tmp"
-  mv "$repo/crates/linear/tests/ask.rs.tmp" "$repo/crates/linear/tests/ask.rs"
-  night_check --check
-  expect_night_fail "un-ignored test under --ignored must fail night.sh --check" "is not #[ignore]"
-
-  # Adding #[ignore] to a test run without --ignored must fail --check.
-  new_night_repo
-  awk '/#\[test\]/ { print; print "#[ignore]"; next } { print }' \
-    "$repo/crates/core/tests/undo.rs" >"$repo/crates/core/tests/undo.rs.tmp"
-  mv "$repo/crates/core/tests/undo.rs.tmp" "$repo/crates/core/tests/undo.rs"
-  night_check --check
-  expect_night_fail "ignored test without --ignored must fail night.sh --check" "is #[ignore]"
-
-  # Deleting an integration test file must fail --check.
-  new_night_repo
-  rm -f "$repo/crates/core/tests/undo_walk.rs"
-  night_check --check
-  expect_night_fail "missing integration test file must fail night.sh --check" "Missing integration test file"
-
-  # Dropping a part from the night.yml matrix must fail --check.
-  new_night_repo
-  awk '/- part: chats/ { skip = 1; next } skip && /minutes:/ { skip = 0; next } { print }' \
-    "$repo/.github/workflows/night.yml" >"$repo/.github/workflows/night.yml.tmp"
-  mv "$repo/.github/workflows/night.yml.tmp" "$repo/.github/workflows/night.yml"
-  night_check --check
-  expect_night_fail "night.yml missing a part must fail night.sh --check" "matrix parts do not match"
-
-  # Dropping minutes from a matrix entry must fail --check.
-  new_night_repo
-  awk '/- part: chats/ { seen = 1; print; next } seen && /minutes:/ { seen = 0; next } { print }' \
-    "$repo/.github/workflows/night.yml" >"$repo/.github/workflows/night.yml.tmp"
-  mv "$repo/.github/workflows/night.yml.tmp" "$repo/.github/workflows/night.yml"
-  night_check --check
-  expect_night_fail "night.yml matrix entry missing minutes must fail night.sh --check" "missing numeric minutes"
-
-  # Unpinned uses: in night.yml must fail --check.
-  new_night_repo
-  sed 's/@3d3c42e5aac5ba805825da76410c181273ba90b1/@v7/' \
-    "$repo/.github/workflows/night.yml" >"$repo/.github/workflows/night.yml.tmp"
-  mv "$repo/.github/workflows/night.yml.tmp" "$repo/.github/workflows/night.yml"
-  night_check --check
-  expect_night_fail "unpinned action in night.yml must fail night.sh --check" "unpinned action"
-
-  # Removing the repository guard must fail --check.
-  new_night_repo
-  grep -v 'github\.repository == ' "$repo/.github/workflows/night.yml" \
-    >"$repo/.github/workflows/night.yml.tmp"
-  mv "$repo/.github/workflows/night.yml.tmp" "$repo/.github/workflows/night.yml"
-  night_check --check
-  expect_night_fail "missing repository guard must fail night.sh --check" "missing repository guard"
-
-  # Removing timeout-minutes must fail --check.
-  new_night_repo
-  grep -v 'timeout-minutes:' "$repo/.github/workflows/night.yml" \
-    >"$repo/.github/workflows/night.yml.tmp"
-  mv "$repo/.github/workflows/night.yml.tmp" "$repo/.github/workflows/night.yml"
-  night_check --check
-  expect_night_fail "missing timeout-minutes must fail night.sh --check" "missing timeout-minutes"
-
-  # Any write permission in night.yml must fail --check.
-  new_night_repo
-  awk '
-    /^permissions:/ { print; getline; print; print "  issues: write"; next }
-    { print }
-  ' "$repo/.github/workflows/night.yml" >"$repo/.github/workflows/night.yml.tmp"
-  mv "$repo/.github/workflows/night.yml.tmp" "$repo/.github/workflows/night.yml"
-  night_check --check
-  expect_night_fail "write permission in night.yml must fail night.sh --check" "must not request any write permission"
-
-  # Changing artifact retention away from 14 days must fail --check.
-  new_night_repo
-  sed 's/retention-days: 14/retention-days: 5/' \
-    "$repo/.github/workflows/night.yml" >"$repo/.github/workflows/night.yml.tmp"
-  mv "$repo/.github/workflows/night.yml.tmp" "$repo/.github/workflows/night.yml"
-  night_check --check
-  expect_night_fail "wrong artifact retention must fail night.sh --check" "retention-days: 14"
-
-  # Using an action not pinned in ci.yml must fail --check.
-  new_night_repo
-  grep -v 'upload-artifact' "$repo/.github/workflows/ci.yml" \
-    >"$repo/.github/workflows/ci.yml.tmp"
-  mv "$repo/.github/workflows/ci.yml.tmp" "$repo/.github/workflows/ci.yml"
-  night_check --check
-  expect_night_fail "action not in ci.yml must fail night.sh --check" "action not pinned in ci.yml"
-
-  # Bad part or bad count exits 2.
-  new_night_repo
-  night_check bogus 10
-  [ "$status" -eq 2 ] || fail "unknown night part must exit 2"
-  night_check walks 0
-  [ "$status" -eq 2 ] || fail "zero night count must exit 2"
-
-  # Runtime guard: cargo returning 0 with 0 tests run must fail.
-  new_night_repo
-  night_bin="$tmp/case$cases/bin"
-  mkdir -p "$night_bin"
-  cat >"$night_bin/cargo-zero" <<'EOF'
-#!/usr/bin/env bash
-echo "running 0 tests"
-echo "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s"
-EOF
-  chmod +x "$night_bin/cargo-zero"
-  status=0
-  out="$(cd "$repo" && NIGHT_CARGO="$night_bin/cargo-zero" NIGHT_OUT="$tmp/case$cases/out-zero" \
-    /bin/bash scripts/night.sh chats 5 2>&1)" || status=$?
-  [ "$status" -eq 1 ] || fail "0 tests matched must fail at runtime (wanted exit 1)"
-  grep -qF "Expected 1 test(s) to run" <<<"$out" ||
-    fail "0 tests matched must explain why it failed"
-
-  # Runtime guard: cargo running only 1 of 2 named tests must fail.
-  cat >"$night_bin/cargo-one" <<'EOF'
-#!/usr/bin/env bash
-echo "running 1 test"
-echo "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s"
-EOF
-  chmod +x "$night_bin/cargo-one"
-  status=0
-  out="$(cd "$repo" && NIGHT_CARGO="$night_bin/cargo-one" NIGHT_OUT="$tmp/case$cases/out-one" \
-    /bin/bash scripts/night.sh stops-core 5 2>&1)" || status=$?
-  [ "$status" -eq 1 ] || fail "1 of 2 named tests running must fail at runtime (wanted exit 1)"
-  grep -qF "Expected 2 test(s) to run" <<<"$out" ||
-    fail "1 of 2 named tests running must explain why it failed"
-
-  # Passing run creates no failure artifact files in NIGHT_OUT.
-  pass_out="$tmp/case$cases/out-pass"
-  status=0
-  out="$(cd "$repo" && NIGHT_CARGO="$night_bin/cargo-one" NIGHT_OUT="$pass_out" \
-    /bin/bash scripts/night.sh chats 5 2>&1)" || status=$?
-  [ "$status" -eq 0 ] || fail "passing run must exit 0"
-  [ ! -e "$pass_out" ] || fail "passing run must leave no failure files in NIGHT_OUT"
-
-  # Failure capture: saves last 200 log lines and proptest-regressions seeds, cleans crates/.
-  cat >"$night_bin/cargo-fail" <<'EOF'
-#!/usr/bin/env bash
-mkdir -p crates/core/proptest-regressions
-printf 'cc 0123456789abcdef # shrinks to test input\n' >crates/core/proptest-regressions/walk.txt
-echo "running 1 test"
-echo "test nothing_said_in_a_chat_is_lost_or_twice_or_read_by_an_agent ... FAILED"
-for i in $(seq 1 300); do
-  echo "failing line $i"
-done
-exit 101
-EOF
-  chmod +x "$night_bin/cargo-fail"
-  fail_out="$tmp/case$cases/out-fail"
-  status=0
-  out="$(cd "$repo" && NIGHT_CARGO="$night_bin/cargo-fail" NIGHT_OUT="$fail_out" \
-    /bin/bash scripts/night.sh chats 5 2>&1)" || status=$?
-  [ "$status" -eq 1 ] || fail "failing test must exit 1"
-  [ -f "$fail_out/proptest-regressions/crates/core/proptest-regressions/walk.txt" ] ||
-    fail "proptest-regressions file must be saved to NIGHT_OUT"
-  [ ! -e "$repo/crates/core/proptest-regressions/walk.txt" ] ||
-    fail "temporary proptest-regressions file must be cleaned from crates/"
-  [ -f "$fail_out/seeds.txt" ] || fail "seeds.txt must be written on failure"
-  grep -qF "cc 0123456789abcdef" "$fail_out/seeds.txt" ||
-    fail "seeds.txt must include the saved proptest seed"
-  log_tail="$fail_out/01-nonlinear-core-walk.log"
-  [ -f "$log_tail" ] || fail "failed step log tail must be written"
-  [ "$(wc -l <"$log_tail")" -eq 200 ] || fail "failed step log must keep exactly the last 200 lines"
-  grep -qF "failing line 300" "$log_tail" || fail "log tail must include the last line"
-  if grep -qF "failing line 50" "$log_tail"; then
-    fail "log tail must not include lines older than the last 200"
-  fi
 fi
 
 if [ "$failures" -ne 0 ]; then

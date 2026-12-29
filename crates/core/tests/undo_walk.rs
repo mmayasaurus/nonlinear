@@ -2031,9 +2031,7 @@ fn a_question_comes_if_and_only_if_other_decisions_hold_by_now() {
         };
         questions_about(&b, &settings, &steps)
     };
-    let mut config = worlds(100);
-    config.source_file = Some(file!());
-    let mut runner = TestRunner::new(config);
+    let mut runner = TestRunner::new(worlds(100));
     let found = runner.run(&(0..3_usize, steps), walk);
     found.unwrap_or_else(|found| panic!("{found}"));
 }
