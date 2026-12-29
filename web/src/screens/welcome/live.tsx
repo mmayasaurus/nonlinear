@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { listed } from '../../parts/listed.ts'
+import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useDrafts, useNotNow, useSend, useStore } from '../../store/hooks.tsx'
 import { same } from '../../store/shown.ts'
 import type { SharedBasics, Store } from '../../store/store.ts'
@@ -36,8 +38,16 @@ export function Welcome() {
   const isOver = howFar === 'over'
   useEffect(() => {
     if (!isOver) return
-    // Nothing shows them any more, whichever window they were written in.
-    for (const name of Object.keys(store.drafts(ABOUT).drafts)) store.write(ABOUT, name, null)
+    const unused = lastWords(store)
+    // It stays until somebody has read it: no page shows these words any more.
+    if (unused.length > 0) {
+      toast({
+        text: 'Something you wrote in the first start wasn’t used.',
+        note: `${listed(unused.map((text) => `“${text}”`))}. Copy it if you still need it.`,
+        icon: 'write',
+        stays: true,
+      })
+    }
     go.to('/', { instead: true })
   }, [isOver, go, store])
   switch (howFar) {
@@ -52,6 +62,23 @@ export function Welcome() {
     default:
       return <You {...around} />
   }
+}
+
+/** Once the first start is over: what was used, or only picked, is no draft any more. Any other words
+    stay as they are, whichever window they were written in, and are given back to be said. */
+function lastWords(store: Store): string[] {
+  const { teams = [], crew = [] } = store.basics() ?? {}
+  const used: Record<string, readonly string[]> = {
+    team: teams.map(({ name }) => name), prefix: teams.map(({ prefix }) => prefix), agent: crew.map(({ name }) => name),
+  }
+  const { drafts } = store.drafts(ABOUT)
+  return ['team', 'prefix', 'folder', 'agent'].flatMap((name) => {
+    const text = drafts[name]?.text.trim()
+    if (text === undefined) return []
+    if (text !== '' && used[name]?.includes(text) === false) return [text]
+    store.write(ABOUT, name, null)
+    return []
+  })
 }
 
 interface Shared {
