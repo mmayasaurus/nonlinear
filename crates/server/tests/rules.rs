@@ -595,7 +595,11 @@ fn only_what_nobody_decides_is_saved_without_history() {
     may.sort();
     let mut found = Vec::new();
     for (name, code) in code() {
-        for what in ["without_history", "without_history_untold"] {
+        for what in [
+            "before_housekeeping",
+            "without_history",
+            "without_history_untold",
+        ] {
             let functions = uses(&code, what).into_iter();
             found.extend(functions.map(|(_, function)| format!("{name} {function}")));
         }
