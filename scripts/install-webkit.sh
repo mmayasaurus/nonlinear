@@ -21,6 +21,12 @@ fi
 if [ -n "${INSTALL_WEBKIT_CMD:-}" ]; then
   cmd=("$INSTALL_WEBKIT_CMD" "${args[@]}")
 else
+  # A try that ran out of time leaves `apt-get` going: it runs as root, and we can't end it.
+  # The next try waits for it then, or it would be refused at once. Only on GitHub's own
+  # computers, because this is a setting of the whole computer.
+  if [ "$os" = Linux ] && [ "${GITHUB_ACTIONS:-}" = true ]; then
+    echo "DPkg::Lock::Timeout \"$((limit * 4 / 5))\";" | sudo tee /etc/apt/apt.conf.d/90-wait-for-lock
+  fi
   cmd=(npx playwright "${args[@]}")
 fi
 
