@@ -1427,13 +1427,20 @@ fn every_start_after_a_hard_stop_goes_on() {
         // Nobody took anything away, so nobody may be told that.
         assert!(!server.heard.contains("may be missing"), "{which}");
         assert_eq!(about_missing_work(&server), [] as [&str; 0], "{which}");
-        let beside = fs::read_dir(on.data.join("before-start"));
-        let mut beside = beside
-            .into_iter()
-            .flatten()
-            .map(|one| one.unwrap().file_name());
-        let hidden = beside.find(|name| name.to_str().unwrap().starts_with('.'));
-        assert_eq!(hidden, None, "{which}");
+        // While it makes a backup, a server that runs puts a copy there for a moment too, to look
+        // at its files. What was left by a stop would stay, because only a start clears that.
+        let hidden = || {
+            // There is no such folder after a first start.
+            let beside = fs::read_dir(on.data.join("before-start"));
+            let mut beside = beside.into_iter().flatten().flatten();
+            let is_hidden = |one: &fs::DirEntry| one.file_name().to_str().unwrap().starts_with('.');
+            beside.find(is_hidden).map(|one| one.path())
+        };
+        let since = Instant::now();
+        while let Some(left) = hidden() {
+            assert!(since.elapsed() < running::LONG, "{which}: {left:?}");
+            thread::sleep(Duration::from_millis(5));
+        }
         let whole = |copy: &[Vec<u8>; 2]| !copy[0].is_empty();
         assert!(on.copies().values().all(whole), "{which}");
         let told = ["is in before-start/", "There is no copy"];
